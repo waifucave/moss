@@ -37,6 +37,9 @@ Test Case '-[U.A testCut]' started.
     def test_a_test_with_no_result_is_named(self):
         self.assertEqual(ui.missing(["U/A/testOne", "U/A/testRed", "U/A/testCut", "U/A/testNever"], self.LOG), ["U/A/testCut", "U/A/testNever"])
 
+    def test_a_test_that_began_and_never_ended_is_told_from_one_that_never_began(self):
+        self.assertEqual(ui.hung(["U/A/testOne", "U/A/testHangs", "U/A/testNever"], self.LOG + "Test Case '-[U.A testOne]' started.\nTest Case '-[U.A testHangs]' started (Iteration 1 of 2).\n"), ["U/A/testHangs"])
+
     def test_the_times_are_a_tests_shortest_pass(self):
         self.assertEqual(ui.times_of([self.LOG]), {"U/A/testOne": 30, "U/A/testRed": 10})
 

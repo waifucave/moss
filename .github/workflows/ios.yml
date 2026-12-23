@@ -267,19 +267,27 @@ jobs:
         run: Scripts/runner-load.sh
       - name: UI tests and accessibility audits
         id: ui
+        # Before the job's own limit: a job stopped at its limit loses its whole log, and with it the name of the test that hung. Stopped here, the next
+        # steps still run, and say which test had begun and has no result.
+        timeout-minutes: 38
         run: |
           # No system diagnostics at a failure: they took two and a half minutes of every failed part; the picture and the view
           # hierarchy at each failure are the tests' own and stay. No per-test time limit either: with one set, the system's audit waits the whole limit
           # (600 s, run 51184840753) where it otherwise gives up after about 30 s.
           ONLY=()
           while IFS= read -r t; do ONLY+=("-only-testing:$t"); done < "$RUNNER_TEMP/part.txt"
-          xcodebuild test-without-building -xctestrun "$XCTESTRUN" -destination "id=$SIM" -retry-tests-on-failure -test-iterations 2 -collect-test-diagnostics never "${ONLY[@]}" -resultBundlePath "$RUNNER_TEMP/ui.xcresult" 2>&1 | tee "$RUNNER_TEMP/ui.log" | awk '/AUDIT|VISUAL|IW |Test Case .*(passed|failed)|error:|XCTAssert|Executed|TEST (EXECUTE )?(SUCC|FAIL)/ { print substr($0, 1, 400); fflush() }' ; exit ${PIPESTATUS[0]}
+          xcodebuild test-without-building -xctestrun "$XCTESTRUN" -destination "id=$SIM" -retry-tests-on-failure -test-iterations 2 -collect-test-diagnostics never "${ONLY[@]}" -resultBundlePath "$RUNNER_TEMP/ui.xcresult" 2>&1 | tee "$RUNNER_TEMP/ui.log" | awk '/AUDIT|VISUAL|IW |Test Case .*(started|passed|failed)|error:|XCTAssert|Executed|TEST (EXECUTE )?(SUCC|FAIL)/ { print substr($0, 1, 400); fflush() }' ; exit ${PIPESTATUS[0]}
       - name: Every test of this part has a result
         if: ${{ !cancelled() && steps.ui.conclusion != 'skipped' }}
         run: python3 -I Scripts/ui-parts.py ran "$RUNNER_TEMP/part.txt" "$RUNNER_TEMP/ui.log"
       - name: Tests that passed only on their second attempt
         if: ${{ !cancelled() && steps.ui.conclusion != 'skipped' }}
         run: Scripts/second-attempts.sh "$RUNNER_TEMP/ui.log" "${{ matrix.app }} ${{ matrix.part }} of 6"
+      # Each text the contrast audit had to scroll into its box's view before it could measure it: they are to stay few.
+      - name: Texts the audit scrolled into view
+        if: ${{ !cancelled() && steps.ui.conclusion != 'skipped' }}
+        run: |
+          grep "^IW AUDIT SCROLLED" "$RUNNER_TEMP/ui.log" | sort -u | tee -a "$GITHUB_STEP_SUMMARY" | grep . || echo "IW AUDIT SCROLLED: none"
       # The bundle holds only the FAKE app's screens (sample data, no person's words or computer): a screenshot and the view hierarchy at each failed test,
       # and at each failed contrast, known or not, the whole screen and the element's crop. Kept for pushes and manual runs, never from a pull request's run.
       - name: Keep the results (the pictures of each failure and each failed contrast)
@@ -309,6 +317,8 @@ jobs:
       - *boot
       - name: Selected UI tests (quick)
         id: quick_ui
+        # Before the job's own limit, which would take the log with it.
+        timeout-minutes: 33
         env:
           ONLY_TESTS: ${{ inputs.only_tests }}
         run: |
@@ -346,7 +356,7 @@ jobs:
             local scheme="$1" log="$2" bundle="$3"; shift 3
             echo "== $scheme: $*"
             set +e
-            xcodebuild test-without-building -xctestrun "$(find "$RUNNER_TEMP/built" -maxdepth 1 -name "${scheme}_*.xctestrun")" -destination "$DEST" $RETRY $TIMEOUTS "$@" -resultBundlePath "$bundle" 2>&1 | tee "$log" | awk '/Test Case|error:|XCTAssert|Executed|TEST (SUCC|FAIL)|IW |WIDTH |EDGES / { print substr($0, 1, 400); fflush() }'
+            xcodebuild test-without-building -xctestrun "$(find "$RUNNER_TEMP/built" -maxdepth 1 -name "${scheme}_*.xctestrun")" -destination "$DEST" $RETRY $TIMEOUTS "$@" -resultBundlePath "$bundle" 2>&1 | tee "$log" | awk '/Test Case|error:|XCTAssert|Executed|TEST (SUCC|FAIL)|IW |AUDIT|WIDTH |EDGES / { print substr($0, 1, 400); fflush() }'
             local rc=${PIPESTATUS[0]}
             set -e
             if [ "$rc" -ne 0 ]; then return "$rc"; fi

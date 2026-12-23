@@ -62,7 +62,7 @@ describe("the session column", () => {
     const { core, routes, opened } = mount((navigate, open) => <SessionColumn props={{ session: "code-1", sessionKind: "coding", navigate, onOpenAgent: open }} />);
     await act(() => settle());
     expect(screen.getByText("This environment")).toBeTruthy();
-    expect(screen.getByText("Level: Ask before risky actions")).toBeTruthy();
+    expect(screen.getByText("Level: Ask if risky")).toBeTruthy();
     expect(document.querySelector(".cl-session__name:has(.cl-session__at)")!.textContent).toBe("moss · ~/projects");
     expect(screen.getByRole("meter", { name: "20% of the context used" })).toBeTruthy();
     expect(screen.getByRole("button", { name: /Issues/ }).textContent).toBe("IIssuesSign in");

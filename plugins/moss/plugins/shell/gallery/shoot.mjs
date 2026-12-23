@@ -548,7 +548,17 @@ async function checkSealed(page, id, theme) {
       // A command stands in a box of its own (`.codeblock`: 12 px and a rim at each side), its words cut into coloured pieces.
       const code = /<div class="codeblock">([\s\S]*)<\/div>/.exec(src)?.[1]?.replace(/<[^>]*>/g, "").replace(/&#?\w+;/g, "x");
       const text = code ?? /<p class="text">([\s\S]*?)<\/p>/.exec(src)?.[1] ?? "";
-      const lines = Math.max(1, text.split("\n").reduce((n, part) => n + Math.max(1, Math.ceil((part.length * (code === undefined ? 7.7 : 7.9)) / (box.width - (code === undefined ? 0 : 26)))), 0));
+// How many lines the words take, broken between words as the frame breaks them (a word longer than a line is broken in itself).
+      const room = Math.max(1, Math.floor((box.width - (code === undefined ? 0 : 26)) / (code === undefined ? 7.7 : 7.9)));
+      const lines = text.split("\n").reduce((n, part) => {
+        let at = 0, rows = 1;
+        for (const word of part.split(" ")) {
+          const need = word.length + (at > 0 ? 1 : 0);
+          if (at + need <= room) at += need;
+          else { rows += Math.ceil(word.length / room) - (at === 0 ? 1 : 0); at = word.length % room || room; }
+        }
+        return n + rows;
+      }, 0);
       const most = (lines + 1) * LINE + 2;
       if (box.height > most) out.push(`${theme}/${id}: the sealed field ${what} is ${box.height.toFixed(1)} px tall for about ${lines} line(s) of words (at most ${most.toFixed(1)} px)`);
     } else if (what.startsWith("button:")) {

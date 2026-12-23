@@ -212,7 +212,90 @@ enum AuditRunner {
         return !o.isNull && o.width > 0 && o.height > 0
     }
 
-    static func run(bundleID: String, screen: String, size: String?, in test: XCTestCase) throws {
+    /// A box that scrolls and cuts a text off, as it stands on the screen, with the boxes that scroll inside it.
+    struct ScrollingBox { let frame: CGRect; let inner: [CGRect] }
+    private static let scrolls: Set<XCUIElement.ElementType> = [.scrollView, .table, .collectionView]
+
+    /// One element is another a scroll later: what it says and is, and its size.
+    static func same(_ a: XCUIElementSnapshot, _ b: XCUIElementSnapshot) -> Bool {
+        a.elementType == b.elementType && a.label == b.label && a.identifier == b.identifier
+            && abs(a.frame.width - b.frame.width) < 1 && abs(a.frame.height - b.frame.height) < 1
+    }
+
+    /// The element in this picture of the screen, with everything it stands in; of several alike, the one nearest to where it was.
+    static func find(_ element: XCUIElementSnapshot, near place: CGRect? = nil, in root: XCUIElementSnapshot) -> (element: XCUIElementSnapshot, within: [XCUIElementSnapshot])? {
+        let was = place ?? element.frame
+        var best: (XCUIElementSnapshot, [XCUIElementSnapshot])?, near = CGFloat.infinity
+        var stack: [(XCUIElementSnapshot, [XCUIElementSnapshot])] = [(root, [])]
+        while let (node, within) = stack.popLast() {
+            if same(node, element) {
+                let away = abs(node.frame.midX - was.midX) + abs(node.frame.midY - was.midY)
+                if away < near { near = away; best = (node, within) }
+            }
+            for child in node.children { stack.append((child, within + [node])) }
+        }
+        return best.map { (element: $0.0, within: $0.1) }
+    }
+
+    /// The innermost scrolling box an element stands in and isn't wholly in view in; nil when it is wholly in view, or in none.
+    static func boxCutting(_ element: XCUIElementSnapshot, within: [XCUIElementSnapshot]) -> ScrollingBox? {
+        guard let box = within.last(where: { scrolls.contains($0.elementType) && !$0.frame.insetBy(dx: -1, dy: -1).contains(element.frame) }) else { return nil }
+        return ScrollingBox(frame: box.frame, inner: descendants(box).filter { scrolls.contains($0.elementType) }.map(\.frame))
+    }
+
+    /// The finger's way that brings the element wholly into the box; nil when it is larger than the box.
+    static func pull(_ element: CGRect, into box: ScrollingBox) -> (from: CGPoint, by: CGVector)? {
+        guard element.height <= box.frame.height + 1, element.width <= box.frame.width + 1 else { return nil }
+        // A drag's first ten points only wake the box up.
+        func way(_ low: CGFloat, _ high: CGFloat, _ start: CGFloat, _ end: CGFloat) -> CGFloat { high > end + 1 ? end - high - 12 : low < start - 1 ? start - low + 12 : 0 }
+        let dy = way(element.minY, element.maxY, box.frame.minY, box.frame.maxY)
+        let dx = dy == 0 ? way(element.minX, element.maxX, box.frame.minX, box.frame.maxX) : 0
+        guard dx != 0 || dy != 0 else { return nil }
+        let area = box.frame.insetBy(dx: 12, dy: 12)
+        var from: CGPoint?
+        for y in stride(from: area.minY, through: area.maxY, by: 8) {
+            for x in stride(from: area.minX, through: area.maxX, by: 24) {
+                let at = CGPoint(x: x, y: y)
+                // The finger takes the box itself, not one inside it.
+                guard !box.inner.contains(where: { $0.contains(at) }) else { continue }
+                let room = dy != 0 ? (dy < 0 ? y : -y) : (dx < 0 ? x : -x)
+                if from.map({ room > (dy != 0 ? (dy < 0 ? $0.y : -$0.y) : (dx < 0 ? $0.x : -$0.x)) }) ?? true { from = at }
+            }
+        }
+        return from.map { (from: $0, by: CGVector(dx: dx, dy: dy)) }
+    }
+
+    /// Scrolls the boxes the element stands in until it is wholly in view, as a finger would. Nil when it can't be brought there.
+    static func bringIntoView(_ element: XCUIElementSnapshot, _ app: XCUIApplication) throws -> XCUIElementSnapshot? {
+        var last: CGRect?
+        for _ in 0..<8 {
+            guard let found = find(element, near: last, in: try app.snapshot()) else { return nil }
+            let now = found.element
+            guard let box = boxCutting(now, within: found.within) else { return now }
+            // The box didn't move: it doesn't scroll, or not that far.
+            if let last, abs(last.minX - now.frame.minX) < 1, abs(last.minY - now.frame.minY) < 1 { return nil }
+            guard let way = pull(now.frame, into: box) else { return nil }
+            last = now.frame
+            let screen = app.frame.insetBy(dx: 4, dy: 4)
+            let to = CGPoint(x: min(max(way.from.x + way.by.dx, screen.minX), screen.maxX), y: min(max(way.from.y + way.by.dy, screen.minY), screen.maxY))
+            let corner = app.coordinate(withNormalizedOffset: .zero)
+            corner.withOffset(CGVector(dx: way.from.x, dy: way.from.y))
+                .press(forDuration: 0.05, thenDragTo: corner.withOffset(CGVector(dx: to.x, dy: to.y)), withVelocity: .slow, thenHoldForDuration: 0.3)
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        return nil
+    }
+
+    /// Audits one screen. Returns the texts that were scrolled into view to be measured (`IW AUDIT SCROLLED` in the log).
+    @discardableResult
+    static func run(bundleID: String, screen: String, size: String?, in test: XCTestCase) throws -> [String] {
+        try run(bundleID: bundleID, scene: XCTUnwrap(screensByApp[bundleID]?.first { $0.0 == screen }), size: size, in: test)
+    }
+
+    @discardableResult
+    static func run(bundleID: String, scene: (String, [String]), size: String?, in test: XCTestCase) throws -> [String] {
+        let screen = scene.0
+        var scrolled: [String] = []
         test.continueAfterFailure = true
         // Known entries this run matched; one that matched nothing is printed as AUDIT STALE (its fix may have worked:
         // the entry is to be removed once a run shows it quiet), so the list can't keep an entry nobody needs.
@@ -222,7 +305,7 @@ enum AuditRunner {
                 print("AUDIT STALE \(size ?? "default"): \(k.screen) :: \(k.element) matched nothing in this run")
             }
         }
-        let (name, args) = try XCTUnwrap(screensByApp[bundleID]?.first { $0.0 == screen })
+        let (name, args) = scene
         do {
             print("IW audit start \(bundleID) \(name) \(size ?? "default")")
             fflush(stdout)
@@ -295,7 +378,7 @@ enum AuditRunner {
             // The audit owns the accessibility server while it calls back. Never
             // walk the live app or take screenshots there. Resolve each issue once
             // afterwards, and use one picture for all crops on the settled screen.
-            @MainActor func contrasts(_ checks: XCUIAccessibilityAuditType, evidence: Bool) throws -> Set<String> {
+            @MainActor func contrasts(_ checks: XCUIAccessibilityAuditType, evidence: Bool) throws -> [Failed] {
                 var issues: [XCUIAccessibilityAuditIssue] = [], others: [XCUIAccessibilityAuditIssue] = []
                 // Each other finding is named too: what it is, and which element. It fails as it did.
                 defer {
@@ -328,7 +411,7 @@ enum AuditRunner {
                     throw error
                 }
                 took()
-                var failures = Set<String>()
+                var failures: [Failed] = []
                 let shot = evidence && !issues.isEmpty ? XCUIScreen.main.screenshot() : nil
                 if let shot {
                     let whole = XCTAttachment(screenshot: shot)
@@ -339,7 +422,7 @@ enum AuditRunner {
                 for issue in issues {
                     let snapshot = try issue.element?.snapshot()
                     if let shot { keepPicture(of: issue, element: snapshot, image: shot.image, screen: name, size: size, in: test) }
-                    if let element = unknownFailedContrast(issue, snapshot) { failures.insert(element) }
+                    if let element = unknownFailedContrast(issue, snapshot) { failures.append(Failed(name: element, snapshot: snapshot)) }
                 }
                 return failures
             }
@@ -348,15 +431,45 @@ enum AuditRunner {
                 settle(app, name: name, size: size)
                 elements = descendants(try app.snapshot())
                 let second = try contrasts(.contrast, evidence: false)
-                let failedTwice = failedOnce.intersection(second)
-                if !failedTwice.isEmpty { printScreen("\(name)-\(size == nil ? "default" : "largest")", header: elements.first { ["bot-top", "session-top"].contains($0.identifier) }?.frame) }
-                for element in failedTwice.sorted() {
+                let once = Set(failedOnce.map(\.name)), twice = second.filter { once.contains($0.name) }
+                // Only a text that FAILED where it was cut off is scrolled, so they stay few. A pale one whose place below the edge is plain ground
+                // gives the audit nothing to fail and is not found: green doesn't say that every text further down was measured.
+                // A text its scrolling box cuts off was measured where it would go on, over whatever stands there. It is brought wholly
+                // into view, where a person reads it, and measured there: it must pass. Every other one fails here.
+                let root = try app.snapshot()
+                let cut = twice.filter { f in f.snapshot.flatMap { find($0, in: root) }.map { boxCutting($0.element, within: $0.within) != nil } ?? false }
+                let red = Set(twice.filter { f in !cut.contains { $0.isSame(as: f) } }.map(\.name))
+                let header = elements.first { ["bot-top", "session-top"].contains($0.identifier) }?.frame, wide = size == nil ? "default" : "largest"
+                if !red.isEmpty { printScreen("\(name)-\(wide)", header: header) }
+                for element in red.sorted() {
                     XCTFail("Contrast failed twice on \(name), \(size ?? "default"): \(element)")
                 }
-                for element in second.subtracting(failedOnce).sorted() {
+                for (n, f) in cut.enumerated() {
+                    guard let snapshot = f.snapshot else { continue }
+                    scrolled.append(f.name)
+                    guard let there = try bringIntoView(snapshot, app) else {
+                        print("IW AUDIT SCROLLED \(name) \(size ?? "default"): \(f.name) (frame \(snapshot.frame)) can't be brought wholly into view")
+                        printScreen("\(name)-\(wide)-scrolled\(n)", header: header)
+                        XCTFail("Contrast failed twice on \(name), \(size ?? "default"), and the text can't be brought wholly into view: \(f.name)")
+                        continue
+                    }
+                    settle(app, name: name, size: size)
+                    let now = try app.snapshot()
+                    elements = descendants(now)
+                    // Whatever is wholly in view now and fails is a text a person can't read, the scrolled one or one beside it.
+                    // With the descriptions beside it: the contrast check alone, with nothing to find, didn't come back (iOS 27, twice of two).
+                    let bad = Set(try contrasts([.contrast, .sufficientElementDescription], evidence: false).filter { g in
+                        guard let s = g.snapshot, let found = find(s, in: now) else { return true }
+                        return same(s, there) || boxCutting(found.element, within: found.within) == nil
+                    }.map(\.name)).subtracting(red)
+                    print("IW AUDIT SCROLLED \(name) \(size ?? "default"): \(f.name) from \(snapshot.frame) to \(there.frame): \(bad.isEmpty ? "readable there" : "failed there")")
+                    if !bad.isEmpty { printScreen("\(name)-\(wide)-scrolled\(n)", header: header) }
+                    for element in bad.sorted() { XCTFail("Contrast failed on \(name), \(size ?? "default"), scrolled into view: \(element)") }
+                }
+                for element in Set(second.map(\.name)).subtracting(once).sorted() {
                     print("AUDIT FLAKY \(name) \(size ?? "default"): \(element) (failed the second pass only)")
                 }
-                for element in failedOnce.subtracting(failedTwice).sorted() {
+                for element in once.subtracting(twice.map(\.name)).sorted() {
                     print("AUDIT FLAKY \(name) \(size ?? "default"): \(element) (failed the first pass only)")
                 }
             }
@@ -372,6 +485,16 @@ enum AuditRunner {
             let previousEnd = "gone \(gone) after \(String(format: "%.1f", Date().timeIntervalSince(endStart))) s, state \(app.state.rawValue)"
             print("IW audit end \(bundleID) \(name) \(size ?? "default"): \(previousEnd)")
             fflush(stdout)
+        }
+        return scrolled
+    }
+
+    /// A contrast that failed: the element's first line, and the element.
+    struct Failed {
+        let name: String, snapshot: XCUIElementSnapshot?
+        @MainActor func isSame(as other: Failed) -> Bool {
+            guard let a = snapshot, let b = other.snapshot else { return snapshot == nil && other.snapshot == nil && name == other.name }
+            return same(a, b) && a.frame == b.frame
         }
     }
 }

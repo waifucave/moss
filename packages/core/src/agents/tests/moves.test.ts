@@ -66,7 +66,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
     const models = async () => ({ models: [], default: `${w.computer}/model`, options: [{ id: "work-mode", name: "Mode", current: "agent", values: [{ value: "agent", name: "Agent" }, { value: "plan", name: "Plan" }] }] }) as never;
     const methods = sessionsMethods({
       home: w.mossHome, computer: w.computer, bots, host, clock: w.clock, localDevice: self, questions, phoneMay: () => true, composerModels: models,
-      setAgentModel: (id, m, e) => w.manager.setModel(id, m, e), setAgentLevel: (id, l) => w.manager.setLevel(id, l), setAgentOption: (id, o, v) => w.manager.setOption(id, o, v),
+      setAgentModel: (id, m, e) => w.manager.setModel(id, m, e), setAgentLevel: (id, l) => w.manager.setLevel(id, l), followedLevel: (id) => w.manager.sessionHooks().followedLevel?.(id), setAgentOption: (id, o, v) => w.manager.setOption(id, o, v),
       actThere: actThere((c, act) => place.ask(c, "session.act", act)),
     });
     const told: KeptTold = new KeptTold({ host, up: () => (transport.links().some((l) => l.peer === peer && l.up) ? [named(peer).computer] : []), tell: (c, sessions) => place.ask(c, "session.told", { sessions }) });
@@ -258,6 +258,9 @@ describe("a session moved", () => {
         if (from === "phone") expect(await w.press("session.setConfig", { id, option: "work-mode", value: "anything" }, from)).toBe("this mode isn't offered");
         await waitFor(() => w.host.get(id)?.model === "fake-model-b" && w.host.get(id)?.level === "read-only", "Studio shows the model and the level");
         expect(w.there.host.get(id)).toMatchObject({ model: "fake-model-b", level: "read-only" });
+        // Back to following its environment: no level of its own there, and none shown here.
+        expect(await w.press("session.setLevel", { id, level: null, confirmed: true }, from)).toMatchObject({ ok: true });
+        await waitFor(() => w.there.host.get(id)?.level === undefined && w.host.get(id)?.level === undefined, "neither shows a level of its own");
         oneKeeper(w, id, "Laptop");
       });
 

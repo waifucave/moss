@@ -1705,15 +1705,18 @@ export function useShellReport(): (report: { state: ShellState; apps: readonly S
 }
 
 /** The window's shell only (the part in `app.root`): sessions in windows of their own. `ask` sends one ask to the app
- *  (`SessionWindowAsk`); `elsewhere` is the sessions in windows of their own now, as the app last said (`session-windows`). */
-export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; elsewhere: readonly string[] } {
+ *  (`SessionWindowAsk`); `elsewhere` is the sessions in windows of their own now, as the app last said (`session-windows`);
+ *  `notices`: the engine has notices for the person, whose bell the app draws in the window's first row (`notices`). */
+export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; elsewhere: readonly string[]; notices: boolean } {
   const part = usePart();
   const [elsewhere, setElsewhere] = useState<readonly string[]>([]);
+  const [notices, setNotices] = useState(false);
   useLayerMessage((m) => {
+    if (m.type === "notices") setNotices(m.any);
     if (m.type === "session-windows") setElsewhere((was) => (was.length === m.sessions.length && was.every((s, i) => s === m.sessions[i]) ? was : [...m.sessions]));
   });
   const ask = useCallback((a: SessionWindowAsk) => rt().bridge.sessionWindow?.(part.mount, a), [part.mount]);
-  return { ask, elsewhere };
+  return { ask, elsewhere, notices };
 }
 
 /** The user's own words, sent from inside the key press or click that sends them (lane B's `useUserSend`; the
@@ -1745,6 +1748,9 @@ export interface ComposerHost {
   /** Sets one of the session agent's other selectable options (`models()`'s `options`) to one of its values: the person's
    *  own press only, the engine's `session.setConfig`; the agent may refuse it. */
   setOption(option: string, value: string): Promise<unknown>;
+  /** The session's own approval level, or `null` to follow its environment's again: the person's own press only, and a step to Fully
+   *  automatic is confirmed in the app's own dialog. MOSS's own composer only (another plugin's entry is refused). */
+  setLevel(level: string | null): Promise<unknown>;
   interrupt(): Promise<void>;
   stop(): Promise<void>;
   /** The slash menu's commands: those of plugins that are on, OK'd and running, the bot's own plugin's first. The
@@ -1783,11 +1789,12 @@ export function useComposerHost(): ComposerHost | undefined {
   const inSpot = part.entry.spot === "composer";
   return useMemo(() => {
     if (!inSpot) return undefined;
-    const ask = (op: "models" | "setModel" | "setOption" | "interrupt" | "stop" | "commands" | "runCommand", args?: unknown) => rt().bridge.composer(part.mount, op, args);
+    const ask = (op: "models" | "setModel" | "setOption" | "setLevel" | "interrupt" | "stop" | "commands" | "runCommand", args?: unknown) => rt().bridge.composer(part.mount, op, args);
     return {
       models: () => ask("models") as ReturnType<ComposerHost["models"]>,
       setModel: (model, effort) => ask("setModel", { model, ...(effort !== undefined ? { effort } : {}) }),
       setOption: (option, value) => ask("setOption", { option, value }),
+      setLevel: (level) => ask("setLevel", { level }),
       interrupt: () => ask("interrupt").then(() => undefined),
       stop: () => ask("stop").then(() => undefined),
       commands: () => ask("commands") as ReturnType<ComposerHost["commands"]>,
