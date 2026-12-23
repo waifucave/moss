@@ -76,19 +76,28 @@ struct HoldToMove: UIGestureRecognizerRepresentable {
     }
 }
 
-/// The system's own menu, opened by us: a hold opens it only once the finger is lifted without having moved.
+/// The system's own menu, opened by us: a hold opens it only once the finger is lifted without having moved. It stands behind its
+/// row only while its menu is up, so at rest there is no second, unnamed button behind a bot.
 struct MenuDoor: UIViewRepresentable {
     struct Item { let id: String; let title: String; let icon: MossIcon; let act: @MainActor () -> Void }
-    let open: Bool
     let items: [Item]
     let closed: @MainActor () -> Void
 
     final class Door: UIButton {
         var closed: (@MainActor () -> Void)?
+        private var opened = false
+        /// The menu grows out of the row, so it opens once the door has its place there.
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard !opened, window != nil, !bounds.isEmpty else { return }
+            opened = true
+            DispatchQueue.main.async { [weak self] in self?.performPrimaryAction() }
+        }
         override func contextMenuInteraction(_ interaction: UIContextMenuInteraction, willEndFor configuration: UIContextMenuConfiguration,
                                              animator: (any UIContextMenuInteractionAnimating)?) {
             super.contextMenuInteraction(interaction, willEndFor: configuration, animator: animator)
-            closed?()
+            // Taken away only when the menu has gone back into it.
+            if let animator { animator.addCompletion { [closed] in closed?() } } else { closed?() }
         }
     }
 
@@ -96,7 +105,6 @@ struct MenuDoor: UIViewRepresentable {
         let door = Door(type: .custom)
         door.showsMenuAsPrimaryAction = true
         door.isAccessibilityElement = false
-        door.accessibilityElementsHidden = true
         return door
     }
 
@@ -107,11 +115,5 @@ struct MenuDoor: UIViewRepresentable {
             action.accessibilityIdentifier = item.id
             return action
         })
-        guard open, !context.coordinator.opened else { context.coordinator.opened = open; return }
-        context.coordinator.opened = true
-        DispatchQueue.main.async { door.performPrimaryAction() }
     }
-
-    final class Coordinator { var opened = false }
-    func makeCoordinator() -> Coordinator { Coordinator() }
 }
