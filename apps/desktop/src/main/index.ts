@@ -93,7 +93,8 @@ import { RemoteViews } from "./browser/remote-view";
 import { streamCommandOf } from "./browser/stream-command";
 import { electronRemoteViewport } from "./browser/remote-viewport";
 import { TabFrameSender, tabStreamData } from "./browser/frame-sender";
-import { NDJSON_MAX_LINE_BYTES, SURFACE_MOUNTS, type HostState, type MountList } from "@waifucave/moss-protocol";
+import { NDJSON_MAX_LINE_BYTES, SURFACE_MOUNTS, type HostState, type MountList, type SessionView } from "@waifucave/moss-protocol";
+import { WaitingSessions } from "./waiting";
 // lane HS: end
 import { DEFAULT_PREFS, readPrefs, withLegacyHidden, writePrefs, type AppPrefs } from "./prefs";
 import { FourFingerTap, loadTouches, type TouchAddon } from "./touch-tap";
@@ -1359,6 +1360,11 @@ sealed.onMinted = (cardId, element, windowId) => {
 const botNames = new Map<string, string>();
 /** Coding sessions may have no title yet when their first command needs approval. */
 const sessionNames = new Map<string, string>();
+/** The sessions that wait for the person: the first rows of the bell's list in MOSS Code's windows, which read it again as they change. */
+const waiting = new WaitingSessions();
+function tellBell(): void {
+  if (program === "code") for (const w of appWindows()) runtime.rootMessage(w.id, { type: "core-notices" });
+}
 function rememberSession(row: { id?: string; title?: string; backend?: string }): void {
   const name = row.title?.trim() || row.backend;
   if (row.id && name) sessionNames.set(row.id, name.slice(0, 100));
@@ -1957,9 +1963,11 @@ function makePair(): Pair {
       void refreshBotNames(client);
       void refreshMenuShard(client);
       sessionNames.clear();
-      void client.request<{ sessions: { id: string; title?: string; backend?: string }[] }>("session.list", { kinds: ["coding", "agent"] })
+      void client.request<{ sessions: SessionView[] }>("session.list", { kinds: ["coding", "agent"] })
         .then(({ sessions }) => {
-          if (pair.client === client) for (const row of sessions) if (!sessionNames.has(row.id)) rememberSession(row);
+          if (pair.client !== client) return;
+          for (const row of sessions) if (!sessionNames.has(row.id)) rememberSession(row);
+          if (waiting.list(sessions)) tellBell();
         }).catch(() => undefined);
       // The session windows kept from the last run open again (once; a list that can't be read yet is tried on the next connection).
       void restoreSessionWindows(client);
@@ -2169,9 +2177,13 @@ function makePair(): Pair {
       }
     }
     if (type === "session_changed") {
-      const row = (params as { session?: { id: string; title?: string; backend?: string } }).session;
-      if (row) rememberSession(row);
+      const row = (params as { session?: SessionView }).session;
+      if (row) {
+        rememberSession(row);
+        if (waiting.hear(row)) tellBell();
+      }
     }
+    if (type === "session_removed" && waiting.gone(String((params as { id?: unknown }).id))) tellBell();
     if (type === "card_requested") {
       const parsed = CardRequestedEvent.safeParse(params);
       if (parsed.success) cardArrivedNow(parsed.data.card);
@@ -2599,6 +2611,8 @@ const pageDeps = {
   },
   page: () => corePage,
   noticesMayFloat: () => !sealed.anyPending(),
+  waiting: () => waiting.rows(),
+  openSession: (id: string) => void mainWindowAt(id),
   noticesRead: (any: boolean) => {
     if (any === noticesAny) return;
     noticesAny = any;

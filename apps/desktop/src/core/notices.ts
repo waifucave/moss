@@ -1,11 +1,13 @@
-// The engine's notices in MOSS Code's window (the engine has things to tell the person that are neither a card nor a
-// message): one small bell, docked outside the stage while an approval waits, only while there are notices, with a small dot while some are
-// unseen (how many is in its tooltip, in what is read aloud and in the list). It opens a short list: each notice's sentence, where it is about and when, a dismiss for one and for all. Opening
+// The bell in MOSS Code's window. At the top of its list the sessions that wait for the person, a press away, each there until it is answered;
+// under them the engine's notices (the engine has things to tell the person that are neither a card nor a message): one small bell, docked outside the stage while an approval waits, only while there is something in it, with a small dot while a
+// session waits or a notice is unseen (how many is in its tooltip, in what is read aloud and in the list). It opens a short list: each notice's sentence, where it is about and when, a dismiss for one and for all. Opening
 // it marks them seen. Core code, plain DOM and no inline styles (the root's CSP); no colour of its own; every word is set as
 // text, never as markup. The dot wears the person's own colour for this window (root.ts sets it). Draws in the main window only, never a surface's: the island is for when no window is in front.
 import { iconElement } from "@waifucave/moss-plugin-sdk/ui/icon-element";
 import type { Call, Translate } from "./pages";
 
+/** A session that waits for the person (main's waiting.ts): `open` is where a press goes. */
+export interface WaitingRow { id: string; open: string; title: string; since: number; side?: boolean; routine?: boolean }
 export interface NoticeRow { id: string; text: string; where?: { computer?: string; folder?: string; file?: string; bot?: string }; at: number; count: number; more?: number; seen: boolean }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
@@ -54,6 +56,23 @@ export function noticeRows(raw: unknown): NoticeRow[] {
   return rows.sort((a, b) => b.at - a.at);
 }
 
+/** The sessions that wait, from the same answer, in main's order. */
+export function waitingRows(raw: unknown): WaitingRow[] {
+  const list = (raw as { waiting?: unknown } | undefined)?.waiting;
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((w) => {
+    const r = (w ?? {}) as Partial<WaitingRow>;
+    return typeof r.id === "string" && typeof r.open === "string" && typeof r.since === "number" ? [{ id: r.id, open: r.open, title: typeof r.title === "string" ? r.title : "", since: r.since, side: r.side === true, routine: r.routine === true }] : [];
+  });
+}
+
+/** The hour it began to wait, with the day when that was another one. */
+export function sinceTime(at: number, now: number = Date.now()): string {
+  const then = new Date(at);
+  const hour = { hour: "numeric", minute: "2-digit" } as const;
+  return then.toDateString() === new Date(now).toDateString() ? then.toLocaleTimeString([], hour) : then.toLocaleString([], { month: "short", day: "numeric", ...hour });
+}
+
 /** Mounts the pill in `host` (the window's root); `refresh` reads the notices again (at start, and when the engine says they changed)
  *  and tells whether the read worked (a thrown or unusable answer is a miss). `retry` is for the engine's "ready" signal: it reads
  *  again only while no read has worked yet, so a first read that came too early is made up and a later one costs nothing. */
@@ -61,6 +80,7 @@ export function mountNotices(host: HTMLElement, t: Translate, call: Call): { ref
   let worked = false;
   let open = false;
   let rows: NoticeRow[] = [];
+  let waiting: WaitingRow[] = [];
   // Keep the actual pointer target attached while the seen event refreshes the list.
   // Removing it between pointerdown and pointerup loses the person's close click.
   const pill = el("button", { type: "button", class: "moss-notices__pill", "data-notices-row": "" });
@@ -69,9 +89,20 @@ export function mountNotices(host: HTMLElement, t: Translate, call: Call): { ref
   const draw = (restore = host.contains(document.activeElement)): void => {
     host.querySelector("[data-notices-list]")?.remove();
     const unseen = rows.filter((r) => !r.seen).length;
-    host.hidden = rows.length === 0;
-    if (rows.length === 0) { open = false; pill.remove(); return; }
+    host.hidden = rows.length + waiting.length === 0;
+    if (host.hidden) { open = false; pill.remove(); return; }
     if (open) {
+      const panel = el("section", { class: "moss-notices__panel", "aria-label": waiting.length > 0 ? t("notices.waiting") : t("notices.title"), "data-notices-list": "" });
+      if (waiting.length > 0) {
+        const asking = el("ul", { class: "moss-notices__list moss-notices__waiting", "aria-label": t("notices.waiting") });
+        for (const w of waiting) {
+          const meta = [w.side ? t("notices.side") : "", w.routine ? t("notices.since", { time: sinceTime(w.since) }) : noticeTime(w.since, t("notices.now"))].filter((x) => x !== "").join(" · ");
+          const go = el("button", { type: "button", class: "moss-notices__go", "data-waiting-open": w.open }, el("span", { class: "moss-notices__text" }, w.title === "" ? t("notices.untitled") : w.title), el("span", { class: "moss-notices__meta" }, meta));
+          go.addEventListener("click", () => { close(); void call("notices.open", { id: w.open }).catch(() => undefined); });
+          asking.append(el("li", { "data-waiting-id": w.id }, go));
+        }
+        panel.append(el("header", { class: "moss-notices__head" }, el("h2", {}, t("notices.waiting"))), asking);
+      }
       const list = el("ul", { class: "moss-notices__list" });
       for (const r of rows) {
         const meta = [noticeWhere(r.where), r.count > 1 ? t("notices.repeats", { count: r.count }) : "", r.more !== undefined ? t("notices.more", { count: r.more }) : "", noticeTime(r.at, t("notices.now"))].filter((x) => x !== "").join(" · ");
@@ -81,14 +112,16 @@ export function mountNotices(host: HTMLElement, t: Translate, call: Call): { ref
       }
       const all = el("button", { type: "button", "data-notices-dismiss-all": "" }, t("notices.dismiss-all"));
       all.addEventListener("click", () => void call("notices.dismiss", {}).then(refresh, refresh));
-      host.prepend(el("section", { class: "moss-notices__panel", "aria-label": t("notices.title"), "data-notices-list": "" }, el("header", { class: "moss-notices__head" }, el("h2", {}, t("notices.title"), " ", el("span", { class: "moss-notices__many", "data-notices-many": "" }, String(rows.length))), all), list));
+      if (rows.length > 0) panel.append(el("header", { class: "moss-notices__head" }, el("h2", {}, t("notices.title"), " ", el("span", { class: "moss-notices__many", "data-notices-many": "" }, String(rows.length))), all), list);
+      host.prepend(panel);
     }
     const label = t("notices.row");
-    const said = unseen ? label + " (" + unseen + ")" : label;
+    const said = [waiting.length > 0 ? t("notices.waiting-row", { count: waiting.length }) : "", rows.length === 0 ? "" : unseen ? label + " (" + unseen + ")" : label].filter((x) => x !== "").join(", ");
     pill.title = said;
     pill.setAttribute("aria-label", said);
     pill.setAttribute("aria-expanded", String(open));
-    pill.toggleAttribute("data-new", unseen > 0);
+    pill.toggleAttribute("data-new", unseen > 0 || waiting.length > 0);
+    pill.toggleAttribute("data-waits", waiting.length > 0);
     if (!pill.parentElement) host.append(pill);
     if (restore && document.activeElement !== pill) pill.focus({ preventScroll: true });
   };
@@ -114,6 +147,7 @@ export function mountNotices(host: HTMLElement, t: Translate, call: Call): { ref
     const ok = Array.isArray((answer as { notices?: unknown } | undefined)?.notices);
     if (ok) worked = true;
     rows = noticeRows(answer);
+    waiting = waitingRows(answer);
     draw();
     return ok;
   }
