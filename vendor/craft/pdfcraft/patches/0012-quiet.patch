@@ -112,6 +112,39 @@ index 8ad3b5a..3e72ff3 100644
      craft::ui::shell::embed::install(&cc.egui_ctx, spec, &pdfcraft_ui_egui::fonts::ui_fonts(lang))
          .map(drop)
          .map_err(|error| format!("the runtime could not be installed: {error}"))
+diff --git a/crates/engine/src/ocr.rs b/crates/engine/src/ocr.rs
+index b2a4717..70f0c0f 100644
+--- a/crates/engine/src/ocr.rs
++++ b/crates/engine/src/ocr.rs
+@@ -270,6 +270,28 @@ pub fn install(ocr: Ocr) -> Arc<dyn Recognizer> {
+     ocrs
+ }
+ 
++/// MOSS: the page the web build stands in reads the pages itself (the computer's own text recognition). From then on
++/// reading counts as available and nobody asks for model files. The pages go to that reader (the interface's
++/// `ocr_web`), never to this stand-in.
++pub fn install_outside() {
++    struct Outside;
++    impl Recognizer for Outside {
++        fn id(&self) -> &'static str {
++            "system"
++        }
++        fn available(&self) -> bool {
++            true
++        }
++        fn languages(&self) -> Vec<(String, String)> {
++            Vec::new()
++        }
++        fn recognize(&self, _: &OcrImage, _: &pdfcraft_ocr::RecognizeOptions) -> Result<Vec<Line>, OcrError> {
++            Err(OcrError::Recognize("the computer's text recognition doesn't answer".into()))
++        }
++    }
++    ENGINES.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(|| EngineCache { ocrs: None }).ocrs = Some(Arc::new(Outside));
++}
++
+ /// Whether an ocrs recogniser has been loaded (from the model files, or by [`install`]).
+ fn ocrs_loaded() -> bool {
+     ENGINES.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|c| c.ocrs.is_some())
 diff --git a/crates/engine/src/scan_clean.rs b/crates/engine/src/scan_clean.rs
 index cef7538..1189df4 100644
 --- a/crates/engine/src/scan_clean.rs
@@ -917,7 +950,7 @@ new file mode 100644
 index 0000000..51d2fa2
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,1237 @@
+@@ -0,0 +1,1261 @@
 +//! MOSS: PDF in the Quiet style (vendor/craft/README.md). The pages fill the panel; one bar of tools, a bubble at what
 +//! is selected, and the pages, the comments and the other side panels, the tools and the options as a card that shows
 +//! when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -1052,10 +1085,34 @@ index 0000000..51d2fa2
 +
 +// ---- before a frame ----
 +
-+/// What the panel doesn't offer yet: its work waits in a queue that a web page doesn't run, or for reading models that are
-+/// not in the build.
++thread_local! {
++    /// What the computer's own text recognition reads, by code and name, once the host page has said so. None: it has none.
++    pub(crate) static READER: RefCell<Option<Vec<(String, String)>>> = const { RefCell::new(None) };
++    /// When the page that is being read went to it, on the window's clock.
++    pub(crate) static READING_SINCE: std::cell::Cell<Option<f64>> = const { std::cell::Cell::new(None) };
++}
++
++/// Whether the computer has a text recognition of its own.
++pub(crate) fn reads() -> bool {
++    READER.with_borrow(Option::is_some)
++}
++
++/// Whether the page that is being read has taken longer than a page does.
++pub(crate) fn reads_slowly(now: f64) -> bool {
++    let since = READING_SINCE.get().unwrap_or(now);
++    READING_SINCE.set(Some(since));
++    reads() && now - since > 3.0
++}
++
++/// What MOSS's panel does not offer. Text recognition is the computer's own (macOS): where it has none, the button isn't there.
++/// Other files than the open document are never read, and the review of recognized words is not there yet.
 +pub(crate) fn left_out(id: &str) -> bool {
-+    parts::hosted() && matches!(id, "ocr.recognize" | "ocr.recognize_batch" | "ocr.correct")
++    parts::hosted()
++        && match id {
++            "ocr.recognize" => !reads(),
++            "ocr.recognize_batch" | "ocr.correct" => true,
++            _ => false,
++        }
 +}
 +
 +/// Whether shortcuts are written with the Mac's signs.
@@ -2160,7 +2217,7 @@ new file mode 100644
 index 0000000..cdb2512
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet_tests.rs
-@@ -0,0 +1,292 @@
+@@ -0,0 +1,314 @@
 +//! MOSS: PDF in the Quiet style ([`crate::quiet`]).
 +#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 +
@@ -2453,6 +2510,28 @@ index 0000000..cdb2512
 +    let doc = p.app().session.get(id).unwrap();
 +    assert_eq!((doc.undo_depth(), doc.info.pages.len()), (1, 3), "one step back brings the scans back");
 +}
++
++#[test]
++fn with_the_computers_own_reader_text_recognition_is_offered() {
++    crate::quiet::READER.set(Some(vec![("de-DE".into(), "German".into()), ("ja-JP".into(), "Japanese".into())]));
++    let mut p = Panel::new(1286.0);
++    let ctx = p.h.ctx.clone();
++    p.app().select_tool(&ctx, "scan");
++    p.frames(6);
++    assert!(p.h.query_all_by_label_contains("In this file").next().is_some(), "the scans' card does not offer it");
++    for name in ["In multiple files", "Correct recognized text"] {
++        assert!(p.h.query_all_by_label_contains(name).next().is_none(), "{name} is offered");
++    }
++    p.run("ocr.recognize");
++    assert!(p.h.query_all_by_label_contains("Document language").next().is_some(), "the dialog does not ask for the language");
++    for name in ["Engine", "Combine engines", "Output folder", "Skip files that already have text"] {
++        assert!(p.h.query_all_by_label_contains(name).next().is_none(), "the dialog asks for {name}");
++    }
++    // The editor's own first language is none of this reader's: it finds the page's languages itself until one is chosen.
++    assert_eq!(p.app().ocr_draft.settings().language, "auto");
++    p.app().ocr_draft.language = "ja-JP".into();
++    assert_eq!(p.app().ocr_draft.settings().language, "ja-JP");
++}
 diff --git a/crates/ui-egui/src/tools/camera_ui.rs b/crates/ui-egui/src/tools/camera_ui.rs
 index 5060a9b..e002fd6 100644
 --- a/crates/ui-egui/src/tools/camera_ui.rs
@@ -2679,20 +2758,316 @@ index 112fae8..0dcb81a 100644
          self.notify_fmt("This document hides the toolbars and panels. Press {key} to show them.", &[("key", &key)]);
      }
 diff --git a/crates/ui-egui/src/workflows/ocr_ui.rs b/crates/ui-egui/src/workflows/ocr_ui.rs
-index 3b43427..baa8f9c 100644
+index 3b43427..bdd5559 100644
 --- a/crates/ui-egui/src/workflows/ocr_ui.rs
 +++ b/crates/ui-egui/src/workflows/ocr_ui.rs
-@@ -569,6 +569,10 @@ impl PdfCraftApp {
+@@ -87,12 +87,28 @@ impl Default for OcrDraft {
+     }
+ }
+ 
++/// Whether `code` is a language the dialog offers. MOSS: with the computer's own reader those are its languages.
++fn offered(code: &str) -> bool {
++    crate::quiet::READER.with_borrow(|own| match own {
++        Some(own) => own.iter().any(|l| l.0 == code),
++        None => LANGUAGES.iter().any(|l| l.0 == code),
++    })
++}
++
++/// MOSS: the computer's own reader finds the languages of a page itself unless one is chosen.
++const AUTOMATIC: &str = "auto";
++
+ impl OcrDraft {
++    /// The language to read in: the chosen one, or MOSS's automatic when it is none of the reader's.
++    fn language_read(&self) -> String {
++        if crate::quiet::reads() && !offered(&self.language) { AUTOMATIC.into() } else { self.language.clone() }
++    }
++
+     /// The recognition settings these choices make.
+     pub fn settings(&self) -> OcrSettings {
+         OcrSettings {
+             dpi: self.dpi as f32,
+-            language: self.language.clone(),
++            language: self.language_read(),
+             engine: self.engine,
+             strategy: self.strategy,
+             auto_rotate: self.auto_rotate,
+@@ -110,7 +126,7 @@ impl OcrDraft {
+     /// Restore from the preferences JSON (`ocr` object); unknown or malformed values keep the
+     /// defaults, like every other restored setting.
+     pub fn apply_pref(&mut self, v: &serde_json::Value) {
+-        if let Some(l) = v["language"].as_str().filter(|l| LANGUAGES.iter().any(|x| x.0 == *l)) {
++        if let Some(l) = v["language"].as_str().filter(|l| offered(l) || *l == AUTOMATIC) {
+             self.language = l.to_string();
+         }
+         if let Some(e) = v["engine"].as_str() {
+@@ -279,7 +295,7 @@ fn engine_unavailable_text(engine: EngineChoice) -> Option<String> {
+ fn fields_from(d: &OcrDraft, count: usize) -> DialogFields {
+     let mut f = DialogFields::new();
+     f.set("pages", PageRangeOptions::field_value(&page_range_of(d, count)));
+-    f.set("language", d.language.clone());
++    f.set("language", d.language_read());
+     f.set("engine", d.engine.name().to_string());
+     f.set("strategy", strategy_id(d.strategy).to_string());
+     f.set("output_mode", d.output_mode.name().to_string());
+@@ -312,7 +328,7 @@ fn draft_from(d: &mut OcrDraft, fields: &DialogFields, count: usize) {
+             _ => {}
+         }
+     }
+-    if let Some(l) = fields.text("language").filter(|l| LANGUAGES.iter().any(|x| x.0 == *l)) {
++    if let Some(l) = fields.text("language").filter(|l| offered(l) || *l == AUTOMATIC) {
+         d.language = l.to_string();
+     }
+     if let Some(e) = fields.text("engine") {
+@@ -353,7 +369,12 @@ fn recognize_dialog(fields: &mut DialogFields, count: usize, current: usize) ->
+     let engine = EngineChoice::parse(fields.text("engine").unwrap_or_default());
+     let reason = engine_unavailable_text(engine);
+ 
+-    let languages = LANGUAGES.iter().map(|(code, name)| ((*code).to_string(), tl!(*name).into())).collect();
++    let languages: Vec<(String, Label)> = crate::quiet::READER.with_borrow(|own| match own {
++        Some(own) => std::iter::once((AUTOMATIC.to_string(), tl!("Automatic").into()))
++            .chain(own.iter().map(|(code, name)| (code.clone(), Label::from(name.clone()))))
++            .collect(),
++        None => LANGUAGES.iter().map(|(code, name)| ((*code).to_string(), tl!(*name).into())).collect(),
++    });
+     let engine_names = |choice: EngineChoice| match choice {
+         EngineChoice::Auto => tl!("Automatic"),
+         EngineChoice::Ocrs => tl!("Built-in"),
+@@ -395,7 +416,7 @@ fn recognize_dialog(fields: &mut DialogFields, count: usize, current: usize) ->
+         }
+     };
+ 
+-    let params = vec![
++    let mut params = vec![
+         PageRangeOptions::param("pages", tl!("Pages"), count, current, PageRangeChoices::CurrentFromTo),
+         Param::section(tl!("Settings")),
+         Param::new("language", tl!("Document language"), ParamKind::choice(languages, None)),
+@@ -452,6 +473,11 @@ fn recognize_dialog(fields: &mut DialogFields, count: usize, current: usize) ->
+         }),
+     ];
+ 
++    // MOSS: one reader, one open document: nothing to choose between engines, and no other files to skip or write.
++    if crate::quiet::reads() {
++        params.retain(|p| !["engine", "strategy", "skip_text_files", "output_folder"].contains(&p.key.as_str()));
++    }
++
+     // The web build has no model files: it downloads the models the first time they're needed.
+     #[cfg(target_arch = "wasm32")]
+     let download_notice =
+@@ -569,6 +595,10 @@ impl PdfCraftApp {
      /// is one undoable step, "Recognize text", and is not run again for that page after Undo.
      /// Without an engine the page waits for one (see [`Self::await_ocr_models`]).
      pub(crate) fn auto_ocr_scanned_page(&mut self, ctx: &egui::Context) {
-+        // MOSS: nothing here reads a scan yet, so nothing starts by itself either.
++        // MOSS: a computer without a text recognition of its own reads no scan, so nothing starts by itself either.
 +        if crate::quiet::left_out("ocr.recognize") {
 +            return;
 +        }
          let Some(scan) = self.scan_to_read() else { return };
          // the engine this run will use, not always the built-in one
          let mut settings = self.ocr_draft.settings();
+@@ -904,6 +934,7 @@ impl PdfCraftApp {
+     /// The web build: advance the pages being read in Web Workers.
+     #[cfg(target_arch = "wasm32")]
+     fn pump_web_ocr(&mut self, ctx: &egui::Context) {
++        crate::ocr_web::ask_outside(self.wake.clone());
+         self.start_waiting_web_batch();
+         if self.views.iter().any(|v| !v.auto_ocr_awaiting_models.is_empty())
+             && pdfcraft_engine::ocr::engine_unavailable_reason(EngineChoice::Ocrs).is_none()
+@@ -993,10 +1024,15 @@ impl PdfCraftApp {
+         let finished = self.ocr_runs.try_recv().map(|f| f.result);
+         let Some(result) = finished else {
+             if !automatic && let Some((done, total)) = count.take_change() {
+-                let label = crate::i18n::fmt(
++                let mut label = crate::i18n::fmt(
+                     tl!("Recognizing text… page {d} of {t}"),
+                     &[("d", &(done + 1).min(total.max(1)).to_string()), ("t", &total.max(1).to_string())],
+                 );
++                // MOSS: macOS prepares its reader at the first use, for about half a minute.
++                if done == 0 && crate::quiet::reads_slowly(ctx.input(|i| i.time)) {
++                    label.push_str("\n");
++                    label.push_str(tl!("The first time takes about half a minute."));
++                }
+                 notices::set_progress(self, ProgressKey::Ocr, ProgressNotice { label, fraction: ocr_fraction(done, total), cancellable: true });
+             }
+             return;
+@@ -1004,6 +1040,7 @@ impl PdfCraftApp {
+         if !automatic {
+             notices::end_progress(self, ProgressKey::Ocr);
+         }
++        crate::quiet::READING_SINCE.set(None);
+         self.ocr_run = None;
+         self.land_ocr(ctx, doc, guard, auto, editable, result);
+     }
+diff --git a/crates/ui-egui/src/workflows/ocr_web.rs b/crates/ui-egui/src/workflows/ocr_web.rs
+index dc3f930..fc0cd45 100644
+--- a/crates/ui-egui/src/workflows/ocr_web.rs
++++ b/crates/ui-egui/src/workflows/ocr_web.rs
+@@ -110,6 +110,47 @@ async fn fetch(name: &str) -> Result<js_sys::Uint8Array, String> {
+     Ok(bytes)
+ }
+ 
++// ---- MOSS: the computer's own reader ------------------------------------------------------------
++
++/// What the host page offers as `mossReader` (plugins/creative/client/reader.ts), if it does.
++fn outside() -> Option<JsValue> {
++    let reader = field(&js_sys::global(), "mossReader");
++    reader.is_object().then_some(reader)
++}
++
++fn call(on: &JsValue, name: &str) -> Option<JsValue> {
++    field(on, name).dyn_into::<js_sys::Function>().ok()?.call0(on).ok()
++}
++
++/// Asks the host page once what its reader reads. Until it answers, and where the computer has no text recognition,
++/// Recognize Text is not offered ([`crate::quiet::left_out`]).
++pub fn ask_outside(wake: craft::host::Wake) {
++    thread_local! {
++        static ASKED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
++    }
++    if ASKED.get() {
++        return;
++    }
++    let Some(promise) = outside().and_then(|r| call(&r, "about")).and_then(|p| p.dyn_into::<js_sys::Promise>().ok()) else { return };
++    ASKED.set(true);
++    wasm_bindgen_futures::spawn_local(async move {
++        let Ok(said) = wasm_bindgen_futures::JsFuture::from(promise).await else { return };
++        let Ok(listed) = field(&said, "languages").dyn_into::<js_sys::Array>() else { return };
++        let languages: Vec<(String, String)> = listed
++            .iter()
++            .filter_map(|l| {
++                let l = l.dyn_into::<js_sys::Array>().ok()?;
++                Some((l.get(0).as_string()?, l.get(1).as_string()?))
++            })
++            .collect();
++        if !languages.is_empty() {
++            pdfcraft_engine::ocr::install_outside();
++            crate::quiet::READER.set(Some(languages));
++            wake.wake();
++        }
++    });
++}
++
+ // ---- The workers ------------------------------------------------------------------------------
+ 
+ enum Slot {
+@@ -133,7 +174,7 @@ enum Event {
+ struct Member {
+     worker: web_sys::Worker,
+     slot: Slot,
+-    _on_message: Closure<dyn FnMut(web_sys::MessageEvent)>,
++    _on_message: Closure<dyn FnMut(JsValue)>,
+     _on_error: Closure<dyn FnMut(JsValue)>,
+ }
+ 
+@@ -178,7 +219,11 @@ impl Event {
+             Some("ready") => Event::Ready,
+             Some("loaded") => Event::Loaded,
+             Some("lines") => match id {
+-                Some(id) => Event::Lines(id, pdfcraft_engine::ocr::lines_from_json(&text("lines"), "ocrs").map_err(|e| e.to_string())),
++                Some(id) => Event::Lines(
++                    id,
++                    pdfcraft_engine::ocr::lines_from_json(&text("lines"), if crate::quiet::reads() { "system" } else { "ocrs" })
++                        .map_err(|e| e.to_string()),
++                ),
+                 None => Event::Failed(None, "a result without its page".into()),
+             },
+             Some("failed") => Event::Failed(id, text("error")),
+@@ -193,6 +238,11 @@ impl Pool {
+     fn start(ctx: &egui::Context) -> Pool {
+         let t = now();
+         let mut pool = Pool { members: Vec::new(), events: Rc::new(RefCell::new(Vec::new())), started: t, last_used: t, runs: Router::default() };
++        // MOSS: the host page's reader takes pages and answers as a worker does; it needs no models.
++        if let Some(port) = outside().filter(|_| crate::quiet::reads()).and_then(|r| call(&r, "open")) {
++            pool.join(0, port.unchecked_into(), Slot::Idle, ctx);
++            return pool;
++        }
+         let url = web_sys::window()
+             .and_then(|w| w.document())
+             .and_then(|d| d.query_selector(WORKER_META).ok().flatten())
+@@ -202,23 +252,37 @@ impl Pool {
+         options.set_type(web_sys::WorkerType::Module);
+         for i in 0..worker_count() {
+             let Ok(worker) = web_sys::Worker::new_with_options(&url, &options) else { break };
+-            let (events, ctx2) = (pool.events.clone(), ctx.clone());
+-            let on_message = Closure::<dyn FnMut(web_sys::MessageEvent)>::new(move |e: web_sys::MessageEvent| {
+-                events.borrow_mut().push((i, Event::parse(&e.data())));
+-                ctx2.request_repaint();
+-            });
+-            let (events, ctx2) = (pool.events.clone(), ctx.clone());
+-            let on_error = Closure::<dyn FnMut(JsValue)>::new(move |_| {
+-                events.borrow_mut().push((i, Event::Died));
+-                ctx2.request_repaint();
+-            });
+-            worker.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
+-            worker.set_onerror(Some(on_error.as_ref().unchecked_ref()));
+-            pool.members.push(Member { worker, slot: Slot::Starting, _on_message: on_message, _on_error: on_error });
++            pool.join(i, worker, Slot::Starting, ctx);
+         }
+         pool
+     }
+ 
++    fn join(&mut self, i: usize, worker: web_sys::Worker, slot: Slot, ctx: &egui::Context) {
++        let (events, ctx2) = (self.events.clone(), ctx.clone());
++        // (The host page's reader answers with a plain object, so only its `data` is read.)
++        let on_message = Closure::<dyn FnMut(JsValue)>::new(move |e: JsValue| {
++            events.borrow_mut().push((i, Event::parse(&field(&e, "data"))));
++            ctx2.request_repaint();
++        });
++        let (events, ctx2) = (self.events.clone(), ctx.clone());
++        let on_error = Closure::<dyn FnMut(JsValue)>::new(move |_| {
++            events.borrow_mut().push((i, Event::Died));
++            ctx2.request_repaint();
++        });
++        worker.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
++        worker.set_onerror(Some(on_error.as_ref().unchecked_ref()));
++        self.members.push(Member { worker, slot, _on_message: on_message, _on_error: on_error });
++    }
++
++    /// MOSS: Cancel ends what the computer's reader is at, not only the wait for it.
++    fn stop_reading(&self) {
++        if crate::quiet::reads() {
++            for m in self.members.iter().filter(|m| matches!(m.slot, Slot::Busy(_))) {
++                let _ = m.worker.post_message(&message(&[("type", &"stop".into())]));
++            }
++        }
++    }
++
+     /// Whether any worker is, or may yet be, able to read pages.
+     fn usable(&self) -> bool {
+         self.members.iter().any(|m| !matches!(m.slot, Slot::Dead))
+@@ -298,7 +362,7 @@ impl Pool {
+ 
+     /// Hand `shot` to worker `i` for the run reading into `inbox`; its id, or `None` if it
+     /// couldn't be sent.
+-    fn send(&mut self, i: usize, image: &OcrImage, inbox: &Inbox<Result<Vec<Line>, String>>) -> Option<u64> {
++    fn send(&mut self, i: usize, image: &OcrImage, language: &str, inbox: &Inbox<Result<Vec<Line>, String>>) -> Option<u64> {
+         let m = self.members.get_mut(i)?;
+         let id = self.runs.send(inbox, |id| {
+             let pixels = js_sys::Uint8Array::from(image.rgba());
+@@ -308,6 +372,7 @@ impl Pool {
+                 ("width", &image.width().into()),
+                 ("height", &image.height().into()),
+                 ("pixels", &pixels),
++                ("language", &language.into()),
+             ]);
+             // The pixels move to the worker rather than being copied again.
+             m.worker.post_message_with_transfer(&msg, &js_sys::Array::of1(&pixels.buffer())).is_ok()
+@@ -389,6 +454,7 @@ impl Pages {
+                 }
+             }
+             if cancel {
++                pool.stop_reading();
+                 return Some(self.finish());
+             }
+             let worker = pool.idle();
+@@ -401,7 +467,7 @@ impl Pages {
+                     }
+                     Some(Ok(mut shot)) => {
+                         let order = self.take_order();
+-                        match worker.zip(shot.image()).and_then(|(i, image)| pool.send(i, image, &self.inbox)) {
++                        match worker.zip(shot.image()).and_then(|(i, image)| pool.send(i, image, &self.steps.settings().language, &self.inbox)) {
+                             Some(id) => {
+                                 // The worker has its own copy; drop this one.
+                                 shot.take_image();
 diff --git a/crates/ui-egui/src/workflows/scan_clean_ui.rs b/crates/ui-egui/src/workflows/scan_clean_ui.rs
 index f4d35d2..2f27ffa 100644
 --- a/crates/ui-egui/src/workflows/scan_clean_ui.rs

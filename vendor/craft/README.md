@@ -406,11 +406,14 @@ PDF (`pdfcraft/patches/0012-quiet.patch`):
 The text of a page is read in the web build too (`canvas/cache.rs`): finding, selecting and copying words did nothing there
 before, because nobody ran the queue that reads it.
 
-Not offered in MOSS's panel yet (`quiet::left_out`), because its work would wait in a web page forever or its models are not in
-the build: Scan & OCR's "In this file", "In multiple files", "Correct recognized text" (it reads the pages anew first),
-"Recognize Text…" in a picture's own menu, and the recognition of a scanned page when Edit opens it. The Scan tab of a signature (a photo that is cleaned) works: its queue
-is run by its owner, one job a pass (`tools/fill_sign/scan.rs`). So does "Enhance scanned file": in the panel it cleans one image a
-frame (`ScanCleanJob::steps`), so the page keeps answering, the card counts, and Cancel takes hold between two images.
+Text recognition is the computer's own, never models in the build: the panel offers a reader as `mossReader`
+(`plugins/creative/client/reader.ts`), the editor speaks to it as to a Web Worker of its own (`workflows/ocr_web.rs`: a page's pixels
+in, lines of words with their boxes back, "stop" at Cancel), and the plugin's half in the engine has the system read the picture
+(`plugins/creative/host/read.ts`; on a Mac Vision, `mac/read-page.swift`). Where a computer has none, Recognize Text is not offered
+(`quiet::left_out`). "In multiple files" is never offered (the panel reads only the document that is open), and "Correct recognized
+text" not yet. The Scan tab of a signature (a photo that is cleaned) and "Enhance scanned file" work: the first queue is run by its
+owner, one job a pass (`tools/fill_sign/scan.rs`), the second cleans one image a frame (`ScanCleanJob::steps`), so the page keeps
+answering, the card counts, and Cancel takes hold between two images.
 
 Vector (`vectorcraft/patches/0007-quiet.patch`):
 
