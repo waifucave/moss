@@ -547,6 +547,29 @@ const BAR_STEP = 3;
  *  frames now use): a field frame is as tall as its words (a line's height, `LINE`, times its lines, one more of slack), and a button frame shows a button
  *  (its colour differs from the card's around it, read off the picture). A frame drawn as a bare page (white boxes the height of three lines) fails both. */
 const LINE = 14 * 1.38;
+/** A waiting card's command, as it is drawn: whole and in sight, or "Show everything" stands beside the answers. The words' own height is read inside
+ *  their frame, so a frame that is shorter than its words counts as cut too. A card folded to one line shows no answers' command and is left out. */
+async function checkCommand(page, id, theme) {
+  const out = [];
+  const units = page.locator(`[data-story="${id}"] .cl-conv__unit[data-pending]`);
+  for (let i = 0; i < await units.count(); i++) {
+    const unit = units.nth(i), frame = unit.locator('.cl-conv-approval__body iframe[data-moss-sealed="field:preview"]');
+    if ((await frame.count()) === 0 || !(await frame.first().isVisible())) continue;
+    const inside = await (await frame.first().elementHandle()).contentFrame();
+    const words = await inside.evaluate(() => Math.ceil(document.querySelector(".codeblock, .diff, .plainblock, .rowsblock, .text")?.getBoundingClientRect().height ?? 0));
+    const m = await unit.evaluate((u) => {
+      const body = u.querySelector(".cl-conv-approval__body"), f = body.querySelector('iframe[data-moss-sealed="field:preview"]'), all = u.querySelector(".cl-conv-approval__show-all");
+      const b = body.getBoundingClientRect(), r = f.getBoundingClientRect(), stack = u.closest(".cl-conv__stack"), view = u.closest(".cl-conv__viewport");
+      return {
+        seen: Math.round(Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top)), frame: Math.round(r.height), state: f.getAttribute("data-moss-sealed-state"), body: body.clientHeight, holds: body.scrollHeight, kept: body.style.maxHeight,
+        tight: body.hasAttribute("data-tight"), unit: Math.round(u.getBoundingClientRect().height), stack: stack && Math.round(stack.getBoundingClientRect().height), most: stack && getComputedStyle(stack).maxHeight, view: view?.clientHeight, link: all !== null && all.getBoundingClientRect().height > 0,
+      };
+    });
+    console.log(`  ${theme}/${id}: the command is ${words} high, ${JSON.stringify(m)}`);
+    if (m.seen < words - 1 && !m.link) out.push(`${theme}/${id}: ${m.seen} of the command's ${words} px are in sight and nothing says there is more (${JSON.stringify(m)})`);
+  }
+  return out;
+}
 async function checkSealed(page, id, theme) {
   const out = [];
   const frames = page.locator(`[data-story="${id}"] .cl-window__content .cl-conv__unit[data-pending] iframe[data-moss-sealed]`);
@@ -895,6 +918,7 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
         problems.push(`${theme}/${id}: no waiting card to check`);
       }
     }
+    if (id.startsWith("screen/") || id.startsWith("conversation/")) for (const f of await checkCommand(page, id, theme)) problems.push(f);
     if (id.startsWith("screen/")) {
       const layers = await checkLayers(page, id);
       if (layers.has) {

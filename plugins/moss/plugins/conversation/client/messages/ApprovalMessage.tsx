@@ -102,9 +102,12 @@ const summarised = (kind: ApprovalItem["cardKind"]): boolean => (kind ?? "tool")
 
 export function ApprovalMessage({ item, ctx }: { item: ApprovalItem; ctx: MessageContext }) {
   const [all, setAll] = useState(false);
-  // Something of what is approved is not in sight: the reason is cut, or the preview is shortened. Only then "Show everything" stands beside the buttons.
+  // Something of what is approved is not in sight: the reason is cut, the preview is shortened, or part of the command or of a warning lies outside the
+  // words' box (a low window, or the words above it). Only then "Show everything" stands beside the buttons.
   const [cutReason, setCutReason] = useState(false);
   const [cutPreview, setCutPreview] = useState(false);
+  const [outside, setOutside] = useState(false);
+  const cut = cutReason || cutPreview || outside;
   const moreId = useId();
   // The same container rules that show the open button decide when the sealed title gets one line.
   const openRef = useRef<HTMLButtonElement>(null);
@@ -145,6 +148,11 @@ export function ApprovalMessage({ item, ctx }: { item: ApprovalItem; ctx: Messag
       const more = above && below ? "both" : below ? "below" : above ? "above" : "";
       if (more === "") el.removeAttribute("data-more");
       else el.setAttribute("data-more", more);
+      // As the box stands before anyone scrolls it, so the link doesn't come and go under the pointer. The link takes room itself: it goes again only
+      // once all of it fits with the link there, so the two never take turns.
+      const from = el.getBoundingClientRect().top + el.clientTop - el.scrollTop;
+      setOutside(Array.from(el.querySelectorAll(':scope > :is([data-slot="preview"], [data-slot="risk"])'), (slot) => slot.getBoundingClientRect())
+        .some((r) => r.height > 0 && (r.top - from < -1 || r.bottom - from > el.clientHeight + 1)));
     };
     snap();
     update();
@@ -293,11 +301,11 @@ export function ApprovalMessage({ item, ctx }: { item: ApprovalItem; ctx: Messag
           )}
           </div>
           {tool ? (
-            <CardAnswers item={item} first={ctx.keyCard === item.cardId} folded={folded} more={!all && !cutReason && !cutPreview} onMore={() => setAll(true)} lead={<>
+            <CardAnswers item={item} first={ctx.keyCard === item.cardId} folded={folded} more={!all && !cut} onMore={() => setAll(true)} lead={<>
               <button ref={openRef} type="button" className="cl-conv-link-button cl-conv-approval__open" data-open-card>
                 {S.approvalOpen}
               </button>
-              {(tool && (all || cutReason || cutPreview)) || withDetail ? (
+              {(tool && (all || cut)) || withDetail ? (
                 <button type="button" className="cl-conv-link-button cl-conv-approval__show-all" aria-expanded={all} aria-controls={all ? moreId : undefined} {...(all ? {} : { "aria-label": S.approvalShowAll, title: S.approvalShowAll })} onClick={() => setAll((v) => !v)}>
                   {all ? S.showLess : S.approvalShowAllShort}
                 </button>
@@ -308,7 +316,7 @@ export function ApprovalMessage({ item, ctx }: { item: ApprovalItem; ctx: Messag
               <button ref={openRef} type="button" className="cl-conv-link-button cl-conv-approval__open" data-open-card>
                 {S.approvalOpen}
               </button>
-              {(tool && (all || cutReason || cutPreview)) || withDetail ? (
+              {(tool && (all || cut)) || withDetail ? (
                 <button type="button" className="cl-conv-link-button cl-conv-approval__show-all" aria-expanded={all} aria-controls={all ? moreId : undefined} {...(all ? {} : { "aria-label": S.approvalShowAll, title: S.approvalShowAll })} onClick={() => setAll((v) => !v)}>
                   {all ? S.showLess : S.approvalShowAllShort}
                 </button>
