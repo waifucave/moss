@@ -295,7 +295,10 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const tabSession = sessions === undefined ? (shown?.route === "agent" ? shown.params.session : undefined) : session?.id;
   const key = tabKey(shown);
   const column = (panels[key] ?? []).includes("session");
-  const model = useMemo(() => T.sanitize(tabStates[key]), [tabStates[key]]); // eslint-disable-line react-hooks/exhaustive-deps
+  // What this window made itself keeps the ask for the address line's focus; what a reload gives back doesn't (`T.sanitize`).
+  const made = useRef(new WeakSet<object>());
+  const tabsOf = (raw: unknown): PanelTabs => T.sanitize(raw, typeof raw === "object" && raw !== null && made.current.has(raw));
+  const model = useMemo(() => tabsOf(tabStates[key]), [tabStates[key]]); // eslint-disable-line react-hooks/exhaustive-deps
   // The panels open, as a plugin reads them (`shell.state`): the column and the kind of every tab, while the panel shows.
   const open = [...(column ? ["session"] : []), ...(model.shown ? T.kindsOpen(model) : [])];
   /** The drawn views that could hold unsaved work (the column, and each tab's view: a browser's pages share one): what a tab switch or a close asks about. */
@@ -362,7 +365,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   };
   const closeDialog = () => setRoute(under ?? null);
   const setColumn = (on: boolean) => setPanels((p) => ({ ...p, [key]: on ? ["session"] : [] }));
-  const setModel = (f: (m: PanelTabs) => PanelTabs) => setTabStates((p) => ({ ...p, [key]: f(T.sanitize(p[key])) }));
+  const setModel = (f: (m: PanelTabs) => PanelTabs) => setTabStates((p) => { const next = f(tabsOf(p[key])); made.current.add(next); return { ...p, [key]: next }; });
   // A panel whose frame (or one under it) holds unsaved work isn't closed without asking: closing by its toggle, by a
   // third view pushing it out, or by a plugin's request goes through here (the panel's own close button asks in the host).
   const guard = useCloseGuard();

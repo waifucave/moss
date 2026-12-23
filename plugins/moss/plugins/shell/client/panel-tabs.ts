@@ -237,7 +237,7 @@ export function fromKinds(kinds: readonly string[]): PanelTabs {
 
 /** A kept value read back: anything of another shape gives the empty panel, and a tab with no sound id, a repeated id, or a
  *  front that names no tab is dropped or set right. Never throws. */
-export function sanitize(raw: unknown): PanelTabs {
+export function sanitize(raw: unknown, live = false): PanelTabs {
   if (typeof raw !== "object" || raw === null) return EMPTY_TABS;
   const r = raw as Record<string, unknown>;
   if (!Array.isArray(r.tabs)) return EMPTY_TABS;
@@ -245,13 +245,13 @@ export function sanitize(raw: unknown): PanelTabs {
   const tabs: PanelTab[] = [];
   for (const t of r.tabs.slice(0, 64)) {
     if (typeof t !== "object" || t === null) continue;
-    const { id, kind, page, documentId, address } = t as Record<string, unknown>;
+    const { id, kind, page, documentId, address, ask } = t as Record<string, unknown>;
     if (typeof id !== "string" || typeof kind !== "string" || id === "" || kind === "" || id.length > 200 || kind.length > 200 || seen.has(id)) continue;
     seen.add(id);
     // Every render and every tab change reads the kept model through this
     // path, including the first render before the editor connects.
     const request = DOCUMENT_KINDS.includes(kind) && typeof documentId === "string" && /^[a-zA-Z0-9-]{1,64}$/.test(documentId) ? { documentId } : {};
-    tabs.push({ id, kind, ...request, ...(typeof page === "string" && page !== "" && page.length <= 200 ? { page } : kind === "browser" && typeof address === "string" && address.length <= 2000 && /^https?:\/\//.test(address) ? { address } : {}) });
+    tabs.push({ id, kind, ...request, ...(typeof page === "string" && page !== "" && page.length <= 200 ? { page } : kind === "browser" && typeof address === "string" && address.length <= 2000 && /^https?:\/\//.test(address) ? { address } : live && kind === "browser" && ask === true ? { ask: true as const } : {}) });
   }
   const front = typeof r.front === "string" && seen.has(r.front) ? r.front : null;
   const anchor = front === null && typeof r.anchor === "string" && seen.has(r.anchor) ? r.anchor : undefined;

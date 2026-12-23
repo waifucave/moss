@@ -821,6 +821,15 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     expect(document.querySelector('.cl-agent-tab[data-place="main"]')).not.toBeNull();
   });
 
+  test("a browser tab the person opens asks for its address line's focus, once; the ask doesn't outlive the window", async () => {
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [entry("moss/browser-host", "panel", "BrowserHost", { key: "browser", when: { session: "coding" }, enabledAt: 5, source: "installed" })]);
+    await openOption("browser");
+    expect([frontView(), browserHost!.focus]).toEqual(["browser", true]);
+    await act(async () => { browserHost!.onFocused(); });
+    await act(() => settle(20));
+    expect(browserHost!.focus).toBe(false);
+  });
+
   test("the column opens a server's address in a browser tab of its own; the tab already on that server comes forward", async () => {
     const now = () => ({ tab: browserHost?.tab, page: browserHost?.page, address: browserHost?.address });
     await mount({ route: { route: "agent", params: { session: "code-1" } }, panels: ["session"] }, [
