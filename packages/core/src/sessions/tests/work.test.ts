@@ -9,6 +9,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SessionView, SessionWork, SessionWorkCall } from "@waifucave/moss-protocol";
+import { ContractError } from "../../contracts/common";
 import type { SessionRecord } from "../../contracts/session-host";
 import { backgroundOutputOf, reportingTasks } from "../../agents/moss-code/backend";
 import { metaParentCall } from "../../agents/subagents";
@@ -566,6 +567,30 @@ describe("the calls", () => {
     expect([ended.state, ended.server]).toEqual(["done", undefined]);
   });
 
+  test("a session's web servers: what its running commands said, then what listens in its folder, each port once; only a coding session has any", async () => {
+    const dir = temp("servers"), asked: string[] = [];
+    const s = service({ dir, more: { serversIn: async (folder) => { asked.push(folder); return [
+      { port: 5173, pid: 7, program: "node", scheme: "http" }, { port: 8443, pid: 8, program: "caddy", scheme: "https" }]; } } });
+    const file = join(temp("out"), "o.txt");
+    writeFileSync(file, "  Local:   http://localhost:5173/app/\n");
+    s.h.tasks.started("s_code", "dev", { kind: "command", title: "bun run dev\nmore" });
+    s.h.tasks.outputAt("s_code", "dev", file);
+    const boxed = join(temp("out"), "b.txt");
+    writeFileSync(boxed, "http://localhost:80\n");
+    s.h.tasks.started("s_code", "in", { kind: "command", title: "serve", inside: true });
+    s.h.tasks.outputAt("s_code", "in", boxed);
+    expect(await s.call("session.servers")).toEqual({ servers: [
+      { url: "http://localhost:80/", computer: "Studio", title: "serve", inside: true },
+      { url: "http://localhost:5173/app/", computer: "Studio", title: "bun run dev" },
+      { url: "https://localhost:8443/", computer: "Studio", title: "caddy" },
+    ] });
+    expect(asked).toEqual([dir]);
+    s.h.tasks.ended("s_code", "dev"); s.h.tasks.ended("s_code", "in");
+    expect((await s.call("session.servers")).servers.map((x: any) => x.title)).toEqual(["node", "caddy"]);
+    const bot = service({ dir, views: [view({ kind: "bot" } as never)], more: { serversIn: async () => { throw new Error("never asked"); } } });
+    expect(await bot.call("session.servers")).toEqual({ servers: [] });
+  });
+
   test("the address in what servers print: this computer's only, as localhost, without a sign-in token", () => {
     const said: [string, string | undefined][] = [
       ["  - Local:        http://localhost:3000", "http://localhost:3000/"],
@@ -650,6 +675,14 @@ describe("a copy of a session another computer keeps and runs", () => {
     expect(() => heard({ computer: "Laptop", sessions: [] }, "studio")).toThrow("names another environment");
   });
 
+  test("an environment whose MOSS doesn't know a call yet says so in a sentence, not as a failure", async () => {
+    const { dir } = clone();
+    const p = pair(dir);
+    p.doors.get("studio")!.set("link.session.work", () => { throw new ContractError("invalid", "not a call about a session's folder"); });
+    expect(await p.call("session.servers")).toEqual({ servers: [], notice: "Studio's MOSS is older and can't show this here. Update MOSS there." });
+    await expect(p.call("session.stopTask", { task: "x" })).rejects.toThrow("Studio's MOSS is older and can't do this from here. Update MOSS there.");
+  });
+
   test("while it can't be reached the reads are empty, the changes panel says why, and a press is refused", async () => {
     const p = pair(clone().dir);
     p.doors.get("studio")!.clear();
@@ -658,6 +691,7 @@ describe("a copy of a session another computer keeps and runs", () => {
     expect((await call("session.diff")).notice).toBe("Studio can't be reached now, so its changes can't be shown.");
     expect(await call("session.turnChanges", { calls: ["c1"] })).toEqual({ edits: [], dropped: false, notice: "Studio can't be reached now, so its changes can't be shown." });
     expect([await call("session.changes"), await call("session.branches"), await call("session.tasks")]).toEqual([null, { branches: [] }, { tasks: [], running: 0, finished: 0 }]);
+    expect(await call("session.servers")).toEqual({ servers: [], notice: "Studio can't be reached now, so its servers can't be looked for." });
     await expect(call("session.switchBranch", { branch: "main" })).rejects.toThrow("Studio can't be reached now. Nothing changed.");
   });
 

@@ -168,6 +168,7 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // The messages its files can go back to, and what one does to each file, before the person says yes.
   "session.points": SESSION_READ,
   "session.pointLook": SESSION_READ,
+  "session.servers": SESSION_READ,
   // What the person does with them, each their own press: another branch, a pull request with their own GitHub sign-in, a task
   // stopped or cleared (`sessions.work`). A file marked as seen is only the person's place: a reader of the session may.
   "session.switchBranch": press(SESSIONS_WORK),
