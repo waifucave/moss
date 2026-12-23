@@ -327,6 +327,22 @@ export function checkPackage(format: "deb" | "rpm", listing: string, scripts: st
   return problems;
 }
 
+/** What OpenSky works Linux's apps with (plugins/moss/plugins/opensky-browser): each package recommends it, and none requires it. */
+export const COMPUTER_USE_PACKAGES = {
+  deb: ["python3-gi", "gir1.2-atspi-2.0", "gir1.2-gtk-3.0", "xdotool", "xclip"],
+  rpm: ["python3-gobject", "xdotool", "xclip"],
+} as const;
+
+/** The problems with one package's relations: `dpkg-deb -f … Recommends` and `Depends`, or `rpm -qp --recommends` and `--requires`. */
+export function checkRecommended(format: "deb" | "rpm", recommends: string, requires: string): string[] {
+  const names = (text: string): Set<string> => new Set(text.split(/[,|\n]/).map((part) => part.trim().split(/[\s(]/)[0]!).filter((name) => name !== ""));
+  const [wanted, needed] = [names(recommends), names(requires)];
+  return COMPUTER_USE_PACKAGES[format].flatMap((name) => [
+    ...(wanted.has(name) ? [] : [`${format}: it doesn't recommend ${name}`]),
+    ...(needed.has(name) ? [`${format}: it requires ${name}, which it should only recommend`] : []),
+  ]);
+}
+
 function run(cmd: string[], cwd: string): { status: number; stdout: string } {
   const r = spawnSync(cmd[0]!, cmd.slice(1), { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, env: { ...process.env } });
   if (r.error !== undefined) return { status: 127, stdout: `${r.error.message}` };
@@ -350,6 +366,10 @@ function checkBuilt(outDir: string, arch: LinuxArch, formats: readonly LinuxForm
     const scripts = format === "deb" ? run(["dpkg-deb", "-I", path, "postinst"], outDir) : run(["rpm", "-qp", "--scripts", path], outDir);
     if (listing.status !== 0 || scripts.status !== 0) { problems.push(`${format} (${arch}, ${row.app}): could not open it: ${listing.stdout.slice(0, 300)}${scripts.stdout.slice(0, 300)}`); continue; }
     problems.push(...checkPackage(format, listing.stdout, scripts.stdout, row.app, arch).map((p) => `${p} (${arch}, ${row.app})`));
+    const [recommends, requires] = (format === "deb" ? [["dpkg-deb", "-f", path, "Recommends"], ["dpkg-deb", "-f", path, "Depends"]] : [["rpm", "-qp", "--recommends", path], ["rpm", "-qp", "--requires", path]]).map((cmd) => run(cmd, outDir));
+    if (recommends!.status !== 0 || requires!.status !== 0) problems.push(`${format} (${arch}, ${row.app}): its relations can't be read: ${recommends!.stdout.slice(0, 300)}${requires!.stdout.slice(0, 300)}`);
+    else problems.push(...checkRecommended(format, recommends!.stdout, requires!.stdout).map((p) => `${p} (${arch}, ${row.app})`));
+    console.log(`build-packages: ${format} (${arch}, ${row.app}) recommends ${recommends!.stdout.trim().split(/\s*[,\n]\s*/).join(", ")}`);
     if (arch === "x64") {
       const held = parseListing(format, listing.stdout).filter((e) => e.path.startsWith(`/opt/${LINUX_PACKAGES[row.app].product}/resources/daemon/moss-screen`));
       for (const e of held) console.log(`build-packages: ${format} (${arch}, ${row.app}): ${e.path} ${e.mode} ${e.owner}/${e.group}`);
