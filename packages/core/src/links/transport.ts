@@ -884,7 +884,17 @@ class PeerLink implements Link {
     const target = await o.directory.target(this.peer);
     if (!target) throw new ContractError("offline", `no address is known for ${this.peer}`, { peer: this.peer });
     const steps = await o.planner.plan(this.peer, target);
-    return this.#session(await runPlan(o.wire, target, steps, o.clock, o.dialTimeoutMs));
+    const deadline = o.clock.monotonic() + o.dialTimeoutMs;
+    for (;;) {
+      const conn = await runPlan(o.wire, target, steps, o.clock, Math.max(1, deadline - o.clock.monotonic()));
+      try {
+        return await this.#session(conn);
+      } catch (e) {
+        // This side's own link process went between the connection and its hello: as for a dial it took with it (`SidecarWire.dial`), the next
+        // process is asked, in the time that is left. Told as a failed dial, it had every request refused for `failFastMs`.
+        if (conn.processWent !== true || this.revoked || this.#t.closedFlag || o.clock.monotonic() >= deadline) throw e;
+      }
+    }
   }
 
   /** One knock on the addresses kept for this peer, direct only (no relay step, no directory call). A knock that is answered goes the normal way: its
