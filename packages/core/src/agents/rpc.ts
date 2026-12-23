@@ -164,7 +164,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
     if (at === undefined) throw new ContractError("refused", "Sessions can't be moved here yet. Try again in a moment.");
     return at;
   };
-  /** Who moved a session, for as long as a page asks. */
+  /** The other computer that was asked to move a session. */
   const movedBy = new Map<string, string>();
   const A = AGENTS_METHODS;
   const methods: Record<string, AgentMethod> = {
@@ -177,11 +177,11 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
       const { id } = parse(spec, raw);
       const mine = moves(ctx);
       await mine.settled(id);
-      // One that another computer keeps is moved by that one, and that one says how it went, also when the session is here now.
-      const v = o.session?.(id), keeper = o.keeper?.(id);
-      if (keeper !== undefined) movedBy.set(id, keeper);
-      const by = keeper ?? (v !== undefined && spec === SESSIONS_METHODS.sessionMoveStatus ? movedBy.get(id) : undefined);
-      if (by === undefined) { movedBy.delete(id); return moveCall(mine, spec.name, raw); }
+      // One that another computer keeps is moved by that one. Whoever moved it says how it went, wherever the session is then.
+      const keeper = o.keeper?.(id);
+      if (spec === SESSIONS_METHODS.sessionMove) { if (keeper === undefined) movedBy.delete(id); else movedBy.set(id, keeper); }
+      const by = spec === SESSIONS_METHODS.sessionMoveStatus ? movedBy.get(id) ?? (mine.status(id) === null ? keeper : undefined) : keeper;
+      if (by === undefined) return moveCall(mine, spec.name, raw);
       return actThere((computer, act) => place().ask(computer, "session.act", act))(by, { method: spec.name, params: raw as Record<string, unknown> }).catch((err: unknown) => { if (keeper === undefined) return null; throw err; });
     }])),
     [SESSIONS_METHODS.sessionPutFile.name]: async (raw, ctx) => {

@@ -562,6 +562,14 @@ describe("a session on another environment", () => {
     await w.call("session.moveGo", { id, take: [] });
     expect(await state("done", "failed")).toEqual({ state: "done", computer: "Studio", root: "home/Studio/MOSS/project1" });
     oneKeeper(w, id, "Studio");
+    // And from the same page back again: Studio moves it now, and says so when it is Laptop's.
+    await idle(w, id, 2);
+    put(w.memory.get(w.p.a)!.projects, { [`some-key/${sid}.jsonl`]: "{}\n" });
+    await w.call("session.move", { id, computer: "Laptop", ask: false });
+    expect(await state("ready", "failed")).toMatchObject({ state: "ready", computer: "Laptop" });
+    await w.call("session.moveGo", { id, take: [] });
+    expect(await state("done", "failed")).toMatchObject({ state: "done", computer: "Laptop" });
+    oneKeeper(w, id, "Laptop");
   });
 });
 
