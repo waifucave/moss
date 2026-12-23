@@ -142,6 +142,7 @@ val PICTURES = listOf(
     moss("69-reply", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true), press = "swipe-message"),
     moss("70-message-menu", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true), press = "hold-message"),
     moss("65-routines", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "bot-top-face"),
+    Picture("moss-65-routine-edit", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet).still(), press = "bot-top-face", path = listOf("routine-morning")),
     moss("66-bot-settings", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "hold-face"),
     moss("71-jump-arrow", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true)),
     moss("72-jump-thinking", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true)),
@@ -181,6 +182,8 @@ val PICTURES = listOf(
     moss("12-send-failed", FakeLaunch.of(Screen.conversation, scenario = Scenario.sendFails)),
     moss("59-settings-account", FakeLaunch.of(Screen.settings), press = "Account"),
     moss("13-settings", FakeLaunch.of(Screen.settings)),
+    // Which app this is: the version, the build, when it was built and from which commit.
+    moss("61-settings-version", FakeLaunch.of(Screen.settings), press = "This phone").copy(path = listOf("settings-built")),
     moss("14-unpair-confirm", FakeLaunch.of(Screen.settings, confirmUnpair = true)),
     moss("15-new-bot", FakeLaunch.of(Screen.newBot, scenario = Scenario.quiet, newBotName = "Hazel")),
     moss("16-pair-scan", FakeLaunch.of(Screen.pairScan)),
@@ -380,6 +383,13 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         val materials = if (picture.name.startsWith("moss-materials-")) kotlinx.coroutines.runBlocking {
             sampleClient.settingsList(null).flatMap { it.entries }.first { it.id == "bot:alpha.material" }.choices.orEmpty()
         } else null
+        if (picture.name == "moss-61-settings-version") {
+            // The stamp an app's own build carries (its manifest); this test's host app has none.
+            org.robolectric.Shadows.shadowOf(compose.activity.packageManager).getInternalMutablePackageInfo(compose.activity.packageName).apply {
+                versionName = "0.124.0"; longVersionCode = 512_694
+                applicationInfo!!.metaData = android.os.Bundle().apply { putString("moss.built", "at 1797987249"); putString("moss.commit", "commit 83e38dfb") }
+            }
+        }
         compose.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
                 Themed(dark, picture.fontScale) {

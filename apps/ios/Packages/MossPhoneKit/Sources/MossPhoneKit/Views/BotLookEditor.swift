@@ -155,7 +155,7 @@ struct BotLookEditor: View {
                 }.padding(.vertical, 8)
             }
             if field("shape") == nil {
-                Text("Update MOSS on the computer to edit all face traits.").foregroundStyle(Theme.subtle)
+                Text("Update MOSS on the environment to edit all face traits.").foregroundStyle(Theme.subtle)
             }
             ForEach(BotLook.traits, id: \.self) { key in
                 if let entry = field(key), let choices = entry.choices {

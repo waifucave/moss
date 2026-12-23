@@ -25,7 +25,7 @@ public final class NewBotModel {
             options = o
             if model == nil { model = o.defaultModel ?? o.models.first?.id }
             errorText = nil
-        } catch { errorText = "Can't reach your computer." }
+        } catch { errorText = "Can't reach your environment." }
         loading = false
     }
 
@@ -41,7 +41,7 @@ public final class NewBotModel {
             return b
         }
         catch let e as BotCreateRefused { errorText = e.message; return nil }
-        catch is MayHaveReached { errorText = "Your computer didn't answer, so the bot may have been made. Check your bots before trying again."; return nil }
-        catch { errorText = "The bot wasn't made. Check that your computer is on and try again."; return nil }
+        catch is MayHaveReached { errorText = "Your environment didn't answer, so the bot may have been made. Check your bots before trying again."; return nil }
+        catch { errorText = "The bot wasn't made. Check that your environment is on and try again."; return nil }
     }
 }

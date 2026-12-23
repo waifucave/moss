@@ -2057,6 +2057,16 @@ export class MossEngine {
     return this.cliPathCall("cli.path.set", { on });
   }
 
+  /** Which MOSS this is: its release, when it was built and a dev copy's commit, for Settings. */
+  async version(): Promise<{ engine: { release: string; builtAt?: number; mark?: string } } | { waiting: true }> {
+    const client = this.client;
+    if (client === undefined) return { waiting: true };
+    try {
+      const { engine: e } = await client.request<{ engine: { release: string; builtAt?: number; mark?: string } }>("release.status", {}, 10_000);
+      return { engine: { release: e.release, ...(e.builtAt !== undefined ? { builtAt: e.builtAt } : {}), ...(e.mark !== undefined ? { mark: e.mark } : {}) } };
+    } catch { return { waiting: true }; }
+  }
+
   private async cliPathCall(method: string, params: Record<string, unknown>): Promise<CliPathRow | { waiting: true }> {
     const client = this.client;
     if (client === undefined) return { waiting: true };

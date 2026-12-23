@@ -64,24 +64,27 @@ const theWindow: Caller = { kind: "user", client: "app" };
 const code = (e: unknown) => (e as { code?: unknown }).code;
 
 describe("routine.edit: who may call it", () => {
-  test("the protocol lets only the app role call it, as the user, with no change card that would let a layer through", () => {
+  test("the protocol lets only the app role and the paired phone call it, as the user, with no change card that would let a layer through", () => {
     for (const spec of [M.routineEdit, M.routineGet]) {
-      expect(spec.roles).toEqual(["app"]);
+      expect(spec.roles).toEqual(["app", "remote"]);
       expect(spec.userOnly).toBe(true);
       expect((spec as { change?: unknown }).change).toBeUndefined();
       // The person's window alone: the host (also an app, also the user) is refused at dispatch (moss.ts isWindowConn).
       expect(spec.windowOnly).toBe(true);
     }
-    // Every other role is refused by its allow list: a plugin's layer or host, a bot's or tool's CLI, a phone, the web, a peer.
-    for (const method of [M.routineEdit.name, M.routineGet.name]) for (const role of MOSS_ROLES.filter((r) => r !== "app")) {
+    // Every other role is refused by its allow list: a plugin's layer or host, a bot's or tool's CLI, the web, a peer.
+    for (const method of [M.routineEdit.name, M.routineGet.name]) for (const role of MOSS_ROLES.filter((r) => r !== "app" && r !== "remote")) {
       const caller: Caller = role === "peer" ? { kind: "peer", device: "dev_peer", asKind: "user" } as Caller
         : role === "layer" || role === "plugin-host" ? { kind: "plugin", pluginId: "pack/sidebar" } as Caller
         : role === "cli" ? { kind: "session", sessionId: "s_bot", sessionKind: "bot", bot: "alpha" } as Caller
-        : { kind: "user", client: role === "remote" ? "ios" : role === "web" ? "web" : "cli" } as Caller;
+        : { kind: "user", client: role === "web" ? "web" : "cli" } as Caller;
       expect(gateMossRequest(role, caller, method)).toMatchObject({ code: MOSS_ERR.ROLE_REFUSED });
     }
     // The user's own terminal is not a window either.
     expect(gateMossRequest("cli", { kind: "user", client: "cli" }, M.routineEdit.name)).toMatchObject({ code: MOSS_ERR.ROLE_REFUSED });
+    // A phone's connection is let in as the user (the handler then asks for a paired one), and as nobody else.
+    for (const client of ["ios", "android"] as const) expect(gateMossRequest("remote", { kind: "user", client, device: "dev_phone" } as Caller, M.routineEdit.name)).toBeNull();
+    expect(gateMossRequest("remote", { kind: "session", sessionId: "s_bot", sessionKind: "bot", bot: "alpha" }, M.routineEdit.name)).toMatchObject({ code: MOSS_ERR.NOT_THE_USER });
     // On the app role, anyone but the user is refused (a bot's session, a plugin, the core).
     expect(gateMossRequest("app", { kind: "session", sessionId: "s_bot", sessionKind: "bot", bot: "alpha" }, M.routineEdit.name)).toMatchObject({ code: MOSS_ERR.NOT_THE_USER });
     expect(gateMossRequest("app", { kind: "plugin", pluginId: "pack/sidebar" } as Caller, M.routineEdit.name)).toMatchObject({ code: MOSS_ERR.NOT_THE_USER });
@@ -89,12 +92,12 @@ describe("routine.edit: who may call it", () => {
     expect(gateMossRequest("app", theWindow, M.routineEdit.name)).toBeNull();
   });
 
-  test("the handler refuses everyone but the user's window, and the file is untouched", async () => {
+  test("the handler refuses everyone but the user's window and their paired phone, and the file is untouched", async () => {
     const home = tempHome();
     const path = write(home, "brief", "id: r_brief001\nname: Brief\ntriggers:\n  - schedule: every 1h");
     const { engine } = engineOn(home, new FakeClock());
     await engine.start();
-    const methods = routineMethods({ routines: engine });
+    const methods = routineMethods({ routines: engine, phoneMay: (d) => d === "dev_phone" });
     const before = readFileSync(path, "utf8");
     const callers: Caller[] = [
       { kind: "plugin", pluginId: "pack/sidebar" } as Caller,
@@ -102,7 +105,6 @@ describe("routine.edit: who may call it", () => {
       { kind: "peer", device: "dev_peer", asKind: "user" } as Caller,
       { kind: "core" },
       { kind: "user", client: "cli" },
-      { kind: "user", client: "ios" },
       { kind: "user", client: "web" },
     ];
     for (const caller of callers) {
@@ -111,11 +113,26 @@ describe("routine.edit: who may call it", () => {
       const read = await methods[M.routineGet.name]!({ bot: "alpha", id: "r_brief001" }, { caller }).catch((e: unknown) => e);
       expect(code(read)).toBe(MOSS_ERR.NOT_THE_USER);
     }
+    // A phone that names no device, or one that isn't paired (or was revoked), changes and reads nothing; nor does any where no gate is wired.
+    const ungated = routineMethods({ routines: engine });
+    for (const [on, caller] of [[methods, { kind: "user", client: "ios" }], [methods, { kind: "user", client: "android", device: "dev_gone" }], [ungated, { kind: "user", client: "ios", device: "dev_phone" }]] as [typeof methods, Caller][]) {
+      for (const [name, params] of [[M.routineEdit.name, { bot: "alpha", id: "r_brief001", patch: { paused: true } }], [M.routineGet.name, { bot: "alpha", id: "r_brief001" }], [M.routineRunNow.name, { id: "r_brief001" }]] as [string, object][]) {
+        const err = (await on[name]!(params, { caller }).catch((e: unknown) => e)) as Error;
+        expect([name, err instanceof Error && err.message.includes("isn't paired")]).toEqual([name, true]);
+      }
+    }
     expect(await methods[M.routineGet.name]!({ bot: "alpha", id: "r_brief001" }, { caller: theWindow })).toMatchObject({ routine: { id: "r_brief001", name: "Brief" }, instructions: "Do the thing.\n" });
     expect(code(await methods[M.routineGet.name]!({ bot: "luna", id: "r_brief001" }, { caller: theWindow }).catch((e: unknown) => e))).toBe(ERR.NOT_FOUND);
     expect(readFileSync(path, "utf8")).toBe(before);
     const ok = (await methods[M.routineEdit.name]!({ bot: "alpha", id: "r_brief001", patch: { paused: true } }, { caller: theWindow })) as { routine: { state: string } };
     expect(ok.routine.state).toBe("paused");
+    // The same from the person's paired phone, by the same rules: its words are read, and it is changed and resumed.
+    const phone: Caller = { kind: "user", client: "ios", device: "dev_phone" } as Caller;
+    expect(await methods[M.routineGet.name]!({ bot: "alpha", id: "r_brief001" }, { caller: phone })).toMatchObject({ instructions: "Do the thing.\n" });
+    const again = (await methods[M.routineEdit.name]!({ bot: "alpha", id: "r_brief001", patch: { paused: false, instructions: "Do it well." } }, { caller: phone })) as { routine: { state: string } };
+    expect(again.routine.state).toBe("active");
+    expect(readFileSync(path, "utf8")).toContain("Do it well.");
+    expect(code(await methods[M.routineEdit.name]!({ bot: "alpha", id: "r_brief001", patch: { schedule: "whenever" } }, { caller: phone }).catch((e: unknown) => e))).toBe(ERR.INVALID_PARAMS);
     engine.stop();
   });
 

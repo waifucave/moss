@@ -38,7 +38,7 @@ extension SettingsModel {
     nonisolated public static let phoneTabTitle = "This phone"
 
     /// The rows of this phone's own tab that a search finds (they are not in the engine's list).
-    nonisolated public static let phoneRows = ["Hosts", "Add a host", "Environment", "This phone", "Status", "Screen", "Unpair", "Version"]
+    nonisolated public static let phoneRows = ["Hosts", "Add a host", "Environment", "This phone", "Status", "Screen", "Unpair", "Version", "Built"]
 
     /// A tab's symbol: the desktop's own line icons (a plugin's own section and a bot's have one each).
     nonisolated public static func tabSymbol(for sectionId: String) -> MossIcon {
