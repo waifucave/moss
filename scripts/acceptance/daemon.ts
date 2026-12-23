@@ -18,6 +18,7 @@ preloadSyncClock();
 const { slowFileDelay } = await import("../../packages/core/src/computers/node");
 const { existsSync, mkdirSync, writeFileSync } = await import("node:fs");
 const { join } = await import("node:path");
+const { installDaemonLogFile } = await import("../../packages/core/src/daemon-log-file");
 const { startDaemon, stopWithin } = await import("../../packages/core/src/daemon");
 const { point } = await import("../../packages/core/src/loop-watch");
 const { writeHarnessTokenFile } = await import("../../packages/core/src/platform/pair/run-files");
@@ -158,6 +159,8 @@ const screen = screenHelper === undefined || screenHelper === "" ? {} : await (a
   const { copyHere } = await import("../../packages/core/src/screen/binary");
   return { screen: { helper: { spawn: (io: Parameters<typeof spawnProcess>[1]) => spawnProcess([screenHelper], io), copy: (clip: Parameters<typeof copyHere>[1]) => copyHere(screenHelper, clip) } } };
 })();
+// The engine's lines with their times, in <home>/logs/daemon.log as a person's engine keeps them; run.ts keeps the file (engine-times.log).
+installDaemonLogFile(process.env.MOSS_HOME!);
 const daemon = await startDaemon({ appPeer, launchProgram, openInStartMs: scaled(60_000), heartbeatTimeoutMs: scaled(15_000), parts: { userHome, ...screen, ...(process.env.MOSS_TEST_TREE_SLOW_FILE ? { node: { treeAnswerDelay: () => slowFileDelay() } } : {}) }, links, usage: USAGE_INERT, pluginFetch, requestRestart, ...fileSecrets, ...(Number.isFinite(opening) && opening > 0 ? { pluginsOpenDelayMs: opening } : {}), ...(Number.isFinite(answering) && answering > 0 ? { pluginsOpenAnswerDelayMs: answering } : {}) });
 point("acceptance: daemon listening");
 console.error(`acceptance daemon: listening on ${daemon.socketPath}`);
