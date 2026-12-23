@@ -1233,7 +1233,9 @@
   overflow: hidden;
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-label);
-  text-overflow: ellipsis;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
 
