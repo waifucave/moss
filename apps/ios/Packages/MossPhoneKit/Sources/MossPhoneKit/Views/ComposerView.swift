@@ -615,6 +615,7 @@ struct QuestionComposerView: View {
     @State private var draft: QuestionDraft
     @State private var questionHeight: CGFloat?
     @State private var submitting = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(question: AskQuestion, onSubmit: @escaping (AskQuestion, [String: String]) async -> Bool, onSkip: ((AskQuestion) async -> Bool)? = nil) {
         self.question = question; self.onSubmit = onSubmit; self.onSkip = onSkip
@@ -657,7 +658,7 @@ struct QuestionComposerView: View {
                     let ready = draft.answers != nil
                     Text("Submit").font(.body.weight(.semibold))
                         .foregroundStyle(ready ? Color(uiColor: .systemBackground) : Theme.subtle)
-                        .padding(.horizontal, 20).frame(height: 44)
+                        .padding(.horizontal, 20).padding(.vertical, 8).frame(minHeight: 44)
                         .background(ready ? Color.primary : Color.primary.opacity(0.08), in: Capsule())
                 }
                 // Still disabled (VoiceOver says dimmed), but drawn in its own colours: the plain style would fade the
@@ -679,7 +680,8 @@ struct QuestionComposerView: View {
             if let h = q.header { Text(verbatim: h).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle) }
             // A tall question scrolls in its box, so it can never push its options away or pass itself off as one.
             ScrollView { Text(verbatim: Sealed.visible(q.text)).font(.body).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true) }
-                .frame(maxHeight: 140).scrollBounceBehavior(.basedOnSize)
+                // Six lines at the usual size; at the largest ones room for four, where the same height held two.
+                .frame(maxHeight: typeSize.isAccessibilitySize ? 260 : 140).scrollBounceBehavior(.basedOnSize)
                 // The box is the element, its label the whole question: VoiceOver reads every line, and the element's
                 // frame is the box (a tall text's own frame ran on under the options, where the audit read it).
                 .accessibilityElement(children: .ignore)
@@ -707,6 +709,8 @@ struct QuestionComposerView: View {
                         .padding(.vertical, 10).frame(minHeight: 44).contentShape(.rect)
                     }
                     .buttonStyle(.plain)
+                    // One thing to VoiceOver: an option of a single line was read as the button and again as its words.
+                    .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
                 Divider()

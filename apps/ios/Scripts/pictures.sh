@@ -361,6 +361,7 @@ for AP in light dark; do
   shoot $AP code $CODE sessions -screen sessions
   shoot $AP code $CODE sessions-scrolled -screen sessions -scrollTo c3
   shoot $AP code $CODE sessions-unreachable -screen sessions -scenario unreachable
+  shoot $AP code $CODE sessions-unreachable-largest -screen sessions -scenario unreachable -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE sessions-empty -screen sessions -scenario empty
   shoot $AP code $CODE session-resting -screen session -open c3
   shoot $AP code $CODE tool-activity -screen session -open c1 -scenario toolActivity
@@ -370,6 +371,7 @@ for AP in light dark; do
   shoot $AP code $CODE session-top-reconnecting -screen session -open c2 -scenario visualReply -scrollTop -reconnecting
   shoot $AP code $CODE session-question -screen session -open c4
   shoot $AP code $CODE session-long-question -screen session -open c5
+  shoot $AP code $CODE session-long-question-largest -screen session -open c5 -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE composer-expanded -screen session -open c3 -draft "$LONG" -focus
   shoot $AP code $CODE composer-picker -screen session -open c3 -picker
   shoot $AP code $CODE needs-you -screen cards

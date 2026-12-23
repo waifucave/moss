@@ -50,6 +50,7 @@ private struct StartCardFace<Actions: View>: View {
     @ViewBuilder let actions: () -> Actions
     @State private var height: CGFloat = 230
     @AccessibilityFocusState private var heard: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         ScrollView {
@@ -75,9 +76,19 @@ private struct StartCardFace<Actions: View>: View {
         }
         .presentationDetents([.height(height)])
         .presentationDragIndicator(.hidden)
+        .modifier(SolidGround(on: typeSize.isAccessibilitySize))
         .presentationBackgroundInteraction(.enabled)
         .accessibilityIdentifier("start-card")
         .onAppear { heard = true }
         .onChange(of: title) { AccessibilityNotification.Announcement(title).post() }
+    }
+}
+
+/// At the largest text sizes the page behind is made of letters as heavy as the card's own, and they show through its glass:
+/// there the card stands on a solid ground. At every other size it stays the system's glass.
+private struct SolidGround: ViewModifier {
+    let on: Bool
+    func body(content: Content) -> some View {
+        if on { content.presentationBackground(Color(uiColor: .systemBackground)) } else { content }
     }
 }
