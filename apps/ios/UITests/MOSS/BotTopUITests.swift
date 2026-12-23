@@ -81,6 +81,44 @@ final class BotTopUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Select Text"].waitForExistence(timeout: 10))
     }
 
+    /// The app is busy for 200 ms just after the finger went down: the way the finger went meanwhile counts.
+    func testASwipeAnswersWhenTheAppIsBusyJustAfterTheTouch() {
+        let app = launch(["-scrollTop", "-holdAfterTouch", "200"])
+        let bubble = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You: Can you ship the docs fix tonight?'")).firstMatch
+        XCTAssertTrue(bubble.waitForExistence(timeout: 30))
+        bubble.swipeLeft()
+        XCTAssertTrue(app.buttons["Cancel reply"].waitForExistence(timeout: 10))
+    }
+
+    /// A drag that goes mostly up is the list's, however far it also goes to the left.
+    func testADragMostlyUpScrollsAndAnswersNothing() {
+        let app = launch(["-scrollTop"])
+        let bubble = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You: Can you ship the docs fix tonight?'")).firstMatch
+        XCTAssertTrue(bubble.waitForExistence(timeout: 30))
+        let before = bubble.frame
+        let from = bubble.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        from.press(forDuration: 0.01, thenDragTo: from.withOffset(CGVector(dx: -80, dy: -160)))
+        XCTAssertFalse(app.buttons["Cancel reply"].waitForExistence(timeout: 3))
+        XCTAssertTrue(!bubble.exists || bubble.frame.minY < before.minY - 60, "the list went with the finger: \(before) to \(bubble.exists ? bubble.frame : .zero)")
+    }
+
+    /// A swipe to the right opens the side panel and one back closes it; a drag that goes mostly up is the list's.
+    func testASwipeOpensAndClosesTheSidePanel() {
+        let app = launch(["-scrollTop"])
+        XCTAssertTrue(app.scrollViews["conversation-transcript"].firstMatch.waitForExistence(timeout: 30))
+        let window = app.windows.firstMatch, close = app.buttons["Close the side panel"]
+        func drag(from x: CGFloat, by way: CGVector) {
+            let from = window.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.5))
+            from.press(forDuration: 0.01, thenDragTo: from.withOffset(way), withVelocity: .fast, thenHoldForDuration: 0)
+        }
+        drag(from: 0.4, by: CGVector(dx: 80, dy: -160))
+        XCTAssertFalse(close.waitForExistence(timeout: 3))
+        drag(from: 0.3, by: CGVector(dx: 140, dy: 0))
+        XCTAssertTrue(close.waitForExistence(timeout: 10))
+        drag(from: 0.8, by: CGVector(dx: -140, dy: 0))
+        XCTAssertTrue(close.waitForNonExistence(timeout: 10))
+    }
+
     func testPairingWaitsForTheComputer() {
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
         app.launchArguments = ["-screen", "pairWords", "-stillMotion"]
