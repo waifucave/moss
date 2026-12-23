@@ -248,6 +248,27 @@ describe("the built-in browser attach", () => {
     expect(Date.now() - at).toBeGreaterThanOrEqual(550);
   });
 
+  test("while the tab loads the page isn't asked; a question it never answers, put to it as the page changes, is asked again", async () => {
+    const w = await world();
+    let asked = 0;
+    const answer = w.app.cdpAnswer!;
+    w.app.cdpAnswer = (method, params) => (method === "Page.getFrameTree" && ++asked === 1 ? new Promise(() => undefined) : answer(method, params));
+    const made = await w.send({ method: "create", session: "s-alpha", url: "https://example.com/" });
+    expect(made.ok).toBe(true);
+    expect(asked).toBeGreaterThan(1);
+    const tab = made.result.tab as string;
+    const gone = w.send({ method: "navigate", session: "s-alpha", tab, url: "https://example.com/next" });
+    await new Promise((r) => setTimeout(r, 60));
+    report(w, tab, { loading: true });
+    await new Promise((r) => setTimeout(r, 150));
+    asked = 1;
+    expect(await settles(gone, 300)).toBe(false);
+    expect(asked).toBe(1);
+    Object.assign(w.page, { url: "https://example.com/next", loader: "l2" });
+    report(w, tab, { loading: false });
+    expect((await gone).ok).toBe(true);
+  });
+
   test("a move within the page brings no new document, and isn't waited for", async () => {
     const w = await world(undefined, { pageWaitMs: 3_000 });
     const tab = (await w.send({ method: "create", session: "s-alpha", url: "https://example.com/" })).result.tab as string;

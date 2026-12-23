@@ -71,6 +71,14 @@ interface Frame { id?: string; loaderId?: string; url?: string; unreachableUrl?:
 
 /** How long an opened page, or one the tab goes to, is waited for; a page that isn't done by then is answered with what there is. */
 const PAGE_WAIT_MS = 5_000;
+/** How long one question to a page that is being waited for may take. One put to it as the tab changes to another page may never be answered: it is asked again. */
+const ASK_MS = 1_000;
+
+function within<T>(p: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  p.catch(() => undefined);
+  return Promise.race([p, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("the page didn't answer")), ms); })]).finally(() => clearTimeout(timer));
+}
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -219,8 +227,10 @@ export function startBrowserAttach(deps: BrowserAttachDeps): { close(): Promise<
   const settle = async (caller: BrowserCaller, tab: string, arrived: (frame: Frame) => boolean): Promise<void> => {
     const until = Date.now() + pageWaitMs;
     for (;;) {
+      const ask = () => Math.max(50, Math.min(ASK_MS, until - Date.now()));
       try {
-        if (arrived(await frameOf(caller, tab)) && (await evalIn(caller, tab, "document.readyState")) === "complete") return;
+        // While the tab says it loads, the page isn't done and isn't asked.
+        if (viewOf(caller, tab)?.loading !== true && arrived(await within(frameOf(caller, tab), ask())) && (await within(evalIn(caller, tab, "document.readyState"), ask())) === "complete") return;
       } catch (e) {
         if (e instanceof BrowserError && (e.code === "page_failed" || e.code === "tab_closed")) throw e;
         // Between documents the page can't answer for a moment.
@@ -229,8 +239,10 @@ export function startBrowserAttach(deps: BrowserAttachDeps): { close(): Promise<
       await sleep(100);
     }
   };
-  const loaderOf = async (caller: BrowserCaller, tab: string): Promise<string> => (await frameOf(caller, tab).catch(() => ({}) as Frame)).loaderId ?? "";
+  const loaderOf = async (caller: BrowserCaller, tab: string): Promise<string> => (await within(frameOf(caller, tab), ASK_MS).catch(() => ({}) as Frame)).loaderId ?? "";
   const anotherThan = (before: string) => (frame: Frame): boolean => before === "" || (frame.loaderId ?? "") !== before;
+  /** The tab's first page: until it comes, the tab has the empty document it was made with. */
+  const firstPage = (f: Frame): boolean => f.url === undefined || f.unreachableUrl !== undefined || (f.url !== "" && f.url !== "about:blank");
 
   const handle = async (req: Record<string, unknown>, pluginId: string | undefined): Promise<unknown> => {
     const method = typeof req.method === "string" ? req.method : "";
@@ -256,8 +268,7 @@ export function startBrowserAttach(deps: BrowserAttachDeps): { close(): Promise<
         if (pluginId !== undefined) deps.drives?.(session, pluginId, view.id);
         if (url !== undefined && !url.startsWith("about:")) {
           try {
-            // The tab's first document is the empty one it was made with.
-            await settle(caller, view.id, (f) => f.url === undefined || f.unreachableUrl !== undefined || (f.url !== "" && f.url !== "about:blank"));
+            await settle(caller, view.id, firstPage);
           } catch (e) {
             // Nobody has its id: a tab left behind on a failed page would only pile up.
             if (e instanceof BrowserError && e.code === "page_failed") await svc().close(caller, view.id).catch(() => undefined);
@@ -288,7 +299,7 @@ export function startBrowserAttach(deps: BrowserAttachDeps): { close(): Promise<
         const view = await svc().navigate(caller, id, url);
         if (pluginId !== undefined) deps.drives?.(session, pluginId, view.id);
         // A move within the page it is on (only the part after # differs) brings no new document.
-        if (!(url.includes("#") && from.split("#")[0] === url.split("#")[0])) await settle(caller, id, anotherThan(before));
+        if (!(url.includes("#") && from.split("#")[0] === url.split("#")[0])) await settle(caller, id, before === "" ? firstPage : anotherThan(before));
         return { tab: facts(ownView(caller, owner, id)) };
       }
       case "back":
