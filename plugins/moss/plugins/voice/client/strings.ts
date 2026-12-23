@@ -26,6 +26,8 @@ export const S = {
   talkCut: "The recording stopped. Hold to talk again.",
   listens: "Writes down what you say",
   listensDetail: "For the microphone in a coding session's box: click it to dictate, hold it to talk to the session.",
+  listensGoes: "What you say goes to the one you pick.",
+  listensAbout: (name: string) => `More about ${name}`,
   listensNobody: "Nothing here can write down what you say, so coding sessions show no microphone. It comes with a voice plugin that listens.",
   listensPick: "Pick who writes it down. Until then coding sessions show no microphone.",
   listensNot: (name: string, why: string) => `${name}: ${why}.`,

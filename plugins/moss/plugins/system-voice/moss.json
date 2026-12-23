@@ -22,6 +22,7 @@
         "speak": "speak",
         "ready": "ready",
         "listen": "listen",
+        "price": "free",
         "about": "Nothing you say leaves this Mac.",
         "fallback": true
       }

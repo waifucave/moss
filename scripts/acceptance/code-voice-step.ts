@@ -158,20 +158,21 @@ export async function codeVoiceStep(ctx: ExampleCtx): Promise<string> {
     await until("the new session page's box empty again", 10_000, async () => ((await field(start, START_BOX)) === "" ? true : undefined));
     done.push("on the page a session is started from too, and no session began");
 
-    // Settings, Voice: each that can is a choice with its own sentence, the used one marked; those with no key say so in one line.
+    // Settings, Voice: one a line with its price, its own sentence behind a question mark, the used one marked; those with no key can't be picked, and one line says why.
     await openSettingsSection(ctx, "Voice");
     const page = async () => {
       for (const d of await treeDocs(cdp)) {
-        const got = await cdp.evaluate(d.session, "(() => { const g = document.querySelector('.cl-voice-choices'); if (!g) return null; return JSON.stringify({ choices: [...g.querySelectorAll('[role=radio]')].map((r) => [r.getAttribute('aria-label'), r.getAttribute('aria-checked'), r.textContent]), row: g.parentElement.textContent }); })()").catch(() => null);
-        if (typeof got === "string") return JSON.parse(got) as { choices: [string, string, string][]; row: string };
+        const got = await cdp.evaluate(d.session, "(() => { const g = document.querySelector('.cl-voice-choices'); if (!g) return null; return JSON.stringify({ choices: [...g.querySelectorAll('[role=radio]')].map((r) => [r.textContent, r.getAttribute('aria-checked'), r.disabled, r.parentElement.querySelector('.cl-voice-choice__price').textContent, r.parentElement.querySelector('[data-help-mark] button')?.getAttribute('aria-label') ?? '']), row: g.parentElement.textContent }); })()").catch(() => null);
+        if (typeof got === "string") return JSON.parse(got) as { choices: [name: string, picked: string, off: boolean, price: string, more: string][]; row: string };
       }
       return undefined;
     };
     const keyless = ["Fish Audio", "Google", "OpenAI", "OpenRouter", "xAI"];
     const list = await until("Settings, Voice with who writes it down", 60_000, async () => { const p = await page(); return p !== undefined && keyless.every((k) => p.row.includes(k)) ? p : undefined; }, async () => JSON.stringify(await page()));
     await picture(ctx, "listeners");
-    if (!list.choices.some(([name, on, text]) => name === "Acceptance live voice" && on === "true" && text.includes("It writes down what you say while you speak."))) fail(`the picked one isn't marked with its sentence: ${JSON.stringify(list.choices)}`);
-    if (list.choices.some(([name]) => keyless.includes(name)) || !/Fish Audio, Google, OpenAI, OpenRouter and xAI: add your key in Settings first\./.test(list.row)) fail(`a provider with no key isn't said to need one: ${JSON.stringify(list)}`);
+    if (!list.choices.some(([name, on, off, , more]) => name === "Acceptance live voice" && on === "true" && !off && more === "More about Acceptance live voice")) fail(`the picked one isn't marked, with its sentence behind a question mark: ${JSON.stringify(list.choices)}`);
+    if (!keyless.every((k) => list.choices.some(([name, on, off, price, more]) => name === k && on === "false" && off && price.includes("an hour") && more === `More about ${k}`))) fail(`a provider with no key isn't shown with its price, or can be picked: ${JSON.stringify(list.choices)}`);
+    if (!/Fish Audio, Google, OpenAI, OpenRouter and xAI: add your key in Settings first\./.test(list.row)) fail(`a provider with no key isn't said to need one: ${JSON.stringify(list)}`);
     await escape(cdp);
     done.push(`Settings, Voice lists ${list.choices.map(([name]) => name).join(", ")}, the picked one marked, and says in one line that ${keyless.length} providers need a key`);
 

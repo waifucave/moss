@@ -37,6 +37,7 @@
         "name": "xAI",
         "ready": "ready",
         "listen": "listen",
+        "price": "$0.10 an hour",
         "about": "It costs $0.10 an hour on your own xAI account, and what you say goes to xAI."
       }
     ]

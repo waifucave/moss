@@ -196,7 +196,7 @@ export async function whomOf(args: unknown): Promise<Whom | undefined> {
   return code?.kind === "coding" ? { code: true } : undefined;
 }
 
-type Provider = PointEntry<{ name?: string; speak?: unknown; ready?: unknown; listen?: unknown; live?: unknown; about?: unknown; fallback?: unknown }>;
+type Provider = PointEntry<{ name?: string; speak?: unknown; ready?: unknown; listen?: unknown; live?: unknown; about?: unknown; price?: unknown; fallback?: unknown }>;
 /** A language as a listener or the person names it: `de`, `en-US`, `zh-Hant-TW`. */
 const LANGUAGE = /^[A-Za-z]{2,3}(-[A-Za-z0-9]{1,8}){0,3}$/;
 /** The language the person said he speaks; undefined: this environment's own. */
@@ -204,7 +204,7 @@ const spokenLanguage = async (): Promise<string | undefined> => named(await need
 /** How a listener is named in the `listener` setting. */
 const listenerId = (e: PointEntry): string => `${e.pluginId}#${e.entryId}`;
 
-export interface Listener { id: string; name: string; ready: boolean; why?: string; unsaid?: true; languages?: string[]; about?: string; /** It writes down what is said now. */ used?: true; entry: Provider }
+export interface Listener { id: string; name: string; ready: boolean; why?: string; unsaid?: true; languages?: string[]; about?: string; price?: string; /** It writes down what is said now. */ used?: true; entry: Provider }
 /** What decides who writes down what is said to a coding session: the providers that could, the one the person picked and the language he speaks. */
 async function listening(): Promise<{ all: Provider[]; chosen: string | undefined; language: string | undefined }> {
   const a = need();
@@ -216,8 +216,9 @@ async function listening(): Promise<{ all: Provider[]; chosen: string | undefine
 async function listenerOf(entry: Provider, chosen: string | undefined, language: string | undefined, again = false): Promise<Listener> {
   const id = listenerId(entry);
   const { ready, why, languages, ...rest } = typeof entry.value.ready === "string" ? { ...(await providerReady(entry, language, again)) } : { ready: id === chosen, unsaid: true as const, why: undefined, languages: undefined };
-  const about = typeof entry.value.about === "string" ? entry.value.about.replace(/\s+/g, " ").trim().slice(0, 200) : "";
-  return { id, name: entry.value.name ?? entry.entryId, ready, ...(why !== undefined ? { why } : {}), ...("unsaid" in rest ? { unsaid: true as const } : {}), ...(languages !== undefined ? { languages } : {}), ...(about !== "" ? { about } : {}), entry };
+  const said = (v: unknown, most: number): string => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, most) : "");
+  const about = said(entry.value.about, 200), price = said(entry.value.price, 60);
+  return { id, name: entry.value.name ?? entry.entryId, ready, ...(why !== undefined ? { why } : {}), ...("unsaid" in rest ? { unsaid: true as const } : {}), ...(languages !== undefined ? { languages } : {}), ...(about !== "" ? { about } : {}), ...(price !== "" ? { price } : {}), entry };
 }
 
 /** Who writes down what is said to a coding session now: the one the person picked, while it can; else the first that needs no setting up. Only these are asked

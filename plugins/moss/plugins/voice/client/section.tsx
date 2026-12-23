@@ -20,7 +20,7 @@ function nameOf(language: string): string {
   }
 }
 
-interface Listener { id: string; name: string; ready: boolean; why?: string; unsaid?: true; languages?: string[]; about?: string; used?: true }
+interface Listener { id: string; name: string; ready: boolean; why?: string; unsaid?: true; languages?: string[]; about?: string; price?: string; used?: true }
 interface Speakers { now?: string; choices: { id: string; name: string }[] }
 
 function One({ label, help, choices, now, onPick }: { label: string; help: string; choices: readonly { id: string; name: string }[]; now: string | undefined; onPick: (id: string) => void }) {
@@ -47,21 +47,26 @@ export function whyNot(all: readonly { name: string; why?: string }[]): string[]
   return [...by].map(([plain, ls]) => S.listensNot(new Intl.ListFormat("en-GB").format(ls.map((l) => l.name)), ls.length > 1 ? plain : ls[0]!.why));
 }
 
-/** Who writes it down, one under the other: what each costs and where the words go stands beside it before he picks. */
+/** One that doesn't say whether it is set up can be picked, and is used once it is. */
+const pickable = (l: Listener): boolean => l.ready || l.unsaid === true;
+
+/** Who writes it down, one a line, all he could have: the name, its own sentence behind a question mark, and what it costs. One that can't now stands there too, and `notes` say why. */
 function Listeners({ notes, choices, now, onPick }: { notes: readonly string[]; choices: readonly Listener[]; now: string | undefined; onPick: (id: string) => void }) {
   const id = useId();
   return (
     <div className="cl-settings__row cl-settings__row--stacked" role="group" aria-labelledby={id}>
-      <div className="cl-settings__text"><span className="cl-settings__label" id={id}>{S.listens}<HelpMark text={S.listensDetail} /></span></div>
+      <div className="cl-settings__text">
+        <span className="cl-settings__label" id={id}>{S.listens}<HelpMark text={S.listensDetail} /></span>
+        <span className="cl-settings__detail">{S.listensGoes}</span>
+      </div>
       <div className="cl-voice-choices" role="radiogroup" aria-label={S.listens}>
         {choices.map((c) => (
-          <button key={c.id} type="button" role="radio" aria-checked={c.id === now} aria-label={c.name} aria-describedby={c.about !== undefined ? `${id}-${c.id}` : undefined} className="cl-voice-choice" onClick={() => onPick(c.id)}>
-            <span className="cl-voice-choice__text">
-              <span>{c.name}</span>
-              {c.about !== undefined && <span className="cl-settings__detail" id={`${id}-${c.id}`}>{c.about}</span>}
-            </span>
-            {c.id === now && <MossIcon name="check" size={16} />}
-          </button>
+          <div key={c.id} className="cl-voice-choice">
+            <button type="button" role="radio" aria-checked={c.id === now} aria-describedby={c.price !== undefined ? `${id}-${c.id}` : undefined} disabled={!pickable(c)} className="cl-voice-choice__pick" onClick={() => onPick(c.id)}>{c.name}</button>
+            {c.about !== undefined && <span className="cl-voice-choice__help"><HelpMark text={c.about} label={S.listensAbout(c.name)} /></span>}
+            <span className="cl-voice-choice__price cl-settings__detail" id={`${id}-${c.id}`}>{c.price}</span>
+            <span className="cl-voice-choice__check">{c.id === now && <MossIcon name="check" size={16} />}</span>
+          </div>
         ))}
       </div>
       {notes.map((n) => <span key={n} className="cl-settings__detail">{n}</span>)}
@@ -88,15 +93,14 @@ function CodingRows() {
   if (listeners === undefined) return null;
   const set = (key: string, value: string) => void Promise.resolve(api.settings.set(key, value)).then(load, load);
   const used = listeners.find((l) => l.used === true);
-  // One that doesn't say whether it is set up can be picked, and is used once it is.
-  const offered = listeners.filter((l) => l.ready || l.unsaid === true);
+  const offered = listeners.filter(pickable);
   // Why nobody listens yet, and why the others can't be picked.
-  const notes = [...(used === undefined && offered.length > 0 ? [S.listensPick] : []), ...whyNot(listeners.filter((l) => !l.ready && l.unsaid !== true)), ...(listeners.length === 0 ? [S.listensNobody] : [])];
+  const notes = [...(used === undefined && offered.length > 0 ? [S.listensPick] : []), ...whyNot(listeners.filter((l) => !pickable(l))), ...(listeners.length === 0 ? [S.listensNobody] : [])];
   // The languages it says it writes down, else the usual ones.
   const languages = used?.languages ?? LANGUAGES;
   return (
     <>
-      {offered.length >= 2 || (offered.length === 1 && used === undefined) ? <Listeners notes={notes} choices={offered} now={used?.id} onPick={(v) => set("listener", v)} /> : (
+      {listeners.length >= 2 || (offered.length === 1 && used === undefined) ? <Listeners notes={notes} choices={listeners} now={used?.id} onPick={(v) => set("listener", v)} /> : (
         <div className="cl-settings__row" role="group" aria-labelledby={id}>
           <div className="cl-settings__text">
             <span className="cl-settings__label" id={id}>{S.listens}<HelpMark text={S.listensDetail} /></span>

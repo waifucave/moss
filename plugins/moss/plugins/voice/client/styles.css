@@ -58,25 +58,21 @@
   mask-image: linear-gradient(to right, transparent, #000 32px);
 }
 .cl-voice-talk__words > span { flex: none; padding-left: 32px; }
-/* Who writes down what is said: one choice a line, what it costs and where the words go under its name. */
+/* Who writes down what is said: one choice a line. The name's button covers its whole line; the question mark lies over it. */
 .cl-voice-choices { display: flex; flex-direction: column; gap: 2px; margin-inline: -10px; }
-.cl-voice-choice {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 10px;
-  border: none;
-  border-radius: var(--moss-radius-medium, 8px);
-  background: transparent;
-  color: var(--moss-color-text, #1F1F1F);
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-}
-.cl-voice-choice:hover { background: var(--moss-color-hover, rgba(0, 0, 0, 0.05)); }
-.cl-voice-choice[aria-checked="true"] { background: var(--moss-color-selected, rgba(0, 0, 0, 0.07)); }
-.cl-voice-choice__text { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
-.cl-voice-choice > :not(.cl-voice-choice__text) { flex: none; }
+.cl-voice-choice { position: relative; display: flex; align-items: center; min-height: 36px; padding: 0 10px; border-radius: var(--moss-radius-medium, 8px); }
+.cl-voice-choice__pick { flex: none; padding: 0; border: none; background: transparent; color: var(--moss-color-text, #1F1F1F); font: inherit; text-align: start; cursor: pointer; }
+.cl-voice-choice__pick::after { content: ""; position: absolute; inset: 0; border-radius: var(--moss-radius-medium, 8px); }
+.cl-voice-choice__pick:focus-visible { outline: none; }
+.cl-voice-choice__pick:focus-visible::after { outline: 2px solid currentColor; outline-offset: -2px; }
+.cl-voice-choice__pick:disabled { color: var(--moss-color-text-muted, #8A8A8A); cursor: default; }
+.cl-voice-choice:has(> .cl-voice-choice__pick:enabled):hover { background: var(--moss-color-hover, rgba(0, 0, 0, 0.05)); }
+.cl-voice-choice:has(> .cl-voice-choice__pick[aria-checked="true"]) { background: var(--moss-color-selected, rgba(0, 0, 0, 0.07)); }
+.cl-voice-choice__help { position: relative; z-index: 1; display: inline-flex; }
+/* An open one lies over the marks of the lines below it. */
+.cl-voice-choice__help:has([data-help-text]) { z-index: 2; }
+.cl-voice-choice__price { flex: 1 1 auto; min-width: 0; padding-inline-start: 12px; text-align: end; }
+.cl-voice-choice__check { display: inline-flex; flex: none; justify-content: flex-end; width: 28px; }
 .cl-voice-language {
   max-width: 200px;
   height: 30px;

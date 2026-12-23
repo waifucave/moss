@@ -139,7 +139,7 @@ export function speechListenerFor(providerId: string): { host: string; entry: Re
   const cost = `${model.recording.estimated === true ? "about " : ""}$${price.perHourUsd.toFixed(2)}`;
   return {
     host: new URL(model.endpoint).host,
-    entry: { id: providerId, name: l.name, ready: "ready", listen: "listen", about: `It costs ${cost} an hour on your own ${l.name} account, and what you say goes to ${l.goesTo ?? l.name}.` },
+    entry: { id: providerId, name: l.name, ready: "ready", listen: "listen", price: `${cost} an hour`, about: `It costs ${cost} an hour on your own ${l.name} account, and what you say goes to ${l.goesTo ?? l.name}.` },
   };
 }
 

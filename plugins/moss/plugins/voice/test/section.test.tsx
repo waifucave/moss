@@ -71,13 +71,17 @@ describe("Settings › Voice", () => {
   }
 
   test("coding sessions: who writes down what is said, chosen where two can; its language; the voice they answer in", async () => {
-    const a = coding({ listeners: [{ id: "f#f", name: "Fish Audio", ready: true, used: true, about: "It costs money.", languages: ["de", "gsw"] }, { id: "m#s", name: "This Mac", ready: true, about: "Nothing leaves this Mac." }], speakers: { now: "", choices: [{ id: "", name: "MOSS's own" }, { id: "m#s", name: "This Mac" }] } });
+    const a = coding({ listeners: [{ id: "f#f", name: "Fish Audio", ready: true, used: true, price: "$1 an hour", about: "It costs money.", languages: ["de", "gsw"] }, { id: "m#s", name: "This Mac", ready: true, price: "free", about: "Nothing leaves this Mac." }], speakers: { now: "", choices: [{ id: "", name: "MOSS's own" }, { id: "m#s", name: "This Mac" }] } });
     mount(a, <VoiceSection />);
     await act(() => settle(8));
     const listens = within(screen.getByRole("radiogroup", { name: "Writes down what you say" }));
-    expect(listens.getAllByRole("radio").map((r) => [r.getAttribute("aria-label"), r.getAttribute("aria-checked")])).toEqual([["Fish Audio", "true"], ["This Mac", "false"]]);
-    // What each says of itself stands beside it before he picks; the languages are the used one's.
-    expect(listens.getAllByRole("radio").map((r) => document.getElementById(r.getAttribute("aria-describedby")!)?.textContent)).toEqual(["It costs money.", "Nothing leaves this Mac."]);
+    expect(listens.getAllByRole("radio").map((r) => [r.textContent, r.getAttribute("aria-checked")])).toEqual([["Fish Audio", "true"], ["This Mac", "false"]]);
+    // What each costs stands beside it before he picks, its own sentence behind its question mark; the languages are the used one's.
+    expect(listens.getAllByRole("radio").map((r) => document.getElementById(r.getAttribute("aria-describedby")!)?.textContent)).toEqual(["$1 an hour", "free"]);
+    expect(screen.queryByText("It costs money.")).toBeNull();
+    fireEvent.click(listens.getByRole("button", { name: "More about Fish Audio" }));
+    expect(screen.getByRole("tooltip").textContent).toBe("It costs money.");
+    expect(a.stored.get("listener")).toBeUndefined();
     expect([...screen.getByRole("combobox").querySelectorAll("option")].map((x) => x.value)).toEqual(["", "de", "gsw"]);
     await act(async () => { fireEvent.click(listens.getByRole("radio", { name: "This Mac" })); await settle(4); });
     expect(a.stored.get("listener")).toBe("m#s");
@@ -97,10 +101,13 @@ describe("Settings › Voice", () => {
     expect(a.stored.get("listener")).toBe("q#q");
   });
 
-  test("one that is set up and not picked is offered and not used, and a language nobody writes down can be changed back", async () => {
-    mount(coding({ listeners: [{ id: "f#f", name: "Fish Audio", ready: true }, { id: "m#s", name: "This Mac", ready: false, why: "macOS doesn't write down this language" }], settings: { language: "gsw" } }), <VoiceSection />);
+  test("one that is set up and not picked is offered and not used, one that can't stands there and can't be picked, and a language nobody writes down can be changed back", async () => {
+    const a = coding({ listeners: [{ id: "f#f", name: "Fish Audio", ready: true }, { id: "m#s", name: "This Mac", ready: false, why: "macOS doesn't write down this language" }], settings: { language: "gsw" } });
+    mount(a, <VoiceSection />);
     await act(() => settle(8));
-    expect(screen.getAllByRole("radio").map((r) => [r.textContent, r.getAttribute("aria-checked")])).toEqual([["Fish Audio", "false"]]);
+    expect(screen.getAllByRole("radio").map((r) => [r.textContent, r.getAttribute("aria-checked"), (r as HTMLButtonElement).disabled])).toEqual([["Fish Audio", "false", false], ["This Mac", "false", true]]);
+    await act(async () => { fireEvent.click(screen.getByRole("radio", { name: "This Mac" })); await settle(4); });
+    expect(a.stored.get("listener")).toBeUndefined();
     expect(screen.getByText("Pick who writes it down. Until then coding sessions show no microphone.")).toBeTruthy();
     expect(screen.getByText("This Mac: macOS doesn't write down this language.")).toBeTruthy();
     expect((screen.getByRole("combobox") as HTMLSelectElement).value).toBe("gsw");

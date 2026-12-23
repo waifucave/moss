@@ -37,6 +37,7 @@
         "name": "OpenAI",
         "ready": "ready",
         "listen": "listen",
+        "price": "$0.27 an hour",
         "about": "It costs $0.27 an hour on your own OpenAI account, and what you say goes to OpenAI."
       }
     ]

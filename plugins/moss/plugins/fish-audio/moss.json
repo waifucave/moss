@@ -27,6 +27,7 @@
         "speak": "speak",
         "ready": "ready",
         "listen": "listen",
+        "price": "$0.06 an hour, $0.16 from 2027",
         "about": "It costs $0.06 an hour ($0.16 from 2027) on your own Fish Audio account, and what you say goes to Fish Audio."
       }
     ]

@@ -14,7 +14,7 @@ import { modelPluginApiHandlers } from "../../../src/runtime-sdk/model-plugins/p
 const KEY = "dummy-key-for-the-listener";
 const HOSTS: Record<string, string> = { google: "generativelanguage.googleapis.com", openai: "api.openai.com", openrouter: "openrouter.ai", xai: "api.grok.com" };
 
-interface Manifest { capabilities: string[]; contributes: { models: { provider: string }[]; "moss.voice.providers": { id: string; name: string; ready: string; listen: string; about: string }[] } }
+interface Manifest { capabilities: string[]; contributes: { models: { provider: string }[]; "moss.voice.providers": { id: string; name: string; ready: string; listen: string; about: string; price: string }[] } }
 const manifestOf = (id: string) => Bun.file(join(BUNDLED_CHILDREN_DIR, modelPluginFolder(id), "moss.json")).json() as Promise<Manifest>;
 type Handlers = Record<"listen" | "ready", (args: unknown, ctx: unknown) => Promise<unknown>>;
 
@@ -75,7 +75,8 @@ describe("a provider's plugin as a listener", () => {
       expect(entry!.about).toContain(`$${price} an hour on your own ${l.name} account`);
       expect(entry!.about.match(/\./g)!.length).toBe(2);
       // It never speaks and never stands in unasked.
-      expect(Object.keys(entry!).sort()).toEqual(["about", "id", "listen", "name", "ready"]);
+      expect(Object.keys(entry!).sort()).toEqual(["about", "id", "listen", "name", "price", "ready"]);
+      expect(entry!.price).toEndWith(`$${price} an hour`);
     });
   }
 
