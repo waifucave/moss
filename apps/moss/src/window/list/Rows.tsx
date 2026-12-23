@@ -178,7 +178,7 @@ export function Rows(props: {
             onPointerLeave={() => props.onLeave("pointer")}
             onFocus={(e) => { setStood(b.id); if (e.target.matches(":focus-visible")) props.onLook(b.id, "keyboard", middle(e.currentTarget)); }}
             onBlur={() => props.onLeave("keyboard")}>
-            <BotItem bot={b} selected={b.id === props.selected} waiting={props.waiting.has(b.id)} stop={b.id === stop} {...(props.tip?.bot === b.id ? { describedBy: props.tip.id } : {})}
+            <BotItem bot={b} {...(i < 9 ? { digit: i + 1 } : {})} selected={b.id === props.selected} waiting={props.waiting.has(b.id)} stop={b.id === stop} {...(props.tip?.bot === b.id ? { describedBy: props.tip.id } : {})}
               onOpen={() => props.onOpen(b.id)} onMenu={(x, at) => props.onMenu(b.id, x, at)} onMove={(by) => step(b.id, by)} />
           </li>
         );

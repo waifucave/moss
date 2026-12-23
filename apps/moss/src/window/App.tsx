@@ -24,6 +24,7 @@ import { BotPanel } from "./bots/BotPanel";
 import { SetupGuide, SignedOutLine, type SetupStep } from "./setup/SetupGuide";
 import { faceMotion } from "./faces/Face";
 import { useEdges } from "./edges";
+import { messageBox, useWindowKeys } from "./keys";
 import type { Attachment, MossView, ShowWhat } from "../shared/view";
 import { markThinBars } from "@waifucave/moss-plugin-sdk/scroll-bars";
 
@@ -231,6 +232,20 @@ export function App() {
   const screenAlone = environment.open && environment.front && bot === undefined && panel;
   const panelShown = screenAlone || (bot !== undefined && panel);
   const botId = bot?.id;
+  /** The strip's own cards, asked for by a key: which, and how often. */
+  const [asked, setAsked] = useState<{ what: "new" | "find"; n: number }>();
+  const ask = (what: "new" | "find"): void => setAsked((a) => ({ what, n: (a?.n ?? 0) + 1 }));
+  const busy = waiting || dialogOpen || (guide === "open" && !guideAside);
+  const keysHeld = useWindowKeys({
+    away: busy, bots: listView.bots.map((b) => b.id), bot: botId,
+    onBot: (id) => setPage({ bot: id }), onNew: () => { setSide({ open: false }); ask("new"); }, onFind: () => { setSide({ open: false }); ask("find"); }, onSettings: () => openPage({ page: "settings" }),
+    onClose: side.open ? () => setSide({ open: false }) : undefined,
+  });
+  // A bot that is opened is ready to be written to, unless the person is writing somewhere else.
+  useEffect(() => {
+    if (busy || botId === undefined || document.activeElement?.matches("input, textarea, select, iframe") === true) return;
+    messageBox()?.focus({ preventScroll: true });
+  }, [botId, page, busy]);
   const onListening = useCallback((on: boolean) => {
     setListeningBot((cur) => (on ? botId : cur === botId ? undefined : cur));
   }, [botId]);
@@ -238,9 +253,9 @@ export function App() {
     return <MenuPreview key={menuScene} scene={menuScene} />;
   }
   return (
-    <div inert={waiting && !settings} data-side={bot !== undefined && side.open ? side.at === undefined ? "thin" : "wide" : undefined} className={`window${panelShown ? " has-panel" : ""}`} style={edges.style} data-resizing={edges.resizing || undefined}>
+    <div inert={waiting && !settings} data-keys={keysHeld ? "" : undefined} data-side={bot !== undefined && side.open ? side.at === undefined ? "thin" : "wide" : undefined} className={`window${panelShown ? " has-panel" : ""}`} style={edges.style} data-resizing={edges.resizing || undefined}>
       {edges.handles(panelShown)}
-      <BotList view={listView} page={settings !== undefined ? { page: "settings" } : shown ?? { page: "plugins" }} onPage={openPage} onBotSettings={(id) => { setSettings(undefined); setBotPanel(id); }} />
+      <BotList {...(asked !== undefined ? { asked } : {})} view={listView} page={settings !== undefined ? { page: "settings" } : shown ?? { page: "plugins" }} onPage={openPage} onBotSettings={(id) => { setSettings(undefined); setBotPanel(id); }} />
       <div className="middle">
         {!waiting && banner !== "" ? <p className="banner" role="status">{shownView.connection.reason ?? banner}</p> : null}
         {/* The default model's provider is signed out and the guide isn't up (skipped before): one plain line, with the way in. */}

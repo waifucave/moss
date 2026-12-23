@@ -778,3 +778,27 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .side__page .cl-panel { background: transparent; }
 .place__corner { position: absolute; top: 12px; right: 12px; z-index: 2; }
 .side__page :is(.panel, .cl-panel, .cl-panel__body) { background: transparent !important; }
+
+/* The keys, in small signs: on the strip while Cmd (Ctrl) is held, and Return beside Send while the box has the keyboard. */
+.key-hint { position: absolute; right: -6px; bottom: -1px; box-sizing: border-box; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 6px; background: var(--primary); color: var(--on-primary); box-shadow: 0 0 0 2px var(--list-bg); font: 600 11px/18px var(--font, inherit); font-family: inherit; text-align: center; pointer-events: none; opacity: 0; scale: 0.8; }
+.row { position: relative; }
+.row > .key-hint { right: 10px; bottom: 4px; }
+.window[data-keys] .key-hint { opacity: 1; scale: 1; }
+.composer__return { display: none; flex: none; place-items: center; align-self: flex-end; width: 22px; height: 46px; color: var(--muted); }
+.composer__box:has(textarea:focus) > .composer__return { display: grid; }
+
+/* Under the pointer. */
+@media (hover: hover) {
+  .round-button:hover { background: color-mix(in srgb, var(--text) 7%, var(--glass-fill)); }
+  .places button::before { content: ""; position: absolute; z-index: -1; top: 1.5px; left: 9px; width: 66px; height: 41px; border-radius: 21px; background: var(--hover); opacity: 0; }
+  .places button:not([aria-current]):hover::before { opacity: 1; }
+  .conversation[data-floating] .composer__box > .send:enabled:hover { opacity: 0.82; }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .row:hover .rail-face { scale: 1.1; }
+  .conversation[data-floating] .composer__box > .send:enabled:hover { scale: 1.06; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .rail-face, .key-hint, .send { transition: scale 0.18s cubic-bezier(0.3, 1.4, 0.5, 1), opacity 0.12s; }
+  .round-button, .rail-button, .composer__box > .icon-button, .places button, .places button::before { transition: background-color 0.14s, opacity 0.14s, scale 0.14s; }
+}

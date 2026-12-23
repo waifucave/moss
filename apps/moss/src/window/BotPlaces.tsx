@@ -44,10 +44,15 @@ export function Bell({ notices, waiting }: { notices?: MossView["notices"]; wait
   useEffect(() => { if (open && (notices?.unseen ?? 0) > 0) void bridge().noticesSeen(); }, [open, notices?.unseen]);
   useEffect(() => {
     if (!open) return;
-    const away = (e: Event): void => { if (e instanceof KeyboardEvent ? e.key === "Escape" : !box.current?.contains(e.target as Node)) setOpen(false); };
+    // Escape closes this alone: it doesn't also stop the bot's turn.
+    const away = (e: Event): void => {
+      if (e instanceof KeyboardEvent ? e.key !== "Escape" : box.current?.contains(e.target as Node)) return;
+      if (e instanceof KeyboardEvent) { e.preventDefault(); e.stopPropagation(); }
+      setOpen(false);
+    };
     window.addEventListener("pointerdown", away);
-    window.addEventListener("keydown", away);
-    return () => { window.removeEventListener("pointerdown", away); window.removeEventListener("keydown", away); };
+    window.addEventListener("keydown", away, true);
+    return () => { window.removeEventListener("pointerdown", away); window.removeEventListener("keydown", away, true); };
   }, [open]);
   return (
     <div className="bell" ref={box}>

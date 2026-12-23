@@ -27,11 +27,13 @@ export function needsYou(view: Pick<MossView, "bots" | "cards" | "secretPrompts"
   ]);
 }
 
-export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) => void; /** A bot's own settings (its panel), from its menu. */ onBotSettings?: (bot: string) => void }) {
+export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) => void; /** A bot's own settings (its panel), from its menu. */ onBotSettings?: (bot: string) => void; /** A card of the strip a key asked for, and how often one was: again closes it. */ asked?: { what: "new" | "find"; n: number } }) {
   const { view } = props, bots = view.bots;
   /** A bot's menu: a secondary click on its face, or Shift+F10 / the menu key on it. Its first item is the bot's settings. */
   const [menu, setMenu] = useState<{ bot: string; x: number; y: number } | undefined>(undefined);
   const [open, setOpen] = useState<"new" | "find" | undefined>(undefined);
+  const askedFor = props.asked;
+  useEffect(() => { if (askedFor !== undefined) setOpen((o) => (o === askedFor.what ? undefined : askedFor.what)); }, [askedFor]);
   const plus = useRef<HTMLButtonElement>(null), glass = useRef<HTMLButtonElement>(null);
   const [tip, setTip] = useState<{ bot: string; y: number; by: "pointer" | "keyboard" } | undefined>(undefined);
   const tipId = useId(), rest = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -59,7 +61,7 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
     <nav className="list" data-col="list" aria-label="Bots">
       <div className="list__top">
         <button type="button" ref={plus} className="rail-button" aria-label="New bot" title="New bot" aria-haspopup="dialog" aria-expanded={open === "new"} onClick={() => setOpen((o) => (o === "new" ? undefined : "new"))}>
-          <MossIcon name="plus" size={20} />
+          <MossIcon name="plus" size={20} /><kbd className="key-hint" aria-hidden="true">N</kbd>
         </button>
         {open === "new" ? <NewBot opener={() => plus.current} onMade={go} onClose={() => setOpen(undefined)} /> : null}
       </div>
@@ -72,7 +74,7 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
         : view.botsLoading === true ? <p className="visually-hidden list__empty" role="status" data-bots-loading>Loading your other bots…</p> : null}
       <div className="list__bottom">
         <button type="button" ref={glass} className="rail-button" aria-label="Search bots" title="Search" aria-haspopup="dialog" aria-expanded={open === "find"} data-find-open onClick={() => setOpen((o) => (o === "find" ? undefined : "find"))}>
-          <MossIcon name="search" size={20} />
+          <MossIcon name="search" size={20} /><kbd className="key-hint" aria-hidden="true">K</kbd>
         </button>
         {open === "find" ? <Finder bots={bots} waiting={waiting} empty={empty} opener={() => glass.current} onOpen={go} onClose={() => setOpen(undefined)} /> : null}
         <Person view={view} {...("page" in props.page ? { page: props.page.page } : {})} onPage={(page) => props.onPage({ page })} />
