@@ -106,7 +106,8 @@
   "filmcraft": [
     {"name": "chosen", "sizes": ["wide"], "steps": [{"from": "middle", "x": 173, "y": 179}, {"from": "middle", "x": 171, "y": -169}]},
     {"name": "mac", "sizes": ["wide"], "themes": ["light"], "mac": true, "steps": [{"from": "middle", "x": 173, "y": 179}, {"from": "middle", "x": 171, "y": -48}]},
-    {"name": "selected", "steps": [{"from": "middle", "x": -300, "y": 275}]},
+    {"name": "selected", "steps": [{"from": "middle", "x": -150, "y": 275}]},
+    {"name": "dragged", "sizes": ["wide"], "themes": ["light"], "steps": [{"from": "middle", "x": -300, "y": 314, "drag": 150}]},
     {"name": "media", "steps": [{"press": "[aria-label=Media]"}]},
     {"name": "options", "steps": [{"from": "middle", "x": -120, "y": 275}, {"press": "[aria-label='All options']"}]},
     {"name": "options-page", "steps": [{"press": "[aria-label='All options']"}], "sizes": ["wide"]},
@@ -141,6 +142,7 @@
     {"name": "mac", "sizes": ["wide"], "themes": ["light"], "mac": true, "steps": [{"from": "middle", "x": 153, "y": 114}, {"from": "middle", "x": 157, "y": -100}]},
     {"name": "mac-file", "sizes": ["wide"], "themes": ["light"], "mac": true, "steps": [{"press": "[data-quiet-file]"}]},
     {"name": "selected", "steps": [{"from": "middle", "x": 0, "y": 10}]},
+    {"name": "dragged", "sizes": ["wide"], "themes": ["light"], "steps": [{"from": "middle", "x": 107, "y": -109, "drag": -200}]},
     {"name": "media", "steps": [{"press": "[aria-label=Media]"}]},
     {"name": "options", "steps": [{"from": "middle", "x": 0, "y": 40}, {"press": "[aria-label='All options']"}]},
     {"name": "options-page", "sizes": ["wide"], "steps": [{"press": "[aria-label='All options']"}]},
