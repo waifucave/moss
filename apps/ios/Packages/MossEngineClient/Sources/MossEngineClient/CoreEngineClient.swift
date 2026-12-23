@@ -437,6 +437,7 @@ public actor CoreEngineClient: EngineClient {
         case .botChanged(let b):
             botOfSession[b.mainSession] = b
             emit(.botChanged(b))
+        case .botOrderChanged(let o): emit(.botOrderChanged(o))
         case .botSummaryChanged(let s):
             emit(.botSummaryChanged(s))
         case .sessionChanged(let r):
@@ -1177,6 +1178,8 @@ public actor CoreEngineClient: EngineClient {
         }
     }
 
+    public func botOrder() async throws -> BotOrder? { try await link().botOrder() }
+    public func setBotOrder(_ order: BotOrder) async throws -> BotOrder? { try await link().setBotOrder(order) }
     public func markRead(bot: String) async throws { try await link().markRead(bot: bot, at: now()) }
 
     public func notices() async throws -> [EngineNotice] { try await link().notices() }

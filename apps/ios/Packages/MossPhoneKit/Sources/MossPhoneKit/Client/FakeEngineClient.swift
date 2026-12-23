@@ -723,6 +723,21 @@ public actor FakeEngineClient: EngineClient {
         }
     }
 
+    /// What this environment keeps of the person's order; `nil`, an older one that keeps none.
+    public private(set) var keptOrder: BotOrder? = BotOrder()
+    public private(set) var orderCalls: [BotOrder] = []
+    public func keepNoOrder() { keptOrder = nil }
+    /// The person moved a bot at their desk.
+    public func orderElsewhere(_ order: BotOrder) { keptOrder = order; emit(.botOrderChanged(order)) }
+    public func botOrder() async throws -> BotOrder? { try await maybeFail(); return keptOrder }
+    public func setBotOrder(_ order: BotOrder) async throws -> BotOrder? {
+        try await maybeFail()
+        guard keptOrder != nil else { return nil }
+        orderCalls.append(order)
+        orderElsewhere(order)
+        return order
+    }
+
     // MARK: Notices
 
     public func notices() async throws -> [EngineNotice] { try await maybeFail(); return noticeList }
