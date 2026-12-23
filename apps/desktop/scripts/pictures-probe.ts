@@ -1068,6 +1068,36 @@ export async function run(ctx: Ctx): Promise<void> {
     if (back !== undefined) await openSession(back);
   });
 
+  // The search window over the session: opened by the sidebar, words said in a session (the engine reads its records), and an action done by it.
+  await scene(cdp, "08", "the search", 3 * 60_000, async () => {
+    const open = async () => {
+      await press(cdp, "the sidebar's Search", ".cl-sidebar__action", "Search", 30_000);
+      return until("the search's field", 10_000, () => docWith(cdp, ".cl-search__field"));
+    };
+    const at = await open();
+    await until("its first rows", 10_000, () => docWith(cdp, ".cl-search__row"));
+    await shoot(cdp, "08", "look-search", undefined, ...LOOK);
+    await cdp.send("Input.insertText", { text: "still open" }, at.session);
+    await until("the words said in a session", 20_000, () => docWith(cdp, ".cl-search__said"));
+    say(`08: found by its words: ${String(await cdp.evaluate(at.session, "document.querySelector('.cl-search__row[data-said]').innerText.replace(/\\n/g, ' | ')"))}`);
+    await shoot(cdp, "08", "look-search-said", undefined, ...LOOK);
+    await press(cdp, "the session it found", ".cl-search__row[data-said]");
+    await until("that session", 20_000, () => docWith(cdp, ".cl-conv__unit", "Still open"));
+    await press(cdp, "back", "button[aria-label=Back]");
+    await press(cdp, "forward", "button[aria-label=Forward]");
+    await until("that session again", 20_000, () => docWith(cdp, ".cl-conv__unit", "Still open"));
+    const look = async () => ((await rpc.request<{ appearance?: string }>("ui.settings", {})).appearance ?? "system");
+    const before = await look();
+    await open();
+    await cdp.send("Input.insertText", { text: "switch to" }, at.session);
+    await press(cdp, "the look's switch", ".cl-search__row", "Switch to ");
+    const after = await until("the look the search set", 10_000, async () => { const now = await look(); return now !== before ? now : undefined; });
+    say(`08: the look was ${before}, the search set ${after}`);
+    await rpc.request("ui.set", { patch: { appearance: "system" } }).catch((e: unknown) => say(`08: the look was not put back (${why(e)})`));
+    const back = webSession ?? made[made.length - 1]?.id;
+    if (back !== undefined) await openSession(back);
+  });
+
   // 3. The composer's model menu, open (and its Effort section when the model lists efforts).
   await scene(cdp, "03", "the model menu", 3 * 60_000, async () => {
     const PILL = ".cl-composer button[aria-label^=\"Model:\"]";
