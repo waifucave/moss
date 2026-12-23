@@ -18,6 +18,7 @@ import { onMac, panelOfKey, windowKeyOf, writtenKey, writtenWindowKey, type Wind
 import { PanelTabRow } from "./PanelTabRow";
 import { ProjectLead, ProjectTabMark, ProjectTools } from "./ProjectHeader";
 import { IconGlobe } from "./icons";
+import { handOver } from "./handed";
 import * as T from "./panel-tabs";
 import { SHARED_VIEW_KINDS, type PanelTabs } from "./panel-tabs";
 import { usePageHost } from "./page-host";
@@ -824,7 +825,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
                 <Spot name="panel" spotKey="tasks" props={{ ...panelProps(tabKind), setTitle: tabTitles.setterFor(id), onTranscript: (of: string, title: string, stop?: () => void) => setInTasks({ of: tabSession!, session: of, title, ...(stop !== undefined ? { stop } : {}) }), tools: usedLast && taskShown === undefined ? tools : null, ...(filled.has("browser") ? { onOpenAddress: openAddress } : {}) }} fallback={empty} />
               </TasksView>
             ) : (
-              <Spot name="panel" spotKey={tabKind} props={{ ...panelProps(tabKind), ...panelLinks(tabKind), ...(tabKind === "screen" ? screenLinks() : {}), header, usedLast, ...(browser ? { pages: pages.hostFor(usedLast) } : { setTitle: tabTitles.setterFor(id) }), ...(terminal ? { single: { control: termControl(id) } } : {}) }} fallback={empty} />
+              <Spot name="panel" spotKey={tabKind} props={{ ...panelProps(tabKind), ...panelLinks(tabKind), ...(tabKind === "screen" ? screenLinks() : {}), header, usedLast, ...(browser ? { pages: pages.hostFor(usedLast), ...(kind === "coding" && tabSession !== undefined ? { onPointed: (part: unknown) => handOver(tabSession, part) } : {}) } : { setTitle: tabTitles.setterFor(id) }), ...(terminal ? { single: { control: termControl(id) } } : {}) }} fallback={empty} />
             ),
           };
         })

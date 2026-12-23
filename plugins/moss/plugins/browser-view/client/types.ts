@@ -5,6 +5,8 @@
 // both on lane/b-m0 until B merges), the way lane F's parts mirror theirs. When B is on main, this half becomes a
 // re-export of `@waifucave/moss-protocol` and `@waifucave/moss-plugin-sdk`. Only the fields the view reads are
 // kept where a type is large; none is renamed.
+import type { PointedPart } from "./point";
+import type { PointLayerProps } from "./PointLayer";
 import type { Ref } from "react";
 import type { DeviceChoice, DeviceKind } from "./device";
 import type { Found, FoundServer } from "./Servers";
@@ -96,6 +98,9 @@ export interface BrowserSpotProps {
   /** Whether the person used this panel last (lane F's `PanelHost`): of two panels showing browser tabs, the one used
    *  last has the live view (ruling R8), so becoming the one used last takes the live view back. */
   usedLast?: boolean;
+  /** Puts a part of the page the person pointed at into the message box of this panel's session; false when that box isn't there. Absent: the
+   *  host has no such door, and nothing can be pointed at. */
+  onPointed?: (part: PointedPart) => boolean;
   /** Present when the host draws each page as a tab of its own (the shell's side panel): the panel then shows the ONE page the
    *  host names, draws no row of tabs, and tells the host which pages there are. Absent: the panel keeps its own row. */
   pages?: PageHost;
@@ -202,6 +207,9 @@ export interface BrowserChromeProps {
   onServer?: (server: FoundServer) => void;
   /** The environment the page runs on, when it isn't this one: what shows here is its live picture. */
   runsOn?: string;
+  /** Pointing at a part of the page: the button, and while the person chooses, the picture they choose in. Off without `onStart` (no page
+   *  to point at). */
+  point?: { onStart?: () => void; onStop: () => void; layer?: PointLayerProps };
   /** The page's menu, at a point of the window; without it (no page) the button is off. */
   onMore?: (at: { x: number; y: number }) => void;
   /** Mark up the page for the bot: point, draw, box or write on it. Not mounted until the API can send marks. */
