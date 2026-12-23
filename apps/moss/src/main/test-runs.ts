@@ -753,7 +753,7 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
       { name: "sidebar-new", go, press: '[aria-label="New bot"]' },
       { name: "sidebar-menu", go, run: `document.querySelector('[data-bot-row="tansy"]').dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 50, clientY: 260 }))` },
       { name: "sidebar-person", go, press: "[data-person]" },
-      { name: "sidebar-paused", lease: "paused", go, press: "[data-person]", after: `document.querySelector("[data-bots-run] [data-help-mark] button").focus()` },
+      { name: "sidebar-paused", lease: "paused", go, press: "[data-person]", after: `document.querySelector("[data-bots-run] [data-help-mark] button").click()` },
       { name: "sidebar-panel", go: { ...go, panel: true } },
       { name: "sidebar-plugins", go: { page: "plugins", strip: false } },
       { name: "sidebar-titled", go: { ...go, os: "other" }, hover: '[data-bot-row="ember"]' },
