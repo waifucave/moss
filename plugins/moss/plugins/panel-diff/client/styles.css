@@ -224,7 +224,7 @@
 }
 
 /* The unchanged lines a diff leaves out, unfolded by a press. */
-.cl-diff-unfold {
+.cl-diff .cl-diff-unfold {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -365,7 +365,7 @@
 }
 
 .cl-diff-title__pick > .cl-diff-title__select {
-  margin-right: -20px;
+  margin-right: -14px;
   padding-right: 20px;
 }
 
