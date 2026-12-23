@@ -61,7 +61,7 @@ struct BotRoutines: View {
             .onTapGesture { if r.editable, !model.asks { editing = RoutineEditModel(r, in: model) } }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(r.editable && !model.asks ? .isButton : [])
-            Menu("Options", moss: .more) {
+            Menu {
                 if model.asks {
                     Button("Ask \(bot.name) to run it now") { ask(r, "run") }
                     if r.state == "active" { Button("Ask \(bot.name) to pause it") { ask(r, "pause") } }
@@ -73,10 +73,11 @@ struct BotRoutines: View {
                     if r.editable { Button("Edit") { editing = RoutineEditModel(r, in: model) } }
                     else { Button("Ask \(bot.name) about it") { onChat() } }
                 }
+            } label: {
+                // Its room is the label's own: the menu and the button the system draws in it are then one element with one name.
+                MossGlyph(.more, size: 22).foregroundStyle(Color.primary).frame(width: 44, height: 44).contentShape(.rect)
             }
-            .labelStyle(.iconOnly)
             .buttonStyle(.plain)
-            .frame(width: 44, height: 44).contentShape(.rect)
             .disabled(model.busy != nil)
             .accessibilityLabel("Options for \(Sealed.visible(r.name))")
         }
@@ -121,10 +122,13 @@ struct RoutineEditor: View {
             .navigationTitle("Edit routine")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onDone) }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onDone).buttonStyle(BarButtonStyle()) }
+                    .sharedBackgroundVisibility(.hidden)
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { Task { if await model.save() { onDone() } } }.disabled(!model.canSave)
+                    Button("Save") { Task { if await model.save() { onDone() } } }
+                        .buttonStyle(BarButtonStyle(main: true)).disabled(!model.canSave)
                 }
+                .sharedBackgroundVisibility(.hidden)
             }
             .task { await model.load() }
         }
