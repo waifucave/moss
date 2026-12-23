@@ -367,6 +367,7 @@ export class MossCodeBackend implements AgentBackend {
     let model = spec.model;
     /** Where the session's model goes when it has ended: read at each turn, as its day can come while the session runs. */
     const moved = () => this.#moved(model, spec.effort);
+    const goesTo = (picked: string): string => this.#moved(picked, undefined)?.model ?? picked;
     const currentSignature = () => JSON.stringify([readRules?.()?.signature, this.#deps.execTool?.(spec.bot) === true, moved()?.model]);
     let signature = currentSignature();
     const isLocal = () => own !== undefined && isLocalModel(model ?? this.#deps.defaultModel());
@@ -493,7 +494,7 @@ export class MossCodeBackend implements AgentBackend {
               if (option === "effort" || !isLocalModel(value)) remember(`config:${option}`, () => current.setConfig(option, value));
               return;
             }
-            const takes = option === "model" ? this.#moved(value, undefined)?.model ?? value : value;
+            const takes = option === "model" ? goesTo(value) : value;
             remember(`config:${option}`, () => current.setConfig(option, takes));
             return current.setConfig(option, takes);
           };

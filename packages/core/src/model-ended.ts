@@ -5,7 +5,7 @@
 // With no model named, the ended one is asked all the same (a reseller may still answer, and Google sends some of its old names on itself). When
 // it, or the one named in its place, is refused, the sentence says that and where to pick another, never "not available to this account".
 import { modelEnded, successorOf, type WinterCatalog } from "@waifucave/clover-provider-catalog";
-import type { TurnControl, TurnEnd, TurnInput } from "./contracts/session-host";
+import type { SessionRecord, TurnControl, TurnEnd, TurnInput } from "./contracts/session-host";
 import type { DriverFactory } from "./bots/service";
 import { effortVocabularyOf } from "./runtime-sdk/provider-selection";
 
@@ -62,7 +62,7 @@ export function endedRefusalText(catalog: Catalog, asked: string, from: string |
 export interface EndedModelDeps {
   catalog(): Catalog;
   /** The session's records so far: a sentence that stands in them isn't said again, after a restart either. */
-  history(session: string): readonly { event: { type: string; [k: string]: unknown } }[];
+  history(session: string): readonly SessionRecord[];
 }
 
 /** Whether a provider's words refuse the model itself (a code session's agent hands on only its words). Read only for a model that has ended. */
@@ -70,17 +70,20 @@ export function isModelRefusal(text: string | undefined): boolean {
   return text !== undefined && /model_not_found|not_found_error|\bmodel\b[^\n]{0,200}(not found|not exist|not available|no longer|not supported|retired|deprecated|end of life)|(unknown|invalid) model/i.test(text);
 }
 
+const notes = (records: readonly SessionRecord[]): string[] =>
+  records.flatMap((r) => (r.type === "driver" && r.event["warning"] === MODEL_ENDED_NOTE && typeof r.event["text"] === "string" ? [r.event["text"]] : []));
+
 /** The name of the ended model whose place `model` has taken in this conversation, read from the sentence it was told: the session itself is
  *  set to `model` by then. */
 export function saidEnded(d: EndedModelDeps, session: string, model: string): string | undefined {
   const next = nameOf(d.catalog(), model);
-  const said = d.history(session).findLast(({ event }) => event["warning"] === MODEL_ENDED_NOTE)?.event["text"];
-  return typeof said === "string" && said.includes(` has ended.`) && said.includes(next) ? said.slice(0, said.indexOf(" has ended.")) : undefined;
+  const said = notes(d.history(session)).at(-1);
+  return said !== undefined && said.includes(` has ended.`) && said.includes(next) ? said.slice(0, said.indexOf(" has ended.")) : undefined;
 }
 
 /** Whether a conversation has read this sentence. */
-export function alreadySaid(records: ReturnType<EndedModelDeps["history"]>, text: string): boolean {
-  return records.some(({ event }) => event["warning"] === MODEL_ENDED_NOTE && event["text"] === text);
+export function alreadySaid(records: readonly SessionRecord[], text: string): boolean {
+  return notes(records).includes(text);
 }
 
 /** A bot's driver that says once when its model has ended, and says a refusal for it in plain words. A routine's own thread says nothing: its

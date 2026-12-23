@@ -842,7 +842,7 @@ export class BotService {
     // The model the routine names has ended: the one that takes its place, said once in the bot's conversation.
     const to = this.#o.movedOn?.(named, run.effort);
     const wanted = to?.model ?? named;
-    const said = to !== undefined && this.#o.host.history(live.mainSession).some((r) => (r.event as { note?: unknown }).note === to.text);
+    const said = to !== undefined && this.#o.host.history(live.mainSession).some((r) => r.type === "input" && r.input.from === "routine" && (r.input as { note?: string }).note === to.text);
     const fallback = (): { model: string; effort?: string; note: string } => ({
       model: eff.model, ...(eff.effort === undefined ? {} : { effort: eff.effort }),
       note: `The routine's model ${wanted} isn't available, so this run used the bot's own model (${eff.model}).`,
