@@ -151,8 +151,7 @@ public struct ConversationScreen: View {
                 // Not lazy, on purpose: a lazy stack re-places itself as it measures rows, and a card's heading counted as
                 // seen in a place the person never saw it (the tall-card UI test). A plain stack lays out every loaded
                 // row when the conversation opens: the first page is 60 messages and each "Show earlier messages" adds 60
-                // more. Its cost with several pages loaded is not measured yet; the lazy stack, with the settle rule made
-                // to hold for it, is a follow-up of its own.
+                // more. From then on a bot's rows far from the screen stand as empty space of their own height (`BlockSight`).
                 VStack(alignment: .leading, spacing: ChatRhythm.sameSpeaker) {
                     if model.hasEarlier {
                         Button("Show earlier messages") { Task { await model.loadEarlier() } }
