@@ -10,6 +10,7 @@ extension EnvironmentValues {
 extension ComposerPreset {
     var ear: @Sendable () -> any DictationEar {
         #if DEBUG
+        if dictation == "live" || dictation == "call" { let call = dictation == "call"; return { LiveEar(call: call) } }
         if let name = dictation { return { ScriptedEar(named: name) } }
         #endif
         return { SystemEar() }
@@ -84,6 +85,9 @@ struct Dictates: ViewModifier {
                 keyboard = true
             }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in keyboard = false }
+            #if DEBUG
+            .overlay(alignment: .top) { if LeaveTimes.enabled { LeaveTimesLabel() } }
+            #endif
             .alert(dictation?.refusal?.title ?? "", isPresented: Binding(get: { dictation?.refusal != nil }, set: { if !$0 { dictation?.refusal = nil } }),
                    presenting: dictation?.refusal) { refusal in
                 if refusal == .microphone {

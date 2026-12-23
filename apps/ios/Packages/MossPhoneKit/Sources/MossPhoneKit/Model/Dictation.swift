@@ -130,6 +130,9 @@ public final class Dictation {
     /// Stops listening and keeps what was said; the last words still come.
     public func end() {
         guard isOn, state != .ending else { return }
+        #if DEBUG
+        LeaveTimes.mark("ended")
+        #endif
         let mark = run
         // Nothing was said yet: it is off at once, whatever the ear still does.
         guard state == .listening else { finish(mark); return }
