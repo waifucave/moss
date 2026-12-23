@@ -70,6 +70,8 @@ export interface HarnessPromptInput {
   readRulesHeld?: boolean;
   /** The person's read rules could not be read (no good copy): the prompt says they are not followed. */
   readRulesUnreadable?: boolean;
+  /** How its shell commands get a folder (default: the bot asks). */
+  folders?: FolderRequests;
 }
 
 /** The cap on one server's instructions in the prompt: about 4 KB, since it is third-party text (§6.1). */
@@ -222,16 +224,25 @@ export function readRulesBlock(unreadable?: boolean): string {
 /** Where a bot's memory is in its folder tree (the owner's decision, November 6). */
 export const MEMORY_TREE_PATH = "home/memory";
 
-const HOW_YOU_WORK = [
+/** How a shell command gets a folder it may not write to yet: MOSS asks by itself when the sandbox stops one (`moss`), the bot asks with `RequestAccess` (`tool`), or
+ *  MOSS where it knows the folder and the bot where it doesn't (`both`). */
+export type FolderRequests = "moss" | "tool" | "both";
+const FOLDER_REQUESTS: Readonly<Record<FolderRequests, string>> = {
+  moss: "When one fails because it can't write in a folder, MOSS asks for that folder itself and tells you; once it is open your turn goes on, and you run the command again.",
+  tool: "When one fails because it can't write in a folder, ask with RequestAccess (load it with Glossary; the folder, and why); once it's granted your turn goes on, and you run the command again.",
+  both: "When one fails because it can't write in a folder, MOSS asks for that folder itself and tells you; when it says nothing of the folder, ask with RequestAccess (load it with Glossary; the folder, and why). Once it is open your turn goes on, and you run the command again.",
+};
+
+const howYouWork = (folders: FolderRequests): string => [
   "<harness>",
   "How you work:",
   "- Your tools are listed with their descriptions. Some tools, skills and agent definitions aren't loaded yet: find them with Glossary (query) and load them with Glossary (load) before you use them.",
   "- Messages from other bots, your background agents and routines may arrive while you work; they join your turn after your next tool call. A message from the user stops what you are doing and starts a new step with it.",
   "- When a choice is the user's to make, ask with AskUserQuestion. In your conversation with the user it does not wait: it returns at once and the user answers or skips whenever they like. Carry on with what doesn't depend on the answer, or end your turn; the answer arrives as a message from the user. Don't ask the same thing again while your question is still open. (In a side thread it waits for the user for ten minutes at most.)",
   "- Long or separate work goes to a background agent (Agent); its report arrives later as a task notification. ListAgents shows what is running, SendMessage reaches a bot or a running session, and TaskStop stops a background agent.",
-  "- Your shell commands run in a sandbox that limits the folders they write to and reaches no network; try each command normally first. When one fails because it can't write somewhere, ask with RequestAccess (the folder, and why); once it's granted your turn goes on, and you run the command again. To read the web, use WebFetch or WebSearch instead of the shell.",
+  "- Your shell commands run in a sandbox that limits the folders they write to and reaches no network; try each command normally first. " + FOLDER_REQUESTS[folders] + " To read the web, use WebFetch or WebSearch instead of the shell.",
   "- Only when a command truly needs the network or a place the sandbox blocks (a `git push`, a package install, a commit in a project folder), run it again with the outside-the-sandbox option (`dangerouslyDisableSandbox: true`): the user is asked on a card each time, and it never runs without one.",
-  "- Writes to protected start-up places (shell start files, login items, editor and tool settings) and to the folders your tools are run from (a PATH folder such as ~/go/bin, or a tool's own home such as ~/.bun or a JDK: a global install puts programs where your shells find them) are never opened by RequestAccess, nor is a folder the user's read rules rule out or hold a ruled-out place in: a bot can ask to run that one command outside the sandbox (`dangerouslyDisableSandbox: true`; the user approves it on a card); a coding session can't, so it says which command and place and tells the person.",
+  "- Writes to protected start-up places (shell start files, login items, editor and tool settings) and to the folders your tools are run from (a PATH folder such as ~/go/bin, or a tool's own home such as ~/.bun or a JDK: a global install puts programs where your shells find them) are never opened to shell commands, nor is a folder the user's read rules rule out or hold a ruled-out place in: a bot can ask to run that one command outside the sandbox (`dangerouslyDisableSandbox: true`; the user approves it on a card); a coding session can't, so it says which command and place and tells the person.",
   `- Your memory lives at ${MEMORY_TREE_PATH} in your folder tree. Keep ${MEMORY_TREE_PATH}/MEMORY.md as its index: one line per memory file, linking to it (the index is shown to you below). Read the other memory files with Read when they bear on what you are doing, and write them with Write and Edit; there is no memory tool. Your background agents can't see your memory: put what they need in their brief.`,
   "- A message may start with a line like [Sent from Alpha (phone)]: it names the device the user wrote from. Keep answers short when that is a phone, and read \"here\" as that device.",
   "</harness>",
@@ -250,7 +261,7 @@ export function harnessPrompt(i: HarnessPromptInput): string {
   const instructions = defuseTags(i.bot.instructions.trim());
   return [
     whoBlock(i),
-    HOW_YOU_WORK,
+    howYouWork(i.folders ?? "tool"),
     SAFETY,
     ...(i.readRulesUnreadable === true ? [readRulesBlock(true)] : i.readRulesHeld === true ? [readRulesBlock()] : []),
     "<bot-instructions>",
