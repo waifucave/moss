@@ -71,7 +71,7 @@ struct BotQuestionView: View {
                 Button(action: goOn) {
                     let ink = Color(uiColor: .systemBackground).opacity(ready ? 1 : 0.6)
                     HStack(spacing: 6) {
-                        Text(run.othersAnswered ? "Done" : "Next").font(.body.weight(.semibold)).foregroundStyle(ink)
+                        Text(run.othersAnswered ? "Done" : "Next").font(.body).foregroundStyle(ink)
                         // With keys attached Return presses it, from the empty message box too.
                         if AttachedKeyboard.shared.here { KeyCap(ink: ink) }
                     }
