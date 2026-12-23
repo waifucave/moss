@@ -295,7 +295,8 @@ export function startBrowserAttach(deps: BrowserAttachDeps): { close(): Promise<
         await gate(session, bot, "navigate", hostOf(url));
         const id = tabId ?? "";
         const from = ownView(caller, owner, id).url;
-        const before = await loaderOf(caller, id);
+        // A tab opened with no page (OpenSky opens it so, then sends it here) has no document to ask about yet: the question would only be answered once it goes somewhere.
+        const before = from === "about:blank" ? "" : await loaderOf(caller, id);
         const view = await svc().navigate(caller, id, url);
         if (pluginId !== undefined) deps.drives?.(session, pluginId, view.id);
         // A move within the page it is on (only the part after # differs) brings no new document.

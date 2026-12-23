@@ -248,6 +248,24 @@ describe("the built-in browser attach", () => {
     expect(Date.now() - at).toBeGreaterThanOrEqual(550);
   });
 
+  test("a tab opened with no page and then sent to one, as OpenSky does it: the blank tab, which answers nothing before it goes somewhere, isn't asked", async () => {
+    const w = await world();
+    const answer = w.app.cdpAnswer!;
+    const sent = () => w.app.commands.some((c) => c.command.kind === "navigate");
+    const early: string[] = [];
+    // As Chromium: a tab that has never shown a page holds every question until its first navigation.
+    w.app.cdpAnswer = (method, params) => {
+      if (sent()) return answer(method, params);
+      early.push(method);
+      return new Promise(() => undefined);
+    };
+    const tab = (await w.send({ method: "create", session: "s-alpha" })).result.tab as string;
+    const at = Date.now();
+    expect((await w.send({ method: "navigate", session: "s-alpha", tab, url: "https://example.com/" })).ok).toBe(true);
+    expect(early).toEqual([]);
+    expect(Date.now() - at).toBeLessThan(900);
+  });
+
   test("while the tab loads the page isn't asked; a question it never answers, put to it as the page changes, is asked again", async () => {
     const w = await world();
     let asked = 0;
