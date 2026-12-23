@@ -35,7 +35,8 @@ class AccessCardTest {
         assertEquals(listOf("This app can run commands.", "Always allow counts for all bots and agents."), shell.lines)
         assertEquals("S", shell.letter)
         assertEquals(listOf(AppMarkKind.App, AppMarkKind.App, AppMarkKind.Pointer), SampleData.accessCards.map { it.about()!!.mark })
-        assertEquals(AppMarkKind.Globe, appMarkOf(OWN_BROWSER_ROW))
+        assertEquals(AppMarkKind.Browser, appMarkOf(OWN_BROWSER_ROW))
+        assertEquals(listOf("G", "", "G"), SampleData.browserCards.map { it.about()!!.letter })
         assertEquals("9", appLetterOf("  9 to 5")); assertEquals("?", appLetterOf("…"))
     }
 

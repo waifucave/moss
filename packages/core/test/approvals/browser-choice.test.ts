@@ -48,7 +48,7 @@ describe("the card when their browser can't be used", () => {
       const w = world();
       expect(await w.choice.blocked(blocked(why), bot())).toBe("cancel");
       const c = w.cards[0]!;
-      expect(accessCardOf(c)).toMatchObject({ title, note, mark: why === "permissions" ? "globe" : "app" });
+      expect(accessCardOf(c)).toMatchObject({ title, note, mark: why === "permissions" ? "browser" : "app" });
       expect(labels(c)).toEqual(buttons);
       expect(c).toMatchObject({ session: "s_alpha", bot: "alpha", computer: "Studio", expiresAt: null });
       expect(c.say?.ask).toBe(title);

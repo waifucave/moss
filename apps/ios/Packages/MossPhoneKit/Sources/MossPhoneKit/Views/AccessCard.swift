@@ -3,7 +3,7 @@ import SwiftUI
 /// What a card that asks whether an app, or the person's mouse and keyboard, may be used says (`Card.access`): the engine's one question
 /// and its short lines, and what stands for the app where the environment has no icon of it.
 public struct AccessAbout: Hashable, Sendable {
-    public enum Mark: Hashable, Sendable { case app, pointer, globe }
+    public enum Mark: Hashable, Sendable { case app, pointer, browser }
     public var question: String
     /// What to know about the app ("This app can run commands."), and how far "Always allow" reaches.
     public var lines: [String]
@@ -13,7 +13,7 @@ public struct AccessAbout: Hashable, Sendable {
 
     static let mouseRow = "opensky:foreground"
     static let ownBrowserRow = "opensky:browser-extension"
-    static func mark(row: String?, kind: String? = nil) -> Mark { kind == "foreground" || row == mouseRow ? .pointer : row == ownBrowserRow ? .globe : .app }
+    static func mark(row: String?, kind: String? = nil) -> Mark { kind == "foreground" || row == mouseRow ? .pointer : row == ownBrowserRow ? .browser : .app }
     static func letter(of name: String) -> String {
         name.first { $0.isLetter || $0.isNumber }.map { String($0).uppercased(with: Locale(identifier: "en")) } ?? "?"
     }
@@ -26,8 +26,9 @@ public extension Card {
         var lines: [String] = []
         if case .text(let t)? = fields["reason"], !t.isEmpty { lines.append(t) }
         if let reach = say?.always, !reach.isEmpty { lines.append(reach) }
-        let name = title.range(of: " to use ", options: .backwards).map { String(title[$0.upperBound...]) } ?? title
-        return AccessAbout(question: title, lines: lines, mark: AccessAbout.mark(row: accessRow, kind: access), letter: AccessAbout.letter(of: name))
+        // No letter where the question asks something else about the person's browser ("Use MOSS's browser instead?"): the tile has its mark.
+        let name = title.range(of: " to use ", options: .backwards).map { String(title[$0.upperBound...]) }
+        return AccessAbout(question: title, lines: lines, mark: AccessAbout.mark(row: accessRow, kind: access), letter: name.map { AccessAbout.letter(of: $0) } ?? "")
     }
 }
 
@@ -68,9 +69,10 @@ struct AppMark: View {
                 RoundedRectangle(cornerRadius: size * 0.25, style: .continuous).fill(Color.primary.opacity(0.1))
                     .overlay {
                         switch mark {
+                        case .app where letter.isEmpty: MossGlyph(.window, size: size * 0.56)
                         case .app: Text(letter).font(.system(size: size * 0.46, weight: .semibold))
                         case .pointer: MossGlyph(.pointer, size: size * 0.56)
-                        case .globe: MossGlyph(.globe, size: size * 0.56)
+                        case .browser: MossGlyph(.window, size: size * 0.56)
                         }
                     }
             }

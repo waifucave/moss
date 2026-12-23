@@ -93,6 +93,7 @@ export interface TestRuntime {
   /** The cards that ask with their title (the app draws the no-internet card so). */
   titledCards?: readonly string[];
   /** The app's icon on a card that asks whether it may be used (a small PNG, base64); its first letter without one. */
+  /** "browser": the person's own browser, whose app the system hasn't named yet. */
   sealedIcon?(cardId: string): string | undefined;
   /** The host's OS, for `when.os` and the mount context. */
   os?: string;
@@ -648,7 +649,7 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
         const note = runtime.sealedText?.(cardId, "field:reason");
         const icon = runtime.sealedIcon?.(cardId);
         const reach = runtime.sealedText?.(cardId, "say:always");
-        const said = accessCardOf({ access: about.access, ...(reach === undefined ? {} : { say: { always: reach } }), fields: { title: { type: "text", text }, ...(note === undefined ? {} : { reason: { type: "text", text: note } }) } });
+        const said = accessCardOf({ access: about.access, ...(icon === "browser" ? { accessRow: "opensky:browser-extension" } : {}), ...(reach === undefined ? {} : { say: { always: reach } }), fields: { title: { type: "text", text }, ...(note === undefined ? {} : { reason: { type: "text", text: note } }) } });
         return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `<style>${ACCESS_CARD_CSS}</style>${accessCardHtml(said!, { escape: sealedEscape, esc, ...(icon === undefined ? {} : { icon }) })}`, "seal-summary", true, SIZE_SCRIPT))}`;
       }
       // A command stands in its own box in code's colours, as the app's preview of one does.

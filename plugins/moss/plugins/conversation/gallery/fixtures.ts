@@ -326,7 +326,7 @@ export const APPROVAL_STATES: ConversationItem[] = [
 /** What the stand-in runtime knows of the cards that ask about an app: the kind and the icon the system gave. */
 export const ACCESS_CARDS: Record<string, { kind: "app" | "foreground"; icon?: string }> = {
   [APP_CARD]: { kind: "app", icon: APP_ICON }, [TERMINAL_CARD]: { kind: "app" }, [MOUSE_CARD]: { kind: "foreground" },
-  [CHROME_CARD]: { kind: "app", icon: APP_ICON }, [CHROME_REFUSED_CARD]: { kind: "app", icon: APP_ICON }, [CHROME_PERMISSIONS_CARD]: { kind: "app", icon: APP_ICON },
+  [CHROME_CARD]: { kind: "app", icon: APP_ICON }, [CHROME_REFUSED_CARD]: { kind: "app", icon: APP_ICON }, [CHROME_PERMISSIONS_CARD]: { kind: "app", icon: "browser" },
 };
 
 export const SEALED_CARDS: Record<string, SealedCardData> = {
