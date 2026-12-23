@@ -78,7 +78,7 @@ export function startBrowserAttach(deps: BrowserAttachDeps): { close(): Promise<
 
   const svc = () => {
     const service = deps.service();
-    if (service === undefined) throw new BrowserError("no_app", "the MOSS Browser isn't running on this environment");
+    if (service === undefined) throw new BrowserError("no_app", "MOSS's built-in browser isn't running on this environment");
     return service;
   };
 
