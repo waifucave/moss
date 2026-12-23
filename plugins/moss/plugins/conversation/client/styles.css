@@ -2060,7 +2060,9 @@ button.cl-conv-diff:hover {
 
 .cl-conv-approval__menu[data-place="over"] {
   position: fixed;
-  z-index: 40;
+  inset: auto;
+  margin: 0;
+  color: inherit;
   box-shadow: 0 6px 16px light-dark(color-mix(in srgb, var(--moss-color-text) 8%, transparent), transparent);
 }
 

@@ -984,12 +984,13 @@ async function ready(): Promise<void> {
     // The key that allows a card: only the press this process saw come to that very frame, and only that card's button with the key's caps, showing
     // in that window. The button's own page then answers, by the same checks as for a click.
     cardKey: (windowId, cardId, frameId) => {
-      if (!cardKeys.take(windowId, frameId)) return false;
+      const nothing = (said: string): false => { log(`sealed: the key for ${cardId} did nothing (${said})`); return false; };
+      if (!cardKeys.take(windowId, frameId)) return nothing("no press seen in that frame");
       const token = sealed.keyButton(cardId, windowId);
       const win = BrowserWindow.fromId(windowId);
-      if (token === undefined || win === null || win.isDestroyed()) return false;
+      if (token === undefined || win === null || win.isDestroyed()) return nothing("its button isn't showing");
       const page = win.webContents.mainFrame.framesInSubtree.find((f) => !f.detached && isCardFrame(f.url) && new URL(f.url).searchParams.get("token") === token);
-      if (page === undefined) return false;
+      if (page === undefined) return nothing("its button's page is gone");
       log(`sealed: the key for ${cardId}`);
       page.send("moss:sealed-key");
       return true;

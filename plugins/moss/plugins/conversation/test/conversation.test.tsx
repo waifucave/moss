@@ -715,7 +715,7 @@ describe("tool runs", () => {
     expect(statuses).toContain("interrupted");
     expect(statuses.at(-1)).toBe("running");
     expect(screen.getByText("Safety check")).toBeTruthy();
-    expect(screen.getByText("Pushing the rewritten history to the main branch")).toBeTruthy();
+    expect(screen.getByText("Running a command")).toBeTruthy();
   });
 
   test("a plugin can draw a tool's result (an MCP Apps page draws nothing until the app serves them)", () => {

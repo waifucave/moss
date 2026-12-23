@@ -2,7 +2,6 @@
 // is a sealed button the app draws and takes (the menu's rows too); the arrow, the menu's ground and the note's line are this view's.
 import { CardApprove, CardDeny, MossIcon, useCardAnswer } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactElement } from "react";
-import { createPortal } from "react-dom";
 import { S } from "../strings";
 import type { ApprovalItem, ApprovalOption } from "../types";
 
@@ -82,6 +81,8 @@ export function CardAnswers({ item, first, folded, lead, more, onMore }: {
   };
   useLayoutEffect(() => {
     if (open !== "over") return;
+    // The top layer: over the window, whatever box the conversation scrolls in.
+    menu.current?.showPopover?.();
     const fits = () => {
       const m = menu.current?.getBoundingClientRect(), r = split.current?.getBoundingClientRect();
       if (m === undefined || r === undefined) return;
@@ -107,7 +108,7 @@ export function CardAnswers({ item, first, folded, lead, more, onMore }: {
 
   const write = (text: string) => { setNote(text); void answer.note?.(text).catch(() => undefined); };
   const rows = (
-    <div ref={menu} id={menuId} className="cl-conv-approval__menu" data-place={open} role="group" aria-label={S.approvalOtherWays} style={open === "over" && at !== undefined ? { top: at.top, right: at.right } : undefined}>
+    <div ref={menu} key={open} id={menuId} className="cl-conv-approval__menu" data-place={open} popover={open === "over" ? "manual" : undefined} role="group" aria-label={S.approvalOtherWays} style={open === "over" && at !== undefined ? { top: at.top, right: at.right } : undefined}>
       {always !== undefined && <span className="cl-conv-approval__choice"><CardApprove option={always.id} look="row" /></span>}
       {once !== undefined && <span className="cl-conv-approval__choice"><CardApprove option={once.id} look="next" /></span>}
       {more && <button type="button" className="cl-conv-approval__rest" onClick={() => { close(); onMore(); }}>{S.approvalShowAllShort}</button>}
@@ -140,7 +141,7 @@ export function CardAnswers({ item, first, folded, lead, more, onMore }: {
           )}
         </span>
       </div>
-      {open === "in" ? rows : open === "over" ? createPortal(rows, document.querySelector(".cl-window") ?? document.body) : null}
+      {open !== undefined && rows}
     </>
   );
 }

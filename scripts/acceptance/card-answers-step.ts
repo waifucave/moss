@@ -45,9 +45,11 @@ export async function cardAnswersStep(ctx: ExampleCtx): Promise<string> {
     }
     return undefined;
   };
+  /** What the page heard of the key, for the failure line. */
+  let heard: () => Promise<string> = async () => "not asked";
   const lines = () => ctx.appLog().split("\n").filter((l) => /sealed: |card: |keys: /.test(l)).slice(-6).join(" | ");
   const answered = (card: Card, file: string) => until(`the step run (${file})`, 60_000, async () => (!(await waiting()).some((c) => c.id === card.id) && existsSync(join(work, file)) ? true : undefined),
-    async () => `waiting: ${JSON.stringify((await waiting()).map((c) => c.id))}; the file is ${existsSync(join(work, file)) ? "there" : "not there"}; ${lines()}`);
+    async () => `waiting: ${JSON.stringify((await waiting()).map((c) => c.id))}; the file is ${existsSync(join(work, file)) ? "there" : "not there"}; the page: ${await heard().catch(() => "?")}; ${lines()}`);
   const work = join(ctx.userHome, "card-answers");
 
   try {
@@ -68,6 +70,8 @@ export async function cardAnswersStep(ctx: ExampleCtx): Promise<string> {
     await cdp.send("Input.insertText", { text: "Name the next one after it" }, doc.doc);
     // The card is in sight for a moment first, as it is when a person has written something.
     await sleep(1_500);
+    await cdp.evaluate(doc.doc, `(() => { window.__heard = []; window.addEventListener("keydown", (e) => window.__heard.push([e.key, e.ctrlKey, e.metaKey, e.defaultPrevented].join(" ")), true); })()`);
+    heard = () => cdp.evaluate(doc.doc, `JSON.stringify({ heard: window.__heard, at: document.activeElement?.className ?? "", keyed: document.querySelectorAll("[data-card-key]").length, note: document.querySelector(".cl-conv-approval__note")?.value })`).then(String);
     ctx.pressKey!("Return", [process.platform === "darwin" ? "meta" : "control"]);
     await answered(first, "first.txt");
     await until("the note as the person's message", 20_000, async () => (await ctx.history(session!) as Said[]).some((e) => e.type === "user_message" && e.text === "Name the next one after it") ? true : undefined, async () => lines());

@@ -184,6 +184,7 @@ export const REDUCE: [RegExp, string | ((m: RegExpExecArray) => string)][] = [
   [new RegExp(`^sealed: ${CARD} button:\\S{1,40} reads in (${SURF}): (ratio \\d{1,6}\\.\\d{4}, isVisible (?:yes|no), button ${DEC}x${DEC}, seen ${DEC}x${DEC}, frame \\d{1,6}x\\d{1,6}, scale ${DEC})$`), "sealed: a card's button reads in $1: $2"],
   [/^sealed: answer accepted for \S+$/, "sealed: an answer was accepted"],
   [/^sealed: the key for \S+$/, "sealed: the person pressed the key that allows a card"],
+  [/^sealed: the key for \S+ did nothing \(.*\)$/s, "sealed: the key that allows a card did nothing"],
   [/^card: the note for \S+ wasn't taken \(.*\)$/s, "card: a note that goes with an answer wasn't taken"],
   [/^card: the session of \S+ is at [a-z-]+$/, "card: an answer raised its session's level"],
   [/^card: the session of \S+ keeps its level \(.*\)$/s, "card: an answer didn't raise its session's level"],
