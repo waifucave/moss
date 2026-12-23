@@ -20,6 +20,7 @@ import { FilePreview, SideButton, SideStrip, type SideEntry } from "./SideStrip"
 import { Bell, BotPlace, PlaceRow, type Place } from "./BotPlaces";
 import { PluginsPage } from "./plugins/PluginsPage";
 import { SettingsPage } from "./settings/SettingsPage";
+import { BotLook } from "./bots/BotLook";
 import { BotPanel } from "./bots/BotPanel";
 import { SetupGuide, SignedOutLine, type SetupStep } from "./setup/SetupGuide";
 import { faceMotion } from "./faces/Face";
@@ -100,6 +101,8 @@ export function App() {
   }, [waiting, settings, view.connection.kind]);
   useEffect(() => () => startup.current?.stop(), []);
   const [botPanel, setBotPanel] = useState<string | undefined>(undefined);
+  /** The bot whose look is being changed: its page opens from its name. */
+  const [look, setLook] = useState<string | undefined>(undefined);
   /** The test build's renders only: the bot panel's tab a scene opens it at (`botTab`), and a count of the scenes' opens, so each
    *  scene's open draws the panel afresh, on its face unless the scene names a tab (as a person's open always starts there). */
   const [botTab, setBotTab] = useState<string | undefined>(undefined);
@@ -272,7 +275,7 @@ export function App() {
         {shown !== undefined && "page" in shown && shown.page === "plugins" ? <PluginsPage strip={strip} />
           : bot !== undefined ? <>
             {place !== "chat" ? <BotPlace key={`${bot.id}-${place}`} bot={bot} place={place} corner={<SideButton open={side.open} onOpen={() => setSide((s) => ({ open: !s.open }))} />} files={replyFiles?.bot === bot.id ? replyFiles.files : []} /> : null}
-            <FilePreview.Provider value={previewFile}><Conversation corner={<><Bell notices={shownView.notices} waiting={shownView.cards.length} /><SideButton open={side.open} onOpen={() => setSide((s) => ({ open: !s.open }))} /></>} away={place !== "chat"}
+            <FilePreview.Provider value={previewFile}><Conversation onCustomize={() => setLook(bot.id)} corner={<><Bell notices={shownView.notices} waiting={shownView.cards.length} /><SideButton open={side.open} onOpen={() => setSide((s) => ({ open: !s.open }))} /></>} away={place !== "chat"}
             pairing={pairing}
             {...(seek?.bot === bot.id ? { seek } : {})} onFiles={setReplyFiles} bot={bot} onNeedModel={guide !== "open" && shownView.setup?.ready === false && bot.id === defaultBot?.id && !shownView.setup.signedOut ?
             () => { setGuideStep("providers"); setGuide("open"); } : undefined} {...(shownView.setup?.localModel !== undefined ? { localModel: shownView.setup.localModel.name } : {})} cards={inConversation} strip={strip} onVoiceSettings={() => setSettings({ section: "voice" })} panelOpen={panel} onPanel={() => setPanel((p) => !p)} onSettings={() => setBotPanel(bot.id)} onListening={onListening} {...(shownView.talk !== undefined ? { talk: shownView.talk } : {})} /></FilePreview.Provider>
@@ -331,6 +334,9 @@ export function App() {
           }}
           onWatchScreen={(c) => { setSettings(undefined); setPanel(true); setEnvironment((e) => ({ open: true, front: true, computer: c, asked: e.asked + 1 })); }}
         />
+      ) : null}
+      {look !== undefined && view.bots.some((b) => b.id === look) ? (
+        <BotLook key={look} bot={view.bots.find((b) => b.id === look)!} aside={dialogAside} rev={view.settingsRev ?? 0} onClose={() => setLook(undefined)} />
       ) : null}
       {botPanel !== undefined && settings === undefined && view.bots.some((b) => b.id === botPanel) ? (
         <BotPanel

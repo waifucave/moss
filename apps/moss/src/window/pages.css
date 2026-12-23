@@ -201,3 +201,13 @@
 
 .settings-layer:has(> [data-app-settings]) { padding: var(--bar-h) 0 0; background: var(--surface); }
 .settings-layer [data-app-settings] .cl-settings__section > span { animation-name: moss-fade-end; }
+
+/* A bot's look and name (BotLook.tsx): the search's ground and its Done. */
+.bot-look { display: flex; flex-direction: column; box-sizing: border-box; width: min(608px, 100%); max-height: 100%; border-radius: 30px; background: var(--float); box-shadow: var(--float-shadow); overflow: hidden; outline: none; }
+.bot-look__head { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 12px 12px 8px 24px; }
+.bot-look__head h2 { margin: 0; font-size: 17px; font-weight: 600; }
+.bot-look__page { min-height: 0; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 12px 24px 24px; overflow-y: auto; }
+.bot-look__page > .face { flex: none; }
+.bot-look__page > p { margin: 0; color: var(--muted); font-size: 13px; }
+.bot-look__name { flex: none; box-sizing: border-box; width: 240px; height: 40px; padding: 0 14px; border: 0; border-radius: 12px; background: var(--mark-fill); color: var(--text); font: inherit; font-size: 17px; font-weight: 600; text-align: center; }
+.bot-look .ma2-face { align-self: stretch; }

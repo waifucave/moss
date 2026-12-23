@@ -8,6 +8,8 @@ public struct SettingsScreen: View {
     @Bindable var model: SettingsModel
     let appName: String
     let bot: Bot?
+    /// With a bot: its look and its name alone.
+    let botLook: Bool
     let onLookSaved: (String, String) -> Void
     let simulatedCamera: Bool
     /// The app's pending cards: the one a press here raises is shown over Settings, as on the desktop.
@@ -29,6 +31,7 @@ public struct SettingsScreen: View {
         model: SettingsModel,
         appName: String,
         bot: Bot? = nil,
+        botLook: Bool = false,
         onLookSaved: @escaping (String, String) -> Void = { _, _ in },
         simulatedCamera: Bool = false,
         cards: CardsModel? = nil,
@@ -39,6 +42,7 @@ public struct SettingsScreen: View {
         self.model = model
         self.appName = appName
         self.bot = bot
+        self.botLook = botLook
         self.onLookSaved = onLookSaved
         self.simulatedCamera = simulatedCamera
         self.cards = cards
@@ -53,7 +57,7 @@ public struct SettingsScreen: View {
         NavigationStack(path: $path) {
             Group {
                 if let bot {
-                    BotLookEditor(bot: bot, model: model, onChange: onLookSaved,
+                    BotLookEditor(bot: bot, only: botLook, model: model, onChange: onLookSaved,
                                   onHelp: { helpEntry = $0 }, onDone: onDone)
                 } else { firstPage }
             }

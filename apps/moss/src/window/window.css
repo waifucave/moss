@@ -775,6 +775,11 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) { .soft-edge > i:nth-child(n) { backdrop-filter: none; } .soft-edge::after { opacity: 1; background: var(--bg); } }
 .conversation__who { margin-top: 4px; }
 .conversation__capsule { margin-top: -10px; padding: 6px 16px; line-height: 22px; min-width: 0; }
+/* A press on the name opens the bot's look; the chevron says so. */
+button.conversation__capsule { display: flex; align-items: center; justify-content: center; gap: 2px; border: 0; color: var(--text); font: inherit; pointer-events: auto; }
+.conversation[data-floating] .conversation__capsule { padding: 6px 9px 6px 16px; }
+.conversation__capsule > svg { flex: none; color: var(--muted); }
+.conversation__capsule:active { scale: 1.04; }
 .conversation__who h1 { font-size: 17px; font-weight: 600; }
 .conversation[data-floating]:not(:has(.card)) .conversation__capsule, .round-button { background: var(--glass-fill); backdrop-filter: blur(14px) saturate(1.8); box-shadow: inset 0 0 0 1px var(--glass-rim), inset 0 1px 0 var(--glass-light), var(--glass-shadow); }
 /* As far from the window's top as from its side. */

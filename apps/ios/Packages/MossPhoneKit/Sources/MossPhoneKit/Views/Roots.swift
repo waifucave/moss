@@ -168,7 +168,7 @@ public struct AppLaunch {
 /// so it can't be switched to canned data and carries no sample conversation.
 enum Fake {
     #if DEBUG
-    static func client(_ l: AppLaunch) -> any EngineClient { FakeEngineClient(scenario: l.scenario, sharedPhone: l.sharedPhone, waitForComputer: l.screen == .pairWords, previewGlow: l.settingsTab == "bot-glow", replyPage: l.settingsTab) }
+    static func client(_ l: AppLaunch) -> any EngineClient { FakeEngineClient(scenario: l.scenario, sharedPhone: l.sharedPhone, waitForComputer: l.screen == .pairWords, previewGlow: l.settingsTab == "bot-glow", everyLook: true, replyPage: l.settingsTab) }
     static var pinned: [String] { SampleData.pinned }
     static var now: Int64 { SampleData.now }
     static var computerName: String { SampleData.computerName }
@@ -208,6 +208,8 @@ public struct MossRoot: View {
     @State private var sideFile: BotSideStrip.File?
     @State private var sideFull = false
     @State private var settingsBot: Bot?
+    /// The bot whose look and name are being changed.
+    @State private var lookBot: Bot?
     @State private var recent: [String: String] = [:]
     @State private var showCards = false
     @State private var showNewBot = false
@@ -284,7 +286,7 @@ public struct MossRoot: View {
         railOpen = false
         showSearch = false
         botTab = .chat
-        settingsBot = nil
+        settingsBot = nil; lookBot = nil
         showCards = false
         showNotices = false
         showNewBot = false
@@ -310,6 +312,13 @@ public struct MossRoot: View {
         }
     }
 
+    /// A look or a name the engine took shows at once wherever the bot is drawn.
+    private func lookSaved(_ bot: Bot, on host: PairedComputer, key: String, value: String) {
+        guard paired?.id == host.id, var current = bots.rows.first(where: { $0.id == bot.id })?.bot else { return }
+        if key == "name" { current.name = value } else { current.face = BotLook.updated(current.face, key: key, value: value) }
+        bots.apply(.botChanged(current))
+    }
+
     private func select(_ bot: Bot, on host: PairedComputer, target: String? = nil, closeRail: Bool = true) {
         if selectedID != bot.id { sideFile = nil }
         selectedID = bot.id
@@ -321,7 +330,7 @@ public struct MossRoot: View {
     }
 
     private var sheetUp: Bool {
-        settingsBot != nil || showSearch || showSettings || showCards || showNewBot || showNotices || environmentScreen != nil
+        settingsBot != nil || lookBot != nil || showSearch || showSettings || showCards || showNewBot || showNotices || environmentScreen != nil
     }
 
     private func step(_ by: Int, on host: PairedComputer) {
@@ -336,7 +345,7 @@ public struct MossRoot: View {
         keys.bots = (bots.pinned + bots.others).map { .init(id: $0.id, name: $0.bot.name) }
         if sheetUp {
             keys.close = {
-                settingsBot = nil; environmentScreen = nil
+                settingsBot = nil; lookBot = nil; environmentScreen = nil
                 showSearch = false; showSettings = false; showCards = false; showNewBot = false; showNotices = false
             }
             return keys
@@ -379,7 +388,7 @@ public struct MossRoot: View {
                         .id("\(host.id)::\(bot.id)")
                         .environment(\.conversationScrollTo, searchTarget ?? launch.scrollTo)
                         .environment(\.botControls, BotControls(bot: bot, activity: bots.activity[bot.id],
-                            routines: { botTab = .routines }, settings: { settingsBot = bot }, open: { railOpen = true },
+                            routines: { botTab = .routines }, settings: { settingsBot = bot }, look: { lookBot = bot }, open: { railOpen = true },
                             bell: { if cards.waitingCount > 0 { showCards = true } else { showNotices = true } },
                             notices: { showNotices = true }, count: cards.waitingCount, hasNotices: !notices.notices.isEmpty, side: { sideOpen.toggle() },
                             showFile: { file, message in sideFile = BotSideStrip.File(file: file, message: message); sideEntry = .files; sideOpen = true }))
@@ -440,13 +449,10 @@ public struct MossRoot: View {
                     }
                 }
                 .sheet(item: $settingsBot) { bot in
-                    BotPreferences(bot: bot, client: client, simulated: !real) { key, value in
-                        guard self.paired?.id == paired.id,
-                              var current = bots.rows.first(where: { $0.id == bot.id })?.bot else { return }
-                        if key == "name" { current.name = value }
-                        else { current.face = BotLook.updated(current.face, key: key, value: value) }
-                        bots.apply(.botChanged(current))
-                    }
+                    BotPreferences(bot: bot, client: client, simulated: !real) { lookSaved(bot, on: paired, key: $0, value: $1) }
+                }
+                .sheet(item: $lookBot) { bot in
+                    BotPreferences(bot: bot, look: true, client: client, simulated: !real) { lookSaved(bot, on: paired, key: $0, value: $1) }
                 }
                 // Over a wide page the search is a layer of its own (FoundGround); elsewhere the system's sheet.
                 .fullScreenCover(isPresented: Binding(get: { showSearch && searchFloats }, set: { showSearch = $0 })) { search(on: paired) }
@@ -456,7 +462,7 @@ public struct MossRoot: View {
                 .environment(\.stepBot, { step($0, on: paired) })
                 .environment(\.escapeCloses, sideOpen || railOpen)
                 // A sheet over the stack covers its cards (the Needs You sheet's own cards are not under it).
-                .environment(\.cardsCovered, railOpen || botTab != .chat || settingsBot != nil || showSearch || showSettings || showCards || showNewBot || showNotices || environmentScreen != nil)
+                .environment(\.cardsCovered, railOpen || botTab != .chat || settingsBot != nil || lookBot != nil || showSearch || showSettings || showCards || showNewBot || showNotices || environmentScreen != nil)
                 .sheet(item: $environmentScreen) { EnvironmentScreenSheet(model: $0, appName: "MOSS", app: .moss, simulatedCamera: !real) }
                 .task {
                     guard let asked = launch.environmentScreen, environmentScreen == nil else { return }
@@ -568,7 +574,7 @@ public struct MossRoot: View {
             if let id = route.bot, let bot = try? await client.bots().first(where: { $0.id == id }), !Task.isCancelled {
                 botTab = .chat
                 showSearch = false
-                settingsBot = nil
+                settingsBot = nil; lookBot = nil
                 showNewBot = false
                 select(bot, on: host)
             }

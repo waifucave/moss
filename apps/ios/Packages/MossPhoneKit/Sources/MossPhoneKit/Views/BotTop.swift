@@ -6,6 +6,8 @@ struct BotControls {
     let activity: String?
     let routines: () -> Void
     let settings: () -> Void
+    /// The page with the bot's look and its name.
+    let look: () -> Void
     let open: () -> Void
     let bell: () -> Void
     let notices: () -> Void
@@ -65,11 +67,15 @@ struct BotTopBar: View {
                 VStack(spacing: -10) {
                     BotFaceView(name: bot.name, face: bot.face, mood: mood, size: Self.faceSize, tracksScroll: false)
                         .prepared(portrait)
-                    Text(bot.name)
-                        .font(.headline)
-                        .foregroundStyle(.primary)
-                        .fadesWhenLong(wrapLines: 1)
-                        .padding(.horizontal, 16).padding(.vertical, 6)
+                    // The chevron says that a press opens something: the bot's look and its name.
+                    HStack(spacing: 2) {
+                        Text(bot.name)
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+                            .fadesWhenLong(wrapLines: 1)
+                        MossGlyph(.chevronRight, size: 14).foregroundStyle(Theme.subtle)
+                    }
+                        .padding(.leading, 16).padding(.trailing, 9).padding(.vertical, 6)
                         .background { TranscriptGlass(interaction: edge.top) }
                 }
                 // One element named for the bot: the face and the capsule are its picture.
@@ -80,12 +86,12 @@ struct BotTopBar: View {
                 .gesture(LongPressGesture(minimumDuration: 0.45).exclusively(before: TapGesture()).onEnded { action in
                     switch action {
                     case .first: controls?.settings()
-                    case .second: controls?.routines()
+                    case .second: controls?.look()
                     }
                 })
                 .accessibilityAddTraits([.isHeader, .isButton])
-                .accessibilityHint("Tap for routines. Hold for bot settings.")
-                .accessibilityAction { controls?.routines() }
+                .accessibilityHint("Tap to customize. Hold for bot settings.")
+                .accessibilityAction { controls?.look() }
                 .accessibilityAction(named: "Bot settings") { controls?.settings() }
                 .accessibilityIdentifier("bot-top-name")
                 .padding(.horizontal, onBrowser == nil ? 52 : 100)

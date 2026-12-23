@@ -98,6 +98,26 @@ extension SampleData {
         SessionRow(id: "a4", bot: "luna", computer: computerName, title: "Tidy the scans folder", status: .failed, startedAt: ago(30000), updatedAt: ago(18000), backend: "opencode"),
     ]
 
+    /// What the face kit makes of the sample's names that store no look.
+    private static let drawn = ["luna": ("bowl", "orchid"), "juniper": ("dome", "sky"), "tansy": ("bowl", "iris"), "ember": ("bowl", "violet"), "marlow": ("loaf", "mint"), "wren": ("cup", "sky"), "fig": ("tile", "iris")]
+    /// The app's sample alone: every other bot's look and settings, with Alpha's choices, so each one's page can be tried.
+    static func looks(like entries: [SettingsEntry]) -> [SettingsEntry] {
+        bots.filter { $0.id != "alpha" }.flatMap { bot in
+            entries.filter { $0.section == "bot:alpha" }.map { e in
+                let key = String(e.id.dropFirst("bot:alpha.".count))
+                let now: String? = switch key {
+                case "name": bot.name
+                case "shape": bot.face?.shape ?? drawn[bot.id]?.0
+                case "color": bot.face?.color ?? drawn[bot.id]?.1
+                case "eyes": bot.face?.eyes
+                case "temper": bot.face?.temper
+                default: nil
+                }
+                return SettingsEntry(id: "bot:\(bot.id)." + key, section: "bot:" + bot.id, title: e.title.replacingOccurrences(of: "Alpha", with: bot.name), help: e.help, apps: ["moss"],
+                                     kind: e.kind, choices: e.choices, value: now.map { .text($0) } ?? e.value, belongs: .bot(bot.id), change: .yes, asOf: e.asOf)
+            }
+        }
+    }
     /// Sessions that sessions started, and one that asks (`-scenario codeNested`).
     static let nestedSessions: [SessionRow] = [
         SessionRow(id: "n1", parent: "c1", computer: computerName, title: "Read every place the words are waited for", status: .prompting, startedAt: ago(1500), updatedAt: ago(30), backend: "claude-code", root: "home/Studio/moss"),

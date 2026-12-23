@@ -59,7 +59,7 @@ app.whenReady().then(async () => {
   // The page takes the key; what it opens (a search, a dialog) keeps the keyboard, otherwise the box has it back.
   ipcMain.on("key", (_e, k) => {
     win.focus(); win.webContents.focus();
-    const keyCode = /^(?:Digit|Key)(.)$/.exec(k.code)?.[1] ?? { Comma: ",", ArrowUp: "Up", ArrowDown: "Down", Escape: "Escape" }[k.code];
+    const keyCode = /^(?:Digit|Key)(.)$/.exec(k.code)?.[1] ?? { Comma: ",", ArrowUp: "Up", ArrowDown: "Down", Escape: "Escape", Enter: "Return" }[k.code];
     const modifiers = [...(k.meta ? ["meta"] : []), ...(k.alt ? ["alt"] : [])];
     for (const type of ["keyDown", "keyUp"]) win.webContents.sendInputEvent({ type, keyCode, modifiers });
     setTimeout(async () => { if (await win.webContents.executeJavaScript("document.querySelector('[role=dialog], dialog[open]') === null")) toBox(); }, 350);

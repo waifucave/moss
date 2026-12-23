@@ -17,7 +17,7 @@ One bar across the window's top, in the bots' strip's own ground, so bar and str
 | Closing the right sidebar | it slides out whole in 0.32 s as it was: the rows keep their names, an open page stays and keeps its width; only then is it put back to the rows |
 | The bell's list | its top 46 under the window's |
 | The page | starts under the bar; radius 16 only where bar and strip meet (top left; top right while the right sidebar is open); a 1 pt rim (8 % black, 16 % white in dark) and a soft shadow (`0 0 20px`) |
-| The bot's face and name | stay on the page, not in the bar |
+| The bot's face and name | stay on the page, not in the bar. A press on the name opens the bot's look (below) |
 | Plus | its middle 22 under the bar, level with the right sidebar's first sign |
 
 States: light and dark, the small window (760 x 600) and the right sidebar open were looked at. Full screen (where the system hides its buttons) was not.
@@ -39,7 +39,7 @@ It stands in the conversation, after the bot's words, up to 440 wide, and looks 
 | Arrows | only with several questions, at the top right, on the question's first line: back, `1/2`, on. One with nowhere to go is faint |
 | Options | tiles 6 apart, corner 18, 8 % of the text's colour; under the pointer 12 %, pressed or chosen 18 % with a check at the end |
 | Own answer | the last tile, "Something else"; Return in it does what the button does |
-| Foot | Skip at the left; at the right a black pill: "Next" while another question has no answer (it goes to that one), else "Done", which sends them all; grey until this question has an answer |
+| Foot | Skip at the left; at the right a black rounded rectangle (Mac: 32 high, corner 10; iPad: 38, corner 12) with the Return key after its word: "Next" while another question has no answer (it goes to that one), else "Done", which sends them all; its word and key are 60 % until this question has an answer. Return presses it from the empty message box and from a marked option |
 | Pressing an option | marks it; nothing goes on by itself |
 | Height | the tallest question's, with Skip at its foot, so the arrows stay where they are |
 | Motion | the questions fade over 0.16 s; none with reduced motion |
@@ -63,6 +63,14 @@ It stands in the message box's place, as wide as the box: the agent waits for it
 Skipping a coding agent's question: the engine takes it as an empty answer and does not tell the agent it was skipped (`session.answer` in `packages/core/src/bots/rpc.ts` drops `skipped` for a question that isn't a bot's).
 
 Not looked at: a very long question, the card over the keys on the screen, a small iPad window.
+
+## Keys on buttons (the owner's word, 2026-12-23)
+
+A filled button that a key presses shows the key after its word, in a thin rounded rim of the button's own ink at 75 % (Mac: 20 high, corner 6; iPad: 22, corner 7): Return on the search's, the look page's (Mac) and the question card's button, "esc" on Stop. On the iPad and the iPhone they, and the message box's "⌘ ↵ for new line", show only while a keyboard is attached.
+
+## A bot's look (the owner's word, 2026-12-23)
+
+The name over the conversation ends in a small chevron to the right (14, grey, 2 after the name); a press opens "Customize", the page with the bot's face, name, shape, colour, material, eyes and temper. Mac: a panel 608 wide, corner 30, on the window's dimmed ground, "Done" at the top right as in the search; every pick is saved at once, the name with Return or Done, Escape leaves a changed name as it was. iPad and iPhone: the system's sheet with the same choices (a tap used to open the routines, which have their own page at the foot; holding the name still opens the bot's settings). The bot's settings no longer hold any of it and start at Model on the Mac, Conversation on the iPad.
 
 ## Tables (the owner's word, 2026-12-23)
 
