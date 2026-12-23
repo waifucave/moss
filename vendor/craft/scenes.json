@@ -61,9 +61,10 @@
     {"name": "menu", "sizes": ["wide"], "steps": [{"from": "middle", "x": 60, "y": -110, "button": "right"}]}
   ],
   "pdfcraft": [
+    {"name": "signature-lock", "sizes": ["wide"], "themes": ["light"], "steps": [{"ask": ["ui.set", {"key": "dialog", "value": "signature"}]}, {"x": 790, "y": 485}, {"from": "middle", "x": 120, "y": 60}, {"save": {"wait": 20, "then": {"x": 809, "y": 424}, "again": true}}]},
+    {"name": "signature-closed", "sizes": ["wide"], "themes": ["light"], "steps": [{"ask": ["ui.set", {"key": "dialog", "value": "signature"}]}, {"x": 790, "y": 485}, {"from": "middle", "x": 120, "y": 60}, {"save": {"wait": 17, "then": {"x": 590, "y": 424}, "closed": "the editor's question was closed without saving"}}]},
     {"name": "scan-camera-done", "themes": ["light"], "scan": true, "sizes": ["wide"], "steps": [{"ask": ["ui.command", {"id": "ocr.enhance_camera"}]}, {"x": 1139, "y": 85}, {"save": true}]},
     {"name": "scan-camera-narrow", "themes": ["light"], "scan": true, "sizes": ["panel"], "steps": [{"ask": ["ui.command", {"id": "ocr.enhance_camera"}]}, {"x": 323, "y": 85}]},
-    {"name": "signature-lock", "sizes": ["wide"], "themes": ["light"], "steps": [{"ask": ["ui.set", {"key": "dialog", "value": "signature"}]}, {"x": 790, "y": 485}, {"from": "middle", "x": 120, "y": 60}, {"save": {"then": {"x": 809, "y": 424}}}]},
     {"name": "signature-placed", "sizes": ["wide"], "themes": ["light"], "steps": [{"ask": ["ui.set", {"key": "dialog", "value": "signature"}]}, {"x": 790, "y": 485}, {"from": "middle", "x": 120, "y": 60}]},
     {"name": "signature-image", "sizes": ["wide"], "themes": ["light"], "steps": [{"ask": ["ui.set", {"key": "dialog", "value": "signature"}]}, {"x": 621, "y": 264}, {"x": 505, "y": 318}]},
     {"name": "signature-draw", "sizes": ["wide"], "themes": ["light"], "steps": [{"ask": ["ui.set", {"key": "dialog", "value": "signature"}]}, {"x": 549, "y": 264}, {"x": 500, "y": 360, "drag": 180}]},

@@ -19,7 +19,7 @@ import { thisPlatform } from "../../packages/core/src/registry/core";
 import { callTurn, checkEditorTab, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, readPng, toCodingSession } from "./ui-steps";
 
-export const CREATIVE_PDF_STEP = "creative: the PDF panel's bundled editor starts with no press and no download; a .pdf opened from the Files preview's \"Open in PDF\"; the coding session's bot rotates a page (CreativeExecute), saves in place (CreativeSave) and the .pdf on disk is still a PDF and changed; CreativeScreenshot answers a picture";
+export const CREATIVE_PDF_STEP = "creative: the PDF panel's bundled editor starts with no press and no download; a .pdf opened from the Files preview's \"Open in PDF\"; the coding session's bot rotates a page (CreativeExecute), saves in place (CreativeSave) and the .pdf on disk is still a PDF and changed; CreativeScreenshot answers a picture; the person's own Cmd+S (macOS) or Ctrl+S, a real key press in the editor, saves another edit in place";
 export const CREATIVE_VECTOR_STEP = "creative: the Vector panel's bundled editor starts with no press and no download (its API appearing is its start); an .svg opened by the bot, a rectangle added (CreativeExecute), saved as an .svg at a path of its own (CreativeSave): the original is unchanged, the new file is an .svg holding the added shape, and the panel's unsaved dot is gone; CreativeScreenshot answers a picture";
 export const CREATIVE_REFUSAL_STEP = "creative: an .ai, an .eps and a .pdf opened in Vector are never saved in place: the bot's CreativeSave to the file's own path is refused and the file on disk is byte-identical, while a Save as .svg beside it is written";
 export const CREATIVE_SVG_STEP = "creative: an .svg opened in Vector: the panel's Save as… shows the sheet \"The artwork is kept; the file's markup is rewritten: shapes, transforms, layers and ids may change\", and on Continue writes over the same file; the bot's CreativeSave to the same path overwrites it too";
@@ -408,7 +408,22 @@ export async function creativePdfStep(ctx: ExampleCtx): Promise<string> {
     const picture = pictureOf(ctx, shot);
     out(`screenshot ${picture}`);
     if (picture.startsWith("none")) fail(`CreativeScreenshot answered no picture (${shot.text.slice(0, 160)})`);
-    return `creative ${osName()}: the PDF panel's bundled editor started with no press and no download (ready in ${ms} ms); ${PLAN} opened from the Files preview; the bot's CreativeExecute ${edit} and CreativeSave said "${saved.text.slice(0, 60)}"; on disk a PDF that changed; no unsaved dot after; a picture (${picture})`;
+    await editPdf(ctx);
+    const at = await until("the PDF editor's canvas", 20_000, async () => {
+      for (const d of await layerDocs(ctx.cdp, PLUGIN_ID)) {
+        const c = await ctx.cdp.centerOf(d.session, "#pdfcraft_canvas").catch(() => undefined);
+        if (c !== undefined) return { session: d.session, c };
+      }
+      return undefined;
+    });
+    await ctx.cdp.click(at.session, at.c.x, at.c.y);
+    await sleep(500);
+    const key = await pressSave(ctx, at.session);
+    await until(`the .pdf on disk to change after ${key}+S`, 40_000, async () => (same(after, bytesOf(file)) ? undefined : true));
+    await until(`the unsaved dot gone after ${key}+S`, 45_000, async () => ((await dirtyDot(ctx, PDF)) ? undefined : true));
+    if (new TextDecoder().decode(bytesOf(file).subarray(0, 5)) !== "%PDF-") fail(`the file ${key}+S saved isn't a PDF`);
+    out(`key_save=${key}+s sha=${sha(bytesOf(file))}`);
+    return `creative ${osName()}: ${key}+S pressed in the editor saved another edit in place; the PDF panel's bundled editor started with no press and no download (ready in ${ms} ms); ${PLAN} opened from the Files preview; the bot's CreativeExecute ${edit} and CreativeSave said "${saved.text.slice(0, 60)}"; on disk a PDF that changed; no unsaved dot after; a picture (${picture})`;
   })();
 }
 

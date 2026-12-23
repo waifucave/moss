@@ -125,6 +125,8 @@ export async function show(id: Canvas, files: Files, documentName: string) {
   panel.setTheme(editorTheme(tokens, id === "pdfcraft" ? { controlPin: null } : {}));
   await panel.start(base, (file: string) => import(new URL(file, base).href));
   if (panel.status !== "ready") throw new Error(id + " did not start");
+  // The pictures' own saves go through the panel's client, as a person's do.
+  Object.assign(globalThis, { mossPanel: panel });
   console.info("MOSS preview ready");
   if (panel instanceof LightEditor) {
     const row = await panel.add(documentName, bytes);

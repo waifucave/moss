@@ -460,6 +460,19 @@ index 76729bd..41c19ec 100644
          match spec.needs {
              commands::Needs::Undo => tl!("Nothing to undo").to_string(),
              commands::Needs::Redo => tl!("Nothing to redo").to_string(),
+diff --git a/crates/ui-egui/src/control/host.rs b/crates/ui-egui/src/control/host.rs
+index b489a0a..a3e1e97 100644
+--- a/crates/ui-egui/src/control/host.rs
++++ b/crates/ui-egui/src/control/host.rs
+@@ -167,6 +167,8 @@ impl crate::PdfCraftApp {
+             "progress": progress,
+             "password_prompt": self.password_prompt.is_some(),
+             "close_prompt": self.close_guard.is_some(),
++            // MOSS: a save waits for the person's answer (whether to lock a placed signature), however long they take.
++            "save_waits": self.pending_lock.is_some(),
+         })
+     }
+ 
 diff --git a/crates/ui-egui/src/dialogs/signature.rs b/crates/ui-egui/src/dialogs/signature.rs
 index b58f22c..774e5b5 100644
 --- a/crates/ui-egui/src/dialogs/signature.rs

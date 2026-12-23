@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { DIFFERENT_DOCUMENT } from "../client/identity";
 import { SVG_NOTE } from "../shared/save";
+import { commandKey } from "../../../vendor/craft/host-theme";
 import { FakePdf, FakeVector, live, pdfFile, rawFile, svgFile, textOf, world, type World } from "./world";
 
 afterEach(() => {
@@ -304,6 +305,14 @@ describe("vector: never saved in place, Save as to .svg only", () => {
     w.ctl.answerSheet(false);
     expect((await p).saved).toBe(false);
     expect(w.fs.store.get(S)).toEqual(svgFile("A-original"));
+    // The person's own save key asks the same, in place of the editor's save, which would stay in the page.
+    const mac = commandKey() === "Cmd";
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "s", metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true }));
+    await tick();
+    expect(w.ctl.view.sheet?.text).toBe(SVG_NOTE);
+    expect((w.craft as FakeVector).calls).not.toContain("file.save");
+    w.ctl.answerSheet(false);
+    await tick();
     const q = w.ctl.saveAs();
     await tick();
     w.ctl.answerSheet(true);
@@ -380,6 +389,73 @@ describe("pdf: the document's own save, copies, the frame loop", () => {
     const ok = await w.tool("CreativeSave", { app: "pdf" });
     expect(ok.text).toStartWith("Saved A.pdf");
     expect(textOf(w.fs.store.get(A))).toContain("A-original+edit");
+  });
+
+  test("a save the editor asks about first waits as long as the person takes; the answer's file is written", async () => {
+    const w = await world("pdfcraft", { [A]: a0 });
+    await w.tool("CreativeOpen", { path: A, app: "pdf" });
+    const craft = w.craft as FakePdf;
+    craft.edit("+signed");
+    await w.editor.refresh();
+    craft.asks = true;
+    const saving = w.ctl.save();
+    // Several times as long as a save that asks nothing may take here (150 ms).
+    await new Promise((r) => setTimeout(r, 700));
+    expect(w.ctl.view.busy).toBe("Saving…");
+    expect(w.ctl.view.dirty).toBe(true);
+    craft.answer(true);
+    expect((await saving).saved).toBe(true);
+    expect(textOf(w.fs.store.get(A))).toContain("+signed");
+    expect(w.ctl.view.dirty).toBe(false);
+  });
+
+  test("closing the editor's question without saving ends the save, and the document stays unsaved", async () => {
+    const w = await world("pdfcraft", { [A]: a0 });
+    await w.tool("CreativeOpen", { path: A, app: "pdf" });
+    const craft = w.craft as FakePdf;
+    craft.edit("+signed");
+    await w.editor.refresh();
+    craft.asks = true;
+    const saving = w.ctl.save();
+    await new Promise((r) => setTimeout(r, 300));
+    craft.answer(false);
+    expect(await saving).toEqual({ saved: false, reason: "the editor's question was closed without saving" });
+    expect(w.fs.store.get(A)).toEqual(a0);
+    expect(w.ctl.view.dirty).toBe(true);
+  });
+
+  test("a document whose file could not be written stays unsaved, though the editor calls it saved", async () => {
+    const w = await world("pdfcraft", { [A]: a0 });
+    await w.tool("CreativeOpen", { path: A, app: "pdf" });
+    const craft = w.craft as FakePdf;
+    craft.edit("+edit");
+    await w.editor.refresh();
+    const begin = w.fs.writeBegin;
+    w.fs.writeBegin = async () => { throw new Error("the disk is full"); };
+    expect((await w.ctl.save()).saved).toBe(false);
+    await w.editor.refresh();
+    expect(craft.shown!.dirty).toBe(false);
+    expect(w.ctl.view.dirty).toBe(true);
+    w.fs.writeBegin = begin;
+    expect((await w.ctl.save()).saved).toBe(true);
+    expect(w.ctl.view.dirty).toBe(false);
+  });
+
+  test("the person's own save key in the editor is the panel's Save", async () => {
+    const w = await world("pdfcraft", { [A]: a0 });
+    await w.tool("CreativeOpen", { path: A, app: "pdf" });
+    (w.craft as FakePdf).edit("+key");
+    await w.editor.refresh();
+    document.body.append(w.editor.canvas);
+    let reached = false;
+    w.editor.canvas.addEventListener("keydown", () => (reached = true));
+    const mac = commandKey() === "Cmd";
+    w.editor.canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "s", metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true }));
+    for (let i = 0; i < 200 && w.ctl.view.dirty; i++) await new Promise((r) => setTimeout(r, 5));
+    expect(reached).toBe(false);
+    expect(textOf(w.fs.store.get(A))).toContain("+key");
+    expect(w.ctl.view.dirty).toBe(false);
+    w.editor.canvas.remove();
   });
 
   test("a path that is the open file's own (spelled another way) is the gated in-place save", async () => {

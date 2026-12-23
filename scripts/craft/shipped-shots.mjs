@@ -7,7 +7,7 @@
 // middle when `from` is "middle"), a button of the strip or its menu ({press}), a key, words to type ({type}), an editor command
 // ({run}), a word to its control door ({ask}), or a command whose file is kept beside the pictures ({file}).
 // In PDF also: a control by its name, pressed with the mouse ({at}), names that may not show ({gone}), and a save as MOSS asks
-// for it, whose file has to be a PDF ({save}, with `then` for the answer to what it asks first). A scene with `scan` opens a scanned page in place of the sample.
+// for it, whose file has to be a PDF ({save}: `then` answers what it asks first, `wait` seconds later; `again` opens the saved file; `closed` is what is said when nothing is saved). A scene with `scan` opens a scanned page in place of the sample.
 //
 //   node scripts/craft/shipped-shots.mjs <client folder> <build folder> <out folder> <before|after>
 import { createHash } from "node:crypto";
@@ -120,25 +120,39 @@ async function step(page, size, s, base) {
     return;
   }
   if (s.save) {
-    await page.evaluate(id => {
-      globalThis.saved = new Promise((done, failed) => {
-        const late = setTimeout(() => failed(new Error("nothing was saved in 30 s")), 30000);
-        document.querySelector("canvas").addEventListener(`${id}:save`, e => {
-          clearTimeout(late);
-          let text = ""; for (const b of new Uint8Array(e.detail.bytes)) text += String.fromCharCode(b);
-          done(btoa(text));
-        }, { once: true });
+    await page.evaluate(() => {
+      globalThis.saved = globalThis.mossPanel.save("pdf").then(({ bytes }) => {
+        let text = ""; for (const b of bytes) text += String.fromCharCode(b);
+        return btoa(text);
       });
       globalThis.saved.catch(() => {});
-      return globalThis[id].request("ui.command", { id: "file.save" });
-    }, id);
-    // What the editor asks before it saves is answered with the mouse.
-    if (s.save.then) { await settle(page); await step(page, size, s.save.then, base); }
-    const data = await page.evaluate(() => globalThis.saved);
-    const bytes = Buffer.from(data, "base64");
+    });
+    // What the editor asks before it saves is answered with the mouse, after as long as `wait` says (in seconds).
+    if (s.save.then) {
+      await settle(page);
+      if (s.save.wait) await page.waitForTimeout(s.save.wait * 1000);
+      if (!await page.evaluate(() => globalThis.mossPanel.dirty)) throw new Error("the document reads as saved while the question is open");
+      await step(page, size, s.save.then, base);
+    }
+    if (s.save.closed) {
+      const said = await page.evaluate(() => globalThis.saved.then(() => "saved", e => e.message));
+      if (said !== s.save.closed) throw new Error(`a question closed without saving says: ${said}`);
+      if (!await page.evaluate(() => globalThis.mossPanel.dirty)) throw new Error("the document reads as saved though nothing was");
+      return;
+    }
+    const bytes = Buffer.from(await page.evaluate(() => globalThis.saved), "base64");
     if (bytes.subarray(0, 5).toString() !== "%PDF-") throw new Error("what was saved is no PDF");
+    if (!await page.evaluate(() => globalThis.mossPanel.dirty)) throw new Error("the document reads as saved before its file is written");
     writeFileSync(join(out, `${base}.pdf`), bytes);
-    console.log(`${base}.pdf saved, ${bytes.length} bytes`);
+    console.log(`${base}.pdf saved, ${bytes.length} bytes${s.save.wait ? `, ${s.save.wait} s after the question opened` : ""}`);
+    await page.evaluate(async () => { await globalThis.mossPanel.saved(globalThis.mossPanel.name); });
+    if (await page.evaluate(() => globalThis.mossPanel.dirty)) throw new Error("the document still reads as unsaved after its file is written");
+    // The file that was saved, opened again.
+    if (s.save.again) {
+      const opened = await page.evaluate(async data => globalThis.mossPanel.open("Saved.pdf", Uint8Array.from(atob(data), c => c.charCodeAt(0)), true), bytes.toString("base64"));
+      if (!opened.opened) throw new Error(`the saved file does not open: ${opened.reason}`);
+      await settle(page);
+    }
     return;
   }
   if (s.key) await page.keyboard.press(s.key);

@@ -14,6 +14,7 @@ import { baseName, extOf, nameKey, OPEN_MAX, type CreativeApp } from "../shared/
 import { inPlaceRefusal, looksLike, noteFor, planSave, targetName, type Target } from "../shared/save";
 import { CHANNEL, WHO_EVENT, type OpenAnswer, type PanelState, type SaveAnswer, type ToPanel } from "../shared/wire";
 import { glueLoaderOf, type EditorLike, type PersonSave } from "./editor";
+import { commandKey } from "../../../vendor/craft/host-theme";
 import { DIFFERENT_DOCUMENT, unsavedReason } from "./identity";
 
 export interface PanelView {
@@ -89,6 +90,19 @@ export class PanelController {
       const vis = () => this.#push();
       doc.addEventListener("visibilitychange", vis);
       this.#undo.push(() => doc.removeEventListener("visibilitychange", vis));
+      // An editor without a save of the person's own keeps such a file in the page and calls the document saved: its save key is
+      // the panel's Save, taken before the editor sees it.
+      if (person === undefined) {
+        const key = (e: KeyboardEvent) => {
+          if (e.key.toLowerCase() !== "s" || e.altKey || !(commandKey() === "Cmd" ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey)) return;
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          if (e.repeat || this.view.busy !== undefined || this.view.sheet !== undefined || this.view.editor !== "ready") return;
+          void (e.shiftKey ? this.saveAs() : this.save());
+        };
+        doc.addEventListener("keydown", key, true);
+        this.#undo.push(() => doc.removeEventListener("keydown", key, true));
+      }
     }
     this.#undo.push(o.api.host.on(WHO_EVENT, (data, call) => {
       const d = data as { nonce?: unknown; app?: unknown } | null;
