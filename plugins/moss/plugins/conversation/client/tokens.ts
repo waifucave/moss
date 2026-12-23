@@ -9,7 +9,6 @@ export const CATALOG_TOKENS = [
   "bubble.user.background",
   "card.deny.background",
   "card.deny.text",
-  "card.font.size",
   "color.accent",
   "color.accent.contrast",
   "color.accent.fill",

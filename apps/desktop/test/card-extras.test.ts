@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { CardKeys, CardNotes, isCardKey, KEY_MS, nextLevel } from "../src/main/card-extras";
+import { CardKeys, CardNotes, isCardKey, KEY_MS, nextLevel, stepOf } from "../src/main/card-extras";
 
 const key = (more: Partial<Parameters<typeof isCardKey>[0]> = {}) => ({ key: "Enter", meta: false, control: false, alt: false, shift: false, ...more });
 
@@ -40,4 +40,13 @@ test("a note is kept as it was last written, trimmed, until the card is answered
 test("the next higher level by its short name with a line of what it does; none above the highest, nor out of read only", () => {
   expect([undefined, "read-only", "ask", "ask-risky", "accept-edits", "automatic"].map((l) => nextLevel(l)?.level)).toEqual([undefined, undefined, "ask-risky", "accept-edits", "automatic", undefined]);
   expect(nextLevel("ask-risky")).toEqual({ level: "accept-edits", label: "Allow and switch to Edits allowed", says: "It edits files without asking, and asks before other risky actions." });
+});
+
+test("the agent's words for a command come from its newest call of that very command", () => {
+  const call = (command: string, description?: string) => ({ type: "tool_call", argsJson: JSON.stringify({ command, ...(description !== undefined ? { description } : {}) }) });
+  const events = [call("ls", "Look first"), { type: "assistant_message" }, call("touch a", "Create the\n file"), { type: "tool_call", argsJson: "{cut" }];
+  expect(stepOf("touch a", events)).toBe("Create the file");
+  expect(stepOf("ls", events)).toBe("Look first");
+  expect(stepOf("touch b", events)).toBeUndefined();
+  expect(stepOf("pwd", [call("pwd")])).toBeUndefined();
 });

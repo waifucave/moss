@@ -69,7 +69,7 @@ import { FRESH_LIMIT_MS, NOT_CHECKED_REASON, NOT_SHOWN_REASON, ownCardPage, pinV
 import { translate } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { Notifications } from "./notify";
 import { gateAnswer, RegistryReadOrder } from "./registry-gate";
-import { CardKeys, CardNotes, isCardKey, nextLevel } from "./card-extras";
+import { CardKeys, CardNotes, isCardKey, nextLevel, stepOf } from "./card-extras";
 import { appShortcut, closeChordGoes, fallbackMayShow, fallbackOnVisibility, sealedInputAllowed, tabChord, type TabChord } from "./shortcuts";
 import { InstallGate, installKindOf, startUpdater, writeInstallMarker, type Updater } from "./updater";
 import { UnsavedReporter, UpdateConsent, withLocalUnsaved } from "./unsaved-report";
@@ -996,6 +996,16 @@ async function ready(): Promise<void> {
       return true;
     },
     cardNote: (cardId, text) => { if (sealed.get(cardId)?.session !== undefined) cardNotes.set(cardId, text); },
+    readStep: async (cardId) => {
+      const card = sealed.get(cardId);
+      const command = (card?.fields as { command?: { code?: unknown } } | undefined)?.command?.code;
+      const client = pair.client;
+      if (runtime.steps.has(cardId) || card?.session === undefined || typeof command !== "string" || client === undefined) return;
+      const r = await client.request<{ events?: { type?: string; argsJson?: string }[] }>("session.history", { id: card.session, limit: 60 }, 5_000).catch(() => undefined);
+      const words = stepOf(command, r?.events ?? []);
+      if (runtime.steps.size > 200) runtime.steps.delete(runtime.steps.keys().next().value!);
+      if (words !== undefined) runtime.steps.set(cardId, words);
+    },
     readNextLevel: async (cardId) => {
       runtime.nextLevels.delete(cardId);
       const card = sealed.get(cardId);

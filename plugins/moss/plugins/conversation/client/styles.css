@@ -103,8 +103,9 @@
   width: 100%;
   max-width: 480px;
   /* A card never shrinks below its title row, two lines of words (what it asks comes first) and its buttons: 176px of card besides the words, since
-     at this width "Show everything" takes a row over the buttons (measured: 160px of chrome at 394px wide, and the strip's 14). A card that cannot have that folds instead (below). */
-  min-height: calc(2lh + 176px);
+     at this width "Show everything" takes a row over the buttons (measured: 160px of chrome at 394px wide, and the strip's 14). A card with fewer words is only as tall as they are.
+     A card that cannot have that folds instead (below). */
+  min-height: calc-size(fit-content, min(size, 2lh + 176px));
 }
 
 /* The keeper: shrink factor 1, so a card alone (or with only folded ones) takes the whole squeeze, and with others waiting gives up the least. */
@@ -1998,7 +1999,7 @@ button.cl-conv-diff:hover {
   background: var(--moss-card-deny-background);
   color: var(--moss-card-deny-text);
   font: inherit;
-  font-size: var(--moss-card-font-size);
+  font-size: var(--moss-font-size-control);
   cursor: pointer;
 }
 
@@ -2078,6 +2079,7 @@ button.cl-conv-diff:hover {
   background: transparent;
   color: var(--moss-color-text);
   font: inherit;
+  font-size: var(--moss-font-size-control);
   text-align: left;
   cursor: pointer;
 }

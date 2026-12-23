@@ -231,7 +231,8 @@ export class SealedFrames {
   /** Mints one frame's channel: one per element of a pending card, `card.frame`'s channel in the app's own hands. The
    *  binding carries the frame that may answer (a part's token hangs on its document's own frame; the fallback's
    *  `own` on its window's main frame), the window it sits in, and the part's `card.*` tokens (the page's own tokens
-   *  go in alone, the part's resolved ones). Same element, same card, same document's frame: replaces the older token
+   *  go in alone, the part's resolved ones). Same element, same card, same document's frame: replaces the older token; the
+   *  menu row that allows once and raises the level stands beside the button of the same option, so each keeps its own
    *  (two documents placing the same card's button, the island's and the conversation's, each keep their own: a token
    *  bound to one frame never answers for another). A card past its non-user expiry, or resolved, mints none. */
   mint(cardId: string, element: string, bind?: FrameKey, windowId?: number, tokens?: Readonly<Record<string, TokenValue>>, look?: SealedLook): { token: string; card: SealedCard } | undefined {
@@ -241,7 +242,7 @@ export class SealedFrames {
     if (card.expiresAt !== null && card.expiresAt <= this.now()) return undefined;
     const token = `se_${randomBytes(20).toString("hex")}`;
     const bound = bind !== undefined ? bindKey(bind) : undefined;
-    for (const [t, ch] of [...this.channels]) if (ch.cardId === cardId && ch.element === element && ch.bound === bound) this.channels.delete(t);
+    for (const [t, ch] of [...this.channels]) if (ch.cardId === cardId && ch.element === element && ch.bound === bound && (ch.look === "next") === (look === "next")) this.channels.delete(t);
     this.channels.set(token, { cardId, element, at: this.now(), ...(windowId !== undefined ? { windowId } : {}), ...(tokens !== undefined ? { tokens: { ...tokens } } : {}), ...(look !== undefined ? { look } : {}), ...(bound !== undefined ? { bound } : {}) });
     this.onMinted?.(cardId, element, windowId);
     return { token, card };

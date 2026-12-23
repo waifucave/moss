@@ -62,6 +62,12 @@ export interface CardSummary {
 /** The most characters of the agent's own words for a step. */
 const STEP_WORDS = 240;
 
+/** The agent's own words for a step, on one line; undefined where it gave none. */
+export function stepWords(given: unknown): string | undefined {
+  const words = typeof given === "string" ? given.replace(/\s+/g, " ").trim().slice(0, STEP_WORDS) : "";
+  return words === "" ? undefined : words;
+}
+
 const textOf = (v: SealedValue | undefined): string | undefined => (v === undefined ? undefined : v.type === "text" ? v.text : v.type === "code" ? v.code : undefined);
 
 /** A bot's id as a name when nothing better is known: `alpha` -> `Alpha`. */
@@ -259,10 +265,10 @@ export function summarize(...args: Parameters<typeof compose>): CardSummary | un
   const s = compose(...args);
   if (s === undefined) return undefined;
   const f = args[0].fields as Record<string, SealedValue | undefined>;
-  const words = str(asRecord(textOf(f.detail))?.description)?.replace(/\s+/g, " ").trim();
+  const words = stepWords(asRecord(textOf(f.detail))?.description);
   const paths = f.paths === undefined ? 0 : f.paths.type === "list" ? f.paths.items.length : (textOf(f.paths) ?? "").split("\n").filter((x) => x !== "").length;
   const rest = s.shortened || (s.target === undefined ? paths > 0 : paths > 1) || (s.preview === undefined && f.command !== undefined);
-  return { ...s, ...(words !== undefined && words !== "" && s.preview?.kind === "lines" && s.preview.shell === true ? { step: words.length > STEP_WORDS ? `${words.slice(0, STEP_WORDS)}…` : words } : {}), ...(rest ? { rest: true } : {}) };
+  return { ...s, ...(words !== undefined && s.preview?.kind === "lines" && s.preview.shell === true ? { step: words } : {}), ...(rest ? { rest: true } : {}) };
 }
 
 function compose(card: { session?: string; kind: string; say?: CardSay; fields: Readonly<Record<string, unknown>>; bot?: string; options?: readonly { remember?: string }[] }, botName?: string, home?: string, sessionName?: string): CardSummary | undefined {

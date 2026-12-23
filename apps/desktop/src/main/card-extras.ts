@@ -1,5 +1,6 @@
 // What goes with a card's answer in MOSS Code's conversation: the key that allows it, the note the person adds, and the step to the session's next
 // higher level. None of it answers a card: the answer is the sealed button's own (sealed-pages.ts), pressed by the person.
+import { stepWords } from "./card-summary";
 import { LEVELS, type Level } from "@waifucave/moss-protocol";
 import { LEVEL_WORDS } from "@waifucave/moss-plugin-sdk/level-words";
 
@@ -37,6 +38,18 @@ export class CardNotes {
   }
   get(card: string): string | undefined { return this.#notes.get(card); }
   drop(card: string): void { this.#notes.delete(card); }
+}
+
+/** What the agent said a command is for, from its newest call of that very command; undefined where it said nothing or no call has the command as the
+ *  card shows it. */
+export function stepOf(command: string, events: readonly { type?: string; argsJson?: string }[]): string | undefined {
+  for (const e of [...events].reverse()) {
+    if (e.type !== "tool_call" || e.argsJson === undefined) continue;
+    let args: unknown;
+    try { args = JSON.parse(e.argsJson); } catch { continue; }
+    if (args !== null && typeof args === "object" && (args as { command?: unknown }).command === command) return stepWords((args as { description?: unknown }).description);
+  }
+  return undefined;
 }
 
 export interface NextLevel { level: Level; label: string; says: string }

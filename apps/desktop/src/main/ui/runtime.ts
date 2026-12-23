@@ -28,6 +28,10 @@ import { accessFieldPage, fieldPage, pairFieldPage, buttonPage, ownCardPage, pla
 import { alwaysSentence, summarize as summarizeCard } from "../card-summary";
 import type { NextLevel } from "../card-extras";
 
+/** The one-time yes says so where it stands beside its menu or as the only yes on show: "Allow once". */
+const onceOf = (label: string, look: SealedLook | undefined, option: { kind: string; remember?: string }): string =>
+  label === "Approve" && option.kind === "approve" && option.remember === undefined && (look === "compact" || look === "split" || look === "key") ? "Allow once" : label;
+
 const isLook = (look: string | undefined): look is SealedLook => (SEALED_LOOKS as readonly (string | undefined)[]).includes(look);
 import { homedir } from "node:os";
 import { sealHeaders } from "./documents";
@@ -1600,6 +1604,9 @@ export class UiRuntime {
    *  the row says what its press does. */
   readonly nextLevels = new Map<string, NextLevel>();
 
+  /** What the agent said a card's step is for, in its own words, by card (read from its call just before the line's frame is asked for). */
+  readonly steps = new Map<string, string>();
+
   #sealedFrameOf(part: Mount, cardId: string, element: string, look?: string, given?: Readonly<Record<string, string>>): string | undefined {
     if (!part.plugin?.capabilities.has("approvals")) throw new LayerError("placing a sealed frame takes the approvals capability");
     if (this.sealed === undefined) throw new LayerError("the sealed frames aren't there");
@@ -1640,8 +1647,10 @@ export class UiRuntime {
 
   /** Whether the card has a field of that name: one the core sealed into it, or the two the app composes from them. */
   /** The card's line and preview: the bot's name from the daemon's list, the places under this user's home. */
-  private summaryOf(card: { session?: string; kind: string; say?: CardSay; fields: Readonly<Record<string, unknown>>; bot?: string; options?: readonly { remember?: string }[] }) {
-    return summarizeCard(card, card.bot !== undefined ? this.botName?.(card.bot) : undefined, homedir(), card.session ? this.sessionName?.(card.session) : undefined);
+  private summaryOf(card: { id: string; session?: string; kind: string; say?: CardSay; fields: Readonly<Record<string, unknown>>; bot?: string; options?: readonly { remember?: string }[] }) {
+    const s = summarizeCard(card, card.bot !== undefined ? this.botName?.(card.bot) : undefined, homedir(), card.session ? this.sessionName?.(card.session) : undefined);
+    const step = s?.step ?? this.steps.get(card.id);
+    return s === undefined || step === undefined ? s : { ...s, step };
   }
 
   /** What a tool card without a line of the app's own asks (one that names no tool): the engine's sentence, else its title. */
@@ -1656,7 +1665,7 @@ export class UiRuntime {
     return alwaysSentence(card, card.bot !== undefined ? this.botName?.(card.bot) : undefined, homedir());
   }
 
-  private hasField(card: { access?: unknown; accessRow?: unknown; kind: string; say?: CardSay; fields: Readonly<Record<string, unknown>>; bot?: string; options?: readonly { remember?: string }[] }, name: string): boolean {
+  private hasField(card: { id: string; access?: unknown; accessRow?: unknown; kind: string; say?: CardSay; fields: Readonly<Record<string, unknown>>; bot?: string; options?: readonly { remember?: string }[] }, name: string): boolean {
     if (name === "summary") return accessCardOf(card) !== undefined || this.summaryOf(card) !== undefined || this.sentenceOf(card) !== undefined;
     if (name === "preview") return this.summaryOf(card)?.preview !== undefined;
     if (name === "always") return this.alwaysOf(card) !== undefined;
@@ -1715,8 +1724,8 @@ export class UiRuntime {
       const option = card.options.find((o) => o.id === element.slice("button:".length));
       if (option === undefined) return undefined;
       const review = option.kind === "approve" && (card.children?.length ?? 0) > 0;
-      return buttonPage({ cardId: card.id, token, option: option.id, label: review ? REVIEW_IN_MOSS_TEXT : look === "next" ? this.nextLevels.get(card.id)?.label ?? labelOf(option.label) : labelOf(option.label), kind: option.kind,
-        ...(look === "row" ? { says: this.alwaysOf(card) } : look === "next" ? { says: this.nextLevels.get(card.id)?.says } : {}), ...(review ? { review: true, look: "open" as const } : look !== undefined ? { look } : {}), ...(option.remember === "always" ? { remember: "always" as const } : {}), ...(isSecondaryApprove(card.options, option.id) ? { secondary: true } : {}), tokens });
+      return buttonPage({ cardId: card.id, token, option: option.id, label: review ? REVIEW_IN_MOSS_TEXT : look === "next" ? this.nextLevels.get(card.id)?.label ?? labelOf(option.label) : onceOf(labelOf(option.label), look, option), kind: option.kind,
+        ...(look === "row" ? { says: this.alwaysOf(card)?.replace(/^Always: *(.)/, (_, c: string) => c.toUpperCase()) } : look === "next" ? { says: this.nextLevels.get(card.id)?.says } : {}), ...(review ? { review: true, look: "open" as const } : look !== undefined ? { look } : {}), ...(option.remember === "always" ? { remember: "always" as const } : {}), ...(isSecondaryApprove(card.options, option.id) ? { secondary: true } : {}), tokens });
     }
     if (element === "own") {
       const summary = this.summaryOf(card);

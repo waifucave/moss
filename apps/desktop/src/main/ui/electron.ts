@@ -549,6 +549,7 @@ export interface IpcHooks {
   cardKey(windowId: number, cardId: string, frameId: string): boolean;
   cardNote(cardId: string, text: string): void;
   readNextLevel(cardId: string): Promise<void>;
+  readStep(cardId: string): Promise<void>;
   /** The app's own card page says how tall it is, so its window fits it (a number, nothing else). */
   sealedSize(token: string, height: number): void;
   /** The app's own card page asks for its card's Review (`plugin.review`): only that page, on its own token. */
@@ -1109,7 +1110,9 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
         if (/^card\.[a-z0-9.]{1,60}$/.test(name) && typeof value === "string" && value.length <= 300) given[name] = value;
       }
     }
-    // The row that also raises the session's level says which: read now, from the engine.
+    // The agent's own words for the step stand in its call, not on the card; the row that also raises the session's level says which: both read now,
+    // from the engine.
+    if (element === "field:step") await hooks.readStep(cardId);
     if (look === "next") await hooks.readNextLevel(cardId);
     return runtime.sealedFrameOf(s.frame, mount, cardId, element, look, given);
   });
