@@ -64,7 +64,8 @@ describe("as in the owner's pictures", () => {
 
   test("a folder's heading is 12 medium: nothing that speaks of every button outranks a button's own class", () => {
     expect(rules.filter((r) => r.prelude.split(",").some((x) => /^\.cl-sidebar button$/.test(x.trim()))).map((r) => r.prelude)).toEqual([]);
-    expect([decl(".cl-sidebar__project-toggle", "font-size"), decl(".cl-sidebar__project-toggle", "font-weight")]).toEqual(["var(--moss-font-size-caption)", "var(--moss-font-weight-medium)"]);
+    // Said with the sidebar's class: the window's own `.cl-window button { font: inherit }` outranks a single class.
+    expect([decl(".cl-sidebar .cl-sidebar__project-toggle", "font-size"), decl(".cl-sidebar .cl-sidebar__project-toggle", "font-weight")]).toEqual(["var(--moss-font-size-caption)", "var(--moss-font-weight-medium)"]);
   });
 
   test("the selected row's dots and the button beside the window's own are as bright as the words; the foot's circle has the person's colour", () => {
