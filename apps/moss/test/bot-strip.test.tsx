@@ -1,0 +1,254 @@
+// The strip of bots (the iPhone's side panel on a desktop), as a person uses it: they choose a bot, look who a face is, open its menu,
+// search, make a new one, reach the Plugins page and Settings, with a mouse and with the keyboard alone; and what a screen reader says.
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { BotRow, MossBridge, MossView } from "../src/shared/view";
+
+GlobalRegistrator.register();
+const noop = new Proxy({}, { get: (_, key) => (key === "createRadialGradient" || key === "createLinearGradient") ? () => ({ addColorStop() {} }) : () => undefined });
+(HTMLCanvasElement.prototype as unknown as { getContext: () => unknown }).getContext = () => noop;
+afterAll(async () => { await GlobalRegistrator.unregister(); });
+
+const { act, cleanup, fireEvent, render } = await import("@testing-library/react");
+const { createElement: h, useState } = await import("react");
+const { BotList } = await import("../src/window/list/BotList");
+const { dotOn, lookOf, FACE } = await import("../src/window/list/RailFace");
+const { FIRST, PITCH } = await import("../src/window/list/Rows");
+type Page = import("../src/window/list/BotList").Page;
+
+const src = join(import.meta.dir, "..", "src", "window");
+const css = readFileSync(join(src, "window.css"), "utf8");
+const phone = readFileSync(join(import.meta.dir, "../../ios/Packages/MossPhoneKit/Sources/MossPhoneKit/Views/HostRail.swift"), "utf8");
+
+const NOW = Date.now();
+const BOTS: BotRow[] = [
+  { id: "luna", name: "Luna", mood: "thinking", face: { shape: "bowl", color: "orchid" }, last: { text: "Looking through the receipts", from: "bot", at: NOW - 60_000 }, unread: false },
+  { id: "alpha", name: "Alpha", mood: "asking", face: { shape: "drop", color: "coral" }, last: { text: "May I remove the two old builds?", from: "bot", at: NOW - 120_000 }, unread: true },
+  { id: "fig", name: "Fig", mood: "working", tool: "Read", face: { shape: "pill", color: "#336699" }, last: { text: "Thanks, that is the one", from: "user", at: NOW - 180_000 }, unread: false },
+  { id: "wren", name: "Wren", mood: "idle", unread: false },
+];
+const view = (over: Partial<MossView> = {}): MossView => ({ connection: { kind: "connected" }, pieces: { bots: "ready" }, bots: BOTS, cards: [], ...over });
+
+let pages: Page[] = [], settings: string[] = [];
+async function draw(v: MossView = view(), first: Page = { bot: "luna" }) {
+  pages = []; settings = [];
+  (window as unknown as { moss: Partial<MossBridge> }).moss = { models: async () => [], createBot: async () => ({ ok: true, id: "new" }), noticesSeen: async () => true, noticesDismiss: async () => true };
+  function Host() {
+    const [page, setPage] = useState<Page>(first);
+    return h(BotList, { view: v, page, onPage: (p: Page) => { pages.push(p); setPage(p); }, onBotSettings: (b: string) => settings.push(b) });
+  }
+  const r = render(h(Host));
+  await act(async () => {});
+  const q = (s: string) => r.container.querySelector<HTMLElement>(s);
+  return { ...r, q, face: (id: string) => q(`[data-bot-row="${id}"]`)!, key: async (key: string, more = {}) => { await act(async () => { fireEvent.keyDown(document.activeElement!, { key, ...more }); }); } };
+}
+const press = async (el: HTMLElement | null) => { await act(async () => { fireEvent.click(el!); }); };
+const wait = async (ms: number) => { await act(async () => { await new Promise((r) => setTimeout(r, ms)); }); };
+const stands = () => document.activeElement?.getAttribute("data-bot-row");
+
+afterEach(cleanup);
+
+describe("the strip", () => {
+  test("shows only faces, and marks the chosen bot with a bar in its own colour that moves to the next one", async () => {
+    const r = await draw();
+    expect([...r.container.querySelectorAll(".rows [data-bot-row]")].map((e) => e.getAttribute("data-bot-row"))).toEqual(["luna", "alpha", "fig", "wren"]);
+    // Every word in a face's button is for a screen reader alone.
+    for (const b of r.container.querySelectorAll("[data-bot-row]")) expect([...b.children].map((c) => c.className)).toEqual(["rail-face", "visually-hidden"]);
+    const bar = () => { const e = r.q("[data-pick]")!; return [e.dataset.pick, e.style.transform, e.style.getPropertyValue("--bar")]; };
+    expect(bar()).toEqual(["luna", `translateY(${FIRST}px)`, "var(--bot-orchid)"]);
+    const same = r.q("[data-pick]");
+    await press(r.face("fig"));
+    expect(pages).toEqual([{ bot: "fig" }]);
+    expect(bar()).toEqual(["fig", `translateY(${FIRST + 2 * PITCH}px)`, "#336699"]);
+    // The same bar moved, so it can glide.
+    expect(r.q("[data-pick]")).toBe(same);
+    expect(r.face("fig").getAttribute("aria-current")).toBe("true");
+    expect(r.face("luna").getAttribute("aria-current")).toBeNull();
+  });
+
+  test("stands at the iPhone's sizes and distances", () => {
+    expect(phone).toContain(`size: ${FACE})`);
+    expect(phone).toContain(".frame(width: Self.width, height: 56)");
+    expect(PITCH).toBe(56 + 10);
+    expect(css).toMatch(/\.rows \{[^}]*gap: 10px;[^}]*padding: 8px 0 132px;/);
+    expect(css).toMatch(/\.row \{[^}]*height: 56px;/);
+    expect(css).toMatch(/\.rows__pick \{[^}]*width: 4px; height: 30px;/);
+    expect(phone).toContain(".frame(width: 4, height: 30)");
+  });
+
+  test("a waiting bot has the orange dot and an unread one its own, each on that face's body", async () => {
+    const r = await draw(view({
+      cards: [{ id: "c1", kind: "tool", bot: "wren", place: "strip" }, { id: "c2", kind: "tool", bot: "luna", own: true, place: "strip" }],
+      secretPrompts: [{ request: "r", bot: "fig", name: "calendar", purpose: "Read", replacing: false }],
+    }));
+    const has = (id: string, what: string) => r.face(id).querySelector(what) !== null;
+    // One that asks, one with a card, one that needs a private entry; a person's own change waits for nobody.
+    expect(["luna", "alpha", "fig", "wren"].map((id) => has(id, "[data-needs-you]"))).toEqual([false, true, true, true]);
+    expect(["luna", "alpha", "fig", "wren"].map((id) => has(id, "[data-unread]"))).toEqual([false, true, false, false]);
+    expect(r.face("alpha").querySelector<HTMLElement>("[data-needs-you]")!.style.transform).toBe("translate(9px, -11px)");
+    expect(r.face("alpha").querySelector<HTMLElement>("[data-unread]")!.style.transform).toBe("translate(15px, 15px)");
+    // The iPhone's own places, shape by shape.
+    for (const [shape, top, foot] of [["drop", [9, 11], [15, 15]], ["gem", [12, 12], [12, 12]], ["pill", [16, 10], [16, 10]], ["ball", [14, 14], [14, 14]], ["tile", [16, 16], [16, 16]]] as const) {
+      expect([shape, dotOn(shape, true), dotOn(shape, false)]).toEqual([shape, { x: top[0], y: -top[1] }, { x: foot[0], y: foot[1] }]);
+    }
+    expect(phone).toContain('case "drop", "peak": top ? (9, 11) : (15, 15)');
+  });
+
+  test("every body is drawn 40 points at its longest, whatever its shape", async () => {
+    const r = await draw();
+    for (const b of BOTS) {
+      const look = lookOf(b), canvas = r.face(b.id).querySelector("canvas")!;
+      const longest = Number.parseFloat(canvas.style.width) * 1.2 * 0.9 * 2 * Math.max(look.ax, look.ay) / 1000;
+      expect(Math.abs(longest - 40)).toBeLessThan(0.1);
+    }
+  });
+
+  test("a screen reader hears each bot's name, what it does, that it needs the person and that it is unread", async () => {
+    const r = await draw();
+    expect(["luna", "alpha", "fig", "wren"].map((id) => r.face(id).textContent)).toEqual(["Luna, Thinking", "Alpha, Needs you, unread", "Fig, Reading a file", "Wren, Idle"]);
+    expect(r.q("nav")?.getAttribute("aria-label")).toBe("Bots");
+  });
+
+  test("the bar and the card move only for people who have not asked for less motion", () => {
+    const bare = css.replace(/@media \(prefers-reduced-motion: no-preference\) \{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\}/g, "");
+    expect(css).toMatch(/\.rows__pick \{ transition: transform/);
+    expect(bare).not.toMatch(/\.rows__pick \{ transition/);
+    expect(bare).not.toMatch(/animation: bot-tip/);
+  });
+});
+
+describe("who a face is", () => {
+  test("the card opens once the pointer rests, follows from face to face at once, and goes when it leaves", async () => {
+    const r = await draw();
+    const enter = (id: string) => act(async () => { fireEvent.pointerEnter(r.q(`[data-bot-place="${id}"]`)!, { pointerType: "mouse" }); });
+    const leave = (id: string) => act(async () => { fireEvent.pointerLeave(r.q(`[data-bot-place="${id}"]`)!, { pointerType: "mouse" }); });
+    await enter("alpha");
+    expect(r.q("[data-bot-tip]")).toBeNull();
+    await wait(400);
+    const tip = r.q("[data-bot-tip]")!;
+    expect(tip.dataset.botTip).toBe("alpha");
+    expect([".row__name", "[data-mood-words]", ".row__last", ".row__time"].map((s) => tip.querySelector(s)?.textContent)).toEqual(["Alpha", "Needs you", "May I remove the two old builds?", "2m"]);
+    await leave("alpha");
+    expect(r.q("[data-bot-tip]")).toBeNull();
+    await enter("fig");
+    expect(r.q("[data-bot-tip]")?.dataset.botTip).toBe("fig");
+    expect(r.q("[data-bot-tip] .row__last")?.textContent).toBe("You: Thanks, that is the one");
+    // A press opens the bot and the card is gone.
+    await press(r.face("fig"));
+    expect(r.q("[data-bot-tip]")).toBeNull();
+  });
+
+  test("the paused bots' cards say which environment can't be reached", async () => {
+    const r = await draw(view({ botsRun: { state: "paused", name: "Laptop" } }));
+    await act(async () => { fireEvent.pointerEnter(r.q('[data-bot-place="luna"]')!, { pointerType: "mouse" }); });
+    await wait(400);
+    expect(r.q("[data-bot-tip]")?.textContent).toContain("Paused: can't reach Laptop");
+  });
+});
+
+describe("the keyboard", () => {
+  test("Tab stops once in the strip, at the chosen bot; the arrows, Home and End go from face to face and Return opens", async () => {
+    const r = await draw(view(), { bot: "alpha" });
+    const stops = () => [...r.container.querySelectorAll<HTMLElement>("[data-bot-row]")].filter((e) => e.tabIndex === 0).map((e) => e.dataset.botRow);
+    expect(stops()).toEqual(["alpha"]);
+    await act(async () => { r.face("alpha").focus(); });
+    await r.key("ArrowDown");
+    expect(stands()).toBe("fig");
+    expect(stops()).toEqual(["fig"]);
+    await r.key("End");
+    expect(stands()).toBe("wren");
+    await r.key("ArrowDown");
+    expect(stands()).toBe("wren");
+    await r.key("Home");
+    expect(stands()).toBe("luna");
+    await r.key("ArrowUp");
+    expect(stands()).toBe("luna");
+    expect(pages).toEqual([]);
+    await press(document.activeElement as HTMLElement);
+    expect(pages).toEqual([{ bot: "luna" }]);
+  });
+
+  test("the menu key opens a bot's menu; Escape gives the face its focus back", async () => {
+    const r = await draw();
+    await act(async () => { r.face("fig").focus(); });
+    await r.key("F10", { shiftKey: true });
+    expect(r.q("[data-bot-menu=fig]")).not.toBeNull();
+    await r.key("Escape");
+    expect(r.q("[data-bot-menu]")).toBeNull();
+    expect(stands()).toBe("fig");
+    await act(async () => { fireEvent.contextMenu(r.face("fig"), { clientX: 40, clientY: 200 }); });
+    await press(r.q("[data-bot-menu-settings]"));
+    expect(settings).toEqual(["fig"]);
+  });
+});
+
+describe("the search", () => {
+  test("lists every bot with its last line; typing keeps those whose name or last line match; the arrows and Return open one", async () => {
+    const r = await draw();
+    await press(r.q("[data-find-open]"));
+    const field = r.q('.finder input') as HTMLInputElement;
+    expect(document.activeElement).toBe(field);
+    const found = () => [...r.container.querySelectorAll("[data-find]")].map((e) => e.getAttribute("data-find"));
+    expect(found()).toEqual(["luna", "alpha", "fig", "wren"]);
+    expect(r.q("[data-find=alpha]")?.textContent).toContain("Needs you");
+    await act(async () => { fireEvent.change(field, { target: { value: "the" } }); });
+    expect(found()).toEqual(["luna", "alpha", "fig"]);
+    await r.key("ArrowDown");
+    expect(r.q("[data-find][aria-selected=true]")?.dataset.find).toBe("alpha");
+    expect(field.getAttribute("aria-activedescendant")).toBe("find-alpha");
+    await r.key("Enter");
+    expect(pages).toEqual([{ bot: "alpha" }]);
+    expect(r.q(".finder")).toBeNull();
+  });
+
+  test("says when nothing matches; Escape closes it and gives the button its focus back; a press outside closes it", async () => {
+    const r = await draw();
+    await press(r.q("[data-find-open]"));
+    await act(async () => { fireEvent.change(r.q(".finder input")!, { target: { value: "zzz" } }); });
+    expect(r.q(".finder [role=status]")?.textContent).toBe("No bot matches.");
+    await r.key("Enter");
+    expect(pages).toEqual([]);
+    await r.key("Escape");
+    expect(r.q(".finder")).toBeNull();
+    expect(document.activeElement).toBe(r.q("[data-find-open]"));
+    await press(r.q("[data-find-open]"));
+    await act(async () => { fireEvent.mouseDown(document.body); });
+    expect(r.q(".finder")).toBeNull();
+  });
+});
+
+describe("the person's button", () => {
+  test("opens the Plugins page and Settings, and says where the bots run", async () => {
+    const r = await draw(view({ botsRun: { state: "running", name: "Studio" } }));
+    await press(r.q("[data-person]"));
+    expect(r.q("[data-bots-run]")?.textContent).toBe("Running on Studio");
+    const items = () => [...r.container.querySelectorAll<HTMLElement>(".list__bottom .nav-item")];
+    expect(items().map((e) => e.textContent)).toEqual(["Plugins", "Settings"]);
+    await r.key("ArrowDown");
+    expect(document.activeElement).toBe(items()[1]!);
+    await press(items()[0]!);
+    expect(r.q(".person-menu")).toBeNull();
+    // On a page no bot is chosen: no bar.
+    expect(r.q("[data-pick]")).toBeNull();
+    await press(r.q("[data-person]"));
+    await press(r.q(".nav-item.account"));
+    expect(pages).toEqual([{ page: "plugins" }, { page: "settings" }]);
+  });
+});
+
+describe("few bots and none", () => {
+  test("none: the plus is there, and the words are for a screen reader (the page says them to the eye)", async () => {
+    const r = await draw(view({ bots: [] }), { page: "plugins" });
+    expect(r.q("[data-bot-row]")).toBeNull();
+    expect(r.q(".list > [role=status]")?.textContent).toBe("No bots yet. Make one with +.");
+    await press(r.q('[aria-label="New bot"]'));
+    expect(r.q("[data-make-bot]")).not.toBeNull();
+  });
+  test("others still being read: an empty place at the end of the faces", async () => {
+    const r = await draw(view({ bots: BOTS.slice(0, 1), botsLoading: true }));
+    expect(r.q(".rows__more")).not.toBeNull();
+    expect(r.q("[data-bots-loading]")?.textContent).toBe("Loading your other bots…");
+  });
+});
