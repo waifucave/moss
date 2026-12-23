@@ -229,7 +229,7 @@ describe("the window's title bar over the view", () => {
     expect(decl(".cl-conv__stack", "display")).toBe("flex");
         // Every card in the chain may shrink (its words give way first), so all the cards stay inside the room, but never below its title row,
     // two lines of words and its buttons (the floor; a card that cannot have it folds, below).
-    expect(decl(".cl-conv__stack > .cl-conv__unit", "min-height")).toBe("calc(2lh + 154px)");
+    expect(decl(".cl-conv__stack > .cl-conv__unit", "min-height")).toBe("calc(2lh + 168px)");
     // A card has one width, whatever the column's: about two thirds of the text's, and the column's where that is narrower.
     expect(decl(".cl-conv__stack > .cl-conv__unit", "max-width")).toBe("480px");
     expect(decl(".cl-conv__stack > .cl-conv__unit", "width")).toBe("100%");
@@ -250,14 +250,14 @@ describe("the window's title bar over the view", () => {
   });
   test("when the room cannot hold every card at its floor the later ones fold to their title and buttons, with a press that opens them; the oldest (or the opened) one keeps its words", () => {
     const rules = parseCss(css);
-    // Whole cards need 922px (two), 1292, 1662, 2032: the room for each at a card's one width, the bar and the conversation's 120px floor.
-    for (const [count, room] of [[2, 921], [3, 1291], [4, 1661], [5, 2031]] as const) {
+    // Whole cards need 936px (two), 1306, 1676, 2046: the room for each at a card's one width, the bar and the conversation's 120px floor.
+    for (const [count, room] of [[2, 935], [3, 1305], [4, 1675], [5, 2045]] as const) {
       const ctx = rules.filter((r) => r.prelude.includes(`.cl-conv__stack[data-count="${count}"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body`) && r.context.some((c) => c.startsWith("@container"))).map((r) => r.context.join(" "));
       expect(ctx.some((c) => c.includes(`(max-height: ${room}px)`))).toBe(true);
     }
     // When even a folded card and the keeper's floor do not fit, every card but the keeper is one line: its title and the press that opens it.
     const oneLine = rules.filter((r) => r.prelude.includes('.cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open)'));
-    expect(oneLine.some((r) => r.context.join(" ").includes("(max-height: 676px)") && r.declarations.some((d) => d.property === "display" && d.value === "none"))).toBe(true);
+    expect(oneLine.some((r) => r.context.join(" ").includes("(max-height: 690px)") && r.declarations.some((d) => d.property === "display" && d.value === "none"))).toBe(true);
     const body = rules.find((r) => r.prelude.includes('.cl-conv__stack:not([data-count="1"]') && r.prelude.includes(".cl-conv-approval__body"));
     expect(body?.declarations.find((d) => d.property === "display")?.value).toBe("none");
     // Six or more fold at any size; the press that opens one is drawn only while it is folded.

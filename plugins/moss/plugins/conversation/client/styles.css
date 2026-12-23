@@ -79,11 +79,11 @@
   display: flex;
   flex-direction: column;
   gap: var(--moss-space-s);
-  max-width: calc(var(--cl-reading-width, 728px) + 72px);
+  max-width: 768px;
   max-height: calc(100cqh - var(--cl-inset-top, 0px) - 120px);
   margin: 14px auto 0;
-  /* A card stands 4px out from the text, as the person's own bubble does on its side; a narrow view gives the card its room. */
-  padding: 0 clamp(8px, calc((100cqw - 549px) / 2), 32px) var(--moss-space-l);
+  /* A card starts 16 inside the composer's box, as a bubble and a code block do (4 out from the text); a narrow view gives the card its room. */
+  padding: 0 clamp(8px, calc((100cqw - 513px) / 2), 16px) var(--moss-space-l);
   border-top: var(--moss-space-s) solid var(--moss-color-surface);
   background: var(--moss-color-surface);
   box-shadow: 0 -8px 6px 0 var(--moss-color-surface);
@@ -102,9 +102,9 @@
   /* A card has a width of its own, about two thirds of the text's. */
   width: 100%;
   max-width: 480px;
-  /* A card never shrinks below its title row, two lines of words (what it asks comes first) and its buttons: 154px of card besides the words, since
-     at this width "Show everything" takes a row over the buttons (measured: 152px of chrome at 394px wide). A card that cannot have that folds instead (below). */
-  min-height: calc(2lh + 154px);
+  /* A card never shrinks below its title row, two lines of words (what it asks comes first) and its buttons: 168px of card besides the words, since
+     at this width "Show everything" takes a row over the buttons (measured: 152px of chrome at 394px wide, and the strip's 14). A card that cannot have that folds instead (below). */
+  min-height: calc(2lh + 168px);
 }
 
 /* The keeper: shrink factor 1, so a card alone (or with only folded ones) takes the whole squeeze, and with others waiting gives up the least. */
@@ -134,60 +134,60 @@
   display: inline-flex;
 }
 
-/* Whole cards need the room for each at its typical height (370px: a long card is taller than a typical one), the 17px between them, the bar and the
-   conversation's 120px floor (165px of the view's own): two cards need a view of 922px, three 1292, four 1662, five 2032; six or more fold at any
-   size. A card folded to its title and buttons is 146px, the keeper's floor 196px: when even those do not fit the room (the second line of folds,
+/* Whole cards need the room for each at its typical height (384px: a long card is taller than a typical one), the 17px between them, the bar and the
+   conversation's 120px floor (165px of the view's own): two cards need a view of 936px, three 1306, four 1676, five 2046; six or more fold at any
+   size. A card folded to its title and buttons is 146px, the keeper's floor 210px: when even those do not fit the room (the second line of folds,
    below) every card but the keeper folds to ONE line, its title and the press that opens it, 60px. */
-@container (max-height: 921px) {
+@container (max-height: 935px) {
   .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) { min-height: 0; flex-shrink: 0; }
   .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body,
   .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__show-all { display: none; }
   .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__open { display: inline-flex; }
 }
 
-@container (max-height: 1291px) {
+@container (max-height: 1305px) {
   .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) { min-height: 0; flex-shrink: 0; }
   .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body,
   .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__show-all { display: none; }
   .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__open { display: inline-flex; }
 }
 
-@container (max-height: 1661px) {
+@container (max-height: 1675px) {
   .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) { min-height: 0; flex-shrink: 0; }
   .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body,
   .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__show-all { display: none; }
   .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__open { display: inline-flex; }
 }
 
-@container (max-height: 2031px) {
+@container (max-height: 2045px) {
   .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) { min-height: 0; flex-shrink: 0; }
   .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body,
   .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__show-all { display: none; }
   .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__open { display: inline-flex; }
 }
 
-@container (max-height: 522px) {
+@container (max-height: 536px) {
   .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__card { flex-direction: row; align-items: center; }
   .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__head { flex: 1 1 auto; min-width: 0; }
   .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons { flex: none; margin-top: 0; }
   .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open) { display: none; }
 }
 
-@container (max-height: 676px) {
+@container (max-height: 690px) {
   .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__card { flex-direction: row; align-items: center; }
   .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__head { flex: 1 1 auto; min-width: 0; }
   .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons { flex: none; margin-top: 0; }
   .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open) { display: none; }
 }
 
-@container (max-height: 830px) {
+@container (max-height: 844px) {
   .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__card { flex-direction: row; align-items: center; }
   .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__head { flex: 1 1 auto; min-width: 0; }
   .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons { flex: none; margin-top: 0; }
   .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open) { display: none; }
 }
 
-@container (max-height: 984px) {
+@container (max-height: 998px) {
   .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__card { flex-direction: row; align-items: center; }
   .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__head { flex: 1 1 auto; min-width: 0; }
   .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons { flex: none; margin-top: 0; }
@@ -306,8 +306,8 @@
 }
 
 /* The viewport and notice already carry the axis shift. Use the actual
-   input bounds. Keep the pending stack's independent clearances for its
-   title and controls. */
+   input bounds, for the waiting cards too: they stand on the text's line
+   and their ground covers the text's whole width. */
 @container style(--cl-dock-measured: yes) {
   .cl-conv__column, .cl-conv__notice > p {
     width: var(--cl-box-width);
@@ -315,6 +315,13 @@
     margin-left: calc(var(--cl-edge-left) - var(--cl-axis-shift, 0px));
     margin-right: 0;
     padding-inline: var(--cl-transcript-inset, 0px);
+  }
+
+  .cl-conv__stack {
+    width: var(--cl-box-width);
+    max-width: none;
+    margin-left: calc(var(--cl-edge-left) - var(--cl-axis-shift, 0px));
+    margin-right: 0;
   }
 }
 
@@ -1931,6 +1938,12 @@ button.cl-conv-diff:hover {
 /* "Show everything this approves" sits at the start of the buttons' row, the buttons stay at its end. */
 .cl-conv-approval__show-all {
   margin-right: auto;
+}
+
+/* At a card's width the three answers fill a row, so what shows the rest stands on the row over them and the plain OK stays last beside the others. */
+.cl-conv__stack .cl-conv-approval:not([data-access]) .cl-conv-approval__show-all {
+  flex: 1 0 100%;
+  justify-content: flex-start;
 }
 
 /* A card about an app: "More options" is quieter than its one answer. */

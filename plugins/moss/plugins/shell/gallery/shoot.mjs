@@ -284,7 +284,7 @@ async function checkEdgePixels(page, id) {
     for (const u of units) u.scrollTop = 0;
     const v = viewport.getBoundingClientRect();
     const b = bar.getBoundingClientRect();
-    const bands = [{ what: "the whole bar above its rule (the list's text under it)", x: v.left, y: b.top, w: v.width, h: Math.max(4, b.height - 2), hide: ".cl-conv__unit", limit: 6 }];
+    const bands = [{ what: "the whole bar above its rule (the list's text under it)", x: v.left, y: b.top, w: v.width, h: Math.max(4, b.height - 2), hide: ".cl-conv__unit" }];
     for (const u of units) {
       const card = u.querySelector(".cl-conv-approval__card") ?? u;
       const r = card.getBoundingClientRect();
@@ -320,6 +320,9 @@ async function checkEdgePixels(page, id) {
   if (!geo) return { has: false, failures: [], worst: [] };
   const failures = [];
   const worst = [];
+  // The bar over a waiting card's transcript is the bar every window has: what lies under it may change it by as much as the bar's own check
+  // allows (`BAR_TRACE`). It was 6 while the cards stood at the top and their ground covered what passed under the bar.
+  for (const band of geo) if (band.what.startsWith("the whole bar")) band.limit = BAR_TRACE;
   for (const band of geo) {
     const clip = { x: band.x, y: band.y, width: band.w, height: band.h };
     const normal = await page.screenshot({ clip, caret: "hide" });
@@ -542,8 +545,10 @@ async function checkSealed(page, id, theme) {
     if (what.startsWith("field:")) {
       seen.fields++;
       const src = decodeURIComponent(((await el.getAttribute("src")) ?? "").replace(/^[^,]*,/, ""));
-      const text = /<p class="text">([\s\S]*?)<\/p>/.exec(src)?.[1] ?? "";
-      const lines = Math.max(1, text.split("\n").reduce((n, part) => n + Math.max(1, Math.ceil((part.length * 7.7) / box.width)), 0));
+      // A command stands in a box of its own (`.codeblock`: 12 px and a rim at each side), its words cut into coloured pieces.
+      const code = /<div class="codeblock">([\s\S]*)<\/div>/.exec(src)?.[1]?.replace(/<[^>]*>/g, "").replace(/&#?\w+;/g, "x");
+      const text = code ?? /<p class="text">([\s\S]*?)<\/p>/.exec(src)?.[1] ?? "";
+      const lines = Math.max(1, text.split("\n").reduce((n, part) => n + Math.max(1, Math.ceil((part.length * (code === undefined ? 7.7 : 7.9)) / (box.width - (code === undefined ? 0 : 26)))), 0));
       const most = (lines + 1) * LINE + 2;
       if (box.height > most) out.push(`${theme}/${id}: the sealed field ${what} is ${box.height.toFixed(1)} px tall for about ${lines} line(s) of words (at most ${most.toFixed(1)} px)`);
     } else if (what.startsWith("button:")) {
@@ -913,6 +918,8 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
         let held = false;
         let who = "";
         for (let i = 0; i < 10 && !held; i++) {
+          // From the edge itself: a Tab in a card's frame never reaches the window, and one in an open menu closes it.
+          await edge.evaluate((e) => e.focus());
           await page.keyboard.press("Tab");
           // Focused and checked in one step, with no wait after: the shot follows at once.
           const r = await edge.evaluate((e) => { e.focus(); const a = document.activeElement; return { held: a === e && e.matches(":focus-visible"), active: a ? `${a.tagName.toLowerCase()}.${String(a.className).slice(0, 40)}[${a.getAttribute("role") ?? ""}]` : "none", inert: !!e.closest("[inert]"), hidden: !!e.closest("[aria-hidden=true]") }; });
