@@ -3,7 +3,7 @@ import { afterAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { TAKE_OVER_METHODS, type InstallSource } from "@waifucave/moss-protocol";
+import { TAKE_OVER_METHODS, type InstallSource, type Os } from "@waifucave/moss-protocol";
 import { commandHoldsKey, addressHoldsKey } from "../keys";
 import { installWrapped } from "../../registry/wrap";
 import { TakeOver, takeOverMethods } from "../service";
@@ -14,7 +14,7 @@ afterAll(() => { for (const t of temps) rmSync(t, { recursive: true, force: true
 /** Every made-up key and private word of these files holds this: it may come through nowhere. */
 const PRIVATE = "PRIVATE-DUMMY";
 
-function home(files: Record<string, string | object>) {
+function home(files: Record<string, string | object>, os?: Os) {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-take-over-")));
   temps.push(root);
   for (const [path, body] of Object.entries(files)) {
@@ -25,7 +25,7 @@ function home(files: Record<string, string | object>) {
   const reads: string[] = [];
   let own = "";
   const t = new TakeOver({
-    userHome: root, sdkHome: join(root, ".moss", "sdk"), wrapped: () => ["Already"], reads: () => reads,
+    ...(os === undefined ? {} : { os }), userHome: root, sdkHome: join(root, ".moss", "sdk"), wrapped: () => ["Already"], reads: () => reads,
     install: async (source, o) => { installed.push({ source, ...o }); return { card: `card_made${installed.length}` }; },
     instructions: async () => own, setInstructions: async (x) => { own = x; }, denyRead: async (r) => { reads.push(r); },
   });
@@ -93,6 +93,14 @@ test("only what was ticked is taken: a connector and a skill as if added by hand
   expect(again.filter((i) => i.here).map((i) => i.kind)).toEqual(["instructions", "rule"]);
   writeFileSync(join(s.root, ".claude.json"), JSON.stringify({ mcpServers: { plain: { command: "uvx", args: ["another-server"] } } }));
   expect(await s.t.take([id("plain")])).toEqual([{ id: id("plain"), ok: false, why: "It changed since you looked. Look again." }]);
+});
+
+test("a read rule that names a place is offered on every system; a pattern only where bots' commands are held to it everywhere", async () => {
+  const settings = { permissions: { deny: ["Read(~/Private/**)", "Read(~/notes/*.key)"] } };
+  const names = async (os: Os) => { const [f] = await home({ ".claude/settings.json": settings }, os).t.look(); return [f!.items.map((i) => i.name), f!.not.map((n) => n.what)]; };
+  expect(await names("macos")).toEqual([["Never read ~/Private/**", "Never read ~/notes/*.key"], []]);
+  expect(await names("linux")).toEqual([["Never read ~/Private/**"], ["Read(~/notes/*.key)"]]);
+  expect((await names("windows"))[0]).toContain("Never read ~/Private/**");
 });
 
 test("the person's own instructions stay, and theirs come after them", async () => {

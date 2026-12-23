@@ -58,6 +58,85 @@ test("the files go back to before a message: changed ones, new ones and removed 
   expect(s.back).toEqual(["s_1"]);
 });
 
+test("what git ignored at the message stays, though it no longer does: neither counted nor removed, and going back can be undone", async () => {
+  const s = setup();
+  s.write(".gitignore", "kept/\n.env\n/out/\n");
+  s.write("sub/.gitignore", "*.log\n");
+  s.write(".env", "PLACE=garden\n");
+  await s.points.keep("s_1", s.dir, "Tidy the ignore file");
+  s.write(".gitignore", "kept/\n");
+  rmSync(join(s.dir, "sub/.gitignore"));
+  s.write("out/page.html", "built");
+  s.write("sub/a.log", "line");
+  s.write("new.txt", "new\n");
+  const point = (await s.points.list("s_1", s.dir))![0]!.id;
+  const look = await s.points.look("s_1", s.dir, point);
+  expect(look.files.map((f) => [f.path, f.what])).toEqual([[".gitignore", "changes"], ["new.txt", "goes"], ["sub/.gitignore", "comes-back"]]);
+  expect(await s.points.back("s_1", s.dir, point, look.now)).toEqual({ files: 3 });
+  const kept = () => [s.read(".env"), s.read("out/page.html"), s.read("sub/a.log")];
+  expect([s.read(".gitignore"), s.read("new.txt"), ...kept()]).toEqual(["kept/\n.env\n/out/\n", undefined, "PLACE=garden\n", "built", "line"]);
+  // What changes in them since is theirs alone, back and forth.
+  s.write(".env", "PLACE=house\n");
+  const before = (await s.points.list("s_1", s.dir))![0]!.id;
+  const again = await s.points.look("s_1", s.dir, before);
+  expect(again.files.map((f) => f.path)).toEqual([".gitignore", "new.txt", "sub/.gitignore"]);
+  await s.points.back("s_1", s.dir, before, again.now);
+  expect([s.read(".gitignore"), s.read("new.txt"), ...kept()]).toEqual(["kept/\n", "new\n", "PLACE=house\n", "built", "line"]);
+});
+
+test("a large file git ignored at the message isn't named either", async () => {
+  const s = setup(true, undefined, { large: 1_000, atOnce: 10_000, total: 100_000 });
+  s.write(".gitignore", "out/\n");
+  await s.points.keep("s_1", s.dir, "Build it");
+  s.write(".gitignore", "");
+  s.write("out/big.bin", "x".repeat(2_000));
+  const look = await s.points.look("s_1", s.dir, (await s.points.list("s_1", s.dir))![0]!.id);
+  expect([look.files.map((f) => f.path), look.large, look.largeTotal]).toEqual([[".gitignore"], [], 0]);
+});
+
+test("the way round: a file the point has and git ignores now goes back when its words are kept, and is never written over when they aren't", async () => {
+  const s = setup();
+  s.write("notes.txt", "then\n");
+  s.write("local.txt", "then\n");
+  await s.points.keep("s_1", s.dir, "Ignore them");
+  // One changed and ignored since: today's words are read, and kept before going back.
+  s.write("notes.txt", "now\n");
+  // The other was gone at a reading, and came again once it was ignored: no point has today's words.
+  rmSync(join(s.dir, "local.txt"));
+  await s.points.settle("s_1", s.dir);
+  s.write(".gitignore", "kept/\nnotes.txt\nlocal.txt\n");
+  s.write("local.txt", "mine\n");
+  const point = (await s.points.list("s_1", s.dir))![0]!.id;
+  const look = await s.points.look("s_1", s.dir, point);
+  expect(look.files.map((f) => [f.path, f.what])).toEqual([[".gitignore", "changes"], ["notes.txt", "changes"]]);
+  await s.points.back("s_1", s.dir, point, look.now);
+  expect([s.read(".gitignore"), s.read("notes.txt"), s.read("local.txt")]).toEqual(["kept/\n", "then\n", "mine\n"]);
+  const before = (await s.points.list("s_1", s.dir))![0]!.id;
+  await s.points.back("s_1", s.dir, before, (await s.points.look("s_1", s.dir, before)).now);
+  expect(s.read("notes.txt")).toBe("now\n");
+});
+
+test("a file made again with its name in other letters goes back to its name of then, and forth again; a folder's name too", async () => {
+  // On a disk that ignores case both names are one file; on another they are two, and the same comes of it.
+  for (const [was, is] of [["readme.md", "README.md"], ["README.md", "readme.md"], ["docs/page.md", "Docs/page.md"], ["Docs/page.md", "docs/page.md"]] as const) {
+    const s = setup();
+    const names = () => { const all = readdirSync(s.dir, { recursive: true }).map((f) => String(f).replace(/\\/g, "/")); return [was, is].map((n) => all.includes(n)); };
+    s.write(was, "then\n");
+    await s.points.keep("s_1", s.dir, "Write it again");
+    rmSync(join(s.dir, was.split("/")[0]!), { recursive: true });
+    await s.points.settle("s_1", s.dir);
+    s.write(is, "now\n");
+    const point = (await s.points.list("s_1", s.dir))![0]!.id;
+    const look = await s.points.look("s_1", s.dir, point);
+    expect(look.files.map((f) => [f.path, f.what]).sort()).toEqual([[is, "goes"], [was, "comes-back"]].sort());
+    await s.points.back("s_1", s.dir, point, look.now);
+    expect([names(), s.read(was)]).toEqual([[true, false], "then\n"]);
+    const before = (await s.points.list("s_1", s.dir))![0]!.id;
+    await s.points.back("s_1", s.dir, before, (await s.points.look("s_1", s.dir, before)).now);
+    expect([names(), s.read(is)]).toEqual([[false, true], "now\n"]);
+  }
+});
+
 test("going back can be undone: the files as they were are a point of their own", async () => {
   const s = setup();
   await s.points.keep("s_1", s.dir, "Change it");

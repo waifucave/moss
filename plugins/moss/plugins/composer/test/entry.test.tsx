@@ -875,6 +875,14 @@ describe("the composer entry", () => {
       expect(await why({ git: true, points: [{ id: "p1", at: 1, text: "x" }] }, "prompting")).toEqual(["true", "Once the agent is done, or stopped"]);
     });
 
+    test("the plugins' commands can't be read: the session's own are there all the same", async () => {
+      await mount(CODING, { calls: calls({ compacts: true }) });
+      await type("/");
+      expect(screen.getAllByRole("option").map((o) => o.textContent)).toContain("Compact session");
+      await type("/comp");
+      expect(screen.getAllByRole("option").length).toBeGreaterThan(0);
+    });
+
     test("the context card says what fills it, read only as it opens", async () => {
       const asked: unknown[] = [];
       const kinds = { messages: 6_200, answers: 41_000, tools: 254_000, rest: 38_800, summarized: true };
