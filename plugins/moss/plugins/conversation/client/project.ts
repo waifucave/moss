@@ -12,6 +12,7 @@
 // Events the view doesn't know are skipped, as the inherited clients do.
 import { coarseStatus, endOfReason, type EndedItem } from "./agent-end";
 import { S } from "./strings";
+import { knownTool, splitPluginTool } from "./tool-phrases";
 import type {
   AgentReportItem, ApprovalItem, ApprovalState, BotItem, ConversationItem, Delivery, FilesItem, NoteItem, Question, QuestionItem, ReasoningKind, ReplyFileView, RoutineResultItem,
   ThinkingItem, ToolCall, ToolItem, TurnState, UserItem,
@@ -53,6 +54,42 @@ export function toolHint(argsJson: string | undefined): string | undefined {
     if (v) return v.split("\n")[0]!.slice(0, 200);
   }
   return undefined;
+}
+
+/** A preview's address, one string for one event: a transcript is projected again as it grows, and a picture that is the very same string
+ *  isn't compared letter by letter, nor drawn again. */
+const pictureUrls = new WeakMap<CoreEvent, string>();
+function pictureUrl(e: CoreEvent): string | undefined {
+  const known = pictureUrls.get(e);
+  if (known !== undefined) return known;
+  const preview = str(e.preview);
+  if (!preview) return undefined;
+  const url = `data:image/jpeg;base64,${preview}`;
+  pictureUrls.set(e, url);
+  return url;
+}
+
+/** The longest command a call keeps for its opened row. */
+const COMMAND_MAX = 8_000;
+
+/** What a call's own arguments say of it: which known tool it is under an agent's name for it, what it is for, and its command. */
+export function toolFacts(name: string, argsJson: string | undefined): Pick<ToolCall, "tool" | "about" | "command"> {
+  let args: Record<string, unknown> = {};
+  try {
+    const parsed: unknown = JSON.parse(argsJson ?? "{}");
+    if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) args = parsed as Record<string, unknown>;
+  } catch {
+    // Arguments cut short say nothing.
+  }
+  const command = str(args.command);
+  const known = knownTool(name) ?? (command !== undefined && splitPluginTool(name) === null ? "Bash" : undefined);
+  const shell = known === "Bash" || known === "PowerShell";
+  const about = shell ? oneLine(args.description, 120) : undefined;
+  return {
+    ...(known !== undefined && known !== name ? { tool: known } : {}),
+    ...(about ? { about } : {}),
+    ...(shell && command !== undefined && command.trim() !== "" ? { command: command.slice(0, COMMAND_MAX) } : {}),
+  };
 }
 
 /** The seqs a `turn_started.messages` or a `message_delivery.messages` names: numbers (the event's own shape), or a record
@@ -129,6 +166,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
     return item;
   };
   let turn: TurnState = { running: false };
+  let startedAt: number | undefined;
   let title: string | undefined;
   let streaming: string | undefined;
   let streams = 0;
@@ -162,6 +200,13 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
     return item;
   };
 
+  // The pictures' small previews first: each comes after what it belongs to, which may be in a page read later.
+  const pictures = new Map<string, { name: string; url: string }>();
+  for (const e of events) {
+    if (e.type !== "picture_preview") continue;
+    const url = pictureUrl(e);
+    if (url !== undefined) pictures.set(num(e.message) !== undefined ? `m${num(e.message)}:${num(e.n)}` : `c${str(e.callId)}`, { name: str(e.name) ?? "", url });
+  }
   for (const e of events) {
     const type = str(e.type);
     const at = num(e.ts) ?? num(e.at) ?? 0;
@@ -173,7 +218,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         const images = Array.isArray(e.images) ? (e.images as { n: number; path: string }[]) : [];
         const files = Array.isArray(e.files) ? (e.files as { n: number; path: string }[]) : [];
         const attachments = [
-          ...images.map((i) => ({ n: i.n, kind: "image" as const, name: baseName(i.path), path: i.path })),
+          ...images.map((i) => ({ n: i.n, kind: "image" as const, name: baseName(i.path), path: i.path, ...(pictures.has(`m${seq}:${i.n}`) ? { previewUrl: pictures.get(`m${seq}:${i.n}`)!.url } : {}) })),
           ...files.map((f) => ({ n: f.n, kind: "file" as const, name: baseName(f.path), path: f.path })),
         ];
         const device = str(e.device) ?? str(e.clientName);
@@ -189,6 +234,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         failedNote = undefined;
         failedWhy = undefined;
         turn = { running: true, phase: "thinking" };
+        startedAt = num(e.ts);
         break;
       case "assistant_delta": {
         const delta = str(e.delta) ?? "";
@@ -248,10 +294,13 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
       case "tool_call": {
         const callId = str(e.callId) ?? key;
         const call: ToolCall = { callId, name: str(e.name) ?? "tool", status: "running" };
+        Object.assign(call, toolFacts(call.name, str(e.argsJson)));
         const hint = toolHint(str(e.argsJson));
         if (hint) call.detail = hint;
         const computer = str(e.computer);
         if (computer) call.computer = computer;
+        const picture = pictures.get(`c${callId}`);
+        if (picture) call.picture = picture;
         const title = oneLine(e.displayTitle, 60);
         if (title) call.displayTitle = title;
         const parentId = str(e.parentCallId);
@@ -480,5 +529,5 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
   // The failed turn's note offers Try again only while it is the last thing in the transcript and no turn runs.
   if (failedNote !== undefined && items[items.length - 1] === failedNote && !turn.running) failedNote.retry = true;
   const visible = nested.size ? items.filter((item) => item.kind !== "tool" || !nested.has(item.call)) : items;
-  return { items: visible, turn, ...(title ? { title } : {}) };
+  return { items: visible, turn: turn.running && startedAt !== undefined ? { ...turn, startedAt } : turn, ...(title ? { title } : {}) };
 }

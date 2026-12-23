@@ -20,6 +20,12 @@ public final class ConversationModel {
 
     /// The turn's own line ("Alpha is thinking"), as the computer says it.
     public private(set) var turnLine: String?
+    /// What the bot is doing, as the engine says it, until the turn ends; "Thinking" until it says something.
+    private var step: String?
+    /// The bot answered in this turn: the line is gone until a newer step.
+    private var answered = false
+    /// The words of the bot's line now; `nil` once it answered. A coding session has none.
+    public var stepLine: String? { kind != .bot || answered ? nil : step ?? "Thinking" }
     // Calls can overlap or nest. A completed inner call returns to the preceding live one.
     private var toolMarks: [(id: String, icon: MossIcon)] = []
     var activeTool: MossIcon? { toolMarks.last?.icon }
@@ -201,6 +207,8 @@ public final class ConversationModel {
                 reread()
             } else {
                 messages.append(m); messages = AgentReport.named(messages)
+                // The answer has priority over the line, whatever is being written or deleted there.
+                if m.role == .bot, isRunning { answered = true }
             }
         case .eventsMissed:
             toolMarks.removeAll()
@@ -220,11 +228,15 @@ public final class ConversationModel {
         case .statusLine(let subject, let line) where subject == sessionID:
             if line == nil || turnLine == nil { toolMarks.removeAll() }
             turnLine = line
+            if line == nil { step = nil; answered = false }
             // A turn starting or ending is when a tab opens or closes: every other status line leaves the tabs alone.
             if (line != nil) != turnRunning {
                 turnRunning = line != nil
                 Task { await self.refreshBrowser() }
             }
+        case .turnStep(let subject, let text) where subject == sessionID:
+            answered = text == nil
+            if let text { step = text }
         case .questionChanged(let subject) where subject == sessionID:
             Task { await self.refreshQuestion() }
         case .questionResolved(let subject, let callId, let state) where subject == sessionID:

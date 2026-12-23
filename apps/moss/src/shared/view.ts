@@ -24,10 +24,8 @@ export interface BotRow {
   mood: ActivityState;
   /** The tool's wire name while `working`, never its arguments. */
   tool?: string;
-  /** While `working`: the running call's file base name or site host, and a plugin tool's own title, when this window
-   *  has the call (the open bot's session); the status line's only inputs besides `mood` and `tool`. */
-  detail?: string;
-  title?: string;
+  /** What the open bot is doing right now, in the engine's words (`turn_step`), while its turn runs; `null`: it answered. */
+  step?: string | null;
   last?: { text: string; from: "user" | "bot" | "note"; at: number };
   unread: boolean;
   /** The default bot (her record says the engine made her by default): the one the window opens on by itself. */
@@ -259,7 +257,9 @@ export interface Message {
   files?: Attachment[];
   /** The one short line a `send_file` call gave over its files, drawn over the chips. */
   replyCaption?: string;
-  /** The question this bubble answers or skips (the person's answer to a bot's question), drawn small under the words. */
+  /** The person's answer to a bot's question: each question with what they answered, or "Skipped". */
+  answered?: { question: string; answer: string }[];
+  /** The question this bubble answers or skips, named small above it. */
   quoted?: string;
   /** The call id of the question this bubble answers or skips: that question's settled card is not drawn beside it. */
   answers?: string;
@@ -478,7 +478,7 @@ export interface MossBridge {
   /** The person removed a chip, or its composer went away (they switched bots): main lets go of what it kept for these ids. */
   releaseAttachments(ids: readonly string[]): void;
   /** Makes a bot with the model the person chose in the + flow (one of `models`), so its first turn has a credential. */
-  createBot(name: string, model?: string, face?: BotFace, effort?: string): Promise<{ ok: true; id: string } | { ok: false; why: string }>;
+  createBot(name: string, model?: string, face?: BotFace, effort?: string, /** What it should do, in the person's words; its instructions. */ instructions?: string): Promise<{ ok: true; id: string } | { ok: false; why: string }>;
   markRead(bot: string): void;
   routines(bot: string): Promise<RoutineRow[] | { waiting: true }>;
   /** A routine's instructions as its file has them now (`routine.get`), for the edit form. */

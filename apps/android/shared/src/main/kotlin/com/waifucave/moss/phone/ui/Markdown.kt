@@ -78,6 +78,8 @@ object MarkdownParser {
     /** A reply cut where a top-level `openui-lang` fence sits: the prose around it and each interface block's source. */
     sealed interface Segment {
         data class Prose(val text: String) : Segment
+        /** Prose already read: the words before an interactive block in their bubble (`replyPieces`). */
+        data class Words(val blocks: List<MdBlock>) : Segment
         data class Visual(val code: String, val botPart: Boolean = false) : Segment
     }
 
@@ -561,8 +563,11 @@ fun markdownText(runs: List<MdInline>, codeBackground: androidx.compose.ui.graph
 
 /** A reply's Markdown, drawn block by block. Colours come from [MossTheme]. */
 @Composable
-fun MarkdownText(text: String, modifier: Modifier = Modifier, speaker: String? = null) {
-    val blocks = androidx.compose.runtime.remember(text) { MarkdownParser.parse(text) }
+fun MarkdownText(text: String, modifier: Modifier = Modifier, speaker: String? = null) =
+    MarkdownBlocks(androidx.compose.runtime.remember(text) { MarkdownParser.parse(text) }, modifier, speaker)
+
+@Composable
+internal fun MarkdownBlocks(blocks: List<MdBlock>, modifier: Modifier = Modifier, speaker: String? = null) {
     // A screen reader says the reply as it reads once drawn, not the Markdown marks.
     val said = if (speaker == null) modifier else modifier.semantics(mergeDescendants = true) {
         contentDescription = "$speaker: ${MarkdownParser.plainText(blocks)}"

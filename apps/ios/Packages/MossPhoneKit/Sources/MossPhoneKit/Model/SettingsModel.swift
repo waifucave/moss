@@ -67,6 +67,9 @@ public final class SettingsModel {
         icons = AppIcons(client: client)
     }
 
+    /// What one bot should do, for the Instructions tab of its settings.
+    func instructions(of bot: String) -> BotInstructionsModel { BotInstructionsModel(bot: bot, client: client) }
+
     nonisolated public static func bundleVersion(_ bundle: Bundle = .main) -> String {
         let v = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
         let b = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"

@@ -25,6 +25,8 @@
   --cl-fade: 24px;
   /* The widest a hovered tab grows to show its whole name; past it the name fades at that width. */
   --cl-tab-hover-max: 320px;
+  /* This window's one line, a step stronger than the theme's: the theme's own stays as it is for every other window. */
+  --moss-color-hairline: var(--moss-plugin-moss-line);
 }
 
 .cl-window[data-panel="open"] {
@@ -46,6 +48,14 @@
 .cl-window[data-translucent] .cl-window__sidebar {
   --cl-solid: var(--moss-plugin-moss-sidebar-solid);
   --cl-tint: var(--moss-plugin-moss-sidebar-tint);
+  /* The desktop shows softly at the top and is gone by the first folder: the system's material behind, the sidebar's own ground over
+     it, thin at the top edge and whole from 300 px down, so the rows below always stand on one plain colour. */
+  --cl-material-fill: linear-gradient(to bottom,
+    color-mix(in srgb, var(--cl-solid) 30%, transparent),
+    color-mix(in srgb, var(--cl-solid) 58%, transparent) 44px,
+    color-mix(in srgb, var(--cl-solid) 84%, transparent) 120px,
+    color-mix(in srgb, var(--cl-solid) 95%, transparent) 200px,
+    var(--cl-solid) 300px);
   background: var(--cl-material-fill);
 }
 
@@ -1872,4 +1882,20 @@ button.cl-tab--start[data-selected] {
 .cl-window__dialog:has([data-app-settings]) {
   padding: var(--moss-plugin-moss-bar-height) 0 0;
   background: var(--moss-color-surface);
+}
+
+/* Scroll bars: thin, and drawn only while their box moves (`scrolling.ts`). macOS draws wide ones when a mouse is attached, always
+   there; the room a bar needs is kept either way, so nothing shifts when it appears. Zero specificity: a strip that hides its bar keeps
+   it hidden. Linux and Windows have MOSS's own thin bars (`data-moss-bars`); a code block's and the panel's list wait for the scroll there too. */
+:where(:root:not([data-moss-bars])) :where(.cl-window *) {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+:where(:root:not([data-moss-bars])) :where(.cl-window) :where([data-scrolling]) {
+  scrollbar-color: color-mix(in srgb, var(--moss-color-text) 26%, transparent) transparent;
+}
+
+:root[data-moss-bars] :is(.cl-conv-code__pre, .cl-panel-options):not([data-scrolling])::-webkit-scrollbar-thumb {
+  background-color: transparent;
 }

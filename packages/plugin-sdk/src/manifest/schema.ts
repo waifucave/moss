@@ -623,7 +623,9 @@ export const ManifestSchema = z.strictObject({
    *  `bin` for Linux or Windows, are refused at validation, saying what to use. `clients`: the other plugins its owner
    *  lets use it, by id. A plugin that uses another's helper names only `of`, the owner's id, and is given it while the
    *  owner lists it. `identifier`: the app's bundle identifier, keyed like `bin`, which a release signs the app under
-   *  and checks against its Info.plist. */
+   *  and checks against its Info.plist. MOSS's own plugins alone may name `part` instead of `bin`: a part built into
+   *  MOSS's own app that holds the same permissions already, so the person grants them once; `before` is then where the
+   *  plugin's own app was, in its folder, and an old copy still running from there is ended. */
   helper: z.strictObject({
     bin: z.partialRecord(Platform, Path).optional(),
     identifier: z.partialRecord(Platform, utf16(255, 1)).optional(),
@@ -631,6 +633,8 @@ export const ManifestSchema = z.strictObject({
     ipc: z.enum(["socket", "stdio"]).optional(),
     clients: z.array(utf16(200, 1)).max(16).optional(),
     of: utf16(200, 1).optional(),
+    part: utf16(32, 1).optional(),
+    before: Path.optional(),
   }).optional(),
   /** They gate the plugin API; they are not containment (§5.4). */
   capabilities: z.array(utf16(300, 1)).max(256).optional(),

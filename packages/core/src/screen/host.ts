@@ -412,7 +412,7 @@ export class ScreenHost {
 
   /** `screen.ask`: the person's own press. On a Mac it opens the helper's guide, which asks macOS and takes them through its lists, and answers with
    *  what holds now; elsewhere (a Wayland desktop) the helper raises the desktop's own dialog. */
-  async ask(): Promise<ScreenPermissionsAnswer> {
+  async ask(before?: string): Promise<ScreenPermissionsAnswer> {
     const guide = this.unavailable === undefined ? (this.opts.helper as ScreenHelperStart).guide : undefined;
     if (guide === undefined) return this.grantsAnswer(true);
     const now = await this.permissions();
@@ -424,18 +424,46 @@ export class ScreenHost {
       this.grants = undefined;
       helper?.shutdown();
     }
-    this.guides++;
+    this.guideOpen(1);
     try {
       const { ended } = await guide({
         grants: (g) => { this.kept = { at: this.now(), answer: { available: true, ...g } }; },
         did: (line) => this.opts.log?.(`permission window: ${line}`),
-      });
-      void ended.then(() => { this.guides--; });
+      }, before);
+      void ended.then(() => this.guideOpen(-1));
     } catch (e) {
-      this.guides--;
+      this.guideOpen(-1);
       return { ...now, available: false, reason: e instanceof Error ? e.message : "MOSS Screen's window couldn't be opened" };
     }
     return now;
+  }
+
+  /** Whether macOS lets the helper's app do both things it is for, for a part of the app that needs them too (OpenSky's). When not, the permission window
+   *  opens by itself, once in an engine's life: after that it is the person's press that opens it. `before`: the part's own app until
+   *  then, when this computer had it. */
+  async partAllowed(before?: string): Promise<boolean> {
+    if (this.guides > 0) return false;
+    const now = await this.permissions();
+    if (now.available && now.screenRecording && now.accessibility) return true;
+    if (now.available && !this.guidedForPart) {
+      this.guidedForPart = true;
+      await this.ask(before);
+    }
+    return false;
+  }
+  private guidedForPart = false;
+
+  /** Calls `fn` when the permission window opens and once it has closed. */
+  watchGuide(fn: (open: boolean) => void): () => void {
+    this.guideWatchers.add(fn);
+    return () => { this.guideWatchers.delete(fn); };
+  }
+  private readonly guideWatchers = new Set<(open: boolean) => void>();
+  private guideOpen(by: 1 | -1): void {
+    const was = this.guides > 0;
+    this.guides += by;
+    if (this.guides > 0 === was || this.closed) return;
+    for (const fn of [...this.guideWatchers]) fn(!was);
   }
 
   /** The answer, with the kind of computer (and, on Linux, which desktop path) added where it isn't a Mac: a Mac's answer is unchanged. */

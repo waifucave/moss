@@ -38,6 +38,8 @@ public struct Guide {
     /// They keep control for chosen apps.
     public var someIsFine = false
     public var pictureTaken = false
+    /// An app of MOSS's that did a part of this before and is no longer used: its lines in the lists are the person's, so the window says once that they can go.
+    public var before: String?
     public init() {}
 
     public var step: GuideStep {
@@ -142,7 +144,8 @@ public struct GuideWords: Equatable {
         case .picture:
             return GuideWords(title: "One last question", lines: ["If macOS asks about recording the screen, choose Allow."])
         case .done:
-            return GuideWords(title: "Done", lines: [g.watchOnly ? "This Mac can be watched." : "This Mac can be watched and controlled."])
+            return GuideWords(title: "Done", lines: [g.watchOnly ? "This Mac can be watched." : "This Mac can be watched and controlled."],
+                              hint: g.before.map { "MOSS doesn't use \($0) any more. You can remove it from both lists." })
         }
     }
 }

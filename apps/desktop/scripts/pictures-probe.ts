@@ -174,11 +174,72 @@ function scripts(dirs: { web: string; api: string; mobile: string }): Script[] {
       reply: "Editing the notes.",
       afterTools: "Updated the notes: the river paragraph now reads in the right season.",
     },
+    // The look of a session (scene 08): a longer answer with a list and code, a round of steps, and a step that keeps running.
+    {
+      phrase: LOOK_PHRASE,
+      title: "Release notes for the shop",
+      directive: calls([
+        { tool: "Read", input: { file_path: join(dirs.web, "README.md") } },
+        { tool: "Bash", input: { command: LOOK_COMMAND, description: "Count the lines of each part" } },
+        { tool: "Read", input: { file_path: join(dirs.web, "shots", "cart.png") } },
+        { tool: "Read", input: { file_path: join(dirs.web, "shots", "checkout.png") } },
+        { tool: "Bash", input: { command: "test -f docs/release.md || { echo \"docs/release.md is missing\" >&2; exit 1; }", description: "Check the release page" } },
+        { tool: "Bash", input: { command: "node test/redirect.test.mjs", description: "Run the redirect test" } },
+      ]),
+      reply: "I’ll read what changed first, then run the test once.",
+      afterTools: LOOK_ANSWER,
+    },
+    {
+      phrase: LOOK_NEXT,
+      title: "Release notes for the shop",
+      directive: calls([{ tool: "Bash", input: { command: "sleep 540", description: "Wait for the build" } }]),
+      reply: "Building it now.",
+    },
+    { phrase: LOOK_REPORT, title: "Release notes for the shop", reply: "Thanks. That settles the menu: **three screens** still need the new bar, and I’ll add them to the list." },
+    { phrase: LOOK_HELPER, title: "Check the menus", reply: "The answer is with the release notes now." },
     // README only: a session that messages another (a line on the canvas; its directive is set once the other's id is known), and one held open (working).
     { phrase: STUDY_PHRASE, title: "Docs site study notes", reply: "Passing that on.", afterTools: "I let the navigation session know where the docs notes will be." },
     { phrase: HELD_PHRASE, title: "Rate limiter bursts", directive: "ACCEPTANCE-SLOW", reply: "Drafting the release notes." },
   ];
 }
+
+const LOOK_COMMAND = [
+  "echo \"Lines in each part\"",
+  "for part in src/auth; do echo \"== ${part}\"; for file in ${part}/*.ts; do printf '%6s  %s\\n' \"$(wc -l < \"$file\")\" \"$file\"; done; done",
+  "git log --no-merges --format='%h %s' -5 -- src | sed 's/^/commit /'",
+].join("\n");
+const LOOK_PHRASE = "Write the release notes for the shop. Keep them short, one line for each thing a customer would notice, and tell me what is still open. The pictures show the pages I mean";
+const LOOK_NEXT = "Looks good, build it";
+const LOOK_REPORT = "I went through every screen of the mobile app";
+const LOOK_HELPER = "Check which screens still have the old menu and tell the release notes session";
+const LOOK_MESSAGE = [
+  `${LOOK_REPORT}. **Three of them** still draw the old menu bar.`, "",
+  "- **Settings** has the old bar and its own back button, so it shows two.",
+  "- **Profile** only needs the new name.",
+  "- **Order history** also sets the title by hand; the new bar does that itself.", "",
+  "The home screen is done. It was moved over in the last release and nothing there refers to the old bar.", "",
+  "I looked at the tests too. None of them opens these three screens, so a mistake there would not show up in a run. One small test for each would be enough: open the screen, look for the title, press back.", "",
+  "The old bar’s file can go once these are moved. Nothing else reads it, and the styles it brings are not used anywhere.",
+].join("\n");
+const LOOK_ANSWER = [
+  "Here are the notes. I kept to what a customer can see.", "",
+  "**Signing out works.** It always ends at the login page now. Before, some people were sent back and forth between two pages.", "",
+  "**Orders load faster.** The list shows the first ten at once and brings the rest as you scroll, so an account with hundreds of orders opens as quickly as a new one.", "",
+  "What changed on each page:", "",
+  "- **Cart:** the total stays in view while you scroll.",
+  "- **Checkout:** a wrong card number is marked before you send it.",
+  "- **Profile:** you can change your picture.",
+  "- **Orders:** each order has its own page with the delivery on it.", "",
+  "The sign-out change is one small function:", "",
+  "```ts",
+  "// Cleared first: the login page must not see a live session.",
+  "export function signOut(res: Response, session: Session): void {",
+  "  session.clear();",
+  "  redirect(res, \"/login\", { status: 302 });",
+  "}",
+  "```", "",
+  "**Still open:** the old menu bar on three screens of the mobile app, and the texts for the empty cart. Neither holds up the release.",
+].join("\n");
 
 type Block = { type?: string; text?: string };
 type Msg = { role?: string; content?: string | Block[] };
@@ -301,14 +362,28 @@ async function emulate(cdp: Cdp, scheme: "light" | "dark"): Promise<void> {
   for (const d of await cdp.documents()) await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] }, d.session).catch(() => undefined);
 }
 
+/** Page script: the measured sizes of what a session draws, in points, for the table beside the reference. */
+const SIZES = `(() => {
+  const r = (e) => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map((n) => Math.round(n * 10) / 10); };
+  const out = {};
+  for (const [name, sel] of Object.entries({ sidebar: ".cl-sidebar", action: ".cl-sidebar__action", heading: ".cl-sidebar__project-toggle", row: ".cl-sidebar__agent .cl-sidebar__row", footer: ".cl-sidebar__footer", column: ".cl-conv__column", bubble: ".cl-conv-user__bubble", thumb: ".cl-conv-user__thumb", step: ".cl-conv-tools__summary", code: ".cl-conv-code", list: ".cl-conv-md li", actions: ".cl-conv-bot__actions", input: "[data-moss-material=composer]" })) {
+    const e = [...document.querySelectorAll(sel)].pop();
+    if (e) { const s = getComputedStyle(e); out[name] = [...r(e), s.fontSize, s.lineHeight, s.color, s.backgroundColor]; }
+  }
+  const p = [...document.querySelectorAll(".cl-conv-md > p")].pop();
+  if (p) { const g = document.createRange(); g.selectNodeContents(p); out.prose = [...g.getClientRects()].slice(0, 3).map((b) => [b.left, b.top, b.width, b.height].map(Math.round)); }
+  out.units = [...document.querySelectorAll(".cl-conv__unit")].map((e) => [e.dataset.unit, ...r(e)]);
+  return JSON.stringify(out);
+})()`;
+
 const shots: string[] = [];
 
 /** The window at 1280x800, light then dark: `<nn>-<scene>-<scheme>.png`. `ensure` runs after the scheme is taken and before the
  *  picture (a menu or card that closed is opened again). */
-async function shoot(cdp: Cdp, nn: string, scene: string, ensure?: () => Promise<void>, width = 1280): Promise<void> {
+async function shoot(cdp: Cdp, nn: string, scene: string, ensure?: () => Promise<void>, width = 1280, height = 800, scale = 1): Promise<void> {
   if (README) return;
   const root = await rootDoc(cdp);
-  await cdp.send("Emulation.setDeviceMetricsOverride", { width, height: 800, deviceScaleFactor: 1, mobile: false }, root.session).catch(() => undefined);
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: scale, mobile: false }, root.session).catch(() => undefined);
   const made: Buffer[] = [];
   for (const scheme of ["light", "dark"] as const) {
     await emulate(cdp, scheme);
@@ -405,8 +480,10 @@ async function dumpState(cdp: Cdp, nn: string, scene: string): Promise<void> {
 }
 
 const started = Date.now();
+/** The scenes that were not taken, with why: the run fails and names them (a scene that skips itself proves nothing). */
+const missed: string[] = [];
 async function scene(cdp: Cdp, nn: string, name: string, budgetMs: number, fn: () => Promise<void>): Promise<boolean> {
-  if (Date.now() - started > BUDGET_MS) { say(`SKIPPED ${nn} ${name}: the run's budget is spent`); return false; }
+  if (Date.now() - started > BUDGET_MS) { say(`SKIPPED ${nn} ${name}: the run's budget is spent`); missed.push(`${nn} ${name}`); return false; }
   const t0 = Date.now();
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -415,6 +492,7 @@ async function scene(cdp: Cdp, nn: string, name: string, budgetMs: number, fn: (
     return true;
   } catch (e) {
     say(`SKIPPED ${nn} ${name}: ${why(e)}`);
+    missed.push(`${nn} ${name}: ${why(e)}`);
     await dumpState(cdp, nn, slug(name));
     return false;
   } finally { if (timer !== undefined) clearTimeout(timer); }
@@ -605,10 +683,16 @@ export async function run(ctx: Ctx): Promise<void> {
   await scene(cdp, "01", "first open", 6 * 60_000, async () => {
     await until("the window's shell", 120_000, () => docWith(cdp, ".cl-window, .cl-sidebar, [data-moss-welcome-step]"));
     const guide = await until("the setup guide", 60_000, () => docWith(cdp, "[data-moss-welcome-step]")).catch(() => undefined);
-    if (guide === undefined) { say("01: no setup guide showed on the fresh home"); await shoot(cdp, "01", "first-open"); return; }
+    if (guide === undefined) { await shoot(cdp, "01", "first-open"); throw new Error("no setup guide showed on the fresh home"); }
     if (README && await docWith(cdp, "[data-moss-welcome=begin]")) {
       await press(cdp, "Skip for now", "[data-moss-welcome=skip]");
       return;
+    }
+    // The guide opens on its first page: who is there, and "I'm new". The providers are the page after it.
+    if ((await docWith(cdp, "[data-moss-welcome=begin]")) !== undefined) {
+      await sleep(1_500);
+      await shoot(cdp, "01", "first-open-welcome");
+      await press(cdp, "I'm new", "[data-moss-welcome=begin]");
     }
     await until("the guide's provider list", 60_000, () => docWith(cdp, "[data-moss-provider]")).catch(() => say("01: the guide listed no provider within 60 s"));
     await sleep(1_500);
@@ -631,14 +715,16 @@ export async function run(ctx: Ctx): Promise<void> {
     signedIn = true;
     await shoot(cdp, "01", "first-open-guide-key-added");
     await press(cdp, "Next", "[data-moss-welcome=next]");
-    await until("the guide's model step", 20_000, () => docWith(cdp, "[data-moss-welcome-step=model]")).catch(() => undefined);
+    await until("the guide's model step", 20_000, () => docWith(cdp, "[data-moss-welcome-step=model]"));
     await sleep(800);
     await shoot(cdp, "01", "first-open-guide-model");
     await press(cdp, "Next", "[data-moss-welcome=next]");
-    await until("the guide's done step", 20_000, () => docWith(cdp, "[data-moss-welcome-step=done]")).catch(() => undefined);
+    await until("the guide's shard step", 20_000, () => docWith(cdp, "[data-moss-welcome-step=shard]"));
+    await until("the shard's Use this", 20_000, () => docWith(cdp, "[data-moss-welcome=start]"));
     await sleep(800);
-    await shoot(cdp, "01", "first-open-guide-done");
-    await press(cdp, "Start", "[data-moss-welcome=start]");
+    await shoot(cdp, "01", "first-open-guide-shard");
+    await press(cdp, "Use this", "[data-moss-welcome=start]");
+    await until("the guide closed", 30_000, async () => ((await docWith(cdp, "[data-moss-welcome-step]")) === undefined ? true : undefined));
   });
   if (!signedIn) {
     // The guide didn't take the key: the provider signed in over the engine's own door, as the preview does.
@@ -769,8 +855,8 @@ export async function run(ctx: Ctx): Promise<void> {
     await shoot(cdp, "02", "session-tools");
     // The tool rows opened as a person opens them (a press on the row), the latest first: the Edit's diff, then the Read.
     let opened = 0;
-    for (const row of ["Used Edit", "Used Bash", "Used Read"]) {
-      const done = await press(cdp, `the "${row}" row`, "button, [role=button], summary", row, 6_000).then(() => true, () => false);
+    for (const kind of ["write", "bash", "read", "mixed"]) {
+      const done = await press(cdp, `the "${kind}" row`, `.cl-conv-tools[data-tool=${kind}] .cl-conv-tools__summary[aria-expanded=false]`, undefined, 3_000).then(() => true, () => false);
       if (done) { opened++; await sleep(700); }
     }
     say(`02: tool rows opened: ${opened}`);
@@ -778,7 +864,7 @@ export async function run(ctx: Ctx): Promise<void> {
       await shoot(cdp, "02", "session-tools-open");
       const conv = await docWith(cdp, ".cl-conv__unit");
       if (conv !== undefined) {
-        await cdp.evaluate(conv.session, "(() => { const u = [...document.querySelectorAll('.cl-conv__unit')]; const t = u.find((e) => (e.innerText || '').includes('Used Edit')); t?.scrollIntoView({ block: 'start' }); return true; })()").catch(() => undefined);
+        await cdp.evaluate(conv.session, "(() => { const u = [...document.querySelectorAll('.cl-conv__unit')]; const t = u.find((e) => e.querySelector('[data-tool=edit], [data-tool=write]')); t?.scrollIntoView({ block: 'start' }); return true; })()").catch(() => undefined);
         await sleep(800);
         await shoot(cdp, "02", "session-tools-edit");
       }
@@ -859,6 +945,84 @@ export async function run(ctx: Ctx): Promise<void> {
     }
   });
 
+  // 8. A session as a person sees it all day, at the size of a laptop's window and at a narrow one (every text and picture invented).
+  const LOOK = [1512, 949, 2000 / 1512] as const;
+  await scene(cdp, "08", "the look of a session", 9 * 60_000, async () => {
+    const id = (await rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer, root: rootOf(web), model: MODEL, prompt: table[3]!.phrase }, 60_000)).session;
+    made.push({ id, what: "the look of a session (web-app)" });
+    await turnEnded(id, 1);
+    const pictures = ["02-start-page-sessions-light", "02-session-tools-light", "02-session-tools-dark", "02-start-page-sessions-dark", "01-start-page-empty-light"].filter((f) => shots.includes(`${f}.png`));
+    const images: { n: number; path: string }[] = [];
+    // Two of them are in the project too: the agent looks at them itself.
+    mkdirSync(join(web, "shots"), { recursive: true });
+    for (const [i, f] of ["cart", "checkout"].entries()) if (pictures[i] !== undefined) writeFileSync(join(web, "shots", `${f}.png`), readFileSync(join(OUT, `${pictures[i]}.png`)));
+    for (const f of pictures) {
+      const r = await rpc.request<{ path: string }>("session.stageImage", { id, mediaType: "image/png", dataBase64: readFileSync(join(OUT, `${f}.png`)).toString("base64") }, 60_000);
+      images.push({ n: images.length + 1, path: r.path });
+    }
+    await rpc.request("session.send", { id, message: { text: `${images.map((i) => `[Image #${i.n}]`).join(" ")} ${LOOK_PHRASE}`.trim(), images, clientMessageId: randomUUID() } }, 30_000);
+    await turnEnded(id, 2);
+    await openSession(id);
+    const at = await until("the answer on screen", 30_000, () => docWith(cdp, ".cl-conv__unit", "Still open"));
+    const run = (js: string) => cdp.evaluate(at.session, `(() => { const v = document.querySelector('.cl-conv__viewport'); const units = [...document.querySelectorAll('.cl-conv__unit')]; ${js}; return true; })()`);
+    // Far enough up and down once, so every row has its real height before a place is chosen.
+    await run("v.scrollTop = 0"); await sleep(600); await run("v.scrollTop = v.scrollHeight"); await sleep(600);
+    say(`08: sizes ${String(await cdp.evaluate(at.session, SIZES).catch((e: unknown) => why(e)))}`);
+    await shoot(cdp, "08", "look-answer", async () => void await run("v.scrollTop = v.scrollHeight"), ...LOOK);
+    const asked = "const u = units.filter((e) => e.dataset.unit === 'user').pop(); v.scrollTop += u.getBoundingClientRect().top - v.getBoundingClientRect().top - 70";
+    await until("the pictures in the message", 30_000, () => docWith(cdp, ".cl-conv-user__thumb"));
+    await until("the pictures the agent read", 30_000, () => docWith(cdp, ".cl-conv-tools__pictures img"));
+    await shoot(cdp, "08", "look-pictures", async () => void await run(asked), ...LOOK);
+    // The round of steps opened, and its last step with it.
+    await run("units.filter((e) => e.dataset.unit === 'tools').pop().querySelector('.cl-conv-tools__summary').click()"); await sleep(500);
+    await run("[...document.querySelectorAll('.cl-conv-call__toggle')].find((e) => e.textContent.includes('Count the lines')).click()"); await sleep(500);
+    await shoot(cdp, "08", "look-steps", async () => void await run("const u = units.filter((e) => e.dataset.unit === 'tools').pop(); v.scrollTop += u.getBoundingClientRect().top - v.getBoundingClientRect().top - 160"), ...LOOK);
+    await run("[...document.querySelectorAll('.cl-conv-call__toggle')].find((e) => e.textContent.includes('Count the lines')).click()");
+    await run("[...document.querySelectorAll('.cl-conv-call__toggle')].find((e) => e.textContent.includes('cart.png')).click()"); await sleep(500);
+    await shoot(cdp, "08", "look-picture-step", async () => void await run("const u = units.filter((e) => e.dataset.unit === 'tools').pop(); v.scrollTop += u.getBoundingClientRect().top - v.getBoundingClientRect().top - 160"), ...LOOK);
+    await run("units.filter((e) => e.dataset.unit === 'tools').pop().querySelector('.cl-conv-tools__summary').click()");
+    // Another session's message, and the answer to it.
+    const helper = table.find((t) => t.phrase === LOOK_HELPER)!;
+    helper.directive = `ACCEPTANCE-CALLS ${J([{ tool: "SendMessage", input: { to: id, message: LOOK_MESSAGE } }])}`;
+    const other = await start(mobile, LOOK_HELPER);
+    made.push({ id: other, what: "the session that writes to it (mobile-app)" });
+    await turnEnded(other, 1);
+    await turnEnded(id, 3).catch(() => say("08: the message brought no turn of its own"));
+    const folded = await until("the other session's message", 20_000, () => docWith(cdp, ".cl-conv-folded__row")).catch(() => undefined);
+    if (folded !== undefined) {
+      await shoot(cdp, "08", "look-from-agent", async () => void await run("v.scrollTop = v.scrollHeight"), ...LOOK);
+      await run("document.querySelector('.cl-conv-folded__row').click()"); await sleep(600);
+      await shoot(cdp, "08", "look-from-agent-open", async () => void await run("v.scrollTop = v.scrollHeight"), ...LOOK);
+      await run("document.querySelector('.cl-conv-folded__row').click()");
+    }
+    // A step that runs: at the end, then read further up (the round button), the panel open, and the narrow window.
+    await send(id, LOOK_NEXT);
+    await until("the step that runs", 60_000, () => docWith(cdp, ".cl-conv-tools[data-status=running]")).catch(() => say("08: no running step was seen"));
+    await sleep(4_000);
+    await shoot(cdp, "08", "look-running", async () => void await run("v.scrollTop = v.scrollHeight"), ...LOOK);
+    await run("document.querySelector('.cl-conv-tools[data-status=running] .cl-conv-tools__summary').click()"); await sleep(400);
+    await shoot(cdp, "08", "look-running-open", async () => void await run("v.scrollTop = v.scrollHeight"), ...LOOK);
+    await run("document.querySelector('.cl-conv-tools[data-status=running] .cl-conv-tools__summary').click()");
+    await shoot(cdp, "08", "look-running-up", async () => { await run("v.scrollTop = v.scrollHeight - v.clientHeight - 500"); await sleep(400); }, ...LOOK);
+    const narrow = async () => { await run("v.scrollTop = v.scrollHeight - v.clientHeight - 300"); await sleep(400); };
+    await shoot(cdp, "08", "look-narrow", narrow, 860, 800, 2000 / 1512);
+    const toggle = "button.cl-panel-toggle[aria-label=Panel]";
+    await press(cdp, "the panel toggle", `${toggle}[aria-pressed=false]`, undefined, 10_000);
+    await sleep(2_000);
+    await shoot(cdp, "08", "look-panel", async () => void await run("v.scrollTop = v.scrollHeight"), ...LOOK);
+    await press(cdp, "the panel toggle again", `${toggle}[aria-pressed=true]`, undefined, 10_000).catch((e: unknown) => say(`08: ${why(e)}`));
+    // The pointer over a row of the sidebar and over a reply.
+    const sidebar = await until("the sidebar", 10_000, () => docWith(cdp, ".cl-sidebar__agent"));
+    const row = await cdp.centerOf(sidebar.session, ".cl-sidebar__agent:not(:has([aria-current])) .cl-sidebar__row");
+    if (row !== undefined) {
+      const over = async () => void await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: row.x, y: row.y }, sidebar.session);
+      await shoot(cdp, "08", "look-hover-row", over, ...LOOK);
+    }
+    await rpc.request("session.interrupt", { id }).catch((e: unknown) => say(`08: the step was not stopped (${why(e)})`));
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }, (await rootDoc(cdp)).session);
+    await sleep(600);
+  });
+
   // 3. The composer's model menu, open (and its Effort section when the model lists efforts).
   await scene(cdp, "03", "the model menu", 3 * 60_000, async () => {
     const PILL = ".cl-composer button[aria-label^=\"Model:\"]";
@@ -917,7 +1081,7 @@ export async function run(ctx: Ctx): Promise<void> {
             await press(cdp, `what ${name} opens`, opens, undefined, 10_000);
             await sleep(1_000);
             await shoot(cdp, "04", `${file}-open`);
-          } catch (e) { say(`SKIPPED 04 settings ${name}, open: ${why(e)}`); }
+          } catch (e) { say(`SKIPPED 04 settings ${name}, open: ${why(e)}`); missed.push(`04 settings ${name}, open: ${why(e)}`); }
         }
         const long = await docWith(cdp, ".cl-settings__page");
         if (opens === undefined && long !== undefined && (await cdp.evaluate(long.session, "(() => { const p = document.querySelector('.cl-settings__page'); if (p.scrollHeight <= p.clientHeight + 8) return false; p.scrollTop = p.scrollHeight; return true; })()")) === true) {
@@ -949,9 +1113,9 @@ export async function run(ctx: Ctx): Promise<void> {
             await press(cdp, `the ${name} section again`, "button.cl-settings__section", `=${name}`, 10_000);
             await sleep(1_500);
             await shoot(cdp, "04", "settings-keys-live-one");
-          } catch (e) { say(`SKIPPED 04 settings live keys: ${why(e)}`); }
+          } catch (e) { say(`SKIPPED 04 settings live keys: ${why(e)}`); missed.push(`04 settings live keys: ${why(e)}`); }
         }
-      } catch (e) { say(`SKIPPED 04 settings ${name}: ${why(e)}`); }
+      } catch (e) { say(`SKIPPED 04 settings ${name}: ${why(e)}`); missed.push(`04 settings ${name}: ${why(e)}`); }
     }
     await press(cdp, "Settings' close button", ".cl-settings__close", undefined, 10_000).catch(() => escape(cdp));
   });
@@ -960,7 +1124,7 @@ export async function run(ctx: Ctx): Promise<void> {
   //    choice setting (a plugin with a choice in its manifest) is not pictured here: this probe installs no such plugin and has no
   //    route to the Plugins page's detail, so 07-choice-plugin-setting is skipped (said below).
   await scene(cdp, "07", "choices as buttons", 4 * 60_000, async () => {
-    say("SKIPPED 07-choice-plugin-setting: the picture comes from the shell gallery's story plugin-index/detail-choice (printed by the gallery job as 07-choice-plugin-setting)");
+    say("07-choice-plugin-setting is not taken here: the picture comes from the shell gallery's story plugin-index/detail-choice (printed by the gallery job as 07-choice-plugin-setting)");
     await press(cdp, "the Settings button", "button[aria-label=Settings]", undefined, 30_000);
     await until("the Settings dialog", 30_000, () => docWith(cdp, ".cl-settings button.cl-settings__section"));
     try {
@@ -968,13 +1132,13 @@ export async function run(ctx: Ctx): Promise<void> {
       await until("the theme plugin's choice", 10_000, () => docWith(cdp, ".cl-settings [role=radiogroup][aria-label=Theme]"));
       await sleep(800);
       await shoot(cdp, "07", "choice-theme-plugin");
-    } catch (e) { say(`SKIPPED 07-choice-theme-plugin: ${why(e)}`); }
+    } catch (e) { say(`SKIPPED 07-choice-theme-plugin: ${why(e)}`); missed.push(`07-choice-theme-plugin: ${why(e)}`); }
     try {
       await press(cdp, "the Approval level section", "button.cl-settings__section", "=Approval level", 10_000);
       await until("the levels' choice", 10_000, () => docWith(cdp, ".cl-settings [role=radiogroup][aria-label$=\"'s level\"]"));
       await sleep(800);
       await shoot(cdp, "07", "choice-levels");
-    } catch (e) { say(`SKIPPED 07-choice-levels: ${why(e)}`); }
+    } catch (e) { say(`SKIPPED 07-choice-levels: ${why(e)}`); missed.push(`07-choice-levels: ${why(e)}`); }
     await press(cdp, "Settings' close button", ".cl-settings__close", undefined, 10_000).catch(() => escape(cdp));
   });
 
@@ -1056,4 +1220,5 @@ export async function run(ctx: Ctx): Promise<void> {
   say(`pictures (${shots.length}): ${shots.join(" ")}`);
   relay.stop();
   upstream.close();
+  if (missed.length > 0) throw new Error(`scenes not taken: ${missed.join("; ")}`);
 }

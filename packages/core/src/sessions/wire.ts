@@ -32,7 +32,7 @@
 // and never leave the daemon. For any reader but the user's own app and devices (a plugin's `conversation.read`, a
 // session, the CLI a bot can run), the sealed parts of approval and elicitation events are left out (§5.4: "sealed card
 // fields never reach it"), and of the streaming events only the reply's text is sent.
-import { MossSessionEvent, ReplyFile, SessionEvent, ToolApp, type Caller, type SessionKind } from "@waifucave/moss-protocol";
+import { MossSessionEvent, PicturePreviewEvent, ReplyFile, SessionEvent, ToolApp, type Caller, type SessionKind } from "@waifucave/moss-protocol";
 import { z } from "zod";
 import type { SessionRecord, TurnEnd } from "../contracts/session-host";
 import { ThinkingBlocks } from "../projector/thinking";
@@ -52,7 +52,7 @@ export const WIRE_EVENT_TYPES: ReadonlySet<string> = new Set([
  *  driver's `user_message` would read as the user's) and never reaches clients. */
 export const HOST_EVENT_TYPES: ReadonlySet<string> = new Set([
   "user_message", "turn_started", "turn_completed", "bot_message", "agent_message", "agent_finished", "routine_result", "routine_notification",
-  "note", "plugin_message", "session_message", "message_delivery",
+  "note", "plugin_message", "session_message", "message_delivery", "turn_step",
 ]);
 
 /** The most messages one `message_delivery` or `turn_started` names (`MESSAGE_DELIVERY_MAX` in the protocol). */
@@ -172,6 +172,9 @@ export interface ProjectOptions {
   /** A reader other than the user's own app or devices (a plugin, a session, the CLI a bot can run): sealed card parts
    *  are left out. */
   sealed?: boolean;
+  /** The small previews of a code session's pictures are sent too (`picture_preview`): to the app on this computer and to plugins that
+   *  read conversations. Off for a phone (a page of them is more than its link carries in one piece) and for every other reader. */
+  pictures?: boolean;
 }
 
 /** Whether a caller reads sealed card parts: only the user, through the app, a phone or the web, never the CLI. */
@@ -254,6 +257,10 @@ export function projectRecord(record: SessionRecord, opts: ProjectOptions): Wire
         const files = replyFilesOfEvent(out);
         if ("files" in files) out["files"] = files.files;
         else delete out["files"];
+      }
+      if (event.type === "picture_preview") {
+        const picture = opts.pictures === true ? PicturePreviewEvent.safeParse(out) : undefined;
+        return picture?.success ? (picture.data as unknown as WireEvent) : undefined;
       }
       if (event.type === "reply_files") {
         const files = replyFilesOfEvent(out);

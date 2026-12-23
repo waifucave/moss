@@ -21,11 +21,12 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { inflateRawSync } from "node:zlib";
 import { MOSS_TEAM_ID, PLUGIN_BUN_FILE as CORE_PLUGIN_BUN_FILE, PLUGIN_BUN_IDENTIFIER, PROCESS_HOLDER_FILE, PROCESS_HOLDER_IDENTIFIER, SCREEN_APP_FILE, SCREEN_IDENTIFIER, GUIDE_FILE, GUIDE_IDENTIFIER } from "../packages/core/src/bundled-identities";
 import type { DaemonTarget } from "./build-daemon";
 import { fetchWithRetry } from "./fetch-retry";
+import type { ScreenPart } from "./screen-parts";
 
 /** The Bun that `moss-plugin-bun` is: the release asset per target and its SHA-256, pinned here (not trusted from
  *  the release's own SHASUMS256.txt). `bundled-binaries.test.ts` holds `version` to `.bun-version`, so a Bun bump
@@ -121,9 +122,20 @@ export function screenInfoPlist(version: string, kind: ScreenKind): string {
  *  name scan rejects: no debug info from swiftc, and `-S -x` at the link (`scripts/cowork-native-lib.ts`'s `LAUNCHER_PATH_HYGIENE_FLAGS`, measured there). */
 const PATH_HYGIENE_FLAGS = ["-Xswiftc", "-gnone", "-Xlinker", "-S", "-Xlinker", "-x"] as const;
 
-/** The helper's build: release, Apple silicon only, one of the package's products, no builder paths in it (run from the repository root). */
-export function screenBuildArgs(product: string = SCREEN_EXECUTABLE): string[] {
-  return ["swift", "build", "-c", "release", "--arch", "arm64", "--package-path", SCREEN_PACKAGE, "--product", product, ...PATH_HYGIENE_FLAGS];
+/** The helper's build: release, Apple silicon only, one of the package's products, no builder paths in it (run from the repository root). `parts`: the
+ *  compiled parts linked into it, each kept though nothing in the program names it (the program looks its entry up by name). */
+export function screenBuildArgs(product: string = SCREEN_EXECUTABLE, parts: readonly { name: string; object: string }[] = []): string[] {
+  return ["swift", "build", "-c", "release", "--arch", "arm64", "--package-path", SCREEN_PACKAGE, "--product", product, ...PATH_HYGIENE_FLAGS,
+    ...parts.flatMap((p) => [p.object, "-u", `_${partEntry(p.name)}`].flatMap((a) => ["-Xlinker", a]))];
+}
+
+/** The entry of a part built into the app (native/screen/macos/Sources/MossScreen/Part.swift looks it up by this name). */
+export const partEntry = (name: string): string => `moss_part_${name}`;
+
+/** Compiles a part: its one Swift file as a module and an object of its own, its top-level code under its entry instead of `main`. */
+export function screenPartArgs(part: ScreenPart, object: string): string[] {
+  return ["swiftc", "-O", "-gnone", "-target", `arm64-apple-macosx${SCREEN_MIN_MACOS}`, "-module-name", `MossPart_${part.name}`, "-emit-object", "-o", object,
+    "-Xfrontend", "-entry-point-function-name", "-Xfrontend", partEntry(part.name), part.source];
 }
 
 /** Where that build put its binaries (`--arch arm64` builds under `.build/arm64-apple-macosx/`, not `.build/release`): the same configuration and architecture. */
@@ -201,13 +213,21 @@ export function holdsPath(bytes: Uint8Array, needle: string): boolean {
  * on without the app and says so; a release refuses). A build that runs and fails throws. macOS only (the caller checks). `holdsBuilderPath`
  * says whether the built executable names the checkout or the account's home (the release's name scan would refuse it); the caller prints it.
  */
-export function buildScreenApp(o: { root: string; out: string; version: string; kind: ScreenKind; swift?: string | null; run?: (cmd: string[], cwd: string) => ScreenRun }): { ok: true; holdsBuilderPath: boolean } | { ok: false; reason: string } {
+export function buildScreenApp(o: { root: string; out: string; version: string; kind: ScreenKind; parts?: readonly ScreenPart[]; swift?: string | null; run?: (cmd: string[], cwd: string) => ScreenRun }): { ok: true; holdsBuilderPath: boolean } | { ok: false; reason: string } {
   const run = o.run ?? runCommand;
   rmSync(o.out, { recursive: true, force: true });
   const swift = o.swift === undefined ? findSwift({ run }) : o.swift;
   if (swift === null) return { ok: false, reason: "swift isn't installed on this machine" };
+  const parts = (o.parts ?? []).map((part) => {
+    const object = join(o.root, SCREEN_PACKAGE, ".build", "parts", `${part.name}.o`);
+    mkdirSync(dirname(object), { recursive: true });
+    // Named from the repository root, so the object holds no path of this machine.
+    const made = run(screenPartArgs({ name: part.name, source: relative(o.root, part.source) }, relative(o.root, object)), o.root);
+    if (made.status !== 0) throw new Error(`the part ${part.name} of ${SCREEN_APP_FILE} didn't compile (exit ${made.status ?? "signal"}): ${made.stderr.trim().slice(-600)}`);
+    return { name: part.name, object };
+  });
   for (const product of [SCREEN_EXECUTABLE, GUIDE_PRODUCT]) {
-    const built = run(screenBuildArgs(product), o.root);
+    const built = run(screenBuildArgs(product, product === SCREEN_EXECUTABLE ? parts : []), o.root);
     if (built.status !== 0) throw new Error(`swift build failed (exit ${built.status ?? "signal"}): ${built.stderr.trim().slice(-600)}`);
   }
   const where = run(screenBinPathArgs(), o.root);
@@ -215,6 +235,7 @@ export function buildScreenApp(o: { root: string; out: string; version: string; 
   if (where.status !== 0 || bin === undefined) throw new Error(`swift build --show-bin-path failed (exit ${where.status ?? "signal"}): ${where.stderr.trim().slice(-300)}`);
   const exe = join(bin, SCREEN_EXECUTABLE), guide = join(bin, GUIDE_PRODUCT);
   for (const f of [exe, guide]) if (!existsSync(f)) throw new Error(`swift build left no ${basename(f)} at ${bin}`);
+  for (const p of parts) if (!holdsPath(new Uint8Array(readFileSync(exe)), `_${partEntry(p.name)}`)) throw new Error(`${SCREEN_APP_FILE} was built without its part ${p.name}`);
   const icon = join(o.root, SCREEN_ICON);
   layOutScreenApp(o.out, { exe, guide }, o.version, o.kind, existsSync(icon) ? icon : undefined);
   for (const args of [guideAdhocSignArgs(o.out, o.kind), screenAdhocSignArgs(o.out, o.kind)]) {

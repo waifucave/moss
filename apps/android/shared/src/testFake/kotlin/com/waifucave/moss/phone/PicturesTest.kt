@@ -18,6 +18,7 @@ import com.waifucave.moss.phone.ui.LocalStill
 import com.waifucave.moss.phone.ui.MossTheme
 import com.waifucave.moss.phone.ui.StartCover
 import com.waifucave.moss.phone.ui.StartLink
+import com.waifucave.moss.phone.ui.StepWords
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -39,6 +40,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.swipeLeft
@@ -317,8 +319,8 @@ val PICTURES = listOf(
     // Settings with multiple hosts (Hosts section at top, one settings list below), light and dark.
     moss("57-settings-hosts", FakeLaunch.of(Screen.settings, scenario = Scenario.multiHost), press = "This phone"),
     code("46-settings-hosts", FakeLaunch.of(Screen.settings, scenario = Scenario.multiHost)),
-) + basicSamples.keys.map { page ->
-    moss("basic-$page", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha"))
+) + (basicSamples.keys + chatPages.keys + "top").map { page ->
+    moss("basic-$page", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha", scrollTop = page == "top"), press = if (page == "held") "hold-option" else null)
 } + codeReplyPages.keys.map { page ->
     code("widgets-$page", FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2"))
 } + replyPrograms.keys.flatMap { page ->
@@ -328,6 +330,9 @@ val PICTURES = listOf(
     // The neutral bot (black in light mode, white in dark) between two others, in every material.
     moss("materials-$mood-ink", FakeLaunch.of(scenario = Scenario.quiet))
 } + listOf(
+    moss("new-bot-task", FakeLaunch.of(Screen.newBot, scenario = Scenario.quiet, newBotName = "Cook")),
+    moss("bot-instructions", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha"), press = "hold-face"),
+    moss("bot-steps", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha")),
     moss("ink-rail", FakeLaunch.of(scenario = Scenario.multiHost), press = "Open the side panel"),
     moss("ink-chat", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "juniper")),
 ) + listOf("coral", "custom", "ink").flatMap { pin ->
@@ -404,6 +409,20 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                         MossTheme(dark) { CompositionLocalProvider(LocalStill provides true) { ReplyGallery(picture.name) } }
                         return@Themed
                     }
+                    // A bot's steps as a strip: the line as it stood at moments of one turn, then the answer.
+                    if (picture.name == "moss-bot-steps") {
+                        MossTheme(dark) {
+                            CompositionLocalProvider(LocalStill provides true) {
+                                Column(Modifier.fillMaxSize().background(MossTheme.colors.background).padding(horizontal = 22.dp, vertical = 60.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                    val shown = playSteps(cookSteps, 9000.0)
+                                    for (at in listOf(130.0, 900.0, 1740.0, 2100.0, 4000.0, 5150.0, 7000.0)) StepWords(shown.last { it.first <= at }.second, "orchid")
+                                    Text("OpenCode is running on Beta with Muse Ember 1.1. I'll tell you when it's done.", Modifier.widthIn(max = 280.dp)
+                                        .background(MossTheme.colors.botBubble, androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).padding(horizontal = 15.dp, vertical = 11.dp), color = MossTheme.colors.text)
+                                }
+                            }
+                        }
+                        return@Themed
+                    }
                     if (materials != null) {
                         val mood = BotMood.valueOf(picture.name.removePrefix("moss-materials-").substringBefore("-"))
                         MossTheme(dark) {
@@ -440,8 +459,8 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                                     ChatMessage("s_juniper#1", MessageRole.user, "Help me plan a morning walk before work.", now - 90000),
                                     ChatMessage("s_juniper#2", MessageRole.bot, "I can fit a loop along the river into your morning.", now - 60000)))
                             }
-                            if (picture.name.startsWith("moss-basic-") && picture.name.substringAfterLast('-') in basicSamples)
-                                fake.setConversation("s_alpha", basicMessages(picture.name.substringAfterLast('-')))
+                            if (picture.name.startsWith("moss-basic-") && picture.name.substringAfterLast('-') in basicSamples.keys + chatPages.keys + "top")
+                                fake.setConversation("s_alpha", basicMessages(picture.name.substringAfterLast('-').let { if (it == "top") "forms" else it }))
                             if (picture.name.startsWith("code-widgets-")) {
                                 val page = picture.name.substringAfterLast('-')
                                 val (question, program) = codeReplyPages.getValue(page)
@@ -547,12 +566,19 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 "swipe-message" -> compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?").performTouchInput { swipeLeft() }
                 "hold-message" -> compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?").performTouchInput { longClick() }
                 "bot-top-face" -> compose.onNodeWithTag(it, useUnmergedTree = true).performClick()
+                "hold-option" -> {
+                    compose.mainClock.autoAdvance = false
+                    compose.onNodeWithText("Start with the default model").performTouchInput { down(center) }
+                    compose.mainClock.advanceTimeBy(300)
+                }
                 "hold-face" -> compose.onNodeWithTag("bot-top-face", useUnmergedTree = true).performTouchInput { longClick() }
                 "New project", "Session actions", "Session list actions", "Open the side panel", "Files", "Canvas", "Environments" -> compose.onNodeWithContentDescription(it).performClick()
                 else -> compose.onNodeWithText(it).performClick()
             }
             compose.waitForIdle()
         }
+        if (picture.name == "moss-new-bot-task") compose.onNodeWithTag("new-bot-task").performTextInput("Plan our meals for the week and write the shopping list. We don't eat fish.")
+        if (picture.name == "moss-bot-instructions") { compose.onNodeWithText("Instructions").performClick(); compose.waitForIdle() }
         picture.path.forEach { tag -> compose.onNodeWithTag(tag).performScrollTo().performClick(); compose.waitForIdle() }
         picture.scroll?.let { tag -> compose.onNodeWithTag(tag).performTouchInput { swipeUp(startY = bottom * 0.8f, endY = bottom * 0.55f, durationMillis = 800) }; compose.waitForIdle() }
         compose.mainClock.advanceTimeBy(1_000)

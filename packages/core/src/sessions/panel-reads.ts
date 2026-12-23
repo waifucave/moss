@@ -1,6 +1,6 @@
 // The session panels' reads (spec §5.5 "Which panels a tab gets"): what a coding session's or an agent's column and its
 // diff panel, and a bot's slim column, draw. Each serves what the core already knows, read only, nothing new kept:
-// - `session.diff`: the changes in the session's folder (`diff.ts`), when the folder is on this computer.
+// - `session.diff` and the other calls about its folder and its tasks: `work/rpc.ts`, from the computer that runs it.
 // - `session.outputs`: the files the session delivered to its outputs folder (`<home>/outputs/<session>`), names only.
 // - `session.context`: its last turn's measured prompt (`turn_completed.contextTokens`) against its model's window; for an
 //   agent, the context its agent reported (an agent that reports none: `{ reported: false }`, said as such, never nothing).
@@ -10,35 +10,16 @@
 // contents: the bundled diff panel's OK lists both, a third-party layer with `conversation.read` alone is refused.
 import { readdirSync, statSync } from "node:fs";
 import { extname, join } from "node:path";
-import { MOSS_ERR, SESSIONS_METHODS, type SessionDiff, type SessionView } from "@waifucave/moss-protocol";
+import { SESSIONS_METHODS, type SessionView } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
 import { sessionFolder, type PanelAccess } from "./session-folder";
-import { handler, requireUser, MethodError, type MethodHandler } from "../rpc/handler";
-import { folderDiff } from "./diff";
+import { handler, requireUser, type MethodHandler } from "../rpc/handler";
 import { outdirPath } from "./outdir";
 import type { SessionRecord } from "../contracts/session-host";
 import { projectRecords } from "./wire";
+import { sessionWork, type SessionWorkService } from "./work/rpc";
 
-/** Keep the phone's JSON reply inside the 1 MiB frame, including escaped characters and line numbers. */
-export function phoneDiff(diff: SessionDiff): SessionDiff {
-  let left = 900 * 1024;
-  const files: SessionDiff["files"] = [];
-  let cut = false;
-  for (const original of diff.files) {
-    let file = original;
-    let cost = Buffer.byteLength(JSON.stringify(file)) + 1;
-    if (cost > left && file.hunks) {
-      const { hunks: _lines, ...details } = file;
-      file = { ...details, tooLarge: true };
-      cost = Buffer.byteLength(JSON.stringify(file)) + 1;
-      cut = true;
-    }
-    if (cost > left) { cut = true; break; }
-    left -= cost;
-    files.push(file);
-  }
-  return cut ? { ...diff, files, notice: "Some changes are too large to show on this phone." } : diff;
-}
+export { DIFF_PLUGIN_CAPABILITY, phoneDiff } from "./work/rpc";
 
 /** How far back `session.context` looks for the last measured turn, in records. */
 export const CONTEXT_SCAN_RECORDS = 2_000;
@@ -67,9 +48,6 @@ export interface SessionPanelDeps {
   grantsOf?(pluginId: string): readonly string[];
 }
 
-/** The second capability `session.diff` needs from a plugin caller: it reads the folder's file contents. */
-export const DIFF_PLUGIN_CAPABILITY = "files";
-
 const IMAGE = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".heic", ".avif", ".bmp"]);
 const PAGE = new Set([".html", ".htm", ".md", ".markdown", ".pdf"]);
 const kindOf = (name: string): "page" | "file" | "image" => {
@@ -77,7 +55,7 @@ const kindOf = (name: string): "page" | "file" | "image" => {
   return IMAGE.has(ext) ? "image" : PAGE.has(ext) ? "page" : "file";
 };
 
-export function sessionPanelMethods(deps: SessionPanelDeps): Record<string, MethodHandler> {
+export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWorkService, "handlers"> = sessionWork(deps)): Record<string, MethodHandler> {
   const M = SESSIONS_METHODS;
   const viewOf = (id: string): SessionView => {
     const v = deps.view(id);
@@ -93,23 +71,8 @@ export function sessionPanelMethods(deps: SessionPanelDeps): Record<string, Meth
       return sessionFolder(deps.access, viewOf(id), caller).read(path, offset);
     }),
 
-    [M.sessionDiff.name]: handler(M.sessionDiff, async ({ id }, ctx): Promise<SessionDiff> => {
-      if (ctx.caller.kind === "plugin" && !(deps.grantsOf?.(ctx.caller.pluginId) ?? []).includes(DIFF_PLUGIN_CAPABILITY)) {
-        throw new MethodError(MOSS_ERR.CAPABILITY_REFUSED, `${M.sessionDiff.name} needs the capability ${DIFF_PLUGIN_CAPABILITY} as well, which ${ctx.caller.pluginId}'s OK doesn't list`);
-      }
-      const none = (notice: string): SessionDiff => ({ base: "", target: "working tree", targets: [], files: [], notice });
-      if (waiting(id)) return none("This conversation's copy is on its way, so it has no changes to show yet.");
-      const v = viewOf(id);
-      if (v.root === undefined) return none("This session has no folder, so it has no changes to show.");
-      const at = deps.localFolder(v.root);
-      if ("reason" in at) return none(at.reason);
-      const phone = ctx.caller.kind === "user" && (ctx.caller.client === "ios" || ctx.caller.client === "android");
-      if (!phone) return folderDiff(at.path);
-      if (!deps.access) throw new ContractError("refused", "This environment has no folder tree");
-      const folder = sessionFolder(deps.access, v, ctx.caller);
-      if (!await folder.allowed("")) throw new ContractError("refused", "This session cannot read that folder");
-      return phoneDiff(await folderDiff(at.path, folder.allowed));
-    }),
+    // Its changes, branches, pull requests and tasks (`work/rpc.ts`), `session.diff` among them.
+    ...work.handlers,
 
     [M.sessionOutputs.name]: handler(M.sessionOutputs, async ({ id, limit }) => {
       if (waiting(id)) return { items: [], more: 0 };

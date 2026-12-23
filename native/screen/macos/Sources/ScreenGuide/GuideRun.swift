@@ -61,6 +61,8 @@ public final class GuideRun: NSObject, NSWindowDelegate {
         // The window kept the marks under the app's own name while it was MOSS Screen itself.
         flow = GuideFlow(on: .here, askedBefore: Set(GuidePermission.allCases.filter { p in [asked, UserDefaults(suiteName: id)].contains { $0?.bool(forKey: "asked.\(p.rawValue)") == true } }))
         super.init()
+        let args = CommandLine.arguments
+        if let i = args.firstIndex(of: "--before"), i + 1 < args.count { flow.guide.before = String(args[i + 1].prefix(60)) }
     }
 
     private func start() {
@@ -182,7 +184,7 @@ public final class GuideRun: NSObject, NSWindowDelegate {
     private func act(_ acts: [GuideAct]) {
         show()
         guard !acts.isEmpty else { return }
-        if acts == [.close] { DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { exit(0) }; return }
+        if acts == [.close] { DispatchQueue.main.asyncAfter(deadline: .now() + (flow.guide.before == nil ? 2.5 : 8)) { exit(0) }; return }
         // One after the other, and no reading meanwhile.
         working = true
         for case let .ask(p) in acts { asked.set(true, forKey: "asked.\(p.rawValue)") }
