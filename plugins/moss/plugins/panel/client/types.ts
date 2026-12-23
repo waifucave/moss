@@ -21,6 +21,8 @@ export interface SessionTaskRow {
   canStop?: boolean;
   /** It has a transcript of its own to open. */
   opens?: boolean;
+  /** The page it serves: its address as shown, and the environment it is on when that isn't this one (it opens only there). */
+  server?: { url: string; elsewhere?: string };
 }
 
 export interface SessionPr {
@@ -43,6 +45,8 @@ export interface SessionViewProps {
   agents?: SessionTaskRow[];
   /** Stops one of them, or all that run. */
   onStopTask?: (id: string) => void;
+  /** Opens the page one of them serves, in the panel's browser. */
+  onOpenAddress?: (url: string) => void;
   onStopTasks?: () => void;
   /** Takes the finished ones out of the list. */
   onClearTasks?: () => void;

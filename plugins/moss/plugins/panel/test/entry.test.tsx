@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { ReactNode } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { lasted } from "../client/Elapsed";
-import { GATHER, SessionColumn } from "../client/entry";
+import { GATHER, SessionColumn, SERVER_WAIT } from "../client/entry";
 
 afterEach(cleanup);
 
@@ -123,6 +123,31 @@ describe("the session column", () => {
     expect(of("session.switchBranch")).toEqual([{ id: "code-1", branch: "main" }, { id: "code-1", branch: "try-two", create: true }]);
     await say({ ...CODE, branch: "try-two" });
     expect(screen.getByRole("button", { name: "Branch try-two" })).toBeTruthy();
+  });
+
+  test("a command that serves a page shows its address: a press opens it here; on another environment it only says where", async () => {
+    const row = (id: string, more: object) => ({ id, kind: "command", title: id, state: "running", startedAt: Date.now(), failed: 0, canStop: true, ...more });
+    const opened: string[] = [];
+    mount(() => <SessionColumn props={{ session: "code-1", sessionKind: "coding", onOpenAddress: (url) => opened.push(url) }} />, SESSIONS, {
+      "session.tasks": () => ({ tasks: [row("Web", { server: { url: "http://localhost:5173/", computer: "Studio" } }), row("Docs", { server: { url: "http://localhost:4000/", computer: "Laptop" } })], running: 2, finished: 0 }),
+    });
+    await act(() => settle());
+    fireEvent.click(screen.getByRole("button", { name: "localhost:5173" }));
+    expect(opened).toEqual(["http://localhost:5173/"]);
+    expect(screen.queryByRole("button", { name: "localhost:4000" })).toBeNull();
+    expect(screen.getByText("localhost:4000 on Laptop")).toBeTruthy();
+  });
+
+  test("a command that has said no address yet is asked again, until it says one", async () => {
+    const wait = SERVER_WAIT.everyMs;
+    SERVER_WAIT.everyMs = 5;
+    try {
+      let asked = 0;
+      mount(column, SESSIONS, { "session.tasks": () => ({ tasks: [{ id: "web", kind: "command", title: "Web", state: "running", startedAt: Date.now(), failed: 0, canStop: true, ...(++asked < 3 ? {} : { server: { url: "http://localhost:5173/", computer: "Studio" } }) }], running: 1, finished: 0 }) });
+      for (let i = 0; i < 6; i++) await act(async () => { await Bun.sleep(15); });
+      expect(asked).toBe(3);
+      expect(screen.getByText("localhost:5173")).toBeTruthy();
+    } finally { SERVER_WAIT.everyMs = wait; }
   });
 
   test("what runs beside it: commands and agents with how long and how many steps failed; each is stopped, all are, the finished cleared", async () => {

@@ -58,6 +58,8 @@ export const S = {
   branchRemote: "On the remote",
   // Tasks.
   stopTask: (title: string) => `Stop ${title}`,
+  openServer: (address: string) => `Open ${address}`,
+  serverElsewhere: (address: string, environment: string) => `${address} on ${environment}`,
   stopTasks: "Stop all",
   clearTasks: "Clear finished",
   failedSteps: (count: number) => n(count, "1 failed", "# failed"),

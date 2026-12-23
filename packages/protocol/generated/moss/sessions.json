@@ -2556,6 +2556,27 @@
                 },
                 "output": {
                   "type": "boolean"
+                },
+                "server": {
+                  "type": "object",
+                  "properties": {
+                    "url": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 500
+                    },
+                    "computer": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 63,
+                      "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                    }
+                  },
+                  "required": [
+                    "url",
+                    "computer"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [

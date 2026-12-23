@@ -110,6 +110,8 @@ export function keptRouteOf(r: ShellRoute | null | undefined): ShellRoute | unde
   return BOT_ROUTES.has(r.route) || (r.params !== null && typeof r.params === "object" && typeof r.params.bot === "string") ? undefined : r;
 }
 
+/** The server an address is on: `http://localhost:5173`; undefined for none. */
+const originOf = (url: string): string | undefined => { try { const o = new URL(url).origin; return o === "null" ? undefined : o; } catch { return undefined; } };
 const tabKey = (r: ShellRoute | undefined) => (r ? `${r.route}:${r.params.session ?? ""}` : "");
 
 function NothingHere({ title }: { title: string }) {
@@ -645,8 +647,15 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     else setColumn(on);
   };
 
+  /** An address in the session's browser: the tab already on that server comes forward, else a new one opens it. */
+  const openAddress = (url: string) => {
+    const at = originOf(url);
+    const page = at === undefined ? undefined : Object.keys(pages.info).find((id) => originOf(pages.info[id]!.url) === at);
+    setModel((m) => (page !== undefined && m.tabs.some((t) => t.page === page) ? T.openTab(m, "browser", { page }) : T.openTab(m, "browser", { fresh: true, address: url })));
+  };
+
   const side: ReactNode = kind && column
-    ? <div data-side-panel="" style={{ display: "contents" }}><Spot name="panel" spotKey="session" props={{ app: "session", session: tabSession, sessionKind: kind, navigate, onOpenAgent: (id: string) => navigate({ route: "agent", params: { session: id } }), ...(filled.has("diff") ? { onOpenPanel: (id: string) => openPanelTab(id, { person: true }) } : {}) }} /></div>
+    ? <div data-side-panel="" style={{ display: "contents" }}><Spot name="panel" spotKey="session" props={{ app: "session", session: tabSession, sessionKind: kind, navigate, onOpenAgent: (id: string) => navigate({ route: "agent", params: { session: id } }), ...(filled.has("diff") ? { onOpenPanel: (id: string) => openPanelTab(id, { person: true }) } : {}), ...(filled.has("browser") ? { onOpenAddress: openAddress } : {}) }} /></div>
     : undefined;
 
   // What the options page lists: every panel this session can open, the stock ones and each plugin's, with their pictures.

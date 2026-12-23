@@ -152,10 +152,12 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
     const host = deps.host;
     if (host === undefined || steps === undefined) return [];
     const cleared = host.tasksClearedAt(v.id);
+    const servers = await host.tasks.servers(v.id);
     const out: SessionTask[] = host.tasks.list(v.id).map((t) => ({
       id: t.id.slice(0, 128), kind: t.kind, title: t.title.split("\n")[0]!.slice(0, 300) || "Background command", failed: 0, canStop: t.endedAt === undefined && t.stop !== undefined,
       state: t.endedAt === undefined ? "running" as const : t.failed === true ? "failed" as const : "done" as const,
       startedAt: t.startedAt, ...(t.endedAt === undefined ? {} : { endedAt: t.endedAt }), ...(t.kind === "command" ? { output: true } : {}),
+      ...(t.endedAt === undefined && servers.has(t.id) ? { server: { url: servers.get(t.id)!, computer: v.computer } } : {}),
     }));
     for (const s of v.subagents ?? []) {
       const of = await steps.of(v.id, s.id);
