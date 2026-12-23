@@ -89,6 +89,8 @@ export function NewSessionPage(p: NewSessionPageProps) {
   const [inner, setInner] = useState("");
   const [allModels, setAllModels] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
+  // Words typed in the search came along: the writing goes on after them.
+  useEffect(() => { if (compose) field.current?.setSelectionRange(field.current.value.length, field.current.value.length); }, [compose]);
   const insert = useWordsAtCursor(field, draft, onDraft);
   const files = useRef<HTMLInputElement>(null);
   const pills = { add: useRef<HTMLButtonElement>(null), folder: useRef<HTMLButtonElement>(null), where: useRef<HTMLButtonElement>(null), environment: useRef<HTMLButtonElement>(null), agent: useRef<HTMLButtonElement>(null), model: useRef<HTMLButtonElement>(null) } satisfies Record<StartMenu, RefObject<HTMLButtonElement | null>>;

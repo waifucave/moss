@@ -192,7 +192,7 @@
 
 .cl-search__dots:hover,
 .cl-search__dots[aria-expanded="true"] {
-  background: var(--moss-color-hover);
+  background: var(--cl-search-mark);
 }
 
 .cl-search__return {
@@ -331,7 +331,7 @@
 }
 
 .cl-search__menu .cl-menu {
-  width: 200px;
+  width: 230px;
   box-shadow: var(--moss-shadow-raised);
 }
 

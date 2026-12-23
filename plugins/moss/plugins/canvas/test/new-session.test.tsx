@@ -41,10 +41,10 @@ function door(over: Record<string, (p: any) => unknown> = {}, today = false) {
   };
   return { calls, of: (m: string) => calls.filter((c) => c.method === m).map((c) => c.params), source: startSource(async (method, params) => { calls.push({ method, params }); const h = handlers[method]; if (h === undefined) throw new Error(`no ${method}`); return h(params); }) };
 }
-function show(d: ReturnType<typeof door>, props: Partial<NewSessionPageProps> = {}) {
+function show(d: ReturnType<typeof door>, props: Partial<NewSessionPageProps> = {}, words = "") {
   const started: string[] = [], sent: unknown[] = [];
   function Page() {
-    const [draft, setDraft] = useState("");
+    const [draft, setDraft] = useState(words);
     return <NewSessionPage source={d.source} draft={draft} onDraft={setDraft} onStarted={(s) => started.push(s)} onSend={async (session, text) => { sent.push([session, text]); }} greeting="Hello" {...props} />;
   }
   render(<Page />);
@@ -211,8 +211,9 @@ describe("the new session page", () => {
 
   test("in the search window it is only the box: it says where it starts, takes files by a key, and sends as the page does", async () => {
     const d = door();
-    const { started } = show(d, { compose: { onPage: () => undefined } });
-    const words = screen.getByRole("textbox", { name: "Write a message" });
+    const { started } = show(d, { compose: { onPage: () => undefined } }, "Draw");
+    const words = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Write a message" });
+    expect([words.value, words.selectionStart]).toEqual(["Draw", 4]);
     expect(await screen.findByText("in web-app")).toBeTruthy();
     expect(screen.queryByRole("heading")).toBeNull();
     expect(screen.queryByRole("button", { name: /^Folder:/ })).toBeNull();

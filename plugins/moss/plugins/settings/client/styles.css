@@ -502,7 +502,8 @@
 
 .cl-languages__search {
   height: 30px;
-  background: var(--moss-color-control);
+  /* A step lighter than the window in the dark, darker in the light. */
+  background: color-mix(in srgb, var(--moss-color-text) 5%, transparent);
 }
 
 .cl-languages__grid {
@@ -539,12 +540,16 @@
   background: color-mix(in srgb, var(--cl-person-line, var(--moss-color-accent-fill)) 16%, transparent);
 }
 
-.cl-languages__native {
+.cl-languages__native,
+.cl-languages__name {
   grid-column: 1;
+  overflow: hidden;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
+  white-space: nowrap;
 }
 
 .cl-languages__name {
-  grid-column: 1;
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-control);
 }
