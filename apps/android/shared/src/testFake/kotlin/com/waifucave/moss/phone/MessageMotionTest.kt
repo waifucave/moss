@@ -203,7 +203,7 @@ class ComingAnswerTest {
  */
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w412dp-h915dp-xxhdpi")
+@Config(sdk = [35], qualifiers = "w412dp-h915dp-mdpi")
 class MessageMotionFilm(private val dark: Boolean) {
     companion object {
         @JvmStatic
@@ -238,9 +238,9 @@ class MessageMotionFilm(private val dark: Boolean) {
     }
 
     /** A step that stands for ten seconds, the next one, and the answer in the middle of its words; nothing above it moves meanwhile. A long
-     *  film: taken at the screen's plain size, and only its lower half is kept. */
-    @Config(sdk = [35], qualifiers = "w412dp-h915dp-mdpi")
+     *  film: only its lower half is kept. */
     @Test fun filmOfAStepThatStands() = played("step") { c, s, now ->
+        lower = true
         play(500) { c.hear(s, ChatMessage("mine", MessageRole.user, "Yes, a spring onion", now, sent = true)) }
         play(1_300) { c.startTurn(s) }
         play(1_200) { c.step(s, "Searching for what goes with fried rice") }
@@ -259,14 +259,16 @@ class MessageMotionFilm(private val dark: Boolean) {
     }
 
     private val frames = ArrayList<Bitmap>()
+    private var lower = false
     private fun play(ms: Int, first: () -> Unit) {
         compose.runOnUiThread(first)
         repeat(ms / 33) {
             compose.mainClock.advanceTimeBy(33)
             val whole = compose.onRoot().captureToImage().asAndroidBitmap()
-            frames.add(if (whole.width == 2 * WIDE) Bitmap.createBitmap(whole, 0, whole.height - HIGH, whole.width, HIGH) else Bitmap.createScaledBitmap(whole, WIDE, HIGH, true))
-            // A full-size picture for each frame would fill the machine before it is collected.
+            frames.add(if (lower) Bitmap.createBitmap(whole, 0, whole.height - HIGH, whole.width, HIGH) else Bitmap.createScaledBitmap(whole, WIDE, HIGH, true))
+            // What a capture leaves outside the heap goes only with a collection, which a film wouldn't live to see by itself.
             whole.recycle()
+            if (frames.size % 40 == 0) System.gc()
         }
     }
 
