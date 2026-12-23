@@ -17,7 +17,7 @@
 // With --relay the two links have only the product's default relay between them (a few megabytes go through it): the smaller video.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -84,6 +84,8 @@ function start(name: string, cmd: string, args: string[], env: Record<string, st
   children.push({ name, proc });
   return proc;
 }
+/** What a kept log must not hold: this run's key, its programs' tokens, the pairing's code. All of it is made for the run and ends with it. */
+const secrets = new Set<string>();
 const logOf = (name: string): string => { try { return readFileSync(join(logs, `${name}.log`), "utf8"); } catch { return ""; } };
 
 interface Engine { name: string; home: string; user: string; env: Record<string, string>; app: MossClient; words: string[][] }
@@ -111,7 +113,7 @@ async function engine(name: "Alpha" | "Beta", extra: Record<string, string>, set
   start(name, process.execPath, [join(REPO, "scripts", "acceptance", "daemon.ts")], {
     ...env, ...USAGE_INERT_ENV, MOSS_ACCEPTANCE_RUN_PID: String(process.pid), MOSS_ACCEPTANCE_USER_HOME: user, MOSS_ACCEPTANCE_LINK_BIN: link, ...(RELAY ? { MOSS_ACCEPTANCE_LINK_RELAY: "1" } : {}), MOSS_ACCEPTANCE_COMPUTER_NAME: name, ...extra,
   });
-  const token = (f: string) => readFileSync(join(home, "run", f), "utf8").trim();
+  const token = (f: string) => { const t = readFileSync(join(home, "run", f), "utf8").trim(); if (t !== "") secrets.add(t); return t; };
   await until(`${name}'s engine up`, 180_000, () => logOf(name).includes("[parts] the environment node, the browser and the agents are up") && existsSync(join(home, "run", HARNESS_TOKEN_FILE)));
   const socket = join(home, "run", "core.sock");
   const app = (await hello(socket, "app", token("app.token"), "moss-joined", MOSS_PROTOCOL_VERSION)).client;
@@ -131,8 +133,10 @@ type Card = { id: string; hash: string; kind: string; change?: string; options: 
 /** As a person pairs in the apps: Alpha shows its code, Beta joins, the one card on Alpha is answered as its sealed frame answers it. */
 async function pair(a: Engine, b: Engine): Promise<void> {
   const begun = await a.app.request<{ qr: string }>("device.pair.begin", {});
+  secrets.add(begun.qr);
   await b.app.request("device.pair.join", { code: begun.qr });
   const words = await until("the four words on Alpha's terminal", 60_000, () => a.words[0]);
+  secrets.add(words.join(" "));
   const card = await until("Alpha's add card", 60_000, async () => (await a.app.request<{ cards: Card[] }>("card.list")).cards.find((k) => k.change === "device-add" && JSON.stringify(k).includes(words.join(" "))));
   await a.app.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: null }] });
   const frame = await a.app.request<{ channel: string }>("card.frame", { id: card.id });
@@ -257,6 +261,14 @@ interface PageSaid { loads: string[]; presses: { x: number; y: number }[]; typed
 const PAGE_HTML = `<!doctype html><title>The app on Beta</title><style>body{margin:0;background:#fff}input{position:absolute;left:600px;top:380px;width:300px;height:60px;font-size:30px}</style>
 <input id=t><script>addEventListener("mousedown",(e)=>fetch("/pressed?x="+e.clientX+"&y="+e.clientY));t.oninput=()=>fetch("/typed?"+encodeURIComponent(t.value))</script>`;
 
+/** What an environment lists: its sessions, and the environments it knows with their links. */
+async function listed(e: Engine): Promise<string> {
+  const why = (err: unknown): string => `not answered: ${err instanceof Error ? err.message.slice(0, 120) : "?"}`;
+  const sessions = await e.app.request<{ sessions: { id: string; kind: string; computer?: string; status?: string }[] }>("session.list", {}).then((r) => r.sessions.map((s) => `${s.id} (${s.kind} on ${s.computer ?? "?"}, ${s.status ?? "?"})`), why);
+  const computers = await e.app.request<{ computers: { name: string; link?: string; state?: string }[] }>("computer.list", {}).then((r) => r.computers.map((c) => `${c.name} (link ${c.link ?? "?"}, ${c.state ?? "?"})`), why);
+  return J({ sessions, computers });
+}
+
 /** A page of Beta's in Alpha's browser panel (`--page`). */
 async function pageRows(alpha: Engine, beta: Engine): Promise<void> {
   const signIn = async (e: Engine): Promise<void> => {
@@ -295,7 +307,9 @@ async function pageRows(alpha: Engine, beta: Engine): Promise<void> {
     await until("the window's shell", 120_000, () => docWith(".cl-window, .cl-sidebar, [data-moss-welcome-step]"));
     await signIn(alpha);
     if ((await until("the setup guide", 30_000, () => docWith("[data-moss-welcome=skip]")).catch(() => undefined)) !== undefined) await press("Skip for now", "[data-moss-welcome=skip]").catch(() => undefined);
-    const session = (await beta.app.request<{ session: string }>("agent.start", { backend: "moss-code", computer: "Beta", root: "home/Beta/work/app", model: "anthropic/claude-opus-5-5", prompt: "Hello" }, 60_000)).session;
+    // Started from here, on Beta, as a person does: Beta keeps it and it is listed here too. One begun on Beta itself is not (session-records.ts).
+    const session = (await alpha.app.request<{ session: string }>("agent.start", { backend: "moss-code", computer: "Beta", root: "home/Beta/work/app", model: "anthropic/claude-opus-5-5", prompt: "Hello" }, 60_000)).session;
+    row("session", session);
     const there = await until("the session on Alpha", 60_000, async () => (await alpha.app.request<{ session: { computer: string } }>("session.get", { id: session })).session);
     check("a_session_of_beta_is_listed_here", there.computer === "Beta", there.computer);
     const servers = await alpha.app.request<{ servers: { url: string; computer: string }[]; notice?: string }>("session.servers", { id: session });
@@ -324,6 +338,7 @@ async function pageRows(alpha: Engine, beta: Engine): Promise<void> {
   } catch (e) {
     row("window_text", (await windowText().catch(() => "(unread)")).slice(0, 4000));
     row("page_said", J(said));
+    for (const e of [alpha, beta]) row(`listed_on_${e.name}`, await listed(e));
     for (const name of ["Alpha", "Beta", "app"]) for (const l of logOf(name).split("\n").filter((x) => /browser/i.test(x)).slice(-15)) row(`log_${name}`, l.slice(0, 300));
     throw e;
   } finally {
@@ -482,6 +497,12 @@ async function cleanup(): Promise<void> {
   await sleep(2_000);
   for (const c of children) { try { process.kill(c.name === "card" ? c.proc.pid! : -c.proc.pid!, "SIGKILL"); } catch { /* gone */ } }
   for (const k of keychains) spawnSync("security", ["delete-keychain", k], { stdio: "ignore" });
+  // What is kept with the job are copies without what is secret in this run; a run cut off before this keeps none.
+  if (process.env.JOINED_LOGS !== undefined) {
+    const kept = `${logs}-kept`;
+    mkdirSync(kept, { recursive: true });
+    for (const f of readdirSync(logs)) if (f.endsWith(".log")) writeFileSync(join(kept, f), [dummyKey, ...secrets].reduce((t, s) => t.replaceAll(s, "<secret>"), readFileSync(join(logs, f), "utf8")));
+  }
   rmSync(root, { recursive: true, force: true });
 }
 
