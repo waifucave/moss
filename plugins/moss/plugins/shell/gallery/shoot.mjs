@@ -1291,8 +1291,8 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
 await browser.close();
 
 // The top bar, in its own pass: the same windows once more, drawn through the graphics path (SwiftShader on a runner), one shown at a time.
-// PROBE: 128 readings of the windows it failed in, and every fourth once more with its blur taken away on purpose.
-for (let i = 0; i < 32; i++) for (const w of ["panel-edge-rest-1440", "polish-panel-open-1440", "panel-edge-focused-1440", "polish-divider-drag-1440"]) bars.push([i % 2 ? "dark" : "light", `screen/${w}`]);
+// PROBE: 130 readings of the windows it failed in, and every fourth once more with its blur taken away on purpose.
+for (let i = 0; i < 26; i++) for (const w of ["panel-edge-rest-1440", "polish-panel-open-1440", "panel-edge-focused-1440", "polish-divider-drag-1440", "panel-tabs-1440"]) bars.push([i % 2 ? "dark" : "light", `screen/${w}`]);
 let probed = 0, broken160 = 0, found = 0, reds = 0, steps = {};
 if (bars.length > 0) {
   // `run-all-compositor-stages-before-draw`: a frame is put on the screen, and so photographed, only when every stage of it is done; none is shown with
