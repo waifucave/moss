@@ -70,6 +70,8 @@
     {"name": "signature-draw", "sizes": ["wide"], "themes": ["light"], "ink": {"box": [456, 306, 746, 394], "y": 360, "x": [500, 680]}, "steps": [{"ask": ["ui.set", {"key": "dialog", "value": "signature"}]}, {"x": 549, "y": 264}, {"x": 500, "y": 360, "drag": 180}]},
     {"name": "signature-scan", "sizes": ["wide"], "themes": ["light"], "photo": true, "steps": [{"ask": ["ui.set", {"key": "dialog", "value": "signature"}]}, {"at": "Scan"}, {"at": "Choose photo…"}]},
     {"name": "signature-scanned", "sizes": ["wide"], "themes": ["light"], "photo": true, "steps": [{"ask": ["ui.set", {"key": "dialog", "value": "signature"}]}, {"at": "Scan"}, {"at": "Choose photo…"}, {"at": "Apply"}, {"from": "middle", "x": 120, "y": 60}, {"save": {"wait": 2, "then": {"x": 809, "y": 424}, "again": true}}]},
+    {"name": "scan-enhance", "sizes": ["wide"], "themes": ["light"], "scan": true, "steps": [{"ask": ["ui.command", {"id": "ocr.enhance"}]}]},
+    {"name": "scan-enhanced", "sizes": ["wide"], "themes": ["light"], "scan": true, "steps": [{"ask": ["ui.command", {"id": "ocr.enhance"}]}, {"at": "Enhance"}, {"save": {"wait": 2, "again": true}}]},
     {"name": "scan-menu", "sizes": ["wide"], "themes": ["light"], "scan": true, "steps": [{"ask": ["ui.command", {"id": "edit.edit_text"}]}, {"from": "middle", "x": -100, "y": 80}, {"from": "middle", "x": -100, "y": 80, "button": "right"}]},
     {"name": "signature", "sizes": ["wide"], "themes": ["light"], "steps": [{"ask": ["ui.set", {"key": "dialog", "value": "signature"}]}]},
     {"name": "scan-edit", "sizes": ["wide"], "themes": ["light"], "scan": true, "steps": [{"ask": ["ui.command", {"id": "edit.edit_text"}]}, {"save": true}]},

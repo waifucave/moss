@@ -112,6 +112,144 @@ index 8ad3b5a..3e72ff3 100644
      craft::ui::shell::embed::install(&cc.egui_ctx, spec, &pdfcraft_ui_egui::fonts::ui_fonts(lang))
          .map(drop)
          .map_err(|error| format!("the runtime could not be installed: {error}"))
+diff --git a/crates/engine/src/scan_clean.rs b/crates/engine/src/scan_clean.rs
+index cef7538..1189df4 100644
+--- a/crates/engine/src/scan_clean.rs
++++ b/crates/engine/src/scan_clean.rs
+@@ -225,32 +225,88 @@ impl ScanCleanJob {
+     }
+ 
+     fn work(self, progress: &mut dyn FnMut(usize, usize) -> bool) -> Result<ScanCleaned, EditError> {
+-        let ScanCleanJob { cos, targets, settings, generation, mut report } = self;
+-        let total = targets.len();
+-        let mut images = Vec::new();
+-        let mut changed_pages: Vec<usize> = Vec::new();
+-        // One decoding allowance for the whole run, sized by the file.
+-        let mut budget = pdfcraft_cos::ImageBudget::new(&cos);
+-        for (done, target) in targets.into_iter().enumerate() {
+-            if !progress(done, total) {
++        let mut steps = self.steps();
++        while !steps.is_done() {
++            if !progress(steps.done, steps.total) {
+                 return Err(EditError::Cancelled);
+             }
+-            let mut skip = |reason: String| report.skipped.push(SkippedImage { pages: target.pages.clone(), name: target.name.clone(), reason });
+-            match clean_image(&cos, target.object, settings, &mut budget) {
+-                Ok(Some(stream)) => {
+-                    images.push((target.object, stream));
+-                    changed_pages.extend(target.pages.iter().copied());
+-                }
+-                Ok(None) => skip("it is already clean: nothing changes at these settings".into()),
+-                Err(reason) => skip(reason),
+-            }
++            steps.step();
+         }
++        Ok(steps.finish())
++    }
++
++    /// The same work one image at a time, for an owner without threads (a web page): it steps once a frame, so the page
++    /// keeps answering and the run can be cancelled between two images.
++    pub fn steps(self) -> ScanCleanSteps {
++        let ScanCleanJob { cos, targets, settings, generation, report } = self;
++        // One decoding allowance for the whole run, sized by the file.
++        let budget = pdfcraft_cos::ImageBudget::new(&cos);
++        let total = targets.len();
++        ScanCleanSteps {
++            cos,
++            targets: targets.into_iter(),
++            total,
++            done: 0,
++            settings,
++            generation,
++            report,
++            images: Vec::new(),
++            changed_pages: Vec::new(),
++            budget,
++        }
++    }
++}
++
++/// A clean-up that is under way ([`ScanCleanJob::steps`]).
++pub struct ScanCleanSteps {
++    cos: pdfcraft_cos::Document,
++    targets: std::vec::IntoIter<Target>,
++    total: usize,
++    done: usize,
++    settings: ScanCleanSettings,
++    generation: u64,
++    report: ScanCleanReport,
++    images: Vec<(ObjRef, Stream)>,
++    changed_pages: Vec<usize>,
++    budget: pdfcraft_cos::ImageBudget,
++}
++
++impl ScanCleanSteps {
++    /// How many images are behind it, and how many there are.
++    pub fn progress(&self) -> (usize, usize) {
++        (self.done, self.total)
++    }
++
++    /// Whether every image had its turn.
++    pub fn is_done(&self) -> bool {
++        self.done >= self.total
++    }
++
++    /// Clean the next image.
++    pub fn step(&mut self) {
++        let Some(target) = self.targets.next() else { return };
++        self.done += 1;
++        let reason = match clean_image(&self.cos, target.object, self.settings, &mut self.budget) {
++            Ok(Some(stream)) => {
++                self.images.push((target.object, stream));
++                self.changed_pages.extend(target.pages.iter().copied());
++                return;
++            }
++            Ok(None) => "it is already clean: nothing changes at these settings".into(),
++            Err(reason) => reason,
++        };
++        self.report.skipped.push(SkippedImage { pages: target.pages, name: target.name, reason });
++    }
++
++    /// The cleaned images and what was done.
++    pub fn finish(self) -> ScanCleaned {
++        let ScanCleanSteps { generation, mut report, images, mut changed_pages, .. } = self;
+         changed_pages.sort_unstable();
+         changed_pages.dedup();
+         report.images = images.len();
+         report.pages = changed_pages;
+         report.skipped.sort_by_key(|s| s.pages.first().copied());
+-        Ok(ScanCleaned { images, generation, report })
++        ScanCleaned { images, generation, report }
+     }
+ }
+ 
+diff --git a/crates/engine/src/scan_clean/tests.rs b/crates/engine/src/scan_clean/tests.rs
+index e58ab3e..5accf40 100644
+--- a/crates/engine/src/scan_clean/tests.rs
++++ b/crates/engine/src/scan_clean/tests.rs
+@@ -461,3 +461,22 @@ fn only_the_chosen_pages_scan_is_cleaned() {
+         assert_eq!(s.get(id).unwrap().can_undo(), Some("Enhance scanned file"));
+     }
+ }
++
++/// MOSS: the panel cleans one image a frame; what comes out is what the run in one go gives.
++#[test]
++fn quiet_a_clean_up_in_steps_is_the_clean_up_in_one_go() {
++    let (mut whole, a) = open(grey_scan());
++    let report = whole.enhance_scanned_pages(a, &[], ScanCleanSettings::at(70)).unwrap();
++    let (mut stepped, b) = open(grey_scan());
++    let mut steps = stepped.scan_clean_job(b, &[], ScanCleanSettings::at(70)).unwrap().steps();
++    let mut frames = 0;
++    while !steps.is_done() {
++        assert_eq!(steps.progress(), (frames, 1));
++        steps.step();
++        frames += 1;
++    }
++    let cleaned = steps.finish();
++    assert_eq!(stepped.apply_scan_clean(b, cleaned).unwrap(), report);
++    assert_eq!((frames, report.images), (1, 1));
++    assert_eq!(samples(&stepped, b).data, samples(&whole, a).data);
++}
 diff --git a/crates/ui-egui/src/app.rs b/crates/ui-egui/src/app.rs
 index 6c787d8..127a01a 100644
 --- a/crates/ui-egui/src/app.rs
@@ -917,7 +1055,7 @@ index 0000000..51d2fa2
 +/// What the panel doesn't offer yet: its work waits in a queue that a web page doesn't run, or for reading models that are
 +/// not in the build.
 +pub(crate) fn left_out(id: &str) -> bool {
-+    parts::hosted() && matches!(id, "ocr.recognize" | "ocr.recognize_batch" | "ocr.correct" | "ocr.enhance")
++    parts::hosted() && matches!(id, "ocr.recognize" | "ocr.recognize_batch" | "ocr.correct")
 +}
 +
 +/// Whether shortcuts are written with the Mac's signs.
@@ -2022,7 +2160,7 @@ new file mode 100644
 index 0000000..cdb2512
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet_tests.rs
-@@ -0,0 +1,246 @@
+@@ -0,0 +1,290 @@
 +//! MOSS: PDF in the Quiet style ([`crate::quiet`]).
 +#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 +
@@ -2261,13 +2399,57 @@ index 0000000..cdb2512
 +    p.app().select_tool(&ctx, "scan");
 +    p.frames(6);
 +    assert!(p.h.query_all_by_label_contains("Enhance camera image").next().is_some(), "the card of the scans does not show");
-+    for name in ["In this file", "In multiple files", "Enhance scanned file", "Correct recognized text"] {
++    for name in ["In this file", "In multiple files", "Correct recognized text"] {
 +        assert!(p.h.query_all_by_label_contains(name).next().is_none(), "{name} is still offered");
 +    }
-+    for id in ["ocr.recognize", "ocr.recognize_batch", "ocr.correct", "ocr.enhance"] {
++    for id in ["ocr.recognize", "ocr.recognize_batch", "ocr.correct"] {
 +        let spec = pdfcraft_engine::commands::command(id).unwrap();
 +        assert!(!p.app().command_enabled(spec), "{id} still runs");
 +    }
++}
++
++/// Three pages, each a scan of its own.
++fn scans() -> Vec<u8> {
++    let files: Vec<(String, Vec<u8>)> = (0..3u32)
++        .map(|i| {
++            let img = image::GrayImage::from_fn(300, 400, |x, y| {
++                let light = 0.55 + 0.45 * (x as f32 / 60.0).min(1.0);
++                let ink = if (60 + i * 9..360).contains(&y) && (y - 60) % 40 < 6 && (60..240).contains(&x) { 0.12 } else { 0.78 };
++                image::Luma([(ink * light * 255.0) as u8])
++            });
++            let mut png = Vec::new();
++            img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
++            (format!("{i}.png"), png)
++        })
++        .collect();
++    pdfcraft_engine::Session::new().create_from_images(&files).unwrap().to_vec()
++}
++
++#[test]
++fn scans_are_enhanced_one_a_frame_and_cancel_leaves_the_document_alone() {
++    let mut p = Panel::new(1286.0);
++    let ctx = p.h.ctx.clone();
++    p.app().open_bytes(&ctx, "scan.pdf", None, scans()).unwrap();
++    p.frames(4);
++    let id = p.app().active_ids().unwrap().1;
++    p.app().start_scan_clean(&ctx);
++    p.frames(1);
++    assert!(p.app().scan_clean_run.is_some(), "one frame did the whole document");
++    p.app().cancel_scan_clean();
++    p.frames(3);
++    assert!(p.app().scan_clean_run.is_none(), "it goes on after Cancel");
++    assert_eq!(p.app().session.get(id).unwrap().can_undo(), None, "a cancelled run changed the document");
++    p.app().start_scan_clean(&ctx);
++    let mut seen = Vec::new();
++    while let Some(run) = p.app().scan_clean_run.as_ref() {
++        seen.push(run.progress.read());
++        assert!(seen.len() < 20, "it never ends: {seen:?}");
++        p.frames(1);
++    }
++    seen.dedup();
++    assert_eq!(seen, [(0, 3), (1, 3), (2, 3), (3, 3)]);
++    let doc = p.app().session.get(id).unwrap();
++    assert_eq!((doc.undo_depth(), doc.info.pages.len()), (1, 3), "one step back brings the scans back");
 +}
 diff --git a/crates/ui-egui/src/tools/camera_ui.rs b/crates/ui-egui/src/tools/camera_ui.rs
 index 5060a9b..e002fd6 100644
@@ -2489,3 +2671,86 @@ index 3b43427..baa8f9c 100644
          let Some(scan) = self.scan_to_read() else { return };
          // the engine this run will use, not always the built-in one
          let mut settings = self.ocr_draft.settings();
+diff --git a/crates/ui-egui/src/workflows/scan_clean_ui.rs b/crates/ui-egui/src/workflows/scan_clean_ui.rs
+index f4d35d2..2f27ffa 100644
+--- a/crates/ui-egui/src/workflows/scan_clean_ui.rs
++++ b/crates/ui-egui/src/workflows/scan_clean_ui.rs
+@@ -34,6 +34,12 @@ pub struct ScanCleanRun {
+     pub progress: Arc<JobCount>,
+ }
+ 
++thread_local! {
++    /// MOSS: the run in MOSS's panel, a web page without threads: stepped here, one image a frame, so the page keeps
++    /// answering and Cancel takes hold between two images.
++    static STEPS: std::cell::RefCell<Option<pdfcraft_engine::scan_clean::ScanCleanSteps>> = const { std::cell::RefCell::new(None) };
++}
++
+ /// The settings the dialog's fields hold; a field that is absent keeps `base`'s value.
+ fn settings_from(fields: &DialogFields, base: ScanCleanSettings) -> ScanCleanSettings {
+     let max = f64::from(pdfcraft_engine::camera_clean::MAX_LEVEL);
+@@ -158,17 +164,22 @@ impl PdfCraftApp {
+         };
+         let progress = Arc::new(JobCount::default());
+         progress.set(0, job.total());
+-        let (count, wake) = (progress.clone(), self.wake.clone());
+-        self.scan_cleans.submit(id, Default::default(), move |_| {
+-            pdfcraft_engine::guard(|| {
+-                job.run(|done, total| {
+-                    count.set(done, total);
+-                    wake.wake();
+-                    !count.cancelled()
++        if crate::moss_quiet::hosted() {
++            STEPS.set(Some(job.steps()));
++            self.wake.wake();
++        } else {
++            let (count, wake) = (progress.clone(), self.wake.clone());
++            self.scan_cleans.submit(id, Default::default(), move |_| {
++                pdfcraft_engine::guard(|| {
++                    job.run(|done, total| {
++                        count.set(done, total);
++                        wake.wake();
++                        !count.cancelled()
++                    })
+                 })
+-            })
+-            .unwrap_or_else(|message| Err(EditError::Invalid(message)))
+-        });
++                .unwrap_or_else(|message| Err(EditError::Invalid(message)))
++            });
++        }
+         self.scan_clean_run = Some(ScanCleanRun { doc: id, progress });
+         self.post_scan_clean_progress();
+     }
+@@ -199,6 +210,7 @@ impl PdfCraftApp {
+ 
+     /// Show progress; apply the result once the job is done.
+     pub(crate) fn poll_scan_clean(&mut self) {
++        self.step_scan_clean();
+         let Some(run) = self.scan_clean_run.as_ref() else { return };
+         let progress = run.progress.clone();
+         let Some(finished) = self.scan_cleans.try_recv() else {
+@@ -212,6 +224,24 @@ impl PdfCraftApp {
+         self.land_scan_clean(finished.key, finished.result);
+     }
+ 
++    /// MOSS: the next image of a run in MOSS's panel, or its result once there is none left or it was cancelled.
++    fn step_scan_clean(&mut self) {
++        let Some(mut steps) = STEPS.take() else { return };
++        let Some(run) = self.scan_clean_run.as_ref() else { return };
++        let (doc, cancelled) = (run.doc, run.progress.cancelled());
++        if !cancelled && !steps.is_done() {
++            steps.step();
++            let (done, total) = steps.progress();
++            run.progress.set(done, total);
++            STEPS.set(Some(steps));
++            self.wake.wake();
++            return;
++        }
++        notices::end_progress(self, ProgressKey::ScanClean);
++        self.scan_clean_run = None;
++        self.land_scan_clean(doc, if cancelled { Err(EditError::Cancelled) } else { Ok(steps.finish()) });
++    }
++
+     /// Applies a finished clean-up to `doc` as one undoable step and says what it did.
+     pub(crate) fn land_scan_clean(&mut self, doc: DocId, result: Result<ScanCleaned, EditError>) {
+         match result.and_then(|cleaned| self.session.apply_scan_clean(doc, cleaned)) {

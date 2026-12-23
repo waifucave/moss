@@ -407,10 +407,10 @@ The text of a page is read in the web build too (`canvas/cache.rs`): finding, se
 before, because nobody ran the queue that reads it.
 
 Not offered in MOSS's panel yet (`quiet::left_out`), because its work would wait in a web page forever or its models are not in
-the build: Scan & OCR's "In this file", "In multiple files", "Correct recognized text" (it reads the pages anew first) and "Enhance
-scanned file", "Recognize Text…" in a picture's own menu,
-and the recognition of a scanned page when Edit opens it. The Scan tab of a signature (a photo that is cleaned) works: its queue
-is run by its owner, one job a pass (`tools/fill_sign/scan.rs`).
+the build: Scan & OCR's "In this file", "In multiple files", "Correct recognized text" (it reads the pages anew first),
+"Recognize Text…" in a picture's own menu, and the recognition of a scanned page when Edit opens it. The Scan tab of a signature (a photo that is cleaned) works: its queue
+is run by its owner, one job a pass (`tools/fill_sign/scan.rs`). So does "Enhance scanned file": in the panel it cleans one image a
+frame (`ScanCleanJob::steps`), so the page keeps answering, the card counts, and Cancel takes hold between two images.
 
 Vector (`vectorcraft/patches/0007-quiet.patch`):
 
