@@ -102,11 +102,12 @@ function ReadBack() {
     return [{ ...items.find((i) => i.kind === "user")!, id: "first", text: "The first message." } as ConversationItem, ...items];
   });
   const [from, setFrom] = useState(all.length - 20);
-  const asked = useRef(false);
+  // Each page once, as the app's own reading does: what has come and isn't drawn yet isn't asked for again.
+  const asked = useRef<number | undefined>(undefined);
   const earlier = () => {
-    if (asked.current) return;
-    asked.current = true;
-    setTimeout(() => { asked.current = false; setFrom((n) => Math.max(0, n - 15)); }, 300);
+    if (asked.current === from) return;
+    asked.current = from;
+    setTimeout(() => setFrom(Math.max(0, from - 15)), 300);
   };
   return <View items={all.slice(from)} hasEarlier={from > 0} onLoadEarlier={earlier} />;
 }
