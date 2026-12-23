@@ -637,7 +637,7 @@ export async function officePanelSaveStep(ctx: ExampleCtx): Promise<string> {
   if (run.savedSha === undefined || run.workbook === undefined) fail("needs the save row before");
   const before = new Uint8Array(readFileSync(run.workbook!));
   await tool(ctx, "OfficeExecute", { app: "sheets", command: "cell.set", params: { cell: "A3", input: MARK2 } });
-  await pressInLayer(ctx, "the panel's Save", `${SHEETS.root} [data-office-save]`);
+  await pressSave(ctx, SHEETS);
   const note = await until("the Save's note", 60_000, async () => {
     const n = (await inLayer<string>(ctx, `(document.querySelector('${SHEETS.root} [data-office-note]') || {}).textContent || ''`))?.value;
     return n !== undefined && /^(Saved|Not saved)/.test(n) ? n : undefined;
@@ -1264,6 +1264,13 @@ async function toolAnswer(ctx: ExampleCtx, name: string, input: Record<string, u
   return r.result;
 }
 
+/** The panel's own Save, as a person presses it: a button of its header, or (the Quiet style) a row of its name's menu. */
+async function pressSave(ctx: ExampleCtx, p: PanelSel): Promise<void> {
+  const inMenu = (await inLayer<boolean>(ctx, `!!document.querySelector('${p.root} [data-quiet-file]')`))?.value === true;
+  if (inMenu) await pressInLayer(ctx, "the file's menu", `${p.root} [data-quiet-file]`);
+  await pressInLayer(ctx, "the panel's Save", `${p.root} [data-office-save]`);
+}
+
 const noteOf = async (ctx: ExampleCtx, p: PanelSel) => (await inLayer<string>(ctx, `(document.querySelector('${p.root} [data-office-note]') || {}).textContent || ''`))?.value ?? "";
 
 /** Row 8: each file is opened by the bot, saved by the bot (OfficeSave) and by the panel's own Save. A file whose content the open scan says the
@@ -1307,7 +1314,7 @@ export async function officeGuardStep(ctx: ExampleCtx): Promise<string> {
         return void good.push(`${label}: saved with the part kept (${afterBot.length} bytes)`);
       }
       // The panel's own Save: the line, the Save as… offer and what is missing, the file still identical.
-      await pressInLayer(ctx, "the panel's Save", `${p.root} [data-office-save]`);
+      await pressSave(ctx, p);
       const note = await until("the Save's note", 60_000, async () => {
         const n = await noteOf(ctx, p);
         return /^(Saved|Not saved|This document has content|This save would remove)/.test(n) ? n : undefined;
@@ -1408,7 +1415,7 @@ export async function officeSaveAsStep(ctx: ExampleCtx): Promise<string> {
   if (!opened.text.startsWith("Opened")) fail(`OfficeOpen: ${opened.text.slice(0, 200)}`);
   await until(`${GUARD_STRICT} in the Sheets panel`, 60_000, async () => ((await inLayer<boolean>(ctx, `(document.querySelector('${SHEETS.root} .office__name') || {}).textContent === ${JSON.stringify(GUARD_STRICT)}`))?.value === true ? true : undefined));
   out(`save_as original sha=${sha(before)} bytes=${before.length} opened_says=${opened.text.slice(0, 300)}`);
-  await pressInLayer(ctx, "the panel's Save", `${SHEETS.root} [data-office-save]`);
+  await pressSave(ctx, SHEETS);
   const note = await until("the line", 60_000, async () => { const n = await noteOf(ctx, SHEETS); return /^(Saved|Not saved|This document has content)/.test(n) ? n : undefined; });
   out(`save_as panel_save note=${JSON.stringify(note)}`);
   if (note !== SAVE_REFUSED_LINE) fail(`the panel's Save said ${JSON.stringify(note)}, not the line`);

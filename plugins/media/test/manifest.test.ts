@@ -64,17 +64,17 @@ describe("the Media manifest", () => {
       const d = m.downloads[app.id]!;
       expect(d.size).toBe(app.size);
       expect(d.unpack).toBe("zip");
-      expect(d.url).toBe(`https://github.com/waifucave/moss-craft/releases/download/v1.3.0/${app.id}-${app.version}-web.zip`);
+      expect(d.url).toBe(`https://github.com/waifucave/moss-craft/releases/download/v1.5.0/${app.id}-${app.version}-web.zip`);
       expect(d.root).toBeUndefined();
       expect(d.sha256).toMatch(/^[0-9a-f]{64}$/);
     }
-    expect(m.downloads.filmcraft!.sha256).toBe("52452e7124de720d7a956806f083f6c194d4920cabf07cdb38a78613eb8384c1");
+    expect(m.downloads.filmcraft!.sha256).toBe("1fbfc4e7bd14407eaaef0016794ce7a6d741a561075fe5567f4cb09ad3f928cb");
     expect(m.downloads.filmcraft!.title).toBe("FilmCraft 0.21.1 (video editor)");
-    // Motion's pin: the release's own file, its size and hash as GitHub and SHA256SUMS give them (28,319,339 bytes).
+    // Motion's pin: the release's own file, its size and hash as GitHub and SHA256SUMS give them (28,405,686 bytes).
     expect(m.downloads.effectcraft).toEqual({
-      url: "https://github.com/waifucave/moss-craft/releases/download/v1.3.0/effectcraft-0.26.0-web.zip",
-      sha256: "7ee9ba5b18dd5346a369beac580effc75a0aea836621c884b83f84efd4f7292e",
-      size: 28319339,
+      url: "https://github.com/waifucave/moss-craft/releases/download/v1.5.0/effectcraft-0.26.0-web.zip",
+      sha256: "bf4602bf6fffa4ea269429b2f11aceb1d6912c4b3b35d48f4cf1f0ab2dde8cfb",
+      size: 28405686,
       unpack: "zip",
       title: "EffectCraft 0.26.0 (motion graphics editor)",
     });
