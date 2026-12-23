@@ -292,6 +292,9 @@ export const SessionView = z.object({
   /** A side chat: the coding session it stands beside (`session.sideChat`). It is that session's, never one of its own: a list of
    *  sessions, a count of them and what needs the person leave it out, and it is archived and deleted with it. */
   sideOf: SessionId.optional(),
+  /** The session it goes on from (`session.branch`): a session of its own, which a list draws under that one. Absent: from none, or it was
+   *  made before this was kept. */
+  branchOf: SessionId.optional(),
 });
 export type SessionView = z.infer<typeof SessionView>;
 
@@ -495,10 +498,19 @@ export const SessionTaskStep = z.object({
 });
 export type SessionTaskStep = z.infer<typeof SessionTaskStep>;
 export const SESSION_TASKS_MAX = 200;
+/** A page a program serves on the computer that runs a session (`session.servers`): the address there, and what serves it (the
+ *  command as the session started it, or the program's name). */
+export const SessionServer = z.object({
+  url: utf16(500, 1), computer: ComputerName, title: utf16(300),
+  /** Only the session's own commands reach it (the sandbox's network on Linux). */
+  inside: z.boolean().optional(),
+});
+export type SessionServer = z.infer<typeof SessionServer>;
+export const SESSION_SERVERS_MAX = 20;
 /** The calls about a session's folder and its tasks that the computer running it answers (`link.session.work`). */
 export const SESSION_WORK_CALLS = [
   "session.diff", "session.diffLines", "session.turnChanges", "session.changes", "session.branches", "session.switchBranch", "session.createPr",
-  "session.markSeen", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks",
+  "session.markSeen", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks", "session.servers",
 ] as const;
 export type SessionWorkCall = (typeof SESSION_WORK_CALLS)[number];
 /** The most lines one `session.diffLines` call reads. */
@@ -624,6 +636,8 @@ export const OpenQuestion = z.object({
   seq: z.number().int().nonnegative(),
   askedAt: Timestamp,
   questions: z.array(OpenQuestionItem).min(1).max(4),
+  /** The person may skip it here (`session.answer`'s `skipped`), and whoever asked goes on without an answer. Absent: a client shows no Skip for an agent's question. */
+  canSkip: z.literal(true).optional(),
 });
 export type OpenQuestion = z.infer<typeof OpenQuestion>;
 
@@ -665,6 +679,22 @@ export const SESSIONS_METHODS = {
     name: "session.get", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.*",
     params: SessionParams, result: z.object({ session: SessionView }),
     doc: "One session, with its state.",
+  }),
+  sessionSearch: defineMethod({
+    name: "session.search", owner: "D", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: z.object({ query: utf16(200, 1), limit: z.number().int().min(1).max(100).optional() }),
+    result: z.object({
+      /** `seq`: the message's event in that session, to open it there; none where the words were said in its side chat. */
+      hits: z.array(z.object({ session: SessionId, seq: z.number().int().nonnegative().optional(), at: Timestamp, by: z.enum(["person", "agent"]), text: utf16(400) })).max(100),
+      /** The coding sessions of the previous app (`archive.list`) whose title, first message or folder holds the words. */
+      old: z.array(z.object({ id: utf16(128, 1), title: utf16(500).optional(), at: Timestamp })).max(20),
+      /** Not every session was read yet: the same question asked again finds more. */
+      reading: z.boolean(),
+      /** There are more words than are held at once: the least lately used sessions were not searched. */
+      cut: z.boolean(),
+    }),
+    doc: "Finds the person's coding sessions by words said in them: the newest message of each that holds every word, the lately used sessions first. What a step printed and an agent's thinking are not searched. Nothing is kept on the disk.",
   }),
   sessionAttach: defineMethod({
     name: "session.attach", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.*",
@@ -751,6 +781,12 @@ export const SESSIONS_METHODS = {
     params: z.object({ id: SessionId, task: utf16(128, 1) }),
     result: z.object({ text: utf16(200_000), cut: z.boolean() }),
     doc: "What one of a session's background commands printed so far, its last 200,000 characters (`cut`: there is more before them).",
+  }),
+  sessionServers: defineMethod({
+    name: "session.servers", owner: "D", roles: ["app", "cli", "layer"], capability: "conversation.*",
+    params: SessionParams,
+    result: z.object({ servers: z.array(SessionServer).max(SESSION_SERVERS_MAX), /** Why none could be looked for. */ notice: Text.optional() }),
+    doc: "The web servers of a coding session on the computer that runs it, looked for now: what its running commands said they serve, and the programs that work in its folder, listen on a port and answer as a web server does.",
   }),
   sessionStopTask: defineMethod({
     name: "session.stopTask", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
@@ -872,11 +908,11 @@ export const SESSIONS_METHODS = {
       id: SessionId, callId: utf16(128, 1),
       answers: z.record(z.string(), utf16(10_000)),
       notes: z.record(z.string(), utf16(10_000)).optional(),
-      /** The person skips a bot's open question: no answers, and the bot is told it was skipped. Only the person (never a plugin) may skip or answer an open one. */
+      /** The person skips the question: no answers, and the bot or the agent that asked is told it was skipped and goes on. Only the person (never a plugin) may skip, or answer a bot's open one. */
       skipped: z.boolean().optional(),
     }),
     result: Ok,
-    doc: "Answers an `AskUserQuestion`, which plugins may read and show in any form (§5.5). A bot's question does not wait for the answer: it stays open until the person answers or skips it (`skipped`), and the answer reaches the bot as the person's message; only the person may answer such a question.",
+    doc: "Answers an `AskUserQuestion`, which plugins may read and show in any form (§5.5). A bot's question does not wait for the answer: it stays open until the person answers or skips it (`skipped`), and the answer reaches the bot as the person's message; only the person may answer such a question. A coding agent's question waits; a skip ends the wait, and the agent goes on without an answer.",
   }),
   sessionSetModel: defineMethod({
     name: "session.setModel", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,

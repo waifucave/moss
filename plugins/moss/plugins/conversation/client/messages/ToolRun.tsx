@@ -72,7 +72,9 @@ function runIcon(calls: readonly ToolCall[]): ToolIconName {
   return names.size === 1 ? [...names][0]! : "tools";
 }
 
-function RunMark({ name, status, row = false }: { name: ToolIconName; status: ToolCall["status"]; row?: boolean }) {
+function RunMark({ name, status: now, row = false }: { name: ToolIconName; status: ToolCall["status"]; row?: boolean }) {
+  // A step whose card waits still runs: the card says what it waits for.
+  const status = now === "waiting" ? "running" : now;
   const moving = status === "running" && hasToolMotion(name);
   return (
     <>
@@ -303,7 +305,7 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult, line = fa
         title={expanded ? S.toolHideDetails : S.toolShowDetails}
         onClick={onToggle}
       >
-        {status === "running" && !line && <RunningDots />}
+        {(status === "running" || status === "waiting") && !line && <RunningDots />}
         <RunMark name={kind} status={status} />
         {others.length > 0 && <span className="cl-conv-tools__sentence" title={toolSentence(others, true)}>{toolSentence(others)}{failed > 0 && calls.length > 1 && S.toolSomeFailed(failed)}</span>}
         {detail !== undefined && detail !== "" && <span className="cl-conv-tools__detail"><bdi>{detail}</bdi></span>}

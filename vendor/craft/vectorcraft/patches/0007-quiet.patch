@@ -1,0 +1,1628 @@
+diff --git a/apps/vectorcraft-web/src/web.rs b/apps/vectorcraft-web/src/web.rs
+index 5444c7d..49b18c3 100644
+--- a/apps/vectorcraft-web/src/web.rs
++++ b/apps/vectorcraft-web/src/web.rs
+@@ -26,6 +26,9 @@ use crate::file_drops::{DragPosition, DropBatch, FileDrops};
+ use crate::locks::WebLocks;
+ use crate::pencil::SharedPointers;
+ 
++#[cfg(target_arch = "wasm32")]
++#[path = "moss_quiet_web.rs"]
++mod moss_quiet_web;
+ #[cfg(target_arch = "wasm32")]
+ #[path = "moss_symbols.rs"]
+ mod moss_symbols;
+@@ -87,9 +90,7 @@ pub fn start() {
+         log::error!("missing <canvas id=\"{CANVAS_ID}\">");
+         return;
+     };
+-    if canvas.get_attribute("data-host").as_deref() == Some("page")
+-        && canvas.get_attribute("data-chrome").as_deref() == Some("none")
+-    {
++    if canvas.get_attribute("data-host").as_deref() == Some("page") && canvas.get_attribute("data-chrome").as_deref() == Some("none") {
+         let key = match canvas.get_attribute("data-command-key").as_deref() {
+             Some("Cmd") => "Cmd",
+             _ => "Ctrl",
+@@ -154,9 +155,20 @@ async fn run(host: Host, canvas: web_sys::HtmlCanvasElement, moving: Option<Movi
+                 host.pasted.borrow_mut().ctx = Some(ctx.clone());
+                 *host.ctx.borrow_mut() = Some(ctx.clone());
+                 watch_theme(&page, ctx);
++                if vectorcraft_ui_egui::moss::embedded() {
++                    // MOSS's panel: the Quiet parts.
++                    vectorcraft_ui_egui::moss_quiet::host(true);
++                    let ctx = ctx.clone();
++                    moss_quiet_web::connect("vectorcraft", &page, move |what| {
++                        vectorcraft_ui_egui::moss_quiet::ask(what);
++                        ctx.request_repaint();
++                    });
++                }
+                 // PLAN: assumed `SharedPointers::pen(&self) -> PenSource` (shell-w13's `pencil.rs`), in place of `stylus()`.
+                 let pen = host.pointers.borrow().pen();
+-                let spec = InstallSpec::new(ShellInfo::current(), Arc::new(SystemWindows)).pen(pen);
++                // MOSS: in a web page the system is the browser's to say; the shortcuts are written and heard as it has them.
++                let shell = ShellInfo::current().os(if matches!(ctx.os(), egui::os::OperatingSystem::Mac | egui::os::OperatingSystem::IOS) { craft::host::target::Os::Mac } else { craft::host::target::Os::current() });
++                let spec = InstallSpec::new(shell, Arc::new(SystemWindows)).pen(pen);
+                 // The interface faces the page serves are fetched by the stack as text needs them.
+                 let language = taken.borrow().as_ref().map_or_else(i18n::system_lang, VectorcraftApp::ui_language);
+                 let fonts = vectorcraft_ui_egui::configure_ui_fonts(ctx, language, Some(Arc::new(crate::fonts::BrowserFetcher)));
+@@ -494,6 +506,12 @@ impl eframe::App for WebShell {
+                 }
+             }
+             app.ui(ui);
++            if vectorcraft_ui_egui::moss_quiet::hosted() {
++                moss_quiet_web::tell(&vectorcraft_ui_egui::moss_quiet::told());
++                for what in vectorcraft_ui_egui::moss_quiet::wanted() {
++                    moss_quiet_web::want(what);
++                }
++            }
+         }
+     }
+ }
+diff --git a/crates/ui-egui/src/app.rs b/crates/ui-egui/src/app.rs
+index 9e691cc..305ae90 100644
+--- a/crates/ui-egui/src/app.rs
++++ b/crates/ui-egui/src/app.rs
+@@ -742,44 +742,46 @@ impl VectorcraftApp {
+         // The tab strip and the document are two closures of one panel: they take the app in
+         // turn, and a borrow that fails (a closure re-entered) skips its part.
+         let app = std::cell::RefCell::new(self);
+-        CanvasPanel::new()
+-            .opening(opening)
+-            .large_tabs(large_tabs)
+-            .tabs(|ui, _cx| {
+-                if !presenting && !crate::moss::embedded() && let Ok(mut app) = app.try_borrow_mut() {
++        let mut panel = CanvasPanel::new().opening(opening).large_tabs(large_tabs);
++        // MOSS: without tabs there is no strip either; an empty one kept its height, and its edge took the presses
++        // meant for what lies over it.
++        if !crate::moss::embedded() {
++            panel = panel.tabs(|ui, _cx| {
++                if !presenting && let Ok(mut app) = app.try_borrow_mut() {
+                     chrome::doc_tabs(&mut app, ui);
+                 }
+-            })
+-            .show(ui, |ui, _cx| {
+-                let Ok(mut app) = app.try_borrow_mut() else { return };
+-                let app: &mut VectorcraftApp = &mut app;
+-                app.canvas.windows.area = Some(ui.available_rect_before_wrap());
+-                let floats = crate::doc_windows::current_floats(app);
+-                // The current window's body is in its floating window, drawn after this pane: the pane's drop catcher
+-                // waits for it ([`crate::doc_windows::show`]).
+-                app.canvas.panes.drops = floats.then(Vec::new);
+-                if !canvas::tiled_area(app, ui) {
+-                    if floats {
+-                        let rect = ui.available_rect_before_wrap();
+-                        if let Some(w) = crate::doc_windows::tab_window(app)
+-                            && canvas::pane(app, ui, w, rect)
+-                        {
+-                            crate::doc_windows::show_window(app, w);
+-                        }
+-                    } else {
+-                        canvas::show(app, ui);
++            });
++        }
++        panel.show(ui, |ui, _cx| {
++            let Ok(mut app) = app.try_borrow_mut() else { return };
++            let app: &mut VectorcraftApp = &mut app;
++            app.canvas.windows.area = Some(ui.available_rect_before_wrap());
++            let floats = crate::doc_windows::current_floats(app);
++            // The current window's body is in its floating window, drawn after this pane: the pane's drop catcher
++            // waits for it ([`crate::doc_windows::show`]).
++            app.canvas.panes.drops = floats.then(Vec::new);
++            if !canvas::tiled_area(app, ui) {
++                if floats {
++                    let rect = ui.available_rect_before_wrap();
++                    if let Some(w) = crate::doc_windows::tab_window(app)
++                        && canvas::pane(app, ui, w, rect)
++                    {
++                        crate::doc_windows::show_window(app, w);
+                     }
++                } else {
++                    canvas::show(app, ui);
+                 }
+-                // Over the canvas inside the rulers, so the rulers and scroll bars stay uncovered.
+-                if !presenting
+-                    && !floats
+-                    && !menus::home_showing(app)
+-                    && let Some(view) = app.canvas_view()
+-                {
+-                    chrome::isolation_bar(app, ui, view.rect);
+-                    crate::language_packs::bar(app, ui, view.rect);
+-                }
+-            });
++            }
++            // Over the canvas inside the rulers, so the rulers and scroll bars stay uncovered.
++            if !presenting
++                && !floats
++                && !menus::home_showing(app)
++                && let Some(view) = app.canvas_view()
++            {
++                chrome::isolation_bar(app, ui, view.rect);
++                crate::language_packs::bar(app, ui, view.rect);
++            }
++        });
+     }
+ 
+     /// Lay out the whole window, once per pass. The guard confines a pass that carries injected
+@@ -838,10 +840,12 @@ impl VectorcraftApp {
+         let mut control_bar_place = chrome::control_bar_place(&self.ui);
+         // PLAN: assumed `chrome::window_title(&VectorcraftApp) -> String` (shell-01 A1 names the call, no row gives its signature; shell-w9).
+         let window_title = chrome::window_title(self);
++        // MOSS's panel shows the drawing alone: the bars and the docks around it are cards of crate::quiet.
++        let quiet = crate::moss_quiet::hosted();
+         let shell = AppShell::new(WindowKey::main())
+             .title_bar_if(!crate::moss::embedded(), |_| None, chrome::app_bar)
+             .options_bar(
+-                self.ui.control_bar,
++                self.ui.control_bar && !quiet,
+                 |_| None,
+                 |ui, _cx, app: &mut VectorcraftApp| {
+                     chrome::control_bar(app, ui);
+@@ -849,14 +853,14 @@ impl VectorcraftApp {
+             )
+             .options_place(Bind::bound(&mut control_bar_place))
+             .status(
+-                self.ui.status_bar,
++                self.ui.status_bar && !quiet,
+                 |_| None,
+                 |ui, _cx, app: &mut VectorcraftApp| {
+                     chrome::status_bar(app, ui);
+                 },
+             )
+             .bottom(
+-                Slot::new(chrome::HINT_SLOT).visible(self.ui.help_bar),
++                Slot::new(chrome::HINT_SLOT).visible(self.ui.help_bar && !quiet),
+                 |_| None,
+                 |ui, _cx, app: &mut VectorcraftApp| {
+                     chrome::hint_bar(app, ui);
+@@ -866,7 +870,11 @@ impl VectorcraftApp {
+             .screen_mode(Bind::given(given))
+             .allow_reveal(!self.ui.presenting())
+             .body(|ui, cx, app: &mut VectorcraftApp| {
+-                panel_docking::show(app, ui, cx.shell().is_some_and(|shell| shell.panels_hidden()));
++                if quiet {
++                    crate::quiet::body(app, ui);
++                } else {
++                    panel_docking::show(app, ui, cx.shell().is_some_and(|shell| shell.panels_hidden()));
++                }
+                 crate::place::window_files(app, ui);
+             });
+         // The shell shows the window's dialogs under these words. Temporary: removed once the craft-libs pin includes
+diff --git a/crates/ui-egui/src/canvas.rs b/crates/ui-egui/src/canvas.rs
+index 20a122b..c9ee827 100644
+--- a/crates/ui-egui/src/canvas.rs
++++ b/crates/ui-egui/src/canvas.rs
+@@ -191,6 +191,7 @@ pub(crate) fn show_document(app: &mut VectorcraftApp, ui: &mut Ui, win: Win, kin
+     // A view the app asks for this pass (a fit, a zoom command) keeps its exact center.
+     let requested = !queued.is_empty();
+     let mut cv = view.canvas(scaling, area);
++    let artboard = view.artboard;
+     let given = cv;
+     // A zoom percentage (Actual Size) counts from the density of the display that shows this
+     // window: it runs here with that display's zoom stops, which the canvas's own may not be.
+@@ -202,6 +203,21 @@ pub(crate) fn show_document(app: &mut VectorcraftApp, ui: &mut Ui, win: Win, kin
+         }
+         queued.clear();
+     }
++    // MOSS: a fitted artboard keeps clear of the bar over the drawing.
++    if crate::moss_quiet::hosted()
++        && !presenting
++        && let Some(request) = queued.first().copied().filter(|r| matches!(r.command(), ViewCommands::FitArtboard))
++    {
++        let layers = move || bounds;
++        if request.command().apply(&mut cv, &target, Some(&layers), ppp, &scheme) {
++            let board = app.session.documents().get(win.0).and_then(|st| st.doc.artboards.get(artboard).or(st.doc.artboards.first())).map(|a| a.rect);
++            cv = crate::quiet::fitted(cv, board);
++            if matches!(request, ViewRequest::Command(_)) {
++                moved = Some(ViewMove::Ease(given));
++            }
++        }
++        queued.clear();
++    }
+     let (x, y, zero) = rulers::texts(app, win);
+     let strips = if app.ui.view.rulers && !presenting {
+         Some(rulers::strips(zero, kind))
+@@ -478,7 +494,9 @@ fn show_body(
+             let strip = crate::dialogs::simplify_slider::showing(app) || crate::dialogs::smooth_slider::showing(app);
+             // The bars give way to a drag, not to a click.
+             let dragging = in_gesture(app, ui.ctx()) && ui.input(|i| i.pointer.is_decidedly_dragging());
+-            let task_bar = (app.ui.task_bar && !revolve_editing(app) && !strip && !dragging).then(|| task_bar::task_bar(app, ui, space)).flatten();
++            let task_bar = (app.ui.task_bar && !crate::moss_quiet::hosted() && !revolve_editing(app) && !strip && !dragging)
++                .then(|| task_bar::task_bar(app, ui, space))
++                .flatten();
+             PaintSlot::reserve(ui.painter()).extend(ui.ctx(), bar_shapes);
+             contour_bar::contour_bar(app, ui, space);
+             // After the task bar, which the row of character alternates keeps clear of.
+@@ -575,7 +593,7 @@ fn compass(app: &VectorcraftApp, ui: &mut Ui, space: &CanvasSpace) -> Option<Can
+ 
+ /// `rect` without the strips the scroll bars take, in the screen modes that show them ([`scroll_bars`]).
+ fn clear_of_scroll_bars(app: &VectorcraftApp, ui: &Ui, rect: egui::Rect) -> egui::Rect {
+-    if app.ui.screen_mode >= 2 {
++    if app.ui.screen_mode >= 2 || crate::moss_quiet::hosted() {
+         return rect;
+     }
+     CanvasScrollbars::clear_of(ui, rect, false, ShownBars::Both)
+@@ -584,7 +602,8 @@ fn clear_of_scroll_bars(app: &VectorcraftApp, ui: &Ui, rect: egui::Rect) -> egui
+ /// The scroll bars along the right and bottom edges (Normal and Full Screen with Menu Bar): the view
+ /// a thumb drag or page press moved.
+ fn scroll_bars(app: &mut VectorcraftApp, ui: &mut Ui, space: &CanvasSpace) -> Option<CanvasView> {
+-    if app.ui.screen_mode >= 2 {
++    // MOSS: the drawing fills the panel; scrolling, the hand and the space bar move it.
++    if app.ui.screen_mode >= 2 || crate::moss_quiet::hosted() {
+         return None;
+     }
+     let visible = space.view.visible();
+diff --git a/crates/ui-egui/src/canvas/artboards.rs b/crates/ui-egui/src/canvas/artboards.rs
+index a6181ea..dadb6da 100644
+--- a/crates/ui-egui/src/canvas/artboards.rs
++++ b/crates/ui-egui/src/canvas/artboards.rs
+@@ -46,7 +46,10 @@ pub(super) fn frames(app: &VectorcraftApp, st: &vectorcraft_engine::DocState, vi
+         .iter()
+         .enumerate()
+         .map(|(i, ab)| {
+-            let mut frame = PageFrame::new(ab.rect).active(i == view.artboard).renames(!ab.locked);
++            // MOSS: a drawing with one artboard is a page with a fine edge; which of several is the active one shows.
++            let frame = PageFrame::new(ab.rect).renames(!ab.locked);
++            let alone = crate::moss_quiet::hosted() && st.doc.artboards.len() == 1;
++            let mut frame = if alone { frame } else { frame.active(i == view.artboard) };
+             if named {
+                 frame = frame.name(format!("{:02} - {}", i + 1, ab.name));
+             }
+@@ -107,9 +110,9 @@ pub(super) fn show(app: &mut VectorcraftApp, ui: &mut egui::Ui, space: &CanvasSp
+     let (Some(st), Some(view)) = (app.session.documents().get(win.0), crate::doc_windows::view(app, win)) else { return None };
+     let outline = view.outline;
+     let list = frames(app, st, view, outline);
++    let edge = if crate::moss_quiet::hosted() { ArtboardEdge::Accent } else { ArtboardEdge::Plain };
+     // The pasteboard's colour is the canvas's (`Canvas::pasteboard`).
+-    let out =
+-        Pasteboard::new("Artboards", &list).border(border(outline)).artboard_edge(ArtboardEdge::Plain).shows_outside().show_at(ui, space.view.rect);
++    let out = Pasteboard::new("Artboards", &list).border(border(outline)).artboard_edge(edge).shows_outside().show_at(ui, space.view.rect);
+     match kind {
+         BodyKind::Live => apply(app, &out),
+         BodyKind::Pane => None,
+diff --git a/crates/ui-egui/src/canvas/marks.rs b/crates/ui-egui/src/canvas/marks.rs
+index 7784554..14e9727 100644
+--- a/crates/ui-egui/src/canvas/marks.rs
++++ b/crates/ui-egui/src/canvas/marks.rs
+@@ -227,7 +227,7 @@ pub(crate) fn marks_of(app: &mut VectorcraftApp, view: &CanvasView) -> Marks {
+         && let Some(bounds) = st.doc.node(id).and_then(|n| n.visual_bounds())
+     {
+         m.arms = inside_arms(view, bounds);
+-        m.arm_color = st.doc.layer_color(id);
++        m.arm_color = crate::quiet::layer_ink(&st.doc, id);
+     }
+     if tiling_gate {
+         // Settings that can't print have no pages to show.
+@@ -420,7 +420,7 @@ fn original_band(app: &VectorcraftApp) -> Vec<(BezPath, [u8; 3])> {
+     let Some(st) = app.session.active().filter(|_| paths.iter().map(|(_, path)| path.anchor_count()).sum::<usize>() <= OVERLAY_MAX_ANCHORS) else {
+         return vec![];
+     };
+-    paths.into_iter().map(|(id, path)| (path.to_bezpath(), st.doc.layer_color(id))).collect()
++    paths.into_iter().map(|(id, path)| (path.to_bezpath(), crate::quiet::layer_ink(&st.doc, id))).collect()
+ }
+ 
+ /// The rectangle `[x0, y0, x1, y1]` as a closed path.
+@@ -842,15 +842,15 @@ pub(in crate::canvas) fn thread_overlays(app: &VectorcraftApp, zoom: f64) -> Vec
+         if !thread.iter().any(&mut is_selected) {
+             continue;
+         }
+-        let color = st.doc.layer_color(thread[0]);
++        let color = crate::quiet::layer_ink(&st.doc, thread[0]);
+         for w in thread.windows(2) {
+             let [a, b] = [w[0], w[1]];
+             let (Some(from), Some(to)) = (ported(&st.doc, a), ported(&st.doc, b)) else { continue };
+             let (Some(out), Some(input)) = (port_centre(from, Port::Out, px), port_centre(to, Port::In, px)) else { continue };
+             o.push(Overlay::Line { a: out, b: input, color, dashed: false });
+             if boxes {
+-                push_port(&mut o, out, PortState::Threaded, st.doc.layer_color(a), px);
+-                push_port(&mut o, input, PortState::Threaded, st.doc.layer_color(b), px);
++                push_port(&mut o, out, PortState::Threaded, crate::quiet::layer_ink(&st.doc, a), px);
++                push_port(&mut o, input, PortState::Threaded, crate::quiet::layer_ink(&st.doc, b), px);
+             }
+         }
+     }
+@@ -894,7 +894,7 @@ pub(in crate::canvas) fn curvature_comb_overlays(app: &VectorcraftApp, zoom: f64
+     let mut paths = vec![];
+     for &id in &st.selection.objects {
+         let Some(n) = st.doc.node(id).filter(|n| !n.is_guide()) else { continue };
+-        let color = st.doc.layer_color(id);
++        let color = crate::quiet::layer_ink(&st.doc, id);
+         match &n.kind {
+             NodeKind::Compound { children, .. } => paths.extend(children.iter().filter_map(|c| c.path_data()).map(|pd| (pd, color))),
+             _ => paths.extend(n.path_data().map(|pd| (pd, color))),
+diff --git a/crates/ui-egui/src/canvas/selection.rs b/crates/ui-egui/src/canvas/selection.rs
+index 42a0699..5420b55 100644
+--- a/crates/ui-egui/src/canvas/selection.rs
++++ b/crates/ui-egui/src/canvas/selection.rs
+@@ -194,7 +194,7 @@ pub(super) fn outlines(app: &VectorcraftApp, st: &DocState) -> Vec<Outlined> {
+         return out;
+     }
+     let (sel, symbols, hides) = (&st.selection, st.doc.symbol_boxes(), ViewHides::of(app));
+-    let color_of = |id: NodeId| c32(st.doc.layer_color(id));
++    let color_of = |id: NodeId| c32(crate::quiet::layer_ink(&st.doc, id));
+     if too_big(app, st) {
+         // The cache is warmed by `show`; a test or a miss measures again.
+         let bounds = match app.canvas.selection_bounds {
+@@ -308,7 +308,7 @@ pub(super) fn anchors(app: &VectorcraftApp, st: &DocState, tool: &str, tool_poin
+     for id in &sel.objects {
+         let Some(node) = st.doc.node(*id) else { continue };
+         let partial = sel.partial(*id);
+-        let color = c32(st.doc.layer_color(*id));
++        let color = c32(crate::quiet::layer_ink(&st.doc, *id));
+         walk_drawn(node, hides, &mut |c| {
+             let envelope = vectorcraft_doc::live::envelope_overlay(c).and_then(|(_, grid)| grid);
+             let grid = match &c.kind {
+@@ -347,7 +347,7 @@ pub(super) fn anchors(app: &VectorcraftApp, st: &DocState, tool: &str, tool_poin
+         });
+     }
+     for (key, spine) in blend_spines(st) {
+-        out.paths.push(edit_path(key.0, &spine, c32(st.doc.layer_color(key))));
++        out.paths.push(edit_path(key.0, &spine, c32(crate::quiet::layer_ink(&st.doc, key))));
+     }
+     // The path the overlay edits is the segment's, else the first with selected anchors; the rest draw selected.
+     let primary = segment.map(|(key, _)| key).or_else(|| chosen.first().map(|(key, _)| *key));
+@@ -423,7 +423,7 @@ pub(super) fn hover(app: &VectorcraftApp, st: &DocState, tool: &str, at: Point,
+ /// points.
+ fn outline_of(st: &DocState, id: NodeId, hides: ViewHides) -> Option<Hovered> {
+     let node = st.doc.node(id).filter(|n| !too_many_anchors([*n], hides))?;
+-    Some(Hovered { path: node_outline(node, &st.doc.symbol_boxes(), hides), color: c32(st.doc.layer_color(id)) })
++    Some(Hovered { path: node_outline(node, &st.doc.symbol_boxes(), hides), color: c32(crate::quiet::layer_ink(&st.doc, id)) })
+ }
+ 
+ /// The hover outline the canvas shows at document point `at` with the keys `held`: none while Space lends the view
+@@ -549,7 +549,7 @@ pub(super) fn dots(app: &VectorcraftApp, st: &DocState) -> Dots {
+     let symbols = st.doc.symbol_boxes();
+     for id in &st.selection.objects {
+         let Some(node) = st.doc.node(*id) else { continue };
+-        let color = c32(st.doc.layer_color(*id));
++        let color = c32(crate::quiet::layer_ink(&st.doc, *id));
+         if node.shows_center()
+             && let Some(b) = node.geometric_bounds_with(&symbols)
+         {
+@@ -562,7 +562,7 @@ pub(super) fn dots(app: &VectorcraftApp, st: &DocState) -> Dots {
+         }
+     }
+     if let Some(((id, _), at)) = st.selection.key_anchor.zip(st.selection.key_anchor_point(&st.doc)) {
+-        out.key_anchor = Some((at, c32(st.doc.layer_color(id))));
++        out.key_anchor = Some((at, c32(crate::quiet::layer_ink(&st.doc, id))));
+     }
+     out
+ }
+diff --git a/crates/ui-egui/src/canvas/selection_widgets.rs b/crates/ui-egui/src/canvas/selection_widgets.rs
+index 921a9e7..1943693 100644
+--- a/crates/ui-egui/src/canvas/selection_widgets.rs
++++ b/crates/ui-egui/src/canvas/selection_widgets.rs
+@@ -157,7 +157,7 @@ impl Layout {
+             && at(w.at).is_finite()
+         {
+             let c = at(w.at);
+-            l.shaper = Some(ShaperMark { at: c, construction: w.construction, color: doc_rgb(cx.doc.layer_color(w.group)) });
++            l.shaper = Some(ShaperMark { at: c, construction: w.construction, color: doc_rgb(crate::quiet::layer_ink(&cx.doc, w.group)) });
+             let arrow = tool_cursor(vectorcraft_tools::Cursor::Arrow);
+             l.item(Widget::Shaper, HitShape::circle(c, shaperwidget::RADIUS_PX + 1.0), arrow, 0);
+         }
+diff --git a/crates/ui-egui/src/canvas/task_bar.rs b/crates/ui-egui/src/canvas/task_bar.rs
+index c6fd5bd..19864b2 100644
+--- a/crates/ui-egui/src/canvas/task_bar.rs
++++ b/crates/ui-egui/src/canvas/task_bar.rs
+@@ -589,22 +589,28 @@ fn shown_task_bar(app: &mut VectorcraftApp, ui: &mut Ui, space: &CanvasSpace) ->
+     {
+         app.ui.status = e;
+     }
+-    match run {
++    if let Some((id, params)) = run {
++        act(app, id, params);
++    }
++    Some(rect)
++}
++
++/// Runs one of the bar's actions.
++pub(crate) fn act(app: &mut VectorcraftApp, id: &str, params: serde_json::Value) {
++    match id {
+         // Image Trace traces the image at once with the Default preset. As a quick trace from
+         // Properties or the Control bar, it leaves the Image Trace panel as it was.
+-        Some((TASK_BAR_IMAGE_TRACE, _)) => crate::menus::invoke(app, "imageTrace.make", json!({"preset": "Default"})),
++        TASK_BAR_IMAGE_TRACE => crate::menus::invoke(app, "imageTrace.make", json!({"preset": "Default"})),
+         // The Artboard tool's buttons: Artboard Options for the active artboard, as Properties'
+         // icon opens it; Duplicate and Rearrange for every selected artboard.
+-        Some((TASK_BAR_ARTBOARD_OPTIONS, _)) => crate::menus::invoke(app, "tool.options", json!({"tool": "artboard"})),
+-        Some((TASK_BAR_DUPLICATE_ARTBOARDS, _)) => crate::panels::artboards::duplicate_picked(app),
+-        Some((TASK_BAR_REARRANGE_ARTBOARDS, _)) => crate::panels::artboards::open_rearrange_selected(app),
++        TASK_BAR_ARTBOARD_OPTIONS => crate::menus::invoke(app, "tool.options", json!({"tool": "artboard"})),
++        TASK_BAR_DUPLICATE_ARTBOARDS => crate::panels::artboards::duplicate_picked(app),
++        TASK_BAR_REARRANGE_ARTBOARDS => crate::panels::artboards::open_rearrange_selected(app),
+         // The convert buttons convert the direct-selected anchors, as the Control bar's buttons do.
+-        Some((TASK_BAR_TO_CORNER, _)) => crate::menus::invoke(app, "path.convertAnchors", json!({"to": "corner"})),
+-        Some((TASK_BAR_TO_SMOOTH, _)) => crate::menus::invoke(app, "path.convertAnchors", json!({"to": "smooth"})),
+-        Some((c, p)) => crate::menus::invoke(app, c, p),
+-        None => {}
++        TASK_BAR_TO_CORNER => crate::menus::invoke(app, "path.convertAnchors", json!({"to": "corner"})),
++        TASK_BAR_TO_SMOOTH => crate::menus::invoke(app, "path.convertAnchors", json!({"to": "smooth"})),
++        _ => crate::menus::invoke(app, id, params),
+     }
+-    Some(rect)
+ }
+ 
+ /// Outlines the Contextual Task Bar at `rect` on its `layer` in the accent border color, on the corners of the floating
+diff --git a/crates/ui-egui/src/canvas/widgets.rs b/crates/ui-egui/src/canvas/widgets.rs
+index f3f4c66..de9b08b 100644
+--- a/crates/ui-egui/src/canvas/widgets.rs
++++ b/crates/ui-egui/src/canvas/widgets.rs
+@@ -83,7 +83,7 @@ pub(super) fn bounding_box(app: &mut VectorcraftApp, tool: &str) -> Option<Shown
+     let deferred = if resizing || drawing_boxed { app.session.deferred_transform_box() } else { None };
+     let st = app.session.active()?;
+     let selected_whole = !st.selection.is_empty() && st.selection.anchors.is_empty();
+-    let first = st.selection.objects.first().map(|id| st.doc.layer_color(*id));
++    let first = st.selection.objects.first().map(|id| crate::quiet::layer_ink(&st.doc, *id));
+     let (obox, color) = if let Some((b, color)) = deferred {
+         (b, Some(color))
+     } else if !selected_whole || (drawing_boxed && app.session.interaction_unapplied()) {
+@@ -155,7 +155,7 @@ pub(super) fn corners(app: &VectorcraftApp, tool: &str, zoom: f64) -> Option<Vec
+     let mut groups: Vec<(DataColor, Vec<CornerTarget>)> = vec![];
+     for (id, indices) in per_path {
+         let Some(target) = corner_target(&st.doc, id, &indices) else { continue };
+-        let color = data_color(st.doc.layer_color(id));
++        let color = data_color(crate::quiet::layer_ink(&st.doc, id));
+         match groups.iter_mut().find(|(c, _)| *c == color) {
+             Some((_, targets)) => targets.push(target),
+             None => groups.push((color, vec![target])),
+@@ -181,7 +181,7 @@ pub(super) fn corner_hover(
+     let shown = shown_corners(app, tool, zoom)?;
+     let st = app.session.active()?;
+     let (id, cut) = shown.hovered_cut(&st.doc, at?, CORNER_HOVER_REACH / zoom.max(1e-9))?;
+-    Some((data_color(st.doc.layer_color(id)), cut))
++    Some((data_color(crate::quiet::layer_ink(&st.doc, id)), cut))
+ }
+ 
+ /// The Live Corners widgets of the corners on show that are not picked: with Direct Selection while some corners
+@@ -189,7 +189,11 @@ pub(super) fn corner_hover(
+ /// listed with its place and its object's layer color.
+ pub(super) fn hollow_corners(app: &VectorcraftApp, tool: &str, zoom: f64) -> Vec<(Point, DataColor)> {
+     let (Some(shown), Some(st)) = (shown_corners(app, tool, zoom), app.session.active()) else { return vec![] };
+-    shown.visible_on().filter(|&(_, _, picked)| !picked).map(|(id, at, _)| (doc_point(at), data_color(st.doc.layer_color(id)))).collect()
++    shown
++        .visible_on()
++        .filter(|&(_, _, picked)| !picked)
++        .map(|(id, at, _)| (doc_point(at), data_color(crate::quiet::layer_ink(&st.doc, id))))
++        .collect()
+ }
+ 
+ /// The widgets of [`hollow_corners`]: each a disc in the handle fill ringed in its layer color, the look of the
+@@ -336,7 +340,7 @@ impl ShapeWidgets {
+     fn of(app: &VectorcraftApp, tool: &str, edges: bool, shown: Option<&ShownBox>, zoom: f64, rotation: f64) -> Self {
+         let mut marks = vec![];
+         let Some(st) = app.session.active() else { return Self::new(marks) };
+-        let layer = |id| data_color(st.doc.layer_color(id));
++        let layer = |id| data_color(crate::quiet::layer_ink(&st.doc, id));
+         let shape_widgets = app.ui.view.shape_widgets;
+         if edges {
+             if let Some(b) = shown.filter(|_| !app.session.draws_new_shape_box()) {
+diff --git a/crates/ui-egui/src/icons.rs b/crates/ui-egui/src/icons.rs
+index cf899f9..fb846ae 100644
+--- a/crates/ui-egui/src/icons.rs
++++ b/crates/ui-egui/src/icons.rs
+@@ -4,6 +4,14 @@ use craft::ui::primitives::{AppIcons, icon_names};
+ 
+ use crate::icon_data::{DC_ARROW_FILL, ICONS, LUCIDE_ICONS};
+ 
++#[allow(dead_code)]
++mod moss_icons;
++
++/// MOSS: the drawing of `name`, painted where a part of the panel's own needs it ([`crate::quiet`]).
++pub(crate) fn mark(p: &egui::Painter, r: egui::Rect, name: &str, c: egui::Color32) {
++    moss_icons::paint(p, r, name, c, false);
++}
++
+ /// The fills of the Selection and Direct Selection arrows: black and white whatever the theme, as users
+ /// know them, under an outline in the theme's colour.
+ const FILLS: &[(&str, &[u8], [u8; 4])] = &[("dc-selection", DC_ARROW_FILL, [0, 0, 0, 255]), ("dc-direct", DC_ARROW_FILL, [255, 255, 255, 255])];
+diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
+index 7fbd67b..9b73444 100644
+--- a/crates/ui-egui/src/lib.rs
++++ b/crates/ui-egui/src/lib.rs
+@@ -64,6 +64,9 @@ mod original_editor;
+ pub mod os_window;
+ #[doc(hidden)]
+ pub use original_editor::Choice as OriginalEditorChoice;
++pub mod moss;
++#[allow(dead_code)]
++pub mod moss_quiet;
+ mod page_glyphs;
+ mod paint_preview;
+ pub mod palette;
+@@ -75,6 +78,7 @@ pub mod placing;
+ pub mod plugin_runs;
+ pub mod prefs_dialog;
+ pub mod print;
++pub mod quiet;
+ pub mod recovery;
+ pub mod render_worker;
+ pub mod retype_runs;
+@@ -89,7 +93,6 @@ pub mod shortcuts;
+ pub mod state;
+ pub mod stylus;
+ pub mod sysclip;
+-pub mod moss;
+ pub mod theme;
+ pub mod thumb_worker;
+ pub mod toolbar;
+@@ -108,11 +111,13 @@ use tests::{
+     svg as tests_svg, synthetic as tests_synthetic, sysclip as tests_sysclip,
+ };
+ #[cfg(test)]
++mod moss_toolbar_fit_tests;
++#[cfg(test)]
++mod quiet_tests;
++#[cfg(test)]
+ mod testing;
+ #[cfg(test)]
+ mod tests;
+-#[cfg(test)]
+-mod moss_toolbar_fit_tests;
+ 
+ use std::collections::HashMap;
+ use std::sync::mpsc::Receiver;
+diff --git a/crates/ui-egui/src/moss.rs b/crates/ui-egui/src/moss.rs
+index 5968291..d7ca2e9 100644
+--- a/crates/ui-egui/src/moss.rs
++++ b/crates/ui-egui/src/moss.rs
+@@ -36,7 +36,80 @@ pub fn dark() -> Option<bool> {
+ 
+ /// Keep the last complete theme until a new message has parsed successfully.
+ pub fn receive(json: &str, dark: bool) -> Option<()> {
+-    let definition = Arc::new(craft::theme::format::parse(json.as_bytes()).ok()?.theme);
++    let hosted = crate::moss_quiet::hosted();
++    let quiet = hosted.then(|| crate::quiet::theme(json, dark)).flatten();
++    let mut definition = craft::theme::format::parse(quiet.as_deref().unwrap_or(json).as_bytes()).ok()?.theme;
++    // MOSS: the accent family stays neutral. Tokens the theme file does not pin resolve from the
++    // accent seed, so selection, links and tool borders would take the seed's hue; pin them to
++    // the panel and text the host sent instead.
++    definition.seeds.accent = definition.seeds.neutral;
++    for pins in [&mut definition.pins.light, &mut definition.pins.dark] {
++        let solid = pins.get(craft::theme::ColorToken::StateSelected).or_else(|| pins.get(craft::theme::ColorToken::AccentSolid));
++        if let Some(solid) = solid {
++            pins.colors.insert(craft::theme::ColorToken::AccentSolid, solid);
++        }
++        let text = pins.get(craft::theme::ColorToken::TextNormal);
++        let panel = pins.get(craft::theme::ColorToken::SurfacePanel);
++        if let Some(solid) = solid {
++            for token in [
++                craft::theme::ColorToken::AccentHover,
++                craft::theme::ColorToken::AccentPressed,
++                craft::theme::ColorToken::AccentStrong,
++                craft::theme::ColorToken::AccentStrongHover,
++                craft::theme::ColorToken::AccentStrongPressed,
++                craft::theme::ColorToken::AccentBorder,
++            ] {
++                // In the Quiet style the main button's colours are the panel's own (`quiet::theme`).
++                let main = [
++                    craft::theme::ColorToken::AccentStrong,
++                    craft::theme::ColorToken::AccentStrongHover,
++                    craft::theme::ColorToken::AccentStrongPressed,
++                ];
++                if !(hosted && main.contains(&token)) {
++                    pins.colors.insert(token, solid);
++                }
++            }
++        }
++        if let Some(text) = text {
++            pins.colors.insert(craft::theme::ColorToken::AccentText, text);
++            pins.colors.insert(craft::theme::ColorToken::AccentBorder, text);
++            pins.colors.insert(craft::theme::ColorToken::AccentOnSoft, text);
++        }
++        if let Some(panel) = if hosted { solid } else { panel } {
++            pins.colors.insert(craft::theme::ColorToken::AccentSoft, panel);
++        }
++    }
++    let definition = Arc::new(definition);
+     HOST.with_borrow_mut(|slot| *slot = Some(HostTheme { definition, dark }));
+     Some(())
+ }
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    // A host theme as MOSS sends it on a system whose accent is blue (editorTheme pins and seeds).
++    const MOSS_THEME: &str = r##"{"schema": "craft-design-theme", "schema_version": 1, "id": "moss.host", "name": "MOSS", "version": 1, "variants": "both", "seeds": {"neutral": "#6B6B6B", "accent": "#1B63E0", "status": {"good": "#1E7F47", "warn": "#C27C00", "bad": "#C93C3C", "info": "#6B6B6B"}}, "shape": {"radius": {"control": 8, "surface": 8, "window": 12, "panel": 8, "button": 8}}, "light": {"surface.background": "#F5F5F5", "surface.panel": "#FFFFFF", "surface.raised": "#FFFFFF", "surface.chrome": "#F7F7F7", "surface.sunken": "#F5F5F5", "line.border": "#E8E8E8", "line.divider": "#E8E8E8", "line.control_edge": "#DCDCDC", "line.focus": "#7A7A7A", "text.normal": "#1F1F1F", "text.muted": "#6B6B6B", "text.disabled": "#6D6D6D", "text.on_accent": "#FFFFFF", "accent.solid": "#1B63E0", "accent.pressed": "#3A3A3A", "accent.soft": "#00000012", "accent.border": "#DCDCDC", "state.hover": "#EFEFEF", "state.pressed": "#DFDFDF", "state.selected": "#DFDFDF", "status.bad.fg": "#C93C3C", "status.warn.bg": "#F7F7F7", "status.warn.border": "#C27C00", "status.info.bg": "#F7F7F7", "status.info.border": "#DCDCDC"}, "dark": {}}"##;
++
++    #[test]
++    fn the_host_theme_is_received_and_its_accent_stays_neutral() {
++        assert!(receive(MOSS_THEME, false).is_some(), "the host theme parses");
++        let def = definition().expect("the theme is stored");
++        let solid = def.pins.light.get(craft::theme::ColorToken::AccentSolid).expect("accent.solid pinned");
++        let selected = def.pins.light.get(craft::theme::ColorToken::StateSelected).expect("state.selected pinned");
++        assert_eq!(solid, selected, "accent.solid takes the neutral selected fill");
++        assert_eq!(def.seeds.accent, def.seeds.neutral, "the accent seed is neutral");
++        let appearance = craft::theme::Appearance {
++            mode: craft::theme::Mode::Light,
++            contrast: craft::theme::Contrast::Standard,
++            size: craft::theme::Size::Comfortable,
++            text_size: craft::theme::TextSize::Small,
++            reduced_motion: false,
++        };
++        let sizes = craft::theme::AppSizes::default();
++        let ui = craft::ui::style::UiTokens::of_theme(&def, appearance, None, &sizes);
++        assert_eq!(ui.tokens().color.accent.solid, selected, "the resolved accent.solid is the neutral selected fill");
++        let text_pin = def.pins.light.get(craft::theme::ColorToken::TextNormal).expect("text.normal pinned");
++        assert_eq!(ui.tokens().color.accent.text, text_pin, "the resolved accent.text is the host text colour");
++    }
++}
+diff --git a/crates/ui-egui/src/panel_docking.rs b/crates/ui-egui/src/panel_docking.rs
+index 262b875..6990a5b 100644
+--- a/crates/ui-egui/src/panel_docking.rs
++++ b/crates/ui-egui/src/panel_docking.rs
+@@ -355,6 +355,9 @@ pub(crate) fn cascaded_float_origin(app: &VectorcraftApp, height: f32) -> Option
+ /// Is `panel` showing: in front of its group and not in a column collapsed to icons, or in the
+ /// open flyout of an iconic column? The Window menu checks these.
+ pub(crate) fn showing(ui: &UiState, panel: &str) -> bool {
++    if crate::moss_quiet::hosted() {
++        return crate::quiet::shows(panel);
++    }
+     let layout = layout_of(ui);
+     let id = panel.to_owned();
+     if layout.opens_in_flyout(&id) { ui.open_panel.as_deref() == Some(panel) } else { layout.panel_state(&id) == PanelState::Front }
+@@ -363,7 +366,7 @@ pub(crate) fn showing(ui: &UiState, panel: &str) -> bool {
+ /// Can `panel` be seen: [`showing`] while the panels show ([`panels_shown`])? The Window menu's
+ /// check marks follow this.
+ pub(crate) fn visible(app: &VectorcraftApp, panel: &str) -> bool {
+-    panels_shown(app) && showing(&app.ui, panel)
++    (crate::moss_quiet::hosted() || panels_shown(app)) && showing(&app.ui, panel)
+ }
+ 
+ /// Where a panel with no other destination goes: a panel of the first expanded dock column,
+@@ -380,6 +383,20 @@ fn first_dock_panel(layout: &Layout<String>, except: &str) -> Option<String> {
+ /// `window.panel.collapse`, `window.panel.cycleOptions`, `window.panels.peek` and
+ /// `window.collapseDock`, and the shared panel commands. Workspaces stay [`crate::workspaces`]'.
+ pub(crate) fn command(app: &mut VectorcraftApp, id: &str, params: &Value) -> Option<Result<Value, String>> {
++    // MOSS: a panel shows as a card, not in the dock (crate::quiet).
++    if crate::moss_quiet::hosted() && matches!(id, "window.panel.activate" | "window.panel.close") {
++        let raw = params.get("panel").and_then(Value::as_str).unwrap_or_default();
++        let panel = match panel_id(raw) {
++            Some(panel) => panel,
++            None => return Some(Err(format!("unknown panel `{raw}`"))),
++        };
++        if id == "window.panel.activate" {
++            return Some(reveal_panel(app, &panel));
++        }
++        crate::quiet::put_away(&panel);
++        // A library's panel and a plug-in's keep what they show while the layout holds them.
++        return Some(if layout_of(&app.ui).contains(&panel) { shared_command(app, id, params) } else { Ok(json!({ "panel": panel })) });
++    }
+     Some(match id {
+         "window.panel" => show_panel(app, params),
+         "window.collapseDock" => crate::menus::opt_bool(params, "collapsed").and_then(|c| collapse_dock(app, c)),
+@@ -471,6 +488,13 @@ fn place_panel(app: &mut VectorcraftApp, panel: &str) -> Result<Value, String> {
+     show_panels(app);
+     let id = panel.to_owned();
+     let layout = layout_of(&app.ui);
++    if crate::moss_quiet::hosted() {
++        let own = crate::panels::library_panel::parse(panel).is_some() || crate::panels::plugin_panel::parse(panel).is_some();
++        if own && !layout.contains(&id) {
++            shared_command(app, "window.panel.float", &json!({ "panel": panel }))?;
++        }
++        return Ok(crate::quiet::place(panel));
++    }
+     if layout.opens_in_flyout(&id) {
+         app.ui.open_panel = if was_visible { None } else { Some(id) };
+         return Ok(json!({"open": app.ui.open_panel}));
+diff --git a/crates/ui-egui/src/panels/layers/model.rs b/crates/ui-egui/src/panels/layers/model.rs
+index ecd2d7a..8049294 100644
+--- a/crates/ui-egui/src/panels/layers/model.rs
++++ b/crates/ui-egui/src/panels/layers/model.rs
+@@ -357,7 +357,7 @@ impl LayerRows {
+ 
+     /// The colour of the layer holding `id`.
+     pub(super) fn color(&self, id: NodeId) -> DataColor {
+-        let [r, g, b] = self.doc.layer_color(id);
++        let [r, g, b] = crate::quiet::layer_mark(&self.doc, id);
+         DataColor::new(Color32::from_rgb(r, g, b))
+     }
+ 
+diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
+new file mode 100644
+index 0000000..f63803a
+--- /dev/null
++++ b/crates/ui-egui/src/quiet.rs
+@@ -0,0 +1,718 @@
++//! MOSS: Vector in the Quiet style (vendor/craft/README.md). The drawing fills the panel; one bar of tools, a bubble at
++//! what is selected, and the layers, the properties and every other panel as a card that shows when asked for. Only in
++//! MOSS's panel ([`crate::moss_quiet::hosted`]).
++
++use std::cell::RefCell;
++
++use craft::keymap::CommandRef;
++use craft::menu::Node;
++use craft::ui::contract::{BodyCx, Props as _, Show as _, ShowContainer as _, Trigger};
++use craft::ui::display::Divider;
++use craft::ui::menu::{Menu, MenuItem, PanelRow};
++use egui::{Align2, Color32, FontId, Rect, Response, Sense, Stroke, Ui, pos2, vec2};
++use serde_json::{Value, json};
++use vectorcraft_color::Paint;
++use vectorcraft_tools::{TOOL_GROUPS, addons, tool_info};
++
++use crate::VectorcraftApp;
++use crate::moss_quiet::{self as parts, Look, Palette, Places, Side};
++
++/// What the parts remember from one frame to the next.
++#[derive(Default)]
++struct State {
++    started: bool,
++    /// The panel the options card shows.
++    right: String,
++    /// The tool each button of the bar takes up: the one used last of its kind.
++    last: std::collections::BTreeMap<&'static str, String>,
++    /// How many messages the editor has given, and until when the last one shows.
++    said: (u64, f64),
++}
++
++thread_local! {
++    static STATE: RefCell<State> = RefCell::new(State::default());
++    /// Where a frame put its buttons, for the tests.
++    #[cfg(test)]
++    pub(crate) static SEEN: RefCell<std::collections::BTreeMap<String, Rect>> = const { RefCell::new(std::collections::BTreeMap::new()) };
++    #[cfg(test)]
++    pub(crate) static CANVAS: std::cell::Cell<Option<Rect>> = const { std::cell::Cell::new(None) };
++}
++
++const PROPERTIES: &str = "properties";
++const LAYERS: &str = "layers";
++
++// ---- the panel's colours ----
++
++/// The theme the panel sent (`vendor/craft/host-theme.ts`) with the ground the artboards lie on.
++pub(crate) fn theme(json: &str, dark: bool) -> Option<String> {
++    let mut v: Value = serde_json::from_str(json).ok()?;
++    let pins = v.get_mut(if dark { "dark" } else { "light" })?.as_object_mut()?;
++    let hex = |name: &str| {
++        let n = u32::from_str_radix(pins.get(name)?.as_str()?.strip_prefix('#').filter(|h| h.len() == 6)?, 16).ok()?;
++        let [_, r, g, b] = n.to_be_bytes();
++        Some(Color32::from_rgb(r, g, b))
++    };
++    let p = Palette::of(dark, hex);
++    let written = |c: Color32| format!("#{:02X}{:02X}{:02X}", c.r(), c.g(), c.b());
++    let ground = written(p.ground);
++    // Every panel is in a card here, and has the card's colour.
++    pins.insert("surface.panel".into(), written(p.card).into());
++    // A main button is the panel's: near black, near white in the dark, with what is written on it.
++    for name in ["accent.strong", "accent.strong_hover", "accent.strong_pressed"] {
++        pins.insert(name.into(), written(p.strong).into());
++    }
++    pins.insert("text.on_strong".into(), written(p.on_strong).into());
++    // What can't be pressed reads on a card and on the main button alike.
++    pins.insert("text.disabled".into(), written(Color32::from_gray(if dark { 0x5E } else { 0xAB })).into());
++    for name in ["surface.canvas", "surface.canvas_pattern"] {
++        pins.insert(name.into(), ground.clone().into());
++    }
++    parts::set_palette(p);
++    serde_json::to_string(&v).ok()
++}
++
++/// The colour of what is selected on the drawing: a layer's own, but MOSS's ink for the first of the preset colours (a
++/// blue), which every drawing with one layer has. The file keeps what it has.
++pub(crate) fn layer_ink(doc: &vectorcraft_doc::Document, id: vectorcraft_doc::NodeId) -> [u8; 3] {
++    named_or(doc.layer_color(id), Color32::from_gray(0x1F))
++}
++
++/// The same colour as a mark in the layers, where it lies on the card.
++pub(crate) fn layer_mark(doc: &vectorcraft_doc::Document, id: vectorcraft_doc::NodeId) -> [u8; 3] {
++    named_or(doc.layer_color(id), parts::palette().muted)
++}
++
++fn named_or(colour: [u8; 3], ink: Color32) -> [u8; 3] {
++    let first = vectorcraft_doc::LAYER_COLORS.first().map(|(_, rgb)| *rgb);
++    if parts::hosted() && Some(colour) == first { [ink.r(), ink.g(), ink.b()] } else { colour }
++}
++
++// ---- which card shows which panel ----
++
++/// A command shows a panel: the layers are the card at the left, every other panel takes the options' card. A panel that
++/// shows already is put away, as the Window menu does with a panel that floats.
++pub(crate) fn place(panel: &str) -> Value {
++    if panel == LAYERS {
++        parts::set_left(!parts::open().left);
++    } else if panel != crate::toolbar::TOOLS {
++        let shown = shows(panel);
++        STATE.with_borrow_mut(|s| s.right = panel.to_owned());
++        parts::set_right(!shown);
++    }
++    json!({ "open": panel })
++}
++
++/// Shows a panel a command wants to work in, and leaves it be when it shows.
++pub(crate) fn reveal(panel: &str) -> Value {
++    if shows(panel) { json!({ "open": panel }) } else { place(panel) }
++}
++
++/// A command puts a panel away.
++pub(crate) fn put_away(panel: &str) {
++    if shows(panel) {
++        if panel == LAYERS { parts::set_left(false) } else { parts::set_right(false) }
++    }
++}
++
++pub(crate) fn shows(panel: &str) -> bool {
++    let open = parts::open();
++    if panel == LAYERS { open.left } else { open.right && right() == panel }
++}
++
++fn right() -> String {
++    STATE.with_borrow(|s| if s.right.is_empty() { PROPERTIES.to_owned() } else { s.right.clone() })
++}
++
++// ---- the panel ----
++
++fn begin(app: &mut VectorcraftApp, ctx: &egui::Context) {
++    parts::on_paper();
++    #[cfg(test)]
++    SEEN.with_borrow_mut(std::collections::BTreeMap::clear);
++    if !STATE.with_borrow_mut(|s| std::mem::replace(&mut s.started, true)) {
++        app.ui.view.rulers = false;
++        // A drawn shape brings its bubble; its options stay away until asked for. The option itself still works.
++        app.session.prefs.show_on_shape_creation = false;
++    }
++    let redo = crate::menus::enabled(app, "edit.redo");
++    if !app.ui.presenting() && parts::tell(parts::palette().ground, redo, "") {
++        ctx.request_repaint();
++    }
++    for what in parts::asked() {
++        match what.as_str() {
++            "left" => parts::set_left(!parts::open().left),
++            "right" => {
++                // The button is for the options: another panel that shows there gives way to them.
++                let other = parts::open().right && right() != PROPERTIES;
++                STATE.with_borrow_mut(|s| s.right = PROPERTIES.to_owned());
++                parts::set_right(other || !parts::open().right);
++            }
++            _ => {
++                if let Some(id) = parts::asked_for(&what, "run") {
++                    crate::menus::invoke(app, id, json!({}));
++                }
++            }
++        }
++        ctx.request_repaint();
++    }
++}
++
++/// The window without the editor's own frame around it.
++pub(crate) fn body(app: &mut VectorcraftApp, ui: &mut Ui) {
++    begin(app, ui.ctx());
++    parts::ink_caret(ui);
++    let p = parts::palette();
++    let full = ui.available_rect_before_wrap();
++    if app.ui.presenting() {
++        app.canvas_area(ui);
++        return;
++    }
++    let places = Places::new(full);
++    ui.painter().rect_filled(full, 0.0, p.ground);
++    // Short messages show above the bar, not over it.
++    let clear = Rect::from_min_max(full.min, pos2(full.max.x, places.bar(parts::BAR).min.y));
++    ui.ctx().data_mut(|data| data.insert_temp(egui::Id::unique("moss_toast_room"), clear));
++    let area = Rect::from_min_max(
++        pos2(full.min.x, full.min.y + parts::TOP),
++        pos2(full.max.x, (full.max.y - parts::FOOT).max(full.min.y + parts::TOP + 40.0)),
++    );
++    #[cfg(test)]
++    CANVAS.set(Some(area));
++    let mut canvas = ui.new_child(egui::UiBuilder::new().id_salt("quiet_canvas").max_rect(area));
++    canvas.set_clip_rect(area.intersect(ui.clip_rect()));
++    app.canvas_area(&mut canvas);
++    if app.session.active().is_none() {
++        return;
++    }
++    let open = parts::settle(places.narrow());
++    let look = p.look();
++    foot(app, ui, &places, &p, &look);
++    bar(app, ui, &places, &p, &look);
++    bubble(app, ui, &places, &p, &look);
++    if open.left {
++        parts::card(ui, &places, Side::Left, 250.0, LAYERS, &look, |ui| panel_card(app, ui, &places, LAYERS, &p));
++    }
++    if open.right {
++        let panel = right();
++        parts::card(ui, &places, Side::Right, 284.0, "options", &look, |ui| panel_card(app, ui, &places, &panel, &p));
++    }
++}
++
++/// Room for the bar under a fitted artboard, and a little at the other sides.
++pub(crate) fn fitted(view: craft::behavior::CanvasView, board: Option<vectorcraft_geom::Rect>) -> craft::behavior::CanvasView {
++    let Some(board) = board.filter(|_| parts::hosted()) else { return view };
++    let area = view.rect;
++    let room = Rect::from_min_max(pos2(area.min.x + 18.0, area.min.y + 12.0), pos2(area.max.x - 18.0, area.max.y - parts::BAR - 3.0 * parts::GAP));
++    if room.width() < 60.0 || room.height() < 60.0 {
++        return view;
++    }
++    let shown = Rect::from_points(&view.quad(board));
++    if !(shown.width() > 0.0 && shown.height() > 0.0) {
++        return view;
++    }
++    let mut out = view;
++    out.zoom *= f64::from((room.width() / shown.width()).min(room.height() / shown.height()));
++    out.center = board.center();
++    out.center = board.center() + out.unmap_vec(area.center() - room.center());
++    out
++}
++
++fn font() -> FontId {
++    FontId::proportional(13.0)
++}
++
++fn semibold(size: f32) -> FontId {
++    FontId::new(size, egui::FontFamily::Name(craft::ui::fonts::SEMIBOLD.into()))
++}
++
++#[cfg(test)]
++fn seen(id: &str, r: Rect) {
++    SEEN.with_borrow_mut(|s| s.insert(id.to_string(), r));
++}
++
++#[cfg(not(test))]
++fn seen(_id: &str, _r: Rect) {}
++
++/// A button of the bar or the bubble with its mark; its name shows under the pointer.
++fn mark(ui: &Ui, r: Rect, id: &str, icon: &str, name: &str, on: bool, p: &Palette) -> Response {
++    let resp = parts::cell(ui, r, ui.scope_id().with(("quiet", id)), on, &p.look());
++    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
++    crate::icons::mark(ui.painter(), parts::mark_rect(r), icon, p.text);
++    seen(id, r);
++    resp.on_hover_text(name)
++}
++
++fn chevron(ui: &Ui, at: egui::Pos2, p: &Palette) {
++    crate::icons::mark(ui.painter(), Rect::from_center_size(at, vec2(14.0, 14.0)), "chevron-down", p.muted);
++}
++
++fn menu(ui: &mut Ui, name: &str, opener: &Response, body: impl FnMut(&mut Ui, &mut BodyCx<'_>)) {
++    let _ = Menu::new(name.to_string()).opened_by(opener, Trigger::Click).show(ui, body);
++}
++
++fn item(ui: &mut Ui, id: &str, label: &str) {
++    let _ = MenuItem::command(CommandRef::new(id)).label(label.to_string()).show(ui);
++}
++
++fn line(ui: &mut Ui) {
++    let _ = Divider::horizontal().show(ui);
++}
++
++// ---- a card with a panel ----
++
++/// The panels at the top of the card's list; all of them are under "All panels".
++const FIRST: [(&str, &str); 16] = [
++    (PROPERTIES, "Properties"),
++    ("color", "Color"),
++    ("swatches", "Swatches"),
++    ("gradient", "Gradient"),
++    ("stroke", "Stroke"),
++    ("transparency", "Transparency"),
++    ("appearance", "Appearance"),
++    ("align", "Align"),
++    ("pathfinder", "Pathfinder"),
++    ("transform", "Transform"),
++    ("character", "Character"),
++    ("paragraph", "Paragraph"),
++    ("artboards", "Artboards"),
++    ("brushes", "Brushes"),
++    ("symbols", "Symbols"),
++    ("history", "History"),
++];
++
++fn panel_item(panel: &str, label: &str) -> Node {
++    craft::menu::Item::new(CommandRef::with_params("window.panel", json!({ "panel": panel })), tl!(label)).into()
++}
++
++/// A panel's name: the Window menu's, or the id's own words for a library or a plug-in's panel.
++fn panel_name(panel: &str) -> String {
++    match crate::state::rail_panel(panel) {
++        Some((_, label, _)) => tl!(label).to_string(),
++        None if panel == PROPERTIES => tl!("All options").to_string(),
++        None => FIRST
++            .iter()
++            .find(|(id, _)| *id == panel)
++            .map_or_else(|| panel.rsplit(':').next().unwrap_or(panel).to_string(), |(_, l)| tl!(*l).to_string()),
++    }
++}
++
++fn panel_card(app: &mut VectorcraftApp, ui: &mut Ui, places: &Places, panel: &str, p: &Palette) {
++    let layers = panel == LAYERS;
++    let name = if panel == PROPERTIES { tl!("All options").to_string() } else { panel_name(panel) };
++    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
++    let end = ui.painter().text(pos2(r.min.x + 2.0, r.center().y), Align2::LEFT_CENTER, &name, semibold(13.0), p.text).max.x;
++    if !layers {
++        let hit = Rect::from_min_max(pos2(r.min.x - 2.0, r.min.y), pos2(end + 24.0, r.max.y));
++        let resp = ui.interact(hit, ui.scope_id().with("panel_name"), Sense::click());
++        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Panels"));
++        seen("panels", hit);
++        chevron(ui, pos2(end + 13.0, r.center().y), p);
++        let mut nodes: Vec<Node> = FIRST.iter().map(|(id, label)| panel_item(id, label)).collect();
++        nodes.push(Node::Separator);
++        nodes.push(Node::submenu(tl!("All panels"), crate::state::ICON_PANELS.iter().map(|(id, label, _)| panel_item(id, label)).collect()));
++        menu(ui, "Panels", &resp, |ui, _| craft::menu::context::rows(ui, &nodes));
++    }
++    let close = Rect::from_center_size(pos2(r.max.x - 9.0, r.center().y), vec2(26.0, 26.0));
++    if mark(ui, close, if layers { "layers_close" } else { "card_close" }, "x", tl!("Close"), false, p).clicked() {
++        put_away(panel);
++    }
++    // The panel's own menu, which its tab had.
++    let rows = crate::panels::panel_rows(app, panel);
++    if !rows.is_empty() {
++        let more = Rect::from_center_size(pos2(close.min.x - 15.0, r.center().y), vec2(26.0, 26.0));
++        let resp = mark(ui, more, if layers { "layers_more" } else { "card_more" }, "ellipsis", tl!("More"), false, p);
++        menu(ui, tl!("More"), &resp, |ui, _| panel_rows(ui, &rows));
++    }
++    ui.add_space(6.0);
++    let room = places.tallest() - 2.0 * parts::CARD_PAD - 30.0;
++    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), height(app, panel).clamp(120.0, room.max(120.0))), Sense::hover());
++    let mut inner = ui.new_child(egui::UiBuilder::new().id_salt(("quiet_panel", panel)).max_rect(r));
++    inner.set_clip_rect(r.expand2(vec2(4.0, 0.0)).intersect(ui.clip_rect()));
++    crate::dock::panel_body(app, &mut inner, panel);
++}
++
++fn panel_rows(ui: &mut Ui, rows: &[PanelRow]) {
++    for row in rows {
++        match row {
++            PanelRow::Command(command) => {
++                let _ = MenuItem::command(command.clone()).show(ui);
++            }
++            PanelRow::Separator => line(ui),
++            PanelRow::Submenu(label, rows) => {
++                Menu::submenu_row(ui, label.clone(), |ui, _| panel_rows(ui, rows));
++            }
++            _ => {}
++        }
++    }
++}
++
++/// How tall a panel is asked to be: a list as long as it is, a form as tall as there is room.
++fn height(app: &VectorcraftApp, panel: &str) -> f32 {
++    match panel {
++        LAYERS => {
++            let n = app.session.active().map_or(1, |d| d.doc.layers.iter().map(|l| 1 + l.children().map_or(0, |c| c.len())).sum::<usize>());
++            (n.min(40) as f32 * 32.0 + 90.0).max(240.0)
++        }
++        "color" => 330.0,
++        "align" | "pathfinder" | "transparency" | "transform" => 300.0,
++        "stroke" => 400.0,
++        _ => 640.0,
++    }
++}
++
++// ---- the bar ----
++
++/// The bar's buttons: a kind of tool each, the first of a kind to start with.
++pub(crate) const KINDS: [(&str, &str, &[&str]); 10] = [
++    ("select", "Selection", &["selection"]),
++    ("direct", "Direct Selection", &["directSelection", "groupSelection", "lasso", "magicWand"]),
++    (
++        "shapes",
++        "Shapes",
++        &[
++            "rectangle",
++            "roundedRectangle",
++            "ellipse",
++            "polygon",
++            "star",
++            "lineSegment",
++            "arc",
++            "spiral",
++            "rectangularGrid",
++            "polarGrid",
++            "flare",
++            "shaper",
++        ],
++    ),
++    ("pen", "Pen", &["pen", "curvature", "addAnchor", "deleteAnchor", "anchorPoint", "smartPen"]),
++    ("draw", "Draw", &["pencil", "paintbrush", "blobBrush", "smooth", "eraser", "pathEraser", "scissors", "knife", "join", "shapeBuilder", "width"]),
++    ("type", "Type", &["type", "areaType", "typeOnPath", "verticalType", "verticalAreaType", "verticalTypeOnPath", "touchType"]),
++    ("turn", "Transform", &["rotate", "scale", "reflect", "shear", "freeTransform", "puppetWarp"]),
++    ("pick", "Eyedropper", &["eyedropper", "gradient", "mesh", "livePaintBucket", "measure"]),
++    ("board", "Artboard", &["artboard"]),
++    ("hand", "Hand", &["hand", "zoom", "rotateView"]),
++];
++
++#[derive(Clone, Copy, PartialEq)]
++enum Cell {
++    Kind(usize),
++    Colour,
++    More,
++    Gap,
++}
++
++/// What the bar holds, with how soon each gives way in a narrow panel (`moss_quiet::lay_bar`).
++const BAR: [(Cell, u8); 15] = [
++    (Cell::Kind(0), 1),
++    (Cell::Kind(1), 7),
++    (Cell::Gap, parts::GAP_ITEM),
++    (Cell::Kind(2), 2),
++    (Cell::Kind(3), 3),
++    (Cell::Kind(4), 5),
++    (Cell::Kind(5), 4),
++    (Cell::Kind(6), 9),
++    (Cell::Gap, parts::GAP_ITEM),
++    (Cell::Colour, 6),
++    (Cell::Kind(7), 11),
++    (Cell::Kind(8), 8),
++    (Cell::Kind(9), 10),
++    (Cell::Gap, parts::GAP_ITEM),
++    (Cell::More, 0),
++];
++
++fn tool_command(tool: &str) -> CommandRef {
++    crate::keymap::command_of(&format!("tool:{tool}"))
++}
++
++/// The tool a button takes up.
++fn current(kind: &'static str, tools: &[&'static str]) -> &'static str {
++    let first = tools.first().copied().unwrap_or("selection");
++    STATE.with_borrow(|s| s.last.get(kind).and_then(|t| tools.iter().copied().find(|x| x == t)).unwrap_or(first))
++}
++
++fn bar(app: &mut VectorcraftApp, ui: &mut Ui, places: &Places, p: &Palette, look: &Look) {
++    let (rect, at) = parts::lay_bar(places, &BAR.map(|(_, keep)| keep));
++    ui.interact(rect, ui.scope_id().with("quiet_bar"), Sense::click_and_drag());
++    parts::surface(ui.painter(), rect, parts::BAR_R, look);
++    let active = app.session.tool_id().to_owned();
++    let active = active.as_str();
++    if let Some((kind, ..)) = KINDS.iter().find(|(.., tools)| tools.contains(&active)) {
++        STATE.with_borrow_mut(|s| s.last.insert(kind, active.to_owned()));
++    }
++    let mut hidden = Vec::new();
++    for ((cell, _), r) in BAR.into_iter().zip(at) {
++        match (cell, r) {
++            (Cell::Gap, Some(r)) => parts::divider(ui.painter(), r.min.x, r.center().y, look),
++            (Cell::Gap, None) => {}
++            (Cell::Kind(i), None) => hidden.push(i),
++            (_, None) => {}
++            (Cell::Kind(i), Some(r)) => {
++                let Some((kind, name, tools)) = KINDS.get(i).copied() else { continue };
++                let on = tools.contains(&active);
++                let tool = current(kind, tools);
++                let icon = tool_info(tool).map_or("dc-selection", |t| t.icon);
++                let shown = if tools.len() == 1 || !on { tl!(name) } else { tool_info(tool).map_or("", |t| tl!(t.label)) };
++                let resp = mark(ui, r, kind, icon, shown, on, p);
++                if on && tools.len() > 1 {
++                    // A second press opens the other tools of its kind.
++                    menu(ui, tl!(name), &resp, |ui, _| {
++                        for t in tools {
++                            let _ = MenuItem::command(tool_command(t)).show(ui);
++                        }
++                        line(ui);
++                        let _ =
++                            MenuItem::command(CommandRef::with_params("tool.options", json!({ "tool": active }))).label(tl!("Tool Options")).show(ui);
++                    });
++                } else if resp.clicked() {
++                    crate::menus::invoke(app, "tool.select", json!({ "tool": tool }));
++                }
++            }
++            (Cell::Colour, Some(r)) => colour(app, ui, r, p, look),
++            (Cell::More, Some(r)) => {
++                let resp = mark(ui, r, "more", "ellipsis", tl!("More"), false, p);
++                let nodes = more(app, &hidden);
++                menu(ui, tl!("More"), &resp, |ui, _| craft::menu::context::rows(ui, &nodes));
++            }
++        }
++    }
++}
++
++/// A paint as a round: its colour, a gradient's first and last, or a line through nothing.
++fn round(ui: &Ui, at: egui::Pos2, radius: f32, paint: &Paint, ring: bool, p: &Palette) {
++    let rgb = |c: &vectorcraft_color::Color| {
++        let [r, g, b, _] = c.to_rgba8(1.0);
++        Color32::from_rgb(r, g, b)
++    };
++    let painter = ui.painter();
++    let rim = Stroke::new(1.0, if p.dark { Color32::from_white_alpha(110) } else { Color32::from_black_alpha(46) });
++    let colour = match paint {
++        Paint::None => None,
++        Paint::Solid { color, .. } => Some(rgb(color)),
++        Paint::Gradient(g) => g.gradient.stops.first().map(|s| rgb(&s.color)),
++        Paint::Pattern { .. } => Some(Color32::from_gray(150)),
++    };
++    match colour {
++        Some(c) if ring => {
++            painter.circle_stroke(at, radius - 2.0, Stroke::new(4.0, c));
++            // On either side of the line, so a black one shows on the dark bar.
++            let rim = if p.dark { Stroke::new(1.25, Color32::from_gray(0x8A)) } else { rim };
++            painter.circle_stroke(at, radius + 0.75, rim);
++            painter.circle_stroke(at, radius - 4.75, rim);
++        }
++        Some(c) => {
++            painter.circle_filled(at, radius, c);
++            if let Paint::Gradient(g) = paint
++                && let Some(last) = g.gradient.stops.last()
++            {
++                painter.circle_filled(at + vec2(radius * 0.3, radius * 0.3), radius * 0.55, rgb(&last.color));
++            }
++            painter.circle_stroke(at, radius, rim);
++        }
++        None => {
++            painter.circle_stroke(at, radius - 0.5, Stroke::new(1.5, p.muted));
++            let d = radius * 0.62;
++            painter.line_segment([at + vec2(-d, d), at + vec2(d, -d)], Stroke::new(1.5, p.muted));
++        }
++    }
++}
++
++/// The fill and the line of what is drawn next, or of what is selected: opens the colours.
++fn colour(app: &mut VectorcraftApp, ui: &mut Ui, r: Rect, p: &Palette, look: &Look) {
++    let (fill, stroke, ..) = crate::canvas::task_bar::chip_paints(app, ui.ctx());
++    let resp = parts::cell(ui, r, ui.scope_id().with(("quiet", "colour")), shows("color"), look);
++    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tl!("Color")));
++    round(ui, r.center() + vec2(3.5, 3.5), 6.5, &stroke, true, p);
++    round(ui, r.center() - vec2(3.0, 3.0), 7.5, &fill, false, p);
++    seen("colour", r);
++    if resp.on_hover_text(tl!("Color")).clicked() {
++        place("color");
++    }
++}
++
++/// What the bar had no room for, every tool there is, then the editor's own menus: everything it can do is in them. What
++/// the panel does (opening, saving, closing) is left out.
++fn more(app: &VectorcraftApp, hidden: &[usize]) -> Vec<Node> {
++    const PANEL: [&str; 14] = [
++        "file.new",
++        "file.newDialog",
++        "file.newFromTemplate",
++        "file.open",
++        "file.clearRecent",
++        "file.reveal",
++        "file.close",
++        "file.closeAll",
++        "file.save",
++        "file.saveAs",
++        "file.saveCopy",
++        "app.quit",
++        "help.discord",
++        "help.checkForUpdates",
++    ];
++    fn trim(nodes: &mut Vec<Node>, recent: &str) {
++        nodes.retain(|n| match n {
++            Node::Item(i) => !PANEL.contains(&i.command.id.as_str()),
++            Node::Submenu { label, .. } => label != recent,
++            _ => true,
++        });
++        craft::menu::tidy(nodes);
++    }
++    let tool = |t: &str| -> Node { craft::menu::Item::new(tool_command(t), tool_info(t).map_or("", |t| tl!(t.label))).into() };
++    let mut out: Vec<Node> = Vec::new();
++    for (kind, name, tools) in hidden.iter().filter_map(|i| KINDS.get(*i)) {
++        if tools.len() == 1 {
++            out.push(tool(current(kind, tools)));
++        } else {
++            out.push(Node::submenu(tl!(*name), tools.iter().map(|t| tool(t)).collect()));
++        }
++    }
++    if !out.is_empty() {
++        out.push(Node::Separator);
++    }
++    let all = TOOL_GROUPS
++        .iter()
++        .chain(addons::GROUPS)
++        .filter_map(|g| {
++            let first = g.first()?;
++            Some(if g.len() == 1 { tool(first.id) } else { Node::submenu(tl!(first.label), g.iter().map(|t| tool(t.id)).collect()) })
++        })
++        .collect();
++    out.push(Node::submenu(tl!("All tools"), all));
++    let recent = tl!("Open Recent Files");
++    for m in &app.menus.laid.menus {
++        let mut nodes = m.children.clone();
++        trim(&mut nodes, recent);
++        if !nodes.is_empty() {
++            out.push(Node::submenu(m.title.clone(), nodes));
++        }
++    }
++    out
++}
++
++// ---- the row at the bottom left ----
++
++/// Which artboard is in view, its size, and what was just said.
++fn foot(app: &mut VectorcraftApp, ui: &mut Ui, places: &Places, p: &Palette, look: &Look) {
++    let (count, at) = (app.session.active().map_or(0, |d| d.doc.artboards.len()), app.view().map_or(0, |v| v.artboard));
++    let name = app.session.active().and_then(|d| d.doc.artboards.get(at)).map(|a| a.name.to_string()).unwrap_or_default();
++    let shown = if count > 1 { format!("{name}, {} of {count}", at + 1) } else { name };
++    let size = app.view().map(|v| format!("{:.0}%", crate::state::zoom_display_percent(v.zoom, app.print_ppi()))).unwrap_or_default();
++    let r = places.foot(10.0);
++    let cy = r.center().y;
++    let width = ui.painter().layout_no_wrap(shown.clone(), font(), p.muted).rect.width().min(170.0);
++    let one = Rect::from_min_max(pos2(r.min.x + 6.0, cy - 15.0), pos2(r.min.x + 22.0 + width, cy + 15.0));
++    let resp = parts::cell(ui, one, ui.scope_id().with("quiet_board"), false, look);
++    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &shown));
++    ui.painter().with_clip_rect(one.shrink2(vec2(4.0, 0.0))).text(pos2(one.min.x + 8.0, cy), Align2::LEFT_CENTER, &shown, font(), p.muted);
++    seen("foot", one);
++    menu(ui, tl!("Artboards"), &resp, |ui, _| {
++        for (label, index) in [("First Artboard", "first"), ("Previous Artboard", "previous"), ("Next Artboard", "next"), ("Last Artboard", "last")] {
++            let _ = MenuItem::command(CommandRef::with_params("view.goToArtboard", json!({ "index": index }))).label(tl!(label)).show(ui);
++        }
++        line(ui);
++        let _ = MenuItem::command(CommandRef::with_params("window.panel", json!({ "panel": "artboards" }))).label(tl!("Artboards")).show(ui);
++    });
++    let less = Rect::from_min_size(pos2(one.max.x + 8.0, cy - 15.0), vec2(26.0, 30.0));
++    let middle = Rect::from_min_size(pos2(less.max.x, less.min.y), vec2(52.0, 30.0));
++    let plus = Rect::from_min_size(pos2(middle.max.x, less.min.y), vec2(26.0, 30.0));
++    if mark(ui, less, "zoom_less", "minus", tl!("Zoom Out"), false, p).clicked() {
++        crate::menus::invoke(app, "view.zoomOut", json!({}));
++    }
++    if mark(ui, plus, "zoom_more", "plus", tl!("Zoom In"), false, p).clicked() {
++        crate::menus::invoke(app, "view.zoomIn", json!({}));
++    }
++    let resp = parts::cell(ui, middle, ui.scope_id().with("quiet_size"), false, look);
++    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &size));
++    ui.painter().text(middle.center(), Align2::CENTER_CENTER, &size, font(), p.muted);
++    menu(ui, tl!("Zoom"), &resp, |ui, _| {
++        item(ui, "view.fitArtboard", tl!("Fit Artboard in Window"));
++        item(ui, "view.fitAll", tl!("Fit All in Window"));
++        item(ui, "view.actualSize", tl!("Actual Size"));
++        line(ui);
++        item(ui, "view.outline", tl!("Outline"));
++        item(ui, "view.rulers", tl!("Show Rulers"));
++    });
++    // The status bar's last word, for a moment.
++    let now = ui.input(|i| i.time);
++    let until = STATE.with_borrow_mut(|s| {
++        if s.said.0 != app.ui.status_sets {
++            s.said = (app.ui.status_sets, now + 5.0);
++        }
++        s.said.1
++    });
++    if now < until && !app.ui.status.is_empty() {
++        let clip = Rect::from_min_max(pos2(plus.max.x + 12.0, cy - 15.0), pos2(places.canvas.max.x - parts::GAP, cy + 15.0));
++        ui.painter().with_clip_rect(clip).text(pos2(clip.min.x, cy), Align2::LEFT_CENTER, &app.ui.status, font(), p.text);
++        ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
++    }
++}
++
++// ---- what is selected ----
++
++/// The likely next steps for what is selected ([`crate::canvas::task_bar`] says which), its fill and its line, and all
++/// options.
++fn bubble(app: &mut VectorcraftApp, ui: &mut Ui, places: &Places, p: &Palette, look: &Look) {
++    let dragging = ui.input(|i| i.pointer.is_decidedly_dragging());
++    if !app.ui.task_bar || dragging || app.any_dialog_open() || crate::canvas::revolve_editing(app) {
++        return;
++    }
++    let boards = app.session.tool_id() == "artboard";
++    if !boards && app.session.active().is_none_or(|d| d.selection.is_empty()) && crate::panels::character::text_editing(app).is_none() {
++        return;
++    }
++    let (Some(offer), Some(view)) = (crate::canvas::task_bar::offered(app), app.canvas_view()) else { return };
++    let around = Rect::from_points(&offer.anchor.iter().map(|at| view.to_screen(*at)).collect::<Vec<_>>());
++    let clear = Rect::from_min_max(view.rect.min, pos2(view.rect.max.x, places.bar(0.0).min.y));
++    if !clear.intersects(around) {
++        return;
++    }
++    let paints = !boards;
++    let actions: Vec<_> = offer.actions.iter().filter(|(_, icon, ..)| !icon.is_empty()).take(if paints { 3 } else { 4 }).collect();
++    let n = actions.len() + if paints { 4 } else { 1 };
++    let rect = places.bubble(around, n, false);
++    ui.interact(rect, ui.scope_id().with("quiet_bubble"), Sense::click_and_drag());
++    parts::surface(ui.painter(), rect, parts::CARD_R, look);
++    let mut i = 0;
++    let mut next = || {
++        i += 1;
++        parts::bubble_cell(rect, i - 1)
++    };
++    if paints {
++        let (fill, stroke, ..) = crate::canvas::task_bar::chip_paints(app, ui.ctx());
++        for (id, name, paint, ring) in [("b_fill", tl!("Fill"), &fill, false), ("b_stroke", tl!("Stroke"), &stroke, true)] {
++            let r = next();
++            let on = shows("color") && app.session.fill_active != ring;
++            let resp = parts::cell(ui, r, ui.scope_id().with(("quiet", id)), on, look);
++            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
++            round(ui, r.center(), 8.5, paint, ring, p);
++            seen(id, r);
++            if resp.on_hover_text(name).clicked() {
++                app.session.fill_active = !ring;
++                if on {
++                    put_away("color")
++                } else {
++                    reveal("color");
++                }
++            }
++        }
++    }
++    let mut run = None;
++    for (label, icon, command, params) in actions {
++        let r = next();
++        if mark(ui, r, &format!("b_{command}"), icon, label, false, p).clicked() {
++            run = Some((*command, params.clone()));
++        }
++    }
++    if paints {
++        let r = next();
++        if mark(ui, r, "b_delete", "trash", tl!("Delete"), false, p).clicked() {
++            run = Some(("edit.clear", json!({})));
++        }
++    }
++    let r = next();
++    if mark(ui, r, "b_all", "dc-appearance", tl!("All options"), shows(PROPERTIES), p).clicked() {
++        place(PROPERTIES);
++    }
++    if let Some((id, params)) = run {
++        crate::canvas::task_bar::act(app, id, params);
++    }
++}
+diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
+new file mode 100644
+index 0000000..2cd953b
+--- /dev/null
++++ b/crates/ui-egui/src/quiet_tests.rs
+@@ -0,0 +1,178 @@
++//! MOSS: Vector in the Quiet style ([`crate::quiet`]).
++#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
++
++use egui::{Event, PointerButton, Pos2, Rect, vec2};
++use serde_json::{Value, json};
++
++use crate::moss_quiet as parts;
++use crate::{VectorcraftApp, testing};
++
++struct Panel {
++    app: VectorcraftApp,
++    ctx: egui::Context,
++    size: egui::Vec2,
++    time: f64,
++}
++
++impl Panel {
++    fn new(width: f32) -> Self {
++        crate::moss::embed("Ctrl");
++        parts::host(true);
++        let mut app = VectorcraftApp::new(vectorcraft_engine::Session::new(), crate::Services::default());
++        app.run("file.new", json!({})).unwrap();
++        let mut p = Panel { app, ctx: testing::ui_context(), size: vec2(width, 760.0), time: 0.0 };
++        p.frames(6);
++        p
++    }
++
++    fn frame(&mut self, events: Vec<Event>) {
++        self.time += 0.05;
++        let raw =
++            egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)), time: Some(self.time), events, ..Default::default() };
++        let _ = testing::part_frame(&mut self.app, &self.ctx, raw, |app, ui| app.ui(ui));
++    }
++
++    fn frames(&mut self, n: usize) {
++        for _ in 0..n {
++            self.frame(Vec::new());
++        }
++    }
++
++    fn at(&self, id: &str) -> Option<Rect> {
++        crate::quiet::SEEN.with_borrow(|s| s.get(id).copied())
++    }
++
++    /// A press of the mouse on it: down, held a moment as a hand does, up.
++    fn press(&mut self, id: &str) {
++        let pos = self.at(id).unwrap_or_else(|| panic!("{id} does not show")).center();
++        self.frame(vec![Event::PointerMoved(pos)]);
++        for pressed in [true, false] {
++            self.frame(vec![Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Default::default() }]);
++            if pressed {
++                self.frames(3);
++            }
++        }
++        self.frames(4);
++    }
++
++    fn ask(&mut self, what: &str) {
++        parts::ask(what.into());
++        self.frames(4);
++    }
++
++    fn run(&mut self, id: &str, params: Value) {
++        self.app.run(id, params).unwrap_or_else(|e| panic!("{id}: {e}"));
++        self.frames(4);
++    }
++
++    /// A selected rectangle in the middle of the artboard.
++    fn rectangle(&mut self) {
++        self.run("shape.rectangle", json!({ "x": 200, "y": 200, "width": 120, "height": 90 }));
++        self.run("select.all", json!({}));
++        assert!(!self.app.session.active().unwrap().selection.is_empty(), "nothing is selected");
++    }
++
++    fn artboard(&self) -> Rect {
++        let rect = self.app.session.active().unwrap().doc.artboards[0].rect;
++        Rect::from_points(&self.app.canvas_view().unwrap().quad(rect))
++    }
++}
++
++/// The window's frame runs deep: a test thread's stack is too small for it.
++fn deep(run: impl FnOnce() + Send + 'static) {
++    std::thread::Builder::new().stack_size(16 << 20).spawn(run).unwrap().join().unwrap();
++}
++
++#[test]
++fn the_artboard_lies_clear_of_the_strip_and_the_bar() {
++    for width in [1286.0, 460.0] {
++        deep(move || {
++            let p = Panel::new(width);
++            let (board, more, foot) = (p.artboard(), p.at("more").unwrap(), p.at("foot").unwrap());
++            assert!(board.min.y >= parts::TOP && board.max.y <= more.min.y, "{board:?} is under the strip or the bar at {more:?}");
++            assert!(board.min.x >= 0.0 && board.max.x <= width, "{board:?} is wider than {width}");
++            assert!(more.max.y <= foot.min.y, "the bar at {more:?} is over the row at {foot:?}");
++            let open = parts::open();
++            assert!(!open.left && !open.right, "nothing is open until it is asked for");
++        });
++    }
++}
++
++#[test]
++fn every_tool_of_the_bar_is_one_of_the_editors() {
++    for (_, name, tools) in crate::quiet::KINDS {
++        for t in tools {
++            assert!(vectorcraft_tools::tool_info(t).is_some(), "{name} names the tool {t:?}, which there is not");
++        }
++    }
++}
++
++#[test]
++fn a_tool_of_the_bar_is_taken_up() {
++    deep(|| {
++        let mut p = Panel::new(1286.0);
++        p.press("pen");
++        assert_eq!(p.app.session.tool_id(), "pen");
++        // One used last of its kind is the one the button takes up again.
++        p.run("tool.select", json!({ "tool": "ellipse" }));
++        p.press("select");
++        assert_eq!(p.app.session.tool_id(), "selection");
++        p.press("shapes");
++        assert_eq!(p.app.session.tool_id(), "ellipse");
++    });
++}
++
++#[test]
++fn the_layers_and_the_options_are_cards_that_close_again() {
++    deep(|| {
++        let mut p = Panel::new(1286.0);
++        p.ask("left");
++        assert!(parts::open().left && p.at("layers_close").is_some());
++        p.press("layers_close");
++        assert!(!parts::open().left, "the layers close with their own button");
++        p.ask("right");
++        assert!(crate::quiet::shows("properties"));
++        p.run("window.panel", json!({ "panel": "stroke" }));
++        assert!(crate::quiet::shows("stroke") && !crate::quiet::shows("properties"), "a panel's command shows it on the card");
++        p.press("card_close");
++        assert!(!parts::open().right, "the options close with their own button");
++    });
++}
++
++#[test]
++fn every_panel_of_the_window_menu_shows_as_a_card() {
++    deep(|| {
++        let mut p = Panel::new(1286.0);
++        for (id, name, _) in crate::state::ICON_PANELS {
++            p.app.run("window.panel.activate", json!({ "panel": id })).unwrap_or_else(|e| panic!("{name}: {e}"));
++            p.frames(2);
++            assert!(crate::quiet::shows(id), "{name} does not show");
++        }
++    });
++}
++
++#[test]
++fn what_is_selected_has_a_bubble_with_its_colours_and_all_options() {
++    deep(|| {
++        let mut p = Panel::new(1286.0);
++        assert!(p.at("b_all").is_none(), "a bubble shows with nothing selected");
++        p.rectangle();
++        p.frames(6);
++        assert!(p.at("b_fill").is_some() && p.at("b_stroke").is_some());
++        p.press("b_all");
++        assert!(crate::quiet::shows("properties"));
++        p.press("b_delete");
++        assert!(p.app.session.active().unwrap().selection.is_empty());
++        assert!(p.at("b_all").is_none(), "the bubble stayed after its shape");
++    });
++}
++
++#[test]
++fn a_narrow_panel_keeps_every_tool_behind_more() {
++    deep(|| {
++        let p = Panel::new(380.0);
++        let more = p.at("more").expect("More always shows");
++        assert!(more.max.x <= 380.0);
++        assert!(p.at("turn").is_none(), "everything fits in 380 px");
++    });
++}

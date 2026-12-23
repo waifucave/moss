@@ -45,7 +45,8 @@ export interface PatchSet {
 export interface Assets {
   repo: string;
   commit: string;
-  files: Record<string, { from: string; blob: string }>;
+  /** A file may name a repository and commit of its own. */
+  files: Record<string, { from: string; blob: string; repo?: string; commit?: string }>;
   /** Notice files the web build ships, by the name it ships them under -> their path in the checkout. */
   notices?: Record<string, string>;
 }
@@ -107,6 +108,9 @@ export function assetProblems(id: string, a: Assets): string[] {
   for (const [to, f] of files) {
     if (to.startsWith("/") || to.split("/").includes("..") || to.includes("\\")) out.push(`editors.${id}.assets: ${to} is not a plain path inside the checkout`);
     if (!SHA1.test(f?.blob ?? "")) out.push(`editors.${id}.assets: ${to}'s blob is not a git blob hash`);
+    if ((f?.repo === undefined) !== (f?.commit === undefined)) out.push(`editors.${id}.assets: ${to} names a repository or a commit without the other`);
+    if (f?.repo !== undefined && !/^[\w.-]+\/[\w.-]+$/.test(f.repo)) out.push(`editors.${id}.assets: ${to}'s repo is not owner/name`);
+    if (f?.commit !== undefined && !SHA1.test(f.commit)) out.push(`editors.${id}.assets: ${to}'s commit is not a full commit sha`);
     if (typeof f?.from !== "string" || f.from === "" || f.from.split("/").includes("..")) out.push(`editors.${id}.assets: ${to}'s source is not a plain path`);
   }
   for (const [name, from] of Object.entries(a.notices ?? {})) {
@@ -154,6 +158,9 @@ export function embeddedFaces(editor: string, rows: readonly FontRow[]): FontRow
     // needs a manifest that marks interface faces; the pinned one marks none, so none is in.
     case "wordcraft":
       return rows.filter((r) => ["Arab", "Geor"].some((s) => r.scripts.split(",").map((x) => x.trim()).includes(s)));
+    // Slides' crates/fonts, with MOSS's change to it: the interface's faces, Carlito for a deck in Calibri, and Japanese.
+    case "deckcraft":
+      return rows.filter((r) => biz(r) || r.family === "Carlito" || (r.family === "Inter" && ["Regular", "SemiBold", "Bold"].includes(r.style)));
     // Film's crates/text: the interface's Japanese face and Thai.
     case "filmcraft":
       return rows.filter((r) => biz(r) || (r.style === "Regular" && r.family === "Noto Sans Thai"));
@@ -330,16 +337,17 @@ function prepareDisclosures(libs: string) {
 /** Each asset read from its pinned commit, checked against its blob hash, and written into the checkout. */
 async function putAssets(dir: string, a: Assets): Promise<void> {
   for (const [to, f] of Object.entries(a.files)) {
-    const url = `https://raw.githubusercontent.com/${a.repo}/${a.commit}/${f.from}`;
+    const [repo, commit] = [f.repo ?? a.repo, f.commit ?? a.commit];
+    const url = `https://raw.githubusercontent.com/${repo}/${commit}/${f.from}`;
     const r = await fetch(url);
     if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
     const bytes = new Uint8Array(await r.arrayBuffer());
     const got = gitBlobSha(bytes);
-    if (got !== f.blob) throw new Error(`${a.repo}@${a.commit} ${f.from}: blob ${got}, pinned ${f.blob}`);
+    if (got !== f.blob) throw new Error(`${repo}@${commit} ${f.from}: blob ${got}, pinned ${f.blob}`);
     const target = join(dir, to);
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, bytes);
-    console.log(`[craft] ${to} from ${a.repo}@${a.commit.slice(0, 10)} ${f.from} (${bytes.byteLength} bytes, sha256 ${sha256(bytes)})`);
+    console.log(`[craft] ${to} from ${repo}@${commit.slice(0, 10)} ${f.from} (${bytes.byteLength} bytes, sha256 ${sha256(bytes)})`);
   }
 }
 
@@ -430,6 +438,11 @@ export async function prepareCraft(argv: string[]): Promise<void> {
     const icons = join(src, "icons");
     mkdirSync(icons, { recursive: true });
     writeFileSync(join(icons, "moss_icons.rs"), enumPanel(id) || id === "wordcraft" ? panelSource(id) : editorIcons(id));
+  } else {
+    // Vector and PDF take their icons from the registry; the Quiet parts paint the same drawings by the same names.
+    const icons = join(src, "icons");
+    mkdirSync(icons, { recursive: true });
+    writeFileSync(join(icons, "moss_icons.rs"), namedPainter(names));
   }
   translationsWithoutNames(src);
   // A control written as a character (▲, ✓) shows the kit's drawing too: the web shell installs this once.

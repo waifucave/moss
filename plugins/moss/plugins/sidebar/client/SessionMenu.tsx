@@ -22,6 +22,11 @@ export interface SessionMenuProps {
   onUnread?: () => void;
   onPin?: () => void;
   onRename?: () => void;
+  /** The other environments it can move to, and the pick of one: the page that moves it opens. */
+  moveTo?: readonly string[];
+  onMove?: (to: string) => void;
+  /** Goes on from its last answer in a session of its own. */
+  onBranchOff?: () => void;
   onLevel?: () => void;
   /** How much of its work its conversation shows. */
   onTranscript?: (view: TranscriptView) => void;
@@ -33,7 +38,7 @@ export interface SessionMenuProps {
 }
 
 /** A menu's place: in the window's own box, hung from the opener's row (`beside`), within the row's width and flush with its end. */
-export function MenuPlace({ opener, beside, width, over = false, children }: { opener: RefObject<HTMLButtonElement | null>; beside: string; width: number; /** Its rows' own menus stand beside it, past the sidebar. */ over?: boolean; children: ReactNode }) {
+export function MenuPlace({ opener, beside, width, over = false, whole = false, children }: { opener: RefObject<HTMLButtonElement | null>; beside: string; width: number; /** Its rows' own menus stand beside it, past the sidebar. */ over?: boolean; /** It stands on `beside`'s own left edge, as wide as that. */ whole?: boolean; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<{ left: number; top: number } | undefined>(undefined);
   const row = opener.current?.closest<HTMLElement>(beside);
@@ -44,10 +49,10 @@ export function MenuPlace({ opener, beside, width, over = false, children }: { o
     const r = row.getBoundingClientRect(), of = host.getBoundingClientRect(), h = box.current.offsetHeight, room = of.bottom;
     // Under the row; over it where the window ends first.
     const top = r.bottom + 4 + h > room - 8 && r.top - 4 - h > of.top + 8 ? r.top - 4 - h : r.bottom + 4;
-    setAt({ left: Math.max(8, r.right - of.left - Math.min(width, r.width)), top: Math.max(8, top - of.top) });
-  }, [row, host, width]);
+    setAt({ left: whole ? r.left - of.left : Math.max(8, r.right - of.left - Math.min(width, r.width)), top: Math.max(8, top - of.top) });
+  }, [row, host, width, whole]);
   return createPortal(
-    <div ref={box} className="cl-sidebar__menu" data-over={over || undefined} style={at === undefined ? { visibility: "hidden" } : { left: at.left, top: at.top, width: Math.min(width, row?.clientWidth ?? width) }}>{children}</div>,
+    <div ref={box} className="cl-sidebar__menu" data-over={over || undefined} data-row={whole || undefined} style={at === undefined ? { visibility: "hidden" } : { left: at.left, top: at.top, width: whole ? row?.clientWidth : Math.min(width, row?.clientWidth ?? width) }}>{children}</div>,
     host,
   );
 }
@@ -64,11 +69,17 @@ export function SessionMenu(p: SessionMenuProps) {
   const sections = [
     { items: [...item("pr", S.openPr, p.onOpenPr, "G"), ...sub("open", S.openIn, [...item("window", p.ownWindow ? S.showWindow : S.openInWindow, p.onWindow), ...item("folder", S.openInFolder, p.onFolder), ...(p.onProgram === undefined ? [] : programs.flatMap((x) => item(`program:${x.id}`, x.name, () => p.onProgram!(x.id))))])] },
     { items: [...item("pin", p.row.pinned ? S.unpin : S.pin, p.onPin, "P"), ...item("unread", S.markUnread, p.onUnread, "U"), ...item("rename", S.rename, p.onRename, "R")] },
-    { items: [...item("level", S.permissions, p.onLevel, undefined, p.row.level === undefined ? {} : { value: p.row.level }), ...sub("copy", S.copy, [...item("copy-id", S.copyId, p.onCopyId), ...item("copy-branch", S.copyBranch, p.onCopyBranch)]), ...transcript] },
+    { items: [...sub("move", S.move, p.onMove === undefined ? [] : (p.moveTo ?? []).flatMap((to) => item(`move:${to}`, to, () => p.onMove!(to))))] },
+    { items: [
+      ...item("branch", S.branchOff, p.onBranchOff, "F"),
+      ...transcript,
+      ...item("level", S.permissions, p.onLevel, undefined, { leads: true, ...(p.row.level === undefined ? {} : { value: p.row.level }) }),
+      ...sub("more", S.sessionMore, [...item("copy-id", S.copyId, p.onCopyId), ...item("copy-branch", S.copyBranch, p.onCopyBranch)]),
+    ] },
     { items: [...item("archive", p.row.archived ? S.putBack : S.archive, p.onArchive, "A"), ...item("delete", S.deleteSession, p.onDelete, "Backspace", { danger: true })] },
   ].filter((s) => s.items.length > 0);
   return (
-    <MenuPlace opener={p.opener} beside="li" width={248} over={p.beside}>
+    <MenuPlace opener={p.opener} beside="li" width={296} over={p.beside}>
       <ChoiceMenu label={S.menuOf(p.row.title)} side="start" place="below" sections={sections} opener={p.opener} onClose={p.onClose} />
     </MenuPlace>
   );

@@ -5,10 +5,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { useState } from "react";
 import { card, fakeApprovals, runtimeWith, sealedTextOf, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { tokenCss } from "@waifucave/moss-plugin-sdk/sealed-look";
 import type { CardMeta } from "@waifucave/moss-plugin-sdk";
 import { S } from "../client/strings";
 import { TOKENS, cssVariable } from "../client/tokens";
-import { Waiting, waitingSessions, type WaitingSession } from "../client/Waiting";
+import { Waiting, waitingSessions, type WaitingSession, liftedTokens } from "../client/Waiting";
 import { COLOR_LITERAL, frameUnsafeRules, parseCss, positionedRules } from "./css";
 
 afterEach(cleanup);
@@ -45,10 +46,11 @@ describe("the line", () => {
     await settle();
     return { went, give: (s: WaitingSession[]) => { approvals.set(s.flatMap((x) => [...x.cards])); give(s); } };
   }
-  const one = (id = "c1", more: Partial<CardMeta> = {}): WaitingSession => ({ id: "s1", title: "Rate limiter", cards: [ask(id, "s1", more)], questions: 0 });
+  // Ids of this file alone: a card once answered is never drawn again, and the files of a run share that memory.
+  const one = (id = "line-1", more: Partial<CardMeta> = {}): WaitingSession => ({ id: "s1", title: "Rate limiter", cards: [ask(id, "s1", more)], questions: 0 });
   const sealed = () => [...document.querySelectorAll("[data-moss-sealed]")].map((e) => e.getAttribute("data-moss-sealed"));
 
-  test("opens the request under it with the request's own choices, the one-time yes last, and a way to the session", async () => {
+  test("opens the request under it with a no and the one-time yes, and a way to the session", async () => {
     const { went } = await mount([one()]);
     expect(sealed()).toEqual([]);
     const button = screen.getByRole("button", { name: "Needs permission: Rate limiter" });
@@ -56,9 +58,9 @@ describe("the line", () => {
     fireEvent.click(button);
     await settle();
     expect(button.getAttribute("aria-expanded")).toBe("true");
-    expect(document.querySelector("[data-moss-card]")!.getAttribute("data-moss-card")).toBe("c1");
-    expect(sealed().filter((n) => n!.startsWith("button:"))).toEqual(["button:no", "button:always", "button:once"]);
-    expect(sealedTextOf(document.querySelector('[data-moss-sealed="field:summary"]')!)).toBe("c1 field:summary");
+    expect(document.querySelector("[data-moss-card]")!.getAttribute("data-moss-card")).toBe("line-1");
+    expect(sealed().filter((n) => n!.startsWith("button:"))).toEqual(["button:no", "button:once"]);
+    expect(sealedTextOf(document.querySelector('[data-moss-sealed="field:summary"]')!)).toBe("line-1 field:summary");
     fireEvent.click(screen.getByRole("button", { name: "Open session" }));
     expect(went).toEqual(["s1"]);
   });
@@ -70,7 +72,7 @@ describe("the line", () => {
     give([]);
     await settle();
     expect(screen.queryByRole("group")).toBeNull();
-    give([one("c2")]);
+    give([one("line-2")]);
     await settle();
     expect(screen.getByRole("button", { name: /^Needs permission/ }).getAttribute("aria-expanded")).toBe("false");
   });
@@ -94,13 +96,13 @@ describe("the line", () => {
     const { give } = await mount([one()]);
     fireEvent.click(screen.getByRole("button", { name: "Put away: Rate limiter" }));
     expect(screen.queryByRole("group")).toBeNull();
-    give([one("c2")]);
+    give([one("line-2")]);
     await settle();
     expect(screen.getByRole("button", { name: /^Needs permission/ })).toBeTruthy();
   });
 
   test("a question, and a request that is not a tool's call, are answered in the session: the button goes there", async () => {
-    const { went } = await mount([{ id: "s2", title: "Docs", cards: [], questions: 1 }, { ...one("c3", { kind: "plugin-ok" }), id: "s3" }]);
+    const { went } = await mount([{ id: "s2", title: "Docs", cards: [], questions: 1 }, { ...one("line-3", { kind: "plugin-ok" }), id: "s3" }]);
     fireEvent.click(screen.getByRole("button", { name: "Asks a question: Docs" }));
     fireEvent.click(screen.getByRole("button", { name: /^Needs permission/ }));
     expect(went).toEqual(["s2", "s3"]);
@@ -108,7 +110,7 @@ describe("the line", () => {
   });
 
   test("what the engine keeps behind More options is there too", async () => {
-    await mount([one("c4", { access: "app", options: [{ id: "always", kind: "approve", remember: "always" }, { id: "once", kind: "approve", more: true }, { id: "no", kind: "deny", more: true }] })]);
+    await mount([one("line-4", { access: "app", options: [{ id: "always", kind: "approve", remember: "always" }, { id: "once", kind: "approve", more: true }, { id: "no", kind: "deny", more: true }] })]);
     fireEvent.click(screen.getByRole("button", { name: /^Needs permission/ }));
     await settle();
     expect(sealed().filter((n) => n!.startsWith("button:"))).toEqual(["button:always"]);
@@ -125,4 +127,12 @@ describe("the line", () => {
     const listed = new Set(TOKENS.map(cssVariable));
     expect([...css.matchAll(/var\((--moss-[a-z0-9_-]+)/g)].map((m) => m[1]!).filter((v) => !listed.has(v))).toEqual([]);
   });
+});
+
+test("a request here stands on a lifted card: its command on the page's own ground, its quiet button lighter in the dark, as on the page in the light", () => {
+  const dark = { "card.text": "#F2F2F2", "card.deny.background": "#3B3B3B", "color.surface": "#191919", "color.text": "#F2F2F2" };
+  expect(liftedTokens(dark)).toEqual({ "card.text": "#F2F2F2", "card.deny.background": "#F2F2F229", "card.code.background": "#191919" });
+  const light = { "card.text": "#1F1F1F", "card.deny.background": "#EDEDED", "color.surface": "#FFFFFF" };
+  expect(liftedTokens(light)).toEqual({ "card.text": "#1F1F1F", "card.deny.background": "#EDEDED", "card.code.background": "#FFFFFF" });
+  expect(tokenCss(liftedTokens(dark))).toContain("--moss-card-code-background: #191919;");
 });

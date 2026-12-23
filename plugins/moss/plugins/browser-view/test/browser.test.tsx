@@ -2,6 +2,7 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { BrowserChrome } from "../client/BrowserChrome";
 import { BrowserTabs } from "../client/BrowserTabs";
+import type { Found } from "../client/Servers";
 import { TABS } from "../gallery/fixtures";
 
 afterEach(cleanup);
@@ -52,8 +53,8 @@ describe("the chrome", () => {
     const view = (tab: { id: string; title: string; url: string; loading?: boolean }) => render(<BrowserChrome tab={tab} live={false} onNavigate={async () => true} frameRef={{ current: null }} />);
     const empty = view({ id: "e", title: "", url: "" });
     expect((screen.getByRole("textbox", { name: "Address" }) as HTMLInputElement).placeholder).toBe("Type an address");
-    expect(empty.container.querySelector(".cl-browser__placeholder-title")?.textContent).toBe("No page yet");
-    expect(empty.container.querySelector(".cl-browser__placeholder-text")?.textContent).toBe("Type an address above to open one.");
+    expect(empty.container.querySelector(".cl-browser__placeholder-title")?.textContent).toBe("Open a page");
+    expect(empty.container.querySelector(".cl-browser__placeholder-text")?.textContent).toBe("Type an address to open a site.");
     cleanup();
     const loading = view({ id: "l", title: "", url: "", loading: true });
     expect((screen.getByRole("textbox", { name: "Address" }) as HTMLInputElement).placeholder).toBe("");
@@ -62,6 +63,62 @@ describe("the chrome", () => {
     cleanup();
     view({ id: "p", title: "Docs", url: "https://x.test/" });
     expect((screen.getByRole("textbox", { name: "Address" }) as HTMLInputElement).placeholder).toBe("");
+  });
+
+  test("an empty page says who can open one: the person, and their agent or bot", () => {
+    for (const [who, title, text] of [["agent", "Browse with your agent", "ask the agent"], ["bot", "Browse with your bot", "ask the bot"]] as const) {
+      const r = render(<BrowserChrome tab={undefined} canOpen who={who} frameRef={{ current: null }} />);
+      expect(r.container.querySelector(".cl-browser__placeholder-title")?.textContent).toBe(title);
+      expect(r.container.querySelector(".cl-browser__placeholder-text")?.textContent).toContain(text);
+      expect(screen.queryByText("Detect dev server")).toBeNull();
+      cleanup();
+    }
+  });
+
+  test("the dev servers: looked for when asked, one here opens with a press, one that can't be opened says where it is, none is said", async () => {
+    const opened: string[] = [];
+    let answer: (f: Found) => void = () => undefined;
+    let looks = 0;
+    render(<BrowserChrome tab={undefined} canOpen who="agent" frameRef={{ current: null }} onNavigate={(url) => { opened.push(url); return true; }}
+      onDetect={() => { looks += 1; return new Promise((done) => { answer = done; }); }} />);
+    expect(screen.getByText("Preview your app instead?")).toBeDefined();
+    expect(looks).toBe(0);
+    fireEvent.click(screen.getByText("Detect dev server"));
+    fireEvent.click(screen.getByText("Detect dev server"));
+    expect(looks).toBe(1);
+    expect(screen.getByText("Looking for servers…")).toBeDefined();
+    await act(async () => answer({ servers: [] }));
+    expect(screen.getByText("No dev server is running for this session.")).toBeDefined();
+    fireEvent.click(screen.getByText("Look again"));
+    await act(async () => answer({ servers: [
+      { url: "http://localhost:5173/", title: "bun run dev" }, { url: "http://localhost:3000/", title: "vite", elsewhere: "Notebook" }, { url: "http://localhost:80/", title: "serve", inside: true }] }));
+    const rows = [...document.querySelectorAll(".cl-browser__server")];
+    expect(rows.map((r) => [r.tagName, r.textContent])).toEqual([
+      ["BUTTON", "localhost:5173bun run dev"], ["DIV", "localhost:3000Runs on Notebook, so it can't be opened here yet"], ["DIV", "localhost:80Only this session's own commands can reach it"]]);
+    await act(async () => { fireEvent.click(rows[0]!); });
+    expect(opened).toEqual(["http://localhost:5173/"]);
+  });
+
+  test("servers that couldn't be looked for: the reason, and it can be tried again", async () => {
+    let fail = true;
+    render(<BrowserChrome tab={undefined} canOpen who="agent" frameRef={{ current: null }}
+      onDetect={async () => { if (fail) throw new Error("away"); return { servers: [], notice: "Notebook can't be reached now, so its servers can't be looked for." }; }} />);
+    await act(async () => { fireEvent.click(screen.getByText("Detect dev server")); });
+    expect(screen.getByText("The servers couldn't be looked for.")).toBeDefined();
+    fail = false;
+    await act(async () => { fireEvent.click(screen.getByText("Look again")); });
+    expect(screen.getByText("Notebook can't be reached now, so its servers can't be looked for.")).toBeDefined();
+  });
+
+  test("the bar in its order: back, forward, reload, the address, the device, the page's menu; the menu is off without a page and opens under its button", () => {
+    const at: { x: number; y: number }[] = [];
+    const r = render(<BrowserChrome tab={TABS[0]} onNavigate={() => undefined} onMore={(p) => at.push(p)} />);
+    expect([...r.container.querySelector(".cl-browser__bar")!.children].map((e) => e.getAttribute("aria-label"))).toEqual(["Back", "Forward", "Reload", "Address", "Device", "More"]);
+    fireEvent.click(screen.getByRole("button", { name: "More" }));
+    expect(at).toHaveLength(1);
+    cleanup();
+    render(<BrowserChrome tab={undefined} canOpen />);
+    expect((screen.getByRole("button", { name: "More" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   test("the address bar hands what was typed to the container on Enter", () => {

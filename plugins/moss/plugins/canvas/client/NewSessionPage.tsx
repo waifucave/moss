@@ -5,6 +5,7 @@
 // The start runs inside the key press or click that sends (`agent.start` is the person's press). What a choice was refused for shows in one
 // line under the row, and the words stay in the box.
 import { ChoiceMenu, effortName, modelSections, type MenuItem, type MenuModel, type MenuSection } from "@waifucave/moss-plugin-sdk/choice-menu";
+import { usePreviewUrls } from "@waifucave/moss-plugin-sdk/preview-urls";
 import { AgentMark, MossIcon, SessionShard, useWordsAtCursor } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject, type SyntheticEvent } from "react";
 import { byPerson } from "./Block";
@@ -34,6 +35,8 @@ export interface NewSessionPageProps {
   mic?: (insert: (words: string) => void) => ReactNode;
   /** The model and effort just picked in setup, for the first session. */
   firstChoice?: { model?: string; effort?: string } | undefined;
+  /** Where a session's own menu wants the new one: an environment, and a folder there by its name. */
+  at?: { computer?: string; folder?: string };
   onStarted: (session: string) => void;
   /** Sends the box to a session that started without its first message. Inside the press. */
   onSend: (session: string, text: string, images: readonly StartImage[], files: readonly StartFile[]) => Promise<unknown>;
@@ -42,6 +45,9 @@ export interface NewSessionPageProps {
   greeting?: string;
   /** An empty place under the row of choices, for what the window itself says there (sessions that wait for the person). */
   belowRef?: (el: HTMLElement | null) => void;
+  /** Only the box, for the window's search (129): no greeting and no row of choices under it. It starts where the page would, and says where that is;
+   *  `onPage` goes to the page, where all of it can be chosen. */
+  compose?: { onPage(): void } | undefined;
   /** A menu open at first (the gallery's pictures). */
   initialMenu?: StartMenu;
 }
@@ -62,6 +68,7 @@ export const greetingOf = (day: number): string => S.greetings[Math.abs(day) % S
 
 export function NewSessionPage(p: NewSessionPageProps) {
   const { source, draft, onDraft } = p;
+  const compose = p.compose !== undefined;
   const [environments, setEnvironments] = useState<readonly StartEnvironment[]>([]);
   const [environment, setEnvironment] = useState<string | undefined>();
   const [rows, setRows] = useState<readonly BackendRow[] | undefined>();
@@ -77,6 +84,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
   const [cloning, setCloning] = useState<{ id: string; repo: string; environment: string; step?: string; percent?: number } | undefined>();
   const [project, setProject] = useState<string | undefined>();
   const [attached, setAttached] = useState<readonly Attached[]>([]);
+  usePreviewUrls(attached.map((a) => a.preview));
   const [refusal, setRefusal] = useState<{ about?: Refusal["about"]; why: string } | undefined>();
   const [unsent, setUnsent] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
@@ -85,10 +93,13 @@ export function NewSessionPage(p: NewSessionPageProps) {
   const [inner, setInner] = useState("");
   const [allModels, setAllModels] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
+  // Words typed in the search came along: the writing goes on after them.
+  useEffect(() => { if (compose) field.current?.setSelectionRange(field.current.value.length, field.current.value.length); }, [compose]);
   const insert = useWordsAtCursor(field, draft, onDraft);
   const files = useRef<HTMLInputElement>(null);
   const pills = { add: useRef<HTMLButtonElement>(null), folder: useRef<HTMLButtonElement>(null), where: useRef<HTMLButtonElement>(null), environment: useRef<HTMLButtonElement>(null), agent: useRef<HTMLButtonElement>(null), model: useRef<HTMLButtonElement>(null) } satisfies Record<StartMenu, RefObject<HTMLButtonElement | null>>;
   const wide = source.wide();
+  const wanted = useRef(p.at);
   const here = environments.find((e) => e.here)?.name;
   const refuse = useCallback((e: unknown) => {
     if (e instanceof Refused) {
@@ -123,7 +134,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
       setEnvironments(list);
       setRecent(p.firstChoice?.model ? { backend: MOSS_CODE, ...p.firstChoice } : last);
       const self = list.find((e) => e.here)?.name;
-      setEnvironment(list.find((e) => e.online && e.name === (last as { computer?: string } | undefined)?.computer)?.name ?? self);
+      setEnvironment(list.find((e) => e.online && e.name === wanted.current?.computer)?.name ?? list.find((e) => e.online && e.name === (last as { computer?: string } | undefined)?.computer)?.name ?? self);
       if (list.length === 0) setEnvironment("");
     });
     return () => { live = false; };
@@ -143,11 +154,28 @@ export function NewSessionPage(p: NewSessionPageProps) {
       setLists({ home: l });
       // Without the calls that reach further, a session starts on this computer only.
       if (!source.wide() && here !== undefined && on !== undefined && on !== here) return setEnvironment(here);
-      const first = l.recent?.[0];
-      if (first !== undefined) choose(first, on);
+      // The folder asked for, once: its name among the last ones there, then in the home folder. Not there, the person chooses.
+      const asked = wanted.current?.computer === on ? wanted.current?.folder : undefined;
+      wanted.current = undefined;
+      if (asked === undefined) {
+        const first = l.recent?.[0];
+        if (first !== undefined) choose(first, on);
+        return;
+      }
+      const same = [...(l.recent ?? []), ...l.folders].find((f) => f.name === asked);
+      if (same !== undefined) choose(same, on);
+      else setRefusal({ about: "folder", why: S.notThere(asked, on ?? "") });
     }, (e: unknown) => { if (live) { setLists({ home: { folders: [] } }); refuse(e); } }).then(() => source.agents(on)).then((r) => { if (live && r !== undefined) { setRows(r); setOptions({}); } }, () => { if (live) setRows([]); });
     return () => { live = false; };
   }, [source, environment, here, choose, refuse]);
+
+  // Taken before it was known that files can't go from here: they leave the page with a word, never the message without one.
+  const narrow = source.narrow();
+  useEffect(() => {
+    if (!narrow || attached.length === 0) return;
+    setRefusal({ about: "message", why: S.unread(attached[0]!.name) });
+    setAttached([]);
+  }, [narrow, attached]);
 
   // The chosen folder's token is good for five minutes: a new one before that, for as long as the page is open.
   useEffect(() => {
@@ -259,15 +287,16 @@ export function NewSessionPage(p: NewSessionPageProps) {
       }).catch(() => no(S.unread(f.name))); // a dropped folder looks like a file until it is read
     }
   };
+  // Taken from the page's first moment on, before its first folders are read: what was pasted then used to be lost.
   const onPaste = (e: ClipboardEvent) => {
     const list = [...(e.clipboardData?.files ?? [])];
-    if (!wide || list.length === 0) return;
+    if (source.narrow() || list.length === 0) return;
     if ((e.clipboardData.getData("text/plain") ?? "") === "") e.preventDefault();
     addFiles(list);
   };
   const onDrop = (e: DragEvent) => {
     const list = [...(e.dataTransfer?.files ?? [])];
-    if (!wide || list.length === 0) return;
+    if (source.narrow() || list.length === 0) return;
     e.preventDefault();
     addFiles(list);
   };
@@ -406,12 +435,12 @@ export function NewSessionPage(p: NewSessionPageProps) {
   );
 
   return (
-    <section className="cv-start" aria-label={S.newSession} onDragOver={(e) => { if (wide) e.preventDefault(); }} onDrop={onDrop}>
+    <section className="cv-start" data-compose={compose || undefined} aria-label={S.newSession} onKeyDown={compose ? (e) => { if (e.key.toLowerCase() === "u" && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) { e.preventDefault(); files.current?.click(); } } : undefined} onDragOver={(e) => { if (!source.narrow()) e.preventDefault(); }} onDrop={onDrop}>
       <div className="cv-start__page">
-        <div className="cv-start__head">
+        {!compose && <div className="cv-start__head">
           <h1 className="cv-start__title">{p.greeting ?? greetingOf(new Date().getDate())}</h1>
           <span className="cv-start__shard"><SessionShard size={34} mood={busy ? "working" : "idle"} /></span>
-        </div>
+        </div>}
         <div className="cv-start__box">
           {project !== undefined && (
             <label className="cv-start__project">
@@ -430,18 +459,26 @@ export function NewSessionPage(p: NewSessionPageProps) {
               ))}
             </ul>
           )}
-          <textarea ref={field} className="cv-start__field" rows={2} value={draft} placeholder={S.task} aria-label={S.task} autoFocus disabled={busy} onChange={(e) => onDraft(e.target.value)} onKeyDown={onKeyDown} onPaste={onPaste} />
+          <textarea ref={field} className="cv-start__field" rows={2} value={draft} placeholder={compose ? S.write : S.task} aria-label={compose ? S.write : S.task} autoFocus disabled={busy} onChange={(e) => onDraft(e.target.value)} onKeyDown={onKeyDown} onPaste={onPaste} />
           <div className="cv-start__row">
-            <span className="cv-start__at">
+            {compose ? (
+              <>
+                <button type="button" className="cv-start__icon" aria-label={S.addFiles} title={S.addFiles} disabled={busy || !wide} onClick={() => files.current?.click()}><MossIcon name="paperclip" size={18} /></button>
+                {folder !== undefined && <span className="cv-start__in">{S.startsIn(folder.name, environment !== here && environment !== "" ? environment : undefined)}</span>}
+              </>
+            ) : <span className="cv-start__at">
               <button ref={pills.add} type="button" className="cv-start__icon" aria-label={S.add} title={S.add} aria-haspopup="menu" aria-expanded={menu === "add"} disabled={busy} onClick={toggle("add")}><MossIcon name="plus" size={18} /></button>
               {menuAt("add")}
-            </span>
+            </span>}
             <input ref={files} type="file" hidden multiple onChange={(e) => { addFiles([...(e.target.files ?? [])]); e.target.value = ""; }} />
             {p.mic !== undefined && <span className="cv-start__mic">{p.mic(insert)}</span>}
             {something && <button type="button" className="cv-start__send" aria-label={unsent !== undefined ? S.sendMessage : S.startSession} title={unsent !== undefined ? S.sendMessage : S.startSession} disabled={unsent !== undefined ? !something || busy : !ready} onClick={send}><MossIcon name="arrow-up" size={16} /></button>}
           </div>
         </div>
-        <div className="cv-start__under">
+        {compose && lists.home !== undefined && folder === undefined && refusal === undefined && (
+          <p className="cv-start__line" role="status"><span>{S.needsFolder}</span><button type="button" className="cv-start__act" onClick={p.compose!.onPage}>{S.pickFolder}</button></p>
+        )}
+        {!compose && <div className="cv-start__under">
           {pill("folder", folder === undefined ? S.pickFolder : S.folderPill(folder.name), <><MossIcon name="folder" size={16} /><span className="cv-start__word">{folder?.name ?? S.pickFolder}</span></>, "folder")}
           {git !== undefined && pill("where", `${S.whereMenu}: ${worktree === undefined ? S.inFolder : S.ownWorktree}`, <><MossIcon name={worktree === undefined ? "branch" : "worktree"} size={16} /><span className="cv-start__word">{worktree === undefined ? git.branch ?? S.inFolder : S.ownWorktree}</span></>, "worktree")}
           {environments.length > 0 && (wide
@@ -450,7 +487,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
           <span className="cv-start__push" />
           {chosen !== undefined && (choices?.length ?? 0) > 1 && pill("agent", S.agentPill(chosen.name), agentMark(chosen), "agent")}
           {models.length > 0 && pick !== undefined && pill("model", S.modelPill(label ?? S.ownDefault(chosen?.name ?? "")), <><span className="cv-start__word">{label?.replace(/^Claude (?=\S)/, "") ?? S.defaultEffort}</span>{pick.effort !== undefined && <span className="cv-start__quiet">{effortName(pick.effort)}</span>}</>)}
-        </div>
+        </div>}
         {choices !== undefined && !choices.some((c) => c.installed) && <p className="cv-start__line" role="status">{S.noAgents}</p>}
         {cloning !== undefined && (
           <p className="cv-start__line" role="status">

@@ -1,4 +1,5 @@
-import { sealedTextOf, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { FRESH_MS } from "@waifucave/moss-plugin-sdk/answers";
+import { bridgeCalls, sealedTextOf, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -434,7 +435,10 @@ describe("user and bot messages", () => {
     expect(summary().querySelector('[role="img"]')?.getAttribute("aria-label")).toBeTruthy();
     rerenderWith({ items: [tool(at(0, 1, 2), { name: "Edit", status: "running" })] });
     expect(summary().querySelector('[data-tool-motion="terminal"]')).not.toBeNull();
-    for (const status of ["waiting", "failed", "interrupted", "succeeded"] as const) {
+    // A step whose card waits still runs: the card under it says what it waits for.
+    rerenderWith({ items: [tool(at(0, 1, 2), { name: "Edit", status: "waiting" })] });
+    expect(summary().querySelector('[data-tool-motion="terminal"]')).not.toBeNull();
+    for (const status of ["failed", "interrupted", "succeeded"] as const) {
       rerenderWith({ items: [tool(at(0, 1, 2), { name: "Edit", status })] });
       expect(summary().querySelector("[data-tool-motion]")).toBeNull();
       expect(summary().querySelector('[data-moss-icon="terminal"]')).not.toBeNull();
@@ -741,42 +745,48 @@ describe("tool runs", () => {
 });
 
 describe("approvals", () => {
-  test("a pending card places every sealed field it has and one sealed button per option: deny, always, once", async () => {
+  test("a pending card places every sealed field it has, Deny and Allow once; what else can be allowed is one press away, in the arrow's menu", async () => {
     const { container } = await renderSettled({ items: APPROVAL_PENDING });
     const card = sealedCardIn(container, APPROVAL_PENDING_CARD)!;
     expect(card).toBeTruthy();
     // This card has no warning of its own, so none is drawn (the next test but one has one).
-    // One question for its title, why it is asked, what is run, and what "Always allow" would keep. Never the call's raw input (`detail`): no card shows raw JSON.
+    // One question for its title, what the agent says the step is for, why it is asked, and what is run. Never the call's raw input (`detail`): no card shows raw JSON.
     expect([...card.querySelectorAll("[data-slot]")].map((f) => (f as HTMLElement).dataset.slot).sort()).toEqual(
-      ["reason", "risk", "preview", "always"].sort(),
+      ["step", "reason", "risk", "preview"].sort(),
     );
     expect(card.querySelector('[data-slot="detail"]')).toBeNull();
-    expect(framesOf(card, "field")).toEqual(["summary", "reason", "preview", "always"]);
-    expect(framesOf(card, "button")).toEqual(["deny", "allow_always", "allow_once"]);
+    expect(framesOf(card, "field")).toEqual(["summary", "step", "reason", "preview"]);
+    expect(framesOf(card, "button")).toEqual(["deny", "allow_once"]);
     // That it waits is said by the card and the step over it; a card that is denied in time says when (below).
     expect(sealedWords(card)).not.toContain("Waits for your answer");
-    // "Show everything" stands first in the row of the answers.
-    expect(card.querySelector(".cl-conv-approval__buttons > .cl-conv-approval__show-all")!.textContent).toBe("Show everything");
+    // Nothing is cut, so "Show everything" isn't beside the buttons; the menu has it, under the other ways to say yes, each a sealed row.
+    expect(card.querySelector(".cl-conv-approval__show-all")).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Other ways to allow" })); await settle(6); });
+    const menu = document.querySelector(".cl-answers__menu")!;
+    expect([...menu.querySelectorAll("iframe[data-moss-sealed]")].map((f) => sealedTextOf(f))).toEqual(["Always allow", "Allow and switch to Edits allowed"]);
+    expect(decodeURIComponent(menu.querySelector("iframe")!.getAttribute("src")!)).toContain("Always: Alpha may run exactly this command on Studio, in any folder");
+    expect(menu.querySelector(".cl-answers__choice")!.textContent).toBe("Show everything");
+    await act(async () => { fireEvent.keyDown(window, { key: "Escape" }); await settle(2); });
+    expect(document.querySelector(".cl-answers__menu")).toBeNull();
     // The view adds no deadline words of its own: the core's sealed field says when.
     expect(screen.queryByText(/Denied in/)).toBeNull();
-    // The call it holds says it is waiting, not that it ran.
-    expect(screen.getByText("Waiting to run a command")).toBeTruthy();
+    // The call it holds still goes on: the card says what it waits for.
+    expect(screen.getByText("Pushing the rewritten history to the main branch")).toBeTruthy();
   });
 
-  test("a coding agent's card reads as a tool card: its question, preview, the always line, and the rest behind one control", async () => {
+  test("a coding agent's card reads as a tool card: its question, its preview, and the rest behind one control", async () => {
     const { container } = await renderSettled({ items: AGENT_EDIT });
     const card = sealedCardIn(container, AGENT_CARD)!;
     expect(card).toBeTruthy();
     // The same fields a bot's tool card places: the line and the preview, never the agent's rows or files until asked for.
-    expect(framesOf(card, "field")).toEqual(["summary", "preview", "always"]);
-    expect(framesOf(card, "button")).toEqual(["deny", "allow_always", "allow_once"]);
+    expect(framesOf(card, "field")).toEqual(["summary", "preview"]);
+    expect(framesOf(card, "button")).toEqual(["deny", "allow_once"]);
     expect(card.querySelector('[data-slot="source"]')).toBeNull();
     expect(card.querySelector('[data-slot="paths"]')).toBeNull();
-    const toggle = screen.getByRole("button", { name: "Show everything this approves" });
-    expect(toggle.getAttribute("aria-expanded")).toBe("false");
-    await act(async () => { fireEvent.click(toggle); await settle(6); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Other ways to allow" })); await settle(6); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Show everything" })); await settle(6); });
     const opened = sealedCardIn(container, AGENT_CARD)!;
-    expect(framesOf(opened, "field")).toEqual(["summary", "preview", "always", "source", "what", "paths", "computer"]);
+    expect(framesOf(opened, "field")).toEqual(["summary", "preview", "source", "what", "paths", "computer"]);
     // Never the call's raw input, open or shut.
     expect(opened.querySelector('[data-slot="detail"]')).toBeNull();
     expect(screen.getByRole("button", { name: "Show less" }).getAttribute("aria-expanded")).toBe("true");
@@ -821,10 +831,47 @@ describe("approvals", () => {
     expect(framesOf(container, "button")).toEqual(["deny", "approve"]);
   });
 
+  test("the key asks the app to press the first card's button, never while words or files stand in the message box; a note goes to the app as it is written", async () => {
+    const { container } = await renderSettled({ items: APPROVAL_PENDING });
+    const card = sealedCardIn(container, APPROVAL_PENDING_CARD)!;
+    expect(card.querySelector("[data-answer-key]")).not.toBeNull();
+    const mac = /mac/i.test(navigator.platform);
+    // The person's own press: the hook takes no event a page made.
+    const press = (from: Element = document.body) => {
+      const e = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...(mac ? { metaKey: true } : { ctrlKey: true }) });
+      Object.defineProperty(e, "isTrusted", { value: true });
+      from.dispatchEvent(e);
+    };
+    card.querySelector<HTMLElement>("[data-answer-key]")!.getClientRects = () => [new DOMRect(0, 0, 10, 10)] as unknown as DOMRectList;
+    press();
+    expect(bridgeCalls("cardKey")).toHaveLength(0);
+    await new Promise((r) => setTimeout(r, FRESH_MS + 20));
+    press();
+    expect(bridgeCalls("cardKey").map((c) => c.args)).toEqual([[APPROVAL_PENDING_CARD]]);
+    fireEvent.keyDown(document.body, { key: "Enter" });
+    const composer = document.body.appendChild(Object.assign(document.createElement("div"), { className: "cl-composer" }));
+    const box = composer.appendChild(document.createElement("textarea"));
+    box.value = "later";
+    box.focus();
+    press(box);
+    expect(bridgeCalls("cardKey")).toHaveLength(1);
+    box.value = "";
+    press(box);
+    expect(bridgeCalls("cardKey")).toHaveLength(2);
+    // A file or a picture alone is a message to send too: the key is the box's.
+    composer.appendChild(Object.assign(document.createElement("ul"), { className: "cl-composer__attachments" }));
+    press(box);
+    expect(bridgeCalls("cardKey")).toHaveLength(2);
+    composer.remove();
+    fireEvent.click(screen.getByRole("button", { name: "Add note" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Note for the agent" }), { target: { value: "Use the test branch" } });
+    expect(bridgeCalls("cardNote").map((c) => c.args)).toEqual([[APPROVAL_PENDING_CARD, "Use the test branch"]]);
+  });
+
   test("a card's warning is in plain sight, never behind the control", async () => {
     const { container } = await renderSettled({ items: [approval(at(0, 1, 0), { cardId: LONG_CARD })] });
     const card = sealedCardIn(container, LONG_CARD)!;
-    expect(screen.getByRole("button", { name: "Show everything this approves" }).getAttribute("aria-expanded")).toBe("false");
+    expect(card.querySelector('.cl-conv-approval__more')).toBeNull();
     expect(sealedWords(card.querySelector('[data-slot="risk"]')!)).toContain("Deletes files in two folders");
   });
 
@@ -1008,7 +1055,7 @@ describe("a coding agent's question", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Search" }));
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "the footer" } });
     expect(screen.getByText("2 selected")).toBeTruthy();
-    expect(send().textContent).toBe("Next");
+    expect(send().firstChild!.textContent).toBe("Next");
     fireEvent.click(send());
     expect(screen.getByText("1 of 2")).toBeTruthy();
     expect(onAnswerQuestion).not.toHaveBeenCalled();
@@ -1025,6 +1072,41 @@ describe("a coding agent's question", () => {
     expect(onAnswerQuestion).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Send answer" }));
     expect(onAnswerQuestion.mock.calls[0]![1]).toEqual({ answers: { "Where should it run?": "a box in the attic" } });
+  });
+
+  test("the own answer takes several lines: Shift and Enter begin a new one; a microphone puts its words where the cursor is", () => {
+    const onAnswerQuestion = mock((_id: string, _a: unknown) => undefined);
+    renderView({ items: [question(at(0, 1, 0), { questions: [deploy] })], onAnswerQuestion, mic: (insert) => <button type="button" aria-label="Dictate" onClick={() => insert("in the attic")} /> });
+    const field = screen.getByRole("textbox") as HTMLTextAreaElement;
+    fireEvent.change(field, { target: { value: "a box" } });
+    fireEvent.keyDown(field, { key: "Enter", shiftKey: true });
+    expect(onAnswerQuestion).not.toHaveBeenCalled();
+    field.setSelectionRange(5, 5);
+    fireEvent.click(screen.getByRole("button", { name: "Dictate" }));
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("a box in the attic");
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+    expect(onAnswerQuestion.mock.calls[0]![1]).toEqual({ answers: { "Where should it run?": "a box in the attic" } });
+  });
+
+  test("Skip leaves the question on show without an answer: the others are sent alone, and with none answered the agent is told of the skip", () => {
+    const onAnswerQuestion = mock((_id: string, _a: unknown) => undefined), onSkipQuestion = mock((_id: string) => undefined);
+    const ask = () => renderView({ items: [question(at(0, 1, 0), { questions: [deploy, { ...deploy, question: "And the copy?" }] })], onAnswerQuestion, onSkipQuestion });
+    const skip = () => fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    ask();
+    skip();
+    expect(screen.getByText("2 of 2")).toBeTruthy();
+    fireEvent.click(opt(/In the cloud/));
+    expect([onAnswerQuestion.mock.calls[0]![1], onSkipQuestion.mock.calls.length]).toEqual([{ answers: { "And the copy?": "In the cloud" } }, 0]);
+    cleanup();
+    ask();
+    skip();
+    skip();
+    expect([onAnswerQuestion.mock.calls.length, onSkipQuestion.mock.calls.length]).toEqual([1, 1]);
+  });
+
+  test("answered in part, the card in the transcript says which question was skipped", () => {
+    renderView({ items: [question(at(0, 1, 0), { questions: [deploy, { ...deploy, question: "And the copy?" }], state: "answered", answers: { "And the copy?": "In the cloud" } })] });
+    expect([...document.querySelectorAll(".cl-conv-question__answer")].map((e) => [e.querySelector("dt")!.textContent, e.querySelector("dd")!.textContent])).toEqual([["Where should it run?", "Skipped"], ["And the copy?", "In the cloud"]]);
   });
 
   test("an answer that didn't go through gives the card back, with a note; Skip is there as before", async () => {

@@ -1,7 +1,7 @@
 // What Settings draws from the engine's settings list and its neighbours, for both apps: one row per entry with the control its
 // kind takes, the searchable pick for a long list, a plugin's own page, another environment's page, the private files and the
 // saved secrets. The entry gives the words, the choices and the value; places.ts says which page an entry is on.
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { APP_ENTRY, AppMark } from "./AppMark";
 import type { ListedChoice, ListedEnvironment, ListedSetting, SavedSecretRow, SettingInput, SettingsDoor } from "./door";
 import { IconCheck, IconSearch } from "./icons";
@@ -9,6 +9,7 @@ import { placeOf, type SettingsAppName } from "./places";
 import { Choice, marks, Row, Saves, Subhead, TextBox, Toggle } from "./rows";
 import { S } from "./strings";
 import type { SettingsPlugin } from "./types";
+import { unsaved, usePressBeside } from "./unsaved";
 
 /** This environment's entry with this id, when the list has it. */
 export const ownEnvironment = (door: SettingsDoor | undefined): ListedEnvironment | undefined => door?.environments.find((e) => e.self);
@@ -48,6 +49,9 @@ function Pick({ entry, computer, door, busy, onPick, children }: { entry: Listed
   const all: ListedChoice[] | undefined = entry.choicesFrom === undefined ? (entry.choices ?? []).map((c) => ({ value: String(c.value), title: c.title })) : read;
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const list = useRef<HTMLDivElement>(null);
+  const shut = useCallback(() => setOpen(false), []);
+  usePressBeside(open, list, shut);
   // Read again with the list: a provider added a moment ago brings its models.
   useEffect(() => {
     if (entry.choicesFrom === undefined) return;
@@ -69,7 +73,7 @@ function Pick({ entry, computer, door, busy, onPick, children }: { entry: Listed
         <button type="button" className="cl-settings__button" data-pick-open aria-expanded={open} aria-busy={busy || undefined} disabled={all === undefined} onClick={() => { setQuery(""); setOpen(!open); }}>{open ? S.cancel : S.change}</button>
       ))}
       {open ? (
-        <div className="cl-settings__pick" data-pick={entry.id} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); } }}>
+        <div className="cl-settings__pick" ref={list} data-pick={entry.id} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); } }}>
           {(all ?? []).length === 0 ? <p className="cl-settings__note">{entry.choicesFrom === "models" ? S.modelsNone : S.pickNone}</p> : (
             <>
               <label className="cl-settings__search">
@@ -110,7 +114,7 @@ function Field({ label, value, type, min, max, busy, onSave }: { label: string; 
     <form className="cl-settings__control" onSubmit={send}>
       {ready ? <button type="submit" className="cl-settings__button">{S.save}</button> : null}
       <input
-        className={type === "number" ? "cl-settings__input cl-settings__input--number" : "cl-settings__input"} aria-label={label} aria-invalid={bad || undefined} type={type} value={draft}
+        className={type === "number" ? "cl-settings__input cl-settings__input--number" : "cl-settings__input"} aria-label={label} aria-invalid={bad || undefined} type={type} value={draft} {...unsaved(draft !== value)}
         {...(min !== undefined ? { min } : {})} {...(max !== undefined ? { max } : {})} autoComplete="off" spellCheck={false}
         onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape" && draft !== value) { e.stopPropagation(); setDraft(value); } }}
       />
@@ -327,7 +331,7 @@ export function PrivateFilesPage({ door }: { door: SettingsDoor | undefined }) {
       })}
       {change.state.failed ? <p className="cl-settings__failure" role="alert">{S.choiceFailed(S.section.privacy)}</p> : null}
       <form className="cl-settings__add" onSubmit={add} data-item="reads.add">
-        <input className="cl-settings__input" aria-label={S.privacyPlace} placeholder="~/Private" value={draft} spellCheck={false} autoComplete="off" onChange={(e) => { setBad(false); setDraft(e.target.value); }} />
+        <input className="cl-settings__input" aria-label={S.privacyPlace} placeholder="~/Private" value={draft} {...unsaved(draft.trim() !== "")} spellCheck={false} autoComplete="off" onChange={(e) => { setBad(false); setDraft(e.target.value); }} />
         <button type="submit" className="cl-settings__button" disabled={draft.trim() === ""}>{S.privacyAdd}</button>
         {bad ? <span className="cl-settings__save-failed" role="alert">{S.privacyBad}</span> : null}
       </form>
@@ -378,7 +382,7 @@ function SecretForm({ row, onKeep, onCancel }: { row?: SavedSecretRow; onKeep: (
     >
       {row === undefined ? <input className="cl-settings__input" autoFocus aria-label={S.secretName} placeholder={S.secretName} value={name} spellCheck={false} autoComplete="off" onChange={(e) => setName(e.target.value)} /> : <span className="cl-settings__label">{row.name}</span>}
       <input className="cl-settings__input" aria-label={S.secretPurpose} placeholder={S.secretPurpose} value={purpose} maxLength={500} autoComplete="off" onChange={(e) => setPurpose(e.target.value)} />
-      <input className="cl-settings__input" type="password" autoFocus={row !== undefined} aria-label={S.secretValue} placeholder={S.secretValue} value={value} autoComplete="off" spellCheck={false} onChange={(e) => setValue(e.target.value)} />
+      <input className="cl-settings__input" type="password" {...unsaved(value !== "" || name !== (row?.name ?? "") || purpose !== (row?.purpose ?? ""))} autoFocus={row !== undefined} aria-label={S.secretValue} placeholder={S.secretValue} value={value} autoComplete="off" spellCheck={false} onChange={(e) => setValue(e.target.value)} />
       <span className="cl-settings__control">
         <button type="submit" className="cl-settings__button" disabled={!ready}>{S.save}</button>
         <button type="button" className="cl-settings__button" onClick={onCancel}>{S.cancel}</button>

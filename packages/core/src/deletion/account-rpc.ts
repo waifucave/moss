@@ -22,6 +22,7 @@ export interface AccountDeletionMethodsDeps {
 export const ACCOUNT_DELETE_CARD = {
   change: "account-delete" as const,
   title: "Delete your MOSS account?",
+  yes: "Delete account",
   what: "This deletes your account at waifucave for good. It can't be undone.",
   rows: [
     { label: "Deleted at waifucave", value: "your sign-in (email, and Discord or Google if used), your devices' list with their names and keys, your phones' push addresses, your environments' webhook keys and the webhooks waiting for them, and your account's connection records" },

@@ -196,6 +196,12 @@ function scripts(dirs: { web: string; api: string; mobile: string }): Script[] {
       reply: "Building it now.",
     },
     { phrase: LOOK_REPORT, title: "Release notes for the shop", reply: "Thanks. That settles the menu: **three screens** still need the new bar, and I’ll add them to the list." },
+    { phrase: LOOK_CARD_FIRST, title: "Permission card", reply: "I had a look. What should I do?" },
+    {
+      phrase: LOOK_CARD, title: "Permission card",
+      directive: calls([{ tool: "Bash", input: { command: "touch ~/permission-card-test.txt && ls -l ~/permission-card-test.txt", description: "Create an empty test file in your home folder" } }]),
+      reply: "Creating an empty test file in your home folder. It’s outside this session’s folder, so it should ask you first.",
+    },
     { phrase: LOOK_HELPER, title: "Check the menus", reply: "The answer is with the release notes now." },
     // README only: a session that messages another (a line on the canvas; its directive is set once the other's id is known), and one held open (working).
     { phrase: STUDY_PHRASE, title: "Docs site study notes", reply: "Passing that on.", afterTools: "I let the navigation session know where the docs notes will be." },
@@ -210,6 +216,8 @@ const LOOK_COMMAND = [
 ].join("\n");
 const LOOK_PHRASE = "Write the release notes for the shop. Keep them short, one line for each thing a customer would notice, and tell me what is still open. The pictures show the pages I mean";
 const LOOK_NEXT = "Looks good, build it";
+const LOOK_CARD_FIRST = "Have a look around the folder first";
+const LOOK_CARD = "Do something that needs my permission, please";
 const LOOK_REPORT = "I went through every screen of the mobile app";
 const LOOK_HELPER = "Check which screens still have the old menu and tell the release notes session";
 const LOOK_MESSAGE = [
@@ -1068,6 +1076,46 @@ export async function run(ctx: Ctx): Promise<void> {
     if (back !== undefined) await openSession(back);
   });
 
+  // The search window over the session: opened by the sidebar, words said in a session (the engine reads its records), and an action done by it.
+  await scene(cdp, "08", "the search", 3 * 60_000, async () => {
+    const open = async () => {
+      await press(cdp, "the sidebar's Search", ".cl-sidebar__action", "Search", 30_000);
+      return until("the search's field", 10_000, () => docWith(cdp, ".cl-search__field"));
+    };
+    const at = await open();
+    await until("its first rows", 10_000, () => docWith(cdp, ".cl-search__row"));
+    await shoot(cdp, "08", "look-search", undefined, ...LOOK);
+    await cdp.send("Input.insertText", { text: "still open" }, at.session);
+    await until("the words said in a session", 20_000, () => docWith(cdp, ".cl-search__said"));
+    say(`08: found by its words: ${String(await cdp.evaluate(at.session, "document.querySelector('.cl-search__row[data-said]').innerText.replace(/\\n/g, ' | ')"))}`);
+    await shoot(cdp, "08", "look-search-said", undefined, ...LOOK);
+    await press(cdp, "the session it found", ".cl-search__row[data-said]");
+    await until("that session", 20_000, () => docWith(cdp, ".cl-conv__unit", "Still open"));
+    await press(cdp, "back", "button[aria-label=Back]");
+    await press(cdp, "forward", "button[aria-label=Forward]");
+    await until("that session again", 20_000, () => docWith(cdp, ".cl-conv__unit", "Still open"));
+    const key = async (name: string, code: number) => { for (const type of ["keyDown", "keyUp"] as const) await cdp.send("Input.dispatchKeyEvent", { type, key: name, code: name, windowsVirtualKeyCode: code }, at.session); };
+    // The words as a new session's first message, in the window itself, and back.
+    await open();
+    await cdp.send("Input.insertText", { text: "Give the orders page a search field" }, at.session);
+    await key("Tab", 9);
+    await until("the box for a message", 10_000, () => docWith(cdp, ".cl-search[data-compose] .cv-start__in"));
+    await shoot(cdp, "08", "look-search-compose", undefined, ...LOOK);
+    await key("Tab", 9);
+    await until("the search again", 10_000, () => docWith(cdp, ".cl-search__field"));
+    await key("Escape", 27);
+    const look = async () => ((await rpc.request<{ appearance?: string }>("ui.settings", {})).appearance ?? "system");
+    const before = await look();
+    await open();
+    await cdp.send("Input.insertText", { text: "switch to" }, at.session);
+    await press(cdp, "the look's switch", ".cl-search__row", "Switch to ");
+    const after = await until("the look the search set", 10_000, async () => { const now = await look(); return now !== before ? now : undefined; });
+    say(`08: the look was ${before}, the search set ${after}`);
+    await rpc.request("ui.set", { patch: { appearance: "system" } }).catch((e: unknown) => say(`08: the look was not put back (${why(e)})`));
+    const back = webSession ?? made[made.length - 1]?.id;
+    if (back !== undefined) await openSession(back);
+  });
+
   // 3. The composer's model menu, open (and its Effort section when the model lists efforts).
   await scene(cdp, "03", "the model menu", 3 * 60_000, async () => {
     const PILL = ".cl-composer button[aria-label^=\"Model:\"]";
@@ -1180,6 +1228,7 @@ export async function run(ctx: Ctx): Promise<void> {
     } catch (e) { say(`SKIPPED 07-choice-theme-plugin: ${why(e)}`); missed.push(`07-choice-theme-plugin: ${why(e)}`); }
     try {
       await press(cdp, "the Approval level section", "button.cl-settings__section", "=Approval level", 10_000);
+      await press(cdp, "this environment's level", ".cl-settings [data-pick-open]", undefined, 10_000);
       await until("the levels' choice", 10_000, () => docWith(cdp, ".cl-settings [role=radiogroup][aria-label$=\"'s level\"]"));
       await sleep(800);
       await shoot(cdp, "07", "choice-levels");
@@ -1226,6 +1275,36 @@ export async function run(ctx: Ctx): Promise<void> {
     await shoot(cdp, "05", "question-card");
   });
 
+  // The permission card as the look references have it (a command with the agent's own words for it), its menu and its note, and the same card on the
+  // page that starts a session.
+  await scene(cdp, "08", "a permission card", 5 * 60_000, async () => {
+    const LOOK = [1512, 949, 2000 / 1512] as const;
+    const id = await start(join(userHome, "work", "docs-site"), LOOK_CARD_FIRST);
+    await turnEnded(id, 1);
+    await rpc.request("session.setLevel", { id, level: "ask" });
+    await openSession(id);
+    await send(id, LOOK_CARD);
+    const card = await cardFor((c) => c.session === id, 120_000);
+    await until("the card's buttons in the window", 30_000, async () => (await cdp.documents()).some((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/button`)) ? true : undefined).catch(() => say("08: no sealed button of the card was found"));
+    await sleep(2_000);
+    await shoot(cdp, "08", "look-card", undefined, ...LOOK);
+    await press(cdp, "the arrow", ".cl-answer-split__arrow", undefined, 10_000);
+    await sleep(1_500);
+    await shoot(cdp, "08", "look-card-menu", undefined, ...LOOK);
+    await press(cdp, "the arrow again", ".cl-answer-split__arrow", undefined, 10_000);
+    await press(cdp, "Add note", ".cl-conv-approval__answers > .cl-answer", undefined, 10_000);
+    const at = await until("the note's line", 10_000, () => docWith(cdp, ".cl-conv-approval__note"));
+    await cdp.send("Input.insertText", { text: "Put it in Documents instead" }, at.session);
+    await sleep(600);
+    await shoot(cdp, "08", "look-card-note", undefined, ...LOOK);
+    await shoot(cdp, "08", "look-card-narrow", undefined, 860, 800, 2000 / 1512);
+    await press(cdp, "the sidebar's New session", ".cl-sidebar__action", "New session", 30_000);
+    await press(cdp, "Needs permission", ".cl-waiting__open", undefined, 30_000);
+    await sleep(2_000);
+    await shoot(cdp, "08", "look-waiting-card", undefined, ...LOOK);
+    await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }, (await rootDoc(cdp)).session);
+    await answerCard(rpc, cdp, card, "Deny").catch((e: unknown) => say(`08: the card was not answered: ${why(e)}`));
+  });
   await scene(cdp, "05", "an approval card", 4 * 60_000, async () => {
     const id = await start(join(userHome, "work", "docs-site"), table[6]!.phrase);
     await openSession(id);
