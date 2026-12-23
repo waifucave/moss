@@ -35,7 +35,7 @@ const MOSS_TREE = "moss";
  *  (the level, keys, tools, the relay), so the list is the app's own Settings page's alone. */
 export const SETTINGS_PART = "moss/settings";
 /** The one settings list's calls (G1): served to the settings part only. */
-export const SETTINGS_LIST_CALLS: ReadonlySet<string> = new Set(["settings.list", "settings.choices", "settings.set", "reads.list", "reads.deny", "reads.remove"]);
+export const SETTINGS_LIST_CALLS: ReadonlySet<string> = new Set(["settings.list", "settings.choices", "settings.icon", "settings.set", "reads.list", "reads.deny", "reads.remove"]);
 
 export type Disposition = "read" | "gesture" | "card" | "unserved";
 
@@ -251,6 +251,7 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // a page's `confirmed` is never taken: a raise to Fully automatic is confirmed by main's own dialog (`confirmFullyAutomatic`).
   "settings.list": read(APP_SETTINGS),
   "settings.choices": read(APP_SETTINGS),
+  "settings.icon": read(APP_SETTINGS),
   "settings.set": press(APP_SETTINGS),
   // The files bots and coding sessions may not read (Settings, Private files; role app, userOnly and windowOnly): the settings part's alone too.
   "reads.list": read(APP_SETTINGS),

@@ -17,9 +17,6 @@ object FakeScreenSamples {
         ComputerDisplay(2, 1440.0, 0.0, 1920.0, 1080.0, 1920, 1080, 1.0, false),
     )
 
-    /** A still picture of a desktop, as a JPEG. Needs the platform's graphics (a device or Robolectric). */
-    fun still(shade: Int): ByteArray = SampleData.tabJPEG(shade, "Desktop")
-
     /** An arrow-like pointer picture, 12 by 18 (display points), its hotspot at the tip. Needs the platform's graphics. */
     fun arrowPNG(): ByteArray {
         val bitmap = Bitmap.createBitmap(12, 18, Bitmap.Config.ARGB_8888)
@@ -32,12 +29,10 @@ object FakeScreenSamples {
         return out.toByteArray()
     }
 
-    /** A config and two stills, each a keyframe (a still is half the main display's size). */
-    fun pieces(): List<TabPiece> = listOf(
-        TabPiece.Config(TabVideoCodec.jpeg, 720, 450, "jpeg"),
-        TabPiece.Frame(true, 1_000, still(89)),
-        TabPiece.Frame(true, 2_000, still(102)),
-    )
+    /** A config and two stills, each a keyframe. */
+    fun pieces(): List<TabPiece> = FakeDesktop.jpeg().let { still ->
+        listOf(TabPiece.Config(TabVideoCodec.jpeg, 1440, 900, "jpeg"), TabPiece.Frame(true, 1_000, still), TabPiece.Frame(true, 2_000, still))
+    }
 
     /** The pointer in the middle of the main display, as an arrow. */
     fun cursorEvents(): List<ScreenCursorEvent> = listOf(

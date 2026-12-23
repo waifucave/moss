@@ -546,7 +546,7 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
     expect(botModelNames([{ ...sky, plugin: "another" }], []).model("mcp__opensky__js")).toBe("mcp__opensky__js");
   });
 
-  test("the browser-only OpenSky presents the same cua_repl names as the Mac one", () => {
+  test("Linux's and Windows' OpenSky presents the same cua_repl names as the Mac one", () => {
     const browserOnly = botModelNames([{ ...sky, plugin: "moss/opensky-browser" }], []);
     expect(browserOnly.model("mcp__opensky__js")).toBe("cua_repl__js");
     expect(browserOnly.model("mcp__opensky__js_reset")).toBe("cua_repl__js_reset");

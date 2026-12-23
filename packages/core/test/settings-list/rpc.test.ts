@@ -9,6 +9,7 @@ const DEV = "d".repeat(32);
 const fake = {
   list: async () => [],
   choices: async () => [],
+  icon: async () => null,
   set: async () => ({ applied: true, entry: {} }),
   peerSet: async () => ({ applied: true, entry: {} }),
   peerChoices: async () => ({ choices: [] }),
@@ -19,8 +20,8 @@ const call = async (method: string, params: unknown, caller: Caller): Promise<un
   return h(params, { caller }).then(() => "ok", (e: { code?: number }) => e.code);
 };
 
-describe("settings.list, settings.choices and settings.set", () => {
-  const params: Record<string, unknown> = { "settings.list": {}, "settings.choices": { computer: "Studio", list: "models" }, "settings.set": { computer: "Studio", id: "ui.appearance", value: "dark" } };
+describe("settings.list, settings.choices, settings.icon and settings.set", () => {
+  const params: Record<string, unknown> = { "settings.list": {}, "settings.choices": { computer: "Studio", list: "models" }, "settings.icon": { computer: "Studio", id: "opensky:com.apple.TextEdit" }, "settings.set": { computer: "Studio", id: "ui.appearance", value: "dark" } };
 
   test("work for the app, the person's terminal and a paired phone", async () => {
     for (const method of Object.keys(params)) {
@@ -48,7 +49,7 @@ describe("the settings link methods", () => {
     const OLD = "f".repeat(32);
     mountSettingsLink({ handle: (m, fn) => { handlers.set(m, fn); return () => handlers.delete(m); } }, { list: () => fake, isPairedComputer: (d) => d === DEV || d === OLD, peerFeatures: (d) => (d === DEV ? [LINK_FEATURE_SETTINGS] : []) });
     expect(() => handlers.get("settings.set")!({ id: "x", value: 1 }, OLD)).toThrow("older");
-    expect([...handlers.keys()].sort()).toEqual(["settings.choices", "settings.set", "settings.setSecret"]);
+    expect([...handlers.keys()].sort()).toEqual(["settings.choices", "settings.icon", "settings.set", "settings.setSecret"]);
     expect(await Promise.resolve(handlers.get("settings.set")!({ id: "x", value: 1 }, DEV))).toEqual({ applied: true, entry: {} });
     expect(() => handlers.get("settings.set")!({ id: "x", value: 1 }, "e".repeat(32))).toThrow("isn't paired");
     expect(() => handlers.get("settings.setSecret")!({}, "e".repeat(32))).toThrow("isn't paired");

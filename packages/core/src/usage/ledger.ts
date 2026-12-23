@@ -148,9 +148,9 @@ export class UsageLedger {
     this.#db.close();
   }
 
-  /** Adds rows, skipping any already counted, and moves a session's cursor, in one transaction. Returns the rows it
-   *  added. */
-  add(rows: readonly LedgerRowInput[], cursor?: LedgerCursor & { session: string }): UsageRow[] {
+  /** Adds rows, skipping any already counted, and moves the cursor of each session given, in one transaction. Returns the
+   *  rows it added. */
+  add(rows: readonly LedgerRowInput[], ...cursors: readonly (LedgerCursor & { session: string })[]): UsageRow[] {
     const insert = this.#db.query(`INSERT OR IGNORE INTO rows (id, dedupe, computer, source, at, provider, model, bot, session, input, output, cache_read, cache_write, cost_usd)
       VALUES ($id, $dedupe, $computer, $source, $at, $provider, $model, $bot, $session, $input, $output, $cacheRead, $cacheWrite, $cost)`);
     const rename = this.#db.query("UPDATE rows SET id = $id WHERE n = $n");
@@ -175,12 +175,12 @@ export class UsageLedger {
           cache_read: r.cacheReadTokens ?? null, cache_write: r.cacheWriteTokens ?? null, cost_usd: r.costUsd ?? null,
         }));
       }
-      if (cursor !== undefined) {
+      for (const cursor of cursors) {
         this.#db.query("INSERT INTO cursors (session, seq, ts) VALUES ($s, $q, $t) ON CONFLICT(session) DO UPDATE SET seq = excluded.seq, ts = excluded.ts").run({ $s: cursor.session, $q: cursor.seq, $t: cursor.ts });
       }
     })();
     if (added.length > 0) {
-      const since = Math.min(...added.map((r) => r.at));
+      const since = added.reduce((min, r) => Math.min(min, r.at), Infinity);
       for (const fn of [...this.#watchers]) {
         try { fn(since); } catch { /* a watcher's failure is its own */ }
       }

@@ -30,6 +30,7 @@ import { resolveSessionPath } from "./bot-check";
 import type { MossApprovalRequest } from "./broker";
 import type { PathClass } from "./ordinary-paths";
 import type { SandboxGrants } from "./sandbox-grants";
+import { shortFolder } from "./edit-folders";
 import { plainOf, ruleKeyHash, shownCode } from "./strings";
 import { CONTROL } from "../fence/sandbox-settings";
 import { autoRunEntries } from "../contracts/fence";
@@ -351,6 +352,7 @@ export function requestAccessTool(deps: RequestAccessDeps, ctx: BotSessionContex
               ...(cardSays === undefined ? {} : { cardAlways: true }),
               // The headline names the bot as the user sees it: the broker writes it from the bot side.
               headlineByBot: `wants write access to ${real} for shell commands`,
+              words: { may: `let its commands change ${shortFolder(plainOf(real))}` },
               fields: {
                 title: { type: "text", text: "Give shell commands write access" },
                 reason: { type: "code", code: shownWhy },

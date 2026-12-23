@@ -504,6 +504,7 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "screen.ask": { needs: ["app.settings"], gesture: true },
   "settings.list": { needs: ["app.settings"], gesture: false },
   "settings.choices": { needs: ["app.settings"], gesture: false },
+  "settings.icon": { needs: ["app.settings"], gesture: false },
   "settings.set": { needs: ["app.settings"], gesture: true },
   "reads.list": { needs: ["app.settings"], gesture: false },
   "reads.deny": { needs: ["app.settings"], gesture: true },
@@ -618,6 +619,7 @@ const WORST: Record<string, Worst> = {
   "screen.ask": "user's permission press", // asks macOS for the two grants (its own prompts): the person's own press on Allow… in Settings
   "settings.list": "read", // every environment's settings entries; a key only as set
   "settings.choices": "read", // a long choice list (the models) of one environment
+  "settings.icon": "read", // an app's icon on its row, a small picture
   "settings.set": "user's permission press", // one entry of the one settings list, the person's own press in Settings; the engine holds it to the entry's rule, and a raise to Fully automatic needs the page's confirmation (confirmed)
   "reads.list": "read", // the files bots and coding sessions may not read, as the person wrote them
   "reads.deny": "harmless change", // one more place kept from them
@@ -722,7 +724,7 @@ function paramsFor(method: string, part: string, tokens: PickTokens, cap = ""): 
 }
 
 describe("the one settings list (G1) on the door", () => {
-  const SETTINGS_CALLS = ["settings.list", "settings.choices", "settings.set", "reads.list", "reads.deny", "reads.remove"] as const;
+  const SETTINGS_CALLS = ["settings.list", "settings.choices", "settings.icon", "settings.set", "reads.list", "reads.deny", "reads.remove"] as const;
   const LEVEL = { id: "computer.level", value: "ask-risky", choices: [{ value: "read-only", title: "Read only" }, { value: "ask-risky", title: "Ask before risky actions" }, { value: "automatic", title: "Fully automatic", confirm: true }] };
   /** The settings part's call, with the engine's list answering `settings.list` and main's question answering `answer`. */
   function settingsRoute(o: { part?: string; caps?: string[]; method: string; params: unknown; answer?: boolean; noDialog?: boolean }) {
@@ -736,19 +738,19 @@ describe("the one settings list (G1) on the door", () => {
     return { r, sent, asked, logs };
   }
 
-  test("the bundled settings part reaches settings.list, settings.choices, settings.set and the read rules", async () => {
+  test("the bundled settings part reaches settings.list, settings.choices, settings.icon, settings.set and the read rules", async () => {
     expect(SETTINGS_PART).toBe("moss/settings");
     expect([...SETTINGS_LIST_CALLS].sort()).toEqual([...SETTINGS_CALLS].sort());
     for (const m of SETTINGS_CALLS) expect([m, needsOf(TREE_CALLS[m]!, {})]).toEqual([m, ["app.settings"]]);
     expect([TREE_CALLS["settings.list"]!.disposition, TREE_CALLS["settings.choices"]!.disposition, TREE_CALLS["settings.set"]!.disposition]).toEqual(["read", "read", "gesture"]);
-    for (const [m, params] of [["settings.list", {}], ["settings.choices", { computer: "Studio", list: "models" }], ["settings.set", { computer: "Studio", id: "ui.appearance", value: "dark" }], ["reads.list", {}], ["reads.deny", { rule: "~/Private" }], ["reads.remove", { rule: "Read(~/Private/**)" }]] as const) {
+    for (const [m, params] of [["settings.list", {}], ["settings.choices", { computer: "Studio", list: "models" }], ["settings.icon", { computer: "Studio", id: "opensky:com.example.notebook" }], ["settings.set", { computer: "Studio", id: "ui.appearance", value: "dark" }], ["reads.list", {}], ["reads.deny", { rule: "~/Private" }], ["reads.remove", { rule: "Read(~/Private/**)" }]] as const) {
       const { r, sent } = settingsRoute({ method: m, params });
       await routeCall(r);
       expect([m, sent.at(-1)?.method]).toEqual([m, m]);
     }
   });
 
-  test("an installed plugin holding app.settings is refused settings.list, settings.choices and settings.set; nothing reaches the app's connection", async () => {
+  test("an installed plugin holding app.settings is refused settings.list, settings.choices, settings.icon and settings.set; nothing reaches the app's connection", async () => {
     for (const m of SETTINGS_CALLS) {
       const { r, sent } = settingsRoute({ part: "acme-settings", method: m, params: { computer: "Studio", id: "computer.level", value: "automatic", confirmed: true, list: "models" } });
       expect([m, await routeCall(r).then(() => "ok", (e: Error) => e.message)]).toEqual([m, `${m} is MOSS's own Settings page's`]);
@@ -866,7 +868,7 @@ describe("the door, table by table: what each entry needs, with what press", () 
   test("no test or table names a bundled id to allow a call: the bundled parts pass by the capabilities their manifests list", async () => {
     // Every call each bundled part makes today, from its own manifest's capabilities.
     const makes: Record<string, string[]> = {
-      [SETTINGS_PART]: ["settings.list", "settings.choices", "settings.set", "reads.list", "reads.deny", "reads.remove", "device.rename", "ui.settings", "ui.set", "plugin.setEnabled", "plugin.logs", "plugin.list", "plugin.ui", "account.status", "tool.permissions", "tool.setPermission", "tool.setAvailability", "point.active.list", "point.active.set", "computer.list", "account.delete", "home.erase", "account.signIn", "account.signOut", "screen.permissions", "screen.ask", "cli.path.get", "cli.path.set"],
+      [SETTINGS_PART]: ["settings.list", "settings.choices", "settings.icon", "settings.set", "reads.list", "reads.deny", "reads.remove", "device.rename", "ui.settings", "ui.set", "plugin.setEnabled", "plugin.logs", "plugin.list", "plugin.ui", "account.status", "tool.permissions", "tool.setPermission", "tool.setAvailability", "point.active.list", "point.active.set", "computer.list", "account.delete", "home.erase", "account.signIn", "account.signOut", "screen.permissions", "screen.ask", "cli.path.get", "cli.path.set"],
       [PLUGINS_PART]: ["plugin.install", "plugin.remove", "plugin.get", "plugin.settings.get", "plugin.settings.set", "ui.pick", "ui.secret", "plugin.logs", "notify.setMuted", "computer.list", "command.list"],
       [BOT_EDITOR_PART]: ["bot.setUserLayer", "models.list", "plugin.list", "plugin.ui", "ui.secret", "ui.settings"],
       [CONVERSATION_PART]: ["archive.history", "session.resend", "conversation.messageAction"],

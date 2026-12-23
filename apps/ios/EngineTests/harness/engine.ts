@@ -21,6 +21,15 @@ const core = join(repo, "packages/core");
 const { startDaemon } = await import(join(core, "src/daemon"));
 const { FileSecretStore } = await import(join(core, "src/auth/secret-store"));
 const { FakePluginRegistry } = await import(join(core, "src/contracts/fakes/plugin-registry"));
+
+/**
+ * Stands in for a NEWER engine: one whose protocol has kinds of field, shapes and answers today's phone was never told about. Today's
+ * engine only sends what its own protocol describes, so for the invented card alone (its `menu` field, a bare list) the card's
+ * description is widened in this process; every other card is held to it as ever.
+ */
+const { Card: CardShape } = await import(Bun.resolveSync("@waifucave/moss-protocol", core));
+const knownCard = CardShape._zod.run;
+CardShape._zod.run = (payload: { value?: { fields?: { menu?: unknown } } }, ctx: unknown) => (Array.isArray(payload.value?.fields?.menu) ? payload : knownCard(payload, ctx));
 const { FakeAgentBackend } = await import(join(core, "src/contracts/fakes/agent-backend"));
 const { SystemClock } = await import(join(core, "src/clock/system-clock"));
 const { MemoryNetwork } = await import(join(core, "src/links/memory-wire"));
@@ -284,8 +293,11 @@ async function run(cmd: Record<string, unknown>): Promise<unknown> {
               paths: { type: "list", items: ["notes/a.md", "notes/b.md", "notes/c.md", "notes/d.md", "notes/e.md", "notes/f.md", "notes/g.md", "notes/h.md", "~/.ssh/authorized_keys"] },
               detail: { type: "rows", rows: [{ label: "Files", value: "9" }, { label: "Size", value: "12 KB" }] },
             } : {}),
+            // Fields and shapes no phone has heard of (`invented`), with an answer of a kind of its own.
+            ...(cmd.invented === true ? { spot: { type: "place", name: "The meadow", seats: { adults: 4 } }, menu: ["Focaccia", "Peaches"], rain: false } : {}),
           },
-        },
+          ...(cmd.invented === true ? { options: [{ id: "book", kind: "approve", label: "Book it" }, { id: "later", kind: "postpone", label: "Ask me on Friday" }, { id: "no", kind: "deny", label: "Not now" }] } : {}),
+        } as never,
         { onCard: (c: string) => shown(c) },
       );
       const cardId = await id;

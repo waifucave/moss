@@ -10,18 +10,6 @@ public enum FakeScreenSamples {
         ComputerDisplay(id: 2, x: 1440, y: 0, width: 1920, height: 1080, pixelWidth: 1920, pixelHeight: 1080, scale: 1, main: false),
     ]
 
-    /// A still picture of a desktop, at half the main display's size (a still's size).
-    public static func still(shade: CGFloat) -> Data {
-        let size = CGSize(width: 720, height: 450)
-        let format = UIGraphicsImageRendererFormat(); format.scale = 1
-        return UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.7) { ctx in
-            UIColor(white: shade, alpha: 1).setFill()
-            ctx.fill(CGRect(origin: .zero, size: size))
-            UIColor(white: 0.97, alpha: 1).setFill()
-            ctx.fill(CGRect(x: 120, y: 80, width: 420, height: 260))
-        }
-    }
-
     /// An arrow-like pointer picture, 12 by 18 (display points), its hotspot at the tip.
     public static var arrowPNG: Data {
         let size = CGSize(width: 12, height: 18)
@@ -36,9 +24,9 @@ public enum FakeScreenSamples {
     }
 
     public static var pieces: [TabPiece] {
-        [.config(codec: .jpeg, width: 720, height: 450, codecString: "jpeg"),
-         .frame(key: true, timestamp: 1_000, data: still(shade: 0.35)),
-         .frame(key: true, timestamp: 2_000, data: still(shade: 0.40))]
+        let still = FakeDesktop.jpeg()
+        return [.config(codec: .jpeg, width: 1440, height: 900, codecString: "jpeg"),
+                .frame(key: true, timestamp: 1_000, data: still), .frame(key: true, timestamp: 2_000, data: still)]
     }
 
     public static var cursorEvents: [ScreenCursorEvent] {

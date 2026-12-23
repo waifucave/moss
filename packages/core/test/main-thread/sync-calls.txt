@@ -248,6 +248,16 @@ agents/transcript.ts | writeSync | 3 | NOT YET JUDGED (LS)
 append-log.ts | appendFileSync | 1 | NOT YET JUDGED (LS)
 append-log.ts | renameSync | 1 | NOT YET JUDGED (LS)
 append-log.ts | statSync | 1 | NOT YET JUDGED (LS)
+approvals/app-access.ts | chmodSync | 1 | kept sync: its folder's mode, set when the person answers a card or an app's icon is kept the first time
+approvals/app-access.ts | closeSync | 2 | kept sync: ends the reads and writes below
+approvals/app-access.ts | fstatSync | 1 | kept sync: the size of the answers' file before its one read at start
+approvals/app-access.ts | lstatSync | 1 | kept sync: the folder is no link, looked at when the person answers or an icon is kept the first time
+approvals/app-access.ts | mkdirSync | 1 | kept sync: its folder, made when the person answers or an icon is kept the first time
+approvals/app-access.ts | openSync | 2 | kept sync: the answers' file (200 rows at most), read once at start and written when the person answers
+approvals/app-access.ts | readFileSync | 1 | kept sync: one icon of at most 48 KB, when a card or the list in Settings shows it
+approvals/app-access.ts | readSync | 1 | kept sync: the answers' file, once at start
+approvals/app-access.ts | unlinkSync | 1 | kept sync: a write that failed, its temporary file
+approvals/app-access.ts | writeSync | 1 | kept sync: the answers' file when the person answers, or one icon the first time
 approvals/bot-check.ts | lstatSync | 2 | TO FIX (LS)
 approvals/bot-check.ts | realpathSync | 2 | TO FIX (LS)
 approvals/edit-folders.ts | existsSync | 1 | NOT YET JUDGED (LS)
@@ -1846,6 +1856,8 @@ sessions/store.ts | rmSync | 1 | NOT YET JUDGED (LS)
 sessions/store.ts | statSync | 2 | NOT YET JUDGED (LS)
 sessions/store.ts | unlinkSync | 2 | NOT YET JUDGED (LS)
 sessions/store.ts | writeFileSync | 2 | NOT YET JUDGED (LS)
+sessions/work/seen.ts | existsSync | 1 | the seen-changes file under MOSS's home, read once and kept; never a live folder
+sessions/work/seen.ts | readFileSync | 1 | the seen-changes file under MOSS's home, read once and kept; never a live folder
 settings-list/wiring.ts | mkdirSync | 1 | kept sync: fileRecordStore implements synchronous SettingsRecordStore (used by RecordStream's sync RecordSource) on one small JSON file under <MOSS home>/settings
 settings-list/wiring.ts | readFileSync | 1 | kept sync: fileRecordStore implements synchronous SettingsRecordStore (used by RecordStream's sync RecordSource) on one small JSON file under <MOSS home>/settings
 settings-list/wiring.ts | renameSync | 1 | kept sync: fileRecordStore implements synchronous SettingsRecordStore (used by RecordStream's sync RecordSource) on one small JSON file under <MOSS home>/settings

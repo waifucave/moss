@@ -53,7 +53,7 @@ final class CodeLayoutPictures: XCTestCase {
         try ready(app.keyboards.firstMatch)
     }
 
-    /// The computer's screen on the phone: upright, larger under two fingers, with the keys a phone lacks, and on its side.
+    /// The computer's screen on the phone: upright, on its side, larger under two fingers, and with the keys a phone lacks.
     func testScreen() throws {
         app.launchArguments = ["-screen", "environments", "-scenario", "screenShare", "-environmentScreen", "Studio", "-stillMotion"]
         app.launch()
@@ -63,6 +63,23 @@ final class CodeLayoutPictures: XCTestCase {
         let picture = identified("screen-picture"), keyboard = app.buttons["Keyboard"]
         try capture("screen-watch-upright", when: keyboard)
         XCTAssertTrue(app.buttons["Display"].exists, "the computer has two displays")
+        app.buttons["Turn the picture"].tap()
+        let wide = NSPredicate { _, _ in self.app.frame.width > self.app.frame.height }
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: wide, evaluatedWith: nil)], timeout: 15), .completed)
+        try capture("screen-watch-side", when: keyboard)
+        // The buttons stand beside the picture, never over it.
+        XCTAssertFalse(app.buttons["screen-done"].frame.intersects(picture.frame), "\(app.buttons["screen-done"].frame) \(picture.frame)")
+        keyboard.tap()
+        try capture("screen-watch-side-keys", when: app.buttons["Hide keyboard"])
+        app.buttons["Hide keyboard"].tap()
+        try ready(keyboard)
+        // The list under it has a Done of its own.
+        app.buttons["screen-done"].tap()
+        let upright = NSPredicate { _, _ in self.app.frame.width < self.app.frame.height }
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: upright, evaluatedWith: nil)], timeout: 15), .completed)
+        try ready(display)
+        display.tap()
+        try ready(keyboard)
         let fits = picture.frame.width
         picture.pinch(withScale: 2.5, velocity: 2)
         XCTAssertGreaterThan(picture.frame.width, fits * 1.5)
@@ -75,17 +92,9 @@ final class CodeLayoutPictures: XCTestCase {
         XCTAssertTrue(command.isSelected)
         try capture("screen-watch-keys", when: command)
         app.keys["c"].tap()
-        XCTAssertFalse(command.isSelected, "held for one key")
+        let letGo = NSPredicate { _, _ in !command.isSelected }
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: letGo, evaluatedWith: nil)], timeout: 15), .completed, "held for one key")
         app.buttons["Hide keyboard"].tap()
-        app.buttons["Turn the picture"].tap()
-        let wide = NSPredicate { _, _ in self.app.frame.width > self.app.frame.height }
-        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: wide, evaluatedWith: nil)], timeout: 15), .completed)
-        try capture("screen-watch-side", when: keyboard)
-        // The list under it has a Done of its own.
-        app.buttons["screen-done"].tap()
-        let upright = NSPredicate { _, _ in self.app.frame.width < self.app.frame.height }
-        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: upright, evaluatedWith: nil)], timeout: 15), .completed)
-        try ready(display)
     }
 
     func testSession() throws {
