@@ -1,15 +1,18 @@
 // MOSS Voice's one button in MOSS Code (spec §6.6 "Voice in MOSS Code"), in a real window: a click dictates into the box where the cursor is and sends nothing;
 // held, it talks to the session, whose answer is said aloud. The fixture voice (`acceptance-voice`: no key, no network) listens and speaks; the recorder of a test
 // build takes a generated clip in place of the microphone (listen-step.ts), so no run opens a device or meets a system question.
+import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fail, sleep, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
 
-export const CODE_VOICE_STEP = "the microphone in MOSS Code: a click in a coding session's box dictates, the words appear where the cursor is and nothing is sent, Escape stops it; held, the words are sent to the session and its answer is said aloud";
+export const CODE_VOICE_STEP = "the microphone in MOSS Code: a click in a coding session's box dictates, the words appear where the cursor is and nothing is sent, Escape stops it; held, the words are sent to the session and its answer is said aloud; a listener that writes down live has its words shown by the button while they are spoken";
 
 const VOICE = "acceptance-voice";
 const BUTTON = ".cl-voice-talk__button";
 const BOX = ".cl-composer textarea";
+/** The fixture's other entry writes down live. */
+const LIVE = "Run the tests again and tell me which ones fail";
 /** What the fixture's `listen` answers for the whole clip: 1.2 s of 16 kHz 16-bit PCM. */
 const HEARD = "heard 38400 bytes of pcm16-16k";
 
@@ -111,6 +114,22 @@ export async function codeVoiceStep(ctx: ExampleCtx): Promise<string> {
     if (!(await field(at.doc, BOX)).startsWith("Before ")) fail("talking changed what stood in the box");
     done.push("held, the same words were sent to the session once and its answer was said aloud, the box untouched");
 
+    // Live: the words stand by the button while they are spoken, and in the box once it is over.
+    await rpc.request("plugin.settings.set", { id: "moss/voice", key: "listener", value: `${VOICE}#live` });
+    const live = await until("the session's box", 30_000, () => find(BOX));
+    await cdp.click(live.doc, live.x, live.y);
+    await cdp.evaluate(live.doc, `document.querySelector('${BOX}').select()`);
+    await cdp.send("Input.insertText", { text: "The build is red." }, live.doc);
+    await click();
+    const shown = async () => String(await cdp.evaluate(live.doc, "document.querySelector('.cl-voice-talk__words')?.textContent ?? ''").catch(() => ""));
+    await until("the words so far by the button", 20_000, async () => ((await shown()).startsWith("Run the tests again and") ? true : undefined), async () => `it shows ${JSON.stringify(await shown())}; the button says "${await says(live.doc)}"`);
+    await picture(ctx, "live-words");
+    if ((await field(live.doc, BOX)) !== "The build is red.") fail("live words went into the box before they were over");
+    await click();
+    await until("the words in the box", 30_000, async () => ((await field(live.doc, BOX)) === `The build is red. ${LIVE}.` ? true : undefined), async () => `the box holds ${JSON.stringify(await field(live.doc, BOX))}; the button says "${await says(live.doc)}"`);
+    if ((await shown()) !== "") fail("the words still stand by the button after they were written down");
+    done.push("from a listener that writes down live, the words stood by the button while they were spoken and in the box after");
+
     return done.join("; ");
   } catch (err) {
     return fail(`${err instanceof Error ? err.message : String(err)} (passed before it: ${done.join("; ") || "nothing"})`);
@@ -123,5 +142,24 @@ export async function codeVoiceStep(ctx: ExampleCtx): Promise<string> {
       if (rm?.card !== undefined) await ctx.approveCard(rm.card).catch(() => undefined);
     }
     await toSessionTab(ctx).catch(() => undefined);
+  }
+}
+
+/** The window as it is now, light and dark, printed into the log for a person to look at (the form `pictures.yml` prints; the first page alone holds the window). */
+async function picture(ctx: ExampleCtx, what: string): Promise<void> {
+  const page = ctx.cdp.mainPage();
+  if (page === undefined) return;
+  try {
+    for (const scheme of ctx.setAppearance !== undefined ? (["light", "dark"] as const) : (["light"] as const)) {
+      ctx.setAppearance?.(scheme);
+      await sleep(1_500);
+      const bytes = Buffer.from((await ctx.cdp.send<{ data: string }>("Page.captureScreenshot", { format: "jpeg", quality: 85 }, page)).data, "base64");
+      const name = `${what}-${scheme}.jpg`;
+      console.error([`@@BEGIN code-voice ${name} ${bytes.length} ${createHash("sha256").update(bytes).digest("hex")}`, ...(bytes.toString("base64").match(/.{1,3000}/g) ?? []).map((l) => `@@D ${l}`), "", `@@END code-voice ${name}`].join("\n"));
+    }
+  } catch (err) {
+    console.error(`the picture of ${what} wasn't taken: ${err instanceof Error ? err.message : String(err)}`);
+  } finally {
+    ctx.setAppearance?.("system");
   }
 }
