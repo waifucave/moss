@@ -5,8 +5,8 @@
 // The start runs inside the key press or click that sends (`agent.start` is the person's press). What a choice was refused for shows in one
 // line under the row, and the words stay in the box.
 import { ChoiceMenu, effortName, modelSections, type MenuItem, type MenuModel, type MenuSection } from "@waifucave/moss-plugin-sdk/choice-menu";
-import { AgentMark, MossIcon, SessionShard } from "@waifucave/moss-plugin-sdk/ui";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type RefObject, type SyntheticEvent } from "react";
+import { AgentMark, MossIcon, SessionShard, useWordsAtCursor } from "@waifucave/moss-plugin-sdk/ui";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject, type SyntheticEvent } from "react";
 import { byPerson } from "./Block";
 import { MOSS_CODE } from "./look";
 import { agentChoices, effortsFor, modelName, pickAgent, pickModel, type AgentChoice, type AgentOptions, type BackendRow, type ModelPick, type RecentStart } from "./preselect";
@@ -28,6 +28,8 @@ export interface NewSessionPageProps {
   /** The words in the box: the window's to keep, so they are there after a look elsewhere. */
   draft: string;
   onDraft: (text: string) => void;
+  /** The microphone (a voice plugin's button), given what puts its words where the cursor is; it takes no room while there is none. */
+  mic?: (insert: (words: string) => void) => ReactNode;
   /** The model and effort just picked in setup, for the first session. */
   firstChoice?: { model?: string; effort?: string } | undefined;
   onStarted: (session: string) => void;
@@ -80,6 +82,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
   const [inner, setInner] = useState("");
   const [allModels, setAllModels] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
+  const insert = useWordsAtCursor(field, draft, onDraft);
   const files = useRef<HTMLInputElement>(null);
   const pills = { add: useRef<HTMLButtonElement>(null), folder: useRef<HTMLButtonElement>(null), where: useRef<HTMLButtonElement>(null), environment: useRef<HTMLButtonElement>(null), agent: useRef<HTMLButtonElement>(null), model: useRef<HTMLButtonElement>(null) } satisfies Record<StartMenu, RefObject<HTMLButtonElement | null>>;
   const wide = source.wide();
@@ -429,6 +432,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
               {menuAt("add")}
             </span>
             <input ref={files} type="file" hidden multiple accept="image/png,image/jpeg,image/webp" onChange={(e) => { addFiles([...(e.target.files ?? [])]); e.target.value = ""; }} />
+            {p.mic?.(insert)}
             <button type="button" className="cv-start__send" aria-label={unsent !== undefined ? S.sendMessage : S.startSession} title={unsent !== undefined ? S.sendMessage : S.startSession} disabled={unsent !== undefined ? !something || busy : !ready} onClick={send}><MossIcon name="arrow-up" size={16} /></button>
           </div>
         </div>

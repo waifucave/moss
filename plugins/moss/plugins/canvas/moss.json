@@ -53,7 +53,20 @@
         "spot": "main",
         "id": "new",
         "key": "new",
-        "component": "NewSessionStart"
+        "component": "NewSessionStart",
+        "declares": {
+          "composer.action": {
+            "shape": "keyed",
+            "props": {
+              "type": "object",
+              "properties": {}
+            },
+            "context": [
+              "bot"
+            ],
+            "doc": "The microphone of the new session page, the composer's own spot: only an entry keyed `voice` shows, with `insert` and no session."
+          }
+        }
       },
       {
         "spot": "page.bar",

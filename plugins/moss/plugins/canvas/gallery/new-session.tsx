@@ -1,5 +1,6 @@
 // The new session page over sample data (invented names): every environment, folder, branch and repository a real one would list. In the
 // shell's gallery it stands in the whole window; nothing here starts anything.
+import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { useState } from "react";
 import { NewSessionPage, type StartMenu } from "../client/NewSessionPage";
 import { startSource } from "../client/start";
@@ -22,5 +23,5 @@ const calls: Record<string, (p: { at?: string; backend?: string }) => unknown> =
 export function NewSessionSample({ menu, words = "", belowRef }: { menu?: StartMenu; words?: string; belowRef?: (el: HTMLElement | null) => void }) {
   const [source] = useState(() => startSource(async (method, params) => { const c = calls[method]; if (c === undefined) throw new Error(`the sample has no ${method}`); return c(params as never); }));
   const [draft, setDraft] = useState(words);
-  return <NewSessionPage belowRef={belowRef} source={source} draft={draft} onDraft={setDraft} onStarted={() => undefined} onSend={async () => undefined} onAddEnvironment={() => undefined} greeting="What shall we build?" {...(menu !== undefined ? { initialMenu: menu } : {})} />;
+  return <NewSessionPage mic={() => <span className="cl-voice-talk" data-voice-talk="idle"><button type="button" className="cl-voice-talk__button" aria-label="Dictate" style={{ display: "inline-grid", placeItems: "center", width: 28, height: 28, border: 0, background: "none" }}><MossIcon name="microphone" size={18} /></button></span>} belowRef={belowRef} source={source} draft={draft} onDraft={setDraft} onStarted={() => undefined} onSend={async () => undefined} onAddEnvironment={() => undefined} greeting="What shall we build?" {...(menu !== undefined ? { initialMenu: menu } : {})} />;
 }
