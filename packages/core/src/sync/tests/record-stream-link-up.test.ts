@@ -205,6 +205,25 @@ describe("at a link-up each side also has the other pull", () => {
     expect(b.stream.meta("k:signin")).toMatchObject({ by: a.d.id, deleted: false });
   });
 
+  test("an environment that opens this list after the link is up: both have each other's versions as it opens, and the log says it wasn't open yet", async () => {
+    const w = await world(["A", "B"]);
+    const [a, b] = [w.at("A"), w.at("B")];
+    a.stop(); // A is starting: another list of it is open already, this one isn't
+    const other = await RecordStream.start<string>({
+      home: a.home, prefix: "other:", fileName: "other-records", self: a.d.id, key: a.d.key, store: a.store, transport: a.gate, registry: a.d.registry,
+      now: () => DAY, source: new MapSource(),
+    });
+    stops.push(() => other.close());
+    a.source.items.set("k:a", DUMMY[0]!);
+    b.source.items.set("k:b", DUMMY[0]!);
+    await b.stream.changed("k:b");
+    await a.d.transport.connect(b.d.id);
+    expect(await settles(() => b.logs.some((l) => l.includes("hasn't opened this list yet")))).toBe(true);
+    expect(b.logs.some((l) => l.includes("failed"))).toBe(false);
+    await a.start();
+    expect(await settles(() => a.source.items.get("k:b") === DUMMY[0] && b.source.items.get("k:a") === DUMMY[0])).toBe(true);
+  });
+
   test("the pull a request starts asks nothing back: A is asked by nobody, B once", async () => {
     const { a, b } = await restartedWithNoLink();
     for (const x of [a, b]) for (const k of Object.keys(x.gate.served)) x.gate.served[k] = 0;
@@ -343,7 +362,7 @@ describe("the request", () => {
     expect(l.count("sync.askpull")).toBe(0);
   });
 
-  test("a build that answers not-found changes nothing: the pull happens, no error surfaces, one line, no retry", async () => {
+  test("a build that doesn't know the request changes nothing: the pull happens, no error surfaces, one line, no retry", async () => {
     const l = await lone([{ name: "Laptop", kind: "desktop" }]);
     l.askAnswer(() => {
       throw new ContractError("not_found", "serves no `sync.askpull`");
@@ -353,14 +372,15 @@ describe("the request", () => {
     await Bun.sleep(150);
     expect(l.count("sync.askpull")).toBe(1);
     expect(l.count("sync.heads")).toBe(1);
-    expect(l.logs.filter((x) => x.includes("to pull failed"))).toEqual([`[test: sync] asking ${l.id("Laptop")} to pull failed (not_found)`]);
+    const line = `[test: sync] ${l.id("Laptop")} hasn't opened this list yet (it is starting, or runs an older version): both sides fetch from each other as soon as it does`;
+    expect(l.logs).toEqual([line]);
     // The link drops and comes back: asked again once, still one line.
     l.up("Laptop", false);
     l.up("Laptop");
     expect(await settles(() => l.count("sync.askpull") === 2 && l.count("sync.heads") === 2)).toBe(true);
     await Bun.sleep(100);
     expect(l.count("sync.askpull")).toBe(2);
-    expect(l.logs.filter((x) => x.includes("to pull failed")).length).toBe(1);
+    expect(l.logs).toEqual([line]);
     // Nothing but a computer is asked.
     expect(new Set(l.sent.map((s) => s.peer))).toEqual(new Set([l.id("Laptop")]));
   });

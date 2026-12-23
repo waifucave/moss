@@ -497,7 +497,8 @@ export class RecordStream<V> {
   }
 
   /** Asks `peer` (once per link-up, once the first scan has made this computer's versions) to pull this stream from this
-   *  computer. A build that doesn't know the request answers not-found: said once per computer, never retried. */
+   *  computer. A computer that hasn't opened this stream yet (it is starting) or doesn't know it (an older build) says so: said once per
+   *  computer, never retried, since a stream that opens pulls from every linked computer itself and asks them to pull from it. */
   async #askPull(peer: string): Promise<void> {
     try {
       await this.#firstScan;
@@ -507,9 +508,12 @@ export class RecordStream<V> {
     } catch (e) {
       // One line per computer for every stream of this transport together (an older build answers not-found to each).
       const said = askMounts.get(this.#o.transport)?.said;
-      if (said && !said.has(peer)) {
-        said.add(peer);
-        this.#log(`asking ${peer} to pull failed (${errCode(e)})`);
+      const code = errCode(e), closedThere = code === "invalid" || code === "not_found";
+      const once = closedThere ? `${peer} not open` : peer;
+      if (said && !said.has(once)) {
+        said.add(once);
+        this.#log(closedThere ? `${peer} hasn't opened this list yet (it is starting, or runs an older version): both sides fetch from each other as soon as it does`
+          : `asking ${peer} to pull failed (${code})`);
       }
     }
   }
@@ -902,7 +906,7 @@ export class RecordStream<V> {
 interface AskMount {
   streams: Map<string, (from: string) => unknown>;
   off: Unsubscribe;
-  /** Computers a failed request was said for (one line each, whatever the stream). */
+  /** Computers a failed request was said for, and those whose list wasn't open (one line each, whatever the stream). */
   said: Set<string>;
 }
 
