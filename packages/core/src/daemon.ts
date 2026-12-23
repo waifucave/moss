@@ -211,6 +211,7 @@ import { filePluginSettings } from "./plugin-host/api/settings";
 import { startSettingsSync, type SettingsSync } from "./sync/settings";
 import { startIconSync, type IconSync } from "./sync/icons";
 import { SessionIcons, sessionIconsPath } from "./sessions/session-icons";
+import { personGh } from "./sessions/work/github";
 import { startBotSync, type BotSync } from "./sync/bots";
 import { PluginReviews } from "./registry/plugin-review";
 import { pluginDataFolder } from "./plugin-host/paths";
@@ -276,7 +277,7 @@ import { defaultPlace, ReleaseService, releaseHandlers } from "./update/release-
 import { UPDATE_RESTART_EXIT_CODE } from "./platform/login/supervise";
 import { appPeerRequirement } from "./platform/peer-signature";
 import { DEVELOPER_ID_CLAUSES } from "./bundled-identities";
-import { APP_ACCESS_FOREGROUND, APP_ACCESS_OWN_BROWSER, SemverVersion, SETTINGS_LIST_FEATURE, UNSAVED_HOLD_FEATURE } from "@waifucave/moss-protocol";
+import { APP_ACCESS_FOREGROUND, APP_ACCESS_OWN_BROWSER, SemverVersion, SETTINGS_LIST_FEATURE, SETTINGS_LIST_METHODS, UNSAVED_HOLD_FEATURE } from "@waifucave/moss-protocol";
 import { SecretPrompts } from "./settings-list/secret-prompts";
 import { privateCommand, secretsTool } from "./settings-list/secrets-tool";
 import { fencedPath } from "./computers/fenced-executor";
@@ -416,7 +417,7 @@ import type { Caller, Level, NewSessionEvent, PluginProvenance, TurnOrigin } fro
 import type { TurnInput } from "./contracts/session-host";
 import { AppRenderResult, BUNDLED_ROOT_PLUGIN, topPluginIdOf, dataKindOfSession } from "@waifucave/moss-protocol";
 import { CORE_VERSION } from "./version";
-import { applyLoginShellPath, describeLoginShellPath, profileDigest, profileStamps, startLoginShellRefresh, type LoginShellPathDeps } from "./login-shell-path";
+import { applyLoginShellPath, describeLoginShellPath, loginShellPathDisabled, profileDigest, profileStamps, startLoginShellRefresh, type LoginShellPathDeps } from "./login-shell-path";
 import { zshenvZdotdir } from "./fence/run-later";
 import { describeDeadLegacyFiles, findDeadLegacyFiles } from "./migration/dead-legacy-files";
 import { installUnhandledRejectionGuard } from "./unhandled-rejections";
@@ -3998,7 +3999,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   }))));
   // "Use moss in the terminal" (`cli.path.get`, `cli.path.set`, cli-path/): `<home>/bin/moss` linked to the engine and one marked line in the
   // person's shell startup file (Windows: the user's Path), only for the release profile on its default home. At this start an existing link
-  // is pointed at the engine again (an update moved it); nothing else is written here.
+  // is pointed at the engine again (an update moved it); nothing else is written here. MOSS's settings tools press the same switch.
+  let terminalSwitch: SettingsTools["terminal"];
   {
     const cliPath = cliPathHandler({
       os: hostOs(), home: homedir(), mossHome, servesDefaultHome: profile === "dist" && isDefaultMossHome(home, profile),
@@ -4007,6 +4009,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     });
     try { cliPath.refreshLink(); } catch (err) { console.error(`[cli-path] the link to the engine was not refreshed: ${err instanceof Error ? err.message : String(err)}`); }
     Object.assign(mossLaneHandlers, laneMethodHandlers(cliPathMethods(cliPath)));
+    terminalSwitch = { get: async () => cliPath.get(), set: async (on) => cliPath.set(on) };
   }
   // The relay the device links use (§8.3, the setup guide's relay page): n0's by default; the choice is kept in the settings and put to
   // the link sidecar at once, and the links start on it (`startDaemonLinks`'s `sidecar.relay`).
@@ -4125,8 +4128,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     void mossServer?.coreEvent({ type: "secret_prompts_changed", ts: Date.now() });
   });
   // The person's lists beside the settings list (Settings reads them again on the same event): no values in it.
-  const listChanged = (what: "reads" | "secrets" | "mutes") => {
+  const listChanged = (what: "reads" | "secrets" | "mutes" | "neighbours") => {
     const computer = daemonParts?.node?.registry.self().name;
+    // A relay or a point's filler may also be an entry of the list.
+    if (what === "neighbours") settingsListWire.settingsChanged();
     if (computer !== undefined) void mossServer?.coreEvent({ type: "settings_changed", ts: Date.now(), computer, ids: [what] });
   };
   Object.assign(mossLaneHandlers, laneMethodHandlers(secretPrompts.methods(device => mayStartSessions(ownDevices?.get(device)), () => listChanged("secrets"))));
@@ -5785,17 +5790,28 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // Read once now, so a settings file that can't be read is told to the person at each start, not at the first bot's turn.
         try { personReads(); } catch (err) { console.error(`person-reads: ${(err as Error).message}`); }
         const granted = (ctx: BotSessionContext) => ctx.kind === "bot" && managesSettings(side()?.bots.records?.get(ctx.botId));
-        const setupTools = (ctx: BotSessionContext, origin: SettingsTools["origin"]) => {
+        const setupTools = (ctx: BotSessionContext, origin: SettingsTools["origin"], started?: SettingsTools["started"]) => {
           if (!granted(ctx) || !broker) return [];
           const deps: SettingsTools = {
-            bot: ctx.botId, session: ctx.sessionId, home: mossHome, origin, granted: () => granted(ctx),
-            list: settingsListWire.list, routines: () => side()?.routines, changed: listChanged,
+            bot: ctx.botId, session: ctx.sessionId, home: mossHome, origin, ...(started ? { started } : {}),
+            nameOf: (kind, id) => {
+              const n = kind === "bot" ? side()?.bots.records?.get(id)?.name : kind === "plugin" ? registry?.get(id)?.name : side()?.host.get(id)?.title;
+              return typeof n === "string" ? n.trim() || undefined : n?.en;
+            },
+            granted: () => granted(ctx),
+            list: settingsListWire.list, routines: () => side()?.routines, changed: listChanged, terminal: terminalSwitch,
             request: async (req, signal) => (await broker.request(req, signal ? { signal } : {})).allowed,
             dispatch: (method, params) => mossServer!.dispatch(method, params, { caller: { kind: "user", client: "app" }, role: "app" }),
             step: async params => {
               const app = mossServer?.connections().find(c => c.role === "app" && c.program === "moss");
               if (!app) return { ok: false };
               return mossServer!.ask(app, "app.setupStep", params, 45_000);
+            },
+            window: async (set) => {
+              const app = mossServer?.connections().find(c => c.role === "app" && c.program === "moss");
+              if (!app) return undefined;
+              const r = SETTINGS_LIST_METHODS.appWindowSettings.result.safeParse(await mossServer!.ask(app, "app.windowSettings", set ? { set } : {}, 10_000).catch(() => undefined));
+              return r.success ? r.data.settings : undefined;
             },
           };
           return [...settingsTools(deps), secretsTool(deps, {
@@ -6151,9 +6167,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         },
         // The core tools (lane D's, lane K's Agent and TaskStop), and lane C's `RequestAccess` where a broker can raise its cards.
         settingsGranted: granted,
-        coreTools: (ctx, origin) => [
+        coreTools: (ctx, origin, started) => [
           ...baseTools(ctx, origin),
-          ...setupTools(ctx, () => origin() ?? "bot"),
+          ...setupTools(ctx, () => origin() ?? "bot", started),
           ...(broker === undefined ? [] : [requestAccessTool({
             broker, grants, pathClass: folderClass, home: userHome, levelOf: levelOfSession, writable: writableAlready, writableReady: sandboxLookOf, mossHome,
             pathFolders: () => pathFolders(hostOs() === "windows" ? process.env.Path ?? process.env.PATH : process.env.PATH, hostOs()),
@@ -6591,6 +6607,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       const treeRoot = opts.secrets === undefined && isDefaultMossHome(home, profile) ? (() => { try { return defaultTreeRoot(); } catch { return undefined; } })() : undefined;
       daemonParts = await startDaemonParts({
         mossHome, userHome: p.userHome ?? homedir(), clock: partsClock, links, handlers: mossLaneHandlers, notices: engineNotices, personReads,
+        // The person's own GitHub sign-in, by their GitHub CLI: never where the person's tools are left alone (every test's daemon).
+        ...(loginShellPathDisabled(process.env) ? {} : { github: personGh }),
         // A card from another computer needs an answer a device signs (lane XC): this computer's apps' keys (MOSS Code's
         // single key, MOSS's, the host's), or a paired phone's or desktop's.
         // A file's id on this computer's holder (tree 1.2, the mount link): keyed by a device item, so it stays the same

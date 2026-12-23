@@ -1860,6 +1860,8 @@ sessions/store.ts | rmSync | 1 | NOT YET JUDGED (LS)
 sessions/store.ts | statSync | 2 | NOT YET JUDGED (LS)
 sessions/store.ts | unlinkSync | 2 | NOT YET JUDGED (LS)
 sessions/store.ts | writeFileSync | 2 | NOT YET JUDGED (LS)
+sessions/work/seen.ts | existsSync | 1 | the seen-changes file under MOSS's home, read once and kept; never a live folder
+sessions/work/seen.ts | readFileSync | 1 | the seen-changes file under MOSS's home, read once and kept; never a live folder
 settings-list/wiring.ts | mkdirSync | 1 | kept sync: fileRecordStore implements synchronous SettingsRecordStore (used by RecordStream's sync RecordSource) on one small JSON file under <MOSS home>/settings
 settings-list/wiring.ts | readFileSync | 1 | kept sync: fileRecordStore implements synchronous SettingsRecordStore (used by RecordStream's sync RecordSource) on one small JSON file under <MOSS home>/settings
 settings-list/wiring.ts | renameSync | 1 | kept sync: fileRecordStore implements synchronous SettingsRecordStore (used by RecordStream's sync RecordSource) on one small JSON file under <MOSS home>/settings
