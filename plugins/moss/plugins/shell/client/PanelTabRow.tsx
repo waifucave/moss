@@ -15,8 +15,9 @@
 // tabs cannot all have that, every tab is its icon alone, with the name on hover and for a screen reader (`aria-label`).
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { IconCollapse, IconExpand, IconOtherPanels, IconPlus } from "./icons";
+import { IconCollapse, IconExpand, IconFloat, IconOtherPanels, IconPlus } from "./icons";
 import type { PanelTabs, PanelTab } from "./panel-tabs";
+import { PanelButton } from "./PanelToggles";
 import { S } from "./strings";
 import { TabPill } from "./TabPill";
 
@@ -27,10 +28,10 @@ export const TAB_ICON = 44;
 /** The row's gap after each tab (`.cl-panel-tabs` gap), the + with its gap, and the row's side padding. */
 export const TAB_GAP = 2;
 const NEW_SLOT = 36;
-/** The full-area button at the row's right end, with its gap. */
-export const FULL_SLOT = 36;
-/** The front tab's own button before it, with its line. */
-const TOOLS_SLOT = 40;
+/** Each sign at the row's right end (float, full area, hide), with its gap. */
+export const FULL_SLOT = 32;
+/** The front tab's own button before them, with its line. */
+const TOOLS_SLOT = 45;
 const PAD = 16;
 /** The + menu opens after the pointer rests on + this long, and closes this long after it leaves both + and the menu. */
 export const MENU_OPEN_DELAY_MS = 180;
@@ -81,14 +82,20 @@ export interface PanelTabRowProps {
   onPick?: (id: string) => void;
   /** The tab in front has buttons of its own for the row's end (the bin of the background tasks): told the place they are drawn in. */
   onTools?: (place: HTMLElement | null) => void;
+  /** The first sign at the row's right end: what the tab in front shows live floats in a small window above the other apps. Without `onPress`
+   *  it is dim: nothing in the tab can float, or this system keeps no window above the others (`why`, its words). `on`: it floats now, and a
+   *  press ends that. `problem`: what the last press came to when no window came. */
+  float?: { on: boolean; onPress?: () => void; why?: string; problem?: string };
   /** The full-area button at the row's right end (drawn when `onFull` is given): whether the panel fills the area now, and a press. */
   full?: boolean;
   onFull?: () => void;
   /** An approval or a question is waiting in the conversation: the button is off, since the conversation must stay in view. */
   fullBlocked?: boolean;
+  /** The last sign of the row: it hides the panel, at the very place the bar's own has while the panel is closed. */
+  onHide?: () => void;
 }
 
-export function PanelTabRow({ model, look, onFront, onClose, onNew, onClosePicker, onReorder, types = [], onPick, onTools, full = false, onFull, fullBlocked = false }: PanelTabRowProps) {
+export function PanelTabRow({ model, look, onFront, onClose, onNew, onClosePicker, onReorder, types = [], onPick, onTools, float, full = false, onFull, fullBlocked = false, onHide }: PanelTabRowProps) {
   const dragging = useRef<string | undefined>(undefined);
   const root = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState<number | undefined>(undefined);
@@ -106,7 +113,7 @@ export function PanelTabRow({ model, look, onFront, onClose, onNew, onClosePicke
   // The picker's own tab is last and in front while it shows.
   const count = model.tabs.length + (picker ? 1 : 0);
   const frontAt = picker ? count - 1 : model.tabs.findIndex((t) => t.id === model.front);
-  const { icons } = layoutFor(room, count, frontAt, (onFull !== undefined ? FULL_SLOT : 0) + (onTools !== undefined ? TOOLS_SLOT : 0));
+  const { icons } = layoutFor(room, count, frontAt, (onFull !== undefined ? FULL_SLOT : 0) + (onTools !== undefined ? TOOLS_SLOT : 0) + (float !== undefined ? FULL_SLOT : 0) + (onHide !== undefined ? FULL_SLOT : 0));
   const iconAt = (i: number) => icons.includes(i);
   const onKey = (e: KeyboardEvent<HTMLElement>, id: string) => {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
@@ -168,22 +175,40 @@ export function PanelTabRow({ model, look, onFront, onClose, onNew, onClosePicke
         />
       )}
       <NewTabButton types={types} onNew={onNew} onPick={(id) => onPick?.(id)} active={picker} />
-      {onTools !== undefined && <span className="cl-panel-tabs__tools" data-panel-tools="" ref={onTools} />}
-      {onFull !== undefined && (
-        <button
-          type="button"
-          className="cl-panel-tabs__expand"
-          data-panel-expand=""
-          data-full={full || undefined}
-          aria-label={full ? S.panelSplit : fullBlocked ? S.panelFillBlocked : S.panelFill}
-          title={full ? S.panelSplit : fullBlocked ? S.panelFillBlocked : S.panelFill}
-          aria-pressed={full}
-          disabled={fullBlocked && !full}
-          onClick={onFull}
-        >
-          {full ? <IconCollapse /> : <IconExpand />}
-        </button>
-      )}
+      <span className="cl-panel-tabs__end">
+        {float?.problem !== undefined && <p className="cl-panel-tabs__problem" role="status">{float.problem}</p>}
+        {onTools !== undefined && <span className="cl-panel-tabs__tools" data-panel-tools="" ref={onTools} />}
+        {float !== undefined && (
+          <button
+            type="button"
+            className="cl-panel-tabs__expand cl-panel-tabs__float"
+            data-panel-float=""
+            aria-label={float.on ? S.unfloat : S.float}
+            title={float.problem ?? float.why ?? (float.on ? S.unfloat : float.onPress === undefined ? S.floatNothing : S.float)}
+            aria-pressed={float.on}
+            disabled={float.onPress === undefined}
+            onClick={float.onPress}
+          >
+            <IconFloat />
+          </button>
+        )}
+        {onFull !== undefined && (
+          <button
+            type="button"
+            className="cl-panel-tabs__expand"
+            data-panel-expand=""
+            data-full={full || undefined}
+            aria-label={full ? S.panelSplit : fullBlocked ? S.panelFillBlocked : S.panelFill}
+            title={full ? S.panelSplit : fullBlocked ? S.panelFillBlocked : S.panelFill}
+            aria-pressed={full}
+            disabled={fullBlocked && !full}
+            onClick={onFull}
+          >
+            {full ? <IconCollapse /> : <IconExpand />}
+          </button>
+        )}
+        {onHide !== undefined && <PanelButton shown onPress={onHide} />}
+      </span>
     </div>
   );
 }

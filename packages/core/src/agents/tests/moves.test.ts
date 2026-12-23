@@ -604,6 +604,19 @@ describe("a session on another environment", () => {
     oneKeeper(w, id, "Laptop");
   });
 
+  test("the link comes back while a try that found it away is still tidying up: the session goes, without another link", async () => {
+    const w = world();
+    let tries = 0;
+    w.box.broken = (c) => {
+      if (c === "move.begin" && ++tries === 1) throw new ContractError("computer_offline", "Laptop can't be reached now.");
+      if (c === "move.drop" && tries === 1) w.moves.up("Laptop");
+    };
+    const id = await before(w);
+    await waitFor(() => w.there.host.get(id) !== undefined && w.there.host.keptHere(id), "Laptop has it", 5_000);
+    expect(tries).toBe(2);
+    oneKeeper(w, id, "Laptop");
+  });
+
   /** Several kept on Studio from before, at rest, the first the least recently used. */
   const several = async (w: W, n: number) => {
     w.box.broken = (c) => { if (c === "move.begin") throw new ContractError("computer_offline", "Laptop can't be reached now."); };

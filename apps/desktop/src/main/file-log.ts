@@ -129,6 +129,7 @@ export const KEEP: RegExp[] = [
   kp(String.raw`menu: ${N} item\(s\) at ${SN},${SN} \(not shown: headless\)`),
   kp(String.raw`open: [a-z-]{1,24}(?: [\w-]{1,40})? for ${REF}`),
   kp(String.raw`quit \(${W}\): (?:MOSS Code only \(the engine and the host keep working\)|the system ends the app \(the engine is not told to quit\)|[a-z-]{1,24})`),
+  kp(String.raw`float: nothing to show \((?:page|screen)\)`),
   kp(String.raw`browser: (?:the engine (?:starts|stops) a tab's stream [\w-]{1,40} \([\w.,-]{1,60}\)|the test seam pressed the panel at ${SN},${SN} \(${N} view\(s\)\)|a tab's stream [\w-]{1,40} started \([\w.-]{1,40}\))`),
   // The network filter's word on a connection: a port, a count and why, never a page or a host. Without it a page that didn't load can't be explained.
   kp(String.raw`browser network filter: (?:a connection from another process \(port ${N}\) was closed|the browser's own connection from port ${N} was seen only in reading ${N}|the connection from port ${N} isn't the browser's own after ${N} reading\(s\): (?:it isn't in the socket table|its other end is closed already|another process holds it) \(${N} process\(es\) asked for\))`),
@@ -247,6 +248,7 @@ export const REDUCE: [RegExp, string | ((m: RegExpExecArray) => string)][] = [
   // The method is a page's own text unless main knows it: a made-up one is written as "an unknown method" (the source says it so too).
   [/^tree: ([\w.:/#@+-]{1,100}): ([\w.]{1,60}) (refused|went through|ran)\b.*/, (m) => `tree: ${m[1]}: ${isKnownTreeMethod(m[2]!) ? m[2] : "an unknown method"} ${m[3]}`],
   [/^tree: ([\w.:/#@+-]{1,100}): an unknown method (refused|went through|ran)\b.*/, "tree: $1: an unknown method $2"],
+  [/^float: MOSS Code didn't come forward: .*/, "float: MOSS Code didn't come forward"],
   [/^browser: view ([\w-]{1,40}) shows the host's tab .*/, "browser: view $1 shows the host's tab"],
   [/^layers: a message to \S+ was lost\b.*/, "layers: a message to a mount was lost"],
   [/^layers: \S+ \(\S+\): refused a document load \(.*; a fresh address went less than a second ago\)$/, "layers: a document load was refused (a fresh address went less than a second ago)"],

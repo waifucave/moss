@@ -18,6 +18,12 @@ export class WaitingSessions {
   /** When each one that waits began to, as its session last moved. */
   readonly #since = new Map<string, number>();
 
+  /** `turned`: a session began to wait, or waits no more. */
+  constructor(private readonly turned: (id: string) => void = () => {}) {}
+
+  /** Whether this very session has a card or a question nobody has answered. */
+  waits(id: string): boolean { return this.#since.has(id); }
+
   /** The engine's whole list, on a new connection: what it doesn't hold is gone. True when the rows changed. */
   list(views: readonly Seen[]): boolean {
     return this.#change(() => {
@@ -46,10 +52,15 @@ export class WaitingSessions {
   #take(v: Seen): void {
     const { id, kind, title, updatedAt, archived, needsYou, sideOf, routine, startedBy } = v;
     this.#views.set(id, { id, kind, title, updatedAt, archived, needsYou, sideOf, routine, startedBy });
+    const waited = this.#since.has(id);
     if (!asks(v)) this.#since.delete(id);
-    else if (!this.#since.has(id)) this.#since.set(id, updatedAt);
+    else if (!waited) this.#since.set(id, updatedAt);
+    if (waited !== asks(v)) this.turned(id);
   }
-  #drop(id: string): void { this.#views.delete(id); this.#since.delete(id); }
+  #drop(id: string): void {
+    this.#views.delete(id);
+    if (this.#since.delete(id)) this.turned(id);
+  }
   #change(act: () => void): boolean {
     const was = JSON.stringify(this.rows());
     act();

@@ -165,6 +165,16 @@ describe("the view", () => {
     expect(container.querySelector(".cl-conv__announce")?.textContent).toBe("Alpha is waiting for you");
   });
 
+  test("while a card waits under its step there is one running line, the step's; with no step over it the view says who waits", async () => {
+    const turn = { running: true, phase: "waiting" as const };
+    const { container, unmount } = await renderSettled({ items: APPROVAL_PENDING, turn });
+    expect(screen.getByText("Pushing the rewritten history to the main branch")).toBeTruthy();
+    expect(container.querySelector(".cl-conv-working")).toBeNull();
+    unmount();
+    const alone = await renderSettled({ items: [approval(at(0, 1, 0), { cardId: APPROVAL_PENDING_CARD })], turn });
+    expect(alone.container.querySelector(".cl-conv-working")?.textContent).toBe("Alpha is waiting for you");
+  });
+
   test("under a question that waits a line says it needs the person, with what still runs; the step that asked it has no row of its own", async () => {
     const asked = { id: "q-ask", kind: "question" as const, at: at(0, 1, 2), callId: "ask", state: "pending" as const, questions: [{ question: "Which one?", options: [{ label: "This" }, { label: "That" }], multiSelect: false }] };
     const items = [user(at(0, 1, 0), "Ask me"), tool(at(0, 1, 1), { callId: "ask", name: "AskUserQuestion", status: "running" }), asked];
@@ -863,6 +873,53 @@ describe("approvals", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add note" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Note for the agent" }), { target: { value: "Use the test branch" } });
     expect(bridgeCalls("cardNote").map((c) => c.args)).toEqual([[APPROVAL_PENDING_CARD, "Use the test branch"]]);
+  });
+
+  test("a command that isn't in sight as a whole always brings \"Show everything\" beside the answers, also when only the words over it push it out", async () => {
+    // The words' box and what is in it, as tall as each case says (this DOM lays nothing out).
+    const own = Element.prototype.getBoundingClientRect, place = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "getBoundingClientRect"), high = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight")!;
+    let room = 0, rows: Record<string, [top: number, height: number]> = {};
+    // On HTMLElement, where another file of the run may have left its own.
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      if (this.classList.contains("cl-conv-approval__body")) return new DOMRect(0, 100, 448, room);
+      const at = this.parentElement?.classList.contains("cl-conv-approval__body") ? rows[this.getAttribute("data-slot") ?? ""] : undefined;
+      return at === undefined ? own.call(this) : new DOMRect(0, 100 + at[0], 448, at[1]);
+    };
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get() { return (this as Element).classList.contains("cl-conv-approval__body") ? room : 0; } });
+    try {
+      const link = async (r: number, at: typeof rows) => {
+        room = r; rows = at;
+        const { container, unmount } = await renderSettled({ items: APPROVAL_PENDING });
+        const shown = sealedCardIn(container, APPROVAL_PENDING_CARD)!.querySelector(".cl-conv-approval__show-all")?.textContent;
+        unmount();
+        return shown;
+      };
+      expect(await link(105, { step: [0, 19], reason: [27, 39], preview: [74, 31] })).toBeUndefined();
+      // The reason over it pushes the command's last part out.
+      expect(await link(88, { step: [0, 19], reason: [27, 39], preview: [74, 31] })).toBe("Show everything");
+      // The command alone is taller than the box.
+      expect(await link(60, { preview: [0, 120], step: [128, 19], reason: [155, 39] })).toBe("Show everything");
+      // The command is whole; a warning isn't.
+      expect(await link(60, { preview: [0, 31], risk: [39, 39], step: [86, 19] })).toBe("Show everything");
+      // Both are; only the words that say why have to be scrolled to.
+      expect(await link(80, { preview: [0, 31], risk: [39, 39], reason: [86, 39] })).toBeUndefined();
+    } finally {
+      if (place) Object.defineProperty(HTMLElement.prototype, "getBoundingClientRect", place); else delete (HTMLElement.prototype as { getBoundingClientRect?: unknown }).getBoundingClientRect;
+      Object.defineProperty(HTMLElement.prototype, "clientHeight", high);
+    }
+  });
+
+  test("a frame that never says how tall its words are brings the link too: nobody knows that the command is whole", async () => {
+    const { container } = await renderSettled({ items: APPROVAL_PENDING });
+    const card = sealedCardIn(container, APPROVAL_PENDING_CARD)!, frame = card.querySelector('[data-moss-sealed="field:preview"]') as HTMLIFrameElement;
+    expect(card.querySelector(".cl-conv-approval__show-all")).toBeNull();
+    fireEvent.load(frame);
+    await act(async () => { await new Promise((r) => setTimeout(r, 1300)); });
+    expect(frame.getAttribute("data-moss-sealed-state")).toBe("loaded fallback");
+    expect(card.querySelector(".cl-conv-approval__show-all")?.textContent).toBe("Show everything");
+    // It says so late: the words are whole after all.
+    await act(async () => { window.dispatchEvent(new MessageEvent("message", { source: frame.contentWindow, data: { mossSealedSize: { height: 59 } } })); await settle(2); });
+    expect(card.querySelector(".cl-conv-approval__show-all")).toBeNull();
   });
 
   test("a card's warning is in plain sight, never behind the control", async () => {
