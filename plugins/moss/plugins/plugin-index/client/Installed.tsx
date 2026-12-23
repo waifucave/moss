@@ -4,6 +4,7 @@
 // signing out ask on a sealed card the core raises; the page says so.
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { MossMark, IconBack, IconPlugin, IconSearch } from "./icons";
+import { PageHead, PageIconButton } from "@waifucave/moss-plugin-sdk/page";
 import { withCode, withoutTicks } from "./inline-code";
 import { S } from "./strings";
 import type { DetailProps, DetailSetting, InstalledGroup, InstalledPlugin, InstalledProps } from "./types";
@@ -237,16 +238,7 @@ export function Detail(props: DetailProps) {
   const on = p.state === "running" || p.state === "waiting";
   return (
     <div className="cl-plugin-index__detail" data-plugin={p.id}>
-      <button type="button" className="cl-plugin-index__back" onClick={props.onBack}>
-        <IconBack />{S.back}
-      </button>
-      <header className="cl-plugin-index__head">
-        <div className="cl-plugin-index__title-row">
-          <PluginIcon icon={p.icon} />
-          <h1 className="cl-plugin-index__title">{p.name}</h1>
-          <StateBadge state={p.state} />
-        </div>
-      </header>
+      <PageHead title={p.name} mark={<><PageIconButton label={S.back} icon={<IconBack />} onClick={props.onBack} /><PluginIcon icon={p.icon} /></>} actions={<StateBadge state={p.state} />} />
       <div className="cl-plugin-index__actions">
         <div className="cl-plugin-index__action-group">
           {
