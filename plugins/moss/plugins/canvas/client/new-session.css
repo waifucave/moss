@@ -55,7 +55,7 @@
 }
 
 .cv-start__box:focus-within {
-  border-color: var(--moss-color-hairline-raised);
+  border-color: var(--cl-field-edge, var(--moss-composer-rim));
 }
 
 .cv-start__field {
@@ -358,6 +358,6 @@
 }
 
 .cv-start :is(.cv-start__pill, .cv-start__icon, .cv-start__send, .cv-start__act, .cv-start__remove):focus-visible {
-  outline: 2px solid var(--moss-color-text-secondary);
+  outline: var(--cl-ring-width, 2px) solid var(--cl-ring-color, var(--moss-color-text-secondary));
   outline-offset: 1px;
 }
