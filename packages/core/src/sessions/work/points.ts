@@ -189,8 +189,10 @@ export class FolderPoints {
       const write = all.filter((f) => f.what !== "goes").map((f) => f.path);
       if (write.length > 0) await this.#git(place, ["checkout-index", "-f", "-z", "--stdin"], LOOK_MS, { env, input: `${write.join("\0")}\0` });
       await rm(join(place.dir, "index-back"), { force: true });
-      // Ignored again, now that the rules of then are back: out of the points as well.
-      if (stays.size > 0) await this.#git(place, ["update-index", "--force-remove", "-z", "--stdin"], LOOK_MS, { input: `${[...stays].join("\0")}\0` });
+      // Out of the points: what is ignored again, now that the rules of then are back; and what went, or a disk that ignores case would find it
+      // in the file that came back under the same letters.
+      const out = [...stays, ...goes];
+      if (out.length > 0) await this.#git(place, ["update-index", "--force-remove", "-z", "--stdin"], LOOK_MS, { input: `${out.join("\0")}\0` });
       this.deps.wentBack?.(session);
       return { files: all.length };
     });
@@ -268,12 +270,20 @@ export class FolderPoints {
       if (m === null || m[1] === "160000" || m[2] === "160000" || large.has(path)) continue;
       out.push({ path, what: m[3] === "A" ? "comes-back" : m[3] === "D" ? "goes" : "changes", ...(counts.get(path) ?? {}) });
     }
-    // There now and in no reading: ignored now. It isn't written over.
-    const there = new Set((await Promise.all(out.filter((f) => f.what === "comes-back").map(async (f) => ((await lstat(join(place.top, f.path)).catch(() => undefined))?.isDirectory() === false ? [f.path] : [])))).flat());
-    if (there.size > 0) out = out.filter((f) => !there.has(f.path));
-    if (!rules) return { files: out, stays: new Set() };
-    const stays = await this.#ignoredThen(place, to, [...out.filter((f) => f.what === "goes").map((f) => f.path), ...left.filter((f) => !(then ?? []).some((t) => t.path === f.path)).map((f) => f.path)]);
-    return { files: out.filter((f) => !stays.has(f.path)), stays };
+    const goes = () => out.filter((f) => f.what === "goes").map((f) => f.path);
+    const stays = !rules ? new Set<string>() : await this.#ignoredThen(place, to, [...goes(), ...left.filter((f) => !(then ?? []).some((t) => t.path === f.path)).map((f) => f.path)]);
+    out = out.filter((f) => !stays.has(f.path));
+    // There now and in no reading: ignored now. It isn't written over. On a disk that ignores case a file that goes away answers to its name
+    // of then as well: that one makes room.
+    const making = new Map(goes().map((p) => [folded(p), p]));
+    const there = new Set((await Promise.all(out.filter((f) => f.what === "comes-back").map(async (f) => {
+      const now = await lstat(join(place.top, f.path), { bigint: true }).catch(() => undefined);
+      if (now === undefined || now.isDirectory()) return [];
+      const other = making.get(folded(f.path));
+      const same = other === undefined ? undefined : await lstat(join(place.top, other), { bigint: true }).catch(() => undefined);
+      return same !== undefined && same.ino === now.ino && same.dev === now.dev ? [] : [f.path];
+    }))).flat());
+    return { files: out.filter((f) => !there.has(f.path)), stays };
   }
 
   /** Those of `paths`, none of them in a point, that git ignored then: read from the point's own `.gitignore` files, set out alone in MOSS's place. */
@@ -341,6 +351,9 @@ export const BEFORE = "Before you went back";
 const firstLine = (text: string): string => (text.split("\n").find((l) => l.trim() !== "") ?? "").trim().slice(0, 200);
 
 const stay = ({ tree, left }: Read): Pick<Kept, "tree" | "left"> => ({ tree, ...(left.length === 0 ? {} : { left }) });
+
+/** A path as a disk that ignores case compares it. */
+const folded = (path: string): string => path.normalize("NFC").toLowerCase();
 
 const statOf = (top: string, path: string) => lstat(join(top, path)).then((s) => (s.isFile() ? { path, size: s.size, at: Math.trunc(s.mtimeMs) } : undefined), () => undefined);
 

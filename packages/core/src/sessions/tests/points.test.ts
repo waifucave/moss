@@ -116,6 +116,27 @@ test("the way round: a file the point has and git ignores now goes back when its
   expect(s.read("notes.txt")).toBe("now\n");
 });
 
+test("a file made again with its name in other letters goes back to its name of then, and forth again; a folder's name too", async () => {
+  // On a disk that ignores case both names are one file; on another they are two, and the same comes of it.
+  for (const [was, is] of [["readme.md", "README.md"], ["README.md", "readme.md"], ["docs/page.md", "Docs/page.md"], ["Docs/page.md", "docs/page.md"]] as const) {
+    const s = setup();
+    const names = () => { const all = readdirSync(s.dir, { recursive: true }).map((f) => String(f).replace(/\\/g, "/")); return [was, is].map((n) => all.includes(n)); };
+    s.write(was, "then\n");
+    await s.points.keep("s_1", s.dir, "Write it again");
+    rmSync(join(s.dir, was.split("/")[0]!), { recursive: true });
+    await s.points.settle("s_1", s.dir);
+    s.write(is, "now\n");
+    const point = (await s.points.list("s_1", s.dir))![0]!.id;
+    const look = await s.points.look("s_1", s.dir, point);
+    expect(look.files.map((f) => [f.path, f.what]).sort()).toEqual([[is, "goes"], [was, "comes-back"]].sort());
+    await s.points.back("s_1", s.dir, point, look.now);
+    expect([names(), s.read(was)]).toEqual([[true, false], "then\n"]);
+    const before = (await s.points.list("s_1", s.dir))![0]!.id;
+    await s.points.back("s_1", s.dir, before, (await s.points.look("s_1", s.dir, before)).now);
+    expect([names(), s.read(is)]).toEqual([[false, true], "now\n"]);
+  }
+});
+
 test("going back can be undone: the files as they were are a point of their own", async () => {
   const s = setup();
   await s.points.keep("s_1", s.dir, "Change it");
