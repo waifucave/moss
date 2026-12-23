@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { MOSS_EVENTS, MOSS_METHODS, allowedEvents, allowedMethods } from "../src/moss";
 
 describe("windowOnly methods and the roles beside app", () => {
-  const SETTINGS = ["reads.deny", "reads.list", "reads.remove", "secret.remove", "secret.save", "secret.saved"];
+  const SETTINGS = ["coding.get", "coding.list", "coding.set", "reads.deny", "reads.list", "reads.remove", "secret.remove", "secret.save", "secret.saved"];
   const ROUTINES = ["routine.edit", "routine.get"];
   test("only notices, private entry, private files, saved secrets and routines list remote beside app on windowOnly methods", () => {
     const wider = [...MOSS_METHODS.values()].filter((m) => m.windowOnly === true && m.roles.some((r) => r !== "app"));

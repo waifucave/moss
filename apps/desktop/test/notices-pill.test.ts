@@ -43,13 +43,15 @@ describe("the notices pill", () => {
     expect(r.host.children.length).toBe(0);
   });
 
-  test("a count while some are unseen; the list is closed until pressed; opening shows each notice as text and marks them seen", async () => {
+  test("a dot while some are unseen, how many in its words; the list is closed until pressed; opening shows each notice as text and marks them seen", async () => {
     const r = rig([row("n-1", { text: EVIL, where: { computer: "Studio", folder: "/w" }, count: 3, at: 2_000 }), row("n-2")]);
     const n = r.mount();
     await n.refresh();
     expect(r.host.hidden).toBe(false);
     const original = r.host.querySelector("[data-notices-row]");
-    expect(r.host.querySelector("[data-notices-count]")?.textContent).toBe("2");
+    // The dot carries no number: that is in the tooltip and read aloud, and in the list once it is open.
+    const button = r.host.querySelector<HTMLElement>("[data-notices-row]")!;
+    expect([button.hasAttribute("data-new"), button.textContent, button.title]).toEqual([true, "", "notices.row (2)"]);
     expect(r.host.querySelector("[data-notices-row] svg")).not.toBeNull();
     const bell = r.host.querySelector('[data-notices-row] svg[data-moss-icon="bell"]')!;
     expect(bell.getAttribute("aria-hidden")).toBe("true");
@@ -67,9 +69,10 @@ describe("the notices pill", () => {
     expect(r.host.querySelectorAll("img, script").length).toBe(0);
     expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined();
     expect(r.calls.filter(([c]) => c === "notices.seen")).toEqual([["notices.seen", {}]]);
-    // Seen: the count is gone, the list and the same click target stay.
+    // Seen: the dot is gone, the list and the same click target stay.
     expect(r.host.querySelector("[data-notices-row]")).toBe(original);
-    expect(r.host.querySelector("[data-notices-count]")).toBeNull();
+    expect(r.host.querySelector("[data-notices-row]")!.hasAttribute("data-new")).toBe(false);
+    expect(r.host.querySelector("[data-notices-many]")!.textContent).toBe("2");
     expect(r.host.querySelector("[data-notices-list]")).not.toBeNull();
     r.host.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     expect(r.host.querySelector("[data-notices-list]")).toBeNull();

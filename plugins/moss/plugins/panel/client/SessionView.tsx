@@ -19,6 +19,7 @@ import {
   IconChevronRight,
   IconComputer,
   IconDiffRow,
+  IconAwake,
   IconFile,
   IconFolderRow,
   IconImage,
@@ -110,6 +111,11 @@ function CreatePr({ creating, onCreate }: { creating: boolean; onCreate: (draft:
   );
 }
 
+/** A small switch at a row's end. */
+function Switch({ on, label, onSwitch }: { on: boolean; label: string; onSwitch: (on: boolean) => void }) {
+  return <button type="button" role="switch" aria-checked={on} aria-label={label} className="cl-session__switch" onClick={() => onSwitch(!on)}><span className="cl-session__knob" /></button>;
+}
+
 export function SessionView(props: SessionViewProps) {
   const { kind = "coding", agents, context, outputs } = props;
   // A bot's tab and a side thread are slim: whatever the host passes, they never show a folder's things.
@@ -162,6 +168,13 @@ export function SessionView(props: SessionViewProps) {
                     </button>
                   )
                 )}
+              </li>
+            )}
+            {environment.awake && (
+              <li className="cl-session__row cl-session__row--static" title={S.keepAwakeTitle}>
+                <IconAwake />
+                <span className="cl-session__name">{S.keepAwake}</span>
+                <Switch on={environment.awake.on} label={S.keepAwake} onSwitch={environment.awake.onSwitch} />
               </li>
             )}
             {environment.folders.map((f) => (
@@ -219,15 +232,16 @@ export function SessionView(props: SessionViewProps) {
         </Section>
       )}
 
-      {connectors && connectors.total > 0 && (connectors.items && connectors.items.length > 0 ? (
+      {connectors && (connectors.total > 0 || (connectors.items?.length ?? 0) > 0) && (connectors.items && connectors.items.length > 0 ? (
         <Section title={S.connectors}>
           <Some items={connectors.items} few={FEW} row={(c) => (
-            <li key={c.plugin}>
+            <li key={c.plugin} className="cl-session__connector" data-off={c.off || undefined}>
               <button type="button" className="cl-session__row" onClick={() => connectors.onOpen?.(c.plugin)} title={c.name}>
                 <span className="cl-session__tile" aria-hidden="true">{[...c.name][0]?.toUpperCase()}</span>
                 <span className="cl-session__name">{c.name}</span>
-                {c.needSignIn && <span className="cl-session__meta" data-status="needs-you">{S.signIn}</span>}
+                {c.needSignIn && !c.off && <span className="cl-session__meta" data-status="needs-you">{S.signIn}</span>}
               </button>
+              {connectors.onSwitch && <Switch on={!c.off} label={S.useHere(c.name)} onSwitch={(on) => connectors.onSwitch!(c.plugin, on)} />}
             </li>
           )} />
         </Section>

@@ -16,7 +16,7 @@ const upTo = (max: number) => z.string().max(max).optional();
 /** The settings that go along (`HANDED_META`): what this version doesn't know is left out. */
 const Meta = z.object({
   title: upTo(400), titleBy: upTo(32), pinned: z.boolean().optional(), backend: upTo(200), model: upTo(200), effort: upTo(32), definition: upTo(400), shellMode: upTo(32),
-  attachedComputer: upTo(200), level: upTo(32), workBranches: z.array(z.string().max(256)).max(50).optional(), tasksClearedAt: z.number().finite().optional(),
+  attachedComputer: upTo(200), level: upTo(32), pluginsOff: z.array(z.string().max(200)).max(1_000).optional(), workBranches: z.array(z.string().max(256)).max(50).optional(), tasksClearedAt: z.number().finite().optional(),
   archived: z.boolean().optional(), archivedWhy: upTo(300), organizedAt: z.object({ title: z.number().optional(), pinned: z.number().optional(), archived: z.number().optional() }).optional(),
   startedBy: z.unknown().optional(), wroteBy: z.array(z.string().max(200)).max(200).optional(), moved: z.array(Moved).max(MOVES_KEPT).optional(),
 });
@@ -95,6 +95,12 @@ export class HandOver {
   /** The other side of that: the session started on `computer`, and its copy made here. */
   startThere(ask: (computer: string, params: Record<string, unknown>) => Promise<unknown>): StartThere {
     return (computer, p) => this.#beginThere(computer, { ...p, start: randomBytes(12).toString("hex") }, (params) => ask(computer, params)).catch((err: unknown) => { if (err instanceof OlderPlace) return undefined; throw err; });
+  }
+  /** A session another computer made beside one it keeps (beside.ts), as this one's copy. */
+  followed(raw: unknown, computer: string): string {
+    const { view, meta } = Began.pick({ view: true, meta: true }).parse(raw);
+    this.o.host.follow(view, meta as HandedMeta, [], { from: computer, by: view.computer, start: view.id });
+    return view.id;
   }
   async #beginThere(computer: string, p: z.input<typeof Begin>, ask: (params: Record<string, unknown>) => Promise<unknown>): Promise<string> {
     // An answer that was lost is asked for once more: the session may have started.

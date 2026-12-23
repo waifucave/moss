@@ -1,5 +1,5 @@
 // The engine's notices (§3.1 "the engine has things to tell the person that are neither a card nor a message"): one quiet row
-// at the bottom of the list, with a count while some are unseen. It opens a short list over the list column: each notice's
+// at the bottom of the list, with a dot on its bell while some are unseen (how many is in its tooltip and read aloud). It opens a short list over the list column: each notice's
 // sentence, where it is about and when, a way to dismiss it, and one to dismiss all. Opening the list marks them seen. Plain
 // and neutral like the rest of the window: no colour of its own, never raw data; every word is drawn as text.
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
@@ -22,6 +22,7 @@ export function Notices(props: { notices: NonNullable<MossView["notices"]> }) {
   }, [open]);
   // Nothing left to show: the list closes by itself.
   useEffect(() => { if (open && items.length === 0) setOpen(false); }, [open, items.length]);
+  const said = unseen > 0 ? `${NOTICE_WORDS.row}, ${NOTICE_WORDS.unseen.replace("{}", String(unseen))}` : NOTICE_WORDS.row;
   return (
     <div className="notices" data-notices>
       {open ? (
@@ -45,10 +46,9 @@ export function Notices(props: { notices: NonNullable<MossView["notices"]> }) {
           </ul>
         </section>
       ) : null}
-      <button type="button" className={`nav-item${open ? " is-on" : ""}`} aria-expanded={open} onClick={() => setOpen((o) => !o)} data-notices-row>
-        <MossIcon name="bell" size={17} />
+      <button type="button" className={`nav-item${open ? " is-on" : ""}`} aria-label={said} title={unseen > 0 ? said : undefined} aria-expanded={open} onClick={() => setOpen((o) => !o)} data-notices-row>
+        <span className="notices__bell" data-new={unseen > 0 || undefined}><MossIcon name="bell" size={17} /></span>
         {NOTICE_WORDS.row}
-        {unseen > 0 ? <span className="notices__count" aria-label={NOTICE_WORDS.unseen.replace("{}", String(unseen))} data-notices-count>{unseen}</span> : null}
       </button>
     </div>
   );

@@ -45,6 +45,12 @@ export interface ComposerEntryProps {
   onOpenPlugins?: (id?: string) => void;
   /** Opens a panel beside the conversation (the shell's). */
   onOpenPanel?: (id: string) => void;
+  /** Asks something in a side chat, and goes on from here in a session of its own (the shell's); `…Off` says why this agent can't. With
+   *  neither, the command isn't listed. */
+  onSideChat?: (question: string) => void;
+  sideChatOff?: string;
+  onFork?: () => void;
+  forkOff?: string;
 }
 
 /** A failed read is tried again after these waits (ms), then left: a read that fails while the window's document reloads, or
@@ -320,6 +326,8 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         ...(where !== undefined ? { computer: { name: where, ...(computer?.kind !== undefined ? { kind: computer.kind } : {}), ...(computer?.hasDisplay !== undefined ? { hasDisplay: computer.hasDisplay } : {}) } } : {}),
       }
     : undefined;
+  // A side chat only reads, where its session works: the session's composer has the level and the place.
+  const beside = session?.sideOf !== undefined;
   const running = session?.status === "prompting" || session?.status === "starting" || session?.status === "cancelling";
   const cardPending = cards.some((c) => c.session === props.session);
   const current = session?.model;
@@ -471,7 +479,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
             })),
           }
         : {})}
-      {...(computer
+      {...(computer && !beside
         ? {
             level: {
               computer: computer.name,
@@ -487,10 +495,10 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
           }
         : {})}
       {...(attached ? { attached } : {})}
-      {...(place ? { place } : {})}
+      {...(place && !beside ? { place } : {})}
       {...(full && "used" in full ? { context: full } : kind === "coding" && host ? { contextLater: true } : {})}
-      {...(branches ? { branches } : {})}
-      {...(folder ? { folder } : {})}
+      {...(branches && !beside ? { branches } : {})}
+      {...(folder && !beside ? { folder } : {})}
       {...(plugins ? { plugins } : {})}
       {...(slash ? { placeholder: S.placeholderCommands } : {})}
       renderAction={(id: ComposerActionId, standard: ReactNode) => (

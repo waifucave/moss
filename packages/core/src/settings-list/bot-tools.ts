@@ -3,13 +3,14 @@ import { changePolicy, PERSONS_TURN_ONLY } from "./change-policy";
 import { underWish, wantedBy } from "../approvals/wanted-by";
 import { ACTION_ASKS, changeWords, engineAsks, said } from "./change-words";
 import type { TurnInput } from "../contracts/session-host";
-import { BotOrder, SettingValue, SESSIONS_METHODS, type BotRecordView, type SettingsEntry, type TurnOrigin, type WindowSetting } from "@waifucave/moss-protocol";
+import { BotOrder, CODING_METHODS, SettingValue, SESSIONS_METHODS, type BotRecordView, type SettingsEntry, type TurnOrigin, type WindowSetting } from "@waifucave/moss-protocol";
 import { BY_HAND, type ByHand } from "./by-hand";
 import { z } from "zod";
 import type { ApprovalRequest } from "../contracts/approval-broker";
 import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
 import type { SettingsList } from "./service";
 import type { RoutineEngine } from "../routines/engine";
+import type { ProjectTexts } from "../agents/moss-code/project-texts";
 import { ReadRule as readRule, readRules, setReadRule } from "./reads";
 
 /** MOSS itself, and no other bot: nothing gives these tools to another one. */
@@ -36,6 +37,8 @@ export interface SettingsTools {
   changed?(what: "reads" | "secrets" | "neighbours"): void;
   /** "Use moss in the terminal": the switch of the person's window, which takes no call but a window's. */
   terminal?: { get(): Promise<unknown>; set(on: boolean): Promise<unknown> };
+  /** What MOSS's coding agent is told, and what it noted. */
+  texts?: ProjectTexts;
   /** What MOSS's window keeps itself (`app.windowSettings`), one of them set first; none while MOSS is closed. */
   window?(set?: { id: string; value: string | boolean }): Promise<WindowSetting[] | undefined>;
 }
@@ -57,6 +60,9 @@ export const SETTINGS_ACTIONS = {
   "routine.get": "bot, id",
   "routine.edit": "bot, id, patch with schedule, name, instructions, paused, model, effort or offline (wait, local, skip or null for the setting). Restore previous fields with routine.edit",
   "routine.runNow": "id. Runs it once now",
+  "coding.list": "MOSS's coding agent: the projects here, each with its instruction file and the names of its notes",
+  "coding.get": "Read project's instruction file, or note of project. Without project, the person's own instructions for every project",
+  "coding.set": "text for the same, whole. text null removes a note. Undo with the text coding.get gave before",
   "plugin.field": "Change a plugin field marked as requiring its own card. id is the plugin ID, field the setting key, value the new value. Undo with the prior value",
   "plugin.list": "List installed plugins including providers",
   "plugin.index.search": "query to find a plugin",
@@ -152,6 +158,9 @@ const url = z.string().url().max(2048).startsWith("https://");
 const STRICT: Partial<Record<Action, z.ZodType<Params>>> = {
   "account.delete": z.strictObject({}),
   "routine.runNow": z.strictObject({ id: key }),
+  "coding.list": CODING_METHODS.projects.params.strict(),
+  "coding.get": CODING_METHODS.text.params,
+  "coding.set": CODING_METHODS.setText.params,
   "bot.order": z.strictObject({}),
   "bot.setOrder": z.union([z.strictObject({ order: BotOrder }),
     z.strictObject({ id: key, pinned: z.boolean().optional(), at: z.enum(["first", "last"]).optional(), before: key.optional(), after: key.optional() })
@@ -288,6 +297,14 @@ async function act(d: SettingsTools, a: Action, p: Params, signal?: AbortSignal,
     }
     const q = SESSIONS_METHODS.routineEdit.params.parse(p);
     return show({ changed: await routines.edit(q.id, q.bot, q.patch), undo: actions[a] });
+  }
+  if (a === "coding.list" || a === "coding.get" || a === "coding.set") {
+    if (d.texts === undefined) return denied;
+    if (a === "coding.list") return show(await d.texts.list());
+    const { text, ...of } = p as { project?: string; note?: string; text?: string | null };
+    if (a === "coding.get") return show({ text: await d.texts.read(of) });
+    await d.texts.set(of, text as string | null);
+    return ok(`Changed. ${actions[a]}`);
   }
   if (a === "reads.list") return show(readRules(d.home));
   if (a === "reads.deny" || a === "reads.remove") {

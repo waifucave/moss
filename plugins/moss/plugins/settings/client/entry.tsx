@@ -34,11 +34,13 @@ interface ToolsRaw { plugins: { pluginId: string; name: string; server: string; 
 const DEFAULT_APPEARANCE: SettingsValues["appearance"] = { theme: "system", textSize: "default", appIcon: "auto" };
 const DEFAULT_NOTIFICATIONS: SettingsValues["notifications"] = { needsYou: true, agentDone: true, routineFailed: true, sounds: true };
 
+
 export interface SettingsEntryProps {
   route?: string;
   /** The section to open on: one of MOSS's, an added one's id, or `languages` for the language chooser; and an item
    *  in it to bring into view and mark (lane E's `useOpen`: a device's id on Devices, a plugin's id on Plugins, a
-   *  computer's name on Levels, a bot's id on Bots). */
+   *  computer's name on Levels, a bot's id on Bots). `key` is one plugin's key (`item`: its id, and the time of the press, so that
+   *  a second press is another place): its row on the keys' page, where a press of its own opens the app's key dialog. */
   params?: { section?: string; item?: string };
   navigate?: (route: { route: string; params: Record<string, string> }) => void;
   close?: () => void;
@@ -146,11 +148,22 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
   const openLink = useOpenLink();
   // `languages` opens the language chooser over Appearance (the welcome guide's and the gallery's door).
   const start = props.params?.section;
-  const [section, setSection] = useState<SettingsSection | string>(start && start !== "languages" ? start : "appearance");
+  const [section, setSection] = useState<SettingsSection | string>(start === "key" ? "keys" : start && start !== "languages" ? start : "appearance");
   const [picking, setPicking] = useState(start === "languages");
-  const [item, setItem] = useState<string | undefined>(props.params?.item);
+  const [item, setItem] = useState<string | undefined>(start === "key" ? undefined : props.params?.item);
   // A place can open Settings again while it is open (the island's Devices tab at another device).
   useEffect(() => {
+    if (start === "key") {
+      const plugin = (props.params?.item ?? "").split(" ")[0]!;
+      setSection("keys");
+      setItem(undefined);
+      const call = core?.call as ((m: string, p: unknown) => Promise<{ auth?: { index: number; method: string }[] }>) | undefined;
+      void call?.("plugin.auth.list", { id: plugin }).then((r) => {
+        const index = r.auth?.find((a) => a.method === "api-key")?.index;
+        if (index !== undefined) setItem(`${plugin}#${index}`);
+      }).catch(() => undefined);
+      return;
+    }
     if (start === "languages") setPicking(true);
     else if (start) setSection(start);
     setItem(props.params?.item);
@@ -553,6 +566,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
         ? {
             // The setup guide is the app's own page over the window: Settings steps aside for it.
             onOpenSetup: () => void (core.call as (m: string, p: unknown) => Promise<unknown>)("app.openSetup", {}).then(() => props.close?.(), () => setFailure(S.setupGuideFailed)),
+            onOpenFile: () => void (core.call as (m: string, p: unknown) => Promise<unknown>)("settings.openFile", {}).catch((err: unknown) => setFailure(err instanceof Error ? err.message : S.settingsFileFailed)),
             // The deletion lane: the person's press asks; the engine's sealed card decides (Settings steps aside for it).
             ...(loaded?.account !== undefined ? { onDeleteAccount: () => void (core.call as (m: string, p: unknown) => Promise<unknown>)("account.delete", {}).then(() => props.close?.(), () => setFailure(S.deletionFailed)) } : {}),
             onEraseEverything: () => void (core.call as (m: string, p: unknown) => Promise<unknown>)("home.erase", {}).then(() => props.close?.(), () => setFailure(S.deletionFailed)),

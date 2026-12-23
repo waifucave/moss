@@ -22,7 +22,7 @@ import { openWindow, OPEN_TARGETS } from "./open";
 import { RENDER_CONSOLE_MAX, RenderQueue, renderPlace, type RenderConsoleLine, type RenderHandle } from "./render";
 import type { ShellState } from "@waifucave/moss-plugin-sdk";
 import { pluginIconFile } from "./ui/plugin-icon";
-import { app, BrowserWindow, ipcMain, Menu, webContents, Notification, clipboard, dialog, nativeImage, nativeTheme, powerMonitor, safeStorage, screen, session, shell, systemPreferences, webFrameMain, type Input, type MenuItemConstructorOptions } from "electron";
+import { app, BrowserWindow, globalShortcut, ipcMain, Menu, webContents, Notification, clipboard, dialog, nativeImage, nativeTheme, powerMonitor, safeStorage, screen, session, shell, systemPreferences, webFrameMain, type Input, type MenuItemConstructorOptions } from "electron";
 import { APP_METHODS, BROWSER_METHODS, TabChangedEvent, TabClosedEvent, TabView, PLUGINS_METHODS, MOSS_PROTOCOL_VERSION, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, compareReleases, CardPlacedEvent, CardRequestedEvent, CardResolvedEvent, PairStatus, PRESENCE_REFRESH_MS, SURFACES_METHODS, UiSettings, LeaseView, LeaseChangedEvent, SettingsChangedEvent, UiSettingsChangedEvent, pairJoinNotice, type CardPlacement } from "@waifucave/moss-protocol";
 import { systemAccentFromOs } from "@waifucave/moss-plugin-sdk";
 import { testBrowserNames } from "./browser/test-names";
@@ -70,7 +70,8 @@ import { translate } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { Notifications } from "./notify";
 import { gateAnswer, RegistryReadOrder } from "./registry-gate";
 import { CardKeys, CardNotes, isCardKey, nextLevel, stepOf } from "./card-extras";
-import { appShortcut, closeChordGoes, fallbackMayShow, fallbackOnVisibility, sealedInputAllowed, tabChord, type TabChord } from "./shortcuts";
+import { appShortcut, closeChordGoes, fallbackMayShow, fallbackOnVisibility, newSessionPress, sealedInputAllowed, tabChord, type TabChord } from "./shortcuts";
+import { SystemKey, systemKey, takenOnMac } from "./system-key";
 import { InstallGate, installKindOf, startUpdater, writeInstallMarker, type Updater } from "./updater";
 import { UnsavedReporter, UpdateConsent, withLocalUnsaved } from "./unsaved-report";
 import { FEED_SEAM_MARKER, testFeedFromEnv } from "@waifucave/moss-app-release/test-feed";
@@ -694,8 +695,8 @@ async function ready(): Promise<void> {
       const client = pair.client;
       if (client === undefined) throw new LayerError("MOSS Code isn't running");
       // A large repository's worktree takes a while to write, and GitHub's list or another environment a moment.
-      if (method === "agent.start") return client.request(method, params ?? {}, 5 * 60_000);
-      if (method === "agent.repositories" || carries) return client.request(method, params ?? {}, 90_000);
+      if (method === "agent.start" || method === "session.branch") return client.request(method, params ?? {}, 5 * 60_000);
+      if (method === "agent.repositories" || method === "session.sideChat" || carries) return client.request(method, params ?? {}, 90_000);
       // Only our bundled Settings part can read settings.list. Include just the holder's
       // display information, keeping device IDs and the rest of the lease in main.
       if (method === "settings.list") {
@@ -1966,7 +1967,7 @@ const adoptedStatus = new TakeOnce<AutostartStatus>();
 const adoptedStart = new TakeOnce<LoginResult>();
 /** Stopped once the app really quits (`will-quit`: a quit the person called off doesn't count): an `engine prepare` still running is told to start nothing (its SIGTERM). */
 const prepareStop = new AbortController();
-app.on?.("will-quit", () => prepareStop.abort());
+app.on?.("will-quit", () => { prepareStop.abort(); newSessionKey.close(); });
 /** The dev profile's `engine prepare` found no login unit: the pair's first `autostart enable` is skipped (it registers none there). */
 const adoptedNoUnit = new TakeOnce<boolean>();
 
@@ -2189,6 +2190,7 @@ function makePair(): Pair {
       const parsed = UiSettingsChangedEvent.safeParse(params);
       if (parsed.success) {
         runtime.setChoices(parsed.data.settings as never);
+        takeNewSessionKey(parsed.data.settings);
         applyThemeSource(parsed.data.settings.appearance);
       } else log("pair: ignored a ui_settings_changed event that isn't one");
     }
@@ -2219,6 +2221,8 @@ function makePair(): Pair {
     if (type === "plugin_settings_changed") {
       const id = (params as { pluginId?: unknown }).pluginId;
       if (id === "moss/shell" && pair.client) void refreshMenuShard(pair.client);
+      // The window's colour may be another one now: the bell's dot wears it.
+      if (id === "moss/shell" && program === "code") for (const w of appWindows()) runtime.rootMessage(w.id, { type: "core-notices" });
       if (typeof id === "string" && runtime.surfaceEntries().some((w) => w.pluginId === id && w.setting !== undefined)) {
         surfaceSettings.delete(id);
         readSurfaceSettings(id);
@@ -2338,14 +2342,30 @@ async function openMenuDestination(target: MenuDestination) {
   else menuDestinations.set(win.id, target);
 }
 
+/** A new session, from the menu bar or from the one key: here, or in MOSS Code through the engine from its host. */
+async function openFromAnywhere(target: MenuDestination): Promise<void> {
+  if (program !== "host") return openMenuDestination(target);
+  const client = pair?.client;
+  if (!client) throw new Error("Not connected");
+  await client.request("host.menu", { action: "open-code", ...target }, 30000);
+}
+
+const takenElsewhere = takenOnMac(join(here, "native", "screen.node"));
+const sayKeyTaken = (taken: boolean): void => void pair?.client?.request("ui.keyTaken", { taken }, 10_000).catch((err: unknown) => log(`keys: the engine wasn't told about the key: ${why(err)}`));
+const newSessionKey = new SystemKey({
+  taken: sayKeyTaken,
+  register: (key, press) => takenElsewhere?.(key) !== true && globalShortcut.register(key, press), unregister: (key) => globalShortcut.unregister(key),
+  press: () => void openFromAnywhere({ newSession: true }).catch((err: unknown) => log(`keys: a new session didn't open: ${why(err)}`)),
+});
+/** Held by the program with the menu bar icon, so never in a headless, preview or test run. */
+function takeNewSessionKey(settings: { newSessionKey?: UiSettings["newSessionKey"] }): void {
+  if (tray !== undefined && !quiet && (program === "code" || program === "host")) newSessionKey.set(systemKey(settings.newSessionKey, process.platform));
+}
+
 function withCodePanel<A extends { open?(): void }>(item: AppTray<A>) {
   if (runtime.safeMode) return item;
   return item.withPanel(new CodePanel(here, () => pair?.client, sends, async session => {
-    const target: MenuDestination = session === undefined ? { newSession: true } : { session };
-    if (program !== "host") return openMenuDestination(target);
-    const client = pair?.client;
-    if (!client) throw new Error("Not connected");
-    await client.request("host.menu", { action: "open-code", ...target }, 30000);
+    await openFromAnywhere(session === undefined ? { newSession: true } : { session });
   }));
 }
 
@@ -2446,7 +2466,7 @@ function applyMount(): void {
     try { browser.shutdown(); } catch (err) { log(`browser: shutdown failed: ${why(err)}`); }
     browser = undefined;
   }
-  if (next.tray === "none" && program === "code" && tray !== undefined) { tray.destroy(); tray = undefined; }
+  if (next.tray === "none" && program === "code" && tray !== undefined) { tray.destroy(); tray = undefined; newSessionKey.close(); }
   // The window half of the browser: with no pages here, the panel shows the host's tabs (their list read once now).
   if (program === "code") {
     const remote = !next.browser;
@@ -2577,6 +2597,11 @@ async function loadRegistry(client: DaemonClient): Promise<void> {
     layerLinks.closeGone(new Set(plugins.map((p) => p.id)));
   } else log("pair: an empty UI list while a shell is showing; keeping it until it lasts");
   runtime.setChoices((settings.success ? settings.data : { picks: [], lists: [] }) as never);
+  if (settings.success) {
+    // An engine that has just come up hears again what was said before it.
+    if (tray !== undefined && newSessionKey.isTaken !== undefined) sayKeyTaken(newSessionKey.isTaken);
+    takeNewSessionKey(settings.data);
+  }
   syncSurfaces();
   syncBackgrounds();
   log(`layers: ${plugins.length} plugin(s) with UI`);
@@ -4503,6 +4528,11 @@ function shortcut(event: Electron.Event, input: Input, win: BrowserWindow): void
     if (chord !== undefined && chord !== "close") {
       event.preventDefault();
       tabKey(win, chord);
+      return;
+    }
+    if (command === undefined && mayRun && program === "code" && newSessionPress(press, process.platform)) {
+      event.preventDefault();
+      runtime.command(win.id, "open-new-session");
       return;
     }
     if (command !== undefined) {

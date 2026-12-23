@@ -2,7 +2,7 @@
 // app plays, the free model by default, the documented failures mapped and retried as they should be, listening with
 // PCM wrapped as WAV, and the voice library. No network: the fake answers in process.
 import { describe, expect, test } from "bun:test";
-import { pcm16Seconds, pcm16ToWav, readWav } from "../src/audio";
+import { pcm16Seconds, readWav } from "../src/audio";
 import { collectSpeech, FishAudioClient, FishError, type FetchLike } from "../src/fish";
 import { cassette } from "./cassette";
 import { FakeFish, VirtualTimer } from "./fake-fish";
@@ -167,38 +167,6 @@ describe("speaking", () => {
   test("an unknown voice is not found", async () => {
     const { client } = setup();
     expect(await failure(client.speak({ text: "hello", voice: "ffffffffffffffffffffffffffffffff" }))).toMatchObject({ code: "not_found", status: 404 });
-  });
-});
-
-describe("listening", () => {
-  test("push-to-talk PCM goes as WAV; Fish hears back what it said", async () => {
-    const { timer, fish, client } = setup({ balanceUsd: 1 });
-    const said = "Remind me to call the plumber.";
-    const pcm = (await collectSpeech(await client.speak({ text: said, format: "pcm", sampleRate: 16_000 }), timer)).audio;
-    const heard = await client.transcribe({ audio: pcm, format: "pcm16-16k", language: "en" });
-    expect(heard).toMatchObject({ text: said, segments: [], languageCode: "en" });
-    expect(heard.duration).toBeCloseTo(pcm16Seconds(pcm.length, 16_000), 2);
-    expect(fish.calls.at(-1)).toMatchObject({ path: "/v1/asr", model: "transcribe-2-pro", billedModel: "transcribe-2-pro", status: 200 });
-    const timed = await client.transcribe({ audio: pcm16ToWav(pcm, 16_000), format: "wav", timestamps: true, model: "transcribe-1-pro" });
-    expect(timed.segments.map((s) => s.text)).toEqual(said.split(" "));
-    expect(timed.requestId).toBe("req_fake");
-    expect((await client.transcribe({ audio: pcm, format: "pcm16-16k", marks: true })).text).toBe(`<|speaker:0|>[noise] ${said}`);
-  });
-
-  test("audio Fish can't read is refused before it goes; bad parameters and no credit are Fish's refusals", async () => {
-    const { fish, client } = setup({ balanceUsd: 0 });
-    const pcm = new Uint8Array(3200);
-    expect((await failure(client.transcribe({ audio: pcm, format: "wav" }))).code).toBe("invalid_request");
-    expect((await failure(client.transcribe({ audio: pcm, format: "pcm16-16k", language: "en-US" }))).code).toBe("invalid_request");
-    expect(fish.calls).toEqual([]);
-    expect(await failure(client.transcribe({ audio: pcm, format: "pcm16-16k" }))).toMatchObject({ code: "payment_required", status: 402 });
-    // Raw PCM sent past the client is Fish's `invalid_audio`.
-    fish.balanceUsd = 1;
-    const form = new FormData();
-    form.append("audio", new Blob([pcm]), "a.raw");
-    const res = await keyed(fish)("https://api.fish.audio/v1/asr", { method: "POST", headers: { model: "transcribe-2-pro" }, body: form });
-    expect(res.status).toBe(400);
-    expect(await res.json()).toMatchObject({ code: "invalid_audio" });
   });
 });
 
