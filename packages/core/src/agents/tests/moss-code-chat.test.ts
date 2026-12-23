@@ -199,6 +199,8 @@ describeWithEmbeddedRuntime("a chat with MOSS's coding agent", (spawn) => {
     Bun.spawnSync(["/bin/chmod", "+x", tool]);
     const { id, folder } = await start(w, "hello");
     await say(w, id, call("Bash", { command: `echo made > made.txt; cat made.txt; pwd; '${tool}'; cat '${join(w.userHome, "Documents", "letter.txt")}'` }));
+    // (What the command answered, when it didn't run.)
+    expect(back(api)).toContain("greetings");
     expect(readFileSync(join(folder, "made.txt"), "utf8")).toBe("made\n");
     expect([back(api).includes("greetings"), back(api).includes(folder), back(api).includes("dear-aunt")]).toEqual([true, true, false]);
     expect(w.approvals.cards()).toEqual([]);
