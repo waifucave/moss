@@ -3130,13 +3130,15 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       })()`), async () => {
         // Which part isn't there: the rows as they stand, whether the script's own row is open, and where they are in the window.
         const drawn = await inTree<string>(cdp, `(() => {
-          const own = document.querySelector('${row}'), rows = [...document.querySelectorAll('${row} .cl-conv-call__children > .cl-conv-call')];
+          const own = document.querySelector('${row}');
+          if (own === null) return null;
+          const rows = [...document.querySelectorAll('${row} .cl-conv-call__children > .cl-conv-call')];
           const at = (e) => { const r = e.getBoundingClientRect(); return Math.round(r.top) + ".." + Math.round(r.bottom); };
-          return JSON.stringify({ window: innerHeight, script: own && at(own), scripts: document.querySelectorAll('${row}').length,
-            open: own?.querySelector('.cl-conv-tools__summary')?.getAttribute('aria-expanded') ?? null,
+          return JSON.stringify({ window: innerHeight, script: at(own), scripts: document.querySelectorAll('${row}').length,
+            open: own.querySelector('.cl-conv-tools__summary')?.getAttribute('aria-expanded') ?? null,
             rows: rows.map((r) => ({ tool: r.dataset.tool, status: r.dataset.status, drawn: r.innerText.slice(0, 60), held: r.textContent.slice(0, 60), at: at(r) })) });
-        })()`).catch((e: unknown) => String(e));
-        return `the script's rows: ${drawn}; ${await dumpFrames(cdp)}`;
+        })()`);
+        return `the script's rows: ${drawn?.value ?? "no script row in any document"}; ${await dumpFrames(cdp)}`;
       });
       return "Script · Read 2 files expanded to both reads, in history order, with matching results";
     } finally { await set(previous); }

@@ -13,8 +13,10 @@ enum AuditRunner {
             ("settings", ["-screen", "settings"]), ("settingsPhone", ["-screen", "settings", "-settingsTab", "phone"]), ("settingsDevices", ["-screen", "settings", "-settingsTab", "devices"]), ("unreachable", ["-screen", "home", "-scenario", "unreachable"]),
             ("empty", ["-screen", "home", "-scenario", "empty"]), ("cardStates", ["-screen", "cards", "-scenario", "cardStates"]), ("providerConsent", ["-screen", "cards", "-scenario", "providerConsent"]), ("manyPaths", ["-screen", "cards", "-scenario", "manyPaths"]),
             ("sendFails", ["-screen", "conversation", "-scenario", "sendFails"]),
-            ("startAgent", ["-screen", "conversation", "-scenario", "startAgent"]), ("inventedCard", ["-screen", "conversation", "-scenario", "inventedCard"]),
-            ("appAccess", ["-screen", "conversation", "-scenario", "appAccess", "-moreOptions"]), ("settingsApps", ["-screen", "settings", "-settingsTab", "opensky"]),
+            // With a draft, as the composer's own audit: over an empty composer at rest the system's audit doesn't finish ("Audit failed to
+            // complete in time"), whatever the conversation holds (visualReply below is one).
+            ("startAgent", ["-screen", "conversation", "-scenario", "startAgent", "-draft", "A short note"]), ("inventedCard", ["-screen", "conversation", "-scenario", "inventedCard", "-draft", "A short note"]),
+            ("appAccess", ["-screen", "conversation", "-scenario", "appAccess", "-moreOptions", "-draft", "A short note"]), ("settingsApps", ["-screen", "settings", "-settingsTab", "opensky"]),
             ("visualReply", ["-screen", "conversation", "-scenario", "visualReply"]),
             ("choices", ["-screen", "conversation", "-scenario", "quiet", "-open", "alpha", "-settingsTab", "basic-choices-long"]),
         ],
