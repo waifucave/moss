@@ -89,7 +89,8 @@ print("reduce transparency \\(NSWorkspace.shared.accessibilityDisplayShouldReduc
   const auth = await until("the provider's sign-ins", 90_000, async () => await rpc.request<{ auth: { index: number; method: string }[] }>("plugin.auth.list", { id: plugin }).catch(() => undefined));
   await rpc.request("plugin.auth.signIn", { id: plugin, index: auth.auth.find((a) => a.method === "api-key")!.index, key: ctx.dummyKey });
   const computer = (await rpc.request<{ computers: { name: string }[] }>("computer.list", {})).computers[0]!.name;
-  const id = (await rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer, root: `home/${computer}`, model: "anthropic/claude-opus-5-5", prompt: "Say hello" }, 60_000)).session;
+  mkdirSync(join(ctx.root, "user", "work"), { recursive: true });
+  const id = (await rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer, root: `home/${computer}/work`, model: "anthropic/claude-opus-5-5", prompt: "Say hello" }, 60_000)).session;
   await sleep(6_000);
   await toCodingSession(cdp, id, press);
   const at = await until("the conversation", 30_000, () => doc(".cl-conv__column"));
