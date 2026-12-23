@@ -41,6 +41,8 @@ export interface ConversationEntryProps {
   session: string;
   /** Opens an agent's live tab: a bot's tab opens it in the panel (the owner's item 90). */
   onOpenAgent?: (agentId: string) => void;
+  /** Opens the panel of background tasks (the shell's, in a coding session). */
+  onOpenTasks?: () => void;
   onOpenFile?: (path: string) => void;
   /** A file a reply listed, by its entry: the host's own door when given; otherwise the part calls the engine's
    *  (`session.replyFileOpen`), which checks the entry again and opens or reveals it on this computer. */
@@ -362,6 +364,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         renderers={RENDERERS}
         agentStatus={shownStatus}
         background={background}
+        {...(props.onOpenTasks !== undefined ? { onOpenTasks: props.onOpenTasks } : {})}
         renderToolResult={(call, standard): ReactNode => (
           <Inner name="tool.result" spotKey={call.name} props={{ ...at, tool: call.name, item: call, ctx: {} }} fallback={standard} />
         )}

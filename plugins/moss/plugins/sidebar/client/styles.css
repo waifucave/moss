@@ -751,6 +751,21 @@
   white-space: nowrap;
 }
 
+/* What is used of the plan: a ring of 13 that fills, in the attention colour near its end. */
+.cl-sidebar__plan circle {
+  fill: none;
+  stroke: var(--moss-color-control);
+  stroke-width: 2.5;
+}
+
+.cl-sidebar__plan .cl-sidebar__plan-part {
+  stroke: var(--moss-color-text-secondary);
+}
+
+.cl-sidebar__plan[data-full] .cl-sidebar__plan-part {
+  stroke: var(--moss-color-attention-text);
+}
+
 .cl-sidebar__count--corner {
   margin-left: -10px;
   align-self: flex-start;

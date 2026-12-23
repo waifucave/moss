@@ -45,7 +45,7 @@ final class ScreenWatchTests: XCTestCase {
     func testAComputerWithNoScreenSaysWhyAndAnOlderEngineSaysSo() async {
         let none = ScreenDisplaysModel(client: fake(.idle))
         await none.load()
-        XCTAssertEqual(none.state, .empty("Your computer can't share its screen: screen control is not on this computer yet"))
+        XCTAssertEqual(none.state, .empty("Your environment can't share its screen: screen control is not on this environment yet"))
 
         let c = fake()
         await c.setOffersScreen(false)
@@ -84,15 +84,15 @@ final class ScreenWatchTests: XCTestCase {
     }
 
     func testTheEndIsSaidInPlainWords() async {
-        XCTAssertEqual(ScreenWatchModel.words(.stopped, message: nil), "Your computer stopped sharing its screen.")
-        XCTAssertEqual(ScreenWatchModel.words(.failed, message: nil), "Your computer couldn't keep sharing its screen.")
-        XCTAssertEqual(ScreenWatchModel.words(.linkLost, message: nil), "The connection to your computer was lost.")
-        XCTAssertEqual(ScreenWatchModel.words(.broken, message: nil), "Your computer sent something this phone couldn't show.")
+        XCTAssertEqual(ScreenWatchModel.words(.stopped, message: nil), "Your environment stopped sharing its screen.")
+        XCTAssertEqual(ScreenWatchModel.words(.failed, message: nil), "Your environment couldn't keep sharing its screen.")
+        XCTAssertEqual(ScreenWatchModel.words(.linkLost, message: nil), "The connection to your environment was lost.")
+        XCTAssertEqual(ScreenWatchModel.words(.broken, message: nil), "Your environment sent something this phone couldn't show.")
         let c = fake()
         let (m, w) = await live(c)
         w.end(.failed, message: "the screen helper stopped")
         await until("ended") { if case .ended = m.state { return true } else { return false } }
-        XCTAssertEqual(m.state, .ended("Your computer couldn't keep sharing its screen. It said: the screen helper stopped"))
+        XCTAssertEqual(m.state, .ended("Your environment couldn't keep sharing its screen. It said: the screen helper stopped"))
         XCTAssertFalse(m.canControl)
     }
 
@@ -296,7 +296,7 @@ final class ScreenWatchTests: XCTestCase {
         XCTAssertEqual(p.position, CGPoint(x: 0, y: 900), "a pointer on another display is brought to this one's edge")
         _ = p.handle(.press(.began, at: .zero, delta: .zero), surface: surface, now: 0)
         p.follow(CGPoint(x: 5, y: 5))
-        XCTAssertEqual(p.position, CGPoint(x: 0, y: 900), "the computer's late reports don't pull a drag back")
+        XCTAssertEqual(p.position, CGPoint(x: 0, y: 900), "the environment's late reports don't pull a drag back")
     }
 
     // MARK: Keys
@@ -345,7 +345,7 @@ final class ScreenWatchTests: XCTestCase {
         XCTAssertNil(ScreenKeys.code(hid: 0x00), "a key with no code isn't sent")
         XCTAssertEqual(ScreenKeys.flags([.command, .shift]), [.shift, .command])
         XCTAssertEqual(ScreenKeys.flags([.alternate, .control]), [.control, .option])
-        XCTAssertEqual(ScreenKeys.flags([.alphaShift]), [], "caps lock is not a modifier the computer takes")
+        XCTAssertEqual(ScreenKeys.flags([.alphaShift]), [], "caps lock is not a modifier the environment takes")
         XCTAssertEqual(ScreenKeys.Soft.allCases.map(\.code), [53, 48, 123, 126, 125, 124, 117, 115, 119, 116, 121, 122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111])
     }
 

@@ -245,9 +245,11 @@ export async function perform(page, id, act) {
     return { x, y, release: async () => { await page.mouse.move(0, 0); } };
   }
   if (act.kind === "press") {
-    await page.mouse.click(x, y);
+    // The control's own click, not the mouse's: every story is on this one page, and a press of the mouse outside them closes the others' open menus.
+    const press = () => page.locator(`[data-story="${id}"] ${act.target}`).first().evaluate((e) => e.click());
+    await press();
     await page.waitForTimeout(300);
-    return { x, y, release: async () => { await page.keyboard.press("Escape"); await page.mouse.move(0, 0); } };
+    return { x, y, release: press };
   }
   await page.mouse.down();
   const dx = act.dx ?? 0;

@@ -27,9 +27,9 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { ChoiceMenu, effortName, modelSections } from "@waifucave/moss-plugin-sdk/choice-menu";
+import { ChoiceMenu, type MenuItem, effortName, modelSections } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
-import { IconArrowUp, IconBranch, IconChevronDown, IconCloud, IconCross, IconFile, IconFolder, IconImage, IconMonitor, IconMoon, IconPhone, IconPlus, IconServer, IconShield, IconSlash, IconStop } from "./icons";
+import { IconArrowUp, IconBranch, IconChevronDown, IconCloud, IconCross, IconFile, IconFolder, IconImage, IconMonitor, IconMoon, IconPhone, IconPlugins, IconPlus, IconServer, IconShield, IconSlash, IconStop } from "./icons";
 import { ContextCard, Meter, percent } from "./ContextCard";
 import { canSend, keyAction } from "./keys";
 import { armedFor, matchCommands, slashLine, type SlashItem } from "./slash";
@@ -90,6 +90,8 @@ export function Composer(props: ComposerProps) {
     place,
     context,
     branches,
+    folder,
+    plugins,
   } = props;
   const ownField = useRef<HTMLTextAreaElement>(null);
   const field = fieldRef ?? ownField;
@@ -102,11 +104,12 @@ export function Composer(props: ComposerProps) {
   const [allModels, setAllModels] = useState(false);
   const [find, setFind] = useState("");
   const optionPills = useRef(new Map<string, HTMLButtonElement | null>());
-  const [menu, setMenu] = useState<"add" | "model" | "level" | "attached" | "branch" | "context" | `option:${string}` | null>(() =>
+  const [menu, setMenu] = useState<"add" | "model" | "level" | "attached" | "folder" | "branch" | "context" | `option:${string}` | null>(() =>
     initialMenu === "model" && model ? "model" : initialMenu === "level" && level ? "level" : null,
   );
   const closeMenu = useCallback(() => { setMenu(null); setFind(""); }, []);
   const addButton = useRef<HTMLButtonElement>(null);
+  const folderPill = useRef<HTMLButtonElement>(null);
   const branchPill = useRef<HTMLButtonElement>(null);
   const contextPill = useRef<HTMLButtonElement>(null);
   const micBox = useRef<HTMLSpanElement>(null);
@@ -408,12 +411,18 @@ export function Composer(props: ComposerProps) {
   // stands in place of the second.
   const placeItems = place && (
     <>
-      {place.folder && (
+      {place.folder && (folder === undefined ? (
         <span className="cl-composer__pill cl-composer__pill--static" data-place="folder" title={place.folder.path} aria-label={S.folder(place.folder.name)}>
           <IconFolder />
           <span className="cl-composer__pill-label" data-drop-order="2">{place.folder.name}</span>
         </span>
-      )}
+      ) : (
+        <button ref={folderPill} type="button" className="cl-composer__pill" data-place="folder" title={place.folder.path} aria-label={S.folder(place.folder.name)} aria-haspopup="menu" aria-expanded={menu === "folder"} disabled={cardPending}
+          onClick={() => setMenu((m) => (m === "folder" ? null : "folder"))}>
+          <IconFolder />
+          <span className="cl-composer__pill-label" data-drop-order="2">{place.folder.name}</span>
+        </button>
+      ))}
       {place.computer && !attached && (
         <span className="cl-composer__pill cl-composer__pill--static" data-place="environment" title={place.computer.name} aria-label={S.environment(place.computer.name)}>
           {kindIcon(place.computer)}
@@ -480,6 +489,17 @@ export function Composer(props: ComposerProps) {
   const word = find.trim();
   const found = known.filter((b) => b.name !== place?.branch && b.name.toLowerCase().includes(word.toLowerCase())).slice(0, SHOWN_BRANCHES);
   const fresh = word !== "" && !/\s/.test(word) && !known.some((b) => b.name === word);
+  const levelRows: MenuItem[] = level === undefined ? [] : level.levels.map((l) => ({
+    id: l.id,
+    label: l.label,
+    detail: l.detail,
+    ...(l.id === level.requested && l.id !== level.level ? { tag: S.levelAskedTag, tagWaits: true } : {}),
+    checked: l.id === level.level,
+    // A pick only asks: the level stays until the card is answered.
+    onPick: () => {
+      if (l.id !== level.level) level.onRequest?.(l.id);
+    },
+  }));
   // Never beside a waiting card, not even for the one frame in which it arrives.
   const openMenu =
     cardPending ? null : menu === "add" && onAttach ? (
@@ -492,6 +512,14 @@ export function Composer(props: ComposerProps) {
           items: [
             { id: "pictures", label: S.addPictures, icon: <IconImage />, action: true, onPick: onAttach },
             { id: "commands", label: S.slashMenu, icon: <IconSlash />, action: true, onPick: () => { onChange(value.trim() === "" ? "/" : value.startsWith("/") ? value : `/${value}`); requestAnimationFrame(() => field.current?.focus()); } },
+            ...(plugins ? [{ id: "plugins", label: S.plugins, icon: <IconPlugins />, submenu: {
+              label: S.plugins,
+              sections: [
+                ...(plugins.list.length > 0 ? [{ items: plugins.list.map((p) => ({ id: `p:${p.id}`, label: p.name, action: true, ...(p.needSignIn ? { tag: S.signIn, tagWaits: true } : {}), onPick: () => plugins.onOpen(p.id) })) }] : []),
+                { items: [{ id: "manage", label: S.managePlugins, action: true, onPick: () => plugins.onOpen() }] },
+              ],
+            } }] : []),
+            ...(level?.onRequest !== undefined ? [{ id: "level", label: S.levelRow, icon: <IconShield />, value: levelLabel, submenu: { label: S.levelMenu(level.computer), intro: S.levelNote, sections: [{ items: levelRows }] } }] : []),
           ],
         }]}
       />
@@ -536,6 +564,15 @@ export function Composer(props: ComposerProps) {
           },
         ]}
       />
+    ) : menu === "folder" && folder && place?.folder ? (
+      <ChoiceMenu label={S.folder(place.folder.name)} side="start" opener={folderPill} onClose={closeMenu} sections={[
+        { items: [
+          ...(folder.onShow ? [{ id: "show", label: S.showFolder, action: true, onPick: folder.onShow }] : []),
+          ...(folder.repository ? [{ id: "repository", label: S.openRepository, detail: folder.repository.name, action: true, onPick: folder.repository.onOpen }] : []),
+        ] },
+        { items: folder.onCopyPath ? [{ id: "copy", label: S.copyPath, action: true, onPick: folder.onCopyPath }] : [] },
+        { items: folder.onTerminal ? [{ id: "terminal", label: S.openTerminal, action: true, onPick: folder.onTerminal }] : [] },
+      ].filter((s) => s.items.length > 0)} />
     ) : menu === "branch" && branches && place?.branch !== undefined ? (
       <ChoiceMenu label={S.branch(place.branch)} side="start" opener={branchPill} onClose={closeMenu} sections={[{ items: [
         { id: "switch", label: S.switchBranch, submenu: {
@@ -559,17 +596,7 @@ export function Composer(props: ComposerProps) {
         sections={[
           {
             title: S.levelMenu(level.computer),
-            items: level.levels.map((l) => ({
-              id: l.id,
-              label: l.label,
-              detail: l.detail,
-              ...(l.id === level.requested && l.id !== level.level ? { tag: S.levelAskedTag, tagWaits: true } : {}),
-              checked: l.id === level.level,
-              // A pick only asks: the level stays until the card is answered.
-              onPick: () => {
-                if (l.id !== level.level) level.onRequest?.(l.id);
-              },
-            })),
+            items: levelRows,
           },
         ]}
       />

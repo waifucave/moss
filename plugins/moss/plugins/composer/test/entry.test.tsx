@@ -4,7 +4,7 @@ import type { BotView, ComputerView, SessionView } from "@waifucave/moss-plugin-
 import type { EntryComponent } from "../client/local";
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { ComposerEntry } from "../client/entry";
+import { ComposerEntry, writtenPath } from "../client/entry";
 import type { SlashCommand } from "../client/slash";
 
 afterEach(cleanup);
@@ -13,7 +13,7 @@ const ALPHA: BotView = { id: "alpha", name: "Alpha", model: "openai/gpt-6", effo
 const STUDIO: ComputerView = computerView("Studio", { device: "d1", level: "ask-risky", link: "self", isMain: true });
 const session = (extra: Partial<SessionView>): SessionView => ({ id: "s_alpha", kind: "bot", bot: "alpha", computer: "Studio", status: "idle", startedAt: 0, updatedAt: 0, ...extra });
 
-async function mount(s: SessionView = session({}), opts: { options?: unknown[]; refuseOption?: boolean; level?: "applied" | "card"; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; refuse?: string; kept?: Map<string, string>; models?: { id: string; name: string; providerName: string; plugin?: string; signedIn?: boolean; efforts?: string[]; defaultEffort?: string }[]; modelsRead?: () => Promise<unknown>; commands?: SlashCommand[]; run?: (name: string, args: unknown) => unknown; tokens?: Record<string, number>; calls?: Parameters<typeof fakeCore>[0]; computers?: ComputerView[]; files?: Parameters<typeof fakeFiles>[0] } = {}) {
+async function mount(s: SessionView = session({}), opts: { options?: unknown[]; refuseOption?: boolean; level?: "applied" | "card"; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; refuse?: string; kept?: Map<string, string>; models?: { id: string; name: string; providerName: string; plugin?: string; signedIn?: boolean; efforts?: string[]; defaultEffort?: string }[]; modelsRead?: () => Promise<unknown>; commands?: SlashCommand[]; run?: (name: string, args: unknown) => unknown; tokens?: Record<string, number>; calls?: Parameters<typeof fakeCore>[0]; onOpenPlugins?: (id?: string) => void; computers?: ComputerView[]; files?: Parameters<typeof fakeFiles>[0] } = {}) {
   const core = fakeCore({ "computer.setLevel": () => (opts.level === "applied" ? { applied: true } : { applied: false, card: "card-level" }), ...opts.calls });
   // The composer spot's host callbacks: the core decides what each one is (a bot's user layer, a session's model).
   const host: string[][] = [];
@@ -59,7 +59,7 @@ async function mount(s: SessionView = session({}), opts: { options?: unknown[]; 
   });
   render(
     <TestLayer runtime={runtime} spot="composer">
-      <ComposerEntry props={{ bot: { id: s.kind === "bot" ? "alpha" : "codex", name: s.kind === "bot" ? "Alpha" : "Codex" }, session: s.id }} />
+      <ComposerEntry props={{ bot: { id: s.kind === "bot" ? "alpha" : "codex", name: s.kind === "bot" ? "Alpha" : "Codex" }, session: s.id, ...(opts.onOpenPlugins ? { onOpenPlugins: opts.onOpenPlugins } : {}) }} />
     </TestLayer>,
   );
   await act(() => settle());
@@ -400,6 +400,35 @@ describe("the composer entry", () => {
     cleanup();
     await mount(CODING, { calls: { "session.context": () => ({ reported: false }) } });
     expect(screen.queryByRole("button", { name: /^Context/ })).toBeNull();
+  });
+
+  test("the + menu lists the session's plugins and opens one's page, or all of them; the permissions are there too", async () => {
+    const opened: (string | undefined)[] = [];
+    await mount(CODING, { onOpenPlugins: (id) => opened.push(id), calls: { "session.context": () => null, "session.connectors": () => ({ total: 2, needSignIn: 1, items: [{ plugin: "calendar", name: "Calendar", needSignIn: false }, { plugin: "issues", name: "Issues", needSignIn: true }] }) } as never });
+    const add = () => fireEvent.click(document.querySelector(".cl-composer__row button[aria-haspopup=menu]")!);
+    add();
+    const top = [...document.querySelectorAll(".cl-menu:not([data-second]) .cl-menu__label")].map((e) => e.textContent);
+    expect(top.slice(0, 3)).toEqual(["Add pictures", "Plugin commands", "Plugins"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Plugins" }));
+    expect([...document.querySelectorAll("[data-second] [role=menuitem]")].map((e) => e.textContent)).toEqual(["Calendar", "IssuesSign in", "All plugins"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Calendar" }));
+    add();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Plugins" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "All plugins" }));
+    expect(opened).toEqual(["calendar", undefined]);
+  });
+
+  test("the folder's menu: shown here, its repository, its path; on another environment there is no file manager to show it in", async () => {
+    const calls = { "session.context": () => null, "session.folderOpen": () => ({ ok: true }), "session.changes": () => ({ label: "main", repository: "acme/moss", added: 0, removed: 0, files: 0, uncommitted: 0, prs: [], canCreatePr: false }) } as never;
+    const { core } = await mount(CODING, { calls });
+    const rows = () => { fireEvent.click(screen.getByRole("button", { name: "Folder: moss" })); return [...document.querySelectorAll("[role=menuitem] .cl-menu__label")].map((e) => e.textContent); };
+    expect(rows()).toEqual(["Show the folder", "Open repository on GitHub", "Copy path"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Show the folder" }));
+    expect(core.calls.filter((c) => c.method === "session.folderOpen").map((c) => c.params)).toEqual([{ id: "code-1" }]);
+    cleanup();
+    await mount({ ...CODING, computer: "Laptop", root: "home/Laptop/projects/moss" }, { calls, computers: [STUDIO, computerView("Laptop", { device: "d2", level: "ask-risky", link: "direct" })] });
+    expect(rows()).toEqual(["Open repository on GitHub", "Copy path"]);
+    expect([writtenPath("home/Studio/projects/moss"), writtenPath("home/Studio"), writtenPath("disk/x")]).toEqual(["~/projects/moss", "~", "disk/x"]);
   });
 
   test("the branch's menu: another branch, one that is open elsewhere can't be taken, a name nobody has makes one; a refusal shows", async () => {

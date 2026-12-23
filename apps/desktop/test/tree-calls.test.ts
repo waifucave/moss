@@ -479,7 +479,7 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   // The deletion lane: each a press that asks; the engine's sealed card decides.
   "session.delete": { needs: ["sessions.delete"], gesture: true },
   ...Object.fromEntries(["session.changes", "session.diffLines", "session.branches", "session.tasks", "session.taskSteps", "session.taskOutput"].map((m) => [m, { needs: ["sessions.read", "conversation.read"], gesture: false }])),
-  ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.stopTask", "session.clearTasks", "session.outputOpen", "session.organize"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
+  ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.stopTask", "session.clearTasks", "session.outputOpen", "session.folderOpen", "session.organize"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
   "session.markSeen": { needs: ["sessions.read"], gesture: true },
   "account.delete": { needs: ["data.delete"], gesture: true },
   "account.signIn": { needs: ["data.delete"], gesture: true },
@@ -511,6 +511,7 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "reads.remove": { needs: ["app.settings"], gesture: true },
   "device.rename": { needs: ["devices.manage"], gesture: true },
   "cli.path.get": { needs: ["app.settings"], gesture: false },
+  "release.status": { needs: ["app.settings"], gesture: false },
   "cli.path.set": { needs: ["app.settings"], gesture: true },
   "agent.backends": { needs: ["sessions.read"], gesture: false },
   "agent.start": { needs: ["sessions.start"], gesture: true },
@@ -570,6 +571,7 @@ const WORST: Record<string, Worst> = {
   "session.stopTask": "harmless change", // stops a background command or an agent the session started; the session goes on
   "session.clearTasks": "harmless change", // takes finished tasks out of a list; nothing is deleted
   "session.outputOpen": "user's permission press", // opens a file the session delivered in its usual app, as a double-click would: their own press on its name
+  "session.folderOpen": "user's permission press", // shows the session's own folder in this computer's file manager, as opening it by hand would
   "session.organize": "harmless change", // a session's name and place in the person's list; it goes on as it was, and archiving is taken back the same way
   "session.markSeen": "harmless change", // the person's own place in the list of changed files
   "ui.set": "harmless change", // appearance and notification choices, the settings part's own, nothing that runs code
@@ -627,6 +629,7 @@ const WORST: Record<string, Worst> = {
   "reads.deny": "harmless change", // one more place kept from them
   "reads.remove": "user's permission press", // one place they may read again, the person's own press in Settings; the settings part's alone
   "device.rename": "harmless change", // a device's name: no grant hangs on it
+  "release.status": "read", // which MOSS this is: its release, build time and commit
   "cli.path.get": "read", // whether `moss` is on a new terminal's PATH: reads a few files (Windows: the user's Path)
   "cli.path.set": "user's permission press", // adds or removes MOSS's one line in the person's shell startup file (Windows: their Path): the person's own press in Settings
   "agent.backends": "read", // the coding agents plugins bring and which computers have them
@@ -870,7 +873,7 @@ describe("the door, table by table: what each entry needs, with what press", () 
   test("no test or table names a bundled id to allow a call: the bundled parts pass by the capabilities their manifests list", async () => {
     // Every call each bundled part makes today, from its own manifest's capabilities.
     const makes: Record<string, string[]> = {
-      [SETTINGS_PART]: ["settings.list", "settings.choices", "settings.icon", "settings.set", "reads.list", "reads.deny", "reads.remove", "device.rename", "ui.settings", "ui.set", "plugin.setEnabled", "plugin.logs", "plugin.list", "plugin.ui", "account.status", "tool.permissions", "tool.setPermission", "tool.setAvailability", "point.active.list", "point.active.set", "computer.list", "account.delete", "home.erase", "account.signIn", "account.signOut", "screen.permissions", "screen.ask", "cli.path.get", "cli.path.set"],
+      [SETTINGS_PART]: ["settings.list", "settings.choices", "settings.icon", "settings.set", "reads.list", "reads.deny", "reads.remove", "device.rename", "ui.settings", "ui.set", "plugin.setEnabled", "plugin.logs", "plugin.list", "plugin.ui", "account.status", "tool.permissions", "tool.setPermission", "tool.setAvailability", "point.active.list", "point.active.set", "computer.list", "account.delete", "home.erase", "account.signIn", "account.signOut", "screen.permissions", "screen.ask", "cli.path.get", "cli.path.set", "release.status"],
       [PLUGINS_PART]: ["plugin.install", "plugin.remove", "plugin.get", "plugin.settings.get", "plugin.settings.set", "ui.pick", "ui.secret", "plugin.logs", "notify.setMuted", "computer.list", "command.list"],
       [BOT_EDITOR_PART]: ["bot.setUserLayer", "models.list", "plugin.list", "plugin.ui", "ui.secret", "ui.settings"],
       [CONVERSATION_PART]: ["archive.history", "session.resend", "conversation.messageAction"],

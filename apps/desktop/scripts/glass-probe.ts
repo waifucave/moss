@@ -242,7 +242,7 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
   say(`the runner asks for less motion: ${await page<boolean>("matchMedia('(prefers-reduced-motion: reduce)').matches")}`);
   await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] }, at.session);
   await page("(() => { document.querySelectorAll('[data-filler]').forEach((e) => e.remove()); return true; })()");
-  await rpc.request("session.send", { id, message: { text: "ACCEPTANCE-SLOW Take your time", clientMessageId: crypto.randomUUID() } }, 30_000);
+  await rpc.request("session.send", { id, message: { text: "ACCEPTANCE-SLOW-SILENT Take your time", clientMessageId: crypto.randomUUID() } }, 30_000);
   await until("the turn running", 30_000, async () => ((await page<boolean>("!!document.querySelector('.cl-conv-dots')")) ? true : undefined));
   // The transcript's end, where the dots are, also as the turn's words come: the window stays where a person who reads along has it.
   const toEnd = () => page("(() => { const v = document.querySelector('.cl-conv__viewport'); v.scrollTop = v.scrollHeight; return true; })()");

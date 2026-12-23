@@ -369,6 +369,7 @@ const coreHandlers: Handlers = {
     id === "s_alpha"
       ? { items: [{ id: "b1", name: "This week in the moss repo", kind: "page" }, { id: "b2", name: "garden-beds.csv", kind: "file" }], more: 0 }
       : { items: SESSION_COLUMN.outputs?.items ?? [], more: SESSION_COLUMN.outputs?.more ?? 0 },
+  "usage.plans": () => ({ readings: [{ source: "codex", computer: "Studio", plan: "Pro", window: "weekly", usedPercent: 43, resetsAt: NOW + 3 * 86_400_000, readAt: NOW }] }),
   "session.context": ({ id }) => (id === "s_alpha" ? { used: 0.31, tokens: 62_000, window: 200_000 } : { used: 0.14, tokens: 28_000, window: 200_000 }),
   "session.connectors": () => ({ total: 7, needSignIn: 1, items: SESSION_COLUMN.connectors?.items ?? [] }),
   "session.outputOpen": () => ({ ok: true }),

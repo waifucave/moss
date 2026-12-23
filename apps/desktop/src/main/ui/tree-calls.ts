@@ -161,6 +161,7 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.markSeen": press(SESSIONS_READ),
   // A file the session delivered, opened in its usual app or shown in its folder: the person's own press.
   "session.outputOpen": press(SESSIONS_WORK),
+  "session.folderOpen": press(SESSIONS_WORK),
   "archive.history": ARCHIVE_READ,
   "archive.list": ARCHIVE_READ,
   // The account MOSS is signed in with: its name and email.
@@ -264,6 +265,8 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // "Use moss in the terminal" (protocol/src/sessions.ts; the set is role app, userOnly and windowOnly): the state is a read of a few files,
   // and the switch, which writes a line in the person's shell startup file (Windows: their Path), is the person's own press in Settings.
   "cli.path.get": read(APP_SETTINGS),
+  // Which MOSS this is, for Settings' version line.
+  "release.status": read(APP_SETTINGS),
   "cli.path.set": press(APP_SETTINGS),
   // Not served by the daemon.
   "models.catalog": { disposition: "unserved" },

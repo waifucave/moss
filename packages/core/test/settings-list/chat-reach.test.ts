@@ -56,7 +56,7 @@ const CALLS: Readonly<Record<string, Reach>> = {
   "app.openSetup": { not: "Opens a page." }, "app.openIn": { not: "Opens a folder in another app." }, "setup.dismiss": { not: WINDOW }, "models.catalog": { not: "The engine serves no such call." },
   "session.answer": { not: TALK }, "session.resend": { not: TALK }, "session.interrupt": { not: TALK }, "conversation.messageAction": { not: TALK }, "bot.markRead": { not: TALK }, "session.replyFileOpen": { not: TALK }, "session.stop": { not: TALK }, "user.send": { not: TALK }, "picture.open": { not: LOOKING }, "picture.close": { not: LOOKING },
   "session.attach": { not: SESSION }, "session.detach": { not: SESSION }, "agent.start": { not: SESSION }, "agent.adoptOutside": { not: SESSION }, "agent.listOutside": { not: SESSION }, "agent.finishProject": { not: SESSION },
-  "session.changes": { not: SESSION }, "session.createPr": { not: SESSION }, "session.switchBranch": { not: SESSION }, "session.stopTask": { not: SESSION }, "session.clearTasks": { not: SESSION }, "session.outputOpen": { not: SESSION }, "session.organize": { not: SESSION }, "session.markSeen": { not: SESSION }, "session.setModel": { not: SESSION }, "session.setConfig": { not: SESSION },
+  "session.changes": { not: SESSION }, "session.createPr": { not: SESSION }, "session.switchBranch": { not: SESSION }, "session.stopTask": { not: SESSION }, "session.clearTasks": { not: SESSION }, "session.outputOpen": { not: SESSION }, "session.organize": { not: SESSION }, "session.folderOpen": { not: SESSION }, "session.markSeen": { not: SESSION }, "session.setModel": { not: SESSION }, "session.setConfig": { not: SESSION },
   "screen.remote.watch": { not: LOOKING }, "screen.remote.stop": { not: LOOKING },
   "events.subscribe": { not: WINDOW }, "notices.seen": { not: WINDOW }, "notices.dismiss": { not: WINDOW }, "card.placement": { not: WINDOW },
 };
@@ -102,7 +102,7 @@ const BRIDGE_ENGINE = `createBot editBot archiveBot restoreBot deleteBot deleteC
   setAttachMode setBotToolType pairBegin removeDevice signIn signOut renewHere accountSignOut setDefaultModel setCliPath setRelay runRoutine editRoutine submitSecret`.split(/\s+/);
 const BRIDGE_REST = `menuDraft menuAction view onView codingSessions showing pendingShow onShow conversation onMessage onConversationReset send pickAttachments dropAttachments releaseAttachments markRead routines routineInstructions botHome
   memory memoryFile pictures openPicture closePicture onPictureFrame cardFrame onCardPaint onCardHeight onCardSaid talk plugins settings botSettings guideStep retryEngine appearance appIcon notifications botRecord botInstructions
-  archivedBots retry answer skipQuestion stop openLink openCodingSession showPlaces streetTiles openReplyFile pictureInput models setup setupProviders openTerms skipSetup sandbox screenGrants cliPath relay noticesSeen noticesDismiss`.split(/\s+/);
+  archivedBots retry answer skipQuestion stop openLink openCodingSession showPlaces streetTiles openReplyFile pictureInput models setup setupProviders openTerms skipSetup sandbox screenGrants cliPath version relay noticesSeen noticesDismiss`.split(/\s+/);
 
 describe("every control in Settings, against MOSS's own tools", () => {
   test("each change the pages' doors let through has a way from a chat", () => {
@@ -132,7 +132,7 @@ describe("every control in Settings, against MOSS's own tools", () => {
     expect([unknown(ios), unknown(android)]).toEqual([[], []]);
     // What a phone keeps itself is its own page, "This phone".
     const page = /listOf\(("Hosts"[^)]*)\)/.exec(read("apps/android/shared/src/main/kotlin/com/waifucave/moss/phone/ui/SettingsScreen.kt"))![1]!;
-    expect([...page.matchAll(/"([^"]+)"/g)].map((m) => m[1])).toEqual(["Hosts", "Add a host", "Environment", "This phone", "Status", "Screen", "Unpair", "About", "Version"]);
+    expect([...page.matchAll(/"([^"]+)"/g)].map((m) => m[1])).toEqual(["Hosts", "Add a host", "Environment", "This phone", "Status", "Screen", "Unpair", "About", "Version", "Built"]);
     expect(BY_HAND.phone.where).toContain("On the phone");
   });
 

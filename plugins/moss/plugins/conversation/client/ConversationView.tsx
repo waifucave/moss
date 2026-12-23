@@ -84,6 +84,8 @@ export interface ConversationViewProps extends ConversationActions {
   agentStatus?: Readonly<Record<string, AgentStatus>>;
   /** What goes on in the background, as counts: agents at work and commands still running. */
   background?: { agents: number; commands: number };
+  /** Opens the panel that lists them; none: the count is words alone. */
+  onOpenTasks?: () => void;
   bot: { id: string; name: string };
   items: readonly ConversationItem[];
   turn?: TurnState;
@@ -491,6 +493,9 @@ export function ConversationView(props: ConversationViewProps) {
   const beside = turn?.running === true
     ? (agentsOn + commandsOn > 0 ? S.tasksRunning(agentsOn + commandsOn) : undefined)
     : [agentsOn > 0 ? S.agentsWorking(agentsOn) : undefined, commandsOn > 0 ? S.commandsRunning(commandsOn) : undefined].filter(Boolean).join(", ") || undefined;
+  const besideShown = props.onOpenTasks !== undefined
+    ? <button type="button" className="cl-conv-working__beside" onClick={props.onOpenTasks}>{beside}</button>
+    : <span className="cl-conv-working__beside">{beside}</span>;
   // A question waits: the line under it says so, in place of the running line, and the step that asked it says nothing of its own.
   const asks = turn?.phase === "waiting" && units.some((u) => u.type === "message" && u.item.kind === "question" && u.item.state === "pending");
   const onlyAsks = (u: Unit) => asks && u.type === "tools" && u.calls.every((c) => c.name === "AskUserQuestion" && (c.status === "running" || c.status === "waiting"));
@@ -578,18 +583,18 @@ export function ConversationView(props: ConversationViewProps) {
             <div className="cl-conv-working" data-phase="asks">
               <span className="cl-conv-needs__dot" aria-hidden="true" />
               <span className="cl-conv-needs">{S.needsInput}</span>
-              {beside !== undefined && <span className="cl-conv-working__beside">{beside}</span>}
+              {beside !== undefined && besideShown}
             </div>
           )}
           {status && !asks && !stepRuns && !(turn?.phase === "waiting" && props.waitingStatus) && (
             <div className="cl-conv-working" data-phase={turn?.phase ?? "thinking"}>
               <RunningDots />
               {plain ? <Elapsed key={turn!.startedAt} since={turn!.startedAt!} now={now} /> : <span className="cl-conv-working__text">{status}</span>}
-              {beside !== undefined && <span className="cl-conv-working__beside">{beside}</span>}
+              {beside !== undefined && besideShown}
             </div>
           )}
           {turn?.running !== true && beside !== undefined && (
-            <div className="cl-conv-working" data-phase="background"><span className="cl-conv-working__beside">{beside}</span></div>
+            <div className="cl-conv-working" data-phase="background">{besideShown}</div>
           )}
         </div>
       </div>

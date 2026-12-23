@@ -534,6 +534,12 @@ describe("thinking", () => {
     expect(line()!.textContent).toBe("1m 12s");
     rerenderWith({ items, now: NOW, turn: { running: true, phase: "working", startedAt: NOW - 72_000 }, background: { agents: 2, commands: 1 } });
     expect(line()!.textContent).toBe("1m 12s3 tasks running");
+    // Words alone where there is no panel of tasks; a press to it where there is one.
+    expect(screen.queryByRole("button", { name: "3 tasks running" })).toBeNull();
+    let opened = 0;
+    rerenderWith({ items, now: NOW, turn: { running: true, phase: "working", startedAt: NOW - 72_000 }, background: { agents: 2, commands: 1 }, onOpenTasks: () => { opened++; } });
+    fireEvent.click(screen.getByRole("button", { name: "3 tasks running" }));
+    expect(opened).toBe(1);
     // Said once in words for a screen reader, never the count of seconds.
     expect(screen.getByRole("status").textContent).toBe("Alpha is working");
     // At rest it says what still goes on, with no dots; with nothing going on there is no line.

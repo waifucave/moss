@@ -13,7 +13,8 @@ import { type AgentMarkProps, sessionShardState, Spot, useCore, useOpenLink, use
 import { useEffect, useState } from "react";
 import { Sidebar } from "./Sidebar";
 import { S } from "./strings";
-import { needsYouCount, type AgentStatus, type AppGlyph, type LinkState, type SidebarApp, type SidebarProject, type SidebarProps, type SidebarSession, type OutsideRow, type SidebarRoute } from "./types";
+import { fullest } from "./AccountMenu";
+import { needsYouCount, type AgentStatus, type AppGlyph, type LinkState, type SidebarApp, type SidebarProject, type PlanUse, type SidebarProps, type SidebarSession, type OutsideRow, type SidebarRoute } from "./types";
 
 /** `main`'s route, as the shell holds it. */
 export interface ShellRoute {
@@ -39,6 +40,8 @@ export interface SidebarEntryProps {
   /** A session to a window of its own (a shift-click on its row, or its menu's item); none: the rows offer no such thing. */
   onOpenWindow?: (id: string) => void;
 }
+
+const PLAN_MS = 300_000;
 
 /** The shell's route as the sidebar's, and back. */
 export function toSidebarRoute(r: ShellRoute): SidebarRoute {
@@ -134,6 +137,16 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   const [offlineComputers, setOfflineComputers] = useState<ReadonlySet<string>>(() => new Set());
   const [sessionActivity, setSessionActivity] = useState<ReadonlyMap<string, ActivityState>>(() => new Map());
   const core = useCore();
+  // What is used of the plans, as the person's own apps told MOSS: read as the window opens and every five minutes.
+  const [plan, setPlan] = useState<PlanUse | undefined>(undefined);
+  useEffect(() => {
+    if (!core) return;
+    let live = true;
+    const read = () => void core.call("usage.plans", {}).then((r) => { if (live) setPlan(fullest(r?.readings ?? [], Date.now())); }, () => undefined);
+    read();
+    const again = setInterval(read, PLAN_MS);
+    return () => { live = false; clearInterval(again); };
+  }, [core]);
   const [sources, setSources] = useState<{ id: string; name: string; computer: string }[]>([]);
   const [outside, setOutside] = useState<OutsideRow[]>([]);
   const [discovering, setDiscovering] = useState(false);
@@ -385,6 +398,8 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       // Closing a tab drops the panels of the tab shown, so only its row has the button; another tab has nothing to drop.
       {...(props.onClose ? { canCloseAgent: (id: string) => props.route.route === "agent" && props.route.params.session === id, onCloseAgent: (id: string) => void Promise.resolve(props.onClose?.(id)).catch(() => undefined) } : {})}
       onOpenSettings={() => go({ kind: "settings" })}
+      onOpenUsage={() => props.navigate({ route: "settings", params: { section: "moss/usage#settings" } })}
+      {...(plan !== undefined ? { plan } : {})}
       onPlugins={() => go({ kind: "plugins" })}
       onToggleCollapsed={() => setCollapsed((c) => !c)}
       windows={windows}

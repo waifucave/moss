@@ -9,30 +9,26 @@ final class ComposerControlsTests: XCTestCase {
         XCTAssertEqual(PermissionLevel.of(level: "ask-risky"), .askRisky)
         XCTAssertEqual(PermissionLevel.of(level: "accept-edits"), .acceptEdits)
         XCTAssertEqual(PermissionLevel.of(level: "automatic"), .automatic)
-        XCTAssertNil(PermissionLevel.of(level: nil), "absent: the session follows its computer's level, shown read only")
+        XCTAssertNil(PermissionLevel.of(level: nil), "absent: the session follows its environment's level")
         XCTAssertNil(PermissionLevel.of(level: "something-newer"), "an unknown value is treated as absent")
         XCTAssertNil(PermissionLevel.of(level: "bypass"), "the old policy names are not levels")
     }
 
-    /// A session with no level (an older engine) draws no level and the sheet cannot change it; with one, it can.
-    func testWithoutALevelTheSheetShowsTheComputersLevelReadOnly() {
+    /// A session with no level of its own says whose it follows, and a level picked there becomes its own.
+    func testWithoutALevelTheSheetNamesTheEnvironmentsAndPickingOneSetsIt() async {
         var row = SampleData.sessions.first { $0.id == "c2" }!
         row.level = nil
         let m = ConversationModel(source: .session(row), client: FakeEngineClient(scenario: .composerControls))
         XCTAssertNil(PermissionLevel.of(level: m.level))
-        XCTAssertFalse(ComposerControls.phoneMaySetPermission && PermissionLevel.of(level: m.level) != nil)
-        XCTAssertFalse(ComposerControls.permissionReadOnlyLine.isEmpty)
         XCTAssertEqual(m.computerName, row.computer)
         XCTAssertEqual(ComposerControls.followsLine("Studio"), "Follows Studio's level")
-        XCTAssertEqual(ComposerControls.followsLine(nil), "Follows your computer's level")
+        XCTAssertEqual(ComposerControls.followsLine(nil), "Follows your environment's level")
+        await m.setPermission(.acceptEdits, confirmed: false)
+        XCTAssertEqual(PermissionLevel.of(level: m.level), .acceptEdits)
+        XCTAssertNil(m.permissionNote)
         row.level = "ask"
         let known = ConversationModel(source: .session(row), client: FakeEngineClient(scenario: .composerControls))
         XCTAssertEqual(PermissionLevel.of(level: known.level), .ask)
-    }
-
-    func testThePhoneMaySetTheApprovalLevel() {
-        XCTAssertTrue(ComposerControls.phoneMaySetPermission, "one flag: the controller ruled the phone may set the level")
-        XCTAssertFalse(ComposerControls.permissionReadOnlyLine.isEmpty)
     }
 
     func testTheSliderHasOneStopPerLevelTheModelOffersInItsOrder() {
@@ -114,7 +110,7 @@ final class PermissionChangeTests: XCTestCase {
         XCTAssertEqual(calls.first?.session, "c2"); XCTAssertEqual(calls.first?.level, "accept-edits")
         XCTAssertEqual(m.level, "accept-edits")
         let row = try? await c.sessions().first { $0.id == "c2" }
-        XCTAssertEqual(row?.level, "accept-edits", "the computer's own row says the same")
+        XCTAssertEqual(row?.level, "accept-edits", "the environment's own row says the same")
         XCTAssertNil(m.permissionNote)
     }
 
@@ -157,7 +153,7 @@ final class PermissionChangeTests: XCTestCase {
         let m = model(c)
         let before = m.level
         await m.setPermission(.readOnly)
-        XCTAssertEqual(m.permissionNote, "Update MOSS on the computer to change this here.")
+        XCTAssertEqual(m.permissionNote, "Update MOSS on the environment to change this here.")
         XCTAssertEqual(m.level, before, "the level shown is still the one in force")
     }
 }

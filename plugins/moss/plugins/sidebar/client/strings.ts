@@ -25,7 +25,7 @@ export const S = {
   archived: "Archived",
   /** A session in a window of its own: the row's mark and its menu's items. */
   inOwnWindow: "In its own window",
-  openInWindow: "Open in its own window",
+  openInWindow: "Open in a window",
   showWindow: "Show its window",
   menu: "Session menu",
   offlineOn: (name: string | undefined) => (name === undefined ? "Offline" : `${name} is offline`),
@@ -39,6 +39,9 @@ export const S = {
   apps: "Apps",
   settings: "Settings",
   account: (name: string) => `Account: ${name}`,
+  usage: "Usage",
+  planUse: (line: string) => `Plan: ${line}`,
+  resets: (when: string) => `resets ${when}`,
   collapse: "Hide the sidebar",
   fold: (name: string) => `Fold ${name}`,
   unfold: (name: string) => `Unfold ${name}`,

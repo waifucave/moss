@@ -236,8 +236,8 @@ export function SessionView(props: SessionViewProps) {
             <button type="button" className="cl-session__row cl-session__diffstat" onClick={changes.onOpenDiff} aria-label={`${changes.label}: ${S.diffStatLabel(changes.files, changes.added, changes.removed)}`}>
               <IconDiffRow />
               <span className="cl-session__name">{changes.label}</span>
-              <span className="cl-session__added">+{changes.added}</span>
-              <span className="cl-session__removed">−{changes.removed}</span>
+              <span className="cl-session__added">+{changes.added.toLocaleString("en-US")}</span>
+              <span className="cl-session__removed">−{changes.removed.toLocaleString("en-US")}</span>
             </button>
             {changes.onCreatePr && (
               <button type="button" className="cl-session__button" disabled={changes.creating} onClick={changes.onCreatePr}>

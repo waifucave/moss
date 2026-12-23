@@ -11,6 +11,7 @@ export const IconChevronRight = iconComponent("chevron-right", 14, "cl-composer-
 export const IconBranch = iconComponent("branch", 14, "cl-composer-icon");
 export const IconFolder = iconComponent("folder", 16, "cl-composer-icon");
 export const IconImage = iconComponent("image", 16, "cl-composer-icon");
+export const IconPlugins = iconComponent("plugin", 16, "cl-composer-icon");
 export const IconSlash = iconComponent("terminal", 16, "cl-composer-icon");
 export const IconCheck = iconComponent("check", 14, "cl-composer-icon");
 export const IconMoon = iconComponent("moon", 16, "cl-composer-icon");

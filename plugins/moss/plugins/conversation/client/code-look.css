@@ -314,6 +314,19 @@
   animation: none;
 }
 
+button.cl-conv-working__beside {
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+button.cl-conv-working__beside:hover {
+  color: var(--moss-color-text);
+}
+
 .cl-conv-elapsed + .cl-conv-working__beside::before {
   content: "·";
   margin-right: 6px;

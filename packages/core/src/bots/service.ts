@@ -1762,7 +1762,7 @@ export class BotService {
   }
 
   /** A record bot's conversation (never a side thread, a plugin bot or a coding session) with its "visual answers" switch
-   *  on: its instructions carry the catalogue section; switched off, only how it writes. Read at each turn start, so the switch reaches the next turn. */
+   *  on: its instructions carry the catalogue section; switched off, only how it works and writes. Read at each turn start, so the switch reaches the next turn. */
   #withVisualAnswers(live: Live, kind: "bot" | "side-thread", bot: EffectiveBot): EffectiveBot {
     if (kind !== "bot" || live.plugin !== undefined) return bot;
     const rec = this.#records?.record(live.id);
