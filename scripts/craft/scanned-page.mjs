@@ -1,20 +1,44 @@
 // A PDF of one scanned page, made on the runner: a sheet of paper photographed on a dark table, a little askew, and nothing
 // else on the page. No word of it is text, as in a scan nobody has recognized.
+const WRITTEN = [["Minutes of the garden club", "bold 58px sans-serif", 80, 160],
+  ...["The gate stays open until eight in summer.", "Nine members bring their own tools.", "The old pear tree is cut back in March.", "Seeds are shared on the first Sunday."].map((line, i) => [line, "32px sans-serif", 80, 270 + i * 64])];
+
+/** Where its words stand, line by line, `[word, left, top, right, bottom]` on a page 1240 wide: what a text recognition finds. */
+export async function scannedWords(context) {
+  const page = await context.newPage();
+  const lines = await page.evaluate(written => {
+    const g = document.createElement("canvas").getContext("2d");
+    const m = new DOMMatrix().translate(120, 150).rotate(-0.035 * 180 / Math.PI);
+    return written.map(([text, font, x, y]) => {
+      g.font = font;
+      const size = parseFloat(/(\d+)px/.exec(font)[1]);
+      let at = 0;
+      return text.split(" ").map(word => {
+        const from = x + g.measureText(text.slice(0, at)).width, to = from + g.measureText(word).width;
+        at += word.length + 1;
+        const p = [[from, y - size * 0.8], [to, y - size * 0.8], [from, y + size * 0.2], [to, y + size * 0.2]].map(([a, b]) => m.transformPoint({ x: a, y: b }));
+        return [word, Math.min(...p.map(q => q.x)), Math.min(...p.map(q => q.y)), Math.max(...p.map(q => q.x)), Math.max(...p.map(q => q.y))];
+      });
+    });
+  }, WRITTEN);
+  await page.close();
+  return lines;
+}
+
 // `large`: the same page as an A4 sheet at 600 dpi.
 export async function scannedPage(context, large = false) {
   const [width, height] = large ? [4960, 7016] : [1240, 1604];
   const page = await context.newPage();
-  const jpeg = Buffer.from(await page.evaluate(([width, height]) => {
+  const jpeg = Buffer.from(await page.evaluate(([width, height, written]) => {
     const c = Object.assign(document.createElement("canvas"), { width, height }), g = c.getContext("2d");
     g.fillStyle = "#4a443d"; g.fillRect(0, 0, c.width, c.height);
     g.scale(width / 1240, width / 1240);
     g.translate(120, 150); g.rotate(-0.035);
     g.fillStyle = "#f1eee6"; g.fillRect(0, 30, 1000, 1330);
-    g.fillStyle = "#26241f"; g.font = "bold 58px sans-serif"; g.fillText("Minutes of the garden club", 80, 160);
-    g.font = "32px sans-serif";
-    ["The gate stays open until eight in summer.", "Nine members bring their own tools.", "The old pear tree is cut back in March.", "Seeds are shared on the first Sunday."].forEach((line, i) => g.fillText(line, 80, 270 + i * 64));
+    g.fillStyle = "#26241f";
+    for (const [text, font, x, y] of written) { g.font = font; g.fillText(text, x, y); }
     return c.toDataURL("image/jpeg", 0.9).split(",")[1];
-  }, [width, height]), "base64");
+  }, [width, height, WRITTEN]), "base64");
   await page.close();
   const draw = "q 612 0 0 792 0 0 cm /Scan Do Q";
   const objects = [
