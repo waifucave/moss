@@ -164,6 +164,21 @@ final class PlusMenuKeyboardUITests: XCTestCase {
         XCTAssertFalse(keys.exists)
     }
 
+    /// In MOSS the menu lies over a request waiting for an answer: a tap on a row is the row's, never the button's under it.
+    func testWithNoKeyboardUpARowOverARequestIsTheOnePressed() {
+        launch(typing: false)
+        let allow = app.buttons["Allow"].firstMatch
+        if !code { XCTAssertTrue(allow.waitForExistence(timeout: 10)) }
+        open()
+        let row = item("Photos").frame
+        if !code { XCTAssertTrue(row.intersects(allow.frame), "the row lies over the request's button: \(row) \(allow.frame)") }
+        tap(row.midX, code ? row.midY : row.intersection(allow.frame).midY)
+        XCTAssertTrue(item("Plugins").waitForNonExistence(timeout: 5), "the row closes the menu")
+        Thread.sleep(forTimeInterval: 2)
+        picture("plus-resting-photos")
+        if !code { XCTAssertTrue(allow.exists, "the request still waits") }
+    }
+
     /// The screen now, printed in the picture flow's format.
     private func picture(_ name: String) {
         let image = XCUIScreen.main.screenshot().image
