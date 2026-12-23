@@ -723,6 +723,18 @@ class FakeEngineClient(
         emit(EngineEvent.SessionChanged(sessionList[index]))
     }
 
+    private val optionsBySession = mutableMapOf<String, SessionOptions>()
+    override suspend fun sessionOptions(id: String) = optionsBySession[id]
+        ?: SessionOptions(false, listOf(SessionConnector("calendar", "Calendar", true), SessionConnector("issues", "Issues", true)))
+    override suspend fun setSessionOption(id: String, change: SessionOption) {
+        maybeFail()
+        val now = sessionOptions(id)
+        optionsBySession[id] = when (change) {
+            is SessionOption.Awake -> now.copy(awake = change.on)
+            is SessionOption.Connector -> now.copy(connectors = now.connectors.map { if (it.id == change.id) it.copy(on = change.on) else it })
+        }
+    }
+
     override suspend fun sessionChanges(id: String) = SessionChanges(listOf(
         FileChange("notes.md", "modified", 1, 1, listOf(PatchLine("header", "@@ -1 +1 @@"),
             PatchLine("del", "Draft"), PatchLine("add", "Ready for review"))),

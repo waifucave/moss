@@ -74,6 +74,7 @@ struct CodeSessionHeader: View {
                 Section {
                     Button("Changes", moss: .branch) { panel = .changes }
                     Button("Files", moss: .folder) { panel = .files }
+                    Button("Options", moss: .gear) { panel = .options }
                     if session.cards != nil, !sessions.beside.of(row.id).isEmpty {
                         Button("Side chats", moss: .chat) { side = Side(chat: nil) }
                     }

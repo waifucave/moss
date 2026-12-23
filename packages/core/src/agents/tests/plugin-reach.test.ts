@@ -231,6 +231,13 @@ describe("a plugin's tools on an agent's bridge", () => {
     expect(await names({ kind: "agent", bot: "alpha" })).toEqual(["botsonly-tools__botsonly", TOOL]);
   });
 
+  test("a plugin the person turned off for a session gives it no tools, and every other session keeps them", async () => {
+    const { p } = await setup();
+    const tools = agentPluginTools(p.deps);
+    const names = async (f: Partial<AgentSessionFacts>) => (await tools.tools("s", facts(f))).map((t) => t.name);
+    expect([await names({ off: ["toolbox"] }), await names({ off: ["another"] }), await names({})]).toEqual([[], [TOOL], [TOOL]]);
+  });
+
   test("needs a card: at ask the call raises one naming the agent's session; the user's coding session's card offers always, and its yes runs the call", async () => {
     const { w } = await setup({ level: "ask", script: [[{ mcp: { server: "$bridge", tool: TOOL, input: { n: 2 } } }, { say: "Done." }]] });
     const r = await asUser(w);

@@ -241,6 +241,7 @@ export interface AgentSessionHooks {
   setAgentOption(id: string, option: string, value: string): Promise<void>;
   /** `session.setLevel`: the session's own approval level; says when it applies. */
   setAgentLevel?(id: string, level: Level | null): Promise<"now" | "at-turn-end">;
+  pluginsSwitched?(id: string): Promise<void>;
   /** The level a coding session follows with none of its own: its environment's. */
   followedLevel?(id: string): Level | undefined;
   reattach(views: SessionView[]): void | Promise<void>;
@@ -496,10 +497,18 @@ export class AgentManager {
 
   /** What decides which plugins reach the session, and where its calls are judged. */
   #facts(e: Entry): AgentSessionFacts {
+    const off = this.#o.host.pluginsOff?.(e.id) ?? [];
     return {
+      ...(off.length === 0 ? {} : { off }),
       id: e.id, kind: e.bot === undefined ? "coding" : "agent", backend: e.backend.id, ...(e.bot === undefined ? {} : { bot: e.bot }), computer: e.computer, root: e.rootPath,
       exposure: exposureOf(e.backend.quirks), loaded: e.loaded ?? new Set<string>(), told: (e.told ??= new Set<string>()),
     };
+  }
+
+  /** The person turned a plugin on or off for a session: its tools and skills follow as after any change of the plugins. */
+  async pluginsSwitched(): Promise<void> {
+    await this.placePartsAgain();
+    await this.refreshBridgeTools();
   }
 
   /** The plugins' skills and agent definitions for each running session, read again and placed again where its backend
@@ -2453,6 +2462,7 @@ export class AgentManager {
       setAgentModel: (id, model, effort) => this.setModel(id, model, effort),
       setAgentOption: (id, option, value) => this.setOption(id, option, value),
       setAgentLevel: (id, level) => this.setLevel(id, level),
+      pluginsSwitched: () => this.pluginsSwitched(),
       followedLevel: (id) => { const of = this.#o.host.get(id)?.computer; return of === undefined ? undefined : this.#o.levelOf?.(of); },
       reattach: (views) => this.reattachAll(views),
     };

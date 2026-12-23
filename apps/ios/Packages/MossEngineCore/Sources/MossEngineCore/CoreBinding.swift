@@ -500,6 +500,26 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         let json = try await mapped { try await c.call(method: "session.files", paramsJson: params) }
         return try JSONDecoder().decode(SessionFilePage.self, from: Data(json.utf8))
     }
+    func options(session: String) async throws -> SessionOptions {
+        struct Shown: Decodable { struct View: Decodable { let awake: Bool? }; let session: View }
+        struct Connectors: Decodable { struct Item: Decodable { let plugin: String; let name: String; let off: Bool? }; let items: [Item]? }
+        let params = String(decoding: try JSONEncoder().encode(["id": session]), as: UTF8.self)
+        let shown = try await mapped { try await c.call(method: "session.get", paramsJson: params) }
+        let connectors = try await mapped { try await c.call(method: "session.connectors", paramsJson: params) }
+        let items = try JSONDecoder().decode(Connectors.self, from: Data(connectors.utf8)).items ?? []
+        return SessionOptions(awake: try JSONDecoder().decode(Shown.self, from: Data(shown.utf8)).session.awake == true,
+                              connectors: items.map { .init(id: $0.plugin, name: $0.name, on: $0.off != true) })
+    }
+    func setOption(session: String, _ change: SessionOption) async throws {
+        struct Awake: Encodable { let id: String; let on: Bool }
+        struct Plugin: Encodable { let id: String; let plugin: String; let on: Bool }
+        let method: String, body: Data
+        switch change {
+        case .awake(let on): (method, body) = ("session.keepAwake", try JSONEncoder().encode(Awake(id: session, on: on)))
+        case .connector(let plugin, let on): (method, body) = ("session.setPlugin", try JSONEncoder().encode(Plugin(id: session, plugin: plugin, on: on)))
+        }
+        _ = try await mapped { try await c.call(method: method, paramsJson: String(decoding: body, as: UTF8.self)) }
+    }
     func organize(session: String, edit: SessionEdit) async throws {
         struct Request: Encodable { let id: String; let edit: SessionEdit }
         let params = String(decoding: try JSONEncoder().encode(Request(id: session, edit: edit)), as: UTF8.self)

@@ -48,6 +48,12 @@ export function tabChord(input: KeyInput, platform: NodeJS.Platform): TabChord |
   return key === "t" ? "new" : key === "w" ? "close" : undefined;
 }
 
+/** Cmd+N (Ctrl+N elsewhere): the page of a new session. */
+export function newSessionPress(input: KeyInput, platform: NodeJS.Platform): boolean {
+  const primary = platform === "darwin" ? input.meta && !input.control : input.control && !input.meta;
+  return input.type === "keyDown" && primary && !input.alt && !input.shift && input.key.toLowerCase() === "n";
+}
+
 /** What the app does with the close chord: the shell closes a tab while it has one to close; the window closes only when none is left. */
 export function closeChordGoes(tabs: { panel: number; sessions: number } | undefined): "tab" | "window" {
   return tabs !== undefined && tabs.panel + tabs.sessions > 0 ? "tab" : "window";
