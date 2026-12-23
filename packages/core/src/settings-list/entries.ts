@@ -507,11 +507,11 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
   const browser = state.ownBrowser;
   if (browser !== undefined) {
     put({
-      id: `${APP_ACCESS_ID_PREFIX}connect`, section: APP_ACCESS_SECTION, title: `Connect ${browser.name}`, apps: BOTH, kind: "toggle", value: browser.on, belongs: "computer", rule: "open",
+      id: "opensky:connect", section: APP_ACCESS_SECTION, title: `Connect ${browser.name}`, apps: BOTH, kind: "toggle", value: browser.on, belongs: "computer", rule: "open",
       help: `Agents then work in ${browser.name} on ${self.name} in tabs of their own, behind your windows. Turning it on opens the page of ${browser.extension} there, where you add it.${browser.review === true ? " The extension is being reviewed: until that is done, its page there shows the version before." : ""}`,
     }, async (value) => { await s.setOwnBrowser?.(value === true); });
     if (browser.on) put({
-      id: `${APP_ACCESS_ID_PREFIX}connect.state`, section: APP_ACCESS_SECTION, title: browser.extension, apps: BOTH, kind: "state",
+      id: "opensky:connect.state", section: APP_ACCESS_SECTION, title: browser.extension, apps: BOTH, kind: "state",
       value: browser.connected ? "Connected" : browser.review === true ? "The extension is being reviewed" : `Waiting: add it in ${browser.name} on ${self.name}`, belongs: "computer", rule: "no",
     });
   }

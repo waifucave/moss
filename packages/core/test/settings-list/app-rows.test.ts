@@ -116,6 +116,24 @@ test("MOSS asked in a chat to always allow an app asks the person on a card firs
   expect(asked).toHaveLength(2);
 });
 
+test("MOSS asked in a chat to connect the person's browser asks them on a card first; taking it back doesn't", async () => {
+  const own = { name: "Chrome", extension: "OpenSky for Chrome", on: false, connected: false };
+  const w = world([], { more: { ownBrowser: async () => own, setOwnBrowser: async (on) => { own.on = on; } } });
+  const asked: ApprovalRequest[] = [];
+  let yes = false;
+  const set = settingsTools({
+    list: w.list, bot: "alpha", session: "s_alpha", home: "/nowhere", origin: () => "user", granted: () => true, routines: () => undefined, step: async () => ({}), dispatch: async () => ({}),
+    request: async (r) => { asked.push(r); return yes; },
+  }).find((t) => t.name === "SettingsSet")!;
+  expect((await set.run({ id: "opensky:connect", value: true })).isError).toBe(true);
+  expect(own.on).toBe(false);
+  yes = true;
+  expect((await set.run({ id: "opensky:connect", value: true })).isError).toBe(false);
+  expect(own.on).toBe(true);
+  expect((await set.run({ id: "opensky:connect", value: false })).isError).toBe(false);
+  expect(asked.map((r) => (r.fields.title as { text: string }).text)).toEqual(["Connect this browser?", "Connect this browser?"]);
+});
+
 test("the key for a new session is off on a Mac until a letter is picked, and says why; elsewhere it is N", async () => {
   const key = async (os: "macos" | "windows") => { const w = world([], { os }); return (await w.list.list(w.app, "Studio"))[0]!.entries.find((e) => e.id === "ui.newSessionKey")!; };
   const [mac, windows] = [await key("macos"), await key("windows")];
