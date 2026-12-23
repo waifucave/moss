@@ -4,12 +4,14 @@ const { ipcRenderer } = require("electron");
 const over = process.argv.includes("--over");
 const box = () => document.querySelector(".composer__box");
 const bot = () => document.querySelector('[data-bot-row][aria-current], [data-bot-row][aria-pressed="true"], [data-bot-row][aria-selected="true"], [data-bot-row].is-on')?.getAttribute("data-bot-row");
+// A dialog, a menu or another page lies over the box: the page draws its own box again until it is free.
+const covered = (b, r) => { const on = r.width > 0 ? document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) : null; const away = on === null || !b.contains(on); document.documentElement.toggleAttribute("data-glass", !away); return away; };
 let last = "";
 const look = () => {
   const b = box();
   if (b) {
     const r = b.getBoundingClientRect();
-    const said = over ? { height: Math.max(46, b.querySelector("textarea")?.offsetHeight ?? 46) } : { x: r.x, y: r.y, w: r.width, h: r.height, bot: bot(), away: r.width === 0 };
+    const said = over ? { height: Math.max(46, b.querySelector("textarea")?.offsetHeight ?? 46) } : { x: r.x, y: r.y, w: r.width, h: r.height, bot: bot(), away: covered(b, r) };
     const text = JSON.stringify(said);
     if (text !== last) { last = text; ipcRenderer.send(over ? "over" : "page", said); }
   }

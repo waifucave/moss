@@ -36,7 +36,8 @@ struct BotTabs: View {
             Tab(value: BotTab.files) {
                 NavigationStack {
                     BotFiles(model: model, client: client, botID: bot.id)
-                        .toolbar { ToolbarItem(placement: .topBarLeading) { SidebarButton(rail: true) { controls?.open() } } }
+                        .toolbar { ToolbarItem(placement: .topBarLeading) { SidebarButton(rail: true) { controls?.open() } }
+                            ToolbarItem(placement: .topBarTrailing) { SideStripButton() } }
                 }
                 .toolbarVisibility(.hidden, for: .tabBar)
             } label: { MossGlyph(.folder, size: 22).accessibilityLabel("Files") }

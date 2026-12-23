@@ -11,6 +11,7 @@ struct BotControls {
     let notices: () -> Void
     let count: Int
     let hasNotices: Bool
+    var side: (() -> Void)? = nil
 }
 
 struct SessionControls {
@@ -38,6 +39,7 @@ struct BotTopBar: View {
     let siteIcon: String?
     @Environment(\.drawerCoversPage) private var panelOpen
     @Environment(\.drawerDocked) private var docked
+    @Environment(\.windowControls) private var windowControls
     @Environment(\.botControls) private var controls
     static let faceSize: CGFloat = 64
     /// The face starts this far above the safe area; the round buttons beside it are level with its middle.
@@ -89,6 +91,8 @@ struct BotTopBar: View {
                 if let controls, !docked {
                     RoundButton(icon: RailChevrons.icon(open: panelOpen), label: "Open the side panel", size: RailChevrons.size, action: controls.open)
                         .accessibilityIdentifier("drawer-open")
+                        // An iPad's window has its own buttons in this corner: ours stands beside them.
+                        .padding(.leading, windowControls.width > 0 ? max(0, windowControls.width - 12 + 8) : 0)
                 }
                 Spacer()
                 if let onBrowser {
@@ -103,6 +107,9 @@ struct BotTopBar: View {
                                 badge: controls.count, action: controls.bell)
                         .accessibilityIdentifier("bell")
                         .contextMenu { if controls.hasNotices { Button("Notices", action: controls.notices) } }
+                    if docked, let side = controls.side {
+                        RoundButton(icon: .panel, label: "Sidebar", action: side).accessibilityIdentifier("side-open")
+                    }
                 }
             }
             .padding(.top, Self.buttonTop - Self.lift)

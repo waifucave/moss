@@ -195,6 +195,9 @@ public struct MossRoot: View {
     @State private var searchTarget: String?
     @State private var showSearch = false
     @State private var botTab: BotTab = .chat
+    /// The strip at the page's other side in a wide window, and what it shows.
+    @State private var sideOpen = false
+    @State private var sideEntry: BotSideStrip.Entry?
     @State private var settingsBot: Bot?
     @State private var recent: [String: String] = [:]
     @State private var showCards = false
@@ -307,8 +310,13 @@ public struct MossRoot: View {
         if real { UserDefaults.standard.set(bot.id, forKey: DefaultsPinStore.lastBotKey(host.id)) }
     }
 
+    private var sideStrip: DockedSide? {
+        guard let bot = bots.rows.first(where: { $0.id == selectedID })?.bot else { return nil }
+        return DockedSide(open: sideOpen, width: BotSideStrip.width(sideEntry), view: AnyView(BotSideStrip(bot: bot, entry: $sideEntry, onSettings: { settingsBot = bot })))
+    }
+
     private func botPage(_ host: PairedComputer) -> some View {
-        SideDrawer(open: $railOpen, width: HostRail.width, docksFrom: 600, ground: Theme.drawer) {
+        SideDrawer(open: $railOpen, width: HostRail.width, side: sideStrip, docksFrom: 600, ground: Theme.drawer) {
             HostRail(model: bots, cards: cards, current: selectedID,
                      onPick: { select($0, on: host) },
                      onBotSettings: { railOpen = false; settingsBot = $0 },
@@ -324,7 +332,7 @@ public struct MossRoot: View {
                         .environment(\.botControls, BotControls(bot: bot, activity: bots.activity[bot.id],
                             routines: { botTab = .routines }, settings: { settingsBot = bot }, open: { railOpen = true },
                             bell: { if cards.waitingCount > 0 { showCards = true } else { showNotices = true } },
-                            notices: { showNotices = true }, count: cards.waitingCount, hasNotices: !notices.notices.isEmpty))
+                            notices: { showNotices = true }, count: cards.waitingCount, hasNotices: !notices.notices.isEmpty, side: { sideOpen.toggle() }))
                 } else if !bots.loaded || !bots.rows.isEmpty {
                     DaybreakConnecting(loading: "Opening your bots", retry: { await bots.load() })
                 } else {

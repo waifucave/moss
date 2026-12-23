@@ -34,7 +34,7 @@ struct BotRoutines: View {
             .scrollEdgeEffectStyle(.soft, for: .bottom)
             .navigationTitle("Routines")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarLeading) { SidebarButton(rail: true) { controls?.open() } } }
+            .toolbar { ToolbarItem(placement: .topBarLeading) { SidebarButton(rail: true) { controls?.open() } }; ToolbarItem(placement: .topBarTrailing) { SideStripButton() } }
             .task(id: bot.id) {
                 await model.load()
                 if opensAt == "routine-edit", editing == nil, let first = model.routines?.first { editing = RoutineEditModel(first, in: model) }

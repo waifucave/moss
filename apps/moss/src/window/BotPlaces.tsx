@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { bridge, shortTime } from "./bridge";
 import { BotHome, Routines } from "./panel/SidePanel";
-import { NOTICE_WORDS, type BotRow, type MossView } from "../shared/view";
+import { NOTICE_WORDS, type Attachment, type BotRow, type MossView } from "../shared/view";
 
 export type Place = "chat" | "routines" | "files";
 const PLACES: { id: Place; name: string; icon: "chat" | "calendar" | "folder" }[] = [
@@ -23,12 +23,14 @@ export function PlaceRow({ place, onPlace }: { place: Place; onPlace: (to: Place
   );
 }
 
-export function BotPlace({ bot, place, cardsKey }: { bot: BotRow; place: Exclude<Place, "chat">; cardsKey?: string }) {
+export function BotPlace({ bot, place, corner, files, cardsKey }: { bot: BotRow; place: Exclude<Place, "chat">; corner?: React.ReactNode; /** What the bot sent in its replies. */ files: readonly Attachment[]; cardsKey?: string }) {
   return (
     <main className="place" aria-label={`${bot.name}'s ${place}`}>
       <h1 className="place__title">{place === "routines" ? "Routines" : "Files"}</h1>
+      <div className="place__corner">{corner}</div>
       <div className="place__body">
-        {place === "routines" ? <Routines front bot={bot} {...(cardsKey !== undefined ? { cardsKey } : {})} /> : <section className="panel-files"><BotHome bot={bot.id} /></section>}
+        {place === "routines" ? <Routines front bot={bot} {...(cardsKey !== undefined ? { cardsKey } : {})} /> : <section className="panel-files"><BotHome bot={bot.id} />{files.length > 0 ? <><h3>From replies</h3>{files.map((f) => (
+          <button key={`${f.seq}-${f.n}`} type="button" onClick={() => { if (f.seq !== undefined && f.n !== undefined) void bridge().openReplyFile?.(bot.id, f.seq, f.n, "open"); }}><MossIcon name="file" size={17} /><bdi>{f.name}</bdi></button>))}</> : null}</section>}
       </div>
     </main>
   );

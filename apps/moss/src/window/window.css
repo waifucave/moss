@@ -749,3 +749,27 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .place__body { padding-bottom: 60px; }
 .place__body > * { box-sizing: border-box; width: 100%; max-width: 816px; margin-inline: auto; padding: 8px 24px 24px; }
 .place [data-routines] > h3:first-child, .place .settings-section > h3:first-child, .place section > h3:first-child { display: none; }
+
+/* The strip on the right: the bots' strip mirrored. It takes their place, and the page's round side turns with it. */
+.window, .window.has-panel { --bots-w: var(--list-w); --side-w: 0px; transition: grid-template-columns 0.32s cubic-bezier(0.32, 0.72, 0, 1); }
+.window { grid-template-columns: var(--bots-w) minmax(0, 1fr) var(--side-w); }
+.window.has-panel { grid-template-columns: var(--bots-w) minmax(0, 1fr) var(--panel-w) var(--side-w); }
+.window[data-side] { --bots-w: 0px; --side-w: 76px; }
+.window[data-side="wide"] { --side-w: min(380px, 55vw); }
+.window > .list { width: var(--list-w); justify-self: end; }
+.window[data-side] > .list { visibility: hidden; transition: visibility 0s 0.32s; }
+.middle { transition: border-radius 0.32s; }
+.window[data-side] > .middle { border-radius: 0 var(--page-radius) var(--page-radius) 0; box-shadow: 0 0 0 1px var(--page-rim), 3px 0 28px var(--page-shadow); }
+.conversation__actions { gap: 8px; }
+.side { grid-row: 1; grid-column: -2 / -1; display: grid; grid-template-columns: minmax(0, 1fr) 76px; min-width: 0; min-height: 0; overflow: clip; background: var(--list-bg); }
+.window:not([data-side]) > .side { visibility: hidden; transition: visibility 0s 0.32s; }
+.side__rail { grid-column: 2; width: 76px; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 18px 0 12px; box-sizing: border-box; }
+.side__rail .rail-button[aria-pressed="true"] { background: var(--mark-fill); }
+.side__last { margin-top: auto; }
+.side__page { grid-column: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.side__page > h2 { flex: none; margin: 0; padding: 29px 0 14px 20px; font-size: 17px; font-weight: 600; line-height: 22px; white-space: nowrap; }
+.side__page > .panel { position: static; flex: 1; width: auto; min-height: 0; padding: 0; border: 0; background: transparent; box-shadow: none; }
+.side__page > .panel > .panel__head { display: none; }
+.side__page .cl-panel { background: transparent; }
+.place__corner { position: absolute; top: 18px; right: 12px; z-index: 2; }
+.side__page :is(.panel, .cl-panel, .cl-panel__body) { background: transparent !important; }

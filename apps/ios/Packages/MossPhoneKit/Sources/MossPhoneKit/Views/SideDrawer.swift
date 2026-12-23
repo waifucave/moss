@@ -8,6 +8,8 @@ extension EnvironmentValues {
     @Entry var drawerCoversPage = false
     /// The panel stands beside the page for good (a wide window): nothing opens or closes it.
     @Entry var drawerDocked = false
+    /// The room the window's own buttons take at its top left (an iPad's window that isn't the whole screen); nothing otherwise.
+    @Entry var windowControls = CGSize.zero
 }
 
 /// Decide once, before the page starts moving. A horizontal scroller with room to
@@ -93,6 +95,13 @@ extension View {
     func inReadingColumn() -> some View { frame(maxWidth: ReadingColumn.width).frame(maxWidth: .infinity) }
 }
 
+/// What a docked page has at its other side: a strip as the panel's, which takes the panel's place while it stands open.
+struct DockedSide {
+    let open: Bool
+    let width: CGFloat
+    let view: AnyView
+}
+
 /// A side panel revealed behind the page (ours: the SDK has no slide-aside container on a phone; its split view and sidebar
 /// tab view collapse to a stack at compact width): the whole page (its bars, list, composer) slides to the right as one card
 /// with the display's rounded corners (the system's concentric shape) and a soft edge shadow, and the panel shows on the ground behind it. It opens by its button or
@@ -106,6 +115,7 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
     let fullWidth: Bool
     /// From this window width on, the panel stands beside the page for good (nil: never).
     let docksFrom: CGFloat?
+    var side: DockedSide?
     /// Whether a swipe opens it: off while a page is pushed, where that swipe is the system's Back.
     let edge: Bool
     /// What lies behind the page (the panel's own colour).
@@ -120,9 +130,9 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var scheme
 
-    public init(open: Binding<Bool>, width: CGFloat? = nil, fullWidth: Bool = false, docksFrom: CGFloat? = nil, edge: Bool = true, ground: Color? = nil, @ViewBuilder sidebar: () -> Sidebar, @ViewBuilder content: () -> Content) {
+    init(open: Binding<Bool>, width: CGFloat? = nil, side: DockedSide? = nil, fullWidth: Bool = false, docksFrom: CGFloat? = nil, edge: Bool = true, ground: Color? = nil, @ViewBuilder sidebar: () -> Sidebar, @ViewBuilder content: () -> Content) {
         _displayedOpen = State(initialValue: open.wrappedValue)
-        _open = open; fixedWidth = width; self.fullWidth = fullWidth; self.docksFrom = docksFrom; self.edge = edge; self.ground = ground ?? Theme.panel; self.sidebar = sidebar(); self.content = content()
+        _open = open; fixedWidth = width; self.fullWidth = fullWidth; self.docksFrom = docksFrom; self.side = side; self.edge = edge; self.ground = ground ?? Theme.panel; self.sidebar = sidebar(); self.content = content()
     }
 
     /// A swipe either opens or closes the panel, all the way: this far in its direction decides it, or a quick flick.
@@ -140,17 +150,22 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
             let frame = safe.frame(in: .global)
             let insets = safe.safeAreaInsets
             let docked = docksFrom.map { frame.width >= $0 } ?? false
-            let beside = docked ? (fixedWidth ?? 0) : 0
+            let swapped = docked && side?.open == true
+            let before = docked && !swapped ? (fixedWidth ?? 0) : 0
+            let beside = before + (swapped ? side?.width ?? 0 : 0)
+            let controls = safe.containerCornerInsets.topLeading
             // The page's words keep a readable width: what is measured from the page counts from that column.
             let column = docked ? min(frame.width - beside, ReadingColumn.width) : frame.width
-            layers(insets: insets, docked: docked)
+            layers(insets: insets, docked: docked, lowered: docked ? min(controls.height, 40) : 0)
                 // This reader already occupies the safe rectangle in window coordinates.
-                .environment(\.pageBounds, CGRect(x: frame.minX + beside + (frame.width - beside - column) / 2, y: frame.minY, width: column, height: frame.height))
+                .environment(\.pageBounds, CGRect(x: frame.minX + before + (frame.width - beside - column) / 2, y: frame.minY, width: column, height: frame.height))
+                .environment(\.windowControls, controls)
                 .ignoresSafeArea(.container)
         }
     }
 
-    private func layers(insets: EdgeInsets, docked: Bool) -> some View {
+    /// `lowered`: how far the panel starts lower, under the window's own buttons.
+    private func layers(insets: EdgeInsets, docked: Bool, lowered: CGFloat) -> some View {
         GeometryReader { geo in
             // Resolve against the stationary window. A concentric shape on the moving
             // page loses its leading radius as its distance from the edge increases.
@@ -158,7 +173,8 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
             let fallback = min(geo.size.width, geo.size.height) * 0.13
             let radius = measured > 0 ? measured : fallback
             // Beside the panel only the page's near side is rounded, as on the desktop; its far side is the window's own.
-            let near = docked ? 26 : radius, far = docked ? 0 : radius
+            let swapped = docked && side?.open == true, aside = side?.width ?? 0
+            let near = docked ? (swapped ? 0 : 26) : radius, far = docked ? (swapped ? 26 : 0) : radius
             let card = UnevenRoundedRectangle(topLeadingRadius: near, bottomLeadingRadius: near, bottomTrailingRadius: far, topTrailingRadius: far, style: .continuous)
             let width = fullWidth ? geo.size.width - insets.leading - insets.trailing : fixedWidth ?? min(geo.size.width * 0.82, 340)
             // Reduce Motion: the page stays in place and the panel fades in over it, nothing slides.
@@ -175,6 +191,7 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                     sidebar
                         .frame(width: width)
                         .frame(maxHeight: .infinity)
+                        .padding(.top, lowered)
                         .padding(insets)
                         .background(ground)
                         .environment(\.drawerFacesPaused, !out && !settling)
@@ -185,6 +202,7 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                         .accessibilityAddTraits(covers ? .isModal : [])
                         .accessibilityIdentifier("sidebar")
                         .opacity((reduceMotion ? displayedOpen || docked : shows) ? 1 : 0)
+                        .offset(x: swapped ? -width : 0)
                         .zIndex(reduceMotion && !docked ? 2 : 0)
                         .transition(reduceMotion ? .opacity : .asymmetric(insertion: .identity, removal: .opacity))
                 }
@@ -210,9 +228,18 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                     .overlay { card.strokeBorder(out ? Theme.drawerRim : Color.clear, lineWidth: 1).allowsHitTesting(false) }
                     .shadow(color: .black.opacity(out ? (scheme == .dark ? 0.24 : 0.07) : 0), radius: 14, x: -3)
                     .offset(x: x)
-                    .padding(.leading, docked ? insets.leading + width : 0)
+                    .padding(.leading, docked && !swapped ? insets.leading + width : 0)
+                    .padding(.trailing, swapped ? insets.trailing + aside : 0)
                     .zIndex(1)
+                if docked, let side {
+                    side.view.frame(width: aside).frame(maxHeight: .infinity).padding(insets)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .offset(x: swapped ? 0 : aside + insets.trailing)
+                        .accessibilityHidden(!swapped)
+                        .allowsHitTesting(swapped)
+                }
             }
+            .animation(reduceMotion || Motion.stillForTests ? nil : .smooth(duration: 0.32), value: swapped ? aside : 0)
             .gesture(HorizontalPan(leftward: open, enabled: !docked && (open || edge), changed: { dx in
                 guard !swiped, Self.swipes(open: open, dx: dx, predicted: dx) else { return }
                 swiped = true

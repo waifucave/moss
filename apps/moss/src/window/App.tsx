@@ -16,6 +16,7 @@ import { MossIcon, UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { EnvironmentScreen, HostSlot } from "./panel/EnvironmentScreen";
 import type { PanelTabs } from "../../../../plugins/moss/plugins/shell/client/panel-tabs";
 import { SidePanel } from "./panel/SidePanel";
+import { SideButton, SideStrip, type SideEntry } from "./SideStrip";
 import { Bell, BotPlace, PlaceRow, type Place } from "./BotPlaces";
 import { PluginsPage } from "./plugins/PluginsPage";
 import { SettingsPage } from "./settings/SettingsPage";
@@ -48,6 +49,8 @@ export function App() {
   const panelTabs = useRef(new Map<string, PanelTabs>());
   const [replyFiles, setReplyFiles] = useState<{ bot: string; files: Attachment[] }>();
   const [panel, setPanel] = useState(false);
+  /** The strip on the right, and what it shows. */
+  const [side, setSide] = useState<{ open: boolean; at?: SideEntry }>({ open: false });
   /** Which of the bot's pages is in front; another bot opens at its chat. */
   const [places, setPlaces] = useState<{ bot: string; place: Place }>();
   /** Another environment's screen, the side panel's Screen tab: one for the window, whichever bot is open. `computer`: the one asked for in Settings,
@@ -235,7 +238,7 @@ export function App() {
     return <MenuPreview key={menuScene} scene={menuScene} />;
   }
   return (
-    <div inert={waiting && !settings} className={`window${panelShown ? " has-panel" : ""}`} style={edges.style} data-resizing={edges.resizing || undefined}>
+    <div inert={waiting && !settings} data-side={bot !== undefined && side.open ? side.at === undefined ? "thin" : "wide" : undefined} className={`window${panelShown ? " has-panel" : ""}`} style={edges.style} data-resizing={edges.resizing || undefined}>
       {edges.handles(panelShown)}
       <BotList view={listView} page={settings !== undefined ? { page: "settings" } : shown ?? { page: "plugins" }} onPage={openPage} onBotSettings={(id) => { setSettings(undefined); setBotPanel(id); }} />
       <div className="middle">
@@ -246,8 +249,8 @@ export function App() {
         {shownView.notice !== undefined ? <p className="banner banner--notice" role="status" data-notice>{shownView.notice}</p> : null}
         {shown !== undefined && "page" in shown && shown.page === "plugins" ? <PluginsPage strip={strip} />
           : bot !== undefined ? <>
-            {place !== "chat" ? <BotPlace key={`${bot.id}-${place}`} bot={bot} place={place} /> : null}
-            <Conversation corner={<Bell notices={shownView.notices} waiting={shownView.cards.length} />} away={place !== "chat"}
+            {place !== "chat" ? <BotPlace key={`${bot.id}-${place}`} bot={bot} place={place} corner={<SideButton open={side.open} onOpen={() => setSide((s) => ({ open: !s.open }))} />} files={replyFiles?.bot === bot.id ? replyFiles.files : []} /> : null}
+            <Conversation corner={<><Bell notices={shownView.notices} waiting={shownView.cards.length} /><SideButton open={side.open} onOpen={() => setSide((s) => ({ open: !s.open }))} /></>} away={place !== "chat"}
             pairing={pairing}
             onFiles={setReplyFiles} bot={bot} onNeedModel={guide !== "open" && shownView.setup?.ready === false && bot.id === defaultBot?.id && !shownView.setup.signedOut ?
             () => { setGuideStep("providers"); setGuide("open"); } : undefined} {...(shownView.setup?.localModel !== undefined ? { localModel: shownView.setup.localModel.name } : {})} cards={inConversation} strip={strip} panelOpen={panel} onPanel={() => setPanel((p) => !p)} onSettings={() => setBotPanel(bot.id)} onListening={onListening} {...(shownView.talk !== undefined ? { talk: shownView.talk } : {})} />
@@ -278,7 +281,7 @@ export function App() {
         />
         </div>
       ) : null}
-      {environment.open ? <EnvironmentScreen host={environmentHost.current} hidden={!environment.front || !panelShown} {...(environment.computer !== undefined ? { pick: { computer: environment.computer, n: environment.asked } } : {})} /> : null}
+      {environment.open ? <EnvironmentScreen host={environmentHost.current} hidden={!environment.front || !(panelShown || side.at === "environment")} {...(environment.computer !== undefined ? { pick: { computer: environment.computer, n: environment.asked } } : {})} /> : null}
       {screenAlone ? (
         <aside className="panel bot-tabs" data-col="panel" aria-label="Screen">
           <UltraThinMaterial as="header" surface="bar" className="panel__head">
@@ -288,6 +291,9 @@ export function App() {
           <HostSlot host={environmentHost.current} />
         </aside>
       ) : bot !== undefined && panel ? <SidePanel key={bot.id} environment={{ open: environment.open, front: environment.front, asked: environment.asked, host: environmentHost.current, onChange: onEnvironment }} bot={bot} kept={panelTabs.current} files={replyFiles?.bot === bot.id ? replyFiles.files : undefined} blocked={shownView.cards.length > 0} cardsKey={view.cards.map((c) => c.id).join(",")} readAgain={panelCloses + (view.routinesRev ?? 0)} onClose={() => setPanel(false)} onSettings={() => setBotPanel(bot.id)} /> : null}
+      {bot !== undefined ? <SideStrip open={side.open} {...(side.at !== undefined ? { at: side.at } : {})} bot={bot} onSettings={() => setBotPanel(bot.id)}
+        environment={{ open: environment.open, front: environment.front, asked: environment.asked, host: environmentHost.current, onChange: onEnvironment }}
+        onAt={(at) => { setSide({ open: true, ...(at !== undefined ? { at } : {}) }); setEnvironment((e) => at === "environment" ? { ...e, open: true, front: true } : { open: false, front: false, asked: e.asked }); }} /> : null}
       {/* Settings and a bot's panel are dialogs over the window, as in MOSS Code. A card waiting in the window comes first: they step
           aside (kept as they are) and are back once no card waits. */}
       {settings !== undefined ? (
