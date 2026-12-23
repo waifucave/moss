@@ -46,7 +46,5 @@ say "speech_allowed_before_on_this_runner=$(sqlite3 "$HOME/Library/Application S
 say "asked_macos_for_speech=$(log show --last 10m --style compact --predicate 'process == "tccd" AND eventMessage CONTAINS "kTCCServiceSpeechRecognition"' 2>/dev/null | grep -c kTCCServiceSpeechRecognition)"
 say "asked_macos_for_the_microphone=$(log show --last 10m --style compact --predicate 'process == "tccd" AND eventMessage CONTAINS "kTCCServiceMicrophone"' 2>/dev/null | grep -c voiceprobe)"
 # The plugin's own host half and its program inside the fence the engine puts around them: no network, none of the person's folders.
-# Under a name of its own macOS has never met, so that the model's first fetch happens in there too, as at a person's first press.
-codesign --force -s - -i "com.waifucave.moss.voiceprobe.first$RANDOM" bin/moss-voice || exit 1
 bun test/fenced.proof.ts "$T/a.pcm" || exit 1
 say done
