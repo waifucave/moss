@@ -522,10 +522,7 @@ class FakeEngineClient(
 
     override suspend fun routines(bot: String): List<PhoneRoutine> {
         maybeFail()
-        return listOf(
-            PhoneRoutine("morning", bot, "Morning brief", "active", listOf("Every weekday at 9:00"), SampleData.now + 23 * 3600000, lastRunAt = SampleData.now - 3600000),
-            PhoneRoutine("week", bot, "Weekly review", "paused", listOf("Every Friday at 17:00")),
-        )
+        return hostState.routines.map { it.view(bot) }
     }
 
     override suspend fun botActivity(): List<BotActivity> = if (scenario == Scenario.multiHost)
@@ -1084,6 +1081,10 @@ class FakeEngineClient(
         watches.add(w)
         return w
     }
+    /** How often a tab was asked for as pictures alone. */
+    var pictureWatches = 0
+        private set
+    override suspend fun watchTabPictures(id: String): TabWatching { pictureWatches += 1; tabScript = SampleData.tabPieces(); return watchTab(id) }
 
     // Watching the computer's screen (the scripts and the watches are in [screens])
 
@@ -1101,6 +1102,10 @@ class FakeEngineClient(
         if (scenario != Scenario.screenShare || screens.displays.none { it.id == display }) throw Failure("no such display")
         return screens.start()
     }
+    /** How often a screen was asked for as pictures alone. */
+    var pictureScreens = 0
+        private set
+    override suspend fun watchScreenPictures(display: Long): ScreenWatching { pictureScreens += 1; screens.script = null; return watchScreen(display) }
 
     // Tab bar: icons, live sessions, the link dropping and coming back
 

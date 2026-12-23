@@ -139,6 +139,8 @@ interface EngineClient {
     suspend fun watchableTabs(): List<ViewableTab>
     /** Starts watching a tab (`browser.stream`): H.264 or whole pictures, never VP8. One watch of a tab at a time. */
     suspend fun watchTab(id: String): TabWatching
+    /** The same as whole pictures, never video: for a phone with no decoder for the video. */
+    suspend fun watchTabPictures(id: String): TabWatching = watchTab(id)
 
     /**
      * The computer's displays the person may watch and drive from here (`screen.displays`), and why the list is empty when it is.
@@ -147,6 +149,8 @@ interface EngineClient {
     suspend fun computerDisplays(): ComputerDisplays = throw ScreenNotOffered()
     /** Starts watching a display (`screen.watch`) and opens its input and cursor stream. One watch of a display at a time. */
     suspend fun watchScreen(display: Long): ScreenWatching = throw ScreenNotOffered()
+    /** The same as whole pictures, never video: for a phone with no decoder for the video. */
+    suspend fun watchScreenPictures(display: Long): ScreenWatching = watchScreen(display)
 
     /** `notices.list`: what the engine has to tell the person, newest first. A client that doesn't offer it has none. */
     suspend fun notices(): List<EngineNotice> = emptyList()

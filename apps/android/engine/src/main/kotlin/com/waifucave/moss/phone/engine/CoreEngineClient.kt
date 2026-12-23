@@ -1374,6 +1374,7 @@ class CoreEngineClient(
 
     override suspend fun watchableTabs(): List<ViewableTab> = io { c().watchable().map(TabTyped::tab) }
     override suspend fun watchTab(id: String): TabWatching = io { TabWatchImpl(c().watchTab(id, null)) }
+    override suspend fun watchTabPictures(id: String): TabWatching = io { TabWatchImpl(c().watchTabPictures(id)) }
 
     // Watching and driving a display (`screen.displays`, `screen.watch`): the core's `ScreenWatch` is wrapped in `ScreenWatches.kt`.
     // An engine that doesn't offer them reads as `ScreenNotOffered` (the screens say to update the computer).
@@ -1383,6 +1384,9 @@ class CoreEngineClient(
     }
     override suspend fun watchScreen(display: Long): ScreenWatching = io {
         try { ScreenWatchImpl(c().watchScreen(display.toUInt(), null)) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) }
+    }
+    override suspend fun watchScreenPictures(display: Long): ScreenWatching = io {
+        try { ScreenWatchImpl(c().watchScreenPictures(display.toUInt())) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) }
     }
 
     // The link

@@ -18,6 +18,9 @@ internal class FakeHostSettings(name: String, now: Long) {
                  val model: Boolean = false, var stored: Boolean? = null)
     class Device(val id: String, var name: String, val kind: String, val apps: List<String> = emptyList(), val isThis: Boolean = false, var isMain: Boolean = false,
                  val online: Boolean = false, val lastSeenAt: Long? = null)
+    class Routine(val id: String, var name: String, var state: String, var schedule: String, var text: String, val next: Long? = null, val last: Long? = null, var model: String? = null, var effort: String? = null) {
+        fun view(bot: String) = com.waifucave.moss.phone.model.PhoneRoutine(id, bot, name, state, listOf(schedule), next, lastRunAt = last, schedule = schedule, model = model, effort = effort)
+    }
     data class Secret(val name: String, val purpose: String, val lastUsed: Long? = null)
 
     val plugins = mutableListOf(
@@ -38,6 +41,10 @@ internal class FakeHostSettings(name: String, now: Long) {
         Device("phone00000000003", "My phone", "phone", apps = listOf("moss", "code"), online = true),
     )
     private val muted = mutableListOf<String>()
+    val routines = listOf(
+        Routine("morning", "Morning brief", "active", "0 9 * * 1-5", "Read my calendar and the unread mail.\nWrite five lines: what is due today and what can wait.", now + 23 * 3_600_000, now - 3_600_000),
+        Routine("week", "Weekly review", "paused", "0 17 * * 5", "Look over the week's notes and list what is still open."),
+    )
     private val rules = mutableListOf("Read(~/Private/**)", "Read(~/Documents/taxes.pdf)")
     val secrets = mutableListOf(Secret("calendar", "Read the calendar", now - 86_400_000), Secret("home-hub", "Turn lights on and off"))
 
@@ -63,6 +70,26 @@ internal class FakeHostSettings(name: String, now: Long) {
                 json("id" to x.id, "name" to json("en" to x.name), "state" to if (x.enabled) "running" else "off", "enabled" to x.enabled, "source" to x.source,
                     "labels" to list(if (x.model) listOf("Model") else emptyList()), "reason" to x.reason)
             }))
+            "routine.runNow" -> {
+                if (routines.none { it.id == id && it.state == "active" }) throw SettingsRefused("the routine is paused")
+                answer("session" to "s_side_1")
+            }
+            "routine.get", "routine.edit" -> {
+                val r = routines.firstOrNull { it.id == id } ?: throw SettingsRefused("no routine $id of this bot on this environment")
+                p.optJSONObject("patch")?.let { patch ->
+                    (patch.opt("schedule") as? String)?.let {
+                        if (com.waifucave.moss.phone.model.RoutineSchedule.of(it) is com.waifucave.moss.phone.model.RoutineSchedule.Written) throw SettingsRefused("the schedule \u201C$it\u201D doesn't read")
+                        r.schedule = it
+                    }
+                    (patch.opt("name") as? String)?.let { r.name = it }
+                    (patch.opt("instructions") as? String)?.let { r.text = it }
+                    (patch.opt("paused") as? Boolean)?.let { r.state = if (it) "paused" else "active" }
+                    if (patch.has("model")) r.model = patch.opt("model") as? String
+                    if (patch.has("effort")) r.effort = patch.opt("effort") as? String
+                }
+                answer("routine" to json("id" to r.id, "bot" to p.getString("bot"), "name" to r.name, "state" to r.state, "nextRunAt" to r.next, "lastRunAt" to r.last,
+                    "triggers" to list(listOf(json("type" to "schedule", "summary" to r.schedule))), "model" to r.model, "effort" to r.effort), "instructions" to r.text + "\n")
+            }
             "settings.icon" -> answer("png" to if (id == "opensky:com.example.notebook") SampleData.APP_ICON_PNG else JSONObject.NULL)
             "plugin.setEnabled" -> { (plugin ?: throw SettingsRefused("$id isn't installed")).enabled = p.getBoolean("enabled"); answer("applied" to true) }
             "plugin.remove" -> {

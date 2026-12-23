@@ -444,6 +444,7 @@ fun SettingsScreen(
                 SettingsGroup {
                     PhoneTarget(focus, "Version")
                     FadingDetailRow("Version", model.version)
+                    model.built?.let { FadingDetailRow("Built", it) }
                 }
             }
         }

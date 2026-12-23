@@ -270,12 +270,14 @@ class ScreenWatchTest {
         assertEquals("only the lost frame asked", 1, r.watch.keyframeRequests)
     }
 
-    @Test fun aPhoneWithNoH264DecoderOrVp8SaysSoAndLetsTheStreamGo() = runTest {
+    @Test fun aPhoneWithNoH264DecoderGetsPicturesAndVp8SaysSoAndIsLetGo() = runTest {
         val h264 = listOf<TabPiece>(TabPiece.Config(TabVideoCodec.h264, 1440, 900, "avc1.42001f"), TabPiece.Frame(true, 1, byteArrayOf(1)))
         val none = ScreenRig(backgroundScope, h264, ScreenStubVideo(mutableListOf(DecodeResult.unsupported)))
         none.model.start(); testScheduler.runCurrent()
-        assertEquals(ScreenWatchModel.State.Failed(ScreenWatchModel.noVideoWords), none.model.state)
-        assertTrue(none.watch.stopped)
+        assertEquals(1, none.client.pictureScreens)
+        assertTrue("the video is let go", none.client.screens.watches.first().stopped)
+        assertEquals(ScreenWatchModel.State.Live, none.model.state)
+        assertTrue(none.model.pictures); assertFalse(none.model.showsVideo); assertTrue(none.model.canControl)
         val vp8 = ScreenRig(backgroundScope, listOf(TabPiece.Config(TabVideoCodec.vp8, 1440, 900, "vp8"), TabPiece.Frame(true, 1, byteArrayOf(1))))
         vp8.model.start(); testScheduler.runCurrent()
         assertEquals(ScreenWatchModel.State.Failed(ScreenWatchModel.noVideoWords), vp8.model.state)
