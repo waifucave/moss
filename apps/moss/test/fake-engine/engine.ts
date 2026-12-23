@@ -72,6 +72,8 @@ export interface FakeEngineOptions {
   guide?: { plugins: readonly { id: string; name: string; provider: string; auth: readonly string[] }[]; added: string; model: string; effort: string };
   /** What `models.list` lists instead of the fixture's models. */
   models?: readonly unknown[];
+  /** How long `pair.quit` takes, as an engine with work under way; none: at once. */
+  quitMs?: number;
   /** A PNG for the live picture's frames; none: no picture. */
   picturePng?: Uint8Array;
   /** How often a followed picture sends a frame. */
@@ -718,6 +720,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return { applied: true };
       }
       case "pair.quit":
+        if (o.quitMs !== undefined) await new Promise((r) => setTimeout(r, o.quitMs));
         return { ok: true };
       case "host.status":
         return o.host ?? { state: "running", crashes: 0, since: now };

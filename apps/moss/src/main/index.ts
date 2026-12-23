@@ -1632,8 +1632,22 @@ if (!app.requestSingleInstanceLock()) {
   });
   // Closing the window only closes it; on macOS the app stays until quit, elsewhere it leaves. Neither stops any work.
   app.on("window-all-closed", () => {
-    if (windowsClosedQuits(process.platform, headless)) app.quit();
+    if (!signalled && windowsClosedQuits(process.platform, headless)) app.quit();
   });
+  // Linux ends every process of the app together at a logout, the one that draws with them. A window left open would have Chromium start it again while the engine
+  // is told, and after a few tries that fail it crashes the app: nothing is left to draw. A second signal ends the app at once.
+  let signalled = false;
+  if (process.platform === "linux") {
+    for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
+      process.on(sig, () => {
+        if (signalled) { app.exit(0); return; }
+        signalled = true;
+        gpuGuard.leaves();
+        app.quit();
+        for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.destroy();
+      });
+    }
+  }
   app.on("activate", () => { if (!headless) void openWindow(); });
   app.on("web-contents-created", (_e, contents) => {
     contents.setWindowOpenHandler(() => ({ action: "deny" }));

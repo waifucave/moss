@@ -148,6 +148,39 @@ describe.skipIf(!enabled)("MOSS in Electron, headless, against the fake engine",
     }
   }, 120_000);
 
+  // Linux's session tells every process of an app to end at a logout or a shutdown, the app's helpers with it, and MOSS still tells its engine.
+  test.if(process.platform === "linux")("a logout, which tells every process of the app to end together: MOSS tells the engine and leaves, with no crash", async () => {
+    const home = mkdtempSync(join(tmpdir(), "mu-"));
+    tmp.push(home);
+    let child: ReturnType<typeof spawn> | undefined;
+    const e = await startFakeEngine({ home, quitMs: 3_000, peerPid: () => child?.pid });
+    try {
+      const env: NodeJS.ProcessEnv = { ...process.env, MOSS_HOME: home, MOSS_USER_DATA: join(home, "user-data"), ELECTRON_ENABLE_LOGGING: "1" };
+      delete env.MOSS_PROFILE;
+      delete env.ELECTRON_RUN_AS_NODE;
+      delete env.MOSS_APP_TOKEN;
+      // Its own process group, so the signal reaches the app and its helpers and nothing else.
+      child = spawn(electron(), [root, "--moss-headless"], { env, stdio: ["ignore", "pipe", "pipe"], detached: true });
+      let output = "";
+      child.stdout!.on("data", (d: Buffer) => { output += d.toString(); });
+      child.stderr!.on("data", (d: Buffer) => { output += d.toString(); });
+      const exited = new Promise<{ status: number | null; signal: NodeJS.Signals | null }>((resolve) => child!.on("exit", (status, signal) => resolve({ status, signal })));
+      const end = Date.now() + 60_000;
+      while (!e.calls().some((c) => c.method === "bot.records") && Date.now() < end) await Bun.sleep(100);
+      await Bun.sleep(2_000);
+      expect(child.exitCode, output.slice(-4000)).toBeNull();
+      process.kill(-child.pid!, "SIGTERM");
+      const left = await Promise.race([exited, Bun.sleep(20_000).then(() => undefined)]);
+      expect(left, `still running 20 s after the signal, or crashed\n${output.slice(-4000)}`).toEqual({ status: 0, signal: null });
+      expect(e.calls().some((c) => c.method === "pair.quit")).toBe(true);
+      // The next start draws as before: the drawing process that ended with the app is no sign of a broken one.
+      expect(existsSync(join(home, "user-data", "gpu-guard.json"))).toBe(false);
+    } finally {
+      try { process.kill(-child!.pid!, "SIGKILL"); } catch { /* already gone */ }
+      await e.close();
+    }
+  }, 120_000);
+
   test("the list rests, one thinking bot stays under budget, hides completely and wakes to work", async () => {
     const home = mkdtempSync(join(tmpdir(), "mu-idle-"));
     tmp.push(home);

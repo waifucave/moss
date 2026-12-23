@@ -407,7 +407,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on("window-all-closed", () => {
     // Closing a window only closes it: the app stays in the menu bar. The preview has no menu-bar icon: closing its window ends it
     // (and the command that started it ends the engine and the fakes it started, and removes its folders).
-    if (preview) void requestQuit("window");
+    if (preview && !signalled) void requestQuit("window");
   });
   // The app's guards on every webContents but the MOSS Browser's (its tabs, the windows its pages open and its
   // viewport pages), which lane L's own policy covers (ruling R11); `isBrowserContents` holds from creation on.
@@ -512,6 +512,13 @@ async function ready(): Promise<void> {
       // A second one while the first is still being handled ends the app at once, as a TERM would have.
       if (signalled) { app.exit(0); return; }
       signalled = true;
+      gpuGuard.leaves();
+      // Linux ends every process of the app together at a logout, the one that draws with them. A window left open would have Chromium start it again while the
+      // engine is told, and after a few tries that fail it crashes the app: nothing is left to draw.
+      if (process.platform === "linux") {
+        shuttingDown = true;
+        for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.destroy();
+      }
       void requestQuit("signal");
     });
   }
