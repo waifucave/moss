@@ -43,7 +43,7 @@ export interface SettingsTools {
 export const SETTINGS_ACTIONS = {
   "bot.records": "List bots and their session IDs",
   "bot.create": "name, optional instructions, model, effort and face. Undo with bot.remove",
-  "bot.edit": "id, patch with name, model, effort, face or visualAnswers. Restore previous fields with bot.edit",
+  "bot.edit": "id, patch with name, model, effort, face or visualAnswers. EditBot does it all in one call, instructions too. Restore previous fields with bot.edit",
   "bot.remove": "id. Archive, undo with bot.restore",
   "bot.restore": "id. Undo with bot.remove",
   "bot.delete": "id. Permanently delete, no undo",
@@ -144,8 +144,8 @@ const page = (rows: unknown[], offset: number) => ({ rows: rows.slice(offset, of
 const matches = (text: string, query: string) => query.toLowerCase().split(/\s+/).every(word => text.toLowerCase().includes(word));
 const denied = { text: "No change made.", isError: true };
 const byHand = (h: ByHand) => `The person does this by hand: ${h.title}. Where: ${h.where}. ${h.why}`;
+export const ONLY_MOSS = "Only MOSS changes settings and uses saved secrets. No other bot can be given that, by anyone.";
 /** The list's rows that stand for a step of the person's own. */
-const ONLY_MOSS = "Only MOSS changes settings and uses saved secrets. No other bot can be given that, by anyone.";
 const HAND_ROWS: Readonly<Record<string, ByHand>> = { "sandbox.bash": BY_HAND.sandboxSetup, "screen.permissions": BY_HAND.screenPermission, "push.setup": BY_HAND.phoneAlerts };
 const url = z.string().url().max(2048).startsWith("https://");
 /** The newer actions' params: no other field reaches the engine as the person's. */

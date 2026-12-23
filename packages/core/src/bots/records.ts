@@ -430,12 +430,13 @@ export class BotRecordStore implements BotRecords {
     if (f.face !== undefined && f.face !== null && !(syncedFace ? BotFace : BotFaceInput).safeParse(f.face).success) throw new ContractError("invalid", "invalid bot face traits");
   }
 
-  async create(input: { name: Text; instructions?: string; model?: string; effort?: string; face?: BotFace }, by: BotMaker): Promise<BotRecordView> {
+  async create(input: { name: Text; instructions?: string; model?: string; effort?: string; greeting?: string; visualAnswers?: boolean; face?: BotFace }, by: BotMaker): Promise<BotRecordView> {
     this.#checkFields(input);
     const id = botIdFromName(textOf(input.name), this.#taken);
     const record: BotRecord = {
       record: 1, id, name: input.name, madeBy: by, createdAt: this.#o.clock.now(),
       ...(input.model !== undefined ? { model: input.model } : {}), ...(input.effort !== undefined ? { effort: input.effort } : {}),
+      ...(input.greeting !== undefined ? { greeting: input.greeting } : {}), ...(input.visualAnswers !== undefined ? { visualAnswers: input.visualAnswers } : {}),
       ...(input.face !== undefined ? { face: BotFace.parse(input.face) } : {}),
     };
     // Its whole look, worked out from its name now and kept as its own (face.ts).
@@ -445,12 +446,12 @@ export class BotRecordStore implements BotRecords {
 
   async proposeByBot(maker: string, input: MakeBotInput, setUp: readonly string[]): Promise<{ proposal: BotProposal; card: true } | Extract<MakeBotResult, { outcome: "refused" }>> {
     const parsed = MakeBotInput.safeParse(input);
-    if (!parsed.success) throw new ContractError("invalid", "MakeBot takes a name, instructions, a face and a model only");
+    if (!parsed.success) throw new ContractError("invalid", "MakeBot takes a name, and a new bot's own fields only");
     const makerRecord = this.#held(maker).record;
     if ([...this.#proposals.values()].filter((p) => p.maker === maker).length >= PROPOSALS_PER_MAKER) {
       return { outcome: "refused", why: `you already have ${PROPOSALS_PER_MAKER} new bots waiting for the person's answer; wait for those first` };
     }
-    this.#checkFields({ name: parsed.data.name, ...(parsed.data.instructions === undefined ? {} : { instructions: parsed.data.instructions }) });
+    this.#checkFields({ name: parsed.data.name, ...(parsed.data.instructions === undefined ? {} : { instructions: parsed.data.instructions }), ...(parsed.data.effort === undefined ? {} : { effort: parsed.data.effort }), ...(parsed.data.greeting === undefined ? {} : { greeting: parsed.data.greeting }) });
     const model = parsed.data.model ?? makerRecord.model;
     if (model !== undefined && !setUp.includes(model)) return { outcome: "refused", why: `${model} isn't a model the person has set up` };
     const proposal: BotProposal = { id: `prop_${this.#o.clock.now().toString(36)}_${++this.#seq}`, maker, input: { ...parsed.data, ...(model !== undefined ? { model } : {}) } };
@@ -468,12 +469,7 @@ export class BotRecordStore implements BotRecords {
     this.#proposals.delete(id);
     if (!yes) return { outcome: "declined" };
     // The maker may have been removed while the card waited: the new bot still names it.
-    const made = await this.create({
-      name: p.input.name,
-      ...(p.input.instructions !== undefined ? { instructions: p.input.instructions } : {}),
-      ...(p.input.model !== undefined ? { model: p.input.model } : {}),
-      ...(p.input.face !== undefined ? { face: p.input.face } : {}),
-    }, { kind: "bot", id: p.maker });
+    const made = await this.create(p.input, { kind: "bot", id: p.maker });
     return { outcome: "made", id: made.id };
   }
 

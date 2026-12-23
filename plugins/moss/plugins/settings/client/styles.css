@@ -14,7 +14,7 @@
   min-height: 0;
   overflow: hidden;
   border: 1px solid var(--moss-color-hairline-raised);
-  border-radius: var(--moss-radius-large);
+  border-radius: var(--cl-over-radius, var(--moss-radius-large));
   background: var(--moss-color-float);
   box-shadow: var(--moss-shadow-float);
   color: var(--moss-color-text);
@@ -408,7 +408,7 @@
   height: 28px;
   padding: 0 var(--moss-space-m);
   border: none;
-  border-radius: var(--moss-radius-small);
+  border-radius: var(--cl-button-radius, var(--moss-radius-small));
   background: var(--moss-color-selected);
   color: var(--moss-color-text);
   cursor: pointer;
@@ -440,7 +440,11 @@
 
 .cl-settings__switch[aria-checked="true"] {
   justify-content: flex-end;
-  background: var(--moss-color-accent-fill);
+  background: var(--cl-person-line, var(--moss-color-accent-fill));
+}
+
+.cl-settings__switch[aria-checked="true"] .cl-settings__knob {
+  background: var(--cl-person-line-mark, var(--moss-color-accent-contrast));
 }
 
 .cl-settings__knob {
@@ -474,7 +478,7 @@
   min-height: 24px;
   padding: 0 var(--moss-space-m);
   border: none;
-  border-radius: 6px;
+  border-radius: var(--cl-button-radius, 6px);
   background: transparent;
   color: var(--moss-color-text-secondary);
   cursor: pointer;

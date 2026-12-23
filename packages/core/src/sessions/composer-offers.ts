@@ -22,6 +22,8 @@ export interface ComposerOffersDeps {
   /** Whether this engine takes a phone's files at all (it knows the user's home). */
   filesOpen: boolean;
   phoneMay?: PhoneMay;
+  /** What the computer that keeps this session offers in it, when that is another one. */
+  there?(v: SessionView, phone: boolean): Promise<unknown> | undefined;
 }
 
 // Only explicit mode selectors from the desktop list. Approval-owned modes have already been excluded.
@@ -42,6 +44,13 @@ export function composerOffersMethods(deps: ComposerOffersDeps): Record<string, 
       if (v === undefined || (v.kind === "bot" && v.bot === undefined)) throw new ContractError("not_found", `no session ${id}`);
       const bot = v.kind === "bot";
       if (!bot && v.kind !== "coding") throw new ContractError("refused", "a composer is a bot's conversation's or a coding session's");
+      const far = deps.there?.(v, isPhoneCaller(caller));
+      if (far !== undefined) {
+        const may = !isPhoneCaller(caller) || (caller.device !== undefined && deps.phoneMay?.(caller.device) === true);
+        const got = await far.then((o) => M.result.parse(o), () => undefined);
+        // Its pictures go there from here; a file doesn't yet. Away, only the message box is offered, and a press says why.
+        if (got !== undefined) { const { files: _files, modes, pictureChunks, ...rest } = got; return { ...rest, ...(may && modes !== undefined ? { modes } : {}), ...(may && pictureChunks !== undefined ? { pictureChunks } : {}) }; }
+      }
       const here = deps.heldHere(v);
       const { models: listed, default: fallback, options } = await deps.models(id);
       const modes = bot || !here || !isPhoneCaller(caller) || !caller.device || !deps.phoneMay?.(caller.device) ? [] : composerModes(options);
