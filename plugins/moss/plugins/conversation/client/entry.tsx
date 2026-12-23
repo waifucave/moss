@@ -501,7 +501,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         earlierFailed={earlierFailed}
         onLoadEarlier={() => void loadEarlier()}
         onBackAtEnd={backAtEnd}
-        {...(goTo !== undefined ? { show: goTo } : {})}
+        {...(goTo !== undefined ? { goTo } : {})}
         loaded={loadedFor === props.session}
         onOpenLink={(url) => void openLink(url)}
         {...(archived ? { initialFollow: false, hasLater: later !== undefined, onLoadLater: loadLater } : {})}

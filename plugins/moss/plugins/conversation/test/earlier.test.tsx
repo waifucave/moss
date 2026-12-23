@@ -53,13 +53,13 @@ const beat = () => act(async () => { await new Promise((done) => setTimeout(done
 const scrollTo = async (top: number) => { await act(async () => { viewportOf().scrollTop = top; fireEvent.scroll(viewportOf()); }); };
 
 /** The part over a session of `turns` turns, served as the engine serves it; pages before the first wait until `come` lets them in. */
-async function open(turns: number, props: Record<string, unknown> = {}) {
-  const all = log(turns), asked: (number | undefined)[] = [], waiting: ((fail?: boolean) => void)[] = [];
+async function open(turns: number, props: Record<string, unknown> = {}, o: { all?: CoreEvent[]; transcript?: string } = {}) {
+  const all = o.all ?? log(turns), asked: (number | undefined)[] = [], waiting: ((fail?: boolean) => void)[] = [];
   let hold = false;
   let push: (e: CoreEvent) => void = () => undefined;
   const page = (before: number | undefined, limit: number) => { const until = before === undefined ? all : all.filter((e) => (e.seq as number) < before); return { events: until.slice(-limit) as Record<string, unknown>[], hasMore: until.length > limit }; };
   const api = fakeApi({ sessions: {
-    list: async () => [], watch: () => () => undefined, get: async (id: string) => ({ id, kind: "coding" }) as never,
+    list: async () => [], watch: () => () => undefined, get: async (id: string) => ({ id, kind: "coding", ...(o.transcript === undefined ? {} : { transcript: o.transcript }) }) as never,
     history: (_id: string, p: { before?: number; limit: number }) => {
       asked.push(p.before);
       if (p.before === undefined || !hold) return Promise.resolve(page(p.before, p.limit));
@@ -150,6 +150,13 @@ test("opened at a message far back it is read back to and stands at the top; the
   await scrollTo(whole());
   await s.again({ at: { seq: 20 * 6, ask: 2 } });
   expect(placeOf("question 20.")).toBe(0);
+});
+
+test("in the short view, a message folded into its turn's line is gone to as well: the line opens", async () => {
+  const all = log(300).map((e) => (e as { seq: number }).seq === 20 * 6 + 2 ? { type: "assistant_message", seq: 20 * 6 + 2, ts: 1_020, text: "on the way 20." } as unknown as CoreEvent : e);
+  await open(300, { at: { seq: 20 * 6 + 2, ask: 1 } }, { all, transcript: "short" });
+  expect(rowOf("on the way 20.")).toBeDefined();
+  expect(placeOf("on the way 20.")).toBe(0);
 });
 
 test("opened at a message that isn't there, the session stands at its end", async () => {

@@ -123,7 +123,7 @@ export interface ConversationViewProps extends ConversationActions {
   /** The reader is at the end again, after they were further up. */
   onBackAtEnd?: () => void;
   /** A message to go to, by its event's number, once it is among the items; `ask` tells one asking from the next. */
-  show?: { seq: number; ask: number };
+  goTo?: { seq: number; ask: number };
   /** Later items exist beyond what the host has handed over (a transcript read from its start, as the archive's is):
    *  the view asks for them as the reader nears the end, or when what it has doesn't fill the view. */
   hasLater?: boolean;
@@ -479,16 +479,20 @@ export function ConversationView(props: ConversationViewProps) {
   const shown = useRef<number | undefined>(undefined);
   useLayoutEffect(() => {
     const el = viewport.current;
-    const show = props.show;
-    if (!el || show === undefined || shown.current === show.ask) return;
-    const unit = units.find((u) => u.type === "message" && (u.item as { seq?: number }).seq === show.seq);
+    const goTo = props.goTo;
+    if (!el || goTo === undefined || shown.current === goTo.ask) return;
+    const it = (u: Unit) => u.type === "message" && (u.item as { seq?: number }).seq === goTo.seq;
+    const folded = units.find((u) => u.type === "work" && u.units.some(it));
+    // Folded into its turn's line, in the short view: that opens first.
+    if (folded?.type === "work" && !isOpen(folded)) return toggle(folded.key);
+    const unit = folded?.type === "work" ? folded.units.find(it) : units.find(it);
     const row = unit === undefined ? undefined : [...el.querySelectorAll<HTMLElement>(".cl-conv__column > .cl-conv__unit")].find((r) => r.dataset.key === unit.key);
     if (row === undefined) return;
-    shown.current = show.ask;
+    shown.current = goTo.ask;
     following.current = false;
     pinnedTop.current = -1;
     row.scrollIntoView({ block: "start" });
-  }, [props.show, units]);
+  }, [props.goTo, units, keys]); // eslint-disable-line react-hooks/exhaustive-deps
   // Content can also grow inside an item already drawn (a code block's last line, a tool run opening, an
   // app page sizing itself): while following, any growth of the column keeps the bottom in view.
   const column = useRef<HTMLDivElement>(null);
