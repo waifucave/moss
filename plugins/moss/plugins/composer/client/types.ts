@@ -1,5 +1,5 @@
 import type { MenuModel } from "@waifucave/moss-plugin-sdk/choice-menu";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import type { SlashCommand } from "./slash";
 
 // The composer's props contract: plain data and callbacks the host routes back (spec §5.5). The
@@ -152,6 +152,8 @@ export interface ComposerProps {
   maxAttachments?: number;
   placeholder?: string;
   autoFocus?: boolean;
+  /** The text box, for its host: where the cursor is. */
+  fieldRef?: RefObject<HTMLTextAreaElement | null>;
   /** The `composer.action` spot: draw one button another way, or not at all (null). */
   renderAction?: (id: ComposerActionId, standard: ReactNode) => ReactNode;
   /** The buttons plugins add (`composer.action` entries under keys of their own), in the spot's order, before stop and send. */

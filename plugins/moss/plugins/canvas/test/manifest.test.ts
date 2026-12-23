@@ -31,7 +31,8 @@ describe("moss.json (spec §5.9, format 1)", () => {
     const entry = await import(join(root, manifest.client.entry));
     expect(manifest.contributes.ui).toEqual([
       { spot: "main", id: "start", key: "start", component: "CanvasStart" },
-      { spot: "main", id: "new", key: "new", component: "NewSessionStart" },
+      // It draws the voice plugin's microphone, the composer's own spot.
+      { spot: "main", id: "new", key: "new", component: "NewSessionStart", declares: { "composer.action": expect.objectContaining({ shape: "keyed" }) } },
       { spot: "page.bar", key: "start", component: "CanvasBar", title: "Sessions" },
     ]);
     for (const ui of manifest.contributes.ui) expect([ui.component, typeof entry[ui.component]]).toEqual([ui.component, "function"]);

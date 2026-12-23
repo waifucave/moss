@@ -277,6 +277,12 @@ export interface Message {
   /** How the message stands while it is not simply with the model: `queued` waits for the next turn, `not_delivered` was dropped
    *  (with the engine's reason when it gave one). Absent: nothing to say. The same id again is the same message, changed. */
   delivery?: MessageDelivery;
+  /** The whole bubbles there are of an answer the bot is still writing; there is one at most, and each comes with all of them. */
+  coming?: true;
+  /** The answer those bubbles begin: it takes their place. */
+  came?: true;
+  /** It was there before this window followed the conversation: it stands, without coming in. */
+  stood?: true;
 }
 
 export type MessageDelivery = { state: "queued" } | { state: "not_delivered"; why?: string };

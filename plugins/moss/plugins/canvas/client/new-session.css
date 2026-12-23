@@ -89,7 +89,45 @@
 }
 
 .cv-start__row {
-  justify-content: space-between;
+  gap: 4px;
+}
+
+.cv-start__row > .cv-start__at {
+  margin-right: auto;
+}
+
+/* The microphone, the voice plugin's own button beside the arrow, drawn as in a session's box: quiet at rest, in the person's colour while it
+   listens, its short line to its left on one line. */
+.cv-start__row > .cl-voice-talk {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+.cv-start__row .cl-voice-talk__button {
+  color: var(--moss-color-text-muted);
+}
+
+.cv-start__row .cl-voice-talk__button:hover {
+  color: var(--moss-composer-text);
+}
+
+.cv-start__row .cl-voice-talk:is([data-voice-talk="listening"], [data-voice-talk="hearing"]) .cl-voice-talk__button {
+  background: color-mix(in srgb, var(--cl-person) 18%, transparent);
+  color: var(--moss-composer-text);
+}
+
+.cv-start__row .cl-voice-talk__status,
+.cv-start__row .cl-voice-talk__note {
+  order: -1;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--moss-color-text-muted);
+  font: inherit;
+  font-size: var(--moss-font-size-control);
+  white-space: nowrap;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
 }
 
 .cv-start__under {

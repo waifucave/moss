@@ -14,8 +14,7 @@
   min-height: 0;
   overflow: hidden;
   border: 1px solid var(--moss-color-hairline-raised);
-  /* A window over the window: a step rounder than what lies in it. */
-  border-radius: calc(var(--moss-radius-large) + 4px);
+  border-radius: var(--cl-over-radius, var(--moss-radius-large));
   background: var(--moss-color-float);
   box-shadow: var(--moss-shadow-float);
   color: var(--moss-color-text);
@@ -409,7 +408,7 @@
   height: 28px;
   padding: 0 var(--moss-space-m);
   border: none;
-  border-radius: var(--moss-radius-medium);
+  border-radius: var(--cl-button-radius, var(--moss-radius-small));
   background: var(--moss-color-selected);
   color: var(--moss-color-text);
   cursor: pointer;
@@ -479,7 +478,7 @@
   min-height: 24px;
   padding: 0 var(--moss-space-m);
   border: none;
-  border-radius: var(--moss-radius-medium);
+  border-radius: var(--cl-button-radius, 6px);
   background: transparent;
   color: var(--moss-color-text-secondary);
   cursor: pointer;

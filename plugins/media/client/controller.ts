@@ -16,6 +16,7 @@ import { exportKindOf } from "../shared/exports";
 import { guardPlan, looksLike, planSave, relocateMedia, targetName, type LoadedMedia, type Target } from "../shared/save";
 import { CHANNEL, WHO_EVENT, type OpenAnswer, type PanelState, type SaveAnswer, type ToPanel } from "../shared/wire";
 import { glueLoaderOf, type EditorLike } from "./editor";
+import { onSaveKey, savesInPage } from "../../../vendor/craft/save-key";
 
 export interface MissingMedia { name: string; recorded: string; why: string }
 
@@ -95,6 +96,11 @@ export class PanelController {
       const vis = () => this.#push();
       doc.addEventListener("visibilitychange", vis);
       this.#undo.push(() => doc.removeEventListener("visibilitychange", vis));
+      // The save key is the panel's Save (vendor/craft/save-key.ts).
+      this.#undo.push(onSaveKey(doc, (as) => {
+        if (!this.#front || this.view.busy !== undefined || this.view.sheet !== undefined || this.view.editor !== "ready") return;
+        void (as ? this.saveAs() : this.save());
+      }));
     }
     this.#undo.push(o.api.host.on(WHO_EVENT, (data, call) => {
       const d = data as { nonce?: unknown; app?: unknown } | null;
@@ -118,6 +124,13 @@ export class PanelController {
     this.view = { ...this.view, ...patch };
     for (const fn of [...this.#listeners]) fn();
     this.#push();
+  }
+
+  /** The document is not in a file as it stands: a save that did not end in one leaves it unsaved, whatever its editor says. */
+  #stillUnsaved(wasDirty: boolean): void {
+    if (!wasDirty) return;
+    this.#stale = true;
+    this.#fromEditor();
   }
 
   #fromEditor(): void {
@@ -245,8 +258,13 @@ export class PanelController {
         });
         return reply(answer);
       }
-      case "call":
-        return reply({ result: await this.#call(m.method, m.args) });
+      case "call": {
+        const wasDirty = this.view.dirty;
+        const result = await this.#call(m.method, m.args);
+        // What a bot has the editor itself save stays in the page: no file holds it.
+        if (savesInPage(m.method, m.args)) this.#stillUnsaved(wasDirty);
+        return reply({ result });
+      }
       case "save":
         return reply(await this.save(false));
       case "copy": {
@@ -536,10 +554,7 @@ export class PanelController {
       // A project that records footage is never written over its own file: the editor's own save took it as clean, what isn't on disk stays unsaved.
       const guarded = guardPlan(a, plan, r.bytes, this.#openedFootage);
       if (guarded.action === "save-as") {
-        if (wasDirty) {
-          this.#stale = true;
-          this.#fromEditor();
-        }
+        this.#stillUnsaved(wasDirty);
         this.#update({ note: { text: guarded.reason, error: true } });
         return fromPress ? { saveAs: guarded.suggestedName } : { saved: false, reason: guarded.reason };
       }
@@ -556,10 +571,7 @@ export class PanelController {
       return { saved: true, name: targetName(plan.target), to };
     } catch (e) {
       // The editor may have taken its own save as the clean one: what isn't on disk stays unsaved here.
-      if (wasDirty) {
-        this.#stale = true;
-        this.#fromEditor();
-      }
+      this.#stillUnsaved(wasDirty);
       this.#update({ note: { text: `Not saved: ${message(e)}`, error: true } });
       return { saved: false, reason: message(e) };
     } finally {
@@ -588,6 +600,7 @@ export class PanelController {
   }
 
   async #saveAsTo(g: FileGrant, format: string, no: (reason: string, shown?: boolean) => SaveAnswer): Promise<SaveAnswer> {
+    const wasDirty = this.view.dirty;
     try {
       this.#update({ busy: "Saving…" });
       const r = await this.#o.editor.copy(g.name);
@@ -603,6 +616,7 @@ export class PanelController {
       this.#update({ target, name: g.name, note: { text: `Saved as ${g.name}.` } });
       return { saved: true, name: g.name, to: g.name };
     } catch (e) {
+      this.#stillUnsaved(wasDirty);
       return no(`Not saved: ${message(e)}`);
     } finally {
       this.#update({ busy: undefined });

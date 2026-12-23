@@ -180,6 +180,11 @@ process.stdin.on("data", (d) => { rest += d; for (let i; (i = rest.indexOf("\\n"
     await thereAndBack(ofList("mutes"), () => say("SettingsAction", { action: "notify.setMuted", params: { pluginId: "weather", muted: true } }), () => say("SettingsAction", { action: "notify.setMuted", params: { pluginId: "weather", muted: false } }), muted, ["weather"]);
   }, 120_000);
 
+  test("the order of the bots: one pinned, and let go again", async () => {
+    const pinned = async () => ((await app.request("bot.order")) as { order: { pinned: string[] } }).order.pinned;
+    await thereAndBack((e) => e.type === "bot_order_changed", () => say("SettingsAction", { action: "bot.setOrder", params: { id: "alpha", pinned: true } }), () => say("SettingsAction", { action: "bot.setOrder", params: { id: "alpha", pinned: false } }), pinned, ["alpha"]);
+  }, 120_000);
+
   test("what MOSS's window keeps itself", async () => {
     await thereAndBack(beside, () => say("SettingsSet", { id: "window.menuBar", value: false }), () => say("SettingsSet", { id: "window.menuBar", value: true }), async () => app.menu.on, false);
   }, 120_000);

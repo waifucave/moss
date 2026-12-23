@@ -30,7 +30,14 @@ export function Player() {
     // The run's counters on the document's root (test and acceptance builds only; compiled out of a real build).
     const marked = (typeof __MOSS_TEST_BUILD__ === "string" && __MOSS_TEST_BUILD__ !== "") || (typeof __MOSS_ACCEPTANCE_BUILD__ === "string" && __MOSS_ACCEPTANCE_BUILD__ !== "");
     const cues = new SpeechCues((bot, cue) => api.points.send(SPEECH_POINT, { bot, ...cue }));
+    // Whose voice sounds now, for the button that can stop it.
+    let sounds = "";
     const show = (): void => {
+      const who = player.counters().speaking;
+      if (who.join() !== sounds) {
+        sounds = who.join();
+        void Promise.resolve(api.host.call("sounding", { who })).catch(() => undefined);
+      }
       if (!marked || typeof document === "undefined") return;
       const c = player.counters();
       const d = document.documentElement.dataset;

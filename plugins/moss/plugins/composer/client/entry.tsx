@@ -8,8 +8,8 @@
 //
 // A plugin's own button (a `composer.action` entry under a key that isn't one of the composer's, hold-to-talk among them) is
 // drawn among the buttons plugins add, before stop and send, in the spot's order: the composer looks for no key of theirs. A
-// voice plugin's button is the exception: it is handed to the composer as its microphone, standing in Send's place while
-// there is nothing to send.
+// voice plugin's button is the exception: it is handed to the composer as its microphone, before Stop and Send whatever is
+// in the box. Each button also gets `insert`, which puts words where the cursor is.
 //
 // Attachments: the + button picks through the page's `files` door, and pictures dropped or pasted into the box are taken
 // the same way (a drop also arrives as grants, beside the composer's own files — one picture, once). Only PNG, JPEG and
@@ -24,7 +24,7 @@
 // didn't run, shows as a row above the box, here only: it isn't added to the conversation, so neither the bot nor any
 // other plugin reads it.
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
-import { Spot, useApprovals, useComposerHost, useKept, usePluginApi, useSpotEntries, useTokens, useUserSend, useCore, useOpenLink } from "@waifucave/moss-plugin-sdk/ui";
+import { Spot, useApprovals, useComposerHost, useKept, usePluginApi, useSpotEntries, useTokens, useUserSend, useWordsAtCursor, useCore, useOpenLink } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Composer } from "./Composer";
 import { argsFor, inScope, refusalText, resultText, type SlashCommand } from "./slash";
@@ -160,8 +160,8 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const send = useUserSend();
   const { cards } = useApprovals();
   // The buttons plugins add under keys of their own (the spot's `*`), in its order. A voice plugin's own button
-  // (its `voice` key, or a key naming talk) is the microphone: it stands in Send's place while there is nothing to
-  // send, as MOSS's built-in microphone does; every other added button keeps its place beside Send.
+  // (its `voice` key, or a key naming talk) is the microphone: it stands before Stop and Send
+  // whatever is in the box; every other added button keeps its place before it.
   const added = useSpotEntries("composer.action", "*", { bot: props.bot }).entries.filter((e) => e.key !== undefined);
   const isMicKey = (key: string): boolean => key === "voice" || key.includes("talk");
   const micEntries = added.filter((e) => e.key !== undefined && isMicKey(e.key));
@@ -184,6 +184,9 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   // its own layer loads it again), per conversation.
   const [draft, setDraft] = useKept<string>(`composer.draft:${props.session}`, "");
   const [notice, setNotice] = useState<string | undefined>(undefined);
+  // What each button gets: words of a plugin's (a dictation's) land where the cursor is.
+  const field = useRef<HTMLTextAreaElement>(null);
+  const insert = useWordsAtCursor(field, draft, setDraft);
   // Pictures attached with +, dropped or pasted: held here (bytes read at attach time, so the send stays inside its
   // own press), shown as chips by the composer, and sent with the words. Anything that is not a PNG, JPEG or WebP
   // picture is refused with a line, as a picture over the size or count bounds is.
@@ -386,6 +389,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       controlsInside={controlsInside}
       botName={props.bot.name}
       value={draft}
+      fieldRef={field}
       onChange={(v) => { setNotice(undefined); setDraft(v); }}
       onSend={(message) => {
         // The user's own words, from inside this key press or click: the app's one door for them (`pill.send`).
@@ -449,7 +453,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       {...(plugins ? { plugins } : {})}
       {...(slash ? { placeholder: S.placeholderCommands } : {})}
       renderAction={(id: ComposerActionId, standard: ReactNode) => (
-        <Spot name="composer.action" spotKey={id} props={{ bot: props.bot, session: props.session }} fallback={standard} />
+        <Spot name="composer.action" spotKey={id} props={{ bot: props.bot, session: props.session, insert }} fallback={standard} />
       )}
       attachments={pictures.map((p) => ({ id: p.id, kind: "image" as const, name: p.name, ...(p.previewUrl !== undefined ? { previewUrl: p.previewUrl } : {}) }))}
       maxAttachments={MAX_PICTURES}
@@ -459,12 +463,12 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       {...(micEntries.length > 0
         ? {
             mic: micEntries.map((e) => (
-              <Spot key={`${e.pluginId}#${e.id}`} name="composer.action" spotKey={e.key} entry={`${e.pluginId}#${e.id}`} props={{ bot: props.bot, session: props.session }} />
+              <Spot key={`${e.pluginId}#${e.id}`} name="composer.action" spotKey={e.key} entry={`${e.pluginId}#${e.id}`} props={{ bot: props.bot, session: props.session, insert }} />
             )),
           }
         : {})}
       added={addedEntries.map((e) => (
-        <Spot key={`${e.pluginId}#${e.id}`} name="composer.action" spotKey={e.key} entry={`${e.pluginId}#${e.id}`} props={{ bot: props.bot, session: props.session }} />
+        <Spot key={`${e.pluginId}#${e.id}`} name="composer.action" spotKey={e.key} entry={`${e.pluginId}#${e.id}`} props={{ bot: props.bot, session: props.session, insert }} />
       ))}
     />
   );

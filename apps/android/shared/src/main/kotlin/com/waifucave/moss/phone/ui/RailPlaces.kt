@@ -21,7 +21,7 @@ internal data class RailPlaces(val count: Int, val pinned: Int, val row: Float, 
     }
 
     companion object {
-        /** How far the list moves on in a frame with the finger at `y`: faster towards an edge. */
+        /** How fast the list moves on with the finger at `y`, `most` a second at the edge itself. */
         fun drift(y: Float, height: Float, reach: Float, most: Float) = when {
             y < reach -> -((reach - y) / reach).coerceAtMost(1f) * most
             y > height - reach -> ((y - height + reach) / reach).coerceAtMost(1f) * most

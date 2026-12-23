@@ -33,7 +33,7 @@ const POSITIONED: string[] = [
   // A divider's handle (the panel's and the sidebar's edges): a strip inside the area it resizes, its highlight and its circle.
   ".cl-divider", ".cl-divider::before", ".cl-divider__knob",
   // The line between two tab pills, at the pill's own left edge; and a hovered pill's copy over its neighbours (placed by the pill, inside the window).
-  ".cl-tab-float",
+  ".cl-tab + .cl-tab::before", ".cl-tab-float",
 ];
 // (`.cl-skin-paint` and its layers are empty paint under the bar, which holds no card: the bot's shell skin.)
 
@@ -153,9 +153,10 @@ describe("the session tabs in the title bar keep their place", () => {
     // The strip is as tall as the bar's room above its line and centres its tabs in it: equal gaps above and below a tab's shaded shape.
     expect(decl(".cl-tabs", "align-self")).toBe("stretch");
     expect(decl(".cl-tabs", "align-items")).toBe("center");
-    expect(decl(".cl-tab", "flex")).toBe("0 1 auto");
+    expect(decl(".cl-tab", "flex")).toBe("0 1 180px");
+    expect([decl(".cl-window .cl-tab", "flex"), decl(".cl-window .cl-tab", "max-width")]).toEqual(["0 1 auto", "220px"]);
     expect(decl(".cl-tab", "min-width")).toBe("120px");
-    expect(decl(".cl-tab", "max-width")).toBe("220px");
+    expect(decl(".cl-tab", "max-width")).toBe("180px");
     expect(decl(".cl-tabs__scroll", "overflow-x")).toBe("auto");
     expect(decl(".cl-tabs__scroll", "min-width")).toBe("0");
   });
@@ -251,11 +252,21 @@ describe("the line and the handle (docs/brand.md)", () => {
     expect(decl(rules, ".cl-window__panel", "border-left")).toBe(LINE);
     expect(decl(rules, ".cl-window__bar", "border-bottom")).toBe(LINE);
     expect(decl(tabsCss, ".cl-panel-tabs", "border-bottom")).toBe(LINE);
-    expect(rules.filter((r) => /\.cl-tab \+ \.cl-tab/.test(r.prelude)).map((r) => r.prelude)).toEqual([]);
+    expect(decl(rules, ".cl-window .cl-tab + .cl-tab::before", "content")).toBe("none");
     // The open tab alone has a ground, a rim of the line's width and its close mark.
-    expect([decl(rules, ".cl-tab[data-selected]", "background"), decl(rules, ".cl-tab", "background")]).toEqual(["var(--moss-color-control)", undefined]);
-    expect(decl(rules, ".cl-tab[data-selected]", "box-shadow")).toContain("inset 0 0 0 var(--moss-line-width)");
-    expect(rules.filter((r) => r.declarations.some((d) => d.property === "visibility" && d.value === "visible") && r.prelude.includes("cl-tab__close")).flatMap((r) => r.prelude.split(",").map((x) => x.trim())).sort()).toEqual([".cl-tab-float[data-on] .cl-tab__close", ".cl-tab[data-active] .cl-tab__close", ".cl-tab[data-selected] .cl-tab__close"]);
+    const of = (prelude: string, property: string) => rules.find((r) => r.prelude === prelude)?.declarations.find((d) => d.property === property)?.value;
+    const OPEN = ".cl-window .cl-tab:is([data-selected], [data-active], [data-on])";
+    expect([of(OPEN, "background"), of(".cl-window .cl-tab", "background")]).toEqual(["var(--moss-color-control)", undefined]);
+    expect(of(OPEN, "box-shadow")).toContain("inset 0 0 0 var(--moss-line-width)");
+    expect(of(".cl-window .cl-tab:not([data-selected], [data-active], [data-on]) .cl-tab__close", "visibility")).toBe("hidden");
+  });
+
+  test("MOSS's window draws its tabs and its Settings from these sheets: this window's look hangs on .cl-window, and the shared rules keep their numbers", () => {
+    expect(["flex", "max-width", "color"].map((p) => decl(rules, ".cl-tab", p))).toEqual(["0 1 180px", "180px", "var(--moss-color-text-secondary)"]);
+    expect(decl(rules, ".cl-tab[data-selected]", "background")).toBe("var(--moss-state-selected-background)");
+    expect(decl(rules, ".cl-tab + .cl-tab::before", "width")).toBe("var(--moss-line-width)");
+    const settings = readFileSync(join(import.meta.dir, "../../settings/client/styles.css"), "utf8");
+    for (const rest of ["var(--cl-over-radius, var(--moss-radius-large))", "var(--cl-button-radius, var(--moss-radius-small))", "var(--cl-person-line, var(--moss-color-accent-fill))"]) expect(settings).toContain(rest);
   });
 
   test("while nobody moves with keys nothing is drawn round what has the focus: no ring, no line in a field, and a box keeps its own edge", () => {
