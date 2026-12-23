@@ -2629,7 +2629,8 @@ export class DurableSessionHost implements SessionHost {
     file.load();
     const from = this.#logOf(s);
     for (let n = 0; n < from.length; n += RESTATE_PAGE) for (const r of from.read(n, n + RESTATE_PAGE)) file.append(renamed(copied(r, false, this.#computer), id, as), { durable: false });
-    try { copyEditLines(this.#home, id, as); } catch { /* the copy's record still says which files changed */ }
+    // Without them the copy's record still says which files changed.
+    void copyEditLines(this.#home, id, as).catch(() => {});
     writeJsonAtomic(sessionMetaPath(this.#home, meta.bot, as), meta);
     const made = this.#hosted(meta, file);
     made.view = viewOfMeta(meta, "stopped", at);

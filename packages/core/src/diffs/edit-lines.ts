@@ -8,7 +8,8 @@
 // A file's name says all that is needed to find and to bound it, so a folder is never read whole: when it was kept, which of its
 // call's files it is, the call, and its size.
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { copyFile, mkdir, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import type { SessionDiffFile } from "@waifucave/moss-protocol";
@@ -73,10 +74,13 @@ export function keepEditLines(home: string, session: string, call: string, n: nu
   }
 }
 
-/** A copy of a session keeps its lines too. */
-export function copyEditLines(home: string, from: string, to: string): void {
-  const dir = diffDirPath(home, from);
-  for (const f of listed(dir)) if (NAME.test(f) || f === DROPPED) cpSync(join(dir, f), join(diffDirPath(home, to), f), { errorOnExist: false });
+/** A copy of a session keeps its lines too. There may be thousands of files: the engine goes on meanwhile. */
+export async function copyEditLines(home: string, from: string, to: string): Promise<void> {
+  const dir = diffDirPath(home, from), into = diffDirPath(home, to);
+  const files = (await readdir(dir).catch(() => [] as string[])).filter((f) => NAME.test(f) || f === DROPPED);
+  if (files.length === 0) return;
+  await mkdir(into, { recursive: true, mode: 0o700 });
+  for (const f of files) await copyFile(join(dir, f), join(into, f));
 }
 
 function hunksOf(patch: string): Hunk[] {
