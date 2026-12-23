@@ -1554,7 +1554,8 @@ async function glassRow(s: UnitState): Promise<string> {
     // clear of it.
     const tops = await w.eval<{ first: number; bar: number }>(`(() => { const m = document.querySelector('.messages'); m.scrollTop = 0; return { first: m.firstElementChild.getBoundingClientRect().top, bar: document.querySelector('.conversation__head').getBoundingClientRect().bottom }; })()`);
     if (tops.first < tops.bar - 0.5) x.fail(`the conversation's first line (top ${tops.first}) is born under the bar (its bottom ${tops.bar})`);
-    await w.eval(`(() => { const m = document.querySelector('.messages'); const b = [...m.querySelectorAll('.bubble-row--user')].find((e) => e.hasAttribute('data-glass-filler')); const bar = document.querySelector('.conversation__head').getBoundingClientRect(); const r = b.getBoundingClientRect(); m.scrollTop += (r.top + r.height / 2) - bar.bottom; b.setAttribute('data-glass-under', ''); return true; })()`);
+    // The shortest of the person's: half of one taller than two bars can't be under the bar.
+    await w.eval(`(() => { const m = document.querySelector('.messages'); const bar = document.querySelector('.conversation__head').getBoundingClientRect(); const fillers = [...m.querySelectorAll('.bubble-row--user')].filter((e) => e.hasAttribute('data-glass-filler')); const b = fillers.reduce((a, e) => (e.getBoundingClientRect().height < a.getBoundingClientRect().height ? e : a)); const r = b.getBoundingClientRect(); m.scrollTop += (r.top + r.height / 2) - bar.bottom; b.setAttribute('data-glass-under', ''); return true; })()`);
     await sleep(400);
     for (const which of ["light", "dark"] as const) {
       await scheme(which);
