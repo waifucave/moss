@@ -1,0 +1,104 @@
+import XCTest
+@testable import MossPhoneKit
+
+/// A bot's routines on the phone: read, run, paused and edited by the engine's own calls. Android's `RoutineTest` has the same rows.
+@MainActor
+final class RoutineTests: XCTestCase {
+    private let bot = SampleData.bots.first { $0.id == "alpha" }!
+    private func loaded(_ fake: FakeEngineClient) async -> RoutinesModel {
+        let m = RoutinesModel(bot: bot, client: fake)
+        await m.load()
+        return m
+    }
+
+    func testAScheduleIsReadInWordsAndWrittenBackAsTheSameLine() {
+        let gb = Locale(identifier: "en_GB")
+        for (line, words) in [("every 6h", "Every 6 hours"), ("every 1h", "Every hour"), ("every 15m", "Every 15 minutes"), ("every 1d", "Every day"),
+                              ("0 9 * * *", "Every day at 09:00"), ("30 16 * * 1-5", "Weekdays at 16:30"), ("0 8 * * 0,6", "Weekends at 08:00"), ("5 7 * * 1,3", "Mon, Wed at 07:05")] {
+            let s = RoutineSchedule(line)
+            XCTAssertEqual(s.words(locale: gb), words, line)
+            XCTAssertEqual(RoutineSchedule(s.spec), s, line)
+            XCTAssertTrue(s.complete)
+        }
+        // Any other line is shown and kept as it is written.
+        for line in ["*/15 * * * *", "0 9 1 * *", "every 30s", "0 9 * * 1-5/2", "Fridays at four", "0 9 * *", "61 9 * * *"] {
+            XCTAssertEqual(RoutineSchedule(line), .written(line))
+            XCTAssertEqual(RoutineSchedule(line).words(), line); XCTAssertEqual(RoutineSchedule(line).spec, line)
+        }
+        XCTAssertEqual(RoutineSchedule("0 9 * * 7"), .at(hour: 9, minute: 0, days: [0]), "7 is Sunday too")
+        XCTAssertFalse(RoutineSchedule.at(hour: 9, minute: 0, days: []).complete)
+    }
+
+    func testRunPauseAndResumeAreTheEnginesOwnCalls() async {
+        let fake = FakeEngineClient(scenario: .quiet)
+        let m = await loaded(fake)
+        XCTAssertEqual(m.routines?.map(\.name), ["Morning summary", "Weekly review"])
+        await m.run(m.routines![0])
+        XCTAssertEqual(m.notes["morning"], "Running now. Alpha tells you when it's done.")
+        await m.pause(m.routines![0], true)
+        XCTAssertEqual(m.routines![0].state, "paused"); XCTAssertNil(m.notes["morning"])
+        await m.pause(m.routines![0], false)
+        XCTAssertEqual(m.routines![0].state, "active")
+        let calls = await fake.hostCalls
+        XCTAssertEqual(calls.map(\.method), ["routine.runNow", "routine.edit", "routine.edit"])
+        XCTAssertEqual(calls[1].params, #"{"bot":"alpha","id":"morning","patch":{"paused":true}}"#)
+        // The engine's own words where it refuses.
+        await m.run(m.routines![1])
+        XCTAssertEqual(m.notes["weekly"], "the routine is paused")
+    }
+
+    func testOnlyWhatWasChangedIsSent() async {
+        let fake = FakeEngineClient(scenario: .quiet)
+        let m = await loaded(fake)
+        let e = RoutineEditModel(m.routines![0], in: m)
+        await e.load()
+        XCTAssertEqual(e.instructions, "Read my calendar and the unread mail.\nWrite five lines: what is due today and what can wait.")
+        XCTAssertEqual(e.schedule, .at(hour: 9, minute: 0, days: RoutineSchedule.weekdays))
+        XCTAssertFalse(e.canSave, "nothing is changed")
+        e.form = .every; e.count = 2; e.unit = .hours
+        e.instructions += "\nBe brief."
+        XCTAssertEqual(e.patch, RoutinePatch(schedule: "every 2h", instructions: "Read my calendar and the unread mail.\nWrite five lines: what is due today and what can wait.\nBe brief."))
+        let saved = await e.save()
+        XCTAssertTrue(saved)
+        XCTAssertEqual(m.routines![0].schedule, "every 2h")
+        // A model of its own, then the bot's again.
+        let again = RoutineEditModel(m.routines![0], in: m)
+        await again.load()
+        let model = again.models[0].id
+        again.model = model
+        XCTAssertEqual(again.patch, RoutinePatch(model: .set(model)))
+        _ = await again.save()
+        XCTAssertEqual(m.routines![0].model, model)
+        let back = RoutineEditModel(m.routines![0], in: m)
+        await back.load(); back.model = nil
+        XCTAssertEqual(back.patch, RoutinePatch(model: .bots))
+        _ = await back.save()
+        XCTAssertNil(m.routines![0].model)
+        let last = await fake.hostCalls.last
+        XCTAssertEqual(last?.params, #"{"bot":"alpha","id":"morning","patch":{"model":null}}"#)
+    }
+
+    func testARefusedEditKeepsWhatWasTypedAndSaysWhy() async {
+        let m = await loaded(FakeEngineClient(scenario: .quiet))
+        let e = RoutineEditModel(m.routines![0], in: m)
+        await e.load()
+        e.form = .written; e.line = "whenever"
+        let saved = await e.save()
+        XCTAssertFalse(saved)
+        XCTAssertEqual(e.why, "the schedule \u{201C}whenever\u{201D} doesn't read"); XCTAssertEqual(e.line, "whenever")
+        XCTAssertEqual(m.routines![0].schedule, "0 9 * * 1-5")
+    }
+
+    func testAnOlderEnvironmentIsAskedThroughTheBot() async {
+        let fake = FakeEngineClient(scenario: .quiet)
+        await fake.setOlderSettings(true)
+        let m = await loaded(fake)
+        await m.pause(m.routines![0], true)
+        XCTAssertTrue(m.asks)
+        XCTAssertEqual(m.notes["morning"], "Update MOSS on Studio to do this here. Until then, ask Alpha.")
+        let sent = await m.ask(m.routines![0], "pause")
+        XCTAssertTrue(sent)
+        let text = await fake.sent.last?.text
+        XCTAssertEqual(text, #"Please pause the routine named "Morning summary"."#)
+    }
+}

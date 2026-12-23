@@ -90,17 +90,31 @@ final class BotTopUITests: XCTestCase {
         XCTAssertFalse(app.buttons["They match"].exists)
     }
 
-    func testRoutineRequestIsAnOrdinaryMessage() {
+    /// Run, pause and edit where the routine stands: what was changed is there once the sheet closes.
+    func testARoutineIsRunPausedAndEditedHere() {
         let app = launch(["-scenario", "quiet"])
         let face = element(app, "bot-top-name")
         XCTAssertTrue(face.waitForExistence(timeout: 30))
         face.tap()
-        let ask = app.buttons["Ask Alpha about Morning summary"]
-        XCTAssertTrue(ask.waitForExistence(timeout: 10))
-        ask.tap()
-        app.buttons["Ask Alpha to run it now"].firstMatch.tap()
-        let sent = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You: Please run the routine named' AND label CONTAINS 'Morning summary'")).firstMatch
-        XCTAssertTrue(sent.waitForExistence(timeout: 15))
+        let options = app.buttons["Options for Morning summary"]
+        XCTAssertTrue(options.waitForExistence(timeout: 10))
+        let row = { (words: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Morning summary' AND label CONTAINS %@", words)).firstMatch }
+        options.tap()
+        app.buttons["Run now"].firstMatch.tap()
+        XCTAssertTrue(row("Running now").waitForExistence(timeout: 15))
+        options.tap()
+        app.buttons["Pause"].firstMatch.tap()
+        XCTAssertTrue(row("Paused").waitForExistence(timeout: 15))
+        options.tap()
+        app.buttons["Edit"].firstMatch.tap()
+        let name = app.textFields["routine-name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["Save"].isEnabled, "nothing is changed yet")
+        app.buttons["Every"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Save"].isEnabled)
+        app.buttons["Save"].tap()
+        XCTAssertTrue(name.waitForNonExistence(timeout: 15))
+        XCTAssertTrue(row("Every hour").waitForExistence(timeout: 15))
     }
 
     private func assertMint(_ element: XCUIElement) throws {

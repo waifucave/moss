@@ -51,7 +51,7 @@ public final class ConversationModel {
     /// The tab this conversation's bot or session has open on the computer, when there is one to watch: the Browser button.
     public private(set) var browserTab: ViewableTab?
     /// The first page has been read (or failed to be): the conversation is drawn only then, so it opens where it should.
-    private static let unreachable = "Can't reach your computer."
+    private static let unreachable = "Can't reach your environment."
     var initialLoadFailed: Bool { messages.isEmpty && errorText == Self.unreachable }
     public private(set) var loaded = false
     /// The person deleted this conversation (or its bot) on their computer: nothing more is sent to it.
@@ -290,7 +290,7 @@ public final class ConversationModel {
         question = nil
         turnLine = nil
         toolMarks.removeAll()
-        errorText = kind == .bot ? "This bot was deleted on your computer." : "This conversation was deleted on your computer."
+        errorText = kind == .bot ? "This bot was deleted on your environment." : "This conversation was deleted on your environment."
     }
 
     /// Sends the draft. The field clears only when the send was accepted: a refused prompt stays in it (and so does a picture).

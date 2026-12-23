@@ -366,7 +366,7 @@ public actor CoreEngineClient: EngineClient {
 
     private func link() async throws -> ConnectionLink {
         if conn == nil { await start() }
-        guard let conn else { throw LinkError.offline("not paired with a computer") }
+        guard let conn else { throw LinkError.offline("not paired with an environment") }
         return conn
     }
 
@@ -696,7 +696,7 @@ public actor CoreEngineClient: EngineClient {
                 return PairedComputer(id: slot.id, name: shownName(slot), deviceName: activeCore.deviceName, lastSeen: lastUp)
             } catch LinkError.storageNotAvailable {
                 // The store can't be read yet: still paired as far as anyone knows; the screens show "can't reach".
-                return PairedComputer(id: hostIndex?.activeId ?? "default", name: computer?.name ?? "your computer", deviceName: "", lastSeen: lastUp)
+                return PairedComputer(id: hostIndex?.activeId ?? "default", name: computer?.name ?? "your environment", deviceName: "", lastSeen: lastUp)
             } catch {
                 return nil
             }

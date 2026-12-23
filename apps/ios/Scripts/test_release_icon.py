@@ -5,6 +5,20 @@ import tempfile
 import unittest
 
 import release_icon as icons
+import stamp
+
+
+class StampTests(unittest.TestCase):
+    def test_the_build_number_only_grows(self):
+        early = stamp.lines(1_798_000_000, "0.124.0", "abc12345")
+        self.assertEqual(early, ["MARKETING_VERSION = 0.124.0", "CURRENT_PROJECT_VERSION = 512906", "MOSS_BUILT_AT = 1798000000", "MOSS_COMMIT = abc12345"])
+        self.assertEqual(stamp.lines(1_798_000_060, "0.124.0", "")[1], "CURRENT_PROJECT_VERSION = 512907")
+
+    def test_it_carries_the_repos_version(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "Stamp.xcconfig"
+            stamp.write(target)
+            self.assertIn("MARKETING_VERSION = " + (stamp.IOS.parents[1] / "VERSION").read_text().strip(), target.read_text().splitlines())
 
 
 class ReleaseIconTests(unittest.TestCase):
@@ -29,7 +43,9 @@ class ReleaseIconTests(unittest.TestCase):
             self.skipTest("Pass a built MOSS.app to check its compiled catalog")
         with (bundle / "Info.plist").open("rb") as stream:
             info = plistlib.load(stream)
-        self.assertEqual(info["CFBundleVersion"], str(icons.build_number()))
+        stamped = dict(line.split(" = ") for line in stamp.STAMP.read_text().splitlines() if " = " in line)
+        self.assertEqual((info["CFBundleShortVersionString"], info["CFBundleVersion"], info["MossCommit"], info["MossBuiltAt"]),
+                         (stamped["MARKETING_VERSION"], stamped["CURRENT_PROJECT_VERSION"], stamped["MOSS_COMMIT"], stamped["MOSS_BUILT_AT"]))
         catalog = info["CFBundleIcons"]
         self.assertEqual(catalog["CFBundlePrimaryIcon"]["CFBundleIconName"], "MossRelease")
         pinned = catalog["CFBundleAlternateIcons"]

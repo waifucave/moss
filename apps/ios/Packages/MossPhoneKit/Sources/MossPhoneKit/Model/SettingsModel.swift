@@ -49,6 +49,8 @@ public final class SettingsModel {
     public private(set) var hostError: String?
     public let app: PhoneApp
     public let version: String
+    /// When this app was built and from which commit; nil for a build that wasn't stamped.
+    public let built: String?
     @ObservationIgnored public private(set) var reloadTask: Task<Void, Never>?
     @ObservationIgnored private let client: EngineClient
     /// The paired environment's own pages beside the list; `hostRevision` moves when they are to be read again.
@@ -59,7 +61,8 @@ public final class SettingsModel {
 
     public let olderMossLine = "Update MOSS on this environment to view and change its settings here."
 
-    public init(client: EngineClient, app: PhoneApp = .moss, version: String = SettingsModel.bundleVersion()) {
+    public init(client: EngineClient, app: PhoneApp = .moss, version: String = SettingsModel.bundleVersion(), built: String? = SettingsModel.bundleBuilt()) {
+        self.built = built
         self.client = client
         self.app = app
         self.version = version
@@ -71,6 +74,15 @@ public final class SettingsModel {
         let v = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
         let b = bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0"
         return "\(v) (\(b))"
+    }
+    nonisolated public static func bundleBuilt(_ bundle: Bundle = .main) -> String? {
+        builtLine(at: bundle.object(forInfoDictionaryKey: "MossBuiltAt") as? String, commit: bundle.object(forInfoDictionaryKey: "MossCommit") as? String)
+    }
+    /// "23 Dec 2026 at 00:48 · 83e38dfb".
+    nonisolated static func builtLine(at: String?, commit: String?) -> String? {
+        let date = at.flatMap(TimeInterval.init).map { Date(timeIntervalSince1970: $0).formatted(date: .abbreviated, time: .shortened) }
+        let parts = [date, commit].compactMap { $0 }.filter { !$0.isEmpty }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     public var selectedList: SettingsComputerList? {
