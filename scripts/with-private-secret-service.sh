@@ -15,7 +15,18 @@ done
 root="$(mktemp -d "${TMPDIR:-/tmp}/moss-secret-service.XXXXXX")"
 # A compiled engine's tree folder sits in the runtime folder (`$XDG_RUNTIME_DIR/moss`, packages/core/src/tree/root.ts) with its `home/` read-only
 # (0500) by design, as a login session's runtime folder keeps it until logout: made writable again so the folder can go.
-trap 'chmod -R u+w "$root" 2>/dev/null; rm -rf "$root"' EXIT
+# What the command left running may still take files away while this walks the folder: a step that fails then never becomes this script's
+# answer (`set -e` holds inside the trap too: units whose rows had all passed ended with 1, with no word why). Tried again, and said if it stays.
+clean_up() {
+  local try
+  for try in 1 2 3 4 5; do
+    chmod -R u+w "$root" 2>/dev/null || true
+    if rm -rf "$root" 2>/dev/null; then return 0; fi
+    sleep 0.2
+  done
+  echo "with-private-secret-service: its temp folder $root could not be removed" >&2
+}
+trap clean_up EXIT
 mkdir -p "$root/data" "$root/config" "$root/run"
 chmod 700 "$root/run"
 export XDG_DATA_HOME="$root/data" XDG_CONFIG_HOME="$root/config" XDG_RUNTIME_DIR="$root/run"
