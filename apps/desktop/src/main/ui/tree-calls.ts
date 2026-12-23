@@ -20,7 +20,7 @@
 // `card.answer` and `card.confirm` are on no list: a card is answered only on the sealed path. A part's OWN plugin's
 // settings are not here: every part reads and writes them through the plugin API (`settings.get`/`set`, the core's
 // `plugin.layer.call`), at every scope, as its host half does.
-import { RECENT_FOLDERS_MAX, TopPluginId, allowedMethods, dataKindOfSession, kindCapability, type SessionKind } from "@waifucave/moss-protocol";
+import { NOT_A_SETTING, RECENT_FOLDERS_MAX, TopPluginId, allowedMethods, dataKindOfSession, kindCapability, type ChatReach, type SessionKind } from "@waifucave/moss-protocol";
 import { withImplied } from "@waifucave/moss-plugin-sdk";
 import { displayText } from "@waifucave/moss-plugin-sdk/plain";
 import { resend } from "./resend";
@@ -71,6 +71,9 @@ export interface TreeCall {
    *  conversation. Main asks the core for the session on its own connection; `needs` lists both, so only a holder of
    *  one of them gets that far. */
   byKind?: true;
+  /** How MOSS's own agent does the same when asked in a chat: for a call this app answers itself. One of the engine's says it in the protocol
+   *  (`defineMethod`'s `chat`). A change with neither fails packages/core/test/settings-list/chat-reach.test.ts. */
+  chat?: ChatReach;
 }
 
 const READ: Disposition = "read";
@@ -136,7 +139,7 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // A plugin's small button in a message's row: no capability. Main finds the entry among the active entries of the
   // `conversation.message.action` spot THE CALLING PART DECLARES (none: refused) and runs that plugin's own handler, which
   // chose to contribute it, with `{ session, seq }` only (`message-action.ts`).
-  "conversation.messageAction": { disposition: GESTURE },
+  "conversation.messageAction": { disposition: GESTURE, chat: NOT_A_SETTING.talk },
   // A session's reads, by the kind of the session named (`byKind`): its changes, outputs, context use and connectors.
   // The archive (the previous app's sessions, whose kind isn't kept): both kinds' capabilities.
   "session.diff": SESSION_READ,
@@ -179,7 +182,7 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "app.openIn": press("shell.control"),
   // The setup guide again, from Settings (MOSS Code has no other door on Windows and Linux): the person's press, from a holder of
   // `app.settings`. It opens the app's own core page; the part is told nothing.
-  "app.openSetup": press(APP_SETTINGS),
+  "app.openSetup": { ...press(APP_SETTINGS), chat: NOT_A_SETTING.opens },
   "agent.options": read(SESSIONS_START),
   "agent.recent": read(SESSIONS_START),
   "plugin.logs": read("logs.read"),
@@ -191,10 +194,10 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "tool.setAvailability": press(TOOLS_PERMISSIONS),
   "tool.takeBackRule": press(TOOLS_PERMISSIONS),
   // Main's own dialog, for the use the page names: `plugins.manage`'s folders (an install, a development folder). The token is redeemable by that one use only.
-  "ui.pick": press((p) => PICK_USES_FOR(obj(p).use)),
+  "ui.pick": { ...press((p) => PICK_USES_FOR(obj(p).use)), chat: { hand: "pluginFromFile" } },
   // The app's own key dialog for one plugin's one secret setting or `api-key` sign-in: any plugin's with
   // `plugins.manage`, the edited bot's own plugin's settings with `bots.edit` (`secret`). The key never passes the part.
-  "ui.secret": press([PLUGINS_MANAGE, BOTS_EDIT]),
+  "ui.secret": { ...press([PLUGINS_MANAGE, BOTS_EDIT]), chat: { tool: "Secrets" } },
   ...Object.fromEntries(PLUGINS_READS.map((m) => [m, read(PLUGINS_READ)])),
   // What the user does to plugins, each by their own press; a removal, an update, a sign-out and a renewal stay on a
   // sealed card for every holder (`pageParams` sets `card`), and an install lands behind the installed plugin's own OK card.
@@ -262,7 +265,7 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "cli.path.get": read(APP_SETTINGS),
   "cli.path.set": press(APP_SETTINGS),
   // Not served by the daemon.
-  "models.catalog": { disposition: "unserved" },
+  "models.catalog": { disposition: "unserved", chat: { not: "The engine serves no such call." } },
   // Session control isn't this door's: it goes through the composer spot's callbacks (composer-calls.ts).
   "session.setModel": { disposition: "unserved" },
   "session.setConfig": { disposition: "unserved" },
@@ -358,11 +361,12 @@ export class PickTokens {
 }
 
 /** The `ui.set` keys the Settings page's controls write, each with the check on its value: nothing else of the core's
- *  UiSettings (picks, lists, the base theme, overrides with their CSS, the text size, packs) comes from this page. */
-const SETTINGS_PATCH: Readonly<Record<string, (v: unknown) => boolean>> = {
-  appearance: (v) => v === "light" || v === "dark" || v === "system",
-  globalTheme: (v) => typeof v === "string" && v.length <= 200 && /^[a-z][a-z0-9-]*(\/[a-z][a-z0-9-]*)?#[A-Za-z0-9._-]+$/.test(v),
-  language: (v) => typeof v === "string" && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$/.test(v),
+ *  UiSettings (picks, lists, the base theme, overrides with their CSS, the text size, packs) comes from this page. `setting`: the entry of the
+ *  settings list with the same value, so a chat changes it too. */
+export const SETTINGS_PATCH: Readonly<Record<string, { setting: string; ok: (v: unknown) => boolean }>> = {
+  appearance: { setting: "ui.appearance", ok: (v) => v === "light" || v === "dark" || v === "system" },
+  globalTheme: { setting: "ui.theme", ok: (v) => typeof v === "string" && v.length <= 200 && /^[a-z][a-z0-9-]*(\/[a-z][a-z0-9-]*)?#[A-Za-z0-9._-]+$/.test(v) },
+  language: { setting: "ui.language", ok: (v) => typeof v === "string" && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$/.test(v) },
 };
 
 /** The Settings page's `ui.set` as main sends it, or a refusal: only `patch`, only the keys above (any other key is
@@ -372,7 +376,7 @@ export function settingsParams(params: unknown): { params: { patch: Record<strin
   if (patch === null || typeof patch !== "object" || Array.isArray(patch)) return { why: "what should change?" };
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(patch)) {
-    const check = Object.hasOwn(SETTINGS_PATCH, k) ? SETTINGS_PATCH[k] : undefined;
+    const check = Object.hasOwn(SETTINGS_PATCH, k) ? SETTINGS_PATCH[k]!.ok : undefined;
     if (check === undefined) continue;
     if (!check(v)) return { why: `${k} isn't a value the Settings page sets` };
     out[k] = v;

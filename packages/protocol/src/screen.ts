@@ -106,6 +106,7 @@
 import { z } from "zod";
 import { AnyPluginId, ComputerName, Ok } from "./common";
 import { LinkPath } from "./devices";
+import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { utf16 } from "./strings";
 
@@ -324,11 +325,13 @@ const ScreenPermissionsResult = z.object({
 export const SCREEN_PERMISSION_METHODS = {
   screenPermissions: defineMethod({
     name: "screen.permissions", owner: "L", roles: ["app"], userOnly: true,
+    chat: "reads",
     params: z.object({ /** The state of this moment; without it an answer of the last minutes may come back. */ fresh: z.boolean().optional() }), result: ScreenPermissionsResult,
     doc: "What macOS has granted MOSS Screen (Screen Recording, Accessibility). Reads only: it never raises a macOS prompt.",
   }),
   screenAsk: defineMethod({
     name: "screen.ask", owner: "L", roles: ["app"], userOnly: true, windowOnly: true, noSessions: true,
+    chat: { hand: "screenPermission" },
     params: z.object({}), result: ScreenPermissionsResult,
     doc: "The person pressed Allow…: on a Mac, opens MOSS Screen's small window, which asks macOS for its two permissions one after the other and shows what to switch on; the answer is what holds now. Nothing else asks.",
   }),
@@ -340,12 +343,14 @@ const RemoteSession = utf16(128, 1);
 export const SCREEN_REMOTE_METHODS = {
   screenRemoteDisplays: defineMethod({
     name: "screen.remote.displays", owner: "L", roles: ["app"], userOnly: true,
+    chat: "reads",
     params: z.object({ computer: RemoteComputer }),
     result: z.object({ displays: z.array(ScreenDisplay).max(64), reason: utf16(256).optional(), os: ScreenOs.optional(), away: ScreenAway.optional() }),
     doc: "The displays of another of the person's computers, asked through this one (the app's own engine).",
   }),
   screenRemoteWatch: defineMethod({
     name: "screen.remote.watch", owner: "L", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.looking,
     params: z.object({
       computer: RemoteComputer,
       /** Left out: the only one. A computer with none or several is not watched then, and the answer is what it said of them, so the
@@ -377,6 +382,7 @@ export const SCREEN_REMOTE_METHODS = {
   }),
   screenRemoteStop: defineMethod({
     name: "screen.remote.stop", owner: "L", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.looking,
     params: z.object({ session: RemoteSession }), result: Ok,
     doc: "Ends a screen.remote session on both computers.",
   }),
@@ -402,27 +408,32 @@ const StreamId = utf16(128, 1);
 export const STREAM_DOOR_METHODS = {
   streamOpen: defineMethod({
     name: "stream.open", owner: "L", roles: ["app"], userOnly: true, windowOnly: true,
+    chat: NOT_A_SETTING.programs,
     params: z.object({ name: utf16(128, 1), dir: z.enum(["from", "into"]) }),
     result: z.object({ stream: StreamId }),
     doc: "Opens a stream a core feature offers by name, for the app's own window: read what the engine writes (`from`) or write what it reads (`into`).",
   }),
   streamWrite: defineMethod({
     name: "stream.write", owner: "L", roles: ["app"], userOnly: true, windowOnly: true,
+    chat: NOT_A_SETTING.programs,
     params: z.object({ stream: StreamId, data: z.string().max(STREAM_WRITE_B64_MAX) }), result: Ok,
     doc: "One piece of a stream the window writes (base64, at most 32 KiB); answered when the engine has room.",
   }),
   streamAck: defineMethod({
     name: "stream.ack", owner: "L", roles: ["app"], userOnly: true, windowOnly: true,
+    chat: NOT_A_SETTING.programs,
     params: z.object({ stream: StreamId, bytes: z.number().int().min(1).max(2 ** 31) }), result: Ok,
     doc: "The window consumed this many bytes of a stream it reads: the engine may send more.",
   }),
   streamEnd: defineMethod({
     name: "stream.end", owner: "L", roles: ["app"], userOnly: true, windowOnly: true,
+    chat: NOT_A_SETTING.programs,
     params: z.object({ stream: StreamId }), result: Ok,
     doc: "The window has written all of a stream it writes.",
   }),
   streamCancel: defineMethod({
     name: "stream.cancel", owner: "L", roles: ["app"], userOnly: true, windowOnly: true,
+    chat: NOT_A_SETTING.programs,
     params: z.object({ stream: StreamId, reason: utf16(256).optional() }), result: Ok,
     doc: "Ends a stream from the window's side; the engine's end is told why.",
   }),

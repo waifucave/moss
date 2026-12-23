@@ -18,6 +18,7 @@
 import { z } from "zod";
 import { utf16 } from "./strings";
 import { Ok, SemverVersion, Timestamp } from "./common";
+import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { Program } from "./surfaces";
 
@@ -133,6 +134,7 @@ export const RELEASE_METHODS = {
     /** From a newer app (its hello `ahead`): the engine waits until nothing is mid-work, then stops the host and swaps in
      *  the engine, the tree and the host from `bundlePath`; `now` is the person's "switch now" while it waits. */
     name: "release.bring", owner: "RL", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.programs,
     params: z.object({ release: Release, bundlePath: utf16(4096, 1), now: z.boolean().optional() }),
     result: z.object({ state: z.enum(["waiting", "switching"]) }),
     doc: "A newer app brings its engine: the engine waits for work to finish (or switches now) and swaps itself, its tree and the host.",
