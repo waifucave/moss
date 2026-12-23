@@ -98,12 +98,12 @@ struct HostRail: View {
     /// The bot whose menu is open.
     @State private var menu: String?
     @State private var scroll = ScrollPosition()
-    @State private var view = Viewport()
-    /// The list's top edge in the panel, which moves as it scrolls.
+    /// The height of what the panel shows between its bars, where the finger is measured, and of the whole list.
+    @State private var viewHeight: CGFloat = 0
+    @State private var listHeight: CGFloat = 0
+    /// The list's top edge in the panel, which goes up as it scrolls.
     @State private var listTop: CGFloat = 0
     @State private var drifting: Task<Void, Never>?
-
-    private struct Viewport: Equatable { var offset: CGFloat = 0; var end: CGFloat = 0; var top: CGFloat = 0; var bottom: CGFloat = 0 }
 
     private enum Line: Identifiable {
         case bot(BotRow), line
@@ -189,8 +189,9 @@ struct HostRail: View {
                     }
                 }
                 .overlay { if row.unread { UnreadDot(size: 10).offset(Self.dot(on: row.bot.face?.shape, top: false)) } }
-                // In the hand it is drawn over the list, where its place stays open.
-                .opacity(held?.id == row.id ? 0 : 1)
+                // In the hand it is drawn over the list. Lifted, it still stands under itself, so it never blinks; once it moves, its
+                // place stays open.
+                .opacity(held?.id == row.id && held?.moved == true ? 0 : 1)
                 .frame(width: Self.width, height: 56)
                 // The selected bot: a short bar in its colour at the panel's edge, which slides to the next pick.
                 .overlay(alignment: .leading) {
@@ -208,7 +209,8 @@ struct HostRail: View {
         .accessibilityValue((waiting ? "Needs you" : row.statusLine ?? state.rawValue) + (row.unread ? ", unread" : "") + (model.isPinned(row.id) ? ", pinned" : ""))
         .accessibilityIdentifier("rail-bot-" + row.id)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .background { MenuDoor(open: menu == row.id, items: choices(row)) { if menu == row.id { menu = nil } } }
+        // The row itself says its choices to VoiceOver (below).
+        .background { if menu == row.id { MenuDoor(items: choices(row)) { if menu == row.id { menu = nil } } } }
         .accessibilityActions {
             ForEach(choices(row), id: \.id) { item in Button(item.title, action: item.act) }
             if model.canStep(row.id, by: -1) { Button("Move up") { model.step(row.id, by: -1) } }
@@ -229,7 +231,7 @@ struct HostRail: View {
     private func lift(at finger: CGFloat) {
         let ids = (model.pinned + model.others).map(\.id)
         let places = RailPlaces(count: ids.count, pinned: model.pinned.count)
-        guard held == nil, menu == nil, finger > view.top, finger < view.bottom,
+        guard held == nil, menu == nil, finger > 0, finger < viewHeight,
               let from = ids.indices.first(where: { abs(listTop + places.middle($0, pinned: places.pinned) - finger) <= RailPlaces.row / 2 }) else { return }
         let id = ids[from], middle = listTop + places.middle(from, pinned: places.pinned)
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -256,13 +258,18 @@ struct HostRail: View {
         guard drifting == nil else { return }
         drifting = Task {
             defer { drifting = nil }
+            var last = CACurrentMediaTime()
+            try? await Task.sleep(for: .milliseconds(16))
             while !Task.isCancelled, let now = held, now.moved, now.settles == nil {
-                let by = RailPlaces.drift(y: now.finger, top: view.top, bottom: view.bottom)
-                let to = min(view.end, max(0, view.offset + by))
-                guard by != 0, to != view.offset else { return }
+                let time = CACurrentMediaTime(), at = -listTop
+                let by = RailPlaces.drift(y: now.finger, top: 0, bottom: viewHeight) * min(0.1, time - last)
+                last = time
+                let to = min(max(0, listHeight - viewHeight), max(0, at + by))
+                guard by != 0, abs(to - at) > 0.01 else { return }
                 scroll.scrollTo(y: to)
                 try? await Task.sleep(for: .milliseconds(16))
-                follow(now.finger)
+                // The finger as it is now: it may have moved on meanwhile.
+                if let finger = held?.finger { follow(finger) }
             }
         }
     }
@@ -340,16 +347,12 @@ struct HostRail: View {
                                         }
                                     }
                                 }.padding(.vertical, RailPlaces.top)
-                                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.space)).minY } action: { listTop = $0 }
+                                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { listTop = $0.minY; listHeight = $0.height }
                                 .animation(quiet ? nil : .snappy(duration: 0.22), value: held?.landing)
                                 .animation(reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.25), value: current)
                             }
                             .scrollPosition($scroll)
-                            .onScrollGeometryChange(for: Viewport.self) { g in
-                                Viewport(offset: g.contentOffset.y + g.contentInsets.top,
-                                         end: max(0, g.contentSize.height + g.contentInsets.top + g.contentInsets.bottom - g.containerSize.height),
-                                         top: g.contentInsets.top, bottom: g.containerSize.height - g.contentInsets.bottom)
-                            } action: { view = $1 }
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewHeight = $0 }
                             .overlay(alignment: .topLeading) { inHand }
                             // The list's, not a row's: a row on its way to another place may be drawn anew, and the hold goes on.
                             .gesture(HoldToMove(began: { lift(at: $0.y) }, moved: { follow($0.y) }, ended: { drop(cancelled: $0) }))

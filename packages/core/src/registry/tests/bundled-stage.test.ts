@@ -285,7 +285,7 @@ describe("the dev stage from the repository's plugins/", () => {
       for (const p of all.filter(notYet)) {
         expect([p.id, await ph.host.ensureStarted(p.id).then(() => "started", () => "not started")]).toEqual([p.id, "not started"]);
       }
-      const hosted = all.filter((p) => p.manifest?.host !== undefined && (p.manifest.host.runtime ?? "bun") === "bun" && !notYet(p));
+      const hosted = all.filter((p) => p.manifest?.host !== undefined && (p.manifest.host.runtime ?? "bun") === "bun" && !notYet(p) && !p.reason?.startsWith("Not for this computer"));
       // (Six of MOSS's hosts are parked in this build; the rest start.)
       expect(hosted.length).toBeGreaterThan(5);
       const failed: string[] = [];

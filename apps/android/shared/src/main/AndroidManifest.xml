@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Speaking into the message box (`ui/SystemEar.kt`), on the phone's own recogniser only. Asked for once, at the first tap on the
+         microphone; no phone is required to have one. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+    <queries><intent><action android:name="android.speech.RecognitionService" /></intent></queries>
     <!-- A fetched reply file opens with a temporary read grant (`reply_file_paths.xml`). -->
     <application>
         <provider

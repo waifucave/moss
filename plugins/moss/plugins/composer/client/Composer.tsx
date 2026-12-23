@@ -81,6 +81,7 @@ export function Composer(props: ComposerProps) {
     maxAttachments = MAX_ATTACHMENTS,
     placeholder,
     autoFocus,
+    fieldRef,
     renderAction,
     added,
     mic,
@@ -93,7 +94,8 @@ export function Composer(props: ComposerProps) {
     folder,
     plugins,
   } = props;
-  const field = useRef<HTMLTextAreaElement>(null);
+  const ownField = useRef<HTMLTextAreaElement>(null);
+  const field = fieldRef ?? ownField;
   const modelPill = useRef<HTMLButtonElement>(null);
   const levelPill = useRef<HTMLButtonElement>(null);
   const attachedPill = useRef<HTMLButtonElement>(null);

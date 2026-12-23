@@ -19,6 +19,7 @@ import { deflateSync } from "node:zlib";
 import { callTurn, checkEditorTab, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { recordsFootage } from "../../plugins/media/shared/ecproj";
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, toCodingSession } from "./ui-steps";
+import { savedByKey } from "./save-key";
 
 export const MEDIA_OPEN_SAVE_STEP = "media: a .fcproj with a clip beside it (recorded by its relative name) opened from the Files panel's \"Open in Video\": the clip is loaded, not missing; a save with no change is the same project (only its name, which follows the file, and its id counter move; the clip still recorded by its relative name); the bot's one edit (MediaExecute) saved in place (MediaSave); the project reopened shows the edit and the clip file's sha256 is unchanged";
 export const MEDIA_DEFERRED_STEP = "media: a project opened from the Files panel while the Video panel is closed (the file waits for the editor and is handed over once it says ready), three times over: each time the clip is found beside the project, online, as the project's one item, and the open's own steps (what it imported, relinked and dropped, and anything that failed) are printed";
@@ -29,7 +30,8 @@ export const MEDIA_MOTION_OPEN_STEP = "media: the Motion panel's \"Get the edito
 export const MEDIA_MOTION_GUARD_STEP = "media: the save guard: a Motion project that records footage (a still imported by the bot and saved as a copy, then opened again from Files, where the footage is missing): MediaSave with no path and MediaSave to its own path are each refused with \"This project records footage, and Motion can't relink footage, so it is never saved over its own file; use Save as to write a copy at another path.\" and the .ecproj on disk is byte-identical; a Save as to another path is written and still records the footage";
 export const MEDIA_MOTION_RENDER_STEP = "media: each render Motion offers (GIF and WebM) written through MOSS's files to a new path and sniffed by its own beginning (GIF8, 1A 45 DF A3); a PNG sequence not offered; MP4 (H.264, HEVC, AV1) refused with \"MP4 export isn't available in the panel yet; GIF and WebM are\" and no file written; the frame's isolation printed";
 export const MEDIA_MOTION_DISCARD_STEP = "media: opening B over an edited A in Motion refused (\"A.ecproj has unsaved changes. Save it first, or pass discard: true\"), the .ecproj on disk unchanged, then opened with discard: true: B is shown and clean";
-export const MEDIA_STEPS = [MEDIA_OPEN_SAVE_STEP, MEDIA_DEFERRED_STEP, MEDIA_FENCE_STEP, MEDIA_EXPORT_STEP, MEDIA_DISCARD_STEP, MEDIA_MOTION_OPEN_STEP, MEDIA_MOTION_GUARD_STEP, MEDIA_MOTION_RENDER_STEP, MEDIA_MOTION_DISCARD_STEP] as const;
+export const MEDIA_KEY_STEP = "media: the person's own save key (Cmd+S on macOS, Ctrl+S elsewhere, real key presses) in Video and in Motion writes the change: closed, opened again, and the change is in the file; the same with Shift, which asks for a place and leaves the first file as it was";
+export const MEDIA_STEPS = [MEDIA_OPEN_SAVE_STEP, MEDIA_DEFERRED_STEP, MEDIA_FENCE_STEP, MEDIA_EXPORT_STEP, MEDIA_DISCARD_STEP, MEDIA_MOTION_OPEN_STEP, MEDIA_MOTION_GUARD_STEP, MEDIA_MOTION_RENDER_STEP, MEDIA_MOTION_DISCARD_STEP, MEDIA_KEY_STEP] as const;
 
 export const PLUGIN_ID = "media";
 export const SKIPPED_OFF_GITHUB = "media: runs on GitHub's runners only (the engine downloads the editor)";
@@ -1008,5 +1010,50 @@ export async function mediaMotionDiscardStep(ctx: ExampleCtx): Promise<string> {
     if (unsaved !== false) fail("the project opened after the discard isn't clean");
     await closePanel(ctx, MOTION, true);
     return `media ${osName()}: an unsaved edit in Motion was refused as "${refused.text.slice(0, 70)}", ${M_INTRO} byte-identical (${sha(afterDiscard)}); MediaOpen with discard opened ${M_OTHER}, clean`;
+  })();
+}
+
+/** The person's save key in Motion and in Video. */
+export async function mediaKeyStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("save-key", async () => {
+    await motionTab(ctx);
+    const folder = need();
+    await motionProjects(ctx);
+    await closePanel(ctx, MOTION, true);
+    const common = (p: PanelSel, app: string) => ({
+      label: p.key, plugin: PLUGIN_ID, canvas: `${p.root} canvas`, out, picks: join(ctx.root, "unit-files.pick"),
+      open: async (name: string) => {
+        await editorUp(ctx, p);
+        const opened = await tool(ctx, "MediaOpen", { app, path: await treePath(ctx, name), discard: true });
+        if (!opened.text.startsWith("Opened")) fail(`MediaOpen ${name}: ${opened.text.slice(0, 200)}`);
+        await named(ctx, p, name);
+      },
+      dirty: () => dirtyDot(ctx, p),
+      close: () => closePanel(ctx, p),
+      note: async () => (await inLayer<string>(ctx, `(document.querySelector('${p.root} [data-media-note]') || {}).textContent || ''`))?.value ?? "",
+    });
+    const motion = join(folder, "Key-motion.ecproj");
+    writeFileSync(motion, bytesOf(join(folder, M_INTRO)));
+    const lines = [await savedByKey(ctx, {
+      ...common(MOTION, "motion"), file: motion, as: join(folder, "Key-motion-as.ecproj"),
+      edit: (mark) => editMotion(ctx, mark),
+      holds: async (file) => `compositions=${["KEY-ONE", "KEY-TWO"].filter((mark) => new TextDecoder().decode(bytesOf(file)).includes(mark)).join("+") || "none"}`,
+    })];
+    const video = join(folder, "Key-video.fcproj");
+    writeFileSync(video, bytesOf(join(folder, EDIT)));
+    lines.push(await savedByKey(ctx, {
+      ...common(VIDEO, "video"), file: video, as: join(folder, "Key-video-as.fcproj"),
+      edit: async (mark) => {
+        const before = await clipCount(ctx);
+        for (const seconds of mark === "KEY-ONE" ? [0.5, 1.5, 2.5] : [2, 3, 3.5]) {
+          await tool(ctx, "MediaExecute", { app: "video", command: "sequence.addEdit", params: { seconds } }, true);
+          if ((await clipCount(ctx)) > before) break;
+        }
+        await until(`the unsaved dot after a cut (${mark})`, 20_000, async () => ((await dirtyDot(ctx, VIDEO)) ? true : undefined));
+      },
+      holds: async () => `clips=${await clipCount(ctx)}`,
+    }));
+    return `media ${osName()}: ${lines.join("; ")}`;
   })();
 }

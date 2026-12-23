@@ -20,6 +20,10 @@ import type { BotMcpServer, McpRunner } from "../../../src/runtime-sdk/turn-loop
 import { botPathsJudge } from "../../../src/approvals/bot-check";
 import { AttachmentBook } from "../../../src/tree/computer-tools";
 import type { McpResult, McpServerPlacement } from "../../../src/computers/mcp";
+import { otherComputersLine } from "../../../src/bots/prompt";
+import { devicesBlock } from "../../../src/runtime-sdk/turn-loop/prompt";
+import { phoneOnlyLine } from "../../../src/tree/route";
+import { toolsNamedIn } from "../../helpers/named-tools";
 import { Cluster, type TestComputer, until } from "../../tree/cluster-support";
 
 let cluster: Cluster | undefined;
@@ -163,6 +167,26 @@ test("the tools array is byte-for-byte the same before and after an attach, one 
   expect(after).not.toContain('"computer"');
   expect(asked.length).toBeGreaterThan(0);
   expect(asked.every((a) => a?.oneHome === true)).toBe(true);
+});
+
+test("what an attached bot reads about its environments names no tool it doesn't have", async () => {
+  if (process.platform === "win32") return;
+  const { alpha, placements } = await twoEngines();
+  const s = session(driverOn(alpha, { placements }));
+  const list = JSON.parse(s.h.toolList()) as { name: string; description?: string }[];
+  const has = new Set(list.map((t) => t.name));
+  const read = [
+    otherComputersLine({ computer: "Alpha", scratch: "home/Alpha/scratch", shell: "attached" }),
+    devicesBlock("Alpha", [{ name: "Alpha", online: true }, { name: "Beta", online: true }], false, true),
+    ...list.map((t) => t.description ?? ""),
+    textOf(await s.tool("list_environments")),
+    textOf(await s.tool("attach_environment", { environment_id: "Beta" })),
+    textOf(await s.tool("attach_environment", { environment_id: "Alpha" })),
+    phoneOnlyLine("Sam-s-iPhone", "Alpha"),
+  ];
+  expect(read.flatMap((text) => toolsNamedIn(text).filter((name) => !has.has(name)))).toEqual([]);
+  // The rule sees a name it should: the sentence that stood here before.
+  expect(toolsNamedIn("The Browser tool opens a new tab on the environment you are attached to")).toEqual(["Browser"]);
 });
 
 test("computer use attached elsewhere runs there, by that environment's host, and not here", async () => {

@@ -36,6 +36,17 @@ public struct ConversationScreen: View {
     @State private var atEnd = true
     @State private var endVisible = false
     private var movement: Animation? { reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.2) }
+    /// How the end is followed: in a bot's conversation it is there at once, and the bubbles make room by themselves (`MessageMotion`).
+    private var following: Animation? { topBot == nil ? movement : nil }
+    @State private var room = ChatRoom()
+    /// Until when nothing makes room: the conversation is on its way to its end from further up.
+    @State private var gliding = 0.0
+    @State private var rows = RowBlocks()
+    @State private var sight = BlockSight()
+    /// VoiceOver goes through every row there is: then all of them are.
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.scenePhase) private var scene
+    @State private var replyTurn = ReplyTurn()
     /// An answer that finished while the person was reading further up.
     @State private var unseenAnswer = false
     /// The person's finger is moving the conversation (or it is coasting from it).
@@ -69,6 +80,33 @@ public struct ConversationScreen: View {
         guard busy, topBot != nil else { return busy }
         return model.stepLine != nil && model.question == nil && privateRequests.isEmpty && !waitingCards.contains { cards.note(for: $0) == nil }
     }
+    /// Where each bubble of a bot's conversation in sight stands, from the end up (`MakesRoom`): a row's own last bubble, and what
+    /// stands over the row.
+    private func bubblePlaces() -> [String: (end: BubblePlace, top: BubblePlace)] {
+        guard topBot != nil else { return [:] }
+        let now = ProcessInfo.processInfo.systemUptime
+        var place = BubblePlace(moves: room.awake && followsEnd && !reduceMotion && !Motion.stillForTests && now >= gliding && now - model.movedAt < 1.2)
+        var below: CGFloat = 0, sight = CGFloat.infinity
+        var out: [String: (end: BubblePlace, top: BubblePlace)] = [:]
+        if writing {
+            place.after = 1
+            below = (room.heights[ChatRoom.thinking] ?? 0) + ChatRhythm.sameSpeaker + ChatRhythm.extra(after: model.messages.last?.role, before: .bot)
+        }
+        for i in model.messages.indices.reversed() where below < sight {
+            let m = model.messages[i]
+            place.below = below
+            let end = place, bubbles = MessageRow.bubbles(of: m)
+            for n in 0..<bubbles { below += (room.heights[ChatRoom.piece(m.rowID, n)] ?? 0) + ChatRhythm.sameSpeaker }
+            place.after += bubbles
+            place.below = below
+            // What stood at the top of the screen before the newest message came still goes out of it.
+            if i == model.messages.count - 1 { sight = room.sight + below + 80 }
+            out[m.rowID] = (end, place)
+            if let day = room.heights["day/" + m.rowID] { below += day + ChatRhythm.sameSpeaker }
+            else if i > 0 { below += ChatRhythm.extra(after: model.messages[i - 1].role, before: m.role) }
+        }
+        return out
+    }
     private var jumpKind: JumpToEnd.Kind { writing ? .thinking : unseenAnswer ? .answer : .arrow }
 
     private var botMood: BotFaceView.Mood {
@@ -94,6 +132,8 @@ public struct ConversationScreen: View {
     public var body: some View {
         let lastAnswer = model.kind == .codingSession ? model.messages.last { $0.role == .agent || $0.role == .bot }?.id : nil
         let seenID = model.seenMessageID
+        let places = bubblePlaces()
+        let messages = model.messages, blocks = rows.of(messages, whole: topBot == nil), day = Calendar.current.ordinality(of: .day, in: .era, for: Date()) ?? 0
         let portrait = topBot.map { Portrait(look: BotFaceView.look(name: $0.name, face: $0.face), dark: scheme == .dark) }
         ScrollViewReader { proxy in
           // Drawn once the first page and the waiting cards are both in, so it opens at its real bottom: a card that
@@ -118,35 +158,17 @@ public struct ConversationScreen: View {
                     if model.messages.isEmpty, model.errorText == nil {
                         Text(emptyText).font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 40)
                     }
-                    ForEach(Array(model.messages.enumerated()), id: \.element.id) { i, m in
-                        let prev = i > 0 ? model.messages[i - 1] : nil
-                        let divider = prev == nil || m.at - (prev?.at ?? 0) > 30 * 60_000
-                        let followsSeen = seenID != nil && prev?.id == seenID
-                        if divider {
-                            let now = nowOverride ?? Int64(Date().timeIntervalSince1970 * 1000)
-                            let chat = model.kind == .bot
-                            Text(chat ? TimeText.chatDivider(at: m.at, now: now) : TimeText.divider(at: m.at, now: now))
-                                .font(chat ? .caption : .footnote).foregroundStyle(Theme.subtle).frame(maxWidth: .infinity)
-                                .padding(.top, chat ? 20 : 6).padding(.bottom, chat ? 12 : 6)
-                                .accessibilityAddTraits(.isHeader)
-                        }
-                        MessageRow(message: m, botName: speaker,
-                                   mark: m.delivery?.visible(in: model.kind, newest: m.id == seenID),
-                                   answered: answeredText, replied: m.role == .bot ? model.messages[(i + 1)...].first { $0.role == .user }?.text : nil,
-                                   onOpenReplyFile: { f in
+                    ForEach(blocks) { block in
+                        let seen = seenID != nil && (block.before?.id == seenID || block.rows.contains { $0.id == seenID }) ? seenID : nil
+                        BlockPlace(id: block.id, look: .init(version: block.version, seen: seen, last: block.rows.contains { $0.id == lastAnswer } ? lastAnswer : nil, day: day),
+                                   sight: topBot == nil || !BlockSight.isOn || voiceOver ? nil : sight) {
+                        ConversationRows(block: block, model: model, speaker: speaker, room: topBot == nil ? nil : room,
+                                         places: topBot == nil ? [:] : inSight(block, places),
+                                         seenID: seen,
+                                         lastAnswer: lastAnswer, now: nowOverride, day: day) { f, m in
                             Task { if let url = await model.fetchReplyFile(f, in: m) { shareFile = ShareFile(url: url) } }
-                        })
-                            .modifier(MessageActions(message: m, model: model))
-                            .modifier(BubbleColumn(outgoing: m.role == .user))
-                            .id(m.id)
-                            #if DEBUG
-                            .background {
-                                if KeyboardTrace.shared.enabled && m.id == model.messages.last?.id { KeyboardMarker(composer: false) }
-                            }
-                            #endif
-                            .padding(.top, divider ? 0 : ChatRhythm.extra(after: prev?.role, before: m.role, followsSeen: followsSeen))
-                        if m.id == lastAnswer, !m.text.isEmpty {
-                            CodeAnswerActions(message: m)
+                        }
+                        .equatable()
                         }
                     }
                     let pending = waitingCards
@@ -161,8 +183,11 @@ public struct ConversationScreen: View {
                     }
                     if writing {
                         HStack {
-                            if let topBot {
-                                StepBubble(step: model.stepLine ?? "Thinking", accent: CardPalette.botAccent(name: topBot.name, face: topBot.face))
+                            if topBot != nil {
+                                ThinkingBubble(step: model.stepLine ?? "Thinking", room: room)
+                                    .modifier(Arrives(room.awake && !reduceMotion && !Motion.stillForTests))
+                                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.measured(ChatRoom.thinking, $0) }
+                                    .onAppear { room.thinks = true }.onDisappear { room.thinks = false }
                                     // The words are the one element there is: they are read with the bot's name.
                                     .accessibilityLabel("\(speaker): \(model.stepLine ?? "Thinking")")
                                     .accessibilityAddTraits(.updatesFrequently)
@@ -194,6 +219,7 @@ public struct ConversationScreen: View {
                 }
                 .padding(.horizontal, ReplyStyle.of(model.kind).sideMargin).padding(.top, 8)
                 .environment(\.replyInterface, replyInterface)
+                .onChange(of: replyTurnNow, initial: true) { _, now in replyTurn.now = now }
                 // MOSS Code answers run the reading width with no bubble (as on the desktop); MOSS's bots keep their bubbles.
                 .environment(\.replyStyle, ReplyStyle.of(model.kind))
                 .background { TranscriptPan(edge: edges).allowsHitTesting(false) }
@@ -227,6 +253,15 @@ public struct ConversationScreen: View {
             // A tap anywhere on the conversation closes the open composer.
             .simultaneousGesture(TapGesture().onEnded { NotificationCenter.default.post(name: ComposerView.closeRequest, object: nil) })
             .scrollDismissesKeyboard(.interactively)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.sight = $0 }
+            .onScrollGeometryChange(for: BlockSight.Shown.self) {
+                .init(above: $0.contentSize.height - $0.contentOffset.y - $0.containerSize.height, height: $0.containerSize.height, width: $0.containerSize.width)
+            } action: { _, now in sight.shows(now) }
+            .onChange(of: blocks.map(\.id), initial: true) { sight.holds(blocks) }
+            .onChange(of: typeSize) { sight.forget() }
+            // Bubbles come one after the other while they are looked at; whoever reads further up or leaves finds them all.
+            .onChange(of: topBot != nil && atEnd && scene == .active, initial: true) { _, now in model.watched = now }
+            .onDisappear { model.watched = false }
             // Keep the reading position through safe-area changes. Only scrolling can leave the end.
             .onScrollGeometryChange(for: Bool.self) { $0.chatAtEnd } action: { _, end in
                 guard end || userScrolling else { return }
@@ -259,9 +294,12 @@ public struct ConversationScreen: View {
                 guard !Task.isCancelled else { return }
                 leftInitialPosition = false
                 atEnd = false
-                proxy.scrollTo(target, anchor: .top)
+                let row = model.messages.first { $0.id == target }?.rowID ?? target
+                sight.want(rows.of(model.messages, whole: topBot == nil).first { $0.rows.contains { $0.rowID == row } }?.id)
                 await FrameClock.presented()
-                if !Task.isCancelled { proxy.scrollTo(target, anchor: .top) }
+                proxy.scrollTo(row, anchor: .top)
+                await FrameClock.presented()
+                if !Task.isCancelled { proxy.scrollTo(row, anchor: .top) }
             }
             // Never scrolled by itself while a card's buttons are on screen: nothing moves under the person's finger.
             // The person's own message always brings the end into view; anything else (an answer, a status line) only when
@@ -269,15 +307,27 @@ public struct ConversationScreen: View {
             .onChange(of: model.messages.last?.id) { old, _ in
                 guard let last = model.messages.last, old != nil || model.loaded && !startsAtTop && scrollTarget == nil else { return }
                 if last.role == .user {
+                    if topBot != nil, followsEnd { withAnimation(following) { proxy.scrollTo("end", anchor: .bottom) }; return }
+                    gliding = ProcessInfo.processInfo.systemUptime + 0.6
                     leftInitialPosition = true
                     atEnd = true
                     unseenAnswer = false
                     withAnimation(movement) { proxy.scrollTo("end", anchor: .bottom) }
                 } else if followsEnd {
-                    withAnimation(movement) { proxy.scrollTo("end", anchor: .bottom) }
+                    withAnimation(following) { proxy.scrollTo("end", anchor: .bottom) }
                 } else if !atEnd, last.role == .bot || last.role == .agent {
                     unseenAnswer = true
                 }
+            }
+            // The next bubble of an answer being written: the end is followed as for a new message.
+            .onChange(of: model.messages.last?.cameAt) { old, _ in
+                if old != nil, followsEnd { withAnimation(following) { proxy.scrollTo("end", anchor: .bottom) } }
+            }
+            // Opened and drawn: from now on what comes moves in.
+            .task(id: model.loaded && cards.loaded) {
+                guard model.loaded, cards.loaded, !room.awake else { return }
+                try? await Task.sleep(for: .milliseconds(400))
+                room.awake = true
             }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
                 // The keyboard can finish resizing after the scroll view applies its size-change anchor.
@@ -288,7 +338,7 @@ public struct ConversationScreen: View {
             }
             .onChange(of: busy) { _, _ in
                 if followsEnd {
-                    withAnimation(movement) { proxy.scrollTo("end", anchor: .bottom) }
+                    withAnimation(following) { proxy.scrollTo("end", anchor: .bottom) }
                 }
             }
             // A small card (`AccessCard`) that comes in at the end stands wholly over the message field: its answers are never behind it.
@@ -344,6 +394,7 @@ public struct ConversationScreen: View {
                                     .id(q.callId)
                             } else {
                                 ComposerView(model: model, placeholder: topBot.map { "Message " + $0.name } ?? model.placeholder)
+                                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { room.field = $0 }
                             }
                         }
                         .accessibilityElement(children: .contain)
@@ -391,6 +442,8 @@ public struct ConversationScreen: View {
         .sheet(item: $shareFile) { f in ShareSheet(url: f.url) }
         #if DEBUG
         .overlay(alignment: .topTrailing) { if KeyboardTrace.shared.enabled { KeyboardReport() } }
+        .overlay(alignment: .top) { if FrameTimes.shared.enabled { FrameTimesReport() } }
+        .onChange(of: model.movedAt) { _, at in FrameTimes.shared.arrived(at: at) }
         .overlay {
             if ProcessInfo.processInfo.arguments.contains("-measurePageEdges") {
                 WindowEdgeProbe().frame(width: 2, height: 2).allowsHitTesting(false)
@@ -402,11 +455,10 @@ public struct ConversationScreen: View {
         .onDisappear { if topBot == nil { model.stopListening() } }
     }
 
-    /// Each question asked in this conversation, by call id: what an answer bubble names.
-    private var answeredText: [String: String] {
-        var out: [String: String] = [:]
-        for m in model.messages { if let q = m.question { out[q.callId] = q.text } }
-        return out
+    /// The places of a block's own rows: none for a block out of sight, which then stays as it is.
+    private func inSight(_ block: RowBlocks.Block, _ places: [String: (end: BubblePlace, top: BubblePlace)]) -> [String: (end: BubblePlace, top: BubblePlace)] {
+        guard let last = block.rows.last, places[last.rowID] != nil else { return [:] }
+        return block.rows.reduce(into: [:]) { out, m in out[m.rowID] = places[m.rowID] }
     }
 
     private var speaker: String {
@@ -421,13 +473,14 @@ public struct ConversationScreen: View {
         // A card in a bot's reply wears the bot's face colour (the faces kit's own, one of the ten names); an agent's reply has none.
         var accent: String? = nil
         if let b = topBot { accent = CardPalette.botAccent(name: b.name, face: b.face) }
-        return ReplyInterfaceContext(newestReplyID: model.messages.last { $0.role == .bot || $0.role == .agent }?.id,
-                                  running: model.isRunning, canPress: model.canPress,
-                                  send: { await model.sendPress($0) }, openSession: { id in
-                                      guard let session = await model.linkedConversation(id) else { return false }
-                                      linked = Linked(id: id, model: session)
-                                      return true
-                                  }, accent: accent)
+        return ReplyInterfaceContext(turn: replyTurn, send: { await model.sendPress($0) }, openSession: { id in
+            guard let session = await model.linkedConversation(id) else { return false }
+            linked = Linked(id: id, model: session)
+            return true
+        }, accent: accent)
+    }
+    private var replyTurnNow: ReplyTurn.Now {
+        .init(newestReplyID: model.messages.last { $0.role == .bot || $0.role == .agent }?.id, running: model.isRunning, canPress: model.canPress)
     }
 
     private var emptyText: String {
@@ -553,11 +606,19 @@ struct ReplyBubble: ViewModifier {
     let wide: Bool
     var horizontal = ChatRhythm.horizontal
     var vertical = ChatRhythm.vertical
+    /// A table and code wear the rim (`BubbleRim`); words don't.
+    var rim = false
     @Environment(\.pageBounds) private var bounds
+    @Environment(\.becoming) private var becoming
     func body(content: Content) -> some View {
-        if style.hasBubble {
+        if style.hasBubble, let becoming {
+            content.padding(.horizontal, horizontal).padding(.vertical, vertical)
+                .modifier(Became(from: becoming, radius: ChatRhythm.radius, rim: rim))
+                .frame(maxWidth: wide || bounds.isEmpty ? nil : bounds.width * 0.70, alignment: .leading)
+        } else if style.hasBubble {
             content.padding(.horizontal, horizontal).padding(.vertical, vertical)
                 .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous))
+                .bubbleRim(rim)
                 .frame(maxWidth: wide || bounds.isEmpty ? nil : bounds.width * 0.70, alignment: .leading)
         } else {
             content.padding(.vertical, 4)
@@ -565,7 +626,7 @@ struct ReplyBubble: ViewModifier {
     }
 }
 
-private struct BubbleColumn: ViewModifier {
+struct BubbleColumn: ViewModifier {
     let outgoing: Bool
     @Environment(\.pageBounds) private var bounds
     @Environment(\.replyStyle) private var style
@@ -579,10 +640,13 @@ private struct BubbleColumn: ViewModifier {
     }
 }
 
-struct MessageRow: View {
+struct MessageRow: View, Equatable {
     @State private var galleryFiles: Set<Int> = []
     let message: ChatMessage
     let botName: String
+    /// Where the row's last bubble stands, and what the conversation knows of its bubbles; none in a coding session.
+    var place = BubblePlace()
+    var room: ChatRoom?
     let mark: Delivery?
     /// The question a message answers, by call id: its text, for the answer bubble's caption.
     var answered: [String: String] = [:]
@@ -592,6 +656,7 @@ struct MessageRow: View {
     var onOpenReplyFile: ((ChatReplyFile) -> Void)? = nil
     @Environment(\.replyInterface) private var visual
     @Environment(\.replyStyle) private var style
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// The reply cut at its top-level `openui-lang` blocks (nil outside a conversation that draws them).
     private var visualSegments: [MarkdownSegment]? {
@@ -605,11 +670,11 @@ struct MessageRow: View {
         return { b in AnyView(visualSlot(code: String(b.text.characters), block: b, messageID: id, context: visual)) }
     }
 
-    /// An answer that is a table and nothing else.
-    private var tableAlone: [ReplyPiece]? {
+    /// An answer that is a table, or code, and nothing else.
+    private var standsAlone: [ReplyPiece]? {
         guard visual != nil, message.role == .bot, !message.markdownOnly else { return nil }
         let pieces = Markdown.pieces(Markdown.cachedBlocks(message.withWholeTable.text))
-        guard pieces.count == 1, case .words(let blocks) = pieces[0], blocks.first?.row != nil else { return nil }
+        guard pieces.count == 1, case .words(let blocks) = pieces[0], blocks.first?.row != nil || Markdown.codeAlone(blocks) != nil else { return nil }
         return pieces
     }
 
@@ -651,7 +716,7 @@ struct MessageRow: View {
     private var pieces: [ReplyPiece]? {
         guard visual != nil, message.role == .bot, !message.markdownOnly, case let message = message.withWholeTable else { return nil }
         let pieces = Markdown.pieces(Markdown.cachedBlocks(message.text))
-        return pieces.count > 1 || pieces.contains { if case .part = $0 { return true }; return false } ? pieces : nil
+        return pieces.count > 1 || message.coming || message.cameAt != nil || pieces.contains { if case .part = $0 { return true }; return false } ? pieces : nil
     }
 
     /// The words in their bubbles and each component between them, on the conversation's own ground from the bubbles' left edge.
@@ -661,18 +726,56 @@ struct MessageRow: View {
         let claimed = Set(pieces.flatMap { piece -> [Int] in if case .part(.photos(let items)) = piece { return items.compactMap(\.file) }; return [] })
         var rest = message
         rest.files.removeAll { $0.picture && $0.preview != nil && (claimed.contains($0.n) || galleryFiles.contains($0.n)) }
+        let filesStand = message.file != nil || !rest.files.isEmpty
         return VStack(alignment: .leading, spacing: ChatRhythm.sameSpeaker) {
             ForEach(pieces.indices, id: \.self) { i in
-                switch pieces[i] {
-                case .words(let blocks): words(Markdown.segments(blocks), context, first: i == firstWords)
-                case .part(let part): BasicReplyView(part: part, context: context, files: message.files, replied: replied, openFile: onOpenReplyFile)
+                ComingPiece(comes: comes && i >= message.stood, became: i == message.stood ? message.became : nil, isBubble: Self.isBubble(pieces[i]),
+                            place: stands(i, of: pieces.count + (filesStand ? 1 : 0)), key: ChatRoom.piece(message.rowID, i), room: room) {
+                    switch pieces[i] {
+                    case .words(let blocks): words(Markdown.segments(blocks), context, first: i == firstWords)
+                    case .part(let part): BasicReplyView(part: part, context: context, files: message.files, replied: replied, openFile: onOpenReplyFile)
+                    }
                 }
             }
-            if let f = message.file { FileCard(file: f) }
-            if !rest.files.isEmpty { ReplyFilesRow(message: rest, onOpen: onOpenReplyFile) }
+            if filesStand {
+                VStack(alignment: .leading, spacing: ChatRhythm.sameSpeaker) {
+                    if let f = message.file { FileCard(file: f) }
+                    if !rest.files.isEmpty { ReplyFilesRow(message: rest, onOpen: onOpenReplyFile) }
+                }
+                .modifier(Arrives(comes))
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room?.measured(ChatRoom.piece(message.rowID, pieces.count), $0) }
+                .modifier(MakesRoom(place: place, room: room))
+            }
         }
         .onPreferenceChange(CodeGalleryFiles.self) { galleryFiles = $0 }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Words stand in a bubble, and so do the options of a choice.
+    private static func isBubble(_ piece: ReplyPiece) -> Bool {
+        switch piece { case .words, .part(.choices): true; default: false }
+    }
+
+    /// It came while the person is here: what is new of it moves in.
+    private var comes: Bool { room?.awake == true && !reduceMotion && MessageMotion.comes(message.cameAt) }
+    /// Where this row's bubble `i` of `count` stands.
+    private func stands(_ i: Int, of count: Int) -> BubblePlace {
+        guard var below = place.below else { return place }
+        var p = place
+        for n in (i + 1)..<max(i + 1, count) { below += (room?.heights[ChatRoom.piece(message.rowID, n)] ?? 0) + ChatRhythm.sameSpeaker }
+        p.after += count - 1 - i
+        p.below = below
+        return p
+    }
+    /// A row of a bot's conversation is drawn anew only when something of it changed, however long the conversation is.
+    nonisolated static func == (a: MessageRow, b: MessageRow) -> Bool {
+        a.room != nil && a.room === b.room && a.place == b.place && a.message == b.message && a.botName == b.botName && a.mark == b.mark && a.answered == b.answered && a.replied == b.replied
+    }
+
+    /// How many bubbles and components a message stands as.
+    static func bubbles(of m: ChatMessage) -> Int {
+        guard m.role == .bot, !m.markdownOnly, !m.text.isEmpty else { return 1 }
+        return max(1, Markdown.pieces(Markdown.cachedBlocks(m.withWholeTable.text)).count) + (m.file != nil || !m.files.isEmpty ? 1 : 0)
     }
 
     /// One bubble of a pieced reply: its words, or words around an interactive block.
@@ -680,6 +783,8 @@ struct MessageRow: View {
     private func words(_ segments: [MarkdownSegment], _ context: ReplyInterfaceContext, first: Bool) -> some View {
         if segments.count == 1, case .prose(let blocks) = segments[0], let table = BotTableWords(blocks) {
             TableBubble(words: table)
+        } else if segments.count == 1, case .prose(let blocks) = segments[0], let code = Markdown.codeAlone(blocks) {
+            CodeBubble(code: String(code.text.characters), language: code.language)
         } else if segments.count == 1, case .prose(let blocks) = segments[0] {
             VStack(alignment: .leading, spacing: 4) {
                 if first, let title = message.title { Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle).accessibilityHidden(true) }
@@ -743,6 +848,17 @@ struct MessageRow: View {
     }
 
     var body: some View {
+        if let room, !(message.role == .bot && visual != nil && pieces != nil) {
+            // One bubble, or a row that is none: it moves as a whole.
+            row.modifier(Leaves(comes && message.sent, room: room))
+                .modifier(Arrives(comes && !message.sent, anchor: message.role == .user ? .bottomTrailing : .bottomLeading))
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.measured(ChatRoom.piece(message.rowID, 0), $0) }
+                .modifier(MakesRoom(place: place, room: room))
+        } else { row }
+    }
+
+    @ViewBuilder
+    private var row: some View {
         switch message.role {
         case .user:
             let parts = style.hasBubble ? MessageQuote.split(message.text) : (quote: nil, body: message.text)
@@ -770,7 +886,7 @@ struct MessageRow: View {
             .accessibilityElement(children: .combine)
             .accessibilityLabel((parts.quote.map { "Replying to \($0). " } ?? "") + (message.answersQuestion == nil ? "You: \(parts.body)" : "Your answer: \(parts.body)") + (mark.map { ". \($0.label)" } ?? ""))
         case .bot, .agent:
-            if let visual, let pieces = pieces ?? tableAlone {
+            if let visual, let pieces = pieces ?? standsAlone {
                 piecedReply(pieces, visual)
             } else if let visual, let segments = visualSegments, segments.contains(where: { if case .visual = $0 { return true }; return false }) {
                 drawnReply(segments, visual)
