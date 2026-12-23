@@ -170,6 +170,30 @@ class EngineFlowTests: XCTestCase {
             XCTAssertFalse(settings.secrets?.contains { $0.name == "phone-row" } ?? true)
         }
 
+        if app == .moss {
+            // A routine the bot wrote: read, changed and paused from the phone; what the phone didn't change stays in its file.
+            let id = try XCTUnwrap(bot?["id"] as? String)
+            _ = try await harness.run("makeRoutine", ["bot": id])
+            let owner = try await client.bots().first { $0.id == id }
+            let routines = RoutinesModel(bot: try XCTUnwrap(owner), client: client)
+            await routines.load()
+            let routine = try XCTUnwrap(routines.routines?.first { $0.id == "r_phone001" })
+            XCTAssertEqual(routine.schedule, "0 9 * * 1-5")
+            let edit = RoutineEditModel(routine, in: routines)
+            await edit.load()
+            XCTAssertEqual(edit.instructions, "Write five lines.")
+            XCTAssertEqual(edit.schedule, .at(hour: 9, minute: 0, days: RoutineSchedule.weekdays))
+            edit.form = .every; edit.count = 6; edit.unit = .hours
+            let changed = await edit.save()
+            XCTAssertTrue(changed, edit.why ?? "")
+            await routines.pause(try XCTUnwrap(routines.routines?.first { $0.id == "r_phone001" }), true)
+            XCTAssertFalse(routines.asks); XCTAssertNil(routines.notes["r_phone001"])
+            XCTAssertEqual(routines.routines?.first { $0.id == "r_phone001" }?.state, "paused")
+            let file = try await harness.run("routineFile", ["bot": id]) as? String ?? ""
+            XCTAssertTrue(file.contains("every 6h") && file.contains("level: ask") && file.contains("Write five lines."), file)
+            XCTAssertNotNil(SettingsModel.bundleBuilt(), "the real app says when it was built")
+        }
+
         // The screens' models, on the real client.
         let cards = CardsModel(client: client, app: app)
         cards.start()

@@ -16,7 +16,7 @@ public enum RoutineSchedule: Hashable, Sendable {
     case written(String)
 
     public static let everyDay = Set(0...6)
-    static let weekdays: Set<Int> = [1, 2, 3, 4, 5]
+    public static let weekdays: Set<Int> = [1, 2, 3, 4, 5]
 
     public init(_ spec: String) {
         let line = spec.trimmingCharacters(in: .whitespacesAndNewlines)
