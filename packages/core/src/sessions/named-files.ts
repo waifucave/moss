@@ -253,7 +253,9 @@ export async function openNamed(deps: NamedFilesDeps, id: string, name: Named, a
     if (action !== "stat") {
       if (action === "reveal" && "computer" in f) throw new ContractError("refused", `${f.name} is on ${f.computer}, so its folder can't be shown here. Open it to get a copy.`);
       const path = "path" in f ? f.path : await fetchFile(deps, id, name, f);
-      try { await (deps.open ?? osOpen)(path, action === "reveal"); } catch { throw new ContractError("refused", `MOSS couldn't open ${f.name} here.`); }
+      // A path pressed in a tool's row is to be looked at: one that would run is shown in its folder.
+      const runs = "path" in name && refusedKind(f.name, await bytes(path, 0, 16)) !== undefined;
+      try { await (deps.open ?? osOpen)(path, action === "reveal" || runs); } catch { throw new ContractError("refused", `MOSS couldn't open ${f.name} here.`); }
     }
     return { name: f.name.slice(0, 255), exists: true, size: f.size };
   } catch (err) {

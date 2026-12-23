@@ -699,10 +699,13 @@ describe("a file the conversation of a moved session names", () => {
   });
 
   test("Studio's read rules hold, a program isn't fetched, and Studio away is said with its name", async () => {
-    const { w, id, entry, before } = await set();
+    const { w, id, at, entry, before } = await set();
     expect(await why(w, "Laptop", id, entry(before.hidden))).toBe("That file can't be read on Studio (that file is one the person's read rules keep this session from reading).");
     expect(await why(w, "Laptop", id, entry(before.program))).toBe("tool.sh is a program, so it isn't opened from Studio.");
     expect(w.box.opened).toEqual([]);
+    // Where it lies, by its path: shown in its folder, not run.
+    await press(w, "Studio", id, { path: at("Downloads/tool.sh") });
+    expect(w.box.opened).toEqual([["Studio", "shown", at("Downloads/tool.sh")]]);
     w.p.net.partition(STUDIO, LAPTOP);
     await waitFor(() => !w.p.net.endpoint(LAPTOP).links().some((l) => l.up), "the link down");
     expect(await why(w, "Laptop", id, entry(before.left))).toBe("left.txt is on Studio, which can't be reached now. Try again when it is back.");

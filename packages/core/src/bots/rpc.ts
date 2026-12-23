@@ -339,11 +339,13 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
         const d = namedDeps(), name = { seq: p.seq, n: p.n }, key = `${p.id} ${p.seq} ${p.n}`, offset = p.offset ?? 0;
         const entry = listedFile(d, p.id, p.seq, p.n);
         for (const [k, f] of found) if (deps.clock.now() - f.at > 60_000) found.delete(k);
+        if (entry?.state === "too_large") throw new ContractError("refused", `${entry.name} is too large to send to a phone.`);
+        // Only where it lies is remembered between pieces, and only of another environment's file, which that one judges at every piece.
         const file = (offset > 0 ? found.get(key)?.file : undefined) ?? await findFile(d, p.id, name);
         if (file === undefined) throw new ContractError("not_found", `${entry?.name ?? "The file"} isn't there any more.`);
         if (file.size > REPLY_FILE_SEND_MAX) throw new ContractError("refused", `${file.name} is too large to send to a phone.`);
         if (offset > file.size) throw new ContractError("invalid", "that offset is past the end of the file");
-        found.set(key, { at: deps.clock.now(), file });
+        if ("computer" in file) found.set(key, { at: deps.clock.now(), file });
         const piece = await pieceOf(d, p.id, name, file, offset, STAGE_FILE_CHUNK_BYTES);
         const next = offset + piece.length;
         if (piece.length === 0 || next >= file.size) found.delete(key);
