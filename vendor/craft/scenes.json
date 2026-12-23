@@ -140,7 +140,7 @@
     {"name": "chosen", "sizes": ["wide"], "steps": [{"from": "middle", "x": 153, "y": 114}, {"from": "middle", "x": 157, "y": -240}]},
     {"name": "mac", "sizes": ["wide"], "themes": ["light"], "mac": true, "steps": [{"from": "middle", "x": 153, "y": 114}, {"from": "middle", "x": 157, "y": -100}]},
     {"name": "mac-file", "sizes": ["wide"], "themes": ["light"], "mac": true, "steps": [{"press": "[data-quiet-file]"}]},
-    {"name": "selected", "steps": [{"from": "middle", "x": 0, "y": 40}]},
+    {"name": "selected", "steps": [{"from": "middle", "x": 0, "y": 10}]},
     {"name": "media", "steps": [{"press": "[aria-label=Media]"}]},
     {"name": "options", "steps": [{"from": "middle", "x": 0, "y": 40}, {"press": "[aria-label='All options']"}]},
     {"name": "options-page", "sizes": ["wide"], "steps": [{"press": "[aria-label='All options']"}]},
