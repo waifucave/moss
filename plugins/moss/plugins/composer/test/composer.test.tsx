@@ -211,11 +211,11 @@ describe("attachments", () => {
     unmount();
     const { onChange } = setup({ onAttach, slash: { commands: [], onOpen: () => undefined, onRun: () => undefined, onDismissResult: () => undefined } });
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
-    expect(screen.getAllByRole("menuitem").map((e) => e.textContent)).toEqual(["Add pictures", "Plugin commands"]);
+    expect(screen.getAllByRole("menuitem").map((e) => e.textContent)).toEqual(["Add pictures", "Commands"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Add pictures" }));
     expect(onAttach).toHaveBeenCalledTimes(2);
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Plugin commands" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Commands" }));
     expect(onChange).toHaveBeenCalledWith("/");
   });
 });

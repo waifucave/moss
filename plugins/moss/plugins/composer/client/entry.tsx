@@ -30,9 +30,11 @@ import { Spot, useApprovals, useComposerHost, useKept, usePluginApi, useSpotEntr
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Composer } from "./Composer";
 import { argsFor, inScope, refusalText, resultText, type SlashCommand } from "./slash";
+import type { SlashEntry } from "./slash-rows";
+import { COMMAND_TITLES, COMMAND_WORDS, keyRows, TAKES } from "./slash-words";
 import { MOSS_LEVELS } from "./levels";
 import { S } from "./strings";
-import type { ComposerActionId, ComposerBranches, ComposerModel, ComposerModelChoice, ComposerProps, ComposerSlash } from "./types";
+import type { ComposerActionId, ComposerBranches, ComposerModel, ComposerModelChoice, ComposerProps, ComposerSlash, ComposerWaiting } from "./types";
 
 type SessionKind = "bot" | "side-thread" | "agent" | "coding";
 
@@ -44,6 +46,14 @@ export interface ComposerEntryProps {
   onOpenPlugins?: (id?: string) => void;
   /** Opens a panel beside the conversation (the shell's). */
   onOpenPanel?: (id: string) => void;
+  /** Asks something in a side chat, and goes on from here in a session of its own (the shell's); `…Off` says why this agent can't. With
+   *  neither, the command isn't listed. */
+  onSideChat?: (question: string) => void;
+  sideChatOff?: string;
+  onFork?: () => void;
+  forkOff?: string;
+  /** What the window can do (the shell's list, which its search shows too): those with a `name` are commands here. */
+  actions?: readonly (Omit<SlashEntry, "name"> & { name?: string })[];
 }
 
 /** A failed read is tried again after these waits (ms), then left: a read that fails while the window's document reloads, or
@@ -160,6 +170,51 @@ interface HeldFile {
 
 /** A session's folder as the person writes it: `~/projects/moss` for one in its computer's home. */
 export const writtenPath = (root: string): string => (root.startsWith("home/") ? `~/${root.split("/").slice(2).join("/")}`.replace(/\/$/, "") : root);
+
+/** What a coding session's box can do now (`session.offers`), read defensively. */
+interface Offers {
+  joins: boolean;
+  compacts: boolean;
+  commands: { name: string; description: string; hint?: string; kind: "command" | "skill" }[];
+  waiting: { seq: number; text: string; images: number; files: number }[];
+}
+
+/** A message's own words, without the marks that name what goes with it. */
+const wordsOf = (text: string): string => text.replace(/(\s*\[(?:Image|File) #\d+\])+\s*$/, "").trim();
+
+/** The last thing the agent said, out of a page of the session's record. */
+export function lastAnswer(events: readonly Record<string, unknown>[]): string | undefined {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i]!;
+    if (e.type === "assistant_message" && typeof e.text === "string" && e.text.trim() !== "") return e.text;
+  }
+  return undefined;
+}
+
+/** Why a send didn't go, for the person: the engine's own sentence when the app marked one (a computer that is off, an older MOSS…), else
+ *  the composer's line for the app's reason. */
+function sendRefusal(err: unknown): string {
+  const text = err instanceof Error ? err.message : "";
+  const at = text.indexOf(S.engineSaid);
+  const said = at < 0 ? "" : text.slice(at + S.engineSaid.length).trim();
+  return said !== "" ? S.sendRefusedBecause(said) : /isn't running/.test(text) ? S.sendRefusedStopped : /key press or click/.test(text) ? S.sendRefusedGesture : S.sendRefused;
+}
+
+/** How many of the skills used last are remembered. */
+const RECENT_MAX = 12;
+const RECENT = "moss.composer.skills";
+/** The skills used last, by name, kept on this computer; a store that can't be read has none. */
+const recentSkills = (): string[] => {
+  try {
+    const kept: unknown = JSON.parse(localStorage.getItem(RECENT) ?? "[]");
+    return Array.isArray(kept) ? kept.filter((n): n is string => typeof n === "string").slice(0, RECENT_MAX) : [];
+  } catch { return []; }
+};
+const usedSkill = (name: string): string[] => {
+  const next = [name, ...recentSkills().filter((n) => n !== name)].slice(0, RECENT_MAX);
+  try { localStorage.setItem(RECENT, JSON.stringify(next)); } catch { /* the menu keeps its own order for now */ }
+  return next;
+};
 
 export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const api = usePluginApi();
@@ -324,17 +379,95 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const models = modelsOf(catalog);
   const currentModel = models.find((m) => m.id === current);
   const options = host === undefined ? [] : optionsOf(catalog);
+  // What its agent takes and which messages wait: read again as a turn begins and ends, as a message starts or stops waiting, and with the menu.
+  const [asked, setAsked] = useState(0);
+  const again = useCallback(() => setAsked((n) => n + 1), []);
+  const offers = useLoad<Offers>(() => (host && kind === "coding" ? core?.call("session.offers", { id: props.session }) as Promise<Offers> | undefined : undefined), [core, props.session, kind, session?.status, (session as { queued?: number } | undefined)?.queued, asked]);
+  // The agent's own name, for what waits for it and what is its own.
+  const backends = useLoad(() => (kind === "coding" ? core?.call("agent.backends", {}) : undefined), [core, kind]);
+  const agentName = session?.backend === undefined || session.backend === "moss-code" ? undefined : backends?.backends?.find((b: { id: string }) => b.id === session.backend)?.name;
+  // What went with a message that waits, while this window is open: it comes back with the words.
+  const went = useRef<{ words: string; files: HeldFile[] }[]>([]);
+  const [recent, setRecent] = useState(recentSkills);
+  /** The person's words to the session, as they are (an agent's own command, a skill): a no puts them back in the box. */
+  const say = (text: string, wait?: true): void => {
+    setNotice(undefined);
+    send?.({ session: props.session }, { text, ...(wait ? { wait } : {}) }).catch((err: unknown) => { setDraft((d) => (d === "" ? text : d)); setNotice(sendRefusal(err)); });
+  };
+  const waiting: ComposerWaiting[] = (offers?.waiting ?? []).map((w) => {
+    const attachments = w.images + w.files;
+    const words = wordsOf(w.text);
+    const kept = went.current.find((x) => x.words === words);
+    const act = (method: "session.takeBack" | "session.sendWaiting", then?: () => void) => () => {
+      setNotice(undefined);
+      core?.call(method, { id: props.session, seq: w.seq }).then(() => then?.(), (err: unknown) => setNotice(/isn't waiting/.test(refusalText(err)) ? S.waitingGone : refusalText(err))).finally(again);
+    };
+    return {
+      id: String(w.seq), text: words === "" ? w.text : words, attachments,
+      onSendNow: act("session.sendWaiting"),
+      onTakeBack: act("session.takeBack"),
+      ...(attachments === 0 || kept !== undefined ? { onEdit: act("session.takeBack", () => {
+        setDraft((d) => (d.trim() === "" ? words : `${words}\n\n${d}`));
+        if (kept !== undefined && kept.files.length > 0) { held.current = [...kept.files, ...held.current]; setHeldFiles(held.current); }
+        requestAnimationFrame(() => field.current?.focus());
+      }) } : {}),
+    };
+  });
   const [commands, setCommands] = useState<SlashCommand[] | undefined>(undefined);
   const [slashResult, setSlashResult] = useState<ComposerSlash["result"]>(undefined);
 
   // A composer whose command list the app refuses (its plugin holds no `commands.run`) has no slash menu: a `/` line is
   // plain text it sends like any other.
   const [noCommands, setNoCommands] = useState(false);
+  const said = (name: string, text: string, refused = false): void => setSlashResult({ name, text, refused });
+  const does = (name: string, call: () => Promise<unknown> | undefined, done?: string): void => {
+    setSlashResult(undefined);
+    call()?.then(() => { if (done !== undefined) said(name, done); }, (err: unknown) => said(name, refusalText(err), true));
+  };
+  const mod = /mac/i.test(globalThis.navigator?.platform ?? "") ? "\u2318" : "Ctrl+";
+  const own = offers?.commands.find((c) => c.name === "compact" && c.kind === "command");
+  const entries: SlashEntry[] = kind !== "coding" || core === undefined ? [] : [
+    ...(offers?.compacts || own ? [{ id: "compact", name: "compact", title: COMMAND_TITLES.compact, about: COMMAND_WORDS.compact, setting: true, words: ["summarize"], run: (rest: string) => {
+      if (!offers?.compacts) return say(rest === "" ? "/compact" : `/compact ${rest}`, true);
+      said("compact", S.compacting);
+      core.call("session.compact", { id: props.session }).then(() => said("compact", S.compacted), (err: unknown) => said("compact", refusalText(err), true));
+    } }] : []),
+    ...(props.onOpenPanel !== undefined ? [
+      { id: "diff", name: "diff", about: COMMAND_WORDS.diff, words: ["changes"], run: () => props.onOpenPanel!("diff") },
+      { id: "tasks", name: "tasks", about: COMMAND_WORDS.tasks, words: ["background"], run: () => props.onOpenPanel!("tasks") },
+      { id: "agents", name: "agents", about: COMMAND_WORDS.agents, words: ["subagents"], run: () => props.onOpenPanel!("tasks") },
+      { id: "terminal", name: "terminal", about: COMMAND_WORDS.terminal, words: ["shell"], run: () => props.onOpenPanel!("terminal") },
+    ] : []),
+    ...(props.onSideChat !== undefined || props.sideChatOff !== undefined ? [{ id: "btw", name: "btw", about: COMMAND_WORDS.btw, words: ["side chat"], takes: TAKES.btw, ...(props.onSideChat === undefined ? { unavailable: props.sideChatOff } : { run: (rest: string) => props.onSideChat!(rest) }) }] : []),
+    ...(props.onFork !== undefined || props.forkOff !== undefined ? [{ id: "fork", name: "fork", about: COMMAND_WORDS.fork, words: ["branch off"], ...(props.onFork === undefined ? { unavailable: props.forkOff } : { run: () => props.onFork!() }) }] : []),
+    { id: "copy", name: "copy", about: COMMAND_WORDS.copy, run: () => does("copy", async () => {
+      const page = await api.sessions?.history?.(props.session, { limit: 200 });
+      const text = lastAnswer(page?.events ?? []);
+      if (text === undefined) throw new Error(S.nothingToCopy);
+      await globalThis.navigator.clipboard.writeText(text);
+    }, S.copied) },
+    { id: "export", name: "export", about: COMMAND_WORDS.export, words: ["save"], run: () => does("export", () => core.call("session.export", { id: props.session })) },
+    { id: "rename", name: "rename", about: COMMAND_WORDS.rename, words: ["title"], takes: TAKES.rename, run: (rest) => { if (rest !== "") does("rename", () => core.call("session.organize", { id: props.session, edit: { title: rest.slice(0, 200) } })); } },
+    ...(props.actions ?? []).flatMap((a): SlashEntry[] => (a.name === undefined ? [] : [{ ...a, name: a.name }])),
+    { id: "help", name: "help", about: COMMAND_WORDS.help, words: ["keys", "shortcuts"], choices: () => [{ rows: keyRows(mod).map(([label, value]) => ({ key: label, label, value })) }] },
+    ...(offers?.commands ?? []).filter((c) => c !== own).map((c): SlashEntry => ({
+      id: `${c.kind}:${c.name}`, name: c.name, about: c.description,
+      ...(c.kind === "skill" ? { skill: true, takes: c.hint ?? TAKES.skill } : { agent: true, ...(agentName !== undefined ? { whose: agentName } : {}), ...(c.hint !== undefined ? { takes: c.hint } : {}) }),
+      run: (rest) => {
+        if (c.kind === "skill") setRecent(usedSkill(c.name));
+        // Its own command is the agent's only as a message of its own, never inside a running turn.
+        say(rest === "" ? `/${c.name}` : `/${c.name} ${rest}`, c.kind === "command" ? true : undefined);
+      },
+    })),
+  ];
   const slash: ComposerSlash | undefined =
     host !== undefined && !noCommands
       ? {
           commands,
+          entries,
+          recent,
           onOpen: () => {
+            again();
             setCommands(undefined);
             host.commands!().then(
               (r) => setCommands((Array.isArray(r?.commands) ? r.commands : []).filter((c) => inScope(c, kind))),
@@ -422,7 +555,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       value={draft}
       fieldRef={field}
       onChange={(v) => { setNotice(undefined); setDraft(v); }}
-      onSend={(message) => {
+      onSend={(message, o) => {
         // The user's own words, from inside this key press or click: the app's one door for them (`pill.send`).
         if (!send || sending) return;
         setNotice(undefined);
@@ -440,18 +573,17 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         })();
         // Files take a while to another environment: nothing is sent twice meanwhile, and what is typed or attached since stays.
         if (going.length > 0) setSending(true);
-        void along.then((with_) => send({ session: props.session }, { text: message.text, ...with_ })).finally(() => setSending(false)).then(() => { setDraft((d) => (d === message.text ? "" : d)); drop((f) => going.includes(f)); }, (err: unknown) => {
-          // The send was refused: the draft stays, and the person is told why in a few words (the reason is in the app's log).
-          const text = err instanceof Error ? err.message : "";
-          // The engine's own sentence, when the app marked one (a computer that is off, an older MOSS…): shown as it is. Anything else is
-          // the app's own wording, which keeps its lines below (the stopped one, the gesture one) or the general one.
-          const at = text.indexOf(S.engineSaid);
-          const said = at < 0 ? "" : text.slice(at + S.engineSaid.length).trim();
-          setNotice(said !== "" ? S.sendRefusedBecause(said) : /isn't running/.test(text) ? S.sendRefusedStopped : /key press or click/.test(text) ? S.sendRefusedGesture : S.sendRefused);
+        if (running) went.current = [...went.current, { words: message.text.trim(), files: going }].slice(-20);
+        void along.then((with_) => send({ session: props.session }, { text: message.text, ...(o?.wait ? { wait: true as const } : {}), ...with_ })).finally(() => setSending(false)).then(() => { setDraft((d) => (d === message.text ? "" : d)); drop((f) => going.includes(f)); }, (err: unknown) => {
+          // The draft stays, and the person is told why in a few words (the reason is in the app's log).
+          setNotice(sendRefusal(err));
         });
       }}
       notice={notice}
       running={running}
+      whileRunning={kind === "coding" ? (offers === undefined ? null : offers.joins ? "joins" : "waits") : kind === "agent" ? null : "interrupts"}
+      {...(agentName !== undefined ? { agentName } : {})}
+      waiting={waiting}
       onStop={host ? () => void host.interrupt().catch(() => undefined) : undefined}
       cardPending={cardPending}
       {...(slash ? { slash } : {})}

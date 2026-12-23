@@ -475,85 +475,182 @@
   pointer-events: auto;
 }
 
-/* The slash menu: the running plugins' commands, in the flow above the box, as wide as it. A bot's theme styles it
-   through the same tokens; each part has its own class (cl-composer__slash-*). */
-.cl-composer__slash {
-  --cl-menu-row: light-dark(color-mix(in srgb, var(--moss-color-text) 7%, transparent), color-mix(in srgb, var(--moss-color-text) 16%, transparent));
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  max-height: min(40vh, 320px);
+/* The slash menu, over the whole composer without taking its presses: the first menu stands on the box with its left edge on the box's, the
+   second beside it with its foot on the composer's, as in the owner's reference (2026-12-23). A menu's own look is choice-menu.css. */
+.cl-slash {
+  position: absolute;
+  z-index: 2;
+  inset: 0 var(--moss-space-xxl);
+  pointer-events: none;
+}
+
+.cl-slash > * {
+  pointer-events: auto;
+}
+
+.cl-slash__menu {
+  position: absolute;
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  box-shadow: var(--cl-box-shadow, none);
+}
+
+.cl-slash__first {
+  bottom: calc(100% + var(--moss-space-xs));
+  left: 0;
+  width: 280px;
+}
+
+/* Beside the first, 8 px on; where the page ends before it does, over the first one's end. */
+.cl-slash__second {
+  bottom: 0;
+  left: max(0px, min(288px, var(--cl-slash-room, 100vw) - 268px));
+  width: 260px;
+}
+
+.cl-slash__list {
+  max-height: min(60vh, 390px);
+  padding: 6px;
   overflow-y: auto;
-  padding: var(--moss-space-xs);
-  border: 1px solid var(--moss-color-hairline-raised);
-  border-radius: var(--cl-menu-radius, var(--moss-radius-large));
-  background: var(--moss-composer-background);
 }
 
-.cl-composer__slash-item {
-  display: grid;
-  grid-template-columns: minmax(0, auto) minmax(0, 1fr);
-  align-items: baseline;
-  column-gap: var(--moss-space-s);
-  padding: 6px var(--moss-space-s);
-  border-radius: var(--moss-radius-medium);
-  color: var(--moss-color-text);
-  font-size: var(--moss-font-size-control);
-  cursor: pointer;
-}
-
-.cl-composer__slash-item[aria-selected="true"] {
+.cl-slash__row[data-on] {
   background: var(--cl-menu-row);
 }
 
-.cl-composer__slash-name {
-  color: var(--moss-color-accent-text);
-  font-weight: 600;
-  white-space: nowrap;
+/* A hover only marks through the pointer's own move, so a row under a still pointer never looks marked beside the marked one. */
+.cl-slash__row:not([data-on]):hover {
+  background: transparent;
 }
 
-.cl-composer__slash-plugin {
+.cl-slash__row[data-quiet] {
+  color: var(--moss-color-text-muted);
+}
+
+.cl-slash__value {
+  font-size: var(--moss-font-size-control);
+}
+
+/* More that way: the list goes soft under the menu's own ground. */
+.cl-slash__menu::before,
+.cl-slash__menu::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  right: 0;
+  left: 0;
+  height: 26px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.cl-slash__menu::before {
+  top: 0;
+  background: linear-gradient(to bottom, var(--moss-composer-background), transparent);
+}
+
+.cl-slash__menu::after {
+  bottom: 0;
+  background: linear-gradient(to top, var(--moss-composer-background), transparent);
+}
+
+.cl-slash__menu[data-up]::before,
+.cl-slash__menu[data-down]::after {
+  opacity: 1;
+}
+
+.cl-slash__foot {
+  margin: 0 6px;
+  padding-bottom: 8px;
+}
+
+/* The marked row's sentence: small, dark in light, raised in dark. */
+.cl-slash__note {
+  --cl-note-ground: light-dark(var(--moss-color-text), var(--moss-color-raised));
+  position: absolute;
+  z-index: 1;
+  box-sizing: border-box;
+  width: max-content;
+  padding: 5px 9px;
+  border: 1px solid light-dark(transparent, var(--moss-color-hairline-raised));
+  border-radius: var(--moss-radius-medium);
+  background: var(--cl-note-ground);
+  color: light-dark(var(--moss-composer-background), var(--moss-color-text));
+  font-size: var(--moss-font-size-control);
+  pointer-events: none;
+}
+
+/* Beside the "/" alone. */
+.cl-composer__filter {
+  position: absolute;
+  bottom: 10.5px;
+  left: calc(8px + 28px + var(--moss-space-xs) + 5px + 0.5em);
+  color: var(--moss-composer-placeholder);
+  pointer-events: none;
+}
+
+.cl-composer__filter[data-tall] {
+  bottom: calc(7.5px + 28px + var(--moss-space-xs) + 9px);
+  left: calc(18px + 0.5em);
+}
+
+/* The messages that wait for the turn's end: one quiet line each, over the box. */
+.cl-composer__waiting {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0 var(--moss-space-xs);
+  list-style: none;
+}
+
+.cl-composer__waits {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 30px;
+  padding: 0 4px 0 10px;
+  border-radius: var(--moss-radius-medium);
+  background: var(--moss-color-control);
+  color: var(--moss-color-text);
+  font-size: var(--moss-font-size-control);
+}
+
+.cl-composer__waits-text {
+  flex: 1 1 auto;
+  min-width: 0;
   overflow: hidden;
-  color: var(--moss-color-text-secondary);
-  font-size: var(--moss-font-size-caption);
   text-overflow: clip;
   animation: cl-fade-end linear both;
   animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
 
-.cl-composer__slash-own {
-  margin-right: var(--moss-space-xs);
-  padding: 0 var(--moss-space-xs);
+.cl-composer__waits-files {
+  flex: none;
+  margin-right: 4px;
+  color: var(--moss-color-text-muted);
+}
+
+.cl-composer__waits-do {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
   border-radius: var(--moss-radius-small);
-  background: var(--moss-color-accent-soft);
-  color: var(--moss-color-accent-text);
+  background: transparent;
+  color: var(--moss-color-text-muted);
+  cursor: pointer;
 }
 
-.cl-composer__slash-full {
-  margin-left: var(--moss-space-xs);
-  color: var(--moss-color-text-muted);
-}
-
-.cl-composer__slash-description {
-  grid-column: 1 / -1;
-  color: var(--moss-color-text-muted);
-  font-size: var(--moss-font-size-caption);
-}
-
-.cl-composer__slash-empty {
-  padding: 6px var(--moss-space-s);
-  color: var(--moss-color-text-muted);
-  font-size: var(--moss-font-size-control);
-}
-
-.cl-composer__slash-note {
-  margin: 0;
-  padding: var(--moss-space-xs) var(--moss-space-s) 2px;
-  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
-  color: var(--moss-color-text-muted);
-  font-size: var(--moss-font-size-caption);
+.cl-composer__waits-do:hover {
+  background: var(--moss-color-hover);
+  color: var(--moss-color-text);
 }
 
 /* A command's result, or why it didn't run: one small row above the box, until dismissed. */

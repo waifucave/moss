@@ -4,7 +4,7 @@ import type { BotView, ComputerView, SessionView } from "@waifucave/moss-plugin-
 import type { EntryComponent } from "../client/local";
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { ComposerEntry, MAX_FILE_BYTES, writtenPath } from "../client/entry";
+import { ComposerEntry, MAX_FILE_BYTES, writtenPath, lastAnswer } from "../client/entry";
 import type { SlashCommand } from "../client/slash";
 
 afterEach(cleanup);
@@ -447,7 +447,7 @@ describe("the composer entry", () => {
     const add = () => fireEvent.click(document.querySelector(".cl-composer__row button[aria-haspopup=menu]")!);
     add();
     const top = [...document.querySelectorAll(".cl-menu:not([data-second]) .cl-menu__label")].map((e) => e.textContent);
-    expect(top.slice(0, 3)).toEqual(["Add files or pictures", "Plugin commands", "Plugins"]);
+    expect(top.slice(0, 3)).toEqual(["Add files or pictures", "Commands", "Plugins"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Plugins" }));
     expect([...document.querySelectorAll("[data-second] [role=menuitem]")].map((e) => e.textContent)).toEqual(["Calendar", "IssuesSign in", "All plugins"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Calendar" }));
@@ -507,12 +507,10 @@ describe("the composer entry", () => {
       const box = screen.getByRole("textbox", { name: "Message to Alpha" });
       fireEvent.change(box, { target: { value: "/" } });
       await act(() => settle());
-      const options = screen.getAllByRole("option").map((o) => o.textContent);
+      fireEvent.click(screen.getByRole("option", { name: "All commands" }));
       // The agents-only plugin's command isn't offered in a bot's conversation.
-      expect(options.length).toBe(2);
-      expect(options[0]).toContain("/wave");
-      expect(options[0]).toContain("This bot's");
-      expect(options[1]).toContain("/say");
+      const options = within(screen.getByRole("listbox", { name: "All commands" })).getAllByRole("option").map((o) => o.textContent);
+      expect(options.filter((o) => ["wave", "say", "lint"].includes(o!))).toEqual(["wave", "say"]);
       fireEvent.change(screen.getByRole("combobox"), { target: { value: "/say hello there" } });
       await act(() => settle());
       fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" });
@@ -554,8 +552,9 @@ describe("the composer entry", () => {
       await mount(session({ kind: "agent", bot: undefined }), { commands: [ECHO, AGENTS_ONLY, { ...MINE, scope: "bots" }] });
       fireEvent.change(screen.getByRole("textbox", { name: "Message to Codex" }), { target: { value: "/" } });
       await act(() => settle());
-      const shown = screen.getAllByRole("option").map((o) => o.querySelector(".cl-composer__slash-name")?.textContent);
-      expect(shown).toEqual(["/say", "/lint"]);
+      fireEvent.click(screen.getByRole("option", { name: "All commands" }));
+      const shown = within(screen.getByRole("listbox", { name: "All commands" })).getAllByRole("option").map((o) => o.textContent);
+      expect(shown.filter((o) => ["wave", "say", "lint"].includes(o!))).toEqual(["say", "lint"]);
     });
 
     test("a composer whose command list the app refuses (its plugin holds no commands.run) offers none, and / is plain text", async () => {
@@ -567,6 +566,125 @@ describe("the composer entry", () => {
       await act(() => settle());
       expect(sends).toEqual([{ to: { session: "s_alpha" }, message: { text: "/say hi" } }]);
     });
+  });
+
+  describe("while a coding agent works", () => {
+    const WORKS = { ...CODING, status: "prompting" as const, backend: "claude-code" };
+    const agent = (offers: Record<string, unknown>, calls: Parameters<typeof fakeCore>[0] = {}) => ({
+      "agent.backends": () => ({ backends: [{ id: "claude-code", name: "Claude Code" }] }),
+      "session.offers": () => ({ joins: true, compacts: false, commands: [], waiting: [], ...offers }), ...calls,
+    }) as Parameters<typeof fakeCore>[0];
+    const box = () => (screen.queryByRole("combobox") ?? document.querySelector("textarea")) as HTMLTextAreaElement;
+    const write = (text: string) => fireEvent.change(box(), { target: { value: text } });
+
+    test("Return goes into the running turn, Return with Cmd or Ctrl waits for its end, and the box says which is which", async () => {
+      const { sends } = await mount(WORKS, { calls: agent({ joins: true }) });
+      expect(box().placeholder).toContain("after the next step");
+      write("the logs too");
+      expect(document.querySelector(".cl-composer__note")!.textContent).toMatch(/^Return sends it in after the next step, (Ctrl\+|⌘)Return once the turn is over\.$/);
+      fireEvent.keyDown(box(), { key: "Enter" });
+      await act(() => settle());
+      write("then the changelog");
+      fireEvent.keyDown(box(), { key: "Enter", ctrlKey: true });
+      await act(() => settle());
+      expect(sends.map((x) => x.message)).toEqual([{ text: "the logs too" }, { text: "then the changelog", wait: true }]);
+    });
+
+    test("an agent that takes nothing while it works: the box says the message waits, never that it interrupts", async () => {
+      await mount(WORKS, { calls: agent({ joins: false }) });
+      expect(box().placeholder).toBe("Your message waits until Claude Code is done");
+      write("the logs too");
+      expect(document.querySelector(".cl-composer__note")!.textContent).toBe("It waits until Claude Code is done.");
+    });
+
+    test("a waiting message stands over the box: sent now, taken back, or back in the box to change", async () => {
+      const asked: unknown[] = [];
+      let waiting = [{ seq: 7, text: "then the changelog", images: 0, files: 0 }, { seq: 9, text: "look at this [Image #1]", images: 1, files: 0 }];
+      const gone = (p: unknown) => { asked.push(p); waiting = waiting.filter((w) => w.seq !== (p as { seq: number }).seq); };
+      await mount(WORKS, { calls: { ...agent({}), "session.offers": () => ({ joins: true, compacts: false, commands: [], waiting }), "session.takeBack": (p: unknown) => { gone(p); return { text: "" }; }, "session.sendWaiting": (p: unknown) => { gone(p); return { ok: true }; } } as Parameters<typeof fakeCore>[0] });
+      const rows = () => screen.queryAllByRole("listitem").map((r) => r.textContent);
+      expect(rows()).toEqual(["then the changelog", "look at this1 attachment"]);
+      // A picture sent from another window can't come back into this box, so that one has no Edit.
+      expect(screen.getAllByRole("button", { name: "Edit" }).length).toBe(1);
+      write("and more");
+      fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+      await act(() => settle());
+      expect(box().value).toBe("then the changelog\n\nand more");
+      expect(rows()).toEqual(["look at this1 attachment"]);
+      fireEvent.click(screen.getByRole("button", { name: "Send it in after the next step" }));
+      await act(() => settle());
+      expect(rows()).toEqual([]);
+      expect(asked).toEqual([{ id: "code-1", seq: 7 }, { id: "code-1", seq: 9 }]);
+    });
+
+    test("one the agent has meanwhile: said, and the row goes", async () => {
+      let waiting = [{ seq: 7, text: "x", images: 0, files: 0 }];
+      await mount(WORKS, { calls: { ...agent({}), "session.offers": () => ({ joins: true, compacts: false, commands: [], waiting }), "session.takeBack": () => { waiting = []; throw new Error("that message isn't waiting any more"); } } as Parameters<typeof fakeCore>[0] });
+      fireEvent.click(screen.getByRole("button", { name: "Take back" }));
+      await act(() => settle());
+      expect(screen.getByText("The agent already has that message.")).toBeTruthy();
+      expect(screen.queryAllByRole("listitem")).toEqual([]);
+    });
+  });
+
+  describe("a coding session's own commands", () => {
+    const calls = (offers: Record<string, unknown>, more: Record<string, unknown> = {}) => ({
+      "agent.backends": () => ({ backends: [{ id: "claude-code", name: "Claude Code" }] }),
+      "session.offers": () => ({ joins: true, compacts: false, commands: [], waiting: [], ...offers }), ...more,
+    }) as Parameters<typeof fakeCore>[0];
+    const type = async (text: string) => { fireEvent.change((screen.queryByRole("combobox") ?? document.querySelector("textarea"))!, { target: { value: text } }); await act(() => settle()); };
+    const enter = async () => { fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" }); await act(() => settle()); };
+
+    test("Compact session asks MOSS for its own agent, and is the agent's own command where it has one", async () => {
+      const did: unknown[] = [];
+      await mount(CODING, { commands: [], calls: calls({ compacts: true }, { "session.compact": (p: unknown) => { did.push(p); return { ok: true }; } }) });
+      await type("/compact");
+      await enter();
+      expect(did).toEqual([{ id: "code-1" }]);
+      expect(screen.getByRole("status").textContent).toContain("The conversation is summarized.");
+      cleanup();
+      const { sends } = await mount({ ...CODING, backend: "claude-code" }, { commands: [], calls: calls({ commands: [{ name: "compact", description: "Its own", kind: "command" }] }) });
+      await type("/compact");
+      expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["compact"]);
+      await enter();
+      expect(sends.map((x) => x.message)).toEqual([{ text: "/compact", wait: true }]);
+    });
+
+    test("an agent that can't be compacted has no such row", async () => {
+      await mount(CODING, { commands: [], calls: calls({}) });
+      await type("/compact");
+      expect(screen.queryAllByRole("option")).toEqual([]);
+    });
+
+    test("the agent's own command goes to it as it stands, with its name at the end of the row; a skill takes what it should do and is remembered", async () => {
+      localStorage.clear();
+      const { sends } = await mount({ ...CODING, backend: "claude-code" }, { commands: [], calls: calls({ commands: [{ name: "review", description: "Review the changes", kind: "command" }, { name: "slides", description: "Make slides", kind: "skill" }] }) });
+      await type("/rev");
+      expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["reviewClaude Code"]);
+      await enter();
+      await type("/slides about the plan");
+      await enter();
+      expect(sends.map((x) => x.message)).toEqual([{ text: "/review", wait: true }, { text: "/slides about the plan" }]);
+      await type("/");
+      expect(screen.getAllByRole("option").map((o) => o.textContent)[0]).toBe("slides");
+      expect(localStorage.getItem("moss.composer.skills")).toBe('["slides"]');
+    });
+
+    test("rename and export act on the session", async () => {
+      const did: unknown[] = [];
+      const note = (m: string) => (p: unknown) => { did.push([m, p]); return { ok: true }; };
+      await mount(CODING, { commands: [], calls: calls({}, { "session.organize": note("organize"), "session.export": note("export") }) });
+      await type("/rename The big one");
+      await enter();
+      await type("/export");
+      await enter();
+      expect(did).toEqual([["organize", { id: "code-1", edit: { title: "The big one" } }], ["export", { id: "code-1" }]]);
+    });
+  });
+
+  test("the last answer is the newest thing the agent said", () => {
+    expect(lastAnswer([{ type: "assistant_message", text: "one" }, { type: "assistant_message", text: "two" }, { type: "assistant_message", text: " " }, { type: "user_message", text: "x" }])).toBe("two");
+    expect(lastAnswer([{ type: "user_message", text: "x" }])).toBeUndefined();
   });
 
   describe("attachments", () => {

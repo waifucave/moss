@@ -1,6 +1,7 @@
 import type { MenuModel } from "@waifucave/moss-plugin-sdk/choice-menu";
 import type { ReactNode, RefObject } from "react";
 import type { SlashCommand } from "./slash";
+import type { SlashEntry } from "./slash-rows";
 
 // The composer's props contract: plain data and callbacks the host routes back (spec §5.5). The
 // draft is the host's (controlled), so it survives a remount and waits while the bot is asleep.
@@ -97,6 +98,11 @@ export interface ComposerAttached {
 export interface ComposerSlash {
   /** Undefined while the list is being read. */
   commands: SlashCommand[] | undefined;
+  /** What the box can't know itself: the agent's own commands and skills, and MOSS's that act on the whole session. The model, the level
+   *  and the rest it has controls for are its own. */
+  entries?: readonly SlashEntry[];
+  /** The skills used last, by name, the newest first. */
+  recent?: readonly string[];
   /** The menu opened: read the list again. */
   onOpen: () => void;
   /** Run `command` with the rest of the line, inside the key press or click that picked it. */
@@ -106,13 +112,32 @@ export interface ComposerSlash {
   onDismissResult: () => void;
 }
 
+/** A message of the person's that waits for the running turn's end: a row over the box. */
+export interface ComposerWaiting {
+  id: string;
+  text: string;
+  /** How many files and pictures go with it. */
+  attachments: number;
+  onSendNow: () => void;
+  onTakeBack: () => void;
+  /** Back into the box; absent where its files can't come with it. */
+  onEdit?: () => void;
+}
+
 export interface ComposerProps {
   botName: string;
   value: string;
   onChange: (value: string) => void;
   /** Called inside the key press or click that sent, so the app can count the send as the user's
    *  (spec §5.5: one hardware key press or click covers one send). */
-  onSend: (message: ComposerMessage) => void;
+  onSend: (message: ComposerMessage, o?: { /** It waits until the running turn is over. */ wait: true }) => void;
+  /** What a message sent while a turn runs does: goes in after the next step, waits for the turn's end, or stops the running step (a
+   *  bot's conversation, and where nothing is said); null: not known yet. */
+  whileRunning?: "joins" | "waits" | "interrupts" | null;
+  /** The coding agent's name, where it isn't MOSS's own. */
+  agentName?: string;
+  /** The messages that wait for the turn's end, in the order they go. */
+  waiting?: ComposerWaiting[];
   /** A short line by the composer: why the last send did not go (the draft is still in the box). */
   notice?: string;
   attachments?: ComposerAttachment[];

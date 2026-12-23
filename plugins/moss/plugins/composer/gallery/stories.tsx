@@ -1,9 +1,10 @@
 // Every composer state the gallery shows.
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Composer } from "../client/Composer";
 import { IconMic } from "../client/icons";
 import { MOSS_LEVELS, DEFAULT_LEVEL } from "../client/levels";
 import type { SlashCommand } from "../client/slash";
+import type { SlashEntry } from "../client/slash-rows";
 import type { ComposerAttachment, ComposerLevel, ComposerModelChoice, ComposerProps, ComposerSlash } from "../client/types";
 import { CURRENT_MODELS } from "./current-models";
 import type { Story } from "./story";
@@ -43,6 +44,41 @@ export const COMMANDS: SlashCommand[] = [
   { name: "paint.draw", pluginId: "paint", pluginName: "Paint", description: "Sketch what you describe", args: { type: "string" }, own: false },
   { name: "weather.today", pluginId: "weather", pluginName: "Weather", description: "Today's forecast where you are", own: false },
 ];
+
+const ago = (name: string, about: string) => ({ id: `skill:${name}`, name, about, skill: true, takes: "what it should do", run: noop });
+/** What a coding session's agent and MOSS put in the menu. */
+const ENTRIES: SlashEntry[] = [
+  { id: "compact", name: "compact", title: "Compact session", about: "Free up context by turning the conversation so far into a summary", setting: true, run: noop },
+  { id: "diff", name: "diff", about: "What this session changed in its folder", run: noop },
+  { id: "tasks", name: "tasks", about: "What runs beside this session", run: noop },
+  { id: "agents", name: "agents", about: "The agents this session started", run: noop },
+  { id: "terminal", name: "terminal", about: "A terminal in the session's folder", run: noop },
+  { id: "btw", name: "btw", about: "Ask something on the side; the conversation doesn't see it", takes: "your question", run: noop },
+  { id: "fork", name: "fork", about: "Go on from here in a session of its own", run: noop },
+  { id: "copy", name: "copy", about: "Copy the last answer", run: noop },
+  { id: "export", name: "export", about: "Save this conversation as a file", run: noop },
+  { id: "rename", name: "rename", about: "Give this session another name", takes: "the new name", run: noop },
+  { id: "command:compact", name: "compact", about: "Shorten the conversation", agent: true, whose: "Claude Code", run: noop },
+  { id: "command:review", name: "review", about: "Review the changes in the working folder", agent: true, whose: "Claude Code", run: noop },
+  { id: "command:init", name: "init", about: "Write a first set of notes on this project", agent: true, whose: "Claude Code", run: noop },
+  ago("release-notes", "Write the notes for a release from the commits since the last one"), ago("charts", "Draw a chart from a table"), ago("slides", "Make a set of slides"), ago("tidy-imports", "Sort and clean a file's imports"),
+];
+const PLACE = { folder: { name: "moss", path: "~/projects/moss" }, branch: "main", computer: { name: "Studio" } };
+const coding = (over: Partial<ComposerSlash> = {}): ComposerSlash => ({ ...slashOf(), entries: ENTRIES, recent: ["charts"], ...over });
+const WAITING = [
+  { id: "1", text: "Then write the changelog, and keep it to the parts a person would notice", attachments: 0, onSendNow: noop, onTakeBack: noop, onEdit: noop },
+  { id: "2", text: "This is how it should look", attachments: 1, onSendNow: noop, onTakeBack: noop },
+];
+/** The composer as a coding session has it, its menu opened by these keys. */
+function Coding({ keys = [], ...props }: Partial<ComposerProps> & { initial?: string; keys?: string[] }) {
+  const at = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const field = at.current?.querySelector("textarea");
+    for (const [i, key] of keys.entries()) setTimeout(() => { field?.setSelectionRange(field.value.length, field.value.length); field?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })); }, 30 * (i + 1));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return <div ref={at}><Demo botName="Fix the tabs" place={PLACE} context={{ used: 0.34, tokens: 340_000, window: 1_000_000 }} plugins={{ list: [], onOpen: noop }} slash={coding()} {...props} /></div>;
+}
 
 const slashOf = (result?: ComposerSlash["result"]): ComposerSlash => ({ commands: COMMANDS, onOpen: noop, onRun: noop, onDismissResult: noop, ...(result ? { result } : {}) });
 
@@ -183,22 +219,48 @@ export const stories: Story[] = [
   },
   {
     id: "composer/slash-menu",
-    title: "Typing / lists the plugins' commands",
-    notes: "The bot's own plugin's commands come first; two commands with one short name show by their full names. Enter runs the one picked with the rest of the line, for that plugin only.",
-    render: () => (
-      <Bottom>
-        <Demo initial="/" slash={slashOf()} />
-      </Bottom>
-    ),
+    title: "A / opens the menu",
+    notes: "The skills used last, the session's settings with what is set, and the way to every command. The box says it filters.",
+    height: 560,
+    render: () => <Bottom><Coding initial="/" /></Bottom>,
+  },
+  {
+    id: "composer/slash-commands",
+    title: "All commands, beside it, and the marked one's sentence",
+    notes: "The list goes soft where it has more. Two of one name say whose each is; what the agent brings always does.",
+    height: 560,
+    render: () => <Bottom><Coding initial="/" keys={["ArrowUp", "ArrowRight", ...Array.from({ length: 9 }, () => "ArrowDown")]} /></Bottom>,
+  },
+  {
+    id: "composer/slash-model",
+    title: "A setting's choices beside it",
+    height: 560,
+    render: () => <Bottom><Coding initial="/" keys={[...Array.from({ length: 5 }, () => "ArrowDown"), "ArrowRight"]} /></Bottom>,
   },
   {
     id: "composer/slash-filtered",
-    title: "The slash menu, filtered as you type",
-    render: () => (
-      <Bottom>
-        <Demo initial="/dr three cards" slash={slashOf()} />
-      </Bottom>
-    ),
+    title: "Typing narrows skills, settings and commands at once",
+    height: 420,
+    render: () => <Bottom><Coding initial="/co" /></Bottom>,
+  },
+  {
+    id: "composer/slash-narrow",
+    title: "The menus where the page is narrow",
+    notes: "The second menu lies over the end of the first, and the sentence stands as its last line.",
+    width: 460,
+    height: 560,
+    render: () => <Bottom><Coding initial="/" keys={["ArrowUp", "ArrowRight", "ArrowDown"]} /></Bottom>,
+  },
+  {
+    id: "composer/waiting",
+    title: "Messages that wait for the turn's end",
+    notes: "Over the box, each sent now, changed or taken back. The grey line says what Return and the other key do.",
+    render: () => <Bottom><Coding initial="Also run the slow tests" running whileRunning="joins" waiting={WAITING} /></Bottom>,
+  },
+  {
+    id: "composer/waits-only",
+    title: "An agent that takes nothing while it works",
+    render: () => <Bottom><Coding initial="Also run the slow tests" running whileRunning="waits" agentName="Claude Code" /></Bottom>,
   },
   {
     id: "composer/slash-result",
