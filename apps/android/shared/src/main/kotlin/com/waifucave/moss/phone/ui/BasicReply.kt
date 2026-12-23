@@ -35,8 +35,8 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 internal data class BasicItem(val title: String, val caption: String? = null, val url: String? = null,
-    val file: Int? = null, val lat: Double = 0.0, val lon: Double = 0.0)
-internal data class BasicPart(val type: String, val rows: List<BasicItem>, val session: String? = null)
+    val file: Int? = null, val lat: Double = 0.0, val lon: Double = 0.0, val session: String? = null)
+internal data class BasicPart(val type: String, val rows: List<BasicItem>)
 internal val LocalOpenSession = staticCompositionLocalOf<suspend (String) -> Boolean> { { false } }
 
 internal fun basicPart(source: String): BasicPart? {
@@ -49,9 +49,17 @@ internal fun basicPart(source: String): BasicPart? {
         val root = JSONObject(source)
         val type = words(root.get("type"))
         if (type == "session") {
-            val id = words(root.get("id"), 128)
-            require(id.matches(Regex("[A-Za-z0-9._:-]+")))
-            return@runCatching BasicPart(type, listOf(BasicItem(words(root.get("title")))), id)
+            // One session, and `more` when there are several: an app from before `more` still shows the first one. A list in `items`,
+            // as the other forms have it, reads the same.
+            val all = ArrayList<JSONObject>()
+            if (root.has("id") || root.has("title")) all.add(root)
+            for (key in listOf("more", "items")) if (root.has(key)) root.getJSONArray(key).let { list -> for (i in 0 until list.length()) all.add(list.getJSONObject(i)) }
+            require(all.size in 1..8)
+            return@runCatching BasicPart(type, all.map { one ->
+                val id = words(one.get("id"), 128)
+                require(id.matches(Regex("[A-Za-z0-9._:-]+")))
+                BasicItem(words(one.get("title")), session = id)
+            }.distinctBy { it.session })
         }
         val items = root.getJSONArray("items")
         require(items.length() in 1..(if (type == "choices") 6 else 8))
@@ -90,6 +98,8 @@ internal sealed interface ReplyPiece {
     /** Words around an interactive block: they share one bubble. */
     data class Mixed(val segments: List<MarkdownParser.Segment>) : ReplyPiece
     data class Part(val part: BasicPart) : ReplyPiece
+    /** A table, in a bubble of its own below the words that lead to it. */
+    data class Table(val table: MdBlock.Table) : ReplyPiece
 }
 
 private enum class PieceKind { Paragraph, Heading, Rich, Quote }
@@ -98,6 +108,7 @@ private fun kindOf(block: MdBlock) = when (block) {
     is MdBlock.Heading -> PieceKind.Heading
     is MdBlock.ListBlock, is MdBlock.Code -> PieceKind.Rich
     is MdBlock.Quote -> PieceKind.Quote
+    is MdBlock.Table -> PieceKind.Rich
     is MdBlock.Paragraph, MdBlock.Rule -> if (tableRows(block)) PieceKind.Rich else PieceKind.Paragraph
 }
 
@@ -107,8 +118,8 @@ private fun joins(before: PieceKind, kind: PieceKind) = before == PieceKind.Head
 
 /**
  * The reply's pieces in the order it was written, or null when it is one bubble: it reads like someone texting. Every paragraph is a
- * piece of its own; a heading stays with what follows it, a list, a table or code with the paragraph that introduces it, and a quote
- * whole. A rule between bubbles isn't drawn: the gap is one. A malformed component is words. The desktop's `replyPieces` and the
+ * piece of its own; a heading stays with what follows it, a list or code with the paragraph that introduces it, and a quote whole; a
+ * table stands on its own. A rule between bubbles isn't drawn: the gap is one. A malformed component is words. The desktop's `replyPieces` and the
  * iPhone's `Markdown.pieces` hold the same rules.
  */
 internal fun replyPieces(segments: List<MarkdownParser.Segment>): List<ReplyPiece>? {
@@ -132,15 +143,17 @@ internal fun replyPieces(segments: List<MarkdownParser.Segment>): List<ReplyPiec
         }
         val part = (segment as? MarkdownParser.Segment.Visual)?.let { basicPart(it.code) }
         if (part != null) { flush(); out.add(ReplyPiece.Part(part)); continue }
-        val blocks = if (segment is MarkdownParser.Segment.Visual) listOf(MdBlock.Code("moss-bot", segment.code)) else MarkdownParser.parse((segment as MarkdownParser.Segment.Prose).text)
+        val blocks = if (segment is MarkdownParser.Segment.Visual) listOf(MdBlock.Code("moss-bot", segment.code)) else MarkdownParser.parse(MarkdownTables.whole((segment as MarkdownParser.Segment.Prose).text), tables = true)
         for (block in blocks) {
             if (block == MdBlock.Rule) { flush(); continue }
+            if (block is MdBlock.Table) { flush(); out.add(ReplyPiece.Table(block)); continue }
             val kind = kindOf(block)
             if (before == null || !joins(before!!, kind)) flush()
             run.add(block)
             before = kind
         }
     }
+    if (out.any { it is ReplyPiece.Table }) { flush(); return out }
     flush()
     return out.takeIf { o -> o.size > 1 || o.any { it is ReplyPiece.Part } }
 }
@@ -155,7 +168,6 @@ internal fun BasicReply(part: BasicPart, message: ChatMessage, reply: ReplyInter
     replied: String? = null) {
     val scope = rememberCoroutineScope()
     val uri = LocalUriHandler.current
-    val open = LocalOpenSession.current
     val c = MossTheme.colors
     var pending by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
@@ -167,22 +179,18 @@ internal fun BasicReply(part: BasicPart, message: ChatMessage, reply: ReplyInter
                     pending = true
                     scope.launch { try { failed = !reply.send(words) } finally { pending = false } }
                 }
-                "links", "session" -> part.rows.forEachIndexed { index, item ->
+                "session" -> SessionBlocks(part.rows)
+                "links" -> part.rows.forEachIndexed { index, item ->
                     if (index > 0) HorizontalDivider(color = c.stroke)
                     Row(Modifier.fillMaxWidth().clickable(enabled = !pending, role = Role.Button) {
                         if (item.url != null) failed = runCatching { uri.openUri(item.url) }.isFailure
-                        else if (part.session != null) {
-                            pending = true
-                            scope.launch { try { failed = !open(part.session) } finally { pending = false } }
-                        }
                     }.heightIn(min = 48.dp).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(item.title, style = MossType.title, color = tint)
                             item.caption?.let { Text(it, style = MossType.line, color = c.text) }
-                            Text(item.url?.let { VisualLinks.targetOf(it) } ?: "Open session · ${part.session}",
-                                style = MossType.footnote, color = c.secondary)
+                            Text(item.url?.let { VisualLinks.targetOf(it) }.orEmpty(), style = MossType.footnote, color = c.secondary)
                         }
-                        Icon(if (item.url != null) MossIcon.Open.vector else MossIcon.ChevronRight.vector, null, Modifier.size(16.dp), tint = tint)
+                        Icon(MossIcon.Open.vector, null, Modifier.size(16.dp), tint = tint)
                     }
                 }
                 "photos" -> Photos(part.rows, message.files, openFile)

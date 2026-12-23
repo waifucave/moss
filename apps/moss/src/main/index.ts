@@ -1317,6 +1317,10 @@ function wireBridge(): void {
     return engine.stop(bot);
   });
   // A link in a bot's reply: the person's own click, an http, https or mailto address only, opened in their browser.
+  handle("moss:coding-sessions", (_w, a) => {
+    if (!Array.isArray(a.ids) || a.ids.length > 64 || !a.ids.every(sessionKey)) return undefined;
+    return engine.codingSessions(a.ids);
+  });
   handle("moss:open-coding-session", (w, a) => {
     if (!sessionKey(a.id) || !personPressed(w) || headless) return false;
     return engine.openCodingSession(a.id);

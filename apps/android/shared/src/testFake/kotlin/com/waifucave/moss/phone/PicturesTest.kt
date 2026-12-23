@@ -321,6 +321,10 @@ val PICTURES = listOf(
     code("46-settings-hosts", FakeLaunch.of(Screen.settings, scenario = Scenario.multiHost)),
 ) + (basicSamples.keys + chatPages.keys + "top").map { page ->
     moss("basic-$page", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha", scrollTop = page == "top"), press = if (page == "held") "hold-option" else null)
+} + tablePages.keys.map { page ->
+    val top = page == "thirty" || page == "largest"
+    moss("tables-$page", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha", scrollTop = top, scrollTo = if (page == "thirtymiddle") "s_alpha#2" else null,
+        scrollBy = if (page == "thirtymiddle") 560 else 0), fontScale = if (page == "largest") 2f else 1f, press = if (page.endsWith("end")) "table-end" else null)
 } + codeReplyPages.keys.map { page ->
     code("widgets-$page", FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2"))
 } + replyPrograms.keys.flatMap { page ->
@@ -461,6 +465,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                             }
                             if (picture.name.startsWith("moss-basic-") && picture.name.substringAfterLast('-') in basicSamples.keys + chatPages.keys + "top")
                                 fake.setConversation("s_alpha", basicMessages(picture.name.substringAfterLast('-').let { if (it == "top") "forms" else it }))
+                            if (picture.name.startsWith("moss-tables-")) fake.setConversation("s_alpha", tablePages.getValue(picture.name.substringAfterLast('-')))
                             if (picture.name.startsWith("code-widgets-")) {
                                 val page = picture.name.substringAfterLast('-')
                                 val (question, program) = codeReplyPages.getValue(page)
@@ -563,6 +568,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     compose.onNodeWithTag("shard-shape-egg").performClick()
                     compose.onNodeWithTag("shard-creator").performTouchInput { swipeUp() }
                 }
+                "table-end" -> repeat(4) { compose.onNodeWithTag("table", useUnmergedTree = true).performTouchInput { swipeLeft() }; compose.waitForIdle() }
                 "swipe-message" -> compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?").performTouchInput { swipeLeft() }
                 "hold-message" -> compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?").performTouchInput { longClick() }
                 "bot-top-face" -> compose.onNodeWithTag(it, useUnmergedTree = true).performClick()
