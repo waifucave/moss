@@ -47,6 +47,10 @@ internal fun CodeHome(model: NewSessionModel, open: () -> Unit, start: () -> Uni
     var editing by remember { mutableStateOf(false) }
     var showLevel by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
+    val box = rememberBoxText(model, { model.prompt }, { model.prompt = it })
+    val dictation = rememberDictation(model, covered = showLevel || agents || folders)
+    var spoken by remember(model) { mutableStateOf(false) }
+    if (dictation.isOn) spoken = true else if (model.prompt.isEmpty()) spoken = false
     if (showLevel) AlertDialog(onDismissRequest = { showLevel = false }, title = { Text("Approval level") },
         text = { Text("The new session follows your environment’s level. You can change it once the session starts.") },
         confirmButton = { TextButton(onClick = { showLevel = false }) { Text("Done") } })
@@ -65,22 +69,25 @@ internal fun CodeHome(model: NewSessionModel, open: () -> Unit, start: () -> Uni
             .dismissOnDown { focusManager.clearFocus() }) {
             ComposerFrame(editing, field = { modifier ->
                 Box(modifier, contentAlignment = Alignment.CenterStart) {
-                    if (model.prompt.isEmpty()) FadingText("Message", MossType.body, c.secondary, Modifier.fillMaxWidth(),
+                    if (model.prompt.isEmpty()) FadingText(dictationHint(dictation, "Message"), MossType.body, c.secondary, Modifier.fillMaxWidth(),
                         textAlign = if (editing) TextAlign.Start else TextAlign.Center)
-                    BasicTextField(model.prompt, { model.prompt = it }, enabled = !starting && !model.starting,
+                    BasicTextField(box.value, { if (it.text != box.value.text) dictation.off(); box.value = it }, enabled = !starting && !model.starting,
                         textStyle = MossType.body.copy(color = c.text), cursorBrush = SolidColor(c.text), maxLines = 5,
                         modifier = Modifier.fillMaxWidth().onFocusChanged { editing = it.isFocused }.testTag("new-prompt"))
                 }
             }, plus = {
-                IconButton(onClick = options, modifier = Modifier.size(44.dp)) { Icon(MossIcon.Plus.vector, "Choose session options", tint = c.text) }
+                IconButton(onClick = { dictation.end(); options() }, modifier = Modifier.size(44.dp)) { Icon(MossIcon.Plus.vector, "Choose session options", tint = c.text) }
             }, trailing = {
-                if (model.prompt.isBlank()) Icon(MossIcon.Microphone.vector, null, tint = c.text, modifier = Modifier.size(44.dp).padding(10.dp))
-                else InverseCircle(36.dp, "Start and send", !starting && !pending && model.canStart, start) {
-                    Icon(MossIcon.ArrowUp.vector, null, tint = c.onInverse)
+                val mic = ComposerRules.showsMic(starting || model.starting, model.prompt, dictation.here, editing || spoken, dictation.isOn)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (mic) DictationButton(dictation, box, editing)
+                    if (model.prompt.isNotBlank()) InverseCircle(36.dp, "Start and send", !starting && !pending && model.canStart, { dictation.off(); start() }) {
+                        Icon(MossIcon.ArrowUp.vector, null, tint = c.onInverse)
+                    } else if (!mic) Spacer(Modifier.size(44.dp))
                 }
             }) {
                 val name = model.modelChoices.firstOrNull { it.id == model.model }?.name ?: "Model and effort"
-                ModelEffortChip(name, model.effort, options, Modifier.weight(1f))
+                ModelEffortChip(name, model.effort, { dictation.end(); options() }, Modifier.weight(1f))
                 LevelButton(null, null) { showLevel = true }
             }
         }

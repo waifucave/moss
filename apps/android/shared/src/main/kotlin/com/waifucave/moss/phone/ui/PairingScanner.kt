@@ -80,7 +80,7 @@ object QrFrameDecoder {
         try { QRCodeReader().decode(bitmap, hints).text } catch (_: ReaderException) { null }
 }
 
-private tailrec fun Context.lifecycleOwner(): LifecycleOwner? = when (this) {
+internal tailrec fun Context.lifecycleOwner(): LifecycleOwner? = when (this) {
     is LifecycleOwner -> this
     is ContextWrapper -> baseContext.lifecycleOwner()
     else -> null
