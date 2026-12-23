@@ -188,7 +188,7 @@ describe("the search window", () => {
 
   test("files are searched where a page for them is there; one whose environment is off leads to its session", async () => {
     PACE.typedMs = 1;
-    const items = [{ id: "f1", name: "tide-chart.png", kind: "picture", at: 9, session: "tides", computer: "Studio" }, { id: "f2", name: "tide-notes.md", kind: "document", at: 8, session: "tides", computer: "Beta", off: true }];
+    const items = [{ id: "f1", name: "tide-chart.png", kind: "picture", at: 9, session: "tides", computer: "Studio" }, { id: "f2", name: "tide-notes.md", kind: "document", at: 8, session: "tides", computer: "Beta", off: true }, { id: "f3", name: "own-list.csv", kind: "sheet", at: 7, own: { folder: "" }, computer: "Studio" }];
     const answers = { "library.list": () => ({ items, more: false, asking: false }) };
     await mount({ answers });
     await key("k", mod());
@@ -204,6 +204,12 @@ describe("the search window", () => {
     await type("tide-notes", 30);
     await key("Enter");
     expect(shows()).toBe("agent:tides");
+    // One the person made themselves has no session.
+    await key("k", mod());
+    await type("own-list", 30);
+    expect(screen.getByRole("option").textContent).toContain("Yours");
+    await key("Enter");
+    expect(shows()).toBe('library:{"item":"f3","title":"Library"}');
   });
 
   test("a card that waits in a session doesn't hold the search, which names the session; a question over the window does", async () => {

@@ -33,6 +33,7 @@ export const S = {
   working: "Working",
   archived: "Archived",
   beforeMoss: "From before MOSS",
+  yours: "Yours",
   isOffline: (name: string) => `${name} is offline`,
   youSaid: (text: string) => `You: ${text}`,
   nothingFound: "Nothing found",
