@@ -55,7 +55,18 @@ export interface StartPlacesOptions {
   /** The person's GitHub CLI; absent, no list, and a clone goes through plain git. */
   github?: GhRunner;
   git?: typeof personGit;
+  /** What a new branch's name starts with, the person's setting (none: `moss/`). */
+  branchPrefix?(): string;
   now?(): number;
+}
+
+export const BRANCH_PREFIX = "moss/";
+
+/** What a branch name may start with, as the person types it; a refusal says what doesn't work. */
+export function branchPrefixOf(typed: string): string {
+  const prefix = typed.trim();
+  if (prefix.length > 60 || !/^(?:[A-Za-z0-9_][A-Za-z0-9._/-]*)?$/.test(prefix) || /\.\.|\/\/|\/\.|\.lock(?:\/|$)/.test(prefix)) throw new ContractError("invalid", "Use letters, numbers, dots, dashes and slashes, like feature/");
+  return prefix;
 }
 
 export class StartPlaces {
@@ -166,7 +177,7 @@ export class StartPlaces {
     await mkdir(place, { recursive: true });
     for (let n = 0; ; n++) {
       const name = n < 20 ? wordsOf() : `${wordsOf()}-${randomBytes(3).toString("hex")}`;
-      const branch = `moss/${name}`;
+      const branch = `${this.o.branchPrefix?.() ?? BRANCH_PREFIX}${name}`;
       const dest = join(place, name);
       if (n < 40 && (repo.refs.some((r) => r.branch === branch) || await exists(dest))) continue;
       const made = await this.#git(repo.top, ["worktree", "add", "--no-track", "-b", branch, dest, from]);
@@ -179,9 +190,8 @@ export class StartPlaces {
 
   /** The session of a worktree just made didn't start: it goes again, with its branch. git keeps one that holds changes. */
   async dropWorktree(w: Worktree): Promise<void> {
-    if (!/^moss\/[a-z0-9-]+$/.test(w.branch)) throw refuse("worktree", "That isn't a worktree MOSS made.");
     const parts = this.#within(w.root);
-    if (parts[0] !== MOSS_FOLDER || parts[1] !== WORKTREES || parts.length < 4) throw refuse("worktree", "That isn't a worktree MOSS made.");
+    if (parts[0] !== MOSS_FOLDER || parts[1] !== WORKTREES || parts.length < 4 || !/^[a-z0-9-]+$/.test(parts[3]!) || !w.branch.endsWith(parts[3]!)) throw refuse("worktree", "That isn't a worktree MOSS made.");
     const dest = join(this.o.userHome, ...parts.slice(0, 4));
     const repo = await repoOf(dest);
     if (repo?.worktree !== true || repo.branch !== w.branch) return;

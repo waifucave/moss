@@ -5,7 +5,7 @@ import { CodeRoutineDetails, CodeRoutineId, CodeRoutinePatch, SessionId } from "
 import { redeemFolder, refusedOf } from "./start-calls";
 import { obj, startParams, type TreeCaller, type TreeRoute } from "./tree-calls";
 
-export const ROUTINE_CALLS: ReadonlySet<string> = new Set(["coderoutines.list", "coderoutines.get", "coderoutines.create", "coderoutines.edit", "coderoutines.delete", "coderoutines.runNow", "coderoutines.openRun"]);
+export const ROUTINE_CALLS: ReadonlySet<string> = new Set(["coderoutines.list", "coderoutines.get", "coderoutines.create", "coderoutines.edit", "coderoutines.delete", "coderoutines.runNow", "coderoutines.stop", "coderoutines.openRun"]);
 const COMPUTER = /^[^\u0000-\u001f/\\]{1,64}$/;
 const Said = CodeRoutineDetails.pick({ name: true, schedule: true, instructions: true });
 
@@ -24,6 +24,7 @@ export async function routineCall(r: TreeRoute, part: string, c: TreeCaller): Pr
     case "coderoutines.get": return ask({ id: id() }, `${computer} didn't answer.`);
     case "coderoutines.delete": return ask({ id: id() }, "The routine wasn't deleted.");
     case "coderoutines.runNow": return ask({ id: id() }, "The routine didn't start.");
+    case "coderoutines.stop": return ask({ id: id() }, "The run wasn't stopped.");
     case "coderoutines.openRun": {
       const session = SessionId.safeParse(raw.session);
       if (!session.success) throw r.refuse("which session?");

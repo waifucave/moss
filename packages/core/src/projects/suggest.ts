@@ -5,7 +5,7 @@ import { lstat, open, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { displayText } from "@waifucave/moss-plugin-sdk/plain";
 import { PROJECT_SUGGESTIONS_MAX, ProjectSuggestion, type ProjectRecord } from "@waifucave/moss-protocol";
-import { askOnce } from "../agent/titles";
+import { writeOnce } from "../agent/titles";
 import { isInternalRefusal, type InternalRouter } from "../providers/internal-router";
 import type { ModelTag } from "../runtime-sdk/model-tag";
 import type { Settings } from "../settings";
@@ -68,6 +68,6 @@ export function projectSuggester(router: Pick<InternalRouter, "resolve">, settin
   return async (words, model) => {
     const call = router.resolve("titles.model", settings(), model === undefined ? undefined : { lightOf: model as ModelTag });
     if (isInternalRefusal(call)) throw new Error(call.detail);
-    return askOnce(call, { what: "suggestions", instructions: SUGGEST_INSTRUCTION, text: words }, TIMEOUT_MS);
+    return writeOnce("suggestions", call, SUGGEST_INSTRUCTION, words, TIMEOUT_MS);
   };
 }

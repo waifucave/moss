@@ -75,6 +75,11 @@ export const AgentBackendView = z.object({
   userStartable: z.boolean().default(true),
   canOrchestrate: z.boolean().optional(),
   outsideSessions: z.boolean().optional(),
+  /** Whether a session of it can be gone on from in a new one (`session.branch`): from any `answer`, or only as it stands now
+   *  (`end`), and then in the same folder. Absent: it can't copy a conversation. */
+  branches: z.enum(["answer", "end"]).optional(),
+  /** Whether it holds a side chat (`session.sideChat`): it copies its conversation and has a mode in which it changes nothing. */
+  sideChats: z.boolean().optional(),
   /** Per computer: installed, its version, sandboxed there, and the marks that apply there. */
   computers: z.array(z.object({
     computer: ComputerName,
@@ -388,6 +393,12 @@ export const AGENTS_METHODS = {
     chat: NOT_A_SETTING.routine,
     params: z.object({ computer: ComputerName, id: CodeRoutineId }), result: z.object({ session: SessionId }),
     doc: "Runs a coding routine now, its schedule unchanged. Refused while its last run is still going.",
+  }),
+  codeRoutineStop: defineMethod({
+    name: "coderoutines.stop", owner: "K", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.routine,
+    params: z.object({ computer: ComputerName, id: CodeRoutineId }), result: Ok,
+    doc: "Stops the run of a coding routine that is going on; what it waited for the person with goes too. The next one comes at its time.",
   }),
   codeRoutineOpenRun: defineMethod({
     name: "coderoutines.openRun", owner: "K", roles: ["app"], userOnly: true,

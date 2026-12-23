@@ -82,7 +82,7 @@ describe("this Mac's voice", () => {
     expect(await ready()).toMatchObject({ ready: false, why: expect.stringContaining("choose another") });
   });
   test("a copy of MOSS without the program says so, and never tries", async () => {
-    setProgram(undefined);
+    setProgram(null);
     expect(await ready()).toEqual({ ready: false, why: "its program isn't in this copy of MOSS" });
   });
   test("speaks the words it is given, as sound", async () => {

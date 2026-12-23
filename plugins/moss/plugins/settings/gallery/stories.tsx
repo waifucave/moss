@@ -1,6 +1,7 @@
 // Every settings state the gallery shows.
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { DEFAULT_SHARD, ShardCreator, type ShardDesign } from "@waifucave/moss-plugin-sdk/ui";
+import { settingsDoor } from "../client/door";
 import { LanguageChooser } from "../client/LanguageChooser";
 import { SettingsModal } from "../client/SettingsModal";
 import type { SettingsPairing, SettingsSection, ToolsView } from "../client/types";
@@ -41,6 +42,8 @@ export function SettingsDemo({ start, onRequestLevel = noop, onRemoveDevice = no
       values={paired ? { ...VALUES, devices: [...VALUES.devices, { id: "d4", name: "Pixel", kind: "phone" }] } : VALUES}
       onChange={noop}
       onOpenLanguage={noop}
+      onOpenFile={noop}
+      onOpenSetup={noop}
       onOpenPluginManager={noop}
       onOpenPluginLogs={noop}
       {...(fixedLevels ? {} : { onRequestLevel })}
@@ -61,6 +64,46 @@ export function SettingsDemo({ start, onRequestLevel = noop, onRemoveDevice = no
   );
 }
 
+/** The Coding agent page over a few made-up projects. */
+function CodingDemo({ open }: { open?: boolean }) {
+  const page = useRef<HTMLDivElement>(null);
+  const [door] = useState(() => {
+    const entry = (id: string, title: string, kind: string, value: unknown, help: string) => ({ id, section: "coding", title, kind, value, help, change: "yes" });
+    const answers: Record<string, unknown> = {
+      "coding.list": { projects: [
+        { project: "/garden", name: "garden", file: "AGENTS.md", notes: ["MEMORY.md", "release-steps.md", "slow-tests.md"] },
+        { project: "/recipes", name: "recipes", notes: [] }, { project: "/weather", name: "weather", file: "CLAUDE.md", notes: ["MEMORY.md"] },
+      ] },
+      "coding.get": { text: "Run the tests with make check before you say it works.\nNever change files in vendor/." },
+    };
+    return settingsDoor(async (method) => answers[method] ?? {}, { changed: async () => {}, environments: [{ computer: "Studio", self: true, online: true, entries: [
+      entry("coding.instructions", "Instructions for every project", "text", "Answer in short sentences.\nAsk before you add a dependency.", "Its rules and what it should know of you."),
+      entry("coding.memory", "Memory", "toggle", true, "MOSS's agent notes what is worth knowing of a project."),
+      entry("coding.branchPrefix", "New branches start with", "text", "moss/", "The branch of a new worktree."),
+    ] }] });
+  });
+  useEffect(() => {
+    if (open !== true) return;
+    const t = setInterval(() => { const b = page.current?.querySelector<HTMLButtonElement>('[aria-label="Open: garden"]'); if (b) { clearInterval(t); b.click(); } }, 20);
+    return () => clearInterval(t);
+  }, [open]);
+  return <div ref={page} style={{ display: "contents" }}><SettingsModal section="coding" onSection={noop} onClose={noop} values={VALUES} onChange={noop} door={door} /></div>;
+}
+
+/** Appearance with what MOSS Code alone has: the key for a new session, which another program holds, and how code looks. */
+function CodeLookDemo() {
+  const [door] = useState(() => {
+    const entry = (id: string, title: string, kind: string, value: unknown, more: object = {}) => ({ id, section: "appearance", title, kind, value, change: "yes", ...more });
+    return settingsDoor(async () => ({}), { changed: async () => {}, environments: [{ computer: "Studio", self: true, online: true, entries: [
+      entry("ui.newSessionKey", "Key for a new session", "choice", "N", { help: "Hold Command, Option and Shift and press the letter, wherever you are.", choices: ["off", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].map((k) => ({ value: k, title: k === "off" ? "Off" : k })) }),
+      entry("ui.newSessionKeyTaken", "Another program has this key", "state", "Pick another letter", { change: "no" }),
+      entry("ui.codeTheme", "Colours of code", "choice", "warm", { choices: Object.entries({ theme: "The theme's", warm: "Warm", cool: "Cool", strong: "Strong", plain: "No colours" }).map(([value, title]) => ({ value, title })) }),
+      entry("ui.codeFont", "Font of code", "text", "JetBrains Mono", { help: "The name of a font on this environment." }),
+    ] }] });
+  });
+  return <SettingsModal section="appearance" onSection={noop} onClose={noop} values={VALUES} onChange={noop} onOpenLanguage={noop} door={door} />;
+}
+
 function shardStory(id: string, title: string, value: ShardDesign): Story {
   return { id, title, width: 1060, height: 820, render: () =>
     <div className="cl-settings" style={{ padding: 24 }}><small>Settings　 /　 MOSS Code</small>
@@ -72,12 +115,15 @@ export const settingsStories: Story[] = [
   shardStory("settings/shard", "Your shard", DEFAULT_SHARD),
   shardStory("settings/shard-saved", "Your shard with a saved design", { seed: "Garden", shape: "lozenge", pieces: 5, seam: "#59B98C" }),
   { id: "settings/appearance", title: "Settings: Appearance", notes: "Light or dark, the theme (themes are plugins), text size, and the language, which opens the chooser.", width: 1060, height: 820, render: () => <SettingsDemo start="appearance" /> },
+  { id: "settings/appearance-code", title: "Settings: Appearance (MOSS Code)", notes: "The key for a new session, held by another program here, and the colours and font of code.", width: 1060, height: 820, render: () => <CodeLookDemo /> },
   { id: "settings/plugins", title: "Settings: Plugins", notes: "Each plugin with its state, the OKs it runs with, its logs and its switch (spec §5.8).", width: 1060, height: 820, render: () => <SettingsDemo start="plugins" /> },
   { id: "settings/plugin-logs", title: "Settings: a plugin's logs", notes: "A plugin's log in place of the list, with Back (spec §5.8). Story mode stopped after an error.", width: 1060, height: 820, render: () => <SettingsDemo start="plugins" logs /> },
   { id: "settings/bots", title: "Settings: Bots", notes: "Each bot, opening in the bot editor.", width: 1060, height: 820, render: () => <SettingsDemo start="bots" /> },
   { id: "settings/levels", title: "Settings: Levels", notes: "Each environment's level as a choice, one option a line (MOSS's window: a pick raises a card).", width: 1060, height: 820, render: () => <SettingsDemo start="levels" /> },
   { id: "settings/levels-1440", title: "Settings: Levels at 1440", notes: "The same choice in a wide window: still one option a line.", width: 1440, height: 900, render: () => <SettingsDemo start="levels" /> },
   { id: "settings/levels-fixed", title: "Settings: Levels (MOSS Code)", notes: "Where a level can't be changed: each environment's level said, not drawn as a choice; the question mark says where it is changed.", width: 1060, height: 820, render: () => <SettingsDemo start="levels" fixedLevels /> },
+  { id: "settings/coding", title: "Settings: Coding agent", notes: "What MOSS's coding agent is told for every project, its memory, what new branches start with, and the projects.", width: 1060, height: 820, render: () => <CodingDemo /> },
+  { id: "settings/coding-project", title: "Settings: one project", notes: "The project's own instruction file and the notes the agent kept.", width: 1060, height: 820, render: () => <CodingDemo open /> },
   { id: "settings/tools", title: "Settings: Tools", notes: "What each plugin tool may do, and whether bots are offered it (two short lines above the rows).", width: 1060, height: 820, render: () => <SettingsDemo start="tools" tools={TOOLS} /> },
   { id: "settings/devices", title: "Settings: Devices", notes: "The paired devices; removing one asks on a card first. At the foot, how agents reach your other environments: Attached, or By folder (Beta 1), from the one settings list.", width: 1060, height: 820, render: () => <SettingsDemo start="devices" /> },
   { id: "settings/usage", title: "A section a plugin adds: Usage", notes: "Usage is the usage plugin's (`settings.section`), after MOSS's own; a stand-in draws its page here.", width: 1060, height: 820, render: () => <SettingsDemo start="moss-usage#settings" extra /> },

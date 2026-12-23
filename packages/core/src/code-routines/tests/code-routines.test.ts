@@ -111,15 +111,50 @@ test("a run that needs an answer says so, no other starts meanwhile, and with th
   expect("running" in (await only(a))).toBe(false);
 });
 
-test("a card nobody answers goes after its ten minutes, as for any work nobody watches, and the run goes on to its end", async () => {
-  const { a } = await world([[{ tool: { id: "t1", kind: "other", title: "Send it", ask: true } }, { say: "It wasn't sent." }]]);
-  const { routine } = await a.call("create", here);
-  await a.call("runNow", { computer: "Studio", id: routine.id });
+const asks = [[{ tool: { id: "t1", kind: "other", title: "Send it", ask: true } }, { say: "Sent." }]];
+const answerCard = async (a: Side) => {
+  const card = a.w.approvals.cards()[0]!, frame = a.w.approvals.frameChannel(card.id)!;
+  return a.w.approvals.answer(card.id, { optionId: card.options.find((o) => o.kind === "approve")!.id, hash: card.hash, proof: { via: "sealed-frame", frame, input: "click", at: a.w.clock.now() } }, { role: "app" });
+};
+
+test("a run waits for its answer past the ten minutes and through the night: the times that pass are counted, and the answer hours later lets it go on", async () => {
+  const { a } = await world(asks);
+  const { routine } = await a.call("create", here), at = { computer: "Studio", id: routine.id };
+  const { session } = await a.call("runNow", at);
   await waitFor(async () => (await only(a)).needsYou === true, "the routine to say so");
+  const since = (await only(a)).needsYouSince;
+  expect(since).toBe(a.w.clock.now());
+  expect(a.w.approvals.cards()[0]!.expiresAt).toBeNull();
   a.w.clock.advance(11 * 60_000);
-  const [run] = await ended(a, routine.id, 1);
-  expect(run).toMatchObject({ outcome: "done", summary: "It wasn't sent." });
-  expect("needsYou" in (await only(a))).toBe(false);
+  expect(a.w.approvals.cards()).toHaveLength(1);
+  for (let h = 0; h < 5; h++) { a.w.clock.advance(HOUR); await Bun.sleep(5); }
+  expect(await only(a)).toMatchObject({ running: session, needsYou: true, needsYouSince: since });
+  expect((await a.call("get", at)).runs).toMatchObject([{ session, outcome: "running", passedOver: 5 }]);
+  expect(await answerCard(a)).toBe("accepted");
+  expect((await ended(a, routine.id, 1))[0]).toMatchObject({ session, outcome: "done", passedOver: 5 });
+  expect("needsYouSince" in (await only(a))).toBe(false);
+});
+
+test("Stop ends the run and takes its card away, and the next run starts; with none going there is nothing to stop", async () => {
+  const { a } = await world(asks);
+  const { routine } = await a.call("create", here), at = { computer: "Studio", id: routine.id };
+  const { session } = await a.call("runNow", at);
+  await waitFor(() => a.w.approvals.pending().length === 1, "the card");
+  await a.call("stop", at);
+  expect((await ended(a, routine.id, 1))[0]).toMatchObject({ session, outcome: "failed" });
+  expect(a.w.approvals.pending()).toHaveLength(0);
+  expect(await refusal(a.call("stop", at))).toBe("It isn't running now.");
+  expect((await a.call("runNow", at)).session).not.toBe(session);
+});
+
+test("another environment's run is stopped from here", async () => {
+  const { a, b } = await world(asks);
+  const { routine } = await b.call("create", here), at = { computer: "Studio", id: routine.id };
+  await b.call("runNow", at);
+  await waitFor(() => a.w.approvals.pending().length === 1, "the card");
+  await b.call("stop", at);
+  expect((await ended(b, routine.id, 1))[0]).toMatchObject({ outcome: "failed" });
+  expect(a.w.approvals.pending()).toHaveLength(0);
 });
 
 test("a run that MOSS's own restart cut off still ends in the list, and the next one starts", async () => {

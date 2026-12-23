@@ -30,7 +30,7 @@ const at = { computer: "Studio", id: "r_flaky0001" };
 test("each routine says when it runs, where, what comes next and how its last run went; one that waits is first and leads to its session", async () => {
   const h = show();
   expect([...document.querySelectorAll(".cv-projects__name")].map((e) => e.textContent)).toEqual(["Keep the packages fresh", "Find flaky tests", "Check the links in the docs", "Write the week's release notes", "Copy the photo index"]);
-  expect(row("Keep the packages fresh").textContent).toContain("Needs you");
+  expect(row("Keep the packages fresh").textContent).toContain("Needs you since 9:12 AM");
   expect(row("Find flaky tests").textContent).toContain("Every hour · api-serverNext run: today at 4:00 PMLast run: failed 48m ago");
   expect(row("Check the links in the docs").textContent).toContain("Mondays at 8:00 AM · docs-site · Laptop");
   expect(row("Write the week's release notes").textContent).toContain("Paused");
@@ -59,6 +59,17 @@ test("run now, pause and resume, and delete, which asks first", async () => {
   expect(h.of("delete")).toEqual([]);
   fireEvent.click(within(screen.getByRole("group", { name: /Delete this routine/ })).getByRole("button", { name: "Delete" }));
   expect(h.of("delete")).toEqual([at]);
+});
+
+test("a run that is going on is stopped from its menu, and the times it let pass are said on it", async () => {
+  const waiting = { computer: "Studio", id: "r_packages1" };
+  const h = show({ "coderoutines.get": () => ({ routine: SAMPLE_ROUTINES[0], instructions: "", runs: [{ routine: waiting.id, session: "agent_now", startedAt: ROUTINES_NOW, outcome: "running", passedOver: 2 }] }) });
+  menu("Keep the packages fresh", "Stop this run");
+  expect(h.of("stop")).toEqual([waiting]);
+  fireEvent.click(screen.getByRole("button", { name: "Runs of Keep the packages fresh" }));
+  expect((await within(row("Keep the packages fresh")).findByRole("button", { name: /Needs you/ })).textContent).toContain("2 times passed over");
+  fireEvent.click(within(row("Find flaky tests")).getByRole("button", { name: /^More/ }));
+  expect(screen.queryByRole("menuitem", { name: "Stop this run" })).toBeNull();
 });
 
 test("a refusal is said on its row", async () => {

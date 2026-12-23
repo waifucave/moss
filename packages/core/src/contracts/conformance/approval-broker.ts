@@ -46,13 +46,14 @@ export function runApprovalBrokerConformance(make: ApprovalBrokerFactory): void 
     };
   }
 
-  function setup(opts: { levels?: Record<string, Level>; reviewer?: "safe" | "risky" | "unavailable"; fenced?: boolean } = {}) {
+  function setup(opts: { levels?: Record<string, Level>; reviewer?: "safe" | "risky" | "unavailable"; fenced?: boolean; routineRun?: (session: string) => boolean } = {}) {
     const clock = new FakeClock();
     const fence = new FakeFence({ home: "/Users/me", mossHome: "/Users/me/.moss" });
     const broker = make({
       clock,
       levels: (c) => opts.levels?.[c] ?? "ask-risky",
       ...(opts.fenced === false ? {} : { fence: () => fence }),
+      ...(opts.routineRun === undefined ? {} : { routineRun: opts.routineRun }),
       ...(opts.reviewer ? { reviewer: async () => opts.reviewer! } : {}),
     });
     const events: ApprovalEvent[] = [];
@@ -243,6 +244,18 @@ export function runApprovalBrokerConformance(make: ApprovalBrokerFactory): void 
       expect(broker.cards()).toHaveLength(1);
       const confirm = await carded(broker, bash({ kind: "confirm", pluginId: "weather", origin: "user", effect: "other" }));
       expect(confirm.card.expiresAt).not.toBeNull();
+    });
+
+    test("rule 6: a card of a run of the person's own coding routine waits; the same turn in any other session doesn't, and a confirm never does", async () => {
+      const { clock, broker } = setup({ routineRun: (id) => id === "s_run" });
+      const { card } = await carded(broker, bash({ session: "s_run", origin: "routine" }));
+      expect(card.expiresAt).toBeNull();
+      const bots = await carded(broker, bash({ session: "s_side", origin: "routine" }));
+      const confirm = await carded(broker, bash({ session: "s_run", kind: "confirm", pluginId: "weather", origin: "routine", effect: "other" }));
+      clock.advance(UNATTENDED_CARD_TIMEOUT_MS);
+      expect(await bots.decision).toMatchObject({ allowed: false, by: "expired" });
+      expect(await confirm.decision).toMatchObject({ allowed: false, by: "expired" });
+      expect(broker.cards().map((c) => c.id)).toEqual([card.id]);
     });
 
     test("rule 6: a plugin's OK never expires, however the plugin was found (review minor)", async () => {

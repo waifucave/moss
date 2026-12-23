@@ -143,6 +143,12 @@ export const stories: Story[] = [
     render: () => <View items={BASIC.map((it, i) => (it.kind === "bot" ? { ...it, seq: i + 1 } : it))} messageActions={[{ ref: "moss/voice#speak", title: "Speak", icon: "/_t/moss-voice/assets/speak.svg", on: "assistant" }]} onMessageAction={async () => undefined} />,
   },
   {
+    id: "conversation/beside",
+    title: "A side chat's answers",
+    notes: "Under each answer the one way to the main conversation, in words and always there; a new session from an answer and a side chat about it are the main conversation's, drawn here together.",
+    render: () => <View items={BASIC.map((it, i) => (it.kind === "bot" ? { ...it, seq: i + 1 } : it))} onSideChat={noop} onBranch={noop} onSendOn={async () => undefined} />,
+  },
+  {
     id: "conversation/streaming",
     title: "An answer streaming in",
     notes: "A live thinking row, tool calls, and the answer arriving mid code block with the caret.",

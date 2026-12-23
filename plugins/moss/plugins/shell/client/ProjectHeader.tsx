@@ -1,7 +1,7 @@
 // The line over a project's sessions. The main one's: the project's mark and name, and buttons that change it, pin it and finish it.
 // Another session's: the way back to the main one. Its sessions and what was said about it are panels beside the conversation.
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
-import { MossIcon, ProjectMark, useCore, useProjects, type ProjectView } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, needsYouWords, ProjectMark, useCodeRoutines, useCore, useProjects, type ProjectView } from "@waifucave/moss-plugin-sdk/ui";
 import { useState } from "react";
 import { S } from "./strings";
 
@@ -48,6 +48,20 @@ export function ProjectHeader(p: HeaderProps) {
   return (
     <div className="cl-project">
       <button type="button" className="cl-window__title-text" aria-label={S.backTo(name)} onClick={() => p.open(of.id)}><MossIcon name="arrow-left" size={14} /><ProjectMark id={of.id} icon={about?.icon} colour={about?.colour} size={16} /> {name}</button>
+    </div>
+  );
+}
+
+/** Over a coding routine's run while it waits for the person: whose run it is, and since when. The rest of the time a run is a session as any. */
+export function RunWaits({ session }: { session: SessionView }) {
+  const of = session.startedBy?.kind === "routine" ? session.startedBy.routine : undefined;
+  const routine = useCodeRoutines()?.find((r) => r.id === of);
+  if (routine?.running !== session.id || routine.needsYouSince === undefined) return null;
+  return (
+    <div className="cl-project">
+      <MossIcon name="routine" size={16} />
+      <span className="cl-window__title-text">{routine.name}</span>
+      <span className="cl-project__note" role="status">{needsYouWords(routine.needsYouSince, Date.now())}</span>
     </div>
   );
 }

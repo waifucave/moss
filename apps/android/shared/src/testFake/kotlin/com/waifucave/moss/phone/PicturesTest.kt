@@ -118,6 +118,7 @@ val PICTURES = listOf(
     moss("77-private-entry", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha")),
     Picture("code-64-changes", true, FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2").still(), press = "show-changes"),
     Picture("code-65-files", true, FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2").still(), press = "show-files"),
+    Picture("code-92-options", true, FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2").still(), press = "show-options"),
     Picture("code-66-patch", true, FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2").still(), press = "show-patch"),
     Picture("code-62-shard-creator", true, FakeLaunch.of(Screen.settings, scenario = Scenario.quiet).still(), press = "Shard"),
     Picture("code-63-shard-places", true, FakeLaunch.of(Screen.settings, scenario = Scenario.quiet).still(), press = "shard-places"),
@@ -560,6 +561,11 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     compose.onNodeWithText(if (it == "show-files") "Files" else "Changes").performClick()
                     compose.waitUntil(10_000) { compose.onAllNodesWithText("notes.md").fetchSemanticsNodes().isNotEmpty() }
                     if (it == "show-patch") compose.onNodeWithText("notes.md").performClick()
+                }
+                "show-options" -> {
+                    compose.onNodeWithContentDescription("Session actions").performClick()
+                    compose.onNodeWithText("Options").performClick()
+                    compose.waitUntil(10_000) { compose.onAllNodesWithText("Keep awake").fetchSemanticsNodes().isNotEmpty() }
                 }
                 "shard-places" -> {
                     compose.onNodeWithTag("settings-shard").performClick()

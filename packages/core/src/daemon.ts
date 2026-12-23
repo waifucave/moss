@@ -282,7 +282,7 @@ import { PermissionGate, type SessionApprovalPolicy } from "./agent/gate";
 import { PermissionRules } from "./agent/permission-rules";
 import { ApprovedProjectRules } from "./agent/approved-project-rules";
 import { sdkGlobalConfigPath, sdkHomeFor, sdkSettingsPath, trustRecordFile } from "./agent/paths";
-import { forgetSdkFile, liveSdkGlobalConfig, liveSdkSettings, readSdkGlobalConfigDetailed, readSdkSettingsDetailed } from "./sdk-files";
+import { forgetSdkFile, liveSdkGlobalConfig, liveSdkSettings, readSdkGlobalConfigDetailed, readSdkSettingsDetailed, updateSdkSettings } from "./sdk-files";
 import { ApprovalBroker } from "./agent/approvals";
 import { UpdateGate } from "./update/gate";
 import { acceptUpdateExit, updateHandlers, type SelfUpdate } from "./update/service";
@@ -300,6 +300,8 @@ import { privateCommand, secretsTool } from "./settings-list/secrets-tool";
 import { fencedPath } from "./computers/fenced-executor";
 import { managesSettings, settingsTools, type SettingsTools } from "./settings-list/bot-tools";
 import { readRuleMethods } from "./settings-list/reads";
+import { ProjectTexts, projectTextMethods } from "./agents/moss-code/project-texts";
+import { BRANCH_PREFIX, branchPrefixOf } from "./agents/places";
 import { settingsListMethods } from "./settings-list/rpc";
 import { settingsListWiring } from "./settings-list/wiring";
 import { deviceRelayMethods } from "./devices/relay";
@@ -1507,6 +1509,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // nothing relocated) leaves the derivation exactly as it was.
   const memoryDirOf = (cwd: string): string =>
     memoryDirFor(cwd, { mossHome, directory: memoryDirectoryHot(), relocatedKey: (k) => runtime?.relocatedMemoryKey(k) });
+  const branchPrefix = (): string => settings?.coding?.branchPrefix ?? BRANCH_PREFIX;
   const memoryGlobalDirOf = (): string => globalMemoryDirFor({ mossHome, directory: memoryDirectoryHot() });
   const assembler = new ContextAssembler({
     mossHome, trust: trustStore, skills: skillStore,
@@ -4166,7 +4169,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   };
   // G1: the one settings list. Its reads and changes call this engine's own handlers as the person's app here; its record
   // stream and link methods come up with the links and this environment's node (`linksUp` below).
+  let newSessionKeyTaken = false;
   const settingsListWire = settingsListWiring({
+    keyTaken: () => newSessionKeyTaken,
     alerts: {
       ready: () => phoneAlerts.ready(),
       sessions: () => {
@@ -4200,6 +4205,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       return server.dispatch(method, params, { caller: { kind: "user", client: "app" }, role: "app" });
     },
     plugins: () => partsRegistry?.registry.list() ?? [],
+    pluginChoices: async (pluginId, key) => {
+      const handler = partsRegistry?.registry.get(pluginId)?.manifest?.settings?.[key]?.choices;
+      const host = pluginHostForProxy()?.host;
+      return handler === undefined || host === undefined ? undefined : host.invoke({ pluginId, handler, ui: true, args: {}, caller: { kind: "core" }, timeoutMs: 20_000 });
+    },
     attach: () => computersModeFrom(settings),
     toolType: (bot) => toolTypeFrom(settings, bot),
     localModel: () => localModels.state(),
@@ -4209,6 +4219,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     setToolType: async (value, bot) => writeSettings((s) => ({
       ...s, toolTypes: { ...s.toolTypes, ...(bot === undefined ? { coding: value } : { bots: { ...s.toolTypes?.bots, [bot]: value } }) },
     })),
+    coding: {
+      instructions: async () => { const text = await projectTexts.read({}).catch(() => undefined); return text === undefined || text.length > 8_000 ? undefined : text; },
+      setInstructions: (text) => projectTexts.set({}, text),
+      memory: memoryEnabledHot, setMemory: async (on) => { updateSdkSettings(mossHome, (s) => ({ ...s, autoMemoryEnabled: on })); },
+      branchPrefix, setBranchPrefix: async (typed) => { const prefix = branchPrefixOf(typed); writeSettings((s) => ({ ...s, coding: { ...s.coding, branchPrefix: prefix } })); },
+    },
     agentsPerBot: () => agentsPerBotFrom(settings),
     setAgentsPerBot: async (perBot) => writeSettings((s) => ({ ...s, botAgents: { ...(s.botAgents ?? {}), perBot } })),
     setAttach: async (mode) => writeSettings((s) => ({ ...s, computers: { ...(s.computers ?? {}), mode } })),
@@ -4227,11 +4243,22 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     if (computer !== undefined) void mossServer?.coreEvent({ type: "settings_changed", ts: Date.now(), computer, ids: [what] });
   };
   Object.assign(mossLaneHandlers, laneMethodHandlers(secretPrompts.methods(device => mayStartSessions(ownDevices?.get(device)), () => listChanged("secrets"))));
+  // What MOSS's coding agent is told and noted, per project: the folders of the coding sessions on this environment.
+  const projectTexts = new ProjectTexts({
+    home: mossHome, memoryFolder: memoryDirOf, changed: () => listChanged("neighbours"),
+    roots: async () => {
+      const agents = daemonParts?.agents;
+      if (agents === undefined) return [];
+      const trees = [...new Set((daemonParts?.bots?.host.list({ kind: "coding" }) ?? []).sort((a, b) => b.updatedAt - a.updatedAt).flatMap((v) => (v.root === undefined ? [] : [v.root])))].slice(0, 300);
+      return (await Promise.all(trees.map((root) => agents.manager.startRoot(root).catch(() => undefined)))).filter((r) => r !== undefined);
+    },
+  });
+  Object.assign(mossLaneHandlers, laneMethodHandlers(projectTextMethods(projectTexts)));
   Object.assign(mossLaneHandlers, laneMethodHandlers(readRuleMethods({ home: mossHome, changed: () => listChanged("reads") })));
   settingsChangeListeners.add(() => settingsListWire.settingsChanged());
   settingsChangeListeners.add(() => void followLocalModel());
   void followLocalModel();
-  Object.assign(mossLaneHandlers, laneMethodHandlers(settingsListMethods(() => settingsListWire.list)));
+  Object.assign(mossLaneHandlers, laneMethodHandlers(settingsListMethods(() => settingsListWire.list, { path: dirs.settingsPath }, (taken) => { if (taken === newSessionKeyTaken) return; newSessionKeyTaken = taken; settingsListWire.settingsChanged(); })));
   // D: which plugins may notify the user (Settings), the user's own choice, read at each `notify.send`.
   Object.assign(mossLaneHandlers, laneMethodHandlers(notifyMuteMethods({ home: mossHome, changed: () => listChanged("mutes") })));
   // The engine's notices for the person (`notices.*`, the person's window alone) and the door the engine's own sources call.
@@ -4496,6 +4523,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     },
     place: () => daemonParts?.place,
     moves: () => daemonParts?.moves,
+    besides: () => daemonParts?.besides,
+    followed: (made, computer) => { const f = daemonParts?.followed; if (f === undefined) throw new ContractError("refused", "MOSS isn't ready for this yet. Try again in a moment."); return f(made, computer); },
     keeper: (id) => { const host = daemonParts?.bots?.host, v = host?.get(id); return v?.kind === "coding" && host!.runsElsewhere(id) ? v.computer : undefined; },
     startThere: () => daemonParts?.startThere,
     finishProject: (id) => { const p = daemonParts?.projects; return p === undefined ? Promise.reject(new ContractError("refused", "MOSS isn't ready for projects yet. Try again in a moment.")) : p.finish(id); },
@@ -5701,14 +5730,16 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         return typeof w === "number" && w > 0 ? w : undefined;
       },
       connectorsOf: async (view) => {
+        const off = daemonParts?.bots?.host.pluginsOff(view.id) ?? [];
         const servers = pluginMcp?.servers(view.kind, view.backend, view.bot) ?? [];
         const waiting = new Map<string, boolean>();
         for (const plugin of new Set(servers.map((x) => x.plugin))) {
           const auth = await pluginAuth?.list(plugin).catch(() => []) ?? [];
           waiting.set(plugin, auth.length > 0 && !auth.some((a) => a.state === "signed-in" || a.state === "refreshing"));
         }
-        const items = [...waiting].map(([plugin, needSignIn]) => ({ plugin, name: plainText(registry.get(plugin)?.name ?? plugin) || plugin, needSignIn })).sort((a, b) => a.name.localeCompare(b.name)).slice(0, 100);
-        return { total: servers.length, needSignIn: servers.filter((x) => waiting.get(x.plugin) === true).length, items };
+        const items = [...waiting].map(([plugin, needSignIn]) => ({ plugin, name: plainText(registry.get(plugin)?.name ?? plugin) || plugin, needSignIn, ...(off.includes(plugin) ? { off: true as const } : {}) })).sort((a, b) => a.name.localeCompare(b.name)).slice(0, 100);
+        const on = servers.filter((x) => !off.includes(x.plugin));
+        return { total: on.length, needSignIn: on.filter((x) => waiting.get(x.plugin) === true).length, items };
       },
       defaultModel: () => ({ model: turnModel(), ...(liveEffort?.() ? { effort: liveEffort() } : {}) }),
       // How a session that starts now picks its computer (the person's `computers.mode`, the one reader, live): each session
@@ -5951,7 +5982,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
               return typeof n === "string" ? n.trim() || undefined : n?.en;
             },
             granted: () => granted(ctx),
-            list: settingsListWire.list, routines: () => side()?.routines, changed: listChanged, terminal: terminalSwitch,
+            list: settingsListWire.list, routines: () => side()?.routines, changed: listChanged, terminal: terminalSwitch, texts: projectTexts,
             request: async (req, signal) => (await broker.request(req, signal ? { signal } : {})).allowed,
             dispatch: (method, params) => mossServer!.dispatch(method, params, { caller: { kind: "user", client: "app" }, role: "app" }),
             step: async params => {
@@ -6896,6 +6927,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           turnStarted: (id, input, origin) => agentTurnSeen?.(id, input, origin),
           deviceLine: (id, input) => deviceLineTold?.lineFor(id, input),
           memoryFolder: (root) => (memoryEnabledHot() ? memoryDirOf(root) : undefined),
+          branchPrefix,
           // The bots' plugin hooks (made with the bot side), so an in-process delegation's tool calls and an agent's
           // permission requests meet them too; none to wait for when plugins are off or their registry gave up.
           hooks: agentHookSource({ hooks: () => agentTurnHooks, plugins: () => opts.plugins !== false, registryGaveUp: () => pluginsGaveUp, ownBots: () => opts.parts?.bots === undefined }),
@@ -6916,6 +6948,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         coreEvent: (event, o) => mossServer?.coreEvent(event, o) ?? 0,
         // Lane RT: program-named answers verify with their program's key; the broker's cards go to the router.
         programKeys,
+        phonesAnswer: () => settings?.phoneAlerts?.approvals !== false,
         cardRouting: (broker) => {
           if (mossServer === undefined) return () => {};
           // A connection that subscribes to `approvals` is told the cards already pending (ipc/moss.ts `pendingCards`).

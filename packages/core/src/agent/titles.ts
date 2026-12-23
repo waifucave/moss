@@ -237,32 +237,33 @@ export const SESSION_TITLE_INPUT_MAX = 500;
  * the caller leaves the session untitled and tries again at its next turn's end; the provider call is aborted with the
  * race either way.
  */
-export async function titleOnce(call: Pick<InternalCall, "provider" | "model" | "effort">, firstMessage: string, timeoutMs = 45_000): Promise<string> {
-  return askOnce(call, { what: "title", instructions: TITLE_INSTRUCTION, text: `USER MESSAGE:\n${firstMessage.slice(0, SESSION_TITLE_INPUT_MAX)}` }, timeoutMs);
+export function titleOnce(call: Pick<InternalCall, "provider" | "model" | "effort">, firstMessage: string, timeoutMs = 45_000): Promise<string> {
+  return writeOnce("title", call, TITLE_INSTRUCTION, `USER MESSAGE:\n${firstMessage.slice(0, SESSION_TITLE_INPUT_MAX)}`, timeoutMs);
 }
 
-/** One question to an internal job's model, with no tools: its words, or an error (`titleOnce`). */
-export async function askOnce(call: Pick<InternalCall, "provider" | "model" | "effort">, ask: { what: string; instructions: string; text: string }, timeoutMs: number): Promise<string> {
+/** One short text on a resolved call (`what` it is, for its errors); `max`: once this many characters are written the call is ended. */
+export async function writeOnce(what: string, call: Pick<InternalCall, "provider" | "model" | "effort">, instructions: string, content: string, timeoutMs: number, max = Number.POSITIVE_INFINITY): Promise<string> {
   const ac = new AbortController();
   const run = (async () => {
     let text = "";
     for await (const ev of call.provider.streamTurn({
       model: call.model,
       ...(call.effort === undefined ? {} : { reasoningEffort: call.effort }),
-      instructions: ask.instructions,
-      input: [{ type: "message", role: "user", content: ask.text }],
+      instructions,
+      input: [{ type: "message", role: "user", content }],
       tools: [],
       signal: ac.signal,
     })) {
       if (ev.type === "text_delta") text += ev.delta;
-      else if (ev.type === "error") throw new Error(`the ${ask.what}'s model answered an error (${ev.code ?? "unknown"})`);
-      else if (ev.type === "done" && ev.stopReason === "aborted") throw new Error(`${ask.what} generation aborted`);
+      else if (ev.type === "error") throw new Error(`the ${what}'s model answered an error (${ev.code ?? "unknown"})`);
+      else if (ev.type === "done" && ev.stopReason === "aborted") throw new Error(`${what} generation aborted`);
+      if (text.length >= max) break;
     }
     return text;
   })();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, rej) => {
-    timer = setTimeout(() => rej(new Error(`${ask.what} timeout after ${timeoutMs}ms`)), timeoutMs);
+    timer = setTimeout(() => rej(new Error(`${what} timeout after ${timeoutMs}ms`)), timeoutMs);
   });
   try {
     return await Promise.race([run, timeout]);

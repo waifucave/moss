@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AgentBackend, AgentEvent, AgentQuirks } from "../../contracts/agent-backend";
 import type { Level } from "@waifucave/moss-protocol";
+import { codingRoutineRun } from "../../contracts/approval-broker";
 import { FakeApprovalBroker } from "../../contracts/fakes/approval-broker";
 import { FakeClock } from "../../contracts/fakes/clock";
 import { FakeFence } from "../../contracts/fakes/fence";
@@ -201,7 +202,7 @@ export class World {
     this.fence = new FakeFence({ home: this.userHome, mossHome: this.mossHome, temp: fenceTemp });
     const others = Object.fromEntries(Object.entries(o.otherComputers ?? {}).map(([name, home]) => [name, { home }]));
     this.tree = new FakeTree({ clock: this.clock, computers: { ...others, [this.computer]: { home: this.userHome } }, botComputer: () => "Studio" });
-    this.approvals = new FakeApprovalBroker({ clock: this.clock, levels: () => this.level, fence: () => this.fence, ...(o.verify ? { verify: o.verify } : {}) });
+    this.approvals = new FakeApprovalBroker({ clock: this.clock, levels: () => this.level, fence: () => this.fence, routineRun: (id) => codingRoutineRun(this.host.get(id)), ...(o.verify ? { verify: o.verify } : {}) });
     this.host = (o.durableHost ? new DurableSessionHost({ home: this.mossHome, clock: this.clock, approvals: this.approvals, ...(o.namedHost ? { computer: this.computer } : {}) }) : new FakeSessionHost({ clock: this.clock, approvals: this.approvals })) as unknown as FakeSessionHost;
     this.host.open({ id: "s_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, this.parentDriver);
     this.tokens = new BridgeTokens({ ...(o.table ? { table: o.table } : {}), ...(o.tokenTtlMs ? { ttlMs: o.tokenTtlMs, now: () => this.clock.now() } : {}) });

@@ -5,9 +5,9 @@
 //   or any trigger but a schedule isn't loaded.
 // * **It runs where its folder is.** Another environment's routines are asked of it, and changed by it; that one away, the list has them as
 //   it last told them, and nothing can be changed.
-// * **A run** is a coding session at the environment's own level, started by the routine (`startedBy`). What it needs an answer for shows as
-//   for any session, for the ten minutes a card of work nobody watches waits, and no other run starts meanwhile. It is written down as it begins, so one that MOSS's own
-//   restart cut off still ends in the list. Its agent rests afterwards; a message goes on from there.
+// * **A run** is a coding session at the environment's own level, started by the routine (`startedBy`). What it needs an answer for
+//   waits for the person however long, as in a turn they started (`codingRoutineRun`, approvals' rule 6); no other run starts meanwhile, and
+//   the times that pass are counted on it. It is written down as it begins, so one that MOSS's own restart cut off still ends in the list. Its agent rests afterwards; a message goes on from there.
 // * **Which session a run works in** is `#sessionFor`'s alone: a new one each time, told how the last run went.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -35,7 +35,7 @@ const EVERY_MIN_MS = 5 * 60_000;
 
 const Seen = z.record(z.string(), z.array(CodeRoutineView));
 const Going = z.record(z.string(), z.object({ session: z.string(), startedAt: z.number(), after: z.number() }));
-const Do = z.object({ op: z.enum(["create", "edit", "delete", "run"]), id: CodeRoutineId.optional(), details: z.unknown().optional(), patch: z.unknown().optional() });
+const Do = z.object({ op: z.enum(["create", "edit", "delete", "run", "stop"]), id: CodeRoutineId.optional(), details: z.unknown().optional(), patch: z.unknown().optional() });
 
 export type CodeRoutineCall = "coderoutines.list" | "coderoutines.get" | "coderoutines.do";
 
@@ -89,6 +89,8 @@ export class CodeRoutines {
   readonly #theirs = new Map<string, { at: number; offline: boolean; going?: Promise<void> }>();
   #seen: z.infer<typeof Seen>;
   #going: z.infer<typeof Going>;
+  /** Since when a run waits for the person, by routine. */
+  readonly #waits = new Map<string, number>();
   #due: ReturnType<typeof setTimeout> | undefined;
   #closed = false;
 
@@ -98,7 +100,7 @@ export class CodeRoutines {
     this.#engine = new RoutineEngine({
       home: o.home, computer: o.self(), clock: o.clock, computerLevel: () => o.level(), places: { files: this.#folder, state: this.#kept }, refuse,
       bots: { has: (id) => id === OWNER, runSideThread: (_owner, run) => this.#run(run.routine, run.name, run.onSession) },
-      webhooksAvailable: () => false,
+      webhooksAvailable: () => false, passed: () => this.#changed(),
       ...(o.userTimeZone === undefined ? {} : { userTimeZone: () => o.userTimeZone!() }),
       ...(o.watchSleep === undefined ? {} : { watchSleep: o.watchSleep }),
       ...(o.watchFiles === undefined ? {} : { watchFiles: o.watchFiles }),
@@ -111,7 +113,10 @@ export class CodeRoutines {
     for (const [id, g] of Object.entries(this.#going)) this.#engine.adopt(id, this.#ended(id, g));
     this.#offs.push(
       this.#engine.watch(() => this.#changed()),
-      this.o.host.watch((v) => { if (Object.values(this.#going).some((g) => g.session === v.id)) this.#changed(); }),
+      this.o.host.watch((v) => {
+        const id = Object.keys(this.#going).find((x) => this.#going[x]!.session === v.id);
+        if (id !== undefined) { this.#waitsSince(id); this.#changed(); }
+      }),
     );
     await this.#engine.start();
   }
@@ -157,6 +162,11 @@ export class CodeRoutines {
     return this.#away(computer) ? this.#do<{ session: string }>(computer, { op: "run", id }, "session").then((r) => r.session) : this.#runNow(id);
   }
 
+  async stop(computer: string, id: string): Promise<void> {
+    if (this.#away(computer)) await this.#do(computer, { op: "stop", id });
+    else await this.#stop(id);
+  }
+
   async openRun(computer: string, session: string): Promise<void> {
     if (this.o.host.get(session) !== undefined) return;
     if (!this.#away(computer) || this.o.follow === undefined) throw new ContractError("not_found", "That session isn't there any more.");
@@ -172,7 +182,8 @@ export class CodeRoutines {
     if (p.id === undefined) throw new ContractError("invalid", "which routine?");
     if (p.op === "edit") return { routine: await this.#edit(p.id, CodeRoutinePatch.parse(p.patch)) };
     if (p.op === "run") return { session: await this.#runNow(p.id) };
-    await this.#engine.remove(p.id);
+    if (p.op === "stop") await this.#stop(p.id);
+    else await this.#engine.remove(p.id);
     return { ok: true };
   }
 
@@ -183,14 +194,23 @@ export class CodeRoutines {
   #view(id: string): CodeRoutineView | undefined {
     const v = this.#engine.get(id), r = this.#engine.file(id), t = r?.triggers[0];
     if (v === undefined || r === undefined || t === undefined || !("spec" in t) || v.state === "duplicate") return undefined;
-    const last = this.#engine.runs(id, { limit: 1 }).runs[0], going = this.#engine.running(id) ? this.#going[id]?.session : undefined, s = going === undefined ? undefined : this.o.host.get(going);
+    const last = this.#engine.runs(id, { limit: 1 }).runs[0], going = this.#engine.running(id) ? this.#going[id]?.session : undefined, since = going === undefined ? undefined : this.#waitsSince(id);
     return {
       id, computer: this.o.self(), name: r.name.slice(0, 120), schedule: t.spec, backend: r.agent!, root: r.folder!,
       ...(r.model === undefined ? {} : { model: r.model }), ...(r.effort === undefined ? {} : { effort: r.effort }),
       state: r.paused === true ? "paused" : "active",
       ...(v.nextRunAt === undefined ? {} : { nextRunAt: v.nextRunAt }), ...(last === undefined ? {} : { last }),
-      ...(going === undefined ? {} : { running: going }), ...((s?.needsYou?.cards ?? 0) + (s?.needsYou?.questions ?? 0) > 0 ? { needsYou: true as const } : {}),
+      ...(going === undefined ? {} : { running: going }), ...(since === undefined ? {} : { needsYou: true as const, needsYouSince: since }),
     };
+  }
+
+  /** Since when the run of it waits for the person; undefined while it doesn't. */
+  #waitsSince(id: string): number | undefined {
+    const g = this.#going[id], n = g === undefined ? undefined : this.o.host.get(g.session)?.needsYou;
+    if ((n?.cards ?? 0) + (n?.questions ?? 0) === 0) { this.#waits.delete(id); return undefined; }
+    const at = this.#waits.get(id) ?? this.o.clock.now();
+    this.#waits.set(id, at);
+    return at;
   }
 
   #must(id: string): CodeRoutineView {
@@ -200,8 +220,8 @@ export class CodeRoutines {
   }
 
   #open(id: string): CodeRoutineOpened {
-    const routine = this.#must(id), ended = this.#engine.runs(id, { limit: CODE_ROUTINE_RUNS_SHOWN }).runs, going = this.#going[id];
-    const now: RoutineRunView[] = routine.running === undefined || going === undefined ? [] : [{ routine: id, session: going.session, startedAt: going.startedAt, outcome: "running" }];
+    const routine = this.#must(id), ended = this.#engine.runs(id, { limit: CODE_ROUTINE_RUNS_SHOWN }).runs, going = this.#going[id], passed = this.#engine.passedOver(id);
+    const now: RoutineRunView[] = routine.running === undefined || going === undefined ? [] : [{ routine: id, session: going.session, startedAt: going.startedAt, outcome: "running", ...(passed > 0 ? { passedOver: passed } : {}) }];
     return { routine, instructions: this.#engine.file(id)!.body.trim(), runs: [...now, ...ended].slice(0, CODE_ROUTINE_RUNS_SHOWN) };
   }
 
@@ -252,6 +272,13 @@ export class CodeRoutines {
     return this.#engine.runNow(id);
   }
 
+  async #stop(id: string): Promise<void> {
+    this.#must(id);
+    const going = this.#engine.running(id) ? this.#going[id] : undefined;
+    if (going === undefined) throw new ContractError("refused", "It isn't running now.");
+    await this.o.host.stop(going.session, "stopped by the user");
+  }
+
   // -- a run -----------------------------------------------------------------------------------------------------------------
 
   async #run(id: string, name: string, onSession?: (session: string) => void): Promise<RoutineRunView> {
@@ -294,13 +321,14 @@ export class CodeRoutines {
       if (host.get(session) !== undefined) offs.push(host.subscribe(session, (r) => { if (r.type === "turn_ended") queueMicrotask(look); }));
       look();
     });
-    const { [id]: _over, ...rest } = this.#going;
+    const passed = this.#engine.passedOver(id), { [id]: _over, ...rest } = this.#going;
+    this.#waits.delete(id);
     this.#going = rest;
     this.#keep("going.json", rest);
     this.#changed();
     // Its agent rests, unless the person has joined in meanwhile.
     if (host.get(session)?.status === "idle" && !host.history(session).some((r) => r.type === "input" && r.input.from === "user")) await host.stop(session, "the run ended").catch(() => {});
-    return { routine: id, session, startedAt, endedAt: this.o.clock.now(), outcome: end.reason === "end_turn" ? "done" : "failed", summary: sideThreadResult(end) };
+    return { routine: id, session, startedAt, endedAt: this.o.clock.now(), outcome: end.reason === "end_turn" ? "done" : "failed", summary: sideThreadResult(end), ...(passed > 0 ? { passedOver: passed } : {}) };
   }
 
   // -- the other environments ------------------------------------------------------------------------------------------------

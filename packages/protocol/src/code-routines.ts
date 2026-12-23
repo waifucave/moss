@@ -27,8 +27,9 @@ export const CodeRoutineView = CodeRoutineDetails.omit({ instructions: true }).e
   last: RoutineRunView.optional(),
   /** The session of the run going on now. */
   running: SessionId.optional(),
-  /** That run waits for the person: no other starts until it goes on. */
+  /** That run waits for the person, however long: no other starts until it goes on. */
   needsYou: z.literal(true).optional(),
+  needsYouSince: Timestamp.optional(),
   /** Its environment can't be reached now: what is said here is what it last said, and nothing can be changed. */
   offline: z.literal(true).optional(),
 });

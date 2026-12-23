@@ -190,7 +190,7 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
         if (props.firstChoice) props.clearFirstChoice?.();
         props.navigate?.({ route: "agent", params: { session } });
       }}
-      onSend={(session, text, images) => (send === undefined ? Promise.reject(new Error("This page can't send")) : send({ session }, { text, ...(images.length > 0 ? { images: images.map((x) => ({ mediaType: x.mediaType as "image/png" | "image/jpeg" | "image/webp", data: Uint8Array.from(atob(x.data), (c) => c.charCodeAt(0)) })) } : {}) }))}
+      onSend={(session, text, images, files) => (send === undefined ? Promise.reject(new Error("This page can't send")) : send({ session }, { text, ...(images.length > 0 ? { images: images.map((x) => ({ mediaType: x.mediaType as "image/png" | "image/jpeg" | "image/webp", data: x.data })) } : {}), ...(files.length > 0 ? { files } : {}) }))}
       {...(props.navigate !== undefined ? { onAddEnvironment: () => props.navigate!({ route: "settings", params: { section: "devices" } }) } : {})}
     />
     {goal !== undefined && <ProjectDialog source={source} projects={projects} goal={goal} onClose={() => setGoal(undefined)} onDone={(session) => { setGoal(undefined); setDraft(""); props.navigate?.({ route: "agent", params: { session } }); }} />}

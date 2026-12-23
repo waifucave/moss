@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { NotifierUpdate } from "@waifucave/moss-plugin-sdk";
 import type { PairedPhone } from "@waifucave/moss-protocol";
+import { codingRoutineRun } from "../../contracts/approval-broker";
 import { FakeApprovalBroker } from "../../contracts/fakes/approval-broker";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
@@ -28,7 +29,7 @@ afterEach(() => { for (const c of cleanups.splice(0)) c(); });
 function world(phones: PairedPhone[] = PHONES) {
   const home = mkdtempSync(join(tmpdir(), "moss-notify-sessions-"));
   const clock = new FakeClock();
-  const approvals = new FakeApprovalBroker({ clock });
+  const approvals: FakeApprovalBroker = new FakeApprovalBroker({ clock, routineRun: (id): boolean => codingRoutineRun(host.get(id)) });
   const heard: NotifierUpdate[] = [];
   const cleared: number[] = [];
   const service = new NotifyService({
@@ -216,6 +217,15 @@ describe("a background agent", () => {
       ["agent-finished", "bot", "b_luna", "luna", [MOSS]],
       ["agent-finished", "agent", "a_mine", undefined, [CODE]],
     ]);
+  });
+
+  test("a run of a coding routine that waits hours for one card is announced once", async () => {
+    const w = world();
+    const d = w.open({ ...CODING, startedBy: { kind: "routine", routine: "r_shop0001" } });
+    void w.approvals.request({ kind: "tool", session: "s_code", origin: "routine", computers: ["Studio"], effect: "execute", fields: {} });
+    await w.settle();
+    for (let h = 0; h < 5; h++) { w.clock.advance(60 * 60_000); d.emit({ type: "text", text: `still here ${h}` }); await w.settle(); }
+    expect(w.heard.map((u) => u.kind)).toEqual(["card"]);
   });
 
   test("a side thread (a routine's run) pushes nothing of its own", async () => {

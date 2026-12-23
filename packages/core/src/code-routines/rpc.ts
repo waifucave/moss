@@ -14,6 +14,7 @@ export function codeRoutineMethods(routines: () => CodeRoutines | undefined): Re
     [M.codeRoutineEdit.name]: handler(M.codeRoutineEdit, async ({ computer, id, patch }, ctx) => { requireUser(ctx, "change a routine"); return { routine: await up().edit(computer, id, patch) }; }),
     [M.codeRoutineDelete.name]: handler(M.codeRoutineDelete, async ({ computer, id }, ctx) => { requireUser(ctx, "remove a routine"); await up().remove(computer, id); return { ok: true as const }; }),
     [M.codeRoutineRunNow.name]: handler(M.codeRoutineRunNow, async ({ computer, id }, ctx) => { requireUser(ctx, "run a routine now"); return { session: await up().runNow(computer, id) }; }),
+    [M.codeRoutineStop.name]: handler(M.codeRoutineStop, async ({ computer, id }, ctx) => { requireUser(ctx, "stop a routine's run"); await up().stop(computer, id); return { ok: true as const }; }),
     [M.codeRoutineOpenRun.name]: handler(M.codeRoutineOpenRun, async ({ computer, session }, ctx) => { requireUser(ctx, "open a session"); await up().openRun(computer, session); return { ok: true as const }; }),
   };
 }

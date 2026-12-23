@@ -94,6 +94,7 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
     "device.pair.cancel": () => ({ ok: true }),
     "device.relay.get": () => relayNow,
     "device.relay.set": (p) => { if (relaySetFails) throw new Error("refused"); relayNow = p as typeof relayNow; return relayNow; },
+    "settings.openFile": () => { if (setupFails) throw new Error("Nothing is set on this environment yet, so there is no file."); return { ok: true }; },
     "app.openSetup": () => { if (setupFails) throw new Error("refused"); return { opened: true }; },
     // The deletion lane: from a page each is the engine's card.
     "screen.permissions": () => { screenCalls.push("permissions"); if (screenNow === undefined) throw new Error("not served"); return screenNow; },
@@ -794,6 +795,18 @@ describe("settings on the runtime", () => {
     expect(document.body.textContent).toContain("Not signed in");
   });
 
+  test("Account opens the settings file in the person's editor, and says why when it can't", async () => {
+    setupFails = false;
+    const { core } = await mount({ section: "account" });
+    const press = async () => { fireEvent.click(screen.getByRole("button", { name: "Open the file" })); await act(() => settle()); };
+    await press();
+    expect(core.calls.filter((c) => c.method === "settings.openFile")).toHaveLength(1);
+    setupFails = true;
+    await press();
+    setupFails = false;
+    expect(document.body.textContent).toContain("there is no file.");
+  });
+
   test("Account has a way back to the setup guide (the app menu's item is macOS only): one press asks the app to open it, Settings steps aside; a refusal says so and stays", async () => {
     setupFails = false;
     const { core, closed } = await mount({ section: "account" });
@@ -854,6 +867,17 @@ describe("Keys and sign-ins on the runtime", () => {
     const reads = on.core.calls.length;
     await act(async () => { await settle(); await new Promise((r) => setTimeout(r, 200)); await settle(); });
     expect(on.core.calls.slice(reads).map((c) => c.method)).toEqual([]);
+  });
+  test("a place that asks for one plugin's key is its row on the keys' page: nothing opens by itself, and a press there opens MOSS's own key dialog", async () => {
+    const at = await mount({ section: "key", item: `moss ${Date.now()}` }, { keys: true });
+    await act(() => settle());
+    const dialogs = () => at.core.calls.filter((c) => c.method === "ui.secret").map((c) => c.params);
+    expect(document.querySelector("button.cl-settings__section[aria-current=page]")?.textContent).toBe("Keys and sign-ins");
+    const row = document.querySelector('[data-marked]')!;
+    expect(row.getAttribute("data-item")).toBe("moss#0");
+    expect(dialogs()).toEqual([]);
+    await act(async () => { fireEvent.click(row.querySelector("[data-key-edit]")!); await settle(); });
+    expect(dialogs()).toEqual([{ id: "moss", index: 0 }]);
   });
   test("Keys answering after Tools is chosen leaves Tools open with its controls; the section list never moves; a Mac's own tools draw", async () => {
     let answer!: () => void;

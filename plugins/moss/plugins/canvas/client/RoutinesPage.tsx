@@ -28,7 +28,7 @@ const RUNS = 10;
 function Runs({ routine, calls, now, onOpen }: { routine: CodeRoutineView; calls: RoutineSource; now: number; onOpen(run: RoutineRunView): void }) {
   const [runs, setRuns] = useState<readonly RoutineRunView[] | string | undefined>();
   const [all, setAll] = useState(false);
-  const { id, computer } = routine, stands = `${routine.running ?? ""} ${routine.last?.startedAt ?? ""} ${routine.last?.outcome ?? ""}`;
+  const { id, computer } = routine, stands = `${routine.running ?? ""} ${routine.nextRunAt ?? ""} ${routine.last?.startedAt ?? ""} ${routine.last?.outcome ?? ""}`;
   useEffect(() => {
     let live = true;
     void calls.get({ id, computer }).then((r) => { if (live) setRuns(r.runs); }, (e: unknown) => { if (live) setRuns(e instanceof Error ? e.message : String(e)); });
@@ -40,7 +40,7 @@ function Runs({ routine, calls, now, onOpen }: { routine: CodeRoutineView; calls
     <ul className="cv-routine__runs" aria-label={S.runsOf(routine.name)}>
       {(all ? runs : runs.slice(0, RUNS)).map((x) => {
         const waits = x.outcome === "running" && routine.needsYou === true;
-        const words = <><span className="cv-routine__word" data-outcome={waits ? "needs-you" : x.outcome}>{waits ? S.needsYouWord : runWord(x)}</span><span className="cv-routine__said">{x.outcome === "running" ? "" : (x.summary ?? "").split("\n")[0]}</span><span className="cv-routine__at">{runTitle(x.startedAt, now)}</span></>;
+        const words = <><span className="cv-routine__word" data-outcome={waits ? "needs-you" : x.outcome}>{waits ? S.needsYouWord : runWord(x)}</span><span className="cv-routine__said">{[x.passedOver === undefined ? "" : S.passedOver(x.passedOver), x.outcome === "running" ? "" : (x.summary ?? "").split("\n")[0]].filter((w) => w !== "").join(" · ")}</span><span className="cv-routine__at">{runTitle(x.startedAt, now)}</span></>;
         return <li key={`${x.session}-${x.startedAt}`}>{x.session === "none" ? <span className="cv-routine__run">{words}</span> : <button type="button" className="cv-routine__run" onClick={() => onOpen(x)}>{words}</button>}</li>;
       })}
       {!all && runs.length > RUNS && <li><button type="button" className="cv-routine__run" onClick={() => setAll(true)}>{S.earlierRuns}</button></li>}
@@ -68,10 +68,11 @@ export function RoutinesPage(p: RoutinesPageProps) {
     const key = keyOf(r), unfolded = open.has(key), words = routineStateWords(r, p.now), last = r.last;
     const items: MenuItem[] = [
       { id: "run", label: S.runNow, icon: <MossIcon name="play" size={16} />, action: true, onPick: () => act(r, p.calls.run(r)) },
+      { id: "stop", label: S.stopRun, icon: <MossIcon name="stop" size={16} />, action: true, onPick: () => act(r, p.calls.stop(r)) },
       { id: "pause", label: r.state === "paused" ? S.resume : S.pause, icon: <MossIcon name={r.state === "paused" ? "play" : "pause"} size={16} />, action: true, onPick: () => act(r, p.calls.edit(r, { paused: r.state !== "paused" })) },
       { id: "edit", label: S.edit, icon: <MossIcon name="edit" size={16} />, action: true, onPick: () => edit(r) },
       { id: "delete", label: S.delete, icon: <MossIcon name="trash" size={16} />, action: true, onPick: () => { setSaid(undefined); setLeaving(key); } },
-    ].filter((x) => x.id !== "run" || (r.state === "active" && r.running === undefined));
+    ].filter((x) => (x.id === "run" ? r.state === "active" && r.running === undefined : x.id !== "stop" || r.running !== undefined));
     return (
       <li key={key} className="cv-projects__card cv-routine" data-needs-you={r.needsYou} data-off={r.offline}>
         <div className="cv-routine__head">

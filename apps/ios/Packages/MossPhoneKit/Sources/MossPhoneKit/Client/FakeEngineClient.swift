@@ -145,6 +145,7 @@ public actor FakeEngineClient: EngineClient {
     private var summaryList: [BotSummary]
     private var conversations: [String: [ChatMessage]] = [:]      // by session id
     private var sessionList: [SessionRow]
+    private var optionsBySession: [String: SessionOptions] = [:]
     private var cardList: [Card]
     private var noticeList: [EngineNotice] = []
     private var settingsEnvironments: [SettingsComputerList] = SampleData.settingsEnvironments
@@ -813,6 +814,18 @@ public actor FakeEngineClient: EngineClient {
         }
         let entry = SessionFilePage.Entry(name: path.isEmpty ? "Sources" : "Retry.swift", folder: path.isEmpty)
         return SessionFilePage(entries: [entry], data: nil, size: nil, modified: nil, next: nil)
+    }
+    public func options(session: String) async throws -> SessionOptions {
+        try await maybeFail()
+        return optionsBySession[session] ?? SessionOptions(awake: false, connectors: [.init(id: "calendar", name: "Calendar", on: true), .init(id: "issues", name: "Issues", on: true)])
+    }
+    public func setOption(session: String, _ change: SessionOption) async throws {
+        var now = try await options(session: session)
+        switch change {
+        case .awake(let on): now.awake = on
+        case .connector(let id, let on): if let i = now.connectors.firstIndex(where: { $0.id == id }) { now.connectors[i].on = on }
+        }
+        optionsBySession[session] = now
     }
     public func organize(session: String, edit: SessionEdit) async throws {
         try await maybeFail()

@@ -6,12 +6,15 @@
 /** Tokens from lane B's catalog. */
 export const CATALOG_TOKENS = [
   "color.accent",
+  "color.accent.contrast",
+  "color.accent.fill",
   "color.attention.text",
   "color.control",
   "color.danger",
   "color.diff.added",
   "color.diff.removed",
   "color.hairline",
+  "color.hairline.raised",
   "color.hover",
   "color.selected",
   "color.success",

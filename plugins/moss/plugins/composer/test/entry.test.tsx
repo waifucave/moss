@@ -4,7 +4,7 @@ import type { BotView, ComputerView, SessionView } from "@waifucave/moss-plugin-
 import type { EntryComponent } from "../client/local";
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { ComposerEntry, writtenPath } from "../client/entry";
+import { ComposerEntry, MAX_FILE_BYTES, writtenPath } from "../client/entry";
 import type { SlashCommand } from "../client/slash";
 
 afterEach(cleanup);
@@ -468,7 +468,7 @@ describe("the composer entry", () => {
     const add = () => fireEvent.click(document.querySelector(".cl-composer__row button[aria-haspopup=menu]")!);
     add();
     const top = [...document.querySelectorAll(".cl-menu:not([data-second]) .cl-menu__label")].map((e) => e.textContent);
-    expect(top.slice(0, 3)).toEqual(["Add pictures", "Plugin commands", "Plugins"]);
+    expect(top.slice(0, 3)).toEqual(["Add files or pictures", "Plugin commands", "Plugins"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Plugins" }));
     expect([...document.querySelectorAll("[data-second] [role=menuitem]")].map((e) => e.textContent)).toEqual(["Calendar", "IssuesSign in", "All plugins"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Calendar" }));
@@ -644,6 +644,63 @@ describe("the composer entry", () => {
       await act(() => settle());
       expect(screen.queryByRole("button", { name: "Remove notes.txt" })).toBeNull();
       expect(screen.getByRole("alert").textContent).toContain("Only PNG, JPEG and WebP pictures can be attached here.");
+    });
+
+    const coding = (): SessionView => session({ kind: "coding", bot: undefined });
+    const file = (name: string, body = "notes", size?: number): File => {
+      const f = new File([body], name, { type: "text/plain" });
+      if (size !== undefined) Object.defineProperty(f, "size", { value: size });
+      return f;
+    };
+    const paste = async (...files: File[]): Promise<void> => {
+      fireEvent.paste(screen.getByRole("textbox"), { clipboardData: { files, types: ["Files"], getData: () => "" } });
+      await act(() => settle());
+    };
+
+    test("a coding session takes any file: the menu says so, it stands as a chip with its name, and goes with the words beside a picture", async () => {
+      const { sends } = await mount(coding());
+      fireEvent.click(screen.getByRole("button", { name: "Add" }));
+      expect(screen.getByRole("menuitem", { name: "Add files or pictures" })).toBeTruthy();
+      fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+      await paste(file("notes.txt"), png());
+      expect([...document.querySelectorAll(".cl-composer__attachment")].map((e) => e.getAttribute("title"))).toEqual(["notes.txt", "shot.png"]);
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: "read this" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      await act(() => settle());
+      expect(sends.map((s) => s.message)).toEqual([{
+        text: "read this",
+        images: [{ mediaType: "image/png", data: new Uint8Array([137, 80, 78, 71]) }],
+        files: [{ name: "notes.txt", data: new TextEncoder().encode("notes") }],
+      }]);
+      expect(document.querySelector(".cl-composer__attachment")).toBeNull();
+    });
+
+    test("a ninth file, one over 20 MB, an empty one and a folder are each refused in a line", async () => {
+      await mount(coding());
+      await paste(file("big.log", "x", MAX_FILE_BYTES + 1));
+      expect(screen.getByRole("alert").textContent).toBe("A file over 20 MB wasn't attached.");
+      await paste(file("nothing.txt", ""));
+      expect(screen.getByRole("alert").textContent).toBe("nothing.txt is empty or couldn't be read, so it wasn't attached.");
+      const folder = file("src", "x");
+      folder.arrayBuffer = () => Promise.reject(new Error("a folder"));
+      await paste(folder);
+      expect(screen.getByRole("alert").textContent).toContain("src is empty or couldn't be read");
+      expect(document.querySelector(".cl-composer__attachment")).toBeNull();
+      await paste(...Array.from({ length: 9 }, (_, i) => file(`${i}.txt`)));
+      expect(document.querySelectorAll(".cl-composer__attachment").length).toBe(8);
+      expect(screen.getByRole("alert").textContent).toBe("A message can carry at most 8 files.");
+    });
+
+    test("the engine's no to a file is shown in its own words, and the words and the file stay", async () => {
+      await mount(coding(), { refuse: "the engine said: that file is a program, and a program can't be sent" });
+      await paste(file("tool"));
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: "run it" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      await act(() => settle());
+      expect(screen.getByRole("alert").textContent).toContain("that file is a program");
+      expect(screen.getByRole("button", { name: "Remove tool" })).toBeTruthy();
+      expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("run it");
+      expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(false);
     });
 
     test("a fifth picture is refused in a line; four ride", async () => {

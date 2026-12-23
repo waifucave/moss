@@ -179,6 +179,8 @@ export interface RoutineEngineOptions {
   places?: { files: string; state: string };
   /** Why a file that reads as a routine isn't one of these; undefined: it is. */
   refuse?(routine: RoutineFile): string | undefined;
+  /** Hears that a routine's time came while its run was going (`passedOver`). */
+  passed?(id: string): void;
   /** Tells the engine when the computer wakes from sleep: it calls `onWake` then, and `start` subscribes to it (the
    *  boot-clock `watchSleep`). Absent: nothing tells it, and a late timer is still caught by `SCHEDULE_LATE_MS`. */
   watchSleep?(onWake: () => void): Unsubscribe;
@@ -339,6 +341,11 @@ export class RoutineEngine {
   /** Whether a run of it is going on. */
   running(id: string): boolean {
     return this.#running.has(id);
+  }
+
+  /** How often its time has come since its run began, which started nothing. */
+  passedOver(id: string): number {
+    return this.#skippedWhileRunning.get(id)?.count ?? 0;
   }
 
   /** A run that began before the engine last stopped and isn't over: no other starts until it is, and then it is in the list as any run. */
@@ -908,6 +915,7 @@ export class RoutineEngine {
     if (this.#running.has(id)) {
       const s = this.#skippedWhileRunning.get(id);
       this.#skippedWhileRunning.set(id, { count: (s?.count ?? 0) + 1, why: s?.why ?? why });
+      this.#o.passed?.(id);
       const now = this.#o.clock.now();
       return { routine: id, session: "none", startedAt: now, endedAt: now, outcome: "skipped", summary: `Fired by ${why} while its last run was still going.` };
     }

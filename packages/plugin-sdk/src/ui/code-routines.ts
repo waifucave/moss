@@ -53,12 +53,15 @@ export function momentWords(at: number, now: number): string {
   return `${day} at ${time}`;
 }
 
+/** Since when something waits for the person: "Needs you since 3:10 AM", with its day when that isn't today. */
+export const needsYouWords = (since: number, now: number): string => `Needs you since ${momentWords(since, now).replace(/^today at /, "").replace(/ at (?=\d)/, " ")}`;
+
 const upper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** How a routine stands: what matters most first. */
 export function routineStateWords(r: CodeRoutineView, now: number): string {
   if (r.offline) return `${r.computer} is off`;
-  if (r.needsYou) return "Needs you";
+  if (r.needsYou) return r.needsYouSince === undefined ? "Needs you" : needsYouWords(r.needsYouSince, now);
   if (r.running !== undefined) return "Running";
   if (r.state === "paused") return "Paused";
   return r.nextRunAt === undefined ? "" : `Next run: ${momentWords(r.nextRunAt, now)}`;

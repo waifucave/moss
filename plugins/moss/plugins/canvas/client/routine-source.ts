@@ -14,6 +14,8 @@ export interface RoutineSource {
   remove(at: RoutineAt): Promise<void>;
   /** The session of the run that started. */
   run(at: RoutineAt): Promise<string>;
+  /** Ends the run going on, and what it waits for the person with. */
+  stop(at: RoutineAt): Promise<void>;
   /** Makes a run's session readable here. */
   open(computer: string, session: string): Promise<void>;
 }
@@ -30,6 +32,7 @@ export function routineSource(call: (method: string, params: unknown) => Promise
     edit: async ({ computer, id }, patch) => { await asked("coderoutines.edit", { computer, id, patch }); },
     remove: async ({ computer, id }) => { await asked("coderoutines.delete", { computer, id }); },
     run: async ({ computer, id }) => (await asked<{ session: string }>("coderoutines.runNow", { computer, id })).session,
+    stop: async ({ computer, id }) => { await asked("coderoutines.stop", { computer, id }); },
     open: async (computer, session) => { await asked("coderoutines.openRun", { computer, session }); },
   };
 }
