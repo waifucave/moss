@@ -1,7 +1,7 @@
 // What the search window finds, and in what order (find.ts).
 import { describe, expect, test } from "bun:test";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
-import { find, groupsOf, projectThings, sessionThings, when, type Thing } from "../client/find";
+import { filtersOf, find, groupsOf, tileStep, projectThings, sessionThings, when, type Thing } from "../client/find";
 
 const v = (id: string, more: Partial<SessionView> = {}): SessionView => ({ id, kind: "coding", computer: "Studio", status: "idle", startedAt: 0, updatedAt: 0, title: id, ...more });
 const words = { here: "Studio", off: new Set(["Beta"]), untitled: "Untitled session", offline: (n: string) => `${n} is offline`, archived: "Archived" };
@@ -36,7 +36,7 @@ describe("finding", () => {
   test("with nothing typed: the latest sessions and the first actions, none that was put away; on a kind's own tab, all of it", () => {
     const things = [...sessionThings(Array.from({ length: 20 }, (_, i) => v(`s${i}`, { updatedAt: i, ...(i === 19 ? { archived: true } : {}) })), words), t("New session", { kind: "action" }), t("Models", { kind: "setting" })];
     const first = groupsOf(things, "", undefined);
-    expect(first.map((g) => [g.kind, g.rows.length])).toEqual([["session", 7], ["action", 1]]);
+    expect(first.map((g) => [g.kind, g.rows.length])).toEqual([["recent", 8], ["action", 1]]);
     expect(first[0]!.rows[0]!.thing.id).toBe("s18");
     expect(groupsOf(things, "", "session")[0]!.rows).toHaveLength(20);
     expect(groupsOf(things, "", "setting")[0]!.rows).toHaveLength(1);
@@ -64,6 +64,26 @@ describe("finding", () => {
     took.sort((a, b) => a - b);
     console.log(`search: 1,000 sessions in ${took[4]!.toFixed(1)} ms (middle), ${took.at(-1)!.toFixed(1)} ms (longest)`);
     expect(took[4]!).toBeLessThan(16);
+  });
+
+  test("the latest files stand among the latest sessions", () => {
+    const things = [...sessionThings([v("a", { updatedAt: 3 }), v("b", { updatedAt: 1 })], words), t("tide.png", { kind: "file", at: 2 })];
+    expect(groupsOf(things, "", undefined)[0]!.rows.map((r) => r.thing.title)).toEqual(["a", "tide.png", "b"]);
+  });
+
+  test("what there is to narrow by: only what something has", () => {
+    const things = sessionThings([v("a", { project: { id: "a", name: "Harbour" } }), v("b", { computer: "Beta", archived: true })], words);
+    expect(filtersOf(things, { waits: "Needs you", works: "Working", away: "Archived" }).map((f) => [f.group, f.label])).toEqual([["state", "Archived"], ["environment", "Beta"], ["environment", "Studio"], ["project", "Harbour"]]);
+  });
+
+  test("up and down reach every tile of a grid, column after column", () => {
+    for (const count of [1, 3, 4, 6, 9]) for (const by of [1, -1] as const) {
+      const seen = new Set<number>();
+      for (let at = 0, n = 0; n < count; n++) { seen.add(at); at = tileStep(at, count, by, 4); }
+      expect([count, by, seen.size]).toEqual([count, by, count]);
+    }
+    expect(tileStep(1, 6, 1, 4)).toBe(5);
+    expect(tileStep(4, 6, -1, 4)).toBe(0);
   });
 
   test("when, in a word or two", () => {

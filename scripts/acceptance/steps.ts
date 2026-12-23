@@ -39,6 +39,7 @@ import { OUTSIDE_SERVERS_STEP } from "./outside-servers-step";
 import { OUTSIDE_SPAWNS_STEP } from "./outside-spawns-step";
 import { CODE_VOICE_STEP } from "./code-voice-step";
 import { SESSION_FILES_STEP } from "./session-files-step";
+import { CODE_SETTINGS_STEP } from "./code-settings-step";
 import { SESSION_LEVEL_STEP } from "./session-level-step";
 import { CARD_ANSWERS_STEP } from "./card-answers-step";
 import { CONTEXT_CARD_STEP } from "./context-card-step";
@@ -218,6 +219,8 @@ export const FULL_STEPS = [
   SESSION_FILES_STEP,
   // The answers of its permission card (card-answers-step.ts; the `plugin-app` unit): here for the same reason.
   CARD_ANSWERS_STEP,
+  // MOSS Code's Settings window (code-settings-step.ts; the `plugin-app` unit): here for the same reason.
+  CODE_SETTINGS_STEP,
   // Its context card (context-card-step.ts; the `plugin-app` unit): likewise.
   CONTEXT_CARD_STEP,
   // The upgrade pair's old half leaves a bot's memory note, a routine on a schedule and a pairing (upgrade-kept-step.ts; the

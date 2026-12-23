@@ -58,6 +58,15 @@
   gap: var(--moss-space-s, 8px) var(--moss-space-l, 16px);
 }
 
+.cl-usage__filter {
+  display: contents;
+}
+
+/* Seen only where each choice has a row of its own (MOSS Code's Settings); the group carries the same words for a reader everywhere. */
+.cl-usage__filter-label {
+  display: none;
+}
+
 .cl-usage__segments {
   display: inline-flex;
   padding: 2px;
@@ -279,4 +288,95 @@
 .cl-usage__empty {
   margin: 0;
   color: var(--moss-color-text-muted, #6B6B6B);
+}
+
+/* In MOSS Code's Settings (`data-code-settings`) the page speaks as the others there do: a row for each choice with its control at the end,
+   headings in semibold, rows of 53 with a line under each. The chart stays. */
+[data-code-settings] .cl-usage {
+  gap: 0;
+}
+
+[data-code-settings] .cl-usage__filters {
+  display: block;
+}
+
+[data-code-settings] .cl-usage__filter,
+[data-code-settings] .cl-usage__plan {
+  box-sizing: border-box;
+  min-height: 53px;
+  padding: var(--moss-space-m, 12px) 0;
+  border-bottom: 1px solid var(--moss-color-hairline, #E8E8E8);
+}
+
+[data-code-settings] .cl-usage__filter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--moss-space-l, 16px);
+}
+
+[data-code-settings] .cl-usage__filter:last-child {
+  border-bottom-color: transparent;
+}
+
+[data-code-settings] .cl-usage__filter-label {
+  display: inline;
+}
+
+[data-code-settings] .cl-usage__segments {
+  gap: 2px;
+}
+
+[data-code-settings] .cl-usage__segments > button {
+  min-height: 24px;
+  padding: 0 var(--moss-space-m, 12px);
+  font-size: var(--moss-font-size-control, 14px);
+}
+
+[data-code-settings] .cl-usage__segments > button[aria-pressed="true"] {
+  background: var(--moss-color-selected, #DFDFDF);
+  box-shadow: none;
+}
+
+[data-code-settings] .cl-usage__totals {
+  margin: 36px 0 var(--moss-space-l, 16px);
+}
+
+[data-code-settings] .cl-usage__hero,
+[data-code-settings] .cl-usage__subhead {
+  font-size: var(--moss-font-size-control, 14px);
+  font-weight: var(--moss-font-weight-semibold, 600);
+}
+
+[data-code-settings] .cl-usage__chart > .cl-usage__subhead {
+  color: var(--moss-color-text-muted, #6B6B6B);
+  font-weight: var(--moss-font-weight-regular, 400);
+}
+
+[data-code-settings] .cl-usage__table {
+  margin-top: var(--moss-space-xl, 24px);
+}
+
+[data-code-settings] .cl-usage__table td {
+  height: 40px;
+}
+
+[data-code-settings] section > .cl-usage__subhead:first-child:not(.cl-usage__chart > *) {
+  margin: 36px 0 0;
+}
+
+[data-code-settings] .cl-usage__plans {
+  gap: 0;
+}
+
+[data-code-settings] .cl-usage__plan {
+  gap: 6px var(--moss-space-m, 12px);
+}
+
+[data-code-settings] .cl-usage__plan:last-child {
+  border-bottom-color: transparent;
+}
+
+[data-code-settings] .cl-usage__meter {
+  height: 4px;
 }

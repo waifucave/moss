@@ -30,6 +30,7 @@ import "../../browser-view/client/styles.css";
 import "../../../../../packages/plugin-sdk/src/ui/ultra-thin-material.css";
 import "../../../../../packages/plugin-sdk/src/ui/choice-menu/choice-menu.css";
 import "../../../../../packages/plugin-sdk/src/ui/page/page.css";
+import "../../../../../packages/plugin-sdk/src/ui/window-over/window-over.css";
 import "../../../../../packages/plugin-sdk/src/ui/answers/answers.css";
 import "../../../../../packages/plugin-sdk/src/ui/move/move.css";
 import "../client/styles.css";
@@ -38,14 +39,14 @@ import "../client/panel-tabs.css";
 import "../client/waiting.css";
 import "../client/search.css";
 import "../client/beside.css";
-import "../client/close-guard.css";
 import "./stories.css";
 import "./theme.css";
 import "./page.css";
-import { Component, useEffect, useState, type ReactNode } from "react";
+import { Component, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { markThinBars } from "@waifucave/moss-plugin-sdk/scroll-bars";
-import { shardMotion } from "@waifucave/moss-plugin-sdk/ui";
+import { DEFAULT_SHARD, shardMotion } from "@waifucave/moss-plugin-sdk/ui";
+import { personColour } from "../client/person-colour";
 import { stories as composerStories } from "../../composer/gallery/stories";
 import { stories as conversationStories } from "../../conversation/gallery/stories";
 import { diffStories } from "../../panel-diff/gallery/stories";
@@ -53,6 +54,7 @@ import { filesStories } from "../../panel-files/gallery/stories";
 import { terminalStories } from "../../panel-terminal/gallery/stories";
 import { panelStories } from "../../panel/gallery/stories";
 import { settingsStories } from "../../settings/gallery/stories";
+import { settingsPages } from "./settings-pages";
 import { pluginIndexStories } from "../../plugin-index/gallery/stories";
 import { archiveStories } from "../../archive/gallery/stories";
 import { stories as sidebarStories } from "../../sidebar/gallery/stories";
@@ -83,11 +85,17 @@ export const GROUPS: { title: string; stories: Story[] }[] = [
   { title: "Terminal", stories: terminalStories },
   { title: "Changes", stories: diffStories },
   { title: "Files", stories: filesStories },
-  { title: "Settings", stories: [...settingsStories, ...voiceStories] },
+  { title: "Settings", stories: [...settingsStories, ...settingsPages, ...voiceStories].map(inWindow) },
   { title: "Plugin index", stories: pluginIndexStories },
   { title: "Archive", stories: archiveStories },
   { title: "The shell's own parts", stories: [...shellStories, ...startStories] },
 ];
+
+/** What MOSS Code's window gives Settings: the person's colour and its corners. */
+function inWindow<S extends { render: () => ReactNode }>(story: S): S {
+  const window = { ...personColour(DEFAULT_SHARD), "--cl-over-radius": "calc(var(--moss-radius-large) + 4px)", "--cl-button-radius": "calc(var(--moss-radius-medium) - 1px)", "--cl-menu-radius": "calc(var(--moss-radius-large) + 2px)" };
+  return { ...story, render: () => <div style={{ display: "contents", ...window } as CSSProperties}>{story.render()}</div> };
+}
 
 /** Keeps one broken story from taking the page down, and marks it for the screenshot run. */
 class Boundary extends Component<{ id: string; children: ReactNode }, { error: Error | null }> {

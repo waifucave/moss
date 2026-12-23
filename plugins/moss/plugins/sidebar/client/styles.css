@@ -155,6 +155,12 @@
   color: var(--moss-color-text);
 }
 
+/* The buttons beside the window's own are as bright as the words. */
+.cl-sidebar__top > .cl-sidebar__icon-button,
+.cl-sidebar__places > .cl-sidebar__icon-button {
+  color: var(--moss-color-text);
+}
+
 /* The places before and after the one shown, after the button that hides the sidebar. */
 .cl-sidebar__places {
   display: inline-flex;
@@ -167,12 +173,6 @@
   background: transparent;
   color: color-mix(in srgb, var(--moss-color-text) 26%, transparent);
   cursor: default;
-}
-
-/* The buttons beside the window's own are as bright as the words. */
-.cl-sidebar__top > .cl-sidebar__icon-button,
-.cl-sidebar__places > .cl-sidebar__icon-button:not(:disabled) {
-  color: var(--moss-color-text);
 }
 
 /* The bots, or the projects, and the apps: the part that scrolls. */

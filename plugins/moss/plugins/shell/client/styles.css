@@ -588,7 +588,8 @@ button.cl-tab--start[data-selected] {
 /* Dialogs cover the window, but never a card: the frame opens none while a card this window will draw
    waits and closes any that is open when one arrives (`cardPending`). The layer stays inside the window.
    It never drags the window (the bar's and sidebar's drag areas would otherwise take clicks through it),
-   and the dialog starts below the title bar's height, clear of the window's own controls. */
+   and the dialog starts below the title bar's height, clear of the window's own controls. The same room is left
+   below it, so it stands in the middle of the window. */
 .cl-window__dialog {
   position: absolute;
   inset: 0;
@@ -598,7 +599,7 @@ button.cl-tab--start[data-selected] {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: calc(var(--moss-plugin-moss-bar-height) + var(--moss-space-s)) var(--moss-space-xl) var(--moss-space-xl);
+  padding: calc(var(--moss-plugin-moss-bar-height) + var(--moss-space-s)) var(--moss-space-xl);
   background: var(--moss-plugin-moss-scrim);
   -webkit-app-region: no-drag;
 }
@@ -1735,12 +1736,13 @@ button.cl-tab--start[data-selected] {
   padding-left: calc(var(--cl-safe-left, 0px) + 14px);
 }
 
-/* The bell stands in the window's first row, after the sidebar's button and back and forward (the app's own frame draws it: apps/desktop/src/core; while an approval
+/* The bell stands in the window's first row, after the sidebar's button and the two to the place before and after (the app's own frame draws it: apps/desktop/src/core; while an approval
    card waits, the shell: .cl-bell). With the sidebar hidden the tabs begin after its place, there or not, so none of them moves as it comes and goes. */
 .cl-window[data-sidebar="hidden"][data-reveal] .cl-window__bar {
   padding-left: calc(var(--cl-safe-left, 0px) + var(--moss-space-s) + 60px + var(--moss-space-s));
 }
 
+/* With back and forward between the two. */
 .cl-window[data-sidebar="hidden"][data-reveal][data-places] .cl-window__bar {
   padding-left: calc(var(--cl-safe-left, 0px) + var(--moss-space-s) + 118px + var(--moss-space-s));
 }
@@ -1778,7 +1780,6 @@ button.cl-tab--start[data-selected] {
 
 .cl-window__place:not(:disabled):hover {
   background: var(--moss-color-hover);
-  color: var(--moss-color-text);
 }
 
 /* Nowhere to go that way. */
@@ -1818,7 +1819,7 @@ button.cl-tab--start[data-selected] {
 .cl-bell__button {
   position: absolute;
   top: 8.5px;
-  left: calc(var(--cl-safe-left, 0px) + 40px);
+  left: calc(var(--cl-safe-left, 0px) + 98px);
   z-index: 3;
   display: grid;
   place-items: center;
@@ -1833,9 +1834,9 @@ button.cl-tab--start[data-selected] {
   -webkit-app-region: no-drag;
 }
 
-/* After back and forward, where the window has them. */
-.cl-window[data-places] .cl-bell__button {
-  left: calc(var(--cl-safe-left, 0px) + 98px);
+/* A session's own window has no back and forward before it. */
+.cl-window:not([data-places]) .cl-bell__button {
+  left: calc(var(--cl-safe-left, 0px) + 40px);
 }
 
 .cl-bell__button:hover,
@@ -2237,11 +2238,6 @@ button.cl-tab--start[data-selected] {
     will-change: auto !important;
     box-shadow: none !important;
   }
-}
-
-.cl-window__dialog:has([data-app-settings]) {
-  padding: var(--moss-plugin-moss-bar-height) 0 0;
-  background: var(--moss-color-surface);
 }
 
 /* Scroll bars: thin, and drawn only while their box moves (`scrolling.ts`). macOS draws wide ones when a mouse is attached, always

@@ -933,13 +933,13 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
       const bare = await page.locator(`[data-story="${id}"] .cl-panel-toggles--own button.cl-panel-toggle:not([aria-label="Other panels"]):not(:has(.cl-panel-toggle__image))`).evaluateAll((bs) => bs.map((b) => b.getAttribute("aria-label")));
       if (bare.length > 0) problems.push(`${theme}/${id}: buttons with the stock glyph, not their plugin's own picture: ${bare.join(", ")}`);
     }
-    if (id === "settings/levels" || id === "settings/levels-1440" || id === "settings/appearance") {
-      // A choice drawn as buttons: no option's box goes outside the dialog or the story's frame, and none covers its row's label.
+    if (id === "settings/levels-open" || id === "settings/models-open" || id === "settings/appearance") {
+      // A choice drawn as buttons, in its row or in the list that hangs from it: no option's box goes outside the dialog or the story's frame, and none covers its row's label.
       const r = await page.locator(`[data-story="${id}"]`).first().evaluate((root) => {
         const out = { options: 0, outside: [], covering: [], wrapped: [] };
         const dialog = root.querySelector(".cl-window__dialog, .cl-settings") ?? root;
         const d = dialog.getBoundingClientRect();
-        for (const row of root.querySelectorAll(".cl-settings__row--stacked, .cl-settings__row--wraps")) {
+        for (const row of root.querySelectorAll(".cl-settings__row--stacked, .cl-settings__row--wraps, .cl-settings__pick")) {
           const label = row.querySelector(".cl-settings__text")?.getBoundingClientRect();
           for (const b of row.querySelectorAll("[role=radio]")) {
             const x = b.getBoundingClientRect();
@@ -951,7 +951,7 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
         // A choice drawn in a row is on one line, or is a list of one option a line: never wrapped mid-choice.
         for (const group of root.querySelectorAll('[role="radiogroup"]')) {
           const tops = [...group.querySelectorAll("[role=radio]")].map((b) => Math.round(b.getBoundingClientRect().top));
-          const list = group.classList.contains("cl-settings__segmented--list");
+          const list = group.classList.contains("cl-settings__segmented--list") || group.classList.contains("cl-settings__pick-list");
           const lines = new Set(tops).size;
           if (!list && lines > 1) out.wrapped.push(group.getAttribute("aria-label"));
           if (list && lines !== tops.length) out.wrapped.push(group.getAttribute("aria-label"));

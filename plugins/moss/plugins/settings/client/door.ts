@@ -34,7 +34,6 @@ export interface CodingProjectRow { project: string; name: string; file?: string
 export interface CodingTextOf { project?: string; note?: string }
 export interface SavedSecretRow { name: string; purpose: string; lastUsedHere: number | null }
 
-/** Each change answers nothing when it is kept, or the short line to show (a card to answer); it rejects when it wasn't taken. */
 /** `others.look`'s answer for one agent, and one thing's of `others.take`. */
 export interface OtherAgentFoundRow {
   agent: "claude-code" | "codex" | "opencode";
@@ -44,6 +43,7 @@ export interface OtherAgentFoundRow {
 }
 export interface TakenRow { id: string; ok: boolean; card?: string; why?: string }
 
+/** Each change answers nothing when it is kept, or the short line to show (a card to answer); it rejects when it wasn't taken. */
 export interface SettingsDoor {
   environments: readonly ListedEnvironment[];
   set(computer: string, id: string, value: SettingInput): Promise<string | undefined>;

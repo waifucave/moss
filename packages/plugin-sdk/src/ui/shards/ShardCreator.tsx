@@ -14,6 +14,10 @@ const control: CSSProperties = {
 };
 const action: CSSProperties = { ...control, padding: "9px 18px", borderRadius: 24,
   background: "var(--moss-color-text)", color: "var(--moss-color-surface)", fontWeight: 600 };
+/** In Settings the creator is a page like its others: buttons of 28, headings of the page's own size. */
+const small: CSSProperties = { ...control, minHeight: 28, padding: "0 12px", borderRadius: 7, background: "var(--moss-color-selected)" };
+const main: CSSProperties = { ...small, background: "var(--moss-color-text)", color: "var(--moss-color-surface)" };
+const heading: CSSProperties = { fontSize: 14, fontWeight: 600 };
 const name = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 function Choice({ label, selected, pick, children }: { label: string; selected: boolean; pick: () => void; children: ReactNode }) {
@@ -92,40 +96,40 @@ export function ShardCreator({ value, onSave, onCancel, saveLabel, guide }: {
     catch { setFailed(true); }
     finally { setSaving(false); }
   };
-  const submit = <button type="button" disabled={saving} style={action} onClick={save}
+  const submit = <button type="button" disabled={saving} style={guide ? action : main} onClick={save}
     {...(guide ? { className: "moss-page__primary", "data-moss-welcome": "start" } : {})}>{saveLabel ?? (draft === initial ? "Done" : "Save")}</button>;
   return <ShardProvider value={draft} paused={!!guide}>
     <fieldset disabled={saving} aria-label="Shard creator" style={{ margin: 0, border: 0, padding: 0, minWidth: 0 }}>
       {guide ? guide.actions(submit) : <div style={{ ...row, marginBottom: 16 }}>
-        <h2 style={{ margin: "0 auto 0 0", fontSize: 24 }}>Your shard</h2>
-        <button type="button" style={{ ...control, paddingInline: 14, background: "transparent" }} onClick={onCancel}>Cancel</button>
+        <h2 style={{ ...heading, margin: "0 auto 0 0" }}>Your shard</h2>
+        <button type="button" style={small} onClick={onCancel}>Cancel</button>
         {submit}
       </div>}
       {failed && <p role="alert">Couldn’t save the shard. Try again.</p>}
       <div style={{ ...row, gap: 24, alignItems: "start" }}>
-        <div style={{ flex: "2 1 340px", minWidth: 0, display: "grid", gap: 12 }}>
+        <div style={{ flex: guide ? "2 1 340px" : "1 1 320px", minWidth: 0, display: "grid", gap: 12 }}>
           {!guide && <div style={{ display: "grid", placeItems: "center", minHeight: 156 }}>
             <SessionShard size={132} mood={mood} label={`Shard, ${mood}`} />
           </div>}
           <div style={row}>{MOODS.map((m) =>
             <Choice key={m} label={name(m)} selected={mood === m} pick={() => setMood(m)}>{name(m)}</Choice>)}</div>
           <div style={{ ...row, marginBlock: 5 }}>
-            <button type="button" style={{ ...action, marginRight: "auto" }} onClick={() => choose({ seed: crypto.randomUUID() })}>Shuffle</button>
+            <button type="button" style={{ ...(guide ? action : small), marginRight: "auto" }} onClick={() => choose({ seed: crypto.randomUUID() })}>Shuffle</button>
             {recent.length === 0 && <small>Recent shuffles appear here</small>}
             {recent.map((item, i) => <button key={item.seed} type="button" style={{ ...control, display: "flex", padding: 4 }}
               aria-label={`Restore design ${i + 1}`} onClick={() => choose(item)}>
               <ShardProvider value={item}><SessionShard size={28} calm /></ShardProvider>
             </button>)}
           </div>
-          <b>Shape</b>
+          <b style={guide ? undefined : heading}>Shape</b>
           <div style={row}>{shapes.map((item) =>
             <Choice key={item.shape} label={name(item.shape)} selected={bot.shape === item.shape} pick={() => setDraft(item)}>
               <ShardProvider value={item}><SessionShard size={30} calm /></ShardProvider>{name(item.shape)}
             </Choice>)}</div>
-          <b>Pieces</b>
+          <b style={guide ? undefined : heading}>Pieces</b>
           <div style={row}>{([3, 4, 5] as const).map((pieces) =>
             <Choice key={pieces} label={String(pieces)} selected={bot.pieces.length === pieces} pick={() => setDraft({ ...draft, pieces })}>{pieces}</Choice>)}</div>
-          <b>Seam colour</b>
+          <b style={guide ? undefined : heading}>Seam colour</b>
           <div style={row}>{swatches.map(([label, seam]) =>
             <Choice key={label} label={label} selected={bot.seam.toLowerCase() === seam.toLowerCase()} pick={() => setDraft({ ...draft, seam })}>
               <span style={{ background: seam, width: 22, height: 22, borderRadius: "50%" }} />
@@ -136,7 +140,7 @@ export function ShardCreator({ value, onSave, onCancel, saveLabel, guide }: {
           <div style={{ ...row, alignItems: "stretch", gap: 10 }}>
             <Places dark={false} mood={mood} /><Places dark mood={mood} />
           </div>
-        </details> : <div style={{ ...row, alignItems: "stretch", flex: "3 1 430px", gap: 10 }}>
+        </details> : <div style={{ ...row, alignItems: "stretch", flex: "1 1 400px", gap: 10 }}>
           <Places dark={false} mood={mood} /><Places dark mood={mood} />
         </div>}
       </div>

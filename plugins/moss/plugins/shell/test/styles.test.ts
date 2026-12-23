@@ -81,7 +81,8 @@ describe("the search window's stylesheet", () => {
     expect(parseCss(search).flatMap((r) => r.declarations.filter((d) => COLOR_LITERAL.test(d.value)).map((d) => `${r.prelude} { ${d.property}: ${d.value} }`))).toEqual([]);
   });
   test("only its layer lies over the window, inside it; what fades is its list and a row's own words, which hold no frame", () => {
-    expect(positionedRules(search)).toEqual([{ selector: ".cl-window__search", escapes: false }]);
+    // Its layer, the picture beside the window, and a row's menu inside it.
+    expect(positionedRules(search)).toEqual([".cl-window__search", ".cl-search__beside", ".cl-search__menu"].map((selector) => ({ selector, escapes: false })));
     expect(frameUnsafeRules(`${css}\n${search}`, [...LEAVES, ".cl-search__list", ".cl-search__line", ".cl-search__said"])).toEqual([]);
   });
   test("while a card waits in view it wears no scrim and is only as large as the search", () => {
@@ -97,9 +98,10 @@ describe("the bell while a card waits", () => {
 
   test("it stands where the app's own does, at its size, with its dot at the same point", () => {
     const app = /#moss-notices\[data-floating\] \{[^}]*top: calc\(var\(--moss-stage-top, 0px\) \+ ([0-9.]+px)\); left: calc\(var\(--moss-frame-window-controls, 80px\) \+ ([0-9.]+px)\)/.exec(root)!;
-    // After back and forward, or straight after the sidebar's button in a session's own window, which has none.
+    expect([of(".cl-bell__button", "top"), of(".cl-bell__button", "left")]).toEqual([app[1], `calc(var(--cl-safe-left, 0px) + ${app[2]})`]);
+    // A session's own window has no back and forward before it, in both drawings.
     const own = /:root\[data-one-session\] #moss-notices\[data-floating\] \{ left: calc\(var\(--moss-frame-window-controls, 80px\) \+ ([0-9.]+px)\)/.exec(root)!;
-    expect([of(".cl-bell__button", "top"), of(".cl-window[data-places] .cl-bell__button", "left"), of(".cl-bell__button", "left")]).toEqual([app[1], ...[app[2], own[1]].map((x) => `calc(var(--cl-safe-left, 0px) + ${x})`)]);
+    expect(of(".cl-window:not([data-places]) .cl-bell__button", "left")).toBe(`calc(var(--cl-safe-left, 0px) + ${own[1]})`);
     for (const property of ["left", "top", "width"]) expect(root).toContain(`${property}: ${of(".cl-bell__button[data-waits]::after", property)}`);
     expect(root).toContain(of(".cl-bell__button[data-waits] .cl-bell__icon", "mask-image")!.split(",")[0]!);
   });

@@ -22,7 +22,8 @@ export function freeRoom(root: Element, top: number, bottom: number): { top: num
   return best.height >= LEAST_ROOM ? best : undefined;
 }
 
-export function SearchLayer({ cards, onClose, children }: { cards: boolean; onClose: () => void; children: ReactNode }) {
+/** `children` is told whether there is room beside the search: not while it stands beside a card. */
+export function SearchLayer({ cards, onClose, children }: { cards: boolean; onClose: () => void; children: (beside: boolean) => ReactNode }) {
   const layer = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState<{ top: number; height: number } | undefined>(undefined);
   // The focus goes back to what had it, unless a press here took the person somewhere: what opened then has it.
@@ -54,8 +55,9 @@ export function SearchLayer({ cards, onClose, children }: { cards: boolean; onCl
     return () => document.removeEventListener("pointerdown", away);
   }, [room === undefined, onClose]); // eslint-disable-line react-hooks/exhaustive-deps
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    // A new session's box has fields of its own to go through; the search's Tab is its own.
     if (e.key !== "Tab" || e.defaultPrevented) return;
-    const items = [...(layer.current?.querySelectorAll<HTMLElement>("input, button:not([disabled])") ?? [])];
+    const items = [...(layer.current?.querySelectorAll<HTMLElement>("input:not([hidden]), textarea, button:not([disabled], [tabindex=\"-1\"])") ?? [])];
     const at = items.indexOf(document.activeElement as HTMLElement);
     e.preventDefault();
     items[(at + (e.shiftKey ? -1 : 1) + items.length) % items.length]?.focus();
@@ -63,7 +65,7 @@ export function SearchLayer({ cards, onClose, children }: { cards: boolean; onCl
   return (
     <div ref={layer} className="cl-window__search" data-room={room !== undefined || undefined} style={room === undefined ? undefined : ({ top: room.top, "--cl-search-room": `${room.height}px` } as CSSProperties)}
       onKeyDown={onKeyDown} onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      {children}
+      {children(room === undefined)}
     </div>
   );
 }
