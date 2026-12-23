@@ -170,6 +170,8 @@ export interface ComposerProps {
   /** The slash menu of plugin commands; without it a `/` is just text. */
   slash?: ComposerSlash;
   /** Open a menu at first (the gallery's still frame of it). */
+  /** The level's menu opens, once it can be changed: a new number is a new ask. */
+  openLevel?: number;
   initialMenu?: "model" | "level" | "environment";
   /** The row under the text sits inside the box, send at its end (the theme's `composer.controls.inside`); otherwise
    *  that row is under the box and send beside the text. */

@@ -45,6 +45,8 @@ export interface ComposerEntryProps {
   sessionKind?: SessionKind;
   /** Opens the plugins' page, at one of them when it is named (the shell's). */
   onOpenPlugins?: (id?: string) => void;
+  /** Opens the level's menu (the session's own menu asked for it): a new number is a new ask. */
+  openLevel?: number;
   /** Goes to a session (the shell's). */
   onOpenSession?: (session: string) => void;
   /** Opens a panel beside the conversation (the shell's). */
@@ -446,6 +448,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     {move.page !== null && createPortal(move.page, document.querySelector<HTMLElement>(".cl-window") ?? document.body)}
     <Composer
       {...(environments ? { environments } : {})}
+      {...(props.openLevel !== undefined ? { openLevel: props.openLevel } : {})}
       controlsInside={controlsInside}
       botName={props.bot.name}
       value={draft}

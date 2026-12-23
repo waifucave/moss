@@ -206,7 +206,8 @@ function SessionRow({ session, props }: { session: SidebarSession; props: Sideba
           {...(does.onOpenPr && pr !== undefined ? { onOpenPr: () => does.onOpenPr!(session.id, pr.url) } : {})}
           {...(does.onWindow && !session.archived ? { onWindow: () => does.onWindow!(session.id) } : {})}
           {...(does.onFolder && session.here ? { onFolder: () => does.onFolder!(session.id), onProgram: (program: string) => does.onFolder!(session.id, program), ...(does.programs ? { programs: does.programs } : {}) } : {})}
-          {...(does.onLevel && !session.archived ? { onLevel: does.onLevel } : {})}
+          {...(does.onLevel && !session.archived ? { onLevel: () => does.onLevel!(session.id) } : {})}
+          {...(does.onBranchOff && session.branches ? { onBranchOff: () => does.onBranchOff!(session.id) } : {})}
           {...(does.onMove && session.moveTo?.length ? { moveTo: session.moveTo, onMove: (to: string) => does.onMove!(session.id, session.title, to) } : {})}
           {...(does.onOrganize ? {
             ...(session.archived ? {} : { onPin: () => does.onOrganize!(session.id, { pinned: !session.pinned }), onRename: () => setNaming(true), ...(session.unread ? {} : { onUnread: () => does.onOrganize!(session.id, { unread: true }) }) }),

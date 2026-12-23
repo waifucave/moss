@@ -89,6 +89,7 @@ export function Composer(props: ComposerProps) {
     mic,
     slash,
     initialMenu,
+    openLevel,
     controlsInside = false,
     place,
     context,
@@ -140,6 +141,13 @@ export function Composer(props: ComposerProps) {
     setSlashActive(0);
     setSlashPicked(false);
   }, [line?.token]);
+  const levelAsked = useRef<number | undefined>(undefined);
+  const levelReady = level?.onRequest !== undefined && !cardPending;
+  useEffect(() => {
+    if (openLevel === undefined || !levelReady || levelAsked.current === openLevel) return;
+    levelAsked.current = openLevel;
+    setMenu("level");
+  }, [openLevel, levelReady]);
   // Each time the list opens it is read again, and the other menus close.
   const onSlashOpen = slash?.onOpen;
   useEffect(() => {

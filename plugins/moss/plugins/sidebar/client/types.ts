@@ -80,6 +80,8 @@ export interface SidebarSession {
   removed?: number;
   /** The other environments it can move to, by name: none for one that can't. */
   moveTo?: readonly string[];
+  /** Its agent can go on from an answer in a session of its own. */
+  branches?: true;
   /** Archived: why, in the engine's words, when it wasn't the person's own press. */
   why?: string;
   /** Its pull requests, the newest first. */
@@ -199,8 +201,10 @@ export interface SidebarProps {
     programs?: () => Promise<readonly { id: string; name: string }[]>;
     /** Opens the page that moves a session to another environment. */
     onMove?: (id: string, title: string, to: string) => void;
-    /** Where permissions are changed. */
-    onLevel?: () => void;
+    /** Where its permissions are changed. */
+    onLevel?: (id: string) => void;
+    /** Goes on from its last answer in a session of its own. */
+    onBranchOff?: (id: string) => void;
   };
   /** The sessions the person archived, folded at the list's end: each can be put back. */
   archived?: readonly SidebarSession[];

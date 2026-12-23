@@ -275,10 +275,10 @@ describe("the sidebar entry", () => {
     const { core } = await mount(undefined, { list: async () => [row, s("old-1", { kind: "coding", root: "home/Studio/projects/moss", title: "Put away", archived: true })] });
     fireEvent.contextMenu(document.querySelector(`[data-session="${row.id}"]`)!);
     await act(() => settle());
-    expect([...document.querySelectorAll("[role=menuitem]")].map((e) => e.querySelector(".cl-menu__label")!.textContent)).toEqual(["Open pull request", "Open in", "Pin", "Rename", "Mark as unread", "Permissions", "Copy", "Archive", "Delete"]);
+    expect([...document.querySelectorAll("[role=menuitem]")].map((e) => e.querySelector(".cl-menu__label")!.textContent)).toEqual(["Open pull request", "Open in", "Pin", "Mark as unread", "Rename", "Permission mode", "More", "Archive", "Delete"]);
     // A row with more to it has a menu of its own.
-    fireEvent.click(screen.getByRole("menuitem", { name: "Copy" }));
-    expect([...document.querySelectorAll("[data-second] [role=menuitem]")].map((e) => e.textContent)).toEqual(["Session ID", "Branch name"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "More" }));
+    expect([...document.querySelectorAll("[data-second] [role=menuitem]")].map((e) => e.textContent)).toEqual(["Copy session ID", "Copy branch name"]);
     fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });
     fireEvent.keyDown(document.activeElement!, { key: "p" });
     await openMenu(row.id);
@@ -298,11 +298,21 @@ describe("the sidebar entry", () => {
     ]);
   });
 
+  test("Branch off stands in the menu of a session whose agent can go on from an answer, and in no other", async () => {
+    const root = "home/Studio/projects/moss";
+    const { routes } = await mount(undefined, { list: async () => [s("can", { kind: "coding", root, title: "Can", backend: "moss" }), s("not", { kind: "coding", root, title: "Not", backend: "opencode" })],
+      calls: { "agent.backends": () => ({ backends: [{ id: "moss", name: "MOSS", branches: "answer" }, { id: "opencode", name: "OpenCode" }] }) } as never });
+    expect(await openMenu("not")).not.toContain("Branch off");
+    expect(await openMenu("can")).toContain("Branch off");
+    fireEvent.keyDown(document.activeElement!, { key: "f" });
+    expect(routes).toEqual([{ route: "agent", params: { session: "can", wish: "branch" } }]);
+  });
+
   test("a row's menu names the session's own level, else its computer's, and shows its folder here; it lies over the conversation only while nothing waits there", async () => {
     const root = "home/Studio/projects/moss";
     const list = [s("own", { kind: "coding", root, title: "Own", level: "automatic" }), s("plain", { kind: "coding", root, title: "Plain" }), s("asks", { kind: "coding", root, title: "Asks", needsYou: { cards: 1, questions: 0 } })];
     const { core, routes } = await mount({ route: "agent", params: { session: "plain" } }, { list: async () => list });
-    const value = () => screen.getByRole("menuitem", { name: /^Permissions/ }).querySelector(".cl-menu__value")?.textContent;
+    const value = () => screen.getByRole("menuitem", { name: /^Permission mode/ }).querySelector(".cl-menu__value")?.textContent;
     await openMenu("own");
     expect([value(), document.querySelector(".cl-sidebar__menu")!.hasAttribute("data-over")]).toEqual(["Automatic", true]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Open in" }));
@@ -310,8 +320,9 @@ describe("the sidebar entry", () => {
     expect(core.calls.filter((c) => c.method === "session.folderOpen").map((c) => c.params)).toEqual([{ id: "own" }]);
     await openMenu("plain");
     expect(value()).toBe("Ask always");
-    fireEvent.click(screen.getByRole("menuitem", { name: /^Permissions/ }));
-    expect(routes).toEqual([{ route: "settings", params: { section: "levels" } }]);
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Permission mode/ }));
+    // Its own level is changed under its box, which opens there.
+    expect(routes).toEqual([{ route: "agent", params: { session: "plain", wish: "level" } }]);
     cleanup();
     await mount({ route: "agent", params: { session: "asks" } }, { list: async () => list });
     await openMenu("own");
@@ -343,7 +354,7 @@ describe("the sidebar entry", () => {
     expect(screen.queryByText("Put away")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Archived/ }));
     expect(screen.getByText("Put away")).toBeTruthy();
-    expect(await openMenu("old-1")).toEqual(["Open in", "Copy", "Put back", "Delete"]);
+    expect(await openMenu("old-1")).toEqual(["Open in", "More", "Put back", "Delete"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Put back" }));
     expect(asked(core)).toEqual([["session.organize", { id: "old-1", edit: { archived: false } }]]);
   });

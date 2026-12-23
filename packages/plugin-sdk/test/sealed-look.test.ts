@@ -10,8 +10,8 @@ const digest = (text: string) => createHash("sha256").update(text).digest("hex")
 
 describe("the sealed pages' look", () => {
   test("the stylesheet and the field's size script are the app's, byte for byte", () => {
-    expect(PAGE_CSS.length).toBe(14228);
-    expect(digest(PAGE_CSS)).toBe("c508c54112618719422ec112f5eec76b5563b3e68659283e86968216227c0dcb");
+    expect(PAGE_CSS.length).toBe(14330);
+    expect(digest(PAGE_CSS)).toBe("3a8511e8d6eb53b6e21623b48693315ef0c5c3b27ccd94fa23f9f09e1f93abf6");
     expect(SIZE_SCRIPT.length).toBe(389);
     expect(digest(SIZE_SCRIPT)).toBe("2bc73c78f491c1bd3c4760735aa2518421e4c9963109b772fd7401bf73589d36");
   });
