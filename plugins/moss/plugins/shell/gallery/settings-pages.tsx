@@ -1,3 +1,4 @@
+/// <reference path="../../usage/src/env.d.ts" />
 // Settings, the pages other plugins bring, inside MOSS Code's Settings as the person sees them there: Usage, Other apps and Avatar.
 import type { PointEntry } from "@waifucave/moss-plugin-sdk";
 import { fakeApi, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
