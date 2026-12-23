@@ -13,7 +13,7 @@ const MORE: Record<string, [who: "user" | "bot", text: string][]> = {
     ["user", "The hotel was the 2nd. I'll look for the other one."],
     ["bot", "Thanks, the hotel is filed under **December 2**. That leaves one receipt."],
     ["user", "What did we spend in all?"],
-    ["bot", "**$412.60** so far.\n\n| Kind | Receipts | Total |\n|---|---|---|\n| Travel | 5 | $238.10 |\n| Food | 7 | $131.50 |\n| Office | 2 | $43.00 |"],
+    ["bot", "**$412.60** so far.\n\n| Kind | Receipts | Total |\n|---|---|---|\n| Travel | 5 | $238.10 |\n| Food | 7 | $131.50 |\n| Office | 2 | $43.00 |\n\nThe lines I add to the sheet:\n\n```csv\ndate,place,total\n2026-12-02,Hotel,182.40\n```"],
   ],
   juniper: [
     ["user", "Which one would you take?"],

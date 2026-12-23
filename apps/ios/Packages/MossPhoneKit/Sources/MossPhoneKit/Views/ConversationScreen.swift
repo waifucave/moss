@@ -81,7 +81,7 @@ public struct ConversationScreen: View {
     /// A bot's open question, answered in the conversation: it doesn't hold the bot, nor the message box.
     private var chatQuestion: AskQuestion? { model.kind == .bot && !model.gone ? model.question : nil }
     private func answering(_ q: AskQuestion) -> some View {
-        QuestionComposerView(question: q, asker: speaker, onSubmit: { drawn, answers in await model.answerQuestion(answers, to: drawn) },
+        BotQuestionView(question: q, asker: speaker, onSubmit: { drawn, answers in await model.answerQuestion(answers, to: drawn) },
                              onSkip: { drawn in await model.skipQuestion(drawn) })
             // A new question is a new view: nothing picked for one is ever shown, or sent, for another.
             .id(q.callId)
@@ -979,7 +979,7 @@ extension EnvironmentValues {
 
 
 /// A question where it was asked: the question and its options as asked, and how it ended. The person answers an open one
-/// in a coding session in the composer's place, below; a bot's in `QuestionComposerView` in this row's own place. This row never takes an answer.
+/// in a coding session in the composer's place, below; a bot's in `BotQuestionView` in this row's own place. This row never takes an answer.
 struct AskedQuestionRow: View {
     let question: AskedQuestion
     let asker: String

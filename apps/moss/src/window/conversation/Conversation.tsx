@@ -27,6 +27,7 @@ import { bubbleFill } from "./bubble";
 import { conversationChrome, ConversationEdge, MossIcon, UltraThinMaterial, useConversationDock } from "@waifucave/moss-plugin-sdk/ui";
 import { faceAccentPaint, makeBot } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { DeliveryMark } from "../../../../../plugins/moss/plugins/conversation/client/messages/DeliveryMark";
+import { BotQuestionCard } from "./BotQuestionCard";
 import { QuestionMessage } from "../../../../../plugins/moss/plugins/conversation/client/messages/QuestionMessage";
 import type { MessageContext } from "../../../../../plugins/moss/plugins/conversation/client/context";
 import type { QuestionItem } from "../../../../../plugins/moss/plugins/conversation/client/types";
@@ -538,7 +539,7 @@ function ReportCard(props: { m: Message }) {
 /** A link of a bot's reply: main opens it in the person's browser after their click (http, https or mailto only). */
 const openLink = (url: string): void => { void bridge().openLink(url); };
 
-/** A bot's question: MOSS Code's question card on the engine's data, answered through MOSS's main process. */
+/** A bot's question on the engine's data, answered through MOSS's main process; once it is over, MOSS Code's line of what became of it. */
 function BotQuestion(props: { m: Message; bot: string; name: string }) {
   const q = props.m.question!;
   const [why, setWhy] = useState<string | undefined>(undefined);
@@ -569,7 +570,9 @@ function BotQuestion(props: { m: Message; bot: string; name: string }) {
   };
   return (
     <div className="question" data-question={q.callId} data-question-state={q.state}>
-      <QuestionMessage item={item} ctx={ctx} paged />
+      {q.state === "pending"
+        ? <BotQuestionCard questions={item.questions} name={props.name} answer={(answers) => Promise.resolve(ctx.actions.onAnswerQuestion?.(q.callId, { answers }))} skip={() => Promise.resolve(ctx.actions.onSkipQuestion?.(q.callId))} />
+        : <QuestionMessage item={item} ctx={ctx} />}
       {why !== undefined ? <p className="composer__why" role="status" data-question-said>{why}</p> : null}
     </div>
   );

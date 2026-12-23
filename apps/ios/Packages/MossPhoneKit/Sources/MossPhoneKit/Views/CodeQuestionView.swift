@@ -3,29 +3,25 @@ import SwiftUI
 /// A coding agent's question, as in MOSS Code on the desktop: one question at a time, its options as rows with a letter (or a box where several
 /// may be chosen) and a last row for the person's own words. A press on an option answers that question: the card goes on to the next one still
 /// open, and the last answer sends them all. A question that takes several choices waits for its button. It stands in the message box's place:
-/// the agent waits for it. MOSS's bots have a card of their own (`QuestionComposerView`).
+/// the agent waits for it. MOSS's bots have a card of their own (`BotQuestionView`).
 struct CodeQuestionView: View {
-    let question: AskQuestion
-    /// Answers the question this view drew (the model refuses if another one has taken its place meanwhile).
-    let onSubmit: (AskQuestion, [String: String]) async -> Bool
-    var onSkip: ((AskQuestion) async -> Bool)? = nil
-    /// The person's choices for this call only (the view is keyed on the call, so a new one starts clean).
-    @State private var draft: QuestionDraft
-    @State private var at = 0
-    @State private var sending = false
+    /// For this call only (the view is keyed on the call, so a new one starts clean).
+    @State private var run: QuestionRun
     @State private var height: CGFloat?
     @FocusState private var writing: Bool
 
-    init(question: AskQuestion, onSubmit: @escaping (AskQuestion, [String: String]) async -> Bool, onSkip: ((AskQuestion) async -> Bool)? = nil) {
-        self.question = question; self.onSubmit = onSubmit; self.onSkip = onSkip
-        _draft = State(initialValue: QuestionDraft(question))
+    init(question: AskQuestion, onSubmit: @escaping (AskQuestion, [String: String]) async -> Bool, onSkip: @escaping (AskQuestion) async -> Bool) {
+        _run = State(initialValue: QuestionRun(question, onSubmit: onSubmit, onSkip: onSkip))
     }
 
+    private var question: AskQuestion { run.question }
+    private var draft: QuestionDraft { run.draft }
+    private var at: Int { run.at }
+    private var all: Int { run.all }
+    private var sending: Bool { run.sending }
+    private var others: Bool { run.othersAnswered }
     private var part: AskQuestion.Part { question.questions[at] }
-    private var all: Int { question.questions.count }
-    private var own: String { (draft.other[at] ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
-    /// Every other question has its answer: this one's sends them all.
-    private var others: Bool { question.questions.indices.allSatisfy { $0 == at || draft.isAnswered($0) } }
+    private var hasOwn: Bool { run.hasOwn(at) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -58,7 +54,7 @@ struct CodeQuestionView: View {
 
     private func option(_ i: Int) -> some View {
         let o = part.options[i], on = draft.isPicked(i, in: at), (name, taken) = Self.recommended(o.label)
-        return Button { choose(i) } label: {
+        return Button { run.choose(i) } label: {
             HStack(alignment: .top, spacing: 12) {
                 mark(i, on: on)
                 VStack(alignment: .leading, spacing: 2) {
@@ -86,18 +82,18 @@ struct CodeQuestionView: View {
 
     private var ownRow: some View {
         HStack(alignment: .bottom, spacing: 12) {
-            mark(part.options.count, on: !own.isEmpty)
-            TextField("", text: Binding(get: { draft.other[at] ?? "" }, set: { write($0) }),
+            mark(part.options.count, on: hasOwn)
+            TextField("", text: Binding(get: { run.other(at) }, set: { run.write($0) }),
                       prompt: Text(part.options.isEmpty ? "Type your answer" : "Something else").foregroundStyle(Theme.subtle), axis: .vertical)
                 .font(.body).lineLimit(1...4).focused($writing).submitLabel(.send).disabled(sending)
                 .padding(.vertical, 4)
                 .accessibilityLabel("Answer with your own words")
-            if writing || !own.isEmpty {
+            if writing || hasOwn {
                 // As in the message box: a picture for now, no button.
                 MossGlyph(.microphone, size: 21).foregroundStyle(.primary).frame(width: 28, height: 30).accessibilityHidden(true)
             }
-            if !own.isEmpty, !part.multiSelect {
-                Button(action: goOn) {
+            if hasOwn, !part.multiSelect {
+                Button(action: run.goOn) {
                     Circle().fill(Theme.inverse).frame(width: 30, height: 30).overlay {
                         if AttachedKeyboard.shared.here { ReturnSign(size: 18, color: Color(uiColor: .systemBackground)) }
                         else { MossGlyph(.arrowUp, size: 17).foregroundStyle(Color(uiColor: .systemBackground)) }
@@ -107,7 +103,7 @@ struct CodeQuestionView: View {
                 .buttonStyle(.plain).disabled(sending).accessibilityLabel(others ? "Send answer" : "Next")
             }
         }
-        .modifier(Row(on: writing || !own.isEmpty))
+        .modifier(Row(on: writing || hasOwn))
         .contentShape(.rect).onTapGesture { writing = true }
     }
 
@@ -156,13 +152,11 @@ struct CodeQuestionView: View {
                 }
             }
             Spacer(minLength: 0)
-            if let onSkip {
-                Button { let drawn = question; send { await onSkip(drawn) } } label: { Text("Skip").font(.body).fixedSize().frame(minHeight: 44).padding(.horizontal, 12).contentShape(.rect) }
-                    .buttonStyle(.plain).disabled(sending)
-            }
+            Button(action: run.skip) { Text("Skip").font(.body).fixedSize().frame(minHeight: 44).padding(.horizontal, 12).contentShape(.rect) }
+                .buttonStyle(.plain).disabled(sending)
             if part.multiSelect {
                 let ready = draft.isAnswered(at)
-                Button(action: goOn) {
+                Button(action: run.goOn) {
                     Text(!others ? "Next" : all > 1 ? "Send all" : "Send").font(.body.weight(.semibold)).fixedSize()
                         .foregroundStyle(ready ? Color(uiColor: .systemBackground) : Theme.subtle)
                         .padding(.horizontal, 18).frame(height: 38).background(ready ? Color.primary : Color.primary.opacity(0.08), in: Capsule())
@@ -178,8 +172,6 @@ struct CodeQuestionView: View {
             .buttonStyle(.plain).contentShape(.hoverEffect, .circle).hoverEffect(.highlight).disabled(!on).accessibilityLabel(name)
     }
 
-    // MARK: Answering
-
     static func letter(_ i: Int) -> String { String(UnicodeScalar(UInt8(65 + min(i, 25)))) }
     /// An agent marks the option it would take by ending its name with "(Recommended)": shown as a tag, and still sent as written.
     static func recommended(_ label: String) -> (name: String, taken: Bool) {
@@ -187,33 +179,7 @@ struct CodeQuestionView: View {
         return (String(label[..<end.lowerBound]), true)
     }
 
-    private func turn(to p: Int) { writing = false; withAnimation(.easeOut(duration: 0.16)) { at = p } }
-    private func choose(_ i: Int) {
-        guard !sending else { return }
-        if part.multiSelect { draft.toggle(i, in: at); return }
-        draft.other[at] = nil
-        if !draft.isPicked(i, in: at) { draft.toggle(i, in: at) }
-        goOn()
-    }
-    private func write(_ text: String) {
-        // The keys on the screen name that key Send, and an attached Return does the same.
-        let sends = text.hasSuffix("\n")
-        draft.other[at] = sends ? String(text.dropLast()) : text
-        if !part.multiSelect, let picked = part.options.indices.first(where: { draft.isPicked($0, in: at) }), !own.isEmpty { draft.toggle(picked, in: at) }
-        if sends { goOn() }
-    }
-    /// This question answered: on to the next one still open, or, with none left, all of them sent.
-    private func goOn() {
-        guard !sending, draft.isAnswered(at) else { return }
-        if let open = (1..<max(all, 1)).map({ (at + $0) % all }).first(where: { !draft.isAnswered($0) }) { return turn(to: open) }
-        guard let answers = draft.answers else { return }
-        let drawn = question
-        send { await onSubmit(drawn, answers) }
-    }
-    private func send(_ act: @escaping () async -> Bool) {
-        sending = true
-        Task { _ = await act(); sending = false }
-    }
+    private func turn(to p: Int) { writing = false; run.turn(to: p) }
 }
 
 private struct CodeRowStyle: ButtonStyle {
