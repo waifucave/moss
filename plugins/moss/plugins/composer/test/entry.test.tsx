@@ -13,7 +13,7 @@ const ALPHA: BotView = { id: "alpha", name: "Alpha", model: "openai/gpt-6", effo
 const STUDIO: ComputerView = computerView("Studio", { device: "d1", level: "ask-risky", link: "self", isMain: true });
 const session = (extra: Partial<SessionView>): SessionView => ({ id: "s_alpha", kind: "bot", bot: "alpha", computer: "Studio", status: "idle", startedAt: 0, updatedAt: 0, ...extra });
 
-async function mount(s: SessionView = session({}), opts: { options?: unknown[]; refuseOption?: boolean; refuseLevel?: string; level?: "applied" | "card"; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; refuse?: string; kept?: Map<string, string>; models?: { id: string; name: string; providerName: string; plugin?: string; signedIn?: boolean; endsOn?: string; efforts?: string[]; defaultEffort?: string }[]; modelsRead?: () => Promise<unknown>; commands?: SlashCommand[]; run?: (name: string, args: unknown) => unknown; tokens?: Record<string, number>; calls?: Parameters<typeof fakeCore>[0]; onOpenPlugins?: (id?: string) => void; actions?: ComposerEntryProps["actions"]; onActions?: ComposerEntryProps["onActions"]; computers?: ComputerView[]; files?: Parameters<typeof fakeFiles>[0] } = {}) {
+async function mount(s: SessionView = session({}), opts: { options?: unknown[]; refuseOption?: boolean; refuseLevel?: string; level?: "applied" | "card"; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; refuse?: string; kept?: Map<string, string>; models?: { id: string; name: string; providerName: string; plugin?: string; signedIn?: boolean; endsOn?: string; efforts?: string[]; defaultEffort?: string }[]; modelsRead?: () => Promise<unknown>; commands?: SlashCommand[]; run?: (name: string, args: unknown) => unknown; tokens?: Record<string, number>; calls?: Parameters<typeof fakeCore>[0]; onOpenMemory?: () => void; onOpenPlugins?: (id?: string) => void; actions?: ComposerEntryProps["actions"]; onActions?: ComposerEntryProps["onActions"]; computers?: ComputerView[]; files?: Parameters<typeof fakeFiles>[0] } = {}) {
   const core = fakeCore({ "computer.setLevel": () => (opts.level === "applied" ? { applied: true } : { applied: false, card: "card-level" }), ...opts.calls });
   // The composer spot's host callbacks: the core decides what each one is (a bot's user layer, a session's model).
   const host: string[][] = [];
@@ -60,7 +60,7 @@ async function mount(s: SessionView = session({}), opts: { options?: unknown[]; 
   });
   render(
     <TestLayer runtime={runtime} spot="composer">
-      <ComposerEntry props={{ bot: { id: s.kind === "bot" ? "alpha" : "codex", name: s.kind === "bot" ? "Alpha" : "Codex" }, session: s.id, ...(opts.onOpenPlugins ? { onOpenPlugins: opts.onOpenPlugins } : {}), ...(opts.actions ? { actions: opts.actions } : {}), ...(opts.onActions ? { onActions: opts.onActions } : {}) }} />
+      <ComposerEntry props={{ bot: { id: s.kind === "bot" ? "alpha" : "codex", name: s.kind === "bot" ? "Alpha" : "Codex" }, session: s.id, ...(opts.onOpenPlugins ? { onOpenPlugins: opts.onOpenPlugins } : {}), ...(opts.onOpenMemory ? { onOpenMemory: opts.onOpenMemory } : {}), ...(opts.actions ? { actions: opts.actions } : {}), ...(opts.onActions ? { onActions: opts.onActions } : {}) }} />
     </TestLayer>,
   );
   await act(() => settle());
@@ -739,6 +739,19 @@ describe("the composer entry", () => {
       expect(screen.queryByRole("menu")).toBeNull();
     });
 
+    test("memory opens the coding agent's page, for MOSS's own agent alone", async () => {
+      let opened = 0;
+      const has = async (backend: string) => {
+        await mount({ ...CODING, backend } as SessionView, { commands: [], calls: calls({}), onOpenMemory: () => { opened++; } });
+        await type("/memory");
+        const there = screen.queryAllByRole("option").length > 0;
+        if (there) await enter();
+        cleanup();
+        return there;
+      };
+      expect([await has("moss-code"), await has("claude-code"), opened]).toEqual([true, false, 1]);
+    });
+
     test("rewind lists the messages, says what going back does to the files, and does it only on the yes", async () => {
       const did: unknown[] = [];
       const back = {
@@ -801,7 +814,26 @@ describe("the composer entry", () => {
       await enter();
       expect(asked.at(-1)).toEqual({ id: "code-1", kinds: true });
       const card = screen.getByRole("dialog", { name: "Context" });
-      expect([...card.querySelectorAll("li")].map((l) => l.textContent)).toEqual(["Your messagesabout 6.2K", "The agent's answersabout 41K", "Files and commandsabout 254K", "Instructions, tools and the summaryabout 38.8K"]);
+expect([...card.querySelectorAll("li")].map((l) => l.textContent)).toEqual(["Your messages6.2K0.6%", "The agent's answers41K4.1%", "Files and commands254K25.4%", "Instructions, tools and the summary38.8K3.9%", "Free space660K66.0%"]);
+      // An agent that takes no such limit has no row for it, and one that can't be compacted no button.
+      expect([...card.querySelectorAll("button")]).toEqual([]);
+    });
+
+    test("the context card: when it is summarized by itself is chosen there, and it can be done now", async () => {
+      const did: unknown[] = [];
+      let now = 0.92;
+      const calls2 = { ...calls({}, { "session.context": () => ({ used: 0.34, tokens: 340_000, window: 1_000_000 }), "session.setCompactAt": (p: unknown) => { did.push(p); now = (p as { at: number | null }).at ?? 0.92; return { ok: true }; }, "session.compact": (p: unknown) => { did.push(p); return { ok: true }; } }), "session.offers": () => ({ joins: true, compacts: true, commands: [], waiting: [], compactAt: { now, usual: 0.92 } }) } as Parameters<typeof fakeCore>[0];
+      await mount(CODING, { commands: [], calls: calls2 });
+      fireEvent.click(screen.getByRole("button", { name: "Context: 34% used" }));
+      expect(screen.getByRole("dialog").textContent).toContain("580K until auto-compact");
+      fireEvent.click(screen.getByRole("button", { name: "Auto-compact at 920K" }));
+      expect(screen.getAllByRole("radio").map((r) => r.textContent)).toEqual(["500K", "600K", "700K", "800K", "920KUsual"]);
+      await tick(() => { fireEvent.click(screen.getByRole("radio", { name: "500K" })); });
+      expect(did).toEqual([{ id: "code-1", at: 0.5 }]);
+      expect(screen.getByRole("dialog").textContent).toContain("160K until auto-compact");
+      await tick(() => { fireEvent.click(screen.getByRole("button", { name: "Compact session" })); });
+      expect(did.at(-1)).toEqual({ id: "code-1" });
+      expect(screen.queryByRole("dialog")).toBeNull();
     });
 
     test("an agent that can't be compacted has no such row", async () => {

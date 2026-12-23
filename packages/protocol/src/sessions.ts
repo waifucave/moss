@@ -858,6 +858,9 @@ export const SESSIONS_METHODS = {
       folders: z.array(TreePath).max(20).optional(),
       /** The answer style it has, and those there are; absent: none can be chosen. */
       style: z.object({ now: utf16(128, 1), list: z.array(z.object({ name: utf16(128, 1), description: Text })).max(100) }).optional(),
+      /** Where its agent makes the conversation short by itself, as a part of the context's window: now, and unless one is chosen; absent: it
+       *  takes no such limit. */
+      compactAt: z.object({ now: z.number().gt(0).lt(1), usual: z.number().gt(0).lt(1) }).optional(),
       /** What its agent takes after a `/`, as it last said: empty until it has run. A `skill` is one MOSS's plugins bring. */
       commands: z.array(z.object({ name: utf16(128, 1), description: Text, hint: Text.optional(), kind: z.enum(["command", "skill"]) })).max(1_000),
       /** The person's messages that wait for the next turn, in the order they go. */
@@ -882,6 +885,12 @@ export const SESSIONS_METHODS = {
     chat: NOT_A_SETTING.session,
     params: z.object({ id: SessionId, style: utf16(128, 1) }), result: Ok,
     doc: "How a coding session's agent answers from its next turn on: one of the styles `session.offers` lists, `default` for its own way.",
+  }),
+  sessionSetCompactAt: defineMethod({
+    name: "session.setCompactAt", owner: "D", roles: ["app", "cli"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: z.object({ id: SessionId, /** null: where it does it unless one is chosen. */ at: z.number().min(0.3).max(0.95).nullable() }), result: Ok,
+    doc: "Where a coding session's agent makes its conversation short by itself, as a part of the context's window, from its next turn on. Only for an agent whose `session.offers` names `compactAt`.",
   }),
   sessionTakeBack: defineMethod({
     name: "session.takeBack", owner: "D", roles: ["app", "cli"], userOnly: true,

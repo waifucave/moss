@@ -25,6 +25,7 @@
 // didn't run, shows as a row above the box, here only: it isn't added to the conversation, so neither the bot nor any
 // other plugin reads it.
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
+import type { PlanReading } from "@waifucave/moss-protocol";
 import { effortName, LEVEL_WORDS, modelName, type WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { Spot, useApprovals, useComposerHost, useKept, usePluginApi, useSpotEntries, useTokens, useUserSend, useWordsAtCursor, useCore, useOpenLink } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -34,6 +35,7 @@ import { argsFor, inScope, refusalText, resultText, type SlashCommand } from "./
 import type { SlashEntry } from "./slash-rows";
 import { ACTION_TITLES, COMMAND_TITLES, COMMAND_WORDS, keyRows, TAKES } from "./slash-words";
 import { MOSS_LEVELS } from "./levels";
+import { isAway, planNote, putAway, readAway } from "./plan-note";
 import { useHint, type HintId } from "./hints";
 import { S } from "./strings";
 import type { ComposerActionId, ComposerBranches, ComposerContext, ComposerFolders, ComposerGoBack, ComposerModel, ComposerModelChoice, ComposerProps, ComposerSlash, ComposerWaiting } from "./types";
@@ -52,6 +54,10 @@ export interface ComposerEntryProps {
   bot: { id: string; name: string };
   session: string;
   sessionKind?: SessionKind;
+  /** Opens the coding agent's instructions and memory in Settings (the shell's). */
+  onOpenMemory?: () => void;
+  /** Opens Usage in Settings (the shell's). */
+  onOpenUsage?: () => void;
   /** Opens the plugins' page, at one of them when it is named (the shell's). */
   onOpenPlugins?: (id?: string) => void;
   /** Opens a panel beside the conversation (the shell's). */
@@ -70,6 +76,9 @@ export interface ComposerEntryProps {
 
 /** A failed read is tried again after these waits (ms), then left: a read that fails while the window's document reloads, or
  *  while the core is busy, must not leave the picker on what it had when it mounted. */
+/** The plans are read this often, as the sidebar's ring is. */
+const PLAN_MS = 5 * 60_000;
+
 export const LOAD_RETRY_MS: readonly number[] = [300, 900, 2700];
 
 /** Reads something the composer shows, again whenever `deps` change.
@@ -188,6 +197,8 @@ export const writtenPath = (root: string): string => (root.startsWith("home/") ?
 interface Offers {
   joins: boolean;
   compacts: boolean;
+  /** Where its agent makes the conversation short by itself; absent where nobody can say so. */
+  compactAt?: { now: number; usual: number };
   /** Its folders beside its own; absent where it can't be given any. */
   folders?: string[];
   style?: { now: string; list: { name: string; description: string }[] };
@@ -524,6 +535,8 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         { title: S.moreFolders, rows: folders.map((f) => ({ key: f, label: writtenPath(f), value: S.takeFolder, pick: () => { does("add-dir", () => core.call("session.removeFolder", { id: props.session, folder: f }).finally(again), S.folderTaken(f.slice(f.lastIndexOf("/") + 1))); } })) },
       ],
     }) }] : []),
+    // The page is about MOSS's own agent; another has a memory of its own, and its own command for it.
+    ...(props.onOpenMemory !== undefined && session?.backend === "moss-code" ? [{ id: "memory", name: "memory", about: COMMAND_WORDS.memory, words: ["instructions", "notes"], run: () => props.onOpenMemory!() }] : []),
     { id: "clear", name: "clear", about: COMMAND_WORDS.clear, words: ["new", "reset"], run: () => does("clear", () => core.call("session.startOver", { id: props.session })) },
     { id: "copy", name: "copy", about: COMMAND_WORDS.copy, run: () => does("copy", async () => {
       const page = await api.sessions?.history?.(props.session, { limit: 200 });
@@ -670,6 +683,22 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   }, [onActions, handedKey]);
   useEffect(() => () => onActions?.(undefined), [onActions]);
 
+  const compactNow = (() => { const e = entries.find((x) => x.id === "compact" && x.unavailable === undefined); return e?.run === undefined ? undefined : () => e.run!(""); })();
+
+  // The plan of the agent the session runs on, as the person's own app here told MOSS; another environment's agent has its plan there.
+  const [plans, setPlans] = useState<readonly PlanReading[]>([]);
+  const [away, setAway] = useState(readAway);
+  const planOf = kind === "coding" && computer?.link === "self" ? session?.backend : undefined;
+  useEffect(() => {
+    if (core === undefined || planOf === undefined || planOf === "moss-code") return setPlans([]);
+    let live = true;
+    const read = () => void core.call("usage.plans", {}).then((r) => { if (live) setPlans(r.readings); }, () => undefined);
+    read();
+    const again = setInterval(read, PLAN_MS);
+    return () => { live = false; clearInterval(again); };
+  }, [core, planOf, running]);
+  const note = planOf === undefined || where === undefined ? undefined : planNote(plans, { source: planOf, computer: where, now: Date.now() });
+
   // The box's hint: what this session, its agent and this window can do now, in the order a new session sees them.
   const joining = useRef(0);
   const has = (id: string) => entries.some((e) => e.id === id && e.unavailable === undefined);
@@ -723,6 +752,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       running={running}
       whileRunning={kind === "coding" ? (offers === undefined ? null : offers.joins ? "joins" : "waits") : kind === "agent" ? null : "interrupts"}
       waiting={waiting}
+      {...(note !== undefined && !isAway(note, planOf!, away) ? { planNote: { note, onAway: () => setAway(putAway(note, planOf!)), ...(props.onOpenUsage !== undefined ? { onOpen: props.onOpenUsage } : {}) } } : {})}
       onStop={host ? () => void host.interrupt().catch(() => undefined) : undefined}
       cardPending={cardPending}
       {...(slash ? { slash } : {})}
@@ -756,7 +786,10 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         : {})}
       {...(attached ? { attached } : {})}
       {...(place && !beside ? { place } : {})}
-      {...(full && "used" in full ? { context: filled?.kinds !== undefined && filled.tokens === full.tokens ? { ...full, kinds: filled.kinds } : full, onContextOpen: () => setKindsAsked((n) => n + 1) } : kind === "coding" && host ? { contextLater: true } : {})}
+      {...(full && "used" in full ? { context: {
+        ...full, ...(filled?.kinds !== undefined && filled.tokens === full.tokens ? { kinds: filled.kinds } : {}), ...(compactNow !== undefined ? { onCompact: compactNow } : {}),
+        ...(offers?.compactAt !== undefined && !beside ? { compactAt: { ...offers.compactAt, onChange: (at: number | null) => does("context", () => core?.call("session.setCompactAt", { id: props.session, at }).finally(again)) } } : {}),
+      }, onContextOpen: () => setKindsAsked((n) => n + 1) } : kind === "coding" && host ? { contextLater: true } : {})}
       {...(branches && !beside ? { branches } : {})}
       {...(folder && !beside ? { folder } : {})}
       {...(plugins ? { plugins } : {})}

@@ -1,4 +1,5 @@
 import type { HintId } from "./hints";
+import type { PlanNote } from "./plan-note";
 import type { MenuModel } from "@waifucave/moss-plugin-sdk/choice-menu";
 import type { ReactNode, RefObject } from "react";
 import type { SlashCommand } from "./slash";
@@ -121,6 +122,10 @@ export interface ComposerContext {
   window: number;
   /** What fills it, in tokens, about; read when the card opens. */
   kinds?: { messages: number; answers: number; tools: number; rest: number; summarized: boolean };
+  /** Where in the window its agent makes the conversation short by itself, where the person can say so; null: its own place. */
+  compactAt?: { now: number; usual: number; onChange: (at: number | null) => void };
+  /** Makes it short now. */
+  onCompact?: () => void;
 }
 
 /** The folders of the environment a session runs on, to add one from (`/add-dir` where it isn't this one). */
@@ -155,6 +160,9 @@ export interface ComposerGoBack {
   onLeave: () => void;
 }
 
+/** That the plan of the session's agent runs out before it resets: a line over the box. */
+export interface ComposerPlanNote { note: PlanNote; onOpen?: () => void; onAway: () => void }
+
 /** A message of the person's that waits for the running turn's end: a row over the box. */
 export interface ComposerWaiting {
   id: string;
@@ -177,6 +185,7 @@ export interface ComposerProps {
   /** What a message sent while a turn runs does: goes in after the next step, waits for the turn's end, or stops the running step (a
    *  bot's conversation, and where nothing is said); null: not known yet. */
   whileRunning?: "joins" | "waits" | "interrupts" | null;
+  planNote?: ComposerPlanNote;
   /** The messages that wait for the turn's end, in the order they go. */
   waiting?: ComposerWaiting[];
   /** A short line by the composer: why the last send did not go (the draft is still in the box). */

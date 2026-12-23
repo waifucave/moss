@@ -36,6 +36,7 @@ SendGate), and keeps that rule for every holder.
 | `session.diff` | moss/panel-diff | `conversation.read` (existing) | no → no | A session's changes. |
 | `session.offers` | moss/composer | `sessions.read` (existing) | no → no | What the message box can do in a coding session: its agent's commands, whether a message joins the running turn, the person's waiting messages |
 | `session.compact`, `session.takeBack`, `session.sendWaiting`, `session.startOver` | moss/composer | `sessions.work` (existing) | yes → yes | Each on the person's own press; `startOver` names only its session, main reads the folder |
+| `session.setCompactAt` | moss/composer | `sessions.work` (existing) | yes → yes | When a session's agent summarizes its own conversation, as a part of its context |
 | `session.setStyle` | moss/composer | `sessions.work` (existing) | yes → yes | How a session's agent answers, by the name of a style there is |
 | `session.addFolder`, `session.removeFolder` | moss/composer | `sessions.work` (existing) | yes → yes | Another folder for a session, picked in main's own dialog (the page names the session only) or, on another environment, by a token of `agent.folders`; and one of those taken back |
 | `session.points`, `session.pointLook` | moss/composer | `conversation.read` (existing) | no → no | The messages a session's files can go back to, and what that does to each file. Read by the computer that runs the session |

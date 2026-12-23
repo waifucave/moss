@@ -39,6 +39,7 @@ import { COMMAND_TITLES, COMMAND_WORDS } from "./slash-words";
 import { useSlashMenu } from "./SlashMenu";
 import { Waiting } from "./Waiting";
 import { hintOf, writtenMod } from "./hints";
+import { PlanNote as PlanNoteLine } from "./PlanNote";
 import { PluginMark } from "./PluginMark";
 import { S } from "./strings";
 import type { ComposerActionId, ComposerProps } from "./types";
@@ -102,6 +103,7 @@ export function Composer(props: ComposerProps) {
     running = false,
     whileRunning = "interrupts",
     waiting = [],
+    planNote,
     onStop,
     asleep,
     model,
@@ -669,6 +671,7 @@ export function Composer(props: ComposerProps) {
       {slashMenu.node}
       {slash?.goBack && <GoBack {...slash.goBack} keyed={empty} />}
       {slashResult}
+      {planNote && <PlanNoteLine {...planNote} />}
       {waiting.length > 0 && <Waiting messages={waiting} joins={whileRunning === "joins"} />}
       <UltraThinMaterial surface="composer" underlay className="cl-composer__box">
         {attachments.length > 0 && (

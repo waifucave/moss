@@ -1,6 +1,7 @@
 // How full the model's context is: a small meter at the end of the row under the box, and the card its press opens. It says what the engine
 // measures (the last turn's prompt against the model's window) and nothing it doesn't know.
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { IconCheck, IconChevronDown } from "./icons";
 import { S } from "./strings";
 import type { ComposerContext } from "./types";
 
@@ -20,8 +21,15 @@ export function Meter({ used }: { used: number }) {
   return <span className="cl-composer__gauge" data-full={pct >= FULL || undefined} aria-hidden="true"><span style={{ width: `${pct}%` }} /></span>;
 }
 
+const KINDS = ["messages", "answers", "tools", "rest"] as const;
+/** Where in the window a person can have it summarized, beside the agent's own place. */
+const PLACES: readonly number[] = [0.5, 0.6, 0.7, 0.8];
+/** `21.8%`. */
+const share = (n: number, of: number): string => `${((n / of) * 100).toFixed(1)}%`;
+
 export function ContextCard({ context, opener, onClose }: { context: ComposerContext; opener: RefObject<HTMLButtonElement | null>; onClose: () => void }) {
   const card = useRef<HTMLDivElement>(null);
+  const [choosing, setChoosing] = useState(false);
   useEffect(() => {
     card.current?.focus();
     const outside = (e: MouseEvent) => { if (e.target instanceof Node && !card.current?.contains(e.target) && !opener.current?.contains(e.target)) onClose(); };
@@ -29,26 +37,56 @@ export function ContextCard({ context, opener, onClose }: { context: ComposerCon
     return () => document.removeEventListener("mousedown", outside);
   }, [onClose, opener]);
   const pct = percent(context.used);
+  const { kinds, window: whole, tokens, compactAt, onCompact } = context;
+  const name = (k: (typeof KINDS)[number]) => (k === "rest" && kinds!.summarized ? S.contextKind.restSummed : S.contextKind[k]);
+  const free = Math.max(0, whole - tokens);
+  const row = (key: string, label: string, n: number) => (
+    <li key={key} className="cl-composer__context-kind"><span className="cl-composer__context-square" data-kind={key} aria-hidden="true" /><span>{label}</span><span>{amount(n)}</span><span>{share(n, whole)}</span></li>
+  );
   return (
     <div ref={card} className="cl-composer__context cl-menu-shadow" role="dialog" aria-label={S.context} tabIndex={-1} onKeyDown={(e) => {
-      if (e.key === "Tab") onClose();
       if (e.key !== "Escape") return;
       e.preventDefault();
       e.stopPropagation();
+      if (choosing) return setChoosing(false);
       onClose();
       opener.current?.focus();
-    }}>
+    }} onBlur={(e) => { if (e.relatedTarget instanceof Node && !card.current?.contains(e.relatedTarget)) onClose(); }}>
       <span>{S.context}</span>
-      <span className="cl-composer__context-line"><span>{S.contextUsed(pct)}</span><span>{S.contextOf(amount(context.tokens), amount(context.window))}</span></span>
-      <span className="cl-composer__context-bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={S.contextLabel(pct)}><span style={{ width: `${pct}%` }} /></span>
-      {context.kinds && (
-        <ul className="cl-composer__context-kinds" aria-label={S.contextKinds}>
-          {(["messages", "answers", "tools", "rest"] as const).map((k) => (
-            <li key={k} className="cl-composer__context-kind"><span>{k === "rest" && context.kinds!.summarized ? S.contextKind.restSummed : S.contextKind[k]}</span><span>{S.contextAbout(amount(context.kinds![k]))}</span></li>
-          ))}
-        </ul>
+      <span className="cl-composer__context-line"><span>{S.contextUsed(pct)}</span><span>{S.contextOf(amount(tokens), amount(whole))}</span></span>
+      <span className="cl-composer__context-bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={S.contextLabel(pct)}>
+        {kinds ? KINDS.map((k) => <span key={k} data-kind={k} style={{ width: `${(kinds[k] / whole) * 100}%` }} />) : <span style={{ width: `${pct}%` }} />}
+      </span>
+      {compactAt && (
+        <>
+          <button type="button" className="cl-composer__context-at" aria-expanded={choosing} aria-label={S.compactAtLabel(amount(whole * compactAt.now))} onClick={() => setChoosing((c) => !c)}>
+            <span>{S.compactAt}</span><span>{amount(whole * compactAt.now)}</span><IconChevronDown />
+          </button>
+          {choosing && (
+            <div className="cl-composer__context-places" role="radiogroup" aria-label={S.compactAt}>
+              {[...PLACES.filter((p) => p !== compactAt.usual), compactAt.usual].map((p) => (
+                <button key={p} type="button" role="radio" className="cl-menu__item" aria-checked={p === compactAt.now} onClick={() => { setChoosing(false); if (p !== compactAt.now) compactAt.onChange(p === compactAt.usual ? null : p); }}>
+                  <span className="cl-menu__words">{amount(whole * p)}</span>{p === compactAt.usual && <span className="cl-menu__value">{S.compactAtUsual}</span>}<span className="cl-menu__end">{p === compactAt.now && <IconCheck />}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          <span className="cl-composer__context-note">{S.compactAtNote}</span>
+        </>
       )}
-      <span className="cl-composer__context-note">{S.contextLeft(amount(Math.max(0, context.window - context.tokens)))}</span>
+      {kinds && (
+        <>
+          <span className="cl-composer__context-note">{S.contextKinds}</span>
+          <ul className="cl-composer__context-kinds" aria-label={S.contextKinds}>
+            {KINDS.map((k) => row(k, name(k), kinds[k]))}
+            {row("free", S.contextFree, free)}
+          </ul>
+        </>
+      )}
+      <span className="cl-composer__context-foot">
+        <span className="cl-composer__context-note">{compactAt ? S.contextUntil(amount(Math.max(0, whole * compactAt.now - tokens))) : S.contextLeft(amount(free))}</span>
+        {onCompact && <button type="button" className="cl-composer__context-compact" onClick={() => { onClose(); onCompact(); }}>{S.compactNow}</button>}
+      </span>
     </div>
   );
 }

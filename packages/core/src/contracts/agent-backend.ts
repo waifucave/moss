@@ -180,6 +180,8 @@ export interface AgentStartSpec {
   root: string;
   /** The folders the person gave the session beside its root, their real paths: where the agent takes such a list, it gets them. */
   folders?: readonly string[];
+  /** Where it makes the conversation short by itself, for a backend with `compactsAt`; none: its own. */
+  compactAt?: number;
   model?: string;
   effort?: string;
   /** The bridge's essentials, for `systemPromptChannel` or the first prompt (S5 edit 3). */
@@ -301,6 +303,8 @@ export interface AgentBackend {
   readonly quirks: AgentQuirks;
   /** Its sessions can be compacted on the person's word (`AgentSession.compact`): MOSS's own agent. Any other compacts itself. */
   readonly compacts?: true;
+  /** Where in the context's window it makes the conversation short by itself; it takes another place for a session (`AgentStartSpec.compactAt`). */
+  readonly compactsAt?: number;
   detect(): Promise<AgentDetection>;
   /** A discovery process gets neither a session bridge nor a prompt. */
   listExternal?(spec: Pick<AgentStartSpec, "sessionId" | "root" | "fence"> & {

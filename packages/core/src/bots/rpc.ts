@@ -96,6 +96,8 @@ export interface SessionsMethodsDeps {
   setAgentFolder?(id: string, folder: string, on: boolean): Promise<void>;
   /** `session.setStyle`. */
   setAgentStyle?(id: string, style: string): Promise<void>;
+  /** `session.setCompactAt`. */
+  setAgentCompactAt?(id: string, at: number | null): Promise<void>;
   /** The bot side's questions (questions.ts): `session.answer` resolves the one waiting. Without it, none waits. */
   questions?: Pick<BotQuestions, "answer" | "openCard" | "settleOpen" | "wasSettled">;
   /** A plugin's capabilities in force (its OK's), for what it may hear of `session.links`; without it a plugin hears none. */
@@ -745,6 +747,13 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       if (view(id).kind !== "coding") throw new ContractError("refused", "only a coding session has an answer style");
       if (deps.setAgentStyle === undefined) throw new ContractError("refused", "this session has no answer style");
       await deps.setAgentStyle(id, style);
+      return { ok: true as const };
+    }),
+    [M.sessionSetCompactAt.name]: acts(M.sessionSetCompactAt, "id", async ({ id, at }, ctx) => {
+      requireUser(ctx, "change when a session's conversation is made short");
+      if (view(id).kind !== "coding") throw new ContractError("refused", "only a coding session has this");
+      if (deps.setAgentCompactAt === undefined) throw new ContractError("refused", "this session's agent decides that itself");
+      await deps.setAgentCompactAt(id, at);
       return { ok: true as const };
     }),
     [M.sessionTakeBack.name]: acts(M.sessionTakeBack, "id", async ({ id, seq }, ctx) => {

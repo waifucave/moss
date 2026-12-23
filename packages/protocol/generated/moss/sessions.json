@@ -3921,6 +3921,26 @@
             ],
             "additionalProperties": false
           },
+          "compactAt": {
+            "type": "object",
+            "properties": {
+              "now": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "exclusiveMaximum": 1
+              },
+              "usual": {
+                "type": "number",
+                "exclusiveMinimum": 0,
+                "exclusiveMaximum": 1
+              }
+            },
+            "required": [
+              "now",
+              "usual"
+            ],
+            "additionalProperties": false
+          },
           "commands": {
             "maxItems": 1000,
             "type": "array",
@@ -4155,6 +4175,58 @@
         "required": [
           "id",
           "style"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "session.setCompactAt": {
+      "doc": "Where a coding session's agent makes its conversation short by itself, as a part of the context's window, from its next turn on. Only for an agent whose `session.offers` names `compactAt`.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.3,
+                "maximum": 0.95
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "at"
         ]
       },
       "result": {

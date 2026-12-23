@@ -68,6 +68,7 @@ const ENTRIES: SlashEntry[] = [
 ];
 const PLACE = { folder: { name: "moss", path: "~/projects/moss" }, branch: "main", computer: { name: "Studio" } };
 const coding = (over: Partial<ComposerSlash> = {}): ComposerSlash => ({ ...slashOf(), entries: ENTRIES, recent: ["charts"], ...over });
+const PLUGINS = ["Browser", "Calendar", "Computer use", "Issues", "Mochi Maker", "Office", "PDF", "Pictures", "Tarot", "Weather", "Writer"].map((name) => ({ id: name.toLowerCase(), name, needSignIn: name === "Issues", ...(name === "Tarot" ? { off: true } : {}) }));
 const WAITING = [
   { id: "1", text: "Then write the changelog, and keep it to the parts a person would notice", attachments: 0, onSendNow: noop, onTakeBack: noop, onEdit: noop },
   { id: "2", text: "This is how it should look", attachments: 1, onSendNow: noop, onTakeBack: noop },
@@ -80,7 +81,7 @@ function Coding({ keys = [], ...props }: Partial<ComposerProps> & { initial?: st
     for (const [i, key] of keys.entries()) setTimeout(() => { field?.setSelectionRange(field.value.length, field.value.length); field?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })); }, 30 * (i + 1));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  return <div ref={at}><Demo botName="Fix the tabs" place={PLACE} context={{ used: 0.34, tokens: 340_000, window: 1_000_000 }} plugins={{ list: [], onOpen: noop }} slash={coding()} {...props} /></div>;
+  return <div ref={at}><Demo botName="Fix the tabs" place={PLACE} context={{ used: 0.34, tokens: 340_000, window: 1_000_000 }} plugins={{ list: PLUGINS, onOpen: noop, onSwitch: noop }} onAddFolder={noop} slash={coding()} {...props} /></div>;
 }
 
 const slashOf = (result?: ComposerSlash["result"]): ComposerSlash => ({ commands: COMMANDS, onOpen: noop, onRun: noop, onDismissResult: noop, ...(result ? { result } : {}) });
@@ -260,6 +261,13 @@ export const stories: Story[] = [
     render: () => <Bottom><Coding initial="Also run the slow tests" running whileRunning="joins" waiting={WAITING} /></Bottom>,
   },
   {
+    id: "composer/plan-note",
+    title: "The plan of the session's agent runs out early",
+    notes: "Over the box and over the messages that wait. A press opens Usage, the cross puts it away until the next period or a clearly worse state.",
+    height: 220,
+    render: () => <Bottom><Coding hint="commands" mac mic={MIC} running whileRunning="joins" planNote={{ note: { state: "pace", window: "weekly", used: 25, resetsAt: Date.UTC(2026, 11, 29, 18) }, onOpen: noop, onAway: noop }} waiting={WAITING.slice(0, 1)} /></Bottom>,
+  },
+  {
     id: "composer/waits-only",
     title: "An agent that takes nothing while it works",
     render: () => <Bottom><Coding initial="Also run the slow tests" running whileRunning="waits" /></Bottom>,
@@ -306,8 +314,8 @@ export const stories: Story[] = [
   {
     id: "composer/slash-context",
     title: "/context: how full it is, and with what",
-    height: 380,
-    render: () => <Bottom><Coding initial="/context" keys={["Enter"]} context={{ used: 0.34, tokens: 340_000, window: 1_000_000, kinds: { messages: 6_200, answers: 41_000, tools: 254_000, rest: 38_800, summarized: false } }} /></Bottom>,
+    height: 520,
+    render: () => <Bottom><Coding initial="/context" keys={["Enter"]} context={{ used: 0.34, tokens: 340_000, window: 1_000_000, compactAt: { now: 0.7, usual: 0.92, onChange: noop }, onCompact: noop, kinds: { messages: 6_200, answers: 41_000, tools: 254_000, rest: 38_800, summarized: false } }} /></Bottom>,
   },
   {
     id: "composer/slash-points",

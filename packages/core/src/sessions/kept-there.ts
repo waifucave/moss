@@ -20,7 +20,7 @@ export const KEPT_ACTS: Readonly<Record<string, "id" | "session">> = {
   [M.sessionInterrupt.name]: "id", [M.sessionSetModel.name]: "id", [M.sessionSetLevel.name]: "id", [M.sessionSetConfig.name]: "id",
   [M.sessionCompact.name]: "id", [M.sessionAnswer.name]: "id", [M.sessionResend.name]: "session", [M.sessionComposerOffers.name]: "id", [M.modelsList.name]: "session",
   [M.sessionOffers.name]: "id", [M.sessionTakeBack.name]: "id", [M.sessionSendWaiting.name]: "id",
-  [M.sessionAddFolder.name]: "id", [M.sessionRemoveFolder.name]: "id", [M.sessionSetStyle.name]: "id",
+  [M.sessionAddFolder.name]: "id", [M.sessionRemoveFolder.name]: "id", [M.sessionSetStyle.name]: "id", [M.sessionSetCompactAt.name]: "id",
   [M.sessionKeepAwake.name]: "id", [M.sessionSetPlugin.name]: "id", [M.sessionConnectors.name]: "id",
 };
 /** One act for the keeper. `phone`: it came from the person's phone, which may choose only what its composer offers. */

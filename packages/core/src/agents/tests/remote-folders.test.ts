@@ -51,3 +51,9 @@ test("its answer styles are that environment's, and the one chosen is said to th
   expect(await s.say("go on")).toContain("The person chose");
   await expect(s.p.a.manager.setStyle(s.id, "nowhere")).rejects.toThrow("no such answer style");
 });
+
+test("an agent that decides itself when its conversation is made short takes no such limit, here or there", async () => {
+  const s = await away();
+  expect((await s.offers()).compactAt).toBeUndefined();
+  await expect(s.p.a.manager.setCompactAt(s.id, 0.5)).rejects.toThrow("decides that itself");
+});

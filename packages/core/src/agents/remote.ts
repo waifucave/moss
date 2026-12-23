@@ -84,6 +84,8 @@ const Prompt = z.object({
 const OFFERS = "agent.offers";
 const SET_FOLDER = "agent.setFolder";
 const SET_STYLE = "agent.setStyle";
+const SET_COMPACT_AT = "agent.setCompactAt";
+const CompactAt = z.number().min(0.3).max(0.95);
 const Style = z.string().min(1).max(128);
 const OpenParams = z.object({
   id: AgentId, backend: z.string().min(1).max(128), root: TreePath, projectMember: z.literal(true).optional(),
@@ -91,8 +93,8 @@ const OpenParams = z.object({
   model: Model.optional(), effort: Model.optional(), reattach: z.string().min(1).max(256).optional(),
   /** On a re-open: the plugin whose backend ran it, which must still be the one (#233's review). */
   pluginId: z.string().min(1).max(256).optional(), visual: z.literal(true).optional(),
-  /** What the person gave the session, which its opener keeps: more folders there, and an answer style. */
-  folders: z.array(TreePath).max(20).optional(), style: Style.optional(),
+  /** What the person gave the session, which its opener keeps: more folders there, an answer style, where its conversation is made short. */
+  folders: z.array(TreePath).max(20).optional(), style: Style.optional(), compactAt: CompactAt.optional(),
   paused: z.boolean(), epoch: z.string().min(1).max(64), ...Fence,
 });
 export type PeerOpen = Omit<z.infer<typeof OpenParams>, "paused" | "epoch" | "fence">;
@@ -118,6 +120,7 @@ const LevelParams = z.object({ id: AgentId, level: Level.nullable(), ...Fence })
 const FolderParams = z.object({ id: AgentId, folder: TreePath, on: z.boolean(), ...Fence });
 const FolderReply = z.object({ folders: z.array(TreePath).max(20) });
 const StyleParams = z.object({ id: AgentId, style: Style, ...Fence });
+const CompactAtParams = z.object({ id: AgentId, at: CompactAt.nullable(), ...Fence });
 const OffersReply = SESSIONS_METHODS.sessionOffers.result.omit({ waiting: true });
 const PauseParams = z.object({ paused: z.boolean(), epoch: z.string().min(1).max(64), ...Fence });
 const StateReply = z.object({ paused: z.boolean(), epoch: z.string().min(1).max(64) });
@@ -439,6 +442,15 @@ export class AgentPeers {
       this.#heard(from);
       this.#own(p.id, from);
       await this.#manager.setStyle(p.id, p.style);
+      return { ok: true };
+    }));
+    this.#offs.push(t.handle(SET_COMPACT_AT, async (raw, from) => {
+      guard(from);
+      const p = parse(CompactAtParams, raw, SET_COMPACT_AT);
+      checkActFence(o.fence, p.fence, SET_COMPACT_AT, from);
+      this.#heard(from);
+      this.#own(p.id, from);
+      await this.#manager.setCompactAt(p.id, p.at);
       return { ok: true };
     }));
     this.#offs.push(t.handle("agent.turnState", (raw, from) => {
@@ -1253,7 +1265,7 @@ export class RemoteAgentDriver implements SessionDriver {
       ...(e.model === undefined ? {} : { model: e.model }), ...(e.effort === undefined ? {} : { effort: e.effort }),
       ...(e.daemon.agentSessionId === undefined ? {} : { reattach: e.daemon.agentSessionId }),
       ...(e.daemon.pluginId === undefined ? {} : { pluginId: e.daemon.pluginId }), ...(e.daemon.visual === true ? { visual: true } : {}),
-      ...(e.daemon.folders === undefined ? {} : { folders: e.daemon.folders }), ...(e.daemon.style === undefined ? {} : { style: e.daemon.style }),
+      ...(e.daemon.folders === undefined ? {} : { folders: e.daemon.folders }), ...(e.daemon.style === undefined ? {} : { style: e.daemon.style }), ...(e.daemon.compactAt === undefined ? {} : { compactAt: e.daemon.compactAt }),
     });
     if (typeof reply?.pluginId === "string") e.pinned(reply.pluginId);
     this.#opened = true;
@@ -1551,6 +1563,8 @@ export class RemoteAgentDriver implements SessionDriver {
   }
 
   async setStyle(style: string): Promise<void> { await this.#ask(SET_STYLE, { id: this.#e.id, style }); }
+
+  async setCompactAt(at: number | null): Promise<void> { await this.#ask(SET_COMPACT_AT, { id: this.#e.id, at }); }
 
   /** A call an older MOSS doesn't know is said as such. */
   async #ask(method: string, params: Record<string, unknown>): Promise<unknown> {

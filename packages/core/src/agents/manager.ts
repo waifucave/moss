@@ -240,7 +240,7 @@ const DEFAULT_STYLE = "default";
 const FOLDERS_MAX = 20;
 
 /** What an agent takes from the person, as `session.offers` tells it. */
-export interface AgentOffers { joins: boolean; compacts: boolean; folders?: string[]; style?: { now: string; list: { name: string; description: string }[] }; commands: { name: string; description: string; hint?: string; kind: "command" | "skill" }[] }
+export interface AgentOffers { joins: boolean; compacts: boolean; folders?: string[]; style?: { now: string; list: { name: string; description: string }[] }; compactAt?: { now: number; usual: number }; commands: { name: string; description: string; hint?: string; kind: "command" | "skill" }[] }
 
 /** How often a held agent looks at the switch when the gate can't say it moved. */
 const PAUSE_POLL_MS = 1_000;
@@ -257,6 +257,8 @@ export interface AgentSessionHooks {
   setAgentFolder(id: string, folder: string, on: boolean): Promise<void>;
   /** `session.setStyle`. */
   setAgentStyle(id: string, style: string): Promise<void>;
+  /** `session.setCompactAt`. */
+  setAgentCompactAt(id: string, at: number | null): Promise<void>;
   /** `session.setLevel`: the session's own approval level; says when it applies. */
   setAgentLevel?(id: string, level: Level | null): Promise<"now" | "at-turn-end">;
   pluginsSwitched?(id: string): Promise<void>;
@@ -406,6 +408,7 @@ export interface RemoteAgentEntry {
     /** Answers all the folders it has now. */
     setFolder(folder: string, on: boolean): Promise<string[]>;
     setStyle(style: string): Promise<void>;
+    setCompactAt(at: number | null): Promise<void>;
   };
   promptOf(input: TurnInput): Promise<{ text: string; images?: PromptPicture[] }>;
   /** The agent's own session id, once it started there. */
@@ -1144,7 +1147,7 @@ export class AgentManager {
       v: 1, sessionId: o.id, backend: backend.id, computer: this.#o.computer, root: o.root, startedAt: this.#o.clock.now(), ...who,
       ...(o.level === undefined ? {} : { level: o.level }), ...(o.chosen === undefined ? {} : { chosen: o.chosen }),
       ...(o.reattach === undefined ? {} : { agentSessionId: o.reattach }),
-      ...(o.visual === true ? { visual: true as const } : {}), ...(o.folders === undefined ? {} : { folders: o.folders }), ...(o.style === undefined ? {} : { style: o.style }),
+      ...(o.visual === true ? { visual: true as const } : {}), ...(o.folders === undefined ? {} : { folders: o.folders }), ...(o.style === undefined ? {} : { style: o.style }), ...(o.compactAt === undefined ? {} : { compactAt: o.compactAt }),
     };
     const record: AgentRecordFile = {
       v: 1, sessionId: o.id, backend: backend.id, computer: this.#o.computer, root: o.root, startedAt: daemon.startedAt, ...who,
@@ -2086,6 +2089,7 @@ export class AgentManager {
       ...(e.bot === undefined ? {} : { bot: e.bot }),
       root: e.rootPath,
       ...(e.daemon.folders === undefined ? {} : { folders: this.#foldersOf(e) }),
+      ...(e.daemon.compactAt === undefined ? {} : { compactAt: e.daemon.compactAt }),
       ...(e.model === undefined ? {} : { model: e.model }),
       ...(e.effort === undefined ? {} : { effort: e.effort }),
       // The essentials, and for a session the person opened in a graphical client the visual answers section after them: the
@@ -2505,6 +2509,7 @@ export class AgentManager {
       agentOffers: (id) => this.offers(id),
       setAgentFolder: (id, folder, on) => this.setFolder(id, folder, on),
       setAgentStyle: (id, style) => this.setStyle(id, style),
+      setAgentCompactAt: (id, at) => this.setCompactAt(id, at),
       setAgentLevel: (id, level) => this.setLevel(id, level),
       pluginsSwitched: () => this.pluginsSwitched(),
       followedLevel: (id) => { const of = this.#o.host.get(id)?.computer; return of === undefined ? undefined : this.#o.levelOf?.(of); },
@@ -2548,7 +2553,7 @@ export class AgentManager {
     const isSkill = (name: string) => placed.has(name.slice(name.lastIndexOf(":") + 1));
     const reported = said.commands.map((c) => ({ ...c, kind: isSkill(c.name) ? "skill" as const : "command" as const }));
     const skills = reported.some((c) => c.kind === "skill") ? [] : (await this.#skillsOf(e)).map((s) => ({ name: s.name, description: s.description.replace(/\s+/g, " ").trim().slice(0, 500), kind: "skill" as const }));
-    return { joins: said.joins, compacts: e.backend.compacts === true, ...(this.#takesFolders(e) ? { folders: [...(e.daemon.folders ?? [])] } : {}), ...this.#stylesOf(e), commands: [...skills, ...reported].slice(0, 1_000) };
+    return { joins: said.joins, compacts: e.backend.compacts === true, ...(this.#takesFolders(e) ? { folders: [...(e.daemon.folders ?? [])] } : {}), ...this.#stylesOf(e), ...(this.#takesFolders(e) && e.backend.compactsAt !== undefined ? { compactAt: { now: e.daemon.compactAt ?? e.backend.compactsAt, usual: e.backend.compactsAt } } : {}), commands: [...skills, ...reported].slice(0, 1_000) };
   }
 
   /** The person's own session, run here: the one kind that is given more folders and an answer style. */
@@ -2617,6 +2622,23 @@ export class AgentManager {
     const { style: _was, ...rest } = e.daemon;
     this.#keep(e, { ...rest, ...(name === DEFAULT_STYLE ? {} : { style: name }), styleUntold: true });
     if (e.session !== undefined && instructionDoorOf(e.backend.id, e.backend.quirks) === "system-prompt") e.toolsRestart = true;
+  }
+
+  /** `session.setCompactAt`: the agent is opened again with it at its next turn. */
+  async setCompactAt(sessionId: string, at: number | null): Promise<void> {
+    const r = this.#remote.get(sessionId);
+    if (r) {
+      await r.driver.setCompactAt(at);
+      const { compactAt: _was, ...rest } = r.daemon;
+      return this.#keepOf(r, { ...rest, ...(at === null ? {} : { compactAt: at }) });
+    }
+    const e = this.#entries.get(sessionId);
+    if (!e) throw new ContractError("not_found", `no session ${sessionId} runs on this environment`);
+    if (!this.#takesFolders(e) || e.backend.compactsAt === undefined) throw new ContractError("refused", "This session's agent decides that itself.");
+    if (at === (e.daemon.compactAt ?? null)) return;
+    const { compactAt: _was, ...rest } = e.daemon;
+    this.#keep(e, { ...rest, ...(at === null ? {} : { compactAt: at }) });
+    if (e.session !== undefined) e.toolsRestart = true;
   }
 
   #withStyle(e: Entry, door: ReturnType<typeof instructionDoorOf>): (text: string) => string {

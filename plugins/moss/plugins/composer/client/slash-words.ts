@@ -17,6 +17,7 @@ export const COMMAND_WORDS = {
   "output-style": "How the agent answers: its own way, or one of your styles",
   rewind: "Take the files back to how they were before one of your messages",
   "add-dir": "Give this session another folder to work in",
+  memory: "What MOSS's coding agent is told and remembers",
   copy: "Copy the last answer",
   export: "Save this conversation as a file",
   rename: "Give this session another name",

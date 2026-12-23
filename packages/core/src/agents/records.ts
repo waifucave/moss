@@ -36,6 +36,8 @@ export interface DaemonAgentRecord {
   style?: string;
   /** It changed since the agent last heard from them. */
   styleUntold?: true;
+  /** Where the agent makes the conversation short by itself, where the person chose it (`session.setCompactAt`). */
+  compactAt?: number;
   /** A routine's raised level the delegation runs at (§7). */
   level?: Level;
   /** The approval level the person chose for a session run here for another computer (`session.setLevel`), which keeps the
