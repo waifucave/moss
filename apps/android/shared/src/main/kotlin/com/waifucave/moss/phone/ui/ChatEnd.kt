@@ -59,12 +59,13 @@ internal fun TurnBubble(label: String, afterUser: Boolean = false) {
 }
 
 @Composable
-internal fun JumpToEnd(kind: JumpKind, modifier: Modifier, /** A coding session's new answers below: the control says how many. */ replies: Int = 0, jump: () -> Unit) {
+internal fun JumpToEnd(kind: JumpKind, modifier: Modifier, /** A coding session's: it wears the message box's surface, and says how many new answers are below. */ session: Boolean = false, replies: Int = 0, jump: () -> Unit) {
     val c = MossTheme.colors
     val words = if (replies == 1) "1 new reply" else "$replies new replies"
     ElevatedButton(onClick = jump, modifier = modifier.heightIn(min = 48.dp).widthIn(min = 48.dp)
         .testTag("jump-to-end").semantics { contentDescription = if (replies > 0) words else kind.label; if (replies > 0) liveRegion = LiveRegionMode.Polite },
-        colors = ButtonDefaults.elevatedButtonColors(containerColor = c.card, contentColor = c.text),
+        colors = ButtonDefaults.elevatedButtonColors(containerColor = if (session) c.softButton else c.card, contentColor = c.text),
+        border = if (session) androidx.compose.foundation.BorderStroke(1.dp, c.stroke) else null,
         contentPadding = PaddingValues(horizontal = if (kind == JumpKind.Arrow && replies == 0) 12.dp else 18.dp),
         shape = CircleShape) {
         if (replies > 0) {

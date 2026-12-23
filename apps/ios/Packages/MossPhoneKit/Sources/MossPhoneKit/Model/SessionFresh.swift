@@ -104,6 +104,8 @@ final class SessionFresh {
     @ObservationIgnored private var rows: [FreshMarks.Row] = []
     @ObservationIgnored private var hasEarlier = false
     @ObservationIgnored private var here = false
+    /// The places of the rows in view that may be new: read once the person has the conversation before them.
+    @ObservationIgnored private var inView: Set<Int64> = []
     @ObservationIgnored private let tell: (Int64) async throws -> Void
 
     init(seen: Int64?, tell: @escaping (Int64) async throws -> Void) { self.seen = seen; self.tell = tell }
@@ -114,6 +116,7 @@ final class SessionFresh {
         self.hasEarlier = hasEarlier
         self.here = here
         marks.settle(rows, seen: seen, atEnd: here && atEnd)
+        if here, let last = inView.max() { marks.sees(last) }
         draw()
         // Away: what they saw is said now, not only once the work is done.
         if !running || !here { say() }
@@ -126,14 +129,15 @@ final class SessionFresh {
         marks.settle(rows, seen: seen, atEnd: false)
         draw()
     }
-    /// A row came into view.
-    func sees(_ seq: Int64) {
-        guard here else { return }
+    /// A row came into view, or went out of it.
+    func sees(_ seq: Int64, inView now: Bool = true) {
+        if now { inView.insert(seq) } else { inView.remove(seq) }
+        guard here, now else { return }
         marks.sees(seq)
         draw()
     }
     /// The conversation is left.
-    func leaves() { say(); marks.leaves(); rows = []; draw() }
+    func leaves() { say(); marks.leaves(); rows = []; inView = []; draw() }
 
     private func draw() {
         let now = marks.shown(rows, hasEarlier: hasEarlier)

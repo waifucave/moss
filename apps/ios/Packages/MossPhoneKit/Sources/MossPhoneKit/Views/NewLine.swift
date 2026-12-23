@@ -68,13 +68,13 @@ enum PersonColour {
     }
 }
 
-/// A row that may be new says when it came into view.
+/// A row that may be new says when it comes into view and goes out of it.
 struct ComesIntoView: ViewModifier {
     let fresh: SessionFresh?
     let seq: Int64?
     func body(content: Content) -> some View {
         if let fresh, let seq, seq > fresh.floor, !EarlierShown.isShown(seq) {
-            content.onScrollVisibilityChange(threshold: 0.02) { if $0 { fresh.sees(seq) } }
+            content.onScrollVisibilityChange(threshold: 0.02) { fresh.sees(seq, inView: $0) }.onDisappear { fresh.sees(seq, inView: false) }
         } else { content }
     }
 }

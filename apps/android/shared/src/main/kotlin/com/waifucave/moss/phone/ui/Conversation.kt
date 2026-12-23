@@ -574,7 +574,7 @@ fun ConversationScreen(
                         else -> JumpKind.Arrow
                     }
                     Box(Modifier.fillMaxSize()) {
-                        JumpToEnd(kind, Modifier.align(Alignment.BottomCenter).padding(bottom = composerH + 10.dp), replies = fresh?.shown?.count ?: 0) {
+                        JumpToEnd(kind, Modifier.align(Alignment.BottomCenter).padding(bottom = composerH + 10.dp), session = bot == null, replies = fresh?.shown?.count ?: 0) {
                             // To the first new thing, with the line over it when it stands there: from there on they read down.
                             val new = fresh?.shown?.takeIf { it.count > 0 }
                             val at = new?.next?.let { next -> rows.indexOfFirst { it is Item.Msg && it.m.rowId == next } } ?: -1

@@ -54,6 +54,8 @@ public struct ConversationScreen: View {
     /// The person's finger is moving the conversation (or it is coasting from it).
     @State private var userScrolling = false
     @State private var leftInitialPosition = false
+    /// The place asked for (`scrollTarget`) was gone to: until then what passes by isn't read.
+    @State private var atTarget = false
     private var followsEnd: Bool {
         atEnd && (leftInitialPosition || (!startsAtTop && scrollTarget == nil)) && waitingCards.isEmpty
     }
@@ -117,7 +119,7 @@ public struct ConversationScreen: View {
     private struct FreshLook: Equatable { var count: Int, first, last: String?, earlier, running, here, atEnd: Bool }
     private var freshLook: FreshLook {
         FreshLook(count: model.messages.count, first: model.messages.first?.id, last: model.messages.last?.id, earlier: model.hasEarlier, running: model.isRunning,
-                  here: scene == .active && model.loaded && cards.loaded && !composerCovering && watching == nil && linked == nil && shareFile == nil,
+                  here: scene == .active && (scrollTarget == nil || atTarget || leftInitialPosition) && model.loaded && cards.loaded && !composerCovering && watching == nil && linked == nil && shareFile == nil,
                   atEnd: atEnd && (leftInitialPosition || (!startsAtTop && scrollTarget == nil)))
     }
 
@@ -318,6 +320,9 @@ public struct ConversationScreen: View {
                 proxy.scrollTo(row, anchor: .top)
                 await FrameClock.presented()
                 if !Task.isCancelled { proxy.scrollTo(row, anchor: .top) }
+                // The rows that were in view before it say that they went.
+                for _ in 0..<3 { await FrameClock.presented() }
+                atTarget = true
             }
             // Never scrolled by itself while a card's buttons are on screen: nothing moves under the person's finger.
             // The person's own message always brings the end into view; anything else (an answer, a status line) only when

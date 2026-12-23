@@ -99,6 +99,8 @@ class SessionFresh(seen: Long?, private val tell: suspend (Long) -> Unit) {
     private var rows: List<FreshMarks.Row> = emptyList()
     private var hasEarlier = false
     private var here = false
+    /** The last row in view: read once the person has the conversation before them. */
+    private var inView = -1L
 
     /** The conversation as it stands: `here`, the person has it before them; `atEnd`, at its end. */
     fun look(messages: List<ChatMessage>, hasEarlier: Boolean, here: Boolean, atEnd: Boolean) {
@@ -106,6 +108,7 @@ class SessionFresh(seen: Long?, private val tell: suspend (Long) -> Unit) {
         this.hasEarlier = hasEarlier
         this.here = here
         marks.settle(rows, seen, here && atEnd)
+        if (here) marks.sees(inView)
         draw()
     }
     /** The environment says how far it was seen, on any device. */
@@ -118,6 +121,7 @@ class SessionFresh(seen: Long?, private val tell: suspend (Long) -> Unit) {
     }
     /** A row came into view. */
     fun sees(seq: Long) {
+        inView = seq
         if (!here) return
         marks.sees(seq)
         draw()
@@ -128,7 +132,7 @@ class SessionFresh(seen: Long?, private val tell: suspend (Long) -> Unit) {
         try { tell(upTo) } catch (e: CancellationException) { marks.untold(upTo); throw e } catch (e: Exception) { marks.untold(upTo) }
     }
     /** The conversation is left. */
-    fun leaves() { marks.leaves(); rows = emptyList(); draw() }
+    fun leaves() { marks.leaves(); rows = emptyList(); inView = -1; draw() }
 
     private fun draw() { shown = marks.shown(rows, hasEarlier) }
 }
