@@ -13,7 +13,9 @@ const LEAVES: string[] = [
   ".cl-window__title-text", ".cl-window__note", ".cl-agent-tab__where", ".cl-panel__title",
   ".cl-window-icon", ".cl-window__bar", ".cl-tabs__scroll", ".cl-skin-paint__layer", ".cl-skin-paint__layer[data-out]", ".cl-panel-toggle__image", // a bar button's picture, drawn as a mask: it holds nothing
   // A name's fade (a mask over its end) and a divider's circle (its transform puts it on the line): text and a picture, they hold nothing.
-  ".cl-tab__title", ".cl-tab__stem", ".cl-tab__tail", ".cl-divider__knob"];
+  ".cl-tab__title", ".cl-tab__stem", ".cl-tab__tail", ".cl-divider__knob",
+  // The bell's own drawing, cut out round its dot.
+  ".cl-bell__icon"];
 
 /** Out of the flow, inside the window:
  *  - the title bar, over the conversation's top: a pending card always scrolls fully below it (the
@@ -22,6 +24,8 @@ const LEAVES: string[] = [
 const POSITIONED: string[] = [
   // The show button of a hidden sidebar, and its dot: in the bar's first place, over the bar's own content (which starts after it).
   ".cl-window__reveal", ".cl-window__reveal-mark",
+  // The bell while a card waits, in the window's first row beside that button, its dot, and its list, which keeps to the sidebar's width: no card there.
+  ".cl-bell__button", ".cl-bell__button[data-waits]::after", ".cl-bell__panel",
   ".cl-window__bar", ".cl-window__dialog", ".cl-skin-paint", ".cl-skin-paint__layer",
   // A bot's shape (SHELL_SHAPE): the shell's own panel lifted over the page (shell over frames, never a frame over the shell),
   // and the no-bar fallback (a place to drag, the sidebar's button), all inside the window.
@@ -64,6 +68,26 @@ describe("the shell stylesheet", () => {
 
   test("animations stop for reduced motion", () => {
     expect(css).toContain("@media (prefers-reduced-motion: reduce)");
+  });
+});
+
+describe("the bell while a card waits", () => {
+  const rules = parseCss(css);
+  const of = (selector: string, property: string) => rules.find((r) => r.prelude.trim() === selector)?.declarations.find((d) => d.property === property)?.value.trim();
+  const root = readFileSync(join(import.meta.dir, "../../../../../apps/desktop/src/core/root.css"), "utf8");
+
+  test("it stands where the app's own does, at its size, with its dot at the same point", () => {
+    const app = /#moss-notices\[data-floating\] \{[^}]*top: calc\(var\(--moss-stage-top, 0px\) \+ ([0-9.]+px)\); left: calc\(var\(--moss-frame-window-controls, 80px\) \+ ([0-9.]+px)\)/.exec(root)!;
+    expect([of(".cl-bell__button", "top"), of(".cl-bell__button", "left")]).toEqual([app[1], `calc(var(--cl-safe-left, 0px) + ${app[2]})`]);
+    for (const property of ["left", "top", "width"]) expect(root).toContain(`${property}: ${of(".cl-bell__button[data-waits]::after", property)}`);
+    expect(root).toContain(of(".cl-bell__button[data-waits] .cl-bell__icon", "mask-image")!.split(",")[0]!);
+  });
+
+  test("its list never reaches past the sidebar, and the tabs of a window without one keep the bell's place free, there or not", () => {
+    expect([of(".cl-bell__panel", "left"), of(".cl-bell__panel", "width")]).toEqual(["8px", "calc(var(--cl-sidebar-w) - 16px)"]);
+    const room = (with_: string) => of(`.cl-window[data-sidebar="hidden"][${with_}] .cl-window__bar`, "padding-left");
+    expect(room("data-reveal")).toBe(room("data-notices")!);
+    expect(room("data-reveal")).toContain("60px");
   });
 });
 

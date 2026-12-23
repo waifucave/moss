@@ -8,7 +8,7 @@ import { pageCall, PAGE_CALLS, type PageClient, type PageDeps } from "../src/mai
 import { CORE_STRINGS_EN } from "../src/main/ui/core-strings";
 
 GlobalRegistrator.register();
-const { asName, mountNotices, noticeRows, noticeWhere } = await import("../src/core/notices");
+const { asName, mountNotices, noticeRows, noticeWhere, sinceTime } = await import("../src/core/notices");
 afterAll(async () => {
   await GlobalRegistrator.unregister();
 });
@@ -93,6 +93,41 @@ describe("the notices pill", () => {
     expect(r.host.hidden).toBe(true);
   });
 
+  test("a session that waits is a row at the top, under Needs you: a press goes there; it is gone once answered, and the dot with it", async () => {
+    const r = rig([row("n-1", { seen: true })]);
+    const at = Date.now() - 5 * 60_000;
+    const rows = [{ id: "s_1", open: "s_1", title: EVIL, since: at }, { id: "s_2", open: "s_side", title: "Oak table", since: at, side: true }, { id: "s_3", open: "s_3", title: "", since: at, routine: true }];
+    let waiting: unknown[] = rows;
+    const asked: [string, unknown][] = [];
+    const n = mountNotices(r.host, t as never, (async (name: string, p?: unknown) => { asked.push([name, p]); return name === "notices.list" ? { notices: [row("n-1", { seen: true })], ...(waiting.length > 0 ? { waiting } : {}) } : {}; }) as never);
+    await n.refresh();
+    const bell = () => r.host.querySelector<HTMLElement>("[data-notices-row]")!;
+    expect([bell().hasAttribute("data-new"), bell().hasAttribute("data-waits"), bell().title]).toEqual([true, true, 'notices.waiting-row{"count":3}, notices.row']);
+    bell().click();
+    expect([...r.host.querySelectorAll("[data-notices-list] li")].map((e) => e.getAttribute("data-waiting-id") ?? e.getAttribute("data-notice-id"))).toEqual(["s_1", "s_2", "s_3", "n-1"]);
+    const words = [...r.host.querySelectorAll("[data-waiting-open]")].map((e) => [...e.children].map((c) => c.textContent));
+    expect(words).toEqual([[EVIL, "5m"], ["Oak table", "notices.side · 5m"], ["notices.untitled", `notices.since{"time":"${sinceTime(at)}"}`]]);
+    expect(r.host.querySelectorAll("img, script").length).toBe(0);
+    r.host.querySelector<HTMLElement>("[data-waiting-id=s_2] button")!.click();
+    await wait();
+    expect(asked.at(-1)).toEqual(["notices.open", { id: "s_side" }]);
+    expect(r.host.querySelector("[data-notices-list]")).toBeNull();
+    waiting = [];
+    await n.refresh();
+    expect([bell().hasAttribute("data-new"), bell().title, r.host.hidden]).toEqual([false, "notices.row", false]);
+    r.set([]);
+  });
+
+  test("with a session waiting and no notice the bell is there, and its list is that one part", async () => {
+    const r = rig([]);
+    const n = mountNotices(r.host, t as never, (async () => ({ notices: [], waiting: [{ id: "s_1", open: "s_1", title: "Oak table", since: Date.now() }] })) as never);
+    await n.refresh();
+    expect([r.host.hidden, r.host.querySelector<HTMLElement>("[data-notices-row]")!.title]).toEqual([false, 'notices.waiting-row{"count":1}']);
+    r.host.querySelector<HTMLElement>("[data-notices-row]")!.click();
+    expect([...r.host.querySelectorAll("h2")].map((e) => e.textContent)).toEqual(["notices.waiting"]);
+    expect(r.host.querySelector("[data-notices-dismiss-all]")).toBeNull();
+  });
+
   test("a first read that fails is read again on the engine's ready signal; once one worked, that signal reads no more", async () => {
     const r = rig([row("n-1")]);
     let fail = true;
@@ -138,12 +173,12 @@ describe("the notices pill", () => {
   });
 
   test("the words are the core's own strings", () => {
-    for (const k of ["row", "title", "dismiss", "dismiss-all", "repeats", "more", "now"]) expect(CORE_STRINGS_EN[`moss.core.notices.${k}`]).toBeDefined();
+    for (const k of ["row", "title", "dismiss", "dismiss-all", "repeats", "more", "now", "waiting", "waiting-row", "since", "side", "untitled"]) expect(CORE_STRINGS_EN[`moss.core.notices.${k}`]).toBeDefined();
   });
 });
 
 describe("the root's notices calls", () => {
-  test("only the engine's three, with a plain id or none", async () => {
+  test("only the engine's three, with a plain id or none, and going to a session in the list", async () => {
     for (const c of ["notices.list", "notices.seen", "notices.dismiss"]) expect(PAGE_CALLS).toContain(c as never);
     const seen: [string, unknown][] = [];
     const client = { request: async (m: string, p: unknown) => { seen.push([m, p]); return { ok: true }; } } as unknown as PageClient;
@@ -154,6 +189,12 @@ describe("the root's notices calls", () => {
     await pageCall("notices.dismiss", { id: "x".repeat(65) }, deps);
     await pageCall("notices.dismiss", { id: 7 }, deps);
     expect(seen).toEqual([["notices.list", {}], ["notices.seen", {}], ["notices.dismiss", { id: "n-1" }], ["notices.dismiss", {}], ["notices.dismiss", {}]]);
+    // The sessions that wait go with the list, and only one of those is opened.
+    const opened: string[] = [];
+    const room: boolean[] = [];
+    const with2 = { ...deps, client: () => ({ request: async () => ({ notices: [] }) }), waiting: () => [{ id: "s_1", open: "s_side", title: "Oak table", since: 1, side: true }], openSession: (id: string) => opened.push(id), noticesRead: (any: boolean) => room.push(any) } as unknown as PageDeps;
+    expect(await pageCall("notices.list", {}, with2)).toEqual({ notices: [], waiting: [{ id: "s_1", open: "s_side", title: "Oak table", since: 1, side: true }] });
+    expect([await pageCall("notices.open", { id: "s_side" }, with2), await pageCall("notices.open", { id: "s_other" }, with2), opened, room]).toEqual([{ ok: true }, { ok: false }, ["s_side"], [true]]);
     await expect(pageCall("notices.add", { text: "x" }, deps)).rejects.toThrow();
   });
 });

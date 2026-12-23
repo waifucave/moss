@@ -30,6 +30,7 @@ export const CATALOG_TOKENS = [
   "font.line.tight",
   "font.mono",
   "font.sans",
+  "font.serif",
   "font.size.body",
   "font.size.caption",
   "font.size.control",
