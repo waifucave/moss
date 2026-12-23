@@ -300,7 +300,7 @@
 }
 
 .cl-composer__gauge[data-full] > span {
-  background: var(--moss-color-attention-text);
+  background: var(--moss-color-danger);
 }
 
 /* The card keeps to the window: what is in it scrolls, its foot stays. */
@@ -333,6 +333,14 @@
 
 .cl-composer__context-scroll > * {
   flex: none;
+}
+
+/* While there is more below, its lower end goes soft over the foot, as in a long menu. */
+@supports (animation-timeline: scroll()) {
+  .cl-composer__context-scroll {
+    animation: cl-menu-more linear both;
+    animation-timeline: scroll(self);
+  }
 }
 
 .cl-composer__context-title {
@@ -438,7 +446,7 @@
   background: color-mix(in srgb, var(--moss-composer-text) 24%, transparent);
 }
 
-.cl-composer__context-square[data-part="free"] {
+:is(.cl-composer__context-square, .cl-composer__context-bar > span)[data-part="free"] {
   background: color-mix(in srgb, var(--moss-composer-text) 9%, transparent);
 }
 

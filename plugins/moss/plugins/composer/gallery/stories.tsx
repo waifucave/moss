@@ -389,7 +389,7 @@ export const stories: Story[] = [
     height: 900,
     render: () => (
       <div style={{ display: "flex", flexDirection: "column", height: "100%", gap: 12 }}>
-        <div style={{ position: "relative", height: 420, display: "flex", flexDirection: "column", justifyContent: "flex-end", "--cl-context-height": "340px" } as CSSProperties}><Coding initial="/context" keys={["Enter"]} context={contextOf(650_500)} /></div>
+        <div style={{ position: "relative", flex: "none", height: 440, display: "flex", flexDirection: "column", justifyContent: "flex-end", "--cl-context-height": "340px" } as CSSProperties}><Coding initial="/context" keys={["Enter"]} context={contextOf(650_500)} /></div>
         <Bottom><Coding initial="/context" keys={["Enter"]} context={{ used: 0.36, tokens: 98_000, limit: 272_000 }} /></Bottom>
       </div>
     ),
