@@ -318,6 +318,13 @@ describe("vector: never saved in place, Save as to .svg only", () => {
     w.ctl.answerSheet(true);
     expect(await q).toMatchObject({ saved: true });
     expect(textOf(w.fs.store.get(S))).toContain("A-original+edit");
+    // The drawing is that .svg now: the save key writes it, with no question.
+    (w.craft as FakeVector).edit("+key");
+    await w.editor.refresh();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "s", metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true }));
+    for (let i = 0; i < 200 && w.ctl.view.dirty; i++) await tick(5);
+    expect(w.ctl.view.sheet).toBeUndefined();
+    expect(textOf(w.fs.store.get(S))).toContain("+edit+key");
     // A bot's tool does the same: the same file, overwritten, with the notice in its answer.
     (w.craft as FakeVector).edit("+again");
     const r = await w.tool("CreativeSave", { app: "vector", path: S });

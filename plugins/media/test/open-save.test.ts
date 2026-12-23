@@ -2,6 +2,18 @@
 // recorded strings (a no-edit round trip is byte-identical), the fence, a discard, an import and the exports.
 import { afterEach, describe, expect, test } from "bun:test";
 import { clipsIn, live, projectFile, world } from "./world";
+import { commandKey } from "../../../vendor/craft/host-theme";
+
+/** The person's save key, pressed over the editor: what reaches the editor's own canvas is `reached`. */
+function pressSave(canvas: HTMLElement): { reached: boolean } {
+  const seen = { reached: false };
+  document.body.append(canvas);
+  canvas.addEventListener("keydown", () => (seen.reached = true), { once: true });
+  const mac = commandKey() === "Cmd";
+  canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "s", metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true }));
+  canvas.remove();
+  return seen;
+}
 
 afterEach(() => {
   for (const c of live.splice(0)) c.dispose();
@@ -50,6 +62,36 @@ describe("a project with its clip beside it", () => {
     expect(dec(saved)).toContain('"path":"clip.png"');
     expect(dec(saved)).not.toContain("/files/");
     expect(w.fs.store.get("home/S/work/clip.png")).toEqual(png(1));
+    expect(w.ctl.view.dirty).toBe(false);
+  });
+
+  test("the person's save key is the panel's Save; a project that could not be written, or that only the editor saved, stays unsaved", async () => {
+    const path = "home/S/work/Edit.fcproj";
+    const w = await world(files());
+    await w.tool("MediaOpen", { path });
+    const before = dec(w.fs.store.get(path));
+    await w.tool("MediaExecute", { command: "sequence.addEdit", params: { seconds: 1 } });
+    for (let i = 0; i < 100 && !w.ctl.view.dirty; i++) await w.editor.refresh();
+    expect(pressSave(w.editor.canvas).reached).toBe(false);
+    for (let i = 0; i < 400 && (w.ctl.view.dirty || w.ctl.view.busy !== undefined); i++) await new Promise((r) => setTimeout(r, 5));
+    expect(w.ctl.view.dirty).toBe(false);
+    const written = w.fs.store.get(path)!;
+    expect(dec(written)).not.toBe(before);
+    await w.tool("MediaExecute", { command: "sequence.addEdit", params: { seconds: 2 } });
+    for (let i = 0; i < 100 && !w.ctl.view.dirty; i++) await w.editor.refresh();
+    expect(w.ctl.view.dirty).toBe(true);
+    const begin = w.fs.writeBegin;
+    w.fs.writeBegin = async () => { throw new Error("the disk is full"); };
+    expect(await w.ctl.save()).toMatchObject({ saved: false });
+    await w.editor.refresh();
+    expect(w.ctl.view.dirty).toBe(true);
+    expect(w.ctl.view.note?.text).toContain("the disk is full");
+    w.fs.writeBegin = begin;
+    await w.tool("MediaExecute", { command: "file.save", params: {} });
+    await w.editor.refresh();
+    expect(w.ctl.view.dirty).toBe(true);
+    expect(w.fs.store.get(path)).toEqual(written);
+    expect((await w.ctl.save()).saved).toBe(true);
     expect(w.ctl.view.dirty).toBe(false);
   });
 

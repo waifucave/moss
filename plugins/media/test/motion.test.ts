@@ -2,7 +2,7 @@
 // the unsaved-work refusal and the discard, the renders written through MOSS's files (GIF and WebM; MP4 refused in words; a render that
 // fails says the editor's own reason), footage that opens missing, and the page hooks that keep a render from ever being downloaded.
 import { afterEach, describe, expect, test } from "bun:test";
-import { editorTheme } from "../../../vendor/craft/host-theme";
+import { commandKey, editorTheme } from "../../../vendor/craft/host-theme";
 import { PanelController } from "../client/controller";
 import { EffectEditor } from "../client/effect-editor";
 import { pageHooks } from "../client/page-hooks";
@@ -18,6 +18,17 @@ const dec = (b: Uint8Array | undefined) => (b === undefined ? "" : new TextDecod
 const settled = async (cond: () => boolean) => {
   for (let i = 0; i < 200 && !cond(); i++) await new Promise((r) => setTimeout(r, 10));
 };
+
+/** The person's save key, pressed over the editor: what reaches the editor's own canvas is `reached`. */
+function pressSave(canvas: HTMLElement): { reached: boolean } {
+  const seen = { reached: false };
+  document.body.append(canvas);
+  canvas.addEventListener("keydown", () => (seen.reached = true), { once: true });
+  const mac = commandKey() === "Cmd";
+  canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "s", metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true }));
+  canvas.remove();
+  return seen;
+}
 
 describe("the panel's first state and the start", () => {
   test("a panel starts by checking whether the editor is downloaded, not by offering it", () => {
@@ -94,6 +105,24 @@ describe("a project with no footage", () => {
     expect(dec(saved)).not.toBe(dec(before));
     expect(dec(saved)).toContain("Second");
     expect(w.ctl.view.dirty).toBe(false);
+  });
+
+  test("the person's save key is the panel's Save; a project that only the editor saved stays unsaved", async () => {
+    const path = "home/S/work/Intro.ecproj";
+    const w = await motionWorld(files());
+    await w.tool("MediaOpen", { path });
+    await w.tool("MediaExecute", { command: "comp.new", params: { name: "Keyed" } });
+    await settled(() => w.ctl.view.dirty);
+    expect(pressSave(w.editor.canvas).reached).toBe(false);
+    await settled(() => !w.ctl.view.dirty && w.ctl.view.busy === undefined);
+    expect(w.ctl.view.dirty).toBe(false);
+    expect(dec(w.fs.store.get(path))).toContain("Keyed");
+    await w.tool("MediaExecute", { command: "comp.new", params: { name: "Third" } });
+    await settled(() => w.ctl.view.dirty);
+    await w.tool("MediaExecute", { command: "file.save", params: {} });
+    await w.editor.refresh();
+    expect(w.ctl.view.dirty).toBe(true);
+    expect(dec(w.fs.store.get(path))).not.toContain("Third");
   });
 
   test("a copy elsewhere doesn't make the project's own file current: it stays unsaved, though the editor's own save cleared its flag", async () => {
