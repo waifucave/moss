@@ -2644,7 +2644,7 @@ async function traceLayouts(cdp: Cdp, ms: number): Promise<string> {
 }
 
 /** What rows kept out of layout off screen could disturb, in her transcript as it is now: the view still at the bottom
- *  after a streamed reply, no jump control at the top, and a row in view staying where it is
+ *  after a streamed reply, the button to the end at the top, and a row in view staying where it is
  *  when the reader scrolls up past rows drawn for the first time and back down again. */
 async function scrollChecks(cdp: Cdp): Promise<string> {
   const expr = `new Promise(async (done) => {
@@ -2688,7 +2688,7 @@ async function scrollChecks(cdp: Cdp): Promise<string> {
     if (typeof v !== "string") continue;
     const o = JSON.parse(v) as { bottomAfterStream: number; jumpShown: boolean; anchorMoved?: number; backAtBottom: number; copy?: { skipped: number; ruled: number; whole: number; same: boolean } };
     const copy = o.copy === undefined ? "select-all not tried" : `select-all with ${o.copy.skipped} rows out of layout off screen takes ${o.copy.ruled} characters, with every row in layout ${o.copy.whole}: ${o.copy.same ? "the same text" : "NOT the same text"}`;
-    return `at the bottom after the streamed reply: ${o.bottomAfterStream} px from it; jump control at the top: ${o.jumpShown ? "unexpectedly shown" : "absent"}; a row in view moved ${o.anchorMoved ?? "?"} px after scrolling up past first-drawn rows and back; back at the bottom: ${o.backAtBottom} px; ${copy}`;
+    return `at the bottom after the streamed reply: ${o.bottomAfterStream} px from it; the button to the end, read from the top: ${o.jumpShown ? "shown" : "MISSING"}; a row in view moved ${o.anchorMoved ?? "?"} px after scrolling up past first-drawn rows and back; back at the bottom: ${o.backAtBottom} px; ${copy}`;
   }
   return "no transcript document answered";
 }

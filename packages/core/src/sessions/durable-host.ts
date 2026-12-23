@@ -68,6 +68,7 @@ import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
   clampSentAt, pluginIdToSegment, SessionView as SessionViewSchema, STOPPED_BEFORE_RUN_WHY, TRANSIENT_EVENT_TYPES,
+  PICTURE_PREVIEW_B64_MAX_LENGTH,
   type Caller, type ReplyFile, type SessionFailure, type SessionKind, type SessionLinkKind, type SessionStarter, type SessionStatus, type SessionView, type SessionWork, type TurnOrigin,
 } from "@waifucave/moss-protocol";
 import type { TitleSource } from "../contracts/session-titles";
@@ -84,7 +85,8 @@ import {
 import { blocking } from "../loop-watch";
 import { readJson, writeJsonAtomic } from "./atomic-file";
 import { MAX_RECORD_BYTES, RecordTooLargeError, SessionLogFile, shrinkRecord } from "./event-log";
-import { finalReplyText, hasLocalFileTargets, replyFilesOf, type ReplyFilesDeps } from "./reply-files";
+import { fileNameOf, pictureReadBy, smallPreview } from "./picture-previews";
+import { finalReplyText, hasLocalFileTargets, isPictureName, replyFilesOf, type ReplyFilesDeps } from "./reply-files";
 import { mainSessionIdFor, mintSessionId, SESSION_ID_PREFIX, sessionLogPath, sessionMetaPath, transcriptsDir } from "./ids";
 import { ExchangeDepths } from "./exchange-depth";
 import { EngineSessionGraph, derivedStarter } from "./session-graph";
@@ -414,6 +416,8 @@ interface Running {
   folds: FoldChannel;
   /** The turn's tool calls with no result yet, by call id: a release ends them interrupted before it ends the turn. */
   openCalls: Map<string, string>;
+  /** The picture each open call reads, by call id: its preview is made when the call ends well. */
+  pictures?: Map<string, string>;
   /** The input that started the turn. */
   start: QueueItem;
   /** Its driver says what its model took (`SessionDriver.acksInputs`). */
@@ -1241,10 +1245,12 @@ export class DurableSessionHost implements SessionHost {
     // To an agent that takes a message mid-turn (Codex's steering), it joins the running turn.
     if (s.running && (s.meta.kind === "coding" || s.meta.kind === "agent") && s.driver?.steer !== undefined && s.driver.canSteer?.() === true) {
       const steered = this.#steer(s, s.driver, full);
+      this.#previewSent(s, full, steered.seq);
       this.#link(undefined, id, "message");
       return steered;
     }
     const accepted = this.#accept(s, full);
+    this.#previewSent(s, full, accepted.seq);
     this.#link(undefined, id, "message");
     return accepted;
   }
@@ -3399,9 +3405,48 @@ export class DurableSessionHost implements SessionHost {
     else {
       this.#tryRecord(s, { type: "driver", event: structuredClone(event) });
       trackCall(running.openCalls, event);
+      this.#previewRead(s, running, event);
       this.#trackSubagent(s, event, this.#clock.now());
       if (s.running === running) this.#trackTurnCompaction(s, event);
     }
+  }
+
+  /** The small previews of the pictures a person's message to a code session carries, each recorded once it is made
+   *  (`picture-previews.ts`). They are the person's own, checked when the message was sent. */
+  #previewSent(s: Hosted, input: UserInput, seq: number): void {
+    for (const image of input.images ?? []) this.#preview(s, image.path, { message: seq, n: image.n });
+  }
+
+  /** The small preview of a picture a code session's agent read, once its call ended well. */
+  #previewRead(s: Hosted, running: Running, event: { type: string; [key: string]: unknown }): void {
+    const callId = callIdOf(event);
+    if (callId === undefined) return;
+    const read = pictureReadBy(event);
+    if (read !== undefined) {
+      (running.pictures ??= new Map()).set(callId, read);
+      return;
+    }
+    const path = running.pictures?.get(callId);
+    if (path === undefined || running.openCalls.has(callId)) return;
+    running.pictures!.delete(callId);
+    if (event["isError"] === true || event["status"] === "failed") return;
+    this.#preview(s, path, { callId, n: 1 }, true);
+  }
+
+  /** Makes one preview off the main loop and records it. `asSession`: the file is read as this session's own Read would (its read
+   *  rules asked again), for a path that came from the agent. With no seam (a test host, a phone's engine) none are made. */
+  #preview(s: Hosted, path: string, of: { message?: number; callId?: string; n: number }, asSession = false): void {
+    if (s.meta.kind !== "coding" && s.meta.kind !== "agent") return;
+    const deps = this.#replyFiles?.(s.meta);
+    if (deps === undefined || !isPictureName(fileNameOf(path))) return;
+    void (async () => {
+      if (asSession && (await deps.refusal(path)) !== undefined) return;
+      const preview = await (deps.preview ?? smallPreview)(path);
+      if (preview === undefined || preview === "" || preview.length > PICTURE_PREVIEW_B64_MAX_LENGTH) return;
+      // The session may have been deleted, or have moved to another computer, meanwhile.
+      if (this.#sessions.get(s.meta.id) !== s || this.#elsewhere(s)) return;
+      this.#tryRecord(s, { type: "driver", event: { type: "picture_preview", threadId: "main", ...of, name: fileNameOf(path), preview } });
+    })().catch(() => undefined);
   }
 
   /** Records the files one `send_file` call showed, at the call's place in the conversation (`reply_files`), durable
