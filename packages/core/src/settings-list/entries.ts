@@ -42,7 +42,7 @@ export interface SettingsSources {
   defaultModel?(): string | undefined;
   /** The apps the person answered a card about, with the mouse and keyboard and their own browser (approvals/app-access.ts):
    *  empty until the first answer; how one is changed, and an app's icon by its entry's id. */
-  apps?(): { row: string; name: string; answer: AppAccessAnswer; at: number }[];
+  apps?(): { row: string; name: string; answer: AppAccessAnswer; at: number; help?: string }[];
   setApp?(row: string, answer: AppAccessAnswer): void;
   appIcon?(row: string): string | null | Promise<string | null>;
   toolRows?(): { pluginId: string; name: string; server: string; tools: { permission: "allow" | "ask" | "deny" }[] }[];
@@ -371,7 +371,7 @@ export async function buildOwnSettings(s: SettingsSources, state: Awaited<Return
   for (const a of state.apps ?? []) {
     if (!kept.has(a.row) && a.at !== 0) continue;
     put({
-      id: a.row, section: APP_ACCESS_SECTION, title: cut(a.name, 200), apps: BOTH, kind: "choice",
+      id: a.row, section: APP_ACCESS_SECTION, title: cut(a.name, 200), ...(a.help !== undefined ? { help: a.help } : {}), apps: BOTH, kind: "choice",
       choices: APP_ACCESS_ANSWERS.map((value) => ({ value, title: APP_ANSWER_TITLES[value] })),
       value: a.answer, belongs: "computer", rule: "open",
     }, async (value) => {

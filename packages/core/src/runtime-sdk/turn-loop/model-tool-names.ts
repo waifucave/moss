@@ -6,7 +6,7 @@ import type { BotMcpServer } from "./servers";
 
 export function botModelNames(servers: readonly BotMcpServer[], own: readonly string[]) {
   const group = "cua_repl";
-  // Both OpenSky plugins (the Mac computer-use one and the browser-only one elsewhere) present the
+  // Both OpenSky plugins (the Mac computer-use one and the one for Linux and Windows) present the
   // same js tools under the same group name, so a bot sees the same names on every system.
   const sky = servers.find(s => (s.plugin === "moss/opensky" || s.plugin === "moss/opensky-browser") && s.server === "opensky");
   const aliases = new Map<string, string>();

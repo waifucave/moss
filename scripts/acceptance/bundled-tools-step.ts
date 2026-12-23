@@ -55,7 +55,7 @@ const SERVERS: Record<string, readonly string[]> = {
   // Named so its tools are checked: never offered where its plugin isn't run, and offered but never called where it is (a
   // call would start its helper app; see `bundledServers` and `startsHelper`). It gets no entry in INPUTS.
   "moss/opensky/opensky": ["js", "js_reset"],
-  // The browser-only OpenSky (Linux and Windows): no helper, so its tools are called, with the harmless
+  // OpenSky on Linux and Windows: no helper app, so its tools are called, with the harmless
   // inputs below.
   "moss/opensky-browser/opensky": ["js", "js_reset"],
 };
@@ -93,7 +93,7 @@ const INPUTS: Record<string, Record<string, unknown>> = {
   scene_rig: { node: "acceptance-smoke" },
   scene_pose: { node: "acceptance-smoke", settle: true },
   scene_pose_reset: { node: "acceptance-smoke" },
-  // OpenSky's js (the browser-only server's harmless call: it writes a line and nothing else; the Mac
+  // OpenSky's js (Linux's and Windows' harmless call: it writes a line and nothing else; the Mac
   // OpenSky server is never called, as its call would start its helper app).
   js: { code: "nodeRepl.write('acceptance smoke')" },
   js_reset: {},

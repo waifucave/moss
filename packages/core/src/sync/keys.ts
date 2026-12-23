@@ -132,17 +132,24 @@ export function createKeyOrigins(o: KeyOriginsOptions): KeyOrigins {
     const kind = keyItemKind(item, o.deps);
     return kind === "key" ? o.keys : kind === "sign-in" ? o.signIns : undefined;
   };
+  const metaOf = (item: KeyItemId): RecordMeta | undefined => {
+    // A sign-in's items share one record (an MCP server's registration is its token's).
+    const id = keyItemKind(item, o.deps) === "sign-in" ? signInRecordIdOf(item, o.deps) : keyRecordId(item);
+    return id === undefined ? undefined : sourceOf(item)?.meta(id);
+  };
   return {
     fromOf(item): KeyFrom | undefined {
-      // A sign-in's items share one record (an MCP server's registration is its token's).
-      const id = keyItemKind(item, o.deps) === "sign-in" ? signInRecordIdOf(item, o.deps) : keyRecordId(item);
-      const m = id === undefined ? undefined : sourceOf(item)?.meta(id);
+      const m = metaOf(item);
       if (!m || m.deleted || m.by === o.self) return undefined;
       const d = o.registry.get(m.by);
       return { computer: d?.computer ?? d?.name ?? m.by, at: m.ts };
     },
     renewsOn(item) {
       return keyItemKind(item, o.deps) === "sign-in" ? o.renewsOn?.renewsOn(item) : undefined;
+    },
+    versionOf(item) {
+      const m = metaOf(item);
+      return m === undefined ? undefined : `${m.by} ${m.ts}${m.deleted ? " removed" : ""}`;
     },
     watch(fn) {
       const offs: Unsubscribe[] = [];
@@ -170,6 +177,7 @@ export function combineKeyOrigins(base: KeyOrigins, more: { self: string; regist
   return {
     fromOf: (item) => base.fromOf(item) ?? extra.fromOf(item),
     renewsOn: (item) => base.renewsOn(item) ?? extra.renewsOn(item),
+    versionOf: (item) => base.versionOf(item) ?? extra.versionOf(item),
     watch(fn) {
       const a = base.watch(fn);
       const b = extra.watch(fn);
@@ -204,6 +212,7 @@ export function lateKeyOrigins(current: () => KeyOrigins | undefined): KeyOrigin
   return {
     fromOf: (item) => current()?.fromOf(item),
     renewsOn: (item) => current()?.renewsOn(item),
+    versionOf: (item) => current()?.versionOf(item),
     watch(fn) {
       fns.add(fn);
       follow();
