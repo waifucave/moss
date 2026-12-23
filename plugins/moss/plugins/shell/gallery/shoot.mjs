@@ -942,6 +942,10 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
         const before = act.kind === "hover" && /cl-tab|data-panel-tab/.test(act.target) ? await pillBoxes(page, id) : undefined;
         done = await perform(page, id, act);
         if (act.kind === "focus" && !done.held) problems.push(`${theme}/${id}: ${act.target} would not take the keyboard focus`);
+        if (act.kind === "tab") {
+          if (!(done.ring.width > 0)) problems.push(`${theme}/${id}: Tab moved to ${done.ring.on} and no ring is drawn there`);
+          else console.log(`  ${theme}/${id}: Tab moved to ${done.ring.on}, a ring of ${done.ring.width} px in ${done.ring.colour}`);
+        }
         if (act.kind === "focus") {
           const [r, g, b] = (done.selection.match(/\d+(\.\d+)?/g) ?? []).map(Number);
           const max = Math.max(r, g, b), min = Math.min(r, g, b);
