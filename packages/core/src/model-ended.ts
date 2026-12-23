@@ -1,0 +1,120 @@
+// A model its provider has ended (the owner, 2026-12-23). What is still set to it (a bot, a session, a routine, an agent a bot starts, the
+// default) goes on with the model the catalog names in its place, at the effort it had as far as that one has it, and the person reads one plain
+// sentence about it once in each conversation. What they set stays written as it is: it is read through `movedOn` each time.
+//
+// With no model named, the ended one is asked all the same (a reseller may still answer, and Google sends some of its old names on itself). When
+// it, or the one named in its place, is refused, the sentence says that and where to pick another, never "not available to this account".
+import { modelEnded, successorOf, type WinterCatalog } from "@waifucave/clover-provider-catalog";
+import type { SessionRecord, TurnControl, TurnEnd, TurnInput } from "./contracts/session-host";
+import type { DriverFactory } from "./bots/service";
+import { effortVocabularyOf } from "./runtime-sdk/provider-selection";
+
+/** The record's `warning` (`continuity_warning`), and an agent's notice. */
+export const MODEL_ENDED_NOTE = "model_ended";
+
+export interface MovedModel {
+  model: string;
+  effort?: string;
+  /** The one that ended, as it is set. */
+  from: string;
+}
+
+type Catalog = Pick<WinterCatalog, "models">;
+
+const nameOf = (catalog: Catalog, model: string): string => catalog.models.find((m) => m.key === model)?.displayName ?? model;
+
+/** The name of a model that has ended; undefined for one that is still served. */
+export function endedName(catalog: Catalog, model: string, now: Date = new Date()): string | undefined {
+  const row = catalog.models.find((m) => m.key === model);
+  return row !== undefined && modelEnded(row, now) ? row.displayName : undefined;
+}
+
+/** Every effort a provider names, weakest first: what "as far as it has it" is measured on. */
+const EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+
+/** `wanted` where the model has it, else the strongest it has below that, else its own default (undefined). */
+export function effortKept(wanted: string | undefined, has: readonly string[] | null): string | undefined {
+  if (wanted === undefined || has === null) return undefined;
+  if (has.includes(wanted)) return wanted;
+  const at = EFFORTS.indexOf(wanted);
+  return at < 0 ? undefined : EFFORTS.slice(0, at).reverse().find((e) => e !== "none" && has.includes(e));
+}
+
+/** What a session set to `model` runs on when that has ended and the catalog names another; undefined when it stays as it is. */
+export function movedOn(catalog: Catalog, model: string, effort?: string, now: Date = new Date()): MovedModel | undefined {
+  const to = successorOf(catalog, model, now);
+  if (to === undefined) return undefined;
+  const kept = effortKept(effort, effortVocabularyOf(to));
+  return { model: to.key, ...(kept === undefined ? {} : { effort: kept }), from: model };
+}
+
+/** The sentence for a conversation that goes on with another model. */
+export function movedText(catalog: Catalog, from: string, to: string): string {
+  const [old, next] = [nameOf(catalog, from), nameOf(catalog, to)];
+  // The provider's pages name no model for this one: the choice is MOSS's, and says so.
+  return catalog.models.find((m) => m.key === from)?.successor?.confidence === "inferred"
+    ? `${old} has ended. Its provider names no successor, so MOSS chose ${next}, which answers from now on.`
+    : `${old} has ended. ${next} answers from now on.`;
+}
+
+/** The sentence for a refusal: the model asked has ended, or stands in for one that has (`from`); undefined for any other model. */
+export function endedRefusalText(catalog: Catalog, asked: string, from: string | undefined, where: "bot" | "session", now: Date = new Date()): string | undefined {
+  const pick = where === "bot" ? "Pick another model in the bot's settings." : "Pick another model for this session.";
+  if (from !== undefined) return `${nameOf(catalog, from)} has ended, and your account can't use ${nameOf(catalog, asked)}. ${pick}`;
+  const ended = endedName(catalog, asked, now);
+  return ended === undefined ? undefined : `${ended} has ended. ${pick}`;
+}
+
+export interface EndedModelDeps {
+  catalog(): Catalog;
+  /** The session's records so far: a sentence that stands in them isn't said again, after a restart either. */
+  history(session: string): readonly SessionRecord[];
+}
+
+/** Whether a provider's words refuse the model itself (a code session's agent hands on only its words). Read only for a model that has ended. */
+export function isModelRefusal(text: string | undefined): boolean {
+  return text !== undefined && /model_not_found|not_found_error|\bmodel\b[^\n]{0,200}(not found|not exist|not available|no longer|not supported|retired|deprecated|end of life)|(unknown|invalid) model/i.test(text);
+}
+
+const notes = (records: readonly SessionRecord[]): string[] =>
+  records.flatMap((r) => (r.type === "driver" && r.event["warning"] === MODEL_ENDED_NOTE && typeof r.event["text"] === "string" ? [r.event["text"]] : []));
+
+/** The name of the ended model whose place `model` has taken in this conversation, read from the sentence it was told: the session itself is
+ *  set to `model` by then. */
+export function saidEnded(d: EndedModelDeps, session: string, model: string): string | undefined {
+  const next = nameOf(d.catalog(), model);
+  const said = notes(d.history(session)).at(-1);
+  return said !== undefined && said.includes(` has ended.`) && said.includes(next) ? said.slice(0, said.indexOf(" has ended.")) : undefined;
+}
+
+/** Whether a conversation has read this sentence. */
+export function alreadySaid(records: readonly SessionRecord[], text: string): boolean {
+  return notes(records).includes(text);
+}
+
+/** A bot's driver that says once when its model has ended, and says a refusal for it in plain words. A routine's own thread says nothing: its
+ *  result is written up in the bot's conversation, which does. */
+export function withEndedModels(own: DriverFactory, d: EndedModelDeps): DriverFactory {
+  return (ctx) => {
+    const driver = own(ctx);
+    const turn = driver.turn.bind(driver);
+    let said: string | undefined;
+    driver.turn = async (input: TurnInput, ctl: TurnControl): Promise<TurnEnd> => {
+      const { model, movedFrom } = ctx.current();
+      if (movedFrom !== undefined && ctx.kind === "bot") {
+        const text = movedText(d.catalog(), movedFrom, model);
+        if (said !== text && !alreadySaid(d.history(ctx.sessionId), text)) ctl.record({ type: "continuity_warning", threadId: ctx.sessionId, warning: MODEL_ENDED_NOTE, text });
+        said = text;
+      }
+      let refused: string | undefined;
+      const record: TurnControl["record"] = (e) => {
+        if (e.type !== "agent_error" || e["code"] !== "model_not_found") return ctl.record(e);
+        refused = endedRefusalText(d.catalog(), model, movedFrom, "bot");
+        return ctl.record(refused === undefined ? e : { ...e, message: refused });
+      };
+      const end = await turn(input, Object.create(ctl, { record: { value: record } }) as TurnControl);
+      return refused === undefined || end.reason !== "failed" ? end : { ...end, text: refused };
+    };
+    return driver;
+  };
+}

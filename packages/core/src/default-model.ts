@@ -25,7 +25,7 @@
 // (`then`, 2026-11-24), which a session can run and which is not weak (a weak model is never a default:
 // `family-defaults.ts`). A provider that is no family's vendor (an aggregator, a local server), or that serves none of its
 // family's list, recommends nothing, and the person picks.
-import type { WinterCatalog } from "@waifucave/clover-provider-catalog";
+import { modelEnded, type WinterCatalog } from "@waifucave/clover-provider-catalog";
 import { effortVocabularyOf, toolsRefusedFor } from "./runtime-sdk/provider-selection";
 import { choicesOf, FAMILY_DEFAULTS, MOVED_DEFAULTS } from "./runtime-sdk/model-plugins/family-defaults";
 
@@ -67,7 +67,7 @@ export function recommendedFor(catalog: Pick<WinterCatalog, "families" | "models
   for (const def of choicesOf(FAMILY_DEFAULTS[familyId])) {
     // Never a faster mode's row (its `variant` field): a recommendation is the model at its standard speed.
     const row = catalog.models.find((m) => m.providerId === providerId && m.canonicalModelId === def.model && m.variant === undefined
-      && m.status !== "blocked" && m.status !== "deprecated" && !toolsRefusedFor(m) && !isWeak(m));
+      && m.status !== "blocked" && !modelEnded(m) && !toolsRefusedFor(m) && !isWeak(m));
     if (row === undefined) continue;
     const efforts = effortVocabularyOf(row) ?? [];
     return { model: row.key, ...(def.effort !== undefined && efforts.includes(def.effort) ? { effort: def.effort } : {}) };
