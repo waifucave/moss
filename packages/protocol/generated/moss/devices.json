@@ -2804,6 +2804,64 @@
         "additionalProperties": false
       }
     },
+    "link.agent.place": {
+      "doc": "Answers a question about where a session could start, or makes its clone or worktree, for the person on another of their computers.",
+      "owner": "H",
+      "direction": "to-daemon",
+      "roles": [
+        "peer"
+      ],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "computer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+          },
+          "call": {
+            "type": "string",
+            "enum": [
+              "agent.backends",
+              "agent.options",
+              "agent.folders",
+              "agent.repositories",
+              "agent.clone",
+              "agent.cloneStatus",
+              "agent.cloneStop",
+              "worktree.make",
+              "worktree.drop",
+              "file.put"
+            ]
+          },
+          "params": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string"
+            },
+            "additionalProperties": {}
+          }
+        },
+        "required": [
+          "computer",
+          "call",
+          "params"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "result": {}
+        },
+        "required": [
+          "result"
+        ],
+        "additionalProperties": false
+      }
+    },
     "link.session.work": {
       "doc": "Answers one of a coding session's folder calls (its changes, branches, pull request, tasks) for the person on another of their computers.",
       "owner": "H",
@@ -2970,6 +3028,9 @@
                       "type": "string",
                       "minLength": 1,
                       "maxLength": 200
+                    },
+                    "worktree": {
+                      "type": "boolean"
                     },
                     "changes": {
                       "type": "integer",

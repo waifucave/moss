@@ -126,7 +126,7 @@
      alone sets the tone, so the field looks the same at rest, when there
      is nothing behind it to sample, as while text passes under it. */
   [data-moss-material="composer"] {
-    --cl-lift: color-mix(in srgb, var(--cl-glass-plane, var(--cl-solid)) 94.5%, gray);
+    --cl-lift: var(--cl-control-lift, color-mix(in srgb, var(--cl-glass-plane, var(--cl-solid)) 94.5%, gray));
     --cl-material-filter: blur(var(--cl-input-softness, 22px)) saturate(var(--cl-input-colour, 1.35));
     --cl-material-fill: color-mix(in srgb, var(--cl-lift) var(--cl-control-weight, 60%), transparent);
   }

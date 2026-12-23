@@ -615,6 +615,9 @@
                   "minLength": 1,
                   "maxLength": 200
                 },
+                "worktree": {
+                  "type": "boolean"
+                },
                 "changes": {
                   "type": "integer",
                   "minimum": 0,
@@ -1363,6 +1366,9 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200
+              },
+              "worktree": {
+                "type": "boolean"
               },
               "changes": {
                 "type": "integer",
@@ -2694,6 +2700,30 @@
                 },
                 "output": {
                   "type": "boolean"
+                },
+                "server": {
+                  "type": "object",
+                  "properties": {
+                    "url": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 500
+                    },
+                    "computer": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 63,
+                      "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                    },
+                    "inside": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "url",
+                    "computer"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [
@@ -4112,6 +4142,101 @@
         },
         "required": [
           "path"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "session.putFile": {
+      "doc": "Puts a file of the person's next message to a coding session where its agent can open it, on the environment the agent runs on: a folder of the session's own beside MOSS's home, never the project. At most `PUT_FILE_MAX_BYTES`; a program is refused.",
+      "owner": "K",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[A-Za-z0-9._:-]+$"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              },
+              "dataBase64": {
+                "type": "string",
+                "maxLength": 4194304
+              },
+              "last": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "dataBase64",
+              "last"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[A-Za-z0-9._:-]+$"
+              },
+              "upload": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "dataBase64": {
+                "type": "string",
+                "maxLength": 4194304
+              },
+              "last": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "upload",
+              "dataBase64",
+              "last"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "upload": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "pattern": "^(home|bots|disk)(\\/|$)"
+          }
+        },
+        "required": [
+          "upload"
         ],
         "additionalProperties": false
       }
@@ -7708,6 +7833,9 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200
+              },
+              "worktree": {
+                "type": "boolean"
               },
               "changes": {
                 "type": "integer",

@@ -13,6 +13,7 @@ import { utf16 } from "./strings";
 import { AnyPluginId, ComputerName, Empty, Ok, SessionId, Text, Timestamp, TreePath } from "./common";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { LIST_SESSIONS_MAX, ReachableSession } from "./reach";
+import { SessionBranch } from "./sessions";
 
 /** Facts Settings marks on a backend (S5 edit 4, edit 6; §9.3 "Settings marks it"). */
 export const BackendMark = z.enum([
@@ -147,6 +148,57 @@ export const RecentStart = z.object({
 });
 export type RecentStart = z.infer<typeof RecentStart>;
 
+// Where a session starts (`agent.folders`, `agent.repositories`, `agent.clone`, `agent.start`'s `worktree`): each answered by
+// the environment it names, over the link for another of the person's. The folders are tree paths: they reach the app's
+// main process and the CLI, never a page, which gets pick tokens.
+
+/** A GitHub repository, `owner/name`. */
+export const GithubRepo = utf16(140, 3).regex(/^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/);
+export const START_FOLDERS_MAX = 500;
+
+export const StartFolder = z.object({
+  root: TreePath, name: utf16(255, 1),
+  /** It is a git repository's own folder, and the branch it is on. */
+  repository: z.boolean().optional(),
+  branch: utf16(256, 1).optional(),
+});
+export type StartFolder = z.infer<typeof StartFolder>;
+
+/** A folder a session could start in, with the folders inside it. */
+export const StartFolders = z.object({
+  root: TreePath, name: utf16(255),
+  /** The folder above it; none for the home folder, which a session can't start in. */
+  parent: TreePath.optional(),
+  folders: z.array(StartFolder).max(START_FOLDERS_MAX),
+  /** With the home folder: the folders the person started in last on that environment, the newest first, those still there. */
+  recent: z.array(StartFolder).max(RECENT_FOLDERS_MAX).optional(),
+  /** More folders than are listed. */
+  more: z.boolean(),
+  /** Its repository, when it is in one: a worktree can be made of it, from one of these branches. */
+  git: z.object({ repository: utf16(200, 1), branch: utf16(256, 1).optional(), branches: z.array(SessionBranch).max(500) }).optional(),
+});
+export type StartFolders = z.infer<typeof StartFolders>;
+
+export const StartRepository = z.object({
+  repo: GithubRepo, private: z.boolean(), pushedAt: Timestamp.optional(),
+  /** Its clone on that environment, where MOSS clones to. */
+  root: TreePath.optional(),
+});
+export type StartRepository = z.infer<typeof StartRepository>;
+
+/** How a clone stands (`agent.cloneStatus`). */
+export const CloneState = z.discriminatedUnion("state", [
+  z.object({ state: z.literal("running"), step: z.enum(["connecting", "downloading", "unpacking"]), percent: z.number().int().min(0).max(100).optional() }),
+  z.object({ state: z.literal("done"), folder: StartFolder, /** It was there already. */ existed: z.boolean() }),
+  z.object({ state: z.literal("failed"), why: utf16(500, 1) }),
+  z.object({ state: z.literal("stopped") }),
+]);
+export type CloneState = z.infer<typeof CloneState>;
+
+/** What a start was refused for (the error's `data.about`), so a page says it at the right place. */
+export const START_ABOUT = ["environment", "folder", "worktree", "clone", "github", "agent", "message"] as const;
+export type StartAbout = (typeof START_ABOUT)[number];
+
 /** A bridge tool as the agent sees it: one of the plugin tools in its scope, with a description that stands on its
  *  own, since Cursor and Antigravity keep server instructions out of the prompt (S5 edit 3). */
 export const BridgeTool = z.object({
@@ -174,7 +226,8 @@ export const BRIDGE_TOOLS_CHANGED_NOTIFICATION = "bridge.toolsChanged";
 export const AGENTS_METHODS = {
   agentBackends: defineMethod({
     name: "agent.backends", owner: "K", roles: ["app", "cli", "remote"],
-    params: Empty, result: z.object({ backends: z.array(AgentBackendView) }),
+    /** `computer`: another of the person's environments, answered by it; absent, this one. */
+    params: z.object({ computer: ComputerName.optional() }), result: z.object({ backends: z.array(AgentBackendView) }),
     doc: "The agent backends plugins contribute, with what each computer has (§5.3, §9.3). To a paired phone (`remote`), for its new-session sheet: only the backends a person can start, and without each program's version line (a phone has no use for it); the engine looks at the programs at most once in a while for phones.",
   }),
   agentDefinitions: defineMethod({
@@ -205,11 +258,47 @@ export const AGENTS_METHODS = {
       model: utf16(200).optional(),
       effort: utf16(32).optional(),
       projectName: utf16(120, 1).optional(),
+      /** Works in a git worktree of its own, made from `root`'s repository, instead of in the folder itself: on a new branch
+       *  from `base` (one of the repository's branches), or from the commit the folder is on. */
+      worktree: z.object({ base: utf16(256, 1).optional() }).optional(),
       definition: utf16(128).optional(),
       prompt: utf16(1_000_000).optional(),
     }),
     result: z.object({ session: SessionId }),
     doc: "Starts a coding session the user drives directly, with no bot (`moss code`, §9.3). From a plugin part (`sessions.start`, the app's door) it takes the model, the effort and a first message too (§9.5). A projectName starts the project lead in this folder. From a paired phone (`remote`, the owner's decision of 2026-11-24) it starts one on the computer the phone is linked to and no other, in any folder of that computer's home the desktop's own start accepts, by a phone that is still paired and holds an answer key; the cards the start raises are raised as for the desktop's, and answered on the phone.",
+  }),
+  agentFolders: defineMethod({
+    name: "agent.folders", owner: "K", roles: ["app", "cli"], userOnly: true,
+    params: z.object({ computer: ComputerName, root: TreePath.optional() }),
+    result: StartFolders,
+    doc: "The folders inside a folder of an environment's home (`root` absent: the home itself), for choosing where a session starts, with the folder's repository and its branches when it is in one. Hidden folders are left out.",
+  }),
+  agentRepositories: defineMethod({
+    name: "agent.repositories", owner: "K", roles: ["app", "cli"], userOnly: true,
+    params: z.object({ computer: ComputerName, refresh: z.boolean().optional() }),
+    result: z.object({
+      /** Whether that environment's GitHub CLI is there and signed in. Without it the list is empty; a public repository can still be cloned by its name. */
+      signedIn: z.boolean(),
+      repositories: z.array(StartRepository).max(100),
+      more: z.boolean(),
+    }),
+    doc: "The person's GitHub repositories, the lately pushed first, asked with their own GitHub CLI on that environment and kept for a few minutes. MOSS stores no key.",
+  }),
+  agentClone: defineMethod({
+    name: "agent.clone", owner: "K", roles: ["app", "cli"], userOnly: true,
+    params: z.object({ computer: ComputerName, repo: GithubRepo }),
+    result: z.object({ clone: utf16(64, 1) }),
+    doc: "Begins to clone a GitHub repository into that environment's `MOSS` folder with the person's own sign-in there, and answers at once; `agent.cloneStatus` says how it goes. A clone that is there already is done at once. It appears whole or not at all.",
+  }),
+  agentCloneStatus: defineMethod({
+    name: "agent.cloneStatus", owner: "K", roles: ["app", "cli"], userOnly: true,
+    params: z.object({ computer: ComputerName, clone: utf16(64, 1) }), result: CloneState,
+    doc: "How a clone stands: its step and how far it is, or its folder, or why it failed. Kept for an hour after it ended.",
+  }),
+  agentCloneStop: defineMethod({
+    name: "agent.cloneStop", owner: "K", roles: ["app", "cli"], userOnly: true,
+    params: z.object({ computer: ComputerName, clone: utf16(64, 1) }), result: Ok,
+    doc: "Stops a clone on its way; nothing of it is left.",
   }),
   agentFinishProject: defineMethod({
     name: "agent.finishProject", owner: "K", roles: ["app", "remote"], userOnly: true,

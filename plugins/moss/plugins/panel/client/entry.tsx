@@ -97,6 +97,8 @@ export interface ColumnProps {
   onOpenAgent?: (session: string) => void;
   /** Opens another panel of the session's (`diff`: its changes). */
   onOpenPanel?: (key: string) => void;
+  /** Opens an address in the panel's browser. */
+  onOpenAddress?: (url: string) => void;
   /** Where `main` goes: the shell's (a question for B, as for the sidebar). */
   navigate?: (route: { route: string; params: Record<string, string> }) => void;
 }
@@ -153,6 +155,7 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
       agents={panel ? rows.filter((t) => !isOver(t)) : rows}
       {...(core && panel ? { onStopTask: (t: SessionTaskRow) => void core.call("session.stopTask", { id: s.id, task: t.task ?? t.id }).catch(() => undefined).then(beside.again) } : {})}
       {...(panel ? { finishedTasks: Math.max(beside.tasks?.finished ?? 0, rows.filter(isOver).length), failedTasks: rows.filter((t) => isOver(t) && t.status !== "completed").length, onOpenTasks: () => props.onOpenPanel!("tasks") } : {})}
+      {...(props.onOpenAddress ? { onOpenAddress: props.onOpenAddress } : {})}
       {...(props.onOpenAgent ? { onOpenAgent: props.onOpenAgent } : {})}
       environment={environment}
       {...(data.context ? { context: contextOf(data.context)! } : {})}
@@ -182,7 +185,7 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
 }
 
 /** A coding session's background tasks: `panel` keyed `tasks`. */
-export function SessionTasks({ props }: { props: { session?: string; onTranscript?: (session: string, title: string) => void } }) {
+export function SessionTasks({ props }: { props: { session?: string; onTranscript?: (session: string, title: string) => void; onOpenAddress?: (url: string) => void } }) {
   const api = usePluginApi();
   const core = useCore();
   const nameOf = useBackendNames();
@@ -200,6 +203,7 @@ export function SessionTasks({ props }: { props: { session?: string; onTranscrip
       {...(rows.filter((t) => t.canStop).length > 1 ? { onStopAll: () => act(core.call("session.stopTask", { id })) } : {})}
       {...((beside.tasks?.finished ?? 0) > 0 ? { onClear: () => act(core.call("session.clearTasks", { id })) } : {})}
       {...(props.onTranscript ? { onTranscript: props.onTranscript } : {})}
+      {...(props.onOpenAddress ? { onOpenAddress: props.onOpenAddress } : {})}
     />
   );
 }
