@@ -255,7 +255,8 @@ export class WorkFeed {
       repository: repositoryName(state.repo),
       ...(state.repo.worktree === true ? { worktree: true } : {}),
       ...(state.counts === undefined ? {} : { changes: state.counts.files, added: state.counts.added, removed: state.counts.removed }),
-      ...(prs.length === 0 ? {} : { prs }),
+      // A row says how the checks stand; their numbers move by the minute and are only in `session.changes`.
+      ...(prs.length === 0 ? {} : { prs: prs.map(({ counts: _counts, added: _added, removed: _removed, ...pr }) => pr) }),
     };
     const text = JSON.stringify(work);
     if ((this.#sent.get(v.id) ?? "{}") === text) return;

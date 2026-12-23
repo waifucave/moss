@@ -5,7 +5,8 @@
 // - In a bot's tab, the slim column: its agents and tasks, its context and its outputs. Nothing about a
 //   folder: no changes, files or terminal. One of its coding agents opens in the panel (`onOpenAgent`).
 // Every device already sees every bot live (spec §6.4), so nothing here switches a device on.
-import { useState, type ReactNode } from "react";
+import { ChoiceMenu } from "@waifucave/moss-plugin-sdk/choice-menu";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import { BranchMenu } from "./BranchMenu";
 import { Elapsed } from "./Elapsed";
 import { Server } from "./Server";
@@ -28,7 +29,7 @@ import {
   IconTasks,
 } from "./icons";
 import { S } from "./strings";
-import type { SessionTaskRow, SessionViewProps } from "./types";
+import type { SessionPr, SessionTaskRow, SessionViewProps } from "./types";
 
 function Section({
   title,
@@ -78,6 +79,34 @@ function Some<T>({ items, few, row }: { items: readonly T[]; few: number; row: (
       <ul className="cl-session__list">{(all || left <= 0 ? items : items.slice(0, few)).map(row)}</ul>
       {!all && left > 0 && <button type="button" className="cl-session__more" onClick={() => setAll(true)}>{S.showMore(left)}</button>}
     </>
+  );
+}
+
+/** How a pull request's checks stand: the ones that failed, else how many are over while they run; all passed says nothing. */
+function PrChecks({ pr }: { pr: SessionPr }) {
+  if (pr.state === "merged" || pr.state === "closed" || pr.checks === undefined || pr.checks === "passed") return null;
+  if (pr.checks === "failed") return <span data-checks="failed">{pr.counts?.failed ? S.failing(pr.counts.failed) : S.prChecks.failed}</span>;
+  return <span data-checks="running">{pr.counts ? `${pr.counts.done}/${pr.counts.total}` : S.prChecks.running}</span>;
+}
+
+/** Create PR, and the arrow beside it with the other way to make one. */
+function CreatePr({ creating, onCreate }: { creating: boolean; onCreate: (draft: boolean) => void }) {
+  const [open, setOpen] = useState(false);
+  const arrow = useRef<HTMLButtonElement>(null);
+  const close = useCallback(() => setOpen(false), []);
+  return (
+    <span className="cl-session__create">
+      <button type="button" className="cl-session__button" disabled={creating} onClick={() => onCreate(false)}>{creating ? S.creatingPr : S.createPr}</button>
+      <button ref={arrow} type="button" className="cl-session__button cl-session__button--arrow" disabled={creating} aria-label={S.howToCreate} title={S.howToCreate} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><IconChevronDown /></button>
+      {open && (
+        <span className="cl-session__create-menu">
+          <ChoiceMenu label={S.howToCreate} side="end" place="below" opener={arrow} onClose={close} sections={[{ items: [
+            { id: "pr", label: S.createPr, action: true, onPick: () => onCreate(false) },
+            { id: "draft", label: S.createDraft, action: true, onPick: () => onCreate(true) },
+          ] }]} />
+        </span>
+      )}
+    </span>
   );
 }
 
@@ -241,26 +270,25 @@ export function SessionView(props: SessionViewProps) {
               <span className="cl-session__added">+{changes.added.toLocaleString("en-US")}</span>
               <span className="cl-session__removed">−{changes.removed.toLocaleString("en-US")}</span>
             </button>
-            {changes.onCreatePr && (
-              <button type="button" className="cl-session__button" disabled={changes.creating} onClick={changes.onCreatePr}>
-                {changes.creating ? S.creatingPr : S.createPr}
-              </button>
-            )}
+            {changes.onCreatePr && <CreatePr creating={changes.creating === true} onCreate={changes.onCreatePr} />}
           </div>
           {changes.problem !== undefined && <p className="cl-session__note cl-session__problem" role="alert">{changes.problem}</p>}
           {changes.prs.length > 0 && (
             <ul className="cl-session__list">
               {changes.prs.map((pr) => (
                 <li key={pr.id}>
-                  <button type="button" className="cl-session__row cl-session__pr" onClick={() => changes.onOpenPr?.(pr.id)} title={pr.title}>
+                  <button type="button" className="cl-session__row cl-session__pr" onClick={() => changes.onOpenPr?.(pr.id)} title={`${pr.title} · ${S.prState[pr.state]}`} aria-label={`${pr.title}, ${S.pr(pr.repo, pr.number)}, ${S.prState[pr.state]}${pr.checks ? `, ${S.prChecks[pr.checks]}` : ""}`}>
                     <span className="cl-session__pr-icon" data-state={pr.state}>
                       <IconPullRequest />
                     </span>
                     <span className="cl-session__pr-text">
                       <span className="cl-session__name">{pr.title}</span>
                       <span className="cl-session__meta">
-                        <span>{S.pr(pr.repo, pr.number)} · {S.prState[pr.state]}</span>
-                        {pr.checks && <span data-checks={pr.checks}>{S.prChecks[pr.checks]}</span>}
+                        <span className="cl-session__pr-where">{S.pr(pr.repo.split("/").pop()!, pr.number)}</span>
+                        {pr.added !== undefined && <span className="cl-session__added">+{pr.added.toLocaleString("en-US")}</span>}
+                        {pr.removed !== undefined && <span className="cl-session__removed">−{pr.removed.toLocaleString("en-US")}</span>}
+                        <span className="cl-session__push" />
+                        <PrChecks pr={pr} />
                       </span>
                     </span>
                   </button>

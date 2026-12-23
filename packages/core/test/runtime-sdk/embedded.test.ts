@@ -211,6 +211,9 @@ describe("createEmbeddedSessionHost — workerProcess() over a real Worker", () 
     const t0 = Date.now();
     await host.shutdown();
     expect(Date.now() - t0).toBeLessThan(EMBEDDED_SHUTDOWN_BUDGET_MS + 500);
+    // Terminated by now, and gone as soon as the machine gets to it: the shutdown itself waits no longer than its budget for that (a loaded runner
+    // took more than its 250 ms).
+    for (const until = Date.now() + 5000; host.live().length > 0 && Date.now() < until;) await Bun.sleep(20);
     expect(host.live()).toEqual([]);
     // The query sees its runtime end without a terminal result (a spawned child killed mid-turn looks the same).
     await draining;

@@ -326,7 +326,6 @@ button.cl-tab--start[data-selected] {
 }
 
 .cl-tab[data-page] .cl-tab__main {
-  padding-right: var(--moss-control-tab-padding);
   cursor: default;
 }
 
@@ -544,6 +543,14 @@ button.cl-tab--start[data-selected] {
   overflow-y: auto;
 }
 
+/* A length worked out once, where it is set: as plain text it would be worked out anew inside the transcript, whose own container is narrower, and the
+   text would stand to the right of the box by the difference. */
+@property --cl-axis-shift {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
 /* With the session column showing, the bot tab's reading column and composer move right, toward the main
    column's middle (where they sit without it), but only as far as keeps the 768 px composer 24 px clear
    of the column: the shift is the room left over, 0 to the column's 320 px (100cqi is the main column). */
@@ -589,6 +596,111 @@ button.cl-tab--start[data-selected] {
   padding: calc(var(--moss-plugin-moss-bar-height) + var(--moss-space-s)) var(--moss-space-xl) var(--moss-space-xl);
   background: var(--moss-plugin-moss-scrim);
   -webkit-app-region: no-drag;
+}
+
+/* This window's tabs, the sessions' and the panel's alike, measured from the owner's reference of 2026-12-22: corners of 8, and 31 high where the
+   reference has 32 (in a bar of 45 a tab of 32 can't have the same room above and below). The open one has a quiet ground, a rim of one line and
+   its close mark; the others are an icon and a name, with nothing between them. MOSS's window draws its own tabs from the rules above, so all of
+   this hangs on `.cl-window`, as do the corners its Settings share. */
+.cl-window {
+  --moss-control-tab-radius: var(--moss-radius-medium);
+  /* A window over the window is a step rounder than what lies in it; a button or a part of a row of choices has the fields' corner. */
+  --cl-over-radius: calc(var(--moss-radius-large) + 4px);
+  --cl-button-radius: calc(var(--moss-radius-medium) - 1px);
+  /* Read again from his pictures of 2026-12-23, by drawing corners at their scale over his: the box 16, a menu and a card 14, the row marked in
+     a question 11, a button 7; a bubble, a code block and a task stay 12, a row and a tab 8. */
+  --moss-composer-radius: calc(var(--moss-radius-large) + 4px);
+  --cl-menu-radius: calc(var(--moss-radius-large) + 2px);
+  --cl-option-radius: calc(var(--moss-radius-large) - 1px);
+  /* Under the box in light: soft all round, strongest below. In dark there is none. */
+  --cl-soft-shadow: 0 6px 16px light-dark(color-mix(in srgb, var(--moss-color-text) 6%, transparent), transparent);
+}
+
+.cl-window .cl-tab {
+  flex: 0 1 auto;
+  max-width: 220px;
+  color: var(--moss-color-text);
+}
+
+.cl-window .cl-tab.cl-tab--start {
+  flex: none;
+}
+
+.cl-window .cl-tab.cl-tab-float {
+  flex: none;
+  max-width: var(--cl-tab-hover-max);
+}
+
+.cl-window .cl-tab + .cl-tab::before {
+  content: none;
+}
+
+.cl-window .cl-tab:is([data-selected], [data-active], [data-on]) {
+  background: var(--moss-color-control);
+  box-shadow: inset 0 0 0 var(--moss-line-width) color-mix(in srgb, var(--moss-color-text) 12%, var(--moss-color-control));
+}
+
+.cl-window .cl-tab[data-covered] {
+  background: transparent;
+  box-shadow: none;
+}
+
+.cl-window .cl-tab:not([data-selected], [data-active], [data-on]) .cl-tab__close {
+  visibility: hidden;
+}
+
+.cl-window .cl-tab__close {
+  color: inherit;
+}
+
+.cl-window svg.cl-tab__icon {
+  width: 18px;
+  height: 18px;
+}
+
+.cl-window .cl-tab__main > svg {
+  width: 20px;
+  height: 20px;
+}
+
+.cl-window .cl-tab__close > svg.cl-tab__icon {
+  width: 17px;
+  height: 17px;
+}
+
+.cl-window .cl-tab__dot[data-status="running"] {
+  background: var(--cl-person-line, var(--moss-color-accent));
+}
+
+/* Where the focus is, drawn only while the person moves with Tab or the arrow keys (`key-moves.ts`), thin and in their own colour: a ring on a
+   button, row or panel, the box's own edge round a field. Typing, a press or a modifier alone draws nothing. */
+.cl-window {
+  --moss-focus-ring-width: 0px;
+  --cl-ring-width: 0px;
+  --cl-field-line: transparent;
+  /* A box keeps its own edge, whatever that is; a form's field in a reply its resting one. */
+  --cl-field-edge: initial;
+  --cl-form-edge: var(--moss-composer-rim);
+}
+
+.cl-window[data-keys] {
+  --moss-focus-ring-width: 1.5px;
+  --moss-focus-ring-color: var(--cl-person-line, var(--moss-color-focus));
+  --cl-ring-width: 1.5px;
+  --cl-ring-color: var(--moss-focus-ring-color);
+  --cl-field-line: var(--moss-focus-ring-color);
+  --cl-field-edge: var(--moss-focus-ring-color);
+  --cl-form-edge: var(--moss-focus-ring-color);
+}
+
+/* A tab's name and its cross are one shape: the ring goes round the tab, never through its name. The cross keeps its own. */
+.cl-window .cl-tab:has(> .cl-tab__main:focus-visible) {
+  outline: var(--cl-ring-width) solid var(--cl-ring-color, transparent);
+  outline-offset: calc(0px - var(--cl-ring-width));
+}
+
+.cl-window .cl-tab__main:focus-visible {
+  outline: none;
 }
 
 .cl-window__dialog:focus {
@@ -1010,7 +1122,7 @@ button.cl-tab--start[data-selected] {
 
 .cl-agent-tab__dot[data-status="prompting"],
 .cl-agent-tab__dot[data-status="starting"] {
-  background: var(--moss-color-accent);
+  background: var(--cl-person-line, var(--moss-color-accent));
 }
 
 .cl-agent-tab__dot[data-status="failed"] {
@@ -1566,9 +1678,9 @@ button.cl-tab--start[data-selected] {
   margin: 0 -2px;
 }
 
-.cl-divider:focus-visible::before {
+.cl-window[data-keys] .cl-divider:focus-visible::before {
   width: 2px;
-  background: var(--moss-color-focus);
+  background: var(--cl-person-line, var(--moss-color-focus));
 }
 
 .cl-window .cl-divider:focus-visible {
@@ -1613,6 +1725,12 @@ button.cl-tab--start[data-selected] {
 
 .cl-window[data-sidebar="hidden"][data-reveal] .cl-window__bar {
   padding-left: calc(var(--cl-safe-left, 0px) + var(--moss-space-s) + 28px + var(--moss-space-xs));
+}
+
+/* The engine's notices have their bell in the window's first row, after the sidebar's button (the app's own frame draws it: apps/desktop/src/core).
+   With the sidebar hidden the tabs begin after it. */
+.cl-window[data-sidebar="hidden"][data-notices] .cl-window__bar {
+  padding-left: calc(var(--cl-safe-left, 0px) + var(--moss-space-s) + 60px + var(--moss-space-s));
 }
 
 .cl-window__reveal {
@@ -1762,7 +1880,7 @@ button.cl-tab--start[data-selected] {
   min-width: 160px;
   padding: 4px;
   border: 1px solid var(--moss-color-hairline);
-  border-radius: var(--moss-radius-medium);
+  border-radius: var(--cl-menu-radius);
   background: var(--moss-color-surface);
 }
 
@@ -1901,12 +2019,26 @@ button.cl-tab--start[data-selected] {
   --cl-edge-display: block;
   --cl-jump-height: 0px;
   --cl-jump-align: flex-end;
-  --cl-control-blur: blur(var(--cl-input-softness));
-  --cl-control-layer: backdrop-filter;
-  --cl-control-cover: var(--cl-control-weight);
-  /* Back the one-pixel rim with the plane. The input paint stops at its
-     inner edge, so a transparent border would expose an untinted line. */
-  --cl-control-rim: color-mix(in srgb, var(--moss-color-text) 6%, var(--moss-color-surface));
+  --cl-box-shadow: var(--cl-soft-shadow);
+}
+
+/* At the box the text runs sharp and the box's own edge cuts it (his picture of 2026-12-23): no blur and no fade there. The page's ground
+   starts behind the box's middle, so no line shows beside its lower corners or under it. */
+.cl-window .cl-conversation-edge::before {
+  display: none;
+}
+
+.cl-window .cl-conversation-edge::after {
+  top: calc(var(--cl-scroll-fade) + 20px);
+  background: var(--moss-color-surface);
+  backdrop-filter: none;
+  mask-image: none;
+}
+
+/* The box is opaque, at rest and over the text. */
+.cl-window .cl-composer__box[data-moss-material="composer"] {
+  --cl-material-filter: none;
+  --cl-material-fill: var(--moss-composer-background);
 }
 .cl-bot-tab__composer {
   position: relative;
@@ -1921,10 +2053,6 @@ button.cl-tab--start[data-selected] {
   .cl-window__content .cl-bot-tab {
     --cl-underlap: 0px !important;
     --cl-edge-display: none !important;
-    --cl-control-blur: none !important;
-    --cl-control-layer: auto !important;
-    --cl-control-cover: 100% !important;
-    --cl-control-rim: initial !important;
     --cl-jump-height: auto !important;
   }
   .cl-window__main > .cl-window__bar, .cl-window .cl-panel-tabs {

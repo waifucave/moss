@@ -1,10 +1,10 @@
 /* The composer. Every colour, face and size is a theme token from lane B's catalog (`--moss-*`,
    listed in tokens.ts). A composer several tabs share takes each tab's tokens (spec §5.5). Sizes follow
-   the reference app's (as measured for lane G's base theme): a box at most 768 px wide and 44 tall for a
-   line, at least 32 px from each side; + and the microphone 28 px square; the pills in a 40 px row.
+   the owner's references (2026-12-22 and 23, in points): a box at most 768 px wide and 45 tall for a line, at least
+   32 px from each side; + and the microphone 28 px square, the pills' middle 20 px under the box, their icons under the +.
 
-   Nothing here leaves the part: menus open in the flow above the box, never over the conversation,
-   and the box casts no shadow onto it (review item 1). */
+   Menus open over the conversation only while no card waits, and so does the box's soft shadow: the window sets it
+   (`--cl-box-shadow`) and leaves it out beside a card (review item 1). */
 
 .cl-composer {
   position: relative;
@@ -34,13 +34,14 @@
   display: flex;
   flex-direction: column;
   gap: var(--moss-space-s);
-  padding: 7px 6px 7px 5px;
-  border: 1px solid var(--cl-control-rim, var(--moss-composer-rim));
+  padding: 7.5px 8px;
+  border: 1px solid var(--moss-composer-rim);
   border-radius: var(--moss-composer-radius);
+  box-shadow: var(--cl-box-shadow, none);
   z-index: 0;
 }
 
-/* Only the empty paint below the editor samples the backdrop. */
+/* The box's ground, on a layer of its own under the editor. */
 .cl-composer__box::before {
   content: "";
   position: absolute;
@@ -49,13 +50,11 @@
   z-index: -1;
   pointer-events: none;
   background: var(--cl-material-fill);
-  backdrop-filter: var(--cl-material-filter);
-  will-change: var(--cl-control-layer, auto);
 }
 
 /* The field shows its focus on the box around it. */
 .cl-composer__box:focus-within {
-  border-color: var(--moss-color-hairline-raised);
+  border-color: var(--cl-field-edge, var(--moss-composer-rim));
 }
 
 .cl-composer__row {
@@ -122,13 +121,21 @@
   border: none;
   border-radius: var(--moss-radius-medium);
   background: transparent;
-  color: var(--moss-color-text-secondary);
+  color: var(--moss-color-text);
   cursor: pointer;
 }
 
 .cl-composer__icon-button:hover {
   background: var(--moss-color-hover);
-  color: var(--moss-color-text);
+}
+
+/* The icons in the box and in the row under it: the text's colour, and a pen as strong as the letters beside them. */
+.cl-composer__row [data-moss-icon] path {
+  stroke-width: 1.7;
+}
+
+.cl-composer__under [data-moss-icon] path {
+  stroke-width: 1.9;
 }
 
 /* Send: an arrow on the person's own colour (the shell's `--cl-person`), a rounded square. Off, it is quiet. */
@@ -141,7 +148,7 @@
   height: 28px;
   padding: 0;
   border: none;
-  border-radius: var(--moss-radius-medium);
+  border-radius: var(--cl-button-radius, var(--moss-radius-medium));
   background: var(--cl-person, var(--moss-color-accent-fill));
   color: var(--cl-person-mark, var(--moss-color-accent-contrast));
   cursor: pointer;
@@ -180,13 +187,12 @@
   background: var(--moss-color-hover);
 }
 
-/* Beneath the box, in a 40 px row: the approval level at the start, the model at the end. */
+/* Close under the box: where the session works at the start, the model, the level and the gauge at the end. */
 .cl-composer__under {
   display: flex;
   align-items: center;
-  gap: var(--moss-space-s);
-  min-height: 40px;
-  padding: 0 var(--moss-space-s) 2px;
+  min-height: 28px;
+  padding: 1px 7px 7px;
 }
 
 /* Keep the permission and model labels above the transcript's soft edge. */
@@ -199,14 +205,14 @@
   flex: 1 1 auto;
 }
 
-/* How full the context is: a gauge of 28 by 12 at the row's end, and the card its press opens. */
+/* How full the context is: a gauge of 24 by 10 at the row's end, and the card its press opens. */
 .cl-composer__meter {
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
   height: 28px;
-  padding: 0 6px;
+  padding: 0 4px;
   border: none;
   border-radius: var(--moss-radius-medium);
   background: transparent;
@@ -221,12 +227,12 @@
 .cl-composer__gauge {
   display: block;
   box-sizing: border-box;
-  width: 28px;
-  height: 12px;
+  width: 24px;
+  height: 10px;
   padding: 2px;
   overflow: hidden;
   border-radius: 5px;
-  background: color-mix(in srgb, var(--moss-composer-text) 20%, transparent);
+  background: light-dark(color-mix(in srgb, var(--moss-composer-text) 11%, transparent), color-mix(in srgb, var(--moss-composer-text) 22%, transparent));
 }
 
 .cl-composer__gauge > span {
@@ -234,7 +240,7 @@
   min-width: 3px;
   height: 100%;
   border-radius: 3px;
-  background: color-mix(in srgb, var(--moss-composer-text) 72%, transparent);
+  background: var(--cl-person-line, color-mix(in srgb, var(--moss-composer-text) 72%, transparent));
 }
 
 .cl-composer__gauge[data-full] > span {
@@ -251,7 +257,7 @@
   max-width: 100%;
   padding: 14px 16px;
   border: 1px solid var(--moss-color-hairline-raised);
-  border-radius: var(--moss-radius-large);
+  border-radius: var(--cl-menu-radius, var(--moss-radius-large));
   outline: none;
   background: var(--moss-composer-background);
   color: var(--moss-color-text);
@@ -303,7 +309,7 @@
   border: none;
   border-radius: var(--moss-radius-small);
   background: transparent;
-  color: var(--moss-color-text-muted);
+  color: var(--moss-color-text);
   /* A button does not take the page font by itself: without this the model picker reads larger than the level beside it. */
   font: inherit;
   font-size: var(--moss-font-size-label);
@@ -311,9 +317,9 @@
   cursor: pointer;
 }
 
-/* The footer is one line whatever the names' lengths or the room (a side panel leaves about 380 px): a pill never wraps.
-   Whole parts give way first (Composer.tsx, `data-drop`): the effort word, then the computer's name; the full text is in the
-   tooltips. Only then do the mode and the model fade over their last 24 px (docs/brand.md, the fade), never an "…". */
+/* The footer is one line whatever the names' lengths or the room (a side panel leaves about 380 px): a pill never wraps, and no name is cut
+   in a word. Step by step (Composer.tsx, `data-drop`) the model and the level take their short names, the effort word goes, the folder, the
+   environment and the branch are icons alone, then the level, then the model; every full name is in its tooltip. */
 /* A page's own "button { font: inherit }" (the app window's .moss-page button, 0-1-1) outranks the class above and drew the model
    picker at the body size beside the level's label size: the pill's size holds at a higher rank (the owner, 2026-12-20: the model
    the same size as the level). */
@@ -325,9 +331,19 @@
   flex: none;
 }
 
-.cl-composer__under[data-drop="1"] [data-drop-order="1"],
-.cl-composer__under[data-drop="2"] [data-drop-order] {
+.cl-composer__under:not([data-drop="0"], [data-drop="1"]) [data-drop-order="1"],
+.cl-composer__under:is([data-drop="3"], [data-drop="4"], [data-drop="5"]) [data-drop-order="2"],
+.cl-composer__under:not([data-drop="0"]) [data-long],
+.cl-composer__under:is([data-drop="0"], :not([data-drop])) [data-short],
+.cl-composer__under:is([data-drop="4"], [data-drop="5"]) [data-level] [data-short],
+.cl-composer__under[data-drop="5"] :is([data-short], [data-model]),
+.cl-composer__pill-icon {
   display: none;
+}
+
+.cl-composer__under:is([data-drop="4"], [data-drop="5"]) [data-level] > .cl-composer__pill-icon,
+.cl-composer__under[data-drop="5"] .cl-composer__pill-icon {
+  display: inline-flex;
 }
 
 .cl-composer__pill-label,
@@ -377,6 +393,7 @@
 }
 
 .cl-composer__pill-detail {
+  margin-left: 1px;
   color: var(--moss-color-text-muted);
 }
 
@@ -419,7 +436,7 @@
   overflow-y: auto;
   padding: var(--moss-space-xs);
   border: 1px solid var(--moss-color-hairline-raised);
-  border-radius: var(--moss-radius-large);
+  border-radius: var(--cl-menu-radius, var(--moss-radius-large));
   background: var(--moss-composer-background);
 }
 
@@ -675,7 +692,7 @@
   display: contents;
 }
 
-/* The microphone, the voice plugin's own button at the row's end: quiet at rest, in the person's colour while it listens, and its short line
+/* The microphone, the voice plugin's own button at the row's end: in the text's colour at rest, on the person's while it listens, and its short line
    to its left on one line, faded where the row is too narrow. */
 .cl-composer .cl-voice-talk {
   flex: 0 1 auto;
@@ -683,14 +700,10 @@
 }
 
 .cl-composer .cl-voice-talk__button {
-  color: var(--moss-color-text-muted);
-}
-
-.cl-composer .cl-voice-talk__button:hover {
   color: var(--moss-composer-text);
 }
 
-.cl-composer .cl-voice-talk:is([data-voice-talk="listening"], [data-voice-talk="hearing"]) .cl-voice-talk__button {
+.cl-composer .cl-voice-talk:is([data-voice-talk="listening"], [data-voice-talk="hearing"], [data-voice-talk="speaking"]) .cl-voice-talk__button {
   background: color-mix(in srgb, var(--cl-person, var(--moss-composer-text)) 18%, transparent);
   color: var(--moss-composer-text);
 }

@@ -1,33 +1,35 @@
 import { describe, expect, test } from "bun:test";
-import { firstBot, personColour } from "../client/person-colour";
+import { DEFAULT_SHARD, readShard, shardBot } from "@waifucave/moss-plugin-sdk/ui";
+import { personColour } from "../client/person-colour";
 
-const bot = (name: string, createdAt: number, extra: Record<string, unknown> = {}) => ({ name, createdAt, madeBy: { kind: "user" }, ...extra });
+const of = (seam: string) => personColour({ seed: "Garden", seam });
+const light = (hex: string) => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)) as [number, number, number];
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const ratio = (a: string, b: string) => { const [x, y] = [light(a), light(b)].sort((m, n) => n - m) as [number, number]; return (x + 0.05) / (y + 0.05); };
+const pair = (value: string) => /^light-dark\((#[0-9a-f]{6}), (#[0-9a-f]{6})\)$/i.exec(value)!.slice(1) as [string, string];
+const SEAMS = ["#E5A72E", "#1AAAAB", "#8688EE", "#F68756", "#161A33", "#F6F4EE"];
 
 describe("the person's own colour", () => {
-  test("is the first bot's: the one MOSS came with, else the oldest", () => {
-    expect(firstBot([bot("Fern", 1), bot("MOSS", 5, { madeBy: { kind: "default" } })])?.name).toBe("MOSS");
-    expect(firstBot([bot("Fern", 9), bot("Reed", 3)])?.name).toBe("Reed");
-    expect(firstBot([])).toBeUndefined();
+  test("is their shard's own colour; without a choice, that of the shard MOSS Code comes with", () => {
+    expect(of("#1AAAAB")["--cl-person"]).toBe("#1AAAAB");
+    expect(personColour({ seed: "Garden" })["--cl-person"]).toBe(shardBot({ seed: "Garden" }).seam);
+    expect(personColour(readShard(undefined))["--cl-person"]).toBe(shardBot(DEFAULT_SHARD).seam);
   });
 
-  test("is the colour picked for it, with a text colour that reads on it", () => {
-    expect(personColour(bot("MOSS", 1, { face: { shape: "tile", color: "#5B3FD6" } }))).toEqual({ "--cl-person": "#5B3FD6", "--cl-person-ink": "#FFFFFF", "--cl-person-mark": "#FFFFFF" });
-    expect(personColour(bot("MOSS", 1, { face: { color: "#F2C94C" } }))["--cl-person-ink"]).toBe("#000000");
-    expect(personColour(bot("MOSS", 1, { face: { color: "coral" } }))["--cl-person"]).toMatch(/^#[0-9A-F]{6}$/i);
+  test("the send arrow and words read on it, whatever the colour", () => {
+    for (const seam of SEAMS) {
+      const v = of(seam);
+      expect([seam, ratio(v["--cl-person-mark"]!, seam) >= 3, ratio(v["--cl-person-ink"]!, seam) >= 4.5]).toEqual([seam, true, true]);
+    }
   });
 
-  test("a mark on it is white wherever white reads at 3:1, and the text's colour where it doesn't", () => {
-    const mark = (color: string) => personColour(bot("MOSS", 1, { face: { color } }))["--cl-person-mark"];
-    expect([mark("#F26B50"), mark("#F2C94C"), mark("coral")]).toEqual(["#FFFFFF", "#000000", "#FFFFFF"]);
-  });
-
-  test("black turns white in dark mode, and its text turns with it", () => {
-    const ink = personColour(bot("MOSS", 1, { face: { color: "ink" } }));
-    expect(ink["--cl-person"]).toMatch(/^light-dark\(/);
-    expect(ink["--cl-person-ink"]).toBe("var(--moss-color-surface)");
-  });
-
-  test("with no bot the window names none, and the text colour stands in", () => {
-    expect(personColour(undefined)).toEqual({});
+  test("thin marks in it keep 3:1 on the window's ground in light and dark, and so does the knob on a switch", () => {
+    for (const seam of SEAMS) {
+      const [day, night] = pair(of(seam)["--cl-person-line"]!);
+      const [dayMark, nightMark] = pair(of(seam)["--cl-person-line-mark"]!);
+      expect([seam, ratio(day, "#FFFFFF") >= 3, ratio(night, "#191919") >= 3, ratio(dayMark, day) >= 3, ratio(nightMark, night) >= 3]).toEqual([seam, true, true, true, true]);
+    }
   });
 });

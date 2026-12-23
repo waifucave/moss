@@ -432,8 +432,8 @@ export function NewSessionPage(p: NewSessionPageProps) {
               {menuAt("add")}
             </span>
             <input ref={files} type="file" hidden multiple accept="image/png,image/jpeg,image/webp" onChange={(e) => { addFiles([...(e.target.files ?? [])]); e.target.value = ""; }} />
-            {p.mic?.(insert)}
-            <button type="button" className="cv-start__send" aria-label={unsent !== undefined ? S.sendMessage : S.startSession} title={unsent !== undefined ? S.sendMessage : S.startSession} disabled={unsent !== undefined ? !something || busy : !ready} onClick={send}><MossIcon name="arrow-up" size={16} /></button>
+            {p.mic !== undefined && <span className="cv-start__mic">{p.mic(insert)}</span>}
+            {something && <button type="button" className="cv-start__send" aria-label={unsent !== undefined ? S.sendMessage : S.startSession} title={unsent !== undefined ? S.sendMessage : S.startSession} disabled={unsent !== undefined ? !something || busy : !ready} onClick={send}><MossIcon name="arrow-up" size={16} /></button>}
           </div>
         </div>
         <div className="cv-start__under">
@@ -444,7 +444,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
             : <span className="cv-start__pill" data-still="" aria-label={S.environmentPill(here ?? "")}><MossIcon name="laptop" size={16} /><span className="cv-start__word">{here}</span></span>)}
           <span className="cv-start__push" />
           {chosen !== undefined && (choices?.length ?? 0) > 1 && pill("agent", S.agentPill(chosen.name), agentMark(chosen), "agent")}
-          {models.length > 0 && pick !== undefined && pill("model", S.modelPill(label ?? S.ownDefault(chosen?.name ?? "")), <><span className="cv-start__word">{label ?? S.defaultEffort}</span>{pick.effort !== undefined && <span className="cv-start__quiet">{effortName(pick.effort)}</span>}</>)}
+          {models.length > 0 && pick !== undefined && pill("model", S.modelPill(label ?? S.ownDefault(chosen?.name ?? "")), <><span className="cv-start__word">{label?.replace(/^Claude (?=\S)/, "") ?? S.defaultEffort}</span>{pick.effort !== undefined && <span className="cv-start__quiet">{effortName(pick.effort)}</span>}</>)}
         </div>
         {choices !== undefined && !choices.some((c) => c.installed) && <p className="cv-start__line" role="status">{S.noAgents}</p>}
         {cloning !== undefined && (

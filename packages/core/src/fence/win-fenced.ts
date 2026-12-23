@@ -90,7 +90,7 @@ import { mossHomeItems, mossHomesRegistryDirWin, mossHomesRegistryFile, registry
 import { ffiLib, ffiPtr } from "../platform/ffi";
 import { windowsAccountHome } from "../startup-guard";
 import { launcherProblemLater } from "./windows-launcher";
-import { findGitBash, gitBashSourcesFor, type GitBashSources } from "./git-bash";
+import { findGitBash, gitBashSourcesFor, lookAtShellsHere, powershellPath, thereAtLastLook, type GitBashSources } from "./git-bash";
 import { blocking, during, point } from "../loop-watch";
 import { runHelper, runProfile } from "./win-profile";
 /** Whether the person (this process) can change a file's permissions (WRITE_DAC): the test for a moved store's credential file a
@@ -136,9 +136,9 @@ export type WinShell = "bash" | "powershell";
 /** Where the shells are: Git Bash by the one lookup (`findGitBash`: the setting, the two standard installs, the registry's
  *  install folder, Scoop) and Windows PowerShell from System32, never found through PATH (which a command could change).
  *  Null where it isn't installed. */
-export function windowsShells(env: Readonly<Record<string, string | undefined>> = process.env, exists: (p: string) => boolean = existsSync, sources?: GitBashSources): { bash: string | null; powershell: string | null } {
+export function windowsShells(env: Readonly<Record<string, string | undefined>> = process.env, exists: (p: string) => boolean = thereAtLastLook, sources?: GitBashSources): { bash: string | null; powershell: string | null } {
   const bash = findGitBash(env, exists, sources);
-  const ps = env.SystemRoot ? win32.join(env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe") : null;
+  const ps = powershellPath(env);
   return { bash, powershell: ps !== null && exists(ps) ? ps : null };
 }
 
@@ -647,6 +647,8 @@ export interface WinFencedDeps {
   readonly programData: string | null;
   readonly systemRoot: string;
   readonly shells: { bash: string | null; powershell: string | null };
+  /** Looks anew where the shells are, off the main thread, before a command starts (`shells` answers from the last look). None: `shells` is asked as it is. */
+  readonly lookAtShells?: () => Promise<void>;
   readonly leases: () => LeaseStore;
   /** The pool's state folder (`poolStateDir`): the leases' locks and each principal's generation and used record. */
   readonly leasesDir: string;
@@ -744,6 +746,8 @@ export function windowsDeps(mossHome: string, o: { ownerSid: string | null; prog
   const programFiles = process.env.ProgramFiles ?? "C:\\Program Files";
   const override = typeof __MOSS_TEST_BUILD__ === "boolean" ? undefined : process.env.MOSS_SRT_WIN;
   const launcher = override ?? (o.ownerSid === null ? srtWinPath() : win32.join(programFiles, "MOSS Sandbox", o.ownerSid, "srt-win.exe"));
+  // The shells' first look, off the main thread: what asks for them later has an answer.
+  void lookAtShellsHere(mossHome).catch(() => undefined);
   return {
     launcher,
     ...(profileDir ? { profileDir } : {}),
@@ -752,8 +756,9 @@ export function windowsDeps(mossHome: string, o: { ownerSid: string | null; prog
     ownerSid: o.ownerSid,
     programData: o.programData,
     systemRoot: process.env.SystemRoot ?? "C:\\Windows",
-    // Looked up at each command (the setting and a Git installed meanwhile apply without a restart).
-    get shells() { return windowsShells(process.env, existsSync, process.platform === "win32" ? gitBashSourcesFor(mossHome) : undefined); },
+    // Looked up at each command (the setting and a Git installed meanwhile apply without a restart): the command's start waits for `lookAtShells`.
+    lookAtShells: () => lookAtShellsHere(mossHome),
+    get shells() { return windowsShells(process.env, thereAtLastLook, process.platform === "win32" ? gitBashSourcesFor(mossHome) : undefined); },
     leases: () => (store ??= createWindowsLockStore(leasesDir, { poolState: o.ownerSid !== null && o.programData !== null })),
     leasesDir,
     sddlOf,
@@ -2391,6 +2396,7 @@ export function winFencedSpawner(o: {
    *  as a script file in a folder made here for it and removed after. */
   async function runAsPerson(r: FencedRun): Promise<FencedRunResult> {
     const shell: WinShell = r.shell ?? "bash";
+    await deps.lookAtShells?.();
     const exe = shell === "powershell" ? deps.shells.powershell : deps.shells.bash;
     if (exe === null) return { kind: "refused", reason: shell === "powershell" ? "Windows PowerShell isn't in System32" : "Git for Windows' bash isn't installed (Program Files\\Git, or this user's Programs\\Git)" };
     const folder = missingFolderNote(r.cwd);
@@ -2435,6 +2441,7 @@ export function winFencedSpawner(o: {
       if (readNote === null) await refreshExcludes();
       point("win fence: profile grant");
       let shell: WinShell = r.shell ?? "bash";
+      if (deps.lookAtShells !== undefined) await during("win fence: the shells looked at", () => deps.lookAtShells!());
       let exe = shell === "powershell" ? deps.shells.powershell : deps.shells.bash;
       // Another computer's command on a Windows environment with no Git Bash here, sent with no shell named (an
       // older MOSS, or a by-folder command), runs in PowerShell instead of being refused (the answer says so, below);

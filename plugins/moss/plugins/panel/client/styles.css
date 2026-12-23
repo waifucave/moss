@@ -174,7 +174,7 @@ button.cl-session__row[aria-current="true"] {
 .cl-session__bar-fill {
   display: block;
   height: 100%;
-  background: var(--moss-color-accent);
+  background: var(--cl-person-line, var(--moss-color-accent));
 }
 
 .cl-session__note {
@@ -218,18 +218,31 @@ button.cl-session__row[aria-current="true"] {
 
 /* The changes row: the name and its counts, then Create PR. When the card is too narrow for both, the button moves under the name
    rather than running past the card's padding. */
+.cl-session__push {
+  flex: 1 1 0;
+}
+
+/* More below: the column's foot fades instead of cutting a row through its letters. At the end this strip stands under the last row. */
+.cl-session::after {
+  position: sticky;
+  bottom: calc(-1 * var(--moss-space-m));
+  flex: none;
+  height: 28px;
+  background: linear-gradient(to bottom, transparent, var(--moss-color-surface));
+  content: "";
+  pointer-events: none;
+}
+
 .cl-session__changes {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: var(--moss-space-xs);
 }
 
 .cl-session__diffstat {
-  flex: 1 1 160px;
-  /* Keep room for the 16 px icon, the 14 px gaps and the insets, the signed counts and a short branch.
-     When that won't fit next to Create PR, the action wraps and this row takes the whole card. */
-  min-width: min(100%, calc(74px + 12ch));
+  /* The branch's name gives way before its counts and before Create PR, which stands at this row's end. */
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 .cl-session__added {
@@ -251,10 +264,42 @@ button.cl-session__row[aria-current="true"] {
   margin-left: auto;
   padding: 0 10px;
   border: none;
-  border-radius: var(--moss-radius-medium);
+  border-radius: var(--cl-button-radius, var(--moss-radius-medium));
   background: var(--moss-color-selected);
   color: var(--moss-color-text);
   cursor: pointer;
+}
+
+/* The two halves of one button: what it does, and its other way. */
+.cl-session__create {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  gap: 1px;
+  margin-left: auto;
+}
+
+.cl-session__create > .cl-session__button {
+  margin: 0;
+  border-radius: var(--cl-button-radius, var(--moss-radius-medium)) 0 0 var(--cl-button-radius, var(--moss-radius-medium));
+}
+
+.cl-session__create > .cl-session__button--arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  padding: 0;
+  border-radius: 0 var(--cl-button-radius, var(--moss-radius-medium)) var(--cl-button-radius, var(--moss-radius-medium)) 0;
+}
+
+.cl-session__create-menu {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 1;
+  width: 200px;
+  padding-top: 4px;
 }
 
 .cl-session__button:hover {
@@ -328,10 +373,6 @@ button.cl-session__row[aria-current="true"] {
   color: var(--moss-color-danger);
 }
 
-.cl-session__meta [data-checks="passed"] {
-  color: var(--moss-color-diff-added);
-}
-
 .cl-session__pr {
   align-items: flex-start;
   padding-top: 6px;
@@ -354,8 +395,31 @@ button.cl-session__row[aria-current="true"] {
 
 .cl-session__pr-text > .cl-session__meta {
   display: flex;
-  justify-content: space-between;
-  gap: var(--moss-space-s);
+  align-items: center;
+  gap: 5px;
+}
+
+.cl-session__pr-where {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.cl-session__meta [data-checks] {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* Checks that still run: a dot before how many are over. */
+.cl-session__meta [data-checks="running"]::before {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  content: "";
 }
 
 .cl-session__pr-text {
@@ -431,7 +495,7 @@ button.cl-session__row[aria-current="true"] {
 }
 
 .cl-tasks__card {
-  border-radius: 10px;
+  border-radius: var(--moss-radius-large);
   background: color-mix(in srgb, var(--moss-color-text) 3%, var(--moss-color-surface));
 }
 
@@ -440,7 +504,7 @@ button.cl-session__row[aria-current="true"] {
   align-items: center;
   min-height: 42px;
   padding-right: 6px;
-  border-radius: 10px;
+  border-radius: var(--moss-radius-large);
 }
 
 .cl-tasks__card[data-open] > .cl-tasks__row {
@@ -460,7 +524,7 @@ button.cl-session__row[aria-current="true"] {
   min-height: 42px;
   padding: 4px 6px 4px 12px;
   border: none;
-  border-radius: 10px;
+  border-radius: var(--moss-radius-large);
   background: transparent;
   color: inherit;
   text-align: left;
