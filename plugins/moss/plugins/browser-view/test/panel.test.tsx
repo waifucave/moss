@@ -342,6 +342,39 @@ describe("the live view", () => {
     expect(told().at(-1)?.args[1]).toBeNull();
   });
 
+  test("a page that didn't load: the frame says so with the reason in plain words, the live view steps aside, Try again asks for the page, and the page takes the frame once it is there", async () => {
+    const api = fakeBrowser([tabView("a", { title: "", url: "https://nowhere.moss.dev/start", failed: "ERR_NAME_NOT_RESOLVED" })]);
+    await mount(api);
+    await resize(600, 400);
+    await settle();
+    expect(frame().textContent).toContain("This page didn't load");
+    expect(frame().textContent).toContain("There is no site with this name.");
+    expect(frame().textContent).not.toContain("ERR_");
+    expect(api.of("show")).toEqual([]);
+    await act(async () => { fireEvent.click(button("Try again")); });
+    expect(api.of("navigate")).toEqual([["a", "https://nowhere.moss.dev/start"]]);
+    // While it is asked for, the button says so and takes no second press.
+    await act(async () => { api.emit(tabView("a", { url: "https://nowhere.moss.dev/start", failed: "ERR_NAME_NOT_RESOLVED", loading: true })); });
+    expect(button("Trying again…").disabled).toBe(true);
+    // It is there now: the live view comes back.
+    await act(async () => { api.emit(tabView("a", { title: "Start", url: "https://nowhere.moss.dev/start" })); });
+    await settle();
+    expect(frame().textContent).not.toContain("didn't load");
+    expect(api.of("show").length).toBe(1);
+  });
+
+  test("a page that fails while it is in the view leaves the view, and is not called paused", async () => {
+    const api = fakeBrowser([A]);
+    await mount(api);
+    await resize(600, 400);
+    await settle();
+    await act(async () => { api.emit(tabView("a", { title: "", url: "https://down.moss.dev/", place: "shown", failed: "ERR_CONNECTION_REFUSED" })); });
+    await settle();
+    expect(api.of("hide")).toEqual([["a"]]);
+    expect(frame().textContent).toContain("Nothing answers at this address.");
+    expect(document.querySelector(".cl-browser__still")).toBeNull();
+  });
+
   test("with no tab the frame says so, and nothing is shown", async () => {
     const api = fakeBrowser([]);
     await mount(api);

@@ -240,6 +240,19 @@ function reply(socket: Socket, code: number): void {
   socket.write(Buffer.from([5, code, 0, 1, 0, 0, 0, 0, 0, 0]));
 }
 
+const MAX_FAILURES = 100;
+const failureKey = (host: string, port: number): string => `${host.replace(/^\[|\]$/g, "").toLowerCase()}:${port}`;
+/** A connection's error in Chromium's words. No route at all, or a proxy that can't be used, is the proxy setting's. */
+function failureWord(code: string | undefined): string {
+  switch (code) {
+    case "ECONNREFUSED": return "ERR_CONNECTION_REFUSED";
+    case "ETIMEDOUT": return "ERR_CONNECTION_TIMED_OUT";
+    case "ENETUNREACH": case "EHOSTUNREACH": case "EADDRNOTAVAIL": return "ERR_ADDRESS_UNREACHABLE";
+    case "ECONNRESET": return "ERR_CONNECTION_RESET";
+    default: return "ERR_PROXY_CONNECTION_FAILED";
+  }
+}
+
 /** The filtering proxies: SOCKS5 listeners on loopback, three per policy (one per kind of URL), each its own port. */
 export class NetworkFilter {
   private readonly listeners = new Map<string, Promise<{ server: Server; port: number }>>();
@@ -249,6 +262,8 @@ export class NetworkFilter {
   private readonly dial: (port: number, ip: string) => Socket;
   private upstream: UpstreamRoutes | undefined;
   private closed = false;
+  /** Why the last connections didn't come about, by "host:port": Chromium hears only that its proxy couldn't connect. */
+  private readonly failures = new Map<string, string>();
 
   constructor(private readonly opts: NetworkFilterOptions = {}) {
     this.lookup = opts.lookup ?? (async (host) => (await dnsLookup(host, { all: true, verbatim: true })).map((a) => a.address));
@@ -259,6 +274,25 @@ export class NetworkFilter {
   /** The proxy setting's routes from now on (R14): each new connection takes them; open ones keep their path. */
   setUpstream(routes: UpstreamRoutes | undefined): void {
     this.upstream = routes;
+  }
+
+  /** Why a page didn't load. Chromium's own word (`ERR_…`), unless that is only about its proxy, which is this filter: then what the filter knows of the page's
+   *  host (no such name, nobody answers there, not allowed), in Chromium's words for the same thing. */
+  reasonFor(url: string, said: string): string {
+    if (!/^ERR_(?:SOCKS|PROXY|TUNNEL)_/.test(said)) return said;
+    try {
+      const u = new URL(url);
+      return this.failures.get(failureKey(u.hostname, Number(u.port) || (u.protocol === "https:" ? 443 : 80))) ?? said;
+    } catch {
+      return said;
+    }
+  }
+
+  private noteFailure(host: string, port: number, why: string): void {
+    const key = failureKey(host, port);
+    this.failures.delete(key);
+    this.failures.set(key, why);
+    if (this.failures.size > MAX_FAILURES) this.failures.delete(this.failures.keys().next().value!);
   }
 
   /** The proxy rules for a policy, as Chromium spells them (a session's `proxyRules`, the headless shell's
@@ -405,6 +439,7 @@ export class NetworkFilter {
     const { found, ips } = await this.targets(host, port, policy);
     if (ips.length === 0) {
       // A name that doesn't resolve is unreachable; one whose every address is refused is not allowed.
+      this.noteFailure(host, port, found ? "ERR_BLOCKED_BY_CLIENT" : "ERR_NAME_NOT_RESOLVED");
       reply(client, found ? REPLY.notAllowed : REPLY.unreachable);
       client.end();
       return;
@@ -461,6 +496,7 @@ export class NetworkFilter {
       }
     }
     if (!client.destroyed) {
+      this.noteFailure(host, port, failureWord(lastError?.code));
       reply(client, lastError?.code === "ECONNREFUSED" ? REPLY.refused : attempts.length === 0 ? REPLY.notAllowed : REPLY.unreachable);
       client.end();
     }

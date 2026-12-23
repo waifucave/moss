@@ -56,6 +56,7 @@ export interface WorldOptions {
   /** `AgentManagerOptions.readRules` and `readRulesGap`: the person's read rules, and the notice for an agent outside the sandbox. */
   readRules?: AgentManagerOptions["readRules"];
   readRulesGap?: AgentManagerOptions["readRulesGap"];
+  memoryFolder?: (home: string, root: string) => string | undefined;
   /** The manager's log lines. */
   log?: (line: string) => void;
   /** `AgentManagerOptions.shellMode` and `attachedOf`: how a MOSS coding session made now picks its computer, and where it starts. */
@@ -234,6 +235,7 @@ export class World {
       ...(o.group ? { group: o.group } : {}),
       ...(o.judgeHere ? { judgeHere: o.judgeHere } : {}),
       ...(o.readRulesGap ? { readRulesGap: o.readRulesGap } : {}),
+      ...(o.memoryFolder ? { memoryFolder: (root: string) => o.memoryFolder!(this.mossHome, root) } : {}),
       ...(o.bundledPlugin ? { bundledPlugin: o.bundledPlugin } : {}),
       ...(o.noApprovals ? {} : { pluginTools: o.pluginTools ?? ALLOWS_SENDS }),
       ...(o.watchTools ? { watchTools: o.watchTools } : {}),
