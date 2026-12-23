@@ -114,9 +114,11 @@ export function ApprovalMessage({ item, ctx }: { item: ApprovalItem; ctx: Messag
   const [folded, setFolded] = useState(false);
   // A capped card's words scroll in their own box; while more of them lie above or below the box, it says so (`data-more`), and the
   // stylesheet fades that edge. A card whose words fit never has the mark.
-  const bodyRef = useRef<HTMLDivElement>(null);
+  // The box itself, not a ref: the card is drawn once the list of waiting cards is read, which can be after this first stands, and it is watched from
+  // then on.
+  const [body, setBody] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
-    const el = bodyRef.current;
+    const el = body;
     if (!el) return;
     // A capped card's words end on a whole field, never through the middle of a line: the box takes the height its room gives it, then is cut back
     // to the foot of the last field that fits whole (the first field is always shown; a box that would hold under two lines is left as it is).
@@ -174,7 +176,7 @@ export function ApprovalMessage({ item, ctx }: { item: ApprovalItem; ctx: Messag
       el.removeEventListener("scroll", update);
       watcher?.disconnect();
     };
-  }, [all, item.state]);
+  }, [body, all, item.state]);
   if (item.state !== "pending") {
     const { text, icon } = outcome(item);
     return (
@@ -255,7 +257,7 @@ export function ApprovalMessage({ item, ctx }: { item: ApprovalItem; ctx: Messag
               {tool ? <Card.Field name="preview" lines={SUBJECT_LINES} /> : <Card.Field name={item.cardKind === "elicitation" ? "host" : "what"} lines={SUBJECT_LINES} />}
             </div>
           ) : null}
-          <div className="cl-conv-approval__body" ref={bodyRef}>
+          <div className="cl-conv-approval__body" ref={setBody}>
           {tool ? (
             <>
               {/* What the agent says the step is for, in its own words; why it is asked, and a warning where the card has one, stand over what is run:
