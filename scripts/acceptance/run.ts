@@ -95,6 +95,7 @@ import { recordPluginEnds } from "./plugin-ends";
 import { MossClient, RpcError, hello, watchSlowRequests, watchTimeouts } from "./client";
 import { procState } from "./proc-state";
 import { writeOut } from "./write-out";
+import { installElectron } from "./electron-install";
 import { RUN_ROOT_FILE, ROWS_JOURNAL, describeEnd, installExitLine, lastLinesOf, noteWritten, stepDone, stepStarts, watchLoop, writeSyncAll } from "./exit-line";
 import { engineLogTailsIn } from "./log-tail";
 import { coreEndpoint, killTree } from "./win";
@@ -1209,10 +1210,7 @@ function sourceApp(): { exe: string; args: string[] } {
   if (!existsSync(join(pkgDir, "path.txt"))) {
     // bun's install doesn't run electron's postinstall, which fetches the binary (or takes it from electron's cache).
     say("fetching the Electron binary (electron/install.js)");
-    let r = spawnSync(process.execPath, [join(pkgDir, "install.js")], { cwd: pkgDir, encoding: "utf8", timeout: 600_000 });
-    // GitHub's release host answers 503 now and then on a shared runner (the Windows runs lost four units to it): the download is tried three times.
-    for (let again = 0; again < 2 && (r.status !== 0 || !existsSync(join(pkgDir, "path.txt"))); again++) r = spawnSync(process.execPath, [join(pkgDir, "install.js")], { cwd: pkgDir, encoding: "utf8", timeout: 600_000 });
-    if (r.status !== 0 || !existsSync(join(pkgDir, "path.txt"))) throw new Error(`electron's install.js failed: ${(r.stderr ?? "").trim().slice(0, 300)}`);
+    installElectron(pkgDir, say);
   }
   const exe = join(pkgDir, "dist", readFileSync(join(pkgDir, "path.txt"), "utf8").trim());
   return { exe, args: [DESKTOP, "--mute-audio", ...SOFTWARE_GL] };
@@ -4298,10 +4296,7 @@ function mossApp(): { exe: string; args: string[] } {
   const req = createRequire(join(MOSS_APP, "package.json"));
   const pkgDir = dirname(req.resolve("electron/package.json"));
   if (!existsSync(join(pkgDir, "path.txt"))) {
-    let r = spawnSync(process.execPath, [join(pkgDir, "install.js")], { cwd: pkgDir, encoding: "utf8", timeout: 600_000 });
-    // GitHub's release host answers 503 now and then on a shared runner (the Windows runs lost four units to it): the download is tried three times.
-    for (let again = 0; again < 2 && (r.status !== 0 || !existsSync(join(pkgDir, "path.txt"))); again++) r = spawnSync(process.execPath, [join(pkgDir, "install.js")], { cwd: pkgDir, encoding: "utf8", timeout: 600_000 });
-    if (r.status !== 0 || !existsSync(join(pkgDir, "path.txt"))) throw new Error(`electron's install.js failed: ${(r.stderr ?? "").trim().slice(0, 300)}`);
+    installElectron(pkgDir, say);
   }
   return { exe: join(pkgDir, "dist", readFileSync(join(pkgDir, "path.txt"), "utf8").trim()), args: [MOSS_APP, ...SOFTWARE_GL] };
 }
