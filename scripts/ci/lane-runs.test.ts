@@ -1,7 +1,9 @@
 // scripts/ci/lane-runs.ts: a newer head cancels the lane's queued runs on older heads, and the workflow a lane's own run covers is dispatched.
 // Nothing here reaches GitHub: `gh` is a stand-in that answers from a list and records what it was asked to cancel.
 import { describe, expect, test } from "bun:test";
-import { cancelOlder, coveredFor, dispatchCovered, halfFinished, isLaneRef, jobCounts, supersededRuns, type RunInfo } from "./lane-runs";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { cancelOlder, coveredFor, dispatchCovered, endedByPush, endOlder, halfFinished, isLaneRef, jobCounts, ORDINARY, supersededRuns, type RunInfo } from "./lane-runs";
 
 const run = (id: number, status: string, sha: string, created: string, name = "CI", branch = "lane/x"): RunInfo => ({ id, name, status, head_sha: sha, head_branch: branch, created_at: created });
 const NEW = "bbbbbbbbbbbb";
@@ -86,6 +88,50 @@ describe("cancelOlder", () => {
     const down = fake(runs, new Set(), true);
     expect(cancelOlder(down.gh, cur, (l) => said.push(l))).toBe(0);
     expect(said.some((l) => l.includes("could not list the queued runs"))).toBe(true);
+  });
+});
+
+describe("a push ends the lane's older ordinary runs", () => {
+  const titled = (id: number, status: string, title: string, over: Partial<RunInfo> = {}) => ({ ...run(id, status, OLD, "2026-12-15T21:00:00Z"), display_title: title, ...over });
+  const runs = [
+    titled(1, "in_progress", "CI · all · own"), titled(2, "queued", "iOS apps · quick"),
+    // started on purpose for their head: a full, a scoped and a single-area run, a full iPhone run, an own run with `keep`; another workflow's run
+    titled(3, "in_progress", "CI · all · all"), titled(4, "in_progress", "CI · all · scoped"), titled(5, "in_progress", "CI · acceptance-linux · all"),
+    titled(6, "in_progress", "iOS apps · full"), titled(7, "in_progress", "CI · all · own · kept"), titled(8, "in_progress", "craft build"),
+    // the pushed head's own run, one made after the push, a finished one, another branch's
+    titled(9, "in_progress", "CI · all · own", { head_sha: NEW }), titled(10, "queued", "CI · all · own", { created_at: "2026-12-15T21:50:00Z" }),
+    titled(11, "completed", "CI · all · own"), titled(12, "in_progress", "CI · all · own", { head_branch: "lane/y" }),
+  ];
+  test("an own run and a quick iPhone run of an older head are ended, one in progress too; what was started on purpose for a head is not", () => {
+    expect(endedByPush(runs, cur).map((r) => r.id)).toEqual([1, 2]);
+  });
+  test("main, lane-int (the twice-daily run's branch) and the merge queue: nothing is ended and nothing is asked", () => {
+    for (const ref of ["main", "lane-int/moss", "gh-readonly-queue/main/pr-4-abc"]) {
+      expect([ref, endedByPush(runs, { ...cur, ref })]).toEqual([ref, []]);
+      const calls: string[][] = [];
+      expect(endOlder((a) => { calls.push(a); return ""; }, { ...cur, ref }, () => {})).toBe(0);
+      expect(calls).toEqual([]);
+    }
+  });
+  test("each ended run is said in one line; a run that can't be ended, or a list that can't be read, only warns", () => {
+    const gh = (args: string[]): string => {
+      if (args.includes("POST")) { if (args.some((a) => a.includes("/2/cancel"))) throw new Error("HTTP 409"); return ""; }
+      if (args.includes("status=waiting")) throw new Error("HTTP 502");
+      return runs.filter((r) => args.includes(`status=${r.status}`)).map((r) => JSON.stringify(r)).join("\n");
+    };
+    const said: string[] = [];
+    expect(endOlder(gh, cur, (l) => said.push(l))).toBe(1);
+    expect(said).toContain(`ended run 1 (CI, head ${OLD.slice(0, 9)}, in_progress): ${NEW.slice(0, 9)} was pushed after it`);
+    expect(said.filter((l) => l.includes("warning"))).toHaveLength(2);
+  });
+  test("the titles are the ones the workflows give, and the push workflow runs on lane branches alone", () => {
+    const wf = (f: string) => Bun.YAML.parse(readFileSync(join(import.meta.dir, "..", "..", ".github", "workflows", f), "utf8")) as { on: Record<string, unknown>; "run-name"?: string; jobs: Record<string, { steps: Array<{ run?: string }> }> };
+    expect(wf("ci.yml")["run-name"]).toBe("${{ github.event_name == 'workflow_dispatch' && format('CI · {0} · {1}{2}', inputs.only, inputs.scope, inputs.keep && ' · kept' || '') || '' }}");
+    expect(wf("ios.yml")["run-name"]).toBe("${{ github.event_name == 'workflow_dispatch' && (inputs.quick && 'iOS apps · quick' || 'iOS apps · full') || '' }}");
+    expect(ORDINARY).toEqual(["CI · all · own", "iOS apps · quick"]);
+    const push = wf("push-ends-older.yml");
+    expect(push.on).toEqual({ push: { branches: ["lane/**"] } });
+    expect(push.jobs["end-older"]!.steps.at(-1)!.run).toContain("lane-runs.ts end-older");
   });
 });
 

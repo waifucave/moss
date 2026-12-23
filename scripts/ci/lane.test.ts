@@ -386,6 +386,15 @@ describe("lane rerun", () => {
   });
 });
 
+test("lane start --keep asks for a run a newer push does not end; only an own run takes it", () => {
+  fixtures({});
+  writeFileSync(join(fixDir, "runlist.json"), "[]");
+  writeFileSync(join(dir, "gh.log"), "");
+  expect(lane(["start", "--keep"]).code).toBe(0);
+  expect(readFileSync(join(dir, "gh.log"), "utf8")).toContain("-f keep=true");
+  expect(lane(["start", "--all", "--why", "x", "--keep"]).err).toContain("--keep is for an own run");
+});
+
 describe("lane gate", () => {
   const OWN = "CI · all · own";
   const run = (id: number, headSha: string, status: string, conclusion: string | null, over: { event?: string; title?: string; createdAt?: string } = {}) => ({
@@ -420,6 +429,26 @@ describe("lane gate", () => {
     if (units !== "unreported") anns.push({ title: "scope units", message: `acceptance units: ${units === "none" ? "none" : JSON.stringify(units)}` });
     writeFileSync(join(fixDir, "annotations.json"), JSON.stringify(anns));
   };
+
+  test("a red full run of the integration branch is said before every landing, with the merges since the last green one; a green one says how old it is", () => {
+    const FULL = { title: "CI · all · all" };
+    fx({ conclusion: "success" });
+    const tip = sh(["git", "rev-parse", "origin/lane-int/moss"], repo);
+    put([run(100, gsha, "completed", "success"), run(50, tip, "completed", "failure", FULL), run(40, base, "completed", "success", FULL), run(51, tip, "completed", "cancelled", FULL)]);
+    const red = gate();
+    expect(red.code).toBe(0); // (said, not refused: whose red it is, is for whoever lands to judge)
+    expect(red.out).toContain(`FULL RUN OF lane-int/moss IS RED: 50 on ${tip.slice(0, 10)}`);
+    expect(red.out).toContain(`the merges since the last green one (40 on ${base.slice(0, 10)})`);
+    put([run(100, gsha, "completed", "success"), run(50, tip, "completed", "success", FULL)]);
+    expect(gate().out).toContain(`full run of lane-int/moss: green (50 on ${tip.slice(0, 10)}`);
+    put([run(100, gsha, "completed", "success")]);
+    expect(gate().out).toContain("full run of lane-int/moss: none finished that can be read");
+  });
+
+  test("an own run started with --keep is an own run to the gate", () => {
+    fx({ conclusion: "success" }); put([run(100, gsha, "completed", "success", { title: "CI · all · own · kept" })]);
+    expect(gate().out).toContain("own run 100: completed / success");
+  });
 
   test("no own run at all: non-zero, and it says so", () => {
     fx({}); put([]);
