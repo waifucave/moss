@@ -333,6 +333,67 @@
   object-fit: contain;
 }
 
+/* The picture of the page the person points in, over the whole frame. */
+.cl-browser__point {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  outline: none;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+.cl-browser__point > .cl-browser__still-picture {
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+}
+.cl-browser__point-box {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid var(--moss-color-accent);
+  border-radius: var(--moss-radius-small);
+  background: var(--moss-color-accent-soft);
+  pointer-events: none;
+}
+.cl-browser__point-name {
+  position: absolute;
+  max-width: 260px;
+  padding: 1px var(--moss-space-s);
+  overflow: hidden;
+  border-radius: var(--moss-radius-small);
+  background: var(--moss-color-accent);
+  color: var(--moss-color-accent-text);
+  font-size: var(--moss-font-size-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.cl-browser__point-hint {
+  position: absolute;
+  right: var(--moss-space-m);
+  bottom: var(--moss-space-m);
+  left: var(--moss-space-m);
+  box-sizing: border-box;
+  width: fit-content;
+  margin: 0 auto;
+  padding: var(--moss-space-xs) var(--moss-space-m);
+  border: var(--moss-line-width) solid var(--moss-color-hairline-raised);
+  border-radius: var(--moss-radius-medium);
+  background: var(--moss-color-raised);
+  color: var(--moss-color-text);
+  font-size: var(--moss-font-size-label);
+  text-align: center;
+  pointer-events: none;
+}
+.cl-browser__point-said {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  color: transparent;
+}
+
 /* The frame the browser's live view fills. */
 .cl-browser__frame {
   position: relative;
