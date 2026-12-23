@@ -543,6 +543,14 @@ button.cl-tab--start[data-selected] {
   overflow-y: auto;
 }
 
+/* A length worked out once, where it is set: as plain text it would be worked out anew inside the transcript, whose own container is narrower, and the
+   text would stand to the right of the box by the difference. */
+@property --cl-axis-shift {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+
 /* With the session column showing, the bot tab's reading column and composer move right, toward the main
    column's middle (where they sit without it), but only as far as keeps the 768 px composer 24 px clear
    of the column: the shift is the room left over, 0 to the column's 320 px (100cqi is the main column). */
