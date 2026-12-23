@@ -13,6 +13,11 @@ import { S } from "./strings";
 export const SIDEBAR_WIDTH_KEY = "sidebarWidth";
 /** The sidebar's width when the person has set none (the owner judges it in the pictures: one line to change). */
 export const SIDEBAR_DEFAULT = 323;
+/** The room the default leaves the conversation in a smaller window, so that its overview still stands beside it; the default itself is
+ *  never narrower than `SIDEBAR_DEFAULT_LEAST`. A width the person set is only held to the limits. */
+const DEFAULT_LEAVES = 760;
+export const SIDEBAR_DEFAULT_LEAST = 264;
+export const defaultSidebarWidth = (win: number): number => (win > 0 ? Math.max(SIDEBAR_DEFAULT_LEAST, Math.min(SIDEBAR_DEFAULT, win - DEFAULT_LEAVES)) : SIDEBAR_DEFAULT);
 /** The least and the most a kept width may be (moss.json holds the same range), and the most the window's room allows. */
 export const SIDEBAR_MIN = 200;
 export const SIDEBAR_MAX = 480;
@@ -89,7 +94,7 @@ export function useSidebarResize({ kept, onKeep, root, sidebar, rev }: Options):
 
   const limits = geo.win > 0 ? sidebarLimits(geo.win) : undefined;
   // The default is held to the room too: a small window keeps its conversation readable.
-  const drawn = limits !== undefined ? clampWidth(width ?? SIDEBAR_DEFAULT, limits.min, limits.max) : (width ?? SIDEBAR_DEFAULT);
+  const drawn = limits !== undefined ? clampWidth(width ?? defaultSidebarWidth(geo.win), limits.min, limits.max) : (width ?? SIDEBAR_DEFAULT);
   const offered = limits !== undefined && geo.stock && geo.win >= NARROW_WINDOW && limits.max > limits.min;
   const handle: ReactNode = offered && limits !== undefined ? (
     <Divider

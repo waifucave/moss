@@ -654,7 +654,7 @@
   height: 44px;
   margin: 0 calc(-1 * var(--moss-space-s));
   padding: 0 var(--moss-space-s);
-  border-top: 1px solid color-mix(in srgb, var(--moss-color-text) 14%, transparent);
+  border-top: 1px solid var(--moss-color-hairline);
 }
 
 .cl-sidebar__account {

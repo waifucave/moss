@@ -2,7 +2,7 @@
 // drawn again at the next start. Geometry is a stub (the test document lays nothing out).
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render } from "@testing-library/react";
-import { keptSidebarWidthOf, SIDEBAR_DEFAULT, sidebarLimits } from "../client/SidebarResize";
+import { keptSidebarWidthOf, SIDEBAR_DEFAULT, defaultSidebarWidth, sidebarLimits } from "../client/SidebarResize";
 import { BotTab, Window, type WindowProps } from "../client/Window";
 
 const proto = HTMLElement.prototype as unknown as { getBoundingClientRect: () => DOMRect };
@@ -40,6 +40,10 @@ describe("the sidebar's width", () => {
     expect(drawn()).toBe("323px");
     expect(handle()!.getAttribute("aria-valuenow")).toBe("323");
     expect(handle()!.getAttribute("aria-label")).toBe("Resize the sidebar");
+  });
+
+  test("a smaller window's default leaves the conversation room for its overview", () => {
+    expect([1512, 1083, 1050, 1024, 900].map(defaultSidebarWidth)).toEqual([323, 323, 290, 264, 264]);
   });
 
   test("a kept width is drawn as it was kept", () => {
@@ -81,8 +85,12 @@ describe("the sidebar's width", () => {
   });
 
   test("the default gives way in a small window, as a kept width does: never more than 40% of it", () => {
+    winWidth = 600;
+    const { unmount } = render(frame());
+    expect(drawn()).toBe("240px");
+    unmount();
     winWidth = 780;
-    render(frame());
+    render(frame({ sidebarKept: 340 }));
     expect(drawn()).toBe("312px");
   });
 

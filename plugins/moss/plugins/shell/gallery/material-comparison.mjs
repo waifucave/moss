@@ -100,6 +100,11 @@ async function readPatches({ data, points, brightness, redBlue }) {
   });
 }
 
+// How far the words stand inside the input's edges: 12 in MOSS, 16 in MOSS Code (a column of 736 under a box of 768).
+const inset = name => name.startsWith("code") ? 16 : 12;
+// MOSS Code's sidebar has a ground of its own, one step from the window's; MOSS's three surfaces rest at one tone.
+const SIDEBAR_GROUND = { "code-light": 236, "code-dark": 38 };
+
 // Compare the raw log, the full-width backing, and the finished field.
 // Stripes must blur in both gutters. The second coat must stop exactly
 // at the rounded input, including at the four corners and lower rim.
@@ -110,7 +115,7 @@ async function checkInputEdges(page, name) {
   ` });
   const control = await page.addStyleTag({ content: "/* Edge comparison */" });
   try {
-    const area = await page.evaluate(() => {
+    const area = await page.evaluate(inset => {
       const field = document.querySelector('[data-moss-material="composer"]');
       const r = field.getBoundingClientRect();
       const paint = document.querySelector(".cl-conversation-edge");
@@ -135,7 +140,7 @@ async function checkInputEdges(page, name) {
           !getComputedStyle(paint, "::after").backgroundImage.includes("linear-gradient")) {
         throw new Error("Expected one continuous soft edge through the footer");
       }
-      if (Math.abs(left - r.left - 12) > 1 || Math.abs(right - r.right + 12) > 1) {
+      if (Math.abs(left - r.left - inset) > 1 || Math.abs(right - r.right + inset) > 1) {
         throw new Error(`Transcript ${left}–${right}, input ${r.left}–${r.right}`);
       }
       if (Math.abs(pane.bottom - edge.bottom) > 1) {
@@ -145,7 +150,7 @@ async function checkInputEdges(page, name) {
       return { clip: { x, y, width: Math.floor(pane.right) - x, height: innerHeight - y },
         left: r.left - x, start: edge.top - y, top: r.top - y, width: r.width, bottom: r.bottom - y,
         radius: parseFloat(getComputedStyle(field).borderTopLeftRadius) };
-    });
+    }, inset(name));
     const shot = async css => {
       await control.evaluate(async (el, text) => {
         el.textContent = text;
@@ -274,7 +279,7 @@ async function checkInputEdges(page, name) {
 export async function captureCrossing(page, app, capture) {
   const reply = page.locator(".cl-conv-md").filter({ hasText: "A small list at the back would work." }).first();
   await reply.scrollIntoViewIfNeeded();
-  const clip = await reply.evaluate(async node => {
+  const clip = await reply.evaluate(async (node, inset) => {
     const log = node.closest(".messages, .cl-conv__viewport");
     const box = document.querySelector('[data-moss-material="composer"]').getBoundingClientRect();
     const line = document.createRange();
@@ -283,13 +288,13 @@ export async function captureCrossing(page, app, capture) {
     log.scrollTop += (last.top + last.bottom) / 2 - box.top - 1;
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const r = node.getBoundingClientRect();
-    if (r.top >= box.top || r.bottom <= box.top || Math.abs(r.left - box.left - 12) > 1) {
+    if (r.top >= box.top || r.bottom <= box.top || Math.abs(r.left - box.left - inset) > 1) {
       throw new Error("Missing left-aligned reply at the input");
     }
     const pane = log.getBoundingClientRect();
     const y = Math.floor(box.top) - 132;
     return { x: Math.ceil(pane.left), y, width: Math.floor(pane.width), height: innerHeight - y };
-  });
+  }, inset(app));
   await capture(`material--${app}-curve.png`, page, clip);
 }
 
@@ -525,7 +530,10 @@ export async function checkRest(page, name) {
       const data = (await page.screenshot({ caret: "hide" })).toString("base64");
       const levels = await page.evaluate(readPatches, { points: box.points, data, brightness: true });
       console.log(`MATERIAL_REST ${name} ${mode} bar/input/sidebar ${levels.join("/")} end gap ${box.gap}px`);
-      if (Math.max(...levels) - Math.min(...levels) > 4) throw new Error("Resting glass brightness differs: " + levels.join("/"));
+      const own = SIDEBAR_GROUND[name];
+      const same = own === undefined ? levels : levels.slice(0, 2);
+      if (Math.max(...same) - Math.min(...same) > 4) throw new Error("Resting glass brightness differs: " + levels.join("/"));
+      if (own !== undefined && Math.abs(levels[2] - own) > 4) throw new Error("The sidebar's ground differs: " + levels.join("/"));
     }
   } finally {
     await hide.evaluate(el => el.remove());
