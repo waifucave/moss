@@ -1557,6 +1557,9 @@ async function glassRow(s: UnitState): Promise<string> {
     // The bar: a message scrolled half under it passes beneath and can't be read through it; the first message and the newest stay
     // clear of it.
     const tops = await w.eval<{ first: number; bar: number }>(`(() => { const m = document.querySelector('.messages'); m.scrollTop = 0; return { first: m.firstElementChild.getBoundingClientRect().top, bar: document.querySelector('.conversation__head').getBoundingClientRect().bottom }; })()`);
+    // At the top MOSS reads what is older. That is let finish first: what comes in above would stand between the row and the message it goes to.
+    await w.eval("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+    await w.waitFor("nothing older being read any more", "document.querySelector('.messages').getAttribute('data-older') !== 'loading' ? true : null", 30_000);
     if (tops.first < tops.bar - 0.5) x.fail(`the conversation's first line (top ${tops.first}) is born under the bar (its bottom ${tops.bar})`);
     await w.eval(`(() => { const m = document.querySelector('.messages'); const bar = document.querySelector('.conversation__head').getBoundingClientRect(); const r = document.querySelector('[data-glass-under]').getBoundingClientRect(); m.scrollTop += (r.top + r.height / 2) - bar.bottom; return true; })()`);
     await sleep(400);
