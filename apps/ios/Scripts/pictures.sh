@@ -316,6 +316,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS needs-you -screen cards
   shoot $AP moss $MOSS needs-you-states -screen cards -scenario cardStates
   shoot $AP moss $MOSS needs-you-provider -screen cards -scenario providerConsent
+  shoot $AP moss $MOSS no-internet -screen conversation -open alpha -scenario noInternet
   shoot $AP moss $MOSS card-start-old -screen conversation -scenario startAgentOld
   if [ "$LABEL" = after ]; then
     shoot $AP moss $MOSS card-start -screen conversation -scenario startAgent

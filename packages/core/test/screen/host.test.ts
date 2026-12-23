@@ -6,7 +6,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { encodeStreamFrame } from "../../src/browser/stream";
 import { ScreenHost, ScreenError } from "../../src/screen";
 import { encodeScreenAck } from "../../src/screen/ack";
-import { FakeHelper, FakeTransport, MAIN, SIDE, configFrame, flush, frameBytes, until, type ViewerStream } from "./fakes";
+import { FakeHelper, FakeTransport, MAIN, SIDE, configFrame, flush, frameBytes, soundFrame, until, type ViewerStream } from "./fakes";
 
 const A = "a".repeat(32);
 const B = "b".repeat(32);
@@ -611,6 +611,61 @@ const STILLS_START = { op: "start", display: 1, maxKbps: 450, fps: 1, window: 8,
 const jpegConfig = (): Uint8Array => encodeStreamFrame({ kind: "config", codec: "jpeg", width: 1440, height: 900, codecString: "jpeg" });
 
 const NARROW = { fps: 20, maxWidth: 1280 };
+
+describe("the computer's sound", () => {
+  const says = (s: Setup, stream: string, device: string, note: unknown) => {
+    const c = s.transport.openFromViewer("screen.control", { stream }, device);
+    c.push(new TextEncoder().encode(`${JSON.stringify(note)}\n`));
+    return c;
+  };
+  const kindsOf = (v: ViewerStream) => v.written.map((b) => b[1]);
+
+  test("goes to the viewer that asks and to no other, and the helper sends none once nobody listens", async () => {
+    const s = setup();
+    s.helper.sound = true;
+    await begin(s);
+    const first = lastViewerStream(s);
+    await begin(s, B);
+    const second = lastViewerStream(s);
+    await until(() => s.helper.ops("start").length === 1);
+    s.helper.video(configFrame());
+    s.helper.video(frameBytes(true, 1));
+    await flush();
+    expect(s.helper.ops("sound")).toEqual([]);
+    const c = says(s, "sc_1", A, { kind: "sound", on: true });
+    expect(s.helper.ops("sound")).toEqual([{ op: "sound", on: true, kbps: 96 }]);
+    s.helper.video(soundFrame(2));
+    await flush();
+    expect([kindsOf(first).includes(7), kindsOf(second).includes(7)]).toEqual([true, false]);
+    // It is no picture: nothing waits for an ack of it.
+    expect(first.written.at(-1)).toEqual(soundFrame(2));
+    c.push(new TextEncoder().encode(`${JSON.stringify({ kind: "sound", on: false })}\n`));
+    expect(s.helper.ops("sound").at(-1)).toEqual({ op: "sound", on: false });
+    // A listener whose control goes stops it too.
+    const again = says(s, "sc_2", B, { kind: "sound", on: true });
+    again.cut();
+    await until(() => s.helper.ops("sound").at(-1)!.on === false);
+    expect(s.helper.ops("sound")).toHaveLength(4);
+  });
+
+  test("through a relay it is smaller and comes out of the pictures' share, not on top of it", async () => {
+    const s = setup();
+    s.helper.sound = true;
+    s.transport.paths.set(A, "relay");
+    await begin(s);
+    await until(() => s.helper.ops("start").length === 1);
+    says(s, "sc_1", A, { kind: "sound", on: true });
+    expect(s.helper.ops("sound")).toEqual([{ op: "sound", on: true, kbps: 48 }]);
+    expect(s.helper.ops("bitrate").at(-1)).toEqual({ op: "bitrate", kbps: 552 });
+  });
+
+  test("a helper that knows no sound is asked for none", async () => {
+    const s = setup();
+    await begin(s);
+    says(s, "sc_1", A, { kind: "sound", on: true });
+    expect(s.helper.ops("sound")).toEqual([]);
+  });
+});
 
 describe("a relayed link gets a smaller video, held to a ceiling", () => {
   test("a relayed viewer gets H.264 at the relay's size, rate and ceiling, and the answer and the meta say relayed", async () => {

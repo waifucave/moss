@@ -196,6 +196,9 @@ export function samePayloadProblems(o: { codeResources: string; mossResources: s
     const diff = treeDifferences(a, b);
     if (diff.length > 0) out.push(`the two apps' ${part} differ (one release ships one ${part === "daemon" ? "engine" : "bundled tree"}): ${diff.slice(0, 5).join("; ")}${diff.length > 5 ? `; and ${diff.length - 5} more` : ""}`);
   }
+  // The local model too, where a build carries it (scripts/local-model.ts).
+  const model = treeDifferences(treeHashes(join(o.codeResources, "local-model")), treeHashes(join(o.mossResources, "local-model")));
+  if (model.length > 0) out.push(`the two apps' local model differ: ${model.slice(0, 5).join("; ")}`);
   if (o.codeBundle !== undefined && o.mossBundle !== undefined) {
     const id = o.hostIdentifier ?? "com.waifucave.moss.host";
     const ch = join(o.codeBundle, "Contents", "Frameworks", HOST_HELPER), mh = join(o.mossBundle, "Contents", "Frameworks", HOST_HELPER);

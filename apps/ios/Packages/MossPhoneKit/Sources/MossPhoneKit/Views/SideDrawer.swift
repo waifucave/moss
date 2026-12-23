@@ -3,6 +3,8 @@ import UIKit
 
 extension EnvironmentValues {
     @Entry var drawerFacesPaused = false
+    /// The panel is on its way: its faces hold their first pose until it stands.
+    @Entry var drawerMoving = false
     @Entry var drawerCoversPage = false
 }
 
@@ -154,6 +156,7 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                         .padding(insets)
                         .background(ground)
                         .environment(\.drawerFacesPaused, !out && !settling)
+                        .environment(\.drawerMoving, settling)
                         .allowsHitTesting(open)
                         .accessibilityElement(children: .contain)
                         .accessibilityHidden(!open)
@@ -200,12 +203,18 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                 let impact = UIImpactFeedbackGenerator(style: isOpen ? .medium : .light)
                 if UIApplication.shared.applicationState == .active { impact.prepare() }
                 settling = true
+                #if DEBUG
+                FaceProbe.shared.panel(moving: true, open: isOpen)
+                #endif
                 withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.32),
                               completionCriteria: .logicallyComplete) {
                     displayedOpen = isOpen
                 } completion: {
                     guard request == snapID else { return }
                     settling = false
+                    #if DEBUG
+                    FaceProbe.shared.panel(moving: false, open: isOpen)
+                    #endif
                     guard open == isOpen, UIApplication.shared.applicationState == .active else { return }
                     impact.impactOccurred()
                 }

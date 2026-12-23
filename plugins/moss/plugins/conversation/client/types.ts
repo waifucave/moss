@@ -200,6 +200,8 @@ export interface ApprovalItem extends ItemBase {
   cardId: string;
   /** What the card asks about. Absent: a tool call. */
   cardKind?: ApprovalCardKind;
+  /** What a `change` card changes, when the engine says. */
+  subject?: string;
   /** It asks whether an app, or the mouse and keyboard, may be used: the small card of its own. */
   access?: "app" | "foreground";
   /** The card's options, in the core's order: one sealed button each. Absent: one Deny, one Approve. */

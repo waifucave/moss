@@ -30,6 +30,8 @@ const WORDS = {
   terms: (name: string) => `Read ${name}'s terms`,
   accept: (name: string) => `I accept ${name}'s terms`,
   needOne: "Add one provider to go on.",
+  withoutOne: (name: string) => `Or start without one: ${name} on this environment answers, also with no connection. It is small: good for questions, notes and files.`,
+  start: "Start without one",
   localEmpty: (name: string) => `${name} is running but has no model yet: pull one, then come back.`,
   localStopped: (name: string) => `${name} isn't running: start it, then check again.`,
   checkAgain: "Check again",
@@ -126,13 +128,13 @@ export function SetupGuide(props: { botId?: string; botFace?: BotFace; pairing?:
 }
 
 const GuideFooter = createContext<HTMLElement | null>(null);
-function Actions(props: { onBack?: () => void; onSkip?: () => void; next: { label: string; disabled?: boolean; run: () => void; data: string } }) {
+function Actions(props: { onBack?: () => void; onSkip?: () => void; skip?: string; next: { label: string; disabled?: boolean; run: () => void; data: string } }) {
   const footer = useContext(GuideFooter);
   return footer && createPortal(
     <footer className="setup__actions">
       {props.onBack !== undefined ? <button type="button" className="text-button" onClick={props.onBack} data-setup="back">{WORDS.back}</button> : null}
       <span className="setup__gap" />
-      {props.onSkip !== undefined ? <button type="button" className="text-button setup__skip" onClick={props.onSkip} data-setup="skip">{WORDS.skip}</button> : null}
+      {props.onSkip !== undefined ? <button type="button" className="text-button setup__skip" onClick={props.onSkip} data-setup="skip">{props.skip ?? WORDS.skip}</button> : null}
       <button type="button" className="text-button text-button--solid" disabled={props.next.disabled === true} onClick={() => props.next.run()} data-setup={props.next.data}>{props.next.label}</button>
     </footer>, footer
   );
@@ -190,8 +192,8 @@ function Providers(props: { onBack(): void; setup: SetupRow | undefined; reaskMs
         <ProviderChoices rows={rows.map(r => ({ ...r, id: r.pluginId }))} added={r => added(r, setup)} repair={repair}
           renderRow={(p, alone) => <Provider key={p.id} row={p} setup={setup} onCheck={load}
             open={open === p.id || alone} onToggle={() => setOpen(o => o === p.id ? undefined : p.id)} onChanged={load} />} />}
-      {rows === undefined || rows === "waiting" ? null : <p className="muted small" role="status" data-setup-ready={count}>{count > 0 ? WORDS.ready(count) : WORDS.needOne}</p>}
-      <Actions onBack={props.onBack} onSkip={props.onSkip} next={{ label: WORDS.next, disabled: count === 0, run: props.onNext, data: "next" }} />
+      {rows === undefined || rows === "waiting" ? null : <p className="muted small" role="status" data-setup-ready={count}>{count > 0 ? WORDS.ready(count) : setup?.localModel !== undefined ? WORDS.withoutOne(setup.localModel.name) : WORDS.needOne}</p>}
+      <Actions onBack={props.onBack} onSkip={props.onSkip} {...(count === 0 && setup?.localModel !== undefined ? { skip: WORDS.start } : {})} next={{ label: WORDS.next, disabled: count === 0, run: props.onNext, data: "next" }} />
     </>
   );
 }

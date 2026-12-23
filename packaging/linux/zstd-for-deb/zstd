@@ -1,0 +1,5 @@
+#!/bin/sh
+# What packs a deb's files: scripts/build-packages.ts puts this folder first on the PATH, and fpm's tar starts `zstd` from there.
+# fpm names the level as "-3", which zstd reads as one of its negative levels (barely packed), and it packs on one processor; the level
+# and the processors are said here. The rpm's are in each app's electron-builder.yml (_binary_payload): keep the two levels the same.
+exec /usr/bin/zstd -T0 -12 "$@"

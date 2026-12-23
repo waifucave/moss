@@ -514,7 +514,10 @@ describe("the calls", () => {
   });
 });
 
-describe("a session on another of the person's computers", () => {
+// A copy of a session another computer keeps AND runs, which both computers therefore know. No coding session is one today
+// (the engine's `agent_` ids aren't copied, sync/session-records.ts): the person's sessions on another computer are kept by
+// the one that started them, and are proven with real managers and hosts in agents/tests/remote-work.test.ts.
+describe("a copy of a session another computer keeps and runs", () => {
   /** Two computers with one link between them, as `mountSessionWork` and `askComputer` use it: Laptop looks, Studio runs it. */
   function pair(dir: string, o: { level?: string; paired?: boolean; gh?: ReturnType<typeof ghStandIn> } = {}) {
     const doors = new Map<string, Map<string, (p: unknown, from: string) => unknown>>([["studio", new Map()], ["laptop", new Map()]]);

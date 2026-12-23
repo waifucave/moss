@@ -319,7 +319,7 @@ function Routines(props: { front: boolean; bot: BotRow; cardsKey?: string; readA
         {Array.isArray(routines) ? routines.map((r) => (
           <li key={r.id} className={`routine${r.paused ? " is-paused" : ""}`} data-routine={r.id} data-paused={r.paused ? "true" : "false"} data-state={r.state}>
             <span className="routine__name">{r.name}</span>
-            <span className="routine__when">{r.schedule}{r.state === "active" && r.nextRunAt !== undefined ? ` · next ${shortTime(r.nextRunAt)}` : ""}</span>
+            <span className="routine__when">{r.schedule}{r.waitsForInternet === true ? " · waiting for the internet" : r.state === "active" && r.nextRunAt !== undefined ? ` · next ${shortTime(r.nextRunAt)}` : ""}</span>
             <span className={`chip${r.paused ? " chip--paused" : " chip--on"}`}>{STATE_WORDS[r.state]}</span>
             {r.pausedWhy !== undefined ? <span className="routine__why">{r.pausedWhy}</span> : null}
             {editing === r.id ? (
@@ -362,6 +362,7 @@ function RoutineForm(props: { bot: string; routine: RoutineRow; onDone: (saved?:
   const [models, setModels] = useState<ModelRow[] | "waiting" | undefined>(undefined);
   const [model, setModel] = useState(r.model ?? "");
   const [effort, setEffort] = useState(r.effort ?? "");
+  const [offline, setOffline] = useState<NonNullable<RoutineRow["offline"]> | "">(r.offline ?? "");
   useEffect(() => {
     let live = true;
     void bridge().models().then((m) => { if (live) setModels("waiting" in m ? "waiting" : m); });
@@ -389,6 +390,7 @@ function RoutineForm(props: { bot: string; routine: RoutineRow; onDone: (saved?:
     // An effort the picked model doesn't list goes with it, as in the bot's own model rows.
     const finalEffort = effort !== "" && !levels.includes(effort) && models !== undefined && models !== "waiting" ? "" : effort;
     if (finalEffort !== (r.effort ?? "")) patch.effort = finalEffort === "" ? null : finalEffort;
+    if (offline !== (r.offline ?? "")) patch.offline = offline === "" ? null : offline;
     if (Object.keys(patch).length === 0) { props.onDone(); return; }
     setSaving(true);
     const out = await bridge().editRoutine(props.bot, r.id, patch);
@@ -426,6 +428,14 @@ function RoutineForm(props: { bot: string; routine: RoutineRow; onDone: (saved?:
           </select>
         </label>
       ) : null}
+      <label>No internet
+        <select data-routine-offline value={offline} onChange={(e) => setOffline(e.target.value as typeof offline)}>
+          <option value="">As in Settings</option>
+          <option value="wait">Wait until it is back</option>
+          <option value="local">Run on the local model</option>
+          <option value="skip">Skip the run</option>
+        </select>
+      </label>
       <label>What it does
         {instructions === undefined ? <span className="muted">{why === undefined ? "Reading…" : ""}</span>
           : <textarea data-routine-instructions rows={4} value={instructions} onChange={(e) => setInstructions(e.target.value)} />}

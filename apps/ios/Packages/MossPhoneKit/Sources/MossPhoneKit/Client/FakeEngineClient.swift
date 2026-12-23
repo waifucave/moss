@@ -41,6 +41,8 @@ public actor FakeEngineClient: EngineClient {
         case sendFails
         /// Paired; the provider-consent card waits (its provider is in `host` only).
         case providerConsent
+        /// Paired; the one card waiting is the engine's with no internet.
+        case noInternet
         /// Paired; Alpha asks to start a coding agent on another environment, the card at the foot of its conversation: from an older
         /// engine (`startAgentOld`).
         case startAgentOld
@@ -330,6 +332,9 @@ public actor FakeEngineClient: EngineClient {
         case .providerConsent:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.providerConsentCard]
+        case .noInternet:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [SampleData.noInternetCard]
         case .startAgentOld:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.startAgentOldCard]
@@ -802,7 +807,16 @@ public actor FakeEngineClient: EngineClient {
 
     // MARK: Sending
 
+    /// A test holds the next message on its way: `sendIsOnItsWay` returns once it left the app, `letSendGo` lets it arrive.
+    private var holdsSend = false
+    private var held: CheckedContinuation<Void, Never>?
+    private var awaited: CheckedContinuation<Void, Never>?
+    public func holdSend() { holdsSend = true }
+    public func sendIsOnItsWay() async { if held == nil { await withCheckedContinuation { awaited = $0 } } }
+    public func letSendGo() { holdsSend = false; held?.resume(); held = nil }
+
     public func send(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws {
+        if holdsSend { await withCheckedContinuation { held = $0; awaited?.resume(); awaited = nil } }
         try await maybeFail()
         if scenario == .sendFails { throw Failure("send failed") }
         // A resend with the same client id is not a second message.

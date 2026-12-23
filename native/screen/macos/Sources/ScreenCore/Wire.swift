@@ -76,6 +76,8 @@ public enum StreamFrame {
     public static let kindFrame: UInt8 = 2
     public static let kindEnded: UInt8 = 3
     public static let kindAck: UInt8 = 4
+    /// One Opus packet of the sound, 20 ms; never acknowledged (5 and 6 are the app view's own).
+    public static let kindSound: UInt8 = 7
 
     public static func encode(kind: UInt8, key: Bool = false, timestampUs: Int64 = 0, payload: [UInt8]) -> [UInt8] {
         var out: [UInt8] = [version, kind, key ? 1 : 0, 0]
@@ -93,6 +95,10 @@ public enum StreamFrame {
 
     public static func frame(timestampUs: Int64, key: Bool, annexB: [UInt8]) -> [UInt8] {
         encode(kind: kindFrame, key: key, timestampUs: timestampUs, payload: annexB)
+    }
+
+    public static func sound(timestampUs: Int64, opus: [UInt8]) -> [UInt8] {
+        encode(kind: kindSound, timestampUs: timestampUs, payload: opus)
     }
 
     public static func ended(reason: String, message: String? = nil) -> [UInt8] {

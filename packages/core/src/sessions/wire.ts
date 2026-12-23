@@ -122,6 +122,8 @@ export function acpRecordEvent(event: { type: string; [key: string]: unknown }, 
       };
     }
     case "agent_notice":
+      // The local model answered: the notice a bot's conversation carries for it.
+      if ((s("warning") === "local_model" || s("warning") === "waiting_for_internet") && s("text") !== undefined) return { type: "continuity_warning", warning: s("warning"), text: s("text") };
       return s("text") === undefined ? undefined : { type: "hook_notice", text: s("text"), level: "notice" };
     case "agent_tool_call": {
       const id = s("id");
@@ -223,7 +225,9 @@ export function projectRecord(record: SessionRecord, opts: ProjectOptions): Wire
     }
     case "turn_ended":
       return {
-        type: "turn_completed", ...envelope, threadId, stopReason: turnCompletedStopReason(record.end.reason),
+        type: "turn_completed", ...envelope, threadId,
+        // A turn that never ran for want of a connection: its message stands in line again (`queued`), and nothing was interrupted.
+        stopReason: record.end.held === true ? "end_turn" : turnCompletedStopReason(record.end.reason),
         inputTokens: record.end.usage?.inputTokens ?? 0, outputTokens: record.end.usage?.outputTokens ?? 0,
         ...(contextTokensOf(record.end.usage) === undefined ? {} : { contextTokens: contextTokensOf(record.end.usage) }),
       };
