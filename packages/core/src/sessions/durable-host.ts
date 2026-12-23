@@ -593,6 +593,8 @@ function earlierNote(computer: string): { from: "note"; by: { kind: "core" }; la
 
 /** How many records a full read of a log takes at a time. */
 const RESTATE_PAGE = 1_000;
+/** A long conversation comes in while the engine answers others: this many records at a time. */
+const ARRIVE_PAGE = 200;
 
 const isEnded = (status: SessionStatus) => status === "stopped" || status === "failed";
 
@@ -2570,8 +2572,8 @@ export class DurableSessionHost implements SessionHost {
     if (was !== undefined && !was.copy) throw new ContractError("refused", `This session is on ${this.#computer} already.`);
     if (view.kind !== "coding" || view.bot !== undefined || view.parent !== undefined || view.project !== undefined) throw new ContractError("invalid", "only a coding session of the person's own is handed over");
     try {
-      for (let at = 0; at < records.length; at += RESTATE_PAGE) {
-        this.ingest(view, records.slice(at, at + RESTATE_PAGE), { from: o.from, late: false, ...(was === undefined ? { arriving: true as const } : {}) });
+      for (let at = 0; at < records.length; at += ARRIVE_PAGE) {
+        this.ingest(view, records.slice(at, at + ARRIVE_PAGE), { from: o.from, late: false, ...(was === undefined ? { arriving: true as const } : {}) });
         await new Promise<void>((r) => setTimeout(r, 0));
       }
       const s = this.#must(view.id);
