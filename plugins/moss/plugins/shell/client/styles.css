@@ -2065,6 +2065,11 @@ button.cl-tab--start[data-selected] {
   --cl-box-shadow: var(--cl-soft-shadow);
 }
 
+/* A shadow never falls on a waiting card: no menu has one while there is one in the window. */
+.cl-window:has(iframe[data-moss-sealed]) {
+  --cl-menu-shadow: none;
+}
+
 /* At the box the text runs sharp and the box's own edge cuts it (his picture of 2026-12-23): no blur and no fade there. The page's ground
    starts behind the box's middle, so no line shows beside its lower corners or under it. */
 .cl-window .cl-conversation-edge::before {

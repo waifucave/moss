@@ -303,6 +303,8 @@ describe("the line and the handle (docs/brand.md)", () => {
     const set = rules.filter((r) => r.declarations.some((d) => d.property === "--cl-box-shadow"));
     expect(set.map((r) => r.declarations.find((d) => d.property === "--cl-box-shadow")!.value)).toEqual(["var(--cl-soft-shadow)"]);
     expect(set[0]!.prelude).toContain(":not(:has(.cl-conv__stack, iframe[data-moss-sealed]");
+    const menus = rules.filter((r) => r.declarations.some((d) => d.property === "--cl-menu-shadow"));
+    expect(menus.map((r) => [r.prelude.trim(), r.declarations[0]!.value])).toEqual([[".cl-window:has(iframe[data-moss-sealed])", "none"]]);
   });
 
   test("the corners are his: the box 16, a menu and a card 14, a marked answer 11, a button 7, a row and a tab 8", () => {

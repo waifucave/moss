@@ -113,7 +113,7 @@ export function useSlashMenu({ line, groups, armed, empty, open, field, onLine, 
     const [r, b] = [row.getBoundingClientRect(), box.getBoundingClientRect()];
     // Level with its row, never past the menu's own end. The menus stand over the box, so this is mostly above it.
     n.style.top = `${Math.min(r.top, (row.closest(".cl-slash__menu") ?? box).getBoundingClientRect().bottom - n.offsetHeight) - b.top}px`;
-    n.style.left = `${r.right - b.left + 12}px`;
+    n.style.left = `${r.right - b.left + 9}px`;
     n.style.maxWidth = `${Math.min(260, room - (r.right - b.left) - 20)}px`;
   });
 
@@ -173,8 +173,8 @@ export function useSlashMenu({ line, groups, armed, empty, open, field, onLine, 
 }
 
 /** The two menus' widths with the gap after each, and the least a note needs beside them. */
-const FIRST = 288;
-const SECOND = 268;
+const FIRST = 262;
+const SECOND = 242;
 const NOTE_MIN = 180;
 
 /** A menu whose list scrolls under soft edges, drawn only on a side that has more. */
