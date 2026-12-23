@@ -636,6 +636,23 @@ test("a project is one row for all its sessions: it says what any of them needs,
   expect(screen.getByText("Store").closest("button")!.getAttribute("aria-current")).toBe("page");
 });
 
+test("a session goes into a project from its row's menu, and a refusal is said; one in a project and a finished project aren't offered", async () => {
+  const answers: object[] = [{ refused: { about: "environment", why: "Studio can't be reached now, and this project is there." } }, { ok: true }];
+  const { core } = await mount(undefined, { list: async () => [s("alone", { kind: "coding", title: "Alone" }), s("store", { kind: "coding", title: "Store", project: { id: "store", name: "Store" } })], calls: {
+    "projects.list": () => ({ projects: [{ id: "store", name: "Storefront", computer: "Studio", here: true }, { id: "old", name: "Old shop", finishedAt: 5, computer: "Studio", here: true }] }), "projects.moveSession": () => answers.shift(),
+  } });
+  await act(() => settle());
+  const menu = (id: string) => { fireEvent.click(document.querySelector(`button[data-session-menu="${id}"]`)!); return screen.getAllByRole("menuitem").map((e) => e.textContent); };
+  expect(menu("store")).not.toContain("Move");
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+  const move = async () => { menu("alone"); fireEvent.click(screen.getByRole("menuitem", { name: "Move" })); expect(screen.queryByRole("menuitem", { name: "Old shop" })).toBeNull(); fireEvent.click(screen.getByRole("menuitem", { name: "Storefront" })); await act(() => settle()); };
+  await move();
+  expect(screen.getByText(/Studio can't be reached now/)).toBeTruthy();
+  await move();
+  expect(screen.queryByText(/Studio can't be reached now/)).toBeNull();
+  expect(core.calls.filter((c) => c.method === "projects.moveSession").map((c) => c.params)).toEqual([{ session: "alone", project: "store" }, { session: "alone", project: "store" }]);
+});
+
 test("a side chat of a project's main conversation that waits is told on the project's row, and a press opens it", async () => {
   const { routes } = await mount(undefined, { list: async () => [
     s("store", { kind: "coding", title: "Store", project: { id: "store", name: "Store" } }),

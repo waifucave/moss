@@ -51,7 +51,7 @@ export interface BesideProps {
 
 /** An agent's live tab: watch it, type to it (spec §9.3). Its interrupt and stop buttons are hidden until the host callbacks cover them (backlog: agent-tab controls). In `main` for an agent or a coding
  *  session; in the panel for a bot's coding agent, without a column or code panels of its own (item 90). */
-export function AgentTab({ props }: Pick<EntryProps<{ route?: string; params?: { session?: string }; app?: string; session?: string; /** Words the bar's own buttons put in the composer. */ fill?: { session: string; text: string }; navigate?: (route: { route: string; params: Record<string, string> }) => void; onOpenPanel?: (id: string) => void; tasksPanel?: boolean; terminalPanel?: boolean; onOpenChanges?: (files: readonly string[], file?: string, made?: readonly { call: string; path: string }[]) => void } & BesideProps>, "props">) {
+export function AgentTab({ props }: Pick<EntryProps<{ route?: string; params?: { session?: string }; app?: string; session?: string; navigate?: (route: { route: string; params: Record<string, string> }) => void; onOpenPanel?: (id: string) => void; tasksPanel?: boolean; terminalPanel?: boolean; onOpenChanges?: (files: readonly string[], file?: string, made?: readonly { call: string; path: string }[]) => void } & BesideProps>, "props">) {
   const id = props.params?.session ?? props.session;
   const inPanel = props.app === "agent";
   const api = usePluginApi();
@@ -61,8 +61,6 @@ export function AgentTab({ props }: Pick<EntryProps<{ route?: string; params?: {
   /** Words for the composer: a suggestion the person took. */
   const [fill, setFill] = useState<{ text: string; n: number } | undefined>();
   const take = useCallback((text: string) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 })), []);
-  const asked = props.fill;
-  useEffect(() => { if (asked !== undefined && asked.session === id) take(asked.text); }, [asked, id, take]);
   const [lead, setLead] = useState<string | undefined>();
   const opened = useOpening(lead);
   const opening = useMemo(() => (opened === undefined ? undefined : () => <ProjectOpening opened={opened} onTake={take} />), [opened, take]);

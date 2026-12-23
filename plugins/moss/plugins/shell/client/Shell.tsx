@@ -25,7 +25,7 @@ import { SiteIcon } from "./SiteIcon";
 import { useTabTitles } from "./tab-titles";
 import type { ActivityView, ComputerView, EntryProps, SessionKind, SessionView } from "@waifucave/moss-plugin-sdk";
 type ActivityState = ActivityView["state"];
-import { DEFAULT_SHARD, readShard, SHARD_KEY, ShardProvider, sessionShardState, Spot, useApprovals, useCore, useKept, useMenu, usePluginApi, useSpotEntries, useTokens } from "@waifucave/moss-plugin-sdk/ui";
+import { DEFAULT_SHARD, readShard, SHARD_KEY, ShardProvider, sessionShardState, Spot, useApprovals, useCore, useKept, useMenu, usePluginApi, useSpotEntries, useTokens, type ProjectToldAll } from "@waifucave/moss-plugin-sdk/ui";
 import { personColour } from "./person-colour";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -81,6 +81,8 @@ export interface ShellStart {
   chat?: string;
   /** A coding agent open in the panel. */
   agent?: string;
+  /** The window that tells every session of the project shown, open, or with what came of it. */
+  telling?: true | ProjectToldAll;
   /** The sessions whose tabs are open in the strip, in order (the session `route` shows is added when it is not among them). */
   tabs?: string[];
 }
@@ -667,9 +669,6 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     if (!leads || !filled.has("members") || tabStates[key] !== undefined) return;
     setModel((m) => { const both = T.openTab(T.openTab(m, "members"), "project"); return T.openTab(both, "members"); });
   }, [leads, filled.has("members"), key]); // eslint-disable-line react-hooks/exhaustive-deps
-  /** Words the bar puts in the composer of the session shown. */
-  const [fill, setFill] = useState<{ session: string; text: string } | undefined>();
-  useEffect(() => setFill(undefined), [shownId]);
   // The browser's pages, as this panel's tabs: the one browser view told which page to show and reporting its pages back.
   const pages = usePageHost({ model, setModel, kind });
   // What each view's part says it shows (`useTabTitle`): its tab's title in place of the panel's name. A browser page's comes from the page.
@@ -926,7 +925,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     {below !== null && createPortal(<Waiting sessions={waiting} open={openedRequest} onOpen={openRequest} onSession={(id) => navigate({ route: "agent", params: { session: id } })} />, below)}
     </>
   ) : (
-    <Spot key="page" name="main" spotKey={shown.route} props={{ route: shown.route, params: shown.params, navigate, ...underBar, ...(shown.route === "agent" && fill !== undefined ? { fill } : {}), ...(shown.route === "agent" && kind ? { onOpenPanel: (id: string) => openPanelTab(id, { person: true }), terminalPanel: filled.has("terminal"), tasksPanel: filled.has("tasks"), ...(goTo?.key === key ? { at: goTo.at } : {}), ...(wishes?.what === "level" ? { openLevel: wishes.n } : {}), ...beside, ...(kind === "coding" && filled.has("diff") && session?.root !== undefined ? { onOpenChanges: openChanges } : {}) } : {}) }} fallback={<NothingHere title={S.nothingHere} />} />
+    <Spot key="page" name="main" spotKey={shown.route} props={{ route: shown.route, params: shown.params, navigate, ...underBar, ...(shown.route === "agent" && kind ? { onOpenPanel: (id: string) => openPanelTab(id, { person: true }), terminalPanel: filled.has("terminal"), tasksPanel: filled.has("tasks"), ...(goTo?.key === key ? { at: goTo.at } : {}), ...(wishes?.what === "level" ? { openLevel: wishes.n } : {}), ...beside, ...(kind === "coding" && filled.has("diff") && session?.root !== undefined ? { onOpenChanges: openChanges } : {}) } : {}) }} fallback={<NothingHere title={S.nothingHere} />} />
   );
 
   const tokens = useTokens();
@@ -1074,7 +1073,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       onBarHeight={setBarMeasured}
       {...(kind === "coding" && session?.project !== undefined && shownId === session.id ? {
         afterTabs: <ProjectLead key={session.id} session={session} open={(id) => navigate({ route: "agent", params: { session: id } })} onEdit={editProject} />,
-        ...(leads ? { barTools: <ProjectTools onTellAll={() => setFill({ session: session.id, text: S.tellAllWords })} onEdit={editProject} />, wideConversation: true } : {}),
+        ...(leads ? { barTools: <ProjectTools key={`tools:${session.id}`} session={session} onEdit={editProject} {...(props.start?.telling !== undefined ? { telling: props.start.telling } : {})} />, wideConversation: true } : {}),
       } : {})}
       toggles={toggles}
       side={side}

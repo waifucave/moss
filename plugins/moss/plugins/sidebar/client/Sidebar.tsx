@@ -234,6 +234,7 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
           {...(does.onFolder && session.here ? { onFolder: () => does.onFolder!(session.id), onProgram: (program: string) => does.onFolder!(session.id, program), ...(does.programs ? { programs: does.programs } : {}) } : {})}
           {...(does.onLevel && !session.archived ? { onLevel: () => does.onLevel!(session.id) } : {})}
           {...(does.onBranchOff && session.branches ? { onBranchOff: () => does.onBranchOff!(session.id) } : {})}
+          {...(does.onProject && session.joins && does.projects?.length ? { projects: does.projects, onProject: (to: string) => does.onProject!(session.id, to) } : {})}
           {...(does.onMove && session.moveTo?.length ? { moveTo: session.moveTo, onMove: (to: string) => does.onMove!(session.id, session.title, to) } : {})}
           {...(does.onOrganize ? {
             ...(session.archived ? {} : { onPin: () => does.onOrganize!(session.id, { pinned: !session.pinned }), onRename: () => setNaming(true), onTranscript: (transcript: TranscriptView) => does.onOrganize!(session.id, { transcript }), ...(session.unread ? {} : { onUnread: () => does.onOrganize!(session.id, { unread: true }) }) }),
@@ -357,6 +358,7 @@ function banners(props: SidebarProps): Banner[] {
       tone: "attention",
     });
   }
+  if (props.refused !== undefined) out.push({ key: "refused", icon: <IconLink />, text: props.refused, ...(props.onRefusedSeen ? { action: { label: S.refusedSeen, onClick: props.onRefusedSeen } } : {}), tone: "attention" });
   const link = props.link;
   if (link && link.state !== "connected") {
     const text = link.state === "running" ? S.running(link.main) : link.state === "unreachable" ? S.unreachable(link.main) : link.state === "takeover" ? S.takeover(link.main, link.here) : S.offline;
