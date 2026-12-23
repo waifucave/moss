@@ -1604,10 +1604,10 @@ export async function runIdleMeasure(o: { win: BrowserWindow; referencePicture: 
   const idle = await win.webContents.executeJavaScript(`window.__mossFaceMeasure.read()`) as Record<string, unknown>;
   const idleCpu = diffCpu(cpuBefore, cpuAfter);
 
-  // The fixed drawing before and after the thinking bot, MOSS's own window put away meanwhile.
+  // The fixed drawing, twice, before any bot thinks and with MOSS's own window put away: nothing of MOSS draws meanwhile.
   win.emit("hide");
   await sleep(400);
-  const referenceBefore = await o.referencePicture(5);
+  const reference = [await o.referencePicture(5), await o.referencePicture(5)];
   win.emit("show");
   await sleep(1_000);
 
@@ -1629,7 +1629,6 @@ export async function runIdleMeasure(o: { win: BrowserWindow; referencePicture: 
   await win.webContents.executeJavaScript(`window.__mossFaceMeasure.reset()`);
   await sleep(2_000);
   const hiddenMain = await win.webContents.executeJavaScript(`window.__mossFaceMeasure.read()`) as Record<string, unknown>;
-  const referenceAfter = await o.referencePicture(5);
   win.emit("show");
 
   // Phase 2b: hidden via Page Visibility API (`document.visibilityState === "hidden"`), 2 s.
@@ -1669,7 +1668,7 @@ export async function runIdleMeasure(o: { win: BrowserWindow; referencePicture: 
     idle: { ...idle, cpuSeconds20s: idleCpu.total, cpuByType20s: idleCpu.byType },
     hidden,
     thinking: { ...thinking, visible: thinkingVisible, cpuByType20s: thinkingCpu.byType },
-    reference: { drawn: referenceBefore.drawn + referenceAfter.drawn, gpuSeconds: Math.round((referenceBefore.gpuSeconds + referenceAfter.gpuSeconds) * 1000) / 1000, parts: [referenceBefore, referenceAfter] },
+    reference: { drawn: reference.reduce((n, r) => n + r.drawn, 0), gpuSeconds: Math.round(reference.reduce((n, r) => n + r.gpuSeconds, 0) * 1000) / 1000, parts: reference },
     working,
     log: o.logLines.slice(-80),
   };
