@@ -148,8 +148,9 @@ export interface ComposerProps {
   plugins?: { list: { id: string; name: string; needSignIn: boolean }[]; onOpen: (id?: string) => void };
   /** What the folder's name can do; each part left out has no row. */
   folder?: { onShow?: () => void; onTerminal?: () => void; repository?: { name: string; onOpen: () => void }; onCopyPath?: () => void };
-  /** The person's other environments, for a session that can go on in them: `off` says why one can't be had now. None: the environment's name alone. */
-  environments?: { others: { name: string; kind?: string; hasDisplay?: boolean; off?: string }[]; onContinue: (name: string) => void };
+  /** The person's other environments (`off` says why one can't be had now): the session goes on in one (`onContinue`, where it can be moved), and a new
+   *  one begins in the same folder, here or, by name, there (`onNew`). None: the environment's name alone. */
+  environments?: { others: { name: string; kind?: string; hasDisplay?: boolean; off?: string }[]; onContinue?: (name: string) => void; onNew?: (name?: string) => void };
   place?: { folder?: { name: string; path: string }; branch?: string; computer?: { name: string; kind?: string; hasDisplay?: boolean } };
   /** A sealed approval card waits in the conversation: menus close and the pills wait, so nothing of
    *  the composer's competes with the card (review item 1). */

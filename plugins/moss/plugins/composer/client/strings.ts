@@ -52,6 +52,8 @@ export const S = {
   environmentHere: "It works here",
   thisSession: "this session",
   environmentOff: "Off",
+  newSession: "New session",
+  newSessionOn: "New session on",
   continueOn: (name: string) => `Continue on ${name}`,
   attachedHere: "This environment",
   attachedAway: "Off",

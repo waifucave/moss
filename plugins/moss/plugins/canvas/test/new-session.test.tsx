@@ -72,6 +72,19 @@ describe("the new session page", () => {
     expect(d.of("agent.start")).toEqual([{ backend: "claude-code", root: "r1b", computer: "Studio", model: RECENT.model, effort: RECENT.effort, prompt: "Fix the login page" }]);
   });
 
+  test("asked for from a session's own menu it opens in that folder, here or on another environment; one that isn't there leaves the choice to the person", async () => {
+    const chosen = async (at: { computer: string; folder: string }) => { show(door(), { at }); await pill(new RegExp(`^Runs on ${at.computer}`)); };
+    await chosen({ computer: "Studio", folder: "docs-site" });
+    await pill(/^Folder: docs-site/);
+    cleanup();
+    await chosen({ computer: "Laptop", folder: "notes" });
+    await pill(/^Folder: notes/);
+    cleanup();
+    await chosen({ computer: "Laptop", folder: "garden" });
+    await screen.findByText("Laptop has no folder named garden among its last ones. Choose one, or clone it from GitHub.");
+    expect(screen.queryByRole("button", { name: /^Folder: / })).toBeNull();
+  });
+
   test("a picture and any other file go with the first words, as the bytes they are; an empty one is refused in a line", async () => {
     const d = door();
     const { started } = show(d);
