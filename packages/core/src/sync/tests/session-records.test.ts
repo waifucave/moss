@@ -154,11 +154,11 @@ async function waitFor(cond: () => boolean, ms = 5_000): Promise<void> {
   }
 }
 
-async function world(names: string[], opts: { stale?: (name: string, epoch: number) => boolean; holder?: () => string | null } = {}) {
+async function world(names: string[], opts: { stale?: (name: string, epoch: number) => boolean; holder?: () => string | null; later?: string[] } = {}) {
   const c = await makeLinkCluster(names, { clock });
   stops.push(() => c.close());
   const hosts = new Map<string, MemoryHost>();
-  for (const n of names) {
+  const start = (n: string) => {
     const d = c.devices.get(n)!;
     const host = new MemoryHost();
     hosts.set(n, host);
@@ -169,8 +169,10 @@ async function world(names: string[], opts: { stale?: (name: string, epoch: numb
       lateRetryMs: 50, log: (l: string) => void syncLogs.push(`${n} ${l}`),
     });
     stops.push(() => sync.close());
-  }
-  return { c, hosts, h: (n: string) => hosts.get(n)! };
+  };
+  // `later`: its links are there before its sessions are, as an engine starts; the test starts them (`start`).
+  for (const n of names) if (!opts.later?.includes(n)) start(n);
+  return { c, hosts, start, h: (n: string) => hosts.get(n)! };
 }
 
 describe("sessions' records across environments", () => {
@@ -255,6 +257,40 @@ describe("sessions' records across environments", () => {
     const lines = syncLogs.filter((l) => l.startsWith("Laptop ") && l.includes("first sync with"));
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatch(/^Laptop \[sync\] first sync with Studio done \(\d+ records, \d+\.\d s\)$/);
+  });
+
+  test("the link is up before the sessions are, as an engine starts: it catches up at once, not when the link next drops", async () => {
+    const w = await world(["Studio", "Laptop"], { later: ["Laptop"] });
+    const studio = w.h("Studio");
+    studio.open(view("Studio"));
+    for (let i = 0; i < 5; i++) studio.record("b_alpha", { type: "driver", event: { type: "assistant_message", text: `said while it was off ${i}` } });
+    await w.c.devices.get("Laptop")!.transport.connect(w.c.devices.get("Studio")!.id);
+    // Studio has asked by now, and found no sessions there.
+    await waitFor(() => syncLogs.some((l) => l.startsWith("Studio ")));
+    w.start("Laptop");
+    await waitFor(() => w.h("Laptop").head("b_alpha") === 5);
+  });
+
+  test("the other environment's sessions come up last: it is asked again, and nothing waits for a new message", async () => {
+    const w = await world(["Studio", "Laptop"], { later: ["Studio"] });
+    await w.c.devices.get("Laptop")!.transport.connect(w.c.devices.get("Studio")!.id);
+    await waitFor(() => syncLogs.some((l) => l.startsWith("Laptop ")));
+    w.start("Studio");
+    const studio = w.h("Studio");
+    studio.open(view("Studio"));
+    // Already in its log at its start: never sent as something new.
+    studio.sessions.get("b_alpha")!.records.push({ type: "turn_ended", end: { reason: "end_turn" }, seq: 0, sessionId: "b_alpha", ts: 1, epoch: 1 } as SessionRecord);
+    await waitFor(() => w.h("Laptop").head("b_alpha") === 1);
+  });
+
+  test("a coding session's records are never from an earlier lease: the lease is the bots'", async () => {
+    const w = await world(["Studio", "Laptop"], { stale: (n, e) => n === "Laptop" && e < 2 });
+    await w.c.devices.get("Studio")!.transport.connect(w.c.devices.get("Laptop")!.id);
+    const studio = w.h("Studio");
+    studio.open({ ...view("Studio"), id: "c_chair", kind: "coding", bot: undefined } as SessionView);
+    studio.record("c_chair", { type: "turn_started", origin: "user" }, 1);
+    await waitFor(() => w.h("Laptop").ingested.length === 1);
+    expect(w.h("Laptop").ingested[0]).toMatchObject({ late: false });
   });
 
   test("only the environment running a session gives its records places", async () => {

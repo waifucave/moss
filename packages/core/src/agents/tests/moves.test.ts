@@ -17,6 +17,7 @@ import { AnyPlace, StartPlaces } from "../places";
 import { HandOver } from "../hand-over";
 import { markMoving, readAgentRecord } from "../records";
 import { SentFiles } from "../sent-files";
+import { sessionMetaPath } from "../../sessions/ids";
 import { peerSessionMethods, stagePictureHere } from "../../bots/rpc";
 import { closePair, LAPTOP, make, STUDIO, type Pair } from "./pair";
 import { waitFor, type World } from "./world";
@@ -77,14 +78,17 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: { noPicture
       },
       agent: (id) => { const m = w.manager.movable(id); return m && { movable: true, name: m.name, ...(m.agentSession === undefined ? {} : { agentSession: m.agentSession }) }; },
     });
-    const sync = new SessionRecordSync({ self, computer: () => w.computer, transport, registry: registry as never, host: hostForSync(host) });
+    const syncOf = (h: DurableSessionHost, log?: (line: string) => void) => { const x = new SessionRecordSync({ self, computer: () => w.computer, transport, registry: registry as never, host: hostForSync(h),
+      // The bots' lease, as two real engines have it: Studio has seen a later one than Laptop's records are stamped with.
+      isStale: (epoch) => epoch < (self === STUDIO ? 1 : 0), scope: () => "account", ...(log === undefined ? {} : { log }) }); closers.push(() => x.close()); return x; };
+    const sync = syncOf(host);
     const offs = [place.mount(), transport.watch((v) => { if (v.up) moves.askAgain(peer === LAPTOP ? "Laptop" : "Studio"); }), () => moves.close(), () => sync.close(), () => place.close()];
     closers.push(() => { for (const off of offs) off(); });
-    return { host, moves, place };
+    return { host, moves, place, syncOf, stopSync: () => sync.close() };
   };
   const a = side(p.a, STUDIO, LAPTOP);
   const b = side(p.b, LAPTOP, STUDIO);
-  return { p, host: a.host, moves: a.moves, place: a.place, there: b, root, memory, box };
+  return { p, host: a.host, moves: a.moves, place: a.place, syncOf: a.syncOf, stopSync: a.stopSync, there: b, root, memory, box };
 }
 type W = ReturnType<typeof world>;
 const say = (w: W, id: string, text: string, host = w.host) => host.sendUser(id, { text, device: STUDIO, clientMessageId: crypto.randomUUID(), sentAt: w.p.a.clock.now() });
@@ -189,6 +193,27 @@ describe("a session moved", () => {
     }
     // What Studio can't do with it any more, it says.
     expect(() => w.moves.start(id, "Laptop", false)).toThrow("This session is on Laptop. Move it there.");
+  });
+
+  test("the old computer's engine off while it works on there, then started again: its copy has what was said meanwhile", async () => {
+    const w = world({ b: [[{ say: "All here." }], [{ say: "Still." }]] });
+    const id = await moved(w);
+    await idle(w, id, 2, w.there.host);
+    await waitFor(() => w.host.length(id) === w.there.host.length(id) && w.host.get(id)?.status === "idle", "Studio's copy following");
+    // Not an ended session's file any more: it goes on, on Laptop.
+    expect((JSON.parse(readFileSync(sessionMetaPath(w.p.a.mossHome, undefined, id), "utf8")) as { ended?: unknown }).ended).toBeUndefined();
+    w.p.net.partition(STUDIO, LAPTOP);
+    w.stopSync();
+    await say(w, id, "And now?", w.there.host);
+    await idle(w, id, 3, w.there.host);
+    const again = new DurableSessionHost({ home: w.p.a.mossHome, clock: w.p.a.clock, computer: "Studio" });
+    const lines: string[] = [];
+    // As an engine starts: its link is up before its sessions are.
+    w.p.net.heal(STUDIO, LAPTOP);
+    await w.p.net.endpoint(STUDIO).connect(LAPTOP);
+    w.syncOf(again, (l) => lines.push(l));
+    await waitFor(() => again.length(id) === w.there.host.length(id), "Studio's copy caught up after its start").catch((e: unknown) => { throw new Error(`${String(e)}: ${again.length(id)} of ${w.there.host.length(id)}; ${lines.join(" | ")}`); });
+    expect([again.keptHere(id), again.runsElsewhere(id), again.get(id)!.status]).toEqual([false, true, "idle"]);
   });
 
   test("typed at the old computer, a message with a picture and a file is answered on the new one, whose agent opens both there", async () => {
