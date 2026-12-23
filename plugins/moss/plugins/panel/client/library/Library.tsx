@@ -110,7 +110,7 @@ export function Library(props: LibraryProps) {
   const { items, selected } = props;
   const field = useRef<HTMLInputElement>(null);
   const create = useRef<HTMLButtonElement>(null);
-  const [menu, setMenu] = useState(false);
+  const [menu, setMenu] = useState(props.menuOpen === true);
   const [end, nearEnd] = [useRef<HTMLDivElement>(null), props.onMore];
   // The next ones come as the end of the list comes near; the button is for whoever gets there by the keyboard.
   const next = useRef(nearEnd);
@@ -141,7 +141,7 @@ export function Library(props: LibraryProps) {
             {props.news !== undefined && props.news.length > 0 && (
               <span className="cl-library__new">
                 <button ref={create} type="button" className="cl-library__act" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((m) => !m)}><Icon name="plus" />{L.create}</button>
-                {menu && <ChoiceMenu label={L.create} side="end" place="below" opener={create} onClose={() => setMenu(false)} sections={[{ items: props.news.map((n) => ({ id: n.id, label: n.title, action: true, onPick: () => { setMenu(false); props.onNew?.(n.id); } })) }]} />}
+                {menu && <div className="cl-library__menu"><ChoiceMenu label={L.create} side="end" place="below" opener={create} onClose={() => setMenu(false)} sections={[{ items: props.news.map((n) => ({ id: n.id, label: n.title, action: true, onPick: () => { setMenu(false); props.onNew?.(n.id); } })) }]} /></div>}
               </span>
             )}
           </header>

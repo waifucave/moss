@@ -1073,6 +1073,14 @@ button.cl-session__row[aria-current="true"] {
   flex: none;
 }
 
+.cl-library__menu {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 200px;
+}
+
 .cl-library__new > button.cl-library__act {
   display: inline-flex;
   align-items: center;
