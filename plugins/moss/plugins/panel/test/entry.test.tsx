@@ -3,7 +3,7 @@ import { computerView, fakeApi, fakeCore, settle, runtimeWith, TestLayer } from 
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { afterEach, describe, expect, test } from "bun:test";
 import type { ReactNode } from "react";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { lasted } from "../client/Elapsed";
 import { SessionColumn, SessionTasks } from "../client/entry";
 import { GATHER } from "../client/tasks";
@@ -151,15 +151,20 @@ describe("the session column", () => {
     { id: "old", kind: "command", title: "Build", state: "failed", startedAt: now - 9_000_000, endedAt: now - 9_000_000 + 8_100_000, failed: 0, canStop: false, output: true },
   ];
 
-  test("the overview shows the few that run, with how long, and the way to the panel that has them all", async () => {
+  test("the overview shows the few that run, with how long and a stop, and the way to the panel that has them all", async () => {
     const panels: string[] = [];
-    const { opened } = mount((_n, open) => <SessionColumn props={{ session: "code-1", sessionKind: "coding", onOpenAgent: open, onOpenPanel: (key) => panels.push(key) }} />, SESSIONS, { "session.tasks": () => ({ tasks: LIST(), running: 2, finished: 1 }) });
+    const more = ["a", "b", "c"].map((id) => ({ id, kind: "command", title: `Watch ${id}`, state: "running", startedAt: now - 19_860_000, failed: 0, canStop: false }));
+    const { opened, of } = mount((_n, open) => <SessionColumn props={{ session: "code-1", sessionKind: "coding", onOpenAgent: open, onOpenPanel: (key) => panels.push(key) }} />, SESSIONS, { "session.tasks": () => ({ tasks: [...LIST(), ...more], running: 5, finished: 1 }), "session.stopTask": () => ({ stopped: 1 }) });
     await act(() => settle());
-    expect([...document.querySelectorAll(".cl-session__task")].map((e) => e.textContent)).toEqual(["Lint2 failed1m 09s", "Dev server9s"]);
+    expect([...document.querySelectorAll(".cl-session__task")].map((e) => e.textContent)).toEqual(["Lint1m 09s", "Dev server9s", "Watch a5h 31m", "Watch b5h 31m"]);
+    fireEvent.click(screen.getByRole("button", { name: "Stop Dev server" }));
+    expect(of("session.stopTask")).toEqual([{ id: "code-1", task: "cmd" }]);
     fireEvent.click(screen.getByRole("button", { name: /^Lint/ }));
     fireEvent.click(screen.getByRole("button", { name: /^Dev server/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Show all" }));
-    expect([opened, panels]).toEqual([["sub-1"], ["tasks", "tasks"]]);
+    const tasks = within(document.querySelector<HTMLElement>(".cl-session__section:last-child")!);
+    fireEvent.click(tasks.getByRole("button", { name: "Show 1 more" }));
+    fireEvent.click(tasks.getByRole("button", { name: "1 finished 1 failed" }));
+    expect([opened, panels]).toEqual([["sub-1"], ["tasks", "tasks", "tasks"]]);
   });
 
   test("the panel: what runs and what is over with their counts; each is stopped, all are, the finished cleared; read again as the session's row moves", async () => {
@@ -223,6 +228,7 @@ describe("the session column", () => {
   });
 
   test("how long, in words", () => {
-    expect([9_400, 69_000, 1_309_000, 21_532_000].map(lasted)).toEqual(["9s", "1m 09s", "21m 49s", "5h 58m 52s"]);
+    expect([9_400, 69_000, 1_309_000, 21_532_000].map((ms) => lasted(ms))).toEqual(["9s", "1m 09s", "21m 49s", "5h 58m 52s"]);
+    expect(lasted(21_532_000, true)).toBe("5h 58m");
   });
 });

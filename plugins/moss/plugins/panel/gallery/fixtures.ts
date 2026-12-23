@@ -5,11 +5,13 @@ const noop = () => undefined;
 
 export const SESSION: SessionViewProps = {
   agents: [
-    { id: "agent-island", title: "Rebuild the island as a plugin", backend: "Codex", status: "running", startedAt: Date.now() - 754_000, session: "agent-island" },
+    { id: "agent-island", title: "Rebuild the island as a plugin", backend: "Codex", status: "running", startedAt: Date.now() - 754_000, session: "agent-island", canStop: true },
     { id: "agent-lint", title: "Fix the lint warnings", backend: "OpenCode", status: "needs-you" },
   ],
   onOpenAgent: noop,
-  finishedTasks: 4,
+  finishedTasks: 12,
+  failedTasks: 2,
+  onStopTask: noop,
   onOpenTasks: noop,
   environment: {
     computer: "Studio",

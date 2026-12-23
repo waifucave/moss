@@ -157,8 +157,9 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
   return (
     <SessionView
       kind={kind}
-      agents={panel ? rows.filter((t) => !isOver(t)).slice(0, 3) : rows}
-      {...(panel ? { finishedTasks: Math.max(beside.tasks?.finished ?? 0, rows.filter(isOver).length), onOpenTasks: () => props.onOpenPanel!("tasks") } : {})}
+      agents={panel ? rows.filter((t) => !isOver(t)) : rows}
+      {...(core && panel ? { onStopTask: (t: SessionTaskRow) => void core.call("session.stopTask", { id: s.id, task: t.task ?? t.id }).catch(() => undefined).then(beside.again) } : {})}
+      {...(panel ? { finishedTasks: Math.max(beside.tasks?.finished ?? 0, rows.filter(isOver).length), failedTasks: rows.filter((t) => isOver(t) && t.status !== "completed").length, onOpenTasks: () => props.onOpenPanel!("tasks") } : {})}
       {...(props.onOpenAgent ? { onOpenAgent: props.onOpenAgent } : {})}
       environment={environment}
       {...(data.context ? { context: contextOf(data.context)! } : {})}

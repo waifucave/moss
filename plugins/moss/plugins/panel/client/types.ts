@@ -70,6 +70,9 @@ export interface SessionViewProps {
   agents?: SessionTaskRow[];
   /** How many ran and are over, and the way to the panel that lists them all (a coding session's). */
   finishedTasks?: number;
+  /** Of those, how many failed. */
+  failedTasks?: number;
+  onStopTask?: (task: SessionTaskRow) => void;
   onOpenTasks?: () => void;
   /** Opens one in the panel: its transcript, with a composer of its own. */
   onOpenAgent?: (id: string) => void;

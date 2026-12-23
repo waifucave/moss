@@ -61,7 +61,6 @@ export const S = {
   stopTask: (title: string) => `Stop ${title}`,
   stopTasks: "Stop all tasks",
   tasks: "Background tasks",
-  allTasks: "Show all",
   noTasks: "Nothing runs in the background. Commands and agents that go on while you talk show here.",
   running: (count: number) => `Running ${count}`,
   finished: (count: number) => `Finished ${count}`,

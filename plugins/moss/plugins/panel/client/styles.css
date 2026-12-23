@@ -107,17 +107,14 @@ button.cl-session__row[aria-current="true"] {
   color: var(--moss-color-text-muted);
 }
 
-/* A name in a side card takes the row's room and wraps to a second line before anything is cut (a path or a branch breaks anywhere);
-   past two lines it fades at the bottom (docs/brand.md, the fade), never an "…". */
+/* A name keeps to one line and fades at its end where the row is too narrow (docs/brand.md, the fade); its tooltip has it whole. */
 .cl-session__name {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
-  max-height: calc(2em * var(--moss-font-line-tight));
   overflow: hidden;
-  overflow-wrap: anywhere;
-  animation: cl-fade-bottom linear both;
-  animation-timeline: scroll(self block);
-  white-space: normal;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
+  white-space: nowrap;
 }
 
 .cl-session__meta {
@@ -261,6 +258,16 @@ button.cl-session__row[aria-current="true"] {
 
 .cl-session__button:hover {
   background: var(--moss-color-hover);
+}
+
+.cl-session__task {
+  display: flex;
+  align-items: center;
+}
+
+.cl-session__task > .cl-session__row {
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 .cl-session__row:disabled {
@@ -560,11 +567,3 @@ button.cl-session__row[aria-current="true"] {
   }
 }
 
-/* The same fade at a text's foot, for a name that wraps (two lines at most): on its block scroll timeline, so it shows only when cut. */
-@keyframes cl-fade-bottom {
-  from,
-  to {
-    -webkit-mask-image: linear-gradient(to bottom, var(--moss-color-text) calc(100% - 0.75em), transparent);
-    mask-image: linear-gradient(to bottom, var(--moss-color-text) calc(100% - 0.75em), transparent);
-  }
-}

@@ -23,9 +23,11 @@ import {
   IconLevel,
   IconPage,
   IconPullRequest,
+  IconStop,
+  IconTasks,
 } from "./icons";
 import { S } from "./strings";
-import type { SessionViewProps } from "./types";
+import type { SessionTaskRow, SessionViewProps } from "./types";
 
 function Section({
   title,
@@ -64,6 +66,7 @@ function Section({
 
 /** The rows drawn before "Show more". */
 const FEW = 3;
+const FEW_TASKS = 4;
 
 /** The first few of a list, and the rest behind one press. */
 function Some<T>({ items, few, row }: { items: readonly T[]; few: number; row: (item: T) => ReactNode }) {
@@ -86,6 +89,24 @@ export function SessionView(props: SessionViewProps) {
   const changes = code ? props.changes : undefined;
   const openTasks = code ? props.onOpenTasks : undefined;
   const pct = context && "used" in context ? Math.round(Math.min(1, Math.max(0, context.used)) * 100) : 0;
+  const task = (a: SessionTaskRow) => (
+    <li key={a.id} className="cl-session__task">
+      <button
+        type="button"
+        className="cl-session__row"
+        aria-current={props.openAgent === a.id || undefined}
+        disabled={a.opens === false && openTasks === undefined}
+        onClick={() => (a.opens === false ? openTasks?.() : props.onOpenAgent?.(a.session ?? a.id))}
+        title={[a.title, a.backend].filter(Boolean).join(" · ")}
+      >
+        {a.command ? <IconCommand /> : <IconAgent />}
+        <span className="cl-session__name">{a.title}</span>
+        {(a.status !== "running" || a.startedAt === undefined) && <span className="cl-session__meta" data-status={a.status}>{S.agentStatus[a.status]}</span>}
+        {a.startedAt !== undefined && <Elapsed from={a.startedAt} to={a.endedAt} brief />}
+      </button>
+      {a.canStop && props.onStopTask && <button type="button" className="cl-tasks__stop" aria-label={S.stopTask(a.title)} title={S.stopTask(a.title)} onClick={() => props.onStopTask?.(a)}><IconStop /></button>}
+    </li>
+  );
   return (
     <div className="cl-session" data-kind={kind}>
       {environment && (
@@ -138,29 +159,9 @@ export function SessionView(props: SessionViewProps) {
         </Section>
       )}
 
-      {agents && (agents.length > 0 || (openTasks !== undefined && (props.finishedTasks ?? 0) > 0)) && (
-        <Section title={openTasks ? S.tasks : S.agents}>
-          <ul className="cl-session__list">
-            {agents.map((a) => (
-              <li key={a.id} className="cl-session__task">
-                <button
-                  type="button"
-                  className="cl-session__row"
-                  aria-current={props.openAgent === a.id || undefined}
-                  disabled={a.opens === false && openTasks === undefined}
-                  onClick={() => (a.opens === false ? openTasks?.() : props.onOpenAgent?.(a.session ?? a.id))}
-                  title={[a.title, a.backend].filter(Boolean).join(" · ")}
-                >
-                  {a.command ? <IconCommand /> : <IconAgent />}
-                  <span className="cl-session__name">{a.title}</span>
-                  {a.failed ? <span className="cl-session__meta" data-status="failed">{S.failedSteps(a.failed)}</span> : null}
-                  {(a.status !== "running" || a.startedAt === undefined) && <span className="cl-session__meta" data-status={a.status}>{S.agentStatus[a.status]}</span>}
-                  {a.startedAt !== undefined && <Elapsed from={a.startedAt} to={a.endedAt} />}
-                </button>
-              </li>
-            ))}
-          </ul>
-          {openTasks && <button type="button" className="cl-session__more" onClick={openTasks}>{agents.length === 0 ? S.finished(props.finishedTasks ?? 0) : S.allTasks}</button>}
+      {agents && agents.length > 0 && !openTasks && (
+        <Section title={S.agents}>
+          <ul className="cl-session__list">{agents.map(task)}</ul>
         </Section>
       )}
 
@@ -264,6 +265,22 @@ export function SessionView(props: SessionViewProps) {
                 </li>
               ))}
             </ul>
+          )}
+        </Section>
+      )}
+
+      {agents && openTasks && (agents.length > 0 || (props.finishedTasks ?? 0) > 0) && (
+        <Section title={S.tasks}>
+          <ul className="cl-session__list">
+            {agents.slice(0, FEW_TASKS).map(task)}
+          </ul>
+          {agents.length > FEW_TASKS && <button type="button" className="cl-session__more" onClick={openTasks}>{S.showMore(agents.length - FEW_TASKS)}</button>}
+          {(props.finishedTasks ?? 0) > 0 && (
+            <button type="button" className="cl-session__row" onClick={openTasks}>
+              <IconTasks />
+              <span className="cl-session__name">{S.finishedSteps(props.finishedTasks!)}</span>
+              {props.failedTasks ? <span className="cl-session__meta" data-status="failed">{S.failedSteps(props.failedTasks)}</span> : null}
+            </button>
           )}
         </Section>
       )}
