@@ -292,6 +292,9 @@ export const SessionView = z.object({
   /** A side chat: the coding session it stands beside (`session.sideChat`). It is that session's, never one of its own: a list of
    *  sessions, a count of them and what needs the person leave it out, and it is archived and deleted with it. */
   sideOf: SessionId.optional(),
+  /** The session it goes on from (`session.branch`): a session of its own, which a list draws under that one. Absent: from none, or it was
+   *  made before this was kept. */
+  branchOf: SessionId.optional(),
 });
 export type SessionView = z.infer<typeof SessionView>;
 

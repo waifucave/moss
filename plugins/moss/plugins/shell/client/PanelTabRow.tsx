@@ -29,6 +29,8 @@ export const TAB_GAP = 2;
 const NEW_SLOT = 36;
 /** The full-area button at the row's right end, with its gap. */
 export const FULL_SLOT = 36;
+/** The front tab's own button before it, with its line. */
+const TOOLS_SLOT = 40;
 const PAD = 16;
 /** The + menu opens after the pointer rests on + this long, and closes this long after it leaves both + and the menu. */
 export const MENU_OPEN_DELAY_MS = 180;
@@ -77,6 +79,8 @@ export interface PanelTabRowProps {
   /** The types the + menu lists (the picker's options), and a choice from it. */
   types?: readonly NewTabType[];
   onPick?: (id: string) => void;
+  /** The tab in front has buttons of its own for the row's end (the bin of the background tasks): told the place they are drawn in. */
+  onTools?: (place: HTMLElement | null) => void;
   /** The full-area button at the row's right end (drawn when `onFull` is given): whether the panel fills the area now, and a press. */
   full?: boolean;
   onFull?: () => void;
@@ -84,7 +88,7 @@ export interface PanelTabRowProps {
   fullBlocked?: boolean;
 }
 
-export function PanelTabRow({ model, look, onFront, onClose, onNew, onClosePicker, onReorder, types = [], onPick, full = false, onFull, fullBlocked = false }: PanelTabRowProps) {
+export function PanelTabRow({ model, look, onFront, onClose, onNew, onClosePicker, onReorder, types = [], onPick, onTools, full = false, onFull, fullBlocked = false }: PanelTabRowProps) {
   const dragging = useRef<string | undefined>(undefined);
   const root = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState<number | undefined>(undefined);
@@ -102,7 +106,7 @@ export function PanelTabRow({ model, look, onFront, onClose, onNew, onClosePicke
   // The picker's own tab is last and in front while it shows.
   const count = model.tabs.length + (picker ? 1 : 0);
   const frontAt = picker ? count - 1 : model.tabs.findIndex((t) => t.id === model.front);
-  const { icons } = layoutFor(room, count, frontAt, onFull !== undefined ? FULL_SLOT : 0);
+  const { icons } = layoutFor(room, count, frontAt, (onFull !== undefined ? FULL_SLOT : 0) + (onTools !== undefined ? TOOLS_SLOT : 0));
   const iconAt = (i: number) => icons.includes(i);
   const onKey = (e: KeyboardEvent<HTMLElement>, id: string) => {
     if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
@@ -164,6 +168,7 @@ export function PanelTabRow({ model, look, onFront, onClose, onNew, onClosePicke
         />
       )}
       <NewTabButton types={types} onNew={onNew} onPick={(id) => onPick?.(id)} active={picker} />
+      {onTools !== undefined && <span className="cl-panel-tabs__tools" data-panel-tools="" ref={onTools} />}
       {onFull !== undefined && (
         <button
           type="button"

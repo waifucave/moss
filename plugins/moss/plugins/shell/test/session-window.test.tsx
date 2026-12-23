@@ -126,6 +126,18 @@ describe("the window's first row", () => {
     await rerender({ notices: false });
     expect(document.querySelector(".cl-window")!.hasAttribute("data-notices")).toBe(false);
   });
+
+  test("while a card waits the shell draws the bell, and a press goes to the session that waits", async () => {
+    const { rerender } = await mount({ start: { route: { route: "agent", params: { session: "code-0" } } }, waiting: [{ id: "code-1", open: "code-1", title: "The panels", since: Date.now() }] });
+    const bell = () => document.querySelector<HTMLElement>(".cl-bell__button");
+    expect(bell()).not.toBeNull();
+    fireEvent.click(bell()!);
+    fireEvent.click(document.querySelector<HTMLElement>("[data-waiting-open=code-1]")!);
+    await act(() => settle(20));
+    expect(selected()).toBe("code-1");
+    await rerender({});
+    expect(bell()).toBeNull();
+  });
 });
 
 describe("the main window, one place at a time", () => {

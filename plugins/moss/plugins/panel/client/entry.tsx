@@ -1,22 +1,24 @@
 // The column beside the conversation, on the runtime:
 // - `SessionColumn` fills the shell's `panel` keyed `session`, for a coding session or an agent: its agents, where it
-//   runs (the computer, its level, the root folder), context, connectors, outputs, and a coding session's changes
+//   runs (the computer, the root folder, the repositories), connectors, outputs, and a coding session's changes
 //   with the pull requests they became. Clicking an agent opens its live tab in the panel.
 // The session, its agents and the computers come through the plugin API. Its changes and pull requests, its tasks, its
-// branches, outputs, context use and connectors are the core's own calls (`session.changes` and the rest), each read from
+// branches, outputs and connectors are the core's own calls (`session.changes` and the rest), each read from
 // the computer that runs the session, and read again when its row says something moved. What the person presses (another
 // branch, a pull request, a stop) is theirs alone (`sessions.work`).
-import { LEVEL_WORDS } from "@waifucave/moss-plugin-sdk/choice-menu";
 import type { ComputerView, PluginApi, SessionView as Session } from "@waifucave/moss-plugin-sdk";
 import { type CoreClient, useBackendNames, useCore, useOpenLink, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SessionView } from "./SessionView";
 import { TasksPanel } from "./TasksPanel";
 import { GATHER, isOver, readInside, rowsOf, useTasks } from "./tasks";
-import type { SessionKind, SessionTaskRow, SessionViewProps } from "./types";
+import type { SessionKind, SessionTaskRow, SessionViewProps, TasksPanelProps } from "./types";
 
 /** `session.changes`, as the core answers it. */
 interface Changes { label: string; repository?: string; added: number; removed: number; files: number; canCreatePr?: boolean; prs: { number: number; repo: string; title: string; url: string; state: "open" | "draft" | "merged" | "closed"; checks?: "running" | "passed" | "failed"; counts?: { total: number; done: number; failed: number }; added?: number; removed?: number }[] }
+
+/** MOSS's own coding agent, as a session's backend names it. */
+const MOSS_CODE = "moss-code";
 
 /** The folder a tree path names (`home/Studio/projects/moss` → `moss`), with where it sits. */
 function folder(path: string): { name: string; path: string; at?: string } {
@@ -31,7 +33,6 @@ interface Loaded {
   computers: ComputerView[];
   changes?: Changes;
   outputs?: { items: { id: string; name: string; kind: "page" | "file" | "image" }[]; more: number };
-  context?: { used: number; tokens?: number; window?: number } | { reported: false } | null;
   connectors?: { total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean; off?: boolean }[] };
 }
 
@@ -57,16 +58,14 @@ function useColumn(api: PluginApi, core: CoreClient | undefined, id: string | un
       quiet(api.computers?.list?.()),
       withChanges ? quiet(core?.call("session.changes", { id })) : Promise.resolve(undefined),
       quiet(core?.call("session.outputs", { id, limit: 5 })),
-      quiet(core?.call("session.context", { id })),
       quiet(core?.call("session.connectors", { id })),
-    ]).then(([session, computers, first, outputs, context, connectors]) => {
+    ]).then(([session, computers, first, outputs, connectors]) => {
       if (!live) return;
       setLoaded({
         ...(session ? { session } : {}),
         computers: computers ?? [],
         ...(first ? { changes: first } : {}),
         ...(outputs ? { outputs } : {}),
-        ...(context !== undefined ? { context } : {}),
         ...(connectors ? { connectors } : {}),
       });
     });
@@ -85,12 +84,6 @@ function useColumn(api: PluginApi, core: CoreClient | undefined, id: string | un
   const reconnect = useCallback(() => connected.current(), []);
   return [loaded, again, more, reconnect];
 }
-
-const contextOf = (c: Loaded["context"]): SessionViewProps["context"] =>
-  !c ? undefined
-    // The agent reports none: said as such, with no meter.
-    : "reported" in c ? { notReported: true }
-    : { used: c.used, ...(c.tokens && c.window ? { detail: `${c.tokens.toLocaleString("en-US")} of ${c.window.toLocaleString("en-US")} tokens. Older turns are summarized near the limit.` } : {}) };
 
 export interface ColumnProps {
   session?: string;
@@ -122,17 +115,18 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
   const s = data.session;
   if (!s) return null;
   const computer = data.computers.find((c) => c.name === s.computer);
+  // Its folder's repository, and the others it has pull requests in.
+  const repositories = [...new Set([...(s.repository ? [s.repository] : []), ...(data.changes?.prs ?? []).map((p) => p.repo)])];
+  // What MOSS's own agent is told and remembers is this environment's; another agent has files of its own for both.
+  const own = kind === "coding" && s.backend === MOSS_CODE && computer?.link === "self";
+  const codingAt = (item: string) => props.navigate!({ route: "settings", params: { section: "coding", item } });
   const environment: SessionViewProps["environment"] = {
     computer: s.computer,
     here: computer?.link === "self",
-    // A level change is a sealed card from every layer (§5.5); Change opens Settings' Levels page, where the pick
-    // raises it.
-    ...(computer
-      ? { level: { label: LEVEL_WORDS[s.level ?? computer.level]?.label ?? s.level ?? computer.level, short: LEVEL_WORDS[s.level ?? computer.level]?.short, ...(props.navigate ? { onChange: () => props.navigate!({ route: "settings", params: { section: "levels" } }) } : {}) } }
-      : {}),
     ...(core && kind === "coding" ? { awake: { on: s.awake === true, onSwitch: (on: boolean) => void core.call("session.keepAwake", { id: s.id, on }).catch(() => undefined) } } : {}),
     folders: s.root ? [folder(s.root)] : [],
-    ...(s.repository ? { repository: s.repository } : {}),
+    ...(repositories.length > 0 ? { repositories } : {}),
+    ...(own && props.navigate ? { onInstructions: () => codingAt("coding.instructions"), onMemory: () => codingAt("coding.memory") } : {}),
     ...(s.branch ? { branch: s.branch } : {}),
     ...(s.branch && core && kind === "coding"
       ? {
@@ -162,7 +156,6 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
       {...(props.onOpenAddress ? { onOpenAddress: props.onOpenAddress } : {})}
       {...(props.onOpenAgent ? { onOpenAgent: props.onOpenAgent } : {})}
       environment={environment}
-      {...(data.context ? { context: contextOf(data.context)! } : {})}
       {...(data.connectors ? { connectors: { ...data.connectors, ...(core && kind === "coding" ? { onSwitch: (plugin: string, on: boolean) => void core.call("session.setPlugin", { id: s.id, plugin, on }).catch(() => undefined).then(reconnect) } : {}), ...(props.navigate ? { onOpen: (id?: string) => props.navigate!({ route: "plugins", params: id === undefined ? {} : { id } }) } : {}) } } : {})}
       {...(data.outputs && data.outputs.items.length > 0 ? {
         outputs: {
@@ -175,12 +168,13 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
       {...(changes
         ? {
             changes: {
-              label: changes.label, added: changes.added, removed: changes.removed, files: changes.files, creating,
+              label: changes.label, ...(s.root ? { name: folder(s.root).name } : {}), added: changes.added, removed: changes.removed, files: changes.files, creating,
               ...(problem === undefined ? {} : { problem }),
               ...(props.onOpenPanel ? { onOpenDiff: () => props.onOpenPanel!("diff") } : {}),
               ...(core && (changes.canCreatePr || creating) ? { onCreatePr: createPr } : {}),
               prs: changes.prs.map((p) => ({ id: p.url, title: p.title, repo: p.repo, number: p.number, state: p.state, ...(p.checks ? { checks: p.checks } : {}), ...(p.counts ? { counts: p.counts } : {}), ...(p.added !== undefined ? { added: p.added } : {}), ...(p.removed !== undefined ? { removed: p.removed } : {}) })),
               onOpenPr: (url: string) => void openLink(url).catch(() => false),
+              onCopyPr: (url: string) => void globalThis.navigator?.clipboard?.writeText(url).catch(() => undefined),
             },
           }
         : {})}
@@ -189,7 +183,7 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
 }
 
 /** A coding session's background tasks: `panel` keyed `tasks`. */
-export function SessionTasks({ props }: { props: { session?: string; onTranscript?: (session: string, title: string) => void; onOpenAddress?: (url: string) => void } }) {
+export function SessionTasks({ props }: { props: { session?: string; tools?: HTMLElement | null; onTranscript?: TasksPanelProps["onTranscript"]; onOpenAddress?: (url: string) => void } }) {
   const api = usePluginApi();
   const core = useCore();
   const nameOf = useBackendNames();
@@ -207,6 +201,7 @@ export function SessionTasks({ props }: { props: { session?: string; onTranscrip
       {...(rows.filter((t) => t.canStop).length > 1 ? { onStopAll: () => act(core.call("session.stopTask", { id })) } : {})}
       {...((beside.tasks?.finished ?? 0) > 0 ? { onClear: () => act(core.call("session.clearTasks", { id })) } : {})}
       {...(props.onTranscript ? { onTranscript: props.onTranscript } : {})}
+      {...(props.tools !== undefined ? { tools: props.tools } : {})}
       {...(props.onOpenAddress ? { onOpenAddress: props.onOpenAddress } : {})}
     />
   );

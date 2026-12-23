@@ -162,6 +162,10 @@ describe("going on from an answer in a new session", () => {
     expect([asked(made.id), t.answers(made.id).map((a) => a.text), t.turns(made.id)]).toEqual([["one", "two"], ["Same words.", "Same words."], 2]);
     expect(t.host.get(made.id)).toMatchObject({ title: "The table (branch)", root: "home/Studio/project1", status: "idle" });
     expect([t.host.get(made.id)!.sideOf, t.host.get(made.id)!.pinned, t.host.get(made.id)!.level]).toEqual([undefined, undefined, t.host.get(id)!.level]);
+    // Which one it goes on from is kept with it, goes along when it is moved, and is that one's alone: a side chat of it says only whose it is.
+    expect([t.host.get(id)!.branchOf, t.host.get(made.id)!.branchOf, t.host.handedMeta(made.id).branchOf]).toEqual([undefined, id, id]);
+    expect((await t.besides.sideChat(made.id)).view).toMatchObject({ sideOf: made.id });
+    expect(t.host.list({}).filter((s) => s.sideOf === made.id).map((s) => s.branchOf)).toEqual([undefined]);
     await t.say(made.id, "Another way.");
     await t.idle(made.id, 3);
     expect(t.w.report("session").filter((r) => r["how"] === "fork").map((r) => [r["from"], pointOf(r)])).toEqual([[sid, { air: { fork: { version: 1, messageId: "moss-answer", messageFingerprint: `sha256:${answerHash("Same words.")}`, messageOccurrence: 2 } } }]]);

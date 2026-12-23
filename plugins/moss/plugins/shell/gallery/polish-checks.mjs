@@ -48,7 +48,10 @@ export async function readStill(page, id) {
       const lines = [];
       const side = (el, which, name) => { if (el) { const cs = getComputedStyle(el); lines.push({ name, color: cs[`border${which}Color`], width: cs[`border${which}Width`] }); } };
       side(win.querySelector(".cl-window__sidebar"), "Right", "sidebar | conversation");
-      side(win.querySelector(".cl-window__bar"), "Bottom", "the bar's rule");
+      // The new-session page has no line under its bar (the owner's picture 136): there it must draw none, everywhere else the one line.
+      const bar = win.querySelector(".cl-window__bar");
+      if (win.hasAttribute("data-plain-bar")) { if (bar && getComputedStyle(bar).borderBottomColor !== "rgba(0, 0, 0, 0)") out.problems.push(`a page with no line under its bar draws one (${getComputedStyle(bar).borderBottomColor})`); }
+      else side(bar, "Bottom", "the bar's rule");
       side(win.querySelector(".cl-window__panel"), "Left", "conversation | panel");
       side(win.querySelector(".cl-panel-tabs"), "Bottom", "the panel row's rule");
       // Between two tabs there is no line: the open one's rim tells them apart.
