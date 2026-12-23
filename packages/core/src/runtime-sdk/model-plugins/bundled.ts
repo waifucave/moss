@@ -18,9 +18,10 @@
 //     exist, and no other plugin shares the process that holds the secret.
 // Their `host/` folders are hand-written; the generator writes and checks only `moss.json` and `catalog.json`.
 //
-// LISTENERS (`SPEECH_LISTENERS`): four providers also write down what the person says, as entries of MOSS Voice's point `moss.voice.providers` (spec §6.6), each
-// from its own plugin, whose key it is. The host module's `listen` and `ready` are the SDK's (`speechListenerHandlers`); the models of an endpoint provider go on
-// running on the core's generic adapter, and stay when MOSS Voice is off or gone (an entry whose point is missing waits alone).
+// WHAT A PLUGIN ADDS ITSELF (`moss.own.json`): a folder may hold a hand-written file with more than the catalog knows: its `description`, `engines`, a `host`,
+// more `capabilities`, and entries for other points beside its `models` (OpenAI's, Google's, xAI's and OpenRouter's fill another plugin's point with the key
+// their models use). The generator merges it into `moss.json` and knows nothing of what it says. The models of an endpoint provider go on running on the
+// core's generic adapter whatever it adds, and stay when the other point isn't there (an entry whose point is missing waits alone).
 //
 // SIGN-INS stay in the core (§3.3). An API key is an `api-key` entry whose placement is the header its protocol's
 // generic adapter sends; Codex's ChatGPT sign-in is `oauth-pkce` with Codex's public client; the sign-ins the core
@@ -28,7 +29,6 @@
 // A provider whose sign-in is only such a flow and has no code (Anthropic Console's `ant` profile, the key-less
 // `uncloseai`) keeps its sign-in in its catalog record (`authKinds`) and declares no `auth` entry for now.
 import { join } from "node:path";
-import { SPEECH_MODELS } from "@waifucave/clover-provider-catalog";
 import { CODEX } from "@waifucave/clover-provider-runtime";
 
 /** Where the bundled `moss` tree keeps its children: the one place lane A's code and tests resolve them from. */
@@ -117,31 +117,6 @@ export const CODE_PLUGINS: Readonly<Record<string, CodePluginTemplate>> = {
     auth: [{ method: "api-key", secret: "gcp-service-account", help: "A Google Cloud service account key for Vertex AI, as JSON. Only this plugin's own process reads it, to sign its token requests." }],
   },
 };
-
-/** The providers whose plugin writes down speech too: the speech model of the SDK's (`SPEECH_MODELS`), the name the person knows it by, and where his words go
- *  when that isn't the provider alone. Used only once he picks it in Settings, Voice. */
-export const SPEECH_LISTENERS: Readonly<Record<string, { model: string; name: string; goesTo?: string }>> = {
-  google: { model: "google/gemini-transcribe-1", name: "Google" },
-  openai: { model: "openai/gpt-transcribe", name: "OpenAI" },
-  openrouter: { model: "openrouter/openai/gpt-transcribe", name: "OpenRouter", goesTo: "OpenRouter, which passes it on to OpenAI" },
-  xai: { model: "xai/grok-voice-transcribe-2.0", name: "xAI" },
-};
-
-/** A provider's listener as its manifest says it: the host its requests go to and the entry, with one sentence on what it costs and where the words go. */
-export function speechListenerFor(providerId: string): { host: string; entry: Record<string, unknown> } | undefined {
-  const l = SPEECH_LISTENERS[providerId];
-  if (l === undefined) return undefined;
-  const model = SPEECH_MODELS.find((m) => m.id === l.model);
-  if (model === undefined) throw new Error(`the SDK has no speech model ${l.model}`);
-  const [price, ...later] = model.recording.price;
-  // A price that changes on a day needs a sentence that says so, written by hand.
-  if (price === undefined || later.length > 0) throw new Error(`${l.model} has more than one price: say in its sentence when it changes`);
-  const cost = `${model.recording.estimated === true ? "about " : ""}$${price.perHourUsd.toFixed(2)}`;
-  return {
-    host: new URL(model.endpoint).host,
-    entry: { id: providerId, name: l.name, ready: "ready", listen: "listen", price: `${cost} an hour`, about: `It costs ${cost} an hour on your own ${l.name} account, and what you say goes to ${l.goesTo ?? l.name}.` },
-  };
-}
 
 /** The header each generic protocol's adapter puts an API key in: Bearer for the OpenAI shapes (the default, left
  *  unsaid), `x-api-key` for Messages. */
