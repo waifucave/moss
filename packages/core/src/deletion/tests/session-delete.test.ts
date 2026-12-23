@@ -90,6 +90,9 @@ function writeSideFiles(home: string, id: string, outside: string): void {
   mkdirSync(agents, { recursive: true });
   writeFileSync(join(agents, "acp.ndjson"), "{}");
   // A stopped agent's record, which a stop leaves for a later message to resume it by.
+  // What the local model had read of it.
+  mkdirSync(join(home, "sessions-runtime", "local-model", "engine"), { recursive: true });
+  writeFileSync(join(home, "sessions-runtime", "local-model", "engine", `${id}.kv`), "kv");
   mkdirSync(join(home, "run", "agents"), { recursive: true });
   writeFileSync(join(home, "run", "agents", `${id}.json`), "{}");
   mkdirSync(join(home, "scratch", "_", id), { recursive: true });

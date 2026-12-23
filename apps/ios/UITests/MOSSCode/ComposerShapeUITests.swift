@@ -6,7 +6,7 @@ import CryptoKit
 /// microphone, and the send button only with something to send; the label opens the effort slider over the blurred screen with the
 /// keyboard still up, and a drag there changes the session's effort; the slider's title opens the model and effort sheet, whose menus
 /// each change their value; the shield opens the levels and a choice sets the session's level; the plus menu grows out of the plus
-/// (above the keyboard: the system draws the keyboard over every window of the app).
+/// over the keyboard's top rows (PlusMenuKeyboardUITests has that menu's own rows).
 /// Frames are printed with the prefix `IW ` (the one the workflow's log filter keeps), and the three menus open are printed as small
 /// pictures in the picture flow's format (`IW @@BEGIN`, `IW @@D`, `IW @@END`), since a menu can only be opened by a touch.
 final class ComposerShapeUITests: XCTestCase {
@@ -270,7 +270,7 @@ final class ComposerShapeUITests: XCTestCase {
         print("IW plus \(p) menu rows \(menu) window \(window)")
         XCTAssertLessThan(abs(menu.minX - p.minX), 48, "the menu starts at the plus")
         XCTAssertLessThan(abs(menu.midY - p.midY), 160, "the menu is drawn about the plus")
-        XCTAssertLessThan(menu.maxY, app.keyboards.firstMatch.frame.minY + 1, "its rows sit above the keyboard, none under its keys")
+        XCTAssertGreaterThan(menu.maxY, app.keyboards.firstMatch.frame.minY, "its lowest row stands over the keys")
         XCTAssertLessThan(menu.height, window.height / 2, "a menu, not a full-height sheet")
         XCTAssertTrue(app.keyboards.firstMatch.exists, "the keyboard stays up under it")
         XCTAssertFalse(app.buttons["Effort"].exists, "the model and effort are the composer's own label, not rows of the plus")

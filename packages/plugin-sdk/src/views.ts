@@ -319,7 +319,7 @@ export type CardMeta = {
   pluginId?: string;
   ownedBy?: string[];
   origin: "user" | "bot" | "routine" | "task-notification" | "agent" | "plugin" | "peer";
-  subject?: "routine-level" | "computer-level" | "device-add" | "device-revoke" | "main-computer" | "plugin-load" | "dev-folder" | "repo-trust" | "saved-rule" | "connector-permission" | "computer-create" | "computer-resize" | "computer-delete" | "agent-unsandboxed" | "core-setting" | "answer-key-rotate" | "peer-answer-key" | "answer-key-lost" | "agent-adapter" | "bot-provider" | "plugin-remove" | "plugin-setting-host" | "plugin-sign-out" | "plugin-index-remove" | "plugin-update" | "plugin-confirm-adult" | "home-copy" | "account-delete" | "session-delete" | "bot-delete" | "home-erase";
+  subject?: "routine-level" | "computer-level" | "device-add" | "device-revoke" | "main-computer" | "plugin-load" | "dev-folder" | "repo-trust" | "saved-rule" | "connector-permission" | "computer-create" | "computer-resize" | "computer-delete" | "agent-unsandboxed" | "core-setting" | "answer-key-rotate" | "peer-answer-key" | "answer-key-lost" | "agent-adapter" | "bot-provider" | "plugin-remove" | "plugin-setting-host" | "plugin-sign-out" | "plugin-index-remove" | "plugin-update" | "plugin-confirm-adult" | "home-copy" | "account-delete" | "session-delete" | "bot-delete" | "home-erase" | "local-model";
   access?: "app" | "foreground";
   issuedAt: number;
   expiresAt: number | null;

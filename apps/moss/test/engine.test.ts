@@ -122,6 +122,8 @@ describe("the conversation", () => {
   });
 
   test("a turn that ended in an error is the conversation's failed note; one that ended well is no message", () => {
+    expect(messageOf({ type: "continuity_warning", warning: "local_model", seq: 6, sessionId: "s", ts: 1, text: "No connection: answered by Small." })).toMatchObject({ from: "note", text: "No connection: answered by Small." });
+    expect(messageOf({ type: "continuity_warning", warning: "compacted", seq: 6, sessionId: "s", ts: 1, text: "Compacted." })).toBeUndefined();
     expect(messageOf({ type: "turn_completed", seq: 7, sessionId: "s", ts: 1, stopReason: "error" })).toMatchObject({ from: "note", failed: true });
     // A routine's result in the conversation: a note naming it, its failure said.
     expect(messageOf({ type: "routine_result", seq: 8, sessionId: "s", ts: 1, routine: "r_x", name: "Brief", sideThread: "t_1", text: "Done: 3 mails.", failed: false })).toMatchObject({ from: "note", text: 'Routine "Brief": Done: 3 mails.' });

@@ -5083,6 +5083,26 @@
                   "maximum": 100000
                 }
               },
+              "localModel": {
+                "type": "object",
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "model",
+                  "name"
+                ],
+                "additionalProperties": false
+              },
               "dismissed": {
                 "type": "boolean"
               }
@@ -5220,6 +5240,26 @@
               "minimum": 0,
               "maximum": 100000
             }
+          },
+          "localModel": {
+            "type": "object",
+            "properties": {
+              "model": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            },
+            "required": [
+              "model",
+              "name"
+            ],
+            "additionalProperties": false
           },
           "dismissed": {
             "type": "boolean"
@@ -5360,6 +5400,26 @@
               "minimum": 0,
               "maximum": 100000
             }
+          },
+          "localModel": {
+            "type": "object",
+            "properties": {
+              "model": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              }
+            },
+            "required": [
+              "model",
+              "name"
+            ],
+            "additionalProperties": false
           },
           "dismissed": {
             "type": "boolean"
@@ -6033,6 +6093,18 @@
                   "type": "string",
                   "maxLength": 128
                 },
+                "offline": {
+                  "type": "string",
+                  "enum": [
+                    "wait",
+                    "local",
+                    "skip"
+                  ]
+                },
+                "waitsForInternet": {
+                  "type": "boolean",
+                  "const": true
+                },
                 "lastRunAt": {
                   "type": "integer",
                   "minimum": 0,
@@ -6316,6 +6388,18 @@
                 "type": "string",
                 "maxLength": 128
               },
+              "offline": {
+                "type": "string",
+                "enum": [
+                  "wait",
+                  "local",
+                  "skip"
+                ]
+              },
+              "waitsForInternet": {
+                "type": "boolean",
+                "const": true
+              },
               "lastRunAt": {
                 "type": "integer",
                 "minimum": 0,
@@ -6418,6 +6502,21 @@
                     "type": "null"
                   }
                 ]
+              },
+              "offline": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": [
+                      "wait",
+                      "local",
+                      "skip"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "additionalProperties": false
@@ -6509,6 +6608,18 @@
               "effort": {
                 "type": "string",
                 "maxLength": 128
+              },
+              "offline": {
+                "type": "string",
+                "enum": [
+                  "wait",
+                  "local",
+                  "skip"
+                ]
+              },
+              "waitsForInternet": {
+                "type": "boolean",
+                "const": true
               },
               "lastRunAt": {
                 "type": "integer",
@@ -6937,6 +7048,25 @@
                   "minimum": 0,
                   "maximum": 100000
                 }
+              },
+              "localModel": {
+                "type": "object",
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "model",
+                  "name"
+                ]
               },
               "dismissed": {
                 "type": "boolean"

@@ -39,7 +39,7 @@ export const HOST_TREE_FROM_ENV = "MOSS_HOST_TREE_FROM";
 export const HOST_TREE_DIR = "host";
 /** MOSS Code's executable in its unpacked app, by platform. */
 export const CODE_EXECUTABLE = { linux: "moss-code", win32: "MOSS Code.exe" };
-const NOT_COPIED = new Set(["resources/daemon", "resources/plugins", "resources/apparmor-profile"]);
+const NOT_COPIED = new Set(["resources/daemon", "resources/plugins", "resources/local-model", "resources/apparmor-profile"]);
 
 /** Copies the unpacked MOSS Code in `from` to `<resourcesDir>/host`; returns the host's executable path, or undefined when `from` holds no MOSS Code. */
 export function carryHostTree({ resourcesDir, from, platform }) {

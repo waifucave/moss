@@ -33,6 +33,13 @@ import { botSandboxLookOffLoop, botSandboxSettings, runLaterByName, sweepRemoteR
 import type { SandboxPolicy } from "./contracts/fence";
 import { runtimeSocketSettings } from "./fence/runtime-sockets";
 import { botPaths } from "./bots/paths";
+import { isLocalModel, localModel } from "./local-model/address";
+import { withLocalModel } from "./local-model/bot-driver";
+import { noInternetCard } from "./local-model/card";
+import { Offline } from "./local-model/offline";
+import { keptMeanwhile } from "./local-model/meanwhile";
+import { LocalModelService } from "./local-model/service";
+import { smallSession } from "./local-model/small-session";
 import { botShellWriteRoots, grantsCover, hostShellHeldFolders } from "./agents/bot-child";
 import { pathFolders, pathsClassOnDisk } from "./approvals/ordinary-paths";
 import { EditFolderGrants, editFolderOffer, endGrantsWhenSessionStops } from "./approvals/edit-folders";
@@ -203,7 +210,7 @@ import type { KeyOrigins } from "./sync/key-origin";
 import { pluginSignInsOf } from "./sync/key-items";
 import { computerDeviceOf, startPluginListSync, syncComputerNames, type PluginListSync } from "./sync/plugins";
 import type { ComputerNode } from "./computers/node";
-import type { BotSide } from "./bots/wiring";
+import type { BotSide, BotSideOptions } from "./bots/wiring";
 import { installStagingDir, sweepInstallStages } from "./registry/install-folder";
 import { PluginSecretFiles } from "./registry/secret-files";
 import { pluginStdioPrepare, reapStdioMcpLeftovers, StdioMcpLauncher, stdioMcpRecordsDir, stdioStderrLog } from "./computers/stdio-mcp";
@@ -220,7 +227,7 @@ import { openPluginRegistry, RegistryOpenStopped, type OpenedRegistry } from "./
 import { PluginWorkshop } from "./registry/workshop";
 import { plainText } from "./bots/service";
 import { ClientBuilds } from "./registry/client-builds";
-import { botDriverFactory, botFileFence, botSandbox, withBotKeyReads, withSecretReads } from "./runtime-sdk/turn-loop/driver";
+import { type BotDriverDeps, botDriverFactory, botFileFence, botSandbox, withBotKeyReads, withSecretReads } from "./runtime-sdk/turn-loop/driver";
 import { livePersonReads, watchPersonReads } from "./fence/person-reads-live";
 import { personReadDeniedForGrant, type PersonReadRules } from "./fence/person-reads";
 import { fencedSpawner } from "./fence/fenced-process";
@@ -239,8 +246,8 @@ import { SessionMessaging } from "./agent/session-messaging";
 import { McpAppsService } from "./mcp-apps/service";
 import { mcpAppMethods } from "./mcp-apps/methods";
 import { readProviders, SetupService, setupMethods } from "./setup-state";
-import { defaultEffortFor, recommended, setNoDefaultModelContext } from "./default-model";
-import { clearProviderModel, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, toolTypeFrom, type Settings } from "./settings";
+import { defaultEffortFor, providerOfTag, recommended, setNoDefaultModelContext } from "./default-model";
+import { clearProviderModel, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, localModelEnabledFrom, routinesOfflineFrom, whenOfflineFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, toolTypeFrom, type Settings } from "./settings";
 import { ProjectSettingsResolver } from "./project-settings";
 import { memoryDirFor, globalMemoryDirFor, assistantMemoryDirFor, memoryProjectKeyFor } from "./agent/memory-dir";
 import { migrateMemoryStore } from "./agent/memory-migrate";
@@ -371,7 +378,7 @@ import { activeCatalog, installedModelPlugins, modelProviderKey, onModelCatalogC
 import { isLocalServerProvider, localModelOffer, localRecommendation, localServerEndpoints, localServers, LocalServers, setLocalServers } from "./runtime-sdk/model-plugins/local-servers";
 import { catalogModelListings, contributedProviders, installAccountTiers, listModels, modelOffer, modelsMethods, type ModelsListDeps } from "./runtime-sdk/models-list";
 import { AccountTierLists, accountListedProviders } from "./runtime-sdk/model-plugins/account-tiers";
-import { catalogApiEndpointFor, internalAdapterFor } from "./providers/internal-adapters";
+import { catalogApiEndpointFor, catalogApiEndpointRawFor, internalAdapterFor } from "./providers/internal-adapters";
 import { internalCredentialAccountFor } from "./providers/internal-provider";
 import { coldResumeRunHomeFor, createMossSessionDrivers, sessionPermissionClassFor, type MossLegDeps, type MossSessionDrivers } from "./runtime-sdk/session-driver";
 import { linkedRouterSupportsRunHome, linkedRunHomeBuilder, runHomeHandleOf, droppedWorkFolderNotices, runHomeReportSummary } from "./runtime-sdk/run-home-support";
@@ -731,6 +738,10 @@ function describeCoworkBootError(error: unknown): string {
 
 async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: number): Promise<void> }) => void, opts: {
   /** Explicit host-only fixture/native authority ports; never read from settings or RPC. */
+  /** Where the local model's files are (`local-model/service.ts`); default beside the running engine. */
+  localModelDir?: string;
+  /** How long its engine is kept after its last turn: a test's, and the runner's proof (`scripts/ci/local-model-e2e.ts`). Default: the agent SDK's five minutes. */
+  localModelIdleMs?: number;
   coworkHost?: CoworkHostPorts;
   /** Isolated clock for host schedule metadata tests. */
   coworkScheduleNow?: () => number;
@@ -3807,13 +3818,21 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     },
   });
   installAccountTiers(accountTierLists);
+  // The model MOSS runs itself (`local-model/service.ts`): nothing starts until a turn needs it.
+  const localModels = new LocalModelService({
+    home: mossHome,
+    ...(opts.localModelDir === undefined ? {} : { dir: opts.localModelDir }),
+    enabled: () => localModelEnabledFrom(settings),
+    ...(opts.localModelIdleMs === undefined ? {} : { engine: { idleMs: opts.localModelIdleMs } }),
+    log: (line) => console.error(`[local-model] ${line}`),
+  });
   const setup = new SetupService({
     seed: presentProviders,
     // Complete only once the plugins' sign-ins can be read (the registry open, the model plugins started), that read
     // worked, and no slot's probe failed: only a complete read may change the default on disk (setup-state.ts).
     readPresent: () => readProviders({ presence: () => credentialPresenceFrom(secrets), auth: () => pluginAuth, local: () => localServerProbe.answers() }),
     askLocal: (o) => localServerProbe.refresh(o),
-    isLocalServer: (provider) => isLocalServerProvider(activeCatalog(), provider),
+    isLocalServer: (provider) => isLocalModel(provider) || isLocalServerProvider(activeCatalog(), provider),
     storedModel: () => settings?.provider?.model,
     storedEffort: () => settings?.provider?.reasoningEffort,
     // A local server's: the first model it lists (its listing says nothing of tool use).
@@ -3822,6 +3841,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // The model and the effort written together: a new default never keeps the old one's effort.
     writeModel: (model, effort) => writeSettings((s) => ({ ...s, provider: { model: model as ModelTag, ...(effort !== undefined ? { reasoningEffort: effort as NonNullable<Settings["provider"]>["reasoningEffort"] } : {}) } })),
     clearModel: () => writeSettings((s) => clearProviderModel(s)),
+    localModel,
     dismissed: () => setupDismissedFrom(settings),
     writeDismissed: (dismissed) => writeSettings((s) => ({ ...s, setup: { ...s.setup, dismissed } })),
     // A local server's model: offered unless its server was asked and found silent (never refused on an expired answer).
@@ -3833,11 +3853,42 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     emit: (state) => void mossServer?.coreEvent({ type: "setup_changed", setup: state }),
     log: (line) => console.error(line),
   });
+  // The switch followed, live: the door opened or everything stopped, and the clients told when that changes what they show.
+  const followLocalModel = async (): Promise<void> => { await localModels.apply(); setup.settle(); };
   // A turn refused for want of a model names the weak-only case on its own (default-model.ts).
   setNoDefaultModelContext(() => ({ catalog: activeCatalog(), present: setup.present() }));
   const liveModel = liveSelection && liveProvider
     ? () => (setup.defaultModel() ?? "") as ModelTag
     : undefined;
+  /** Where a model's provider is reached: the person's own address for it, else the catalog's. */
+  const endpointOfModel = (model: string): string | undefined => {
+    const p = providerOfTag(model);
+    return p === undefined ? undefined : providerBaseUrlFor(settings, p) ?? catalogApiEndpointRawFor(p);
+  };
+  // No internet: one owner of what waits, what was answered and the one card (`local-model/offline.ts`). The bots' side and the broker come with the parts.
+  let offlineParts: { side(): BotSide | undefined; broker?: MossApprovalBroker } | undefined;
+  const offline = new Offline({
+    home: mossHome,
+    setting: () => whenOfflineFrom(settings),
+    canAnswer: () => localModel() !== undefined,
+    ask: (session, answered) => offlineParts?.broker?.raiseHeld(noInternetCard(session, offlineParts.side()?.host.get(session)?.bot, localModel()?.name), (d) => answered(d.by === "card" ? d.allowed : undefined)),
+    withdraw: (cardId) => { offlineParts?.broker?.withdrawHeld({ cardId }); },
+    resume: () => offlineParts?.side()?.host.resume(),
+    stillWaits: (session) => { const host = offlineParts?.side()?.host; return host === undefined || (host.get(session) !== undefined && (host.waiting(session) > 0 || host.turnOrigin(session) !== undefined)); },
+    log: (line) => console.error(`[local-model] ${line}`),
+  });
+  void offline.start(endpointOfModel(setup.defaultModel() ?? ""));
+  const routineEndpoint = (bot: string, model: string | undefined): string | undefined => endpointOfModel(model ?? offlineParts?.side()?.bots.effective(bot).model ?? "");
+  const internetForRoutines: NonNullable<BotSideOptions["offline"]>["routines"] = {
+    rule: () => routinesOfflineFrom(settings),
+    local: () => localModel() !== undefined,
+    none: (bot, model) => offline.none(routineEndpoint(bot, model)),
+    whenBack: (bot, model, fn) => offline.whenBack(routineEndpoint(bot, model), fn),
+  };
+  // What a bot, a session or MOSS's agent with no model of its own runs on: the default model, else the one MOSS runs
+  // itself. Computed at each read, never written: once a provider is added, its model is the default again by itself. A
+  // default whose provider is signed out stays the person's to put right: no other model answers for it unseen.
+  const turnModel = (): string => liveModel?.() || (setup.signedOut() === undefined ? localModel()?.model ?? "" : "");
   const liveEffort = liveSelection ? () => liveSelection().reasoningEffort ?? "" : undefined;
 
   // N2 S7: the native worker host's wiring. INERT: building it builds no host, process, socket, timer or file (the host appears on the
@@ -3974,7 +4025,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   ]);
   const modelsDeps: ModelsListDeps = {
     signedIn: signedInNow,
-    defaultModel: () => liveModel?.() || undefined,
+    defaultModel: () => turnModel() || undefined,
     // An agent session's own models (lane MS): what its agent reported, else the agent's list as known; any other
     // session takes the catalog, as before.
     sessionModels: async (id) => {
@@ -4116,6 +4167,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     plugins: () => partsRegistry?.registry.list() ?? [],
     attach: () => computersModeFrom(settings),
     toolType: (bot) => toolTypeFrom(settings, bot),
+    localModel: () => localModels.state(),
+    setLocalModel: async (on) => { writeSettings((s) => ({ ...s, localModel: { ...s.localModel, enabled: on } })); await followLocalModel(); },
+    offline: () => ({ when: whenOfflineFrom(settings), routines: routinesOfflineFrom(settings) }),
+    setOffline: async (patch) => { writeSettings((s) => ({ ...s, localModel: { ...s.localModel, ...patch } })); await offline.look(); },
     setToolType: async (value, bot) => writeSettings((s) => ({
       ...s, toolTypes: { ...s.toolTypes, ...(bot === undefined ? { coding: value } : { bots: { ...s.toolTypes?.bots, [bot]: value } }) },
     })),
@@ -4137,6 +4192,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   Object.assign(mossLaneHandlers, laneMethodHandlers(secretPrompts.methods(device => mayStartSessions(ownDevices?.get(device)), () => listChanged("secrets"))));
   Object.assign(mossLaneHandlers, laneMethodHandlers(readRuleMethods({ home: mossHome, changed: () => listChanged("reads") })));
   settingsChangeListeners.add(() => settingsListWire.settingsChanged());
+  settingsChangeListeners.add(() => void followLocalModel());
+  void followLocalModel();
   Object.assign(mossLaneHandlers, laneMethodHandlers(settingsListMethods(() => settingsListWire.list)));
   // D: which plugins may notify the user (Settings), the user's own choice, read at each `notify.send`.
   Object.assign(mossLaneHandlers, laneMethodHandlers(notifyMuteMethods({ home: mossHome, changed: () => listChanged("mutes") })));
@@ -5577,7 +5634,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         }
         return { total: servers.length, needSignIn: servers.filter((x) => waiting.get(x.plugin) === true).length };
       },
-      defaultModel: () => ({ model: liveModel?.() ?? "", ...(liveEffort?.() ? { effort: liveEffort() } : {}) }),
+      defaultModel: () => ({ model: turnModel(), ...(liveEffort?.() ? { effort: liveEffort() } : {}) }),
       // How a session that starts now picks its computer (the person's `computers.mode`, the one reader, live): each session
       // records its own at its start.
       shellMode: () => computersModeFrom(settings),
@@ -5623,6 +5680,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // The tools only other computers have, for an attached agent session's attach answer (`tree/run-tool.ts`).
       otherTools: (kind, bot) => pluginMcp?.remoteOnly(kind, undefined, bot) ?? [],
       drivers: ({ side, node, main, broker, fence, agents, attachments, phones }) => {
+        offlineParts = { side, ...(broker === undefined ? {} : { broker }) };
         sessionsOf = () => side()?.host;
         deviceLineTold = new DeviceLineTold({
           history: (id) => side()?.host.history(id) ?? [],
@@ -6129,7 +6187,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           folders: (s) => mounts.folders(s), homeHeld: () => mounts.homeHeld(),
           close: async (s) => { mountSessions.delete(s); await mounts.close(s); mountStatusSource.current?.refresh(); },
         };
-        const makeDriver = botDriverFactory({
+        const botDeps: BotDriverDeps = {
         home: mossHome,
         execTool: (bot) => toolTypeFrom(settings, bot) === "script",
         readRules: personReads,
@@ -6279,6 +6337,17 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           },
         } : {}),
         log: (line) => console.error(`[bots] ${line}`),
+        };
+        // The model MOSS runs itself: a bot on it, or one whose provider can't be reached, is answered by the small driver.
+        const makeDriver = withLocalModel({
+          own: botDriverFactory(botDeps),
+          small: botDriverFactory({ ...botDeps, small: smallSession({ home: mossHome, os: hostOs(), records: (id) => side()?.host.history(id) ?? [] }) }),
+          local: localModel,
+          endpointOf: endpointOfModel,
+          offline,
+          routine: (id) => side()?.routines?.offlineRule(id) ?? routinesOfflineFrom(settings),
+          meanwhile: (id) => keptMeanwhile(mossHome, id),
+          log: (line) => console.error(`[local-model] ${line}`),
         });
         return (ctx: BotSessionContext) => { mountSessions.set(ctx.sessionId, ctx); return makeDriver(ctx); };
       },
@@ -6693,10 +6762,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         ...(p.approvals ? { approvals: p.approvals } : {}),
         // The bots' running turns keep an update's restart waiting.
         updateGate,
+        offline: { mayStart: (id) => offline.mayStart(id), routines: internetForRoutines },
         // Lane K's agents on the embedded runtime, over the bot side's host.
         agents: p.agents === false ? false : {
           socketPath: dirs.socketPath, spawn: (options) => embeddedSessions.spawn(options), doors: agentDoors,
-          defaultModel: p.agents?.defaultModel ?? (() => liveModel?.() ?? ""),
+          defaultModel: p.agents?.defaultModel ?? turnModel,
+          local: {
+            now: localModel, meanwhile: (id) => keptMeanwhile(mossHome, id),
+            withoutInternet: async (model, o) => (await offline.none(endpointOfModel(model)) ? offline.decide({ ...o, endpoint: () => endpointOfModel(model) }) : undefined),
+          },
           ...(p.agents?.defaultModel === undefined ? { defaultEffort: () => setup.state().default?.effort } : {}),
           // The same provider fill as the bots': an agent's turn gets its provider and credential as a bot's does.
           fillProvider: p.agents?.fillProvider ?? ((model, options) => partsProviderFill(model, options)),
@@ -7006,6 +7080,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // The local servers' prober let go, so nothing outlives this daemon (another one in the same process starts its own).
       if (localServers() === localServerProbe) setLocalServers(undefined);
       installAccountTiers(undefined);
+      offline.close();
+      const localModelGone = tracked("the local model", localModels.close()); // its process ended with this one
       modelPlugins?.stop(); // A-M2: the compiled catalog back, the registry watch let go
       // The app is told to quit (`app.quit`, written now; no wait for it), and the pair starts nothing
       // more: no app start from here on, and this run's app token goes.
@@ -7152,7 +7228,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       };
       // Synchronous when there is no MOSS handle — `stop()`'s existing contract for every pre-8b
       // caller is unchanged (everything but the runtime drain has already happened on return).
-      const drains = [botsReleased, mossDone, guestsTracked, partsClosed, disksDone].filter((p): p is Promise<void> => p !== undefined);
+      const drains = [botsReleased, mossDone, localModelGone, guestsTracked, partsClosed, disksDone].filter((p): p is Promise<void> => p !== undefined);
       const settled = drains.length === 0 ? undefined : drains.length === 1 ? drains[0] : Promise.all(drains).then(() => undefined);
       return settled === undefined ? closeRest() : settled.then(closeRest);
     },

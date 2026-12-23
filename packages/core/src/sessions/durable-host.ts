@@ -1449,9 +1449,9 @@ export class DurableSessionHost implements SessionHost {
   /** One of the session's background tasks that will wake it began (a backend's task frames, §9.5 "Waiting"); `info`: what it
    *  runs and how to stop it, for the session's list of tasks. */
   taskStarted(id: string, task: string, info?: TaskInfo): void {
-    if (!this.graph.has(id)) return;
+    // An agent run here for another computer has no session of its own here: its tasks are kept for that computer to ask about.
     this.tasks.started(id, task, info);
-    this.graph.taskStarted(id, task);
+    if (this.graph.has(id)) this.graph.taskStarted(id, task);
   }
 
   taskEnded(id: string, task: string, failed = false): void {
@@ -1462,7 +1462,7 @@ export class DurableSessionHost implements SessionHost {
   /** The session's agent went away with its tasks (its process ended): none of them will wake it. */
   tasksGone(id: string): void {
     this.tasks.gone(id);
-    this.graph.tasksGone(id);
+    if (this.graph.has(id)) this.graph.tasksGone(id);
   }
 
   /** What the session's folder says of its work, for its view: read here for a session that runs here (work/feed.ts), told by
@@ -1492,9 +1492,9 @@ export class DurableSessionHost implements SessionHost {
 
   /** The person cleared the session's finished tasks: those of its own go, and the ended sessions it started aren't listed. */
   clearTasks(id: string): void {
+    this.tasks.clear(id);
     const s = this.#sessions.get(id);
     if (s === undefined) return;
-    this.tasks.clear(id);
     this.#keepMeta(s, { ...s.meta, tasksClearedAt: this.#clock.now() });
     this.#emitView(s);
   }
@@ -2818,6 +2818,7 @@ export class DurableSessionHost implements SessionHost {
    *  sender told it was not delivered). */
   #untaken(s: Hosted, running: Running, end: TurnEnd, o: { start?: boolean } = {}): QueueItem[] {
     const held = running.folds.unclaimed();
+    if (end.held === true) return [running.start, ...running.folds.handed(), ...held].filter((i): i is QueueItem => i !== undefined);
     if (!running.acks) return held;
     // Never an agent's or a coding session's: one cut off is never resumed by itself (its report says so).
     const start = o.start === true || (end.reason === "interrupted" && startGoesBack(s.meta.kind)) ? running.start : undefined;
@@ -2882,7 +2883,7 @@ export class DurableSessionHost implements SessionHost {
     // next start): one per turn end, named by the turn's start, so a retry is taken once. A stop reports on its own.
     // A turn that ended by itself while a stop was on its way (it finished first) still reports, before the stop's own.
     const finishedFirst = s.stopping === true && (end.reason === "end_turn" || end.reason === "refusal");
-    if (reportsTurns(s.meta) && (!s.stopping || finishedFirst) && !isEnded(s.view.status)) {
+    if (end.held !== true && reportsTurns(s.meta) && (!s.stopping || finishedFirst) && !isEnded(s.view.status)) {
       this.#owe(s, this.#report(s, stopReasonOf(end), { ...end, text: this.#reportText(s, end) }, `${ENGINE_DELIVERY_PREFIX}report:${s.meta.id}:${running.startedSeq}`));
     }
     // If the disk refuses it, the turn has still ended, and a restart records it interrupted.

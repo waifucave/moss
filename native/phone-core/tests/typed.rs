@@ -39,6 +39,10 @@ fn the_protocols_fixtures_decode() {
     assert_eq!((m.id.as_str(), m.session.as_str(), m.seq, m.at), ("s_alpha#12", "s_alpha", 12, 1781270000000));
     assert_eq!(m.kind, ItemKind::FromBot { bot: Some("pack/luna".into()), text: "The deploy finished.".into() });
     assert_eq!(item("note").kind, ItemKind::Note { label: Some("Forecast".into()), text: "Rain after 4 pm.".into(), approval: None });
+    let local = json!({ "type": "continuity_warning", "warning": "local_model", "seq": 5, "sessionId": "s1", "ts": 1, "text": "No connection: answered by Small." });
+    let waits = json!({ "type": "continuity_warning", "warning": "waiting_for_internet", "seq": 6, "sessionId": "s1", "ts": 1, "text": "No internet." });
+    assert_eq!(engine::session_item(&local).unwrap().kind, ItemKind::Note { label: None, text: "No connection: answered by Small.".into(), approval: None });
+    assert_eq!(engine::session_item(&waits).unwrap().kind, ItemKind::Note { label: None, text: "No internet.".into(), approval: None });
     assert_eq!(item("agent_message").kind, ItemKind::Agent { agent: Some("s_agent_1".into()), text: "Tests pass; opening the PR next.".into() });
     assert_eq!(
         item("agent_finished").kind,
@@ -269,6 +273,15 @@ fn a_card_is_typed_for_the_app() {
     assert!(c.options[0].remember_always);
     assert_eq!((c.children[0].id.as_str(), c.children[0].label.as_str(), c.children[0].checked), ("office", "Office", true));
     assert!(c.unreadable.is_empty());
+
+    // The card with no internet: a subject this build may not know is no part of what is read, so the phone can answer it.
+    let offline = content_of(&json!({
+        "id": "card_cccccccc", "kind": "change", "change": "local-model", "subject": "local-model", "session": "b_luna", "bot": "luna", "origin": "user", "issuedAt": 1, "expiresAt": null,
+        "fields": { "title": { "type": "text", "text": "No internet. Use the local model instead?" }, "what": { "type": "text", "text": "LFM3-VL 2B answers until the connection is back." } },
+        "options": [{ "id": "wait", "kind": "deny", "label": "Wait" }, { "id": "allow", "kind": "approve", "label": "Allow" }],
+    }));
+    assert!(offline.unreadable.is_empty());
+    assert_eq!(offline.options.iter().map(|o| o.label.as_str()).collect::<Vec<_>>(), ["Wait", "Allow"]);
 
     // Fails closed: a value of an unknown kind, an option of an unknown kind, a checkbox with no label.
     let bad = content_of(&json!({

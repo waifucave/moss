@@ -1,5 +1,6 @@
 // The island's strip from the pending cards' metas (its host maps them; the island draws them).
 import { describe, expect, test } from "bun:test";
+import { sealedButtons } from "../src/model/cards";
 import { islandCards, type CardMeta } from "../src/model/strip-cards";
 
 describe("the island's strip", () => {
@@ -22,6 +23,12 @@ describe("the island's strip", () => {
     expect(islandCards([link])).toEqual([
       { id: "card_2", kind: "link", issuedAt: 7 },
     ]);
+  });
+
+  test("the no-internet card is drawn with its title, and answered in words, Wait first", () => {
+    const [card] = islandCards([{ id: "card_9", kind: "change", origin: "user", subject: "local-model", bot: "luna", computer: null, issuedAt: 1, options: [{ id: "allow", kind: "approve" }, { id: "wait", kind: "deny" }] }]);
+    expect(card).toMatchObject({ kind: "approval", titled: true });
+    expect(sealedButtons(card!)).toEqual([{ approve: false, option: "wait", look: "label" }, { approve: true, option: "allow", look: "label" }]);
   });
 
   test("a pairing request is never on the island; an agent's or a routine's request still is", () => {
