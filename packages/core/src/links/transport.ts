@@ -304,6 +304,20 @@ export class MossLinkTransport implements LinkTransport {
     return this.#watchers.add(fn);
   }
 
+  readonly #revokedByPeer = new Listeners<string>();
+  /** Tells `fn` of a peer the moment it says that it removed this device: as its link closes, or at its door when this device dials it.
+   *  The answer comes on a connection only that peer's own key can make. Once for each pairing. */
+  onRevokedByPeer(fn: (peer: string) => void): Unsubscribe {
+    return this.#revokedByPeer.add(fn);
+  }
+
+  /** @internal */
+  toldRevoked(peer: string): void {
+    const d = this.#o.registry.get(peer);
+    this.#o.log?.(`links: ${d?.computer ?? d?.name ?? peer} removed this environment from its devices; it isn't dialled any more`);
+    this.#revokedByPeer.emit(peer);
+  }
+
   networkChanged(): void {
     if (this.#closed) return;
     this.networkChanges++;
@@ -552,7 +566,11 @@ class PeerLink implements Link {
     if (this.revoked) throw new ContractError("refused", `${this.peer} was revoked`, { peer: this.peer, revoked: true });
     if (this.revokedByPeer) throw new ContractError("refused", `${this.peer} revoked this device`, { peer: this.peer, revoked: true });
     if (this.#best) return this.#best;
-    if (!this.#dialing && this.#t.opts.clock.monotonic() - this.#lastDialFailedAt < this.#t.opts.failFastMs) throw offline(this.peer);
+    if (!this.#dialing && this.#t.opts.clock.monotonic() - this.#lastDialFailedAt < this.#t.opts.failFastMs) {
+      // The caller hears at once; a link that is wanted (again) still has its next dial planned.
+      this.#scheduleRedial();
+      throw offline(this.peer);
+    }
     const dial = this.#dialing ?? this.#dial();
     // Whichever comes first: this side's dial, or the peer's own dial in (a peer that restarted dials its computers).
     const clock = this.#t.opts.clock;
@@ -766,7 +784,7 @@ class PeerLink implements Link {
   }
 
   #scheduleRedial(): void {
-    if (this.#redialTimer || this.#dialing) return;
+    if (this.#redialTimer || this.#dialing || !this.wanted) return;
     const o = this.#t.opts;
     const now = o.clock.monotonic();
     // A computer that was never up this run (it was off when this one started) has its window begin at the first failed dial.
@@ -801,12 +819,14 @@ class PeerLink implements Link {
 
   /** The peer said this device is revoked there (its door, or its close): stop wanting the link. */
   peerRevoked(): void {
+    const known = this.revokedByPeer;
     this.#revokedMark = this.#t.pairingOf(this.peer) ?? -1;
     this.wanted = false;
     if (this.#redialTimer) {
       this.#t.opts.clock.clearTimeout(this.#redialTimer);
       this.#redialTimer = undefined;
     }
+    if (!known) this.#t.toldRevoked(this.peer);
   }
 
   /** One dial at a time, unless `fresh`: then another joins the one in flight, and the first to answer wins. */
@@ -820,6 +840,8 @@ class PeerLink implements Link {
     const p: Promise<Session> = either.then(
       (s) => {
         if (this.#dialing === p) this.#dialing = undefined;
+        // The connection can end in the moment its dial succeeds: `dropped` then saw a dial still under way and planned none.
+        if (this.wanted && !this.revoked && !this.#t.closedFlag && !this.#best) this.#scheduleRedial();
         return s;
       },
       (err: unknown) => {

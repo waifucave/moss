@@ -60,6 +60,7 @@ import type { LinkTransport } from "../contracts/link-transport";
 import { getOrCreateSecret, type SecretStore } from "../contracts/secret-store";
 import { type Bytes, fromBase64, toBase64, utf8 } from "../identity/bytes";
 import { readJson, writeJsonAtomic } from "../sessions/atomic-file";
+import type { LeftCopy } from "./left-copies";
 import { COUNTER_STEP, MAX_AHEAD_MS, MAX_COUNTER, isVv, leq, merge, type Vv, vvText } from "./memory";
 import { mountSyncStreams } from "./streams";
 
@@ -170,6 +171,8 @@ export interface RecordStreamOptions<V> {
   firstScanInBackground?: boolean;
   /** Two concurrent versions with different values met: `kept`'s writer won and `dropped`'s was dropped. */
   onConflict?(id: string, kept: string, dropped: string): void;
+  /** Whether this value of `id` is a copy this computer still has to remove (`LeftCopies.has`): never taken for its own. */
+  leftBehind?(id: string, mac: string): boolean;
   limits?: Partial<RecordLimits>;
   log?(line: string): void;
 }
@@ -224,6 +227,8 @@ export class RecordStream<V> {
   #flushing = false;
   #timer: ReturnType<typeof setInterval> | undefined;
   #closed = false;
+  /** This computer was removed from the person's devices (`leave`): nothing is taken, looked at or sent any more. */
+  #left = false;
 
   private constructor(o: RecordStreamOptions<V>) {
     if (!PREFIX_RE.test(o.prefix)) throw new ContractError("invalid", `bad record stream prefix ${o.prefix}`);
@@ -388,11 +393,39 @@ export class RecordStream<V> {
     });
   }
 
+  /** This computer was removed from the person's devices: nothing goes over the link any more, a page still on its way in is not taken, and every current
+   *  version `pick` names is forgotten (as `forget` does). `keep` gets them, each with its value's digest, before anything is changed; the
+   *  caller removes the values. False while the records can't be read (a locked store): asked again later. */
+  leave(pick: (id: string) => boolean, keep: (items: LeftCopy[]) => void): Promise<boolean> {
+    this.#left = true;
+    this.#stop();
+    return this.#serial(async () => {
+      if (!(await this.#ready())) return false;
+      const gone = this.ids().filter((id) => !this.#records.get(id)!.cur.deleted && pick(id));
+      if (gone.length === 0) return true;
+      keep(gone.map((id) => { const mac = this.#records.get(id)!.mac; return { id, ...(mac === undefined ? {} : { mac }) }; }));
+      for (const id of gone) { const t = this.#records.get(id)!; this.#records.set(id, { cur: t.cur, ctx: t.ctx, quiet: true }); }
+      this.#save();
+      this.#emit(gone);
+      return true;
+    });
+  }
+
+  /** The keyed digest of a value's text, as the records hold it. Throws while the key can't be read. */
+  async digest(text: string): Promise<string> {
+    if (!(await this.#ready())) throw new ContractError("locked", "the record sync key can't be read now");
+    return this.#mac(text);
+  }
+
   close(): void {
     this.#closed = true;
+    this.#stop();
+    this.#watchers.clear();
+  }
+
+  #stop(): void {
     if (this.#timer) clearInterval(this.#timer);
     for (const off of this.#offs.splice(0)) off();
-    this.#watchers.clear();
   }
 
   // ---- the link ----
@@ -507,6 +540,7 @@ export class RecordStream<V> {
   /** Takes versions `from` sent (a push or a pull page). Caps are all or none; an entry refused for its writer, its
    *  counters, its time, its id or its value is skipped and the rest taken. Runs in the queue. */
   async #take(raw: unknown, from: string): Promise<RecordPushResult> {
+    if (this.#left) return { ok: false, reason: "refused" };
     if (!(await this.#ready())) return { ok: false, reason: "not_ready", detail: "this environment's records can't be written now" };
     if (!this.#isComputer(from)) return { ok: false, reason: "refused" };
     if (!Array.isArray(raw)) return { ok: false, reason: "refused" };
@@ -641,6 +675,7 @@ export class RecordStream<V> {
    *  the queue. A locked source stops the look (`rethrow`: and is passed on), and an item that can't be read is left as
    *  it is, so nothing is ever taken for removed. */
   async #look(ids: string[], rethrow = false): Promise<void> {
+    if (this.#left) return;
     if (!(await this.#ready())) {
       if (rethrow) throw new ContractError("locked", "the records can't be read now");
       return;
@@ -674,6 +709,7 @@ export class RecordStream<V> {
         }
         const mac = this.#mac(text);
         if (t && !t.cur.deleted && !t.quiet && t.mac === mac) continue;
+        if (this.#o.leftBehind?.(id, mac) === true) continue;
         if (!t && this.#records.size >= this.#limits.records) {
           this.#warn("records", `more than ${this.#limits.records} records; the rest don't sync`);
           continue;
@@ -740,7 +776,7 @@ export class RecordStream<V> {
       const link = await this.#o.transport.connect(peer);
       for (let i = 0; i < entries.length; i += this.#limits.pushEntries) {
         // Checked again at the moment of sending: a computer revoked meanwhile gets nothing.
-        if (this.#closed || !this.#isComputer(peer)) return;
+        if (this.#closed || this.#left || !this.#isComputer(peer)) return;
         const r = await link.request<RecordPushResult>("sync.push", { stream: this.stream, entries: entries.slice(i, i + this.#limits.pushEntries) });
         if (!r.ok) this.#log(`${peer} refused a push: ${r.reason}${r.detail ? ` (${r.detail})` : ""}`);
       }
