@@ -716,7 +716,7 @@ describe("approvals", () => {
       ["summary", "preview", "computer", "risk", "reason", "always", "expires"].sort(),
     );
     expect(card.querySelector('[data-slot="detail"]')).toBeNull();
-    expect(framesOf(card, "field")).toEqual(["title", "summary", "preview", "computer", "risk", "reason", "always", "expires"]);
+    expect(framesOf(card, "field")).toEqual(["title", "summary", "reason", "preview", "computer", "risk", "always", "expires"]);
     expect(framesOf(card, "button")).toEqual(["deny", "allow_always", "allow_once"]);
     // The view adds no deadline words of its own: the core's sealed field says when.
     expect(screen.queryByText(/Denied in/)).toBeNull();
@@ -729,7 +729,7 @@ describe("approvals", () => {
     const card = sealedCardIn(container, AGENT_CARD)!;
     expect(card).toBeTruthy();
     // The same fields a bot's tool card places: the line and the preview, never the agent's rows or files until asked for.
-    expect(framesOf(card, "field")).toEqual(["title", "summary", "preview", "computer", "risk", "reason", "always", "expires"]);
+    expect(framesOf(card, "field")).toEqual(["title", "summary", "reason", "preview", "computer", "risk", "always", "expires"]);
     expect(framesOf(card, "button")).toEqual(["deny", "allow_always", "allow_once"]);
     expect(card.querySelector('[data-slot="source"]')).toBeNull();
     expect(card.querySelector('[data-slot="paths"]')).toBeNull();
@@ -737,7 +737,7 @@ describe("approvals", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     await act(async () => { fireEvent.click(toggle); await settle(6); });
     const opened = sealedCardIn(container, AGENT_CARD)!;
-    expect(framesOf(opened, "field")).toEqual(["title", "summary", "preview", "source", "what", "paths", "command", "computer", "risk", "reason", "always", "expires"]);
+    expect(framesOf(opened, "field")).toEqual(["title", "summary", "reason", "preview", "source", "what", "paths", "command", "computer", "risk", "always", "expires"]);
     // Never the call's raw input, open or shut.
     expect(opened.querySelector('[data-slot="detail"]')).toBeNull();
     expect(screen.getByRole("button", { name: "Show less" }).getAttribute("aria-expanded")).toBe("true");
@@ -1268,7 +1268,7 @@ describe("following the bottom around a waiting card", () => {
 });
 
 describe("the window's title bar over the view (spec §5.5: a covered card counts as hidden)", () => {
-  test("a pending card is marked to pin below the bar; an answered one is not", () => {
+  test("a pending card is marked as waiting; an answered one is not", () => {
     const { container, rerenderWith } = renderView({ items: APPROVAL_PENDING });
     const unit = container.querySelector<HTMLElement>('.cl-conv__unit[data-unit="approval"]')!;
     expect(unit.hasAttribute("data-pending")).toBe(true);
@@ -1287,11 +1287,14 @@ describe("the window's title bar over the view (spec §5.5: a covered card count
     expect(units.map((u) => u.hasAttribute("data-keeps"))).toEqual([true, false, false]);
     expect(units.every((u) => u.hasAttribute("data-pending"))).toBe(true);
     expect(units.every((u) => u.querySelector(".cl-conv-approval__buttons > [data-open-card]:first-child") !== null)).toBe(true);
+    // It stands after the transcript, at the conversation's end.
+    expect(stack.previousElementSibling?.classList.contains("cl-conv__column")).toBe(true);
+    expect(stack.nextElementSibling).toBeNull();
     // Never drawn twice: no waiting card in the transcript's column.
     expect(container.querySelectorAll(".cl-conv__column .cl-conv__unit[data-pending]")).toHaveLength(0);
   });
 
-  test("a card that starts waiting is brought into view, to the nearest edge below the bar", async () => {
+  test("a card that starts waiting is brought into view, to the nearest edge", async () => {
     const calls: { el: Element; arg: unknown }[] = [];
     const original = HTMLElement.prototype.scrollIntoView;
     HTMLElement.prototype.scrollIntoView = function (this: HTMLElement, arg?: boolean | ScrollIntoViewOptions) {

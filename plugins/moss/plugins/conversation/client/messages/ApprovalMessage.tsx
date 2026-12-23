@@ -228,6 +228,8 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
           {tool ? (
             <>
               <Slot name="summary" />
+              {/* Why it is asked stands over what is run. */}
+              <Slot name="reason" />
               <Slot name="preview" />
               {/* The rest of what the card holds, one press away (never the call's raw input: that stays in the app's own card). */}
               {all ? (
@@ -244,6 +246,7 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
               <Slot name="source" />
               <Slot name="what" />
               <Slot name="host" />
+              <Slot name="reason" />
               <Slot name="command" />
               <Slot name="paths" />
               {withDetail && all ? (
@@ -257,7 +260,6 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
             <Slot name="computer" />
             <Slot name="risk" />
           </div>
-          <Slot name="reason" />
           <Slot name="always" />
           <Slot name="expires" />
           </div>
