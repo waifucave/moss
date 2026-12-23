@@ -195,6 +195,7 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
             <Fade className="cl-sidebar__title">{[backend.name, session.computer].filter(Boolean).join(" · ")}</Fade>
           </small>}
         </span>
+        {fold !== undefined && <span className="cl-sidebar__fold-room" aria-hidden="true" />}
         {own && (
           <span className="cl-sidebar__own-window" role="img" aria-label={S.inOwnWindow} title={S.inOwnWindow}>
             <IconOwnWindow />
@@ -202,7 +203,6 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
         )}
         {/* Its pull requests only (the look reference of 2026-12-22): the branch and its lines are in the tooltip, under the box and in the overview. */}
         {session.prs?.length ? <PullRequests prs={session.prs} /> : null}
-        {fold !== undefined && <span className="cl-sidebar__fold-room" aria-hidden="true" />}
         <span className="cl-sidebar__end" data-empty={(!marked && fold === undefined && !session.prs?.length) || undefined}>
           {offline
             ? <span className="cl-sidebar__offline" role="img" aria-label={S.offlineOn(session.computer)} title={S.offlineOn(session.computer)}><IconOffline /></span>

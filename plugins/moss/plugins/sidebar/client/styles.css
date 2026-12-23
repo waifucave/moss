@@ -370,10 +370,9 @@
   margin-left: auto;
 }
 
-/* A row's end, from its edge in: the room its buttons take (--cl-row-end), its one mark (--cl-row-mark), the arrow that folds what is under it. */
+/* A row's end, from its edge in: the room its buttons take (--cl-row-end), then its one mark. */
 .cl-sidebar__agent {
   --cl-row-end: 9px;
-  --cl-row-mark: 23px;
 }
 
 .cl-sidebar__agent > .cl-sidebar__row {
@@ -392,21 +391,37 @@
   display: none;
 }
 
+/* The arrow stands right after the name; the button over it hangs on this place, so it is no button inside the row's own. */
+.cl-sidebar__agent:has(> .cl-sidebar__fold) {
+  position: relative;
+  anchor-scope: --cl-fold;
+}
+
+.cl-sidebar__agent:has(> .cl-sidebar__fold) .cl-sidebar__names {
+  flex: 0 1 auto;
+}
+
 .cl-sidebar__fold-room {
   flex: none;
   width: 14px;
+  height: 14px;
+  anchor-name: --cl-fold;
+}
+
+.cl-sidebar__fold-room + * {
+  margin-left: auto;
 }
 
 .cl-sidebar__fold {
-  grid-area: 1 / 1 / 2 / -1;
+  position: absolute;
+  top: calc(anchor(--cl-fold center) - 12px);
+  left: calc(anchor(--cl-fold center) - 11px);
   z-index: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  justify-self: end;
   width: 22px;
   height: 24px;
-  margin-right: calc(var(--cl-row-end) + var(--cl-row-mark) - 4px);
   padding: 0;
   border: none;
   border-radius: var(--moss-radius-small);
@@ -430,9 +445,8 @@
 
 /* At rest a row's end holds its mark; with the pointer on it, and on the selected row, the menu's three dots take that place. What asks for the
    person stays beside them. */
-.cl-sidebar__agent:is(:hover, :focus-within, :has(> [aria-current="page"])):has(> .cl-sidebar__close) { --cl-row-end: 32px; --cl-row-mark: 0px; }
+.cl-sidebar__agent:is(:hover, :focus-within, :has(> [aria-current="page"])):has(> .cl-sidebar__close) { --cl-row-end: 32px; }
 .cl-sidebar__agent:is(:hover, :focus-within, :has(> [aria-current="page"])):has(> .cl-sidebar__close + .cl-sidebar__close) { --cl-row-end: 58px; }
-.cl-sidebar__agent[data-attention]:is(:hover, :focus-within, :has(> [aria-current="page"])):has(> .cl-sidebar__close) { --cl-row-mark: 22px; }
 .cl-sidebar__agent:not([data-attention]):is(:hover, :focus-within, :has(> [aria-current="page"])):has(> .cl-sidebar__close) .cl-sidebar__end { display: none; }
 
 .cl-sidebar__agents .cl-sidebar__row--nested {
@@ -604,6 +618,10 @@
 }
 
 /* The person's stands over their row, as wide as it; a value ends where the row ends. */
+.cl-sidebar__menu[data-row] .cl-menu__section + .cl-menu__section {
+  border-top-color: var(--moss-color-hairline-raised);
+}
+
 .cl-sidebar__menu[data-row] .cl-menu__value + .cl-menu__end:empty {
   display: none;
 }
