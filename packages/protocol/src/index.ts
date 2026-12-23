@@ -26,6 +26,7 @@ export * from "./computers";
 export * from "./settings-list";
 export * from "./mount";
 export * from "./agents";
+export * from "./projects";
 export * from "./app";
 export * from "./browser";
 export * from "./screen";

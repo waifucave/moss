@@ -51,7 +51,7 @@ import { botSandbox, ownedFolderChain, saveBackgroundReport } from "../runtime-s
 import { AgentBackground } from "./background";
 import { botChildSandboxSettings } from "./bot-child";
 import { extname, isAbsolute, join, relative, sep } from "node:path";
-import { BRIDGE_TOOLS_CHANGED_NOTIFICATION, LEVELS, levelAbove, type AgentBackendOptions, type Level, type Os, type SealedValue, type SessionView, type TurnOrigin } from "@waifucave/moss-protocol";
+import { BRIDGE_TOOLS_CHANGED_NOTIFICATION, LEVELS, levelAbove, type AgentBackendOptions, type Level, type Os, type ProjectDetails, type SealedValue, type SessionView, type TurnOrigin } from "@waifucave/moss-protocol";
 import type { AgentBackend, AgentDetection, AgentPermissionAnswer, AgentPermissionAsk, AgentSession } from "../contracts/agent-backend";
 import { type ActionEffect, type ApprovalBroker, type ApprovalRequest, acpOutcomeFor } from "../contracts/approval-broker";
 import type { Clock } from "../contracts/clock";
@@ -257,6 +257,8 @@ export interface StartedAgent { sessionId: string; transcript: string; /** A bot
 export interface AgentRequest {
   caller: AgentCaller;
   projectName?: string;
+  /** What the person says about that project, and its icon. */
+  project?: ProjectDetails & { icon?: string };
   backend: string;
   /** The task: the agent's first prompt. A coding session may start without one. */
   prompt: string;
@@ -868,6 +870,12 @@ export class AgentManager {
 
     const id = this.newSessionId();
     const project = req.projectName === undefined ? lead?.project : { id, name: req.projectName };
+    // Written before its main agent starts, which reads the goal, the folders and the instructions from it.
+    if (project?.id === id && this.#o.host.projects !== undefined) {
+      const now = this.#o.clock.now(), { icon, ...about } = req.project ?? {};
+      this.#o.host.projects.put(id, { ...about, name: project.name, computer, root: req.root, backend: backend.id, createdAt: now, updatedAt: now });
+      if (icon !== undefined) this.#o.host.icons?.set(id, icon);
+    }
     const bot = req.caller.kind === "bot" ? req.caller.bot : undefined;
     const parent = req.caller.kind === "bot" ? req.caller.session : undefined;
     const level = req.caller.kind === "bot" ? req.caller.level : undefined;
@@ -2613,7 +2621,7 @@ export class AgentManager {
       e.shows.listed(plugin);
       return {
         tools: [...projectTools, ...checks, ...(e.background ? [GLOSSARY, ...plugin] : [])],
-        instructions: projectInstructions(this.#o.backends(), e.root),
+        instructions: projectInstructions(this.#o.backends(), e.root, this.#o.host.projects?.get(id)),
       };
     }
     const facts = e === undefined ? undefined : this.#facts(e);

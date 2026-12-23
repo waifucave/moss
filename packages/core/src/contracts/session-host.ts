@@ -35,6 +35,8 @@
 // map to `turn_started` and `turn_completed`; `driver` records are the runtime's own events (tool calls, text,
 // thinking). A session's view carries its needs-you counts (`SessionView.needsYou`): its pending cards and its
 // unanswered questions.
+import type { ProjectStore } from "../projects/store";
+import type { SessionIcons } from "../sessions/session-icons";
 import {
   SENT_AT_WINDOW_MS, type CommandApprovalNote, type SessionFailure, type SessionStarter, type SessionKind, type SessionStatus, type SessionView, type TurnOrigin, type UserMessageInput,
   userMessageHashInput, userMessageSigningInput,
@@ -302,6 +304,10 @@ export interface SessionHost {
   /** Last delivered report, indexed alongside the lead's inputs, never a scan of a member's history. */
   projectReport?(lead: string, member: string): { reason: string; text: string } | undefined;
   finishProject?(lead: string): Promise<void>;
+  /** What the person says about their projects (projects/store.ts). */
+  readonly projects?: ProjectStore;
+  /** The icons the person chose for their sessions. */
+  readonly icons?: SessionIcons;
   history(id: string, opts?: { afterSeq?: number; limit?: number }): SessionRecord[];
   subscribe(id: string, fn: (record: SessionRecord) => void): Unsubscribe;
   watch(fn: (view: SessionView) => void): Unsubscribe;

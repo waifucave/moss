@@ -1434,6 +1434,9 @@ plugins/supervisor.ts | readdirSync | 1 | NOT YET JUDGED (LS)
 plugins/supervisor.ts | unlinkSync | 1 | NOT YET JUDGED (LS)
 plugins/supervisor.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
 project-settings.ts | lstatSync | 1 | NOT YET JUDGED (LS)
+projects/service.ts | existsSync | 1 | the suggestions file under MOSS's home, read once and kept; never a live folder
+projects/store.ts | existsSync | 1 | the projects file under MOSS's home, read once and kept; never a live folder
+projects/store.ts | readFileSync | 1 | the projects file under MOSS's home, read once and kept; never a live folder
 providers/manager.ts | statSync | 1 | NOT YET JUDGED (LS)
 providers/role-health.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 providers/role-health.ts | readFileSync | 1 | NOT YET JUDGED (LS)

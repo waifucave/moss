@@ -2890,7 +2890,12 @@
               "move.settle",
               "session.act",
               "session.told",
-              "session.begin"
+              "session.begin",
+              "project.begin",
+              "project.get",
+              "project.states",
+              "project.follow",
+              "project.finish"
             ]
           },
           "params": {

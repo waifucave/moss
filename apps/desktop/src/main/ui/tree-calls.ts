@@ -28,6 +28,7 @@ import { messageAction } from "./message-action";
 import { startCall, START_CALLS } from "./start-calls";
 import { sessionExport } from "./session-export";
 import { MOVE_CALLS, moveCall } from "./move-calls";
+import { PROJECT_CALLS, projectCall } from "./project-calls";
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, relative, resolve as resolvePath, sep } from "node:path";
@@ -200,6 +201,12 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "agent.listOutside": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
   "agent.adoptOutside": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
   "agent.finishProject": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
+  // The person's coding projects (`project-calls.ts`): made and changed by their own press; a folder comes as a pick token.
+  "project.list": read(SESSIONS_READ),
+  "project.get": read(SESSIONS_READ),
+  "project.openSession": read(SESSIONS_READ),
+  "project.create": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
+  "project.edit": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
   // What a start page offers before a session exists (spec revision 20, §9.5): the models and efforts of an agent, and what
   // the person started last (the folders never reach the page: `ui.pick {recent}` gives them as tokens).
   // "Open in MOSS" (spec revision 20, §9.5): the person's press opens a place in the other program (this app is MOSS Code; the
@@ -739,6 +746,10 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
   if (START_CALLS.has(r.method) && obj(r.params).computer !== undefined && part.startsWith(MOSS_TREE + "/")) return startCall(r, part, c, has);
   if (START_CALLS.has(r.method) && !["agent.start", "agent.backends", "agent.options"].includes(r.method)) throw r.refuse(part.startsWith(MOSS_TREE + "/") ? "which environment?" : "Choosing an environment's folders is MOSS Code's own new session page's.");
   if (r.method === "agent.start") return agentStart(r, part, c);
+  if (PROJECT_CALLS.has(r.method)) {
+    if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Projects are MOSS Code's own.");
+    return projectCall(r, part, c);
+  }
   if (MOVE_CALLS.has(r.method)) {
     if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Moving a session is MOSS Code's own.");
     return moveCall(r);

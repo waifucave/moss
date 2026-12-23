@@ -1,0 +1,66 @@
+// The Projects page's calls (`project.*`), for MOSS Code's own parts. The engine keeps the projects; here a folder the person adds comes
+// as a pick token, never as a path of the page's own making (`start-calls.ts`), beside those the project already has, by their paths as
+// the engine told them. What the engine refuses comes back as `{ refused: { about, why } }`, as for a start.
+import { ProjectDetails, ProjectName, ProjectPatch, PROJECT_FOLDERS_MAX, SessionIcon, SessionId } from "@waifucave/moss-protocol";
+import { redeemFolder, refusedOf, type Refused } from "./start-calls";
+import { obj, startParams, type TreeCaller, type TreeRoute } from "./tree-calls";
+
+export const PROJECT_CALLS: ReadonlySet<string> = new Set(["project.list", "project.get", "project.openSession", "project.create", "project.edit"]);
+const COMPUTER = /^[^\u0000-\u001f/\\]{1,64}$/;
+const SAID = ProjectDetails.omit({ folders: true }).extend({ icon: SessionIcon.optional() });
+
+export async function projectCall(r: TreeRoute, part: string, c: TreeCaller): Promise<unknown> {
+  const raw = obj(r.params);
+  const id = (k: string): string => { const v = SessionId.safeParse(raw[k]); if (!v.success) throw r.refuse("which project?"); return v.data; };
+  /** The folders beside its own: tokens of this part's, and paths `had` holds already. */
+  const foldersOf = async (v: unknown, had: readonly string[]): Promise<string[] | Refused> => {
+    if (!Array.isArray(v) || v.length > PROJECT_FOLDERS_MAX) throw r.refuse(`at most ${PROJECT_FOLDERS_MAX} folders`);
+    const out: string[] = [];
+    for (const f of v) {
+      if (typeof f === "string" && had.includes(f)) { out.push(f); continue; }
+      const at = await redeemFolder(r, part, f);
+      if ("refused" in at) return at;
+      out.push(at.root);
+    }
+    return [...new Set(out)];
+  };
+
+  switch (r.method) {
+    case "project.list": return r.request("project.list", {});
+    case "project.get": return r.request("project.get", { id: id("id") });
+    case "project.openSession":
+      try { return await r.request("project.openSession", { project: id("project"), session: id("session") }); } catch (err) { return refusedOf(err, "environment", "That environment didn't answer."); }
+    case "project.edit": {
+      const { folders, ...rest } = obj(raw.patch);
+      const patch = ProjectPatch.omit({ folders: true }).safeParse(rest);
+      if (!patch.success) throw r.refuse("that isn't a change of a project");
+      const at = id("id");
+      let next: string[] | undefined;
+      if (folders !== undefined) {
+        const now = obj(obj(await r.request("project.get", { id: at })).project).folders;
+        const got = await foldersOf(folders, Array.isArray(now) ? now.filter((x): x is string => typeof x === "string") : []);
+        if ("refused" in got) return got;
+        next = got;
+      }
+      try { return await r.request("project.edit", { id: at, patch: { ...patch.data, ...(next === undefined ? {} : { folders: next }) } }); } catch (err) { return refusedOf(err, "agent", "The project wasn't changed."); }
+    }
+    default: break;
+  }
+  const { computer, root, folders, backend, model, effort, name, ...rest } = raw;
+  if (typeof computer !== "string" || !COMPUTER.test(computer)) throw r.refuse("which environment?");
+  const called = ProjectName.safeParse(typeof name === "string" ? name.trim() : name), said = SAID.strict().safeParse(rest);
+  if (!called.success) return { refused: { about: "agent", why: "Give the project a short name." } };
+  if (!said.success) throw r.refuse("that isn't a project");
+  let checked: Record<string, unknown>;
+  try { checked = await startParams(r, c, { backend, ...(model === undefined ? {} : { model }), ...(effort === undefined ? {} : { effort }) }, computer); } catch (err) { return refusedOf(err, "agent", `${computer} didn't answer.`); }
+  const more = folders === undefined ? [] : await foldersOf(folders, []);
+  if ("refused" in more) return more;
+  const at = await redeemFolder(r, part, root, computer);
+  if ("refused" in at) return at;
+  try {
+    const got = obj(await r.request("project.create", { ...said.data, ...checked, name: called.data, computer, root: at.root, ...(more.length === 0 ? {} : { folders: more }) }));
+    if (typeof got.project !== "string") return { refused: { about: "agent", why: "The project didn't start." } };
+    r.openSession?.(c.windowId, got.project);
+    return { project: got.project };
+  } catch (err) { return refusedOf(err, "agent", "The project didn't start."); }
+}

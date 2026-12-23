@@ -519,6 +519,11 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "agent.adoptOutside": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
   "agent.finishProject": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
   "agent.folders": { needs: ["sessions.start"], gesture: false },
+  "project.list": { needs: ["sessions.read"], gesture: false },
+  "project.get": { needs: ["sessions.read"], gesture: false },
+  "project.openSession": { needs: ["sessions.read"], gesture: false },
+  "project.create": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
+  "project.edit": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
   "session.export": { needs: ["sessions.read"], gesture: true },
   "session.move": { needs: ["sessions.work"], gesture: true },
   "session.moveStatus": { needs: ["sessions.read"], gesture: false },
@@ -659,6 +664,11 @@ const WORST: Record<string, Worst> = {
   "agent.cloneStop": "harmless change",
   "agent.adoptOutside": "user's permission press",
   "agent.finishProject": "user's permission press", // ends idle coordination, keeping every session
+  "project.list": "read", // the person's projects; MOSS's own parts only, as each of these
+  "project.get": "read",
+  "project.openSession": "read", // a copy here of a session another of the person's environments keeps
+  "project.create": "starts a model turn", // as agent.start, with what the person says about the project
+  "project.edit": "harmless change", // what the person says about a project
   "agent.start": "starts a model turn", // a coding session in a folder the person picked in main's dialog; a first message too with user.send
   "app.openSetup": "main-owned dialog", // the app's own setup guide page; the part is told only that it opened
   "app.openIn": "harmless change", // opens a bot's conversation or the window in MOSS (the other program), starting it if needed; the place is data, the person's own press
@@ -870,6 +880,10 @@ describe("the door, table by table: what each entry needs, with what press", () 
           // Another environment's folders and the person's repositories are MOSS's own page's, whatever an installed part holds.
           if (["session.move", "session.moveStatus", "session.moveGo", "session.moveStop", "session.moveCopy"].includes(method)) {
             expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, ok ? "Moving a session is MOSS Code's own." : expect.stringContaining("only right after the user's own"), []]);
+            continue;
+          }
+          if (method.startsWith("project.")) {
+            expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, ok ? "Projects are MOSS Code's own." : expect.stringContaining("only right after the user's own"), []]);
             continue;
           }
           if (["agent.folders", "agent.repositories", "agent.clone", "agent.cloneStatus", "agent.cloneStop"].includes(method)) {

@@ -314,13 +314,15 @@ const CHANGES: ReadonlySet<AgentPlaceCall> = new Set(["agent.clone", "worktree.m
  *  before the wait ends and a refused start's `worktree.drop` never meets one still being written. */
 const WORKTREE_WAIT_MS = 4 * 60_000;
 /** What reads or writes a whole folder. */
-const LONG_CALLS: ReadonlySet<AgentPlaceCall> = new Set(["picture.put", "move.look", "move.pack", "move.same", "move.place", "move.take", "move.settle", "session.act", "session.begin"]);
+const LONG_CALLS: ReadonlySet<AgentPlaceCall> = new Set(["picture.put", "move.look", "move.pack", "move.same", "move.place", "move.take", "move.settle", "session.act", "session.begin", "project.begin", "project.follow"]);
 
 export interface AnyPlaceOptions {
   /** Stages a picture of the person's next message to a session this computer keeps; answers its path here. */
   picture?(p: { id: string; mediaType: StageImageMediaType; dataBase64: string }): string;
   /** A session this computer keeps, from another that has its copy (sessions/kept-there.ts): the person's act on it, and what is told. */
   kept?: { act(raw: unknown): Promise<unknown>; told(from: string, raw: unknown): unknown; /** A session the person starts here from there. */ begin(raw: unknown): Promise<unknown> };
+  /** The projects whose main agent runs here, asked about by another of the person's computers (projects/service.ts). */
+  projects?(): { answer(call: string, params: unknown): Promise<unknown> } | undefined;
   here: StartPlaces;
   self(): string;
   files: SentFiles;
@@ -410,11 +412,20 @@ export class AnyPlace {
         const p = SESSIONS_METHODS.sessionStageImage.params.parse(params);
         return { path: this.o.picture(p) };
       }
+      case "project.get":
+      case "project.states":
+      case "project.follow":
+      case "project.finish": {
+        const projects = this.o.projects?.();
+        if (projects === undefined) throw new ContractError("refused", "This environment isn't ready yet. Try again in a moment.");
+        return projects.answer(call, params);
+      }
+      case "project.begin":
       case "session.begin":
       case "session.act":
       case "session.told":
         if (this.o.kept === undefined) throw new ContractError("refused", "This environment isn't ready yet. Try again in a moment.");
-        return call === "session.act" ? this.o.kept.act(params) : call === "session.begin" ? this.o.kept.begin(params) : this.o.kept.told(from, params);
+        return call === "session.act" ? this.o.kept.act(params) : call === "session.begin" || call === "project.begin" ? this.o.kept.begin(params) : this.o.kept.told(from, params);
       case "move.look": return this.o.moves.look(params);
       case "move.pack": return this.o.moves.pack(params);
       case "move.read": return this.o.moves.read(params);
