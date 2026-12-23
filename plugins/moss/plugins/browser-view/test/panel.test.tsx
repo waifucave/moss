@@ -786,6 +786,10 @@ describe("a session's empty page and a page's menu", () => {
     await act(async () => { api.emit({ ...api.all.find((t) => t.id === `${AWAY}1`)!, heldByUser: true }); });
     expect(screen.getByText("This page runs on Notebook. You have it now; your agent waits until you give it back.")).toBeDefined();
     expect(screen.getByRole("button", { name: "Give back" })).toBeDefined();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "More" })); });
+    await flush();
+    expect((bridgeCalls("menu").at(-1) as { args: [{ label: string; enabled?: boolean }[]] }).args[0]).toEqual([
+      { id: "copy", label: "Copy address" }, { label: "Copy: not possible from a page on Notebook", enabled: false }] as never);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Reload" })); });
     await flush();
     expect(api.of("navigate")).toEqual([[`${AWAY}1`, "http://localhost:3000/"]]);
