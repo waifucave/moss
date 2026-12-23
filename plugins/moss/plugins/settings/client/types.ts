@@ -11,7 +11,7 @@ import type { AccountControls } from "./account";
 import type { SettingsDoor } from "./door";
 
 /** MOSS's own sections. Usage is the usage plugin's, which fills `settings.section` (the controller's R3). */
-export type SettingsSection = "account" | "keys" | "models" | "devices" | "appearance" | "notifications" | "plugins" | "tools" | "opensky" | "privacy" | "levels";
+export type SettingsSection = "account" | "keys" | "models" | "devices" | "appearance" | "notifications" | "coding" | "plugins" | "tools" | "opensky" | "privacy" | "levels";
 
 /** One of the keys and sign-ins a plugin asks for (a model's or a voice's provider): its state only, never a key. */
 export interface KeyRow {
@@ -201,6 +201,8 @@ export interface SettingsModalProps {
   changes?: number;
   /** Opens the setup guide again (Account's "Setup guide" row); none: no row. */
   onOpenSetup?: () => void;
+  /** Opens this environment's settings file in the person's editor (Account's "Settings file" row); none: no row. */
+  onOpenFile?: () => void;
   /** Opens an http or https address in the person's browser (the open-source software row's link). */
   onOpenLink?: (url: string) => void;
   /** The waifucave account's sign-in and sign-out, in the Account section; none: no row. */
@@ -274,6 +276,7 @@ export const PAGE_CHAT: { readonly [K in Exclude<Extract<keyof SettingsModalProp
   onKeyRemove: { setting: "key:*" },
   onWatchScreen: { not: "Watching a screen, not a setting." },
   onOpenSetup: { not: "Opens a page." },
+  onOpenFile: { not: "Opens a file." },
   onOpenLink: { not: "Opens a page." },
   onDeleteAccount: { action: "account.delete" },
   onEraseEverything: { action: "home.erase" },

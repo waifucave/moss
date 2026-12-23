@@ -18,6 +18,14 @@ fun SessionRow.edited(edit: SessionEdit) = when (edit) {
     is SessionEdit.Archived -> copy(archived = edit.value)
 }
 
+/** One session's own switches: its environment stays awake for it, and which connectors it may use. */
+data class SessionConnector(val id: String, val name: String, val on: Boolean)
+data class SessionOptions(val awake: Boolean, val connectors: List<SessionConnector>)
+sealed interface SessionOption {
+    data class Awake(val on: Boolean) : SessionOption
+    data class Connector(val id: String, val on: Boolean) : SessionOption
+}
+
 data class PatchLine(val kind: String, val text: String)
 data class FileChange(val path: String, val status: String, val added: Int, val removed: Int,
     val lines: List<PatchLine>, val from: String? = null, val binary: Boolean = false, val tooLarge: Boolean = false)

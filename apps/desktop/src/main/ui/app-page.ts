@@ -33,7 +33,7 @@ export function hostDocument(id: string, token: string): string {
     // blocking script in the head has run before the parser creates the frame.
     '<script src="/host.js"></script>',
     "</head><body>",
-    `<iframe id="v" sandbox="allow-scripts" src="${APP_SCHEME}://${id}/view" referrerpolicy="no-referrer"></iframe>`,
+    `<iframe id="v" aria-label="App" sandbox="allow-scripts" src="${APP_SCHEME}://${id}/view" referrerpolicy="no-referrer"></iframe>`,
     "</body></html>",
   ].join("\n");
 }
