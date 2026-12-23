@@ -24,6 +24,8 @@ export interface SessionMenuProps {
   /** The other environments it can move to, and the pick of one: the page that moves it opens. */
   moveTo?: readonly string[];
   onMove?: (to: string) => void;
+  /** Goes on from its last answer in a session of its own. */
+  onBranchOff?: () => void;
   onLevel?: () => void;
   onCopyId?: () => void;
   onCopyBranch?: () => void;
@@ -61,9 +63,13 @@ export function SessionMenu(p: SessionMenuProps) {
   const sub = (id: string, label: string, items: MenuItem[]): MenuItem[] => (items.length === 0 ? [] : [{ id, label, submenu: { label, sections: [{ items }] } }]);
   const sections = [
     { items: [...item("pr", S.openPr, p.onOpenPr, "G"), ...sub("open", S.openIn, [...item("window", p.ownWindow ? S.showWindow : S.openInWindow, p.onWindow), ...item("folder", S.openInFolder, p.onFolder), ...(p.onProgram === undefined ? [] : programs.flatMap((x) => item(`program:${x.id}`, x.name, () => p.onProgram!(x.id))))])] },
-    { items: [...item("pin", p.row.pinned ? S.unpin : S.pin, p.onPin, "P"), ...item("rename", S.rename, p.onRename, "R"), ...item("unread", S.markUnread, p.onUnread, "U")] },
+    { items: [...item("pin", p.row.pinned ? S.unpin : S.pin, p.onPin, "P"), ...item("unread", S.markUnread, p.onUnread, "U"), ...item("rename", S.rename, p.onRename, "R")] },
     { items: [...sub("move", S.move, p.onMove === undefined ? [] : (p.moveTo ?? []).flatMap((to) => item(`move:${to}`, to, () => p.onMove!(to))))] },
-    { items: [...item("level", S.permissions, p.onLevel, undefined, p.row.level === undefined ? {} : { value: p.row.level }), ...sub("copy", S.copy, [...item("copy-id", S.copyId, p.onCopyId), ...item("copy-branch", S.copyBranch, p.onCopyBranch)])] },
+    { items: [
+      ...item("branch", S.branchOff, p.onBranchOff, "F"),
+      ...item("level", S.permissions, p.onLevel, undefined, { leads: true, ...(p.row.level === undefined ? {} : { value: p.row.level }) }),
+      ...sub("more", S.sessionMore, [...item("copy-id", S.copyId, p.onCopyId), ...item("copy-branch", S.copyBranch, p.onCopyBranch)]),
+    ] },
     { items: [...item("archive", p.row.archived ? S.putBack : S.archive, p.onArchive, "A"), ...item("delete", S.deleteSession, p.onDelete, "Backspace", { danger: true })] },
   ].filter((s) => s.items.length > 0);
   return (

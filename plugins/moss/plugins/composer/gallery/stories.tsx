@@ -168,7 +168,7 @@ export const stories: Story[] = [
     render: () => (
       <Bottom>
         <Demo place={{ folder: { name: "web-app", path: "home/Studio/work/web-app" }, computer: { name: "Studio" }, branch: "main" }} initialMenu="environment"
-          environments={{ others: [{ name: "Laptop" }, { name: "Workshop", hasDisplay: false }, { name: "Attic", hasDisplay: false, off: "Off" }], onContinue: noop }} />
+          environments={{ others: [{ name: "Laptop" }, { name: "Workshop", hasDisplay: false }, { name: "Attic", hasDisplay: false, off: "Off" }], onContinue: noop, onNew: noop }} />
       </Bottom>
     ),
   },

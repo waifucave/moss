@@ -33,7 +33,8 @@ button[type="button"].cl-answer {
   padding: 0 9px;
   border: none;
   border-radius: var(--cl-button-radius, 7px);
-  background: var(--moss-card-deny-background);
+  /* On a ground that is lifted off the page a box says how grey (`--cl-answer-ground`). */
+  background: var(--cl-answer-ground, var(--moss-card-deny-background));
   color: var(--moss-card-deny-text);
   font: inherit;
   font-size: var(--moss-font-size-control);
@@ -53,7 +54,7 @@ button[type="button"].cl-answer[data-main] {
 }
 
 button[type="button"].cl-answer:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--moss-card-deny-background) 88%, var(--moss-color-text));
+  background: color-mix(in srgb, var(--cl-answer-ground, var(--moss-card-deny-background)) 88%, var(--moss-color-text));
 }
 
 button[type="button"].cl-answer[data-plain]:hover:not(:disabled) {

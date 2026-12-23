@@ -89,6 +89,7 @@ export function Composer(props: ComposerProps) {
     mic,
     slash,
     initialMenu,
+    openLevel,
     controlsInside = false,
     place,
     context,
@@ -140,6 +141,13 @@ export function Composer(props: ComposerProps) {
     setSlashActive(0);
     setSlashPicked(false);
   }, [line?.token]);
+  const levelAsked = useRef<number | undefined>(undefined);
+  const levelReady = level?.onRequest !== undefined && !cardPending;
+  useEffect(() => {
+    if (openLevel === undefined || !levelReady || levelAsked.current === openLevel) return;
+    levelAsked.current = openLevel;
+    setMenu("level");
+  }, [openLevel, levelReady]);
   // Each time the list opens it is read again, and the other menus close.
   const onSlashOpen = slash?.onOpen;
   useEffect(() => {
@@ -558,8 +566,12 @@ export function Composer(props: ComposerProps) {
     ) : menu === "environment" && environments && place?.computer ? (
       <ChoiceMenu label={S.environment(place.computer.name)} side="start" opener={environmentPill} onClose={closeMenu} sections={[
         { items: [{ id: "here", label: place.computer.name, detail: S.environmentHere, icon: kindIcon(place.computer), checked: true, action: true, stays: true }] },
-        { items: environments.others.map((e) => ({ id: e.name, label: S.continueOn(e.name), icon: kindIcon(e), action: true, ...(e.off === undefined ? { onPick: () => environments.onContinue(e.name) } : { off: true, detail: e.off }) })) },
-      ]} />
+        ...(environments.onContinue === undefined ? [] : [{ items: environments.others.map((e) => ({ id: e.name, label: S.continueOn(e.name), icon: kindIcon(e), action: true, ...(e.off === undefined ? { onPick: () => environments.onContinue!(e.name) } : { off: true, detail: e.off }) })) }]),
+        ...(environments.onNew === undefined ? [] : [{ items: [
+          { id: "new", label: S.newSession, icon: <IconPlus />, action: true, onPick: () => environments.onNew!() },
+          ...(environments.others.length === 0 ? [] : [{ id: "new-on", label: S.newSessionOn, icon: <IconMonitor />, submenu: { label: S.newSessionOn, sections: [{ items: environments.others.map((e) => ({ id: `new:${e.name}`, label: e.name, icon: kindIcon(e), action: true, ...(e.off === undefined ? { onPick: () => environments.onNew!(e.name) } : { off: true, detail: e.off }) })) }] } }]),
+        ] }]),
+      ].filter((x) => x.items.length > 0)} />
     ) : menu === "folder" && folder && place?.folder ? (
       <ChoiceMenu label={S.folder(place.folder.name)} side="start" opener={folderPill} onClose={closeMenu} sections={[
         { items: [

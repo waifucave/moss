@@ -45,6 +45,10 @@ export interface ComposerEntryProps {
   sessionKind?: SessionKind;
   /** Opens the plugins' page, at one of them when it is named (the shell's). */
   onOpenPlugins?: (id?: string) => void;
+  /** Opens the level's menu (the session's own menu asked for it): a new number is a new ask. */
+  openLevel?: number;
+  /** To the page that starts a session, on this environment and in the folder of this name (the shell's). */
+  onNewSession?: (at: { computer: string; folder: string }) => void;
   /** Goes to a session (the shell's). */
   onOpenSession?: (session: string) => void;
   /** Opens a panel beside the conversation (the shell's). */
@@ -340,10 +344,16 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const goTo = props.onOpenSession;
   const move = useMoveSession({ call: core ? call : undefined, aside: cardPending, onOpen: (id) => { if (id !== props.session) goTo?.(id); } });
   const own = core && goTo !== undefined && kind === "coding" && session !== undefined && session.bot === undefined && session.project === undefined && session.archived !== true && computer?.link === "self";
-  const others = own ? (computers ?? []).filter((c) => c.link !== "self" && c.kind !== "phone") : [];
-  const environments: ComposerProps["environments"] = others.length === 0 ? undefined : {
-    others: others.map((c) => ({ name: c.name, ...(c.kind !== undefined ? { kind: c.kind } : {}), ...(c.hasDisplay !== undefined ? { hasDisplay: c.hasDisplay } : {}), ...(c.state === "online" ? {} : { off: S.environmentOff }) })),
-    onContinue: (name) => move.open(props.session, session?.title?.trim() || S.thisSession, name),
+  const folderName = root?.split("/").filter(Boolean).pop();
+  const begin = kind === "coding" && props.onNewSession !== undefined && where !== undefined && folderName !== undefined
+    ? (name?: string) => props.onNewSession!({ computer: name ?? where, folder: folderName }) : undefined;
+  const others = (computers ?? []).filter((c) => c.name !== where && c.kind !== "phone")
+    .map((c) => ({ name: c.name, ...(c.kind !== undefined ? { kind: c.kind } : {}), ...(c.hasDisplay !== undefined ? { hasDisplay: c.hasDisplay } : {}), ...(c.state === "online" || c.link === "self" ? {} : { off: S.environmentOff }) }));
+  const moves = own === true && others.length > 0;
+  const environments: ComposerProps["environments"] = !moves && begin === undefined ? undefined : {
+    others,
+    ...(moves ? { onContinue: (name: string) => move.open(props.session, session?.title?.trim() || S.thisSession, name) } : {}),
+    ...(begin !== undefined ? { onNew: begin } : {}),
   };
   const current = session?.model;
   const effort = session?.effort;
@@ -446,6 +456,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     {move.page !== null && createPortal(move.page, document.querySelector<HTMLElement>(".cl-window") ?? document.body)}
     <Composer
       {...(environments ? { environments } : {})}
+      {...(props.openLevel !== undefined ? { openLevel: props.openLevel } : {})}
       controlsInside={controlsInside}
       botName={props.bot.name}
       value={draft}

@@ -5,10 +5,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { useState } from "react";
 import { card, fakeApprovals, runtimeWith, sealedTextOf, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { tokenCss } from "@waifucave/moss-plugin-sdk/sealed-look";
 import type { CardMeta } from "@waifucave/moss-plugin-sdk";
 import { S } from "../client/strings";
 import { TOKENS, cssVariable } from "../client/tokens";
-import { Waiting, waitingSessions, type WaitingSession } from "../client/Waiting";
+import { Waiting, waitingSessions, type WaitingSession, liftedTokens } from "../client/Waiting";
 import { COLOR_LITERAL, frameUnsafeRules, parseCss, positionedRules } from "./css";
 
 afterEach(cleanup);
@@ -125,4 +126,12 @@ describe("the line", () => {
     const listed = new Set(TOKENS.map(cssVariable));
     expect([...css.matchAll(/var\((--moss-[a-z0-9_-]+)/g)].map((m) => m[1]!).filter((v) => !listed.has(v))).toEqual([]);
   });
+});
+
+test("a request here stands on a lifted card: its command on the page's own ground, its quiet button lighter in the dark, as on the page in the light", () => {
+  const dark = { "card.text": "#F2F2F2", "card.deny.background": "#3B3B3B", "color.surface": "#191919", "color.text": "#F2F2F2" };
+  expect(liftedTokens(dark)).toEqual({ "card.text": "#F2F2F2", "card.deny.background": "#F2F2F229", "card.code.background": "#191919" });
+  const light = { "card.text": "#1F1F1F", "card.deny.background": "#EDEDED", "color.surface": "#FFFFFF" };
+  expect(liftedTokens(light)).toEqual({ "card.text": "#1F1F1F", "card.deny.background": "#EDEDED", "card.code.background": "#FFFFFF" });
+  expect(tokenCss(liftedTokens(dark))).toContain("--moss-card-code-background: #191919;");
 });
