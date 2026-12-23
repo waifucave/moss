@@ -666,10 +666,12 @@ export async function creativeKeyStep(ctx: ExampleCtx): Promise<string> {
       },
       dirty: () => dirtyDot(ctx, p),
       close: async () => {
-        await togglePanel(ctx, p, 20_000);
         await sleep(700);
-        if (await inTreeHas(ctx, "[data-close-confirm]")) fail(`closing the ${p.title} panel asked about unsaved changes after a save`);
-        await until(`the ${p.title} panel closed`, 20_000, async () => ((await isOpen(ctx, p)) ? undefined : true));
+        await togglePanel(ctx, p, 20_000);
+        await until(`the ${p.title} panel closed`, 20_000, async () => {
+          if (await inTreeHas(ctx, "[data-close-confirm]")) fail(`closing the ${p.title} panel asked about unsaved changes after a save`);
+          return (await isOpen(ctx, p)) ? undefined : true;
+        });
       },
       note: async () => (await inLayer<string>(ctx, `(document.querySelector('${p.root} [data-creative-note]') || {}).textContent || ''`))?.value ?? "",
     });
