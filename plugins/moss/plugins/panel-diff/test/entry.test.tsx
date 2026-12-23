@@ -50,13 +50,13 @@ describe("the diff entry", () => {
       rerender(view({ files: [second, first, "src/undone.ts"], n: 1 }));
       await act(() => settle());
       expect(open()).toEqual([first, second]);
-      expect(seen).toEqual([second]);
-      expect(screen.getByRole("status").textContent).toBe("undone.ts has no changes left in this session");
+      expect(seen).toEqual([first]);
+      expect(screen.getByRole("status").textContent).toBe("undone.ts isn't among this session's changes");
       expect(core.calls.filter((c) => c.method === "session.diff").at(-1)!.params).toEqual({ id: "code-1" });
       rerender(view({ files: [second, first], file: second, n: 2 }));
       await act(() => settle());
       expect(open()).toEqual([second]);
-      expect(seen).toEqual([second, second]);
+      expect(seen).toEqual([first, second]);
       expect(screen.queryByRole("status")).toBeNull();
       header.remove();
     } finally {

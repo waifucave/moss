@@ -110,7 +110,7 @@ describe("the box", () => {
     await draw({ items: items([{ path: "src/new.ts", added: 4, removed: 0, change: "added" }, { path: "src/old.ts", added: 0, removed: 7, change: "deleted" }, { path: "data/all.json" }]), showEdits: true });
     const rows = [...document.querySelectorAll<HTMLElement>(".cl-conv-edits__file")];
     expect(rows.map((r) => [r.title, r.textContent, r.querySelectorAll(".cl-conv-edits__bars > span").length])).toEqual([
-      ["src/new.ts", "new.tsNew", 1], ["src/old.ts", "old.tsDeleted", 1], ["data/all.json", "all.jsonToo large to count", 0],
+      ["src/new.ts", "new.tsNew", 1], ["src/old.ts", "old.tsDeleted", 1], ["data/all.json", "all.jsonNot counted", 0],
     ]);
     // With nowhere to open the changes, it offers no press.
     expect(document.querySelector(".cl-conv-edits button")).toBeNull();

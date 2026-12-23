@@ -308,6 +308,8 @@ export interface WorldOptions {
   accountName?: string;
   /** The pages the Browser panel's browser holds, instead of one empty tab (a screen's own titles and site icons). */
   browserTabs?: Parameters<typeof tabView>[1][];
+  /** The files of the changes panel, instead of the usual ones. */
+  changes?: typeof FILES;
   /** Plugins beyond MOSS's own: their entries and components. */
   extra?: { pluginId: string; entries: Omit<UiEntry, "pluginId" | "source" | "enabledAt">[]; components: Record<string, EntryComponent>; capabilities?: string[] }[];
 }
@@ -413,6 +415,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
     call(method, params) {
       const handler = (method === "account.status" && options.accountName !== undefined
         ? () => ({ signedIn: true, provider: "email", user: { id: "u1", name: options.accountName } })
+        : method === "session.diff" && options.changes !== undefined ? () => ({ ...(coreHandlers[method]!({}) as object), files: options.changes, notice: undefined })
         : coreHandlers[method]) as ((p: unknown) => unknown) | undefined;
       if (!handler) return fail(`no such method: ${method}`, method);
       try {

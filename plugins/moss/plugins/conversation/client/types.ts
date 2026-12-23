@@ -125,7 +125,7 @@ export interface ToolDiff {
   diffId: string;
 }
 
-/** One file a coding agent's call changed, as the engine counted it. No numbers: it was too large to count. */
+/** One file a coding agent's call changed, as the engine counted it. No numbers: its lines couldn't be counted. */
 export interface FileEdit {
   path: string;
   added?: number;

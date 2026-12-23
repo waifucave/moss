@@ -186,7 +186,7 @@ export const S = {
   editView: "View changes",
   editMore: (n: number) => `Show ${n} more`,
   editChange: { added: "New", deleted: "Deleted", renamed: "Renamed" } as const,
-  editUncounted: "Too large to count",
+  editUncounted: "Not counted",
   editLines: (added: number, removed: number) => `${added === 1 ? "1 line" : `${added} lines`} added, ${removed} removed`,
 
   // Sealed cards with no UI runtime under them.

@@ -14,7 +14,7 @@ export interface DiffEntryProps {
   session?: string;
   header?: HTMLElement | null;
   onOpenFile?: (path: string) => void;
-  /** Files asked for from the transcript, by their paths in the session's folder: they stand open, `file` (or the first) in sight.
+  /** Files asked for from the transcript, by their paths in the session's folder: they stand open, `file` (or the topmost of them) in sight.
    *  `n` counts the asks, so the same ones can be asked for again. */
   openChanges?: { files: string[]; file?: string; n: number };
 }
@@ -87,9 +87,11 @@ export function DiffEntry({ props }: { props: DiffEntryProps }) {
   // Drawn anew for each ask, once its read is here: the files asked for open, the others folded.
   const at = ask !== undefined && diff.asked === ask.n ? ask : undefined;
   const has = (path: string) => diff.files.some((f) => f.path === path);
-  const there = at?.files.filter(has) ?? [];
+  // In the list's own order: the topmost of them comes into sight.
+  const there = at === undefined ? [] : diff.files.map((f) => f.path).filter((p) => at.files.includes(p));
   const wanted = at === undefined ? [] : at.file !== undefined ? [at.file] : at.files;
-  const without = wanted.filter((p) => !has(p));
+  // Only against a comparison there is: with none (no repository, an environment out of reach) the core's own notice says why.
+  const without = diff.base === "" ? [] : wanted.filter((p) => !has(p));
   const first = at?.file !== undefined ? (has(at.file) ? at.file : undefined) : there[0];
   const opened = at === undefined ? (diff.files[0] ? [diff.files[0].path] : []) : at.file !== undefined ? there.filter((p) => p === at.file) : there.slice(0, OPENED_MAX);
   return (
