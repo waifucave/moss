@@ -200,13 +200,13 @@ export const BOTS_METHODS = {
   }),
   botCreate: defineMethod({
     /** The user's, in MOSS's window or the CLI, and from a paired phone (the owner's decision of 2026-11-24, as `agent.start`): a
-     *  phone with an answer key the registry still holds, checked at each call, naming a name and a model only (`instructions`,
-     *  `effort` and `face` from a phone are refused, not dropped), at most `PHONE_BOT_CREATES_PER_DAY` a day per device. A bot
+     *  phone with an answer key the registry still holds, checked at each call, giving a name, a model and what the bot should do (its
+     *  `instructions`, the owner, 2026-12-22; `effort` and `face` from a phone are refused, not dropped), at most `PHONE_BOT_CREATES_PER_DAY` a day per device. A bot
      *  making a bot is an open point (the lane map's undefined points). */
     name: "bot.create", owner: "BT", roles: ["app", "cli", "remote"], userOnly: true,
     params: z.object({ name: Text, instructions: utf16(200_000).optional(), model: utf16(200).optional(), effort: utf16(32).optional(), face: BotFaceInput.optional() }),
     result: z.object({ bot: BotRecordView }),
-    doc: "Makes a bot: a folder under the home's bots/ with its record and instructions file; its id comes from its name. From a paired phone it is the same call with the same name and model checks, and takes the name and the model only: a call that also carries instructions, an effort or a face is refused, so the app learns (the phone sets those on the desktop). It works only while the phone is paired with an answer key, and each device makes at most " + PHONE_BOT_CREATES_PER_DAY + " bots in any 24 hours (the desktop's own create has no such cap). The phone changes, archives, restores or removes no bot and sets no user layer.",
+    doc: "Makes a bot: a folder under the home's bots/ with its record and instructions file; its id comes from its name. From a paired phone it is the same call with the same checks, and takes the name, the model and the instructions: a call that also carries an effort or a face is refused, so the app learns. It works only while the phone is paired with an answer key, and each device makes at most " + PHONE_BOT_CREATES_PER_DAY + " bots in any 24 hours (the desktop's own create has no such cap). The phone archives, restores or removes no bot and sets no user layer.",
   }),
   botEdit: defineMethod({
     /** The app's and the user's terminal; a plugin's door to it (`bots.edit`, through the app's door for parts) is lane
@@ -250,6 +250,15 @@ export const BOTS_METHODS = {
     params: z.object({ id: BotId }),
     result: z.object({ text: utf16(200_000) }),
     doc: "A bot's instructions file as it is now, for the person editing it.",
+  }),
+  botInstructionsSet: defineMethod({
+    /** The phone's half of `bot.edit` (the owner, 2026-12-22: what a bot should do is said when it is made on the phone, and
+     *  changed there too): the instructions and nothing else, the person's own act from a device still paired with an answer
+     *  key. The desktop edits with `bot.edit`. */
+    name: "bot.instructions.set", owner: "BT", roles: ["remote"], userOnly: true,
+    params: z.strictObject({ id: BotId, text: utf16(200_000) }),
+    result: ChangeResult,
+    doc: "Saves a bot's instructions from a paired phone, whole; the next turn uses them.",
   }),
   botPluginSettings: defineMethod({
     /** Every plugin's bot-scoped settings (§5.9 `Setting.scope: "bot"`) with their values for one bot, for MOSS's window to

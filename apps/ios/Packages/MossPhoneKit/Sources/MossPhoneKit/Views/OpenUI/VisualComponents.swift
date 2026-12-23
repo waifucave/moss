@@ -758,7 +758,11 @@ struct VisualFlow: Layout {
             var size = subviews[i].sizeThatFits(.unspecified)
             // Whole points up, so a control's last words never lose a fraction of a point to rounding (clipped text).
             size.width = size.width.rounded(.up)
-            if width.isFinite { size.width = Swift.min(size.width, width) }
+            if width.isFinite, size.width > width {
+                // Wider than the row: its words wrap, and it is as high as they then need.
+                size = subviews[i].sizeThatFits(ProposedViewSize(width: width, height: nil))
+                size.width = Swift.min(size.width.rounded(.up), width)
+            }
             if !row.items.isEmpty, row.width + spacing + size.width > width {
                 rows.append(row); row = Row()
             }

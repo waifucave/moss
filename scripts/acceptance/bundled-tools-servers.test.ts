@@ -17,14 +17,14 @@ afterAll(() => {
   for (const d of temps) rmSync(d, { recursive: true, force: true });
 });
 
-/** A plugins folder holding the `moss` tree with OpenSky's own manifest, and its helper app when `built`. */
+/** A plugins folder holding the `moss` tree with OpenSky's own manifest, and its runtime when `built`. */
 function fixture(built: boolean): string {
   const root = mkdtempSync(join(tmpdir(), "acc-bundled-"));
   temps.push(root);
   mkdirSync(join(root, "moss", "plugins", "opensky"), { recursive: true });
   writeFileSync(join(root, "moss", "moss.json"), JSON.stringify({ manifest: 1, id: "moss", name: "MOSS" }));
   cpSync(join(REPO_PLUGINS, "moss", "plugins", "opensky", "moss.json"), join(root, "moss", "plugins", "opensky", "moss.json"));
-  if (built) mkdirSync(join(root, "moss", "plugins", "opensky", "helper", "OpenSky Helper.app", "Contents"), { recursive: true });
+  if (built) mkdirSync(join(root, "moss", "plugins", "opensky", "runtime"), { recursive: true });
   return root;
 }
 const sky = (platform: string, roots: Parameters<typeof bundledServers>[1]) => bundledServers(platform, roots).find((s) => s.key === SKY);
@@ -43,13 +43,13 @@ describe("the bundled servers the step calls", () => {
     for (const platform of ["linux-x64", "windows-x64"]) expect(preview(platform)?.notOffered).toContain("not for this computer");
   });
 
-  test("a source run whose folder has no helper app: OpenSky is not offered on macOS (its app isn't built) and off by platform elsewhere", () => {
+  test("a source run whose folder has no runtime: OpenSky is not offered on macOS (it isn't fetched) and off by platform elsewhere", () => {
     const source = fixture(false);
-    expect(sky("darwin-arm64", { source })?.notOffered).toMatch(/helper app helper\/OpenSky Helper\.app isn't built in this run/);
+    expect(sky("darwin-arm64", { source })?.notOffered).toMatch(/runtime isn't fetched in this run/);
     for (const platform of ["linux-x64", "linux-arm64", "windows-x64"]) expect(sky(platform, { source })?.notOffered).toMatch(/not for this computer/);
   });
 
-  test("a folder with the built helper app: OpenSky is offered on macOS, and its server is the kind whose call starts the helper app", () => {
+  test("a folder with the runtime: OpenSky is offered on macOS, and its server is the kind whose call starts a helper", () => {
     const source = fixture(true);
     const s = sky("darwin-arm64", { source });
     expect(s?.notOffered).toBeUndefined();
@@ -63,8 +63,8 @@ describe("the bundled servers the step calls", () => {
     const bundle = fixture(true);
     expect(sky("darwin-arm64", { source, bundle })?.notOffered).toBeUndefined();
     expect(sky("darwin-arm64", { source, bundle })?.startsHelper).toBe(true);
-    // The bundle without the app: not offered, whatever the source holds.
-    expect(sky("darwin-arm64", { source: fixture(true), bundle: fixture(false) })?.notOffered).toMatch(/isn't built/);
+    // The bundle without the runtime: not offered, whatever the source holds.
+    expect(sky("darwin-arm64", { source: fixture(true), bundle: fixture(false) })?.notOffered).toMatch(/isn't fetched/);
     // A top plugin only the source holds is still read from the source.
     mkdirSync(join(source, "extra"), { recursive: true });
     writeFileSync(join(source, "extra", "moss.json"), JSON.stringify({ manifest: 1, id: "extra", name: "Extra", contributes: { mcpServers: { tools: { type: "stdio", command: "x" } } } }));
@@ -123,8 +123,8 @@ describe("the bundled servers the step calls", () => {
     test(`the repository's own plugins on ${platform}: OpenSky follows the disk, and the other running bundled servers are called`, () => {
       const all = bundledServers(platform);
       const s = all.find((x) => x.key === SKY);
-      const appBuilt = existsSync(join(REPO_PLUGINS, "moss", "plugins", "opensky", "helper", "OpenSky Helper.app"));
-      if (platform === "darwin-arm64" && appBuilt) expect(s?.notOffered).toBeUndefined();
+      const fetched = existsSync(join(REPO_PLUGINS, "moss", "plugins", "opensky", "runtime"));
+      if (platform === "darwin-arm64" && fetched) expect(s?.notOffered).toBeUndefined();
       else expect(s?.notOffered).toBeDefined();
       expect(s?.startsHelper).toBe(true);
       // No other server of the tree starts a helper app, and the ones not run are the plugins MOSS lists as not available yet.

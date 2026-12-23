@@ -4,6 +4,7 @@ export { ScreenHost, ScreenError, DEFAULT_SCREEN_TUNING, windowOf, LineReader, t
 export { HelperClient, HelperError, type HelperIo, type HelperProcess, type SpawnHelper, type ScreenHelperStart } from "./helper";
 export { screenMethodHandlers, type ScreenMethodOptions } from "./methods";
 export { mountScreen, type MountScreenOptions, type MountedScreen } from "./mount";
+export { screenPartApp } from "./part";
 export { encodeScreenAck, ScreenAckReader } from "./ack";
 export { encodeControl, encodeWire, peekFrame, WireReader, WIRE_CONTROL, WIRE_VIDEO } from "./wire";
 export { ScreenRemote, ScreenRemoteError, FrameSplitter, encodeJsonFrame, type ScreenRemoteOptions } from "./remote";

@@ -191,7 +191,7 @@ import { pagesOwner } from "./host/tab-frames";
 import { browserCallerOf } from "./browser/service";
 import { noteCheckedHost } from "./browser/checked-hosts";
 import { hearsTabsOf } from "./browser/rpc-handlers";
-import { readDesktopSession, RemoteHubPorts, screenStreamOffer } from "./screen";
+import { readDesktopSession, RemoteHubPorts, screenPartApp, screenStreamOffer } from "./screen";
 import { streamWindowHandlers } from "./streams/window-door";
 import { lateAgentDoors, lateApprovalBroker, pluginOkTicks, refuseUntilApprovals, startDaemonParts, type DaemonAgents, type DaemonAgentsInput, type DaemonBotsInput, type DaemonParts, type DaemonPartsInput } from "./daemon-parts";
 import { DeviceKey } from "./identity/device-key";
@@ -5046,6 +5046,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // A plugin's own question (`confirm`, `confirmCard`): a sealed card through the same broker. Without it every
       // host half's confirm answered "not served on this computer" (the acceptance's add-ons row, 2026-11-13).
       approvals: pluginsBroker,
+      // MOSS Screen, for a plugin of MOSS's own whose helper is a part of it: macOS's permissions are that app's, and so is the window that asks for them.
+      helperApp: screenPartApp(() => daemonParts?.screen?.host),
       ...(bundled !== undefined ? { bundledDigests: bundled.digests, bundledStagedDir: bundled.dir, bundledInPlace: bundled.inPlace } : {}),
       activity: activityFeed, pictures: livePictures, pictureSessions,
       log: (line) => console.error(line), emit: (event) => void mossServer?.coreEvent(event),

@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { MOSS_ERR, ERR, SENT_AT_WINDOW_MS, SESSIONS_METHODS as M, type Caller, type MethodSpec } from "@waifucave/moss-protocol";
+import { MOSS_ERR, ERR, SENT_AT_WINDOW_MS, SESSIONS_METHODS as M, TurnStepEvent, type Caller, type MethodSpec } from "@waifucave/moss-protocol";
 import type { z } from "zod";
 import type { Unsubscribe } from "../../contracts/common";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
@@ -256,19 +256,48 @@ describe("the sessions area's methods", () => {
     b.drivers.for("b_alpha").emit({ type: "user_message", threadId: "b_alpha", text: "forged", clientName: "x" });
     b.drivers.for("b_alpha").end({ text: "Hey" });
     await flush();
-    expect(got.map((e) => e.type)).toEqual(["user_message", "turn_started", "assistant_delta", "thinking_delta", "turn_completed"]);
+    expect(got.map((e) => e.type)).toEqual(["user_message", "turn_started", "turn_step", "assistant_delta", "thinking_delta", "turn_completed"]);
     await call(M.sessionDetach, { id: "b_alpha" }, theUser, { stream });
     await call(M.sessionSend, { id: "b_alpha", message: { text: "again", clientMessageId: "y" } });
     await flush();
-    expect(got).toHaveLength(5);
+    expect(got).toHaveLength(6);
     // A long backlog replays in pages, in order, with nothing twice.
     for (let i = 0; i < 1_200; i++) b.host.recordCore("b_alpha", { type: "assistant_message", text: `m${i}` });
-    const replayed: WireEvent[] = [];
-    await call(M.sessionAttach, { id: "b_alpha", since: 0 }, theUser, { stream: { send: (e: WireEvent) => replayed.push(e), follows: new Map() } });
+    const heard: WireEvent[] = [];
+    await call(M.sessionAttach, { id: "b_alpha", since: 0 }, theUser, { stream: { send: (e: WireEvent) => heard.push(e), follows: new Map() } });
+    // The turn that runs says its step last (none: it answered); like every live event it is no record of the log.
+    expect(heard.at(-1)).toMatchObject({ type: "turn_step", text: null });
+    const replayed = heard.slice(0, -1);
     const seqs = replayed.map((e) => e.seq);
     expect(seqs).toEqual([...new Set(seqs)].sort((x, y) => x - y));
     expect(replayed.filter((e) => e.type === "assistant_message")).toHaveLength(1_201);
     expect(replayed.at(-1)).toMatchObject({ text: "m1199" });
+    await b.shutdown();
+  });
+
+  test("what a bot is doing goes to the person's app and phone in words, never to the CLI or a plugin, and never into the log", async () => {
+    const { b, call } = await setup();
+    await call(M.sessionSend, { id: "b_alpha", message: { text: "start an OpenCode agent on ember", clientMessageId: "s" } });
+    await flush();
+    const d = b.drivers.for("b_alpha");
+    d.emit({ type: "tool_call", threadId: "main", callId: "c1", name: "mcp__moss_core__AgentModels", argsJson: JSON.stringify({ agent: "opencode", search: "ember" }) });
+    await flush();
+    const streams = new Map<string, WireEvent[]>();
+    for (const [name, caller] of [["app", theUser], ["phone", thePhone], ["cli", theCli], ["plugin", aPlugin]] as const) {
+      const got: WireEvent[] = [];
+      streams.set(name, got);
+      await call(M.sessionAttach, { id: "b_alpha" }, caller, { stream: { send: (e: WireEvent) => got.push(e), follows: new Map() } });
+    }
+    d.emit({ type: "tool_call", threadId: "main", callId: "c2", name: "mcp__moss_core__Agent", argsJson: JSON.stringify({ worker: "opencode/meta/muse-ember", prompt: "Say hi" }) });
+    d.emit({ type: "assistant_message", threadId: "main", text: "OpenCode is running." });
+    await flush();
+    const steps = (name: string) => streams.get(name)!.filter((e) => e.type === "turn_step").map((e) => e.text);
+    // Whoever starts to follow in the middle of a turn is told the step it is at.
+    for (const name of ["app", "phone"]) expect(steps(name)).toEqual(["Listing OpenCode's models", "Starting OpenCode", null]);
+    for (const name of ["cli", "plugin"]) expect(steps(name)).toEqual([]);
+    expect(streams.get("app")!.slice(-2).map((e) => e.type)).toEqual(["assistant_message", "turn_step"]);
+    expect(TurnStepEvent.safeParse(streams.get("app")!.at(-1)).success).toBe(true);
+    expect((await call(M.sessionHistory, { id: "b_alpha", limit: 500 })).events.some((e) => e.type === "turn_step")).toBe(false);
     await b.shutdown();
   });
 

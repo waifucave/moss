@@ -41,6 +41,9 @@ internal class FakeHostSettings(name: String, now: Long) {
     private val rules = mutableListOf("Read(~/Private/**)", "Read(~/Documents/taxes.pdf)")
     val secrets = mutableListOf(Secret("calendar", "Read the calendar", now - 86_400_000), Secret("home-hub", "Turn lights on and off"))
 
+    /** Each bot's instructions, by its id. */
+    val instructions = mutableMapOf("alpha" to "Plan our meals for the week and write the shopping list. We don't eat fish.")
+
     /** The answer, or the card the engine raises before the change. */
     sealed class Answer {
         data class Json(val json: String) : Answer()
@@ -99,6 +102,8 @@ internal class FakeHostSettings(name: String, now: Long) {
             }
             "reads.remove" -> { rules.remove(p.getString("rule")); ruleList() }
             "secret.saved" -> secretList()
+            "bot.instructions.get" -> answer("text" to instructions[id].orEmpty())
+            "bot.instructions.set" -> { instructions[id] = p.getString("text"); answer("applied" to true) }
             "secret.remove" -> { secrets.removeAll { it.name == p.getString("name") }; secretList() }
             "device.list" -> answer("devices" to list(devices.map { d ->
                 json("id" to d.id, "name" to d.name, "kind" to d.kind, "runsCore" to (d.kind == "desktop"), "isThis" to d.isThis, "isMain" to d.isMain, "online" to d.online,
