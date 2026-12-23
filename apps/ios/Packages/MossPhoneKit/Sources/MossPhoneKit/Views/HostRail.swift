@@ -189,8 +189,9 @@ struct HostRail: View {
                     }
                 }
                 .overlay { if row.unread { UnreadDot(size: 10).offset(Self.dot(on: row.bot.face?.shape, top: false)) } }
-                // In the hand it is drawn over the list, where its place stays open.
-                .opacity(held?.id == row.id ? 0 : 1)
+                // In the hand it is drawn over the list. Lifted, it still stands under itself, so it never blinks; once it moves, its
+                // place stays open.
+                .opacity(held?.id == row.id && held?.moved == true ? 0 : 1)
                 .frame(width: Self.width, height: 56)
                 // The selected bot: a short bar in its colour at the panel's edge, which slides to the next pick.
                 .overlay(alignment: .leading) {
