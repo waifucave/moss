@@ -5,7 +5,7 @@ import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { plain, type Text } from "./local";
 import { S } from "./strings";
 
-type Core = { call(method: string, params: unknown): Promise<unknown>; on?(event: string, listener: (event: Record<string, unknown>) => void): () => void };
+type Core = { call(method: string, params: unknown): Promise<unknown> };
 
 /** What a session's agent can do beside it, as `agent.backends` says. */
 export interface BesideAgent { name: string; branches?: "answer" | "end"; sideChats?: boolean }
@@ -25,31 +25,29 @@ export function useBesideAgent(core: Core | undefined, backend: string | undefin
   return known?.backend === backend ? known?.agent : undefined;
 }
 
-/** The sessions a person deleted while the window is open: a list that is only ever added to would keep them. */
-export function useDeletedSessions(core: Core | undefined): ReadonlySet<string> {
-  const [gone, setGone] = useState<ReadonlySet<string>>(() => new Set());
-  useEffect(() => core?.on?.("session_removed", (e) => { if (typeof e.id === "string") { const id = e.id; setGone((was) => new Set(was).add(id)); } }), [core]);
-  return gone;
-}
-
 /** A session's side chats, the one last used first. */
-export const sideChatsOf = (sessions: readonly SessionView[], id: string | undefined, gone: ReadonlySet<string>): SessionView[] =>
-  id === undefined ? [] : sessions.filter((s) => s.sideOf === id && !gone.has(s.id)).sort((a, b) => b.updatedAt - a.updatedAt);
+export const sideChatsOf = (sessions: readonly SessionView[], id: string | undefined): SessionView[] =>
+  id === undefined ? [] : sessions.filter((s) => s.sideOf === id).sort((a, b) => b.updatedAt - a.updatedAt);
 
 export const sideTitle = (s: Pick<SessionView, "title"> | undefined): string => s?.title?.trim() || S.views["side-chat"]!;
 
 /** A question on its way to a side chat that isn't there yet, or one that didn't go. */
 export interface SideAsk { about?: string; text?: string; going?: boolean; note?: string }
 
-/** The most of an answer a question quotes: the side chat remembers the conversation, this only says which part is meant. */
-const QUOTED_MAX = 1_200;
-/** The person's question, with the words it is about quoted over it. */
-export function asQuestion(question: string, about: string | undefined): string {
-  const words = about?.trim();
-  if (!words) return question;
-  const cut = words.length > QUOTED_MAX ? `${words.slice(0, QUOTED_MAX).trimEnd()} […]` : words;
-  return `${cut.split("\n").map((l) => (l === "" ? ">" : `> ${l}`)).join("\n")}\n\n${question}`;
+/** The most of an answer a question quotes: the side chat remembers the conversation, so its beginning says which one is meant. */
+const QUOTED_MAX = 280;
+/** An answer as a question quotes it: its words without their Markdown, cut between two words. */
+export function quoteOf(answer: string): string {
+  const words = answer.replace(/```[^\n]*\n?/g, "").replace(/^\s*(?:[-*+]|\d+\.|#{1,6}|>)\s+/gm, "").replace(/\*\*|__|`/g, "").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/\s+/g, " ").trim();
+  if (words.length <= QUOTED_MAX) return words;
+  const cut = words.slice(0, QUOTED_MAX + 1);
+  return cut.slice(0, cut.lastIndexOf(" ") > 0 ? cut.lastIndexOf(" ") : QUOTED_MAX);
 }
+/** The person's question, with the words it is about quoted over it. */
+export const asQuestion = (question: string, about: string | undefined): string => {
+  const quote = about === undefined ? "" : quoteOf(about);
+  return quote === "" ? question : `\u201c${quote}\u201d\n\n${question}`;
+};
 
 /** The engine's reason, as a person reads it. */
 export function reasonOf(err: unknown): string {

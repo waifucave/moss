@@ -4,8 +4,8 @@
 // only the person deletes one.
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
-import { MossIcon, useCore, useMenu, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
-import { reasonOf, sideTitle, type SideAsk } from "./beside";
+import { MossIcon, useApprovals, useCore, useMenu, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { quoteOf, reasonOf, sideTitle, type SideAsk } from "./beside";
 import { IconBack, IconMore, IconSideChat } from "./icons";
 import type { ShellRoute } from "./Shell";
 import { S } from "./strings";
@@ -31,7 +31,17 @@ export function SideChat(p: SideChatProps) {
   return p.chat === undefined ? <Begin {...p} /> : <Chat key={p.chat} {...p} chat={p.chat} />;
 }
 
-function Begin({ chats, ask, off, onAsk, onOpen }: SideChatProps) {
+function Begin({ chats: known, ask, off, onAsk, onOpen }: SideChatProps) {
+  // The window hears of new and changed sessions, never of a deleted one: the list is read again as it shows.
+  const api = usePluginApi();
+  const ids = known.map((c) => c.id).join(" ");
+  const [there, setThere] = useState<{ of: string; ids: ReadonlySet<string> } | undefined>(undefined);
+  useEffect(() => {
+    let live = true;
+    void Promise.resolve(api.sessions?.list?.()).then((all) => { if (live && all) setThere({ of: ids, ids: new Set(all.map((s) => s.id)) }); }, () => undefined);
+    return () => { live = false; };
+  }, [api, ids]);
+  const chats = there?.of === ids ? known.filter((c) => there.ids.has(c.id)) : known;
   const [draft, setDraft] = useState(ask?.text ?? "");
   const [about, setAbout] = useState(ask?.about);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -68,7 +78,7 @@ function Begin({ chats, ask, off, onAsk, onOpen }: SideChatProps) {
           <div className="cl-side__box">
             {about !== undefined && (
               <div className="cl-side__about">
-                <span title={S.sideAbout}>{about.replace(/\s+/g, " ").slice(0, 300)}</span>
+                <span title={S.sideAbout}>{quoteOf(about)}</span>
                 <button type="button" aria-label={S.sideAboutOff} title={S.sideAboutOff} disabled={going} onClick={() => { setAbout(undefined); field.current?.focus(); }}><MossIcon name="close" size={12} /></button>
               </div>
             )}
@@ -91,13 +101,20 @@ function Chat({ main, chat, chats, ask, onOpen, navigate }: SideChatProps & { ch
   const [note, setNote] = useState<string | undefined>(undefined);
   const view = chats.find((c) => c.id === chat);
   const known = view !== undefined;
-  // A tab kept from before whose chat was deleted since: back to the list. One made a moment ago is only not listed yet.
+  // The card that asks about deleting it: once it is answered, the chat is here or gone.
+  const { cards } = useApprovals();
+  const [deleting, setDeleting] = useState<string | undefined>(undefined);
+  const waits = deleting !== undefined && cards.some((c) => c.id === deleting);
+  // A chat deleted now, or since this tab was kept: back to the list. One made a moment ago is only not listed yet.
   useEffect(() => {
-    if (known) return;
+    if (known && deleting === undefined) return;
     let live = true;
-    void Promise.resolve(api.sessions?.get?.(chat)).then((v) => { if (live && v === undefined) onOpen(undefined); }, (err: unknown) => { if (live && /no session/i.test(reasonOf(err))) onOpen(undefined); });
-    return () => { live = false; };
-  }, [known, chat]); // eslint-disable-line react-hooks/exhaustive-deps
+    const look = () => void Promise.resolve(api.sessions?.get?.(chat)).then((v) => { if (live && v === undefined) onOpen(undefined); }, (err: unknown) => { if (live && /no session/i.test(reasonOf(err))) onOpen(undefined); });
+    look();
+    // The deletion follows the answer by a moment.
+    const timers = [500, 2_000].map((ms) => setTimeout(look, ms));
+    return () => { live = false; timers.forEach(clearTimeout); };
+  }, [known, chat, deleting, waits]); // eslint-disable-line react-hooks/exhaustive-deps
   const act = (method: string, params: unknown) => { setNote(undefined); void core?.call(method as never, params as never).catch((err: unknown) => setNote(reasonOf(err))); };
   const rename = () => {
     const title = naming?.trim();
@@ -108,7 +125,10 @@ function Chat({ main, chat, chats, ask, onOpen, navigate }: SideChatProps & { ch
     const r = el.getBoundingClientRect();
     void Promise.resolve(menu([{ id: "rename", label: S.sideRename }, { id: "delete", label: S.sideDelete }], { x: r.left, y: r.bottom })).then((picked) => {
       if (picked === "rename") setNaming(sideTitle(view));
-      if (picked === "delete") act("session.delete", { id: chat });
+      if (picked === "delete") {
+        setNote(undefined);
+        core?.call("session.delete", { id: chat }).then((r: { card?: string } | undefined) => setDeleting(r?.card ?? ""), (err: unknown) => setNote(reasonOf(err)));
+      }
     }, () => undefined);
   };
   const said = ask?.note !== undefined ? `${ask.note}${ask.text ? ` "${ask.text}"` : ""}` : note;

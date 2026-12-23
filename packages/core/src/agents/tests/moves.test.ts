@@ -130,11 +130,11 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
     const call = (method: string, params: unknown) => starts[method]!(params, { caller: { kind: "user", client: "app" } }) as Promise<any>;
     const offs = [place.mount(), transport.watch((v) => { if (v.up) { moves.up(named(peer).computer); void told.up(named(peer).computer); } }), () => told.close(), () => moves.close(), () => sync.close(), () => place.close()];
     closers.push(() => { for (const off of offs) off(); });
-    return { host, moves, place, syncOf, call, methods, press, questions, stopSync: () => sync.close() };
+    return { host, moves, place, syncOf, call, starts, methods, press, questions, stopSync: () => sync.close() };
   };
   const a = side(p.a, STUDIO, LAPTOP);
   const b = side(p.b, LAPTOP, STUDIO);
-  return { p, host: a.host, call: a.call, methods: a.methods, press: a.press, moves: a.moves, place: a.place, syncOf: a.syncOf, stopSync: a.stopSync, there: b, root, memory, box };
+  return { p, host: a.host, call: a.call, starts: a.starts, methods: a.methods, press: a.press, moves: a.moves, place: a.place, syncOf: a.syncOf, stopSync: a.stopSync, there: b, root, memory, box };
 }
 type W = ReturnType<typeof world>;
 const say = (w: W, id: string, text: string, host = w.host) => host.sendUser(id, { text, device: STUDIO, clientMessageId: crypto.randomUUID(), sentAt: w.p.a.clock.now() });
@@ -185,9 +185,21 @@ describe("beside a session another environment keeps", () => {
     const { id: branch } = await w.call("session.branch", { id, place: "folder" });
     for (const x of [side, branch]) expect([w.there.host.keptHere(x), w.host.keptHere(x), w.host.get(x)!.computer]).toEqual([true, false, "Laptop"]);
     expect([w.host.get(side)!.sideOf, w.host.get(side)!.level, w.host.get(branch)!.sideOf]).toEqual([id, "read-only", undefined]);
-    await w.there.host.sendUser(side, { text: "Which wood?", device: STUDIO, clientMessageId: crypto.randomUUID(), sentAt: w.p.b.clock.now() });
+    // The first question, from the window here: it goes over the link to the session just made there.
+    expect(await w.press("session.send", { id: side, message: { text: "Which wood?", clientMessageId: "q1" } })).toEqual({ seq: expect.any(Number) });
     await waitFor(() => w.host.history(side).some((r) => r.type === "turn_ended") || undefined, "its answer here");
     expect(w.host.history(side).some((r) => r.type === "driver" && r.event["text"] === "All here.")).toBe(true);
+  });
+
+  test("both are the person's own press at a computer: a bot, a session and a phone are refused, and nothing is made", async () => {
+    const w = world();
+    const id = await session(w);
+    const before = w.host.list().length;
+    const callers = [{ kind: "session", sessionId: "s_alpha", sessionKind: "bot", bot: "alpha" }, { kind: "session", sessionId: id, sessionKind: "coding" }, { kind: "user", client: "ios", device: "phone00000000000000" }];
+    for (const caller of callers) for (const [method, more] of [["session.sideChat", {}], ["session.branch", { place: "folder" }]] as const) {
+      expect(await w.starts[method]!({ id, ...more }, { caller } as never).then(() => "done", (e: Error) => e.message)).toContain("only the person does this");
+    }
+    expect(w.host.list().length).toBe(before);
   });
 });
 

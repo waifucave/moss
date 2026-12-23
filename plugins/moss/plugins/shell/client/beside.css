@@ -163,6 +163,11 @@
   min-width: 0;
   max-height: 36px;
   overflow: hidden;
+  /* Two lines: the second fades at its end. */
+  mask-image: linear-gradient(#000, #000), linear-gradient(to left, transparent, #000 48px);
+  mask-position: top, 0 18px;
+  mask-size: 100% 18px, 100% 18px;
+  mask-repeat: no-repeat;
 }
 
 .cl-side__about > button {

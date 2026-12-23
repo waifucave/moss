@@ -10,6 +10,7 @@ import { WELL_BEHAVED_QUIRKS } from "../../contracts/fakes/agent-backend";
 import { buildCoreBrand } from "../../runtime-sdk/brand";
 import { testProviderNameFor } from "../../runtime-sdk/provider-selection";
 import { DurableSessionHost } from "../../sessions/durable-host";
+import { projectRecords } from "../../sessions/wire";
 import { deleteSession } from "../../deletion/session-rpc";
 import { Besides, besideOf } from "../beside";
 import { MOSS_CODE_ID, MossCodeBackend } from "../moss-code/backend";
@@ -102,6 +103,18 @@ describe("a side chat", () => {
     expect([t.host.history(id).length, readAgentRecord(t.w.mossHome, id)!.agentSessionId]).toEqual([before, sid]);
   });
 
+  test("another program's agent is put in its read-only mode before it hears the first question", async () => {
+    const quirks = { ...forks({ point: "air" }), marks: ["unasked-actions"] } as AgentQuirks;
+    const t = make({ quirks, modes: ["agent", "plan"], readOnlyMode: { option: "mode", values: ["plan"] }, script: [[{ say: "Done." }]] });
+    const id = await t.start();
+    const side = await t.besides.sideChat(id);
+    await t.say(side.id, "Why?");
+    await t.idle(side.id, 1);
+    const all = t.w.report().filter((r) => ["config", "prompt", "session"].includes(String(r["type"])));
+    const from = all.findLastIndex((r) => r["how"] === "fork");
+    expect(all.slice(from).map((r) => r["type"] === "config" ? r["value"] : r["type"])).toEqual(["session", "plan", "prompt"]);
+  });
+
   test("it is archived, brought back and deleted with its session, and a second one stands beside the first", async () => {
     const t = make({ script: [[{ say: "Done." }]] });
     const id = await t.start();
@@ -153,6 +166,27 @@ describe("going on from an answer in a new session", () => {
     await t.idle(made.id, 3);
     expect(t.w.report("session").filter((r) => r["how"] === "fork").map((r) => [r["from"], pointOf(r)])).toEqual([[sid, { air: { fork: { version: 1, messageId: "moss-answer", messageFingerprint: `sha256:${answerHash("Same words.")}`, messageOccurrence: 2 } } }]]);
     expect([t.host.history(id).length, asked(id)]).toEqual([all, ["one", "two", "three"]]);
+  });
+
+  test("an answer goes by the place the person's window has it under: said in pieces, in one, or in two with nothing between", async () => {
+    const long = "Oak lasts. ".repeat(400).trim();
+    const t = make({ script: [[{ say: long }], [{ say: "Short." }]] });
+    const id = await t.start("one");
+    await t.say(id, "two");
+    await t.idle(id, 2);
+    const shown = (of: string) => projectRecords(t.host.history(of), { kind: "coding" } as never).filter((e) => e.type === "assistant_message");
+    expect(shown(id).map((e) => e["text"])).toEqual([long, "Short."]);
+    for (const [n, e] of shown(id).entries()) {
+      const made = await t.besides.branch(id, { seq: e.seq, place: "folder" });
+      expect(shown(made.id).map((x) => x["text"])).toEqual([long, "Short."].slice(0, n + 1));
+    }
+    // Two replies of one turn with nothing between them are one message in the window, under the first one's place.
+    const twice = t.host.history(id).flatMap((r) => (r.type === "driver" && r.event.type === "agent_text_end" ? [{ ...r, event: { type: "agent_text", text: "Oak " } }, { ...r, seq: r.seq + 0.5, event: { type: "agent_text", text: "lasts." } }] : [r]));
+    const real = t.host.history.bind(t.host);
+    t.host.history = ((of: string, o?: { afterSeq?: number }) => (of === id ? twice.filter((r) => r.seq > (o?.afterSeq ?? -1)) : real(of, o))) as never;
+    const joined = projectRecords(t.host.history(id), { kind: "coding" } as never).find((e) => e.type === "assistant_message")!;
+    expect(joined["text"]).toBe("Oak lasts.");
+    expect(await t.refusal(t.besides.branch(id, { seq: joined.seq, place: "folder" }))).toBe("done");
   });
 
   test("in a worktree of its own, whose folder its agent is told; the first folder isn't touched", async () => {
@@ -216,10 +250,11 @@ describe("going on from an answer in a new session", () => {
 
 const MODEL = "winter-test/calls";
 describeWithEmbeddedRuntime("MOSS's own agent", (spawn) => {
-  const own = () => {
+  const own = (o: WorldOptions = {}) => {
     const resumed: string[] = [];
     let home = "", backend!: MossCodeBackend;
     const t = make({
+      ...o,
       extraBackends: (wire) => [backend = new MossCodeBackend({
         clock: { now: () => Date.now() } as never, wire, defaultModel: () => MODEL, sandboxReady: () => true, pause: { mayAct: () => true },
         query: (p) => { resumed.push(String((p.options as { resume?: string } | undefined)?.resume ?? "new")); return sdkQuery(p); },
@@ -248,7 +283,24 @@ describeWithEmbeddedRuntime("MOSS's own agent", (spawn) => {
     expect([t.resumed.includes(sid), t.said(t.sid(id))]).toEqual([true, first]);
   });
 
-  test("a side chat answers while the session's agent is still at work", async () => {
+  test("a side chat knows what was said before while the session's agent is in the middle of a step, which goes on", async () => {
+    const t = own({ level: "ask" });
+    const id = await t.start("Remember the word quince.", { backend: MOSS_CODE_ID, model: MODEL });
+    // It waits for the person's answer to a card, the step's call open in its saved conversation.
+    await t.say(id, `CALL Write ${JSON.stringify({ file_path: join(t.w.project, "new.txt"), content: "x" })}`);
+    await waitFor(() => t.w.approvals.pending().length > 0 || undefined, "its card");
+    expect(t.said(t.sid(id))).toContain("new.txt");
+    const side = await t.besides.sideChat(id);
+    const sid = t.sid(side.id);
+    await t.say(side.id, "Which word?");
+    await t.idle(side.id, 1);
+    const said = t.said(sid);
+    expect([said.includes("quince"), said.includes("This is a side chat"), said.includes("Which word?"), t.resumed.at(-1)]).toEqual([true, true, true, sid]);
+    expect(t.host.history(side.id).flatMap((r) => (r.type === "turn_ended" ? [r.end.reason] : []))).toEqual(["end_turn"]);
+    expect([t.turns(id), t.host.get(id)!.status === "idle", t.said(t.sid(id)).includes("Which word?")]).toEqual([1, false, false]);
+  });
+
+  test("a side chat answers while the session's agent hasn't said anything yet", async () => {
     const t = own();
     const id = await t.start("", { backend: MOSS_CODE_ID, model: "winter-test/hang" });
     await t.say(id, "Remember the word quince.");

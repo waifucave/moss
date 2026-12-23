@@ -41,3 +41,8 @@
 }
 
 .guide-frame { display:block; width:100%; height:100%; border:0; }
+
+/* The place dialog covers its window: here its story's frame, not the gallery's page. */
+[data-story="screen/branch-place-1512"] {
+  contain: layout;
+}

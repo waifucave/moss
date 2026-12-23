@@ -48,12 +48,13 @@ async function mount(o: { sessions?: SessionView[]; agent?: object; answers?: Re
     ...note("session.sideChat", () => ({ id: "fresh" })), ...note("session.branch", () => ({ id: "grown" })), ...note("session.organize"), ...note("session.delete"),
   });
   const sessions = o.sessions ?? [MAIN, WOOD];
+  const gone = new Set<string>();
   let tell: ((v: SessionView) => void) | undefined;
-  const api = fakeApi({ sessions: { list: async () => sessions, get: async (id: string) => { const v = sessions.find((x) => x.id === id) ?? (["fresh", "grown"].includes(id) ? s(id, id === "fresh" ? { sideOf: "main" } : {}) : undefined); if (v === undefined) throw new Error(`no session ${id}`); return v; }, watch: (l: (v: SessionView) => void) => { tell = l; return () => undefined; } } } as never);
+  const api = fakeApi({ sessions: { list: async () => sessions.filter((x) => !gone.has(x.id)), get: async (id: string) => { const v = gone.has(id) ? undefined : sessions.find((x) => x.id === id) ?? (["fresh", "grown"].includes(id) ? s(id, id === "fresh" ? { sideOf: "main" } : {}) : undefined); if (v === undefined) throw new Error(`no session ${id}`); return v; }, watch: (l: (v: SessionView) => void) => { tell = l; return () => undefined; } } } as never);
   const runtime = runtimeWith({ spot: catalogSpot, entries: ENTRIES, component: (_p: string, name: string) => COMPONENTS[name], api: () => api, core: () => core, approvals: fakeApprovals(), sessionKind: () => "coding", ...(o.picks !== undefined ? { menu: async () => o.picks! } : {}) } as never);
   render(<TestLayer runtime={runtime}><Spot name="app.root" props={{ start: { route: { route: "agent", params: { session: "main" } } } }} /></TestLayer>);
   await act(() => settle(30));
-  return { calls, core, tell: async (v: SessionView) => { await act(async () => { tell?.(v); await settle(20); }); } };
+  return { calls, core, gone, tell: async (v: SessionView) => { await act(async () => { tell?.(v); await settle(20); }); } };
 }
 const click = async (name: string | RegExp) => { await act(async () => { fireEvent.click(screen.getByRole("button", { name })); await settle(20); }); };
 const keys = async (init: object) => { await act(async () => { fireEvent.keyDown(document.body, init); await settle(20); }); };
@@ -90,9 +91,11 @@ describe("a side chat in the panel", () => {
     await click("ask about main");
     expect(document.querySelector(".cl-side__about")?.textContent).toBe("Oak, because it lasts.");
     await ask("Sure?");
-    expect(w.calls.at(-1)).toEqual(["session.sideChat", { id: "main", question: "> Oak,\n> because it lasts.\n\nSure?" }]);
+    expect(w.calls.at(-1)).toEqual(["session.sideChat", { id: "main", question: "\u201cOak, because it lasts.\u201d\n\nSure?" }]);
     expect(asQuestion("Sure?", undefined)).toBe("Sure?");
-    expect(asQuestion("Sure?", "x".repeat(5_000)).length).toBeLessThan(1_300);
+    expect(asQuestion("Sure?", "**Oak** lasts:\n\n- see `wood.md`")).toBe("\u201cOak lasts: see wood.md\u201d\n\nSure?");
+    expect(asQuestion("Sure?", "Oak lasts. ".repeat(500))).toMatch(/^\u201c(Oak lasts\. )+Oak( lasts\.)?\u201d\n\nSure\?$|^\u201c(Oak lasts\. ?)+\u201d\n\nSure\?$/);
+    expect(asQuestion("Sure?", "Oak lasts. ".repeat(500)).length).toBeLessThan(300);
   });
 
   test("one that couldn't begin keeps the question and says why", async () => {
@@ -102,7 +105,7 @@ describe("a side chat in the panel", () => {
   });
 
   test("a closed tab leaves it in the list; renamed and deleted by the person; a deleted one is gone from both", async () => {
-    const w = await mount({ picks: "delete" });
+    const w = await mount({ picks: "delete", answers: { "session.delete": () => ({ applied: false, card: "card-1" }) } });
     await click("btw alone");
     await click("Which wood");
     expect(panelTabs()).toEqual(["Which wood"]);
@@ -111,9 +114,10 @@ describe("a side chat in the panel", () => {
     await click("Which wood");
     await click("Side chat: options");
     expect(w.calls).toEqual([["session.delete", { id: "wood" }]]);
-    await click("All side chats of this session");
-    await act(async () => { w.core.emit("session_removed", { type: "session_removed", id: "wood" }); await settle(20); });
-    expect(document.querySelector("[data-side-row]")).toBeNull();
+    // The person said yes on the engine's card: the tab goes back to the list, which has it no more.
+    w.gone.add("wood");
+    await act(async () => { await settle(600); });
+    expect([field() !== null, document.querySelector("[data-side-row]")]).toEqual([true, null]);
   });
 
   test("it is renamed in its head", async () => {

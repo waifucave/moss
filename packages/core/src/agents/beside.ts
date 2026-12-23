@@ -83,9 +83,10 @@ export class Besides {
     const tree = o.place === "worktree" ? await this.o.worktree.make(view.root!) : undefined;
     try {
       const at = can.branches === "end" ? {} : { at: answer.at };
+      const { whole } = answer;
       const was = view.title?.trim();
       return await this.#make(id, was ? `${was.slice(0, 180)} (branch)` : undefined, {
-        upTo: answer.upTo, fork: { from: agent.agentSession, ...at }, own: this.#own(agent),
+        upTo: answer.upTo, fork: { from: agent.agentSession, ...at }, own: this.#own(agent), ...(whole === undefined ? {} : { whole }),
         ...(tree === undefined ? {} : { root: tree.root, first: treeWords(await this.o.folder(view.root!), await this.o.folder(tree.root), tree.branch) }),
       });
     } catch (err) {
@@ -94,10 +95,11 @@ export class Besides {
     }
   }
 
-  async #make(id: string, title: string | undefined, o: { side?: true; upTo?: number; root?: string; fork: SessionFork | undefined; own: boolean; first?: string }): Promise<Beside> {
+  async #make(id: string, title: string | undefined, o: { side?: true; upTo?: number; root?: string; fork: SessionFork | undefined; own: boolean; whole?: AnswerPoint; first?: string }): Promise<Beside> {
     const { host, manager } = this.o;
     const as = manager.newSessionId();
-    const saved = o.own && o.fork !== undefined ? await this.o.fork(o.fork.from, o.fork.at) : undefined;
+    const { fork, whole } = o;
+    const saved = o.own && fork !== undefined ? await this.o.fork(fork.from, fork.at).catch((err: unknown) => { if (whole === undefined) throw err; return this.o.fork(fork.from, whole); }) : undefined;
     const root = o.root === undefined ? {} : { root: o.root };
     manager.copyRecord(id, as, saved, { ...root, ...(saved === undefined && o.fork !== undefined ? { fork: o.fork } : {}), ...(o.first === undefined ? {} : { first: o.first }) });
     try {
@@ -141,11 +143,15 @@ export class Besides {
   }
 
   /** The answer at `seq` (the last one, without it): the last words of a turn that has ended, and where the log is cut after it. */
-  #answer(id: string, seq: number | undefined): { at: AnswerPoint; upTo: number; last: boolean } {
+  #answer(id: string, seq: number | undefined): { at: AnswerPoint; whole?: AnswerPoint; upTo: number; last: boolean } {
     if (seq !== undefined && isShownEarlierSeq(seq)) throw refuse("That answer came from another environment. Choose a later one.");
     const heard = new Map<string, number>();
-    let said: { seq: number; hash: string; nth: number } | undefined;
-    let found: { at: AnswerPoint; upTo: number } | undefined;
+    const pointOf = (text: string): AnswerPoint => { const sha256 = answerHash(text), nth = (heard.get(sha256) ?? 0) + 1; heard.set(sha256, nth); return { sha256, nth }; };
+    // `seq` as the person's window has it (sessions/wire.ts `projectRecords`): replies with nothing between them are one message there,
+    // under the first one's place. `whole`: those as one text, which is what an older log's pieces are.
+    let said: { seq: number; at: AnswerPoint; texts: string[] } | undefined;
+    let open = false;
+    let found: { at: AnswerPoint; whole?: AnswerPoint; upTo: number } | undefined;
     let last = true;
     for (const r of this.#records(id)) {
       if (r.type === "turn_started") {
@@ -154,11 +160,13 @@ export class Besides {
       }
       const text = wordsOf(r);
       if (text !== undefined) {
-        const hash = answerHash(text), nth = (heard.get(hash) ?? 0) + 1;
-        heard.set(hash, nth);
-        said = { seq: r.seq, hash, nth };
+        const joins = open && r.type === "driver" && r.event.type === "agent_text" && said !== undefined;
+        said = joins ? { seq: said!.seq, at: pointOf(text), texts: [...said!.texts, text] } : { seq: r.seq, at: pointOf(text), texts: [text] };
+        open = r.type === "driver" && r.event.type === "agent_text";
+      } else if (r.type !== "status") open = false;
+      if (r.type === "turn_ended" && said !== undefined && (seq === undefined || said.seq === seq)) {
+        found = { at: said.at, ...(said.texts.length > 1 ? { whole: { sha256: answerHash(said.texts.join("")), nth: 1 } } : {}), upTo: r.seq + 1 };
       }
-      if (r.type === "turn_ended" && said !== undefined && (seq === undefined || said.seq === seq)) found = { at: { sha256: said.hash, nth: said.nth }, upTo: r.seq + 1 };
     }
     if (found === undefined) throw refuse(seq === undefined ? "There is no answer to go on from yet." : "Go on from the end of an answer, once it is finished.");
     return { ...found, last };

@@ -43,7 +43,7 @@ import { TasksView } from "./TasksView";
 import { Waiting, waitingSessions } from "./Waiting";
 import { SessionTabs, markOf, type OpenTab } from "./SessionTabs";
 import { useCloseGuard } from "./close-guard";
-import { asQuestion, reasonOf, sideChatsOf, sideTitle, useBesideAgent, useDeletedSessions, type SideAsk } from "./beside";
+import { asQuestion, reasonOf, sideChatsOf, sideTitle, useBesideAgent, type SideAsk } from "./beside";
 import { BranchDialog, type BranchPlace } from "./BranchDialog";
 import { SideChat } from "./SideChat";
 
@@ -324,8 +324,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // What stands beside a coding session: its side chats (sessions of their own, which only this tab's panel shows), and what its agent can do.
   const core = useCore();
   const besideAgent = useBesideAgent(core as never, session?.kind === "coding" ? session.backend : undefined);
-  const deleted = useDeletedSessions(core as never);
-  const sideChats = useMemo(() => sideChatsOf(sessions ?? [], session?.id, deleted), [sessions, session?.id, deleted]);
+  const sideChats = useMemo(() => sideChatsOf(sessions ?? [], session?.id), [sessions, session?.id]);
   const [sideAsks, setSideAsks] = useState<Readonly<Record<string, SideAsk>>>({});
   const [branching, setBranching] = useState<{ of: string; seq?: number; going?: BranchPlace; note?: string } | undefined>(undefined);
   const agent = agents[key];

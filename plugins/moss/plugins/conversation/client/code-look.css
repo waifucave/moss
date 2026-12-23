@@ -167,6 +167,7 @@
   width: auto;
   padding: 0 6px;
   color: var(--moss-color-text-muted);
+  font-size: var(--moss-plugin-moss-size-meta);
 }
 
 .cl-conv__column .cl-conv-bot .cl-conv-bot__actions .cl-conv-action.cl-conv-send-on:hover {

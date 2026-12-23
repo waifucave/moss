@@ -3,7 +3,7 @@
 export interface PanelKey {
   letter: string;
   shift: boolean;
-  /** The key's place, for a sign some keyboards only have with Shift. */
+  /** The key's place, for a keyboard that has the sign only with Shift and another there (ç, ñ, ö); never where that one is a letter of its own shortcut. */
   code?: string;
 }
 
@@ -17,14 +17,24 @@ export const PANEL_KEYS: Readonly<Record<string, PanelKey>> = {
 
 export const onMac = (): boolean => typeof navigator !== "undefined" && /mac/i.test(navigator.platform);
 
+/** A sign that is on no other shortcut: not a plain letter or digit. */
+const ownSign = (key: string | undefined): string | undefined => (key === undefined || key === "" || /^[a-z0-9]$/i.test(key) ? undefined : key.toUpperCase());
+/** The person's keyboard, where the window can tell: what each key writes without Shift. */
+let layout: ReadonlyMap<string, string> | undefined;
+export const setLayout = (to: ReadonlyMap<string, string> | undefined): void => { layout = to; };
+try {
+  void (globalThis.navigator as { keyboard?: { getLayoutMap?(): Promise<Iterable<[string, string]>> } } | undefined)?.keyboard?.getLayoutMap?.().then((m) => setLayout(new Map(m)), () => undefined);
+} catch { /* the sign as it is written here */ }
+
 export function writtenKey(id: string, mac = onMac()): string | undefined {
   const k = PANEL_KEYS[id];
   if (k === undefined) return undefined;
-  return mac ? `${k.shift ? "\u21e7" : ""}\u2318${k.letter}` : `Ctrl+${k.shift ? "Shift+" : ""}${k.letter}`;
+  const sign = k.code === undefined || layout === undefined || [...layout.values()].includes(k.letter) ? k.letter : ownSign(layout.get(k.code)) ?? k.letter;
+  return mac ? `${k.shift ? "\u21e7" : ""}\u2318${sign}` : `Ctrl+${k.shift ? "Shift+" : ""}${sign}`;
 }
 
 /** The panel a press asks for. Ctrl+J is a terminal's own key where Ctrl is the app's: typed in one it stays there. */
 export function panelOfKey(e: Pick<KeyboardEvent, "key" | "metaKey" | "ctrlKey" | "altKey" | "shiftKey"> & { code?: string }, inTerminal: boolean, mac = onMac()): string | undefined {
   if (e.altKey || (mac ? !e.metaKey || e.ctrlKey : !e.ctrlKey || e.metaKey) || (inTerminal && !mac)) return undefined;
-  return Object.keys(PANEL_KEYS).find((id) => (PANEL_KEYS[id]!.letter === e.key.toUpperCase() || (PANEL_KEYS[id]!.code !== undefined && PANEL_KEYS[id]!.code === e.code)) && PANEL_KEYS[id]!.shift === e.shiftKey);
+  return Object.keys(PANEL_KEYS).find((id) => (PANEL_KEYS[id]!.letter === e.key.toUpperCase() || (PANEL_KEYS[id]!.code !== undefined && PANEL_KEYS[id]!.code === e.code && ownSign(e.key) !== undefined)) && PANEL_KEYS[id]!.shift === e.shiftKey);
 }
