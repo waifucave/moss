@@ -1,0 +1,219 @@
+// The page that moves a session to another of the person's environments, over the window. The engine does the moving and says how it stands
+// (`session.moveStatus`, asked about once a second while the page is open); every step is the person's own press. Closing the page stops
+// nothing: a move that began goes on, and the page opens where it stands. While a request waits in the window the page steps aside, so it
+// never lies over one.
+import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { Fade } from "./Sidebar";
+import { S } from "./strings";
+
+/** One thing that may go along (`MoveThing`), with the door's own id for it. */
+export interface MoveItem {
+  id: string;
+  name: string;
+  kind: "file" | "folder";
+  size: number;
+  by: "agent" | "attached" | "wrote" | "read" | "guess" | "ignored";
+  why?: string;
+  where?: string;
+  ticked: boolean;
+}
+
+/** How a move stands (the protocol's `MoveState`). */
+export type MoveStand =
+  | { state: "packing"; computer: string; asking: boolean }
+  | { state: "ready"; computer: string; agent: "answered" | "silent" | "unasked"; note?: string; place: string; worktree: boolean; size: number; free: number; things: MoveItem[] }
+  | { state: "moving"; computer: string; step: "reading" | "copying" | "placing"; percent?: number }
+  | { state: "waiting"; computer: string; copy?: string }
+  | { state: "done"; computer: string; root: string }
+  | { state: "failed"; computer: string; why: string }
+  | { state: "stopped"; computer: string };
+
+/** `1.2 GB`, `340 MB`, `12 KB`. */
+export function sizeWords(bytes: number): string {
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let n = bytes, u = 0;
+  while (n >= 1000 && u < units.length - 1) { n /= 1000; u++; }
+  return `${u > 1 && n < 10 ? n.toFixed(1).replace(/\.0$/, "") : Math.round(n)} ${units[u]}`;
+}
+
+/** `home/Studio/projects/shop` as the person says it: `projects/shop`. */
+const placeWords = (path: string): string => path.split("/").slice(2).join("/") || path;
+
+/** A move that still goes on: the page opens on it, whichever environment was picked. */
+export const underWay = (m: MoveStand | null | undefined): boolean => m != null && m.state !== "failed" && m.state !== "stopped" && m.state !== "done";
+
+export interface MovePageProps {
+  title: string;
+  /** The environment picked. */
+  to: string;
+  /** Undefined until the engine answered; null: no move was begun. */
+  stand: MoveStand | null | undefined;
+  /** Why the last press did nothing, in the engine's words. */
+  refused?: string;
+  busy?: boolean;
+  onPrepare(ask: boolean): void;
+  onGo(take: string[]): void;
+  onStop(): void;
+  onCopy(): void;
+  /** Goes to a session (the copy made here, or the moved one). */
+  onOpen(session?: string): void;
+  onClose(): void;
+}
+
+/** What is said beside a thing: the agent's own word for it, that it is only a guess, or where it lies. */
+const why = (t: MoveItem): string | undefined => t.why ?? (t.by === "guess" ? S.moveGuess : t.where);
+
+function Things({ things, taken, onToggle }: { things: readonly MoveItem[]; taken: ReadonlySet<string>; onToggle(id: string): void }) {
+  // What it only read, or a path only named in passing, is folded: it is rarely needed there.
+  const [all, setAll] = useState(false);
+  const main = things.filter((t) => t.ticked || (t.by !== "read" && t.by !== "guess" && t.by !== "ignored"));
+  const rest = things.filter((t) => !main.includes(t));
+  const row = (t: MoveItem) => (
+    <li key={t.id}>
+      <label className="cl-move__thing" title={[t.name, t.where].filter(Boolean).join(" · ")}>
+        <input type="checkbox" checked={taken.has(t.id)} onChange={() => onToggle(t.id)} />
+        <MossIcon name={t.kind} size={16} className="cl-sidebar-icon" />
+        <span className="cl-move__name"><Fade className="cl-sidebar__title">{t.name}</Fade></span>
+        {why(t) !== undefined && <span className="cl-move__why"><Fade className="cl-sidebar__title">{why(t)}</Fade></span>}
+        <span className="cl-move__size">{sizeWords(t.size)}</span>
+      </label>
+    </li>
+  );
+  return (
+    <>
+      {main.length > 0 && <ul className="cl-move__things" aria-label={S.moveThings}>{main.map(row)}</ul>}
+      {rest.length > 0 && (
+        <>
+          <button type="button" className="cl-move__more" aria-expanded={all} onClick={() => setAll(!all)}>{S.moveRest(rest.length)}<MossIcon name={all ? "chevron-down" : "chevron-right"} size={12} /></button>
+          {all && <ul className="cl-move__things" aria-label={S.moveRest(rest.length)}>{rest.map(row)}</ul>}
+        </>
+      )}
+    </>
+  );
+}
+
+export function MovePage({ title, to, stand, refused, busy = false, onPrepare, onGo, onStop, onCopy, onOpen, onClose }: MovePageProps) {
+  const heading = useId();
+  const box = useRef<HTMLDivElement>(null);
+  const things = stand?.state === "ready" ? stand.things : [];
+  const key = things.map((t) => t.id).join("|");
+  const [taken, setTaken] = useState<ReadonlySet<string>>(new Set());
+  // The engine's own ticks, whenever its list is another one.
+  useEffect(() => { setTaken(new Set(things.filter((t) => t.ticked).map((t) => t.id))); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [noted, setNoted] = useState(false);
+  useEffect(() => { box.current?.focus(); }, []);
+  const where = stand?.computer ?? to;
+  const button = (label: string, on: () => void, main = false) => <button type="button" className="cl-move__button" data-main={main || undefined} disabled={busy} onClick={on}>{label}</button>;
+
+  let body: ReactNode, foot: ReactNode;
+  switch (stand?.state) {
+    case undefined:
+      body = stand === undefined ? <p>{S.moveLooking}</p> : <p>{S.moveStart(where)}</p>;
+      foot = stand === undefined ? null : <>{button(S.moveSkipAsking, () => onPrepare(false))}{button(S.moveContinue, () => onPrepare(true), true)}</>;
+      break;
+    case "packing":
+      body = <><p role="status">{S.movePacking(where)}</p>{stand.asking && <p className="cl-move__quiet">{S.moveAsking}</p>}</>;
+      foot = button(S.moveStop, onStop);
+      break;
+    case "ready":
+      body = (
+        <>
+          <p>{S.movePlace(where, placeWords(stand.place))}{stand.worktree && ` ${S.moveWorktree}`}</p>
+          <p className="cl-move__quiet">{S.moveSize(sizeWords(stand.size), sizeWords(stand.free))}</p>
+          {stand.agent === "silent" && <p className="cl-move__quiet">{S.moveSilent}</p>}
+          {stand.note !== undefined && stand.note !== "" && (
+            <>
+              <button type="button" className="cl-move__more" aria-expanded={noted} onClick={() => setNoted(!noted)}>{S.moveNote}<MossIcon name={noted ? "chevron-down" : "chevron-right"} size={12} /></button>
+              {noted && <p className="cl-move__note">{stand.note}</p>}
+            </>
+          )}
+          {things.length > 0 && <h3 className="cl-move__label">{S.moveThings}</h3>}
+          <Things things={things} taken={taken} onToggle={(id) => setTaken((was) => { const next = new Set(was); if (!next.delete(id)) next.add(id); return next; })} />
+          <p className="cl-move__quiet">{S.moveStays}</p>
+        </>
+      );
+      foot = <>{button(S.moveCancel, onStop)}{button(S.moveGo(where), () => onGo(things.filter((t) => taken.has(t.id)).map((t) => t.id)), true)}</>;
+      break;
+    case "moving":
+      body = (
+        <>
+          <p role="status">{S.moveStep[stand.step](where)}</p>
+          <span className="cl-move__bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} {...(stand.percent === undefined ? {} : { "aria-valuenow": stand.percent })}><span style={{ width: `${stand.percent ?? (stand.step === "placing" ? 100 : 0)}%` }} /></span>
+          <p className="cl-move__quiet">{S.moveNothingLeft}</p>
+        </>
+      );
+      foot = button(S.moveStop, onStop);
+      break;
+    case "waiting":
+      body = <><p role="status">{S.moveWaiting(where)}</p>{stand.copy === undefined && <p className="cl-move__quiet">{S.moveCopyMeans(where)}</p>}</>;
+      foot = stand.copy === undefined ? button(S.moveCopy, onCopy, true) : button(S.moveOpenCopy, () => onOpen(stand.copy), true);
+      break;
+    case "done":
+      body = <><p role="status">{S.moveDone(where)}</p><p className="cl-move__quiet">{placeWords(stand.root)}</p></>;
+      foot = button(S.moveOpen, () => onOpen(), true);
+      break;
+    case "failed":
+      body = <p role="alert">{stand.why}</p>;
+      foot = button(S.moveAgain, () => onPrepare(true), true);
+      break;
+    case "stopped":
+      body = <p role="status">{S.moveStopped}</p>;
+      foot = button(S.moveAgain, () => onPrepare(true), true);
+      break;
+  }
+  return (
+    <div className="cl-move" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div ref={box} className="cl-move__box" role="dialog" aria-modal="true" aria-labelledby={heading} tabIndex={-1} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
+        <header className="cl-move__head">
+          <h2 id={heading}>{S.moveTitle(title, where)}</h2>
+          <button type="button" className="cl-sidebar__icon-button" aria-label={S.moveClose} title={S.moveClose} onClick={onClose}><MossIcon name="close" size={16} className="cl-sidebar-icon" /></button>
+        </header>
+        <div className="cl-move__body">{body}{refused !== undefined && <p className="cl-move__refused" role="alert">{refused}</p>}</div>
+        {foot !== null && <footer className="cl-move__foot">{foot}</footer>}
+      </div>
+    </div>
+  );
+}
+
+type Call = (method: string, params: unknown) => Promise<unknown>;
+
+/** The page over the window, with the engine behind it. `aside`: a request waits, so nothing is drawn; what the page knows is kept. */
+export function MoveSession({ session, title, to, aside, call, onOpen, onClose }: { session: string; title: string; to: string; aside: boolean; call: Call; onOpen(session: string): void; onClose(): void }) {
+  const [stand, setStand] = useState<MoveStand | null | undefined>(undefined);
+  const [refused, setRefused] = useState<string | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const live = useRef(true);
+  const read = useCallback(async () => {
+    const now = await call("session.moveStatus", { id: session }).catch(() => undefined) as MoveStand | null | undefined;
+    if (live.current && now !== undefined) setStand(now);
+  }, [call, session]);
+  useEffect(() => {
+    live.current = true;
+    // What an earlier move ended with is not this one's: the page starts anew unless one still goes on.
+    void call("session.moveStatus", { id: session }).then((now) => { if (live.current) setStand(underWay(now as MoveStand | null) ? now as MoveStand : null); }, () => { if (live.current) setStand(null); });
+    return () => { live.current = false; };
+  }, [call, session]);
+  const goes = underWay(stand);
+  useEffect(() => {
+    if (!goes) return;
+    const timer = setInterval(() => void read(), 1_000);
+    return () => clearInterval(timer);
+  }, [goes, read]);
+  const act = (method: string, params: object = {}): void => {
+    setRefused(undefined);
+    setBusy(true);
+    call(method, { id: session, ...params }).then(async (r) => {
+      const copy = method === "session.moveCopy" ? (r as { id?: unknown } | undefined)?.id : undefined;
+      if (typeof copy === "string") onOpen(copy); else await read();
+    }, (err: unknown) => { if (live.current) setRefused(err instanceof Error && err.message !== "" ? err.message : S.moveRefused); }).finally(() => { if (live.current) setBusy(false); });
+  };
+  if (aside) return null;
+  return createPortal(
+    <MovePage title={title} to={to} stand={stand} busy={busy} {...(refused !== undefined ? { refused } : {})} onClose={onClose}
+      onPrepare={(ask) => act("session.move", { computer: stand?.computer ?? to, ...(ask ? {} : { ask: false }) })}
+      onGo={(take) => act("session.moveGo", { take })} onStop={() => act("session.moveStop")} onCopy={() => act("session.moveCopy")} onOpen={(id) => onOpen(id ?? session)} />,
+    document.querySelector<HTMLElement>(".cl-window") ?? document.body,
+  );
+}

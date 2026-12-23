@@ -814,3 +814,209 @@
   color: var(--moss-color-text-secondary);
   font-size: var(--moss-font-size-caption);
 }
+
+/* Why it was put away, when it wasn't the person's own press: one line under its name. */
+.cl-sidebar__why {
+  display: block;
+  min-width: 0;
+  color: var(--moss-color-text-secondary);
+  font-size: var(--moss-font-size-caption);
+}
+
+.cl-sidebar__row:has(.cl-sidebar__why) {
+  height: auto;
+  padding-block: 6px;
+}
+
+/* The page that moves a session, over the window (MoveSession.tsx). */
+.cl-move {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(var(--moss-plugin-moss-bar-height) + var(--moss-space-s)) 24px 24px;
+  background: var(--moss-plugin-moss-scrim);
+  color: var(--moss-color-text);
+  font-family: var(--moss-font-sans);
+  font-size: var(--moss-font-size-control);
+  line-height: 1.5;
+  -webkit-app-region: no-drag;
+}
+
+.cl-move__box {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 480px;
+  max-width: 100%;
+  max-height: 100%;
+  border: var(--moss-line-width) solid var(--moss-color-hairline-raised);
+  border-radius: var(--cl-menu-radius, 14px);
+  background: var(--moss-color-surface);
+  outline: none;
+}
+
+.cl-move__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 12px 0 20px;
+}
+
+.cl-move__head h2 {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  padding-top: 2px;
+  font-size: 15px;
+  font-weight: var(--moss-font-weight-medium);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.cl-move__body {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px 20px 4px;
+}
+
+.cl-move__body p {
+  margin: 0 0 8px;
+  overflow-wrap: anywhere;
+}
+
+.cl-move__body .cl-move__quiet,
+.cl-move__body .cl-move__note {
+  color: var(--moss-color-text-secondary);
+}
+
+.cl-move__body .cl-move__note {
+  white-space: pre-wrap;
+}
+
+.cl-move__body .cl-move__refused {
+  color: var(--moss-color-danger);
+}
+
+.cl-move__label {
+  margin: 12px 0 4px;
+  color: var(--moss-color-text-secondary);
+  font-size: var(--moss-font-size-label);
+  font-weight: var(--moss-font-weight-medium);
+}
+
+.cl-move__things {
+  margin: 0 -8px 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.cl-move__thing {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 0 8px;
+  border-radius: 8px;
+}
+
+.cl-move__thing:hover {
+  background: var(--moss-color-hover);
+}
+
+.cl-move__thing input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--moss-color-accent);
+}
+
+.cl-move__name,
+.cl-move__why {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: clip;
+  white-space: nowrap;
+}
+
+.cl-move__name {
+  flex: 0 1 auto;
+}
+
+.cl-move__why {
+  flex: 1 1 0;
+  color: var(--moss-color-text-muted);
+}
+
+.cl-move__size {
+  flex: none;
+  margin-left: auto;
+  color: var(--moss-color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.cl-move__more {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--moss-color-text-secondary);
+  font: inherit;
+}
+
+.cl-move__more:hover {
+  color: var(--moss-color-text);
+}
+
+.cl-move__bar {
+  display: block;
+  height: 4px;
+  margin: 4px 0 12px;
+  overflow: hidden;
+  border-radius: var(--moss-radius-round);
+  background: var(--moss-color-control);
+}
+
+.cl-move__bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--moss-color-accent);
+}
+
+.cl-move__foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 20px 16px;
+}
+
+.cl-move__button {
+  min-height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--cl-button-radius, 7px);
+  background: var(--moss-color-control);
+  color: var(--moss-color-text);
+  font: inherit;
+}
+
+.cl-move__button[data-main] {
+  background: var(--moss-color-text);
+  color: var(--moss-color-surface);
+}
+
+.cl-move__button:disabled {
+  color: var(--moss-color-text-muted);
+}
+
+.cl-move__button[data-main]:disabled {
+  background: var(--moss-color-control);
+}
