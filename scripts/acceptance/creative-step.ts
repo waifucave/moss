@@ -30,7 +30,7 @@ export const CREATIVE_PREVIEW_STEP = "creative: the Files panel's preview of a .
 export const CREATIVE_CLOSE_STEP = "creative: a panel with an edited document asks the shell's \"Close X? It has changes that aren't saved\" when closed; after a save it doesn't (no stale question); each panel closed and opened again starts its editor again";
 export const CREATIVE_KEY_STEP = "creative: the person's own save key (Cmd+S on macOS, Ctrl+S elsewhere, real key presses) in PDF and in Vector writes the change: closed, opened again, and the change is in the file; the same with Shift, which asks for a place and leaves the first file as it was; Vector asks for its place the first time and then no more, and never writes over the .svg it opened";
 export const CREATIVE_STROKE_STEP = "creative: a stroke drawn by hand with a pause in it, the button held, goes where the hand went in PDF and in Vector: every point the saved file holds is on the way it was given, none anywhere else";
-export const CREATIVE_READ_STEP = "creative: a scanned page with no text of its own in PDF: on a Mac, Recognize Text has macOS read it, its words are selected with the mouse and highlighted, and macOS's own PDF reader finds them, accents included, in the file that was saved; the file opens again; on a computer without a text recognition of its own the command isn't offered";
+export const CREATIVE_READ_STEP = "creative: a scanned page with no text of its own in PDF: Recognize Text has the computer's own text recognition read it (macOS, Windows, or Tesseract on a Linux that has it), its words are selected with the mouse and highlighted, and a PDF reader that isn't the editor's (macOS's own, else Mozilla's) finds them, accents included, in the file that was saved; the file opens again; on a Linux without Tesseract the command isn't offered";
 export const CREATIVE_DESIGN_STEP = "creative: the Design panel's bundled editor started; a REST .json opened by the bot (a save in place refused, the file byte-identical) and saved as a .figcraft beside it, a shape added (CreativeExecute) and saved in place (CreativeSave): the file on disk changed, no unsaved dot, and it re-opens holding the shape";
 export const CREATIVE_DESIGN_FIG_STEP = "creative: a .fig opened in Design is never saved in place: the bot's CreativeSave to its own path (and with none) is refused with \"a .fig is opened as a copy; save as .figcraft, or export a .fig under another name\" and the file is byte-identical, while a Save as .figcraft beside it is written";
 export const CREATIVE_DESIGN_OPEN_STEP = "creative: the Files panel offers \"Open in Design\" for a .fig (a way in, never a preview of the plugin's), and pressing it opens the .fig in the Design panel as a copy";
@@ -867,8 +867,12 @@ async function pagePlace(ctx: ExampleCtx): Promise<{ session: string; at(x: numb
   });
 }
 
-/** What macOS's own PDF reader finds as text in a file: nothing of the editor's has a say in it. */
-function macReads(file: string): string {
+/** What a PDF reader that isn't the editor's finds as text in a file: macOS's own on a Mac, Mozilla's elsewhere. */
+async function readsAsText(file: string): Promise<string> {
+  if (process.platform !== "darwin") {
+    const { extractText } = await import("../../packages/core/node_modules/unpdf");
+    return (await extractText(new Uint8Array(readFileSync(file)), { mergePages: true })).text.replace(/\s+/g, " ").trim();
+  }
   const r = spawnSync("xcrun", ["swift", "-e", `import PDFKit; print(PDFDocument(url: URL(fileURLWithPath: "${file}"))?.string ?? "")`], { encoding: "utf8", timeout: 170_000 });
   if (r.status !== 0) fail(`macOS's PDF reader: ${(r.stderr ?? "").slice(-300)}`);
   return r.stdout.replace(/\s+/g, " ").trim();
@@ -889,14 +893,14 @@ export async function creativeReadStep(ctx: ExampleCtx): Promise<string> {
     };
     await open();
     const ask = () => tool(ctx, "CreativeExecute", { app: "pdf", command: "ocr.recognize" }, true);
-    if (process.platform !== "darwin") {
+    if (process.platform === "linux" && Bun.which("tesseract") === null) {
       await sleep(5_000);
       const said = await ask();
       out(`read offered=${!said.isError} said=${said.text.slice(0, 160)}`);
       if (!said.isError) fail("Recognize Text is offered where the computer has no text recognition of its own");
       return `creative ${osName()}: Recognize Text isn't offered, as this computer has no text recognition of its own`;
     }
-    const before = macReads(file);
+    const before = await readsAsText(file);
     out(`read before=${JSON.stringify(before)}`);
     if (before !== "") fail(`the scan already holds text: ${before.slice(0, 100)}`);
     // The panel's reader says a moment after the editor is up what it reads; the command is there from then on.
@@ -922,13 +926,13 @@ export async function creativeReadStep(ctx: ExampleCtx): Promise<string> {
     await tool(ctx, "CreativeExecute", { app: "pdf", command: "comment.highlight" });
     const saved = await tool(ctx, "CreativeSave", { app: "pdf" });
     if (!saved.text.startsWith("Saved")) fail(`CreativeSave: ${saved.text.slice(0, 200)}`);
-    const text = macReads(file);
+    const text = await readsAsText(file);
     const quads = /\/QuadPoints\s*\[([^\]]*)\]/.exec(new TextDecoder("latin1").decode(bytesOf(file)))?.[1]?.trim().split(/\s+/).length ?? 0;
     out(`read after=${JSON.stringify(text.slice(0, 300))} highlighted_boxes=${quads / 8}`);
-    for (const line of [heading, ...words]) if (!text.includes(line)) fail(`the saved file doesn't hold ${JSON.stringify(line)}; macOS reads ${JSON.stringify(text.slice(0, 300))}`);
+    for (const line of [heading, ...words]) if (!text.includes(line)) fail(`the saved file doesn't hold ${JSON.stringify(line)}; a PDF reader finds ${JSON.stringify(text.slice(0, 300))}`);
     if (quads < 16) fail("the recognized words could not be selected: the highlight covers no two lines");
     await open();
-    return `creative ${osName()}: macOS read the scanned page, its words were selected and highlighted, and the saved file holds them: ${text.slice(0, 120)}`;
+    return `creative ${osName()}: the computer read the scanned page, its words were selected and highlighted, and the saved file holds them: ${text.slice(0, 120)}`;
   })();
 }
 
