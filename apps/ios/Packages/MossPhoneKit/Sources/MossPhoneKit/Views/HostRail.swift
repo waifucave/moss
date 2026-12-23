@@ -78,6 +78,10 @@ extension View {
 struct HostRail: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.windowControls) private var windowControls
+    /// In a window the plus and the bots stand this much higher than the system's bar, which must stay clear of the window's own buttons (it
+    /// drops the plus otherwise). The plus is then just clear of those buttons once they have grown, at a press on them, to 54 points
+    /// down: iPadOS says nothing to the app when they do, so nothing can move out of their way.
+    private var raised: CGFloat { windowControls.height > 0 ? 12 : 0 }
     let model: BotsListModel
     let cards: CardsModel
     let current: String?
@@ -344,6 +348,7 @@ struct HostRail: View {
                                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.space)).minY } action: { listTop = $0 }
                                 .animation(quiet ? nil : .snappy(duration: 0.22), value: held?.landing)
                                 .animation(reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.25), value: current)
+                                .padding(.top, -raised)
                             }
                             .scrollPosition($scroll)
                             .onScrollGeometryChange(for: Viewport.self) { g in
@@ -401,7 +406,7 @@ struct HostRail: View {
                                     .accessibilityIdentifier("new")
                                     // Level with the round buttons of the page beside it, which start a little lower than the
                                     // system's bar. The bar itself stays: moved off the safe area it would sink further.
-                                    .offset(y: BotTopBar.buttonTop)
+                                    .offset(y: BotTopBar.buttonTop - raised)
                             }
                         }
                     }
