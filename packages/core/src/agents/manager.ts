@@ -82,7 +82,7 @@ import { agentPolicyOf, homeReach, withHomeDenied, withSecretsDenied } from "./m
 import { withPersonLiterals } from "../fence/person-fence";
 import { personReadDenied, type PersonReadRules } from "../fence/person-reads";
 import { OutsideHistory, type OutsideSession } from "./acp/outside";
-import { agentRecordPath, type DaemonAgentRecord, readAgentRecordFully, removeAgentRecord, writeAgentRecord, markMoving, settleMoving, unmarkMoving } from "./records";
+import { agentRecordPath, type DaemonAgentRecord, readAgentRecordFully, removeAgentRecord, writeAgentRecord, markMoving, settleMoving, unmarkMoving, type HandedRecord } from "./records";
 import { redactDeep, AgentTranscript, type AgentRecordFile } from "./transcript";
 import { peerLevel, peerPromptOf, type AgentPeers, type PeerOpen } from "./remote";
 import type { StallWatchdog } from "./watchdog";
@@ -763,7 +763,7 @@ export class AgentManager {
       if (why !== undefined) throw new ContractError("refused", `${req.caller.kind === "bot" ? "an agent a bot starts" : "a project member"} works in a folder of your own inside your home; ${req.root.slice(0, 200)} ${why}`);
     }
 
-    const id = `agent_${randomBytes(9).toString("base64url")}`;
+    const id = this.newSessionId();
     const project = req.projectName === undefined ? lead?.project : { id, name: req.projectName };
     const bot = req.caller.kind === "bot" ? req.caller.bot : undefined;
     const parent = req.caller.kind === "bot" ? req.caller.session : undefined;
@@ -852,7 +852,7 @@ export class AgentManager {
     if (loc.area !== "home" || loc.computer !== computer) {
       throw new ContractError("refused", `an agent on ${computer} works in a folder of ${computer}'s home (home/${computer}/…)`);
     }
-    const id = `agent_${randomBytes(9).toString("base64url")}`;
+    const id = this.newSessionId();
     const bot = req.caller.kind === "bot" ? req.caller.bot : undefined;
     const parent = req.caller.kind === "bot" ? req.caller.session : undefined;
     const level = req.caller.kind === "bot" ? req.caller.level : undefined;
@@ -1029,6 +1029,44 @@ export class AgentManager {
       throw err;
     }
   }
+
+  /** What of the agent's own record goes with a session handed over. */
+  handedRecord(id: string): HandedRecord | undefined {
+    const read = readAgentRecordFully(this.#o.home, id, this.#o.readRecord);
+    if (read.kind !== "ok") return undefined;
+    const { backend, pluginId, definition, visual, bridge, startedAt, agentSessionId } = read.record;
+    return { backend, startedAt, ...(pluginId === undefined ? {} : { pluginId }), ...(definition === undefined ? {} : { definition }), ...(visual === undefined ? {} : { visual }), ...(bridge === undefined ? {} : { bridge }), ...(agentSessionId === undefined ? {} : { agentSessionId }) };
+  }
+
+  /** A session comes to this computer to stay: its agent must be one this computer has, and its folder one it may work in. Then
+   *  its record is written; without the session itself nothing reads it. Throws the reason. */
+  async takeRecord(id: string, r: HandedRecord, root: string): Promise<void> {
+    const backend = this.#o.backends().find((b) => b.id === r.backend);
+    const name = (backend as { name?: string } | undefined)?.name ?? r.backend;
+    const ours = backend !== undefined && ((backend as { bundled?: boolean }).bundled === true || (backend as { inProcess?: boolean }).inProcess === true);
+    if (backend === undefined || (r.pluginId !== undefined ? r.pluginId !== backend.pluginId : !ours) || !(await backend.detect()).installed) throw new ContractError("refused", `Its agent (${name}) isn't on ${this.#o.computer}.`);
+    await this.#rootPathAsync(root);
+    writeAgentRecord(this.#o.home, { v: 1, sessionId: id, computer: this.#o.computer, root, ...r });
+  }
+
+  /** The session is another computer's now, or was never this one's. */
+  dropRecord(id: string): void { removeAgentRecord(this.#o.home, id); }
+
+  /** The agent of a session let go of for a hand-over that didn't come about, opened where it was. */
+  reopen(id: string): boolean {
+    const view = this.#o.host.get(id);
+    return view !== undefined && this.reattach(view, true);
+  }
+
+  /** The record of a session's copy (`DurableSessionHost.duplicate`), its agent going on from `agentSessionId`. */
+  copyRecord(id: string, as: string, agentSessionId: string | undefined): void {
+    const read = readAgentRecordFully(this.#o.home, id, this.#o.readRecord);
+    if (read.kind !== "ok") throw new ContractError("refused", "The session's record can't be read.");
+    const { agentSessionId: _was, ...rest } = read.record;
+    writeAgentRecord(this.#o.home, { ...rest, sessionId: as, ...(agentSessionId === undefined ? {} : { agentSessionId }) });
+  }
+
+  newSessionId(): string { return `agent_${randomBytes(9).toString("base64url")}`; }
 
   /** B: a folder another computer names for a session it keeps and this one runs: held to what an agent's root here is
    *  (`openForPeer`). Throws. */

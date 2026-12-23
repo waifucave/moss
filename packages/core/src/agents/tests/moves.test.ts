@@ -6,11 +6,15 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { AgentPlaceCall, MoveState } from "@waifucave/moss-protocol";
-import type { DurableSessionHost } from "../../sessions/durable-host";
+import { ContractError } from "../../contracts/common";
+import { hostForSync } from "../../daemon-session-sync";
+import { DurableSessionHost } from "../../sessions/durable-host";
+import { SessionRecordSync } from "../../sync/session-records";
 import { hostOs } from "../../tree/names";
 import { MoveHalves } from "../move-halves";
 import { SessionMoves } from "../moves";
 import { AnyPlace, StartPlaces } from "../places";
+import { HandOver } from "../hand-over";
 import { markMoving, readAgentRecord } from "../records";
 import { SentFiles } from "../sent-files";
 import { closePair, LAPTOP, make, STUDIO, type Pair } from "./pair";
@@ -31,9 +35,9 @@ const put = (dir: string, files: Record<string, string>) => { for (const [f, t] 
 
 type Break = (call: AgentPlaceCall, computer: string, params: Record<string, unknown>) => void;
 
-/** Studio keeps the session and runs it; Laptop is where it goes. */
+/** Studio keeps the session and runs it; Laptop is where it goes. Each has its own moves, and the sessions' real sync runs between them. */
 function world(scripts: { a?: unknown[]; b?: unknown[] } = {}) {
-  const p = make({ a: { durableHost: true, script: (scripts.a ?? [[{ say: "Done." }]]) as never }, b: { durableHost: true, script: (scripts.b ?? [[{ say: "All here." }]]) as never } });
+  const p = make({ a: { durableHost: true, namedHost: true, script: (scripts.a ?? [[{ say: "Done." }]]) as never }, b: { durableHost: true, namedHost: true, script: (scripts.b ?? [[{ say: "All here." }]]) as never } });
   const root = p.a.project;
   git(root, "init", "-q", "-b", "main");
   put(root, { "a.txt": "one\n", ".gitignore": ".env\nnode_modules/\n" });
@@ -41,38 +45,49 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}) {
   git(root, "commit", "-q", "-m", "first");
   put(root, { "a.txt": "changed\n", "new.txt": "new\n", ".env": "KEY=dummy", "node_modules/x.js": "x" });
   put(p.a.userHome, { "Downloads/chair.obj": "the chair", "Downloads/wood.png": "wood", "Downloads/other.txt": "other" });
-  const box: { broken?: Break } = {};
+  const box: { broken?: Break; lost?: (call: AgentPlaceCall) => boolean } = {};
   const memory = new Map<World, { projects: string; temp: string }>();
   const side = (w: World, self: string, peer: string) => {
     const base = realpathSync(mkdtempSync(join(tmpdir(), "moss-moves-")));
     temps.push(base);
     const dirs = { projects: join(base, "projects"), temp: join(base, "temp") };
     memory.set(w, dirs);
-    const device = { id: peer, computer: peer === LAPTOP ? "Laptop" : "Studio", runsCore: true, kind: "desktop" };
+    const named = (id: string) => ({ id, computer: id === LAPTOP ? "Laptop" : "Studio", runsCore: true, kind: "desktop" });
+    const registry = { get: (id: string) => (id === peer ? named(peer) : undefined), list: () => [named(peer)] };
+    const host = w.host as unknown as DurableSessionHost;
+    const transport = p.net.endpoint(self);
+    const over = new HandOver({ host, manager: w.manager, self: () => w.computer });
     const place = new AnyPlace({
       self: () => w.computer, files: new SentFiles({ mossHome: w.mossHome, userHome: w.userHome, self: () => w.computer }),
-      moves: new MoveHalves({ self: () => w.computer, mossHome: w.mossHome, userHome: w.userHome, os: hostOs(), startRoot: (r) => w.manager.startRoot(r), reads: () => undefined, memory: async () => dirs }),
+      moves: new MoveHalves({ self: () => w.computer, mossHome: w.mossHome, userHome: w.userHome, os: hostOs(), startRoot: (r) => w.manager.startRoot(r), reads: () => undefined, memory: async () => dirs, over }),
       here: new StartPlaces({ self: () => w.computer, userHome: w.userHome, startRoot: (r) => w.manager.startRoot(r) }),
-      link: { transport: p.net.endpoint(self), registry: { get: (id: string) => (id === peer ? device : undefined), list: () => [device] } as never, level: () => w.level },
+      link: { transport, registry: registry as never, level: () => w.level },
     });
-    const off = place.mount();
-    closers.push(() => { off(); place.close(); });
-    return place;
+    const moves = new SessionMoves({
+      host, self: () => w.computer, record: w.manager, packingMs: 10_000, askAgainMs: 200,
+      switchTo: (id, to) => w.manager.moveSession(id, to),
+      fork: async (sid) => { const as = crypto.randomUUID(); for (const key of readdirSync(dirs.projects)) if (existsSync(join(dirs.projects, key, `${sid}.jsonl`))) put(dirs.projects, { [`${key}/${as}.jsonl`]: readFileSync(join(dirs.projects, key, `${sid}.jsonl`), "utf8") }); return as; },
+      ask: async (computer, call, params) => {
+        box.broken?.(call, computer, params);
+        const r = await place.ask(computer, call, params);
+        // Done there, and the answer never comes: the link broke.
+        if (box.lost?.(call) === true) { p.net.partition(STUDIO, LAPTOP); throw new ContractError("computer_offline", `${computer} can't be reached now.`); }
+        return r as never;
+      },
+      agent: (id) => { const m = w.manager.movable(id); return m && { movable: true, name: m.name, ...(m.agentSession === undefined ? {} : { agentSession: m.agentSession }) }; },
+    });
+    const sync = new SessionRecordSync({ self, computer: () => w.computer, transport, registry: registry as never, host: hostForSync(host) });
+    const offs = [place.mount(), transport.watch((v) => { if (v.up) moves.askAgain(peer === LAPTOP ? "Laptop" : "Studio"); }), () => moves.close(), () => sync.close(), () => place.close()];
+    closers.push(() => { for (const off of offs) off(); });
+    return { host, moves };
   };
-  const studio = side(p.a, STUDIO, LAPTOP);
-  side(p.b, LAPTOP, STUDIO);
-  const host = p.a.host as unknown as DurableSessionHost;
-  const moves = new SessionMoves({
-    host, switchTo: (id, to) => { box.broken?.("move.keep", "switch", {}); return p.a.manager.moveSession(id, to); }, packingMs: 10_000,
-    ask: async (computer, call, params) => { box.broken?.(call, computer, params); return studio.ask(computer, call, params); },
-    agent: (id) => { const m = p.a.manager.movable(id); return m && { movable: true, name: m.name, ...(m.agentSession === undefined ? {} : { agentSession: m.agentSession }) }; },
-  });
-  closers.push(() => moves.close());
-  return { p, host, moves, root, memory, box };
+  const a = side(p.a, STUDIO, LAPTOP);
+  const b = side(p.b, LAPTOP, STUDIO);
+  return { p, host: a.host, moves: a.moves, there: b, root, memory, box };
 }
 type W = ReturnType<typeof world>;
-const say = (w: W, id: string, text: string) => w.host.sendUser(id, { text, device: STUDIO, clientMessageId: crypto.randomUUID(), sentAt: w.p.a.clock.now() });
-const idle = (w: W, id: string, turns: number) => waitFor(() => w.host.get(id)?.status === "idle" && w.host.history(id).filter((r) => r.type === "turn_ended").length >= turns, `${turns} turn(s) done`);
+const say = (w: W, id: string, text: string, host = w.host) => host.sendUser(id, { text, device: STUDIO, clientMessageId: crypto.randomUUID(), sentAt: w.p.a.clock.now() });
+const idle = (_w: W, id: string, turns: number, host = _w.host) => waitFor(() => host.get(id)?.status === "idle" && host.history(id).filter((r) => r.type === "turn_ended").length >= turns, `${turns} turn(s) done`);
 /** A session that said something, and its agent's memory where the runtime would keep it. */
 async function session(w: W): Promise<string> {
   const { sessionId } = await w.p.a.manager.start({ caller: { kind: "user", device: STUDIO, clientMessageId: "c1" }, backend: "fake", computer: "Studio", root: "home/Studio/project1", prompt: "Go" });
@@ -83,8 +98,30 @@ async function session(w: W): Promise<string> {
   put(m.temp, { [`k/${sid}/scratchpad/plan.txt`]: "plan", [`k/${sid}/tasks/t.output`]: "out" });
   return sessionId;
 }
-const settled = (w: W, id: string, ...states: MoveState["state"][]) => waitFor(() => { const s = w.moves.status(id); return s !== null && states.includes(s.state) ? s : undefined; }, `the move ${states.join(" or ")}`, 40_000);
+const settled = (w: W, id: string, ...o: (MoveState["state"] | SessionMoves)[]) => {
+  const states = o.filter((x) => typeof x === "string");
+  const moves = o.find((x) => x instanceof SessionMoves) ?? w.moves;
+  return waitFor(() => { const s = moves.status(id); return s !== null && states.includes(s.state) ? s : undefined; }, `the move ${states.join(" or ")}`, 40_000);
+};
 const everything = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name).slice(dir.length + 1)).filter((f) => !f.includes(".git/")).sort() : []);
+
+/** Exactly one of the two keeps it, both say which, and the other's is its copy. */
+function oneKeeper(w: W, id: string, where: string) {
+  const at = [w.host, w.there.host].filter((h) => h.get(id) !== undefined);
+  expect(at.filter((h) => h.keptHere(id)).length).toBe(1);
+  expect((where === "Studio" ? w.host : w.there.host).keptHere(id)).toBe(true);
+  expect(at.map((h) => h.get(id)!.computer)).toEqual(at.map(() => where));
+  expect([w.p.a, w.p.b].map((x) => readAgentRecord(x.mossHome, id)?.computer).filter((c) => c !== undefined)).toEqual([where]);
+}
+/** A session that moved to Laptop without asking its agent. */
+async function moved(w: W): Promise<string> {
+  const id = await session(w);
+  w.moves.start(id, "Laptop", false);
+  await settled(w, id, "ready", "failed");
+  w.moves.go(id, []);
+  expect(await settled(w, id, "done", "failed", "waiting")).toEqual({ state: "done", computer: "Laptop", root: "home/Laptop/MOSS/project1" });
+  return id;
+}
 
 const ANSWER = `Take along:\n- \`~/Downloads/chair.obj\`: the model\n\nCan stay:\nnone\n\nNote to myself:\nThe legs are done.`;
 
@@ -106,36 +143,122 @@ describe("a session moved", () => {
     const there = join(w.p.b.userHome, "MOSS", "project1");
     expect([git(there, "status", "--porcelain"), readFileSync(join(there, "a.txt"), "utf8"), readFileSync(join(there, ".env"), "utf8"), existsSync(join(there, "node_modules"))]).toEqual([" M a.txt\n?? new.txt\n", "changed\n", "KEY=dummy", false]);
     expect(readFileSync(join(w.p.b.userHome, "MOSS", "Moved files", "project1", "Downloads", "chair.obj"), "utf8")).toBe("the chair");
-    const sid = readAgentRecord(w.p.a.mossHome, id)!.agentSessionId!;
+    const sid = readAgentRecord(w.p.b.mossHome, id)!.agentSessionId!;
     const m = w.memory.get(w.p.b)!;
     expect(everything(m.projects).map((f) => f.split("/").slice(1).join("/"))).toEqual([`${sid}.jsonl`, `${sid}.provider-state.jsonl`, `${sid}/subagents/agent-1.jsonl`].sort());
     expect(everything(m.temp).map((f) => f.split("/").slice(1).join("/"))).toEqual([`${sid}/scratchpad/plan.txt`, `${sid}/tasks/t.output`]);
     // The first thing it hears there: where things lie, and its own note. It answers there, on its saved session.
     const heard = String((await waitFor(() => w.p.b.report("prompt")[0], "its first turn there"))["text"]);
     for (const part of ["This session moved from Studio to Laptop", there, "Downloads/chair.obj -> ", "The legs are done."]) expect(heard).toContain(part);
-    await idle(w, id, 3);
-    expect([w.host.get(id)!.computer, w.host.get(id)!.root, w.p.b.report("session")[0]!["cwd"]]).toEqual(["Laptop", "home/Laptop/MOSS/project1", there]);
+    await idle(w, id, 3, w.there.host);
+    expect(w.p.b.report("session")[0]!["cwd"]).toBe(there);
     expect(everything(w.root)).toEqual(files);
     for (const x of [w.p.a, w.p.b]) expect(readdirSync(join(x.mossHome, "run", "moves"))).toEqual([]);
-    await say(w, id, "And now?");
-    await idle(w, id, 4);
-    expect(w.p.b.report("prompt").length).toBe(2);
-    expect(w.p.a.report("prompt").length).toBe(2);
+    // Laptop keeps it now, under the same id, with all that was said; Studio's own is its copy.
+    oneKeeper(w, id, "Laptop");
+    expect(w.there.host.get(id)).toMatchObject({ computer: "Laptop", root: "home/Laptop/MOSS/project1", title: w.host.get(id)!.title });
   });
 
-  test("and back again, into a folder of its own; without asking, the record's list alone", async () => {
-    const w = world({ b: [[{ say: "All here." }], [{ say: "Still." }]] });
-    const id = await session(w);
-    for (const [to, root] of [["Laptop", "home/Laptop/MOSS/project1"], ["Studio", "home/Studio/MOSS/project1"]] as const) {
-      const turns = w.host.history(id).filter((r) => r.type === "turn_ended").length;
-      w.moves.start(id, to, false);
-      const ready = await settled(w, id, "ready", "failed");
-      expect(ready).toMatchObject({ state: "ready", agent: "unasked" });
-      w.moves.go(id, []);
-      expect(await settled(w, id, "done", "failed")).toEqual({ state: "done", computer: to, root });
-      await idle(w, id, turns + 1);
+  test("the old computer off, it works on there; back on, its copy follows, and after a restart of either one keeps it still", async () => {
+    const w = world({ b: [[{ say: "All here." }], [{ say: "Still." }], [{ say: "More." }]] });
+    const id = await moved(w);
+    await idle(w, id, 2, w.there.host);
+    w.p.net.partition(STUDIO, LAPTOP);
+    await say(w, id, "And now?", w.there.host);
+    await idle(w, id, 3, w.there.host);
+    expect(w.p.a.report("prompt").length).toBe(1);
+    w.p.net.heal(STUDIO, LAPTOP);
+    await w.p.net.endpoint(STUDIO).connect(LAPTOP);
+    await waitFor(() => w.host.length(id) === w.there.host.length(id), "Studio's copy caught up");
+    // Live, too.
+    await say(w, id, "Once more.", w.there.host);
+    await idle(w, id, 4, w.there.host);
+    await waitFor(() => w.host.length(id) === w.there.host.length(id) && w.host.get(id)?.status === "idle", "Studio's copy following");
+    oneKeeper(w, id, "Laptop");
+    for (const [x, kept] of [[w.p.a, false], [w.p.b, true]] as const) {
+      const again = new DurableSessionHost({ home: x.mossHome, clock: x.clock, computer: x.computer });
+      expect([again.keptHere(id), again.runsElsewhere(id), again.get(id)!.computer, again.length(id)]).toEqual([kept, !kept, "Laptop", w.host.length(id)]);
     }
-    expect([w.host.get(id)!.computer, readFileSync(join(w.p.a.userHome, "MOSS", "project1", "new.txt"), "utf8")]).toEqual(["Studio", "new\n"]);
+    // What Studio can't do with it any more, it says.
+    expect(() => w.moves.start(id, "Laptop", false)).toThrow("This session is on Laptop. Move it there.");
+  });
+
+  test("and back again, into a folder of its own, with what was said there", async () => {
+    const w = world({ a: [[{ say: "Done." }], [{ say: "Home." }]] });
+    const id = await moved(w);
+    await idle(w, id, 2, w.there.host);
+    w.there.moves.start(id, "Studio", false);
+    expect(await settled(w, id, w.there.moves, "ready", "failed")).toMatchObject({ state: "ready", agent: "unasked" });
+    w.there.moves.go(id, []);
+    expect(await settled(w, id, w.there.moves, "done", "failed")).toEqual({ state: "done", computer: "Studio", root: "home/Studio/MOSS/project1" });
+    await idle(w, id, 3);
+    oneKeeper(w, id, "Studio");
+    expect(readFileSync(join(w.p.a.userHome, "MOSS", "project1", "new.txt"), "utf8")).toBe("new\n");
+    expect(w.host.history(id).flatMap((r) => (r.type === "input" && r.input.from === "notice" ? [r.input.label] : []))).toEqual(["Moved to Laptop", "Moved to Studio"]);
+  });
+});
+
+describe("the link breaks as the session is handed over", () => {
+  /** Everything is on Laptop, and Studio doesn't hear whether Laptop took the session. */
+  async function cut(took: boolean) {
+    const w = world({ a: [[{ say: "Done." }], [{ say: "Here." }], [{ say: "Still here." }]], b: [[{ say: "All here." }], [{ say: "Went on." }]] });
+    const id = await session(w);
+    w.moves.start(id, "Laptop", false);
+    await settled(w, id, "ready", "failed");
+    if (took) w.box.lost = (c) => c === "move.take";
+    else w.box.broken = (c) => { if (c === "move.take") { w.p.net.partition(STUDIO, LAPTOP); throw new ContractError("computer_offline", "Laptop can't be reached now."); } };
+    w.moves.go(id, []);
+    expect(await settled(w, id, "waiting", "done", "failed")).toEqual({ state: "waiting", computer: "Laptop" });
+    // Nothing happens to it here meanwhile, and that is said.
+    await expect(say(w, id, "Hello?")).rejects.toThrow("This session is being moved to Laptop. It goes on when Laptop has answered; you can make a copy here instead.");
+    return { w, id };
+  }
+  const heal = async (w: W) => { w.box.lost = undefined; w.box.broken = undefined; w.p.net.heal(STUDIO, LAPTOP); await w.p.net.endpoint(STUDIO).connect(LAPTOP); };
+
+  test("Laptop had taken it and went on: Studio learns it, and has what was done there", async () => {
+    const { w, id } = await cut(true);
+    await idle(w, id, 2, w.there.host);
+    await say(w, id, "Go on.", w.there.host);
+    await idle(w, id, 3, w.there.host);
+    await heal(w);
+    expect(await settled(w, id, "done", "failed")).toEqual({ state: "done", computer: "Laptop", root: "home/Laptop/MOSS/project1" });
+    await waitFor(() => w.host.length(id) === w.there.host.length(id), "Studio's copy");
+    oneKeeper(w, id, "Laptop");
+  });
+
+  test("Laptop never took it: it goes on on Studio, and nothing is left there", async () => {
+    const { w, id } = await cut(false);
+    await heal(w);
+    expect(await settled(w, id, "done", "failed")).toMatchObject({ state: "failed", why: "Laptop doesn't have it. The session wasn't moved; it goes on on Studio." });
+    await say(w, id, "Still there?");
+    await idle(w, id, 2);
+    oneKeeper(w, id, "Studio");
+    await waitFor(() => everything(join(w.p.b.userHome, "MOSS")).length === 0 && everything(join(w.p.b.mossHome, "run", "moves")).length === 0, "nothing left there");
+  });
+
+  test("Studio starts again meanwhile: the session still waits, and is asked about", async () => {
+    const { w, id } = await cut(true);
+    const again = new DurableSessionHost({ home: w.p.a.mossHome, clock: w.p.a.clock, computer: "Studio" });
+    expect([again.handing(id)?.to, again.canResume(id)]).toEqual(["Laptop", false]);
+  });
+
+  for (const took of [true, false]) test(`the person doesn't wait and makes a copy; Laptop ${took ? "had taken it: both go on, each a session of its own" : "never took it: the copy is the one that goes on"}`, async () => {
+    const { w, id } = await cut(took);
+    const as = await w.moves.copy(id);
+    expect([await w.moves.copy(id), w.moves.status(id)]).toEqual([as, { state: "waiting", computer: "Laptop", copy: as }]);
+    await expect(say(w, id, "Hello?")).rejects.toThrow("This session was moved to Laptop. Its copy here goes on.");
+    await say(w, as, "Go on here.");
+    await idle(w, as, 2);
+    expect(w.host.get(as)).toMatchObject({ title: expect.stringContaining("(copy on Studio)"), computer: "Studio", root: "home/Studio/project1" });
+    // Its agent has a saved session of its own, and all of the conversation is there under the new id.
+    const was = took ? readAgentRecord(w.p.b.mossHome, id)! : readAgentRecord(w.p.a.mossHome, id)!;
+    expect(readAgentRecord(w.p.a.mossHome, as)!.agentSessionId).not.toBe(was.agentSessionId);
+    expect(w.host.history(as).every((r) => r.sessionId === as)).toBe(true);
+    await heal(w);
+    await waitFor(() => w.host.handing(id) === undefined, "Laptop's answer");
+    if (took) { oneKeeper(w, id, "Laptop"); await idle(w, id, 2, w.there.host); }
+    else { expect([w.host.keptHere(id), w.host.get(id)!.archived, w.there.host.get(id)]).toEqual([true, true, undefined]); }
+    expect([w.host.keptHere(as), w.there.host.get(as)]).toEqual([true, undefined]);
   });
 });
 
@@ -143,9 +266,8 @@ describe("a move that fails", () => {
   const steps: [string, Break, string][] = [
     ["the other side goes away while it is copied", (c, to) => { if (c === "move.write") throw gone(to); }, "Laptop can't be reached now."],
     ["it can't be put in place there", (c) => { if (c === "move.place") throw refused("There isn't room on Laptop for it."); }, "There isn't room on Laptop for it."],
-    ["the switch itself fails", (_c, to) => { if (to === "switch") throw refused("It couldn't be opened on Laptop."); }, "It couldn't be opened on Laptop."],
+    ["it can't be handed over there", (c) => { if (c === "move.take") throw refused("It couldn't be opened on Laptop."); }, "It couldn't be opened on Laptop."],
   ];
-  const { ContractError } = require("../../contracts/common") as typeof import("../../contracts/common");
   const gone = (to: string) => new ContractError("computer_offline", `${to} can't be reached now.`);
   const refused = (why: string) => new ContractError("refused", why);
   /** Still where it was, with its folder as it was, answering; nothing of it on the other side. */
@@ -195,7 +317,7 @@ describe("a move that fails", () => {
     const w = world({ a: [[{ say: "Done." }], [{ say: "Yes." }]] });
     const id = await ready(w);
     const files = everything(w.root);
-    w.box.broken = (_c, to) => { if (to === "switch") w.p.b.manager.openForPeer = () => { throw refused("Its agent isn't on Laptop."); }; };
+    w.p.b.manager.takeRecord = async () => { throw refused("Its agent isn't on Laptop."); };
     w.moves.go(id, []);
     await asBefore(w, id, files, "Its agent isn't on Laptop.");
   });
@@ -224,7 +346,7 @@ describe("a move that fails", () => {
     expect(() => w.moves.start(id, "Studio", false)).toThrow("This session is on Studio already.");
     w.host.taskStarted(id, "t1", { kind: "command", title: "Server" });
     expect(() => w.moves.start(id, "Laptop", false)).toThrow("Something still runs in this session.");
-    const other = new SessionMoves({ host: w.host, ask: async () => { throw new Error("not asked"); }, switchTo: async () => {}, agent: () => ({ movable: false, name: "Codex" }) });
+    const other = new SessionMoves({ host: w.host, self: () => "Studio", record: w.p.a.manager, fork: async (s) => s, ask: async () => { throw new Error("not asked"); }, switchTo: async () => {}, agent: () => ({ movable: false, name: "Codex" }) });
     expect(() => other.start(id, "Laptop", true)).toThrow("Only sessions of MOSS's own agent can be moved yet: Codex keeps its memory");
   });
 });

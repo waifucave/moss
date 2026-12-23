@@ -307,13 +307,13 @@ export function cloneRefusal(said: string, repo: string, signedIn: boolean): str
 
 const PLACE = DEVICES_METHODS.linkAgentPlace;
 /** What changes something on the computer asked. */
-const CHANGES: ReadonlySet<AgentPlaceCall> = new Set(["agent.clone", "worktree.make", "worktree.drop", "file.put", "move.begin", "move.write", "move.place"]);
+const CHANGES: ReadonlySet<AgentPlaceCall> = new Set(["agent.clone", "worktree.make", "worktree.drop", "file.put", "move.begin", "move.write", "move.place", "move.session", "move.take"]);
 
 /** A large repository's worktree takes a while to write: longer than git is given there (`personGit`), so the answer comes
  *  before the wait ends and a refused start's `worktree.drop` never meets one still being written. */
 const WORKTREE_WAIT_MS = 4 * 60_000;
 /** What reads or writes a whole folder. */
-const LONG_CALLS: ReadonlySet<AgentPlaceCall> = new Set(["move.look", "move.pack", "move.same", "move.place"]);
+const LONG_CALLS: ReadonlySet<AgentPlaceCall> = new Set(["move.look", "move.pack", "move.same", "move.place", "move.take", "move.settle"]);
 
 export interface AnyPlaceOptions {
   here: StartPlaces;
@@ -405,6 +405,9 @@ export class AnyPlace {
       case "move.place": return this.o.moves.place(params);
       case "move.keep": return this.o.moves.keep(params);
       case "move.drop": return this.o.moves.drop(params);
+      case "move.session": return this.o.moves.session(params);
+      case "move.take": return this.o.moves.take(params);
+      case "move.settle": return this.o.moves.settle(params);
       case "worktree.make": return here.makeWorktree(text("root"), maybe("base"));
       case "worktree.drop": await here.dropWorktree({ root: text("root"), branch: text("branch") }); return { ok: true };
     }

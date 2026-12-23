@@ -189,6 +189,9 @@ export const MoveState = z.discriminatedUnion("state", [
     things: z.array(MoveThing).max(1_000),
   }),
   z.object({ state: z.literal("moving"), computer: ComputerName, step: z.enum(["reading", "copying", "placing"]), percent: z.number().int().min(0).max(100).optional() }),
+  /** Everything went there, and then it couldn't be reached: whether it has the session is known when it is back. Until then the
+   *  session does nothing here. `copy`: the session `session.moveCopy` made of it here. */
+  z.object({ state: z.literal("waiting"), computer: ComputerName, copy: SessionId.optional() }),
   z.object({ state: z.literal("done"), computer: ComputerName, root: TreePath }),
   z.object({ state: z.literal("failed"), computer: ComputerName, why: utf16(500, 1) }),
   z.object({ state: z.literal("stopped"), computer: ComputerName }),
@@ -853,6 +856,11 @@ export const SESSIONS_METHODS = {
     name: "session.moveStop", owner: "K", roles: ["app", "cli"], userOnly: true,
     params: SessionParams, result: Ok,
     doc: "Gives a move up while it gets ready or copies: nothing is left on the other environment.",
+  }),
+  sessionMoveCopy: defineMethod({
+    name: "session.moveCopy", owner: "K", roles: ["app", "cli"], userOnly: true,
+    params: SessionParams, result: z.object({ id: SessionId }),
+    doc: "While a moved session waits for an environment that can't be reached (`moveStatus` says `waiting`): a session of its own here, from everything this environment holds of it. The other one may have gone on with it.",
   }),
   sessionPutFile: defineMethod({
     name: "session.putFile", owner: "K", roles: ["app"], userOnly: true,

@@ -113,8 +113,10 @@ import { SeenChanges } from "./sessions/work/seen";
 import { type SessionWorkDeps, wireSessionWork } from "./sessions/work/rpc";
 import { AnyPlace, StartPlaces } from "./agents/places";
 import { SentFiles } from "./agents/sent-files";
+import { HandOver } from "./agents/hand-over";
 import { MoveHalves } from "./agents/move-halves";
 import { SessionMoves } from "./agents/moves";
+import { mossSessions } from "./runtime-sdk/sessions";
 import { agentMemoryDirs } from "./agents/agent-memory";
 import { MOSS_CODE_ID } from "./agents/moss-code/backend";
 import { computerNodeLinks, fencingLease, type DeviceLinks } from "./links/node";
@@ -1151,8 +1153,9 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       const { manager } = agents;
       const computers = node.registry;
       const self = () => computers.self().name;
+      const arriving = new HandOver({ host: side!.host, manager, self, deleted: (id) => refusedSessionRecords(input.mossHome, id, undefined, Number.POSITIVE_INFINITY), log: (line) => log(line) });
       place = new AnyPlace({
-        self, moves: new MoveHalves({ self, mossHome: input.mossHome, userHome: input.userHome, os: hostOs(), startRoot: (root) => manager.startRoot(root), reads: personReads, memory: () => agentMemoryDirs(input.mossHome) }),
+        self, moves: new MoveHalves({ self, mossHome: input.mossHome, userHome: input.userHome, os: hostOs(), startRoot: (root) => manager.startRoot(root), reads: personReads, memory: () => agentMemoryDirs(input.mossHome), over: arriving }),
         files: new SentFiles({ mossHome: input.mossHome, userHome: input.userHome, self }),
         here: new StartPlaces({ self, userHome: input.userHome, startRoot: (root) => manager.startRoot(root), ...(input.github === undefined ? {} : { github: input.github }) }),
         link: { transport: links.transport, registry: links.registry, level: () => computers.self().level, ...(links.main ? { isStale: (epoch: number, scope?: string) => links.main!.lease.isStale(epoch, scope) } : {}) },
@@ -1161,9 +1164,14 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       const off = p.mount();
       const moving = moves = new SessionMoves({
         host: side!.host, ask: (computer, call, params) => p.ask(computer, call, params), log: (line) => log(line), switchTo: (id, to) => manager.moveSession(id, to),
+        self, record: manager, fork: async (sid) => (await mossSessions(input.mossHome).forkSession(sid)).sessionId,
         agent: (id) => { const a = manager.movable(id); return a === undefined ? undefined : { movable: a.backend === MOSS_CODE_ID, name: a.name, ...(a.agentSession === undefined ? {} : { agentSession: a.agentSession }) }; },
       });
-      closers.push(() => { moving.close(); off(); p.close(); });
+      // What waited for another environment's word, or to tell its agent, when the engine stopped; and whenever one is back.
+      const offLinks = links.transport.watch((v) => { if (v.up) moving.askAgain(links.registry.get(v.peer)?.computer); });
+      moving.askAgain();
+      arriving.tellAll();
+      closers.push(() => { offLinks(); moving.close(); off(); p.close(); });
     }
     return { ...(place ? { place } : {}), ...(moves ? { moves } : {}), ...(node ? { node } : {}), ...(browser ? { browser } : {}), ...(mountedScreen ? { screen: mountedScreen } : {}), ...(side ? { bots: side } : {}), ...(agents ? { agents } : {}), ...(agents && registry ? { agentDefinitions: () => pluginAgentDefinitions(registry) } : {}), ...(broker ? { broker } : {}), ...(main ? { main } : {}), ...(usageLedger ? { usage: usageLedger } : {}), close };
   } catch (err) {

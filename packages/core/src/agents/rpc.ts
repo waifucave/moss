@@ -166,6 +166,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
     [SESSIONS_METHODS.sessionMove.name]: async (raw, ctx) => { const p = parse(SESSIONS_METHODS.sessionMove, raw); moves(ctx).start(p.id, p.computer, p.ask !== false); return { ok: true }; },
     [SESSIONS_METHODS.sessionMoveStatus.name]: async (raw, ctx) => moves(ctx).status(parse(SESSIONS_METHODS.sessionMoveStatus, raw).id),
     [SESSIONS_METHODS.sessionMoveGo.name]: async (raw, ctx) => { const p = parse(SESSIONS_METHODS.sessionMoveGo, raw); moves(ctx).go(p.id, p.take); return { ok: true }; },
+    [SESSIONS_METHODS.sessionMoveCopy.name]: async (raw, ctx) => ({ id: await moves(ctx).copy(parse(SESSIONS_METHODS.sessionMoveCopy, raw).id) }),
     [SESSIONS_METHODS.sessionMoveStop.name]: async (raw, ctx) => { moves(ctx).stop(parse(SESSIONS_METHODS.sessionMoveStop, raw).id); return { ok: true }; },
     [SESSIONS_METHODS.sessionPutFile.name]: async (raw, ctx) => {
       const p = parse(SESSIONS_METHODS.sessionPutFile, raw);

@@ -51,6 +51,9 @@ export interface SessionRecordSource {
   /** Every change of a session's view (`DurableSessionHost.watch`): a change of the computer running it sends what this
    *  computer set aside to that one at once. */
   watch?(fn: (view: SessionView) => void): Unsubscribe;
+  /** Whether the session was handed from one of the person's computers to another (agents/moves.ts): then the one it left keeps
+   *  a copy, which follows as any other session's does. */
+  handed?(id: string): unknown;
 }
 
 /** What lane D's host adds so the others' copies land in it (H's ask to D): the next seq it expects for a session it
@@ -124,7 +127,7 @@ export class SessionRecordSync {
     this.#o = o;
     const t = o.transport;
     this.#offs.push(o.host.tap(({ record, view }) => {
-      if (view.computer !== o.computer() || AGENT_STREAM_ID.test(view.id)) return;
+      if (view.computer !== o.computer() || this.#apart(view.id)) return;
       const box = this.#outbox.get(record.sessionId) ?? { view, records: [] };
       box.view = view;
       box.records.push(record);
@@ -140,7 +143,7 @@ export class SessionRecordSync {
         this.#mustBeComputer(from);
         const heads: Record<string, { seq: number; epoch: number }> = {};
         for (const v of o.host.list()) {
-          if (AGENT_STREAM_ID.test(v.id)) continue;
+          if (this.#apart(v.id)) continue;
           const stream = `${PREFIX}${v.id}`;
           if (names && !names.has(stream)) continue;
           const n = o.host.head(v.id);
@@ -156,7 +159,7 @@ export class SessionRecordSync {
         const id = sessionOf(p?.stream);
         if (!id || typeof p?.after !== "number" || typeof p.limit !== "number") throw new ContractError("invalid", "sync.pull: bad params");
         const view = o.host.get(id);
-        if (!view || AGENT_STREAM_ID.test(id)) return { entries: [], more: false };
+        if (!view || this.#apart(id)) return { entries: [], more: false };
         const limit = Math.min(Math.max(1, Math.floor(p.limit)), BATCH);
         const records = o.host.history(id, { afterSeq: p.after, limit: limit + 1 });
         const page = records.slice(0, limit);
@@ -166,7 +169,7 @@ export class SessionRecordSync {
         this.#mustBeComputer(from);
         const p = raw as { stream?: unknown; base?: unknown; entries?: unknown; head?: unknown; late?: unknown } | undefined;
         const id = sessionOf(p?.stream);
-        if (id && AGENT_STREAM_ID.test(id)) return { ok: false, reason: "refused" };
+        if (id && this.#apart(id)) return { ok: false, reason: "refused" };
         if (p?.late === true && id && Array.isArray(p.entries)) return this.#takeLate(id, p.entries as Entry[], from, typeof (p as { earlierId?: unknown }).earlierId === "string" ? (p as { earlierId: string }).earlierId : undefined);
         if (!id || typeof p?.base !== "number" || !Array.isArray(p.entries)) throw new ContractError("invalid", "sync.push: bad params");
         return this.#take(id, p.base, p.entries as Entry[], from, typeof p.head === "number" ? p.head : undefined);
@@ -260,7 +263,7 @@ export class SessionRecordSync {
       if (!id || this.#o.deleted?.(id, undefined, Number.POSITIVE_INFINITY)) continue;
       // Older peers advertised these alongside ordinary sessions. Skip the entire stream before
       // any overlap comparison, fork recovery or ingest, even when it has more than one page.
-      if (AGENT_STREAM_ID.test(id)) { skipped++; continue; }
+      if (this.#apart(id)) { skipped++; continue; }
       // This computer holds more than the writer: the record at the writer's head tells whether it's the same log
       // (the epoch first, then the record itself); what follows it here is this computer's own, a fork.
       const have = this.#o.host.head(id);
@@ -305,6 +308,9 @@ export class SessionRecordSync {
   }
 
   // ---- inside ----
+
+  /** An agent's session, which another way carries (agents/remote.ts): never copied here, unless it was handed over. */
+  #apart(id: string): boolean { return AGENT_STREAM_ID.test(id) && this.#o.host.handed?.(id) === undefined; }
 
   async #flush(): Promise<void> {
     this.#flushing = false;
@@ -500,7 +506,7 @@ export class SessionRecordSync {
    *  once it took them. What it can't take now (its own turn running: lane D refuses then, to be asked again; or no
    *  link) is tried again on the next link and on a timer, backing off to a minute. */
   async #sendLate(id: string): Promise<void> {
-    if (AGENT_STREAM_ID.test(id) || this.#sendingLate.has(id) || this.#closed) return;
+    if (this.#apart(id) || this.#sendingLate.has(id) || this.#closed) return;
     this.#sendingLate.add(id);
     let again = false;
     try {

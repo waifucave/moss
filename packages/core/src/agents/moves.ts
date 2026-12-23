@@ -3,6 +3,15 @@
 // the session's agent run there. This is the keeper's side: it keeps the session and its conversation throughout, and drives the
 // two halves (`move-halves.ts`), each on its own computer.
 //
+// Then the session itself is handed over, so it works on there when this computer is off: its conversation and what MOSS keeps with
+// it are the other computer's from then on, and here is its copy, which follows and sends messages on. One computer keeps it, always:
+//
+// * This one lets go first (`setHanding`): nothing runs or is written here any more. Then the other takes it, and says so.
+// * When it says no, everything is as before. When it can't be heard, nobody guesses: the session waits here, and is asked about
+//   again when the other is back (`settle`), whose answer is the truth.
+// * The person needn't wait for that: `copy` makes a session of its own from what is here. Whatever the other did, each has one
+//   keeper. If it never took it, the one that waited is put away here, and its copy is the one that goes on.
+//
 // * Until the switch nothing of the session changes: any failure ends in one sentence, the copy there is taken back, and the
 //   session goes on where it was. The old folder is never written or deleted.
 // * A session that does anything while it is copied (a message came, a command ended) isn't moved: what was copied would be old.
@@ -10,11 +19,15 @@
 import type { AgentPlaceCall, MoveState, MoveThing, SessionView } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
 import type { DeliveredInput, SessionRecord } from "../contracts/session-host";
+import type { HandedMeta, SessionHanding } from "../sessions/durable-host";
 import type { Looked, MoveHalves, Packed as PackedHalf, Piece } from "./move-halves";
+import type { HandedRecord } from "./records";
 import { PACKING_LABEL, packedOf, packingWords, recordOf, together, type MoveItem, type NamedBy, type Packed } from "./move-list";
 
 /** How long the agent has to get ready. */
 export const PACKING_MS = 10 * 60_000;
+/** The records of one message on the link. */
+const PAGE_BYTES = 2 * 1024 * 1024;
 const refuse = (why: string) => new ContractError("refused", why);
 
 export interface MovesHost {
@@ -22,6 +35,15 @@ export interface MovesHost {
   length(id: string): number;
   history(id: string, o?: { afterSeq?: number; limit?: number }): readonly SessionRecord[];
   deliver(id: string, input: DeliveredInput): Promise<unknown>;
+  stop(id: string, reason?: string): Promise<void>;
+  list(): readonly SessionView[];
+  keptHere(id: string): boolean;
+  handedMeta(id: string): HandedMeta;
+  handing(id: string): SessionHanding | undefined;
+  setHanding(id: string, handing: SessionHanding | undefined): void;
+  handOver(id: string, root: string): void;
+  duplicate(id: string, as: string, title: string): void;
+  organize(id: string, edit: { archived: boolean }): void;
 }
 
 export interface MovesOptions {
@@ -31,7 +53,19 @@ export interface MovesOptions {
   agent(id: string): { agentSession?: string; movable: boolean; name: string } | undefined;
   /** The switch (`AgentManager.moveSession`): the session's agent runs at `root` on `computer` from now on, or everything is as before. */
   switchTo(id: string, to: { computer: string; root: string; fresh: boolean }): Promise<void>;
+  /** This computer's name. */
+  self(): string;
+  record: {
+    handedRecord(id: string): HandedRecord | undefined;
+    dropRecord(id: string): void;
+    reopen(id: string): boolean;
+    copyRecord(id: string, as: string, agentSessionId: string | undefined): void;
+    newSessionId(): string;
+  };
+  /** A copy of the agent's saved session, under an id of its own. */
+  fork(agentSession: string): Promise<string>;
   packingMs?: number;
+  askAgainMs?: number;
   log?(line: string): void;
 }
 
@@ -44,7 +78,11 @@ export class SessionMoves {
   readonly #moves = new Map<string, Move>();
   constructor(private readonly o: MovesOptions) {}
 
-  status(id: string): MoveState | null { return this.#moves.get(id)?.state ?? null; }
+  status(id: string): MoveState | null {
+    const h = this.o.host.handing(id);
+    if (h !== undefined && this.#moves.get(id)?.state.state !== "moving") return { state: "waiting", computer: h.to, ...(h.copy === undefined ? {} : { copy: h.copy }) };
+    return this.#moves.get(id)?.state ?? null;
+  }
 
   stop(id: string): void {
     const m = this.#moves.get(id);
@@ -53,11 +91,18 @@ export class SessionMoves {
     if (m.state.state === "ready") m.state = { state: "stopped", computer: m.to };
   }
 
-  close(): void { for (const id of this.#moves.keys()) this.stop(id); }
+  close(): void {
+    this.#closed = true;
+    for (const t of this.#later.values()) clearTimeout(t);
+    this.#later.clear();
+    for (const id of this.#moves.keys()) this.stop(id);
+  }
 
   /** Why the session can't be moved now; undefined when it can. */
   #cannot(v: SessionView, idle = true): string | undefined {
     const agent = this.o.agent(v.id);
+    if (this.o.host.handing(v.id) !== undefined) return "This session is being moved already.";
+    if (!this.o.host.keptHere(v.id)) return `This session is on ${v.computer}. Move it there.`;
     if (v.kind !== "coding" || v.bot !== undefined || v.root === undefined || agent === undefined) return "This session can't be moved.";
     if (v.project !== undefined) return "A project's sessions can't be moved yet.";
     if (!agent.movable) return `Only sessions of MOSS's own agent can be moved yet: ${agent.name} keeps its memory in its own program's folders.`;
@@ -162,7 +207,7 @@ export class SessionMoves {
       pack = await this.o.ask<PackedHalf>(m.from, "move.pack", { root: m.root, session: id, ...(sid === undefined ? {} : { agentSession: sid }), take, scratchLeft: left });
       if (!pack.spoke && this.#hasMemory(id)) throw refuse("Its agent's memory wasn't found.");
       signal.throwIfAborted();
-      ({ move } = await this.o.ask<{ move: string }>(m.to, "move.begin", { carried: pack.carried, files: pack.files, ...(m.looked!.repository === undefined ? {} : { repository: m.looked!.repository }), ...(pack.spoke && sid !== undefined ? { agentSession: sid } : {}) }));
+      ({ move } = await this.o.ask<{ move: string }>(m.to, "move.begin", { session: id, carried: pack.carried, files: pack.files, ...(m.looked!.repository === undefined ? {} : { repository: m.looked!.repository }), ...(pack.spoke && sid !== undefined ? { agentSession: sid } : {}) }));
       let next: { file: number; at: number } | undefined = { file: 0, at: 0 };
       let sent = 0;
       while (next !== undefined) {
@@ -180,16 +225,128 @@ export class SessionMoves {
       signal.throwIfAborted();
       const now = host.get(id);
       if (now === undefined || host.length(id) !== length || this.#cannot(now) !== undefined) throw refuse("It went on working while it was copied.");
+      const heard = { label: `Moved to ${m.to}`, text: arrivedWords(m, pack, there, take) };
+      if (m.to.toLowerCase() !== this.o.self().toLowerCase()) {
+        const its = move;
+        move = undefined;
+        await this.#handOver(id, m, its, heard, pack.spoke);
+        return;
+      }
+      // Kept here all along, its agent comes home.
       await this.o.switchTo(id, { computer: m.to, root: there.root, fresh: !pack.spoke });
       const kept = move;
       move = undefined;
       m.state = { state: "done", computer: m.to, root: there.root };
       await this.o.ask(m.to, "move.keep", { move: kept }).catch(() => {});
-      await host.deliver(id, { from: "notice", label: `Moved to ${m.to}`, text: arrivedWords(m, pack, there, take) }).catch(() => {});
+      await host.deliver(id, { from: "notice", ...heard }).catch(() => {});
     } finally {
       if (move !== undefined) await this.o.ask(m.to, "move.drop", { move }).catch(() => {});
       if (pack !== undefined) await this.o.ask(m.from, "move.drop", { move: pack.pack }).catch(() => {});
     }
+  }
+
+  async #handOver(id: string, m: Move, move: string, heard: { label: string; text: string }, spoke: boolean): Promise<void> {
+    const { host, record } = this.o;
+    const its = record.handedRecord(id);
+    if (its === undefined) { await this.o.ask(m.to, "move.drop", { move }).catch(() => {}); throw refuse("The session's record can't be read."); }
+    if (!spoke) delete its.agentSessionId;
+    // (A reason a message may start it again after: if it stays, a message reopens it here.)
+    await host.stop(id, "stopped");
+    host.setHanding(id, { to: m.to, move });
+    let why: unknown;
+    try {
+      let after = -1;
+      let handed: unknown = { from: this.o.self(), view: host.get(id), meta: host.handedMeta(id), record: its };
+      for (;;) {
+        const page: SessionRecord[] = [];
+        let bytes = 0;
+        for (const r of host.history(id, { afterSeq: after, limit: 2_000 })) {
+          bytes += JSON.stringify(r).length;
+          if (page.length > 0 && bytes > PAGE_BYTES) break;
+          page.push(r);
+        }
+        if (page.length === 0 && handed === undefined) break;
+        await this.o.ask(m.to, "move.session", { move, ...(handed === undefined ? {} : { handed }), records: page });
+        handed = undefined;
+        after = page.at(-1)?.seq ?? after;
+      }
+      m.stop.signal.throwIfAborted();
+      await this.o.ask(m.to, "move.take", { move, heard });
+    } catch (err) { why = err; }
+    const now = await this.settle(id);
+    if (now === "here") throw why ?? refuse(`${m.to} didn't take it.`);
+  }
+
+  /** Who has the session that was let go of here: the other computer's answer. `waiting` when it can't be heard. */
+  settle(id: string): Promise<"there" | "here" | "waiting"> {
+    const going = this.#settling.get(id);
+    if (going !== undefined) return going;
+    const p = this.#settle(id).finally(() => this.#settling.delete(id));
+    this.#settling.set(id, p);
+    return p;
+  }
+  readonly #later = new Map<string, ReturnType<typeof setTimeout>>();
+  #closed = false;
+  readonly #settling = new Map<string, Promise<"there" | "here" | "waiting">>();
+
+  async #settle(id: string): Promise<"there" | "here" | "waiting"> {
+    const { host, record } = this.o;
+    const h = host.handing(id);
+    if (h === undefined) return host.keptHere(id) ? "here" : "there";
+    const m = this.#moves.get(id);
+    let root: string | undefined;
+    try {
+      ({ root } = await this.o.ask<{ root?: string }>(h.to, "move.settle", { move: h.move, session: id }));
+    } catch (err) {
+      this.o.log?.(`moves: ${id} waits for ${h.to}: ${err instanceof Error ? err.message : String(err)}`);
+      if (m !== undefined) m.state = { state: "waiting", computer: h.to };
+      // A link that comes back asks at once (`askAgain`); this is for one that was up before that computer could answer.
+      if (!this.#closed && !this.#later.has(id)) {
+        const t = setTimeout(() => { this.#later.delete(id); void this.settle(id); }, this.o.askAgainMs ?? 60_000);
+        t.unref?.();
+        this.#later.set(id, t);
+      }
+      return "waiting";
+    }
+    if (root !== undefined) {
+      host.handOver(id, root);
+      record.dropRecord(id);
+      if (m !== undefined) m.state = { state: "done", computer: h.to, root };
+      return "there";
+    }
+    // Kept here again. The person may have gone on with a copy: then that is the one, and this is put away.
+    const copy = host.handing(id)?.copy;
+    host.setHanding(id, undefined);
+    if (copy !== undefined) { host.organize(id, { archived: true }); this.#moves.delete(id); }
+    else {
+      // (While it is still being moved, the move itself says why.)
+      if (m !== undefined && m.state.state !== "moving") m.state = { state: "failed", computer: h.to, why: `${h.to} doesn't have it. The session wasn't moved; it goes on on ${this.o.self()}.` };
+      record.reopen(id);
+    }
+    return "here";
+  }
+
+  /** A computer is there (again), or this engine started: what waited for its answer is asked. */
+  askAgain(computer?: string): void {
+    for (const v of this.o.host.list()) {
+      const h = this.o.host.handing(v.id);
+      if (h !== undefined && (computer === undefined || h.to.toLowerCase() === computer.toLowerCase())) void this.settle(v.id);
+    }
+  }
+
+  /** The person doesn't wait: a session of its own here, from the state this computer has. */
+  async copy(id: string): Promise<string> {
+    const { host, record } = this.o;
+    if ((await this.settle(id)) !== "waiting") throw refuse(host.keptHere(id) ? "This session is here. Go on with it." : `${host.get(id)?.computer ?? "The other environment"} has it. Go on there.`);
+    const h = host.handing(id)!;
+    if (h.copy !== undefined) return h.copy;
+    const its = record.handedRecord(id);
+    const as = record.newSessionId();
+    const title = host.get(id)?.title;
+    record.copyRecord(id, as, its?.agentSessionId === undefined || !this.#hasMemory(id) ? undefined : await this.o.fork(its.agentSessionId));
+    host.duplicate(id, as, `${title === undefined ? "Session" : title.slice(0, 150)} (copy on ${this.o.self()})`);
+    host.setHanding(id, { ...h, copy: as });
+    return as;
   }
 
   /** Whether the agent has said or done anything: then it has a memory to take along. */
@@ -197,13 +354,14 @@ export class SessionMoves {
 }
 
 /** What the agent reads first on the other side: where each thing lies now, what stayed, and its own note. */
-export function arrivedWords(m: { from: string; to: string; root: string; packed?: Packed; looked?: Looked }, pack: Pick<PackedHalf, "outside">, there: { path: string; branch?: string; files?: string; scratch?: string }, take: readonly string[]): string {
+export function arrivedWords(m: { from: string; to: string; root: string; packed?: Packed; looked?: Looked }, pack: Pick<PackedHalf, "outside">, there: { path: string; branch?: string; files?: string; scratch?: string; sent?: string }, take: readonly string[]): string {
   const sep = there.path.includes("\\") ? "\\" : "/";
   const stayed = (m.looked?.items ?? []).concat(m.looked?.ignored ?? []).filter((i) => !take.includes(i.path));
   const lines = [
     `This session moved from ${m.from} to ${m.to}. You run on ${m.to} now, and paths from before are ${m.from}'s.`,
     `Its folder is now ${there.path}${there.branch === undefined ? "" : `, on the branch ${there.branch}`}. Everything that was in it is at the same place inside it, except what is named below.`,
     ...(there.scratch === undefined ? [] : [`Your scratch folder is now ${there.scratch}.`]),
+    ...(there.sent === undefined ? [] : [`The files and pictures the user sent you are in ${there.sent} now, under the same names.`]),
     ...(pack.outside.length === 0 ? [] : ["Files from elsewhere lie here now:", ...pack.outside.slice(0, 200).map((f) => `- ${f.path} -> ${[there.files, ...f.rel.split("/")].join(sep)}`)]),
     ...(stayed.length === 0 ? [] : [`These stayed on ${m.from}:`, ...stayed.slice(0, 50).map((i) => `- ${i.path}`), ...(stayed.length > 50 ? [`- and ${stayed.length - 50} more`] : [])]),
     ...(m.packed?.note ? ["Your note to yourself:", m.packed.note] : []),
