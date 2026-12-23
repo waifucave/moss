@@ -314,13 +314,13 @@ const CHANGES: ReadonlySet<AgentPlaceCall> = new Set(["agent.clone", "worktree.m
  *  before the wait ends and a refused start's `worktree.drop` never meets one still being written. */
 const WORKTREE_WAIT_MS = 4 * 60_000;
 /** What reads or writes a whole folder. */
-const LONG_CALLS: ReadonlySet<AgentPlaceCall> = new Set(["picture.put", "move.look", "move.pack", "move.same", "move.place", "move.take", "move.settle", "session.act"]);
+const LONG_CALLS: ReadonlySet<AgentPlaceCall> = new Set(["picture.put", "move.look", "move.pack", "move.same", "move.place", "move.take", "move.settle", "session.act", "session.begin"]);
 
 export interface AnyPlaceOptions {
   /** Stages a picture of the person's next message to a session this computer keeps; answers its path here. */
   picture?(p: { id: string; mediaType: StageImageMediaType; dataBase64: string }): string;
   /** A session this computer keeps, from another that has its copy (sessions/kept-there.ts): the person's act on it, and what is told. */
-  kept?: { act(raw: unknown): Promise<unknown>; told(from: string, raw: unknown): unknown };
+  kept?: { act(raw: unknown): Promise<unknown>; told(from: string, raw: unknown): unknown; /** A session the person starts here from there. */ begin(raw: unknown): Promise<unknown> };
   here: StartPlaces;
   self(): string;
   files: SentFiles;
@@ -339,6 +339,10 @@ export interface PlaceAgents {
 }
 
 /** Each question answered by the environment it is about. */
+/** That computer's MOSS doesn't know the question yet. */
+export class OlderPlace extends ContractError {}
+const NOT_ASKED = "not a question about where a session starts";
+
 export class AnyPlace {
   #agents: PlaceAgents | undefined;
   constructor(private readonly o: AnyPlaceOptions) {}
@@ -360,7 +364,8 @@ export class AnyPlace {
       const r = await peer.request<{ result: unknown }>(PLACE.name, { computer: this.o.self(), call, params }, { timeoutMs: call === "worktree.make" ? WORKTREE_WAIT_MS : LONG_CALLS.has(call) ? 30 * 60_000 : 60_000 });
       return r?.result as T;
     } catch (err) {
-      if (servesNo(err, PLACE.name)) throw refuse("environment", `${computer}'s MOSS is older, so a session can't be set up on it from here. Update MOSS there.`);
+      if (servesNo(err, PLACE.name)) throw new OlderPlace("refused", `${computer}'s MOSS is older, so a session can't be set up on it from here. Update MOSS there.`, { about: "environment" });
+      if (err instanceof ContractError && err.code === "invalid" && err.message.endsWith(NOT_ASKED)) throw new OlderPlace("refused", `${computer}'s MOSS is older, so this can't be done on it from here. Update MOSS there.`, { about: "environment" });
       if (err instanceof ContractError && ["offline", "timeout", "closed"].includes(err.code)) throw new ContractError("computer_offline", `${computer} can't be reached now.`, { about: "environment" });
       throw err;
     }
@@ -378,7 +383,7 @@ export class AnyPlace {
     if (link === undefined) return () => {};
     return link.transport.handle(PLACE.name, async (raw, from) => {
       const p = PLACE.params.safeParse(raw);
-      if (!p.success) throw new ContractError("invalid", "not a question about where a session starts");
+      if (!p.success) throw new ContractError("invalid", NOT_ASKED);
       peerComputer(link.registry, from, p.data.computer, raw, link.isStale);
       if (CHANGES.has(p.data.call) && link.level() === "read-only") throw refuse("environment", `${this.o.self()} is set to read only, so nothing is made there from another environment.`);
       return { result: await this.#answer(p.data.call, p.data.params, p.data.computer) };
@@ -405,10 +410,11 @@ export class AnyPlace {
         const p = SESSIONS_METHODS.sessionStageImage.params.parse(params);
         return { path: this.o.picture(p) };
       }
+      case "session.begin":
       case "session.act":
       case "session.told":
         if (this.o.kept === undefined) throw new ContractError("refused", "This environment isn't ready yet. Try again in a moment.");
-        return call === "session.act" ? this.o.kept.act(params) : this.o.kept.told(from, params);
+        return call === "session.act" ? this.o.kept.act(params) : call === "session.begin" ? this.o.kept.begin(params) : this.o.kept.told(from, params);
       case "move.look": return this.o.moves.look(params);
       case "move.pack": return this.o.moves.pack(params);
       case "move.read": return this.o.moves.read(params);

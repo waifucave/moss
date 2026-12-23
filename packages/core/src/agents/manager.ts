@@ -1149,7 +1149,11 @@ export class AgentManager {
   /** The agent of a session let go of for a hand-over that didn't come about, opened where it was. */
   reopen(id: string): boolean {
     const view = this.#o.host.get(id);
-    return view !== undefined && this.reattach(view, true);
+    if (view === undefined) return false;
+    if (view.computer === this.#o.computer) return this.reattach(view, true);
+    // One that another computer runs: away, it waits for a message, which opens it there.
+    void this.#resumeRemote(view).catch((err: unknown) => this.#o.log?.(`agents: ${id} waits for a message to go on on ${view.computer}: ${err instanceof Error ? err.message : String(err)}`));
+    return true;
   }
 
   /** The record of a session's copy (`DurableSessionHost.duplicate`), its agent going on from `agentSessionId`. */

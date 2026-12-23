@@ -18,7 +18,9 @@ import { agentTaskText, type AgentDefinitionView } from "./tools";
 import type { BackendLook } from "./backend-look";
 import type { AgentStartOptions } from "../contracts/agent-start";
 import type { AnyPlace, Worktree } from "./places";
-import type { SessionMoves } from "./moves";
+import { moveCall, type SessionMoves } from "./moves";
+import type { StartThere } from "./hand-over";
+import { actThere } from "../sessions/kept-there";
 
 export interface AgentMethodsOptions {
   manager: AgentManager;
@@ -48,6 +50,12 @@ export interface AgentMethodsOptions {
   moves?: () => SessionMoves | undefined;
   /** A session this computer keeps (`session.putFile`). */
   session?: (id: string) => SessionView | undefined;
+  /** The other computer that keeps a coding session, when one does. */
+  keeper?: (id: string) => string | undefined;
+  /** Starts a session on another computer, which keeps it (`HandOver.startThere`). */
+  startThere?: () => StartThere | undefined;
+  /** The person's first message to a session started there. */
+  sendThere?: (computer: string, session: string, m: { text: string; device: string; clientMessageId: string }) => Promise<unknown>;
   now?: () => number;
   /** Whether the paired phone `device` may start a session now (`mayStartSessions` over the device registry's record of it).
    *  `agent.start` from a phone's connection (`remote`) is refused unless this says yes; without it none is let start. */
@@ -156,6 +164,8 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
     if (at === undefined) throw new ContractError("refused", "Sessions can't be moved here yet. Try again in a moment.");
     return at;
   };
+  /** Who moved a session, for as long as a page asks. */
+  const movedBy = new Map<string, string>();
   const A = AGENTS_METHODS;
   const methods: Record<string, AgentMethod> = {
     [A.agentFolders.name]: asked(A.agentFolders, "agent.folders", () => ({ recent: o.startOptions?.recent().roots.map((r) => r.root) ?? [] })),
@@ -163,11 +173,17 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
     [A.agentClone.name]: asked(A.agentClone, "agent.clone"),
     [A.agentCloneStatus.name]: asked(A.agentCloneStatus, "agent.cloneStatus"),
     [A.agentCloneStop.name]: asked(A.agentCloneStop, "agent.cloneStop"),
-    [SESSIONS_METHODS.sessionMove.name]: async (raw, ctx) => { const p = parse(SESSIONS_METHODS.sessionMove, raw); moves(ctx).start(p.id, p.computer, p.ask !== false); return { ok: true }; },
-    [SESSIONS_METHODS.sessionMoveStatus.name]: async (raw, ctx) => moves(ctx).status(parse(SESSIONS_METHODS.sessionMoveStatus, raw).id),
-    [SESSIONS_METHODS.sessionMoveGo.name]: async (raw, ctx) => { const p = parse(SESSIONS_METHODS.sessionMoveGo, raw); moves(ctx).go(p.id, p.take); return { ok: true }; },
-    [SESSIONS_METHODS.sessionMoveCopy.name]: async (raw, ctx) => ({ id: await moves(ctx).copy(parse(SESSIONS_METHODS.sessionMoveCopy, raw).id) }),
-    [SESSIONS_METHODS.sessionMoveStop.name]: async (raw, ctx) => { moves(ctx).stop(parse(SESSIONS_METHODS.sessionMoveStop, raw).id); return { ok: true }; },
+    ...Object.fromEntries([SESSIONS_METHODS.sessionMove, SESSIONS_METHODS.sessionMoveStatus, SESSIONS_METHODS.sessionMoveGo, SESSIONS_METHODS.sessionMoveCopy, SESSIONS_METHODS.sessionMoveStop].map((spec): [string, AgentMethod] => [spec.name, async (raw, ctx) => {
+      const { id } = parse(spec, raw);
+      const mine = moves(ctx);
+      await mine.settled(id);
+      // One that another computer keeps is moved by that one, and that one says how it went, also when the session is here now.
+      const v = o.session?.(id), keeper = o.keeper?.(id);
+      if (keeper !== undefined) movedBy.set(id, keeper);
+      const by = keeper ?? (v !== undefined && spec === SESSIONS_METHODS.sessionMoveStatus ? movedBy.get(id) : undefined);
+      if (by === undefined) { movedBy.delete(id); return moveCall(mine, spec.name, raw); }
+      return actThere((computer, act) => place().ask(computer, "session.act", act))(by, { method: spec.name, params: raw as Record<string, unknown> }).catch((err: unknown) => { if (keeper === undefined) return null; throw err; });
+    }])),
     [SESSIONS_METHODS.sessionPutFile.name]: async (raw, ctx) => {
       const p = parse(SESSIONS_METHODS.sessionPutFile, raw);
       if (ctx.caller.kind !== "user" || ctx.caller.client !== "app") throw new ContractError("refused", "a file is sent from the app");
@@ -225,8 +241,34 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
       const brief = p.prompt ?? "";
       // The definition's instructions, then the user's words; with none of the user's, its instructions are the task.
       const prompt = def === undefined ? brief : brief === "" ? def.prompt : agentTaskText(def, brief);
+      // The person's last start (never a bot's or a spawn's: only this method, only the user), kept by the engine for the
+      // start page of any client. A first message is not kept; the model and effort are what the person chose.
+      // (Not a phone's: the desktop's start page remembers what the person chose at their computer.)
+      const remember = (): void => {
+        try {
+          if (!fromPhone) o.startOptions?.remember({ backend: p.backend, computer: p.computer, root: p.root, ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }) }, (o.now ?? Date.now)());
+        } catch { /* the start went ahead; the memory is a convenience */ }
+      };
       // The worktree is made where the folder is, before the session, and goes again if the session doesn't start.
       const tree = p.worktree === undefined ? undefined : await place().ask<Worktree>(p.computer, "worktree.make", { root: p.root, ...(p.worktree.base === undefined ? {} : { base: p.worktree.base }) });
+      const started = o.startThere?.();
+      // On another of the person's computers: that one starts and keeps it, and works on when this one is off.
+      if (elsewhere(p.computer) && p.projectName === undefined && started !== undefined && o.sendThere !== undefined) {
+        const id = await started(p.computer, {
+          backend: p.backend, root: tree?.root ?? p.root, ...(def === undefined ? {} : { definition: { pluginId: def.pluginId, id: def.id }, title: def.name }),
+          ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }), ...(ctx.caller.client === "app" ? { visual: true as const } : {}),
+        }).catch(async (err: unknown) => {
+          // Only a no that was heard: without one it may have started there, in that worktree.
+          if (tree !== undefined && !(err instanceof ContractError && err.code === "computer_offline")) await place().ask(p.computer, "worktree.drop", { root: tree.root, branch: tree.branch }).catch(() => {});
+          throw aboutStart(err) ?? err;
+        });
+        if (id !== undefined) {
+          remember();
+          if (prompt !== "") await o.sendThere(p.computer, id, { text: prompt, device: ctx.caller.device ?? o.localDevice(), clientMessageId: randomUUID() })
+            .catch(() => { throw new ContractError("computer_offline", `Your message didn't reach ${p.computer}. The session is there, without it.`, { about: "environment" }); });
+          return { session: id };
+        }
+      }
       const r = await o.manager.start({
         caller: { kind: "user", device: ctx.caller.device ?? o.localDevice(), clientMessageId: randomUUID() },
         backend: p.backend, computer: p.computer, root: tree?.root ?? p.root, prompt,
@@ -239,12 +281,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
         if (tree !== undefined) await place().ask(p.computer, "worktree.drop", { root: tree.root, branch: tree.branch }).catch(() => {});
         throw aboutStart(err) ?? err;
       });
-      // The person's last start (never a bot's or a spawn's: only this method, only the user), kept by the engine for the
-      // start page of any client. A first message is not kept; the model and effort are what the person chose.
-      // (Not a phone's: the desktop's start page remembers what the person chose at their computer.)
-      try {
-        if (!fromPhone) o.startOptions?.remember({ backend: p.backend, computer: p.computer, root: p.root, ...(p.model === undefined ? {} : { model: p.model }), ...(p.effort === undefined ? {} : { effort: p.effort }) }, (o.now ?? Date.now)());
-      } catch { /* the start went ahead; the memory is a convenience */ }
+      remember();
       return { session: r.sessionId };
     },
   };
@@ -292,12 +329,12 @@ export function pluginAgentDefinitions(registry: Pick<PluginRegistry, "entries">
  *  getter, and is refused while none run. A thrown `ContractError` becomes its JSON-RPC code (`toMethodError`). */
 export function lateAgentMethods(
   agents: () => RunningAgents | undefined,
-  o: Pick<AgentMethodsOptions, "localDevice" | "definitions" | "definition" | "looks" | "startOptions" | "now" | "phoneMayStart" | "place" | "session" | "moves">,
+  o: Pick<AgentMethodsOptions, "localDevice" | "definitions" | "definition" | "looks" | "startOptions" | "now" | "phoneMayStart" | "place" | "session" | "moves" | "keeper" | "startThere" | "sendThere">,
 ): Record<string, AgentMethod> {
   const made = new WeakMap<RunningAgents, Record<string, AgentMethod>>();
   const methodsOf = (a: RunningAgents): Record<string, AgentMethod> => {
     let m = made.get(a);
-    if (!m) made.set(a, (m = agentMethods({ manager: a.manager, backends: a.backends, computer: a.computer, localDevice: o.localDevice, ...(o.definitions ? { definitions: o.definitions } : {}), ...(o.definition ? { definition: o.definition } : {}), ...(o.looks ? { looks: o.looks } : {}), ...(o.startOptions ? { startOptions: o.startOptions } : {}), ...(o.now ? { now: o.now } : {}), ...(o.phoneMayStart ? { phoneMayStart: o.phoneMayStart } : {}), ...(o.place ? { place: o.place } : {}), ...(o.moves ? { moves: o.moves } : {}), ...(o.session ? { session: o.session } : {}) })));
+    if (!m) made.set(a, (m = agentMethods({ manager: a.manager, backends: a.backends, computer: a.computer, localDevice: o.localDevice, ...(o.definitions ? { definitions: o.definitions } : {}), ...(o.definition ? { definition: o.definition } : {}), ...(o.looks ? { looks: o.looks } : {}), ...(o.startOptions ? { startOptions: o.startOptions } : {}), ...(o.now ? { now: o.now } : {}), ...(o.phoneMayStart ? { phoneMayStart: o.phoneMayStart } : {}), ...(o.place ? { place: o.place } : {}), ...(o.moves ? { moves: o.moves } : {}), ...(o.keeper ? { keeper: o.keeper } : {}), ...(o.startThere ? { startThere: o.startThere } : {}), ...(o.sendThere ? { sendThere: o.sendThere } : {}), ...(o.session ? { session: o.session } : {}) })));
     return m;
   };
   const names = [AGENTS_METHODS.agentListOutside.name, AGENTS_METHODS.agentAdoptOutside.name, AGENTS_METHODS.agentBackends.name, AGENTS_METHODS.agentDefinitions.name, AGENTS_METHODS.agentStart.name, AGENTS_METHODS.agentFinishProject.name, ...(o.place ? [AGENTS_METHODS.agentFolders.name, AGENTS_METHODS.agentRepositories.name, AGENTS_METHODS.agentClone.name, AGENTS_METHODS.agentCloneStatus.name, AGENTS_METHODS.agentCloneStop.name, SESSIONS_METHODS.sessionPutFile.name] : []), ...(o.moves ? [SESSIONS_METHODS.sessionMove.name, SESSIONS_METHODS.sessionMoveStatus.name, SESSIONS_METHODS.sessionMoveGo.name, SESSIONS_METHODS.sessionMoveStop.name] : []), ...(o.startOptions ? [AGENTS_METHODS.agentOptions.name, AGENTS_METHODS.agentRecent.name] : [])];
