@@ -830,6 +830,16 @@ expect([...card.querySelectorAll("li")].map((l) => l.textContent)).toEqual(["You
       expect(screen.getAllByRole("radio").map((r) => r.textContent)).toEqual(["500K", "600K", "700K", "800K", "920KUsual"]);
       await tick(() => { fireEvent.click(screen.getByRole("radio", { name: "500K" })); });
       expect(did).toEqual([{ id: "code-1", at: 0.5 }]);
+      // The box taking its focus back leaves the card; Tab past its last button closes it.
+      act(() => document.querySelector("textarea")!.focus());
+      expect(screen.queryByRole("dialog")).not.toBeNull();
+      screen.getByRole("button", { name: "Auto-compact at 500K" }).focus();
+      fireEvent.keyDown(document.activeElement!, { key: "Tab" });
+      expect(screen.queryByRole("dialog")).not.toBeNull();
+      screen.getByRole("button", { name: "Compact session" }).focus();
+      fireEvent.keyDown(document.activeElement!, { key: "Tab" });
+      expect(screen.queryByRole("dialog")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Context: 34% used" }));
       expect(screen.getByRole("dialog").textContent).toContain("160K until auto-compact");
       await tick(() => { fireEvent.click(screen.getByRole("button", { name: "Compact session" })); });
       expect(did.at(-1)).toEqual({ id: "code-1" });
