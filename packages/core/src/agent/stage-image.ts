@@ -408,6 +408,8 @@ export interface ImageRefContext {
   mossHome?: string | undefined;
   /** Where this session's pictures are staged beside its temp folder (`stageSessionImage`'s `folder`). */
   folder?: string;
+  /** Only pictures staged for the session: the message came from another computer, whose own files aren't here. */
+  stagedOnly?: boolean;
 }
 
 /** `home` and, when it differs, its realpath — the spellings a path under it can arrive in. */
@@ -545,6 +547,7 @@ export function validateImageRefs(
   const checked = new Set<string>();
   for (const ref of images) {
     const stagedRoot = NAME_RE.test(basename(ref.path)) ? roots.find((root) => dirname(ref.path) === join(root, "images")) : undefined;
+    if (stagedRoot === undefined && ctx.stagedOnly === true) return refuse(`[Image #${ref.n}] is not an image staged for this session`);
     if (stagedRoot === undefined) { checkOriginalImage(ref, ctx.mossHome === "" ? undefined : ctx.mossHome); continue; }
     const notStaged = `[Image #${ref.n}] is not an image staged for this session`;
     if (!checked.has(stagedRoot)) {

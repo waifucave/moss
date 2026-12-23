@@ -10,20 +10,30 @@ extension EnvironmentValues {
 
 /// Decide once, before the page starts moving. A horizontal scroller with room to
 /// travel in this direction, an editor, or an active text selection keeps its pan.
+/// How far a swipe went counts from where the finger went down: the system's own distance begins only where it recognised the
+/// swipe, and what the finger did before is missing from it, most of a quick swipe when the app was busy just then.
 struct HorizontalPan: UIGestureRecognizerRepresentable {
     let leftward: Bool
     let enabled: Bool
-    let changed: (CGFloat) -> Void
-    let ended: (CGFloat, CGFloat) -> Void
+    /// `moved` since the swipe was recognised, for what moves with the finger; `gone` since the finger went down, for what it decides.
+    let changed: (_ moved: CGFloat, _ gone: CGFloat) -> Void
+    /// `gone` as above, and where its speed would take it.
+    let ended: (_ gone: CGFloat, _ predicted: CGFloat) -> Void
 
     @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var leftward = false
         var enabled = true
         var began: TimeInterval = 0
+        /// Where the finger went down, in the window: what it lies on may move.
+        var down: CGFloat = 0
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             guard enabled else { return false }
             began = ProcessInfo.processInfo.systemUptime
+            if gestureRecognizer.numberOfTouches == 0 { down = touch.location(in: nil).x }
+            #if DEBUG
+            if leftward { TouchHold.shared.hold() }
+            #endif
             var ancestor = touch.view
             while let view = ancestor {
                 if view is UISegmentedControl || view is PhoneTabStrip { return false }
@@ -70,15 +80,28 @@ struct HorizontalPan: UIGestureRecognizerRepresentable {
     }
 
     func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
-        let dx = recognizer.translation(in: recognizer.view).x
+        let gone = recognizer.location(in: nil).x - context.coordinator.down
         switch recognizer.state {
-        case .began, .changed: changed(dx)
-        case .ended: ended(dx, dx + recognizer.velocity(in: recognizer.view).x * 0.15)
+        case .began, .changed: changed(recognizer.translation(in: recognizer.view).x, gone)
+        case .ended: ended(gone, gone + recognizer.velocity(in: recognizer.view).x * 0.15)
         case .cancelled, .failed: ended(0, 0)
         default: break
         }
     }
 }
+
+#if DEBUG
+/// The app busy for a moment right after a finger went down, once: `-holdAfterTouch` with the milliseconds.
+@MainActor final class TouchHold {
+    static let shared = TouchHold()
+    private var ms = UserDefaults.standard.integer(forKey: "holdAfterTouch")
+    func hold() {
+        guard ms > 0 else { return }
+        Thread.sleep(forTimeInterval: Double(min(ms, 1_000)) / 1_000)
+        ms = 0
+    }
+}
+#endif
 
 /// A side panel revealed behind the page (ours: the SDK has no slide-aside container on a phone; its split view and sidebar
 /// tab view collapse to a stack at compact width): the whole page (its bars, list, composer) slides to the right as one card
@@ -189,12 +212,12 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                     .offset(x: x)
                     .zIndex(1)
             }
-            .gesture(HorizontalPan(leftward: open, enabled: open || edge, changed: { dx in
-                guard !swiped, Self.swipes(open: open, dx: dx, predicted: dx) else { return }
+            .gesture(HorizontalPan(leftward: open, enabled: open || edge, changed: { _, gone in
+                guard !swiped, Self.swipes(open: open, dx: gone, predicted: gone) else { return }
                 swiped = true
                 open.toggle()
-            }, ended: { dx, predicted in
-                if !swiped, Self.swipes(open: open, dx: dx, predicted: predicted) { open.toggle() }
+            }, ended: { gone, predicted in
+                if !swiped, Self.swipes(open: open, dx: gone, predicted: predicted) { open.toggle() }
                 swiped = false
             }))
             .onChange(of: open) { _, isOpen in

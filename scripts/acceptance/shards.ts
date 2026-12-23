@@ -79,6 +79,7 @@ import { CANVAS_APP_STEPS } from "./canvas-app-step";
 import { COMPUTERS_LAST_STEPS, COMPUTERS_STEPS } from "./computers-step";
 import { KEYS_SYNC_STEPS } from "./keys-sync-step";
 import { ENV_SHELL_STEPS } from "./env-shell-step";
+import { MOVE_SESSION_STEPS } from "./move-session-step";
 import { MOUNT_STEPS } from "./mount-step";
 import { BROWSER_HOST_STEP, HOST_GAVE_UP_STEP, HOST_IDLE_STEP, HOST_STEP, SURFACE_COPY_HOST_STEP } from "./host-step";
 import { ROWS_ELSEWHERE } from "./elsewhere";
@@ -154,7 +155,7 @@ const OTHERS: readonly Unit[] = [
   // Lane CA's canvas rows (canvas-app-step.ts): MOSS Code from source with a plugin's start page, and a MOSS it starts when a part asks "Open in MOSS"; a home of its own.
   { id: "canvas-app", rows: CANVAS_APP_STEPS, phase: "parallel", estimate: 180, ownHome: true },
   // Lane XC: two engines of their own (Alpha on the unit's home, Beta beside it), each with its link sidecar.
-  { id: "computers", rows: [...COMPUTERS_STEPS, ...MOUNT_STEPS, ...COMPUTERS_LAST_STEPS, ...ENV_SHELL_STEPS, ...KEYS_SYNC_STEPS], phase: "parallel", estimate: 150, ownHome: true },
+  { id: "computers", rows: [...COMPUTERS_STEPS, ...MOUNT_STEPS, ...COMPUTERS_LAST_STEPS, ...ENV_SHELL_STEPS, ...MOVE_SESSION_STEPS, ...KEYS_SYNC_STEPS], phase: "parallel", estimate: 150, ownHome: true },
   // The Office plugin (office-step.ts): the engine downloads its three editors on the runner, so it keeps to a unit of its own.
   // Measured at 520 s over rows 177 to 184 (run 48898670614, the second-open and picture rows failing early), and the row for a
   // second file over an edited one and the two for a panel opened again add to it: 650. The two rows of the save guard (a file

@@ -15,6 +15,7 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import {
   AGENTS_METHODS, DEVICES_METHODS, RECENT_FOLDERS_MAX, SESSIONS_METHODS, START_FOLDERS_MAX, type AgentBackendOptions, type AgentBackendView, type AgentPlaceCall, type CloneState, type StartAbout, type StartFolder, type StartFolders, type StartRepository,
 } from "@waifucave/moss-protocol";
+import type { StageImageMediaType } from "../agent/stage-image";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
 import type { FileDeviceRegistry } from "../devices/registry";
@@ -22,6 +23,7 @@ import { deviceOfComputer, peerComputer, servesNo } from "../links/bot-relay";
 import { personGit } from "../sessions/work/git";
 import type { GhRunner } from "../sessions/work/github";
 import type { SentFiles } from "./sent-files";
+import type { MoveHalves } from "./move-halves";
 import { branchesOf, githubRemotesOf, repoOf, repositoryName } from "../sessions/work/repo";
 
 const CLONE_TIMEOUT_MS = 30 * 60_000;
@@ -306,16 +308,21 @@ export function cloneRefusal(said: string, repo: string, signedIn: boolean): str
 
 const PLACE = DEVICES_METHODS.linkAgentPlace;
 /** What changes something on the computer asked. */
-const CHANGES: ReadonlySet<AgentPlaceCall> = new Set(["agent.clone", "worktree.make", "worktree.drop", "file.put"]);
+const CHANGES: ReadonlySet<AgentPlaceCall> = new Set(["agent.clone", "worktree.make", "worktree.drop", "file.put", "picture.put", "move.begin", "move.write", "move.place", "move.session", "move.take"]);
 
 /** A large repository's worktree takes a while to write: longer than git is given there (`personGit`), so the answer comes
  *  before the wait ends and a refused start's `worktree.drop` never meets one still being written. */
 const WORKTREE_WAIT_MS = 4 * 60_000;
+/** What reads or writes a whole folder. */
+const LONG_CALLS: ReadonlySet<AgentPlaceCall> = new Set(["picture.put", "move.look", "move.pack", "move.same", "move.place", "move.take", "move.settle"]);
 
 export interface AnyPlaceOptions {
+  /** Stages a picture of the person's next message to a session this computer keeps; answers its path here. */
+  picture?(p: { id: string; mediaType: StageImageMediaType; dataBase64: string }): string;
   here: StartPlaces;
   self(): string;
   files: SentFiles;
+  moves: MoveHalves;
   link?: {
     transport: Pick<LinkTransport, "handle" | "connect">;
     registry: Pick<FileDeviceRegistry, "get" | "list">;
@@ -348,7 +355,7 @@ export class AnyPlace {
     if (link === undefined || device === undefined) throw new ContractError("computer_offline", `${computer} isn't one of your environments now.`, { about: "environment" });
     try {
       const peer = await link.transport.connect(device);
-      const r = await peer.request<{ result: unknown }>(PLACE.name, { computer: this.o.self(), call, params }, { timeoutMs: call === "worktree.make" ? WORKTREE_WAIT_MS : 60_000 });
+      const r = await peer.request<{ result: unknown }>(PLACE.name, { computer: this.o.self(), call, params }, { timeoutMs: call === "worktree.make" ? WORKTREE_WAIT_MS : LONG_CALLS.has(call) ? 30 * 60_000 : 60_000 });
       return r?.result as T;
     } catch (err) {
       if (servesNo(err, PLACE.name)) throw refuse("environment", `${computer}'s MOSS is older, so a session can't be set up on it from here. Update MOSS there.`);
@@ -360,6 +367,7 @@ export class AnyPlace {
   close(): void {
     this.o.here.close();
     void this.o.files.close();
+    void this.o.moves.close();
   }
 
   /** This computer's door for the person's others. */
@@ -390,6 +398,24 @@ export class AnyPlace {
       case "agent.cloneStatus": return here.cloneStatus(text("clone"));
       case "agent.cloneStop": here.cloneStop(text("clone")); return { ok: true };
       case "file.put": return this.o.files.put(SESSIONS_METHODS.sessionPutFile.params.parse(params));
+      case "picture.put": {
+        if (this.o.picture === undefined) throw new ContractError("refused", "This environment isn't ready to take a picture yet. Try again in a moment.");
+        const p = SESSIONS_METHODS.sessionStageImage.params.parse(params);
+        return { path: this.o.picture(p) };
+      }
+      case "move.look": return this.o.moves.look(params);
+      case "move.pack": return this.o.moves.pack(params);
+      case "move.read": return this.o.moves.read(params);
+      case "move.same": return this.o.moves.same(params);
+      case "move.plan": return this.o.moves.plan(params);
+      case "move.begin": return this.o.moves.begin(params);
+      case "move.write": return this.o.moves.write(params);
+      case "move.place": return this.o.moves.place(params);
+      case "move.keep": return this.o.moves.keep(params);
+      case "move.drop": return this.o.moves.drop(params);
+      case "move.session": return this.o.moves.session(params);
+      case "move.take": return this.o.moves.take(params);
+      case "move.settle": return this.o.moves.settle(params);
       case "worktree.make": return here.makeWorktree(text("root"), maybe("base"));
       case "worktree.drop": await here.dropWorktree({ root: text("root"), branch: text("branch") }); return { ok: true };
     }

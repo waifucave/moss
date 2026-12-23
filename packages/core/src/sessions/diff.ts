@@ -2,7 +2,7 @@
 // left, or another comparison the panel picks (`work/repo.ts`), per file with its hunks, untracked files as added. Read only: git runs with no optional locks (it never writes
 // the index), no fsmonitor, no external diff and no textconv driver, and with the user's global and system config and
 // their attributes file out of the picture (`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`,
-// `core.attributesFile=/dev/null`). A symlink is shown as its target's path, never followed, and an untracked file is
+// `core.attributesFile=/dev/null`), except how they have line ends (`lineEnds`, work/git.ts). A symlink is shown as its target's path, never followed, and an untracked file is
 // opened with O_NOFOLLOW. Bounded: at most DIFF_FILES_MAX files, DIFF_FILE_MAX_LINES lines and DIFF_FILE_MAX_BYTES of
 // text a file, DIFF_TOTAL_MAX_BYTES in all; what a bound cuts is listed without its lines and said in the notice.
 //
@@ -14,7 +14,7 @@ import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 import { DIFF_LINES_MAX, type SessionDiff, type SessionDiffFile } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
-import { readGit as git } from "./work/git";
+import { convertsLineEnds, readGit as git } from "./work/git";
 import { comparisonOf, repoOf, TARGETS, WORKING_TREE, type Comparison, type Repo } from "./work/repo";
 
 export const DIFF_FILES_MAX = 300;
@@ -91,6 +91,9 @@ function parsePatch(out: string): { status: SessionDiffFile["status"] | undefine
   return sections;
 }
 
+/** A file of the folder as git would keep it, where it converts line ends (`convertsLineEnds`): its lines read as git's own do. */
+const asKept = (text: string, converts: boolean): string => (converts ? text.replaceAll("\r\n", "\n") : text);
+
 /** A regular file's bytes, up to `max`; undefined for anything else. */
 function readPlainFile(full: string, max: number): Buffer | "too large" | undefined {
   let fd: number | undefined;
@@ -117,7 +120,7 @@ function readPlainFile(full: string, max: number): Buffer | "too large" | undefi
 }
 
 /** An untracked file, as added: its lines (a symlink: its target's path), or binary, or too large. */
-function untrackedFile(dir: string, path: string): { file: SessionDiffFile; bytes: number } {
+function untrackedFile(dir: string, path: string, converts: boolean): { file: SessionDiffFile; bytes: number } {
   const full = join(dir, path);
   let st;
   try {
@@ -137,7 +140,7 @@ function untrackedFile(dir: string, path: string): { file: SessionDiffFile; byte
     if (buf === undefined) return { file: { path, status: "added", added: 0, removed: 0 }, bytes: 0 };
     if (buf === "too large") return { file: { path, status: "added", added: 0, removed: 0, tooLarge: true }, bytes: 0 };
     if (buf.subarray(0, 8_000).includes(0)) return { file: { path, status: "added", added: 0, removed: 0, binary: true }, bytes: 0 };
-    text = buf.toString("utf8");
+    text = asKept(buf.toString("utf8"), converts);
   }
   const lines = text.length === 0 ? [] : text.replace(/\n$/, "").split("\n");
   if (lines.length > DIFF_FILE_MAX_LINES) return { file: { path, status: "added", added: lines.length, removed: 0, tooLarge: true }, bytes: 0 };
@@ -168,7 +171,7 @@ export async function folderCounts(dir: string, repo: Repo): Promise<{ base: str
   const rows = parseNumstat(numstat.out);
   const untracked = await untrackedIn(dir, c);
   let added = rows.reduce((n, r) => n + r.added, 0);
-  for (const path of untracked.slice(0, DIFF_FILES_MAX)) added += untrackedFile(dir, path).file.added;
+  for (const path of untracked.slice(0, DIFF_FILES_MAX)) added += untrackedFile(dir, path, false).file.added;
   let uncommitted = rows.length;
   if (repo.head !== undefined && c.from !== repo.head) {
     uncommitted = (await git(dir, ["diff", "HEAD", "--relative", "--no-renames", "--no-ext-diff", "--no-textconv", "--name-only", "-z", "--", "."]))?.out.split("\0").filter((p) => p !== "").length ?? 0;
@@ -196,7 +199,7 @@ export async function folderDiffLines(dir: string, o: { path: string; base?: str
     const buf = readPlainFile(join(dir, o.path), LINES_FILE_MAX_BYTES);
     if (buf === undefined) throw gone();
     if (buf === "too large") throw new ContractError("refused", "That file is too large to unfold here.");
-    text = buf.toString("utf8");
+    text = asKept(buf.toString("utf8"), await convertsLineEnds(dir));
   }
   const all = text === "" ? [] : text.replace(/\n$/, "").split("\n");
   return { lines: all.slice(o.from - 1, Math.min(o.to, o.from - 1 + DIFF_LINES_MAX)).map((l) => l.slice(0, 100_000)), total: all.length };
@@ -251,10 +254,11 @@ export async function folderDiff(dir: string, allowed?: (path: string) => Promis
     } else file.tooLarge = true;
     files.push(file);
   }
+  const converts = untracked.length > 0 && await convertsLineEnds(dir);
   for (const path of untracked) {
     if (files.length >= DIFF_FILES_MAX) break;
     if (allowed && !await allowed(path)) continue;
-    const { file, bytes } = untrackedFile(dir, path);
+    const { file, bytes } = untrackedFile(dir, path, converts);
     if (allowed && !await allowed(path)) continue;
     if (file.tooLarge) pastFile++;
     else if (file.hunks !== undefined && total + bytes > DIFF_TOTAL_MAX_BYTES) { delete file.hunks; file.tooLarge = true; pastTotal++; }

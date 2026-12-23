@@ -15,6 +15,7 @@ export * from "./card-children";
 export * from "./card-readable";
 export * from "./roles";
 export * from "./rpc";
+export * from "./chat-reach";
 export * from "./plugins";
 export * from "./approvals";
 export * from "./sessions";
