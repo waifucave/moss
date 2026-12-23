@@ -50,6 +50,22 @@ pub fn colours(app: &str, canvas: &web_sys::HtmlCanvasElement, heard: impl Fn(bo
     }
 }
 
+/// MOSS's theme for an editor that reads such files itself: `heard` gets its text and whether it is the dark one, with
+/// every `<app>:theme` the panel sends.
+pub fn theme(app: &str, canvas: &web_sys::HtmlCanvasElement, heard: impl Fn(&str, bool) + 'static) {
+    let get = |of: &JsValue, key: &str| js_sys::Reflect::get(of, &JsValue::from_str(key)).ok();
+    let listen = Closure::<dyn Fn(JsValue)>::new(move |event: JsValue| {
+        let Some(detail) = get(&event, "detail") else { return };
+        let dark = get(&detail, "appearance").and_then(|a| a.as_string()).as_deref() == Some("dark");
+        if let Some(theme) = get(&detail, "theme").and_then(|t| t.as_string()).filter(|t| t.len() <= 65_536) {
+            heard(&theme, dark);
+        }
+    });
+    if canvas.add_event_listener_with_callback(&format!("{app}:theme"), listen.as_ref().unchecked_ref()).is_ok() {
+        listen.forget();
+    }
+}
+
 /// What the editor wants of the panel, in the canvas's `data-quiet-wants`: a count, so the same thing can be asked again.
 pub fn want(what: &str) {
     let n = WANTS.get().wrapping_add(1);

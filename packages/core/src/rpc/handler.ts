@@ -38,6 +38,8 @@ export function toMethodError(err: unknown): MethodError {
  *  what it follows, each with the unsubscribe the connection's close runs. */
 export interface MethodContext {
   caller: Caller;
+  /** What the connection's client said it can do (`MossHelloParams.features`). */
+  features?: readonly string[];
   stream?: { send(event: unknown): void; follows: Map<string, Unsubscribe> };
 }
 

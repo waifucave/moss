@@ -29,7 +29,18 @@ public extension SessionRow {
 /// The sessions list, grouped as the desktop's sidebar groups it: by project folder, a session's own title and mark on each row.
 @MainActor @Observable
 public final class SessionsListModel {
+    /// The sessions, with no side chat among them: one is its session's (`sideChats`). A session whose side chat needs the person says so.
     public private(set) var sessions: [SessionRow] = []
+    private(set) var beside = SideChats()
+    /// Every row as the environment lists it.
+    @ObservationIgnored private var listed: [SessionRow] = [] {
+        didSet {
+            beside = SideChats(in: listed)
+            sessions = beside.speakFor(listed)
+        }
+    }
+    /// The side chat to show once its session is on the screen: a notification or a card led to it.
+    var openingSideChat: String?
     public private(set) var loaded = false
     public private(set) var errorText: String?
     public private(set) var connection: ConnectionState = .connected
@@ -53,6 +64,9 @@ public final class SessionsListModel {
         await load()
     }
 
+    /// A side chat's conversation, read and answered as any session's.
+    func conversation(with chat: SessionRow) -> ConversationModel { ConversationModel(source: .session(chat), client: client) }
+
     func memberActivity(session: String) async -> String? { try? await client.memberActivity(session: session) }
 
     func changes(session: String) async throws -> SessionChanges { try await client.changes(session: session) }
@@ -67,7 +81,7 @@ public final class SessionsListModel {
 
     public func load() async {
         connection = await client.connectionState()
-        do { sessions = try await client.sessions(); errorText = nil }
+        do { listed = try await client.sessions(); errorText = nil }
         catch { errorText = "Can't reach your environment." }
         loaded = true
     }
@@ -89,8 +103,8 @@ public final class SessionsListModel {
     public func apply(_ event: EngineEvent) {
         switch event {
         case .sessionChanged(let s):
-            if let i = sessions.firstIndex(where: { $0.id == s.id }) { sessions[i] = s } else { sessions.append(s) }
-        case .sessionRemoved(let id): sessions.removeAll { $0.id == id }
+            if let i = listed.firstIndex(where: { $0.id == s.id }) { listed[i] = s } else { listed.append(s) }
+        case .sessionRemoved(let id): listed.removeAll { $0.id == id }
         case .connection(let c): connection = c
         default: break
         }

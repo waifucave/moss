@@ -1,10 +1,12 @@
 // The floating picture (src/main/float/): what the side panel shows live, in one small window above the other apps. The rules (model.ts) and its
 // life (controller.ts) with a fake window and engine; no window is drawn.
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { FloatingPicture, FLOAT_FPS, type FloatDeps, type FloatHooks, type ToFloatPage } from "../src/main/float/controller";
 import { canFloat, cleanFloatOf, firstPlace, Hand, LEAST_SIDE, MOST_SHARE, resizedAt, sizeFor, within, FIRST_AREA, type Floating } from "../src/main/float/model";
 import { cleanFromPage } from "../src/main/float/clean";
 import { cleanAsk } from "../src/main/session-windows";
+import { WaitingSessions } from "../src/main/waiting";
 
 const WORK = { x: 0, y: 25, width: 1440, height: 850 };
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
@@ -260,5 +262,39 @@ describe("its life", () => {
     answer({ ok: true, session: "sr_7" });
     expect(await w).toMatchObject({ ok: false });
     expect(stopped).toEqual(["sr_7"]);
+  });
+});
+
+describe("its amber dot", () => {
+  test("follows the app's one list of who waits: on with its session's card or question, off with the answer, and nothing for another session's", () => {
+    let p: FloatingPicture | undefined;
+    const list = new WaitingSessions((id) => p?.sessionChanged(id));
+    const r = rig({ waits: (id) => list.waits(id) });
+    p = r.p;
+    const view = (id: string, cards: number, questions = 0) => ({ id, kind: "coding" as const, title: id, updatedAt: 1, needsYou: { cards, questions } });
+    list.list([view("s_1", 0), view("s_2", 0)]);
+    p.open(PAGE);
+    const w = r.windows[0]!;
+    w.hooks.said({ op: "ready" });
+    const dots = () => w.sent.filter((m) => m.type === "waiting").map((m) => (m as { on: boolean }).on);
+    expect(dots()).toEqual([false]);
+    list.hear(view("s_1", 1));
+    list.hear(view("s_1", 1, 1));
+    list.hear(view("s_2", 1));
+    expect(dots()).toEqual([false, true]);
+    list.hear(view("s_1", 0));
+    expect(dots()).toEqual([false, true, false]);
+  });
+
+  test("the app's main process ties the two together, and keeps no second list", () => {
+    const main = readFileSync(new URL("../src/main/index.ts", import.meta.url), "utf8");
+    const wires = [
+      "const waiting = new WaitingSessions((id) => floatNow?.sessionChanged(id));",
+      "waits: (session) => waiting.waits(session),",
+      "if (waiting.list(sessions)) tellBell();",
+      "if (waiting.hear(row)) tellBell();",
+      "if (waiting.gone(id)) tellBell();\n        floatNow?.sessionRemoved(id);",
+    ];
+    expect(wires.filter((w) => !main.includes(w))).toEqual([]);
   });
 });
