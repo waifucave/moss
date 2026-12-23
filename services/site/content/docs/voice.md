@@ -18,7 +18,9 @@ MOSS Voice speaks and listens through voice providers. MOSS comes with two, and 
 
 Hold the microphone button in the message box while you talk, or hold **Ctrl+Shift+Space**, and let go when you're done. What you said is written down by the provider and sent to the bot as your message straight away, without being shown to you first.
 
-Without a voice set up, the button stays dimmed and says why.
+A bot whose own voice listens, as Fish Audio's does, writes it down with that. Any other bot, one without a voice too, uses who writes down what you say to coding sessions: your Mac's own until you pick another in MOSS Code's Settings, under **Voice**. When it can't be written down, MOSS says why above the message box.
+
+macOS asks once whether MOSS may use the microphone.
 
 ## In MOSS Code
 
