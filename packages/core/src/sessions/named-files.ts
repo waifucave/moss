@@ -82,27 +82,32 @@ export function placesOf(s: { computer: string; moved?: readonly Moved[] }, seq:
   return places;
 }
 
-/** The last record that says `path`, as it is written there. */
-async function saidAt(deps: NamedFilesDeps, id: string, path: string): Promise<number | undefined> {
+/** The records that say `path` as it is written there, the last of each stretch the session spent on one computer, latest first. MOSS's own
+ *  notes don't count: the one an agent is given on arriving names, on the new computer, what stayed on the old. */
+async function saidAt(deps: NamedFilesDeps, id: string, path: string, moved: readonly Moved[]): Promise<number[]> {
   const once = JSON.stringify(path).slice(1, -1), text = [once, JSON.stringify(once).slice(1, -1)];
-  const all = deps.history(id);
-  for (let i = all.length - 1, n = 0; i >= 0; i--, n++) {
-    const said = JSON.stringify(all[i]);
-    // (A tool's arguments are kept as text of their own.)
-    if (text.some((t) => said.includes(t))) return all[i]!.seq;
+  const all = deps.history(id), at: number[] = [], stretches = new Set<number>();
+  for (let i = all.length - 1, n = 0; i >= 0 && stretches.size <= moved.length; i--, n++) {
+    const r = all[i]!, k = moved.filter((m) => r.seq >= m.at).length;
+    if (!stretches.has(k) && !isNote(r)) {
+      const said = JSON.stringify(r);
+      // (A tool's arguments are kept as text of their own.)
+      if (text.some((t) => said.includes(t))) { stretches.add(k); at.push(r.seq); }
+    }
     if (n % 1_000 === 999) await new Promise<void>((r) => setTimeout(r, 0));
   }
-  return undefined;
+  return at;
 }
+const isNote = (r: object): boolean => { const i = r as { type?: string; input?: { from?: string } }; return i.type === "input" && i.input?.from === "notice"; };
 
 async function look(deps: NamedFilesDeps, id: string, name: Named): Promise<{ name: string; places: Place[] }> {
   const s = deps.session(id);
   if (s === undefined) throw new ContractError("not_found", "That session isn't here.");
   if ("path" in name) {
-    const seq = await saidAt(deps, id, name.path);
-    if (seq === undefined) throw new ContractError("not_found", "That file isn't named in this conversation.");
+    const seqs = await saidAt(deps, id, name.path, s.moved ?? []);
+    if (seqs.length === 0) throw new ContractError("not_found", "That file isn't named in this conversation.");
     const on = /^(?:home|disk)\/([^/]+)\//.exec(name.path)?.[1];
-    return { name: slashes(name.path).split("/").filter((p) => p !== "").at(-1) ?? name.path, places: placesOf(s, seq, name.path, on) };
+    return { name: slashes(name.path).split("/").filter((p) => p !== "").at(-1) ?? name.path, places: seqs.flatMap((seq) => placesOf(s, seq, name.path, on)) };
   }
   const entry = listedFile(deps, id, name.seq, name.n);
   if (entry === undefined) throw new ContractError("not_found", "no file is listed there");

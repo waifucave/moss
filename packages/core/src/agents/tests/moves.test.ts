@@ -694,7 +694,12 @@ describe("a file the conversation of a moved session names", () => {
     expect(readFileSync(w.box.opened.at(-1)![2], "utf8")).toBe("changed on Studio");
     expect(await why(w, "Laptop", id, entry(before.left), "reveal")).toBe("left.txt is on Studio, so its folder can't be shown here. Open it to get a copy.");
     // By its path, as a tool's row has it; and only one this conversation names.
-    expect(await press(w, "Laptop", id, { path: at("Downloads/left.txt") }, "stat")).toMatchObject({ exists: true });
+    // (Both computers of this row share a disk: what Studio was asked tells whose file it is.) The agent's own note of what stayed
+    // behind names it on Laptop, and doesn't make it Laptop's.
+    expect(JSON.stringify(w.there.host.history(id).filter((r) => r.type === "input" && r.input.from === "notice"))).toContain("project1/.env");
+    w.box.asked.length = 0;
+    expect(await press(w, "Laptop", id, { path: at("project1/.env") }, "stat")).toMatchObject({ exists: true });
+    expect(w.box.asked).toEqual(["Studio look"]);
     expect(await press(w, "Laptop", id, { path: at("Downloads/other.txt") })).toBe("That file isn't named in this conversation.");
   });
 
