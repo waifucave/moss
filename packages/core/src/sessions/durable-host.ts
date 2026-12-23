@@ -2821,6 +2821,9 @@ export class DurableSessionHost implements SessionHost {
    *  cache-timed one gives way to the user's message or interrupt (`dropped`). While a turn runs, a cache-timed one is
    *  `skipped` (the turn refreshes the cache), and a forced one runs as the turn ends, before what waits. */
   async compact(id: string, reason: CompactReason): Promise<CompactOutcome> {
+    // The person's word to a stopped agent takes it up again, as a message of theirs does.
+    const stopped = this.#sessions.get(id);
+    if (reason === "user" && stopped !== undefined && stopped.meta.handing === undefined && this.#resumable(stopped)) await this.#resume(stopped);
     const s = this.#live(id);
     const driver = s.driver;
     if (!driver || !canCompact(driver)) return "unsupported";
