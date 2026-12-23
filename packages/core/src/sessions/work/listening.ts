@@ -129,7 +129,7 @@ export async function speaks(port: number): Promise<"http" | "https" | undefined
       const s = tcp({ port, host }, () => { open = true; s.write(`HEAD / HTTP/1.1\r\nHost: localhost:${port}\r\nConnection: close\r\n\r\n`); });
       const end = (v: boolean | undefined) => { s.destroy(); done(v); };
       s.setTimeout(ANSWER_MS, () => end(open ? false : undefined));
-      s.once("data", (d) => end(d.subarray(0, 5).toString("latin1") === "HTTP/"));
+      s.once("data", (d) => end(String(d).startsWith("HTTP/")));
       s.once("error", () => end(open ? false : undefined));
       s.once("close", () => done(open ? false : undefined));
     });
