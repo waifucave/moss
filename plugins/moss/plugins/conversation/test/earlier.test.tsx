@@ -21,6 +21,9 @@ const log = (turns: number) => Array.from({ length: turns }, (_, t) => turn(t)).
 /** A row's height goes by its name, so it is the same from the first drawing on (an answer's words come a moment after its row). */
 const heightOf = (el: Element): number => el.classList.contains("cl-conv__unit") ? 40 + (Number(/\d+/.exec((el as HTMLElement).dataset.key ?? "")?.[0] ?? 0) % 5) * 30 : LINE;
 const own = { rect: HTMLElement.prototype.getBoundingClientRect, into: HTMLElement.prototype.scrollIntoView };
+const SIZES = ["clientHeight", "scrollHeight", "scrollTop"] as const;
+/** What the page's own elements say of their size, put back after each row: a deleted one is gone for the files that run after this one. */
+const sizes = SIZES.map((name) => [name, Object.getOwnPropertyDescriptor(HTMLElement.prototype, name)] as const);
 const viewportOf = () => document.querySelector<HTMLElement>(".cl-conv__viewport")!;
 const parts = () => [...viewportOf().querySelectorAll(".cl-conv__column > *")];
 const whole = () => parts().reduce((sum, el) => sum + heightOf(el), 0);
@@ -44,7 +47,10 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   HTMLElement.prototype.getBoundingClientRect = own.rect; HTMLElement.prototype.scrollIntoView = own.into;
-  for (const name of ["clientHeight", "scrollHeight", "scrollTop"]) delete (HTMLElement.prototype as unknown as Record<string, unknown>)[name];
+  for (const [name, was] of sizes) {
+    if (was !== undefined) Object.defineProperty(HTMLElement.prototype, name, was);
+    else delete (HTMLElement.prototype as unknown as Record<string, unknown>)[name];
+  }
 });
 
 const rowOf = (words: string) => parts().find((el) => el.classList.contains("cl-conv__unit") && el.textContent!.includes(words));
