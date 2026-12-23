@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "Google Gemini API",
-  "description": "Google Gemini API's models, through its own adapter. Generated from the SDK's catalog; its host module is hand-written.",
+  "description": "Google Gemini API's models, through its own adapter, and a listener for MOSS Voice. Generated from the SDK's catalog; its host module is hand-written.",
   "engines": {
     "moss": "^1.0.0"
   },
@@ -29,6 +29,16 @@
           }
         ],
         "adapter": "adapter"
+      }
+    ],
+    "moss.voice.providers": [
+      {
+        "id": "google",
+        "name": "Google",
+        "ready": "ready",
+        "listen": "listen",
+        "price": "About $0.19 an hour",
+        "about": "It costs about $0.19 an hour on your own Google account, and what you say goes to Google."
       }
     ]
   }

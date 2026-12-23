@@ -4195,6 +4195,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       return server.dispatch(method, params, { caller: { kind: "user", client: "app" }, role: "app" });
     },
     plugins: () => partsRegistry?.registry.list() ?? [],
+    pluginChoices: async (pluginId, key) => {
+      const handler = partsRegistry?.registry.get(pluginId)?.manifest?.settings?.[key]?.choices;
+      const host = pluginHostForProxy()?.host;
+      return handler === undefined || host === undefined ? undefined : host.invoke({ pluginId, handler, ui: true, args: {}, caller: { kind: "core" }, timeoutMs: 20_000 });
+    },
     attach: () => computersModeFrom(settings),
     toolType: (bot) => toolTypeFrom(settings, bot),
     localModel: () => localModels.state(),

@@ -20,7 +20,7 @@ import type { Clock, TimerHandle } from "@waifucave/moss-core/contracts";
 import { daemonEndpoint } from "../../src/main/client";
 import type { CardSet } from "../../src/main/render-marker";
 import { appCardsAt, askingCard, editBotCard, startModelCard, wantedCard, BOTS, botId, cardsAt, noInternetCardAt, sealedCard, LONG_MODELS, MEMORY, MODELS, PLUGINS, README_BOTS, STRIP_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES, retentionCardAt } from "./fixtures";
-import { FAKE_APP_ICONS, FakeSettings } from "./settings";
+import { FAKE_APP_ICONS, FakeSettings, listenerChoices } from "./settings";
 
 export const FAKE_DEVICE = "devstudio0000000001";
 
@@ -192,6 +192,8 @@ export interface FakeEngine {
 }
 
 export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine> {
+  /** The plugins a key was given for (never the key). */
+  const keyed = new Set<string>();
   const drop = new Set(o.drop ?? []);
   const run = join(o.home, "run");
   mkdirSync(run, { recursive: true });
@@ -682,6 +684,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         tools.setPermission(String(params.server), typeof params.tool === "string" ? params.tool : undefined, params.permission as never);
         return { ok: true };
       case "plugin.auth.signIn":
+        if (typeof params.key === "string") keyed.add(String(params.id));
         return { state: typeof params.key === "string" ? "signed-in" : "signed-out", ...(typeof params.key === "string" ? {} : { authorizeUrl: "https://example.test/authorize" }) };
       case "plugin.auth.signOut":
         return { applied: false, card: "card_signout_000001" };
@@ -737,6 +740,9 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "settings.icon":
         return { png: FAKE_APP_ICONS[String(params.id)] ?? null };
       case "settings.choices":
+        if (params.list === "plugin:moss/voice.listener") return { choices: listenerChoices(settings.here.find((e) => e.id === params.list)?.value, keyed) };
+        if (params.list === "plugin:moss/voice.language") return { choices: [{ value: "", title: "This environment's", now: true }, { value: "de", title: "Deutsch" }, { value: "en", title: "English" }, { value: "fr", title: "Français" }] };
+        if (params.list === "plugin:moss/voice.provider") return { choices: [{ value: "system", title: "This Mac" }, { value: "fish-audio", title: "Fish Audio" }] };
         return { choices: ((o.models ?? MODELS) as typeof MODELS).filter((m) => m.signedIn !== false).map((m) => ({ value: m.id, title: `${m.name} · ${m.providerName}` })) };
       case "settings.set": {
         const said = (entry: unknown): unknown => {
@@ -879,6 +885,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "bot.pluginSettings":
         piece("bots", method);
         return { plugins: [{ pluginId: "moss/voice", name: "MOSS Voice", settings: [
+          { key: "provider", type: "string", title: "Voice provider", scope: "bot", required: false, choices: true, value: "fish-audio", set: true },
           { key: "voice", type: "enum", title: "Voice", scope: "bot", required: false, options: [{ value: "fish:river", title: "River (Fish Audio)" }, { value: "fish:sol", title: "Sol (Fish Audio)" }], value: "fish:river", set: true },
           { key: "silent", type: "boolean", title: "No voice for this bot", scope: "bot", required: false, value: false, set: false },
         ] }] };
