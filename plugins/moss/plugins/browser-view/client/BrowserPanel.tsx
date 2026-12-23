@@ -397,8 +397,9 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
   /** What can be done with the page, in the system's own menu: one drawn here would lie under the live view. */
   const more = async (tab: TabView, at: { x: number; y: number }) => {
     const pick = await menu([{ id: "copy", label: S.copyAddress }, { id: "outside", label: S.openOutside }, { id: "reload", label: S.reloadAll }], at).catch(() => null);
-    if (pick === "copy") void navigator.clipboard?.writeText(tab.url);
-    else if (pick === "outside") void openLink(tab.url);
+    // Both go by a press the app has just seen: chosen long after the menu opened, it may not count any more, and the panel says so.
+    if (pick === "copy") await Promise.resolve(globalThis.navigator?.clipboard?.writeText(tab.url)).catch(() => setError(S.notCopied));
+    else if (pick === "outside") { if (!await openLink(tab.url).catch(() => false)) setError(S.notOpened); }
     else if (pick === "reload") devtools(S.failed.reload, "Page.reload", { ignoreCache: true });
   };
 
