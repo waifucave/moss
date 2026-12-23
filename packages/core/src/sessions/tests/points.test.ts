@@ -13,7 +13,7 @@ const temps: string[] = [];
 afterEach(() => { for (const t of temps.splice(0)) rmSync(t, { recursive: true, force: true }); });
 const git = (dir: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@localhost", "-c", "commit.gpgSign=false", ...args], { cwd: dir, encoding: "utf8" }).trim();
 
-function setup(repo = true) {
+function setup(repo = true, keepMs?: number) {
   const at = realpathSync(mkdtempSync(join(tmpdir(), "moss-points-")));
   temps.push(at);
   const [home, userHome] = [join(at, "moss"), join(at, "user")];
@@ -27,7 +27,7 @@ function setup(repo = true) {
   if (repo) { git(dir, "init", "-q", "-b", "main"); git(dir, "add", "-A"); git(dir, "commit", "-q", "-m", "first"); }
   let now = 1_000;
   const back: string[] = [];
-  const points = new FolderPoints({ home, userHome, now: () => ++now, wentBack: (s) => back.push(s) });
+  const points = new FolderPoints({ home, userHome, now: () => ++now, ...(keepMs === undefined ? {} : { keepMs }), wentBack: (s) => back.push(s) });
   return { dir, write, read, points, back, userHome };
 }
 
@@ -119,4 +119,21 @@ test("one session's points aren't another's, and a point that isn't there is sai
   await s.points.keep("s_1", s.dir, "Hello");
   expect(await s.points.list("s_2", s.dir)).toEqual([]);
   await expect(s.points.look("s_2", s.dir, "p1")).rejects.toThrow("aren't kept any more");
+});
+
+test("a folder that takes too long to read has no point, and the next message doesn't wait for it", async () => {
+  const s = setup(true, 0);
+  await s.points.keep("s_1", s.dir, "Hello");
+  expect(await s.points.list("s_1", s.dir)).toEqual([]);
+  const began = performance.now();
+  await s.points.keep("s_1", s.dir, "Again");
+  expect(performance.now() - began).toBeLessThan(5);
+});
+
+test("a lock left by a reading that was stopped is no obstacle", async () => {
+  const s = setup();
+  await s.points.keep("s_1", s.dir, "Hello");
+  writeFileSync(join(s.dir, "..", "..", "moss", "run", "points", "s_1", "index.lock"), "");
+  await s.points.keep("s_1", s.dir, "Again");
+  expect((await s.points.list("s_1", s.dir))!.map((p) => p.text)).toEqual(["Again", "Hello"]);
 });

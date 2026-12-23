@@ -35,20 +35,29 @@ export function pointsDir(home: string, session: string): string {
   return join(home, "run", "points", session);
 }
 
-export interface FolderPointsDeps { home: string; userHome: string; now(): number; /** The files of a session went back. */ wentBack?(session: string): void; log?(line: string): void }
+export interface FolderPointsDeps { home: string; userHome: string; now(): number; /** The files of a session went back. */ wentBack?(session: string): void; /** Tests shorten it. */ keepMs?: number; log?(line: string): void }
 
 export class FolderPoints {
   /** One reading or writing of a session's points at a time. */
   readonly #turn = new Map<string, Promise<unknown>>();
+  /** Sessions whose folder took too long to read once: no message waits for it again. */
+  readonly #slow = new Set<string>();
 
-  constructor(readonly deps: FolderPointsDeps) {}
+  readonly #keepMs: number;
+
+  constructor(readonly deps: FolderPointsDeps) { this.#keepMs = deps.keepMs ?? KEEP_MS; }
 
   /** The files as they are now, before the message `text` is worked on. Never keeps a message from going: without a point where it can't. */
   async keep(session: string, folder: string, text: string): Promise<void> {
+    if (this.#slow.has(session)) return;
     await this.#inTurn(session, async () => {
       const place = await this.#place(session, folder);
       if (place === undefined) return;
-      const tree = await this.#tree(place, KEEP_MS);
+      const began = performance.now();
+      const tree = await this.#tree(place, this.#keepMs).catch((err: unknown) => {
+        if (performance.now() - began >= this.#keepMs) this.#slow.add(session);
+        throw err;
+      });
       this.#add(session, { text, tree, top: place.top });
     }).catch((err: unknown) => this.deps.log?.(`points: ${session}: none kept: ${err instanceof Error ? err.message : "unknown"}`));
   }
@@ -142,6 +151,8 @@ export class FolderPoints {
   }
 
   async #tree(place: Place, ms: number): Promise<string> {
+    // One of a reading that was stopped: this index is MOSS's own, and read one at a time.
+    rmSync(join(place.dir, "index.lock"), { force: true });
     await this.#git(place, ["add", "-A", "--", "."], ms);
     return (await this.#git(place, ["write-tree"], ms)).trim();
   }
