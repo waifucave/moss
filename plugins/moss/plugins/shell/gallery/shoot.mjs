@@ -922,6 +922,8 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
     let done;
     if (act) {
       try {
+        // All of the window on the page, so that what opens in it (and takes the keyboard) moves nothing under the clip.
+        await frame.evaluate((e) => e.scrollIntoView({ block: "center" }));
         const before = act.kind === "hover" && /cl-tab|data-panel-tab/.test(act.target) ? await pillBoxes(page, id) : undefined;
         done = await perform(page, id, act);
         if (act.kind === "focus" && !done.held) problems.push(`${theme}/${id}: ${act.target} would not take the keyboard focus`);

@@ -25,7 +25,7 @@ export const S = {
   archived: "Archived",
   /** A session in a window of its own: the row's mark and its menu's items. */
   inOwnWindow: "In its own window",
-  openInWindow: "Open in its own window",
+  openInWindow: "Open in a window",
   showWindow: "Show its window",
   menu: "Session menu",
   offlineOn: (name: string | undefined) => (name === undefined ? "Offline" : `${name} is offline`),
