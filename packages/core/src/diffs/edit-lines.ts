@@ -21,6 +21,7 @@ export const SESSION_LINES_MAX = 20 * 1024 * 1024;
  *  too large. */
 const READ_MAX = 4 * 1024 * 1024;
 const LINE_COST = 48;
+const BLOCK = 4096;
 /** The driver's event that carries one edit's lines to the host. */
 export const EDIT_LINES_EVENT = "agent_edit_lines";
 const DROPPED = "lines-dropped";
@@ -59,7 +60,8 @@ export function keepEditLines(home: string, session: string, call: string, n: nu
   const tmp = join(dir, `${name}.tmp`);
   writeFileSync(tmp, packed, { mode: 0o600 });
   renameSync(tmp, join(dir, name));
-  const size = (f: string): number => Number.parseInt(NAME.exec(f)![4]!, 36);
+  // What a file takes on the disk, a block at least: thousands of small edits are bounded too.
+  const size = (f: string): number => Math.max(BLOCK, Number.parseInt(NAME.exec(f)![4]!, 36));
   names = [...names, name].sort();
   let total = names.reduce((sum, f) => sum + size(f), 0);
   if (total <= max) return;

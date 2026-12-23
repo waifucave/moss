@@ -629,7 +629,7 @@ export class AgentManager {
   #mayRead(e: { bot?: string; rootPath: string }, file: string): boolean {
     try {
       const rules = this.#o.readRules?.();
-      if (rules?.unreadable !== undefined) return false;
+      if (rules?.unreadable !== undefined || rules?.held.some((r) => r.rule === "Read")) return false;
       const userHome = this.#o.userHome ?? homedir();
       const fence = this.#fenceOf(e);
       return [...new Set([file, realPathOf(file, e.rootPath)])].every((p) =>

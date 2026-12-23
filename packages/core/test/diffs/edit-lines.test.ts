@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { copyEditLines, EDIT_LINES_MAX, keepEditLines, readEditLines, stretch } from "../../src/diffs/edit-lines";
 import { diffDirPath } from "../../src/diffs/store";
+import { sessionSidePaths } from "../../src/deletion/session-files";
 
 const home = mkdtempSync(join(tmpdir(), "moss-edit-lines-"));
 afterAll(() => rmSync(home, { recursive: true, force: true }));
@@ -37,6 +38,11 @@ describe("the lines of a session's edits", () => {
     expect(left.edits.some((e) => e.call === "c0")).toBe(false);
     const dir = diffDirPath(home, "s_room");
     expect(readdirSync(dir).reduce((sum, f) => sum + statSync(join(dir, f)).size, 0)).toBeLessThanOrEqual(10_000);
+  });
+
+  test("they lie in the folder that goes with the session when it is deleted", () => {
+    expect(sessionSidePaths(home, { id: "s_1", kind: "coding" })).toContain(diffDirPath(home, "s_1"));
+    expect(readdirSync(home)).toEqual(["diffs"]);
   });
 
   test("a copy of the session has them too", () => {

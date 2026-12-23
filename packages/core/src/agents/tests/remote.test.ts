@@ -91,6 +91,17 @@ describe("an agent on another environment", () => {
     expect(readEditLines(p.b.mossHome, sessionId, ["e1"]).edits).toEqual([]);
   });
 
+  test("a rule that closes every file keeps no lines at all", async () => {
+    const rules = personReadRules({ user: ["Read"], userHome: "/nowhere", sdkHome: "/nowhere/.moss/sdk" });
+    const p = make({ a: { durableHost: true }, b: { readRules: () => rules, script: [[{ raw: [
+      { sessionUpdate: "tool_call", toolCallId: "e1", title: "Edit", kind: "edit", status: "in_progress", content: [{ type: "diff", path: "src/cart.ts", oldText: "a\n", newText: "b\n" }] },
+      { sessionUpdate: "tool_call_update", toolCallId: "e1", status: "completed" },
+    ] }, { say: "Done." }]] } });
+    const { sessionId } = await p.a.manager.start({ caller: { kind: "user", device: STUDIO, clientMessageId: "c1" }, backend: "fake", computer: "Laptop", root: "home/Laptop/project1", prompt: "Hello" });
+    await waitFor(() => p.a.host.history(sessionId).some((r) => r.type === "turn_ended"), "the turn");
+    expect(readEditLines(p.a.mossHome, sessionId, ["e1"]).edits).toEqual([]);
+  });
+
   test("a picture sent to a session whose agent runs there lies there too, and an agent that takes none in its prompt is told where", async () => {
     const p = make({ a: { durableHost: true }, b: { noPictures: true, script: [[{ say: "Hi." }], [{ say: "A dot." }], [{ say: "A photo." }]] } });
     const { sessionId } = await p.a.manager.start({ caller: { kind: "user", device: STUDIO, clientMessageId: "c1" }, backend: "fake", computer: "Laptop", root: "home/Laptop/project1", prompt: "Hello" });
