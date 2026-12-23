@@ -31,6 +31,7 @@ import { clearCredentialMaterial, readCredentialMaterial, writeCredentialMateria
 import { chatModels, isLocalServerProvider, localServers } from "./model-plugins/local-servers";
 import type { SecretStore as DaemonSecretStore } from "../auth/secret-store";
 import { ContractError } from "../contracts/common";
+import { LOCAL_PROVIDER_ID, localModel } from "../local-model/address";
 import type { PluginHost } from "../contracts/plugin-host";
 import type { PluginRecord, PluginRegistry } from "../contracts/plugin-registry";
 import type { SecretStore as ContractSecretStore } from "../contracts/secret-store";
@@ -317,6 +318,7 @@ export function createPluginAuth(deps: PluginAuthDeps): PluginAuth {
 
     keylessProviders() {
       const out = new Set<string>();
+      if (localModel() !== undefined) out.add(LOCAL_PROVIDER_ID);
       for (const { provider, pluginId } of servedProviders()) {
         const r = deps.registry.get(pluginId);
         if (r === undefined || bundledModelProviderOf(r) === undefined) continue;

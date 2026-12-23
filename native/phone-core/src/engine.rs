@@ -843,6 +843,8 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
         },
         "routine_result" => ItemKind::Routine { name: text(v, "name", 200), text: msg("text").unwrap_or_default(), failed: boolean(v, "failed").unwrap_or(false) },
         "note" => ItemKind::Note { label: text(v, "label", 200).filter(|l| !l.trim().is_empty()), text: msg("text").unwrap_or_default(), approval: command_approval(v) },
+        // The model MOSS runs itself answered, for want of a connection: said in the conversation. Its other notices stay as they were.
+        "continuity_warning" if matches!(raw_str(v, "warning"), Some("local_model" | "waiting_for_internet")) => ItemKind::Note { label: None, text: msg("text")?, approval: None },
         "agent_error" => ItemKind::TurnError { text: text(v, "message", 2000).unwrap_or_default() },
         "turn_completed" => ItemKind::TurnEnded { reason: raw_str(v, "stopReason").map(other).unwrap_or_default() },
         "question_asked" => ItemKind::QuestionAsked { question: ask(v, seq, int(v, "ts").unwrap_or(0))? },

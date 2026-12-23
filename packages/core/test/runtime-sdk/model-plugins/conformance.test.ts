@@ -17,7 +17,8 @@ import { BUNDLED_CHILDREN_DIR, CODE_PLUGINS, modelPluginFolder, modelPluginId } 
 
 const sdk = loadCatalog();
 const KEY = "test-key-not-a-secret-conformance";
-const declarative = sdk.providers.filter((p) => GENERIC_ADAPTER_IDS.has(p.adapterId));
+// All but the model MOSS runs itself (`local-model/`): the core's own, no plugin.
+const declarative = sdk.providers.filter((p) => GENERIC_ADAPTER_IDS.has(p.adapterId) && p.id !== "local");
 
 async function readPlugin(id: string): Promise<{ entry: ModelEntry; file: unknown }> {
   const dir = join(BUNDLED_CHILDREN_DIR, modelPluginFolder(id));

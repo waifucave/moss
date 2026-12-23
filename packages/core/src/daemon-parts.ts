@@ -90,6 +90,8 @@ import { commandViews } from "./commands/views";
 import { createBotSide } from "./bots/wiring";
 import { LeaseMainComputer, soleComputer, type MainComputer } from "./bots/main-computer";
 import type { DriverFactory } from "./bots/service";
+import type { MossCodeDeps } from "./agents/moss-code/backend";
+import { earlierBlock, earlierMessages } from "./local-model/profile";
 import type { Clock } from "./contracts/clock";
 import { grantsInForce, type PluginRegistry } from "./contracts/plugin-registry";
 import { mayStartSessions } from "./contracts/device-registry";
@@ -106,11 +108,9 @@ import { MossUsageCounter } from "./usage/counter";
 import { mossUsageDbPath, UsageLedger } from "./usage/ledger";
 import { usageMethods } from "./usage/rpc";
 import { sessionPanelMethods, type SessionPanelDeps } from "./sessions/panel-reads";
-import { WorkFeed } from "./sessions/work/feed";
 import type { GhRunner } from "./sessions/work/github";
-import { PullRequests } from "./sessions/work/pulls";
 import { SeenChanges } from "./sessions/work/seen";
-import { askComputer, mountSessionWork, sessionWork, type SessionWorkDeps } from "./sessions/work/rpc";
+import { type SessionWorkDeps, wireSessionWork } from "./sessions/work/rpc";
 import { computerNodeLinks, fencingLease, type DeviceLinks } from "./links/node";
 import { linkBotRelay, linkDeliverySender, mountSessionDoors, outboxRelay, peerAgentsOf } from "./links/bot-relay";
 import { LinkOutbox } from "./links/outbox";
@@ -247,6 +247,8 @@ export interface DaemonPartsInput {
   notices?: Pick<EngineNoticeStore, "add" | "dismiss">;
   /** The daemon's update gate: the bot side's running turns keep an update waiting. */
   updateGate?: BotSideOptions["updateGate"];
+  /** What holds the messages that wait for the internet (`local-model/offline.ts`). */
+  offline?: BotSideOptions["offline"];
   /** Lane K's agents over the bot side's host; false for none. They need the node (the folder tree) and the bot side. */
   agents?: false | DaemonAgentsInput;
   /** The MOSS Browser on this computer (its tabs live in the app; the headless shell where no display is); false for none. */
@@ -328,6 +330,8 @@ export interface DaemonAgentsInput {
   /** The user's default model, when a delegation or a client names none, and the effort written with it. */
   defaultModel(): string;
   defaultEffort?(): string | undefined;
+  /** The model MOSS runs itself, for its coding agent (`MossCodeDeps.local`; the session's own messages come from the host). */
+  local?: Omit<NonNullable<MossCodeDeps["local"]>, "earlier">;
   /** The daemon's provider fill for a real model (lane A's `fillProvider`). */
   fillProvider?: (model: string, options: Options) => void | Promise<void>;
   /** The MOSS server's doors to the agents (`lateAgentDoors`), set once they're up. */
@@ -766,6 +770,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
               // Its AskUserQuestion is the blocking question, asked through the bots' question bridge (`session.answer` answers it).
               questions: (id, inner) => side?.questions.canUseTool(id, inner),
               defaultModel: a.defaultModel, ...(a.defaultEffort ? { defaultEffort: a.defaultEffort } : {}), ...(a.fillProvider ? { fillProvider: a.fillProvider } : {}),
+              ...(a.local ? { local: { ...a.local, earlier: (id: string) => earlierBlock(earlierMessages(d.host.history(id))) } } : {}),
               // Its background tasks that will wake a session (§9.5 "Waiting"): the host's graph.
               ...(process.platform === "win32" ? { windowsTask: answerWindowsTask } : {}),
               tasks: { started: (s, t, info) => d.host.taskStarted(s, t, info), ended: (s, t, failed) => d.host.taskEnded(s, t, failed), output: (s, t, file) => d.host.tasks.outputAt(s, t, file), gone: (s) => d.host.tasksGone(s) },
@@ -838,6 +843,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         ...(node ? { levelOf: (c: string) => node!.registry.get(c)?.level, onSessionEnded: (id: string) => void node!.terminals.closeSession(id) } : {}),
         // Lane M's gate (lane D's #246): the bot side's turns are its `bot-turns` source, and none starts while it's closed.
         ...(input.updateGate ? { updateGate: input.updateGate } : {}),
+        ...(input.offline ? { offline: input.offline } : {}),
         ...(agentsFactory ? { agents: agentsFactory } : {}),
         // Lane D's bot-side options: the relay to the computer running a bot, routines, voices, compaction, assets.
         ...botSideOptions({ b, links, node, computer: runner.self, ...(outbox ? { outbox } : {}) }),
@@ -953,45 +959,36 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         };
         // What each coding session's row and overview say of its work (sessions/work/): its branch, its counts, its pull
         // requests, read by the computer that runs it and told to the person's others.
-        const pulls = input.github === undefined ? undefined : new PullRequests({ gh: input.github, changed: () => feed.pullsChanged() });
-        const feed = new WorkFeed({
-          host: s.host, log: (line) => log(`[sessions] ${line}`),
-          pulls: pulls ?? new PullRequests({ gh: async () => ({ ok: false, out: "", err: "", missing: true }), changed: () => {} }),
-          folderOf: (v) => {
-            if (v.root === undefined || (v.kind !== "coding" && v.kind !== "agent") || v.computer.toLowerCase() !== runner.self.toLowerCase()) return undefined;
-            const at = localFolder(v.root);
-            return "reason" in at ? undefined : at.path;
+        const registry = node?.registry;
+        const wired = wireSessionWork({
+          host: s.host, self: () => runner.self, localFolder, seen: new SeenChanges(input.mossHome), log: (line) => log(`[sessions] ${line}`),
+          ...(input.github === undefined ? {} : { github: input.github }),
+          more: {
+            awaiting: (id) => s.bots.awaitingConversation(id),
+            ...(treeOf && replyWiring ? { access: {
+              tree: treeOf, self: runner.self,
+              refused: (v, path) => replyRefusal(replyWiring, replyCallerOf(v.id, v.kind, v.bot), v.bot, path),
+            } } : {}),
+            grantsOf: (pluginId) => grantsInForce(b.registry.get(pluginId)),
           },
+          ...(links && registry ? { link: {
+            transport: links.transport, registry: links.registry, level: () => registry.self().level,
+            checkRoot: async (root) => { if (agents === undefined) throw new ContractError("refused", "No agent runs here now."); await agents.manager.checkPeerRoot(root); },
+            ...(links.main ? { isStale: (epoch: number, scope?: string) => links.main!.lease.isStale(epoch, scope) } : {}),
+          } } : {}),
         });
         const panelDeps: SessionPanelDeps & SessionWorkDeps = {
-          feed, host: s.host, self: () => runner.self, seen: new SeenChanges(input.mossHome), ...(pulls === undefined ? {} : { pulls, gh: input.github! }),
-          ...(links ? { elsewhere: askComputer({ transport: links.transport, registry: links.registry, self: () => runner.self }) } : {}),
+          ...wired.deps,
           home: input.mossHome,
           view: (id) => s.host.get(id),
-          awaiting: (id) => s.bots.awaitingConversation(id),
           history: (id, o) => s.host.history(id, o),
           length: (id) => s.host.length(id),
-          ...(treeOf && replyWiring ? { access: {
-            tree: treeOf, self: runner.self,
-            refused: (v, path) => replyRefusal(replyWiring, replyCallerOf(v.id, v.kind, v.bot), v.bot, path),
-          } } : {}),
-          localFolder,
           ...(b.contextWindowOf === undefined ? {} : { contextWindowOf: b.contextWindowOf }),
           ...(b.connectorsOf === undefined ? {} : { connectorsOf: b.connectorsOf }),
-          grantsOf: (pluginId) => grantsInForce(b.registry.get(pluginId)),
         };
-        const work = sessionWork(panelDeps);
-        Object.assign(input.handlers, laneMethodHandlers(sessionPanelMethods(panelDeps, work)));
-        if (links && node) {
-          const registry = node.registry;
-          closers.push(mountSessionWork({
-            transport: links.transport, registry: links.registry, self: () => runner.self, level: () => registry.self().level,
-            view: (id) => s.host.get(id), setWork: (id, w) => s.host.setWork(id, w), watchViews: (fn) => s.host.watch(fn), service: work, feed,
-            ...(links.main ? { isStale: (epoch: number, scope?: string) => links.main!.lease.isStale(epoch, scope) } : {}),
-          }));
-        }
-        closers.push(() => feed.close());
-        feed.start();
+        Object.assign(input.handlers, laneMethodHandlers(sessionPanelMethods(panelDeps, wired.service)));
+        closers.push(() => wired.close());
+        wired.start();
         // Lane D's usage rows (`usage.rows`, `usage.summary`): its ledger, counting the bot side's sessions as they run.
         const ledger = new UsageLedger({ path: mossUsageDbPath(input.mossHome), computer: runner.self });
         const counter = new MossUsageCounter({ ledger, host: s.host, warn: (line) => log(`[usage] ${line}`) });

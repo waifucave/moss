@@ -1,0 +1,140 @@
+// MOSS's coding agent on the model MOSS runs itself: with nothing set up, and for the turns its own provider can't be reached
+// for. The local model is a stand-in for the engine (`test/local-model/fake-llama-server.mjs`); the runtime is the real one.
+import { afterEach, expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Options, SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
+import { MossCodeBackend, type MossCodeDeps } from "../moss-code/backend";
+import { MOSS_CODE_ID } from "../moss-code/backend";
+import { botChildFor } from "../bot-child";
+import { buildCoreBrand } from "../../runtime-sdk/brand";
+import { runtimeModelId } from "../../runtime-sdk/model-tag";
+import { providerFor, testProviderNameFor } from "../../runtime-sdk/provider-selection";
+import { acpRecordEvent } from "../../sessions/wire";
+import { localModel, setLocalModel } from "../../local-model/address";
+import { keptMeanwhile } from "../../local-model/meanwhile";
+import { earlierBlock, earlierMessages, SMALL_TOOLS } from "../../local-model/profile";
+import { cleanUp, fakeLocalModel } from "../../../test/local-model/helpers";
+import { describeWithEmbeddedRuntime } from "../../../test/helpers/embedded-runtime";
+import { waitFor, World } from "./world";
+
+const OWN = "winter-test/calls";
+let world: World | undefined;
+afterEach(async () => { await world?.close(); world = undefined; await cleanUp(); setLocalModel(undefined); });
+
+function make(spawn: SpawnClaudeCodeProcess, o: { defaultModel: () => string; offline?: () => "local" | "wait" | undefined }): World {
+  let w!: World;
+  const local: NonNullable<MossCodeDeps["local"]> = {
+    now: localModel, withoutInternet: async () => o.offline?.(),
+    earlier: (id) => earlierBlock(earlierMessages(w.host.history(id))), meanwhile: (id) => keptMeanwhile(w.mossHome, id),
+  };
+  w = new World({
+    durableHost: true,
+    bridgeServerName: "moss_testbridge",
+    extraBackends: (wire, self) => [new MossCodeBackend({
+      clock: { now: () => Date.now() } as never, wire, defaultModel: o.defaultModel, sandboxReady: () => true, local, home: self.mossHome,
+      botChild: botChildFor({ mossHome: self.mossHome, userHome: self.userHome, pathFolders: () => [] }),
+      baseOptions: (x) => {
+        const env: Record<string, string> = { PATH: process.env["PATH"] ?? "/usr/bin:/bin", MOSS_HOME: w.mossHome };
+        const double = testProviderNameFor(x.model);
+        if (double !== undefined) env["WINTER_TEST_PROVIDER"] = double;
+        return { brand: buildCoreBrand(undefined, w.mossHome), model: x.model, cwd: x.cwd, env, spawnClaudeCodeProcess: spawn, settingSources: [] };
+      },
+      fillProvider: (model, options: Options) => {
+        if (testProviderNameFor(model) !== undefined) return;
+        options.model = runtimeModelId(model);
+        options.provider = { ...providerFor(model, "/nowhere")!, connection: { baseUrl: "http://127.0.0.1:1/v1", endpointOrigin: "user", local: true } } as never;
+        options.modelProviders = { catalog: localModel()!.file };
+      },
+      pause: { mayAct: () => true },
+    })],
+  });
+  world = w;
+  return w;
+}
+
+const say = (w: World, id: string, text: string) => w.host.sendUser(id, { text, device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
+const ends = (w: World, id: string) => w.host.history(id).flatMap((r) => (r.type === "turn_ended" ? [r.end] : []));
+const said = (w: World, id: string) => w.host.history(id).flatMap((r) => (r.type === "driver" ? [acpRecordEvent(r.event)] : [])).filter((e) => e?.type === "continuity_warning");
+const start = async (w: World, prompt: string, model?: string) => (await w.manager.start({
+  caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() }, backend: MOSS_CODE_ID, root: "home/Studio/project1", prompt, ...(model === undefined ? {} : { model }),
+})).sessionId;
+
+describeWithEmbeddedRuntime("MOSS's coding agent and the local model", (spawn) => {
+  test("coming back after the engine was let go: the session's conversation goes on, and what was read of it is brought back", async () => {
+    const f = fakeLocalModel({ idleMs: 100 });
+    await f.service.apply();
+    const w = make(spawn, { defaultModel: () => localModel()!.model });
+    const id = await start(w, "my project is called Harbour");
+    await waitFor(() => ends(w, id).length === 1 && f.ended() === 1, "the first turn, and the engine let go");
+    say(w, id, "what is it called?");
+    await waitFor(() => ends(w, id).length === 2, "the second turn");
+    expect(f.orders().slice(0, 4)).toEqual(["start", `save ${id}.new`, "start", `restore ${id}.kv`]);
+    expect(f.asked().at(-1)!.messages.filter((m) => m.role !== "system")).toHaveLength(3);
+  }, 60_000);
+
+  test("with nothing set up a session is answered by the local model: a short prompt, few tools, and it reads a file", async () => {
+    const f = fakeLocalModel();
+    await f.service.apply();
+    const w = make(spawn, { defaultModel: () => localModel()?.model ?? "" });
+    const id = await start(w, "hello");
+    await waitFor(() => ends(w, id).length === 1, "the first turn");
+    expect(ends(w, id)[0]).toMatchObject({ reason: "end_turn", text: "Local: hello" });
+    // Its own model for now: nothing to say about a connection.
+    expect(said(w, id)).toEqual([]);
+    const ask = f.asked()[0]!;
+    expect(ask.tools!.map((t) => t.function.name).sort()).toEqual([...SMALL_TOOLS].sort());
+    expect(String(ask.messages[0]!.content)).toContain("MOSS's coding agent");
+    expect(JSON.stringify(ask).length).toBeLessThan(6_000);
+    const file = join(w.root, "todo.md");
+    writeFileSync(file, "Ship it\n");
+    await say(w, id, `read ${file}`);
+    await waitFor(() => ends(w, id).length === 2, "the second turn");
+    expect(ends(w, id)[1]!.text).toContain("Ship it");
+  }, 60_000);
+
+  test("no internet, the local model allowed: the turn is answered by it and says so; back online the session is on its own model again, in its own conversation", async () => {
+    const f = fakeLocalModel();
+    await f.service.apply();
+    let offline: "local" | undefined;
+    const w = make(spawn, { defaultModel: () => "", offline: () => offline });
+    const id = await start(w, "one", OWN);
+    await waitFor(() => ends(w, id).length === 1, "the first turn");
+    offline = "local";
+    await say(w, id, "two");
+    await waitFor(() => ends(w, id).length === 2, "the turn without a connection");
+    expect(ends(w, id)[1]).toMatchObject({ reason: "end_turn", text: "Local: two" });
+    expect(said(w, id).map((e) => e!.text)).toEqual([expect.stringContaining("No internet: answered by")]);
+    expect(String(f.asked()[0]!.messages.at(-1)!.content)).toContain("Earlier in this conversation:");
+    offline = undefined;
+    await say(w, id, "three");
+    await waitFor(() => ends(w, id).length === 3, "the turn back online");
+    expect(ends(w, id)[2]!.reason).toBe("end_turn");
+    expect(ends(w, id)[2]!.text).not.toContain("Local:");
+    expect(f.asked()).toHaveLength(1);
+    expect(said(w, id)).toHaveLength(1);
+    // The session's model is what the person chose, all along.
+    expect(w.host.get(id)!.model).toBe(OWN);
+  }, 60_000);
+
+  test("no internet and the message is to wait: nothing answers and nobody is told of a turn cut off; it goes back in line, and runs once it may", async () => {
+    await fakeLocalModel().service.apply();
+    let asked = 0;
+    const w = make(spawn, { defaultModel: () => "", offline: () => (asked++ === 0 ? "wait" : undefined) });
+    const id = await start(w, "one", OWN);
+    await waitFor(() => ends(w, id).length > 0, "the held turn");
+    expect(ends(w, id)[0]).toEqual({ reason: "interrupted", held: true });
+    expect(said(w, id)[0]).toMatchObject({ warning: "waiting_for_internet", text: "No internet. This is sent when the connection is back." });
+    await waitFor(() => ends(w, id).some((e) => e.reason === "end_turn"), "the message sent");
+  }, 60_000);
+
+  test("without the local model a session with no default model is refused with the plain reason, as before", async () => {
+    const w = make(spawn, { defaultModel: () => localModel()?.model ?? "" });
+    const id = await start(w, "hello").catch((err: Error) => err);
+    if (typeof id === "string") {
+      await waitFor(() => ends(w, id).length === 1, "the refused turn");
+      expect(ends(w, id)[0]).toMatchObject({ reason: "failed" });
+      expect(ends(w, id)[0]!.text).toContain("no model to answer with");
+    } else expect(id.message).toContain("no model to answer with");
+  }, 60_000);
+});

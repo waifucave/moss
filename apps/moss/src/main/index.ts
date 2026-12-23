@@ -567,6 +567,7 @@ async function hardenSession(ses: Session): Promise<void> {
       ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}), ...(access !== undefined ? { access } : {}), ...(icon !== undefined ? { icon } : {}),
       ...(card.pluginId !== undefined ? { who: { pluginId: card.pluginId } } : botName !== undefined ? { who: { bot: botName } } : {}),
       ...(card.kind === "plugin-ok" || (card.kind === "change" && card.change === "plugin-update") ? { reviewable: true } : {}),
+      ...(card.kind === "change" && card.change === "local-model" ? { sentence: true } : {}),
       // The engine's card about MOSS's own new key: MOSS can't answer it, so it offers no button and says where it is answered.
       ...(isOwnKeyCard(card, answerKey.state) ? { notHere: OWN_KEY_CARD_WORDS } : {}),
     });
@@ -1324,6 +1325,10 @@ function wireBridge(): void {
     return engine.stop(bot);
   });
   // A link in a bot's reply: the person's own click, an http, https or mailto address only, opened in their browser.
+  handle("moss:coding-sessions", (_w, a) => {
+    if (!Array.isArray(a.ids) || a.ids.length > 64 || !a.ids.every(sessionKey)) return undefined;
+    return engine.codingSessions(a.ids);
+  });
   handle("moss:open-coding-session", (w, a) => {
     if (!sessionKey(a.id) || !personPressed(w) || headless) return false;
     return engine.openCodingSession(a.id);

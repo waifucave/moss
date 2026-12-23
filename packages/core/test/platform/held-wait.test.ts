@@ -1,7 +1,7 @@
 // The wait for a program's file that another program holds on Windows (platform/rename-retry.ts): one bounded budget for all the steps run
 // through it, a plain sentence at its end, and nothing at all elsewhere. No file is touched here.
 import { describe, expect, test } from "bun:test";
-import { FileHeld, HELD_BUDGET_MS, heldWait } from "../../src/platform/rename-retry";
+import { FileHeld, HELD_BUDGET_MS, heldSteps, heldWait, runHeldAsync } from "../../src/platform/rename-retry";
 
 const refused = (code: string) => Object.assign(new Error(code), { code });
 
@@ -25,6 +25,19 @@ describe("heldWait", () => {
     expect(waited).toBe(HELD_BUDGET_MS);
     expect(stays("/b/moss-core.exe").message).toContain("moss-core.exe can't be changed");
     expect(waited).toBe(HELD_BUDGET_MS);
+  });
+
+  test("awaited, the same waits pass with the thread free; with nothing held there is no wait at all", async () => {
+    const waits: number[] = [];
+    let tries = 0;
+    const pause = async (ms: number) => { waits.push(ms); };
+    expect(await runHeldAsync(heldSteps({ platform: "win32" })("x", () => { if (++tries < 3) throw refused("EBUSY"); return tries; }), pause)).toBe(3);
+    expect(waits).toEqual([25, 50]);
+    let done = false;
+    const work = runHeldAsync(heldSteps({ platform: "win32" })("x", () => { done = true; }), pause);
+    expect(done).toBe(true); // before anything was awaited
+    await work;
+    expect(waits).toHaveLength(2);
   });
 
   test("another error stands at once on Windows, and every error does elsewhere", () => {

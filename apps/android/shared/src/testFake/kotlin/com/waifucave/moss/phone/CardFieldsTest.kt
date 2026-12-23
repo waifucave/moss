@@ -101,6 +101,17 @@ class CardFieldsTest {
         assertEquals(c.options[1], pressed)
     }
 
+    @Test fun theNoInternetCardIsItsTitleOneSentenceAndTwoAnswers() {
+        val c = SampleData.noInternetCard
+        assertNull(c.broken)
+        assertTrue(c.cutFields().isEmpty())
+        compose.setContent { MossTheme(false) { CardView(c, busy = false, note = null, onAnswer = {}, onSettle = {}) } }
+        for (words in listOf("No internet. Use the local model instead?", "LFM3-VL 2B answers until the connection is back.")) {
+            assertTrue(words, compose.onAllNodes(hasText(words)).fetchSemanticsNodes().isNotEmpty())
+        }
+        for (label in CARD_FIELD_LABELS.values) assertTrue(label, compose.onAllNodes(hasText(label)).fetchSemanticsNodes().isEmpty())
+    }
+
     @Test fun theProvidersSiteIsShown() {
         val c = card(mapOf("title" to SealedValue.Text("Let this bot use a provider its plugin chose?"), "host" to SealedValue.Code("fireworks")))
         compose.setContent { MossTheme(false) { CardView(c, busy = false, note = null, onAnswer = {}, onSettle = {}) } }

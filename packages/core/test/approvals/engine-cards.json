@@ -5761,6 +5761,74 @@
    ]
   },
   {
+   "site": "local-model/card.ts",
+   "card": {
+    "id": "card_engine0064",
+    "kind": "change",
+    "computer": null,
+    "session": "s_cook",
+    "bot": "cook",
+    "ownedBy": [
+     "cook"
+    ],
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "change": "local-model",
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "No internet. Use the local model instead?"
+     },
+     "what": {
+      "type": "text",
+      "text": "LFM3-VL 2B answers until the connection is back."
+     }
+    },
+    "options": [
+     {
+      "id": "wait",
+      "kind": "deny",
+      "label": "Wait"
+     },
+     {
+      "id": "allow",
+      "kind": "approve",
+      "label": "Allow"
+     }
+    ],
+    "say": {
+     "ask": "No internet. Use the local model instead?",
+     "labels": {
+      "title": "Request",
+      "what": "What it asks"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "No internet. Use the local model instead?"
+     }
+    },
+    {
+     "name": "what",
+     "label": "What it asks",
+     "value": {
+      "type": "text",
+      "text": "LFM3-VL 2B answers until the connection is back."
+     }
+    }
+   ]
+  },
+  {
    "site": "migration/old-home/offer.ts",
    "card": {
     "id": "card_engine0049",
