@@ -15,7 +15,8 @@ import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import type { InvokeRequest } from "../../contracts/plugin-host";
 import type { SessionSpec } from "../../contracts/session-host";
 import { DurableSessionHost } from "../../sessions/durable-host";
-import { CoreNotices, FINISH_MIN_MS } from "../core-updates";
+import { CoreNotices, FINISH_MIN_MS, mayTellPerson, noteTitle } from "../core-updates";
+import { NOTE_MAX, NOTES_PER_HOUR, type PhoneStanding } from "../note";
 import { NotifyService } from "../service";
 
 const MOSS = "m".repeat(20);
@@ -48,13 +49,14 @@ function world(phones: PairedPhone[] = PHONES) {
     grants: () => ["devices.read"],
   });
   const host = new DurableSessionHost({ home, clock, approvals, warn: () => {} });
-  const previews: { kind: string; text?: string }[] = [];
-  const notices = new CoreNotices({ host, sink: service, phone: (update, text) => previews.push({ kind: update.kind, text }) });
+  const previews: { kind: string; text?: string; title?: string }[] = [];
+  const phone: { standing: PhoneStanding } = { standing: "ready" };
+  const notices = new CoreNotices({ host, sink: service, phone: (update, text, title) => previews.push({ kind: update.kind, text, ...(title === undefined ? {} : { title }) }), standing: () => phone.standing, now: () => clock.now() });
   cleanups.push(() => { notices.close(); service.close(); rmSync(home, { recursive: true, force: true }); });
   const open = (spec: SessionSpec) => { const driver = new FakeSessionDriver(); host.open(spec, driver); return driver; };
   const user = (id: string, text = "go") => host.sendUser(id, { text, device: "phone0000000000000", sentAt: clock.now(), clientMessageId: `m-${text}-${clock.now()}` });
   const settle = async () => { await flush(); await new Promise((r) => setTimeout(r, 5)); };
-  return { host, clock, approvals, heard, cleared, open, user, settle, previews };
+  return { host, clock, approvals, heard, cleared, open, user, settle, previews, notices, phone };
 }
 
 test("a reply to the person's own message reaches the private preview path only", async () => {
@@ -192,6 +194,94 @@ describe("a coding session's pushes go to the MOSS Code phones", () => {
     d.emit({ ...QUESTION, callId: "q3" });
     await w.settle();
     expect(w.heard.at(-1)?.unseen).toBe(1);
+  });
+});
+
+describe("an agent tells the person something itself (`NotifyPerson`)", () => {
+  const SENT = "Sent to the user's phone.";
+  const turn = async (w: ReturnType<typeof world>, text: string) => { await w.user("s_code", text); await w.settle(); };
+
+  test("its words reach the MOSS Code phones as the session's agent's; a notifier plugin hears that there is something, never the words", async () => {
+    const w = world();
+    w.open({ ...CODING, title: "Panel host split" });
+    await turn(w, "go");
+    expect(w.notices.say("s_code", "The build is green.\nReady to merge.")).toBe(SENT);
+    await w.settle();
+    expect(w.previews).toEqual([{ kind: "message", text: "The build is green. Ready to merge.", title: "Agent · Panel host split" }]);
+    expect(w.heard.map((u) => [u.kind, u.sessionKind, u.session, u.phones])).toEqual([["message", "coding", "s_code", [CODE]]]);
+    expect(JSON.stringify(w.heard)).not.toContain("green");
+  });
+
+  test("once in a turn, and only so many an hour; the next hour there is room again", async () => {
+    const w = world();
+    const d = w.open(CODING);
+    for (let i = 0; i < NOTES_PER_HOUR; i++) {
+      await turn(w, `turn ${i}`);
+      expect(w.notices.say("s_code", `news ${i}`)).toBe(SENT);
+      expect(w.notices.say("s_code", "again")).toContain("in this turn already");
+      d.end({ text: "done" });
+      await w.settle();
+    }
+    await turn(w, "one more");
+    expect(w.notices.say("s_code", "too many")).toContain("an hour");
+    w.clock.advance(3_600_000);
+    expect(w.notices.say("s_code", "later")).toBe(SENT);
+    expect(w.previews).toHaveLength(NOTES_PER_HOUR + 1);
+  });
+
+  test("a long turn that ends right after it is not announced a second time; one that goes on, or fails, is", async () => {
+    const w = world();
+    const d = w.open(CODING);
+    const long = async (text: string, after: number, end: Parameters<typeof d.end>[0]) => {
+      await turn(w, text);
+      w.clock.advance(FINISH_MIN_MS);
+      w.notices.say("s_code", text);
+      w.clock.advance(after);
+      d.end(end);
+      await w.settle();
+    };
+    await long("done", 1_000, { text: "done" });
+    expect(w.heard.map((u) => u.kind)).toEqual(["message"]);
+    await long("halfway", FINISH_MIN_MS, { text: "done" });
+    await long("nearly", 1_000, { reason: "failed" });
+    expect(w.heard.map((u) => u.kind)).toEqual(["message", "message", "agent-finished", "message", "agent-finished"]);
+  });
+
+  test("with the app in front, or the switch off, nothing goes and the agent is told; it does not count", async () => {
+    const w = world();
+    w.open(CODING);
+    await turn(w, "go");
+    w.phone.standing = "front";
+    expect(w.notices.say("s_code", "hello")).toContain("in front");
+    w.phone.standing = "off";
+    expect(w.notices.say("s_code", "hello")).toContain("turned these notifications off");
+    expect(w.previews).toEqual([]);
+    w.phone.standing = "ready";
+    expect(w.notices.say("s_code", "hello")).toBe(SENT);
+    w.phone.standing = "none";
+    await turn(w, "next");
+    expect(w.notices.say("s_code", "  ")).toContain("no words");
+  });
+
+  test("only a session the person started may; a side chat, a bot and a bot's agent may not", async () => {
+    const w = world();
+    w.open({ id: "b_luna", kind: "bot", bot: "luna", computer: "Studio" });
+    w.open({ id: "a_bots", kind: "agent", bot: "luna", parent: "b_luna", computer: "Studio", startedBy: { kind: "bot", bot: "luna" } });
+    w.open(CODING);
+    await w.settle();
+    expect(["b_luna", "a_bots", "s_code"].map((id) => mayTellPerson(w.host.get(id)!))).toEqual([false, false, true]);
+    expect(mayTellPerson({ ...w.host.get("s_code")!, sideOf: "s_other" })).toBe(false);
+    for (const id of ["b_luna", "a_bots", "nobody"]) expect(w.notices.say(id, "hi")).toContain("can't notify");
+    expect(w.previews).toEqual([]);
+  });
+
+  test("a long message is cut; a session with no title is named as an agent", async () => {
+    const w = world();
+    w.open(CODING);
+    await turn(w, "go");
+    w.notices.say("s_code", "x".repeat(1_000));
+    expect(w.previews[0]!.text).toHaveLength(NOTE_MAX);
+    expect(noteTitle("")).toBe("Agent");
   });
 });
 

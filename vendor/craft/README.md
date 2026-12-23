@@ -13,7 +13,7 @@ are applied on them on GitHub's runners (`.github/workflows/craft-build.yml`). N
 - `libs`: storytold/craft-libs, its default revision and editor-specific revisions, and the SHA-256 of each shared patch.
 - `egui`: the default egui fork revision. An editor may specify its own `eguiRev`. The build verifies both library revisions against its upstream lockfile before patching.
 - `editors.<id>.craftFonts` and `i18n`: the font and translation repositories the editor's own release reads, at the commits it
-  reads (`true` is the shared `craftFonts` pin). Slides and Effects read none. `libsLocked`: only the craft-libs crates its
+  reads (`true` is the shared `craftFonts` pin). Effects reads none. `libsLocked`: only the craft-libs crates its
   lockfile takes at `libsRev` come from the patched checkout.
 - `twoRevs`: a second craft-libs rev, the one another editor pins, on which the craft-libs patches are checked as well.
 
@@ -58,6 +58,12 @@ the reading direction. Photo library has its own icon enum and does not use this
 
 `libs/patches/0007-latex-source-link.patch` (Documents only), in `crates/latex/src/export.rs`: the comment at the top of an
 exported `.tex` file links to the editor's source, not the makers' site.
+`libs/patches/0008-comment-card.patch` (Documents only), in `crates/review/src/ui/comments/row.rs`: a comment's card beside
+the page has round corners, room around its words, one fine line, and grey buttons without outlines.
+`libs/patches/0009-toast-room.patch` (PDF and Vector), in `crates/ui-shell/src/shell/app_shell.rs`: short messages keep to
+the room the panel names, above its bar.
+`libs/patches/0010-page-grid.patch` (PDF only), in `crates/ui-widgets/src/tile_grid/tile.rs`: the ring of the current page
+stands off its picture, a page being organized has the ordinary check box, and the first plus mark is whole (`grid.rs`).
 
 ### FigCraft
 
@@ -109,8 +115,10 @@ against its pin and every face it names against the manifest's own SHA-256, then
 `gridcraft/patches/0001-host-theme-and-canvas-chrome.patch`:
 
 - `crates/ui-egui/src/theme.rs`: the editor's palette is its own, with the host's theme drawn over it when one was
-  sent (surfaces, lines, text, accent, hover, selection, status colours, corner radii). The sheet itself stays white;
-  its selection and focus take the theme's light colours, which read on white in both appearances.
+  sent (surfaces, lines, text, accent, hover, selection, status colours, corner radii). In MOSS's panel (0007) the cells
+  lie on the panel's ground, dark in the dark: words and lines without a colour of their own turn light, a coloured cell
+  keeps its colour and its words, and a light grey one is as quiet a step above the dark ground as it is below white. Printed pages (the page layout view, the print preview) and charts stay white, and
+  nothing of this is in the file.
 - `crates/ui-egui/src/framework.rs`: the framework dialogs (craft-ui) take the same theme, through craft-ui's own
   `library_theme`.
 - `apps/gridcraft-web/src/host.rs`, `src/web.rs`: the `theme` message is heard and applied (the appearance is the
@@ -259,9 +267,8 @@ upstream's `cargo xtask web` (wasm-bindgen), staged like the Trunk builds.
 
 ### WordCraft, DeckCraft, FilmCraft and EffectCraft (batch 3)
 
-Documents, Slides, Film and Effects keep their own look and title bar: these builds change their icons and take the makers'
-marks out, nothing else. Each takes `0002-theme-name`, its revision's control names (`0004` or, for Documents, `0005`) and
-`0006-moss-disclosures` from craft-libs, and three patches of its own:
+Three patches change these editors' icons and take the makers' marks out; the fourth gives them the Quiet style (below). Each takes `0002-theme-name`, its revision's control names (`0004` or, for Documents, `0005`) and
+`0006-moss-disclosures` from craft-libs, and these patches of its own before it:
 
 - `0001-names-out.patch`: the ArtCraft name, wordmark and mark, the Discord buttons and links and the maker's site are out, as
   `docs/brand/LICENSE-brand.txt` asks of a modified build; the link to the source stays. Documents: `chrome/title_bar.rs`,
@@ -330,6 +337,120 @@ Where Design's commands are now:
 | Help | Help in More |
 | Import report | One line when something in the file is shown differently; otherwise nothing |
 | Size under the selection | While it changes; at rest it is in the options |
+
+### The other eight (`<editor>/patches/*-quiet.patch`)
+
+Each has a `crates/ui-egui/src/quiet.rs` with what it puts in the parts, a `quiet_tests.rs` that craft-build runs, and small
+changes where its own code drew a title bar, a ribbon, a dock or a status bar, or opened a panel beside the work. All of it is
+behind `moss_quiet::hosted`, so the editors' own tests see the editor they were written for. The bar gives up its cells one by one
+in a narrow panel; More then has them. A tool's button takes the tool with one press, and shows the others of its kind with the next.
+
+What is the same everywhere:
+
+| Was | Is |
+| --- | --- |
+| Title bar, file name, quick buttons | The strip: the name with its menu, Undo (and Redo once something was undone), All options, one black button |
+| File menu or File tab | The name's menu; pages of the editor's own about the file open from it too |
+| Menus or ribbon tabs | More, at the end of the bar: every menu, or every tab as a card over the bar |
+| Docked columns | A card, one at the left and one at the right; a sheet from below when narrow. "All panels" lists every one |
+| Status bar | The row at the bottom left: where you are and how large it is shown; what was just done shows for a moment |
+| Start screen, tour, what's new | Not shown by itself |
+| Appearance settings | MOSS's light or dark, live |
+
+Sheets (`gridcraft/patches/0007-quiet.patch`):
+
+| Was | Is |
+| --- | --- |
+| Formula bar | The row over the cells, with the cell's name |
+| Sheet tabs | At the bottom left, and as a list in the left card (rename, colour, hide, order) |
+| Font, fill, number format, alignment, borders | The bar for the likely ones, and a bubble at several cells where it covers nothing filled; all of them in the options |
+| Insert, Page layout, Formulas, Data, Review, View | More, a card for each |
+| Sum, average and count of a selection | Beside the sheets |
+| Zoom, page views | All options, at its end |
+| Export, print | The black button (Share), which has no link online |
+
+Documents (`wordcraft/patches/0004-quiet.patch`):
+
+| Was | Is |
+| --- | --- |
+| Styles, bold, italic, underline, lists, alignment | The bar; the likely ones also in the bubble at the words |
+| Navigation pane | Outline, the left card |
+| Styles, comments, alt text and the other task panes | The right card |
+| Ribbon tabs, also those of a picture or a table | More, a card for each |
+| Page setup, print and web layout, read mode, rulers | All options, "Page" |
+| Page number, word count, zoom | The row at the bottom left |
+| Export, print | The black button (Share), which has no link online |
+
+Slides (`deckcraft/patches/0004-quiet.patch`):
+
+| Was | Is |
+| --- | --- |
+| Slides at the left | Slides, the left card |
+| Text, shape and picture formatting | The bubble for the likely ones; all of them in the options |
+| Transitions, animations, design | The bar for transitions; a tab each in More |
+| Notes, comments, sorter | The row at the bottom left; More |
+| Present | The black button |
+| Export, print | The name's menu, a page of its own each |
+
+PDF (`pdfcraft/patches/0012-quiet.patch`):
+
+| Was | Is |
+| --- | --- |
+| Pages, bookmarks, attachments, layers and signatures at the side | The left card; its name lists them |
+| All tools at the left | The bar for the likely ones; all of them in the options |
+| A comment's look | The bubble at the comment |
+| Organizing pages | A page of its own with a bar of its own, and Done |
+| Page number, zoom, fit, rotation, two pages | The row at the bottom left; All options, "Page display" |
+| Share | The black button: a copy of the file, or on paper. No link online |
+
+The text of a page is read in the web build too (`canvas/cache.rs`): finding, selecting and copying words did nothing there
+before, because nobody ran the queue that reads it.
+
+Not offered in MOSS's panel yet (`quiet::left_out`), because its work would wait in a web page forever or its models are not in
+the build: Scan & OCR's "In this file", "In multiple files", "Correct recognized text" (it reads the pages anew first) and "Enhance
+scanned file", "Recognize Text…" in a picture's own menu,
+the recognition of a scanned page when Edit opens it, and the Scan tab of a signature (a photo that is cleaned).
+
+Vector (`vectorcraft/patches/0007-quiet.patch`):
+
+| Was | Is |
+| --- | --- |
+| Tool column | The bar, a kind of tool to a button; More has every tool |
+| Panel rail and panels at the right | The options' card; its name lists the panels |
+| Layers | The left card |
+| Control bar over the drawing, contextual bar | The bubble at what is selected |
+| Fill and stroke at the end of the tools | Two rounds in the bar and in the bubble |
+| Artboard, zoom, rotation | The row at the bottom left |
+| Scroll bars | Scrolling, the hand in the bar, or the space bar held |
+| A tab for each open document | Not in MOSS's panel, which shows one document |
+| Share, export | The black button (Share), which has no link online |
+
+Photo library (`lightcraft/patches/0016-quiet.patch`):
+
+| Was | Is |
+| --- | --- |
+| Albums, folders, people, search | Library, the left card |
+| Edit, crop, masking, healing, presets, info, versions at the right | The bar for the likely ones; one card at the right that changes |
+| Grid, one photo, compare, survey | The bar |
+| Stars, flags | The bubble at the picked photo in the grid; Rate in the bar for a photo alone |
+| Strip of photos | A card along the bottom, off until asked for (`view.filmstrip`) |
+| Sorting, thumbnail size, zoom | The row at the bottom left |
+| Add photos, back up, restore, slideshow | The name's menu |
+| Export, contact sheet, print | The black button (Share). What the editor's own windows export is saved where the person says |
+
+Video (`filmcraft/patches/0004-quiet.patch`) and Motion (`effectcraft/patches/0004-quiet.patch`) keep a timeline as one card along the bottom:
+
+| Was | Is |
+| --- | --- |
+| Timeline with headers, ruler, mix row (Video), outline, switches, columns (Motion) | A small one with the clips or layers alone; the button at its right end shows the whole one |
+| Tools at the side or the top | The bar; every tool in More |
+| A tool's own options (Motion: fill, stroke, puppet, roto brush, snapping) | A row over the bar while that tool is in hand |
+| Project and media | Media, the left card; "Whole project" opens the panel |
+| Source, effect controls, color, sound, text, render queue and every other panel | The right card; its name lists them |
+| Transport and picture controls | Play is on the timeline; the rest in More, "Playback and view" |
+| Several compositions (Motion) | Their list beside the time |
+| Export | The black button: Video's small export card, with every setting in the name's menu; Motion's card with a video, a moving picture, a picture of this moment and the render queue |
+| Home (Motion) | More, "Start page" |
 
 ## What ships, and the credit
 
