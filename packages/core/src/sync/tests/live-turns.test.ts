@@ -32,7 +32,8 @@ async function waitFor(what: string, cond: () => boolean, ms = 10_000): Promise<
 const ANSWER = [
   "I found three that fit, all with a direct train.",
   "The first one is the quietest. It has its own garden and the beach is four minutes away on foot.",
-  "Here is how they compare:\n\n| Place | Price | Beach |\n|---|---|---|\n| Casa Azul | 90 | 4 min |\n| The Mill | 75 | 12 min |\n| Pine House | 110 | 2 min |",
+  "Here is how they compare:",
+  "| Place | Price | Beach |\n|---|---|---|\n| Casa Azul | 90 | 4 min |\n| The Mill | 75 | 12 min |\n| Pine House | 110 | 2 min |",
   "What speaks for each of them:\n\n- **Casa Azul**: quiet, with a garden\n- **The Mill**: the cheapest\n- **Pine House**: closest to the water",
   "I would take Casa Azul.",
 ];
@@ -92,13 +93,13 @@ describe("a bot followed through another computer", () => {
       await waitFor(`bubble ${i}`, () => bubbles().length >= i);
       counts.push(bubbles().length);
     }
-    expect(counts).toEqual([1, 2, 3, 4]);
+    expect(counts).toEqual(ANSWER.slice(1).map((_, i) => i + 1));
     expect(w.heard).not.toContain("answer");
-    expect(w.studio.replySoFar("b_alpha").trim()).toBe(ANSWER.slice(0, 4).join("\n\n"));
+    expect(w.studio.replySoFar("b_alpha").trim()).toBe(ANSWER.slice(0, -1).join("\n\n"));
     w.driver.emit({ type: "assistant_delta", threadId: "main", delta: text.slice(at) });
     w.driver.emit({ type: "assistant_message", threadId: "main", text });
     await w.copied();
-    expect(bubbles()).toEqual(ANSWER.slice(0, 4).map((b, i) => `${i === 0 ? "first" : "next"}: ${b.split("\n")[0]}`));
+    expect(bubbles()).toEqual(ANSWER.slice(0, -1).map((b, i) => `${i === 0 ? "first" : "next"}: ${b.split("\n")[0]}`));
     expect(w.heard.filter((h) => !/^(first|next):/.test(h))).toEqual(["step: Thinking", "step: Comparing the houses", "step: Searching for houses by the sea", "step: Writing", "answer", "step: null"]);
     expect(w.studio.replySoFar("b_alpha")).toBe("");
     // None of it is kept: both logs hold the same records.
