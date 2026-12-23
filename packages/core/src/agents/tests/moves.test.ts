@@ -222,6 +222,23 @@ describe("a session with a side chat, moved", () => {
   });
 });
 
+/** The person's acts on a session, each with what it answers from anywhere. (The models, the composer's offers and the connectors have
+ *  their own ways to where a session runs, wired in the daemon: they get their rows as those become this one.) */
+const ACTS = (id: string): [string, Record<string, unknown>, unknown][] => [
+  ["session.setModel", { id, model: "fake-model-b" }, { ok: true }],
+  ["session.setLevel", { id, level: "read-only" }, { ok: true, applies: "now" }],
+  ["session.setConfig", { id, option: "work-mode", value: "plan" }, { ok: true }],
+  ["session.keepAwake", { id, on: true }, { ok: true }],
+  ["session.setPlugin", { id, plugin: "acme/tools", on: false }, { ok: true }],
+  ["session.organize", { id, edit: { title: "The chair" } }, { ok: true }],
+  ["session.organize", { id, edit: { pinned: true } }, { ok: true }],
+  ["session.interrupt", { id }, { ok: true }],
+  ["session.compact", { id }, "this session's agent compacts its own conversation"],
+  ["session.resend", { session: id }, "the last turn did not fail"],
+  ["session.answer", { id, callId: "nobody", answers: {} }, `no question nobody is waiting in ${id}`],
+  ["session.openQuestions", { id }, { open: [] }],
+];
+
 describe("a session moved", () => {
   test("its agent says what it needs, the person chooses, and it goes on there with its folder, its memory and those files", async () => {
     const w = world({ a: [[{ say: "Done." }], [{ say: ANSWER }]] });
@@ -354,6 +371,25 @@ describe("a session moved", () => {
         expect(await w.press("session.answer", { id, callId: "q1", answers: { "Oak or ash?": "Ash" } }, from)).toEqual({ ok: true });
         expect(await asked).toMatchObject({ behavior: "allow", updatedInput: { answers: { "Oak or ash?": "Ash" } } });
         await waitFor(() => w.host.openQuestions(id).length === 0, "answered on Studio too");
+      });
+    }
+
+    // Every act of the person's on a session, wherever they are: on the environment that has it, from another one's app, and from a phone
+    // linked to that other one. Each answers the same, is done where the session runs, and shows on both.
+    for (const from of ["where it runs", "app", "phone"] as const) {
+      test(`every act, ${from === "where it runs" ? from : `from the other one's ${from}`}: it is done where the session runs, and both show it`, async () => {
+        const w = world({ b: [[{ say: "All here." }], [{ say: "Again." }]] }, { extraOption: { id: "work-mode", name: "Mode", values: ["agent", "plan"] } });
+        const id = await moved(w);
+        await idle(w, id, 2, w.there.host);
+        await following(w, id);
+        const press = (method: string, params: unknown) => (from === "where it runs" ? w.there.press(method, params) : w.press(method, params, from));
+        for (const [method, params, answer] of ACTS(id)) expect([method, await press(method, params)]).toEqual([method, answer]);
+        await waitFor(() => w.p.b.report("config").some((r) => r["option"] === "work-mode" && r["value"] === "plan"), "its agent has the mode where it runs");
+        expect(w.there.host.handedMeta(id).pluginsOff).toEqual(["acme/tools"]);
+        const shown = (h: DurableSessionHost) => { const v = h.get(id)!; return [v.computer, v.title, v.pinned, v.model, v.level, v.awake]; };
+        const now = ["Laptop", "The chair", true, "fake-model-b", "read-only", true];
+        await waitFor(() => Bun.deepEquals([shown(w.host), shown(w.there.host)], [now, now]), "both show it").catch(() => { throw new Error(JSON.stringify([shown(w.host), shown(w.there.host)])); });
+        oneKeeper(w, id, "Laptop");
       });
     }
 
