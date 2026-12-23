@@ -34,7 +34,7 @@ import type { SlashEntry } from "./slash-rows";
 import { ACTION_TITLES, COMMAND_TITLES, COMMAND_WORDS, keyRows, TAKES } from "./slash-words";
 import { MOSS_LEVELS } from "./levels";
 import { S } from "./strings";
-import type { ComposerActionId, ComposerBranches, ComposerGoBack, ComposerModel, ComposerModelChoice, ComposerProps, ComposerSlash, ComposerWaiting } from "./types";
+import type { ComposerActionId, ComposerBranches, ComposerContext, ComposerGoBack, ComposerModel, ComposerModelChoice, ComposerProps, ComposerSlash, ComposerWaiting } from "./types";
 
 type SessionKind = "bot" | "side-thread" | "agent" | "coding";
 
@@ -180,6 +180,7 @@ interface Offers {
   compacts: boolean;
   /** Its folders beside its own; absent where it can't be given any. */
   folders?: string[];
+  style?: { now: string; list: { name: string; description: string }[] };
   commands: { name: string; description: string; hint?: string; kind: "command" | "skill" }[];
   waiting: { seq: number; text: string; images: number; files: number }[];
 }
@@ -447,16 +448,16 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const folders = computers?.find((c) => c.name === session?.computer)?.link === "self" ? offers?.folders : undefined;
   // The files before an earlier message: which there are is read as the menu opens, what one does before the person says yes.
   const points = useLoad<{ git: boolean; points: { id: string; at: number; text: string }[] }>(() => (slashAsked > 0 && kind === "coding" ? core?.call("session.points", { id: props.session }) as Promise<never> | undefined : undefined), [core, props.session, kind, slashAsked]);
-  const [goingBack, setGoingBack] = useState<{ point: string; to: string; now?: string; files?: ComposerGoBack["files"]; total: number; busy: boolean } | undefined>(undefined);
+  const [goingBack, setGoingBack] = useState<{ point: string; to: string; now?: string; files?: ComposerGoBack["files"]; total: number; yours: number; busy: boolean } | undefined>(undefined);
   useEffect(() => { setGoingBack(undefined); }, [props.session]);
   const notBack = (err: unknown): void => { setGoingBack(undefined); said("rewind", refusalText(err), true); };
   const lookBack = (point: string, to: string): void => {
     setSlashResult(undefined);
-    setGoingBack({ point, to, total: 0, busy: false });
-    core?.call("session.pointLook", { id: props.session, point }).then((l: { now: string; files: ComposerGoBack["files"]; total: number }) => setGoingBack((g) => (g?.point === point ? { ...g, ...l } : g)), notBack);
+    setGoingBack({ point, to, total: 0, yours: 0, busy: false });
+    core?.call("session.pointLook", { id: props.session, point }).then((l: { now: string; files: ComposerGoBack["files"]; total: number; yours: number }) => setGoingBack((g) => (g?.point === point ? { ...g, ...l } : g)), notBack);
   };
   const goBack: ComposerGoBack | undefined = goingBack && {
-    to: goingBack.to, files: goingBack.files, total: goingBack.total, busy: goingBack.busy,
+    to: goingBack.to, files: goingBack.files, total: goingBack.total, yours: goingBack.yours, busy: goingBack.busy,
     onLeave: () => { setGoingBack(undefined); requestAnimationFrame(() => field.current?.focus()); },
     onGo: () => {
       setGoingBack({ ...goingBack, busy: true });
@@ -474,6 +475,10 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     ...(windowDoes.flatMap((a) => (a.name === "tasks" ? [{ id: "agents", name: "agents", about: COMMAND_WORDS.agents, words: ["subagents"], run: () => a.run() }] : []))),
     ...(props.onSideChat !== undefined || props.sideChatOff !== undefined ? [{ id: "btw", name: "btw", about: COMMAND_WORDS.btw, words: ["side chat"], takes: TAKES.btw, ...(props.onSideChat === undefined ? { unavailable: props.sideChatOff } : { run: (rest: string) => props.onSideChat!(rest) }) }] : []),
     ...(props.onFork !== undefined || props.forkOff !== undefined ? [{ id: "fork", name: "fork", about: COMMAND_WORDS.fork, words: ["branch off"], ...(props.onFork === undefined ? { unavailable: props.forkOff } : { run: () => props.onFork!() }) }] : []),
+    ...(offers?.style !== undefined ? [{ id: "output-style", name: "output-style", about: COMMAND_WORDS["output-style"], words: ["answer style", "tone"], choices: () => [{ rows: offers.style!.list.map((s) => ({
+      key: s.name, label: s.name, about: s.description, checked: s.name === offers.style!.now,
+      pick: () => does("output-style", () => core.call("session.setStyle", { id: props.session, style: s.name }).finally(again), S.styleSet(s.name)),
+    })) }] }] : []),
     ...(points !== undefined ? [{ id: "rewind", name: "rewind", about: COMMAND_WORDS.rewind, words: ["undo", "checkpoint"], ...(whyNoBack !== undefined ? { unavailable: whyNoBack } : {
       choices: () => [{ rows: points.points.map((p) => ({ key: p.id, label: p.text === "" ? S.goBackPicture : p.text, value: shortTime(p.at), pick: () => lookBack(p.id, p.text) })) }],
     }) }] : []),
@@ -571,6 +576,9 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         }
       : undefined;
 
+  // What fills it is counted from the whole conversation: only as the card opens.
+  const [kindsAsked, setKindsAsked] = useState(0);
+  const filled = useLoad<ComposerContext | null>(() => (kindsAsked > 0 && kind === "coding" ? core?.call("session.context", { id: props.session, kinds: true }) : undefined), [core, props.session, kind, kindsAsked]);
   // How full the context is, read again as a turn begins and ends; an agent that reports none has no meter.
   const full = useLoad<{ used: number; tokens: number; window: number } | { reported: false } | null>(() => (host && kind === "coding" ? core?.call("session.context", { id: props.session }) : undefined), [core, props.session, kind, session?.status]);
   const branches: ComposerBranches | undefined = core && kind === "coding" && session?.branch !== undefined ? {
@@ -685,7 +693,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         : {})}
       {...(attached ? { attached } : {})}
       {...(place ? { place } : {})}
-      {...(full && "used" in full ? { context: full } : kind === "coding" && host ? { contextLater: true } : {})}
+      {...(full && "used" in full ? { context: filled?.kinds !== undefined && filled.tokens === full.tokens ? { ...full, kinds: filled.kinds } : full, onContextOpen: () => setKindsAsked((n) => n + 1) } : kind === "coding" && host ? { contextLater: true } : {})}
       {...(branches ? { branches } : {})}
       {...(folder ? { folder } : {})}
       {...(plugins ? { plugins } : {})}

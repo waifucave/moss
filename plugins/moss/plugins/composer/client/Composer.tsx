@@ -121,6 +121,7 @@ export function Composer(props: ComposerProps) {
     place,
     context,
     contextLater = false,
+    onContextOpen,
     branches,
     folder,
     plugins,
@@ -573,6 +574,7 @@ export function Composer(props: ComposerProps) {
       />
     ) : null;
 
+  useEffect(() => { if (menu === "context") onContextOpen?.(); }, [menu]); // eslint-disable-line react-hooks/exhaustive-deps
   const contextButton = context && (
     <button ref={contextPill} type="button" className="cl-composer__meter" aria-label={S.contextLabel(percent(context.used))} title={S.contextLabel(percent(context.used))} aria-haspopup="dialog" aria-expanded={menu === "context"} disabled={cardPending}
       onClick={() => setMenu((m) => (m === "context" ? null : "context"))}>

@@ -480,8 +480,10 @@ export type SessionPoint = z.infer<typeof SessionPoint>;
 export const SessionPointLook = z.object({
   /** The files as they were read for this: `session.goBack` takes it, and does nothing once one of them has changed. */
   now: utf16(64, 1),
-  files: z.array(z.object({ path: utf16(4_096, 1), what: z.enum(["changes", "goes", "comes-back"]), added: z.number().int().nonnegative().optional(), removed: z.number().int().nonnegative().optional() })).max(500),
+  files: z.array(z.object({ path: utf16(4_096, 1), what: z.enum(["changes", "goes", "comes-back"]), added: z.number().int().nonnegative().optional(), removed: z.number().int().nonnegative().optional(), /** The person changed it themselves since: while no agent worked. */ yours: z.literal(true).optional() })).max(500),
   total: z.number().int().nonnegative(),
+  /** How many of all of them hold changes of the person's own. */
+  yours: z.number().int().nonnegative(),
 });
 export type SessionPointLook = z.infer<typeof SessionPointLook>;
 /** The calls about a session's folder and its tasks that the computer running it answers (`link.session.work`). */
@@ -815,12 +817,17 @@ export const SESSIONS_METHODS = {
   }),
   sessionContext: defineMethod({
     name: "session.context", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.*",
-    params: SessionParams,
+    params: SessionParams.extend({ /** Also what fills it, by kind: a coding session's only. */ kinds: z.literal(true).optional() }),
     result: z.union([
-      z.object({ used: z.number().min(0).max(1), tokens: z.number().int().nonnegative(), window: z.number().int().positive() }),
+      z.object({
+        used: z.number().min(0).max(1), tokens: z.number().int().nonnegative(), window: z.number().int().positive(),
+        /** In tokens, together `tokens`; about right, by length. `rest`: the agent's instructions and its tools' descriptions, and with
+         *  `summarized` the summary of what was said before. */
+        kinds: z.object({ messages: z.number().int().nonnegative(), answers: z.number().int().nonnegative(), tools: z.number().int().nonnegative(), rest: z.number().int().nonnegative(), summarized: z.boolean() }).optional(),
+      }),
       z.object({ reported: z.literal(false) }),
     ]).nullable(),
-    doc: "How full a session's context is: its last turn's measured prompt (`turn_completed.contextTokens`, for an agent the context it reported) against its model's context window; `{ reported: false }` for a coding session or an agent whose agent has reported none; null when neither is known.",
+    doc: "How full a session's context is: its last turn's measured prompt (`turn_completed.contextTokens`, for an agent the context it reported) against its model's context window; `{ reported: false }` for a coding session or an agent whose agent has reported none; null when neither is known. With `kinds`, about how much of it each kind takes: the messages, the answers, what the tools read and wrote, and the rest.",
   }),
   sessionOffers: defineMethod({
     name: "session.offers", owner: "D", roles: ["app", "cli"], userOnly: true,
@@ -833,6 +840,8 @@ export const SESSIONS_METHODS = {
       compacts: z.boolean(),
       /** The folders it works in beside its own, as tree paths; absent: it can't be given any. */
       folders: z.array(TreePath).max(20).optional(),
+      /** The answer style it has, and those there are; absent: none can be chosen. */
+      style: z.object({ now: utf16(128, 1), list: z.array(z.object({ name: utf16(128, 1), description: Text })).max(100) }).optional(),
       /** What its agent takes after a `/`, as it last said: empty until it has run. A `skill` is one MOSS's plugins bring. */
       commands: z.array(z.object({ name: utf16(128, 1), description: Text, hint: Text.optional(), kind: z.enum(["command", "skill"]) })).max(1_000),
       /** The person's messages that wait for the next turn, in the order they go. */
@@ -851,6 +860,12 @@ export const SESSIONS_METHODS = {
     chat: NOT_A_SETTING.session,
     params: z.object({ id: SessionId, folder: TreePath }), result: Ok,
     doc: "Takes back a folder `session.addFolder` gave a coding session, from its next turn on. The folder itself is left as it is.",
+  }),
+  sessionSetStyle: defineMethod({
+    name: "session.setStyle", owner: "D", roles: ["app", "cli"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: z.object({ id: SessionId, style: utf16(128, 1) }), result: Ok,
+    doc: "How a coding session's agent answers from its next turn on: one of the styles `session.offers` lists, `default` for its own way.",
   }),
   sessionTakeBack: defineMethod({
     name: "session.takeBack", owner: "D", roles: ["app", "cli"], userOnly: true,

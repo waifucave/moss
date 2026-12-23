@@ -175,6 +175,8 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.sendWaiting": press(SESSIONS_WORK),
   // Another folder for the session to work in, picked in main's own dialog (`addFolder`); and one of those taken back.
   "session.addFolder": press(SESSIONS_WORK),
+  // How its agent answers, by the name of a style there is.
+  "session.setStyle": press(SESSIONS_WORK),
   // The folder's files back to before one of their messages, after the box showed what that does.
   "session.goBack": press(SESSIONS_WORK),
   "session.removeFolder": press(SESSIONS_WORK),

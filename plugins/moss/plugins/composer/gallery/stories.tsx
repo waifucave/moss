@@ -56,6 +56,7 @@ const ENTRIES: SlashEntry[] = [
   { id: "btw", name: "btw", about: "Ask something on the side; the conversation doesn't see it", takes: "your question", run: noop },
   { id: "fork", name: "fork", about: "Go on from here in a session of its own", run: noop },
   { id: "rewind", name: "rewind", about: "Take the files back to how they were before one of your messages", choices: () => [{ rows: [] }] },
+  { id: "output-style", name: "output-style", about: "How the agent answers: its own way, or one of your styles", choices: () => [{ rows: [] }] },
   { id: "add-dir", name: "add-dir", about: "Give this session another folder to work in", run: noop },
   { id: "copy", name: "copy", about: "Copy the last answer", run: noop },
   { id: "export", name: "export", about: "Save this conversation as a file", run: noop },
@@ -269,11 +270,26 @@ export const stories: Story[] = [
     id: "composer/slash-rewind",
     title: "Before the files go back: what that does to each",
     notes: "Asked over the box after a message is picked under /rewind. Nothing changes before the yes.",
-    height: 340,
-    render: () => <Bottom><Coding slash={coding({ goBack: { to: "Rename the panel's tabs", busy: false, total: 4, onGo: noop, onLeave: noop, files: [
+    height: 420,
+    render: () => <Bottom><Coding slash={coding({ goBack: { to: "Rename the panel's tabs", busy: false, total: 4, yours: 1, onGo: noop, onLeave: noop, files: [
       { path: "src/panel/Tabs.tsx", what: "changes", added: 12, removed: 48 }, { path: "src/panel/tab-names.ts", what: "goes", added: 0, removed: 31 },
-      { path: "src/panel/titles.ts", what: "comes-back", added: 22, removed: 0 }, { path: "docs/panel.md", what: "changes", added: 3, removed: 5 },
+      { path: "src/panel/titles.ts", what: "comes-back", added: 22, removed: 0 }, { path: "docs/panel.md", what: "changes", added: 3, removed: 5, yours: true },
     ] } })} /></Bottom>,
+  },
+  {
+    id: "composer/slash-context",
+    title: "/context: how full it is, and with what",
+    height: 340,
+    render: () => <Bottom><Coding initial="/context" keys={["Enter"]} context={{ used: 0.34, tokens: 340_000, window: 1_000_000, kinds: { messages: 6_200, answers: 41_000, tools: 254_000, rest: 38_800, summarized: false } }} /></Bottom>,
+  },
+  {
+    id: "composer/slash-points",
+    title: "/rewind lists the messages the files can go back to",
+    height: 420,
+    render: () => <Bottom><Coding initial="/rewind " slash={coding({ entries: ENTRIES.map((e) => (e.id !== "rewind" ? e : { ...e, choices: () => [{ rows: [
+      { key: "p4", label: "Now the same for the side panel", value: "16:52", pick: noop }, { key: "p3", label: "Before you went back", value: "16:40", pick: noop },
+      { key: "p2", label: "Rename the panel's tabs", value: "16:21", pick: noop }, { key: "p1", label: "Look at how the tabs are named", value: "Dec 22", pick: noop },
+    ] }] })) })} /></Bottom>,
   },
   {
     id: "composer/slash-result",

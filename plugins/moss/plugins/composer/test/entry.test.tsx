@@ -686,7 +686,7 @@ describe("the composer entry", () => {
       const did: unknown[] = [];
       const back = {
         "session.points": () => ({ git: true, points: [{ id: "p2", at: 1, text: "And the tests" }, { id: "p1", at: 1, text: "Rename it" }] }),
-        "session.pointLook": (p: unknown) => { did.push(["look", p]); return { now: "abc", total: 2, files: [{ path: "a.ts", what: "changes", added: 1, removed: 4 }, { path: "b.ts", what: "goes", added: 0, removed: 9 }] }; },
+        "session.pointLook": (p: unknown) => { did.push(["look", p]); return { now: "abc", total: 2, yours: 1, files: [{ path: "a.ts", what: "changes", added: 1, removed: 4 }, { path: "b.ts", what: "goes", added: 0, removed: 9, yours: true }] }; },
         "session.goBack": (p: unknown) => { did.push(["back", p]); return { files: 2 }; },
       };
       await mount(CODING, { commands: [], calls: calls({}, back) });
@@ -694,14 +694,25 @@ describe("the composer entry", () => {
       expect(screen.getAllByRole("option").map((o) => o.querySelector(".cl-menu__label")!.textContent)).toEqual(["And the tests", "Rename it"]);
       await tick(() => { fireEvent.click(screen.getAllByRole("option")[1]!); });
       const asked = () => screen.getByRole("group", { name: /before “Rename it”/ });
-      expect([...asked().querySelectorAll("li")].map((l) => l.textContent)).toEqual(["a.ts+1 −4", "b.tsRemoved again"]);
+      expect([...asked().querySelectorAll("li")].map((l) => l.textContent)).toEqual(["a.ts+1 −4", "b.tsChanged by youRemoved again"]);
+      expect(asked().textContent).toContain("These 2 files go back to how they were then. What was written in them since is undone, by the agent and by you.You changed 1 of them yourself.");
       await tick(() => { fireEvent.click(screen.getByRole("button", { name: "Leave as it is" })); });
       expect(did).toEqual([["look", { id: "code-1", point: "p1" }]]);
       await type("/rewind ");
       await tick(() => { fireEvent.click(screen.getAllByRole("option")[1]!); });
       await tick(() => { fireEvent.click(screen.getByRole("button", { name: "Take back" })); });
       expect(did.at(-1)).toEqual(["back", { id: "code-1", point: "p1", now: "abc" }]);
-      expect(screen.getByRole("status").textContent).toContain("The files are as they were");
+      expect(screen.getByRole("status").textContent).toContain("The files are as they were then");
+    });
+
+    test("output-style lists the styles with the one it has marked, and a pick sets it", async () => {
+      const did: unknown[] = [];
+      await mount(CODING, { commands: [], calls: calls({ style: { now: "default", list: [{ name: "default", description: "Its own way." }, { name: "learning", description: "Leaves you some to do." }] } }, { "session.setStyle": (p: unknown) => { did.push(p); return { ok: true }; } }) });
+      await type("/output-style ");
+      expect(screen.getAllByRole("option").map((o) => [o.getAttribute("aria-label"), o.querySelector(".cl-menu__end") !== null])).toEqual([["default", true], ["learning", false]]);
+      await tick(() => { fireEvent.click(screen.getAllByRole("option")[1]!); });
+      expect(did).toEqual([{ id: "code-1", style: "learning" }]);
+      expect(screen.getByRole("status").textContent).toContain("“learning”");
     });
 
     test("rewind says why it can't: no git, nothing yet, an agent at work", async () => {
@@ -716,6 +727,18 @@ describe("the composer entry", () => {
       expect(await why({ git: false, points: [] })).toEqual(["true", "Only for a folder under git"]);
       expect(await why({ git: true, points: [] })).toEqual(["true", "No earlier message to go back to yet"]);
       expect(await why({ git: true, points: [{ id: "p1", at: 1, text: "x" }] }, "prompting")).toEqual(["true", "Once the agent is done, or stopped"]);
+    });
+
+    test("the context card says what fills it, read only as it opens", async () => {
+      const asked: unknown[] = [];
+      const kinds = { messages: 6_200, answers: 41_000, tools: 254_000, rest: 38_800, summarized: true };
+      await mount(CODING, { commands: [], calls: calls({}, { "session.context": (p: { kinds?: true }) => { asked.push(p); return { used: 0.34, tokens: 340_000, window: 1_000_000, ...(p.kinds ? { kinds } : {}) }; } }) });
+      expect(asked).toEqual([{ id: "code-1" }]);
+      await type("/context");
+      await enter();
+      expect(asked.at(-1)).toEqual({ id: "code-1", kinds: true });
+      const card = screen.getByRole("dialog", { name: "Context" });
+      expect([...card.querySelectorAll("li")].map((l) => l.textContent)).toEqual(["Your messagesabout 6.2K", "Its answersabout 41K", "Files read, commands and their outputabout 254K", "Instructions, tools and the summaryabout 38.8K"]);
     });
 
     test("an agent that can't be compacted has no such row", async () => {

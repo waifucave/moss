@@ -56,6 +56,7 @@ export interface WorldOptions {
   /** `AgentManagerOptions.readRules` and `readRulesGap`: the person's read rules, and the notice for an agent outside the sandbox. */
   readRules?: AgentManagerOptions["readRules"];
   readRulesGap?: AgentManagerOptions["readRulesGap"];
+  outputStyles?: AgentManagerOptions["outputStyles"];
   /** The manager's log lines. */
   log?: (line: string) => void;
   /** `AgentManagerOptions.shellMode` and `attachedOf`: how a MOSS coding session made now picks its computer, and where it starts. */
@@ -230,6 +231,7 @@ export class World {
       backends: () => [this.backend, ...extra], tokens: this.tokens, bridge: { ...bridgeCommand(), socketPath: sock, ...(o.bridgeServerName ? { serverName: o.bridgeServerName } : {}) }, watchdog: this.watchdog, clock: this.clock,
       ...(o.depths ? { depths: o.depths } : {}),
       ...(o.readRules ? { readRules: o.readRules } : {}),
+      ...(o.outputStyles ? { outputStyles: o.outputStyles } : {}),
       ...(o.shellMode ? { shellMode: o.shellMode } : {}),
       ...(o.attachedOf ? { attachedOf: o.attachedOf } : {}),
       ...(o.attachedElsewhere ? { attachedElsewhere: o.attachedElsewhere } : {}),

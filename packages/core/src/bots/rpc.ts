@@ -89,6 +89,8 @@ export interface SessionsMethodsDeps {
   agentOffers?(id: string): Promise<AgentOffers>;
   /** `session.addFolder` (`on`) and `session.removeFolder`. */
   setAgentFolder?(id: string, folder: string, on: boolean): Promise<void>;
+  /** `session.setStyle`. */
+  setAgentStyle?(id: string, style: string): Promise<void>;
   /** The bot side's questions (questions.ts): `session.answer` resolves the one waiting. Without it, none waits. */
   questions?: Pick<BotQuestions, "answer" | "openCard" | "settleOpen" | "wasSettled">;
   /** A plugin's capabilities in force (its OK's), for what it may hear of `session.links`; without it a plugin hears none. */
@@ -689,6 +691,13 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       await deps.setAgentFolder(id, folder, on);
       return { ok: true as const };
     })])),
+    [M.sessionSetStyle.name]: acts(M.sessionSetStyle, "id", async ({ id, style }, ctx) => {
+      requireUser(ctx, "change a session's answer style");
+      if (view(id).kind !== "coding") throw new ContractError("refused", "only a coding session has an answer style");
+      if (deps.setAgentStyle === undefined) throw new ContractError("refused", "this session has no answer style");
+      await deps.setAgentStyle(id, style);
+      return { ok: true as const };
+    }),
     [M.sessionTakeBack.name]: acts(M.sessionTakeBack, "id", async ({ id, seq }, ctx) => {
       requireUser(ctx, "take a message back");
       return host.takeBack(id, seq);

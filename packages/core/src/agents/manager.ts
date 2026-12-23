@@ -120,6 +120,8 @@ export interface AgentManagerOptions {
   readRecord?: (path: string) => string;
   /** What an agent here offers to start with (`agent.options`): a bot on another environment asks for it over the link. */
   startOptions?: (backend: string) => Promise<AgentBackendOptions>;
+  /** The answer styles there are for a folder (`agent/output-styles.ts`); without it none can be chosen. */
+  outputStyles?: { list(cwd: string): { name: string; description: string }[]; resolve(name: string, cwd: string): { body: string } | null };
   /** The plugins' turn hooks (the bots' `pluginHooks`), read at each request (`HookSource`): an agent's permission
    *  requests meet `tool.before` before the broker; refused while the hooks are expected and not up; straight to the
    *  broker when there are none to wait for. */
@@ -229,11 +231,14 @@ export const OWN_CALL_NOTE = "ran on this environment";
 /** A bridge token this close to its expiry is renewed at the next turn. */
 const TOKEN_RENEW_MARGIN_MS = 60 * 60_000;
 
+/** The agent's own way of answering. */
+const DEFAULT_STYLE = "default";
+
 /** How many folders a session takes beside its own. */
 const FOLDERS_MAX = 20;
 
 /** What an agent takes from the person, as `session.offers` tells it. */
-export interface AgentOffers { joins: boolean; compacts: boolean; folders?: string[]; commands: { name: string; description: string; hint?: string; kind: "command" | "skill" }[] }
+export interface AgentOffers { joins: boolean; compacts: boolean; folders?: string[]; style?: { now: string; list: { name: string; description: string }[] }; commands: { name: string; description: string; hint?: string; kind: "command" | "skill" }[] }
 
 /** How often a held agent looks at the switch when the gate can't say it moved. */
 const PAUSE_POLL_MS = 1_000;
@@ -248,6 +253,8 @@ export interface AgentSessionHooks {
   agentOffers(id: string): Promise<AgentOffers>;
   /** `session.addFolder` and `session.removeFolder`. */
   setAgentFolder(id: string, folder: string, on: boolean): Promise<void>;
+  /** `session.setStyle`. */
+  setAgentStyle(id: string, style: string): Promise<void>;
   /** `session.setLevel`: the session's own approval level; says when it applies. */
   setAgentLevel?(id: string, level: Level | null): Promise<"now" | "at-turn-end">;
   /** The level a coding session follows with none of its own: its environment's. */
@@ -1554,6 +1561,7 @@ export class AgentManager {
       },
       // A raise of the session's own level that waited for the running turn takes effect as it ends.
       turnEnded: () => {
+        if (entry.bot === undefined) void this.points?.settle(id, entry.rootPath);
         if (entry.heldBack === undefined) return;
         entry.heldBack = undefined;
         this.#followLevel(entry);
@@ -1575,7 +1583,7 @@ export class AgentManager {
         const there = picturesHere(this.#o.home, id, this.#peerPrompt(input));
         if (there !== undefined) return there;
         const prompt = await promptOf(input, (id) => this.#o.host.get(id)?.title, (path) => this.#hostPathOf(path), this.#isCommand(entry, input) ? undefined : deviceLineOf(this.#o, id, input));
-        const more = [this.#skillLine(entry, input), this.#foldersLine(entry, input), this.#backLine(entry, input)].filter((l) => l !== undefined);
+        const more = [this.#skillLine(entry, input), this.#foldersLine(entry, input), this.#backLine(entry, input), this.#styleLine(entry, input)].filter((l) => l !== undefined);
         return more.length === 0 ? prompt : { ...prompt, text: [prompt.text, ...more].join("\n\n") };
       },
       redact: (v) => transcript.redacted(v),
@@ -2040,7 +2048,7 @@ export class AgentManager {
       // same text on every start, so the agent's cached prefix holds (a system-prompt append, or the first message's preamble).
       // The essentials, with (for a harness whose door is the system prompt) what an attached session does; Codex's goes in its own
       // session config (`attachedInstruction`), and a harness with no door has it in the group's description (`#bridgeView`).
-      instructions: ((text) => (attachedText !== undefined && door === "system-prompt" ? `${text}\n\n${attachedText}` : text))(withCodeAnswers(coordinating ? view.instructions : bridgeInstructions({ ...(e.bot === undefined ? {} : { bot: e.bot }), serverName: e.serverName }), e.bot === undefined && e.daemon.visual === true)),
+      instructions: ((text) => (attachedText !== undefined && door === "system-prompt" ? `${text}\n\n${attachedText}` : text))(this.#withStyle(e, door)(withCodeAnswers(coordinating ? view.instructions : bridgeInstructions({ ...(e.bot === undefined ? {} : { bot: e.bot }), serverName: e.serverName }), e.bot === undefined && e.daemon.visual === true))),
       ...(attachedText !== undefined && door === "codex-config" ? { attachedInstruction: attachedText } : {}),
       bridge: {
         name: e.serverName,
@@ -2437,6 +2445,7 @@ export class AgentManager {
       setAgentOption: (id, option, value) => this.setOption(id, option, value),
       agentOffers: (id) => this.offers(id),
       setAgentFolder: (id, folder, on) => this.setFolder(id, folder, on),
+      setAgentStyle: (id, style) => this.setStyle(id, style),
       setAgentLevel: (id, level) => this.setLevel(id, level),
       followedLevel: (id) => { const of = this.#o.host.get(id)?.computer; return of === undefined ? undefined : this.#o.levelOf?.(of); },
       reattach: (views) => this.reattachAll(views),
@@ -2475,7 +2484,7 @@ export class AgentManager {
     const isSkill = (name: string) => placed.has(name.slice(name.lastIndexOf(":") + 1));
     const reported = said.commands.map((c) => ({ ...c, kind: isSkill(c.name) ? "skill" as const : "command" as const }));
     const skills = reported.some((c) => c.kind === "skill") ? [] : (await this.#skillsOf(e)).map((s) => ({ name: s.name, description: s.description.replace(/\s+/g, " ").trim().slice(0, 500), kind: "skill" as const }));
-    return { joins: said.joins, compacts: e.backend.compacts === true, ...(this.#takesFolders(e) ? { folders: [...(e.daemon.folders ?? [])] } : {}), commands: [...skills, ...reported].slice(0, 1_000) };
+    return { joins: said.joins, compacts: e.backend.compacts === true, ...(this.#takesFolders(e) ? { folders: [...(e.daemon.folders ?? [])] } : {}), ...this.#stylesOf(e), commands: [...skills, ...reported].slice(0, 1_000) };
   }
 
   /** The person's own session, kept and run here: the one kind that is given more folders. */
@@ -2508,6 +2517,49 @@ export class AgentManager {
     e.daemon = { ...rest, ...(next.length === 0 ? {} : { folders: next }), foldersUntold: true };
     writeAgentRecord(this.#o.home, e.daemon);
     if (e.session !== undefined) e.toolsRestart = true;
+  }
+
+  #stylesOf(e: Entry): Pick<AgentOffers, "style"> {
+    const styles = this.#o.outputStyles;
+    return styles === undefined || !this.#takesFolders(e) ? {} : { style: { now: e.daemon.style ?? DEFAULT_STYLE, list: styles.list(e.rootPath).slice(0, 100).map((s) => ({ name: s.name, description: s.description.slice(0, 500) })) } };
+  }
+
+  /** The chosen style's own words; none for the agent's own way, or for one that is gone. */
+  #styleText(e: Entry): string | undefined {
+    const name = e.daemon.style;
+    const body = name === undefined ? undefined : this.#o.outputStyles?.resolve(name, e.rootPath)?.body.trim();
+    return body === "" ? undefined : body;
+  }
+
+  /** `session.setStyle`: how the session's agent answers from its next turn on. One that takes words in its system prompt is opened again
+   *  with them there; any other is told in its next prompt. */
+  async setStyle(sessionId: string, name: string): Promise<void> {
+    const e = this.#entries.get(sessionId);
+    if (!e) throw new ContractError(this.#remote.has(sessionId) ? "refused" : "not_found", this.#remote.has(sessionId) ? "The answer style of a session that runs on another environment can't be changed yet." : `no session ${sessionId} runs on this environment`);
+    if (!this.#takesFolders(e) || this.#o.outputStyles === undefined) throw new ContractError("refused", "Only your own sessions have an answer style.");
+    if (name !== DEFAULT_STYLE && this.#o.outputStyles.resolve(name, e.rootPath) === null) throw new ContractError("not_found", "There is no such answer style.");
+    if (name === (e.daemon.style ?? DEFAULT_STYLE)) return;
+    const { style: _was, ...rest } = e.daemon;
+    e.daemon = { ...rest, ...(name === DEFAULT_STYLE ? {} : { style: name }), styleUntold: true };
+    writeAgentRecord(this.#o.home, e.daemon);
+    if (e.session !== undefined && instructionDoorOf(e.backend.id, e.backend.quirks) === "system-prompt") e.toolsRestart = true;
+  }
+
+  #withStyle(e: Entry, door: ReturnType<typeof instructionDoorOf>): (text: string) => string {
+    const style = door === "system-prompt" ? this.#styleText(e) : undefined;
+    return (text) => (style === undefined ? text : `${text}\n\n${style}`);
+  }
+
+  /** Said once after the person changed it: the answers before it, in the old way, are still in the conversation. */
+  #styleLine(e: Entry, input: TurnInput): string | undefined {
+    if (e.daemon.styleUntold !== true || this.#isCommand(e, input)) return undefined;
+    const { styleUntold: _told, ...rest } = e.daemon;
+    e.daemon = rest;
+    writeAgentRecord(this.#o.home, rest);
+    const style = this.#styleText(e);
+    return style === undefined ? "[The person set the answer style back: answer in your usual way from now on.]"
+      : instructionDoorOf(e.backend.id, e.backend.quirks) === "system-prompt" ? `[The person chose the answer style "${rest.style}": follow it from now on.]`
+      : `[The person chose how you answer from now on, in the whole session:\n${style}]`;
   }
 
   #rootOfPoints(e: Entry, input: TurnInput): string | undefined { return e.bot === undefined && (input.from === "user" || peerPromptOf(input) !== undefined) ? e.rootPath : undefined; }

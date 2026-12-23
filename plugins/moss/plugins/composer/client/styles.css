@@ -266,7 +266,29 @@
   border-radius: var(--cl-menu-radius, var(--moss-radius-large));
   outline: none;
   background: var(--moss-composer-background);
+  box-shadow: var(--cl-menu-shadow);
   color: var(--moss-color-text);
+}
+
+.cl-composer__context-kinds {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  font-size: var(--moss-font-size-control);
+  list-style: none;
+}
+
+.cl-composer__context-kind {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.cl-composer__context-kind > :last-child {
+  flex: none;
+  color: var(--moss-color-text-muted);
 }
 
 .cl-composer__context-line {
@@ -494,20 +516,19 @@
   max-height: none;
   padding: 0;
   overflow: hidden;
-  box-shadow: var(--cl-box-shadow, none);
 }
 
 .cl-menu.cl-slash__first {
   bottom: calc(100% + var(--moss-space-xs));
   left: 0;
-  width: 280px;
+  width: 260px;
 }
 
-/* Beside the first, 8 px on; where the page ends before it does, over the first one's end. */
+/* Beside the first, all but at its edge; where the page ends before it does, over the first one's end. */
 .cl-menu.cl-slash__second {
   bottom: 0;
-  left: max(0px, min(288px, var(--cl-slash-room, 100vw) - 268px));
-  width: 260px;
+  left: max(0px, min(262px, var(--cl-slash-room, 100vw) - 248px));
+  width: 240px;
 }
 
 .cl-slash__scroll {
@@ -682,6 +703,7 @@
   border: 1px solid var(--moss-color-hairline-raised);
   border-radius: var(--moss-radius-large);
   background: var(--moss-composer-background);
+  box-shadow: var(--cl-menu-shadow);
   color: var(--moss-color-text);
   font-size: var(--moss-font-size-body);
 }
@@ -694,6 +716,10 @@
 .cl-go-back__about {
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-control);
+}
+
+.cl-go-back__about[data-yours] {
+  color: var(--moss-color-text);
 }
 
 .cl-go-back__files {
@@ -713,12 +739,19 @@
 }
 
 .cl-go-back__path {
+  flex: 1 1 auto;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
+.cl-go-back__yours {
+  flex: none;
+}
+
 .cl-go-back__what {
   flex: none;
+  min-width: 96px;
+  text-align: right;
   color: var(--moss-color-text-muted);
 }
 

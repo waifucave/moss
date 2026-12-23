@@ -2,6 +2,7 @@
 // measures (the last turn's prompt against the model's window) and nothing it doesn't know.
 import { useEffect, useRef, type RefObject } from "react";
 import { S } from "./strings";
+import type { ComposerContext } from "./types";
 
 export const percent = (used: number): number => Math.round(Math.min(1, Math.max(0, used)) * 100);
 
@@ -16,7 +17,7 @@ export function Meter({ used }: { used: number }) {
   return <span className="cl-composer__gauge" data-full={pct >= 90 || undefined} aria-hidden="true"><span style={{ width: `${pct}%` }} /></span>;
 }
 
-export function ContextCard({ context, opener, onClose }: { context: { used: number; tokens: number; window: number }; opener: RefObject<HTMLButtonElement | null>; onClose: () => void }) {
+export function ContextCard({ context, opener, onClose }: { context: ComposerContext; opener: RefObject<HTMLButtonElement | null>; onClose: () => void }) {
   const card = useRef<HTMLDivElement>(null);
   useEffect(() => {
     card.current?.focus();
@@ -37,6 +38,13 @@ export function ContextCard({ context, opener, onClose }: { context: { used: num
       <span>{S.context}</span>
       <span className="cl-composer__context-line"><span>{S.contextUsed(pct)}</span><span>{S.contextOf(amount(context.tokens), amount(context.window))}</span></span>
       <span className="cl-composer__context-bar" role="meter" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={S.contextLabel(pct)}><span style={{ width: `${pct}%` }} /></span>
+      {context.kinds && (
+        <ul className="cl-composer__context-kinds" aria-label={S.contextKinds}>
+          {(["messages", "answers", "tools", "rest"] as const).map((k) => (
+            <li key={k} className="cl-composer__context-kind"><span>{k === "rest" && context.kinds!.summarized ? S.contextKind.restSummed : S.contextKind[k]}</span><span>{S.contextAbout(amount(context.kinds![k]))}</span></li>
+          ))}
+        </ul>
+      )}
       <span className="cl-composer__context-note">{S.contextLeft(amount(Math.max(0, context.window - context.tokens)))}</span>
     </div>
   );

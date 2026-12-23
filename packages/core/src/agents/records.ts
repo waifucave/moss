@@ -31,6 +31,10 @@ export interface DaemonAgentRecord {
   foldersUntold?: true;
   /** The person took the folder's files back since the agent last heard from them (`session.goBack`): its next prompt says so. */
   wentBack?: true;
+  /** The answer style the person chose for the session (`session.setStyle`), by name; none: the agent's own way. */
+  style?: string;
+  /** It changed since the agent last heard from them. */
+  styleUntold?: true;
   /** A routine's raised level the delegation runs at (§7). */
   level?: Level;
   /** The approval level the person chose for a session run here for another computer (`session.setLevel`), which keeps the

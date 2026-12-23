@@ -113,13 +113,23 @@ export interface ComposerSlash {
   goBack?: ComposerGoBack;
 }
 
+export interface ComposerContext {
+  used: number;
+  tokens: number;
+  window: number;
+  /** What fills it, in tokens, about; read when the card opens. */
+  kinds?: { messages: number; answers: number; tools: number; rest: number; summarized: boolean };
+}
+
 /** Going back to the files of an earlier message, asked first (`/rewind`). */
 export interface ComposerGoBack {
   /** That message's first line. */
   to: string;
   /** What it does to each file; undefined while that is being read. */
-  files: readonly { path: string; what: "changes" | "goes" | "comes-back"; added?: number; removed?: number }[] | undefined;
+  files: readonly { path: string; what: "changes" | "goes" | "comes-back"; added?: number; removed?: number; yours?: true }[] | undefined;
   total: number;
+  /** How many of them the person changed too. */
+  yours: number;
   busy: boolean;
   onGo: () => void;
   onLeave: () => void;
@@ -177,7 +187,9 @@ export interface ComposerProps {
   attached?: ComposerAttached;
   /** Where the session works, at the start of the row under the box: its folder, and the environment it runs on. */
   /** How full the model's context is: a small meter at the row's end, and its card. */
-  context?: { used: number; tokens: number; window: number };
+  context?: ComposerContext;
+  /** Its card opened: read what fills it. */
+  onContextOpen?: () => void;
   /** The meter comes with the session's first answer: its room is kept until then, so nothing in the row moves under the pointer. */
   contextLater?: boolean;
   /** What the branch's name can do; none: the name alone. */

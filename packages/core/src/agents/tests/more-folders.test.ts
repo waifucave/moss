@@ -95,3 +95,21 @@ test("the files are kept before each message of the person's, and the agent is t
   expect(await say("go on")).toContain("back to how they were");
   expect(await say("and on")).not.toContain("back to how they were");
 });
+
+const STYLES = { list: () => [{ name: "default", description: "" }, { name: "learning", description: "Leaves some to do." }], resolve: (n: string) => (n === "learning" ? { body: "Leave a few small pieces to the person." } : n === "default" ? { body: "" } : null) };
+
+test("the answer style goes into the system prompt of an agent that takes words there, and is said once", async () => {
+  const { w, id, say } = await coding({ outputStyles: STYLES });
+  expect((await w.manager.offers(id)).style).toMatchObject({ now: "default" });
+  await w.manager.setStyle(id, "learning");
+  expect((await w.manager.offers(id)).style).toMatchObject({ now: "learning" });
+  const heard = await say("go on");
+  const system = JSON.stringify(w.report("session").at(-1)!["meta"] ?? null);
+  // Where it has no such door, its words come with the prompt.
+  expect(heard.includes("small pieces") || system.includes("small pieces")).toBe(true);
+  expect(heard).toContain("The person chose");
+  expect(await say("and on")).not.toContain("The person chose");
+  await w.manager.setStyle(id, "default");
+  expect(await say("as before")).toContain("usual way");
+  await expect(w.manager.setStyle(id, "nowhere")).rejects.toThrow("no such answer style");
+});

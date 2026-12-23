@@ -77,6 +77,24 @@ test("a file changed after the person looked: nothing is done", async () => {
   expect(s.read("a.txt")).toBe("changed again\n");
 });
 
+test("what the person changed while no agent worked is said to be theirs", async () => {
+  const s = setup();
+  await s.points.keep("s_1", s.dir, "Change it");
+  s.write("a.txt", "the agent's\n");
+  s.write("both.txt", "the agent's\n");
+  await s.points.settle("s_1", s.dir);
+  s.write("both.txt", "the agent's\nand mine\n");
+  s.write("mine.txt", "mine\n");
+  await s.points.keep("s_1", s.dir, "And the rest");
+  await s.points.settle("s_1", s.dir);
+  s.write("later.txt", "mine too\n");
+  const [last, first] = (await s.points.list("s_1", s.dir))!;
+  const look = await s.points.look("s_1", s.dir, first!.id);
+  expect(look.files.map((f) => [f.path, f.yours === true])).toEqual([["a.txt", false], ["both.txt", true], ["later.txt", true], ["mine.txt", true]]);
+  expect(look.yours).toBe(3);
+  expect((await s.points.look("s_1", s.dir, last!.id)).files.map((f) => [f.path, f.yours])).toEqual([["later.txt", true]]);
+});
+
 test("commits made since stay, and the files still go back", async () => {
   const s = setup();
   await s.points.keep("s_1", s.dir, "Commit it");

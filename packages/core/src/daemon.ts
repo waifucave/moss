@@ -5686,6 +5686,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       shellMode: () => computersModeFrom(settings),
       // What an agent here offers to start with, for a bot of this environment and of another one that means this one.
       // With the agent's own default model as its last new session came up on it; the start page's preselection stays as it was.
+      outputStyles: outputStyleStore,
       agentStartOptions: async (backend) => {
         const offered = await startOptions.options(backend);
         const own = offered.default === undefined ? daemonParts?.agents?.lists.ownModel(backend) : undefined;

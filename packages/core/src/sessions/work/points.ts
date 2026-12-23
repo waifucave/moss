@@ -5,6 +5,8 @@
 // * Only a folder under git has them. What git ignores isn't in them, and going back leaves it as it is.
 // * Going back changes files alone: the conversation, the branch and what is staged stay. The files as they are now are kept as a point of
 //   their own first, so going back can be undone the same way.
+// * The files are read again as each turn ends (`settle`): what differs between that and the next message was changed while no agent worked,
+//   so by the person. What going back would undo of theirs is marked (`yours`).
 // * What would change is read first (`look`) and named by the state it was read from: going back to it does nothing once a file has changed
 //   since (`now`).
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
@@ -22,7 +24,7 @@ const FILES_MAX = 500;
 const KEEP_MS = 15_000;
 const LOOK_MS = 60_000;
 
-interface Kept { id: string; at: number; text: string; tree: string; top: string }
+interface Kept { id: string; at: number; text: string; tree: string; top: string; /** The files as the turn it began left them. */ end?: string }
 interface Place { top: string; dir: string; env: Record<string, string> }
 
 const refuse = (why: string) => new ContractError("refused", why);
@@ -51,6 +53,17 @@ export class FolderPoints {
     }).catch((err: unknown) => this.deps.log?.(`points: ${session}: none kept: ${err instanceof Error ? err.message : "unknown"}`));
   }
 
+  /** The files as the turn that just ended leaves them. */
+  async settle(session: string, folder: string): Promise<void> {
+    await this.#inTurn(session, async () => {
+      const last = this.#read(session).at(-1);
+      const place = last === undefined ? undefined : await this.#place(session, folder);
+      if (last === undefined || place === undefined || last.top !== place.top) return;
+      const end = await this.#tree(place, LOOK_MS);
+      this.#write(session, this.#read(session).map((p) => (p.id === last.id ? { ...p, end } : p)));
+    }).catch((err: unknown) => this.deps.log?.(`points: ${session}: a turn's end wasn't read: ${err instanceof Error ? err.message : "unknown"}`));
+  }
+
   /** The points of a session, the newest first; undefined for a folder without git. */
   async list(session: string, folder: string): Promise<SessionPoint[] | undefined> {
     const repo = await this.#repo(folder);
@@ -63,8 +76,9 @@ export class FolderPoints {
     return this.#inTurn(session, async () => {
       const { place, kept } = await this.#find(session, folder, point);
       const now = await this.#tree(place, LOOK_MS);
-      const all = await this.#between(place, now, kept.tree);
-      return { now, files: all.slice(0, FILES_MAX), total: all.length };
+      const yours = await this.#yours(place, session, kept, now);
+      const all = (await this.#between(place, now, kept.tree)).map((f) => (yours.has(f.path) ? { ...f, yours: true as const } : f));
+      return { now, yours: all.filter((f) => "yours" in f).length, files: all.slice(0, FILES_MAX), total: all.length };
     });
   }
 
@@ -150,6 +164,18 @@ export class FolderPoints {
     return out;
   }
 
+  /** What changed since a point while no agent worked: between each turn's end and the next message, and since the last. */
+  async #yours(place: Place, session: string, from: Kept, now: string): Promise<Set<string>> {
+    const since = this.#read(session).filter((p) => p.top === place.top);
+    const out = new Set<string>();
+    for (let i = since.findIndex((p) => p.id === from.id); i >= 0 && i < since.length; i++) {
+      const end = since[i]!.end, next = since[i + 1]?.tree ?? now;
+      if (end === undefined || end === next) continue;
+      for (const path of (await this.#git(place, ["diff-tree", "-r", "-z", "--no-renames", "--name-only", end, next], LOOK_MS)).split("\0")) if (path !== "") out.add(path);
+    }
+    return out;
+  }
+
   async #find(session: string, folder: string, point: string): Promise<{ place: Place; kept: Kept }> {
     const place = await this.#place(session, folder);
     const kept = place === undefined ? undefined : this.#read(session).find((p) => p.id === point && p.top === place.top);
@@ -170,8 +196,10 @@ export class FolderPoints {
     const all = this.#read(session);
     const at = this.deps.now();
     const id = `p${Math.max(0, ...all.map((x) => Number(x.id.slice(1)) || 0)) + 1}`;
-    writeJsonAtomic(this.#file(session), [...all, { ...p, text: firstLine(p.text), id, at }].slice(-POINTS_MAX), { mode: 0o600 });
+    this.#write(session, [...all, { ...p, text: firstLine(p.text), id, at }].slice(-POINTS_MAX));
   }
+
+  #write(session: string, all: readonly Kept[]): void { writeJsonAtomic(this.#file(session), all, { mode: 0o600 }); }
 }
 
 /** What the state a going back leaves is called in the list. */
