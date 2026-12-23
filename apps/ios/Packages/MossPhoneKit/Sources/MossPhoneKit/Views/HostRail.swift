@@ -67,10 +67,19 @@ struct ProfileMark: View {
 extension View {
     func railButton(_ label: String, id: String, selected: Bool = false) -> some View {
         self.frame(width: 44, height: 44).contentShape(Rectangle())
-            .contentShape(.hoverEffect, .circle).hoverEffect(.highlight)
+            .contentShape(.hoverEffect, SignMark()).hoverEffect(.highlight)
             .accessibilityLabel(label)
             .accessibilityIdentifier(id)
             .accessibilityAddTraits(selected ? [.isSelected] : [])
+    }
+}
+
+/// The highlight of a sign on the strips: a rounded square of 36 in its room of 44; a row with its name beside it wears it whole.
+struct SignMark: Shape {
+    static let radius: CGFloat = 10
+    func path(in rect: CGRect) -> Path {
+        let room = min(4, max(0, (rect.height - 36) / 2))
+        return Path(roundedRect: rect.insetBy(dx: room, dy: room), cornerRadius: Self.radius, style: .continuous)
     }
 }
 

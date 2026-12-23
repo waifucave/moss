@@ -62,7 +62,7 @@ struct BotSideStrip: View {
                 ForEach(Entry.allCases) { item in
                     Button { if entry == item { full = false }; file = nil; entry = entry == item ? nil : item } label: {
                         label(item.icon, item.rawValue)
-                            .background(entry == item ? Color(uiColor: .secondarySystemFill) : .clear, in: Capsule())
+                            .background(entry == item ? Color(uiColor: .secondarySystemFill) : .clear, in: SignMark())
                     }
                     .sideRow(item.rawValue, id: "side-" + item.rawValue, selected: entry == item)
                 }
@@ -120,8 +120,8 @@ struct BotSideStrip: View {
 
 private extension View {
     func sideRow(_ name: String, id: String, selected: Bool) -> some View {
-        buttonStyle(.plain).contentShape(.capsule)
-            .contentShape(.hoverEffect, .capsule).hoverEffect(.highlight)
+        buttonStyle(.plain).contentShape(.rect(cornerRadius: SignMark.radius))
+            .contentShape(.hoverEffect, SignMark()).hoverEffect(.highlight)
             .accessibilityLabel(name).accessibilityIdentifier(id)
             .accessibilityAddTraits(selected ? [.isSelected] : [])
     }
