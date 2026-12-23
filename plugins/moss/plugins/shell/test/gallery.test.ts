@@ -101,7 +101,7 @@ describe("the gallery", () => {
     ...archiveStories, ...shellStories, ...startStories,
   ];
   /** The screens of a tab (a bot's, an agent's, a coding session's), not a page of its own. */
-  const PAGES = ["screen/plugins-installed-1440", "screen/plugins-detail-1440", "screen/plugin-index-1440", "screen/plugin-index-for-panel-1440", "screen/archive-1440", "screen/archive-session-1440", "screen/tabs-canvas-1440", "screen/tabs-canvas-900", ...["", "-waiting", "-folder", "-where", "-environment", "-model"].map((m) => `screen/new-session${m}-1440`)];
+  const PAGES = ["screen/plugins-installed-1440", "screen/plugins-detail-1440", "screen/plugin-index-1440", "screen/plugin-index-for-panel-1440", "screen/library-1440", "screen/library-file-1440", "screen/archive-1440", "screen/archive-session-1440", "screen/tabs-canvas-1440", "screen/tabs-canvas-900", ...["", "-waiting", "-folder", "-where", "-environment", "-model"].map((m) => `screen/new-session${m}-1440`)];
   const tabScreens = screenStories.filter((s) => !PAGES.includes(s.id));
 
   test("builds a page, a script and a stylesheet", () => {
@@ -166,9 +166,9 @@ describe("the gallery", () => {
 
   test("every whole-window screen holds the sidebar; every tab's, the toggles, the conversation and the composer", () => {
     expect(root!.querySelectorAll('[data-story="screen/project"] .cl-project-member')).toHaveLength(3);
-    expect(screenStories.length).toBe(150); // a page that didn't load, at two sizes (12-23); a session with a level of its own (12-23); a Tab through the window and the pointer on an answer (12-23); the new session page at rest, with its four menus, and with a session that waits; the background tasks and a session's menu at two sizes (12-23)
+    expect(screenStories.length).toBe(152); // the library, and it with a file shown (12-23); a page that didn't load, at two sizes (12-23); a session with a level of its own (12-23); a Tab through the window and the pointer on an answer (12-23); the new session page at rest, with its four menus, and with a session that waits; the background tasks and a session's menu at two sizes (12-23)
     // the status-line screen (two sizes) removed 12-20: // with the project tab, a session window and the main window beside it (each at two sizes), with the panel tabs named after what they show (at 1024 and 1440), with settings-keys, the Files header at 460 px and the three-card stack at two sizes, with the hidden sidebar's three screens (each at two sizes), with the panel filling the area, alone and with a question waiting (each at two sizes), with the narrow compact row at 1440 and 1024, with the layers' four (a long card and two cards, at two sizes), the panel's options page and its four mixed tabs, each at 1024 and 1440, the panel edge's seven (rest, focused, kept width at 1024 and 1440, a narrow drawer), and the polish lane's eighteen at 1440 and 1024 with its frame series
-    expect(M2_SCREENS).toHaveLength(17); // with settings-screen (the Devices page opened at the Screen row) and settings-keys
+    expect(M2_SCREENS).toHaveLength(19); // with the library's two, with settings-screen (the Devices page opened at the Screen row) and settings-keys
     expect(screenStories.filter((s) => s.width === 1512 && s.height === 950)).toHaveLength(9);
     // A hidden sidebar is drawn nowhere: no sidebar element and no strip, and the button that shows it again in the bar.
     // A session window starts with its sidebar hidden too.
@@ -325,6 +325,10 @@ describe("F-M2's screens: the pages the runtime adds, and add-ons", () => {
     // The Plugins page: what is installed, by group, and one opened.
     expect([...frame("plugins-installed").querySelectorAll(".cl-plugin-index__subhead")].map((h) => h.textContent)).toContain("On");
     expect(frame("plugins-detail").querySelector(".cl-plugin-index__detail .cl-plugin-index__title")?.textContent).toBe("Alpha");
+    // The sidebar's Library button leads to the page, and one file shows beside the list.
+    expect(frame("library").querySelector('.cl-sidebar__action[aria-current="page"]')!.textContent).toBe("Library");
+    expect([frame("library").querySelectorAll(".cl-library__file").length, frame("library").querySelector(".cl-library__beside")]).toEqual([9, null]);
+    expect(frame("library-file").querySelector(".cl-library__beside-name")!.textContent).toBe("garden-plan.md");
     expect(frame("archive").querySelectorAll(".cl-archive__session")).toHaveLength(5);
     // The old session reads through the conversation part, its approval as a note.
     const old = frame("archive-session").querySelector(".cl-archive__transcript .cl-conv")!;

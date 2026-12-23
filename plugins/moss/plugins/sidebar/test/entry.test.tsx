@@ -58,9 +58,6 @@ test("Library leads to the page with what the sessions made, and is marked while
   cleanup();
   await mount({ route: "library", params: { title: "Library" } });
   expect(screen.getByRole("button", { name: "Library" }).getAttribute("aria-current")).toBe("page");
-  // The page it leads to is the panel part's.
-  const main = (await import("../../panel/moss.json")).default.contributes.ui.filter((u) => u.spot === "main");
-  expect(main).toEqual([{ spot: "main", key: "library", component: "LibraryEntry" }] as never);
 });
 
 describe("a row's branch and pull requests", () => {
