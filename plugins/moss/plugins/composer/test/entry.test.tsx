@@ -617,6 +617,13 @@ describe("the composer entry", () => {
       expect(document.querySelector(".cl-composer__note")).toBeNull();
     });
 
+    test("a side chat has a hint only of what it can do, and /btw is one where the session has it", async () => {
+      await mount({ ...CODING, id: "code-side", sideOf: "code-1" } as SessionView, { commands: [], calls: agent({ folders: [] }, { "session.points": () => ({ git: true, points: [{ id: "p1", at: 1, text: "x" }] }) }) });
+      fireEvent.change(box(), { target: { value: "/" } });
+      await act(() => settle());
+      expect(screen.queryByRole("option", { name: /rewind|add-dir/ })).toBeNull();
+    });
+
     test("a new session's first hint is the commands; a context nearly full goes before all; a typed word hides it", async () => {
       await mount({ ...CODING, id: "code-new" }, { commands: [], calls: agent({}) });
       expect(hint()).toBe("Type / for commands");
@@ -731,7 +738,7 @@ describe("the composer entry", () => {
       await tick(() => { fireEvent.click(screen.getAllByRole("option")[1]!); });
       const asked = () => screen.getByRole("region", { name: /before “Rename it”/ });
       expect([...asked().querySelectorAll("li")].map((l) => l.textContent)).toEqual(["a.ts+1 −4", "b.tsChanged after the agent's turnRemoved again"]);
-      expect(asked().textContent).toContain("These 2 files go back to how they were then. Everything written in them since, by the agent or by you, is undone. One of them was changed after the agent's turn, perhaps by you.");
+      expect(asked().textContent).toContain("These 2 files go back to how they were then; what was written in them since is undone. One of them was changed after the agent's turn, perhaps by you.");
       await tick(() => { fireEvent.click(screen.getByRole("button", { name: "Leave as it is" })); });
       expect(did).toEqual([["look", { id: "code-1", point: "p1" }]]);
       await type("/rewind ");

@@ -514,10 +514,11 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       key: s.name, label: s.name, about: s.description, checked: s.name === offers.style!.now,
       pick: () => does("output-style", () => core.call("session.setStyle", { id: props.session, style: s.name }).finally(again), S.styleSet(s.name)),
     })) }] }] : []),
-    ...(points !== undefined ? [{ id: "rewind", name: "rewind", about: COMMAND_WORDS.rewind, words: ["undo", "checkpoint"], ...(whyNoBack !== undefined ? { unavailable: whyNoBack } : {
+    // A side chat only reads: nothing of its own to take back, and no folders to give it.
+    ...(points !== undefined && !beside ? [{ id: "rewind", name: "rewind", about: COMMAND_WORDS.rewind, words: ["undo", "checkpoint"], ...(whyNoBack !== undefined ? { unavailable: whyNoBack } : {
       choices: () => [{ rows: points.points.map((p) => ({ key: p.id, label: p.text === "" ? S.goBackPicture : p.text, value: shortTime(p.at), ...(p.text.length > 22 ? { about: p.text } : {}), pick: () => lookBack(p.id, p.text) })) }],
     }) }] : []),
-    ...(folders !== undefined ? [{ id: "add-dir", name: "add-dir", about: COMMAND_WORDS["add-dir"], words: ["folder", "directory"], ...(folders.length === 0 ? { run: addFolder } : {
+    ...(folders !== undefined && !beside ? [{ id: "add-dir", name: "add-dir", about: COMMAND_WORDS["add-dir"], words: ["folder", "directory"], ...(folders.length === 0 ? { run: addFolder } : {
       choices: () => [
         { rows: [{ key: "add", label: S.addFolder, pick: addFolder }] },
         { title: S.moreFolders, rows: folders.map((f) => ({ key: f, label: writtenPath(f), value: S.takeFolder, pick: () => { does("add-dir", () => core.call("session.removeFolder", { id: props.session, folder: f }).finally(again), S.folderTaken(f.slice(f.lastIndexOf("/") + 1))); } })) },
@@ -664,7 +665,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     ...(cramped ? ["compact" as const] : []),
     ...(!running ? [
       ...(slash ? ["commands" as const] : []), ...(takesFiles ? ["attach" as const] : []), ...(has("rewind") ? ["rewind" as const] : []),
-      ...(has("window:panel-diff") ? ["diff" as const] : []), ...(has("add-dir") ? ["add-dir" as const] : []),
+      ...(has("window:panel-diff") && !beside ? ["diff" as const] : []), ...(has("add-dir") ? ["add-dir" as const] : []),
     ] : offers === undefined ? [] : [offers.joins ? "queue" as const : "queue-only" as const, ...(has("btw") ? ["btw" as const] : []), "stop" as const]),
   ];
   const hint = useHint(props.session, `${running ? "works" : "rests"} ${joining.current}`, can);
