@@ -4008,7 +4008,7 @@
       }
     },
     "session.answer": {
-      "doc": "Answers an `AskUserQuestion`, which plugins may read and show in any form (§5.5). A bot's question does not wait for the answer: it stays open until the person answers or skips it (`skipped`), and the answer reaches the bot as the person's message; only the person may answer such a question.",
+      "doc": "Answers an `AskUserQuestion`, which plugins may read and show in any form (§5.5). A bot's question does not wait for the answer: it stays open until the person answers or skips it (`skipped`), and the answer reaches the bot as the person's message; only the person may answer such a question. A coding agent's question waits; a skip ends the wait, and the agent goes on without an answer.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [

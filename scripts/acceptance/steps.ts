@@ -40,6 +40,7 @@ import { OUTSIDE_SPAWNS_STEP } from "./outside-spawns-step";
 import { CODE_VOICE_STEP } from "./code-voice-step";
 import { SESSION_FILES_STEP } from "./session-files-step";
 import { SESSION_LEVEL_STEP } from "./session-level-step";
+import { CARD_ANSWERS_STEP } from "./card-answers-step";
 import { CONVERSATION_COPY_STEP } from "./conversation-copy-step";
 import { STAGE_COPY_STEP } from "./stage-copy-step";
 import { API_AREAS_STEP } from "./api-areas-step";
@@ -214,6 +215,8 @@ export const FULL_STEPS = [
   SESSION_LEVEL_STEP,
   // Files with a message (session-files-step.ts; the `plugin-app` unit): likewise.
   SESSION_FILES_STEP,
+  // The answers of its permission card (card-answers-step.ts; the `plugin-app` unit): here for the same reason.
+  CARD_ANSWERS_STEP,
   // The upgrade pair's old half leaves a bot's memory note, a routine on a schedule and a pairing (upgrade-kept-step.ts; the
   // chain's, recorded "not run" in any run but --keep-state): just before the idle row, which stays last.
   ...KEEP_STEPS,
