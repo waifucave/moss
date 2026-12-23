@@ -46,13 +46,13 @@ async function appConn(path: string, token: string) {
 
 
 /** Anthropic's address: calls ListAgents once when asked to, answers "ok" else, and keeps each request. */
-function anthropic(): { url: string; asked: { tools?: { name: string }[]; text: string }[] } {
-  const asked: { tools?: { name: string }[]; text: string }[] = [];
+function anthropic(): { url: string; asked: { tools?: { name: string; defer_loading?: boolean }[]; text: string }[] } {
+  const asked: { tools?: { name: string; defer_loading?: boolean }[]; text: string }[] = [];
   server = Bun.serve({
     hostname: "127.0.0.1", port: 0,
     async fetch(req) {
       const text = await req.text();
-      const body = JSON.parse(text) as { model: string; tools?: { name: string }[] };
+      const body = JSON.parse(text) as { model: string; tools?: { name: string; defer_loading?: boolean }[] };
       asked.push({ ...(body.tools === undefined ? {} : { tools: body.tools }), text });
       const call = text.includes("list-them") && !text.includes("toolu_list");
       const events: [string, object][] = [
@@ -97,6 +97,10 @@ test("a bot and a coding session each have one tool to send a message, and a bot
   await app.request("session.send", { id: session, message: { text: "said-to-the-bot", clientMessageId: crypto.randomUUID() } });
   await until("the bot's turn", () => api.asked.some((a) => a.text.includes("said-to-the-bot")));
   expect(offered("said-to-the-bot")).toEqual(["ListAgents", "SendMessage"]);
+  // Both are loaded, not only to be found.
+  const loaded = api.asked.find((a) => a.text.includes("said-to-the-bot"))!.tools!.filter((t) => t.defer_loading !== true).map((t) => t.name);
+  expect(loaded).toContain("SendMessage");
+  expect(loaded).toContain("ListAgents");
 
   // It answers when called.
   await app.request("session.send", { id: session, message: { text: "list-them", clientMessageId: crypto.randomUUID() } });

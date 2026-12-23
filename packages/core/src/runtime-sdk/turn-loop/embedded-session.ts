@@ -8,6 +8,7 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { storeHomeFor } from "../../agent/paths";
 import { buildCoreBrand } from "../brand";
+import { GONE_TWINS, goneToolsHook } from "./gone-tools";
 import { testProviderNameFor } from "../provider-selection";
 import type { PersonReadRules } from "../../fence/person-reads";
 
@@ -62,11 +63,14 @@ export const EMBEDDED_ENV_ALLOW = ["PATH", "HOME", "TMPDIR", "LANG"] as const;
 
 /** The runtime's own second pair for messaging (`mcp__moss__send_message`, `mcp__moss__list_agents`) is not offered: a session has MOSS's `SendMessage` and
  *  `ListAgents`, held to MOSS's rule about who may be written to. The runtime takes each pair for one tool under two names, and a denial of one hides both
- *  (agent SDK `toolsearch/aliases.ts`), so the plain names are first said to be tools of their own. */
-function messagingToolsOnce(brand: { mcpServerName: string }): Pick<Options, "toolAliases" | "disallowedTools"> {
+ *  (agent SDK `toolsearch/aliases.ts`), so the plain names are first said to stand for something else: a name no tool has (a name that stands for itself
+ *  would count as a double and not be loaded). The runtime then judges a call under the name a hook asks for, which is the plain one. */
+const MESSAGING = ["SendMessage", "ListAgents"] as const;
+function messagingToolsOnce(brand: { mcpServerName: string }): Pick<Options, "toolAliases" | "disallowedTools" | "hooks"> {
   return {
-    toolAliases: { SendMessage: "SendMessage", ListAgents: "ListAgents" },
+    toolAliases: Object.fromEntries(MESSAGING.map((name) => [name, `${name}-of-moss`])),
     disallowedTools: ["send_message", "list_agents"].map((name) => `mcp__${brand.mcpServerName}__${name}`),
+    hooks: { PreToolUse: [goneToolsHook(GONE_TWINS), { matcher: MESSAGING.join("|"), hooks: [async () => ({})] }] },
   };
 }
 

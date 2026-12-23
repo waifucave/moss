@@ -131,6 +131,12 @@ interface HostServerEntry {
   scope?: "bots" | "agents" | "both";
 }
 
+/** How a tool is loaded when the person chose nothing for it: on demand, unless a plugin of MOSS's own tree says `preload` (computer use and the web search,
+ *  which most conversations need). Any other plugin's `preload` is not followed: its tools would go with every message of every bot. */
+function declaredLoad(bundled: boolean, loads: Record<string, "preload" | "on-demand">, tool: string): "preload" | "on-demand" {
+  return bundled ? loads[tool] ?? loads["*"] ?? "on-demand" : "on-demand";
+}
+
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** What this side of a channel answers when the server asks it something (`appAccess`): the capability it declares for it,
@@ -1377,7 +1383,7 @@ export class PluginMcp {
           name: t.name,
           ...(description === undefined ? {} : { description }),
           inputSchema: t.inputSchema,
-          load: loads[t.name] ?? loads["*"] ?? "on-demand",
+          load: declaredLoad(l.bundled, loads, t.name),
           ...(t.title === undefined ? {} : { title: t.title }),
           ...(t.ui === undefined ? {} : { ui: t.ui }),
           ...(follows ? { followsAttach: true as const } : {}),
@@ -1526,7 +1532,7 @@ export class PluginMcp {
       return {
         server: this.#exposed(key, l.bundled), plugin: l.plugin, name: l.name,
         // `declared`: what the manifest says, which is the tool setting's default.
-        tools: l.tools.map((t) => ({ name: t.name, ...(t.title === undefined ? {} : { title: t.title }), declared: loads[t.name] ?? loads["*"] ?? "on-demand" })),
+        tools: l.tools.map((t) => ({ name: t.name, ...(t.title === undefined ? {} : { title: t.title }), declared: declaredLoad(l.bundled, loads, t.name) })),
       };
     });
   }
@@ -1544,7 +1550,7 @@ export class PluginMcp {
       out.push({
         server, plugin: l.plugin, name: l.name, exposed: this.#exposed(server, l.bundled),
         // The by-level texts are this computer's own: the wire carries the plain description alone.
-        tools: l.tools.map(({ descriptionByLevel: _texts, ...t }) => ({ ...t, load: loads[t.name] ?? loads["*"] ?? "on-demand" })),
+        tools: l.tools.map(({ descriptionByLevel: _texts, ...t }) => ({ ...t, load: declaredLoad(l.bundled, loads, t.name) })),
         ...(l.instructions === undefined ? {} : { instructions: l.instructions }),
         // Always stated: a remote listing with no scope serves no one (lane J's node).
         scope,

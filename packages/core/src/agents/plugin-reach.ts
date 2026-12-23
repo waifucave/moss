@@ -28,6 +28,7 @@ import type { HereJudgeOp } from "../tree/here-judge";
 import { ContractError } from "../contracts/common";
 import { toolOffMessage } from "../approvals/tool-settings";
 import type { PluginRegistry } from "../contracts/plugin-registry";
+import { NOT_LOADED_LEAD, PLUGIN_TEXT_RULE, pluginLine, pluginLines, textInPrompt, textsWithLoad } from "../runtime-sdk/turn-loop/plugin-texts";
 import { glossaryIndex, parseFrontmatter, resolveGlossary, SKILL_BODY_MAX_CHARS, type GlossaryItem } from "../runtime-sdk/turn-loop/glossary";
 import type { HookSession, HookSource } from "../runtime-sdk/turn-loop/hooks";
 import { partsServe } from "../runtime-sdk/turn-loop/only-backends";
@@ -460,6 +461,8 @@ export function agentPluginTools(d: AgentPluginReachDeps): BridgeToolSource {
         const display = r.out.isError ? undefined : toolDisplay(r.result.structuredContent);
         // MCP Apps: a successful call of a tool that names a page: the page waits for the agent's own record of this call, whose
         // id is the agent's (`PendingApp.bind`), and its doors are this call's own: the server's, and this session's gate.
+        const texts = s.told === undefined || r.final.isError ? [] : textsWithLoad([found.server], (_server, tool) => tool === found.tool.name, s.told);
+        if (texts.length > 0) r.final.content = [...r.final.content, ...texts.map((t) => ({ type: "text", text: t }))];
         const app = r.out.isError ? undefined : pendingApp(d, s, ctx, found.server, found.tool, { input: g.input, result: r.out });
         return (display === undefined && app === undefined) || r.final.isError ? r.final : { ...r.final, ...(display === undefined ? {} : { display }), ...(app === undefined ? {} : { app }) };
       } catch (err) {
@@ -492,18 +495,23 @@ export function agentPluginTools(d: AgentPluginReachDeps): BridgeToolSource {
     },
     ...(d.settled === undefined ? {} : { settled: (ms: number) => d.settled!(ms) }),
     judge: (s, ctx, call) => d.judge(s, ctx, call),
+    // Of a plugin with no tool always loaded, one line; its text comes with the first load or use of one of its tools (`plugin-texts.ts`).
     async instructions(_sessionId, session) {
       if (session === undefined) return "";
       const seen = new Set<string>();
       const parts: string[] = [];
-      const servers = sessionServers(d, session);
+      const all = sessionServers(d, session);
+      const servers = all.filter(textInPrompt);
+      const about = (id: string) => pluginLine((d.registry.get(id)?.manifest as { description?: unknown } | undefined)?.description);
+      const lines = pluginLines(all.filter((s) => !textInPrompt(s)).map((s) => ({ plugin: s.plugin, about: about(s.plugin) })));
+      if (lines.length > 0) parts.push([NOT_LOADED_LEAD, ...lines].join("\n"));
       const listed = [...bridgeToolsOf(servers).values()];
       for (const s of servers) {
         if (s.instructions === undefined || s.instructions.trim() === "" || seen.has(s.server)) continue;
         seen.add(s.server);
         // A shortened name doesn't start with its server's: named here too.
         const short = listed.filter((t) => t.server.server === s.server && t.name !== t.full).map((t) => t.name);
-        parts.push(`Tools named ${s.server}__…${short.length > 0 ? ` and ${short.join(", ")}` : ""} (the plugin ${s.plugin}):\n${s.instructions.trim()}`);
+        parts.push(`Tools named ${s.server}__…${short.length > 0 ? ` and ${short.join(", ")}` : ""} (the plugin ${s.plugin}). ${PLUGIN_TEXT_RULE}\n${s.instructions.trim()}`);
       }
       return parts.join("\n\n");
     },
@@ -680,7 +688,9 @@ export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "server
     });
     // A tool item names its bridge name already; a plugin's `loads` are the engine's names, which the bridge names again.
     const load = asked.toolNames.map((n) => names.toBridge(n) ?? (names.toEngine(n) !== undefined ? n : undefined)).filter((n): n is string => n !== undefined);
-    return { results, loaded, ...(load.length > 0 ? { load } : {}) };
+    const given = new Set(asked.loads.flatMap((l) => (l.item?.kind === "plugin" ? [l.item.name] : [])));
+    const texts = textsWithLoad(servers, (server, tool) => { const name = names.toBridge(`mcp__${server}__${tool}`); return name !== undefined && load.includes(name); }, session.told ?? new Set(), given);
+    return { results, loaded, ...(load.length > 0 ? { load } : {}), ...(texts.length > 0 ? { texts } : {}) };
   };
 }
 

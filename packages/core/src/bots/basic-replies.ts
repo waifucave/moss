@@ -13,6 +13,16 @@ export const BOT_REPLIES = [
   "For links, photos and maps use at most eight items. Titles and captions are optional for photos. Keep any surrounding text short. A block never replaces a permission or confirmation request.",
 ].join("\n");
 
+/** How a bot shows the person a file: the engine takes the block out of the message and shows the files as attachments (`file-forms.ts`), so this holds
+ *  with visual answers off too. */
+export const BOT_FILES = [
+  "To show the person a file or a picture (one you made, a report, anything they would want to see or keep), name it in your message in a closed moss-bot fence. It becomes an attachment under your words, in a message in the middle of a task too:",
+  "```moss-bot",
+  '{"type":"files","items":["/full/path/report.pdf"],"title":"The report"}',
+  "```",
+  "One path or several, on the environment you work on, written with forward slashes; the title is optional. Do not show working files, and show a file again only when it changed. When a file isn't there, you are told and the person sees nothing of it.",
+].join("\n");
+
 /** How a bot works for the person (the owner, 2026-12-23: carry a task to its end, never come back empty, be persistent, look at what an agent
  *  delivers before passing it on). */
 export const BOT_WORKING = [
@@ -36,14 +46,14 @@ export const BOT_WRITING = [
 /** How a bot works and writes: what every bot's instructions carry. */
 export const BOT_WAYS = `${BOT_WORKING}\n\n${BOT_WRITING}`;
 
-/** A bot's instructions with how it works and writes and, unless its visual answers are off, the forms for interactive replies. */
+/** A bot's instructions with how it works and writes, how it shows a file and, unless its visual answers are off, the forms for interactive replies. */
 export function withBotReplies(instructions: string, forms = true): string {
-  return [instructions.trim(), BOT_WAYS, forms ? BOT_REPLIES : ""].filter(Boolean).join("\n\n");
+  return [instructions.trim(), BOT_WAYS, BOT_FILES, forms ? BOT_REPLIES : ""].filter(Boolean).join("\n\n");
 }
 
 /** A bot's own words again, for the local model: it is too small for the forms and would put every answer in one. */
 export function withoutBotReplies(instructions: string): string {
-  for (const added of [`${BOT_WAYS}\n\n${BOT_REPLIES}`, BOT_WAYS]) {
+  for (const added of [`${BOT_WAYS}\n\n${BOT_FILES}\n\n${BOT_REPLIES}`, `${BOT_WAYS}\n\n${BOT_FILES}`]) {
     if (instructions.endsWith(added)) return instructions.slice(0, -added.length).trimEnd();
   }
   return instructions;

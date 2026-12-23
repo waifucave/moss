@@ -193,6 +193,8 @@ export interface SessionTaskReporter {
   ended(session: string, task: string, failed?: boolean): void;
   /** The file the runtime keeps a command's output in. */
   output?(session: string, task: string, file: string): void;
+  /** The session's conversation was compacted. */
+  compacted?(session: string): void;
   /** The agent's runtime ended: none of its tasks will wake the session. */
   gone(session: string): void;
 }
@@ -503,6 +505,7 @@ export class MossCodeBackend implements AgentBackend {
       started: (task, info) => tasks.started(spec.sessionId, task, info),
       ended: (task, failed) => tasks.ended(spec.sessionId, task, failed),
       output: (task, file) => tasks.output?.(spec.sessionId, task, file),
+      compacted: () => tasks.compacted?.(spec.sessionId),
       gone: () => tasks.gone(spec.sessionId),
     }, scripts);
     const wire = deps.wire?.(spec.sessionId) ?? {};
@@ -926,6 +929,8 @@ export interface TaskFrames {
   started(task: string, info?: TaskInfo): void;
   ended(task: string, failed?: boolean): void;
   output?(task: string, file: string): void;
+  /** The runtime compacted the session's own conversation. */
+  compacted?(): void;
   gone(): void;
 }
 
@@ -1001,6 +1006,7 @@ export function reportingTasks(q: AcpQuery, tell: TaskFrames, log?: (line: strin
             for await (const m of target) {
               const msg = m as { type?: unknown; subtype?: unknown; task_id?: unknown; is_backgrounded?: unknown; parent_tool_use_id?: unknown; patch?: { is_backgrounded?: unknown; status?: unknown } };
               if (log !== undefined) say(() => noteToolFrames(m, names, log));
+              if (msg?.type === "system" && msg.subtype === "compact_boundary" && !(typeof msg.parent_tool_use_id === "string" && msg.parent_tool_use_id !== "")) say(() => tell.compacted?.());
               if (msg?.type === "system" && typeof msg.task_id === "string") {
                 // Kinds and ids only (never a command or its output): what the runtime told, for a session that reads as not waiting.
                 say(() => log?.(`moss-code: task frame ${typeof msg.subtype === "string" ? msg.subtype : "?"} ${msg.task_id as string} backgrounded=${typeof msg.is_backgrounded === "boolean" ? String(msg.is_backgrounded) : "unset"}${typeof msg.parent_tool_use_id === "string" && msg.parent_tool_use_id !== "" ? " (a subagent's)" : ""}`));
