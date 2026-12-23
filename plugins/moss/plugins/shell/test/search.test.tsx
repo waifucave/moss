@@ -214,10 +214,10 @@ describe("the search window", () => {
 
   test("a card that waits in a session doesn't hold the search, which names the session; a question over the window does", async () => {
     const { approvals } = await mount();
-    await act(async () => { approvals.set([card("c1", { session: "tides" } as never)] as never); await settle(5); });
+    await act(async () => { approvals.set([card("search-1", { session: "tides" } as never)] as never); await settle(5); });
     await key("k", mod());
     expect(screen.getAllByRole("option")[1]!.textContent).toContain("Needs you");
-    await act(async () => { approvals.set([card("c2", { session: undefined } as never)] as never); await settle(5); });
+    await act(async () => { approvals.set([card("search-2", { session: undefined } as never)] as never); await settle(5); });
     expect(box()).toBeNull();
   });
 
