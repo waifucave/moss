@@ -1232,6 +1232,31 @@ describe("the session tabs in the top bar", () => {
     expect(document.querySelector(".cl-tab--start[data-selected]")).not.toBeNull();
   });
 
+  test("a page's tab wears a picture and closes back to the session last shown, else to the start page", async () => {
+    const opened = await mount({ route: { route: "start", params: {} } });
+    const page = () => document.querySelector(".cl-window__bar .cl-tab[data-page]");
+    await press("go code");
+    await press("go older");
+    await press("go code");
+    await opened.send({ tabKey: { n: 1, chord: "new" } });
+    await act(() => settle(20));
+    expect(page()?.querySelector(".cl-tab__shard")).not.toBeNull();
+    await press("Close New session");
+    expect(page()).toBeNull();
+    expect(selectedId()).toBe("code-1");
+    await press("go plugins");
+    expect(page()?.querySelector("svg")).not.toBeNull();
+    await opened.send({ tabKey: { n: 2, chord: "close" } });
+    await act(() => settle(20));
+    expect(selectedId()).toBe("code-1");
+    // With no session's tab open it goes to the start page.
+    await press("Close The panels");
+    await press("Close Older");
+    await press("go plugins");
+    await press("Close Plugins");
+    expect(document.querySelector(".cl-tab--start[data-selected]")).not.toBeNull();
+  });
+
   test("a middle click closes a tab; the start page's tab has no close and a middle click does nothing to it", async () => {
     await mount({ route: { route: "agent", params: { session: "code-1" } } });
     await press("go older");

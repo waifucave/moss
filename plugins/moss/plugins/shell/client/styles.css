@@ -326,7 +326,6 @@ button.cl-tab--start[data-selected] {
 }
 
 .cl-tab[data-page] .cl-tab__main {
-  padding-right: var(--moss-control-tab-padding);
   cursor: default;
 }
 

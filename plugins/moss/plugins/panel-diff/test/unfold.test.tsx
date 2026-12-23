@@ -95,5 +95,8 @@ describe("the changes panel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open src/a.ts" }));
     expect(opened).toEqual(["src/a.ts"]);
     expect(screen.queryByRole("button", { name: "Open gone.ts" })).toBeNull();
+    // Its row keeps the arrow's room, so its numbers stand under the others'.
+    expect(document.querySelector('[data-status="deleted"] .cl-diff-file__room')).not.toBeNull();
+    expect(document.querySelectorAll(".cl-diff-file__room")).toHaveLength(1);
   });
 });
