@@ -1785,7 +1785,7 @@ index a3b1ad3..94245a3 100644
 -    p.text(pos2(r.center().x, r.max.y - 7.0), Align2::CENTER_CENTER, label, theme::font(10.0), t.text);
 +    p.rect_stroke(pic, CornerRadius::same(2), Stroke::new(1.0, if hosted { t.border } else { Color32::from_rgb(0x9B, 0xB4, 0xDB) }), egui::StrokeKind::Inside);
 +    // MOSS: a name longer than its tile is written smaller, never cut.
-+    let room = r.width() + 6.0;
++    let room = r.width();
 +    let wide = if hosted { p.layout_no_wrap(label.to_string(), theme::font(10.0), t.text).rect.width() } else { 0.0 };
 +    let size = if wide > room { (10.0 * room / wide).max(8.0) } else { 10.0 };
 +    p.text(pos2(r.center().x, r.max.y - 7.0), Align2::CENTER_CENTER, label, theme::font(size), t.text);

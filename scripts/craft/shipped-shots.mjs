@@ -6,6 +6,7 @@
 // of the page the style was picked from, and its scenes say at which. A step is a place on the canvas ({x, y}, from its
 // middle when `from` is "middle"), a button of the strip or its menu ({press}), a key, words to type ({type}), an editor command
 // ({run}), a word to its control door ({ask}), or a command whose file is kept beside the pictures ({file}).
+// A scene with `ink` says where the ink of its stroke has to be.
 // In PDF also: a control by its name, pressed with the mouse ({at}), names that may not show ({gone}), and a save as MOSS asks
 // for it, whose file has to be a PDF ({save}: `then` answers what it asks first, `wait` seconds later; `again` opens the saved file; `closed` is what is said when nothing is saved). A scene with `scan` opens a scanned page in place of the sample.
 //
@@ -79,7 +80,7 @@ async function open(theme, size, { mac = false, scan = false } = {}) {
   return { browser, page, errors };
 }
 
-async function picture(page, file) {
+async function picture(page, file, ink) {
   const png = await page.screenshot();
   const colours = await page.evaluate(async data => {
     const img = new Image();
@@ -93,6 +94,30 @@ async function picture(page, file) {
   if (colours < 16) throw new Error(`${file} is blank (${colours} colours)`);
   writeFileSync(join(out, file), png);
   console.log(`${file} ${colours} colours`);
+  if (ink) await inkOnLine(page, file, png, ink);
+}
+
+// What a stroke drawn along one line has to look like: in `box` all the dark ink lies on the height `y`, from the first of `x` to the
+// last (a hand's first few points come before the editor takes it for a stroke). Ink anywhere else is a place the pointer never was.
+async function inkOnLine(page, file, png, { box: [x0, y0, x1, y1], y, x }) {
+  const found = await page.evaluate(async ([data, box]) => {
+    const img = new Image();
+    img.src = "data:image/png;base64," + data;
+    await img.decode();
+    const c = new OffscreenCanvas(img.width, img.height), ctx = c.getContext("2d"), k = img.width / innerWidth;
+    ctx.drawImage(img, 0, 0);
+    const [x0, y0, x1, y1] = box.map(v => Math.round(v * k)), px = ctx.getImageData(x0, y0, x1 - x0, y1 - y0).data;
+    let n = 0, left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+    for (let i = 0; i < px.length; i += 4) if (px[i] + px[i + 1] + px[i + 2] < 240) {
+      const at = [(x0 + (i / 4) % (x1 - x0)) / k, (y0 + Math.floor(i / 4 / (x1 - x0))) / k];
+      n++; left = Math.min(left, at[0]); right = Math.max(right, at[0]); top = Math.min(top, at[1]); bottom = Math.max(bottom, at[1]);
+    }
+    return { n, left, right, top, bottom };
+  }, [png.toString("base64"), [x0, y0, x1, y1]]);
+  console.log(`${file} ink ${JSON.stringify(found)}`);
+  if (found.n === 0) throw new Error("the stroke left no ink");
+  if (found.top < y - 2 || found.bottom > y + 2) throw new Error(`the stroke was drawn at the height ${y} and its ink reaches from ${found.top} to ${found.bottom}`);
+  if (found.left < x[0] - 2 || found.left > x[0] + 30 || Math.abs(found.right - x[1]) > 4) throw new Error(`the stroke went from ${x[0]} to ${x[1]} and its ink from ${found.left} to ${found.right}`);
 }
 
 // The names of what shows. The first question only turns them on; the next frame has them, so it is asked again.
@@ -221,7 +246,7 @@ async function quietShots() {
       for (const s of scene.steps) await step(page, size, s, base);
       // The page it is laid beside has no pointer on it.
       if (!scene.steps.at(-1)?.hover) { await page.mouse.move(size.width / 2, 12); await settle(page); }
-      await picture(page, base + ".png");
+      await picture(page, base + ".png", scene.ink);
     } catch (e) {
       failed.push(`${width} ${scene.name || "at rest"} ${theme}: ${String(e?.message ?? e).split("\n")[0]}`);
     }

@@ -1055,7 +1055,7 @@ new file mode 100644
 index 0000000..775a0cf
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,914 @@
+@@ -0,0 +1,918 @@
 +//! MOSS: Video in the Quiet style (vendor/craft/README.md). The picture rests on the panel's own page; a bar of tools and
 +//! one soft card with the timeline are under it, a bubble is by what is selected, and the media, the options and each of
 +//! the editor's panels show as a card when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -1377,6 +1377,10 @@ index 0000000..775a0cf
 +/// What was just done or refused, and a running export, at the left over the timeline.
 +fn status(app: &mut FilmcraftApp, ui: &mut Ui, places: &Places, t: &Tokens, ctx: &egui::Context) {
 +    let now = ui.input(|i| i.time);
++    // The panel names the files that are missing itself; this was said before it had linked the ones beside the project.
++    if app.ui.status.contains("media file(s) are missing;") {
++        app.ui.status.clear();
++    }
 +    if app.ui.status != app.status_seen.0 {
 +        app.status_seen = (app.ui.status.clone(), now);
 +    } else if !app.ui.status.is_empty() {
