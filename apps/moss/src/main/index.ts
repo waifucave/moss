@@ -11,7 +11,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, p
 import { randomUUID } from "node:crypto";
 import { hostname, release as osRelease } from "node:os";
 import { setupProgress } from "@waifucave/moss-app-release/setup-progress";
-import { existsSync, readFileSync, rmSync, watchFile, writeFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, watchFile, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { accessCardOf, BotFace as ProtocolBotFace, compareReleases, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, TOOL_AVAILABILITIES, type MossHelloResult, type ToolAvailability } from "@waifucave/moss-protocol";
@@ -596,7 +596,6 @@ async function openWindow(): Promise<BrowserWindow> {
     ? visibleOnXvfb({ platform: process.platform, env: process.env, server: () => xServerNow() })
     : { on: false, line: undefined as string | undefined };
   if (onXvfb.line !== undefined) log(onXvfb.line);
-  shownOnXvfb = onXvfb.on;
   const offscreen = measured || ((typeof __MOSS_TEST_BUILD__ === "string") && headless && !onXvfb.on);
   // A supported visible window has the system material behind its page (the test build's glass seam stands one in, below).
   const material = materialOf({ platform: process.platform, headless, offscreen, release: osRelease() });
@@ -759,19 +758,13 @@ const testFront = (typeof __MOSS_TEST_BUILD__ === "string") && process.env.MOSS_
  *  the focused one): the file `MOSS_TEST_MAIN_FRONT_FILE` names holds `front` or `back`, read every 100 ms; each change
  *  is reported to the router at once. Compiled out of a real build (the label is tested inline). */
 let testFrontSeam: boolean | undefined;
-/** The window is really shown, on CI's virtual display (xvfb-visible.ts). */
-let shownOnXvfb = false;
 function startFrontSeam(): void {
   if (typeof __MOSS_TEST_BUILD__ === "string" && headless && process.env.MOSS_TEST_MAIN_FRONT_FILE) {
     const file = process.env.MOSS_TEST_MAIN_FRONT_FILE;
-    let written = 0;
     setInterval(() => {
-      let word = "", at = 0;
-      try { word = readFileSync(file, "utf8").trim(); at = statSync(file).mtimeMs; } catch { return; }
+      let word = "";
+      try { word = readFileSync(file, "utf8").trim(); } catch { return; }
       const next = word === "front" ? true : word === "back" ? false : undefined;
-      // As MOSS Code's seam: a window that is really shown comes above the other app's each time the run brings it to the front.
-      if (next === true && at !== written && shownOnXvfb && mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.moveTop();
-      written = at;
       if (next === undefined || next === testFrontSeam) return;
       testFrontSeam = next;
       log(`window: the test seam says MOSS's window is ${next ? "in front" : "not in front"}`);
