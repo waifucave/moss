@@ -191,7 +191,7 @@ import { pagesOwner } from "./host/tab-frames";
 import { browserCallerOf } from "./browser/service";
 import { noteCheckedHost } from "./browser/checked-hosts";
 import { hearsTabsOf } from "./browser/rpc-handlers";
-import { RemoteHubPorts, screenPartApp, screenStreamOffer } from "./screen";
+import { readDesktopSession, RemoteHubPorts, screenPartApp, screenStreamOffer } from "./screen";
 import { streamWindowHandlers } from "./streams/window-door";
 import { lateAgentDoors, lateApprovalBroker, pluginOkTicks, refuseUntilApprovals, startDaemonParts, type DaemonAgents, type DaemonAgentsInput, type DaemonBotsInput, type DaemonParts, type DaemonPartsInput } from "./daemon-parts";
 import { DeviceKey } from "./identity/device-key";
@@ -4036,9 +4036,25 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     if (host === undefined || view === undefined || view.kind === "side-thread" || view.status === "stopped" || view.status === "failed") return;
     void host.deliver(session, { from: "notice", label: "App access", text }).catch((err: unknown) => console.error(`[app access] ${session} wasn't told of an answer: ${err instanceof Error ? err.message : String(err)}`));
   };
+  /** Linux: whether the desktop the person is signed in to is a Wayland one, where OpenSky has no mouse and keyboard. Read again when the
+   *  list is, at most once a minute, as the desktop can start after the engine. */
+  const desktop = { wayland: false, readAt: Number.NEGATIVE_INFINITY };
+  const waylandHere = (): boolean => {
+    if (process.platform === "linux" && performance.now() - desktop.readAt > 60_000) {
+      desktop.readAt = performance.now();
+      void readDesktopSession().then((session) => {
+        const now = session?.type === "wayland";
+        if (now === desktop.wayland) return;
+        desktop.wayland = now;
+        settingsListWire.settingsChanged();
+      });
+    }
+    return desktop.wayland;
+  };
   const appAccess = new AppAccess({
     store: fileAccessStore(mossHome), icons: fileIconStore(mossHome), broker: () => daemonParts?.broker, computer: () => daemonParts?.node?.registry.self().name ?? computerNameFor(defaultDeviceName(hostname())) ?? "this environment",
-    now: () => Date.now(), standing: () => (process.platform === "darwin" ? [APP_ACCESS_FOREGROUND, APP_ACCESS_OWN_BROWSER] : [APP_ACCESS_OWN_BROWSER]),
+    now: () => Date.now(), standing: () => [APP_ACCESS_FOREGROUND, APP_ACCESS_OWN_BROWSER],
+    about: (id) => (id === APP_ACCESS_FOREGROUND && waylandHere() ? "OpenSky can't use them in this environment's Wayland session. Apps' own buttons and text fields still work." : undefined),
     tell: (session, text) => tellOfAccess(session, text),
     changed: () => settingsListWire.settingsChanged(), log: (line) => console.error(line),
   });
@@ -5287,12 +5303,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       },
       log: (line) => console.error(line),
     }), { openCard: brokerCardOpener(pluginsBroker), nameOf: (id) => { const n = opened.registry.get(id)?.name; return typeof n === "string" ? n : undefined; }, bundled: (id) => { const r = opened.registry.get(id); return r !== undefined && isBundledMoss(r); }, emit: (event) => void mossServer?.coreEvent(event), log: (line) => console.error(line) })));
-    // Lead L12's key sync: where a key came from, or which computer renews a sign-in, moved. Each sign-in is announced as
-    // `plugin_auth_changed` (the event the apps' sign-in rows already read again on), once after a quiet moment, so a
+    // Lead L12's key sync: where a key came from, or which computer renews a sign-in, moved. Each sign-in that moved is announced as
+    // `plugin_auth_changed` (the event the apps' sign-in rows already read again on), once a moment later, so a
     // catch-up burst of hundreds of records sends one event per sign-in, not hundreds.
     stopOriginAnnounce?.();
     stopOriginAnnounce = announceAuthOnOrigins({
-      origins: keyOrigins, registry: opened.registry, auth: { list: (id) => pluginAuth!.list(id) },
+      origins: keyOrigins, registry: opened.registry, auth: { list: (id) => pluginAuth!.list(id), originsOf: (id) => pluginAuth!.originsOf(id) },
       emit: (id, auth) => void mossServer?.coreEvent({ type: "plugin_auth_changed", id, auth }),
     });
     // The setup's providers read again now the plugins' sign-ins can be asked, and the default settled (a home with

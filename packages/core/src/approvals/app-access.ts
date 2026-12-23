@@ -284,6 +284,8 @@ export interface AppAccessOptions {
   now: () => number;
   /** The rows that are no app and stand in the list once it isn't empty (the mouse and keyboard only where OpenSky has them). */
   standing?: () => readonly string[];
+  /** One line about a row that doesn't work on this environment as elsewhere (the mouse and keyboard in a Wayland session). */
+  about?: (id: string) => string | undefined;
   /** Tells a conversation of an answer its call didn't wait for. */
   tell?: (session: string, text: string) => void;
   /** The list changed: Settings reads it again. */
@@ -320,8 +322,11 @@ export class AppAccess {
   }
 
   /** The same list by each row's id in the settings list, and a change there. */
-  settingRows(): { row: string; name: string; answer: AppAccessAnswer; at: number }[] {
-    return this.rows().map((r) => ({ row: accessRowId(r.id), name: r.name, answer: r.answer, at: r.at }));
+  settingRows(): { row: string; name: string; answer: AppAccessAnswer; at: number; help?: string }[] {
+    return this.rows().map((r) => {
+      const help = this.#o.about?.(r.id);
+      return { row: accessRowId(r.id), name: r.name, answer: r.answer, at: r.at, ...(help !== undefined ? { help } : {}) };
+    });
   }
   setRow(row: string, answer: AppAccessAnswer): void {
     const id = this.rows().find((r) => accessRowId(r.id) === row)?.id;
