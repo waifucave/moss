@@ -165,6 +165,18 @@ async function checkLayers(page, id) {
         if (r.top < box0.top - 1 || r.bottom > box0.bottom + 1) failures.push(`a ${name} button (${r.top.toFixed(1)}-${r.bottom.toFixed(1)}) is not inside its card's box (${box0.top.toFixed(1)}-${box0.bottom.toFixed(1)})`);
         if (r.top < view.top - 1 || r.bottom > view.bottom + 1) failures.push(`a ${name} button (${r.top.toFixed(1)}-${r.bottom.toFixed(1)}) is not inside the view (${view.top.toFixed(1)}-${view.bottom.toFixed(1)})`);
       }
+      // Nobody can say yes without having seen what to: a card that shows an Allow button shows at least the start of what it is about (its command or
+      // change, else its address, its files or what it asks), a line of it whole inside its own box and in the view. A card about an app asks it all in its question.
+      if ([...unit.querySelectorAll('.cl-conv-approval__button[data-kind="approve"]')].some((b) => b.getClientRects().length > 0)) {
+        const about = unit.querySelector("[data-access]") ? ["summary"] : ["preview", "command", "host", "paths", "what"];
+        const seen = about.flatMap((name) => [...unit.querySelectorAll(`iframe[data-moss-sealed="field:${name}"]`)]).some((f) => {
+          const r = f.getBoundingClientRect();
+          const cut = [f.closest(".cl-conv-approval__body"), unit, viewport].filter(Boolean).map((e) => e.getBoundingClientRect());
+          const top = Math.max(r.top, ...cut.map((c) => c.top)), bottom = Math.min(r.bottom, ...cut.map((c) => c.bottom));
+          return r.height > 0 && r.width > 0 && top <= r.top + 1 && bottom - top >= Math.min(r.height, 28) - 1;
+        });
+        if (!seen) failures.push("a waiting card offers Allow with nothing of what it is about in sight");
+      }
       // The title row stays in the card's visible box and in the view; a card whose words fit keeps its old spacing between its last
       // line and its buttons (the card's own 8 px gap, within 2 px), and one that does not has its words marked as having more.
       const card = unit.querySelector(".cl-conv-approval__card");
@@ -547,8 +559,8 @@ async function checkSealed(page, id, theme) {
       const src = decodeURIComponent(((await el.getAttribute("src")) ?? "").replace(/^[^,]*,/, ""));
       // A command stands in a box of its own (`.codeblock`: 12 px and a rim at each side), its words cut into coloured pieces.
       const code = /<div class="codeblock">([\s\S]*)<\/div>/.exec(src)?.[1]?.replace(/<[^>]*>/g, "").replace(/&#?\w+;/g, "x");
-      const text = code ?? /<p class="text">([\s\S]*?)<\/p>/.exec(src)?.[1] ?? "";
-// How many lines the words take, broken between words as the frame breaks them (a word longer than a line is broken in itself).
+      const text = code ?? /<p class="(?:text|ask|always)">([\s\S]*?)<\/p>/.exec(src)?.[1] ?? "";
+      // How many lines the words take, broken between words as the frame breaks them (a word longer than a line is broken in itself).
       const room = Math.max(1, Math.floor((box.width - (code === undefined ? 0 : 26)) / (code === undefined ? 7.7 : 7.9)));
       const lines = text.split("\n").reduce((n, part) => {
         let at = 0, rows = 1;

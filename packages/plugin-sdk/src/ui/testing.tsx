@@ -17,7 +17,7 @@ import { spotInfo, STOCK_KEYS } from "../catalogs/spots";
 import type { EntryProps, UiComponent } from "../api/ui-api";
 import type { PluginApi, PointEntry, Unsubscribe } from "../api/plugin-api";
 import { configureLayer, LayerRoot, type ClientModule } from "./index";
-import { QUESTION_STYLE, TITLED_STYLE, ACCESS_CARD_CSS, accessCardHtml, accessCardOf, commandLineHtml, esc, sealedEscape, SIZE_SCRIPT, sealedPage } from "../sealed-look";
+import { CUT_LOOK, QUESTION_STYLE, TITLED_STYLE, ACCESS_CARD_CSS, accessCardHtml, accessCardOf, commandLineHtml, esc, sealedEscape, SIZE_SCRIPT, sealedPage } from "../sealed-look";
 import type { LayerBridge, LayerMessage, MountContext, MountInfo, SpotEntryView, SpotItem, SpotView, UserSendTarget } from "./bridge";
 import type { StringTable } from "./strings";
 
@@ -653,12 +653,12 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
       }
       // A command stands in its own box in code's colours, as the app's preview of one does.
       if (element === "field:preview" && text !== "" && runtime.sealedText?.(cardId, "field:command")?.startsWith(text) === true) {
-        return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `<div class="codeblock"><div class="line"><span class="text">${commandLineHtml(text)}</span></div></div>`, "seal-preview", true, SIZE_SCRIPT))}`;
+        return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `${CUT_LOOK}<div class="codeblock"><div class="line"><span class="text">${commandLineHtml(text)}</span></div></div>`, "seal-preview", true, SIZE_SCRIPT))}`;
       }
       // The question and the line for "Always allow", in the app's own type for each.
-      if (element === "field:summary") return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `${QUESTION_STYLE}<p class="ask">${esc(text)}</p>`, "seal-summary", true, SIZE_SCRIPT))}`;
+      if (element === "field:summary") return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `${CUT_LOOK}${QUESTION_STYLE}<p class="ask">${esc(text)}</p>`, "seal-summary", true, SIZE_SCRIPT))}`;
       if (element === "field:always") return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `<p class="always">${esc(text)}</p>`, "seal-always", true, SIZE_SCRIPT))}`;
-      if (element.startsWith("field:")) return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `${runtime.titledCards?.includes(cardId) === true ? TITLED_STYLE : ""}<p class="text">${esc(text)}</p>`, `seal-${element.slice(6)}`, true, SIZE_SCRIPT))}`;
+      if (element.startsWith("field:")) return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `${element === "field:reason" ? CUT_LOOK : ""}${runtime.titledCards?.includes(cardId) === true ? TITLED_STYLE : ""}<p class="text">${esc(text)}</p>`, `seal-${element.slice(6)}`, true, SIZE_SCRIPT))}`;
       // A button: the approve or deny shape of the card's own option (the app's `buttonPage` says its size to the frame as below).
       const option = element.slice(7);
       const offered = runtime.approvals?.cards().find((c) => c.id === cardId)?.options.find((o) => o.id === option);

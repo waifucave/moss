@@ -136,7 +136,7 @@
 
 /* Whole cards need the room for each at its typical height (384px: a long card is taller than a typical one), the 17px between them, the bar and the
    conversation's 120px floor (165px of the view's own): two cards need a view of 936px, three 1306, four 1676, five 2046; six or more fold at any
-   size. A card folded to its title and buttons is 146px, the keeper's floor 210px: when even those do not fit the room (the second line of folds,
+   size. A card folded to its question, one line of what it is about and its buttons is 196px, the keeper's floor 210px: when even those do not fit the room (the second line of folds,
    below) every card but the keeper folds to ONE line, its title and the press that opens it, 60px. */
 @container (max-height: 935px) {
   .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) { min-height: 0; flex-shrink: 0; }
@@ -166,31 +166,35 @@
   .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__open { display: inline-flex; }
 }
 
-@container (max-height: 536px) {
+@container (max-height: 586px) {
   .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__card { flex-direction: row; align-items: center; }
   .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__head { flex: 1 1 auto; min-width: 0; }
   .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons { flex: none; margin-top: 0; }
+  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__subject { display: none; }
   .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open) { display: none; }
 }
 
-@container (max-height: 690px) {
+@container (max-height: 790px) {
   .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__card { flex-direction: row; align-items: center; }
   .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__head { flex: 1 1 auto; min-width: 0; }
   .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons { flex: none; margin-top: 0; }
+  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__subject { display: none; }
   .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open) { display: none; }
 }
 
-@container (max-height: 844px) {
+@container (max-height: 994px) {
   .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__card { flex-direction: row; align-items: center; }
   .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__head { flex: 1 1 auto; min-width: 0; }
   .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons { flex: none; margin-top: 0; }
+  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__subject { display: none; }
   .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open) { display: none; }
 }
 
-@container (max-height: 998px) {
+@container (max-height: 1198px) {
   .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__card { flex-direction: row; align-items: center; }
   .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__head { flex: 1 1 auto; min-width: 0; }
   .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons { flex: none; margin-top: 0; }
+  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__subject { display: none; }
   .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open) { display: none; }
 }
 
@@ -198,6 +202,7 @@
 .cl-conv__stack:not([data-count="1"], [data-count="2"], [data-count="3"], [data-count="4"], [data-count="5"]) > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__card { flex-direction: row; align-items: center; }
 .cl-conv__stack:not([data-count="1"], [data-count="2"], [data-count="3"], [data-count="4"], [data-count="5"]) > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__head { flex: 1 1 auto; min-width: 0; }
 .cl-conv__stack:not([data-count="1"], [data-count="2"], [data-count="3"], [data-count="4"], [data-count="5"]) > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons { flex: none; margin-top: 0; }
+.cl-conv__stack:not([data-count="1"], [data-count="2"], [data-count="3"], [data-count="4"], [data-count="5"]) > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__subject { display: none; }
 .cl-conv__stack:not([data-count="1"], [data-count="2"], [data-count="3"], [data-count="4"], [data-count="5"]) > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open) { display: none; }
 
 .cl-conv-approval__buttons .cl-conv-approval__open {
@@ -217,6 +222,10 @@
 }
 
 /* The chain from a unit down to its card lets the card shrink to its share of the room: each is a column that may be shorter than its content. */
+/* Not everything has room: what is run stands first, then the warning; the reason and the rest give way (ApprovalMessage.tsx marks it). */
+.cl-conv-approval__body[data-tight] > [data-slot="preview"] { order: -2; }
+.cl-conv-approval__body[data-tight] > [data-slot="risk"] { order: -1; }
+
 .cl-conv__stack .cl-conv-approval,
 .cl-conv__stack [data-moss-card] {
   display: flex;

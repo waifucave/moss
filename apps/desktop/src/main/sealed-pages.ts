@@ -13,7 +13,7 @@
 import { cardMarks as GLYPHS, cardShield as SHIELD } from "@waifucave/moss-plugin-sdk/ui/icon-art";
 import type { TokenValue } from "@waifucave/moss-plugin-sdk";
 import { ACCESS_CARD_CSS, MORE_OPTIONS_TEXT, accessCardHtml, splitOptions, type AccessCardSaid, CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, pairCardOf, pairWordsHtml, PAIR_WORDS_CSS, type DrawnChildren } from "@waifucave/moss-protocol";
-import { QUESTION_STYLE, TITLED_STYLE, SIZE_SCRIPT, commandLineHtml, esc, sealedPage } from "@waifucave/moss-plugin-sdk/sealed-look";
+import { CUT_LOOK, QUESTION_STYLE, TITLED_STYLE, SIZE_SCRIPT, commandLineHtml, esc, sealedPage } from "@waifucave/moss-plugin-sdk/sealed-look";
 // The token and colour readers moved with the pages' look (the test layer draws from the same module); they stay named here for the app's own code and tests.
 export { colourAlpha, readable } from "@waifucave/moss-plugin-sdk/sealed-look";
 import { CARD_FIELD_NAMES, cardFieldNames, fieldLabel, readableValue, type CardSay } from "@waifucave/moss-protocol";
@@ -160,7 +160,7 @@ export function fieldPage(input: { cardId: string; token: string; field: string;
     if (input.value.type === "list") return `<ul class="list">${input.value.items.map((i) => `<li>${esc(sealedEscape(i))}</li>`).join("")}</ul>`;
     return `<dl class="rows">${input.value.rows.map((r) => `<dt>${esc(sealedEscape(r.label))}</dt><dd>${valueHtml(sealedEscape(r.value, r.name === true))}</dd>`).join("")}</dl>`;
   })(drawn);
-  return page(input, body, `seal-${input.field}`, true, SIZE_SCRIPT);
+  return page(input, input.field === "reason" ? CUT_LOOK + body : body, `seal-${input.field}`, true, SIZE_SCRIPT);
 }
 
 /** A picture a card carries, as a picture (its bytes are the card's own, checked to be base64 of a plain picture kind). */
@@ -197,13 +197,13 @@ export function accessFieldPage(input: { cardId: string; token: string; access: 
 
 /** The question of a tool card the app knows no line for (one without the tool's name): the engine's own sentence, else the card's title. */
 export function questionFieldPage(input: { cardId: string; token: string; ask: string; who: string; tokens?: Readonly<Record<string, TokenValue>> }): string {
-  return page(input, `${QUESTION_STYLE}<p class="ask">${esc(sealedEscape(askedOf(input.ask, input.who)))}</p>`, "seal-summary", true, SIZE_SCRIPT);
+  return page(input, `${CUT_LOOK}${QUESTION_STYLE}<p class="ask">${esc(sealedEscape(askedOf(input.ask, input.who)))}</p>`, "seal-summary", true, SIZE_SCRIPT);
 }
 
 /** What the app says about a tool card in a line (`field:summary`) or a short preview (`field:preview`), composed from
  *  the card's own sealed fields (card-summary.ts) and drawn here, in the card's tokens, like any sealed field. */
 export function summaryFieldPage(input: { cardId: string; token: string; field: "summary" | "preview" | "always"; summary?: CardSummary; always?: string; tokens?: Readonly<Record<string, TokenValue>> }): string {
-  const body = input.field === "always" ? alwaysHtml(input.always) : input.summary === undefined ? "" : input.field === "summary" ? `${QUESTION_STYLE}<p class="ask">${askHtml(input.summary)}</p>` : previewHtml(input.summary);
+  const body = input.field === "always" ? alwaysHtml(input.always) : input.summary === undefined ? "" : input.field === "summary" ? `${CUT_LOOK}${QUESTION_STYLE}<p class="ask">${askHtml(input.summary)}</p>` : input.summary.preview === undefined ? "" : CUT_LOOK + previewHtml(input.summary);
   return page(input, body, `seal-${input.field}`, true, SIZE_SCRIPT + (input.field === "preview" && input.summary?.preview?.kind === "command" ? COMMAND_FIT : ""));
 }
 
