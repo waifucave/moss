@@ -8,7 +8,7 @@
 // transcript is scrolled through five positions, and wherever the card is in view its top must be at or
 // below the bar's bottom, and a point at each sealed button's centre must reach that button and nothing
 // else. In `PINNED`, the transcript is longer than the view, so at its start the card must stand at the
-// view's lower edge, whole. Each screen is shot scrolled to its end.
+// view's lower edge, whole. Those are shot there, every other screen scrolled to its end.
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -37,8 +37,8 @@ const PINNED = new Set(["screen/card-under-bar-1512"]);
 const TAB_RULE = new Set(["screen/panel-tabs-1440", "screen/polish-compact-1440", "screen/polish-picker-1440", "screen/panel-options-1440", "screen/diff-1440", "screen/terminal-1440", "screen/files-1440", "screen/browser-1440"]);
 
 /** Scrolls a screen's transcript and checks its waiting card against the title bar; see the top. */
-async function checkCard(page, id) {
-  return page.evaluate(async (id) => {
+async function checkCard(page, id, back = false) {
+  return page.evaluate(async ([id, back]) => {
     const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
     const bar = story?.querySelector(".cl-window__bar");
     const viewport = story?.querySelector(".cl-window__content .cl-conv__viewport");
@@ -74,13 +74,13 @@ async function checkCard(page, id) {
         if (hit !== button && !button.contains(hit)) failures.push(`scrolled to ${at}: a click at the ${button.getAttribute("data-moss-sealed")} button's centre reaches ${name(hit)}`);
       }
     }
-    viewport.scrollTop = max;
+    viewport.scrollTop = back ? 0 : max;
     await settle();
     // What the card's room is made of, said with a failure: the viewport, the card, the bar, the composer and the status line (heights, px).
     const h = (el) => (el ? Math.round(el.getBoundingClientRect().height * 10) / 10 : null);
     const diag = { max, viewport: h(viewport), viewportTop: Math.round((viewport.getBoundingClientRect().top - bar.getBoundingClientRect().top) * 10) / 10, card: h(card), bar: h(bar), composer: h(story.querySelector(".cl-bot-tab__composer")), status: h(story.querySelector(".cl-agent-tab__status")), inset: getComputedStyle(viewport).getPropertyValue("--cl-inset-top") || getComputedStyle(viewport.parentElement).getPropertyValue("--cl-inset-top"), padBottom: getComputedStyle(card.parentElement).paddingBottom, parent: card.parentElement.className };
     return { has: true, inView, pinned, failures, diag, reached };
-  }, id);
+  }, [id, back]);
 }
 
 /** The layers over the transcript (the pinned waiting cards), checked in every whole-window screen that has one: (1) each pinned card's sealed
@@ -832,7 +832,7 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
       } else if (!m.hidden) problems.push(`${theme}/${id}: no selected tab to measure`);
     }
     if (id.startsWith("screen/")) {
-      const card = await checkCard(page, id);
+      const card = await checkCard(page, id, PINNED.has(id));
       if (card.has) {
         for (const f of card.failures) problems.push(`${theme}/${id}: ${f} [${JSON.stringify(card.diag)}]`);
         if (card.inView === 0) problems.push(`${theme}/${id}: the waiting card was never in view`);
