@@ -8,7 +8,7 @@
 import { z } from "zod";
 import { utf16 } from "./strings";
 import {
-  BotId, Caller, CardId, ChangeResult, ComputerName, DeviceId, DeviceOs, Empty, FencingToken, Ok, Os, SessionId, Text, Timestamp,
+  BotId, Caller, CardId, ChangeResult, ComputerName, DeviceId, DeviceOs, Empty, FencingToken, Ok, Os, SessionId, Text, Timestamp, TreePath,
 } from "./common";
 
 /** What the account's deletion still has waifucave confirm (services/accounts PROTOCOL.md, "Deleting the account"). */
@@ -16,7 +16,7 @@ export const AccountDeletionStep = z.enum(["hooks", "push", "handshake", "sign-i
 export type AccountDeletionStep = z.infer<typeof AccountDeletionStep>;
 import { SignedCardAnswer } from "./approvals";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
-import { CommandApprovalNote, SESSION_WORK_CALLS, SessionWork, UserMessageInput } from "./sessions";
+import { CommandApprovalNote, SESSION_WORK_CALLS, SESSION_WORK_BRANCHES_MAX, SessionWork, UserMessageInput } from "./sessions";
 
 /** The add card's sentence and rows (`device-add`, raised by the engine's `devices/rpc.ts`): the engine writes them and the app's sealed
  *  pages read them back, so the four words are drawn large and numbered on the card the engine opens and nowhere else. The words are
@@ -486,13 +486,26 @@ export const DEVICES_METHODS = {
       params: z.record(z.string(), z.unknown()),
       /** The person looks from a phone: the answer is held to what a phone may read. */
       phone: z.boolean().optional(),
+      /** Of a session the asking computer keeps and only its agent runs on the receiver (`agent.start` on another computer),
+       *  which therefore has no session of its own to look up: what the answer needs of it. */
+      kept: z.object({
+        kind: z.enum(["coding", "agent"]),
+        root: TreePath,
+        /** A turn of it runs now. */
+        running: z.boolean(),
+        startedAt: Timestamp,
+        title: utf16(200).optional(),
+        /** The branches its turns ended on, as the receiver told them before. */
+        branches: z.array(utf16(256, 1)).max(SESSION_WORK_BRANCHES_MAX),
+      }).optional(),
     }),
-    result: z.object({ result: z.unknown() }),
+    /** `branches`: of a kept session, the branches its turns ended on, for the keeper to keep. */
+    result: z.object({ result: z.unknown(), branches: z.array(utf16(256, 1)).max(SESSION_WORK_BRANCHES_MAX).optional() }),
     doc: "Answers one of a coding session's folder calls (its changes, branches, pull request, tasks) for the person on another of their computers.",
   }),
   linkSessionWorkChanged: defineMethod({
     name: "link.session.workChanged", owner: "H", roles: ["peer"],
-    params: z.object({ computer: ComputerName, sessions: z.array(z.object({ id: SessionId, work: SessionWork })).max(500) }),
+    params: z.object({ computer: ComputerName, sessions: z.array(z.object({ id: SessionId, work: SessionWork, branches: z.array(utf16(256, 1)).max(SESSION_WORK_BRANCHES_MAX).optional() })).max(500) }),
     result: Ok,
     doc: "The branch, counts and pull requests of sessions the sending computer runs, as they change: what the receiver's copies of those sessions show.",
   }),

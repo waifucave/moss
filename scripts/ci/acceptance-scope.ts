@@ -29,6 +29,8 @@ const TEST_FILE = /\.test\.tsx?$/;
 export interface StepMap {
   /** Step file (repo path) → the units whose rows come from it, and the units of the step files that import it. */
   byFile: ReadonlyMap<string, readonly string[]>;
+  /** Step file (repo path) → the units whose rows come from it, a file helpers reach included (a change to it selects every unit, and these are its own). */
+  rowsOf: ReadonlyMap<string, readonly string[]>;
 }
 
 /** The step tables every unit shares (the chain's rows, the window's steps): a constant from them maps no unit, a change to them runs all. */
@@ -73,6 +75,7 @@ export function readStepMap(root: string): StepMap {
       unitsOfEntry.get(file)!.add(unit);
     }
   }
+  const rowsOf = new Map([...unitsOfEntry].map(([file, units]) => [`${ACCEPTANCE_DIR}${file}.ts`, [...units].sort()]));
   // Who imports what, over every file of the folder (a test file is no importer: it runs in the scripts' job).
   const importers = new Map<string, Array<{ from: string; names: string[] | undefined }>>();
   for (const name of readdirSync(resolve(root, ACCEPTANCE_DIR))) {
@@ -104,7 +107,7 @@ export function readStepMap(root: string): StepMap {
       }
     }
   }
-  return { byFile: new Map([...result].map(([file, units]) => [`${ACCEPTANCE_DIR}${file}.ts`, [...units].sort()])) };
+  return { rowsOf, byFile: new Map([...result].map(([file, units]) => [`${ACCEPTANCE_DIR}${file}.ts`, [...units].sort()])) };
 }
 
 /** Where this checkout's root is (the folder above scripts/). */
@@ -128,6 +131,12 @@ export function acceptanceUnitsFor(changed: readonly string[] | undefined, root:
     if (ACCEPTANCE_ALL.some((p) => (p.endsWith("/") ? path.startsWith(p) : path === p || path.startsWith(`${p}/`)))) return [...ON_GITHUB];
   }
   return ON_GITHUB.filter((u) => wanted.has(u));
+}
+
+/** The units on GitHub whose rows come from one of these files, whatever else the file is used by. */
+export function unitsWithRowsIn(files: readonly string[], root: string = REPO_ROOT): string[] {
+  const map = readStepMap(root).rowsOf;
+  return ON_GITHUB.filter((u) => files.some((f) => map.get(f)?.includes(u)));
 }
 
 /** Every file under scripts/acceptance/ (repo paths), for the tests. */
