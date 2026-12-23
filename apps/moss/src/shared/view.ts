@@ -3,6 +3,7 @@
 // alone, shared by the main process and the window (no Node, no DOM).
 import type { ActivityState, BotFace, ChatReach, ToolAvailability } from "@waifucave/moss-protocol";
 import type { AgentMarkProps } from "@waifucave/moss-plugin-sdk/ui";
+import { modelEnds } from "@waifucave/moss-plugin-sdk/session-words";
 import type { RemoteScreenPort } from "./remote-screen";
 import type { TabTakeOver } from "./take-over";
 
@@ -439,6 +440,13 @@ export interface ModelRow {
   /** A faster mode of another listed model (`models.list`'s `variantOf`, the catalog row's own field): the base model's id
    *  and the provider's own word for the mode. The bot page lists the base model once and offers its modes as Speed. */
   variantOf?: { model: string; label: string };
+  /** The day its provider ends it (`YYYY-MM-DD`), from a month before (`models.list`'s `endsOn`). */
+  endsOn?: string;
+}
+
+/** A model's row in a picker: its name, its provider, and what is to be known before picking it. */
+export function modelRowText(m: Pick<ModelRow, "title" | "provider" | "ready" | "endsOn">): string {
+  return `${m.title} · ${m.provider}${m.ready ? "" : " (not signed in)"}${m.endsOn === undefined ? "" : ` · ${modelEnds(m.endsOn)}`}`;
 }
 
 /** What the window may ask MOSS's main process: a fixed list, never a generic call (preload.ts). */
