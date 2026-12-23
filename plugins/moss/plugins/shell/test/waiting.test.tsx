@@ -1,11 +1,12 @@
 import "./setup";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { useState } from "react";
-import { card, fakeApprovals, runtimeWith, sealedTextOf, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { card, fakeApprovals, runtimeWith, sealedTextOf, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { CardMeta } from "@waifucave/moss-plugin-sdk";
+import { useApprovals } from "@waifucave/moss-plugin-sdk/ui";
 import { S } from "../client/strings";
 import { TOKENS, cssVariable } from "../client/tokens";
 import { Waiting, waitingSessions, type WaitingSession } from "../client/Waiting";
@@ -28,6 +29,8 @@ describe("which sessions wait", () => {
   });
 });
 
+// As in the window: the part that draws the line hears the cards itself, so a line is there only once its cards are known, and its request then
+// opens inside the press. (A card's id is one of a kind, in these rows too: one that was answered never comes back.)
 describe("the line", () => {
   async function mount(first: WaitingSession[]) {
     const approvals = fakeApprovals();
@@ -39,14 +42,20 @@ describe("the line", () => {
       const [sessions, set] = useState(first);
       const [open, onOpen] = useState<string | undefined>();
       give = set;
-      return <><button type="button">Elsewhere</button><Waiting sessions={sessions} open={open} onOpen={onOpen} onSession={(id) => went.push(id)} /></>;
+      const { cards } = useApprovals();
+      const known = sessions.filter((s) => s.cards.every((c) => cards.some((k) => k.id === c.id)));
+      return <><button type="button">Elsewhere</button><Waiting sessions={known} open={open} onOpen={onOpen} onSession={(id) => went.push(id)} /></>;
     }
     render(<TestLayer runtime={runtime}><Page /></TestLayer>);
-    await settle();
-    return { went, give: (s: WaitingSession[]) => { approvals.set(s.flatMap((x) => [...x.cards])); give(s); } };
+    const lines = (n: number) => waitFor(() => expect(document.querySelectorAll(".cl-waiting__one")).toHaveLength(n));
+    await lines(first.length);
+    return { went, give: async (s: WaitingSession[]) => { act(() => { approvals.set(s.flatMap((x) => [...x.cards])); give(s); }); await lines(s.length); } };
   }
   const one = (id = "c1", more: Partial<CardMeta> = {}): WaitingSession => ({ id: "s1", title: "Rate limiter", cards: [ask(id, "s1", more)], questions: 0 });
   const sealed = () => [...document.querySelectorAll("[data-moss-sealed]")].map((e) => e.getAttribute("data-moss-sealed"));
+  const drawn = () => [...document.querySelectorAll("[data-moss-card]")].map((e) => e.getAttribute("data-moss-card"));
+  /** The request's buttons: each is a page of the app's own, there once the app has made it. */
+  const buttons = (...names: string[]) => waitFor(() => expect(sealed().filter((n) => n!.startsWith("button:"))).toEqual(names.map((n) => `button:${n}`)));
 
   test("opens the request under it with the request's own choices, the one-time yes last, and a way to the session", async () => {
     const { went } = await mount([one()]);
@@ -54,67 +63,61 @@ describe("the line", () => {
     const button = screen.getByRole("button", { name: "Needs permission: Rate limiter" });
     expect(button.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(button);
-    await settle();
+    // Inside the press, with no waiting.
     expect(button.getAttribute("aria-expanded")).toBe("true");
-    expect(document.querySelector("[data-moss-card]")!.getAttribute("data-moss-card")).toBe("c1");
-    expect(sealed().filter((n) => n!.startsWith("button:"))).toEqual(["button:no", "button:always", "button:once"]);
-    expect(sealedTextOf(document.querySelector('[data-moss-sealed="field:summary"]')!)).toBe("c1 field:summary");
+    expect(drawn()).toEqual(["c1"]);
+    await buttons("no", "always", "once");
+    await waitFor(() => expect(sealedTextOf(document.querySelector('[data-moss-sealed="field:summary"]')!)).toBe("c1 field:summary"));
     fireEvent.click(screen.getByRole("button", { name: "Open session" }));
     expect(went).toEqual(["s1"]);
   });
 
   test("answered anywhere, it is gone; the next request of the session has its own line, folded", async () => {
-    const { give } = await mount([one()]);
+    const { give } = await mount([one("c2")]);
     fireEvent.click(screen.getByRole("button", { name: /^Needs permission/ }));
-    await settle();
-    give([]);
-    await settle();
+    expect(drawn()).toEqual(["c2"]);
+    await give([]);
     expect(screen.queryByRole("group")).toBeNull();
-    give([one("c2")]);
-    await settle();
+    await give([one("c3")]);
     expect(screen.getByRole("button", { name: /^Needs permission/ }).getAttribute("aria-expanded")).toBe("false");
   });
 
   test("a press or the focus elsewhere folds it, and Escape", async () => {
-    await mount([one()]);
+    await mount([one("c4")]);
     const button = screen.getByRole("button", { name: /^Needs permission/ });
-    for (const leave of [() => fireEvent.pointerDown(screen.getByText("Elsewhere")), () => screen.getByText("Elsewhere").focus(), () => fireEvent.keyDown(document.body, { key: "Escape" })]) {
-      button.focus();
+    for (const leave of [() => fireEvent.pointerDown(screen.getByText("Elsewhere")), () => act(() => screen.getByText("Elsewhere").focus()), () => fireEvent.keyDown(document.body, { key: "Escape" })]) {
+      act(() => button.focus());
       fireEvent.click(button);
-      await settle();
       expect(button.getAttribute("aria-expanded")).toBe("true");
+      expect(drawn()).toEqual(["c4"]);
       leave();
-      await settle();
       expect(button.getAttribute("aria-expanded")).toBe("false");
-      expect(sealed()).toEqual([]);
+      expect(drawn()).toEqual([]);
     }
   });
 
   test("the cross puts this request away, not the ones after it", async () => {
-    const { give } = await mount([one()]);
+    const { give } = await mount([one("c5")]);
     fireEvent.click(screen.getByRole("button", { name: "Put away: Rate limiter" }));
     expect(screen.queryByRole("group")).toBeNull();
-    give([one("c2")]);
-    await settle();
+    await give([one("c6")]);
     expect(screen.getByRole("button", { name: /^Needs permission/ })).toBeTruthy();
   });
 
   test("a question, and a request that is not a tool's call, are answered in the session: the button goes there", async () => {
-    const { went } = await mount([{ id: "s2", title: "Docs", cards: [], questions: 1 }, { ...one("c3", { kind: "plugin-ok" }), id: "s3" }]);
+    const { went } = await mount([{ id: "s2", title: "Docs", cards: [], questions: 1 }, { ...one("c7", { kind: "plugin-ok" }), id: "s3" }]);
     fireEvent.click(screen.getByRole("button", { name: "Asks a question: Docs" }));
     fireEvent.click(screen.getByRole("button", { name: /^Needs permission/ }));
     expect(went).toEqual(["s2", "s3"]);
-    expect(sealed()).toEqual([]);
+    expect(drawn()).toEqual([]);
   });
 
   test("what the engine keeps behind More options is there too", async () => {
-    await mount([one("c4", { access: "app", options: [{ id: "always", kind: "approve", remember: "always" }, { id: "once", kind: "approve", more: true }, { id: "no", kind: "deny", more: true }] })]);
+    await mount([one("c8", { access: "app", options: [{ id: "always", kind: "approve", remember: "always" }, { id: "once", kind: "approve", more: true }, { id: "no", kind: "deny", more: true }] })]);
     fireEvent.click(screen.getByRole("button", { name: /^Needs permission/ }));
-    await settle();
-    expect(sealed().filter((n) => n!.startsWith("button:"))).toEqual(["button:always"]);
+    await buttons("always");
     fireEvent.click(screen.getByRole("button", { name: "More options" }));
-    await settle();
-    expect(sealed().filter((n) => n!.startsWith("button:"))).toEqual(["button:always", "button:once", "button:no"]);
+    await buttons("always", "once", "no");
   });
 
   test("its sheet has no colour of its own, takes nothing out of the flow, and fades or clips nothing over a sealed frame", () => {
