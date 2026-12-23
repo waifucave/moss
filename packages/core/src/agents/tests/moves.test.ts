@@ -94,7 +94,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
       link: { transport, registry: registry as never, level: () => w.level },
     });
     const moves = new SessionMoves({
-      host, self: () => w.computer, record: w.manager, packingMs: 10_000, askAgainMs: 200, laterMs: 300, unusedFor: () => box.unusedFor ?? Infinity, log: (l) => { box.log.push(l); },
+      host, self: () => w.computer, record: w.manager, packingMs: 10_000, askAgainMs: 200, laterMs: 300, betweenMs: 20, unusedFor: () => box.unusedFor ?? Infinity, log: (l) => { box.log.push(l); },
       switchTo: (id, to) => w.manager.moveSession(id, to),
       fork: async (sid) => { const as = crypto.randomUUID(); for (const key of readdirSync(dirs.projects)) if (existsSync(join(dirs.projects, key, `${sid}.jsonl`))) put(dirs.projects, { [`${key}/${as}.jsonl`]: readFileSync(join(dirs.projects, key, `${sid}.jsonl`), "utf8") }); return as; },
       ask: async (computer, call, params) => {

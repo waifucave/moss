@@ -239,7 +239,7 @@ export interface AgentSessionHooks {
   setAgentOption(id: string, option: string, value: string): Promise<void>;
   /** `session.setLevel`: the session's own approval level; says when it applies. */
   setAgentLevel?(id: string, level: Level): Promise<"now" | "at-turn-end">;
-  reattach(views: SessionView[]): void;
+  reattach(views: SessionView[]): void | Promise<void>;
 }
 
 /** Who asks for an agent: a bot from one of its sessions, or the user (a coding session, `moss code`). */
@@ -391,6 +391,8 @@ export function toolsSignature(v: { tools: readonly BridgeToolDef[]; instruction
 
 /** How long the plugins' changes settle before the running sessions' parts are placed again. */
 const PARTS_SETTLE_MS = 250;
+/** How long sessions are given their agents again before the engine does something else. */
+const REATTACH_SLICE_MS = 40;
 /** How often a session whose backend or root wasn't there at the reattach is tried again. */
 export const REATTACH_RETRY_MS = 60_000;
 /** How long a send waits to learn whether an idle agent's program is installed. */
@@ -2360,12 +2362,22 @@ export class AgentManager {
   }
 
   /** Reattaches every agent and coding session a restart left dormant (lane D's `reattach` hook). */
-  reattachAll(views: readonly SessionView[]): void {
-    for (const v of views) {
+  async reattachAll(views: readonly SessionView[]): Promise<void> {
+    // Each takes some milliseconds: with many, the engine answers in between.
+    let until = performance.now() + REATTACH_SLICE_MS;
+    let later = false;
+    for (const was of views) {
+      if (performance.now() > until) {
+        await new Promise<void>((r) => setTimeout(r, 0));
+        if (this.#closed) return;
+        until = performance.now() + REATTACH_SLICE_MS;
+        later = true;
+      }
       try {
-        this.reattach(v);
+        // (What was done with it in between holds.)
+        this.reattach(later ? this.#o.host.get(was.id) ?? was : was);
       } catch (err) {
-        this.#o.log?.(`agents: reattaching ${v.id} failed: ${err instanceof Error ? err.message : String(err)}`);
+        this.#o.log?.(`agents: reattaching ${was.id} failed: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
   }
@@ -2466,9 +2478,12 @@ export class AgentManager {
     e.transcript.writeRecord(e.record);
   }
 
+  #closed = false;
+
   /** The daemon is closing: every agent's process ends and its token goes, and the daemon's records stay, so the
    *  next daemon reattaches the sessions the host restores. */
   async close(): Promise<void> {
+    this.#closed = true;
     this.#unpause?.();
     this.#unwatchLevels?.();
     this.#unwatchCards?.();

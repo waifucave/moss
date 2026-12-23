@@ -35,6 +35,7 @@ const M = SESSIONS_METHODS;
 /** How long the agent has to get ready. */
 export const PACKING_MS = 10 * 60_000;
 const LATER_MS = 15 * 60_000;
+const BETWEEN_MS = 1_000;
 /** The link counts as unused after this. */
 const CALM_MS = 2_000;
 /** The records of one message on the link. */
@@ -79,6 +80,8 @@ export interface MovesOptions {
   /** How long ago the person or an agent last used the link to `computer` (`links/use.ts`), in ms. */
   unusedFor?(computer: string): number;
   packingMs?: number;
+  /** The pause between two sessions handed over quietly. */
+  betweenMs?: number;
   /** After how long a session that couldn't be handed over quietly is tried again. */
   laterMs?: number;
   askAgainMs?: number;
@@ -160,6 +163,8 @@ export class SessionMoves {
         this.#queued.delete(v.id);
         if (this.#cantYet(v) || !this.#atRest(v)) continue;
         try {
+          // A breath between two: nothing here is in a hurry.
+          if (went > 0) await new Promise((r) => setTimeout(r, this.o.betweenMs ?? BETWEEN_MS));
           if (await this.#settleIn(v)) went++;
         } catch (err) {
           if (this.#closed) break;
