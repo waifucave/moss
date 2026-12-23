@@ -709,18 +709,38 @@ export async function creativeKeyStep(ctx: ExampleCtx): Promise<string> {
   })();
 }
 
-/** A stroke by real mouse input over the panel's canvas, held still in the middle for longer than the panel's own look at its editor
- *  (every 2 s), as a person does who thinks while they sign. */
-async function strokeWithPause(ctx: ExampleCtx, p: PanelSel): Promise<void> {
-  const canvas = `${p.root} canvas`;
+/** The panel fills the window, or stands beside the conversation again (MOSS's own button). */
+async function fillWindow(ctx: ExampleCtx, on: boolean): Promise<void> {
+  if ((await inTreeHas(ctx, "[data-panel-full]")) === on) return;
+  await pressInTree(ctx, "the button that fills the window with the panel", "[data-panel-expand]");
+  await until(`the panel ${on ? "over the whole window" : "beside the conversation"}`, 10_000, async () => ((await inTreeHas(ctx, "[data-panel-full]")) === on ? true : undefined));
+}
+
+/** Where a stroke has room in the PDF editor: the middle of the part of the page in sight, in the canvas's own points. */
+async function pageMiddle(ctx: ExampleCtx): Promise<{ x: number; y: number }> {
+  let said = "";
+  return until("a page in sight with room for the stroke", 30_000, async () => {
+    said = (await tool(ctx, "CreativeRequest", { app: "pdf", method: "ui.state" })).text;
+    const rect = (of: RegExp) => of.exec(said)?.[1]?.split(",").map(Number);
+    const [page, view] = [rect(/"pages_on_screen":\s*\[\s*\{[^}]*?"rect":\s*\[([^\]]+)\]/), rect(/"viewport":\s*\[([^\]]+)\]/)];
+    if (page?.length !== 4 || view?.length !== 4) return undefined;
+    const [x0, y0, x1, y1] = [Math.max(page[0]!, view[0]!), Math.max(page[1]!, view[1]!), Math.min(page[2]!, view[2]!), Math.min(page[3]!, view[3]!)];
+    out(`stroke page in sight ${[x0, y0, x1, y1].map(Math.round).join(",")}`);
+    return x1 - x0 > STROKE.dx + 60 && y1 - y0 > STROKE.dy + 160 ? { x: (x0 + x1) / 2, y: (y0 + y1) / 2 } : undefined;
+  }, async () => `the editor said ${said.slice(0, 600)}`);
+}
+
+/** A stroke by real mouse input over the panel's canvas, its middle at `middle` (the canvas's own unless given), held still halfway for
+ *  longer than the panel's own look at its editor (every 2 s), as a person does who thinks while they sign. */
+async function strokeWithPause(ctx: ExampleCtx, p: PanelSel, middle?: { x: number; y: number }): Promise<void> {
   const at = await until(`the ${p.title} canvas`, 20_000, async () => {
     for (const d of await layerDocs(ctx.cdp, PLUGIN_ID)) {
-      const c = await ctx.cdp.centerOf(d.session, canvas).catch(() => undefined);
-      if (c !== undefined) return { session: d.session, c };
+      const box = (await ctx.cdp.evaluate(d.session, `(() => { const r = document.querySelector('${p.root} canvas')?.getBoundingClientRect(); return r && r.width > 0 ? { x: r.x, y: r.y, w: r.width, h: r.height } : null; })()`).catch(() => null)) as { x: number; y: number; w: number; h: number } | null;
+      if (box !== null) return { session: d.session, x: box.x + (middle?.x ?? box.w / 2), y: box.y + (middle?.y ?? box.h / 2) };
     }
     return undefined;
   });
-  const point = (share: number) => ({ x: at.c.x + (share - 0.5) * STROKE.dx, y: at.c.y + (share - 0.5) * STROKE.dy });
+  const point = (share: number) => ({ x: at.x + (share - 0.5) * STROKE.dx, y: at.y + (share - 0.5) * STROKE.dy });
   const mouse = (type: string, share: number, buttons: number) => ctx.cdp.send("Input.dispatchMouseEvent", { type, ...point(share), button: type === "mouseMoved" && buttons === 0 ? "none" : "left", buttons, clickCount: type === "mouseMoved" ? 0 : 1 }, at.session);
   await mouse("mouseMoved", 0, 0);
   await sleep(200);
@@ -768,8 +788,10 @@ export async function creativeStrokeStep(ctx: ExampleCtx): Promise<string> {
     writeFileSync(sheet, new TextEncoder().encode(new TextDecoder().decode(onePagePdf("STROKE")).replace("[0 0 220 160]", "[0 0 600 800]")));
     await openIn(PDF, "pdf", "Stroke.pdf");
     await tool(ctx, "CreativeExecute", { app: "pdf", command: "comment.ink" });
-    await strokeWithPause(ctx, PDF);
+    await fillWindow(ctx, true);
+    await strokeWithPause(ctx, PDF, await pageMiddle(ctx));
     await until("the unsaved dot after the stroke", 20_000, async () => ((await dirtyDot(ctx, PDF)) ? true : undefined));
+    await fillWindow(ctx, false);
     const kept = await tool(ctx, "CreativeSave", { app: "pdf" });
     if (!kept.text.startsWith("Saved")) fail(`CreativeSave of the PDF: ${kept.text.slice(0, 200)}`);
     const ink = inkOf(bytesOf(sheet));
@@ -784,8 +806,10 @@ export async function creativeStrokeStep(ctx: ExampleCtx): Promise<string> {
     };
     const before = new Set((await pathsOf(ctx, await copy("Stroke-before.svg"))).map((q) => q.d));
     await tool(ctx, "CreativeExecute", { app: "vector", command: "tool.select", params: { tool: "pencil" } });
+    await fillWindow(ctx, true);
     await strokeWithPause(ctx, VECTOR);
     await until("the unsaved dot after the stroke", 20_000, async () => ((await dirtyDot(ctx, VECTOR)) ? true : undefined));
+    await fillWindow(ctx, false);
     const drawn = (await pathsOf(ctx, await copy("Stroke-after.svg"))).filter((q) => !before.has(q.d));
     if (drawn.length !== 1) fail(`Vector: one stroke was drawn and the file has ${drawn.length} new paths`);
     judge(VECTOR, drawn[0]!.points);
