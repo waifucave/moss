@@ -111,6 +111,8 @@ export interface FakeEngineOptions {
   /** Which made-up world it serves: the tests' (default) or the README pictures' (`README_BOTS`, its one card, the catalog's
    *  current models, no plugin that isn't in this build). */
   world?: "test" | "readme" | "strip";
+  /** The look the person chose before; none: the system's. */
+  appearance?: "light" | "dark";
 }
 
 interface Conn {
@@ -206,7 +208,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   let pairCount = 0;
   let relay: { mode: "n0" | "off" | "custom"; url?: string } = { mode: "n0" };
   // The person's UI choices (`ui.settings`): none set at first, so the look is the system's.
-  let ui: { appearance?: "light" | "dark" | "system" } = {};
+  let ui: { appearance?: "light" | "dark" | "system" } = o.appearance === undefined ? {} : { appearance: o.appearance };
   // "Use moss in the terminal" (cli.path.*): off at first, set by the person's press.
   let cliPath = { available: true, on: false, say: "New terminal windows see the change; windows already open don't." };
   // The notifier's own fields (the moss/notifications plugin): every switch at its default, on.

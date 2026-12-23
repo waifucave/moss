@@ -21,61 +21,34 @@ if (built.status !== 0) { console.error(built.stderr); process.exit(1); }
 
 const electron = createRequire(join(root, "package.json"))("electron") as string;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const home = mkdtempSync(join(tmpdir(), "moss-real-"));
-let pid: number | undefined;
-const engine = await startFakeEngine({ home, world: "strip", noCards: true, peerPid: () => pid });
-const env: NodeJS.ProcessEnv = { ...process.env, MOSS_HOME: home, MOSS_USER_DATA: join(home, "user-data"), MOSS_TEST_FRONT: "1" };
-delete env.MOSS_PROFILE;
-delete env.ELECTRON_RUN_AS_NODE;
-const port = 9333;
-const child = spawn(electron, [root, "--use-mock-keychain", "--mute-audio", `--remote-debugging-port=${port}`], { env, stdio: ["ignore", "inherit", "inherit"] });
-pid = child.pid;
 let bad = 0;
-try {
-  let url: string | undefined;
-  for (let i = 0; i < 120 && url === undefined; i++) {
-    await sleep(500);
-    const pages = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json() as Promise<{ type: string; url: string; webSocketDebuggerUrl: string }[]>).catch(() => []);
-    url = pages.find((p) => p.type === "page" && p.url === "moss-app://app/index.html")?.webSocketDebuggerUrl;
+for (const theme of ["light", "dark"] as const) {
+  const home = mkdtempSync(join(tmpdir(), "moss-real-"));
+  let pid: number | undefined;
+  // MOSS as a person opens it: nothing drives the window (a shown one takes no debugging port), the look is the one the engine keeps.
+  const engine = await startFakeEngine({ home, world: "strip", appearance: theme, noCards: true, peerPid: () => pid });
+  const env: NodeJS.ProcessEnv = { ...process.env, MOSS_HOME: home, MOSS_USER_DATA: join(home, "user-data") };
+  delete env.MOSS_PROFILE;
+  delete env.ELECTRON_RUN_AS_NODE;
+  const child = spawn(electron, [root, "--use-mock-keychain", "--mute-audio"], { env, stdio: ["ignore", "inherit", "inherit"] });
+  pid = child.pid;
+  try {
+    const shown = () => engine.calls().some((c) => c.method === "presence.report" && JSON.stringify(c.params).includes('"kind":"bot"'));
+    for (let i = 0; i < 180 && !shown(); i++) await sleep(500);
+    if (!shown()) throw new Error("the window never said it shows a bot");
+    // To the front, so the buttons are in colour; then the start page has left.
+    const front = spawnSync("osascript", ["-e", `tell application "System Events" to set frontmost of (first process whose unix id is ${pid}) to true`], { encoding: "utf8", timeout: 15_000 });
+    if (front.status !== 0) console.log(`real-window: not brought to the front: ${front.stderr}`);
+    await sleep(10_000);
+    const shot = spawnSync("screencapture", ["-x", join(out, `real-window-${theme}.png`)], { encoding: "utf8", timeout: 30_000 });
+    if (shot.status !== 0) throw new Error(`screencapture: ${shot.stderr}`);
+  } catch (err) {
+    bad++;
+    console.error(`real-window: ${theme}: ${String(err)}`);
+  } finally {
+    child.kill("SIGKILL");
+    await engine.close();
+    rmSync(home, { recursive: true, force: true });
   }
-  if (url === undefined) throw new Error("the window's page never came");
-  const socket = new WebSocket(url);
-  await new Promise((r, no) => { socket.onopen = r; socket.onerror = no; });
-  let n = 0;
-  const page = <T>(expression: string): Promise<T> => new Promise((r, no) => {
-    const id = ++n;
-    const heard = (e: MessageEvent): void => {
-      const m = JSON.parse(String(e.data)) as { id?: number; result?: { result: { value: T }; exceptionDetails?: { exception?: { description?: string } } } };
-      if (m.id !== id) return;
-      socket.removeEventListener("message", heard);
-      if (m.result?.exceptionDetails !== undefined) no(new Error(m.result.exceptionDetails.exception?.description ?? "the page's script failed"));
-      else r(m.result!.result.value);
-    };
-    socket.addEventListener("message", heard);
-    socket.send(JSON.stringify({ id, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true } }));
-  });
-  for (let i = 0; i < 100 && !(await page<boolean>(`document.querySelectorAll("[data-bot-row]").length > 9 && window.__mossTest !== undefined`)); i++) await sleep(200);
-  for (const theme of ["light", "dark"]) {
-    await page(`window.moss.setAppearance("${theme}")`);
-    await page(`window.__mossTest.go({ bot: "luna", panel: false, strip: false, guide: false })`);
-    // To the front, so the buttons are in colour.
-    spawnSync("osascript", ["-e", `tell application "System Events" to set frontmost of (first process whose unix id is ${pid}) to true`], { timeout: 15_000 });
-    await sleep(3_000);
-    const at = await page<{ x: number; y: number; w: number; h: number; dark: boolean; plus: { x: number; y: number; w: number; h: number }; start: boolean }>(`(() => {
-      const r = document.querySelector('[aria-label="New bot"]').getBoundingClientRect();
-      return { x: screenX, y: screenY, w: outerWidth, h: outerHeight, dark: matchMedia("(prefers-color-scheme: dark)").matches, plus: { x: r.x, y: r.y, w: r.width, h: r.height }, start: document.getElementById("moss-start") !== null };
-    })()`);
-    console.log(`REAL-WINDOW ${theme} ${JSON.stringify(at)}`);
-    if (at.dark !== (theme === "dark") || at.start) { bad++; console.error(`real-window: the window isn't ready in ${theme}`); }
-    const shot = spawnSync("screencapture", ["-x", "-R", `${at.x},${at.y},${at.w},${at.h}`, join(out, `real-window-${theme}.png`)], { encoding: "utf8", timeout: 30_000 });
-    if (shot.status !== 0) { bad++; console.error(`real-window: screencapture: ${shot.stderr}`); }
-  }
-} catch (err) {
-  bad++;
-  console.error(`real-window: ${String(err)}`);
-} finally {
-  child.kill("SIGKILL");
-  await engine.close();
-  rmSync(home, { recursive: true, force: true });
 }
 process.exit(bad === 0 ? 0 : 1);

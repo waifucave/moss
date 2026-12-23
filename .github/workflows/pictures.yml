@@ -34,6 +34,10 @@ on:
         description: "With scenes: draw this head's scenes with the app of this earlier commit (its apps/moss/src, packages and plugins), for a picture of how it was before"
         type: string
         default: ""
+      trial_css:
+        description: "With systems real-mac and app_from: rules added to the end of this head's window.css in a third copy, measured in turn with the other two (to find what a cost comes from)"
+        type: string
+        default: ""
       galleries_only:
         description: "Only the galleries job (use with stories)"
         type: boolean
@@ -279,6 +283,7 @@ jobs:
         if: ${{ inputs.app_from != '' }}
         env:
           APP_FROM: ${{ inputs.app_from }}
+          TRIAL_CSS: ${{ inputs.trial_css }}
           CI: "true"
           MOSS_UI_TESTS: "1"
         run: |
@@ -288,9 +293,16 @@ jobs:
           git worktree add --detach "$before" "$APP_FROM"
           cp apps/moss/test/ui.test.ts "$before/apps/moss/test/ui.test.ts"
           (cd "$before" && bun install --frozen-lockfile && cd apps/moss && pkg="$(bun -e 'const { createRequire } = require("node:module"); console.log(require("node:path").dirname(createRequire(process.cwd() + "/package.json").resolve("electron/package.json")))')" && { [ -f "$pkg/path.txt" ] || node "$pkg/install.js" || node "$pkg/install.js"; })
+          sides="before now"
+          if [ -n "$TRIAL_CSS" ]; then
+            sides="before now trial"
+            git worktree add --detach "$RUNNER_TEMP/trial" HEAD
+            printf '\n%s\n' "$TRIAL_CSS" >> "$RUNNER_TEMP/trial/apps/moss/src/window/window.css"
+            (cd "$RUNNER_TEMP/trial" && bun install --frozen-lockfile && cd apps/moss && pkg="$(bun -e 'const { createRequire } = require("node:module"); console.log(require("node:path").dirname(createRequire(process.cwd() + "/package.json").resolve("electron/package.json")))')" && { [ -f "$pkg/path.txt" ] || node "$pkg/install.js" || node "$pkg/install.js"; })
+          fi
           for n in 1 2 3; do
-            for which in before now; do
-              dir="$PWD"; [ "$which" = now ] || dir="$before"
+            for which in $sides; do
+              dir="$PWD"; [ "$which" = now ] || dir="$RUNNER_TEMP/$which"
               (cd "$dir/apps/moss" && bun test test/ui.test.ts -t "the list rests" 2>&1) > "$RUNNER_TEMP/cost.log" || { echo "the measure failed ($which $n)"; tail -40 "$RUNNER_TEMP/cost.log"; }
               grep -E '^(IDLE|THINKING)-MEASURE' "$RUNNER_TEMP/cost.log" | sed "s/^/COST $which $n /" || true
             done
