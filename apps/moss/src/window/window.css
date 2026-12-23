@@ -787,6 +787,15 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 /* A narrow window keeps the room for the words. */
 @media (max-width: 560px) { .composer__box > .composer__line { display: none !important; } }
 
+/* Send is in the bot's colour, as the person's own bubbles. */
+.conversation[data-floating] .composer__box > .send { background: var(--user-bg); color: var(--user-text); }
+/* A step that stands for long: a light passes over its words. */
+@media (prefers-reduced-motion: no-preference) {
+  .step__words.is-long { color: transparent; background: linear-gradient(90deg, var(--muted) 38%, var(--text) 50%, var(--muted) 62%) 0 0 / 280% 100%; background-clip: text; -webkit-background-clip: text;
+    animation: moss-fade-end linear both, step-shine 2s linear infinite; animation-timeline: scroll(self inline), auto; }
+}
+@keyframes step-shine { from { background-position: 100% 0; } to { background-position: 0 0; } }
+
 /* Under the pointer. */
 @media (hover: hover) {
   .round-button:hover { background: color-mix(in srgb, var(--text) 7%, var(--glass-fill)); }

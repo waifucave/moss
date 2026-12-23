@@ -35,7 +35,7 @@ const ANSWERS = [
 /** What a bot says it is doing, and how long each stands (ms). */
 const STEPS: [text: string, ms: number][] = [
   ["Thinking", 2_200], ["Reading your calendar", 2_000], ["Looking up trains to the coast", 2_400], ["Comparing two timetables", 1_800],
-  ["Checking the weather for Friday", 2_400], ["Opening the booking page", 2_000], ["Working out what it costs in all", 2_400], ["Writing it up", 1_800],
+  ["Checking the weather for Friday", 2_400], ["Opening the booking page", 2_000], ["Working out what it costs in all", 10_000], ["Writing it up", 1_800],
 ];
 /** The bots whose sample turn goes on and on, until they are written to. */
 const busy = new Set(["luna"]);

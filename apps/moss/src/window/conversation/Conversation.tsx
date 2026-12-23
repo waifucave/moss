@@ -546,6 +546,9 @@ function BotQuestion(props: { m: Message; bot: string; name: string }) {
   );
 }
 
+/** How long a step stands before the light passes over it. */
+const LONG_STEP_MS = 2_500;
+
 /** What the bot is doing, written out (stepLine.ts). Out of sight nothing runs: back in sight, the step there is stands whole. */
 function StepText({ step }: { step: string }) {
   const ref = useRef<HTMLSpanElement>(null);
@@ -584,9 +587,17 @@ function StepText({ step }: { step: string }) {
     };
   }, []);
   useEffect(() => { look.current(); }, [step]);
+  // One that stands for long gets a light over its words, so the wait is seen to go on.
+  const [long, setLong] = useState(false);
+  useEffect(() => {
+    setLong(false);
+    if (shown !== step) return;
+    const t = setTimeout(() => setLong(true), LONG_STEP_MS);
+    return () => clearTimeout(t);
+  }, [shown, step]);
   return (
     <span ref={ref} className="step" aria-hidden="true" data-step>
-      <span className="step__words" data-step-words>{shown}</span>
+      <span className={`step__words${long ? " is-long" : ""}`} data-step-words>{shown}</span>
     </span>
   );
 }

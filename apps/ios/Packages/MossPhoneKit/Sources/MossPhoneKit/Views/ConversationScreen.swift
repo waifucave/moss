@@ -344,7 +344,8 @@ public struct ConversationScreen: View {
                                     // A new question is a new view: nothing picked for one is ever shown, or sent, for another.
                                     .id(q.callId)
                             } else {
-                                ComposerView(model: model, placeholder: topBot.map { "Message " + $0.name } ?? model.placeholder)
+                                ComposerView(model: model, placeholder: topBot.map { "Message " + $0.name } ?? model.placeholder,
+                                             accent: topBot.flatMap { CardPalette.botAccent(name: $0.name, face: $0.face) })
                             }
                         }
                         .inReadingColumn()

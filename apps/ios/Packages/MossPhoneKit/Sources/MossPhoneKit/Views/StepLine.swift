@@ -53,6 +53,8 @@ struct StepBubble: View {
     @State private var shown: String
     @State private var line: StepLine?
     @State private var seen = true
+    @State private var long = false
+    static let longAfter = 2.5
 
     init(step: String) {
         self.step = step
@@ -62,7 +64,13 @@ struct StepBubble: View {
 
     var body: some View {
         let moving = seen && scene != .background && !Motion.stillForTests
-        StepWords(shown: shown)
+        StepWords(shown: shown, shines: long && moving && !reduceMotion)
+            // One that stands for long gets a light over its words, so the wait is seen to go on.
+            .task(id: shown) {
+                long = false
+                guard shown == step, (try? await Task.sleep(for: .seconds(Self.longAfter))) != nil else { return }
+                long = true
+            }
             .onScrollVisibilityChange(threshold: 0.01) { seen = $0 }
             .task(id: Moment(step: step, moving: moving, calm: reduceMotion)) {
                 guard moving else { line = nil; shown = step; return }
@@ -82,9 +90,28 @@ struct StepBubble: View {
 /// The bubble with the letters there are: one line, as wide as they are up to a bubble's widest, where it fades.
 struct StepWords: View {
     let shown: String
+    var shines = false
     var body: some View {
         // An empty text has no height: the line keeps its own while nothing is written.
         Text(shown.isEmpty ? "\u{200B}" : shown).font(.body).foregroundStyle(Theme.subtle).fadesWhenLong(alwaysFade: true)
+        .overlay(alignment: .leading) {
+            if shines { Text(shown).font(.body).foregroundStyle(.primary).fadesWhenLong(alwaysFade: true).modifier(Shine()).accessibilityHidden(true) }
+        }
         .modifier(ReplyBubble(style: .bubbles, wide: false))
+    }
+}
+
+/// Lets what it is on show only under a soft light that passes over it, again and again.
+private struct Shine: ViewModifier {
+    @State private var past = false
+    func body(content: Content) -> some View {
+        content.mask {
+            GeometryReader { geo in
+                let band = max(60, geo.size.width * 0.5)
+                LinearGradient(colors: [.clear, .black, .clear], startPoint: .leading, endPoint: .trailing)
+                    .frame(width: band).offset(x: past ? geo.size.width + band * 0.6 : -band)
+            }
+        }
+        .onAppear { withAnimation(.linear(duration: 2).repeatForever(autoreverses: false)) { past = true } }
     }
 }

@@ -39,6 +39,8 @@ enum ComposerMetrics {
     static let primarySlot: CGFloat = 44
     static let side: CGFloat = 22
     static let chatSide: CGFloat = 24
+    /// A bot's box on an iPhone while the keys are up: a little wider than the bubbles.
+    static let keysSide: CGFloat = 12
     static let tabGap: CGFloat = 8
     static let lift: CGFloat = 12
     static let restingRadius: CGFloat = 999
@@ -61,6 +63,8 @@ struct ComposerView: View {
 
     @Bindable var model: ConversationModel
     let placeholder: String
+    /// The bot's colour; a coding session has none.
+    var accent: String? = nil
 
     private enum Page { case rows, plugins }
 
@@ -109,8 +113,13 @@ struct ComposerView: View {
         let group = ModelGroup.group(of: offers.model, in: ModelGroup.groups(offers.models))
         return group?.base.shortName ?? group?.title
     }
-    /// With a keyboard attached a bot's box holds lines, and grows with them as on the desktop.
-    private var grows: Bool { AttachedKeyboard.shared.here && !twoRow }
+    /// On an iPhone the keys on the screen widen a bot's box a little.
+    private var wider: Bool { keyboardUp && !twoRow && UIDevice.current.userInterfaceIdiom == .phone }
+    /// A bot's box grows with its lines, as on the desktop, up to a limit; then it scrolls.
+    private var grows: Bool { !twoRow }
+    private var lines: Int { UIDevice.current.userInterfaceIdiom == .phone ? 6 : 8 }
+    /// A keyboard is attached: the box takes that one's own keys.
+    private var attached: Bool { AttachedKeyboard.shared.here && !twoRow }
     /// A bot's message box with a keyboard attached has the cursor as long as nothing lies over it.
     private var ready: Bool { AttachedKeyboard.shared.here && !twoRow && !covered && scenePhase == .active }
     private var isStreaming: Bool { model.isRunning }
@@ -188,7 +197,7 @@ struct ComposerView: View {
         .background { if twoRow && wide { RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Self.openGround) } }
         // At rest the pill is as wide as the bubbles' column (the conversation's side margin), not a narrow floating pill.
         // It stands 8 points over the tabs, and 12 over the keyboard as in the owner's reference picture.
-        .modifier(ComposerChrome(horizontal: tall ? 12 : ComposerMetrics.chatSide, bottom: tall || keyboardUp ? ComposerMetrics.lift : ComposerMetrics.tabGap, radius: tall ? 28 : grows ? 23 : ComposerMetrics.restingRadius))
+        .modifier(ComposerChrome(horizontal: tall ? 12 : wider ? ComposerMetrics.keysSide : ComposerMetrics.chatSide, widens: wider, bottom: tall || keyboardUp ? ComposerMetrics.lift : ComposerMetrics.tabGap, radius: tall ? 28 : grows ? 23 : ComposerMetrics.restingRadius))
         // Only the coding session changes shape. Let the keyboard own the bot composer’s movement.
         .animation(!twoRow || reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.25), value: wide)
         // The effort slider: over the whole screen in a window of its own (the field keeps its focus; the keyboard stays up over it).
@@ -312,27 +321,37 @@ struct ComposerView: View {
             if model.draft.isEmpty {
                 FieldHint(text: hint)
             }
-            if grows {
+            if attached {
                 AttachedKeysField(text: $model.draft, typing: $typing, wanted: ready, label: hint,
                                   send: { if canSend { send() } }, step: { stepBot?($0) })
             } else {
                 TextField("", text: $model.draft, axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(.body)
-                    .lineLimit(1...(tall ? 5 : 1))
+                    .lineLimit(1...(tall ? 5 : grows ? lines : 1))
+                    // As tall as its lines at the width it has now: it is measured again when the box widens with the keys.
+                    .fixedSize(horizontal: false, vertical: grows)
                     .focused($focused)
                     // The bots' keyboard names its key Send; a coding session's keeps the plain return key (a new line).
                     .submitLabel(twoRow ? .return : .send)
-                    // A keyboard that is attached: Return sends, Shift and Return makes a new line, as on the desktop.
-                    .onKeyPress(keys: [.return], phases: .down) { press in
-                        guard !twoRow, !press.modifiers.contains(.shift) else { return .ignored }
+                    // The keys on the screen name that key Send for a bot: it sends, and adds no line to the words.
+                    .onChange(of: model.draft) { old, new in
+                        guard !twoRow, Self.returned(old, new) else { return }
+                        model.draft = old
                         if canSend { send() }
-                        return .handled
                     }
                     .accessibilityLabel(hint)
             }
         }
         .dynamicTypeSize(...ComposerMetrics.fieldCap)
+    }
+
+    /// The one thing that came in is a Return (a pasted text brings more than that).
+    static func returned(_ old: String, _ new: String) -> Bool {
+        guard new.count == old.count + 1, let at = zip(old, new).enumerated().first(where: { $0.element.0 != $0.element.1 })?.offset ?? Optional(old.count) else { return false }
+        let mark = new.index(new.startIndex, offsetBy: at)
+        guard new[mark] == "\n" else { return false }
+        return new[..<mark] + new[new.index(after: mark)...] == old
     }
 
     private func attachmentIcon(slot: CGFloat) -> some View {
@@ -479,7 +498,7 @@ struct ComposerView: View {
 
     private var trailingControls: some View {
         HStack(spacing: 4) {
-            if grows, typing {
+            if attached, typing {
                 if text.isEmpty {
                     // While the box is empty it says how a new line is made, where there is room for it.
                     if pageBounds.width > 480 {
@@ -510,7 +529,8 @@ struct ComposerView: View {
             .accessibilityLabel("Stop")
         } else if !text.isEmpty || (twoRow && hasContent) {
             Button(action: send) {
-                darkCircle { MossGlyph(.arrowUp, size: ComposerMetrics.actionSize).foregroundStyle(Color(uiColor: .systemBackground)) }
+                // In the bot's colour, as the person's own bubbles beside it; a coding session's stays plain.
+                darkCircle(accent.map { CardPalette.color($0) }) { MossGlyph(.arrowUp, size: ComposerMetrics.actionSize).foregroundStyle(accent.map { CardPalette.ink(on: $0) } ?? Color(uiColor: .systemBackground)) }
                     .dynamicTypeSize(...ComposerMetrics.iconCap)
                     .frame(width: ComposerMetrics.primarySlot, height: ComposerMetrics.primarySlot).contentShape(.circle)
             }
@@ -524,8 +544,8 @@ struct ComposerView: View {
         }
     }
 
-    private func darkCircle<Content: View>(diameter: CGFloat = 36, @ViewBuilder content: () -> Content) -> some View {
-        Circle().fill(Theme.inverse).frame(width: diameter, height: diameter).overlay(content())
+    private func darkCircle<Content: View>(_ fill: Color? = nil, diameter: CGFloat = 36, @ViewBuilder content: () -> Content) -> some View {
+        Circle().fill(fill ?? Theme.inverse).frame(width: diameter, height: diameter).overlay(content())
     }
 
     /// Sending leaves the keyboard and the field's focus as they are (the owner, 2026-12-22: "sending a message shouldnt close the
