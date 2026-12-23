@@ -1034,7 +1034,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
           {...(searching.kind !== undefined ? { kind: searching.kind } : {})}
           onSession={(id) => navigate({ route: "agent", params: { session: id } })}
           onOld={(id) => navigate({ route: "archive", params: { session: id } })}
-          {...(hasLibrary ? { onFile: (item: string) => navigate({ route: "library", params: { item } }) } : {})}
+          {...(hasLibrary ? { onFile: (item: string) => navigate({ route: "library", params: { item, title: S.library } }) } : {})}
           onClose={closeSearch}
         />
       ) } } : {})}

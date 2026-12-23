@@ -15,9 +15,10 @@
   -webkit-app-region: no-drag;
 }
 
-/* While a card waits in the window nothing may lie over it: the layer is only as large as the search itself, and ends above the card. */
+/* While a card waits in the window nothing may lie over it: the layer is only as large as the search itself, in the part above or below
+   the card (SearchLayer says where). */
 .cl-window__search[data-room] {
-  inset: calc(var(--moss-plugin-moss-bar-height) + var(--moss-space-s)) auto auto 50%;
+  inset: 0 auto auto 50%;
   width: min(672px, calc(100% - 2 * var(--moss-space-l)));
   margin-left: calc(min(672px, 100% - 2 * var(--moss-space-l)) / -2);
   padding: 0;
@@ -29,7 +30,7 @@
   display: flex;
   flex-direction: column;
   width: min(672px, 100%);
-  max-height: min(576px, 100%, var(--cl-search-room, 100%));
+  max-height: min(576px, 100%);
   overflow: hidden;
   border: 1px solid var(--moss-color-hairline-raised);
   border-radius: calc(var(--moss-radius-large) + 2px);
@@ -39,6 +40,11 @@
   font-family: var(--moss-font-sans);
   font-size: var(--moss-font-size-body);
   container-type: inline-size;
+}
+
+/* The layer has no height of its own there, so a share of it would be no limit at all. */
+.cl-window__search[data-room] > .cl-search {
+  max-height: min(576px, var(--cl-search-room));
 }
 
 .cl-search__top {

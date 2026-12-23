@@ -1,4 +1,4 @@
-// Where the search window lies: over the whole window with its scrim, or, while a card waits in the window, only over the free part above it. A
+// Where the search window lies: over the whole window with its scrim, or, while a card waits in the window, only over the free part above or below it. A
 // card's own buttons take a press only while nothing covers them, and one that is covered is shown in a window of its own: so the search never lies
 // over one where there is room beside it, and the person can answer with the search open.
 import { useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
@@ -8,17 +8,23 @@ const GAP = 12;
 /** Under this the search is no use: then it lies over the card, which comes up in its own window. */
 export const LEAST_ROOM = 220;
 
-/** How far down the search may reach: the top of the highest card's part in the window's main area, from the layer's own top. */
-export function roomAbove(root: Element, top: number): number | undefined {
-  const tops = [...root.querySelectorAll("iframe[data-moss-sealed]")].map((f) => f.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0 && r.bottom > top).map((r) => r.top);
-  if (tops.length === 0) return undefined;
-  const room = Math.floor(Math.min(...tops) - top - GAP);
-  return room >= LEAST_ROOM ? room : undefined;
+/** The tallest part of the window between `top` and `bottom` that no card stands in (a card stands above the box, or is pinned under the bar with the
+ *  room below it): undefined with no card in view, or with no part tall enough. */
+export function freeRoom(root: Element, top: number, bottom: number): { top: number; height: number } | undefined {
+  const cards = [...root.querySelectorAll("iframe[data-moss-sealed]")].map((f) => ({ own: f.getBoundingClientRect(), all: (f.closest("[data-pending]") ?? f).getBoundingClientRect() }))
+    .filter(({ own }) => own.width > 0 && own.height > 0 && own.bottom > top && own.top < bottom).map((c) => c.all).sort((a, b) => a.top - b.top);
+  if (cards.length === 0) return undefined;
+  let from = top, best = { top, height: 0 };
+  for (const next of [...cards.map((c) => ({ top: c.top - GAP, bottom: c.bottom + GAP })), { top: bottom, bottom }]) {
+    if (next.top - from > best.height) best = { top: from, height: Math.floor(next.top - from) };
+    from = Math.max(from, next.bottom);
+  }
+  return best.height >= LEAST_ROOM ? best : undefined;
 }
 
 export function SearchLayer({ cards, onClose, children }: { cards: boolean; onClose: () => void; children: ReactNode }) {
   const layer = useRef<HTMLDivElement>(null);
-  const [room, setRoom] = useState<number | undefined>(undefined);
+  const [room, setRoom] = useState<{ top: number; height: number } | undefined>(undefined);
   // The focus goes back to what had it, unless a press here took the person somewhere: what opened then has it.
   useLayoutEffect(() => {
     const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -30,8 +36,11 @@ export function SearchLayer({ cards, onClose, children }: { cards: boolean; onCl
     // The card may grow, scroll or be answered under an open search.
     const measure = () => {
       const root = layer.current?.closest(".cl-window");
-      const bar = root?.querySelector(".cl-window__bar")?.getBoundingClientRect();
-      setRoom(root == null ? undefined : roomAbove(root, (bar?.bottom ?? root.getBoundingClientRect().top) + 8));
+      if (root == null) return;
+      const all = root.getBoundingClientRect();
+      const free = freeRoom(root, (root.querySelector(".cl-window__bar")?.getBoundingClientRect().bottom ?? all.top) + 8, all.bottom - 8);
+      const next = free && { top: Math.round(free.top - all.top), height: free.height };
+      setRoom((now) => (now?.top === next?.top && now?.height === next?.height ? now : next));
     };
     measure();
     const t = setInterval(measure, 250);
@@ -52,7 +61,7 @@ export function SearchLayer({ cards, onClose, children }: { cards: boolean; onCl
     items[(at + (e.shiftKey ? -1 : 1) + items.length) % items.length]?.focus();
   };
   return (
-    <div ref={layer} className="cl-window__search" data-room={room !== undefined || undefined} style={room === undefined ? undefined : ({ "--cl-search-room": `${room}px` } as CSSProperties)}
+    <div ref={layer} className="cl-window__search" data-room={room !== undefined || undefined} style={room === undefined ? undefined : ({ top: room.top, "--cl-search-room": `${room.height}px` } as CSSProperties)}
       onKeyDown={onKeyDown} onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       {children}
     </div>
