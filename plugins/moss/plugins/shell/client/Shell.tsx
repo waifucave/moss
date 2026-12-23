@@ -522,6 +522,13 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     tabChord.current(tabKeyAct.chord, tabKeyAct.where);
   }, [tabKeyAct]);
 
+  // A file the person opened from the changes: the files panel comes forward with it. `n` counts the asks, so the same file opens again.
+  const [fileAsk, setFileAsk] = useState<{ session: string; path: string; n: number } | undefined>(undefined);
+  /** What the stock panels hand each other through the window; never in `panelProps`, which also goes to the core as plain data. */
+  const panelLinks = (id: string): Record<string, unknown> =>
+    id === "diff" && filled.has("files") && session?.root !== undefined
+      ? { onOpenFile: (path: string) => { setFileAsk((a) => ({ session: session.id, path: `${session.root!.replace(/\/+$/, "")}/${path}`, n: (a?.n ?? 0) + 1 })); openPanelTab("files", { person: true }); } }
+      : id === "files" && fileAsk !== undefined && fileAsk.session === tabSession ? { openFile: { path: fileAsk.path, n: fileAsk.n } } : {};
   const panelProps = (id: string): Record<string, unknown> =>
     id === "agent" && agentSession
       ? { app: id, session: agentSession.id, sessionKind: agentSession.kind }
@@ -599,7 +606,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
             title: (browser ? undefined : tabTitles.titleOf(id)) ?? nameOf(mine[0]!, base),
             ...(browser ? { covers: mine.map((t) => t.id), onlyFront: true } : {}),
             content: (header: HTMLElement | null, usedLast: boolean) => (
-              <Spot name="panel" spotKey={tabKind} props={{ ...panelProps(tabKind), header, usedLast, ...(browser ? { pages: pages.hostFor(usedLast) } : { setTitle: tabTitles.setterFor(id) }), ...(terminal ? { single: { control: termControl(id) } } : {}) }} fallback={empty} />
+              <Spot name="panel" spotKey={tabKind} props={{ ...panelProps(tabKind), ...panelLinks(tabKind), header, usedLast, ...(browser ? { pages: pages.hostFor(usedLast) } : { setTitle: tabTitles.setterFor(id) }), ...(terminal ? { single: { control: termControl(id) } } : {}) }} fallback={empty} />
             ),
           };
         })
@@ -638,7 +645,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   };
 
   const side: ReactNode = kind && column
-    ? <div data-side-panel="" style={{ display: "contents" }}><Spot name="panel" spotKey="session" props={{ app: "session", session: tabSession, sessionKind: kind, navigate }} /></div>
+    ? <div data-side-panel="" style={{ display: "contents" }}><Spot name="panel" spotKey="session" props={{ app: "session", session: tabSession, sessionKind: kind, navigate, onOpenAgent: (id: string) => navigate({ route: "agent", params: { session: id } }), ...(filled.has("diff") ? { onOpenPanel: (id: string) => openPanelTab(id, { person: true }) } : {}) }} /></div>
     : undefined;
 
   // What the options page lists: every panel this session can open, the stock ones and each plugin's, with their pictures.

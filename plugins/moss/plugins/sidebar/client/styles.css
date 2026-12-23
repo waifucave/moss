@@ -533,6 +533,20 @@
   font-size: var(--moss-font-size-label);
 }
 
+/* Its pull requests: open is lit, over is quiet, a failed check is the one that asks for a look. */
+.cl-sidebar__prs[data-state="open"] {
+  color: var(--moss-color-success);
+}
+
+.cl-sidebar__prs[data-state="draft"],
+.cl-sidebar__prs[data-state="closed"] {
+  color: var(--moss-color-text-muted);
+}
+
+.cl-sidebar__prs[data-checks="failed"]:not([data-state="merged"], [data-state="closed"]) {
+  color: var(--moss-color-danger);
+}
+
 /* A session in a window of its own: a small mark in the muted text colour (a click on the row brings that window forward). */
 .cl-sidebar__own-window {
   display: inline-flex;

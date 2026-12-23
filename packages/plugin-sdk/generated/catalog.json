@@ -231,6 +231,12 @@
       "warns": true
     },
     {
+      "name": "sessions.work",
+      "lets": "On the user's own press in its frame: switch the branch of a code session's folder, push that branch and make a pull request from it with the user's own GitHub sign-in on that computer, and stop or clear the session's background tasks",
+      "ok": "switches a code session's branch, publishes it as a pull request with your GitHub sign-in, and stops its background tasks, when you press its controls",
+      "warns": true
+    },
+    {
       "name": "sessions.delete",
       "lets": "On the user's own press in its frame, ask to delete one of the user's code sessions; the deletion is a sealed card the user answers, which the part cannot answer",
       "ok": "asks to delete your code sessions when you press its controls (MOSS's own card asks you first)",

@@ -12,6 +12,7 @@ import { MOSS_TEAM_ID } from "../packages/core/src/auth/app-token-acl";
 import { pluginBunDigest } from "../packages/core/src/registry/plugin-run";
 import { hostShipTarget } from "../packages/core/src/registry/ship";
 import { hostTarget, runScriptLine } from "./build-daemon";
+import { screenParts } from "./screen-parts";
 import { BUNDLED_IDENTIFIERS, buildHolder, buildScreenApp, guideDevSignArgs, HOLDER_FILE, holderSource, PLUGIN_BUN_ENTITLEMENTS, RESTRICTED_SIGN_OPTIONS, SCREEN_APP_FILE, SCREEN_IDENTIFIER, screenDevSignArgs } from "./bundled-binaries";
 import { LINK_BUILD, LINK_OUTPUT } from "./build-packages";
 import { DYLD_ENTITLEMENT, sealFile } from "./seal-bun-doors";
@@ -172,12 +173,16 @@ export function stageHolder(c: DevBuildContext, dir: string, sign: boolean): voi
 
 /** The screen helper's app beside the dev core (macOS): `MOSS Screen.app`, built with swift under the dev identifier and name, signed
  *  with the dev identity when the dev core is. Without swift it says so and goes on (screen control is then unavailable). */
-export function stageScreenApp(c: DevBuildContext, dir: string, sign: boolean): void {
+export async function stageScreenApp(c: DevBuildContext, dir: string, sign: boolean): Promise<void> {
   if (hostTarget() !== "darwin-arm64") return;
   const app = join(dir, SCREEN_APP_FILE);
   c.log("building the screen helper's app (swift)…");
   const version = readFileSync(join(c.root, "VERSION"), "utf8").trim();
-  const built = buildScreenApp({ root: c.root, out: app, version, kind: "dev" });
+  const parts = await screenParts(c.root, { log: c.log }).catch((err: unknown) => {
+    c.log(`${SCREEN_APP_FILE} is built without its parts (${(err as Error).message}): the plugins that work through them have no helper`);
+    return [];
+  });
+  const built = buildScreenApp({ root: c.root, out: app, version, kind: "dev", parts });
   if (!built.ok) {
     c.log(`no ${SCREEN_APP_FILE} beside the dev core (${built.reason}): screen control is unavailable in the dev daemon`);
     return;

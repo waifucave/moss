@@ -137,7 +137,7 @@ export const BOT_SANDBOX = { enabled: true, allowUnsandboxedCommands: false, den
 export function botSandbox(sandbox: SandboxSettingsConfig, o: { userHome?: string; os?: Os } = {}): SandboxSettingsConfig {
   const { allowHardLinkWrites: _never, ...filesystem } = sandbox.filesystem ?? {};
   const os: Os = o.os ?? (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux");
-  const forms = (paths: readonly string[] | undefined) => runtimeDenyForms(paths ?? [], { os, ...(o.userHome === undefined ? {} : { userHome: o.userHome }) });
+  const forms = (paths: readonly string[] | undefined) => blocking("bot runtime: its sandbox's denied places", () => runtimeDenyForms(paths ?? [], { os, ...(o.userHome === undefined ? {} : { userHome: o.userHome }) }));
   return {
     ...sandbox,
     filesystem: {
@@ -342,7 +342,7 @@ export interface BotDriverDeps {
   /** The core tools the session gets: lane D's `SendMessage` and `ListAgents` (`BotSide.tools`), lane K's `Agent` and
    *  `TaskStop` (`agentToolDefs`), and `Glossary`. Read at each build. */
   settingsGranted?(ctx: BotSessionContext): boolean;
-  coreTools?(ctx: BotSessionContext, origin: () => TurnOrigin | undefined): readonly CoreToolDef[];
+  coreTools?(ctx: BotSessionContext, origin: () => TurnOrigin | undefined, started?: () => TurnInput | undefined): readonly CoreToolDef[];
   /** The plugins' MCP servers for this session (lanes B and D's host, J's placement), and lane J's router
    *  (`ComputerNode.mcp`), which runs each call where its server is. */
   /** `settled`: waits (briefly) for the first listing of a server just installed or enabled, so the turn that starts
@@ -955,6 +955,8 @@ export class BotSessionDriver implements SessionDriver {
   readonly #runtimeReservedSaid = new Set<string>();
   #turn: RunningTurn | undefined;
   #origin: TurnOrigin | undefined;
+  /** The input that started the turn. */
+  #started: TurnInput | undefined;
   /** What the runtime was given that is no input of the host's (its own task notification, a core tool's note) and that a
    *  reopen or an interrupt kept from the model: it leads the next turn. The host's own inputs are never carried: one
    *  not taken goes back to the host's line (`InputBook`). */
@@ -1608,7 +1610,7 @@ export class BotSessionDriver implements SessionDriver {
       computerTools: () => this.#computerTools(),
       attachedNote: () => this.#attachedNoteLine(),
       toolList: () => JSON.stringify([
-        ...[...(this.#d.coreTools?.(this.#ctx, () => this.#origin) ?? []), ...this.#computerTools()].map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })),
+        ...[...(this.#d.coreTools?.(this.#ctx, () => this.#origin, () => this.#started) ?? []), ...this.#computerTools()].map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })),
         ...mergedServers(this.#mcpServers(), undefined, this.#reservedNames()).flatMap((sv) => sv.tools.map((t) => ({ name: `mcp__${sv.server}__${t.name}`, description: t.description, inputSchema: t.inputSchema }))),
       ]),
       pluginServer: (server) => routedMcpServer({
@@ -2114,7 +2116,7 @@ export class BotSessionDriver implements SessionDriver {
     const origin = () => this.#origin;
     const mcpServers: Record<string, McpServerConfig> = {};
     // The core tools, and `Glossary` over everything the session has (spec §6.8): it loads the on-demand tools.
-    const others = (): readonly CoreToolDef[] => [...(this.#d.coreTools?.(ctx, origin) ?? []), ...this.#computerTools()].filter((t) => t.name !== GLOSSARY_TOOL_NAME).map((t) => this.#endTurnAware(t));
+    const others = (): readonly CoreToolDef[] => [...(this.#d.coreTools?.(ctx, origin, () => this.#started) ?? []), ...this.#computerTools()].filter((t) => t.name !== GLOSSARY_TOOL_NAME).map((t) => this.#endTurnAware(t));
     const names = botModelNames(merged, [...BOT_BUILTIN_TOOLS, ...others().map(t => t.name)]);
     const promptServers = this.#promptServers(servers, names);
     // The person's read rules this runtime holds (read with the sandbox at the turn's start, or now for a direct open).
@@ -2822,6 +2824,7 @@ export class BotSessionDriver implements SessionDriver {
     if (this.#stopped) return { reason: "stopped" };
     count("bot turn started");
     this.#origin = ctl.origin;
+    this.#started = input;
     const hs = this.#hookSession;
     let inc: Incarnation;
     // A server just installed or enabled is listed first (briefly), so the open below gives the runtime its tools.

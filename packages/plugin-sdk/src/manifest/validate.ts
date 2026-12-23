@@ -264,7 +264,7 @@ function checkInterpolated(f: Findings, path: Seg[], value: unknown, secrets: bo
     return false;
   }
   if (!helper && usesHelper(parsed.parts)) {
-    f.error("entry", "helper_path_outside_stdio", path, "`${helperSocket}` and `${helperData}` may appear only in a stdio server's `args` and `env`, in a plugin that brings a `helper`");
+    f.error("entry", "helper_path_outside_stdio", path, "`${helperSocket}`, `${helperData}` and `${helperName}` may appear only in a stdio server's `args` and `env`, in a plugin that brings a `helper`");
     return false;
   }
   return true;
@@ -604,6 +604,7 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
   const helperOf = checkHelper(f, top.helper, {
     id, parent: opts.parent?.id, host: isObject(top.host) ? top.host : undefined,
     stdio: isObject(rawContributes) && isObject(rawContributes.mcpServers) && Object.values(rawContributes.mcpServers).some((s) => isObject(s) && s.type === "stdio"),
+    bundled: opts.bundled === true,
   });
   const helperApp = helperOf?.app;
   const botCode = checkBotCode(f, top.botCode);
@@ -2008,7 +2009,7 @@ export const HELPER_PERMISSION_NAMES: Readonly<Record<string, string>> = {
  *  Elsewhere a plugin's own processes run as the user and start their own programs, so `bin` names macOS alone. Only its
  *  plugin's stdio servers and a host half in a process of its own are given the helper: a plugin with neither, or a
  *  host half in a shared process, is warned. */
-function checkHelper(f: Findings, helper: unknown, o: { id: string | undefined; parent: string | undefined; host: Record<string, unknown> | undefined; stdio: boolean }): { app?: string; clients?: string[]; of?: string } | undefined {
+function checkHelper(f: Findings, helper: unknown, o: { id: string | undefined; parent: string | undefined; host: Record<string, unknown> | undefined; stdio: boolean; bundled: boolean }): { app?: string; clients?: string[]; of?: string } | undefined {
   if (!isObject(helper)) return undefined;
   if (o.parent !== undefined && o.parent !== BUNDLED_ROOT_PLUGIN) {
     f.error("plugin", "helper_top_only", ["helper"], "only a top-level plugin, or a child of MOSS's own plugins, brings or uses a helper (its OK card names it); move it to the top plugin");
@@ -2021,7 +2022,7 @@ function checkHelper(f: Findings, helper: unknown, o: { id: string | undefined; 
   };
   // A user of another plugin's helper names that plugin alone.
   if (helper.of !== undefined) {
-    const extra = ["bin", "identifier", "permissions", "ipc", "clients"].filter((k) => helper[k] !== undefined);
+    const extra = ["bin", "identifier", "permissions", "ipc", "clients", "part", "before"].filter((k) => helper[k] !== undefined);
     if (extra.length > 0) {
       f.error("plugin", "helper_of_alone", ["helper", extra[0]!], `a plugin that uses another's helper names only \`of\`, the owner's id: the owner's manifest says its app, its permissions and who may use it (${extra.join(", ")} here)`);
       return undefined;
@@ -2035,6 +2036,18 @@ function checkHelper(f: Findings, helper: unknown, o: { id: string | undefined; 
     return { of };
   }
   let ok = true;
+  // A part of MOSS's own app, which MOSS's own plugins alone may name (it brings that app's permissions with it).
+  if (helper.part !== undefined || helper.before !== undefined) {
+    const extra = ["bin", "identifier"].filter((k) => helper[k] !== undefined);
+    if (o.parent !== BUNDLED_ROOT_PLUGIN || !o.bundled) {
+      f.error("plugin", "helper_part_own", ["helper", helper.part !== undefined ? "part" : "before"], "`part` and `before` are for MOSS's own plugins: a plugin brings its own app (`bin`)");
+      return undefined;
+    }
+    if (typeof helper.part !== "string" || !HELPER_PART_RE.test(helper.part) || extra.length > 0) {
+      f.error("plugin", "helper_part_invalid", ["helper", "part"], "`part` names a part of MOSS's own app (lower-case letters, digits and _, at most 32), instead of `bin` and `identifier`");
+      return undefined;
+    }
+  }
   if (helper.ipc === "stdio") {
     f.error("plugin", "helper_ipc_stdio", ["helper", "ipc"], "a helper talks over a socket, never stdio: Launch Services starts it, so it has no pipes to MOSS. Leave out `ipc`: the helper gets `--socket <path>` to listen on, and the plugin's stdio servers reach it at `${helperSocket}`");
     ok = false;
@@ -2045,7 +2058,7 @@ function checkHelper(f: Findings, helper: unknown, o: { id: string | undefined; 
     f.error("plugin", "helper_platform", ["helper", "bin", key], `a helper is for macOS only (\`${HELPER_PLATFORM}\`): on Linux and Windows a plugin's own processes run as you and start their own programs, so run what "${key}" names from a \`stdio\` server or from the host half (\`"process": "own"\` with \`"programs": true\`)`);
     ok = false;
   }
-  const app = bin[HELPER_PLATFORM];
+  const app = helper.part !== undefined ? HELPER_PART_APP : bin[HELPER_PLATFORM];
   if (typeof app !== "string") {
     f.error("plugin", "helper_bin_missing", ["helper", "bin"], `a helper names its macOS app, \`"bin": { "${HELPER_PLATFORM}": "<folder>/<Name>.app" }\`, or the plugin whose helper it uses, \`"of": "<plugin id>"\``);
     return undefined;
@@ -2077,6 +2090,11 @@ function checkHelper(f: Findings, helper: unknown, o: { id: string | undefined; 
   reach();
   return ok ? { app: name, ...(clients.length > 0 ? { clients } : {}) } : undefined;
 }
+
+/** A part's name (`helper.part`): the end of its entry's name in MOSS's own app. */
+export const HELPER_PART_RE = /^[a-z][a-z0-9_]{0,31}$/;
+/** MOSS's own app that parts are built into. */
+export const HELPER_PART_APP = "MOSS Screen.app";
 
 /** A helper's bundle identifier (`helper.identifier`): reverse-DNS, at least two labels. */
 export const HELPER_IDENTIFIER_RE = /^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/;

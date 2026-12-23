@@ -9,8 +9,8 @@ import { S } from "./strings";
 
 interface CliPathState { available: boolean; on: boolean; say: string }
 
-/** `call` is the host's way to the engine (MOSS Code's through its plugin API, MOSS's through its window's bridge), as SandboxRow's. */
-export function TerminalRow({ call: given }: { call: ((method: string, params: unknown) => Promise<unknown>) | undefined }) {
+/** `changes` moves when a setting changed anywhere (MOSS asked in a chat to turn this on): the switch is read again. `call` is the host's way to the engine (MOSS Code's through its plugin API, MOSS's through its window's bridge), as SandboxRow's. */
+export function TerminalRow({ call: given, changes }: { call: ((method: string, params: unknown) => Promise<unknown>) | undefined; changes?: number | undefined }) {
   // The latest call, read at each use: a host may hand a new function on each draw, which must not read the state again.
   const latest = useRef(given);
   latest.current = given;
@@ -20,7 +20,7 @@ export function TerminalRow({ call: given }: { call: ((method: string, params: u
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | undefined>(undefined);
   const call = (m: string, p: unknown): Promise<CliPathState> => (latest.current!(m, p) as Promise<CliPathState>);
-  useEffect(() => { if (core !== undefined) void call("cli.path.get", {}).then(setRow, () => undefined); }, [core !== undefined]);
+  useEffect(() => { if (core !== undefined) void call("cli.path.get", {}).then(setRow, () => undefined); }, [core !== undefined, changes]);
   if (core === undefined || row === undefined) return null;
   const press = (): void => {
     if (busy || !row.available) return;
