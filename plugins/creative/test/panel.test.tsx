@@ -3,11 +3,13 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { acceptChannels, type DownloadStatus } from "@waifucave/moss-plugin-sdk";
+import { useState } from "react";
 import { bridgeCalls, fakeApi, fakeFiles, fakeStreams, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
-import { CreativePanel, CreativePreview, DesignOpen, VectorOpen } from "../client/index";
+import { servePanel } from "../host/index";
+import { CreativeEdit, CreativePanel, CreativePreview, DesignOpen, VectorOpen } from "../client/index";
 import { editorFor, glueLoaderOf, installFontsShim, NO_LOADER, PdfEditor, VectorEditor, type EditorLike, type EditorStatus } from "../client/editor";
 import { appById, type CreativeApp } from "../shared/apps";
-import { FakePdf, FakeVector } from "./world";
+import { disk, FakePdf, FakeVector, svgFile, textOf, zipFile } from "./world";
 
 afterEach(cleanup);
 
@@ -35,9 +37,9 @@ class StubEditor implements EditorLike {
   onChange(fn: () => void) { this.#change.add(fn); return () => this.#change.delete(fn); }
 }
 
-function api(app: CreativeApp, status: DownloadStatus, fetch?: () => Promise<{ base: string }>) {
+function api(app: CreativeApp, status: DownloadStatus, fetch?: () => Promise<{ base: string }>, serve: Parameters<typeof acceptChannels>[2] = () => undefined) {
   const streams = fakeStreams();
-  acceptChannels({ streams: streams.host }, "creative", () => undefined);
+  acceptChannels({ streams: streams.host }, "creative", serve);
   return fakeApi({
     pluginId: "creative",
     downloads: { status: async () => status, list: async () => [], fetch: fetch ?? (async () => ({ base: `/_x/creative/${app.id}/` })), program: (async () => { throw new Error("no program"); }) as never, read: (async () => { throw new Error("no read"); }) as never, import: (async () => { throw new Error("no import"); }) as never },
@@ -300,4 +302,48 @@ describe("Design commands", () => {
     expect(screen.getByRole("button", { name: "All options" }).getAttribute("aria-pressed")).toBe("true");
     expect(container.querySelector("[data-creative-toolbar]")?.getAttribute("data-ink")).toBe("light");
   });
+});
+
+describe("Save pressed outside the editor of a file of the person's own (the library's question before it is left)", () => {
+  /** An editor with one changed drawing. */
+  class Drawing extends StubEditor {
+    drawn = "one";
+    draw(what: string) { this.drawn = what; this.dirty = true; this.status = "ready"; this.tell(); }
+    #file = (format: string, name: string) => ({ name, bytes: format === "svg" ? svgFile(this.drawn) : zipFile(this.drawn) });
+    override async save(format = "") { return this.#file(format, "x"); }
+    override async copy(format = "", name = "") { return this.#file(format, name); }
+    override async saved() { this.dirty = false; this.tell(); }
+  }
+  for (const [id, ext] of [["vectorcraft", "svg"], ["figcraft", "figcraft"]] as const) {
+    test(`.${ext}: written where the page says and told as saved; without a place, or when the write fails, told as not saved`, async () => {
+      const app = appById(id)!, editor = new Drawing(app), fs = disk({}), told: { dirty: boolean; saved?: number }[] = [];
+      const manifest = spyOn(globalThis, "fetch").mockImplementation((() => new Promise<Response>(() => undefined)) as unknown as typeof fetch);
+      let broken = false, connected = false, at: string | undefined, press!: () => void;
+      const files = { ...fs, writeBegin: ((...a: Parameters<typeof fs.writeBegin>) => { if (broken) throw new Error("the disk is full"); return fs.writeBegin(...a); }) as typeof fs.writeBegin };
+      const a = api(app, { state: "ready", size: 1, base: `/_x/creative/${id}/` }, undefined, (ch) => { connected = true; servePanel(ch, () => files); });
+      function Page() {
+        const [save, setSave] = useState<number | undefined>(undefined);
+        const [place, setPlace] = useState<{ ask: number; path?: string } | undefined>(undefined);
+        press = () => setSave((n) => (n ?? 0) + 1);
+        return <CreativeEdit app={app} editor={editor} props={{ id: "new", extension: ext, ...(save === undefined ? {} : { save }), ...(place === undefined ? {} : { place }), onPlace: (_id, ask) => setPlace({ ask, ...(at === undefined ? {} : { path: at }) }), onState: (_id, is) => told.push(is) }} />;
+      }
+      const wait = async (is: () => boolean) => { for (let i = 0; i < 60 && !is(); i++) await act(() => settle()); expect(is()).toBe(true); };
+      const save = async (n: number) => { await act(async () => press()); await wait(() => told.some((x) => x.saved === n)); return told.find((x) => x.saved === n); };
+      const path = `home/S/MOSS/Library/Logo.${ext}`, onDisk = () => textOf(fs.store.get(path));
+      try {
+        render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><Page /></TestLayer>);
+        await wait(() => connected);
+        await act(async () => editor.draw("one"));
+        expect([await save(1), fs.store.size, editor.dirty]).toEqual([{ dirty: true, saved: 1 }, 0, true]);
+        at = path;
+        broken = true;
+        expect([await save(2), onDisk(), editor.dirty]).toEqual([{ dirty: true, saved: 2 }, undefined, true]);
+        broken = false;
+        expect([await save(3), onDisk()?.includes("one"), editor.dirty]).toEqual([{ dirty: false, saved: 3 }, true, false]);
+        // Changed again: the same file, the new drawing.
+        await act(async () => editor.draw("two"));
+        expect([await save(4), onDisk()?.includes("two"), fs.store.size]).toEqual([{ dirty: false, saved: 4 }, true, 1]);
+      } finally { manifest.mockRestore(); }
+    });
+  }
 });
