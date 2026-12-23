@@ -6,6 +6,10 @@
 /** The pace the owner liked, here only: letters a second, how long the words stand (ms), and the time on either side of a moment over which the bubble's width is evened out (ms); `trail`: how far it is behind the letters (ms), so that it never touches the last one. */
 export const WRITTEN = { write: 42, erase: 95, stand: 1_100, soft: 60, trail: 15 } as const;
 
+/** The least time between two pictures of it (ms), a little under a thirtieth of a second so that the display's own frames fit: what it
+ *  costs is each picture of the window, and a line that is written while a bot works all day must not cost more than the faces do. */
+export const PICTURE = 28;
+
 /** How many letters there are, in parts of one. */
 function amount(t: number, letters: number): number {
   const W = WRITTEN, erase = (letters / W.erase) * 1000, write = (letters / W.write) * 1000;
