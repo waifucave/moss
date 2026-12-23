@@ -56,7 +56,7 @@ export function electronRemoteViewport(assets: ViewportAssets, o: { log?: (line:
         picture = image.getSize();
         const { width, height } = picture;
         if (seq === 0) o.log?.(`browser: the panel drew the host's tab (${width}x${height})`);
-        wc.send(`${VIEWPORT_CHANNEL}:frame`, { seq: ++seq, fullW: width, fullH: height, x: 0, y: 0, w: width, h: height }, image.toBitmap());
+        wc.send(`${VIEWPORT_CHANNEL}:frame`, { seq: ++seq, fullW: width, fullH: height, x: 0, y: 0, w: width, h: height, ...(frame.whole === true ? { page: { w: frame.width, h: frame.height } } : {}) }, image.toBitmap());
       });
     },
     setLoading(on: boolean) { void ready.then(() => { if (!wc.isDestroyed()) wc.send(`${VIEWPORT_CHANNEL}:loading`, on); }); },

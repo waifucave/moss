@@ -16,6 +16,7 @@ import { canonicalJson } from "./approvals";
 import { STAGE_IMAGE_B64_MAX_LENGTH, STAGE_IMAGE_MAX_BYTES, STAGE_IMAGE_MEDIA_TYPES } from "./methods";
 import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
+import { TabView } from "./browser";
 import { SessionLinkEvent, SessionLinksParams, SessionLinksResult, SessionStarter, SessionSubagent, SessionWaiting, SUBAGENTS_MAX } from "./session-graph";
 import { PICTURE_PREVIEW_B64_MAX_LENGTH, ReplyFile, REPLY_FILE_SEND_TOOL_MAX } from "./events";
 
@@ -510,7 +511,7 @@ export const SESSION_SERVERS_MAX = 20;
 /** The calls about a session's folder and its tasks that the computer running it answers (`link.session.work`). */
 export const SESSION_WORK_CALLS = [
   "session.diff", "session.diffLines", "session.turnChanges", "session.changes", "session.branches", "session.switchBranch", "session.createPr",
-  "session.markSeen", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks", "session.servers",
+  "session.markSeen", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks", "session.servers", "session.openPage",
 ] as const;
 export type SessionWorkCall = (typeof SESSION_WORK_CALLS)[number];
 /** The most lines one `session.diffLines` call reads. */
@@ -771,6 +772,13 @@ export const SESSIONS_METHODS = {
     params: SessionParams,
     result: z.object({ servers: z.array(SessionServer).max(SESSION_SERVERS_MAX), /** Why none could be looked for. */ notice: Text.optional() }),
     doc: "The web servers of a coding session on the computer that runs it, looked for now: what its running commands said they serve, and the programs that work in its folder, listen on a port and answer as a web server does.",
+  }),
+  sessionOpenPage: defineMethod({
+    name: "session.openPage", owner: "L", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.looking,
+    params: z.object({ id: SessionId, /** A web page's address: http or https. */ url: utf16(8192, 1), /** The session's tab that goes there; left out, a new one. */ tab: utf16(128, 1).optional() }),
+    result: z.object({ tab: TabView }),
+    doc: "The person opens an address in a coding session's browser, on the computer that runs it: in a new tab of the session's, or in the one named. Only http and https. The session is told, so its agent reads the page again; the person sees it as a live picture.",
   }),
   sessionStopTask: defineMethod({
     name: "session.stopTask", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
