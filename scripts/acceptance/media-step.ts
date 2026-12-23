@@ -1022,7 +1022,7 @@ export async function mediaKeyStep(ctx: ExampleCtx): Promise<string> {
     await motionProjects(ctx);
     await closePanel(ctx, MOTION, true);
     const common = (p: PanelSel, app: string) => ({
-      label: p.key, plugin: PLUGIN_ID, canvas: `${p.root} canvas`, out, picks: join(ctx.root, "unit-files.pick"),
+      label: p.key, plugin: PLUGIN_ID, canvas: `${p.root} canvas`, inside: `window.${p.app}.execute("file.save", {})`, out, picks: join(ctx.root, "unit-files.pick"),
       open: async (name: string) => {
         await editorUp(ctx, p);
         const opened = await tool(ctx, "MediaOpen", { app, path: await treePath(ctx, name), discard: true });
@@ -1046,7 +1046,7 @@ export async function mediaKeyStep(ctx: ExampleCtx): Promise<string> {
       ...common(VIDEO, "video"), file: video, as: join(folder, "Key-video-as.fcproj"),
       edit: async (mark) => {
         const before = await clipCount(ctx);
-        for (const seconds of mark === "KEY-ONE" ? [0.5, 1.5, 2.5] : [2, 3, 3.5]) {
+        for (const seconds of mark === "KEY-ONE" ? [0.5, 1.5, 2.5] : mark === "KEY-TWO" ? [2, 3, 3.5] : [1, 4, 0.25, 2.25]) {
           await tool(ctx, "MediaExecute", { app: "video", command: "sequence.addEdit", params: { seconds } }, true);
           if ((await clipCount(ctx)) > before) break;
         }

@@ -58,6 +58,8 @@ export interface EditorLike {
   bindActive(): Promise<void>;
   refresh(): Promise<void>;
   onChange(fn: () => void): () => void;
+  /** The editor's own Save was chosen in the editor (its command search has one): it writes nothing, and the editor calls the project saved. */
+  onOwnSave(fn: () => void): () => void;
 }
 
 export const CALL_MS = 22_000;
@@ -182,6 +184,7 @@ export class FilmEditor implements EditorLike {
   #line: Promise<unknown> = Promise.resolve();
   #copies = 0;
   readonly #change = new Set<() => void>();
+  readonly #ownSave = new Set<() => void>();
 
   constructor(readonly app: MediaApp, protected readonly doc: Document = document, protected readonly o: { confirmMs?: number; pollMs?: number; watchMs?: number; startMs?: number; nudgeMs?: number; reload?: () => void } = {}) {
     const c = doc.createElement("canvas");
@@ -228,6 +231,11 @@ export class FilmEditor implements EditorLike {
   onChange(fn: () => void): () => void {
     this.#change.add(fn);
     return () => this.#change.delete(fn);
+  }
+
+  onOwnSave(fn: () => void): () => void {
+    this.#ownSave.add(fn);
+    return () => this.#ownSave.delete(fn);
   }
 
   attach(el: HTMLElement): void {
@@ -541,6 +549,13 @@ export class FilmEditor implements EditorLike {
     const asked = this.#asked;
     // Only a file that was asked for is taken; anything else (an autosave, the schema backup beside an upgraded project, a bot's own export) is never written.
     if (asked !== undefined && asked.names.has(lower(String(d.name ?? ""))) && bytes.length > 0) asked.take(bytes);
+    else if (asked === undefined && this.dirty && this.#bound !== undefined && lower(baseName(String(d.name ?? ""))) === lower(baseName(this.#bound))) void this.#ownSaved();
+  }
+
+  /** The project's own file was handed over unasked: a save, if the editor calls the project saved now (an autosave doesn't). */
+  async #ownSaved(): Promise<void> {
+    const p = await this.#project().catch(() => undefined);
+    if (p?.dirty === false) for (const fn of [...this.#ownSave]) fn();
   }
 
   save(): Promise<{ name: string; bytes: Uint8Array }> {

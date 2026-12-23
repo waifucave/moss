@@ -4,7 +4,7 @@
 // that relays a bot's calls and carries every write.
 import { openChannel } from "@waifucave/moss-plugin-sdk/ui";
 import type { Channel, FileGrant, PluginApi } from "@waifucave/moss-plugin-sdk";
-import { baseName, extOf, OPEN_MAX, type OfficeApp } from "../shared/apps";
+import { baseName, extOf, nameKey, OPEN_MAX, type OfficeApp } from "../shared/apps";
 import { buildManifest, FALLBACK_NOTE, keptNote, lostInRoundTrip, offersSaveAs, refusalLine, refusalText, TOO_BIG_NOTE, UNREADABLE_NOTE, type Refused } from "../shared/save-guard";
 import { looksLike, planSave, saveAsFormat, targetName, type Target } from "../shared/save";
 import { CHANNEL, WHO_EVENT, type OpenAnswer, type PanelState, type SaveAnswer, type ToPanel, type WriteAnswer } from "../shared/wire";
@@ -101,6 +101,8 @@ export class PanelController {
   #queue: Promise<unknown> = Promise.resolve();
   /** A Save was refused after the editor counted the document as saved: the document is still unsaved here. */
   #unwritten = false;
+  /** A bot's calls the editor is answering: a save it makes meanwhile is the bot's, and OfficeSave alone writes for a bot. */
+  #relaying = 0;
   /** The round trip of the opened document through the editor, made once the editor has confirmed the open: which open it is
    *  for (`id`), and where it stands. It runs in the same line as opens, saves and copies, so none of them overlaps it. */
   #checkId = 0;
@@ -120,7 +122,10 @@ export class PanelController {
     this.#undo.push(o.editor.onChange(() => this.#fromEditor()));
     this.#undo.push(o.editor.onHeld((f) => {
       // The editor's own save of the document counts it as saved; until somebody keeps the file, it isn't.
-      if (f.saveAs !== true && o.app.writes.includes(extOf(f.name))) this.#stillUnsaved(this.view.dirty);
+      if (o.app.writes.includes(extOf(f.name))) this.#stillUnsaved(this.view.dirty);
+      // A plain Save the person chose inside the editor (its command search has one), of the document's own file: the panel's Save.
+      const t = this.view.target;
+      if (f.saveAs === false && !this.#relaying && this.view.busy === undefined && t !== undefined && nameKey(f.name) === nameKey(targetName(t))) return void this.save();
       this.#update({ held: f, note: { text: `${o.app.title} made ${f.name}: use Save as… to keep it.` } });
     }));
     const doc = o.doc ?? (typeof document === "undefined" ? undefined : document);
@@ -302,7 +307,8 @@ export class PanelController {
       }
       case "call": {
         const wasDirty = this.view.dirty;
-        const result = await e.call(m.method, m.args);
+        this.#relaying++;
+        const result = await e.call(m.method, m.args).finally(() => void this.#relaying--);
         // What a bot has the editor itself save stays in the page: no file holds it.
         if (savesInPage(m.method, m.args)) this.#stillUnsaved(wasDirty);
         return reply({ result });

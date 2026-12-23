@@ -50,6 +50,8 @@ export interface KeySaved {
   note(): Promise<string>;
   /** The question an editor asks before it saves for the first time or as another file: answered here. */
   asked?(): Promise<void>;
+  /** An editor whose own Save can be told from its Save as: chosen inside it (its command search has one), it is the panel's Save. */
+  inside?: string;
   /** An editor that never writes over the file it opened: its first Save asks for a place too. */
   asksFirst?: boolean;
   out(line: string): void;
@@ -111,6 +113,18 @@ export async function savedByKey(ctx: ExampleCtx, k: KeySaved): Promise<string> 
   if (two === saved) fail(`${k.label}: the change isn't in ${basename(other)}`);
   if (sha(home) !== kept) fail(`${k.label}: ${shifted} changed ${basename(home)}, which it was to leave as it was`);
   await again(other, two);
+  if (k.inside !== undefined) {
+    await k.edit("KEY-IN");
+    const was = sha(other);
+    const at = await until(`${k.label}'s editor`, 20_000, async () => {
+      for (const d of await layerDocs(ctx.cdp, k.plugin)) if ((await ctx.cdp.evaluate(d.session, `!!document.querySelector(${JSON.stringify(k.canvas)})`).catch(() => false)) === true) return d.session;
+      return undefined;
+    });
+    await ctx.cdp.evaluate(at, `(void ${k.inside}, true)`);
+    await until(`${basename(other)} written after the editor's own Save`, 60_000, async () => (sha(other) !== was ? true : undefined), async () => `the panel's note: ${(await k.note()) || "none"}`);
+    await until("the unsaved dot gone after the editor's own Save", 45_000, async () => ((await k.dirty()) ? undefined : true));
+    k.out(`save_key ${k.label} inside ${basename(other)} ${was} -> ${sha(other)} note=${await k.note()}`);
+  }
   await k.close();
-  return `${k.label}: ${key} wrote ${basename(home)}${k.asksFirst === true ? " (asked for its place once)" : ""} and ${shifted} wrote ${basename(other)}, each closed and opened again with the change in it`;
+  return `${k.label}: ${key} wrote ${basename(home)}${k.asksFirst === true ? " (asked for its place once)" : ""} and ${shifted} wrote ${basename(other)}, each closed and opened again with the change in it${k.inside === undefined ? "" : "; its own Save, chosen inside it, wrote the file too"}`;
 }

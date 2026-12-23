@@ -126,6 +126,7 @@ export class Editor implements EditorLike {
   #asked: { format: string; copy: boolean; names?: ReadonlySet<string>; take(e: SaveEvent & { bytes: Uint8Array }): void; other(): void } | undefined;
   /** The document Office opened (or saved as): what the editor must show for a Save to write its file. */
   #bound?: Bound;
+  #late = false;
   /** The format of the file the shown document was opened from (none: a new document). */
   #file?: string;
   #binding?: Promise<void>;
@@ -224,6 +225,11 @@ export class Editor implements EditorLike {
     }
     if (asked !== undefined && route === "other") {
       asked.other();
+      return;
+    }
+    // The file of a save of ours that was given up waiting for: a copy was written in its place.
+    if (this.#late && asked === undefined) {
+      this.#late = false;
       return;
     }
     for (const fn of [...this.#held]) fn({ name: e.name, bytes: e.bytes, ...(e.saveAs !== undefined ? { saveAs: e.saveAs } : {}) });
@@ -485,6 +491,7 @@ export class Editor implements EditorLike {
       take = r;
       other = () => r({ other: true });
     });
+    this.#late = false;
     this.#asked = { format, copy, ...(names !== undefined ? { names } : {}), take: (e) => take({ name: e.name, bytes: e.bytes }), other };
     try {
       const answer = await act();
@@ -492,6 +499,7 @@ export class Editor implements EditorLike {
       if (direct !== undefined) return { name: this.name ?? `${this.app.untitled}.${format}`, bytes: direct };
       return await within(got, SAVE_EVENT_MS, `${this.app.title}: the saved file`);
     } catch {
+      this.#late = true;
       return undefined;
     } finally {
       this.#asked = undefined;
