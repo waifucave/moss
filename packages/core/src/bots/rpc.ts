@@ -60,6 +60,8 @@ export interface SessionsMethodsDeps {
   /** The person opened a session (`SessionMoves.opened`). */
   opened?(id: string): void;
   /** Stages a picture on `computer`, which keeps the session (the link's `picture.put`); answers its path there. */
+  /** Takes a file that lies here to `computer`, which keeps the session (the link's `file.put`); answers its place there. */
+  fileThere?(computer: string, session: string, file: { path: string; name: string }): Promise<string>;
   pictureThere?(computer: string, p: { id: string; mediaType: StageImageMediaType; dataBase64: string }): Promise<string>;
   homeReads?: HomeReads;
   home: string;
@@ -250,8 +252,22 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       if (!isPhoneCaller(caller)) throw new ContractError("refused", "a file is sent from the app by dropping it on a conversation");
       requirePairedPhone(caller, deps.phoneMay, "send a file");
       if (files === undefined) throw new ContractError("refused", "this environment takes no files from a phone");
-      const target = stageTarget(p.id);
-      return files.stage({ device: caller.device!, client: caller.client }, target, "name" in p ? { name: p.name, size: p.size, dataBase64: p.dataBase64 } : "cancel" in p ? { upload: p.upload, cancel: true } : { upload: p.upload, offset: p.offset, dataBase64: p.dataBase64 });
+      await deps.settled?.(p.id);
+      // For a session another environment keeps, the file is put together here and then goes there, as a picture does.
+      const away = reachable(p.id).kind === "coding" && host.runsElsewhere(p.id) && deps.fileThere !== undefined ? view(p.id).computer : undefined;
+      const target: StageTarget = away === undefined ? stageTarget(p.id) : { kind: "coding", session: p.id };
+      const who = { device: caller.device!, client: caller.client };
+      const r = files.stage(who, target, "name" in p ? { name: p.name, size: p.size, dataBase64: p.dataBase64 } : "cancel" in p ? { upload: p.upload, cancel: true } : { upload: p.upload, offset: p.offset, dataBase64: p.dataBase64 });
+      const placed = r.done && away !== undefined ? files.placed(r.upload) : undefined;
+      if (placed === undefined) return r;
+      try {
+        const path = await deps.fileThere!(away!, p.id, placed);
+        files.moved(r.upload, path);
+        return { ...r, path };
+      } catch (err) {
+        files.stage(who, target, { upload: r.upload, cancel: true });
+        throw err;
+      }
     }),
 
     [M.sessionStageImage.name]: handler(M.sessionStageImage, async ({ id, mediaType, dataBase64 }, ctx) => {
