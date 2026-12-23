@@ -15,6 +15,7 @@ import { liveAgents, type AgentStatus } from "./agents";
 import { afterContentChange, distanceFromBottom, isAtBottom } from "./follow";
 import { CodeColours } from "@waifucave/moss-plugin-sdk/code-colours";
 import { IconArrowDown } from "./icons";
+import { formatTokens } from "./format";
 import { Elapsed, RunningDots } from "./Running";
 import { TurnNavigator } from "./TurnNavigator";
 import { AgentReport } from "./messages/AgentReport";
@@ -90,6 +91,8 @@ export interface ConversationViewProps extends ConversationActions {
   bot: { id: string; name: string };
   items: readonly ConversationItem[];
   turn?: TurnState;
+  /** The tokens the running turn's model has written so far. */
+  turnTokens?: number;
   /** The session tab already names a waiting turn above its composer. */
   waitingStatus?: boolean;
   /** The shared clock's now, for deadlines and day labels. */
@@ -581,6 +584,7 @@ export function ConversationView(props: ConversationViewProps) {
             <div className="cl-conv-working" data-phase={turn?.phase ?? "thinking"}>
               <RunningDots />
               {plain ? <Elapsed key={turn!.startedAt} since={turn!.startedAt!} now={now} /> : <span className="cl-conv-working__text">{status}</span>}
+              {plain && props.turnTokens !== undefined && <span className="cl-conv-working__tokens" aria-hidden="true">{formatTokens(props.turnTokens)}</span>}
               {beside !== undefined && besideShown}
             </div>
           )}
