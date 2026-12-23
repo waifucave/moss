@@ -556,15 +556,16 @@ index 7fbd67b..9b73444 100644
  use std::collections::HashMap;
  use std::sync::mpsc::Receiver;
 diff --git a/crates/ui-egui/src/moss.rs b/crates/ui-egui/src/moss.rs
-index 5968291..9d84637 100644
+index 5968291..b892d99 100644
 --- a/crates/ui-egui/src/moss.rs
 +++ b/crates/ui-egui/src/moss.rs
-@@ -36,7 +36,71 @@ pub fn dark() -> Option<bool> {
+@@ -36,7 +36,80 @@ pub fn dark() -> Option<bool> {
  
  /// Keep the last complete theme until a new message has parsed successfully.
  pub fn receive(json: &str, dark: bool) -> Option<()> {
 -    let definition = Arc::new(craft::theme::format::parse(json.as_bytes()).ok()?.theme);
-+    let quiet = crate::moss_quiet::hosted().then(|| crate::quiet::theme(json, dark)).flatten();
++    let hosted = crate::moss_quiet::hosted();
++    let quiet = hosted.then(|| crate::quiet::theme(json, dark)).flatten();
 +    let mut definition = craft::theme::format::parse(quiet.as_deref().unwrap_or(json).as_bytes()).ok()?.theme;
 +    // MOSS: the accent family stays neutral. Tokens the theme file does not pin resolve from the
 +    // accent seed, so selection, links and tool borders would take the seed's hue; pin them to
@@ -586,7 +587,15 @@ index 5968291..9d84637 100644
 +                craft::theme::ColorToken::AccentStrongPressed,
 +                craft::theme::ColorToken::AccentBorder,
 +            ] {
-+                pins.colors.insert(token, solid);
++                // In the Quiet style the main button's colours are the panel's own (`quiet::theme`).
++                let main = [
++                    craft::theme::ColorToken::AccentStrong,
++                    craft::theme::ColorToken::AccentStrongHover,
++                    craft::theme::ColorToken::AccentStrongPressed,
++                ];
++                if !(hosted && main.contains(&token)) {
++                    pins.colors.insert(token, solid);
++                }
 +            }
 +        }
 +        if let Some(text) = text {
@@ -705,10 +714,10 @@ index ecd2d7a..8049294 100644
  
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..c4fd12f
+index 0000000..5df89cc
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,706 @@
+@@ -0,0 +1,712 @@
 +//! MOSS: Vector in the Quiet style (vendor/craft/README.md). The drawing fills the panel; one bar of tools, a bubble at
 +//! what is selected, and the layers, the properties and every other panel as a card that shows when asked for. Only in
 +//! MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -764,7 +773,13 @@ index 0000000..c4fd12f
 +        Some(Color32::from_rgb(r, g, b))
 +    };
 +    let p = Palette::of(dark, hex);
-+    let ground = format!("#{:02X}{:02X}{:02X}", p.ground.r(), p.ground.g(), p.ground.b());
++    let written = |c: Color32| format!("#{:02X}{:02X}{:02X}", c.r(), c.g(), c.b());
++    let ground = written(p.ground);
++    // A main button is the panel's: near black, near white in the dark, with what is written on it.
++    for name in ["accent.strong", "accent.strong_hover", "accent.strong_pressed"] {
++        pins.insert(name.into(), written(p.strong).into());
++    }
++    pins.insert("text.on_strong".into(), written(p.on_strong).into());
 +    for name in ["surface.canvas", "surface.canvas_pattern"] {
 +        pins.insert(name.into(), ground.clone().into());
 +    }

@@ -443,7 +443,7 @@ index f7235aa..6866661 100644
  mod script_dialog;
  mod state;
 diff --git a/crates/ui-egui/src/moss.rs b/crates/ui-egui/src/moss.rs
-index 38e252c..a5a24bd 100644
+index 38e252c..fadde26 100644
 --- a/crates/ui-egui/src/moss.rs
 +++ b/crates/ui-egui/src/moss.rs
 @@ -67,14 +67,17 @@ pub fn dark() -> Option<bool> {
@@ -466,7 +466,24 @@ index 38e252c..a5a24bd 100644
              pins.colors.insert(craft::theme::ColorToken::AccentSolid, solid);
          }
          let text = pins.get(craft::theme::ColorToken::TextNormal);
-@@ -96,7 +99,7 @@ pub fn receive(json: &str, dark: bool) -> Option<()> {
+@@ -88,7 +91,15 @@ pub fn receive(json: &str, dark: bool) -> Option<()> {
+                 craft::theme::ColorToken::AccentStrongPressed,
+                 craft::theme::ColorToken::AccentBorder,
+             ] {
+-                pins.colors.insert(token, solid);
++                // In the Quiet style the main button's colours are the panel's own (`quiet::theme`).
++                let main = [
++                    craft::theme::ColorToken::AccentStrong,
++                    craft::theme::ColorToken::AccentStrongHover,
++                    craft::theme::ColorToken::AccentStrongPressed,
++                ];
++                if !(hosted && main.contains(&token)) {
++                    pins.colors.insert(token, solid);
++                }
+             }
+         }
+         if let Some(text) = text {
+@@ -96,7 +107,7 @@ pub fn receive(json: &str, dark: bool) -> Option<()> {
              pins.colors.insert(craft::theme::ColorToken::AccentBorder, text);
              pins.colors.insert(craft::theme::ColorToken::AccentOnSoft, text);
          }
@@ -535,10 +552,10 @@ index cd429c1..2f7f6ae 100644
      } else {
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..e0a1e21
+index 0000000..42470f4
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,1216 @@
+@@ -0,0 +1,1221 @@
 +//! MOSS: PDF in the Quiet style (vendor/craft/README.md). The pages fill the panel; one bar of tools, a bubble at what
 +//! is selected, and the pages, the comments and the other side panels, the tools and the options as a card that shows
 +//! when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -656,6 +673,11 @@ index 0000000..e0a1e21
 +    for name in ["overlay.stroke", "overlay.handle_stroke", "overlay.marquee", "overlay.line"] {
 +        pins.insert(name.into(), "#1F1F1F".into());
 +    }
++    // A main button is the panel's: near black, near white in the dark, with what is written on it.
++    for name in ["accent.strong", "accent.strong_hover", "accent.strong_pressed"] {
++        pins.insert(name.into(), written(p.strong).into());
++    }
++    pins.insert("text.on_strong".into(), written(p.on_strong).into());
 +    pins.insert("overlay.handle_fill".into(), "#FFFFFF".into());
 +    pins.insert("state.text_selection".into(), "#8080804D".into());
 +    parts::set_palette(p);

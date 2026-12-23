@@ -418,10 +418,10 @@ index 68344fe..4ddde17 100644
              let _ = app.run(id, json!({"value": false}));
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..720435a
+index 0000000..49c2cd3
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,887 @@
+@@ -0,0 +1,892 @@
 +//! MOSS: Documents in the Quiet style (vendor/craft/README.md). The pages fill the panel; one bar of tools, a bubble
 +//! at what is selected, and the outline, the options, the exports, each task pane and each of the ribbon's tabs as a
 +//! card that shows when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -482,6 +482,11 @@ index 0000000..720435a
 +    for name in ["overlay.stroke", "overlay.handle_stroke", "overlay.marquee", "overlay.caret", "overlay.line"] {
 +        map.insert(name.into(), "#1F1F1F".into());
 +    }
++    // A main button is the panel's: near black, near white in the dark, with what is written on it.
++    for name in ["accent.strong", "accent.strong_hover", "accent.strong_pressed"] {
++        map.insert(name.into(), text(p.strong).into());
++    }
++    map.insert("text.on_strong".into(), text(p.on_strong).into());
 +    map.insert("overlay.handle_fill".into(), "#FFFFFF".into());
 +    map.insert("state.text_selection".into(), "#8080804D".into());
 +    let theme = craft::theme::format::parse(serde_json::to_string(&v).ok()?.as_bytes()).ok()?.theme;
@@ -1549,3 +1554,22 @@ index 6bbbf26..03dab58 100644
  /// The groups of the built-in tab `tab`.
  // PLAN: the tab functions (`home`, `insert`, ..., `equation_tab::show`, `custom_groups`) still take `(app, ui)` at the
  // base; their owners (ribbon-w9, w15-w19) port them to `(row, app)`, which is what is called here. `RibbonRow` has no
+diff --git a/crates/ui-egui/src/widgets/font_box.rs b/crates/ui-egui/src/widgets/font_box.rs
+index 73f92d4..c90672c 100644
+--- a/crates/ui-egui/src/widgets/font_box.rs
++++ b/crates/ui-egui/src/widgets/font_box.rs
+@@ -108,7 +108,13 @@ impl WordApp {
+         if let Some(catalog) = &self.font_catalog {
+             return Arc::clone(catalog);
+         }
+-        Arc::clone(Catalog::global())
++        let catalog = Catalog::global();
++        // The first scan runs on a thread of its own, which a web page has not: the field would say that it is loading for
++        // good. There it only lists the fonts the page has, so it is done here, once.
++        if cfg!(target_arch = "wasm32") && !catalog.is_ready() {
++            catalog.rescan();
++        }
++        Arc::clone(catalog)
+     }
+ 
+     /// The font pickers' remembered state: stars and the one recent-fonts list.
