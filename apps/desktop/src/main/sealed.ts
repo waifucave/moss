@@ -14,7 +14,7 @@
 // card's fate, not a local guess (S5, S6).
 import { randomBytes } from "node:crypto";
 import { CardSay, CHILDREN_OWN_CARD_ONLY, cardAnswerSigningInput, checkTicks, programCardAnswerSigningInput, type AccessKind } from "@waifucave/moss-protocol";
-import type { TokenValue } from "@waifucave/moss-plugin-sdk";
+import type { SealedLook, TokenValue } from "@waifucave/moss-plugin-sdk";
 import { PRESS_BOUND_MS, PressBound, type FreshVerdict, type NoneWhy, type PressRef } from "./press-bound";
 
 /** What the app hears of a card: the whole sealed one (`card_requested`, or `card.get`'s re-read for a resolved one a
@@ -96,7 +96,7 @@ interface Channel {
   windowId?: number;
   tokens?: Readonly<Record<string, TokenValue>>;
   /** A button's look: the mark the core draws on it (✓ ✕ ↗), when the part asked for one the button may wear. */
-  look?: "label" | "check" | "cross" | "open";
+  look?: SealedLook;
   /** The binding's own key, as `token()` in the store makes it: `p:<pid>:<rid>` for a parent, `m:<pid>:<rid>` for the
    *  main frame. */
   bound?: string;
@@ -128,13 +128,13 @@ export class SealedFrames {
    *  `windowId`: that one says where a card is held (a window closing folds the cards held in it), and this one never does. */
   private readonly pressWindows = new Map<string, number>();
   /** The frame's channels: one per element of a pending card. */
-  private readonly channels = new Map<string, { cardId: string; element: string; at: number; windowId?: number; tokens?: Readonly<Record<string, TokenValue>>; look?: "label" | "check" | "cross" | "open"; bound?: string; served?: boolean }>();
+  private readonly channels = new Map<string, { cardId: string; element: string; at: number; windowId?: number; tokens?: Readonly<Record<string, TokenValue>>; look?: SealedLook; bound?: string; served?: boolean }>();
   /** The answers whose own `card.answer` went out and is not answered back yet: `buildAnswer` burns the channel, the
    *  core's own result (`confirmedAnswer`) sets the card's fate (S6). */
   private readonly pending = new Map<string, string>();
   /** The channel an answer in flight spent, by card: put back if the core refuses the answer (the same frame, on its
    *  own binding and within its own time, may answer again: "Couldn't confirm — try again"), gone once it accepts. */
-  private readonly spent = new Map<string, [string, { cardId: string; element: string; at: number; windowId?: number; tokens?: Readonly<Record<string, TokenValue>>; look?: "label" | "check" | "cross" | "open"; bound?: string; served?: boolean }]>();
+  private readonly spent = new Map<string, [string, { cardId: string; element: string; at: number; windowId?: number; tokens?: Readonly<Record<string, TokenValue>>; look?: SealedLook; bound?: string; served?: boolean }]>();
   /** The frame tokens whose page has reported itself visible (IOv2), for the fallback rule (§5.5: only show the
    *  fallback when no plugin has both buttons visible within 2 s). */
   private readonly visible = new Set<string>();
@@ -231,17 +231,18 @@ export class SealedFrames {
   /** Mints one frame's channel: one per element of a pending card, `card.frame`'s channel in the app's own hands. The
    *  binding carries the frame that may answer (a part's token hangs on its document's own frame; the fallback's
    *  `own` on its window's main frame), the window it sits in, and the part's `card.*` tokens (the page's own tokens
-   *  go in alone, the part's resolved ones). Same element, same card, same document's frame: replaces the older token
+   *  go in alone, the part's resolved ones). Same element, same card, same document's frame: replaces the older token; the
+   *  menu row that allows once and raises the level stands beside the button of the same option, so each keeps its own
    *  (two documents placing the same card's button, the island's and the conversation's, each keep their own: a token
    *  bound to one frame never answers for another). A card past its non-user expiry, or resolved, mints none. */
-  mint(cardId: string, element: string, bind?: FrameKey, windowId?: number, tokens?: Readonly<Record<string, TokenValue>>, look?: "label" | "check" | "cross" | "open"): { token: string; card: SealedCard } | undefined {
+  mint(cardId: string, element: string, bind?: FrameKey, windowId?: number, tokens?: Readonly<Record<string, TokenValue>>, look?: SealedLook): { token: string; card: SealedCard } | undefined {
     if (this.resolved.has(cardId) || this.answered.has(cardId)) return undefined;
     const card = this.cards.get(cardId);
     if (card === undefined) return undefined;
     if (card.expiresAt !== null && card.expiresAt <= this.now()) return undefined;
     const token = `se_${randomBytes(20).toString("hex")}`;
     const bound = bind !== undefined ? bindKey(bind) : undefined;
-    for (const [t, ch] of [...this.channels]) if (ch.cardId === cardId && ch.element === element && ch.bound === bound) this.channels.delete(t);
+    for (const [t, ch] of [...this.channels]) if (ch.cardId === cardId && ch.element === element && ch.bound === bound && (ch.look === "next") === (look === "next")) this.channels.delete(t);
     this.channels.set(token, { cardId, element, at: this.now(), ...(windowId !== undefined ? { windowId } : {}), ...(tokens !== undefined ? { tokens: { ...tokens } } : {}), ...(look !== undefined ? { look } : {}), ...(bound !== undefined ? { bound } : {}) });
     this.onMinted?.(cardId, element, windowId);
     return { token, card };
@@ -268,7 +269,7 @@ export class SealedFrames {
 
   /** The scheme's single serve of a frame's page: once, before its ttl runs. The token is 20 crypto-random bytes
    *  and single-use, so no header gate is needed. The answer's channel stays. */
-  serve(token: string): { card: SealedCard; element: string; windowId?: number; tokens?: Readonly<Record<string, TokenValue>>; look?: "label" | "check" | "cross" | "open" } | undefined {
+  serve(token: string): { card: SealedCard; element: string; windowId?: number; tokens?: Readonly<Record<string, TokenValue>>; look?: SealedLook } | undefined {
     const ch = this.channels.get(token);
     if (ch === undefined || ch.served === true || this.now() - ch.at > SERVE_TTL_MS) return undefined;
     ch.served = true;
@@ -301,6 +302,17 @@ export class SealedFrames {
   /** The window a frame token was minted for, if it was minted for one. */
   windowOf(token: string): number | undefined {
     return this.channels.get(token)?.windowId;
+  }
+
+  /** The button of `cardId` that takes the key in a window: placed there with the key's caps, and showing now. */
+  keyButton(cardId: string, windowId: number): string | undefined {
+    for (const [token, ch] of this.channels) if (ch.cardId === cardId && ch.windowId === windowId && ch.look === "key" && this.visible.has(token)) return token;
+    return undefined;
+  }
+
+  /** The look a token's button was placed with. */
+  lookOf(token: string): SealedLook | undefined {
+    return this.channels.get(token)?.look;
   }
 
   /** Records that a frame's page has reported itself visible or not (IOv2). */

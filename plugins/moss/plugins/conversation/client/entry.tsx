@@ -482,6 +482,13 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     return () => { live = false; };
   }, [api, core, archived]);
 
+  // The voice plugin's button beside the person's own answer, as in the box (the composer's `voice` key).
+  const mics = useSpotEntries("composer.action", "*", {}).entries.filter((e) => e.key === "voice").map((e) => `${e.pluginId}#${e.id}`).join(" ");
+  const micBot = props.bot;
+  const mic = useMemo(() => (archived || mics === "" ? undefined : (insert: (words: string) => void) => mics.split(" ").map((entry) => (
+    <Spot key={entry} name="composer.action" spotKey="voice" entry={entry} props={{ bot: micBot, session: props.session, insert }} />
+  ))), [archived, mics, micBot?.id, props.session]); // eslint-disable-line react-hooks/exhaustive-deps
+
   return (
     <SpotHints.Provider value={hints}>
      <ReplyLibrary.Provider value={shownKind === "coding" ? codeLibrary : library}>
@@ -518,6 +525,8 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         extraInline={extraInline}
         onAnswerQuestion={archived ? undefined : (callId: string, answer: QuestionAnswer) => api.conversation?.answer?.(props.session, callId, answer.answers)}
         onOpenAgent={props.onOpenAgent}
+        {...(archived || !core || shownKind !== "coding" ? {} : { onSkipQuestion: (callId: string) => core.call("session.skipQuestion", { id: props.session, callId }) })}
+        {...(mic === undefined ? {} : { mic })}
         {...(archived || props.onSideChat === undefined ? {} : { onSideChat: props.onSideChat })}
         {...(archived || props.onBranch === undefined ? {} : { onBranch: props.onBranch, ...(props.branchFrom === undefined ? {} : { branchFrom: props.branchFrom }) })}
         {...(archived || props.sendOnTo === undefined || send === undefined ? {} : {

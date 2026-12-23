@@ -98,7 +98,7 @@ export async function mochiMakerStep(ctx: ExampleCtx): Promise<string> {
     async () => `the panel's frames: ${(await layerDocs(cdp, PLUGIN)).length}`);
   if (said !== question) fail(`the question was "${said}", not "${question}"`);
   if ((await layerDocs(cdp, PLUGIN)).length === 0) fail("the panel's frames were gone before Close anyway was pressed");
-  await clickTree(cdp, "Close anyway", ".cl-confirm__button", "Close anyway");
+  await clickTree(cdp, "Close anyway", "[data-close-confirm] button", "Close anyway");
   await until("the panel's frames gone from the window", 30_000, async () => ((await layerDocs(cdp, PLUGIN)).length === 0 ? true : undefined),
     async () => `the panel's frames: ${(await layerDocs(cdp, PLUGIN)).map((d) => d.url.split("?")[0]).join(", ")}`);
   if ((await asked()) !== undefined) fail("the question is still on screen after Close anyway");
