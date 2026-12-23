@@ -93,6 +93,7 @@ describe("a picture for a session another environment keeps", () => {
     expect(existsSync(kept) ? readdirSync(kept) : []).toEqual([]);
     // A phone still names only what it staged itself.
     expect(await fail(s.call("session.send", { id: "c_there0001", message: { text: "[Image #1]", clientMessageId: "m3", images: [{ n: 1, path: "/laptop/other.jpg" }] } }))).toContain("isn't an image this device staged");
+    await s.b.shutdown();
   });
 });
 
@@ -111,6 +112,7 @@ describe("what a phone's composer offers in a session another environment keeps"
     expect(asked).toEqual([["Laptop", { method: "session.composerOffers", params: { id: FAR }, phone: true }]]);
     away = true;
     expect(await s.call("session.composerOffers", { id: FAR })).toMatchObject({ kind: "coding", pictures: false, models: [] });
+    await s.b.shutdown();
   });
 });
 
