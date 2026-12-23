@@ -89,6 +89,13 @@ interface FaceEntry extends Handle {
   draw(now: number, fullRate: boolean): boolean;
 }
 
+/** Whether the face stands in the window as it is laid out now. */
+function standsInWindow(canvas: HTMLCanvasElement): boolean {
+  if (typeof window === "undefined" || !surfaceVisible()) return false;
+  const r = canvas.getBoundingClientRect?.();
+  return r !== undefined && r.width > 0 && r.bottom > 0 && r.right > 0 && r.top < window.innerHeight && r.left < window.innerWidth;
+}
+
 function isActiveMood(mood: Mood): boolean {
   return mood !== "idle" && mood !== "asleep";
 }
@@ -544,6 +551,13 @@ export function createFaceTicker(clock: TickerClock = defaultClock, activeFps?: 
         );
       }
       watcher.observe(canvas);
+      // The observer's first word comes after the frame that shows the face is painted: a list that opens would stand a moment with
+      // empty places. What stands in the window is drawn now; the observer then says what a scroller hides.
+      if (standsInWindow(canvas)) {
+        h.seen = true;
+        h.draw(now, true);
+        schedule(now);
+      }
     }
 
     if (typeof ResizeObserver === "function") {

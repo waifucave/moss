@@ -3,7 +3,7 @@
 // MOSS's lists, conversation and settings draw, and `BotFace` (in `../marks`) is the same canvas over `bot.records`' pins.
 // This entry is its own export (`@waifucave/moss-plugin-sdk/ui/faces`) so a window that draws only faces (MOSS's) takes
 // the kit and this component, not the plugin runtime.
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { contrastRatio } from "../../catalogs/tokens";
 import type { BotFace as FacePins } from "@waifucave/moss-protocol";
 import { FRAME, NEUTRAL, makeBot, type Bot, type BotOptions, type Handle, type Mood } from "./living-bots";
@@ -112,7 +112,8 @@ export function FaceCanvas(props: FaceCanvasProps) {
     ...(f?.seed !== undefined ? { seed: f.seed } : {}),
   };
   const key = `${props.name}|${f?.shape ?? ""}|${f?.color ?? ""}|${f?.eyes ?? ""}|${f?.temper ?? ""}|${f?.seed ?? ""}|${f?.material ?? "flat"}`;
-  useEffect(() => {
+  // Before the page is painted, so the face is in the same frame as what stands beside it.
+  useLayoutEffect(() => {
     const c = canvas.current;
     if (c === null) return;
     const d = props.dark ?? dark();
