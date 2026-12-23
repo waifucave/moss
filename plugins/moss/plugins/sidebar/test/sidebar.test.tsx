@@ -159,6 +159,23 @@ describe("a row's end", () => {
   });
 });
 
+describe("a label inside a folder's list", () => {
+  test("its name stands over its sessions and folds them; folded, it says that one of them waits; the others stay", () => {
+    sessionStorage.clear();
+    const row = (id: string, more: Partial<SidebarProject["sessions"][number]> = {}) => ({ id, title: id, status: "idle" as const, ...more });
+    setup({ projects: [{ id: "p", name: "p", path: "home/Studio/p", sessions: [
+      row("label:p:work in progress", { title: "Work in progress", heading: true }), row("one", { depth: 1 }), row("two", { depth: 1, status: "needs-you", needsYou: { cards: 1, questions: 0 } }), row("alone"),
+    ] }] });
+    const shown = () => [...document.querySelectorAll("[data-session]")].map((e) => e.getAttribute("data-session"));
+    expect(shown()).toEqual(["one", "two", "alone"]);
+    const fold = screen.getByRole("button", { name: "Fold Work in progress" });
+    expect([fold.getAttribute("aria-expanded"), fold.querySelector("[data-status=needs-you]")]).toEqual(["true", null]);
+    fireEvent.click(fold);
+    expect(shown()).toEqual(["alone"]);
+    expect(screen.getByRole("button", { name: "Unfold Work in progress" }).querySelector("[data-status=needs-you]")).not.toBeNull();
+  });
+});
+
 describe("banners and the rail", () => {
   test("safe mode, the pause switch and the link each say so, with their action", () => {
     const onResume = mock(() => undefined);

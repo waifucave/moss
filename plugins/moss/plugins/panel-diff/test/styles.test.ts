@@ -12,7 +12,7 @@ const LEAVES: string[] = [
   ".cl-diff-file__folder", ".cl-diff-file__name", ".cl-diff-file__note",
 ];
 
-/** The menu a button opens, under it. */
+/** The menu a button opens: it hangs under that button, so it is the one that reaches past the box it is placed in (as the panel's own menu does). */
 const POSITIONED: string[] = [".cl-diff-menu"];
 
 describe("the panel-diff stylesheet", () => {
@@ -34,10 +34,10 @@ describe("the panel-diff stylesheet", () => {
     expect(frameUnsafeRules(css, LEAVES)).toEqual([]);
   });
 
-  test("positions only its listed elements out of the flow, and none reaches outside the part", () => {
+  test("positions only its listed elements out of the flow, and only the menu hangs under its button", () => {
     const positioned = positionedRules(css);
     expect(positioned.map((p) => p.selector).sort()).toEqual([...POSITIONED].sort());
-    expect(positioned.filter((p) => p.escapes)).toEqual([]);
+    expect(positioned.filter((p) => p.escapes).map((p) => p.selector)).toEqual([".cl-diff-menu"]);
   });
 
   test("animations stop for reduced motion", () => {

@@ -216,7 +216,7 @@
 
 .cl-diff-menu {
   position: absolute;
-  top: 28px;
+  top: 100%;
   right: 0;
   z-index: 2;
   width: 220px;
