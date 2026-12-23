@@ -680,6 +680,22 @@ export const SESSIONS_METHODS = {
     params: SessionParams, result: z.object({ session: SessionView }),
     doc: "One session, with its state.",
   }),
+  sessionSearch: defineMethod({
+    name: "session.search", owner: "D", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: z.object({ query: utf16(200, 1), limit: z.number().int().min(1).max(100).optional() }),
+    result: z.object({
+      /** `seq`: the message's event in that session, to open it there; none where the words were said in its side chat. */
+      hits: z.array(z.object({ session: SessionId, seq: z.number().int().nonnegative().optional(), at: Timestamp, by: z.enum(["person", "agent"]), text: utf16(400) })).max(100),
+      /** The coding sessions of the previous app (`archive.list`) whose title, first message or folder holds the words. */
+      old: z.array(z.object({ id: utf16(128, 1), title: utf16(500).optional(), at: Timestamp })).max(20),
+      /** Not every session was read yet: the same question asked again finds more. */
+      reading: z.boolean(),
+      /** There are more words than are held at once: the least lately used sessions were not searched. */
+      cut: z.boolean(),
+    }),
+    doc: "Finds the person's coding sessions by words said in them: the newest message of each that holds every word, the lately used sessions first. What a step printed and an agent's thinking are not searched. Nothing is kept on the disk.",
+  }),
   sessionAttach: defineMethod({
     name: "session.attach", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.*",
     chat: NOT_A_SETTING.session,
