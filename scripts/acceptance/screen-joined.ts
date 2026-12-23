@@ -342,6 +342,8 @@ async function pageRows(alpha: Engine, beta: Engine): Promise<void> {
     row("window_text", (await windowText().catch(() => "(unread)")).slice(0, 4000));
     row("page_said", J(said));
     for (const e of [alpha, beta]) row(`listed_on_${e.name}`, await listed(e));
+    // Whether each side's browser has the page as the person's: what the engine holds beside what the panel says.
+    for (const e of [alpha, beta]) row(`tabs_on_${e.name}`, await e.app.request<{ tabs: { id: string; place: string; heldByUser: boolean }[] }>("browser.tabs", {}).then((r) => J(r.tabs.map((t) => [t.id, t.place, t.heldByUser ? "held" : "free"])), (err: unknown) => String(err).slice(0, 160)));
     for (const name of ["Alpha", "Beta", "app"]) for (const l of logOf(name).split("\n").filter((x) => /browser/i.test(x)).slice(-15)) row(`log_${name}`, l.slice(0, 300));
     throw e;
   } finally {
