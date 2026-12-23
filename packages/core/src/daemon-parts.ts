@@ -859,6 +859,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             // Lane BT: bots as engine data (protocol bots.ts), with records as the source.
             else if (e.type === "bot_record_changed" || e.type === "bot_record_removed" || e.type === "bot_summary_changed" || e.type === "bots_moved") send(e);
           }));
+          // A routine made, changed, paused or gone (`routines_changed`: its bot only): an open Routines page reads them again.
+          if (s.routines !== undefined) closers.push(s.routines.watch((c) => send({ type: "routines_changed", ts: Date.now(), ...(c.bot === undefined ? {} : { bot: c.bot }) })));
           // A message from one session (or the person) to another (§9.5 `session_link`, no words): sent as the person hears
           // it, each connection gated by both ends' kinds (`sendCoreEvent`).
           closers.push(s.host.graph.watchLinks({ kind: "user" }, (l) => send(l)));

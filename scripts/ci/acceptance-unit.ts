@@ -403,6 +403,18 @@ function keepRunFolderLogs(logsOut: string): number {
     return copyMissing(join(root, "logs"), logsOut) + copyMissing(join(root, "user", ".moss", "logs"), logsOut);
   } catch { return 0; /* a folder a live engine still holds: the verdict never depends on the copy */ }
 }
+/** What the run wrote down each time an app stopped answering (stall-watch.ts: the machine's memory and load, the app's processes, names
+ *  only, and where its main thread was), in the job's own log, so a freeze can be read without its artifact. */
+export function stallReports(logs: string): string[] {
+  let files: string[] = [];
+  try { files = readdirSync(logs).filter((f) => /^stall-.*\.txt$/.test(f)).sort(); } catch { return []; }
+  return files.slice(0, 12).map((f) => `--- ${f}\n${readFileSync(join(logs, f), "utf8").split("\n").slice(0, 130).map((l) => l.slice(0, 260)).join("\n")}`);
+}
+function printStallReports(logs: string): void {
+  const said = stallReports(logs);
+  if (said.length > 0) console.log(`::group::the stall reports (${said.length})\n${said.join("\n")}\n::endgroup::`);
+}
+
 /** The signal this owner relayed to run.ts, if any. */
 let relayedSignal: string | undefined;
 
@@ -414,6 +426,7 @@ function judgeAttempt(unit: string, out: string, exit: number, expected: readonl
     const copied = keepRunFolderLogs(join(out, "logs"));
     if (copied > 0) console.log(`acceptance-unit: ${unit}${label}: run.ts did not keep its logs; ${copied} file(s) copied from its run folder`);
   }
+  printStallReports(join(out, "logs"));
   const logs = keptLogs(join(out, "logs"));
   const journal = existsSync(join(out, "logs", ROWS_JOURNAL)) ? readFileSync(join(out, "logs", ROWS_JOURNAL), "utf8") : "";
   const harnessLate = existsSync(join(out, HARNESS_LATE_FILE)) ? parseHarnessLate(readFileSync(join(out, HARNESS_LATE_FILE), "utf8")) : [];

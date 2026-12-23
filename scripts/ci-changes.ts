@@ -76,6 +76,11 @@ const READ_BY_CORE_LINUX: readonly Pattern[] = [
   "plugins/", "scripts/", "examples/", "packages/", "!packages/core/", "!packages/protocol/", "!packages/plugin-sdk/", "!packages/update-feed/", "assets/brand/moss-code/", "services/shared/", "services/forwarder/",
   "docs/claude/release.md", "docs/claude/settings-and-migrations.md", "docs/claude/usage.md",
   "apps/desktop/package.json", "apps/desktop/src/main/browser/network.ts", "apps/desktop/src/main/ui/", "VERSION", "VERSIONS.json", ".github/workflows/",
+  // the pages and doors whose controls settings-list/chat-reach.test.ts holds against MOSS's own settings tools: a control added on the desktop or
+  // a phone starts that test
+  "apps/moss/src/main/settings-calls.ts", "apps/moss/src/main/window-settings.ts", "apps/moss/src/main/app-icon.ts", "apps/moss/src/main/engine.ts", "apps/moss/src/shared/view.ts",
+  "apps/ios/Packages/MossPhoneKit/Sources/MossPhoneKit/Models/HostSettings.swift",
+  "apps/android/shared/src/main/kotlin/com/waifucave/moss/phone/model/HostSettings.kt", "apps/android/shared/src/main/kotlin/com/waifucave/moss/phone/ui/SettingsScreen.kt",
   // the real mount launcher the Linux live-folder rows run (core · linux installs it with this script)
   "native/mount/ci/install-for-tests.sh",
 ];
