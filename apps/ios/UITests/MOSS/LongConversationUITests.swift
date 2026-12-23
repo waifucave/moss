@@ -1,12 +1,12 @@
 import XCTest
 
-/// A message costs the same however long the conversation is: the longest frame after each thing that comes, over 20 messages and over
-/// 240 or 1,000. Only the rows near the screen are live, the far ones are empty space (`BlockSight`).
+/// A message costs the same however long the conversation is: the longest frame after each thing that comes, over 20, 60, 240 and
+/// 1,000 messages. Only the rows near the screen are live, the far ones are empty space (`BlockSight`).
 /// The app counts its own frames (`-frameTimes`) and is not looked at while it does: reading the screen costs it frames.
 @MainActor
 final class LongConversationUITests: XCTestCase {
-    /// The middle of the longest frames after the things that came, in one launch.
-    private func middle(_ messages: Int) -> Int {
+    /// The longest frame after each thing that came, in one launch.
+    private func arrivals(_ messages: Int) -> [Int] {
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
         app.launchArguments = ["-screen", "conversation", "-open", "alpha", "-scenario", "botStepsLong", "-messages", "\(messages)", "-frameTimes"]
         app.launch()
@@ -15,25 +15,31 @@ final class LongConversationUITests: XCTestCase {
         XCTAssertTrue(report.waitForExistence(timeout: 60))
         let times = report.label.split(separator: ":").last.map { $0.split(separator: " ").compactMap { Int($0) } } ?? []
         app.terminate()
-        print("IW arrivals over \(messages) messages: \(times.map(String.init).joined(separator: " ")) ms")
         XCTAssertGreaterThanOrEqual(times.count, 8, "\(messages): too few arrivals were watched")
-        return times.isEmpty ? 0 : times.sorted()[times.count / 2]
+        // The first two come while the conversation is still opening.
+        return Array(times.dropFirst(2))
     }
-    /// Three rounds, the two lengths in turns first, and the middle of what the long one costs more: one slow moment of the machine
-    /// is in one launch, a cost of the length is in every round.
-    private func costsTheSame(_ long: Int) {
-        var more: [Int] = []
+    /// Three rounds, the two lengths in turns first, and the middle of all their arrivals: one slow moment of the machine is in a few
+    /// of them, a cost of the length is in all.
+    private func costsTheSame(_ short: Int, _ long: Int) {
+        func middle(_ all: [Int]) -> Int { all.isEmpty ? 0 : all.sorted()[all.count / 2] }
+        var took: [Int: [Int]] = [short: [], long: []]
         for round in 0..<3 {
-            var took: [Int: Int] = [:]
-            for n in round % 2 == 0 ? [20, long] : [long, 20] { took[n] = middle(n) }
-            more.append(took[long]! - took[20]!)
+            for n in round % 2 == 0 ? [short, long] : [long, short] {
+                let now = arrivals(n)
+                print("IW round \(round + 1), \(n) messages: \(now.map(String.init).joined(separator: " ")) ms, middle \(middle(now))")
+                took[n]! += now
+            }
         }
-        print("IW \(long) messages cost more than 20 by \(more) ms")
+        print("IW \(long) messages \(middle(took[long]!)) ms, \(short) messages \(middle(took[short]!)) ms")
         // One frame at 60 a second is the measure's own grain.
-        XCTAssertLessThanOrEqual(more.sorted()[1], 17)
+        XCTAssertLessThanOrEqual(middle(took[long]!), middle(took[short]!) + 17)
     }
-    func testAMessageCostsTheSameOver240Messages() { costsTheSame(240) }
-    func testAMessageCostsTheSameOver1000Messages() { costsTheSame(1000) }
+    /// Against 60, what the app loads at first: a conversation of 20 is shorter than what stays live around the screen. 60 is held
+    /// against 20 itself, so a conversation that is slow from the start is seen too.
+    func testAMessageCostsTheSameOver60MessagesAsOver20() { costsTheSame(20, 60) }
+    func testAMessageCostsTheSameOver240MessagesAsOver60() { costsTheSame(60, 240) }
+    func testAMessageCostsTheSameOver1000MessagesAsOver60() { costsTheSame(60, 1000) }
 
     private func numbered(_ more: [String]) -> XCUIApplication {
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
