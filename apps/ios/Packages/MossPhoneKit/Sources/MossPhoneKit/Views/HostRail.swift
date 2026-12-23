@@ -98,12 +98,12 @@ struct HostRail: View {
     /// The bot whose menu is open.
     @State private var menu: String?
     @State private var scroll = ScrollPosition()
-    @State private var view = Viewport()
-    /// The list's top edge in the panel, which moves as it scrolls.
+    /// The height of what the panel shows between its bars, where the finger is measured, and of the whole list.
+    @State private var viewHeight: CGFloat = 0
+    @State private var listHeight: CGFloat = 0
+    /// The list's top edge in the panel, which goes up as it scrolls.
     @State private var listTop: CGFloat = 0
     @State private var drifting: Task<Void, Never>?
-
-    private struct Viewport: Equatable { var offset: CGFloat = 0; var end: CGFloat = 0; var top: CGFloat = 0; var bottom: CGFloat = 0 }
 
     private enum Line: Identifiable {
         case bot(BotRow), line
@@ -229,7 +229,7 @@ struct HostRail: View {
     private func lift(at finger: CGFloat) {
         let ids = (model.pinned + model.others).map(\.id)
         let places = RailPlaces(count: ids.count, pinned: model.pinned.count)
-        guard held == nil, menu == nil, finger > view.top, finger < view.bottom,
+        guard held == nil, menu == nil, finger > 0, finger < viewHeight,
               let from = ids.indices.first(where: { abs(listTop + places.middle($0, pinned: places.pinned) - finger) <= RailPlaces.row / 2 }) else { return }
         let id = ids[from], middle = listTop + places.middle(from, pinned: places.pinned)
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -257,9 +257,9 @@ struct HostRail: View {
         drifting = Task {
             defer { drifting = nil }
             while !Task.isCancelled, let now = held, now.moved, now.settles == nil {
-                let by = RailPlaces.drift(y: now.finger, top: view.top, bottom: view.bottom)
-                let to = min(view.end, max(0, view.offset + by))
-                guard by != 0, to != view.offset else { return }
+                let by = RailPlaces.drift(y: now.finger, top: 0, bottom: viewHeight), at = -listTop
+                let to = min(max(0, listHeight - viewHeight), max(0, at + by))
+                guard by != 0, abs(to - at) > 0.5 else { return }
                 scroll.scrollTo(y: to)
                 try? await Task.sleep(for: .milliseconds(16))
                 follow(now.finger)
@@ -340,16 +340,12 @@ struct HostRail: View {
                                         }
                                     }
                                 }.padding(.vertical, RailPlaces.top)
-                                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.space)).minY } action: { listTop = $0 }
+                                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { listTop = $0.minY; listHeight = $0.height }
                                 .animation(quiet ? nil : .snappy(duration: 0.22), value: held?.landing)
                                 .animation(reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.25), value: current)
                             }
                             .scrollPosition($scroll)
-                            .onScrollGeometryChange(for: Viewport.self) { g in
-                                Viewport(offset: g.contentOffset.y + g.contentInsets.top,
-                                         end: max(0, g.contentSize.height + g.contentInsets.top + g.contentInsets.bottom - g.containerSize.height),
-                                         top: g.contentInsets.top, bottom: g.containerSize.height - g.contentInsets.bottom)
-                            } action: { view = $1 }
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewHeight = $0 }
                             .overlay(alignment: .topLeading) { inHand }
                             // The list's, not a row's: a row on its way to another place may be drawn anew, and the hold goes on.
                             .gesture(HoldToMove(began: { lift(at: $0.y) }, moved: { follow($0.y) }, ended: { drop(cancelled: $0) }))
