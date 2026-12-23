@@ -54,10 +54,9 @@ export class FolderPoints {
       const place = await this.#place(session, folder);
       if (place === undefined) return;
       const began = performance.now();
-      const tree = await this.#tree(place, this.#keepMs).catch((err: unknown) => {
-        if (performance.now() - began >= this.#keepMs) this.#slow.add(session);
-        throw err;
-      });
+      const late = () => performance.now() - began >= this.#keepMs;
+      const tree = await this.#tree(place, this.#keepMs).catch((err: unknown) => { if (late()) this.#slow.add(session); throw err; });
+      if (late()) { this.#slow.add(session); throw new Error("the folder took too long to read"); }
       await this.#add(session, { text, tree, top: place.top });
     }).catch((err: unknown) => this.deps.log?.(`points: ${session}: none kept: ${err instanceof Error ? err.message : "unknown"}`));
   }
