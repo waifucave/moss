@@ -576,6 +576,24 @@ button.cl-tab--start:hover {
   --moss-control-tab-radius: var(--moss-radius-medium);
 }
 
+/* Where the focus is, drawn only while the person moves with Tab or the arrow keys (`key-moves.ts`), thin and in their own colour: a ring on a
+   button, row or panel, the box's own edge round a field. Typing, a press or a modifier alone draws nothing. */
+.cl-window {
+  --moss-focus-ring-width: 0px;
+  --cl-ring-width: 0px;
+  --cl-field-line: transparent;
+  --cl-field-edge: var(--moss-composer-rim);
+}
+
+.cl-window[data-keys] {
+  --moss-focus-ring-width: 1.5px;
+  --moss-focus-ring-color: var(--cl-person-line, var(--moss-color-focus));
+  --cl-ring-width: 1.5px;
+  --cl-ring-color: var(--moss-focus-ring-color);
+  --cl-field-line: var(--moss-focus-ring-color);
+  --cl-field-edge: var(--moss-focus-ring-color);
+}
+
 .cl-window__dialog:focus {
   outline: none;
 }
@@ -1551,9 +1569,9 @@ button.cl-tab--start:hover {
   margin: 0 -2px;
 }
 
-.cl-divider:focus-visible::before {
+.cl-window[data-keys] .cl-divider:focus-visible::before {
   width: 2px;
-  background: var(--moss-color-focus);
+  background: var(--cl-person-line, var(--moss-color-focus));
 }
 
 .cl-window .cl-divider:focus-visible {

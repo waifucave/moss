@@ -778,7 +778,7 @@
 }
 
 .cv-composer:focus-within {
-  border-color: var(--moss-color-hairline-raised);
+  border-color: var(--cl-field-edge, var(--moss-color-hairline-raised));
 }
 
 .cv .cv-composer__field {

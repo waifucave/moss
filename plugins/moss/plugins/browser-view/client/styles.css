@@ -228,6 +228,7 @@
 }
 
 .cl-browser__address:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--cl-field-line, transparent);
   text-align: left;
 }
 

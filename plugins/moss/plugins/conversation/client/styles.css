@@ -1247,7 +1247,7 @@
 }
 
 .cl-conv-ui__range:focus-visible {
-  outline-width: 1.5px;
+  outline-width: var(--cl-ring-width, 1.5px);
   outline-style: solid;
   outline-color: var(--moss-color-text);
   outline-offset: 2px;
@@ -1483,8 +1483,8 @@
   :scope .cl-conv-ui__button:focus-visible, :scope .cl-conv-ui__row-button:focus-visible,
   :scope .cl-conv-ui__input:focus-visible, :scope .cl-conv-ui__choice:has(input:focus-visible) {
     outline-style: solid;
-    outline-color: var(--cl-conv-ui-tone);
-    outline-width: 2px;
+    outline-color: var(--cl-ring-color, var(--cl-conv-ui-tone));
+    outline-width: var(--cl-ring-width, 2px);
     outline-offset: 2px;
   }
   :scope .cl-conv-ui__row-button:focus-visible { outline-offset: -2px; }
@@ -1524,7 +1524,7 @@
   textarea.cl-conv-ui__input { resize: vertical; }
   select.cl-conv-ui__input:has(option:checked:not(:disabled)) { border-color: var(--cl-conv-ui-edge); }
   select.cl-conv-ui__input option:checked { background: var(--cl-conv-ui-accent); color: var(--cl-conv-ui-ink); }
-  .cl-conv-ui__input:focus { border-color: var(--cl-conv-ui-tone); }
+  .cl-conv-ui__input:focus { --cl-conv-ui-focus: var(--cl-field-edge, var(--cl-conv-ui-tone)); border-color: var(--cl-conv-ui-focus); }
   .cl-conv-ui__choices { gap: var(--moss-space-s); }
   .cl-conv-ui__choice { gap: var(--moss-space-s); border: var(--moss-line-width) solid var(--moss-color-hairline); }
   .cl-conv-ui__choice input { margin: 0; accent-color: var(--cl-conv-ui-accent); }
@@ -2794,7 +2794,7 @@ span.cl-conv-user__open {
   padding: 0;
   cursor: pointer;
 }
-.cl-turns button:focus-visible { outline: 1px solid currentColor; outline-offset: -1px; }
+.cl-turns button:focus-visible { outline: var(--cl-ring-width, 1px) solid var(--cl-ring-color, currentColor); outline-offset: -1px; }
 .cl-turns .cl-turns__tick {
   width: 36px;
   height: 10px;
@@ -2897,7 +2897,7 @@ span.cl-conv-user__open {
 }
 .cl-code-segments label { border-radius: inherit; padding-block: var(--moss-space-xs); }
 .cl-code-segments input { appearance: none; margin: 0; width: 0; }
-.cl-code-segments label:has(input:focus-visible) { outline: 2px solid currentColor; }
+.cl-code-segments label:has(input:focus-visible) { outline: var(--cl-ring-width, 2px) solid var(--cl-ring-color, currentColor); }
 .cl-code-segments label:has(input:checked), .cl-code-group .cl-conv-ui__button[aria-pressed="true"] {
   background: var(--moss-color-text);
   color: var(--moss-color-surface);
