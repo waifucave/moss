@@ -38,6 +38,7 @@ interface FakeBridge {
   sent: { bot: string; text: string; images?: readonly string[]; files?: readonly string[] }[];
   stopped: string[];
   dropped: File[][];
+  talked: string[];
 }
 
 function fakeBridge(): FakeBridge {
