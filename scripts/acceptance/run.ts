@@ -1182,7 +1182,7 @@ async function buildBundledPlugins(): Promise<void> {
     const sources = ${JSON.stringify(join(REPO, "plugins"))};
     const ids = readdirSync(sources).filter((id) => existsSync(join(sources, id, "moss.json"))).sort();
     // MOSS Editor's server is what the release stages (plugins/vscode/moss.build.json): a source run stages it here, pinned and checked, as a release would.
-    const { stagePluginArtifacts } = await import(${JSON.stringify(join(REPO, "scripts/release/plugin-staging.ts"))});
+    const { parseBuildFile, stagePluginArtifacts } = await import(${JSON.stringify(join(REPO, "scripts/release/plugin-staging.ts"))});
     const { hostShipTarget } = await import(${JSON.stringify(join(REPO, "packages/core/src/registry/ship.ts"))});
     const stagedFolders = {};
     // Another plugin's placed folders (its moss.placed.json) that CI already filled in the checkout (scripts/ci/stage-source-builds.ts:
@@ -1194,7 +1194,10 @@ async function buildBundledPlugins(): Promise<void> {
         const list = join(sources, id, "moss.placed.json");
         const placed = existsSync(list) ? (JSON.parse(readFileSync(list, "utf8")).placed ?? []) : [];
         const filled = placed.filter((f) => existsSync(join(sources, id, ...f.split("/"))));
-        if (filled.length > 0) stagedFolders[id] = filled.map((folder) => ({ folder, kind: "fetch" }));
+        // The plugin's own programs for this system (the PDF panel's reader on a Mac), which the same CI step built.
+        const built = [...new Set((parseBuildFile(readFileSync(join(sources, id, "moss.build.json"), "utf8"), id).program[hostShipTarget()] ?? []).map((p) => p.out.split("/").slice(0, -1).join("/")))]
+          .filter((f) => existsSync(join(sources, id, ...f.split("/"))));
+        if (filled.length + built.length > 0) stagedFolders[id] = [...filled.map((folder) => ({ folder, kind: "fetch" })), ...built.map((folder) => ({ folder, kind: "build" }))];
         continue;
       }
       if (!${JSON.stringify(shardUnits === undefined || shardUnits.includes("editor"))}) continue;
