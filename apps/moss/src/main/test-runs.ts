@@ -227,10 +227,9 @@ const ROWS_AT = (o: { row: string; name: string }): string => `(() => {
     .map((r) => ({ face: box(r.querySelector("canvas[data-face]")), name: box(r.querySelector(${JSON.stringify(o.name)})) }));
 })()`;
 
-/** The first painted frame in which every row's name stands as it does in the last one, and how many of the rows have a face there. */
-function firstWithRows(frames: readonly NativeImage[], rows: readonly RowAt[]): { at: number; rows: number; faces: number } {
-  const last = frames.at(-1);
-  if (last === undefined || rows.length === 0) return { at: -1, rows: 0, faces: 0 };
+/** The first painted frame in which every row's name stands as it does in the picture, and how many of the rows have a face there. */
+function firstWithRows(frames: readonly NativeImage[], last: NativeImage, rows: readonly RowAt[]): { at: number; rows: number; faces: number } {
+  if (rows.length === 0) return { at: -1, rows: 0, faces: 0 };
   const width = last.getSize().width;
   const end = last.toBitmap();
   const far = (a: Buffer, i: number, b: Buffer, j: number): boolean => Math.max(Math.abs(a[i]! - b[j]!), Math.abs(a[i + 1]! - b[j + 1]!), Math.abs(a[i + 2]! - b[j + 2]!)) > 40;
@@ -239,12 +238,15 @@ function firstWithRows(frames: readonly NativeImage[], rows: readonly RowAt[]): 
     for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) if (of((y * width + x) * 4)) n++;
     return n / (b.w * b.h);
   };
+  const ground = (b: Box): number => ((b.y + Math.floor(b.h / 2)) * width + b.x - 2) * 4;
+  // A picture taken before the list was painted has no names in their places: nothing to hold a frame to yet.
+  if (!rows.every((r) => share(r.name, (i) => far(end, i, end, ground(r.name))) > 0.02)) return { at: -1, rows: 0, faces: 0 };
   for (const [at, frame] of frames.entries()) {
     if (frame.getSize().width !== width) continue;
     const now = frame.toBitmap();
     if (!rows.every((r) => share(r.name, (i) => far(now, i, end, i)) < 0.02)) continue;
     // A face is a body that stands off the row's own ground, just left of it.
-    const faces = rows.filter((r) => { const ground = ((r.face.y + Math.floor(r.face.h / 2)) * width + r.face.x - 2) * 4; return share(r.face, (i) => far(now, i, now, ground)) > 0.15; });
+    const faces = rows.filter((r) => share(r.face, (i) => far(now, i, now, ground(r.face))) > 0.15);
     return { at, rows: rows.length, faces: faces.length };
   }
   return { at: -1, rows: 0, faces: 0 };
@@ -770,7 +772,7 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
     const go = { bot: "luna", panel: false, strip: false };
     const all: Scene[] = [
       // The first picture waits for the start page to have left.
-      { name: "sidebar-chat", go, run: `(async () => { for (const id of ["luna", "juniper", "tansy"]) window.moss.pinBot(id, false); for (let i = 0; i < 80 && document.getElementById("moss-start"); i++) await new Promise((r) => setTimeout(r, 100)); })()` },
+      { name: "sidebar-chat", go, run: `(async () => { for (const id of ["luna", "juniper", "tansy"]) window.moss.pinBot(id, false); for (let i = 0; i < 300 && document.getElementById("moss-start"); i++) await new Promise((r) => setTimeout(r, 100)); })()` },
       { name: "sidebar-name", go, hover: '[data-bot-row="alpha"]' },
       { name: "sidebar-find", go, press: "[data-find-open]", opens: { row: ".finder .find", name: ".row__name" } },
       { name: "sidebar-new", go, press: '[aria-label="New bot"]' },
@@ -1194,18 +1196,20 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
           }
           if (scene.run !== undefined) { await win.webContents.executeJavaScript(scene.run).catch((err: unknown) => { scriptFailed = true; o.log(`render: ${scene.name} script failed: ${String(err)}`); }); await sleep(process.env.MOSS_RENDER_MEASURE === "1" ? 500 : 900); }
           const painted: NativeImage[] = [];
-          const keep = (_event: unknown, _dirty: unknown, image: NativeImage): void => { if (painted.length < 60) painted.push(image); };
+          const keep = (_event: unknown, _dirty: unknown, image: NativeImage): void => { if (painted.length < 200) painted.push(image); };
           if (scene.opens !== undefined) win.webContents.on("paint", keep);
           if (scene.press !== undefined) {
             if (!(await pressOn(scene.press))) { scriptFailed = true; o.log(`render: ${scene.name}: nothing to press at ${scene.press}`); }
             else if (scene.after !== undefined) await win.webContents.executeJavaScript(scene.after).catch((err: unknown) => { scriptFailed = true; o.log(`render: ${scene.name} script failed: ${String(err)}`); });
           }
           if (scene.opens !== undefined) {
-            await sleep(400);
+            // A slow machine paints the open list late: looked for until a painted frame has it as the picture does.
+            const rows = await win.webContents.executeJavaScript(ROWS_AT(scene.opens)) as RowAt[];
+            let first = firstWithRows(painted, await win.webContents.capturePage(), rows);
+            for (let i = 0; i < 40 && first.rows === 0; i++) { await sleep(250); first = firstWithRows(painted, await win.webContents.capturePage(), rows); }
             win.webContents.removeListener("paint", keep);
-            const first = firstWithRows(painted, await win.webContents.executeJavaScript(ROWS_AT(scene.opens)) as RowAt[]);
             console.log(`FIRST-FRAME ${process.platform} ${scene.name} ${theme} ${size.name}: ${first.rows} rows first stood in frame ${first.at + 1} of ${painted.length}, ${first.faces} of them with their face`);
-            if (first.rows === 0 || first.faces !== first.rows) { scriptFailed = true; console.error(`${scene.name}: a row was painted without its face`); }
+            if (first.rows === 0 || first.faces !== first.rows) { scriptFailed = true; console.error(first.rows === 0 ? `${scene.name}: no painted frame had the rows` : `${scene.name}: a row was painted without its face`); }
           }
           if (scene.said !== undefined) { win.webContents.send("moss:card-said", scene.said.card, scene.said.words); await sleep(500); }
           if (process.env.MOSS_RENDER_MEASURE === "1") {
