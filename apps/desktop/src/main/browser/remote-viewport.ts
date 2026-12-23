@@ -40,6 +40,10 @@ export function electronRemoteViewport(assets: ViewportAssets, o: { log?: (line:
   let laidOut: { w: number; h: number } | undefined;
   const onSize = (e: IpcMainEvent, s: { w: number; h: number }): void => { if (e.sender === wc) laidOut = s; };
   ipcMain.on(`${VIEWPORT_CHANNEL}:size`, onSize);
+  // The page says each picture it has drawn: from the first on there is something to press.
+  let drew = false;
+  const onAck = (e: IpcMainEvent): void => { if (e.sender !== wc || drew) return; drew = true; o.log?.(`browser: the panel drew the host's tab (${picture?.width ?? 0}x${picture?.height ?? 0})`); };
+  ipcMain.on(`${VIEWPORT_CHANNEL}:ack`, onAck);
   return {
     real,
     place(target: RemoteTarget) {
@@ -61,7 +65,6 @@ export function electronRemoteViewport(assets: ViewportAssets, o: { log?: (line:
         picture = image.getSize();
         whole = frame.whole === true ? { w: frame.width, h: frame.height } : undefined;
         const { width, height } = picture;
-        if (seq === 0) o.log?.(`browser: the panel drew the host's tab (${width}x${height})`);
         wc.send(`${VIEWPORT_CHANNEL}:frame`, { seq: ++seq, fullW: width, fullH: height, x: 0, y: 0, w: width, h: height, ...(whole !== undefined ? { page: whole } : {}) }, image.toBitmap());
       });
     },
@@ -69,7 +72,7 @@ export function electronRemoteViewport(assets: ViewportAssets, o: { log?: (line:
     onInput(fn) { listener = fn; },
     ...(o.testPress === true ? {
       press(x: number, y: number, typed?: string) {
-        if (wc.isDestroyed() || picture === undefined) return;
+        if (wc.isDestroyed() || picture === undefined || !drew) return;
         // The fixture supplies page coordinates. The actual click lands in the containing view, where its page drew them.
         const placed = view.getBounds(), bounds = { width: laidOut?.w ?? placed.width, height: laidOut?.h ?? placed.height };
         if (bounds.height !== Math.round(placed.height)) o.log?.(`browser: the panel's page is ${bounds.width}x${bounds.height}, its place ${placed.width}x${placed.height}`);
@@ -94,6 +97,7 @@ export function electronRemoteViewport(assets: ViewportAssets, o: { log?: (line:
     destroy() {
       ipcMain.removeListener(`${VIEWPORT_CHANNEL}:input`, onInput);
       ipcMain.removeListener(`${VIEWPORT_CHANNEL}:size`, onSize);
+      ipcMain.removeListener(`${VIEWPORT_CHANNEL}:ack`, onAck);
       if (parent !== undefined && !parent.isDestroyed()) parent.contentView.removeChildView(view);
       parent = undefined;
       if (!wc.isDestroyed()) wc.close();
