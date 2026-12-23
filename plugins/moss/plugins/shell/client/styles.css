@@ -678,6 +678,16 @@ button.cl-tab--start[data-selected] {
   --cl-form-edge: var(--moss-focus-ring-color);
 }
 
+/* A tab's name and its cross are one shape: the ring goes round the tab, never through its name. The cross keeps its own. */
+.cl-window .cl-tab:has(> .cl-tab__main:focus-visible) {
+  outline: var(--cl-ring-width) solid var(--cl-ring-color, transparent);
+  outline-offset: calc(0px - var(--cl-ring-width));
+}
+
+.cl-window .cl-tab__main:focus-visible {
+  outline: none;
+}
+
 .cl-window__dialog:focus {
   outline: none;
 }

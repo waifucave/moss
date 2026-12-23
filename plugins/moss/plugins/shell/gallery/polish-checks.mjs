@@ -238,7 +238,7 @@ export async function perform(page, id, act) {
     // A real Tab from the target to the next control, as a person moves: the ring stands on that one.
     await page.locator(`[data-story="${id}"] ${act.target}`).first().evaluate((e) => e.focus({ preventScroll: true }));
     await page.keyboard.press("Tab");
-    const ring = await page.evaluate(() => { const s = getComputedStyle(document.activeElement); return { on: document.activeElement.className, width: s.outlineStyle === "none" ? 0 : parseFloat(s.outlineWidth), colour: s.outlineColor }; });
+    const ring = await page.evaluate(() => { const s = getComputedStyle(document.activeElement.closest(".cl-tab") ?? document.activeElement); return { on: document.activeElement.className, width: s.outlineStyle === "none" ? 0 : parseFloat(s.outlineWidth), colour: s.outlineColor }; });
     return { ring, release: async () => { await page.evaluate(() => document.activeElement?.blur?.()); } };
   }
   const x = b.x + b.width / 2;
