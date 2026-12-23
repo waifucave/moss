@@ -9,8 +9,8 @@
 //   so by the person. What going back would undo of theirs is marked (`yours`).
 // * What would change is read first (`look`) and named by the state it was read from: going back to it does nothing once a file has changed
 //   since (`now`).
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
-import { rm, rmdir } from "node:fs/promises";
+import { constants } from "node:fs";
+import { copyFile, mkdir, readFile, rm, rmdir } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import type { SessionPoint, SessionPointLook } from "@waifucave/moss-protocol";
 import { ContractError } from "../../contracts/common";
@@ -58,18 +58,18 @@ export class FolderPoints {
         if (performance.now() - began >= this.#keepMs) this.#slow.add(session);
         throw err;
       });
-      this.#add(session, { text, tree, top: place.top });
+      await this.#add(session, { text, tree, top: place.top });
     }).catch((err: unknown) => this.deps.log?.(`points: ${session}: none kept: ${err instanceof Error ? err.message : "unknown"}`));
   }
 
   /** The files as the turn that just ended leaves them. */
   async settle(session: string, folder: string): Promise<void> {
     await this.#inTurn(session, async () => {
-      const last = this.#read(session).at(-1);
+      const last = (await this.#read(session)).at(-1);
       const place = last === undefined ? undefined : await this.#place(session, folder);
       if (last === undefined || place === undefined || last.top !== place.top) return;
       const end = await this.#tree(place, LOOK_MS);
-      this.#write(session, this.#read(session).map((p) => (p.id === last.id ? { ...p, end } : p)));
+      this.#write(session, (await this.#read(session)).map((p) => (p.id === last.id ? { ...p, end } : p)));
     }).catch((err: unknown) => this.deps.log?.(`points: ${session}: a turn's end wasn't read: ${err instanceof Error ? err.message : "unknown"}`));
   }
 
@@ -77,7 +77,7 @@ export class FolderPoints {
   async list(session: string, folder: string): Promise<SessionPoint[] | undefined> {
     const repo = await this.#repo(folder);
     if (repo === undefined) return undefined;
-    return this.#read(session).filter((p) => p.top === repo.top).map(({ id, at, text }) => ({ id, at, text })).reverse();
+    return (await this.#read(session)).filter((p) => p.top === repo.top).map(({ id, at, text }) => ({ id, at, text })).reverse();
   }
 
   /** What going back to a point would do to the files, and the state that was read. */
@@ -98,7 +98,7 @@ export class FolderPoints {
       if (await this.#tree(place, LOOK_MS) !== now) throw refuse("The files changed since you looked. Nothing was done: look again.");
       const all = await this.#between(place, now, kept.tree);
       if (all.length === 0) return { files: 0 };
-      this.#add(session, { text: BEFORE, tree: now, top: place.top });
+      await this.#add(session, { text: BEFORE, tree: now, top: place.top });
       const env = { ...place.env, GIT_INDEX_FILE: join(place.dir, "index-back") };
       await this.#git(place, ["read-tree", kept.tree], LOOK_MS, { env });
       // Away first: a folder may stand now where a file comes back.
@@ -110,7 +110,7 @@ export class FolderPoints {
       }
       const write = all.filter((f) => f.what !== "goes").map((f) => f.path);
       if (write.length > 0) await this.#git(place, ["checkout-index", "-f", "-z", "--stdin"], LOOK_MS, { env, input: `${write.join("\0")}\0` });
-      rmSync(join(place.dir, "index-back"), { force: true });
+      await rm(join(place.dir, "index-back"), { force: true });
       this.deps.wentBack?.(session);
       return { files: all.length };
     });
@@ -137,10 +137,10 @@ export class FolderPoints {
     const common = await personGit(repo.top, [...SAFE, "rev-parse", "--path-format=absolute", "--git-common-dir"], LOOK_MS);
     if (!common.ok) return undefined;
     const dir = pointsDir(this.deps.home, session);
-    mkdirSync(join(dir, "objects"), { recursive: true, mode: 0o700 });
+    await mkdir(join(dir, "objects"), { recursive: true, mode: 0o700 });
     const index = join(dir, "index");
     // The person's own index knows which files are as they were: with a copy of it only the others are read.
-    if (!existsSync(index)) try { copyFileSync(join(repo.gitDir, "index"), index); } catch { /* a repository with nothing in it yet */ }
+    await copyFile(join(repo.gitDir, "index"), index, constants.COPYFILE_EXCL).catch(() => { /* there already, or a repository with nothing in it yet */ });
     return { top: repo.top, dir, env: { GIT_DIR: repo.gitDir, GIT_WORK_TREE: repo.top, GIT_INDEX_FILE: index, GIT_OBJECT_DIRECTORY: join(dir, "objects"), GIT_ALTERNATE_OBJECT_DIRECTORIES: join(common.out.trim(), "objects") } };
   }
 
@@ -152,7 +152,7 @@ export class FolderPoints {
 
   async #tree(place: Place, ms: number): Promise<string> {
     // One of a reading that was stopped: this index is MOSS's own, and read one at a time.
-    rmSync(join(place.dir, "index.lock"), { force: true });
+    await rm(join(place.dir, "index.lock"), { force: true });
     await this.#git(place, ["add", "-A", "--", "."], ms);
     return (await this.#git(place, ["write-tree"], ms)).trim();
   }
@@ -177,7 +177,7 @@ export class FolderPoints {
 
   /** What changed since a point while no agent worked: between each turn's end and the next message, and since the last. */
   async #yours(place: Place, session: string, from: Kept, now: string): Promise<Set<string>> {
-    const since = this.#read(session).filter((p) => p.top === place.top);
+    const since = (await this.#read(session)).filter((p) => p.top === place.top);
     const out = new Set<string>();
     for (let i = since.findIndex((p) => p.id === from.id); i >= 0 && i < since.length; i++) {
       const end = since[i]!.end, next = since[i + 1]?.tree ?? now;
@@ -189,22 +189,22 @@ export class FolderPoints {
 
   async #find(session: string, folder: string, point: string): Promise<{ place: Place; kept: Kept }> {
     const place = await this.#place(session, folder);
-    const kept = place === undefined ? undefined : this.#read(session).find((p) => p.id === point && p.top === place.top);
+    const kept = place === undefined ? undefined : (await this.#read(session)).find((p) => p.id === point && p.top === place.top);
     if (place === undefined || kept === undefined) throw new ContractError("not_found", "The files of that message aren't kept any more.");
     return { place, kept };
   }
 
   #file(session: string): string { return join(pointsDir(this.deps.home, session), "points.json"); }
 
-  #read(session: string): Kept[] {
+  async #read(session: string): Promise<Kept[]> {
     try {
-      const all = JSON.parse(readFileSync(this.#file(session), "utf8")) as Kept[];
+      const all = JSON.parse(await readFile(this.#file(session), "utf8")) as Kept[];
       return Array.isArray(all) ? all.filter((p) => typeof p?.tree === "string" && /^[0-9a-f]{40,64}$/.test(p.tree)) : [];
     } catch { return []; }
   }
 
-  #add(session: string, p: Omit<Kept, "id" | "at">): void {
-    const all = this.#read(session);
+  async #add(session: string, p: Omit<Kept, "id" | "at">): Promise<void> {
+    const all = await this.#read(session);
     const at = this.deps.now();
     const id = `p${Math.max(0, ...all.map((x) => Number(x.id.slice(1)) || 0)) + 1}`;
     this.#write(session, [...all, { ...p, text: firstLine(p.text), id, at }].slice(-POINTS_MAX));

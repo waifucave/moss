@@ -8,7 +8,7 @@ export function GoBack({ to, files, total, yours, busy, onGo, onLeave }: Compose
   useEffect(() => { leave.current?.focus(); }, []);
   const none = files !== undefined && total === 0;
   return (
-    <div className="cl-go-back" role="group" aria-label={S.goBackTitle(to)} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onLeave(); } }}>
+    <div className="cl-go-back cl-menu-shadow" role="group" aria-label={S.goBackTitle(to)} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onLeave(); } }}>
       <p className="cl-go-back__title">{S.goBackTitle(to)}</p>
       <p className="cl-go-back__about">{files === undefined ? S.goBackReading : none ? S.goBackNone : S.goBackAbout(total)}</p>
       {yours > 0 && <p className="cl-go-back__about" data-yours>{S.goBackYours(yours, total)}</p>}

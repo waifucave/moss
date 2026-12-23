@@ -279,7 +279,7 @@ export const stories: Story[] = [
   {
     id: "composer/slash-context",
     title: "/context: how full it is, and with what",
-    height: 340,
+    height: 380,
     render: () => <Bottom><Coding initial="/context" keys={["Enter"]} context={{ used: 0.34, tokens: 340_000, window: 1_000_000, kinds: { messages: 6_200, answers: 41_000, tools: 254_000, rest: 38_800, summarized: false } }} /></Bottom>,
   },
   {
@@ -287,7 +287,7 @@ export const stories: Story[] = [
     title: "/rewind lists the messages the files can go back to",
     height: 420,
     render: () => <Bottom><Coding initial="/rewind " slash={coding({ entries: ENTRIES.map((e) => (e.id !== "rewind" ? e : { ...e, choices: () => [{ rows: [
-      { key: "p4", label: "Now the same for the side panel", value: "16:52", pick: noop }, { key: "p3", label: "Before you went back", value: "16:40", pick: noop },
+      { key: "p4", label: "Now the same for the side panel", about: "Now the same for the side panel", value: "16:52", pick: noop }, { key: "p3", label: "Before you went back", value: "16:40", pick: noop },
       { key: "p2", label: "Rename the panel's tabs", value: "16:21", pick: noop }, { key: "p1", label: "Look at how the tabs are named", value: "Dec 22", pick: noop },
     ] }] })) })} /></Bottom>,
   },

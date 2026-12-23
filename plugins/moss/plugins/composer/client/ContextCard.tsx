@@ -27,7 +27,7 @@ export function ContextCard({ context, opener, onClose }: { context: ComposerCon
   }, [onClose, opener]);
   const pct = percent(context.used);
   return (
-    <div ref={card} className="cl-composer__context" role="dialog" aria-label={S.context} tabIndex={-1} onKeyDown={(e) => {
+    <div ref={card} className="cl-composer__context cl-menu-shadow" role="dialog" aria-label={S.context} tabIndex={-1} onKeyDown={(e) => {
       if (e.key === "Tab") onClose();
       if (e.key !== "Escape") return;
       e.preventDefault();

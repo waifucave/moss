@@ -480,7 +480,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       pick: () => does("output-style", () => core.call("session.setStyle", { id: props.session, style: s.name }).finally(again), S.styleSet(s.name)),
     })) }] }] : []),
     ...(points !== undefined ? [{ id: "rewind", name: "rewind", about: COMMAND_WORDS.rewind, words: ["undo", "checkpoint"], ...(whyNoBack !== undefined ? { unavailable: whyNoBack } : {
-      choices: () => [{ rows: points.points.map((p) => ({ key: p.id, label: p.text === "" ? S.goBackPicture : p.text, value: shortTime(p.at), pick: () => lookBack(p.id, p.text) })) }],
+      choices: () => [{ rows: points.points.map((p) => ({ key: p.id, label: p.text === "" ? S.goBackPicture : p.text, value: shortTime(p.at), ...(p.text.length > 22 ? { about: p.text } : {}), pick: () => lookBack(p.id, p.text) })) }],
     }) }] : []),
     ...(folders !== undefined ? [{ id: "add-dir", name: "add-dir", about: COMMAND_WORDS["add-dir"], words: ["folder", "directory"], ...(folders.length === 0 ? { run: addFolder } : {
       choices: () => [

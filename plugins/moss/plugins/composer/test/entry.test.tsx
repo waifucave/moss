@@ -695,7 +695,7 @@ describe("the composer entry", () => {
       await tick(() => { fireEvent.click(screen.getAllByRole("option")[1]!); });
       const asked = () => screen.getByRole("group", { name: /before “Rename it”/ });
       expect([...asked().querySelectorAll("li")].map((l) => l.textContent)).toEqual(["a.ts+1 −4", "b.tsChanged by youRemoved again"]);
-      expect(asked().textContent).toContain("These 2 files go back to how they were then. What was written in them since is undone, by the agent and by you.You changed 1 of them yourself.");
+      expect(asked().textContent).toContain("These 2 files go back to how they were then. Everything written in them since, by the agent or by you, is undone.You changed one of them yourself.");
       await tick(() => { fireEvent.click(screen.getByRole("button", { name: "Leave as it is" })); });
       expect(did).toEqual([["look", { id: "code-1", point: "p1" }]]);
       await type("/rewind ");
@@ -738,7 +738,7 @@ describe("the composer entry", () => {
       await enter();
       expect(asked.at(-1)).toEqual({ id: "code-1", kinds: true });
       const card = screen.getByRole("dialog", { name: "Context" });
-      expect([...card.querySelectorAll("li")].map((l) => l.textContent)).toEqual(["Your messagesabout 6.2K", "Its answersabout 41K", "Files read, commands and their outputabout 254K", "Instructions, tools and the summaryabout 38.8K"]);
+      expect([...card.querySelectorAll("li")].map((l) => l.textContent)).toEqual(["Your messagesabout 6.2K", "The agent's answersabout 41K", "Files and commandsabout 254K", "Instructions, tools and the summaryabout 38.8K"]);
     });
 
     test("an agent that can't be compacted has no such row", async () => {
