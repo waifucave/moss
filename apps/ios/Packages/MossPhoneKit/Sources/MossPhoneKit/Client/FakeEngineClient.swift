@@ -700,8 +700,7 @@ public actor FakeEngineClient: EngineClient {
     public func routines(bot: String) async throws -> [PhoneRoutine] {
         try await maybeFail()
         guard bot == "alpha", botList.contains(where: { $0.id == bot }) else { return [] }
-        return [PhoneRoutine(id: "morning", bot: bot, name: "Morning summary", state: "active", triggers: [.init(summary: "Every day at 9 AM")]),
-                PhoneRoutine(id: "weekly", bot: bot, name: "Weekly review", state: "paused", triggers: [.init(summary: "Fridays at 4 PM")])]
+        return withHost { $0.routines.map(\.view) }
     }
 
     public func bots() async throws -> [Bot] { try await maybeFail(); return botList }
@@ -971,7 +970,7 @@ public actor FakeEngineClient: EngineClient {
     public func computerDisplays() async throws -> ComputerDisplays {
         guard offersScreen else { throw ScreenNotOffered() }
         try await maybeFail()
-        guard scenario == .screenShare else { return ComputerDisplays(displays: [], reason: "screen control is not on this computer yet") }
+        guard scenario == .screenShare else { return ComputerDisplays(displays: [], reason: "screen control is not on this environment yet") }
         return ComputerDisplays(displays: FakeScreenSamples.displays)
     }
     public func watchScreen(display: UInt32) async throws -> ScreenWatching {
