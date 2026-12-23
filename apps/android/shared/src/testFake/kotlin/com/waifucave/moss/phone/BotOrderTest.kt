@@ -198,6 +198,8 @@ class RailOrderTest {
         compose.onNodeWithTag("bot-top-title").assertExists()
     }
 
+    /** On a screen too low for all of them. */
+    @Config(sdk = [35], qualifiers = "w412dp-h560dp-xxhdpi")
     @Test fun aSwipeOnlyScrolls() {
         open()
         val before = rows()
