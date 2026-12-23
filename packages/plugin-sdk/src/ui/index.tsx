@@ -23,7 +23,7 @@ import { acceptStreams, openFromEngine, openIntoEngine, openPicture, openStream,
 import type { UserSendMessage,
   AppViewProps, CardButtonProps, CardComponents, CardElementProps, CardFieldProps, EntryProps, SpotElementProps, UiApi, UiComponent,
 } from "../api/ui-api";
-import { CALLBACK_KEY, type DragOffer, type LayerBridge, type LayerMessage, type MenuItem, type MountContext, type MountInfo, type OpenTarget, type SpotItem, type SpotView, type SurfaceEnvironment, type SurfaceRequest, type ThemeSheet, type StringTable, type SpotEntryView, type PendingQuestion, type UserSendTarget, type ShellMethod, type ShellTrailView, type ShellTabCounts, type SessionWindowAsk } from "./bridge";
+import { CALLBACK_KEY, type DragOffer, type LayerBridge, type LayerMessage, type MenuItem, type MountContext, type MountInfo, type OpenTarget, type SpotItem, type SpotView, type SurfaceEnvironment, type SurfaceRequest, type ThemeSheet, type StringTable, type SpotEntryView, type PendingQuestion, type UserSendTarget, type ShellMethod, type ShellTrailView, type ShellTabCounts, type SessionWindowAsk, type WaitingSession } from "./bridge";
 import { EMPTY_STRINGS, translate } from "./strings";
 import type { BotFaceProps } from "./marks";
 export { AgentMark, SessionIdentity } from "./SessionIdentity";
@@ -1707,17 +1707,19 @@ export function useShellReport(): (report: { state: ShellState; apps: readonly S
 
 /** The window's shell only (the part in `app.root`): sessions in windows of their own. `ask` sends one ask to the app
  *  (`SessionWindowAsk`); `elsewhere` is the sessions in windows of their own now, as the app last said (`session-windows`);
- *  `notices`: the engine has notices for the person, whose bell the app draws in the window's first row (`notices`). */
-export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; elsewhere: readonly string[]; notices: boolean } {
+ *  `notices`: the engine has notices for the person, whose bell the app draws in the window's first row (`notices`); `waiting`: there while
+ *  the shell draws that bell itself, with what it lists. */
+export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; elsewhere: readonly string[]; notices: boolean; waiting?: readonly WaitingSession[] } {
   const part = usePart();
   const [elsewhere, setElsewhere] = useState<readonly string[]>([]);
   const [notices, setNotices] = useState(false);
+  const [waiting, setWaiting] = useState<readonly WaitingSession[] | undefined>(undefined);
   useLayerMessage((m) => {
-    if (m.type === "notices") setNotices(m.any);
+    if (m.type === "notices") { setNotices(m.any); setWaiting(m.waiting); }
     if (m.type === "session-windows") setElsewhere((was) => (was.length === m.sessions.length && was.every((s, i) => s === m.sessions[i]) ? was : [...m.sessions]));
   });
   const ask = useCallback((a: SessionWindowAsk) => rt().bridge.sessionWindow?.(part.mount, a), [part.mount]);
-  return { ask, elsewhere, notices };
+  return { ask, elsewhere, notices, ...(waiting !== undefined ? { waiting } : {}) };
 }
 
 /** The user's own words, sent from inside the key press or click that sends them (lane B's `useUserSend`; the

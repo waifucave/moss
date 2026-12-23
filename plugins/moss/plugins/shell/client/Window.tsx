@@ -112,6 +112,8 @@ export interface WindowProps {
   sidebarNotice?: boolean;
   /** The engine has notices for the person: the app draws their bell in the first row, and the bar leaves it room. */
   notices?: boolean;
+  /** That bell drawn by the shell, while the app's own is away. */
+  bell?: ReactNode;
   /** The open tab's name: a bot's, an agent's or a session's. */
   title: string;
   /** Opens the tab's menu (rename, fork, archive…) when the host has one. */
@@ -245,7 +247,7 @@ function DialogLayer({ children, onClose }: { children: ReactNode; onClose?: () 
 
 const STANDARD_SHAPE: ChromeShape = { bar: "standard", panel: "column", vars: {} };
 
-export function Window({ controlsEnd = 0, sidebar, sidebarHidden = false, onShowSidebar, sidebarNotice = false, notices = false, person, title, onTitleMenu, tabs, toggles, children, side, panel, panelFull = false, dialog, cardPending = false, onCloseDialog, translucent = false, status, skin, shape = STANDARD_SHAPE, chrome, barFill, provides, onSidebarWidth, safeArea, pageBar, plainBar = false, onBarHeight, panelWidth, onPanelWidth, sidebarKept, onSidebarKept }: WindowProps) {
+export function Window({ controlsEnd = 0, sidebar, sidebarHidden = false, onShowSidebar, sidebarNotice = false, notices = false, bell, person, title, onTitleMenu, tabs, toggles, children, side, panel, panelFull = false, dialog, cardPending = false, onCloseDialog, translucent = false, status, skin, shape = STANDARD_SHAPE, chrome, barFill, provides, onSidebarWidth, safeArea, pageBar, plainBar = false, onBarHeight, panelWidth, onPanelWidth, sidebarKept, onSidebarKept }: WindowProps) {
   // The colours stay as the last skin left them while the paint fades out, so text never jumps ahead of its ground.
   const [shown, setShown] = useState(skin);
   useEffect(() => { if (skin) setShown(skin); }, [skin]);
@@ -390,6 +392,7 @@ export function Window({ controlsEnd = 0, sidebar, sidebarHidden = false, onShow
           {sideResize.handle}
         </UltraThinMaterial>
       )}
+      {bell}
       <section className="cl-window__main" aria-label={title}>
         {reveal && (
           <button type="button" className="cl-window__reveal" aria-label={sidebarNotice ? S.showSidebarWaiting : S.showSidebar} title={sidebarNotice ? S.showSidebarWaiting : S.showSidebar} aria-expanded={false} data-notice={sidebarNotice || undefined} onClick={onShowSidebar}>

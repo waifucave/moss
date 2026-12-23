@@ -29,7 +29,7 @@ import { personColour } from "./person-colour";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { ShellApp, ShellState } from "@waifucave/moss-plugin-sdk";
-import type { SessionWindowAsk, ShellAct } from "@waifucave/moss-plugin-sdk/ui/bridge";
+import type { SessionWindowAsk, ShellAct, WaitingSession } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { useLiveList } from "./data";
 import { PanelEmpty, PanelHost } from "./PanelHost";
 import { belongsIn, PanelToggles, VIEWS_BY_KIND, VIEW_ICONS } from "./PanelToggles";
@@ -44,6 +44,7 @@ import { TasksView } from "./TasksView";
 import { Waiting, waitingSessions } from "./Waiting";
 import { SessionTabs, markOf, type OpenTab } from "./SessionTabs";
 import { useCloseGuard } from "./close-guard";
+import { Bell } from "./Bell";
 import { asQuestion, reasonOf, sideChatsOf, sideTitle, useBesideAgent, type SideAsk } from "./beside";
 import { BranchDialog, type BranchPlace } from "./BranchDialog";
 import { SideChat } from "./SideChat";
@@ -109,6 +110,8 @@ export interface ShellProps {
   elsewhere?: readonly string[];
   /** The engine has notices for the person, as the app last said. */
   notices?: boolean;
+  /** There while the app's own bell is away (an approval card waits): the shell draws it, with the sessions that wait for the person. */
+  waiting?: readonly WaitingSession[];
   /** Asks the app about a session in a window of its own (open, a drop, focus, move back, the main window, the title). */
   onWindow?: (ask: SessionWindowAsk) => void;
 }
@@ -1024,6 +1027,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       onShowSidebar={() => setCollapsed(false)}
       sidebarNotice={sidebarNotice}
       notices={props.notices}
+      bell={props.waiting === undefined ? undefined : <Bell waiting={props.waiting} notices={props.notices === true} overSidebar={!sidebarCollapsed} shown={session?.id} onGo={(id) => navigate({ route: "agent", params: { session: id } })} />}
       plainBar={onNew}
       title={title}
       tabs={strip}

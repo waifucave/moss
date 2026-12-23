@@ -1363,7 +1363,9 @@ const sessionNames = new Map<string, string>();
 /** The sessions that wait for the person: the first rows of the bell's list in MOSS Code's windows, which read it again as they change. */
 const waiting = new WaitingSessions();
 function tellBell(): void {
-  if (program === "code") for (const w of appWindows()) runtime.rootMessage(w.id, { type: "core-notices" });
+  if (program !== "code") return;
+  for (const w of appWindows()) runtime.rootMessage(w.id, { type: "core-notices" });
+  tellNotices();
 }
 function rememberSession(row: { id?: string; title?: string; backend?: string }): void {
   const name = row.title?.trim() || row.backend;
@@ -1747,6 +1749,7 @@ function restack(): void {
     if (floating !== noticesFloating) {
       noticesFloating = floating;
       for (const w of appWindows()) runtime.rootMessage(w.id, { type: "core-notices-placement", floating });
+      tellNotices();
     }
   }
   for (const s of surfaces.values()) applyVisibility(s);
@@ -3067,7 +3070,11 @@ function tellSessionWindows(only?: number): void {
 /** Whether the engine has notices, as the window last read them: each shell leaves their bell room in its first row. */
 let noticesAny = false;
 function tellNotices(only?: number): void {
-  for (const w of appWindows()) if (only === undefined || w.id === only) runtime.rootPartMessage(w.id, { type: "notices", any: noticesAny });
+  for (const w of appWindows()) if (only === undefined || w.id === only) {
+    // While a card waits the app draws nothing over the shell's frame, its bell neither: MOSS's own shell draws it, at the same place.
+    const own = sealed.anyPending() && runtime.shellFrames(w.id).length > 0;
+    runtime.rootPartMessage(w.id, { type: "notices", any: noticesAny, ...(own ? { waiting: waiting.rows() } : {}) });
+  }
 }
 
 /** The kept list, written a beat after the last change; never while the app is leaving (its windows close then, and open again next time). */

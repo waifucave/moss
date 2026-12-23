@@ -64,9 +64,9 @@ body { font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: v
 .moss-page :where(textarea, [contenteditable]:not([contenteditable="false"]), input:not([type="checkbox"], [type="radio"], [type="range"], [type="button"], [type="submit"], [type="reset"], [type="file"], [type="color"], [type="image"])):focus-visible, .moss-notices__panel :where(textarea, input:not([type="checkbox"], [type="radio"], [type="button"])):focus-visible { outline: none; }
 
 /* Start in normal flow. Main opts into floating only while no sealed card
-   waits. Even a corner overlay can otherwise invalidate the whole shell frame. */
+   waits. Even a corner overlay can otherwise invalidate the whole shell frame. MOSS's own shell draws the bell itself then. */
 #moss-notices { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; padding: 5px 8px; -webkit-app-region: no-drag; }
-#moss-notices[hidden] { display: none; }
+#moss-notices[hidden], #moss-notices[data-in-shell] { display: none; }
 /* The bell's place: the shell's first row (`--moss-stage-top`: under a banner), after the window's own controls and the sidebar's button; the
    shell leaves it that room. Over the drag strip, so it takes its press with one of the core's pages open too. */
 #moss-notices[data-floating] { position: fixed; top: calc(var(--moss-stage-top, 0px) + 8.5px); left: calc(var(--moss-frame-window-controls, 80px) + 40px); z-index: 21; flex-direction: column-reverse; align-items: flex-start; padding: 0; pointer-events: none; }

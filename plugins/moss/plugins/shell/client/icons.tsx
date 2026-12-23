@@ -24,6 +24,8 @@ export const IconMenuMark = iconComponent("chevron-down", 8, "cl-panel-toggle__m
 /** The "Other panels" button: more panels than the bar had room for (not the ⋯ of More). */
 export const IconOtherPanels = iconComponent("grid", 18, "cl-panel-icon");
 export const IconArchive = iconComponent("archive", 18, "cl-panel-icon");
+/** The bell, the size of the app's own (apps/desktop/src/core/notices.ts), whose place it takes. */
+export const IconBell = iconComponent("bell", 20, "cl-panel-icon cl-bell__icon");
 export const IconSidebar = iconComponent("sidebar", 20, "cl-panel-icon");
 export const IconEdit = iconComponent("edit", 18, "cl-panel-icon");
 /** The bar's one panel button: the whole side panel, shown or hidden. */

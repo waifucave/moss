@@ -3,6 +3,13 @@ import { END_LABEL } from "@waifucave/moss-plugin-sdk/session-words";
 export const S = {
   /** A session with no title yet (the canvas's wording, as the sidebar shows it). */
   untitled: "Untitled session",
+  bell: "Notices",
+  bellWaiting: (n: number) => `Needs you (${n})`,
+  needsYou: "Needs you",
+  inSideChat: "In a side chat",
+  now: "now",
+  since: (time: string) => `since ${time}`,
+  noticesLater: "Notices are back once the approval is answered.",
   /** The strip of open sessions at the top of the window, its fixed first tab, and the words a tab's status mark says. */
   openSessions: "Open sessions",
   startTab: "Start page",

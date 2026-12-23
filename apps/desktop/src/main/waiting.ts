@@ -1,12 +1,13 @@
 // The sessions that wait for the person (a question or a card nobody has answered), for the top of the bell's list: one row each, the longest
 // waiting first. A side chat's stands under its session, since it has no place of its own; the session's own question comes before it.
 // Kept from the engine's list and its `session_changed` events. Pure.
+import type { WaitingSession } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import type { SessionView } from "@waifucave/moss-protocol";
 
 type Seen = Pick<SessionView, "id" | "kind" | "title" | "updatedAt" | "archived" | "needsYou" | "sideOf" | "routine" | "startedBy">;
 
-/** One row. `open`: the session a press goes to (the side chat itself, whose place is its session's panel). */
-export interface WaitingRow { id: string; open: string; title: string; since: number; side?: true; routine?: true }
+/** One row. */
+export type WaitingRow = WaitingSession;
 
 const asks = (s: Seen): boolean => (s.needsYou?.cards ?? 0) + (s.needsYou?.questions ?? 0) > 0;
 /** What this app's window can show: a coding session, a bot's coding task. */

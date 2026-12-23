@@ -4,10 +4,10 @@ import type { Story } from "./story";
 
 const common = ["welcome", "providers", "more", "models", "advanced", "sign", "key", "local", "model", "join"];
 export const guideStories: Story[] = (["bot", "code"] as const).flatMap(app =>
-  [...common, ...(app === "bot" ? ["face", "settings", "claude"] : ["shard"])].map(step => {
+  [...common, ...(app === "bot" ? ["face", "settings", "claude"] : ["shard", "bell"])].map(step => {
     const title = (app === "bot" ? "MOSS" : "MOSS Code") + " · " + step;
     return {
-      id: `daybreak/${app}-${step}`, title, width: 1000, height: 710, subject: ".guide-frame",
+      id: `daybreak/${app}-${step}`, title, ...(step === "bell" ? { width: 520, height: 340 } : { width: 1000, height: 710 }), subject: ".guide-frame",
       render: () => {
         const source = `guide-${app}.html?step=${step}`;
         // During a shoot load only the guide being photographed, after the
