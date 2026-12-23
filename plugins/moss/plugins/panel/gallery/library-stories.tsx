@@ -12,7 +12,7 @@ const Sheet = ({ title, children }: { title: string; children: ReactNode }) => (
 );
 const SOURCE = '<!doctype html>\n<title>Watering guide</title>\n<h1>Watering in the hottest weeks</h1>\n<p>Early in the morning, slowly, at the roots.</p>\n';
 
-const NEWS = [["Documents", "docx"], ["Sheets", "xlsx"], ["Slides", "pptx"], ["Vector", "svg"], ["Design", "figcraft"]].map(([title, makes]) => ({ id: title!, title: title!, makes: makes! }));
+const NEWS = [["Documents", "docx"], ["Slides", "pptx"], ["Sheets", "xlsx"], ["Design", "figcraft"], ["Vector", "svg"]].map(([title, makes]) => ({ id: title!, title: title!, makes: makes! }));
 const OWN: LibraryItem = { id: "p.Studio/Planting budget.xlsx", name: "Planting budget.xlsx", kind: "sheet", at: NOW - 60_000 * 4, size: 9_800, computer: "Studio", own: { folder: "MOSS/Library", path: "home/Studio/MOSS/Library/Planting budget.xlsx" } };
 const Budget = <Sheet title="Planting budget"><p>Seeds 24.00 · Compost 31.50 · Stakes 12.80</p></Sheet>;
 

@@ -32,7 +32,7 @@ function Editor({ props: p }: { props: { id: string; path?: string; save?: numbe
   return <div data-editor={at ?? "new"}><button onClick={() => p.onState(p.id, { dirty: true })}>Write in it</button><button onClick={() => (at === undefined ? p.onPlace(p.id, 7, "xlsx") : p.onState(p.id, { dirty: false }))}>Save it</button></div>;
 }
 
-function mount(calls: Record<string, (p: any) => unknown> = {}, params: { item?: string } = {}, viewer = false) {
+function mount(calls: Record<string, (p: any) => unknown> = {}, params: { item?: string } = {}, viewer = false, makes: readonly string[] = []) {
   const core = fakeCore({
     "library.list": (p: { query?: string; kinds?: string[]; session?: string; from?: string }) => ({ items: ALL.filter((i) => p.from !== "own" && (p.query === undefined || i.name.includes(p.query)) && (p.kinds === undefined || p.kinds.includes(i.kind)) && (p.session === undefined || i.session === p.session)), more: false, asking: false }),
     "library.preview": ({ id }: { id: string }) => (id.endsWith(".md") ? { text: "# The plan" } : {}),
@@ -43,7 +43,7 @@ function mount(calls: Record<string, (p: any) => unknown> = {}, params: { item?:
   const routes: unknown[] = [];
   render(<TestLayer runtime={runtimeWith({ api: () => fakeApi({}), core: () => core, ...(viewer ? {
     spot: (name) => (name === "file.view" || name === "file.edit" ? { shape: "list" as const } : undefined), component: (_: string, name: string) => (name === "Editor" ? Editor : name === "Reader" ? Reader : Viewer) as never,
-    entries: [{ pluginId: "moss/conversation", id: "view-markdown", spot: "file.view", component: "Reader", fields: { extensions: ["md"], text: true } }, { pluginId: "office", id: "edit-sheets", spot: "file.edit", component: "Editor", fields: { title: "Sheets", extensions: ["xlsx"], makes: "xlsx" } }, { pluginId: "creative", id: "edit-pdf", spot: "file.edit", component: "Editor", fields: { title: "PDF", extensions: ["pdf"] } }, { pluginId: "office", id: "view-documents", spot: "file.view", component: "Viewer", fields: { extensions: ["docx"] } }],
+    entries: [{ pluginId: "moss/conversation", id: "view-markdown", spot: "file.view", component: "Reader", fields: { extensions: ["md"], text: true } }, { pluginId: "office", id: "edit-sheets", spot: "file.edit", component: "Editor", fields: { title: "Sheets", extensions: ["xlsx"], makes: "xlsx" } }, { pluginId: "creative", id: "edit-pdf", spot: "file.edit", component: "Editor", fields: { title: "PDF", extensions: ["pdf"] } }, { pluginId: "office", id: "view-documents", spot: "file.view", component: "Viewer", fields: { extensions: ["docx"] } }, ...makes.map((m) => ({ pluginId: "office", id: `edit-${m}`, spot: "file.edit", component: "Editor", fields: { title: m, extensions: [m], makes: m } }))],
   } : {}) })}><LibraryEntry props={{ params, navigate: (r) => routes.push(r), now: 20_000 }} /></TestLayer>);
   return { core, routes, of: (m: string) => core.calls.filter((c) => c.method === m).map((c) => c.params) };
 }
@@ -196,6 +196,15 @@ describe("the library", () => {
     expect([document.querySelector("[data-editor]")!.getAttribute("data-editor"), tiles()]).toEqual(["new", []]);
   });
 
+  test("New and the tiles keep one order, whatever order the editors came in", async () => {
+    mount({}, {}, true, ["svg", "blend", "figcraft", "pptx", "docx"]);
+    await ready();
+    const order = ["docx", "pptx", "Sheets", "figcraft", "svg", "blend"];
+    expect([...document.querySelectorAll(".cl-page__make")].map((e) => e.textContent)).toEqual(order);
+    await press("New");
+    expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual([...order, "Add plugins"]);
+  });
+
   test("changes that aren't saved are asked about before another file is picked; one that can't be saved says why", async () => {
     const w = mount({ "library.place": () => { throw new Error("The folder MOSS/Library couldn't be made in your home."); } }, {}, true);
     await ready();
@@ -222,6 +231,8 @@ describe("the library", () => {
     await press("Write in it");
     await press(/^tree\.png/);
     expect([...document.querySelectorAll(".cl-answer")].map((e) => e.firstChild!.textContent)).toEqual(["Leave without saving", "Keep editing", "Save"]);
+    // Its name is asked for in one place, not two.
+    expect(screen.getAllByRole("textbox").map((e) => e.getAttribute("aria-label"))).toEqual(["Its name"]);
     await act(async () => void fireEvent.change(screen.getByRole("textbox", { name: "Its name" }), { target: { value: "Budget" } }));
     await press(/^Save$/);
     expect([screen.getByText(why).textContent, screen.queryByRole("alertdialog") !== null, document.querySelector("[data-editor]") !== null]).toEqual([why, true, true]);

@@ -22,6 +22,9 @@ export const AGAIN = { asking: 1_000, open: 10_000 };
 const kindsOf = (f: LibraryFilter): LibraryKind[] | undefined => (f === "all" ? undefined : f === "other" ? ["sound", "file"] : [f]);
 
 const extOf = (name: string): string => (name.lastIndexOf(".") <= 0 ? "" : name.slice(name.lastIndexOf(".") + 1).toLowerCase());
+/** What New makes, in this order; what isn't named comes after. */
+const MAKES = ["docx", "pptx", "xlsx", "figcraft", "svg"];
+const placeOf = (makes: string): number => (MAKES.includes(makes) ? MAKES.indexOf(makes) : MAKES.length);
 const MADE_KIND: Record<string, LibraryKind> = { docx: "document", xlsx: "sheet", pptx: "slides", svg: "picture" };
 /** A script, style, picture or frame of the page's from an address on the internet. */
 const PARTS_AWAY = /<(?:script|link|img|iframe|video|audio|source)\b[^>]*\s(?:src|href)\s*=\s*["']?(?:https?:)?\/\/|@import\s+(?:url\()?["']?https?:/i;
@@ -199,7 +202,7 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
       items={mine?.items ?? []} loading={mine === undefined || (mine.items.length === 0 && mine.asking)} more={mine?.more ?? false} onMore={onMore}
       draw={draw} query={query} onQuery={setQuery} filter={filter} onFilter={setFilter} from={from} onFrom={setFrom} sort={sort} onSort={setSort} look={look} onLook={setLook} preview={preview}
       {...(beside === undefined ? {} : { selected: beside })} {...(shown !== undefined && draft === undefined && shown.id === now?.id ? { shown: shown.is } : {})}
-      news={editors.flatMap((e) => { const title = fieldText(e.fields.title); return typeof e.fields.makes === "string" && title !== undefined ? [{ id: e.ref, title, makes: e.fields.makes }] : []; })}
+      news={editors.flatMap((e) => { const title = fieldText(e.fields.title); return typeof e.fields.makes === "string" && title !== undefined ? [{ id: e.ref, title, makes: e.fields.makes }] : []; }).sort((a, b) => placeOf(a.makes) - placeOf(b.makes))}
       onNew={(entry) => leave(() => {
         const e = editors.find((x) => x.ref === entry), ext = String(e?.fields.makes ?? "");
         setSelected(undefined); setProblem(undefined);

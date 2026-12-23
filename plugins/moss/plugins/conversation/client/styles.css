@@ -793,6 +793,11 @@
   zoom: 0.55;
 }
 
+/* It stands in a list of files; its own points are still a first list's. */
+.cl-conv-file[data-small] ul {
+  list-style: disc;
+}
+
 .cl-conv-code {
   margin: 0 0 10px;
   overflow: hidden;

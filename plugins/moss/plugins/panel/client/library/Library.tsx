@@ -103,12 +103,13 @@ function Leaving({ item, leaving, named }: { item: LibraryItem; leaving: NonNull
 function Beside({ item, props }: { item: LibraryItem; props: LibraryProps }) {
   const { editing, leaving } = props;
   const fresh = editing?.name !== undefined;
+  const named = editing?.name === undefined || editing.name.trim() === "" ? item.name : editing.name;
   const facts = item.own === undefined ? [item.title ?? L.untitled, ...(item.project === undefined ? [] : [item.project.name]), item.computer, when(item.at, props.now)] : fresh ? [L.notSaved] : [...(item.own.path === undefined ? [item.computer] : [L.yourHome(item.own.folder)]), when(item.at, props.now)];
   return (
     <aside className="cl-library__beside" aria-label={item.name} data-editing={editing !== undefined || undefined}>
       <header className="cl-library__beside-head">
-        {fresh ? <input className="cl-library__naming" aria-label={L.name} value={editing!.name} placeholder={item.name} maxLength={100} onChange={(e) => editing!.onName(e.target.value)} />
-          : <h2 className="cl-library__beside-name" title={item.name}>{item.name}</h2>}
+        {fresh && leaving === undefined ? <input className="cl-library__naming" aria-label={L.name} value={editing!.name} placeholder={item.name} maxLength={100} onChange={(e) => editing!.onName(e.target.value)} />
+          : <h2 className="cl-library__beside-name" title={named}>{named}</h2>}
         <button type="button" className="cl-library__close" aria-label={L.close} title={L.close} onClick={() => props.onSelect(undefined)}><Icon name="close" /></button>
       </header>
       <p className="cl-library__facts">{[...facts, ...(item.size === undefined ? [] : [sizeOf(item.size)])].join(" · ")}</p>
