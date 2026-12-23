@@ -5,7 +5,7 @@ import type { SessionPullRequest } from "@waifucave/moss-protocol";
 import { run } from "./git";
 
 /** One program run, as `run` gives it: a test gives recorded answers. */
-export type GhRunner = (args: string[], o: { input?: string; cwd?: string; timeoutMs: number }) => Promise<{ ok: boolean; out: string; err: string; missing?: boolean }>;
+export type GhRunner = (args: string[], o: { input?: string; cwd?: string; timeoutMs: number; signal?: AbortSignal; said?: (text: string) => void }) => Promise<{ ok: boolean; out: string; err: string; missing?: boolean }>;
 export const personGh: GhRunner = (args, o) => run(["gh", ...args], { ...o, maxBytes: 4 * 1024 * 1024 });
 
 /** One branch asked about: its pull requests in `owner/name`, made from a branch of one of `heads` (the owners whose copy it is). */

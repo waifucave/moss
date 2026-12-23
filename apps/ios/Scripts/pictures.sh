@@ -564,6 +564,34 @@ if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *keyboard-motion* ]]; then
   grep -E 'IW keyboard |IW frame |Test Case|error:' "$DD/keyboard-motion.log" | cut -c1-400
 fi
 
+# The bots of the side panel live, one is dragged to its place, and a hold opens its menu.
+if [[ "${PICTURES_ONLY:-}" == *rail-order* ]]; then
+  xcrun simctl ui "$SIM" appearance light
+  xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "id=$SIM" \
+    -derivedDataPath "$DD" -clonedSourcePackagesDirPath "$DD-spm" -skipMacroValidation CODE_SIGNING_ALLOWED=NO \
+    -parallel-testing-enabled NO -only-testing:MOSSUITests/RailOrderUITests/testFilm \
+    > "$DD/rail-order.log" 2>&1 &
+  test_pid=$!
+  while kill -0 "$test_pid" 2>/dev/null; do
+    container="$(xcrun simctl get_app_container "$SIM" "$MOSS.uitests.xctrunner" data 2>/dev/null || true)"
+    flag="$container/tmp/moss-rail-order"
+    if [ -n "$container" ] && [ -f "$flag" ]; then
+      xcrun simctl io "$SIM" recordVideo --codec=h264 --force "$OUT/moss-rail-order-light.mp4" >/dev/null 2>&1 &
+      video_pid=$!
+      for i in $(seq 1 60); do
+        [ -f "$flag" ] && kill -0 "$test_pid" 2>/dev/null || break
+        sleep 1
+      done
+      kill -INT "$video_pid" 2>/dev/null || true
+      wait "$video_pid" || true
+      break
+    fi
+    sleep 0.5
+  done
+  wait "$test_pid" || echo "IW rail order film test failed"
+  grep -E 'Test Case|error:' "$DD/rail-order.log" | cut -c1-400
+fi
+
 # Inspect the actual installed primary as well as the two Appearance screens.
 if [ "$LABEL" = after ] && [[ "${PICTURES_ONLY:-}" == *moss-icon* ]]; then
   python3 -B Scripts/test_release_icon.py "$PROD/MOSS.app" || picture_failure=1

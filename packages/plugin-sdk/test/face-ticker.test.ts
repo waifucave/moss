@@ -273,6 +273,26 @@ describe("demand-driven shared face ticker", () => {
     ticker.dispose();
   });
 
+  test("a face that stands in the window is drawn as it is made, before the observer says so; one further down waits", () => {
+    Object.assign(window, { innerWidth: 800, innerHeight: 600 });
+    const ticker = createFaceTicker(currentClock, 24);
+    const at = (top: number) => {
+      const c = makeFakeCanvas(36);
+      (c.el as unknown as { getBoundingClientRect: () => unknown }).getBoundingClientRect = () => ({ left: 20, right: 56, top, bottom: top + 36, width: 36, height: 36 });
+      return c;
+    };
+    const here = at(100), below = at(700);
+    ticker.mount(here.el, "Juniper", { mood: "idle", calm: true });
+    ticker.mount(below.el, "Maple", { mood: "idle", calm: true });
+    expect([here.draws, below.draws]).toEqual([1, 0]);
+    // A scroller hides the first after all, and shows the second.
+    setIntersecting([{ el: here.el, visible: false }, { el: below.el, visible: true }]);
+    currentClock.advance(500);
+    expect(here.draws).toBe(1);
+    expect(below.draws).toBeGreaterThan(0);
+    ticker.dispose();
+  });
+
   test("draws 0 frames for faces scrolled out of view and stops ticker when none are visible", () => {
     const ticker = createFaceTicker(currentClock);
     const c1 = makeFakeCanvas();

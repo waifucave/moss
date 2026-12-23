@@ -15,7 +15,7 @@ import type { SessionAgentStatus, SessionKind, SessionTaskRow, SessionViewProps 
 
 /** `session.changes` and `session.tasks`, as the core answers them. */
 interface Changes { label: string; repository?: string; added: number; removed: number; files: number; canCreatePr?: boolean; prs: { number: number; repo: string; title: string; url: string; state: "open" | "draft" | "merged" | "closed"; checks?: "running" | "passed" | "failed" }[] }
-interface Tasks { tasks: { id: string; kind: "command" | "agent" | "session"; title: string; state: "running" | "done" | "failed"; startedAt: number; endedAt?: number; failed: number; canStop: boolean; session?: string }[]; running: number; finished: number }
+interface Tasks { tasks: { id: string; kind: "command" | "agent" | "session"; title: string; state: "running" | "done" | "failed"; startedAt: number; endedAt?: number; failed: number; canStop: boolean; session?: string; server?: { url: string; computer: string; inside?: boolean } }[]; running: number; finished: number }
 
 const LEVEL_LABELS: Record<string, string> = {
   "read-only": "Read only",
@@ -62,6 +62,8 @@ const workKey = (v: Session) => JSON.stringify([v.branch, v.changes, v.added, v.
 const taskKey = (v: Session) => JSON.stringify([v.status, v.waiting, v.subagents, v.needsYou, v.title]);
 /** How long the changes of a busy moment gather before the column reads again. */
 export const GATHER = { ms: 250 };
+/** How often, and for how long, a command that has said no address yet is asked again. */
+export const SERVER_WAIT = { everyMs: 2_000, forMs: 90_000 };
 
 function useColumn(api: PluginApi, core: CoreClient | undefined, id: string | undefined, withChanges: boolean): [Loaded, (what: "changes" | "tasks") => Promise<void>] {
   const [loaded, setLoaded] = useState<Loaded>({ agents: [], computers: [] });
@@ -121,11 +123,19 @@ function useColumn(api: PluginApi, core: CoreClient | undefined, id: string | un
     };
   }, [api, core, id, withChanges]);
   const again = useCallback((what: "changes" | "tasks") => readers.current[what](), []);
+  // A server says its address a moment after it started, which no row of the session's tells: a young command is asked again.
+  const young = loaded.tasks?.tasks.some((t) => t.kind === "command" && t.state === "running" && t.server === undefined && Date.now() - t.startedAt < SERVER_WAIT.forMs) === true;
+  useEffect(() => {
+    if (!young) return;
+    const t = setTimeout(() => void readers.current.tasks(), SERVER_WAIT.everyMs);
+    return () => clearTimeout(t);
+  }, [young, loaded.tasks]);
   return [loaded, again];
 }
 
 /** The agents and tasks, as rows: a session it started by its own state, the rest as the core lists them. */
 function rowsOf(data: Loaded, nameOf: (backend: string | undefined) => string | undefined): SessionTaskRow[] {
+  const here = data.computers.find((c) => c.link === "self")?.name;
   const tasks = data.tasks?.tasks ?? [];
   // An agent that is over and no longer among the tasks was cleared by the person: it leaves this list too.
   const cleared = (a: Session) => data.tasks !== undefined && a.kind === "agent" && !["running", "needs-you"].includes(agentState(a)) && !tasks.some((t) => t.session === a.id);
@@ -136,6 +146,7 @@ function rowsOf(data: Loaded, nameOf: (backend: string | undefined) => string | 
   const others = tasks.filter((t) => !data.agents.some((a) => a.id === t.session)).map((t): SessionTaskRow => ({
     id: t.id, title: t.title, backend: "", command: t.kind === "command", status: t.state === "running" ? "running" : t.state === "failed" ? "failed" : "completed",
     startedAt: t.startedAt, ...(t.endedAt === undefined ? {} : { endedAt: t.endedAt }), failed: t.failed, canStop: t.canStop, opens: t.session !== undefined,
+    ...(t.server ? { server: { url: t.server.url, ...(t.server.computer === here ? {} : { elsewhere: t.server.computer }), ...(t.server.inside ? { inside: true } : {}) } } : {}),
   }));
   return [...agents, ...others].sort((a, b) => Number(b.endedAt === undefined) - Number(a.endedAt === undefined));
 }
@@ -154,6 +165,8 @@ export interface ColumnProps {
   onOpenAgent?: (session: string) => void;
   /** Opens another panel of the session's (`diff`: its changes). */
   onOpenPanel?: (key: string) => void;
+  /** Opens an address in the panel's browser. */
+  onOpenAddress?: (url: string) => void;
   /** Where `main` goes: the shell's (a question for B, as for the sidebar). */
   navigate?: (route: { route: string; params: Record<string, string> }) => void;
 }
@@ -206,6 +219,7 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
       kind={kind}
       agents={rows}
       {...(core ? { onStopTask: stop } : {})}
+      {...(props.onOpenAddress ? { onOpenAddress: props.onOpenAddress } : {})}
       {...(core && rows.filter((t) => t.canStop).length > 1 ? { onStopTasks: () => stop() } : {})}
       {...(core && (data.tasks?.finished ?? 0) > 0 ? { onClearTasks: () => void core.call("session.clearTasks", { id: s.id }).catch(() => undefined).then(() => again("tasks")) } : {})}
       {...(props.onOpenAgent ? { onOpenAgent: props.onOpenAgent } : {})}

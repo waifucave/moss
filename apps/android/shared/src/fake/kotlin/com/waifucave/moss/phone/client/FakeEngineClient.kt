@@ -551,6 +551,17 @@ class FakeEngineClient(
         val b = botList.firstOrNull { it.id == bot } ?: throw Failure("no such bot")
         return page(b.mainSession, before, limit)
     }
+    /** What this environment keeps of the person's order; `null`, an older one that keeps none. */
+    var keptOrder: BotOrder? = BotOrder()
+    /** The person moved a bot at their desk. */
+    fun orderElsewhere(order: BotOrder) { keptOrder = order; emit(EngineEvent.BotOrderChanged(order)) }
+    override suspend fun botOrder(): BotOrder? { maybeFail(); return keptOrder }
+    override suspend fun setBotOrder(order: BotOrder): BotOrder? {
+        maybeFail()
+        if (keptOrder == null) return null
+        orderElsewhere(order)
+        return order
+    }
     override suspend fun markRead(bot: String) {
         markedRead.add(bot)
         val i = summaryList.indexOfFirst { it.id == bot }

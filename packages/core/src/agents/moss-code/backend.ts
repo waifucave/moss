@@ -29,9 +29,9 @@ import { LOCAL_MODEL_NOTE, localModelNoteText } from "../../local-model/bot-driv
 import { caughtUp, type Meanwhile } from "../../local-model/meanwhile";
 import { fittedResult, RENEW_AT_TOKENS, SMALL_TOOL_WORDS, SMALL_TOOLS, smallPrompt } from "../../local-model/profile";
 import { randomUUID } from "node:crypto";
-import { statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { query as sdkQuery, SDK_VERSION, type CanUseTool, type HookCallbackMatcher, type McpSdkServerConfigWithInstance, type Options } from "@waifucave/clover-agent-sdk";
 import { serveAcpAgent, type AcpAgentServer, type AcpQuery, type AcpQueryFn } from "@waifucave/clover-agent-sdk/acp";
 import type { AgentBackend, AgentDetection, AgentQuirks } from "../../contracts/agent-backend";
@@ -780,13 +780,26 @@ export class MossCodeBackend implements AgentBackend {
           },
         });
       }
-      const q = run({ prompt: args.prompt, options: { ...o, ...(own !== undefined ? { sandbox: own.sandbox } : {}), ...(own?.env !== undefined ? { env: own.env as Options["env"] } : {}), mcpServers: servers as Options["mcpServers"], canUseTool } }) as unknown as AcpQuery;
+      const q = run({ prompt: args.prompt, options: { ...opened(o), ...(own !== undefined ? { sandbox: own.sandbox } : {}), ...(own?.env !== undefined ? { env: own.env as Options["env"] } : {}), mcpServers: servers as Options["mcpServers"], canUseTool } }) as unknown as AcpQuery;
       const watched = stoppingTasksWhilePaused(q, gate, abort.signal, deps.log);
       const told = onTasks === undefined ? watched : reportingTasks(watched, onTasks, deps.log);
       return onContext === undefined ? told : reportingContext(told, onContext, options.execTool === true ? scripts : undefined);
     };
     return { query, options, abort, bridgeCalls, asking: () => asked > 0, routing };
   }
+}
+
+/** A session opened ahead of a first message that never came has an id and nothing written, which the runtime can't open again
+ *  ("no session …"): it is begun under that id instead. One that was written, if only the person's words, is gone on from. */
+function opened(o: Options): Options {
+  const home = o.env?.["MOSS_HOME"];
+  if (o.resume === undefined || home === undefined) return o;
+  const projects = join(home, "projects");
+  let kept: string[] = [];
+  try { kept = readdirSync(projects); } catch { /* none written yet */ }
+  if (kept.some((key) => existsSync(join(projects, key, `${o.resume}.jsonl`)))) return o;
+  const { resume, ...fresh } = o;
+  return { ...fresh, sessionId: resume };
 }
 
 /** The query, with the agent's background tasks stopped while the pause holds (lane A's rule, #238): through the
@@ -898,11 +911,11 @@ export function noteToolFrames(m: unknown, names: Map<string, string>, log: (lin
 }
 
 /** What a `task_started` frame says the task is, for the session's list of tasks. */
-function taskInfoOf(raw: unknown, stop: (() => Promise<unknown>) | undefined): TaskInfo {
+function taskInfoOf(raw: unknown, stop: (() => Promise<unknown>) | undefined, inside = false): TaskInfo {
   const m = raw as { description?: unknown; task_type?: unknown; subagent_type?: unknown };
   const agent = (typeof m.subagent_type === "string" && m.subagent_type !== "") || (typeof m.task_type === "string" && /agent/i.test(m.task_type));
   const title = typeof m.description === "string" && m.description.trim() !== "" ? m.description.trim() : agent ? "Agent" : "Background command";
-  return { kind: agent ? "agent" : "command", title: title.slice(0, 2_000), ...(stop === undefined ? {} : { stop }) };
+  return { kind: agent ? "agent" : "command", title: title.slice(0, 2_000), ...(stop === undefined ? {} : { stop }), ...(inside && !agent ? { inside: true } : {}) };
 }
 
 /** The runtime's own answer to a call it put in the background names the task and the file its output goes to. Only its
@@ -919,7 +932,16 @@ export function backgroundOutputOf(raw: unknown): { call: string; task: string; 
   return undefined;
 }
 
-export function reportingTasks(q: AcpQuery, tell: TaskFrames, log?: (line: string) => void): AcpQuery {
+/** The calls of a message that asked to run outside the sandbox. */
+function outsideCalls(raw: unknown): string[] {
+  const m = raw as { type?: unknown; message?: { content?: unknown } };
+  if (m?.type !== "assistant" || !Array.isArray(m.message?.content)) return [];
+  return (m.message.content as { type?: unknown; id?: unknown; input?: { dangerouslyDisableSandbox?: unknown } }[]).flatMap((b) => (b?.type === "tool_use" && typeof b.id === "string" && b.input?.dangerouslyDisableSandbox === true ? [b.id] : []));
+}
+
+/** `ownNetwork`: a sandboxed command's localhost is its session's own here (docs/local-ports.md, Linux). */
+export function reportingTasks(q: AcpQuery, tell: TaskFrames, log?: (line: string) => void, ownNetwork = process.platform === "linux"): AcpQuery {
+  const outside = new Set<string>();
   const names = new Map<string, string>();
   /** What a task that began in the foreground runs, for when a later frame sends it to the background. */
   const what = new Map<string, TaskInfo>();
@@ -950,6 +972,7 @@ export function reportingTasks(q: AcpQuery, tell: TaskFrames, log?: (line: strin
                 // Kinds and ids only (never a command or its output): what the runtime told, for a session that reads as not waiting.
                 say(() => log?.(`moss-code: task frame ${typeof msg.subtype === "string" ? msg.subtype : "?"} ${msg.task_id as string} backgrounded=${typeof msg.is_backgrounded === "boolean" ? String(msg.is_backgrounded) : "unset"}${typeof msg.parent_tool_use_id === "string" && msg.parent_tool_use_id !== "" ? " (a subagent's)" : ""}`));
               }
+              for (const call of outsideCalls(m)) outside.add(call);
               // The answer to the very call that started the task (either may come first).
               const file = backgroundOutputOf(m);
               if (file !== undefined) answers.set(file.call, file);
@@ -957,7 +980,7 @@ export function reportingTasks(q: AcpQuery, tell: TaskFrames, log?: (line: strin
               if (msg?.type === "system" && typeof msg.task_id === "string" && !(typeof msg.parent_tool_use_id === "string" && msg.parent_tool_use_id !== "")) {
                 const id = msg.task_id;
                 const patch = msg.subtype === "task_updated" ? msg.patch : undefined;
-                if (msg.subtype === "task_started") what.set(id, taskInfoOf(m, typeof stopTask === "function" ? () => stopTask.call(q, id, { by: "host" }) : undefined));
+                if (msg.subtype === "task_started") what.set(id, taskInfoOf(m, typeof stopTask === "function" ? () => stopTask.call(q, id, { by: "host" }) : undefined, ownNetwork && !outside.has(String((m as { tool_use_id?: unknown }).tool_use_id))));
                 if (msg.subtype === "task_notification" || (patch !== undefined && (patch.status === "completed" || patch.status === "failed" || patch.status === "killed"))) {
                   what.delete(id);
                   say(() => tell.ended(id, patch?.status === "failed" || (m as { status?: unknown }).status === "failed"));
