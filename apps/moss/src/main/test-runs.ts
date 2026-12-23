@@ -802,6 +802,12 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
   if (only?.startsWith("start-")) return ["starting", "slow", "failed", 300, 480, 580, 720, 920].map((start) => ({
     name: `start-${start}`, go: { bot: "juniper", panel: false, strip: false, start },
   }));
+  // What the engine has to tell the person (the fake engine has such a thing then, render.ts): the row with its bell and the dot of something new,
+  // and its list.
+  if (only === "notices") return [
+    { name: "notices", go: { bot: "juniper", panel: false, strip: false }, run: `if (!document.querySelector("[data-notices-row]")) throw new Error("no row of notices")` },
+    { name: "notices-open", go: { bot: "juniper", panel: false, strip: false }, run: `document.querySelector("[data-notices-row]").click()` },
+  ];
   if (only === "pair-one") return ["scan", "words", "done", "cancelled"].map(stage => ({
     name: "pair-one-" + stage, go: { bot: "fern", panel: false },
   }));

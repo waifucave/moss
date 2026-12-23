@@ -108,6 +108,8 @@ export interface FakeEngineOptions {
   leaseWhileFile?: string;
   /** What `host.status` answers (the background host's state). */
   host?: { state: string; crashes: number; since: number; gaveUp?: boolean };
+  /** What the engine has to tell the person (`notices.list`); without it the method is unknown, as an older engine's. */
+  notices?: readonly { id: string; kind: string; text: string; first: number; at: number; count: number; seen: boolean }[];
   /** Which made-up world it serves: the tests' (default) or the README pictures' (`README_BOTS`, its one card, the catalog's
    *  current models, no plugin that isn't in this build). */
   world?: "test" | "readme" | "strip";
@@ -719,6 +721,9 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       }
       case "pair.quit":
         return { ok: true };
+      case "notices.list":
+        if (o.notices === undefined) throw notServed(method);
+        return { notices: o.notices, unseen: o.notices.filter((n) => !n.seen).length };
       case "host.status":
         return o.host ?? { state: "running", crashes: 0, since: now };
       case "models.list":
