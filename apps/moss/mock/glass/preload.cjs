@@ -22,8 +22,10 @@ const look = () => {
 const TOPS = [[1, ".conversation:not([hidden]) .bell > .round-button"], [2, ".conversation:not([hidden]) .conversation__actions > .round-button, .place__corner > .round-button"], [3, ".conversation:not([hidden]):not(:has(.card)) .conversation__capsule"]];
 const ROOM = 10, said = {}, drawn = {};
 const tops = () => {
+  // In the top bar the two buttons are plain: nothing passes under them.
+  const bar = document.documentElement.hasAttribute("data-bar");
   for (const [id, where] of TOPS) {
-    const el = document.querySelector(where), r = el?.getBoundingClientRect();
+    const el = bar && id < 3 ? null : document.querySelector(where), r = el?.getBoundingClientRect();
     if (!el || r.width === 0) { if (said[id] !== "") { said[id] = ""; ipcRenderer.send("top", { id, x: 0, y: 0, w: 1, h: 1, away: true }); } continue; }
     const on = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2), // The name lets presses through, so what is found there is what lies under it, or over it.
       away = on === null || (id === 3 ? on.closest("[role=dialog], [role=menu], dialog, .bell__list, .setup-holder") !== null : !el.contains(on));

@@ -8,6 +8,7 @@ import { decode, encode, type ToPage } from "./wire";
 const page = document.documentElement;
 let setup: Setup = { theme: new URLSearchParams(location.search).get("look") === "dark" ? "dark" : "light" };
 let version = 0;
+if (new URLSearchParams(location.search).has("bar")) page.dataset.bar = "";
 
 // ---- The look: this device's own, whatever the computer's is ----
 const looks = new Set<EventTarget>();
@@ -75,6 +76,8 @@ function connect(): Promise<void> {
 async function take(next: Setup): Promise<void> {
   const look = next.theme !== setup.theme;
   setup = next;
+  if (next.bar === true) page.dataset.bar = "";
+  else delete page.dataset.bar;
   if (look) await styles();
 }
 

@@ -34,6 +34,7 @@ const sheets: Record<string, () => string> = {
   "apps/moss/src/window/parts.css": () => file("apps/moss/src/window/parts.css"),
   "packages/plugin-sdk/src/ui/daybreak/daybreak.css": () => file("packages/plugin-sdk/src/ui/daybreak/daybreak.css"),
   "packages/plugin-sdk/src/ui/start/start.css": () => file("packages/plugin-sdk/src/ui/start/start.css"),
+  "apps/moss/mock/bar.css": () => file("apps/moss/mock/bar.css"),
 };
 
 /** The styles in the look chosen on the page, whatever this computer's is. */
