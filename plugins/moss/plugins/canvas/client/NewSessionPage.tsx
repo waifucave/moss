@@ -44,6 +44,10 @@ export interface NewSessionPageProps {
   belowRef?: (el: HTMLElement | null) => void;
   /** A menu open at first (the gallery's pictures). */
   initialMenu?: StartMenu;
+  /** A chat chosen at first (the gallery's pictures). */
+  initialChat?: boolean;
+  /** This environment is a Windows one: chats have no commands there yet. Left out: what the window says of itself. */
+  windows?: boolean;
 }
 
 /** A picture (it has a media type and is drawn as itself) or any other file (by its name). */
@@ -74,7 +78,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
   const [lists, setLists] = useState<{ home?: FolderList; at?: FolderList }>({});
   const [folder, setFolder] = useState<StartFolder | undefined>();
   const [git, setGit] = useState<FolderBranches | undefined>();
-  const [chat, setChat] = useState(false);
+  const [chat, setChat] = useState(p.initialChat === true);
   const [worktree, setWorktree] = useState<{ base?: string } | undefined>();
   const [repositories, setRepositories] = useState<{ signedIn: boolean; repositories: readonly Repository[] } | undefined>();
   const [cloning, setCloning] = useState<{ id: string; repo: string; environment: string; step?: string; percent?: number } | undefined>();
@@ -469,7 +473,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
           {models.length > 0 && pick !== undefined && pill("model", S.modelPill(label ?? S.ownDefault(chosen?.name ?? "")), <><span className="cv-start__word">{label?.replace(/^Claude (?=\S)/, "") ?? S.defaultEffort}</span>{pick.effort !== undefined && <span className="cv-start__quiet">{effortName(pick.effort)}</span>}</>)}
         </div>
         {choices !== undefined && !choices.some((c) => c.installed) && <p className="cv-start__line" role="status">{S.noAgents}</p>}
-        {chat && onWindows() && <p className="cv-start__line" role="status">{S.chatNoCommands}</p>}
+        {chat && (p.windows ?? onWindows()) && <p className="cv-start__line" role="status">{S.chatNoCommands}</p>}
         {cloning !== undefined && (
           <p className="cv-start__line" role="status">
             <span>{S.cloning(cloning.repo, cloning.step, cloning.percent)}</span>

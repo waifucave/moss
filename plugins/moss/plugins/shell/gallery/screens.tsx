@@ -389,6 +389,7 @@ const SUBJECTS: Record<string, string | readonly string[]> = {
   "tabs-one": ".cl-tabs__scroll", "tabs-five": ".cl-tabs__scroll", "tabs-many": ".cl-tabs__scroll", "tabs-many-rest": ".cl-tabs__scroll", "tabs-many-middle": ".cl-tabs__scroll", "tabs-many-end": ".cl-tabs__scroll",
   "tabs-canvas": ".cl-new-session",
   "new-session": ".cv-start__box", "new-session-waiting": ".cl-waiting__card", "new-session-folder": ".cv-start__menu", "new-session-where": ".cv-start__menu", "new-session-environment": ".cv-start__menu", "new-session-model": ".cv-start__menu",
+  "chat-folder": ".cv-start__menu", "chat-start": ".cv-start__box", "chat-start-windows": ".cv-start__line", "chat-empty": ".cl-composer", "chat-file": ".cl-conv__viewport", "chat-read-only": ".cl-conv__viewport",
   "session-window": ".cl-tabs", "session-window-main": ".cl-sidebar",
   "panel-edge-rest": ".cl-files", "panel-edge-focused": ".cl-files", "panel-edge-kept": ".cl-files", "panel-edge-narrow-680": ".cl-files",
 };
@@ -648,6 +649,37 @@ const NEW_SESSION: { id: string; title: string; notes: string; config: ScreenCon
     world: { cards: [waitingCard(WAITING_CARD, "session-docs")], extra: [{ pluginId: "canvas-waiting", entries: [{ id: "new", spot: "main", key: "new", component: "NewSessionStart" }], components: { NewSessionStart: WaitingSample } }] },
   } },
 ];
+// Chats: the choice on the page above, and a chat in the window. (`chat-start`, `chat-start-windows`: the page's own pictures.)
+const chatStart = (name: string, sample: { menu?: "folder"; chat?: boolean; windows?: boolean; words?: string }): ScreenConfig => ({
+  start: { route: { route: "new", params: {} }, tabs: ["session-panels"] },
+  world: { extraSessions: CHATS, extra: [{ pluginId: `canvas-chat-${name}`, entries: [{ id: "new", spot: "main", key: "new", component: "NewSessionStart" }], components: { NewSessionStart: () => <NewSessionSample {...sample} /> } }] },
+});
+const chatSession = (id: string, title: string, more: Partial<SessionView> = {}): SessionView => ({
+  id, kind: "coding", computer: "Studio", backend: "moss-code", chat: {}, root: `home/Studio/.moss-chats/${id}`, title, model: "anthropic/claude-opus-5-5", effort: "medium", status: "idle", startedAt: NOW - 1_800_000, updatedAt: NOW - 60_000, ...more,
+});
+const CHATS: SessionView[] = [chatSession("chat-trip", "Costs of the trip"), chatSession("chat-new", ""), chatSession("chat-reader", "Questions about a lease", { level: "read-only" })];
+const CHAT_ITEMS: ConversationItem[] = [
+  user(at(0, 16, 0), "What did we spend on food? [File #1]", { attachments: [{ n: 1, kind: "file", name: "trip.csv", path: "home/Studio/.moss-chats/chat-trip/sent-1/trip.csv" }] }),
+  tool(at(0, 16, 0), { name: "Read", detail: "sent-1/trip.csv", computer: "Studio", output: "day,what,amount\n1,food,42.10\n1,train,18.00\n2,food,38.50\n3,food,27.90" }),
+  tool(at(0, 16, 0), { name: "Bash", detail: "awk -F, '$2 == \"food\" { s += $3 } END { print s }' sent-1/trip.csv", computer: "Studio", output: "108.5" }),
+  bot(at(0, 16, 1), "**108.50** on food over the three days: 42.10, 38.50 and 27.90. That is a bit more than the 90 you had planned."),
+  user(at(0, 16, 2), "And per day, for two people?"),
+  bot(at(0, 16, 2), "About **18.08** each per day."),
+];
+const CHAT_READ_ONLY: ConversationItem[] = [
+  user(at(0, 16, 0), "Can the landlord raise the rent in the first year? [File #1]", { attachments: [{ n: 1, kind: "file", name: "lease.pdf", path: "home/Studio/.moss-chats/chat-reader/sent-1/lease.pdf" }] }),
+  tool(at(0, 16, 0), { name: "Read", detail: "sent-1/lease.pdf", computer: "Studio", output: "4 pages" }),
+  bot(at(0, 16, 1), "Not in the first twelve months: section 4 fixes the rent until then. After that a raise needs three months' notice in writing."),
+];
+const inChat = (id: string, items: readonly ConversationItem[]): ScreenConfig => ({ start: { route: { route: "agent", params: { session: id } }, tabs: [id] }, world: { transcripts: { [id]: { items } }, extraSessions: CHATS } });
+const CHAT_SCREENS: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
+  { id: "chat-folder", title: "A chat, in the folder menu", notes: "The first choice, over the folders: a session without a folder of the person's.", config: chatStart("folder", { menu: "folder" }) },
+  { id: "chat-start", title: "A chat chosen", notes: "No worktree, environment or agent to choose: a chat is with MOSS's own agent, on this environment.", config: chatStart("start", { chat: true, words: "What did we spend on food?" }) },
+  { id: "chat-start-windows", title: "A chat chosen on Windows", notes: "One line says that chats can't run commands there yet.", config: chatStart("windows", { chat: true, windows: true }) },
+  { id: "chat-empty", title: "An empty chat", notes: "Nothing said yet. The chats stand together in one group of the sidebar.", config: inChat("chat-new", []) },
+  { id: "chat-file", title: "A chat with a sent file and a command", notes: "The file lies in the chat's folder; the command ran there without a question.", config: inChat("chat-trip", CHAT_ITEMS) },
+  { id: "chat-read-only", title: "A chat at read-only", notes: "Its own level, in the row under the box.", config: inChat("chat-reader", CHAT_READ_ONLY) },
+];
 const TAB_SIZES = [
   { tag: "1440", width: 1440, height: 900 },
   { tag: "900", width: 900, height: 700 },
@@ -833,7 +865,7 @@ export const screenStories: Story[] = [
   ),
   ...OWNER.map((s) => ({ id: `screen/${s.id}-1512`, title: `${s.title} (1512 × 950)`, notes: s.notes, width: 1512, height: 950, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> })),
   ...PANEL_BAR.map((s) => ({ id: `screen/${s.id}`, title: `${s.title} (${s.width} × ${s.height})`, notes: s.notes, width: s.width, height: s.height, desktop: true, subject: s.id.startsWith("own-panels") ? subjectOf(s.id) : s.id.startsWith("panel-options") ? ".cl-window__panel [data-panel-options] [data-panel-option]" : s.id.startsWith("files-long") ? ".cl-window__panel .cl-files-title" : ".cl-window__panel .cl-panel-tabs [role=tab]", render: () => <Screen config={s.config} /> })),
-  ...NEW_SESSION.map((s) => ({ id: `screen/${s.id}-1440`, title: s.title, notes: s.notes, width: 1440, height: 900, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> })),
+  ...[...NEW_SESSION, ...CHAT_SCREENS].map((s) => ({ id: `screen/${s.id}-1440`, title: s.title, notes: s.notes, width: 1440, height: 900, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> })),
   ...TAB_SCREENS.flatMap((s) => TAB_SIZES.map((size) => ({ id: `screen/${s.id}-${size.tag}`, title: `${s.title} (${size.width} × ${size.height})`, notes: s.notes, width: size.width, height: size.height, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> }))),
   ...M2.map((s) => ({ id: `screen/${s.id}-1440`, title: `${s.title} (1440 × 900)`, notes: s.notes, width: 1440, height: 900, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> })),
 ];

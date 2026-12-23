@@ -110,6 +110,22 @@ describe("the new session page", () => {
     expect(d.of("agent.start")[0]).toMatchObject({ prompt: "Read these", images: [{ mediaType: "image/png", data: new Uint8Array([137, 80]) }], files: [{ name: "notes.txt", data: new TextEncoder().encode("notes") }] });
   });
 
+  test("on Windows a chat says that it can't run commands yet, and a session in a folder doesn't", async () => {
+    show(door(), { windows: true });
+    fireEvent.click(await pill(/^Folder: web-app/));
+    const line = () => screen.queryByText("Chats can't run commands on Windows yet. A session in a folder can.");
+    expect(line()).toBeNull();
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Chat/ }));
+    expect(line()).not.toBeNull();
+    fireEvent.click(await pill(/^Chat$/));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^docs-site/ }));
+    expect(line()).toBeNull();
+    cleanup();
+    show(door(), { windows: false, initialChat: true });
+    await pill(/^Chat$/);
+    expect(line()).toBeNull();
+  });
+
   test("a click a page makes itself starts nothing", async () => {
     const d = door();
     show(d);
