@@ -106,6 +106,8 @@ struct ComposerView: View {
         let group = ModelGroup.group(of: offers.model, in: ModelGroup.groups(offers.models))
         return group?.base.shortName ?? group?.title
     }
+    /// With a keyboard attached a bot's box holds lines, and grows with them as on the desktop.
+    private var grows: Bool { AttachedKeyboard.shared.here && !twoRow }
     /// A bot's message box with a keyboard attached has the cursor as long as nothing lies over it.
     private var ready: Bool { AttachedKeyboard.shared.here && !twoRow && !covered && scenePhase == .active }
     private var isStreaming: Bool { model.isRunning }
@@ -181,14 +183,14 @@ struct ComposerView: View {
         .padding(.vertical, textSize.isAccessibilitySize && !tall ? 6 : 0)
         // The resting pill is at least its height and grows with what its field needs (a hint that wraps, a larger text).
         .frame(minHeight: tall ? nil : resting,
-               maxHeight: tall || textSize.isAccessibilitySize ? nil : resting)
+               maxHeight: tall || grows || textSize.isAccessibilitySize ? nil : resting)
         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { cardFrame = $0 }
         // A coding session's open card reads as one solid card (the conversation does not show through its glass), as the
         // question box does; at rest it is the bots' pill.
         .background { if twoRow && wide { RoundedRectangle(cornerRadius: 28, style: .continuous).fill(Self.openGround) } }
         // At rest the pill is as wide as the bubbles' column (the conversation's side margin), not a narrow floating pill.
         // It stands 8 points over the tabs, and 12 over the keyboard as in the owner's reference picture.
-        .modifier(ComposerChrome(horizontal: tall ? 12 : ComposerMetrics.chatSide, bottom: tall || keyboardUp ? ComposerMetrics.lift : ComposerMetrics.tabGap, radius: tall ? 28 : ComposerMetrics.restingRadius))
+        .modifier(ComposerChrome(horizontal: tall ? 12 : ComposerMetrics.chatSide, bottom: tall || keyboardUp ? ComposerMetrics.lift : ComposerMetrics.tabGap, radius: tall ? 28 : grows ? 23 : ComposerMetrics.restingRadius))
         // Only the coding session changes shape. Let the keyboard own the bot composer’s movement.
         .animation(!twoRow || reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.25), value: wide)
         // The effort slider: over the whole screen in a window of its own (the field keeps its focus; the keyboard stays up over it).
@@ -257,11 +259,12 @@ struct ComposerView: View {
 
     private var fieldBody: some View {
         VStack(alignment: .leading, spacing: tall ? 12 : 0) {
-            HStack(spacing: 8) {
-                if !tall, hasRows { attachmentMenu(slot: twoRow ? 44 : ComposerMetrics.iconSlot) }
-                composerField
+            HStack(alignment: grows ? .bottom : .center, spacing: 8) {
+                // While the box can grow its buttons stay on the last line, level with it.
+                if !tall, hasRows { attachmentMenu(slot: twoRow ? 44 : ComposerMetrics.iconSlot).padding(.bottom, grows ? 5 : 0) }
+                composerField.padding(.vertical, grows ? 12 : 0)
                 if !tall {
-                    if twoRow { codingTrailing } else { trailingControls }
+                    if twoRow { codingTrailing } else { trailingControls.padding(.bottom, grows ? (text.isEmpty && !isStreaming ? 5 : 1) : 0) }
                 }
             }
             .padding(.top, tall ? 18 : 0)
@@ -314,13 +317,18 @@ struct ComposerView: View {
             TextField("", text: $model.draft, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.body)
-                .lineLimit(1...(tall ? 5 : 1))
+                // An attached keyboard writes lines, so a bot's box grows with them then too.
+                .lineLimit(1...(tall ? 5 : grows ? 8 : 1))
                 .focused($focused)
                 // The bots' keyboard names its key Send; a coding session's keeps the plain return key (a new line).
                 .submitLabel(twoRow ? .return : .send)
+                // The field gives the keyboard up at Return unless it is told to keep it here.
+                .onSubmit { if ready { focused = true } }
                 // A keyboard that is attached: Return sends, Shift and Return makes a new line, as on the desktop.
                 .onKeyPress(keys: [.return], phases: .down) { press in
-                    guard !twoRow, !press.modifiers.contains(.shift) else { return .ignored }
+                    guard !twoRow else { return .ignored }
+                    // The field itself would let go of the keyboard at this one.
+                    if press.modifiers.contains(.shift) { newLine(); return .handled }
                     if canSend { send() }
                     return .handled
                 }
@@ -333,6 +341,17 @@ struct ComposerView: View {
                 .accessibilityLabel(hint)
         }
         .dynamicTypeSize(...ComposerMetrics.fieldCap)
+    }
+
+    /// A new line where the cursor stands, in place of what is selected: put into the text view itself, since the field lets go at one typed.
+    private func newLine() {
+        guard let words = UIView.withKeys as? UITextView else { return }
+        // After the field is done with this press, and said to the draft at once: the field would be drawn from the old one.
+        DispatchQueue.main.async {
+            guard let at = words.selectedTextRange else { return }
+            words.replace(at, withText: "\n")
+            model.draft = words.text
+        }
     }
 
     private func attachmentIcon(slot: CGFloat) -> some View {

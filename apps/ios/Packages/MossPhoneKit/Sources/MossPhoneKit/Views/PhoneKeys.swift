@@ -114,3 +114,18 @@ struct ReturnSign: View {
         .accessibilityHidden(true)
     }
 }
+
+extension UIView {
+    /// The view the keys go to now.
+    static var withKeys: UIView? {
+        func find(_ view: UIView) -> UIView? {
+            if view.isFirstResponder { return view }
+            for child in view.subviews { if let found = find(child) { return found } }
+            return nil
+        }
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            for window in scene.windows { if let found = find(window) { return found } }
+        }
+        return nil
+    }
+}
