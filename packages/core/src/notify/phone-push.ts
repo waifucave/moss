@@ -7,6 +7,7 @@ import { WAIFUCAVE_DEVICE_SERVICES } from "../devices/account-devices";
 import { mintedTokenSource, type KeyedTokenSource, type SecretStore } from "../contracts/secret-store";
 import type { AccountClient } from "../identity/account";
 import type { CoreNoticeSink } from "./core-updates";
+import type { PhoneStanding } from "./note";
 
 type Notice = Parameters<CoreNoticeSink["core"]>[0];
 type Pair = { account: string; app: PhoneApp; kid: string; key: string };
@@ -15,10 +16,10 @@ const prefix = "phone-push:";
 const ref = (id: string) => ({ owner: { kind: "device" as const }, name: prefix + id });
 const path = (id: string) => "/v1/targets/phone/" + id;
 
-function seal(pair: Pair, notice: Notice, preview: string) {
+function seal(pair: Pair, notice: Notice, preview: string, by?: string) {
   const nonce = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", Buffer.from(pair.key, "base64url"), nonce);
-  const title = pair.app === "moss" ? "MOSS" : "MOSS Code";
+  const title = by ?? (pair.app === "moss" ? "MOSS" : "MOSS Code");
   const fallback = notice.kind === "message" ? "New reply" : notice.kind === "agent-finished" ? "Agent finished" :
     notice.kind === "routine-result" ? "Routine finished" : "Your answer is needed";
   const body = Array.from(preview.trim()).slice(0, 240).join("") || fallback;
@@ -216,10 +217,24 @@ export class PhoneAlerts {
     return false;
   }
 
-  async notify(notice: Notice, preview = ""): Promise<void> {
+  /** The person's switches: this kind's, this bot's, this session's. */
+  private wanted(notice: Notice) {
     const prefs = this.o.preferences?.() ?? {};
     const kind = notice.kind === "card" || notice.kind === "question" ? "attention" : notice.kind;
-    if (prefs.enabled === false || prefs[kind] === false || (notice.kind === "card" && prefs.approvals === false) || (notice.bot && prefs["bot." + notice.bot] === false) || (notice.session && prefs["session." + notice.session] === false)) return;
+    return !(prefs.enabled === false || prefs[kind] === false || (notice.kind === "card" && prefs.approvals === false) || (notice.bot && prefs["bot." + notice.bot] === false) || (notice.session && prefs["session." + notice.session] === false));
+  }
+
+  /** Whether `notice` would reach a phone now, by the same rules `notify` sends by. */
+  standing(notice: Notice): PhoneStanding {
+    if (!this.wanted(notice)) return "off";
+    const app = appForPush(notice);
+    if (app && this.inFront(app)) return "front";
+    return [...this.registered].some((id) => this.paired(id)?.app === app) ? "ready" : "none";
+  }
+
+  /** `title`: whose words the preview is, for an agent's own (`CoreNotices.say`); the app's name without it. */
+  async notify(notice: Notice, preview = "", title?: string): Promise<void> {
+    if (!this.wanted(notice)) return;
     const app = appForPush(notice);
     if (!app || this.inFront(app)) return;
     // A quick switch away and back should not wake the phone. Recheck
@@ -230,7 +245,7 @@ export class PhoneAlerts {
       if (ms > 0) {
         await new Promise(resolve => setTimeout(resolve, ms));
         this.leftAt.delete(app);
-        return this.notify(notice, preview);
+        return this.notify(notice, preview, title);
       }
     }
     const phones = this.o.registry()?.list().filter(d => d.kind === "phone" && d.app === app) ?? [];
@@ -242,7 +257,7 @@ export class PhoneAlerts {
       if (!this.registered.has(id)) continue;
       const pair = await this.read(id);
       if (!pair?.key || pair.account !== account || pair.app !== app || !this.paired(id)) continue;
-      const value = seal(pair, notice, preview);
+      const value = seal(pair, notice, preview, title);
       if (value) sealed[id] = value;
     }
     for (const id of Object.keys(sealed)) if (!this.paired(id) || !this.registered.has(id)) delete sealed[id];

@@ -78,6 +78,10 @@ export class FakeLight implements LightLike {
   }
   attach(): void {}
   onDirty(fn: (d: boolean) => void): () => void { this.#dirty.add(fn); return () => this.#dirty.delete(fn); }
+  readonly #file = new Set<(f: { name: string; bytes: Uint8Array }) => void>();
+  onFile(fn: (f: { name: string; bytes: Uint8Array }) => void): () => void { this.#file.add(fn); return () => this.#file.delete(fn); }
+  /** The editor's own window exports. */
+  handOut(name: string, bytes: Uint8Array): void { for (const f of [...this.#file]) f({ name, bytes }); }
   onChange(fn: () => void): () => void { this.#change.add(fn); return () => this.#change.delete(fn); }
   /** The editor's own `lightcraft:dirty` reports. */
   changed(): void {
@@ -150,7 +154,7 @@ export interface LibraryWorld {
   guard: Map<string, string>;
   confirms: string[];
   answer: { confirm: boolean };
-  picks: { save?: unknown; open?: unknown };
+  picks: { save?: unknown; open?: unknown; folder?: unknown };
   tool(name: string, args: Record<string, unknown>): Promise<{ text: string; error: boolean }>;
   /** Waits until the host half knows the panel as ready (its editor up and its library the person's). */
   ready(): Promise<void>;
@@ -181,7 +185,7 @@ export async function libraryWorld(o: { dir?: string; light?: FakeLight; files?:
     },
     host: { call: async () => ({ ok: true }) as never, on: () => () => undefined },
     streams: streams.frame(),
-    files: fakeSdkFiles({ stat: (async (t: string) => (o.existing?.has(t) ? { path: t, type: "file", size: 5, modifiedAt: 0, executable: false } : null)) as never, pickSave: async () => (picks.save ?? { cancelled: true }) as never, pickOpen: async () => (picks.open ?? { cancelled: true }) as never, url: (t) => `https://files.invalid/${t}` }),
+    files: fakeSdkFiles({ stat: (async (t: string) => (o.existing?.has(t) ? { path: t, type: "file", size: 5, modifiedAt: 0, executable: false } : null)) as never, pickSave: async () => (picks.save ?? { cancelled: true }) as never, pickOpen: async () => (picks.open ?? { cancelled: true }) as never, pickFolder: async () => (picks.folder ?? { cancelled: true }) as never, url: (t) => `https://files.invalid/${t}` }),
   });
   const ctl = new LibraryController({ api, editor: light, session: "s1", reconnectMs: 5, debounceMs: o.debounceMs ?? 40, reloadWaitMs: o.reloadWaitMs ?? 30, readAgainMs: 5, guard: { getItem: (k) => guard.get(k) ?? null, setItem: (k, v) => void guard.set(k, v), removeItem: (k) => void guard.delete(k) } });
   live.push(ctl);

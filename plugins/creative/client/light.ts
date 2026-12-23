@@ -15,6 +15,8 @@ export interface PhotoRow { id: number; fileName: string; width?: number; height
 /** What the library panel needs of its editor (tests give a fake). */
 export interface LightLike {
   readonly status: LightStatus;
+  /** The editor's canvas, where it says what shows and hears what is asked of it (./quiet). */
+  readonly canvas?: HTMLCanvasElement;
   readonly error?: string;
   start(base: string, load?: GlueLoader, files?: { glue: string; wasm: string; font?: string }): Promise<void>;
   setTheme?(theme: EditorTheme): void;
@@ -38,6 +40,8 @@ export interface LightLike {
   /** `dirty` as the editor reports it: true while a change isn't yet written to its storage, false once it is. */
   onDirty(fn: (dirty: boolean) => void): () => void;
   onChange(fn: () => void): () => void;
+  /** Files the editor hands out by itself (an export of its own window, a contact sheet), asked for by nobody here. */
+  onFile?(fn: (file: { name: string; bytes: Uint8Array }) => void): () => void;
 }
 
 /** The editor's own restore question was answered no (or it asked for no file): nothing started. */
@@ -196,6 +200,9 @@ export class LightEditor implements LightLike {
   readonly #failed: string[] = [];
   readonly #change = new Set<() => void>();
   readonly #dirty = new Set<(d: boolean) => void>();
+  readonly #files = new Set<(file: Saved) => void>();
+  /** How many here wait for a file of the editor's. */
+  #awaited = 0;
   #pending = 0;
   #nudge?: ReturnType<typeof setInterval>;
   #loading?: HTMLElement;
@@ -236,6 +243,11 @@ export class LightEditor implements LightLike {
     for (const fn of [...this.#change]) fn();
   }
 
+  onFile(fn: (file: { name: string; bytes: Uint8Array }) => void): () => void {
+    this.#files.add(fn);
+    return () => this.#files.delete(fn);
+  }
+
   attach(el: HTMLElement): void {
     if (this.canvas.parentElement !== el) el.append(this.canvas);
     if (this.#loading === undefined) {
@@ -266,7 +278,9 @@ export class LightEditor implements LightLike {
       for (const fn of [...this.#dirty]) fn(d?.dirty === true);
     });
     hear("save", (d) => {
-      this.#saves.push({ name: String(d?.name ?? "untitled"), bytes: toBytes(d?.bytes) ?? new Uint8Array() });
+      const file = { name: String(d?.name ?? "untitled"), bytes: toBytes(d?.bytes) ?? new Uint8Array() };
+      if (this.#awaited > 0 || this.#files.size === 0) this.#saves.push(file);
+      else for (const fn of [...this.#files]) fn(file);
     });
   }
 
@@ -406,12 +420,22 @@ export class LightEditor implements LightLike {
     throw new Error(`${what}: the editor handed over no file in ${Math.round(ms / 1000)} s`);
   }
 
-  async exportPhoto(id: number, ext: string): Promise<Uint8Array> {
+  /** The next file the editor hands out is the caller's. */
+  async #handed(ask: () => Promise<unknown>, ms: number, what: string): Promise<Saved> {
     const from = this.#saves.length;
-    await this.command("app.export", { path: `export.${ext}`, ids: [id] }, EXPORT_MS);
-    const got = await this.#awaitSave(from, 15_000, "export");
-    this.#saves.splice(0, this.#saves.length);
-    return got.bytes;
+    this.#awaited++;
+    try {
+      await ask();
+      const got = await this.#awaitSave(from, ms, what);
+      this.#saves.splice(0, this.#saves.length);
+      return got;
+    } finally {
+      this.#awaited--;
+    }
+  }
+
+  async exportPhoto(id: number, ext: string): Promise<Uint8Array> {
+    return (await this.#handed(() => this.command("app.export", { path: `export.${ext}`, ids: [id] }, EXPORT_MS), 15_000, "export")).bytes;
   }
 
   async backup(): Promise<Uint8Array> {
@@ -424,10 +448,7 @@ export class LightEditor implements LightLike {
       if (Date.now() > until) throw new Error("the editor was still writing its storage");
       await sleep(250);
     }
-    const from = this.#saves.length;
-    await this.command("file.backupLibrary", {}, 30_000);
-    const got = await this.#awaitSave(from, 120_000, "backup");
-    this.#saves.splice(0, this.#saves.length);
+    const got = await this.#handed(() => this.command("file.backupLibrary", {}, 30_000), 120_000, "backup");
     if (magicOf(got.bytes) !== "zip") throw new Error("the editor's backup isn't a zip file");
     return got.bytes;
   }

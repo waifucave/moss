@@ -14,7 +14,7 @@
 //     plugin's own connections.
 // A connection whose send throws (it just closed) doesn't stop the others. Remote and web clients, which lane H's
 // link brings in as MOSS connections, are routed the same way.
-import { MOSS_EVENTS, CORE_EVENT_NOTIFICATION, PLUGIN_ROLES, pluginMayHear } from "@waifucave/moss-protocol";
+import { MOSS_EVENTS, CORE_EVENT_NOTIFICATION, PLUGIN_ROLES, SIDE_CHATS_FEATURE, pluginMayHear } from "@waifucave/moss-protocol";
 import type { MossConn } from "./moss";
 
 /** Events that belong to one owner (a session's or a plugin's terminal, tab, call or watch), sent only with `to`. */
@@ -136,8 +136,8 @@ export function sendCoreEvent(r: CoreEventRouting, event: CoreEventInput, opts: 
     // frame that still holds a connection hears nothing of them).
     if (RUNNING_ONLY_EVENTS.has(spec.type) && PLUGIN_ROLES.includes(conn.role) && r.pluginRunning?.(pluginOf(conn)!) !== true) continue;
     if (opts.to !== undefined && !opts.to(conn)) continue;
-    // A side chat is shown in a window of MOSS Code only: a phone would list it as a session of its own.
-    if (spec.type === "session_changed" && conn.role === "remote" && (parsed.data as { session: { sideOf?: string } }).session.sideOf !== undefined) continue;
+    // A phone app that doesn't show side chats would list one as a session of its own.
+    if (spec.type === "session_changed" && conn.role === "remote" && (parsed.data as { session: { sideOf?: string } }).session.sideOf !== undefined && !conn.features.includes(SIDE_CHATS_FEATURE)) continue;
     if (opts.exceptDevice !== undefined) {
       const device = deviceOfConn(conn);
       if (device !== undefined && opts.exceptDevice(device)) continue;

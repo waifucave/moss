@@ -164,6 +164,8 @@ export interface AgentsOptions {
   turnStarted?: AgentManagerOptions["turnStarted"];
   /** The device line due before a user's message (the manager's `deviceLine`). */
   deviceLine?: AgentManagerOptions["deviceLine"];
+  /** An agent's own notice to the person (the manager's `tellPerson`). */
+  tellPerson?: AgentManagerOptions["tellPerson"];
   /** The host's exchange depths, shared with the bots' `SendMessage` (`DurableSessionHost.depths`). */
   depths?: AgentManagerOptions["depths"];
   log?: (line: string) => void;
@@ -260,6 +262,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     childRunsLater: (c, path) => botChildRunsLater(c.fence, { ...botChildHomes, root: c.rootPath, level: c.level }, path),
     ...(o.turnStarted ? { turnStarted: o.turnStarted } : {}),
     ...(o.deviceLine ? { deviceLine: o.deviceLine } : {}),
+    ...(o.tellPerson ? { tellPerson: o.tellPerson } : {}),
     ...(o.depths ? { depths: o.depths } : {}),
     ...(o.log ? { log: o.log } : {}),
     modelsReported: (b, s) => {
