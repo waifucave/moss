@@ -912,7 +912,7 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Cou
   return (
     <div ref={props.dock} className="composer" data-composer onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
       {why !== undefined ? <p className="composer__why" role="status">{why}</p> : null}
-      {why === undefined && said !== undefined ? <p className="composer__why" role="status">{said.why}</p> : null}
+      {why === undefined && said !== undefined ? <p className="composer__why" role="status">{said.why}{said.settings === true ? <>{" "}<button type="button" className="composer__why-open" onClick={() => void bridge().openMicrophoneSettings?.()}>{navigator.platform.startsWith("Mac") ? "Open System Settings" : "Open Windows Settings"}</button></> : null}</p> : null}
       {images.length > 0 || files.length > 0 ? (
         <div className="composer__files">
           {images.map((i) => (

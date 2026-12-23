@@ -12,6 +12,7 @@ import { botSenderCheck, routineSenderCheck, sessionDeliveryCheck } from "../lin
 import type { RoutineEngine } from "../routines/engine";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, rmSync } from "node:fs";
+import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { z } from "zod";
 import {
@@ -54,7 +55,13 @@ import { MethodError, handler, requireUser, toMethodError, type MethodContext, t
 export interface SessionsMethodsDeps {
   /** Does the person's act on `computer`, which keeps the session (the link's `session.act`). */
   actThere?(computer: string, act: KeptAct): Promise<unknown>;
+  /** Waits out the moment in which a session is handed over to the computer that runs it (`SessionMoves.settled`). */
+  settled?(id: string): Promise<void>;
+  /** The person opened a session (`SessionMoves.opened`). */
+  opened?(id: string): void;
   /** Stages a picture on `computer`, which keeps the session (the link's `picture.put`); answers its path there. */
+  /** Takes a file that lies here to `computer`, which keeps the session (the link's `file.put`); answers its place there. */
+  fileThere?(computer: string, session: string, file: { path: string; name: string }): Promise<string>;
   pictureThere?(computer: string, p: { id: string; mediaType: StageImageMediaType; dataBase64: string }): Promise<string>;
   homeReads?: HomeReads;
   home: string;
@@ -70,9 +77,11 @@ export interface SessionsMethodsDeps {
   /** `session.setModel` for a background agent or a coding session (lane K's `AgentManager.setModel`); without it the
    *  new model is recorded in the session's view and its driver reads it at the next turn. */
   setAgentModel?(id: string, model: string, effort?: string): Promise<void>;
-  /** `session.setLevel` for an agent or a coding session (`AgentManager.setLevel`): records the level and says when it applies. Without
-   *  it the level can't be changed. */
-  setAgentLevel?(id: string, level: Level): Promise<"now" | "at-turn-end">;
+  /** `session.setLevel` for an agent or a coding session (`AgentManager.setLevel`): records the level (`null`: none of its own, it follows its
+   *  environment's again) and says when it applies. Without it the level can't be changed. */
+  setAgentLevel?(id: string, level: Level | null): Promise<"now" | "at-turn-end">;
+  /** The level a coding session follows when it has none of its own: its environment's now, as far as it is known here. */
+  followedLevel?(id: string): Level | undefined;
   /** `session.setConfig` on an agent or coding session (`AgentManager.setOption`). */
   setAgentOption?(id: string, option: string, value: string): Promise<void>;
   /** The bot side's questions (questions.ts): `session.answer` resolves the one waiting. Without it, none waits. */
@@ -227,6 +236,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
   const acts = <S extends MethodSpec>(spec: S, key: "id" | "session", here: (p: z.output<S["params"]>, ctx: MethodContext) => Promise<z.input<S["result"]>>): MethodHandler => handler(spec, async (p, ctx) => {
     const id = (p as Record<string, unknown>)[key] as string;
     const { caller } = ctx;
+    await deps.settled?.(id);
     if (deps.actThere === undefined || caller.kind !== "user" || host.get(id)?.kind !== "coding" || !host.runsElsewhere(id)) return here(p, ctx);
     const phone = isPhoneCaller(caller);
     // A phone is told what it may choose by its composer; that computer holds it to the same.
@@ -244,14 +254,29 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       if (!isPhoneCaller(caller)) throw new ContractError("refused", "a file is sent from the app by dropping it on a conversation");
       requirePairedPhone(caller, deps.phoneMay, "send a file");
       if (files === undefined) throw new ContractError("refused", "this environment takes no files from a phone");
-      const target = stageTarget(p.id);
-      return files.stage({ device: caller.device!, client: caller.client }, target, "name" in p ? { name: p.name, size: p.size, dataBase64: p.dataBase64 } : "cancel" in p ? { upload: p.upload, cancel: true } : { upload: p.upload, offset: p.offset, dataBase64: p.dataBase64 });
+      await deps.settled?.(p.id);
+      // For a session another environment keeps, the file is put together here and then goes there, as a picture does.
+      const away = reachable(p.id).kind === "coding" && host.runsElsewhere(p.id) && deps.fileThere !== undefined ? view(p.id).computer : undefined;
+      const target: StageTarget = away === undefined ? stageTarget(p.id) : { kind: "coding", session: p.id };
+      const who = { device: caller.device!, client: caller.client };
+      const r = files.stage(who, target, "name" in p ? { name: p.name, size: p.size, dataBase64: p.dataBase64 } : "cancel" in p ? { upload: p.upload, cancel: true } : { upload: p.upload, offset: p.offset, dataBase64: p.dataBase64 });
+      const placed = r.done && away !== undefined ? files.placed(r.upload) : undefined;
+      if (placed === undefined) return r;
+      try {
+        const path = await deps.fileThere!(away!, p.id, placed);
+        files.moved(r.upload, path);
+        return { ...r, path };
+      } catch (err) {
+        files.stage(who, target, { upload: r.upload, cancel: true });
+        throw err;
+      }
     }),
 
     [M.sessionStageImage.name]: handler(M.sessionStageImage, async ({ id, mediaType, dataBase64 }, ctx) => {
       const caller = requireUser(ctx, "attach an image");
       // Known before anything is written: a client off this computer must say which device it is.
       if (!isLocal(caller)) remoteKey(id, caller);
+      await deps.settled?.(id);
       const v = reachable(id);
       // On the computer that holds the session: a bot's conversation where its bot runs, any other session here.
       if (v.kind === "bot" && v.bot !== undefined && bots.mainSession(v.bot) === id) {
@@ -279,6 +304,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       requirePairedPhone(caller, deps.phoneMay, "send a picture");
       if (files === undefined) throw new ContractError("refused", "this environment takes no pictures from a phone");
       remoteKey(p.id, caller);
+      await deps.settled?.(p.id);
       // For a session another environment keeps, the picture is put together here and then goes there, as the desktop's does.
       const away = reachable(p.id).kind === "coding" && host.runsElsewhere(p.id) && deps.pictureThere !== undefined ? view(p.id).computer : undefined;
       const target: StageTarget = away === undefined ? stageTarget(p.id) : { kind: "coding", session: p.id };
@@ -363,6 +389,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     // With `since`, the events after it are replayed a page of records at a time; without it, the stream starts now and
     // the backlog is `session.history`'s, so a bot's lifelong conversation is never read whole.
     [M.sessionAttach.name]: handler(M.sessionAttach, async ({ id, since }, ctx) => {
+      if (ctx.caller.kind === "user") deps.opened?.(id);
       const stream = ctx.stream;
       const follow = (v: SessionView, from: number | undefined): Unsubscribe => {
         const opts = { kind: v.kind, sealed: sealed(ctx), pictures: ctx.caller.kind === "user" && ctx.caller.client === "app" && isLocal(ctx.caller) };
@@ -448,6 +475,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       if (message.clientMessageId.startsWith(ANSWER_MESSAGE_ID_PREFIX)) throw new ContractError("invalid", reservedMessageIdWords);
       // A record bot made or come here while another computer runs the bots: its conversation comes from there, waited for.
       await bots.awaitConversation(id);
+      await deps.settled?.(id);
       reachable(id);
       const images = checkedImages(caller, id, message.text, message.images);
       const attached = checkedFiles(caller, id, message.text, message.clientMessageId, message.files);
@@ -562,6 +590,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     [M.sessionStop.name]: handler(M.sessionStop, async ({ id }, ctx) => {
       requireUser(ctx, "stop a session");
       if (view(id).kind === "bot") throw new ContractError("refused", "a bot's conversation never stops; interrupt it instead");
+      await deps.settled?.(id);
       await host.stop(id, "stopped by the user");
       return { ok: true as const };
     }),
@@ -604,7 +633,9 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       if (v.kind !== "coding") throw new ContractError("refused", "a bot uses its environment's level, set in Settings");
       if (v.status === "stopped" || v.status === "failed") throw new ContractError("closed", `session ${id} has ended`);
       // Fully automatic is the one level that asks first: the person's press in the composer, then this confirmation, from any client.
-      if (level === "automatic" && confirmed !== true) throw new ContractError("refused", "fully automatic needs your confirmation first");
+      // Following an environment that is there, or whose level isn't known here, is the same step.
+      const wanted = level ?? deps.followedLevel?.(id) ?? "automatic";
+      if (wanted === "automatic" && confirmed !== true) throw new ContractError("refused", "fully automatic needs your confirmation first");
       if (deps.setAgentLevel === undefined) throw new ContractError("refused", "this environment can't change a session's level");
       const applies = await deps.setAgentLevel(id, level);
       return { ok: true as const, applies };
@@ -783,7 +814,8 @@ export function peerSessionMethods(deps: PeerSessionMethodsDeps): Record<string,
       if (message.images !== undefined && message.images.length > 0) {
         if (v.kind === "bot" || deps.home === undefined) throw new MethodError(ERR.INVALID_PARAMS, "a relayed message can't carry images yet", { code: IMAGE_REFERENCE_INVALID });
         try {
-          images = validateImageRefs(id, message.text, message.images, { mossHome: deps.home, folder: join(receivedRootOf(deps.home), id), stagedOnly: true });
+          const folder = join(receivedRootOf(deps.home), id);
+          images = validateImageRefs(id, message.text, await Promise.all(message.images.map(async (i) => ({ ...i, path: await cameAlong(folder, id, i.path) }))), { mossHome: deps.home, folder, stagedOnly: true });
         } catch (err) {
           throw err instanceof StageImageRefusal ? new MethodError(ERR.INVALID_PARAMS, err.message, { code: err.code }) : err;
         }
@@ -801,6 +833,14 @@ export function peerSessionMethods(deps: PeerSessionMethodsDeps): Record<string,
       return { seq };
     }),
   };
+}
+
+/** A picture staged on the other computer just before the session was handed over came along with the session, and the message still
+ *  names it as it was there: its place here. Any other path stays as it is. */
+async function cameAlong(folder: string, session: string, path: string): Promise<string> {
+  const [name, images, of] = path.split(/[/\\]/).reverse();
+  if (images !== "images" || of !== session || name === undefined) return path;
+  return realpath(join(folder, "images", name)).catch(() => path);
 }
 
 /** The link's answer for what a method handler threw: a `ContractError` with the refusal's own code and detail, since the

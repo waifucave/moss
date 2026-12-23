@@ -21,6 +21,7 @@ import { InstallGate, MOSS_APP_FEED_PREFIX, startUpdater, type Updater } from "@
 import { AppLog, appLogPath, LineLimiter, MOSS_APP_LOG_FILE } from "@waifucave/moss-app-release/app-log";
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
 import { installGpuGuard, nodeGpuFiles } from "@waifucave/moss-app-release/gpu-guard";
+import { leaveAtSignal } from "@waifucave/moss-app-release/system-end";
 import { keepLastLook, readLastLook } from "@waifucave/moss-app-release/last-look";
 import { StartClock } from "@waifucave/moss-app-release/start-time";
 import { devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
@@ -821,7 +822,7 @@ const str = (v: unknown, max: number): string | undefined => (typeof v === "stri
 const panelChannels = new Set([
   "view", "menu-draft", "menu-preferences", "menu-action", "conversation", "send", "pick-attachments", "drop-attachments",
   "release-attachments", "mark-read", "talk", "card-frame", "retry", "answer", "skip-question", "stop",
-  "open-link", "open-reply-file",
+  "open-link", "open-microphone-settings", "open-reply-file",
 ].map(name => "moss:" + name));
 
 function handle(channel: string, fn: (w: BrowserWindow, a: Record<string, unknown>) => unknown): void {
@@ -863,6 +864,8 @@ function personPressed(w: BrowserWindow, what = "a write"): boolean {
 
 /** The longest a hold's words are waited for: a language's first time may fetch its model. */
 const TALK_WRITTEN_MS = 200_000;
+/** The system's own page of who may use the microphone; Linux has none. */
+const MICROPHONE_SETTINGS = ({ darwin: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone", win32: "ms-settings:privacy-microphone" } as Partial<Record<NodeJS.Platform, string>>)[process.platform];
 const talk = new Talk(async (held, bot) => {
   const client = connection.client;
   // The active voice plugin's own held command (voice.ts `talkCommandOf`), read from the plugins' declarations.
@@ -875,15 +878,19 @@ const talk = new Talk(async (held, bot) => {
     const until = Date.now() + TALK_WRITTEN_MS;
     if (held === "up") engine.talkSaid({ bot, why: "Writing it down…" });
     for (;;) {
-      const { result } = await client.request<{ result?: { ok?: unknown; why?: unknown; text?: unknown; waiting?: unknown } | null }>("command.run", { name: command.command, held, bot }, 12_000);
+      const { result } = await client.request<{ result?: { ok?: unknown; why?: unknown; text?: unknown; waiting?: unknown; settings?: unknown } | null }>("command.run", { name: command.command, held, bot }, 12_000);
       if (result?.ok === false) {
         engine.setSpeaking(false);
-        if (held !== "cancel" && typeof result.why === "string") engine.talkSaid({ bot, why: result.why.slice(0, 300) });
+        if (typeof result.why === "string") engine.talkSaid({ bot, why: result.why.slice(0, 300), ...(result.settings === "microphone" && MICROPHONE_SETTINGS !== undefined ? { settings: true as const } : {}) });
         else if (held === "up") engine.talkSaid(undefined);
         return false;
       }
-      if (held !== "up") return true;
-      if (result?.waiting === true && Date.now() < until) continue;
+      if (held === "down") return true;
+      if (result?.waiting === true && Date.now() < until) {
+        if (typeof result.why === "string") engine.talkSaid({ bot, why: result.why.slice(0, 300) });
+        continue;
+      }
+      if (held === "cancel") return true;
       const words = typeof result?.text === "string" ? result.text.slice(0, 2_000).trim() : "";
       if (words === "") { engine.talkSaid(undefined); return true; }
       const sent = await engine.send(bot, words, randomUUID());
@@ -1375,6 +1382,11 @@ function wireBridge(): void {
     if (!headless) void shell.openExternal(url);
     return true;
   });
+  handle("moss:open-microphone-settings", (w) => {
+    if (MICROPHONE_SETTINGS === undefined || !personPressed(w)) return false;
+    if (!headless) void shell.openExternal(MICROPHONE_SETTINGS);
+    return true;
+  });
   handle("moss:open-reply-file", async (w, a) => {
     const bot = str(a.bot, 200);
     const seq = typeof a.seq === "number" && Number.isInteger(a.seq) && a.seq >= 0 ? a.seq : undefined;
@@ -1666,8 +1678,14 @@ if (!app.requestSingleInstanceLock()) {
   });
   // The person's Quit tells the engine first (quit.ts: `pair.quit { handOver: false }`; the engine stops itself only when
   // MOSS is the last window of ours and no host owns the screen), then the connection closes.
+  // The system ending the app (a logout, a restart, a shutdown) is no person's Quit: MOSS goes at once, holds nothing up and doesn't tell the engine to quit. The
+  // engine gets the system's own signal where it ends with the session, and runs on where it is meant to.
   let quitTold = false;
+  let systemEnds = false;
+  const leaveNow = (): void => { log("quit: the system ends MOSS (the engine is not told to quit)"); gpuGuard.leaves(); presence.stop(); connection.stop(); installs.stop(); };
+  app.on("browser-window-created", (_e, w) => { w.on("session-end", () => { systemEnds = true; }); });
   app.on("before-quit", (e) => {
+    if (systemEnds) { leaveNow(); return; }
     if (!quitTold) {
       e.preventDefault();
       quitTold = true;
@@ -1686,6 +1704,21 @@ if (!app.requestSingleInstanceLock()) {
   });
   void app.whenReady().then(async () => {
     startClock.at("ready");
+    // The Mac says it before it asks every app to quit; Linux at a shutdown.
+    powerMonitor.on("shutdown", () => { systemEnds = true; });
+    // A signal: on Linux a logout, which ends its helpers with it (`leaveAtSignal`).
+    if (process.platform !== "win32") for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(sig, () => { const helpers = app.getAppMetrics().filter((m) => m.type !== "Browser").map((m) => m.pid); leaveNow(); leaveAtSignal({ platform: process.platform, helpers, exit: () => app.exit(0) }); });
+    if ((typeof __MOSS_TEST_BUILD__ === "string") && headless && process.env.MOSS_TEST_SYSTEM_ENDS !== undefined) {
+      // The app's own tests: once the named file is there, the system ends the session as it does on this one: it says so, then has the app quit.
+      const file = process.env.MOSS_TEST_SYSTEM_ENDS;
+      const wait = setInterval(() => {
+        if (!existsSync(file)) return;
+        clearInterval(wait);
+        if (process.platform === "win32") (BrowserWindow.getAllWindows()[0] as unknown as NodeJS.EventEmitter | undefined)?.emit("session-end");
+        else (powerMonitor as unknown as NodeJS.EventEmitter).emit("shutdown");
+        app.quit();
+      }, 100);
+    }
     powerMonitor.on("suspend", () => windowPause.setSuspended(true));
     powerMonitor.on("resume", () => windowPause.setSuspended(false));
     powerMonitor.on("lock-screen", () => windowPause.setScreenLocked(true));

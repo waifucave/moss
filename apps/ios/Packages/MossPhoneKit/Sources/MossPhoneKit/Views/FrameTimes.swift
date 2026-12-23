@@ -16,6 +16,9 @@ final class FrameTimes: NSObject {
     @ObservationIgnored private var before = 0.0
     private static let watched = 0.4, most = 12
 
+    /// All that is measured has come: the sample conversation falls silent then, so an app that is behind catches up and can be read.
+    var hasAll: Bool { enabled && longest.count + came.count >= Self.most }
+
     func start() {
         guard enabled, link == nil else { return }
         let l = CADisplayLink(target: self, selector: #selector(frame))
@@ -34,8 +37,9 @@ final class FrameTimes: NSObject {
         came.removeFirst()
         longest.append(Int((frames.filter { $0.at > first && $0.at - $0.took < first + Self.watched }.map(\.took).max() ?? 0) * 1000))
         print("IW longest frame of arrival \(longest.count): \(longest.last!) ms")
-        // For whoever measures without a console (`Scripts/pictures.sh`).
-        try? longest.map(String.init).joined(separator: " ").write(to: FileManager.default.temporaryDirectory.appendingPathComponent("moss-frame-times"), atomically: true, encoding: .utf8)
+        // For whoever measures without a console (`Scripts/pictures.sh`), or without asking an app that is behind (`-frameTimesFile`).
+        let file = UserDefaults.standard.string(forKey: "frameTimesFile").map { URL(fileURLWithPath: $0) } ?? FileManager.default.temporaryDirectory.appendingPathComponent("moss-frame-times")
+        try? longest.map(String.init).joined(separator: " ").write(to: file, atomically: true, encoding: .utf8)
         if longest.count == Self.most { link?.invalidate(); link = nil }
     }
 }

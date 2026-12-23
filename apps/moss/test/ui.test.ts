@@ -8,7 +8,7 @@
 // never come to the front (a copy with LSBackgroundOnly on macOS: `bun run scripts/background-electron.ts <dir>`).
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -144,6 +144,44 @@ describe.skipIf(!enabled)("MOSS in Electron, headless, against the fake engine",
       // MOSS never asked to stop the engine.
       expect(methods).not.toContain("pair.quit");
     } finally {
+      await e.close();
+    }
+  }, 120_000);
+
+  // The system ends MOSS as each one does it: Linux tells every process of it to end together, a Mac says so and then has MOSS quit, Windows says it to the window.
+  test("a logout or a restart: MOSS holds nothing up, leaves with no crash, and doesn't tell the engine to quit", async () => {
+    const home = mkdtempSync(join(tmpdir(), "mu-"));
+    tmp.push(home);
+    const ends = join(home, "system-ends");
+    const linux = process.platform === "linux";
+    let child: ReturnType<typeof spawn> | undefined;
+    const e = await startFakeEngine({ home, peerPid: () => child?.pid });
+    try {
+      const env: NodeJS.ProcessEnv = { ...process.env, MOSS_HOME: home, MOSS_USER_DATA: join(home, "user-data"), MOSS_TEST_SYSTEM_ENDS: ends, ELECTRON_ENABLE_LOGGING: "1" };
+      delete env.MOSS_PROFILE;
+      delete env.ELECTRON_RUN_AS_NODE;
+      delete env.MOSS_APP_TOKEN;
+      // Its own process group on Linux, so the signal reaches MOSS and its helpers and nothing else.
+      child = spawn(electron(), [root, "--moss-headless"], { env, stdio: ["ignore", "pipe", "pipe"], detached: linux });
+      let output = "";
+      child.stdout!.on("data", (d: Buffer) => { output += d.toString(); });
+      child.stderr!.on("data", (d: Buffer) => { output += d.toString(); });
+      const exited = new Promise<{ status: number | null; signal: NodeJS.Signals | null }>((resolve) => child!.on("exit", (status, signal) => resolve({ status, signal })));
+      const end = Date.now() + 60_000;
+      while (!e.calls().some((c) => c.method === "bot.records") && Date.now() < end) await Bun.sleep(100);
+      expect(e.calls().some((c) => c.method === "bot.records"), output.slice(-4000)).toBe(true);
+      await Bun.sleep(2_000);
+      expect(child.exitCode, output.slice(-4000)).toBeNull();
+      if (linux) process.kill(-child.pid!, "SIGTERM"); else writeFileSync(ends, "now");
+      // On Linux its helpers end with it, so it ends itself on the spot (SIGKILL, by its own hand); a crash is another signal.
+      const left = await Promise.race([exited, Bun.sleep(20_000).then(() => undefined)]);
+      expect(left, `still running 20 s after the system's word, or crashed\n${output.slice(-4000)}`).toEqual(linux ? { status: null, signal: "SIGKILL" } : { status: 0, signal: null });
+      expect(output).not.toContain("GPU process isn't usable");
+      expect(e.calls().some((c) => c.method === "pair.quit")).toBe(false);
+      // The next start draws as before: a drawing process that ended with MOSS is no sign of a broken one.
+      expect(output).not.toContain("the next start draws in software");
+    } finally {
+      try { if (linux) process.kill(-child!.pid!, "SIGKILL"); else child?.kill("SIGKILL"); } catch { /* already gone */ }
       await e.close();
     }
   }, 120_000);

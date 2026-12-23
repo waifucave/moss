@@ -10,6 +10,9 @@
 //               any other session it is `session.setModel`, a session's own, with the gesture.
 //   setOption   one of the session agent's other options (`models`' `options`): `session.setConfig` on the app's own connection,
 //               with the gesture; the engine refuses it for a bot's conversation and for an option MOSS has its own control for.
+//   setLevel    the session's own approval level, or none of its own (it follows its environment's again): `session.setLevel` on the app's
+//               own connection, with the gesture, from MOSS's own composer alone. Where it ends at Fully automatic the person first says
+//               yes in main's own dialog (the one Settings asks with), which alone sends `confirmed`; a page's own word for it is dropped.
 //   interrupt   `session.interrupt`, stop: `session.stop`: the spot and the gesture.
 //   commands    a read for the slash menu: `command.list` joined with `plugin.list`, only the commands of plugins that
 //               are on, OK'd and running, each with its plugin's name and scope, the bot's own plugin's first.
@@ -21,7 +24,9 @@
 //   gets them by its id (F2).
 // Every acting call spends one key press or click the main process saw come to the window (the SendGate).
 
-export const COMPOSER_OPS = ["models", "setModel", "setOption", "interrupt", "stop", "commands", "runCommand"] as const;
+import { LEVELS, type Level } from "@waifucave/moss-protocol";
+
+export const COMPOSER_OPS = ["models", "setModel", "setOption", "setLevel", "interrupt", "stop", "commands", "runCommand"] as const;
 export type ComposerOp = (typeof COMPOSER_OPS)[number];
 
 /** The composer mount the core made: where it is, which session and bot it was handed, whose it is. */
@@ -33,6 +38,8 @@ export interface ComposerMount {
   bot?: string;
   /** The entry's plugin's granted capabilities (the main process's record of the mount). */
   capabilities: ReadonlySet<string>;
+  /** MOSS's own composer, as it ships with the app (the main process's record of the mount). */
+  own?: boolean;
 }
 
 export interface ComposerRoute {
@@ -44,9 +51,14 @@ export interface ComposerRoute {
   asApp(method: string, params: unknown): Promise<unknown>;
   /** On the entry's own plugin connection: the `layer` role's door. */
   asLayer(pluginId: string, method: string, params: unknown): Promise<unknown>;
+  /** Main's own question before a step to Fully automatic (`TreeRoute`'s); without it there is no one to ask, and the answer is no. */
+  confirmFullyAutomatic?(windowId: number, q: FullyAutomaticQuestion): Promise<boolean>;
   log(line: string): void;
   refuse(why: string): Error;
 }
+
+/** What main asks before Fully automatic: for an environment (Settings), or for one session in it (`session`). */
+export interface FullyAutomaticQuestion { environment: string; self: boolean; choice: string; session?: true }
 
 /** A command the slash menu lists: its full name (`<namespace>.<name>`), its plugin, what it says it does, its args
  *  schema, and the plugin's name and scope (which sessions it serves). `own`: the bot's own plugin's. */
@@ -159,6 +171,23 @@ async function routeComposerOp(r: ComposerRoute): Promise<unknown> {
     if (option === undefined || value === undefined) return refuse("not an option");
     if (!r.takeGesture(c.windowId)) return refuse("setOption goes only right after the user's own key press or click");
     return r.asApp("session.setConfig", { id: c.session, option, value });
+  }
+  if (op === "setLevel") {
+    if (c.own !== true) return refuse("only MOSS's own composer sets a session's level");
+    const wanted = (r.args ?? {}) as { level?: unknown };
+    if (wanted.level !== null && !(LEVELS as readonly unknown[]).includes(wanted.level)) return refuse("not an approval level");
+    const level = wanted.level as Level | null;
+    if (!r.takeGesture(c.windowId)) return refuse("setLevel goes only right after the user's own key press or click");
+    const session = ((await r.asApp("session.get", { id: c.session })) as { session?: { computer?: unknown; level?: unknown } } | undefined)?.session;
+    const listed = (await r.asApp("computer.list", {})) as { computers?: { name?: unknown; level?: unknown; link?: unknown }[] } | undefined;
+    const at = listed?.computers?.find((x) => x.name === session?.computer);
+    // An environment whose level isn't known here is asked about as the highest one, as the engine asks.
+    const ends = level ?? at?.level ?? "automatic";
+    if (ends !== "automatic") return r.asApp("session.setLevel", { id: c.session, level });
+    const yes = r.confirmFullyAutomatic === undefined ? false
+      : await r.confirmFullyAutomatic(c.windowId, { environment: typeof at?.name === "string" ? at.name : "this environment", self: at?.link === "self", choice: "Fully automatic", session: true });
+    if (!yes) return refuse("Fully automatic wasn't confirmed: nothing changed");
+    return r.asApp("session.setLevel", { id: c.session, level, confirmed: true });
   }
   const a = (r.args ?? {}) as { model?: unknown; effort?: unknown };
   const model = op === "setModel" ? short(a.model, 200) : undefined;

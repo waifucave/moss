@@ -80,6 +80,15 @@ describe("installGpuGuard", () => {
     expect(b.disabled()).toBe(1);
     expect(b.lines.length).toBe(1);
   });
+  test("GPU processes that end with the app at a logout flag nothing", () => {
+    const a = make();
+    const guard = installGpuGuard(a.app, a.io, a.log);
+    a.crash({ type: "GPU", reason: "crashed" });
+    guard.leaves();
+    for (let i = 0; i < 4; i++) a.crash({ type: "GPU", reason: "launch-failed" });
+    expect(a.files.size).toBe(0);
+    expect(a.lines).toEqual([]);
+  });
   test("an app whose data folder can't be read runs as before", () => {
     const a = make();
     (a.app as { getPath: () => string }).getPath = () => { throw new Error("no path"); };

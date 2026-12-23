@@ -50,6 +50,7 @@ const KEPT: string[] = [
   "overlap: the OS window list read for a press (2 above, 1 of MOSS's own; headless: its own only; no point: a keyboard press)",
   "audio: muted (headless: every page muted)",
   "quit: not connected; nothing to tell",
+  "quit: the system ends MOSS (the engine is not told to quit)",
   "quit: told the engine (pair.quit, no hand-over)",
   "release: this copy of MOSS is recorded",
   "release: the engine starts from the home's copy (release 0.125.0, the login item re-registered from it)",
@@ -151,7 +152,7 @@ describe("what MOSS writes to its log file", () => {
       const n = [...readFileSync(join(dir, f), "utf8").matchAll(/(^|[^A-Za-z0-9_.])(?:this\.|d\.|o\.|deps\.)?log\(\s*[`"]/gm)].length;
       if (n > 0) counts[f] = n;
     }
-    expect(counts).toEqual({ "answer-key.ts": 6, "connection.ts": 9, "engine.ts": 6, "index.ts": 23, "needs-you.ts": 3, "overlap.ts": 3, "presence.ts": 1, "press.ts": 2, "quit.ts": 4, "release.ts": 1, "sealed-redraw.ts": 1, "test-runs.ts": 11, "voice.ts": 2 });
+    expect(counts).toEqual({ "answer-key.ts": 6, "connection.ts": 9, "engine.ts": 6, "index.ts": 24, "needs-you.ts": 3, "overlap.ts": 3, "presence.ts": 1, "press.ts": 2, "quit.ts": 4, "release.ts": 1, "sealed-redraw.ts": 1, "test-runs.ts": 11, "voice.ts": 2 });
   });
 
   test("the file's writer in index.ts is fed through fileLine, never the raw line", () => {
