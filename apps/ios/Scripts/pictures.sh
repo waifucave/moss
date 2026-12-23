@@ -336,6 +336,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS pair-link -screen pairWords -pairLink
   shoot $AP moss $MOSS pair-link-other -screen pairWords -pairLinkOther
   shoot $AP moss $MOSS settings -screen settings
+  shoot $AP moss $MOSS settings-largest -screen settings -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS settings-switch -screen settings -scenario threeHosts
   shoot $AP moss $MOSS settings-version -screen settings -scenario quiet -settingsTab phone
   shoot $AP moss $MOSS settings-hosts -screen settings -scenario multiHost -settingsTab phone
@@ -363,6 +364,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS settings-look-glow -screen conversation -open alpha -settingsTab bot-glow
   shoot $AP moss $MOSS bot-routines -screen conversation -open alpha -settingsTab routines
   shoot $AP moss $MOSS bot-routine-edit -screen conversation -open alpha -settingsTab routine-edit
+  shoot $AP moss $MOSS bot-routine-edit-largest -screen conversation -open alpha -settingsTab routine-edit -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP moss $MOSS new-bot -screen home -newBot
   shoot $AP moss $MOSS new-bot-task -screen home -newBot -newBotTask "Plan our meals for the week and write the shopping list. We don't eat fish."
   shoot $AP moss $MOSS bot-instructions -screen conversation -open alpha -settingsTab bot -botTab instructions
@@ -436,6 +438,7 @@ for AP in light dark; do
   shoot $AP code $CODE host-device -screen settings -scenario quiet -settingsTab 'devices|laptop0000000002'
   shoot $AP code $CODE host-voice -screen settings -scenario quiet -settingsTab 'plugin:moss/voice'
   shoot $AP code $CODE new-session -screen newSession
+  shoot $AP code $CODE new-session-largest -screen newSession -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE visual-reply -screen session -scenario visualReply
   if [ "$AP" = light ]; then shoot $AP code $CODE visual-reply-largest -screen session -scenario visualReply -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL; fi
   shoot $AP code $CODE visual-trip -screen session -scenario visualReply -scrollTo v2
