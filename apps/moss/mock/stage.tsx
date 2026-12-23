@@ -100,9 +100,15 @@ function Stage() {
   };
   const mac = c.show !== "ipad" ? MACS[c.mac] : undefined;
   const pad = c.show !== "mac" ? ipadSize(c) : undefined;
-  const w = (mac?.w ?? 0) + (pad !== undefined ? pad.w + 2 * RIM : 0) + (mac !== undefined && pad !== undefined ? GAP : 0);
-  const h = Math.max(mac?.h ?? 0, pad !== undefined ? pad.h + 2 * RIM : 0);
-  const scale = c.scale === "real" ? 1 : Math.min(1, (size.w - 48) / w, (size.h - 40) / h);
+  // Next to each other or one above the other: whichever shows them larger in the room there is.
+  const padW = pad !== undefined ? pad.w + 2 * RIM : 0, padH = pad !== undefined ? pad.h + 2 * RIM : 0;
+  const gap = mac !== undefined && pad !== undefined ? GAP : 0;
+  const row = { w: (mac?.w ?? 0) + padW + gap, h: Math.max(mac?.h ?? 0, padH) };
+  const column = { w: Math.max(mac?.w ?? 0, padW), h: (mac?.h ?? 0) + padH + gap };
+  const fit = (of: { w: number; h: number }): number => Math.min(1, (size.w - 48) / of.w, (size.h - 40) / of.h);
+  const stacked = fit(column) > fit(row);
+  const { w, h } = stacked ? column : row;
+  const scale = c.scale === "real" ? 1 : fit({ w, h });
   return (
     <>
       <header>
@@ -115,7 +121,7 @@ function Stage() {
       </header>
       <div className="room" ref={room}>
         <div style={{ width: w * scale, height: h * scale }}>
-          <div className="devices" style={{ width: w, height: h, gap: GAP, scale: String(scale) }}>
+          <div className="devices" style={{ width: w, height: h, gap: GAP, flexDirection: stacked ? "column" : "row", scale: String(scale) }}>
             {mac !== undefined ? <Mac c={c} /> : null}
             {pad !== undefined ? <IPad c={c} /> : null}
           </div>
