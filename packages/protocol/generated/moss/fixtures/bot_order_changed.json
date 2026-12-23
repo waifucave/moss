@@ -1,0 +1,13 @@
+{
+  "type": "bot_order_changed",
+  "ts": 1781270000000,
+  "order": {
+    "pinned": [
+      "alpha"
+    ],
+    "others": [
+      "nova",
+      "juniper"
+    ]
+  }
+}

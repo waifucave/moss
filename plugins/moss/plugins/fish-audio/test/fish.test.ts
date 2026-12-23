@@ -178,10 +178,11 @@ describe("listening", () => {
     const heard = await client.transcribe({ audio: pcm, format: "pcm16-16k", language: "en" });
     expect(heard).toMatchObject({ text: said, segments: [], languageCode: "en" });
     expect(heard.duration).toBeCloseTo(pcm16Seconds(pcm.length, 16_000), 2);
-    expect(fish.calls.at(-1)).toMatchObject({ path: "/v1/asr", model: "transcribe-1", billedModel: "transcribe-1", status: 200 });
+    expect(fish.calls.at(-1)).toMatchObject({ path: "/v1/asr", model: "transcribe-2-pro", billedModel: "transcribe-2-pro", status: 200 });
     const timed = await client.transcribe({ audio: pcm16ToWav(pcm, 16_000), format: "wav", timestamps: true, model: "transcribe-1-pro" });
     expect(timed.segments.map((s) => s.text)).toEqual(said.split(" "));
     expect(timed.requestId).toBe("req_fake");
+    expect((await client.transcribe({ audio: pcm, format: "pcm16-16k", marks: true })).text).toBe(`<|speaker:0|>[noise] ${said}`);
   });
 
   test("audio Fish can't read is refused before it goes; bad parameters and no credit are Fish's refusals", async () => {
@@ -195,7 +196,7 @@ describe("listening", () => {
     fish.balanceUsd = 1;
     const form = new FormData();
     form.append("audio", new Blob([pcm]), "a.raw");
-    const res = await keyed(fish)("https://api.fish.audio/v1/asr", { method: "POST", headers: { model: "transcribe-1" }, body: form });
+    const res = await keyed(fish)("https://api.fish.audio/v1/asr", { method: "POST", headers: { model: "transcribe-2-pro" }, body: form });
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ code: "invalid_audio" });
   });

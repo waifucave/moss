@@ -351,14 +351,27 @@ public struct PhoneActivity: Decodable, Hashable, Sendable {
 public struct PhoneRoutine: Identifiable, Decodable, Sendable {
     public struct Trigger: Decodable, Sendable {
         public let summary: String
-        public init(summary: String) { self.summary = summary }
+        /// `schedule`, `webhook` or a plugin's own kind.
+        public let type: String?
+        public init(summary: String, type: String? = "schedule") { self.summary = summary; self.type = type }
+        /// In words where it is a schedule of a plain form ("Weekdays at 9:00"), else as the engine says it.
+        public var words: String { type == "schedule" ? RoutineSchedule(summary).words() : summary }
     }
     public let id, bot, name, state: String
     public let triggers: [Trigger]
     public let lastRunAt: Int64?
     public let nextRunAt: Int64?
     public let pausedWhy: String?
-    public init(id: String, bot: String, name: String, state: String, triggers: [Trigger], lastRunAt: Int64? = nil, nextRunAt: Int64? = nil, pausedWhy: String? = nil) {
+    /// The model its runs go on and its effort; none: its bot's own.
+    public let model: String?
+    public let effort: String?
+    /// The schedule it has, as the engine keeps it; none for a routine something else starts.
+    public var schedule: String? { triggers.first { $0.type == "schedule" }?.summary }
+    /// It can be changed: not a copy with another's id, nor one whose bot is gone.
+    public var editable: Bool { state != "duplicate" && state != "bot-removed" }
+    public init(id: String, bot: String, name: String, state: String, triggers: [Trigger], lastRunAt: Int64? = nil, nextRunAt: Int64? = nil, pausedWhy: String? = nil,
+                model: String? = nil, effort: String? = nil) {
+        self.model = model; self.effort = effort
         self.id = id; self.bot = bot; self.name = name; self.state = state
         self.triggers = triggers; self.lastRunAt = lastRunAt; self.nextRunAt = nextRunAt; self.pausedWhy = pausedWhy
     }
@@ -370,6 +383,8 @@ public enum EngineEvent: Hashable, Sendable {
     case answerFinished
     case botChanged(Bot)
     case botSummaryChanged(BotSummary)
+    /// The person moved, pinned or unpinned a bot, here or elsewhere.
+    case botOrderChanged(BotOrder)
     /// A turn's one status line for a bot or session; `nil` when the turn ended.
     case statusLine(subject: String, line: String?)
     /// What a bot is doing right now, in the engine's words, while its turn runs (`turn_step`); `nil`: it has answered.

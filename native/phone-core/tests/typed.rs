@@ -172,6 +172,12 @@ fn what_a_hostile_computer_sends_is_read_safely() {
         let ItemKind::QuestionAsked { question } = &kept.kind else { panic!("{kept:?}") };
         assert_eq!(question.questions[0].question, text);
     }
+    // However long: it is read to its end, never dropped.
+    for long in ["q".repeat(10_001), "длинный вопрос ".repeat(20_000)] {
+        let kept = engine::session_item(&q(&long)).unwrap();
+        let ItemKind::QuestionAsked { question } = &kept.kind else { panic!("{kept:?}") };
+        assert_eq!(question.questions[0].question, long);
+    }
     let resolved = engine::session_item(&json!({ "type": "question_resolved", "seq": 10, "sessionId": "s1", "ts": 2, "callId": "c1", "answers": {}, "by": "user" })).unwrap();
     assert!(engine::open_question(std::slice::from_ref(&asked)).is_some());
     let ItemKind::QuestionResolved { by, skipped, to_bot, cause, .. } = &resolved.kind else { panic!("{resolved:?}") };

@@ -190,6 +190,21 @@ pub struct BotSummary {
     pub unread: bool,
 }
 
+/// The person's own order of their bots (`bot.order`, `bot_order_changed`), one for the whole environment. `others` is there from
+/// the first time they moved a bot; before that the others stand by their last message.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct BotOrder {
+    pub pinned: Vec<String>,
+    pub others: Option<Vec<String>>,
+}
+
+const BOTS_MAX: usize = 1024;
+
+pub fn bot_order(v: &Value) -> Option<BotOrder> {
+    let ids = |k: &str| get(v, k).and_then(Value::as_array).map(|a| a.iter().take(BOTS_MAX).filter_map(Value::as_str).filter(|i| is_bot_id(i)).map(str::to_string).collect::<Vec<_>>());
+    Some(BotOrder { pinned: ids("pinned")?, others: ids("others") })
+}
+
 pub fn summary(v: &Value) -> Option<BotSummary> {
     let id = raw_str(v, "id").filter(|i| is_bot_id(i))?.to_string();
     let last = get(v, "last").and_then(|l| {
@@ -751,8 +766,8 @@ fn ask(v: &Value, seq: u64, asked_at: i64) -> Option<AskQuestion> {
         .take(4)
         .filter_map(|q| {
             // The question's own text keys its answer: kept exactly, whatever is in it. One left out would never be answered
-            // here, and an emoji of several people holds a joiner: the screens draw a hidden character as its escape.
-            let question = raw_str(q, "question").filter(|t| !t.is_empty() && t.len() <= 10_000)?.to_string();
+            // here, however long, and an emoji of several people holds a joiner: the screens draw a hidden character as its escape.
+            let question = raw_str(q, "question").filter(|t| !t.is_empty())?.to_string();
             Some(Question {
                 question,
                 header: text(q, "header", 12),
@@ -1332,6 +1347,31 @@ pub async fn bot_summaries(c: &impl Caller) -> Result<Vec<BotSummary>, CoreError
     Ok(arr(&r, "summaries").iter().filter_map(summary).collect())
 }
 
+/// `None`: an engine without the method. The phone then keeps the order itself.
+pub async fn read_bot_order(c: &impl Caller) -> Result<Option<BotOrder>, CoreError> {
+    kept_order(c.call_json("bot.order", json!({})).await)
+}
+
+/// Keeps the person's order, whole; what is kept comes back, or `None` as [`read_bot_order`].
+pub async fn set_bot_order(c: &impl Caller, order: BotOrder) -> Result<Option<BotOrder>, CoreError> {
+    let mut kept = json!({ "pinned": order.pinned });
+    if let Some(others) = order.others {
+        kept["others"] = json!(others);
+    }
+    kept_order(c.call_json("bot.setOrder", json!({ "order": kept })).await)
+}
+
+fn kept_order(r: Result<Value, CoreError>) -> Result<Option<BotOrder>, CoreError> {
+    match r {
+        Ok(v) => {
+            answer_of(&v, "bot.order")?;
+            Ok(get(&v, "order").and_then(bot_order))
+        }
+        Err(CoreError::Rpc { code: -32601 | -32010, .. }) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 pub async fn conversation(c: &impl Caller, bot_id: &str, before: Option<i64>, n: u32) -> Result<MessagePage, CoreError> {
     need_bot(bot_id)?;
     let mut p = json!({ "id": bot_id, "limit": limit(n) });
@@ -1432,12 +1472,35 @@ pub async fn composer(c: &impl Caller, session: &str) -> Result<ComposerOffers, 
     composer_offers(&c.call_json("session.composerOffers", json!({ "id": session })).await?)
 }
 
+/// Whether `session.openQuestions` may have cut this question's text: 2,000 units (one less where a surrogate pair stood at the cut), an ellipsis last.
+fn was_cut(question: &str) -> bool {
+    question.ends_with('…') && matches!(question.encode_utf16().count(), 1_999 | 2_000)
+}
+
 /// The questions open in a session, in the order asked (`session.openQuestions`). An engine without that door is
 /// read from the newest page of the log (200 events), which misses a question asked before it.
 pub async fn open_questions_of(c: &impl Caller, session: &str) -> Result<Vec<AskQuestion>, CoreError> {
     need_session(session)?;
     match c.call_json("session.openQuestions", json!({ "id": session })).await {
-        Ok(r) => open_questions(&r),
+        Ok(r) => {
+            let mut open = open_questions(&r)?;
+            for q in open.iter_mut().filter(|q| q.questions.iter().any(|x| was_cut(&x.question))) {
+                // The engine cuts a long question here; its log holds the whole. Without it the cut one stays, which `session.answer` takes too.
+                let log = history(c, session, i64::try_from(q.seq).ok().and_then(|s| s.checked_add(1)), 1).await;
+                let whole = log.ok().and_then(|p| p.items.into_iter().find_map(|i| match i.kind {
+                    ItemKind::QuestionAsked { question } if question.call_id == q.call_id => Some(question),
+                    _ => None,
+                }));
+                if let Some(whole) = whole.filter(|w| w.questions.len() == q.questions.len()) {
+                    for (mine, full) in q.questions.iter_mut().zip(whole.questions) {
+                        if was_cut(&mine.question) && full.question.starts_with(mine.question.trim_end_matches('…')) {
+                            mine.question = full.question;
+                        }
+                    }
+                }
+            }
+            Ok(open)
+        }
         Err(CoreError::Rpc { code: -32601 | -32010, .. }) => Ok(open_question(&history(c, session, None, 200).await?.items).into_iter().collect()),
         Err(e) => Err(e),
     }
@@ -2213,6 +2276,12 @@ impl Bot {
     pub fn size(&self) -> usize {
         let face = self.face.as_ref().map_or(0, |f| opt(&f.shape) + opt(&f.color) + opt(&f.eyes) + opt(&f.temper) + opt(&f.material));
         self.id.len() + self.name.len() + opt(&self.model) + opt(&self.effort) + face + self.state.as_ref().map_or(FIELD, BotState::size) + opt(&self.computer) + self.main_session.len()
+    }
+}
+
+impl BotOrder {
+    pub fn size(&self) -> usize {
+        self.pinned.iter().chain(self.others.iter().flatten()).map(|i| i.len() + FIELD).sum::<usize>() + FIELD
     }
 }
 

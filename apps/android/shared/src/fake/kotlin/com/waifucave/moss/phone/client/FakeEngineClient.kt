@@ -50,6 +50,8 @@ class FakeEngineClient(
         startAgentOld,
         /** The same, from an engine that says the card in words. */
         startAgent,
+        /** The same on a model with no plain name, with a saved key. */
+        startAgentModel,
         /** Paired; a card of a kind, fields, shapes and an answer this phone has never heard of. */
         inventedCard,
         /** Paired; a change another bot wanted, and a plugin's OK card it wanted (no bot's, MOSS Code's). */
@@ -223,6 +225,7 @@ class FakeEngineClient(
             Scenario.noInternet -> cardList = mutableListOf(SampleData.noInternetCard)
             Scenario.startAgentOld -> cardList = mutableListOf(SampleData.startAgentOldCard)
             Scenario.startAgent -> cardList = mutableListOf(SampleData.startAgentCard)
+            Scenario.startAgentModel -> cardList = mutableListOf(SampleData.startAgentModelCard)
             Scenario.inventedCard -> cardList = mutableListOf(SampleData.inventedCard)
             Scenario.wantedBy -> cardList = SampleData.wantedCards.toMutableList()
             Scenario.appAccess -> cardList = mutableListOf(SampleData.accessCards[0])
@@ -528,10 +531,7 @@ class FakeEngineClient(
 
     override suspend fun routines(bot: String): List<PhoneRoutine> {
         maybeFail()
-        return listOf(
-            PhoneRoutine("morning", bot, "Morning brief", "active", listOf("Every weekday at 9:00"), SampleData.now + 23 * 3600000, lastRunAt = SampleData.now - 3600000),
-            PhoneRoutine("week", bot, "Weekly review", "paused", listOf("Every Friday at 17:00")),
-        )
+        return hostState.routines.map { it.view(bot) }
     }
 
     override suspend fun botActivity(): List<BotActivity> = if (scenario == Scenario.multiHost)
@@ -550,6 +550,17 @@ class FakeEngineClient(
         maybeFail()
         val b = botList.firstOrNull { it.id == bot } ?: throw Failure("no such bot")
         return page(b.mainSession, before, limit)
+    }
+    /** What this environment keeps of the person's order; `null`, an older one that keeps none. */
+    var keptOrder: BotOrder? = BotOrder()
+    /** The person moved a bot at their desk. */
+    fun orderElsewhere(order: BotOrder) { keptOrder = order; emit(EngineEvent.BotOrderChanged(order)) }
+    override suspend fun botOrder(): BotOrder? { maybeFail(); return keptOrder }
+    override suspend fun setBotOrder(order: BotOrder): BotOrder? {
+        maybeFail()
+        if (keptOrder == null) return null
+        orderElsewhere(order)
+        return order
     }
     override suspend fun markRead(bot: String) {
         markedRead.add(bot)
@@ -1106,6 +1117,12 @@ class FakeEngineClient(
         watches.add(w)
         return w
     }
+    /** How often a tab was asked for as pictures alone. */
+    var pictureWatches = 0
+        private set
+    /** What a tab or a screen asked for as pictures sends; null: the sample's own. */
+    var pictureScript: List<TabPiece>? = null
+    override suspend fun watchTabPictures(id: String): TabWatching { pictureWatches += 1; tabScript = pictureScript; return watchTab(id) }
 
     // Watching the computer's screen (the scripts and the watches are in [screens])
 
@@ -1123,6 +1140,10 @@ class FakeEngineClient(
         if (scenario != Scenario.screenShare || screens.displays.none { it.id == display }) throw Failure("no such display")
         return screens.start()
     }
+    /** How often a screen was asked for as pictures alone. */
+    var pictureScreens = 0
+        private set
+    override suspend fun watchScreenPictures(display: Long): ScreenWatching { pictureScreens += 1; screens.script = pictureScript; return watchScreen(display) }
 
     // Tab bar: icons, live sessions, the link dropping and coming back
 

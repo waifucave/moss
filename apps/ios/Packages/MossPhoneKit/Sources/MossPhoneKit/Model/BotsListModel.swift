@@ -1,12 +1,24 @@
 import Foundation
 import Observation
 
-/// Where the phone keeps which bots the person pinned (the engine has no such field, so it is the phone's own).
+/// The phone's own copy of the person's order of one environment's bots. The environment keeps it (`bot.order`); an older one
+/// doesn't, and then this is the order.
 public protocol PinStore: AnyObject {
     var pinned: [String] { get set }
+    var others: [String]? { get set }
+    /// Whether the environment still has to be told of this copy; `nil`: it never had it (pins made before it kept any).
+    var owed: Bool? { get set }
+}
+extension PinStore {
+    var order: BotOrder {
+        get { BotOrder(pinned: pinned, others: others) }
+        set { pinned = newValue.pinned; others = newValue.others }
+    }
 }
 public final class MemoryPinStore: PinStore {
     public var pinned: [String]
+    public var others: [String]?
+    public var owed: Bool?
     public init(_ pinned: [String] = []) { self.pinned = pinned }
 }
 public final class DefaultsPinStore: PinStore {
@@ -17,13 +29,13 @@ public final class DefaultsPinStore: PinStore {
     public static func lastBotKey(_ host: String) -> String { "moss.lastBot." + host }
     /// Removes one host's pinned bots from this app's settings.
     public static func clear(hostID: String, defaults: UserDefaults = .standard) {
-        defaults.removeObject(forKey: key(forHost: hostID))
+        for part in ["", orderSuffix, owedSuffix] { defaults.removeObject(forKey: key(forHost: hostID) + part) }
         defaults.removeObject(forKey: lastBotKey(hostID))
     }
     /// What an unpair of the last host leaves of this app's own settings: nothing (the pins named those hosts' bots).
     public static func clear(defaults: UserDefaults = .standard) {
         defaults.removeObject(forKey: defaultKey)
-        let prefix = "\(defaultKey)."
+        let prefix = "\(defaultKey)."   // The other hosts' pins, and every order.
         for k in defaults.dictionaryRepresentation().keys where k.hasPrefix(prefix) || k.hasPrefix("moss.lastBot.") {
             defaults.removeObject(forKey: k)
         }
@@ -37,6 +49,15 @@ public final class DefaultsPinStore: PinStore {
     public var pinned: [String] {
         get { defaults.stringArray(forKey: key) ?? [] }
         set { defaults.set(newValue, forKey: key) }
+    }
+    private static let orderSuffix = ".order", owedSuffix = ".owed"
+    public var others: [String]? {
+        get { defaults.stringArray(forKey: key + Self.orderSuffix) }
+        set { if let newValue { defaults.set(newValue, forKey: key + Self.orderSuffix) } else { defaults.removeObject(forKey: key + Self.orderSuffix) } }
+    }
+    public var owed: Bool? {
+        get { defaults.object(forKey: key + Self.owedSuffix) as? Bool }
+        set { defaults.set(newValue, forKey: key + Self.owedSuffix) }
     }
 }
 
@@ -58,7 +79,7 @@ public final class BotsListModel {
     public private(set) var errorText: String?
     public private(set) var connection: ConnectionState = .connected
     public var loadFailed: Bool { errorText != nil }
-    public private(set) var pinnedIDs: [String]
+    public private(set) var order: BotOrder
 
     @ObservationIgnored private let client: EngineClient
     @ObservationIgnored private let store: PinStore
@@ -68,15 +89,13 @@ public final class BotsListModel {
     @ObservationIgnored private var listener: Task<Void, Never>?
 
     public init(client: EngineClient, store: PinStore) {
-        self.client = client; self.store = store; self.pinnedIDs = store.pinned
+        self.client = client; self.store = store; self.order = store.order
     }
 
-    /// The pinned bots, in the order the person pinned them: the large faces on top.
-    public var pinned: [BotRow] { pinnedIDs.compactMap { id in rows.first { $0.id == id } } }
-    /// The rest, newest conversation first.
-    public var others: [BotRow] {
-        rows.filter { !pinnedIDs.contains($0.id) }.sorted { ($0.lastAt, $1.bot.name) > ($1.lastAt, $0.bot.name) }
-    }
+    /// The pinned bots, in the person's order: they stand on top.
+    public var pinned: [BotRow] { order.arrange(rows).pinned }
+    /// The rest: newest conversation first, until the person moves one.
+    public var others: [BotRow] { order.arrange(rows).others }
     public var unreadCount: Int { rows.filter(\.unread).count }
 
     public func load() async {
@@ -86,8 +105,9 @@ public final class BotsListModel {
             activity = await client.botMoods()
             summaries = Dictionary(uniqueKeysWithValues: try await client.botSummaries().map { ($0.id, $0) })
             errorText = nil
+            await readOrder()
         } catch {
-            errorText = "Can't reach your computer."
+            errorText = "Can't reach your environment."
         }
         loaded = true
         rebuild()
@@ -108,11 +128,44 @@ public final class BotsListModel {
     }
     public func stop() { listener?.cancel(); listener = nil }
 
-    public func togglePin(_ id: String) {
-        if let i = pinnedIDs.firstIndex(of: id) { pinnedIDs.remove(at: i) } else { pinnedIDs.append(id) }
-        store.pinned = pinnedIDs
+    public func togglePin(_ id: String) { keep(order.pinning(id, !isPinned(id), among: rows)) }
+    public func isPinned(_ id: String) -> Bool { order.pinned.contains(id) }
+    public func place(_ id: String, at place: BotOrder.Place) { keep(order.placing(id, at: place, among: rows)) }
+    /// One place up or down, for VoiceOver.
+    public func step(_ id: String, by: Int) { if let place = order.step(id, by: by, among: rows) { self.place(id, at: place) } }
+    public func canStep(_ id: String, by: Int) -> Bool { order.step(id, by: by, among: rows) != nil }
+
+    @ObservationIgnored private var telling = 0
+    /// The person's own act: shown and kept here at once, then told to the environment. Not reached, it is owed until it is.
+    private func keep(_ next: BotOrder) {
+        guard next != order else { return }
+        order = next
+        store.order = next; store.owed = true
+        Task { await tell() }
     }
-    public func isPinned(_ id: String) -> Bool { pinnedIDs.contains(id) }
+    private func tell() async {
+        telling += 1
+        defer { telling -= 1 }
+        let said = order
+        // No answer (not reached, or an older environment, where the phone's copy is the order): still owed.
+        guard let kept = await asked({ try await self.client.setBotOrder(said) }) else { return }
+        // Changed again meanwhile: the last word counts, and is on its way.
+        guard order == said else { return }
+        store.owed = false
+        take(kept)
+    }
+    private func readOrder() async {
+        if store.owed == true { return await tell() }
+        guard let kept = await asked({ try await self.client.botOrder() }), telling == 0 else { return }
+        // Pins from before the environment kept an order go to it once, where it has none of its own.
+        if store.owed == nil, kept == BotOrder(), order != kept { return await tell() }
+        store.owed = false
+        take(kept)
+    }
+    private func asked(_ call: () async throws -> BotOrder?) async -> BotOrder? {
+        do { return try await call() } catch { return nil }
+    }
+    private func take(_ kept: BotOrder) { order = kept; store.order = kept }
 
     public func apply(_ event: EngineEvent) {
         switch event {
@@ -122,11 +175,15 @@ public final class BotsListModel {
         case .botChanged(let b):
             if let i = bots.firstIndex(where: { $0.id == b.id }) { bots[i] = b } else { bots.append(b) }
         case .botSummaryChanged(let s): summaries[s.id] = s
+        case .botOrderChanged(let kept):
+            if telling == 0, store.owed != true { store.owed = false; take(kept) }
+            return
         case .botRemoved(let id):
-            // Deleted (or archived) on the computer: off the list now, and off the pins.
+            // Deleted (or archived) on the computer: off the list now, and off the phone's copy. Its place stays with the
+            // environment, for when it comes back.
+            take(BotOrder(pinned: order.pinned.filter { $0 != id }, others: order.others?.filter { $0 != id }))
             activity[id] = nil
             bots.removeAll { $0.id == id }; summaries[id] = nil
-            if pinnedIDs.contains(id) { togglePin(id) }
         case .statusLine(let subject, let line): lines[subject] = line
         case .message(let subject, let m):
             if let b = bots.first(where: { $0.mainSession == subject }), m.role != .note {

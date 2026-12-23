@@ -237,6 +237,11 @@ fun ConversationScreen(
     val still = LocalStill.current || animationsOff()
     val room = remember(model) { ChatRoom() }.takeIf { bot != null && !still }
     if (bot != null) LaunchedEffect(model, model.thinkAt) { model.thinkAgain() }
+    // Bubbles come one after the other while they are looked at; whoever reads further up or leaves finds them all. By the person's own
+    // finger, not by `following`, which any scrolling away from the end turns off.
+    var readsUp by remember(model) { mutableStateOf(!following) }
+    val watched = bot != null && !readsUp && inFront()
+    DisposableEffect(model, watched) { model.watched = watched; onDispose { model.watched = false } }
     if (room != null) {
         LaunchedEffect(room) { room.run() }
         var made by remember(model) { mutableLongStateOf(model.movedRevision) }
@@ -264,6 +269,7 @@ fun ConversationScreen(
                 if (remaining > 0) list.scrollBy(remaining.toFloat())
             }
             following = true
+            readsUp = false
             seenAnswer = model.answerRevision
         } finally { jumping = false }
     }
@@ -280,7 +286,8 @@ fun ConversationScreen(
         }
     }
     // A search target or a picture's initial position applies once, never again on an incoming answer.
-    LaunchedEffect(rows.size, scrollTo, model.messages.lastOrNull()?.id, writing, model.sentRevision, cardPlaces) {
+    // An answer that gains a bubble is followed like a new message.
+    LaunchedEffect(rows.size, scrollTo, model.messages.lastOrNull()?.id, model.answerRevision, writing, model.sentRevision, cardPlaces) {
         // The card list and history can arrive in either order. When the first card arrives
         // after history, the previous end is still above it. Follow once before the newly
         // drawn buttons accept a tap. Never move an existing card to follow a later arrival.
@@ -322,7 +329,7 @@ fun ConversationScreen(
     }
     LaunchedEffect(list) {
         list.interactionSource.interactions.collect { event ->
-            if (event is androidx.compose.foundation.interaction.DragInteraction.Start) following = false
+            if (event is androidx.compose.foundation.interaction.DragInteraction.Start) { following = false; readsUp = true }
         }
     }
     LaunchedEffect(list) {
@@ -331,6 +338,7 @@ fun ConversationScreen(
                 if (moving && more) following = false
                 if (!more && !moving) {
                     following = true
+                    readsUp = false
                     seenAnswer = model.answerRevision
                 }
             }
@@ -861,15 +869,18 @@ private fun ReplySurface(segments: List<MarkdownParser.Segment>, message: ChatMe
  * phone's own line saying how it ended. An open one is answered in the composer's place; this row takes no answer.
  */
 @Composable
-private fun AskedQuestionRow(question: AskedQuestion, asker: String, modifier: Modifier = Modifier) {
+internal fun AskedQuestionRow(question: AskedQuestion, asker: String, modifier: Modifier = Modifier) {
     val c = MossTheme.colors
     val shape = RoundedCornerShape(14.dp)
     val status = question.state.status
     val parts = question.parts.ifEmpty { if (question.text.isNotEmpty()) listOf(AskedQuestion.Part(question.header, question.text, question.options)) else emptyList() }
     val said = status?.let { s -> s.detail?.let { "${s.title}: $it" } ?: s.title } ?: "Waiting for your answer"
     val spokenText = parts.joinToString(" ") { it.text }.ifEmpty { question.text }
+    // A long one is kept short in the conversation; a press shows the rest of it.
+    var whole by rememberSaveable(question.callId) { mutableStateOf(false) }
     Column(
-        modifier.fillMaxWidth().padding(end = 32.dp).clip(shape).border(0.5.dp, c.stroke, shape)
+        modifier.fillMaxWidth().padding(end = 32.dp).clip(shape).border(0.5.dp, c.stroke, shape).testTag("asked-question")
+            .clickable(onClickLabel = if (whole) "Show less" else "Show all of it") { whole = !whole }
             .semantics(mergeDescendants = true) { contentDescription = "$asker asked: $spokenText. $said" },
     ) {
         if (parts.isNotEmpty()) {
@@ -878,9 +889,9 @@ private fun AskedQuestionRow(question: AskedQuestion, asker: String, modifier: M
                 parts.forEach { part ->
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         part.header?.let { Text(it, style = MossType.caption, fontWeight = FontWeight.SemiBold, color = c.secondary) }
-                        FadingText(part.text, MossType.body, c.text, maxLines = 6)
+                        FadingText(part.text, MossType.body, c.text, maxLines = if (whole) Int.MAX_VALUE else 6)
                         if (part.options.isNotEmpty()) {
-                            FadingText(part.options.joinToString(" · "), MossType.footnote, c.secondary, maxLines = 3)
+                            FadingText(part.options.joinToString(" · "), MossType.footnote, c.secondary, maxLines = if (whole) Int.MAX_VALUE else 3)
                         }
                     }
                 }

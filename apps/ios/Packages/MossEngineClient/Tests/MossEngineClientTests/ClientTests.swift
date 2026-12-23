@@ -207,6 +207,8 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
         return LinkPage(session: "s1", items: [(3, .message(ChatMessage(id: "s1#3", role: .agent, text: "Hi", at: 1))), (4, .turnEnded)], hasMore: true)
     }
     func markRead(bot: String, at: Int64) async throws {}
+    func botOrder() async throws -> BotOrder? { nil }
+    func setBotOrder(_ order: BotOrder) async throws -> BotOrder? { nil }
     var noticeList: [EngineNotice] = []
     var noticeCalls: [String] = []
     func notices() async throws -> [EngineNotice] { noticeList }
@@ -758,7 +760,7 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(CoreEngineClient.answerError("the card was already answered, or its time ran out", expired: false), .answeredElsewhere)
         XCTAssertEqual(CoreEngineClient.answerError("the card was already answered, or its time ran out", expired: true), .expired)
         XCTAssertEqual(CoreEngineClient.answerError("the card changed since it was shown", expired: false), .changed)
-        XCTAssertEqual(CoreEngineClient.answerError("the answer's time is too far from this computer's", expired: false), .refused("the answer's time is too far from this computer's"))
+        XCTAssertEqual(CoreEngineClient.answerError("the answer's time is too far from this environment's", expired: false), .refused("the answer's time is too far from this environment's"))
     }
 
     func testATimedOutAnswerCountsOnlyWithTheOptionSent() async throws {
@@ -1203,7 +1205,7 @@ final class ClientTests: XCTestCase {
 
     func testAnEnvironmentThatTurnsTheCodeAwayIsNotCalledUnreachable() async throws {
         let shelf = Shelf()
-        shelf.refuses = .refused("the computer isn't showing this pairing")
+        shelf.refuses = .refused("the environment isn't showing this pairing")
         let c = CoreEngineClient(factory: shelf.factory(codeOf: nil), app: .moss)
         do { _ = try await c.beginPairing(code: Self.code); XCTFail("refused") }
         catch let e as PairingError { XCTAssertEqual(e, .expired) }

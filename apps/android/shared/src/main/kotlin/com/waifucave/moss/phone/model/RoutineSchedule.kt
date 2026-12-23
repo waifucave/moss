@@ -1,0 +1,91 @@
+package com.waifucave.moss.phone.model
+
+import org.json.JSONObject
+import java.text.DateFormat
+import java.text.DateFormatSymbols
+import java.util.Calendar
+import java.util.Locale
+
+/**
+ * When a routine runs, as a person sets it. The engine keeps one line (`every 6h`, or the five fields of cron); the two plain forms a
+ * phone offers are read from it and written back to it, and any other line stays as it is, to be edited as text. The iPhone's
+ * `RoutineSchedule` reads and writes the same lines.
+ */
+sealed class RoutineSchedule {
+    enum class Unit(val letter: Char, private val one: String) {
+        minutes('m', "minute"), hours('h', "hour"), days('d', "day");
+        fun words(n: Int) = if (n == 1) one else "$n ${one}s"
+    }
+    data class Every(val count: Int, val unit: Unit) : RoutineSchedule()
+    /** Days as the engine counts them: 0 is Sunday. */
+    data class At(val hour: Int, val minute: Int, val days: Set<Int>) : RoutineSchedule()
+    data class Written(val line: String) : RoutineSchedule()
+
+    /** The line the engine keeps. */
+    val spec: String get() = when (this) {
+        is Every -> "every $count${unit.letter}"
+        is At -> "$minute $hour * * " + when (days) { EVERY_DAY -> "*"; WEEKDAYS -> "1-5"; else -> days.sorted().joinToString(",") }
+        is Written -> line.trim()
+    }
+    val complete: Boolean get() = when (this) { is Every -> count > 0; is At -> days.isNotEmpty(); is Written -> spec.isNotEmpty() }
+
+    /** The same in words; a line of any other form is shown as it is written. */
+    fun words(locale: Locale = Locale.getDefault()): String = when (this) {
+        is Every -> "Every ${unit.words(count)}"
+        is At -> {
+            val names = DateFormatSymbols.getInstance(locale).shortWeekdays
+            val which = when (days) {
+                EVERY_DAY -> "Every day"; WEEKDAYS -> "Weekdays"; setOf(0, 6) -> "Weekends"
+                else -> days.sortedBy { (it + 6) % 7 }.joinToString(", ") { names[it + 1] }
+            }
+            "$which at ${clock(hour, minute, locale)}"
+        }
+        is Written -> line
+    }
+
+    companion object {
+        val EVERY_DAY = (0..6).toSet()
+        val WEEKDAYS = (1..5).toSet()
+        fun clock(hour: Int, minute: Int, locale: Locale = Locale.getDefault()): String =
+            DateFormat.getTimeInstance(DateFormat.SHORT, locale).format(Calendar.getInstance().apply { set(2001, 0, 1, hour, minute, 0) }.time)
+
+        fun of(spec: String): RoutineSchedule {
+            val line = spec.trim()
+            Regex("every\\s+([0-9]{1,5})([mhd])").matchEntire(line)?.let { m ->
+                val n = m.groupValues[1].toInt()
+                if (n > 0) return Every(n, Unit.entries.first { it.letter == m.groupValues[2][0] })
+            }
+            val f = line.split(Regex("\\s+"))
+            if (f.size == 5 && f[2] == "*" && f[3] == "*") {
+                val minute = number(f[0], 0..59); val hour = number(f[1], 0..23); val days = days(f[4])
+                if (minute != null && hour != null && days != null) return At(hour, minute, days)
+            }
+            return Written(line)
+        }
+        private fun number(s: String, range: IntRange): Int? = s.takeIf { it.isNotEmpty() && it.all { c -> c in '0'..'9' } }?.toIntOrNull()?.takeIf { it in range }
+        private fun days(field: String): Set<Int>? {
+            if (field == "*") return EVERY_DAY
+            val out = mutableSetOf<Int>()
+            for (part in field.split(",")) {
+                val ends = part.split("-").map { number(it, 0..7) ?: return null }
+                if (ends.size > 2 || ends.first() > ends.last()) return null
+                (ends.first()..ends.last()).forEach { out.add(it % 7) }
+            }
+            return out
+        }
+    }
+}
+
+/** What the person changed on a routine; only that is sent (`routine.edit`). A [Pick] of null is the bot's own again. */
+data class RoutinePatch(val name: String? = null, val schedule: String? = null, val instructions: String? = null, val paused: Boolean? = null,
+                        val model: Pick? = null, val effort: Pick? = null) {
+    data class Pick(val value: String?)
+    val isEmpty get() = this == RoutinePatch()
+    val json: JSONObject get() = JSONObject().apply {
+        name?.let { put("name", it) }; schedule?.let { put("schedule", it) }; instructions?.let { put("instructions", it) }; paused?.let { put("paused", it) }
+        model?.let { put("model", it.value ?: JSONObject.NULL) }; effort?.let { put("effort", it.value ?: JSONObject.NULL) }
+    }
+}
+
+/** A routine with what it does, as its file has it now (`routine.get`). */
+data class RoutineText(val routine: PhoneRoutine, val instructions: String)

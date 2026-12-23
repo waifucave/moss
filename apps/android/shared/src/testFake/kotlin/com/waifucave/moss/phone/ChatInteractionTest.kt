@@ -163,7 +163,7 @@ class ChatInteractionTest {
         val page = compose.onNodeWithTag("conversation-list").fetchSemanticsNode().size.width
         for (step in listOf("Listing OpenCode's models", "Comparing every train and every flight between two towns", "Thinking")) {
             compose.runOnIdle { c.step("s_alpha", step) }
-            later(ThinkingLine.READS)
+            later(ThinkingLine.READS + 4_000)
             assertEquals(step, start.height, size().height)
             assertTrue(step, size().width <= page * .75f)
         }
@@ -271,6 +271,19 @@ class ChatInteractionTest {
         compose.onNodeWithTag("bot-top-face", useUnmergedTree = true).performClick()
         compose.onNodeWithText("Morning brief").assertIsDisplayed()
         compose.onNodeWithText("Weekly review").assertIsDisplayed()
+    }
+
+    @Test fun aLongAskedQuestionIsReadToItsEndByAPress() {
+        val long = (1..12).joinToString("\n") { "Line $it of the question" }
+        compose.setContent { MossTheme(false) { AskedQuestionRow(AskedQuestion("ask_long", text = long, state = QuestionState.Answered), "Luna") } }
+        val row = compose.onNodeWithTag("asked-question")
+        val short = row.fetchSemanticsNode().size.height
+        row.performClick()
+        compose.waitForIdle()
+        assertTrue("the rest of it shows", row.fetchSemanticsNode().size.height > short * 1.4)
+        row.performClick()
+        compose.waitForIdle()
+        assertEquals(short, row.fetchSemanticsNode().size.height)
     }
 
     @Test fun materialSwatchesFollowAllSixOfferedChoices() {

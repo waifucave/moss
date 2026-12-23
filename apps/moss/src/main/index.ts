@@ -589,13 +589,13 @@ async function openWindow(): Promise<BrowserWindow> {
   // A test-marked headless run draws offscreen (a never-shown window paints nothing, and a card's visibility reading would
   // never say it shows); a real headless run is never one a person presses in.
   const offscreen = args.render !== undefined || args.smoke !== undefined || args.idleMeasure !== undefined || ((typeof __MOSS_TEST_BUILD__ === "string") && headless);
-  // A supported visible window has the system material behind its list (the test build's glass seam stands one in, below).
+  // A supported visible window has the system material behind its page (the test build's glass seam stands one in, below).
   const material = materialOf({ platform: process.platform, headless, offscreen, release: osRelease() });
   windowMaterial = material;
   const win = new BrowserWindow({
     width: 1280, height: 820, minWidth: 640, minHeight: 480, show: false, title: devCopyTitle(identity.productName, devCopy),
-    ...materialOptions(material, nativeTheme.shouldUseDarkColors ? "#121212" : "#FFFFFF"),
-    ...(process.platform === "darwin" ? { titleBarStyle: "hiddenInset" as const } : {}),
+    ...materialOptions(material, nativeTheme.shouldUseDarkColors ? "#000000" : "#FFFFFF"),
+    ...(process.platform === "darwin" ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 9, y: 15 } } : {}),
     ...(headless ? { skipTaskbar: true, focusable: false } : {}),
     webPreferences: {
       preload: join(here, "preload.cjs"), session: windowSession, sandbox: true, contextIsolation: true, nodeIntegration: false,
@@ -704,7 +704,7 @@ function startGlassSeam(): void {
       const next: Material = on ? "vibrancy" : "none";
       if (next === windowMaterial) return;
       windowMaterial = next;
-      w.setBackgroundColor(on ? CLEAR_BACKING : nativeTheme.shouldUseDarkColors ? "#121212" : "#FFFFFF");
+      w.setBackgroundColor(on ? CLEAR_BACKING : nativeTheme.shouldUseDarkColors ? "#000000" : "#FFFFFF");
       w.webContents.send("moss:material", next);
     };
     watchFile(file, { interval: 250 }, follow);
@@ -721,7 +721,7 @@ function applyTheme(theme: "light" | "dark" | "system"): void {
   if (appearanceSeamOn() || (typeof __MOSS_TEST_BUILD__ === "string" && renderTheme.held !== undefined)) return;
   nativeTheme.themeSource = theme;
   const w = mainWindow;
-  if (w !== undefined && !w.isDestroyed() && windowMaterial === "none") w.setBackgroundColor(nativeTheme.shouldUseDarkColors ? "#121212" : "#FFFFFF");
+  if (w !== undefined && !w.isDestroyed() && windowMaterial === "none") w.setBackgroundColor(nativeTheme.shouldUseDarkColors ? "#000000" : "#FFFFFF");
 }
 
 function appearanceSeamOn(): boolean {
@@ -982,6 +982,14 @@ function wireBridge(): void {
     if (w !== mainWindow && !w.isFocused()) return;
     const bot = str(a.bot, 64);
     if (bot !== undefined) engine.markRead(bot, Date.now());
+  });
+  on("moss:place-bot", (_w, a) => {
+    const bot = str(a.bot, 64);
+    if (bot !== undefined && typeof a.pinned === "boolean" && Number.isInteger(a.index)) engine.placeBot(bot, { pinned: a.pinned, index: a.index as number });
+  });
+  on("moss:pin-bot", (_w, a) => {
+    const bot = str(a.bot, 64);
+    if (bot !== undefined && typeof a.pinned === "boolean") engine.pinBot(bot, a.pinned);
   });
   handle("moss:routines", (_w, a) => engine.routines(str(a.bot, 64) ?? ""));
   handle("moss:routine-instructions", (_w, a) => {
@@ -1265,6 +1273,7 @@ function wireBridge(): void {
   handle("moss:screen-ask", (w) => (personPressed(w, "allowing screen viewing") ? engine.askScreenGrants() : engine.screenGrants()));
   // "Use moss in the terminal" (a Settings row): the state any time; the switch only right after the person's own press.
   handle("moss:cli-path", () => engine.cliPath());
+  handle("moss:version", () => engine.version());
   handle("moss:cli-path-set", (w, a) => (typeof a.on === "boolean" && personPressed(w, "the terminal switch") ? engine.setCliPath(a.on) : engine.cliPath()));
   handle("moss:archive-bot", (w, a) => {
     const id = str(a.id, 64);

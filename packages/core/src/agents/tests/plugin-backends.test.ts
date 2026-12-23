@@ -11,6 +11,9 @@ import { RegistryCore } from "../../registry/core";
 import { PluginFolders } from "../../registry/folders";
 import { fileRegistryStore } from "../../registry/state";
 import type { Contribution, PluginRecord, PluginRegistry } from "../../contracts/plugin-registry";
+import { AcpAgentBackend } from "../backend";
+import { FakeClock } from "../../contracts/fakes/clock";
+import { BackendModelLists } from "../model-list";
 import { ContributedBackendCache, RESERVED_BACKEND_IDS, contributedBackends, looksLikeSecret, readAdapter, readQuirksFile } from "../plugin-backends";
 import { BUNDLED_PLUGINS_DIR, bundledBackends } from "../testing/bundled-backends";
 
@@ -82,7 +85,7 @@ describe("agent backends from plugins", () => {
     expect(mine).toMatchObject({ pluginId: "my-agent", bundled: false, command: { program: "my-agent", acpArgs: ["acp"] }, file: { source: "its own" } });
   });
 
-  test("a model list declared by another plugin is dropped whole with one log line, whatever it names; only the bundled codex declares its own", async () => {
+  test("a model list declared by another plugin is dropped whole with one log line, whatever it names; the bundled ones that have a list command declare theirs, and it runs", async () => {
     const w = world();
     const reader = { list: "models", id: "slug" };
     const command = (program: string) => ({ program, args: ["models"], identity: { versionArgs: ["--version"], versionPattern: "." } });
@@ -105,6 +108,14 @@ describe("agent backends from plugins", () => {
     for (const id of ["same-program", "other-program", "file-only"]) expect(got.find((c) => c.id === id)!.modelList).toBeUndefined();
     expect(lines.filter((l) => /declares a model list/.test(l)).length).toBe(3);
     expect(got.find((c) => c.id === "codex")!.modelList?.command?.program).toBe("codex");
+    // The four whose list command is the agent's own program: the command really runs, checked by the backend's own identity.
+    for (const [id, program, args] of [["opencode", "opencode", ["models", "--standalone"]], ["antigravity", "agy", ["models"]], ["grok", "grok", ["models"]], ["devin", "devin", ["models"]]] as const) {
+      const c = got.find((x) => x.id === id)!;
+      const ran: unknown[] = [];
+      const lists = new BackendModelLists({ home: w.pluginsDir, userHome: w.pluginsDir, runCommand: async (cmd, _env, identity) => { ran.push([cmd.program, cmd.args, identity.versionArgs]); return undefined; } });
+      await lists.get(new AcpAgentBackend({ id: c.id, pluginId: c.pluginId, bundled: true, name: c.name, quirks: c.quirks, clock: new FakeClock(), admissions: {}, modelList: c.modelList! }));
+      expect(ran).toEqual([[program, [...args], ["--version"]]]);
+    }
   });
 
   test("a quirks file outside the plugin, through a link, or that isn't a backend's quirks is refused", () => {

@@ -131,7 +131,7 @@ final class PairingAddressTests: XCTestCase {
             await scanned.scanned(text)
             XCTAssertEqual(scanned.step, .failed(.unreadableCode), text)
         }
-        XCTAssertEqual(PairingError.unreadableCode.message, "That isn't a MOSS pairing code. Scan the code your computer shows.")
+        XCTAssertEqual(PairingError.unreadableCode.message, "That isn't a MOSS pairing code. Scan the code your environment shows.")
         let dials = await c.pairingDials
         XCTAssertEqual(dials, 0)
     }
@@ -161,7 +161,7 @@ final class PairingAddressTests: XCTestCase {
         await opened.opened("https://moss.waifucave.com/pair/moss#moss-pair:expired")
         await opened.goOn()
         XCTAssertEqual(opened.step, .failed(.expired))
-        XCTAssertEqual(PairingError.expired.message, "That code has expired. Show a new one on your computer.")
+        XCTAssertEqual(PairingError.expired.message, "That code has expired. Show a new one on your environment.")
     }
 
     func testALinkDoesNotInterruptWordsOnScreenButReplacesAFailedTry() async {

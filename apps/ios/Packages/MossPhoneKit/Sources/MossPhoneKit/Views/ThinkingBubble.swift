@@ -1,11 +1,12 @@
 import SwiftUI
 
-/// What a bot's thinking bubble says, and when. A step stands at least `Timing.reads`; of the ones that come faster only the newest
-/// is shown. A message takes the bubble at once, whatever it says, and the next bubble comes only when nothing has come for
+/// What a bot's thinking bubble says, and when. A step stands at least `Timing.reads` once it is written; of the ones that come faster
+/// only the newest is shown. A message takes the bubble at once, whatever it says, and the next bubble comes only when nothing has come for
 /// `Timing.soon`: a bot that just writes on has none. Pure: the clock (ms) goes in, when to look again comes out; nothing is due
 /// while it stands. The desktop's `thinkingLine.ts` and Android's `ThinkingLine.kt` hold the same rules.
 struct ThinkingLine: Equatable {
-    enum Timing { static let reads = 700.0, soon = 650.0 }
+    /// `soon`: longer than any pause between two bubbles, so none stands between them.
+    enum Timing { static let reads = 700.0, soon = Pace.pause * Pace.long + 50 }
 
     /// The newest step there is; none once the bot answered.
     private(set) var newest: String?
@@ -24,14 +25,14 @@ struct ThinkingLine: Equatable {
         if shown == newest { return nil }
         let due = shown == nil ? quietUntil : since + Timing.reads
         if now < due { return due - now }
-        shown = newest; since = now
+        since = now + WrittenStep.takes(from: shown?.count ?? 0, to: newest.count); shown = newest
         return nil
     }
 }
 
-/// A bot's bubble while its turn runs: the step it is at, on one line. When the step changes, the same bubble goes softly to its
-/// new width while the old words fade in it and the new ones come in. While it stands its words are deleted and written again, and the
-/// bubble grows and shrinks with them (`Writing`); it is never narrower than it is high.
+/// A bot's bubble while its turn runs: the step it is at, on one line. The words of a new step are written once in place of the ones
+/// before, and the bubble goes with them (`Writing`); then they stand, with a soft light running through them while the bot is still
+/// at it. The bubble is never narrower than it is high.
 struct ThinkingBubble: View {
     let step: String
     var room: ChatRoom?
@@ -39,52 +40,38 @@ struct ThinkingBubble: View {
     @Environment(\.scenePhase) private var scene
     @State private var writing = Writing()
     @State private var seen = true
-    /// The words before the ones that stand: read as they change, in the very frame they do.
-    private final class Said { var step: String?; var before: String? }
-    @State private var said = Said()
-    private var still: Bool { reduceMotion || Motion.stillForTests }
-    private var writes: Bool { seen && scene != .background && !still }
+    private var writes: Bool { seen && scene != .background && !reduceMotion && !Motion.stillForTests }
 
     var body: some View {
-        let before = previous()
-        Words(text: step, writing: writing, comes: before != nil).id(step)
-            .overlay(alignment: .leading) {
-                if let before { Words(text: before, goes: true).id("before " + step).fixedSize().accessibilityHidden(true) }
-            }
+        Lines(writing: writing)
             .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
-            .onGeometryChange(for: LaidOut.self) { [step] in LaidOut(step: step, width: $0.size.width) } action: { writing.laidOut($0.width, for: $0.step, moves: !still) }
             .modifier(Ground(writing: writing, room: room))
             .onScrollVisibilityChange(threshold: 0.01) { seen = $0 }
-            .onChange(of: writes) { _, on in writing.may(on) }
-            .onAppear { writing.may(writes) }
+            .onChange(of: writes, initial: true) { _, on in writing.may(on) }
+            .onChange(of: step, initial: true) { _, step in
+                writing.room = room; room?.thinkingWriting = writing
+                writing.says(step, moves: writes)
+            }
             .onDisappear { writing.may(false) }
     }
-    private struct LaidOut: Equatable { let step: String; let width: CGFloat }
 
-    private func previous() -> String? {
-        if said.step != step {
-            writing.room = room; room?.thinkingWriting = writing
-            said.before = writing.says(step); said.step = step
-        }
-        return still ? nil : said.before
-    }
-
-    /// The words of one step, as they come in or go.
-    private struct Words: View {
-        let text: String
-        @State private var here: Bool
-        private let goes: Bool
-        private let writing: Writing?
-        init(text: String, writing: Writing? = nil, comes: Bool = false, goes: Bool = false) {
-            self.text = text; self.writing = writing; self.goes = goes; _here = State(initialValue: goes || !comes)
-        }
-        @ViewBuilder private var words: some View {
-            if let writing { WrittenWords(words: text, writing: writing) } else { Text(text).fadesWhenLong(alwaysFade: true) }
-        }
+    /// The words there are: the ones that go, or the ones that come or stand.
+    private struct Lines: View {
+        let writing: Writing
         var body: some View {
-            words.font(.body).foregroundStyle(Theme.subtle)
-                .animation(goes ? .linear(duration: MessageMotion.oldWords) : .linear(duration: MessageMotion.newWords).delay(MessageMotion.newWordsAfter)) { $0.opacity(here ? 1 : 0) }
-                .onAppear { here = !goes }
+            ZStack(alignment: .leading) {
+                // One line high whatever is there.
+                Text(verbatim: " ").accessibilityHidden(true)
+                if let old = writing.old { line(old, writing.oldLetters).accessibilityHidden(true) }
+                line(writing.words, writing.letters)
+                    .overlay { if writing.shines { StepLight() } }
+            }
+            .font(.body)
+        }
+        private struct LaidOut: Equatable { let words: String; let width: CGFloat }
+        private func line(_ words: String, _ letters: Int?) -> some View {
+            WrittenWords(words: words, shown: letters).foregroundStyle(writing.shines ? Theme.stepUnderLight : Theme.subtle)
+                .onGeometryChange(for: LaidOut.self) { [words] in LaidOut(words: words, width: $0.size.width) } action: { writing.laidOut($0.width, for: $0.words) }
         }
     }
 

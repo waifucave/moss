@@ -152,7 +152,8 @@ final class MessageMotionTests: XCTestCase {
     func testAStepStandsLongEnoughToBeReadAndOnlyTheNewestFollows() {
         let r = play([(0, "Thinking"), (200, "Reading a page"), (400, "Looking for files"), (600, "Starting OpenCode")])
         XCTAssertEqual(r.map(\.shown), ["Thinking", "Starting OpenCode"])
-        XCTAssertEqual(r[1].at, ThinkingLine.Timing.reads, accuracy: 1)
+        // Once it is written.
+        XCTAssertEqual(r[1].at, WrittenStep.takes(from: 0, to: 8) + ThinkingLine.Timing.reads, accuracy: 1)
         // One that stood long enough gives way at once.
         XCTAssertEqual(play([(0, "Thinking"), (3000, "Reading a page")])[1].at, 3000, accuracy: 1)
     }
@@ -175,24 +176,118 @@ final class MessageMotionTests: XCTestCase {
         XCTAssertNil(line.look(90_000))
     }
 
-    /// The words of a step while it stands: they go letter by letter, come back letter by letter, and are never gone for more than a
-    /// moment. The bubble goes with them in one soft movement.
-    func testTheWordsOfAStepAreDeletedAndWrittenAgainWhileItStands() {
-        let all = "Comparing two recipes".count, frame = 1000.0 / 60
-        XCTAssertEqual(WrittenStep.at(WrittenStep.Pace.stand - 1, letters: all).letters, all)
-        let letters = (0..<720).map { WrittenStep.at(Double($0) * frame, letters: all).letters }, pairs = Array(zip(letters, letters.dropFirst()))
-        XCTAssertTrue(pairs.allSatisfy { (-2...1).contains($1 - $0) })
-        XCTAssertGreaterThan(pairs.filter { $0 == all - 1 && $1 == all }.count, 3)
-        XCTAssertLessThan(letters.split { $0 != 0 }.map(\.count).max() ?? 0, 4)
-        XCTAssertEqual(WrittenStep.at(0, letters: all).rest, WrittenStep.Pace.stand - WrittenStep.Pace.soft, "nothing is due while they stand")
+    /// The words of a new step: the old ones are deleted letter by letter, the new ones written once, and then they stand for good. The
+    /// bubble goes with them in one soft movement from the width it had.
+    func testANewStepIsWrittenOnceInPlaceOfTheOneBefore() {
+        let had = "Thinking".count, all = "Comparing two recipes".count, frame = 1000.0 / 60
+        func wide(_ n: Int) -> [CGFloat] { (0...n).map { CGFloat($0 * 7 + $0 % 3) } }
+        for (from, to, start) in [(had, all, wide(had)[had]), (all, had, wide(all)[all]), (5, all, wide(5)[5] + 9), (0, all, 0)] {
+            let over = WrittenStep.takes(from: from, to: to), seen = (0...Int(over / frame) + 20).map { WrittenStep.at(Double($0) * frame, from: from, to: to) }
+            let turn = seen.firstIndex { !$0.old }!
+            XCTAssertEqual(seen[0].letters, from)
+            XCTAssertTrue(seen[turn...].allSatisfy { !$0.old })
+            XCTAssertTrue(zip(seen[..<turn], seen[..<turn].dropFirst()).allSatisfy { (-2...0).contains($1.letters - $0.letters) })
+            XCTAssertTrue(zip(seen[turn...], seen[turn...].dropFirst()).allSatisfy { (0...1).contains($1.letters - $0.letters) })
+            for t in [over, over + 5_000, over + 60_000] { XCTAssertEqual(WrittenStep.at(t, from: from, to: to).letters, to) }
 
-        let widths = (0...all).map { CGFloat($0 * 7 + $0 % 3) }, at = (0..<720).map { WrittenStep.width(Double($0) * frame, widths: widths) }
-        let by = zip(at, at.dropFirst()).map { $1 - $0 }, fastest = CGFloat(WrittenStep.Pace.erase / 60 * 7)
-        XCTAssertEqual(at[0], widths[all], accuracy: 0.001)
-        XCTAssertLessThan(by.map(abs).max()!, fastest * 1.3)
-        XCTAssertLessThan(zip(by, by.dropFirst()).map { abs($1 - $0) }.max()!, fastest * 0.45, "no jump at a letter, and it slows down before it turns")
-        XCTAssertLessThan(at.min()!, widths[4])
-        XCTAssertTrue(zip(at, letters).allSatisfy { widths[$1] - $0 < 11 }, "the edge never touches the last letter")
+            let at = seen.indices.map { WrittenStep.width(Double($0) * frame, from: wide(from), to: wide(to), start: start) }
+            let by = zip(at, at.dropFirst()).map { $1 - $0 }, fastest = CGFloat(WrittenStep.erase / 60 * 7)
+            XCTAssertEqual(at[0], start, accuracy: 0.001)
+            XCTAssertLessThan(by.map(abs).max()!, fastest * 1.3)
+            XCTAssertLessThan(zip(by, by.dropFirst()).map { abs($1 - $0) }.max()!, fastest * 0.55, "no jump at a letter")
+            XCTAssertTrue(zip(at, seen).allSatisfy { ($1.old ? wide(from) : wide(to))[$1.letters] - $0 < 11 }, "the edge never touches the last letter")
+            XCTAssertEqual(WrittenStep.width(over, from: wide(from), to: wide(to), start: start), wide(to)[to], accuracy: 0.001)
+        }
+    }
+
+    /// Without motion the words stand at once, and there is no light.
+    @MainActor func testWithoutMotionAStepStandsAtOnce() {
+        let writing = Writing()
+        writing.says("Thinking", moves: false)
+        writing.laidOut(60, for: "Thinking")
+        writing.says("Reading a page", moves: false)
+        XCTAssertEqual(writing.there, "Reading a page")
+        XCTAssertNil(writing.old); XCTAssertNil(writing.letters); XCTAssertFalse(writing.shines)
+        writing.laidOut(90, for: "Reading a page")
+        XCTAssertEqual(writing.width, 90 + 2 * ChatRhythm.horizontal)
+        // In sight again, with motion: the light, and nothing is written anew.
+        writing.may(true)
+        XCTAssertTrue(writing.shines); XCTAssertNil(writing.letters)
+        writing.may(false)
+        XCTAssertFalse(writing.shines)
+    }
+
+    /// The first bubble is shown at once and the others one after the other, a little later after a long one; many with shorter pauses.
+    func testBubblesAreShownOneAfterTheOther() {
+        func shown(_ come: [(at: Double, letters: Int)]) -> [Double] {
+            var pace = BubblePace<Int>(), out: [Double] = [], i = 0, now = 0.0
+            while out.count < come.count {
+                while i < come.count, come[i].at <= now { pace.come(i, letters: come[i].letters, at: now); i += 1 }
+                let (show, wait) = pace.next(now)
+                if let show { XCTAssertEqual(show, out.count); out.append(now); continue }
+                now = min(wait.map { now + $0 } ?? .infinity, i < come.count ? come[i].at : .infinity)
+            }
+            return out
+        }
+        func gaps(_ at: [Double]) -> [Double] { zip(at, at.dropFirst()).map { $1 - $0 } }
+        let four = shown([(0, 14), (30, 14), (60, 2_000), (90, 14)])
+        XCTAssertEqual(four[0], 0)
+        XCTAssertTrue(gaps(four).allSatisfy { $0 >= Pace.pause && $0 <= Pace.pause * Pace.long })
+        XCTAssertGreaterThan(gaps(four)[2], gaps(four)[0])
+        XCTAssertEqual(shown([(0, 20), (5_000, 20)]), [0, 5_000])
+        let many = shown((0..<14).map { (Double($0) * 10, 200) })
+        XCTAssertLessThanOrEqual(many.last! - 130, Pace.most)
+        XCTAssertTrue(gaps(many).allSatisfy { $0 > 100 && $0 < Pace.pause })
+        XCTAssertGreaterThan(ThinkingLine.Timing.soon, Pace.pause * Pace.long, "no thinking bubble between two of them")
+    }
+
+    /// A whole answer that comes at once is shown bubble by bubble; what belongs together stays together.
+    @MainActor func testAWholeAnswerIsCutBeforeEachBubble() {
+        func parts(_ text: String) -> [String] { Pace.parts(text) { Markdown.pieces(Markdown.cachedBlocks($0)).count } }
+        let answer = "Soup it is.\n\nYou need:\n\n- bread\n- butter\n\n```\nboil\n\nstir\n```\n\nEnjoy."
+        XCTAssertEqual(parts(answer).joined(), answer)
+        XCTAssertEqual(parts(answer).first, "Soup it is.\n\n")
+        XCTAssertEqual(parts(answer).last, "Enjoy.")
+        XCTAssertTrue(parts(answer).contains { $0.contains("You need:") && $0.contains("- butter") })
+        XCTAssertEqual(parts("Only this."), ["Only this."])
+    }
+
+    /// Bubbles that wait are there at once when the person writes, reads further up or leaves, and none is lost or shown twice.
+    @MainActor func testWhatWaitsIsNeverLost() async throws {
+        let answer = "One.\n\nTwo.\n\nThree.\n\nFour."
+        func begun(_ watched: Bool) -> (ConversationModel, String) {
+            let (model, s) = alpha()
+            model.watched = watched
+            model.hears(.statusLine(subject: s, line: "Alpha is thinking"))
+            model.hears(.replyBubble(subject: s, text: "One.\n\n", first: true))
+            model.hears(.replyBubble(subject: s, text: "Two.\n\n", first: false))
+            model.hears(.message(subject: s, ChatMessage(id: "a1", role: .bot, text: answer, at: 5)))
+            model.hears(.statusLine(subject: s, line: nil))
+            return (model, s)
+        }
+        // Not looked at: everything stands.
+        XCTAssertEqual(begun(false).0.messages.map(\.text), [answer])
+        let (model, s) = begun(true)
+        XCTAssertEqual(model.messages.map(\.text), ["One.\n\n"])
+        let row = model.messages[0].rowID
+        try await Task.sleep(for: .milliseconds(Pace.pause * Pace.long + 100))
+        XCTAssertEqual(model.messages.count, 1)
+        XCTAssertGreaterThan(MessageRow.bubbles(of: model.messages[0]), 1)
+        XCTAssertLessThan(MessageRow.bubbles(of: model.messages[0]), 4)
+        model.hears(.message(subject: s, ChatMessage(id: "u1", role: .user, text: "thanks", at: 6)))
+        XCTAssertEqual(model.messages.map(\.text), [answer, "thanks"])
+        XCTAssertEqual(model.messages[0].rowID, row)
+        XCTAssertFalse(model.isRunning)
+        // Left in the middle.
+        let left = begun(true).0
+        left.watched = false
+        XCTAssertEqual(left.messages.map(\.text), [answer])
+        XCTAssertFalse(left.isRunning)
+        // Left alone, all of it comes.
+        let whole = begun(true).0
+        try await Task.sleep(for: .milliseconds(Pace.most))
+        XCTAssertEqual(whole.messages.map(\.text), [answer])
+        XCTAssertEqual(whole.messages.first?.stood, 3)
     }
 
     @MainActor func testTheBubbleIsOneLineHighWhateverTheStepSays() {
@@ -215,7 +310,7 @@ final class MessageMotionTests: XCTestCase {
         model.apply(.turnStep(subject: s, text: "Starting OpenCode"))
         model.apply(.turnStep(subject: "another", text: "Reading a page"))
         XCTAssertEqual(model.stepLine, "Thinking", "a step stands long enough to be read")
-        try await Task.sleep(for: .milliseconds(ThinkingLine.Timing.reads + 100))
+        try await Task.sleep(for: .milliseconds(WrittenStep.takes(from: 0, to: 8) + ThinkingLine.Timing.reads + 100))
         XCTAssertEqual(model.stepLine, "Starting OpenCode")
         model.apply(.message(subject: s, ChatMessage(id: "a1", role: .bot, text: "It is running.", at: 5)))
         XCTAssertNil(model.stepLine)

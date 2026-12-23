@@ -136,13 +136,13 @@ public final class NewSessionModel {
             errorText = nil
             return id
         } catch StartError.folderRefused {
-            errorText = creatingProject ? "Choose a folder inside your home on \(computer)." : "That folder can't be used. Pick a folder of your computer's, not MOSS's own."
+            errorText = creatingProject ? "Choose a folder inside your home on \(computer)." : "That folder can't be used. Pick a folder of your environment's, not MOSS's own."
         } catch is MayHaveReached {
-            errorText = creatingProject ? "Check Projects before trying again. The environment did not confirm the start." : "Your computer didn't answer, so the session may have started. Check your sessions before trying again."
+            errorText = creatingProject ? "Check Projects before trying again. The environment did not confirm the start." : "Your environment didn't answer, so the session may have started. Check your sessions before trying again."
         } catch StartError.notInstalled {
             errorText = "That agent isn't installed on \(computer)."
         } catch {
-            errorText = creatingProject ? "Couldn’t start the project. Check the folder and the connected environment." : "Can't reach your computer. Nothing was started."
+            errorText = creatingProject ? "Couldn’t start the project. Check the folder and the connected environment." : "Can't reach your environment. Nothing was started."
         }
         return nil
     }

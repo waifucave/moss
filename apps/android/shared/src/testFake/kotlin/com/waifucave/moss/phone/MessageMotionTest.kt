@@ -19,6 +19,7 @@ import com.waifucave.moss.phone.ui.MessageMotion
 import com.waifucave.moss.phone.ui.MossApp
 import com.waifucave.moss.phone.ui.Moves
 import com.waifucave.moss.phone.ui.WrittenStep
+import com.waifucave.moss.phone.vm.BubblePace
 import com.waifucave.moss.phone.vm.ConversationModel
 import com.waifucave.moss.phone.vm.ThinkingLine
 import com.waifucave.moss.phone.vm.Uptime
@@ -91,7 +92,8 @@ class MessageMotionTest {
     }
 
     @Test fun aStepStandsLongEnoughToBeReadAndOnlyTheNewestFollows() {
-        assertEquals(listOf(0L to "Thinking", ThinkingLine.READS to "Starting OpenCode"),
+        // Once it is written.
+        assertEquals(listOf(0L to "Thinking", WrittenStep.takes(0, 8).toLong() + ThinkingLine.READS to "Starting OpenCode"),
             play(0L to "Thinking", 200L to "Reading a page", 400L to "Looking for files", 600L to "Starting OpenCode"))
         assertEquals(3000L to "Reading a page", play(0L to "Thinking", 3000L to "Reading a page")[1])
     }
@@ -189,28 +191,93 @@ class ComingAnswerTest {
 
     /** The words of a step while it stands: they go letter by letter, come back letter by letter, and are never gone for more than a moment.
      *  The bubble goes with them in one soft movement. */
-    @Test fun theWordsOfAStepAreDeletedAndWrittenAgainWhileItStands() {
+    /** The words of a new step: the old ones are deleted letter by letter, the new ones written once, and then they stand for good. The
+     *  bubble goes with them in one soft movement from the width it had. */
+    @Test fun aNewStepIsWrittenOnceInPlaceOfTheOneBefore() {
+        val had = "Thinking".length
         val all = WrittenStep.ends("Comparing two recipes").size
         assertEquals(21, all)
-        assertEquals(all, WrittenStep.at(WrittenStep.STAND - 1, all).letters)
-        val frame = 1000.0 / 60
-        val pairs = (0 until 720).map { WrittenStep.at(it * frame, all).letters }.zipWithNext()
-        assertTrue(pairs.all { (a, b) -> b - a in -2..1 })
-        assertTrue(pairs.count { (a, b) -> a == all - 1 && b == all } > 3)
-        assertTrue("never gone for more than a moment", pairs.windowed(3).none { w -> w.all { it.first == 0 && it.second == 0 } })
-        assertEquals("nothing is due while they stand", WrittenStep.STAND - WrittenStep.SOFT, WrittenStep.at(0.0, all).rest, 1e-9)
-
-        val widths = FloatArray(all + 1) { it * 7f + it % 3 }
-        val at = (0 until 720).map { WrittenStep.width(it * frame, widths) }
-        val by = at.zipWithNext { a, b -> b - a }
-        val fastest = (WrittenStep.ERASE / 60 * 7).toFloat()
-        assertEquals(widths[all], at[0], .001f)
-        assertTrue(by.all { kotlin.math.abs(it) < fastest * 1.3f })
-        assertTrue("no jump at a letter, and it slows down before it turns", by.zipWithNext().all { (a, b) -> kotlin.math.abs(b - a) < fastest * .45f })
-        assertTrue(at.min() < widths[4])
-        assertTrue("the edge never touches the last letter", at.withIndex().all { (i, w) -> widths[WrittenStep.at(i * frame, all).letters] - w < 11 })
         // One letter, whatever it is made of.
         assertEquals(3, WrittenStep.ends("a\u0301bc").size)
+        val frame = 1000.0 / 60
+        fun wide(n: Int) = FloatArray(n + 1) { it * 7f + it % 3 }
+        for ((from, to, start) in listOf(Triple(had, all, wide(had)[had]), Triple(all, had, wide(all)[all]), Triple(5, all, wide(5)[5] + 9), Triple(0, all, 0f))) {
+            val over = WrittenStep.takes(from, to)
+            val seen = (0..(over / frame).toInt() + 20).map { WrittenStep.at(it * frame, from, to) }
+            val turn = seen.indexOfFirst { !it.old }
+            assertEquals(from, seen[0].letters)
+            assertTrue(seen.drop(turn).none { it.old })
+            assertTrue(seen.take(turn).zipWithNext().all { (a, b) -> b.letters - a.letters in -2..0 })
+            assertTrue(seen.drop(turn).zipWithNext().all { (a, b) -> b.letters - a.letters in 0..1 })
+            for (t in listOf(over, over + 5_000, over + 60_000)) assertEquals(to, WrittenStep.at(t, from, to).letters)
+
+            val at = seen.indices.map { WrittenStep.width(it * frame, wide(from), wide(to), start) }
+            val by = at.zipWithNext { a, b -> b - a }
+            val fastest = (WrittenStep.ERASE / 60 * 7).toFloat()
+            assertEquals(start, at[0], .001f)
+            assertTrue(by.all { kotlin.math.abs(it) < fastest * 1.3f })
+            assertTrue("no jump at a letter", by.zipWithNext().all { (a, b) -> kotlin.math.abs(b - a) < fastest * .55f })
+            assertTrue("the edge never touches the last letter", at.zip(seen).all { (w, look) -> (if (look.old) wide(from) else wide(to))[look.letters] - w < 11 })
+            assertEquals(wide(to)[to], WrittenStep.width(over, wide(from), wide(to), start), .001f)
+        }
+    }
+
+    /** The first bubble is shown at once and the others one after the other, a little later after a long one; many with shorter pauses. */
+    @Test fun bubblesAreShownOneAfterTheOther() {
+        fun shown(vararg come: Pair<Long, Int>): List<Long> {
+            val pace = BubblePace<Int>()
+            val out = ArrayList<Long>()
+            var i = 0
+            var now = 0L
+            while (out.size < come.size) {
+                while (i < come.size && come[i].first <= now) { pace.come(i, come[i].second, now); i++ }
+                val wait = pace.wait(now)
+                if (wait == 0L) { assertEquals(out.size, pace.take(now)); out.add(now); continue }
+                now = min(wait?.let { now + it } ?: Long.MAX_VALUE, if (i < come.size) come[i].first else Long.MAX_VALUE)
+            }
+            return out
+        }
+        val longest = (BubblePace.PAUSE * BubblePace.LONG).toLong()
+        val four = shown(0L to 14, 30L to 14, 60L to 2_000, 90L to 14)
+        val gaps = four.zipWithNext { a, b -> b - a }
+        assertEquals(0L, four[0])
+        assertTrue(gaps.all { it in BubblePace.PAUSE..longest })
+        assertTrue(gaps[2] > gaps[0])
+        assertEquals(listOf(0L, 5_000L), shown(0L to 20, 5_000L to 20))
+        val many = shown(*Array(14) { it * 10L to 200 })
+        assertTrue(many.last() - 130 <= BubblePace.MOST)
+        assertTrue(many.zipWithNext().all { (a, b) -> b - a in 100..BubblePace.PAUSE })
+        assertTrue("no thinking bubble between two of them", ThinkingLine.SOON > longest)
+    }
+
+    /** A whole answer that comes at once is shown bubble by bubble; what belongs together stays together. */
+    @Test fun aWholeAnswerIsCutBeforeEachBubble() {
+        fun parts(text: String) = BubblePace.parts(text) { com.waifucave.moss.phone.ui.bubblesOf(ChatMessage("t", MessageRole.bot, it, 1)) }
+        val answer = "Soup it is.\n\nYou need:\n\n- bread\n- butter\n\n```\nboil\n\nstir\n```\n\nEnjoy."
+        assertEquals(answer, parts(answer).joinToString(""))
+        assertEquals("Soup it is.\n\n", parts(answer).first())
+        assertEquals("Enjoy.", parts(answer).last())
+        assertTrue(parts(answer).any { "You need:" in it && "- butter" in it })
+        assertEquals(listOf("Only this."), parts("Only this."))
+    }
+
+    /** Bubbles that wait are there at once when the person writes, and none is lost or shown twice; not looked at, all of them stand. */
+    @Test fun whatWaitsIsNeverLost() = runTest {
+        val answer = "One.\n\nTwo.\n\nThree.\n\nFour."
+        suspend fun begun(watched: Boolean) = alpha().also { model ->
+            model.watched = watched
+            model.hears(EngineEvent.StatusLine(s, "Alpha is thinking"))
+            model.hears(EngineEvent.ReplyBubble(s, "One.\n\n", true))
+            model.hears(EngineEvent.ReplyBubble(s, "Two.\n\n", false))
+            model.hears(EngineEvent.Message(s, ChatMessage("a1", MessageRole.bot, answer, 5)))
+            model.hears(EngineEvent.StatusLine(s, null))
+        }
+        assertEquals(listOf(answer), begun(false).messages.map { it.text })
+        val model = begun(true)
+        assertTrue(model.messages.isEmpty() || model.messages.single().text == "One.\n\n")
+        model.hears(EngineEvent.Message(s, ChatMessage("u1", MessageRole.user, "thanks", 6)))
+        assertEquals(listOf(answer, "thanks"), model.messages.map { it.text })
+        assertFalse(model.isRunning)
     }
 
     @Test fun aCodingSessionStaysAsItIs() = runTest {
@@ -240,6 +307,7 @@ class MessageMotionFilm(private val dark: Boolean) {
         private const val SHEET = 200
         private const val WIDE = 206
         private const val HIGH = 457
+        private const val PICTURE = 32
     }
 
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
@@ -264,24 +332,39 @@ class MessageMotionFilm(private val dark: Boolean) {
         compose.onNodeWithText(said[2]).assertIsDisplayed()
     }
 
-    /** A step that stands for ten seconds, the next one, and the answer in the middle of its words; nothing above it moves meanwhile. A long
-     *  film: only its lower half is kept. */
+    /** A step that stands, with the light, the next one, and an answer whose four bubbles come together; nothing above a step moves while it
+     *  stands. A long film: only its lower half is kept. */
     @Test fun filmOfAStepThatStands() = played("step") { c, s, now ->
         lower = true
         play(500) { c.hear(s, ChatMessage("mine", MessageRole.user, "Yes, a spring onion", now, sent = true)) }
-        play(1_300) { c.startTurn(s) }
-        play(1_200) { c.step(s, "Searching for what goes with fried rice") }
+        play(1_500) { c.startTurn(s) }
+        play(1_800) { c.step(s, "Searching for what goes with fried rice") }
         val bubble = compose.onNodeWithTag("thinking-bubble")
         val stood = bubble.fetchSemanticsNode().boundsInRoot
         val above = compose.onNodeWithContentDescription("You: Yes, a spring onion").fetchSemanticsNode().boundsInRoot
-        repeat(16) {
+        repeat(9) {
             play(550) { }
             assertEquals(stood, bubble.fetchSemanticsNode().boundsInRoot)
             assertEquals(above, compose.onNodeWithContentDescription("You: Yes, a spring onion").fetchSemanticsNode().boundsInRoot)
         }
         bubble.assertContentDescriptionEquals("Searching for what goes with fried rice")
-        play(3_150) { c.step(s, "Reading what came back") }
-        play(1_200) { c.finishTurn(s, "Yes, and lots of it: cut it small so it warms through quickly.") }
+        play(3_600) { c.step(s, "Reading what came back") }
+        val four = listOf("Good choice.", "Cut it small so it warms through quickly.", "The whole thing takes nine minutes.", "Anything you don't like in there?")
+        four.dropLast(1).forEachIndexed { i, words -> play(PICTURE) { c.bubble(s, words + "\n\n", first = i == 0) } }
+        play(200) { c.finishTurn(s, four.joinToString("\n\n")) }
+        // They came together, and are shown one after the other.
+        compose.onNodeWithText(four[0]).assertIsDisplayed()
+        for (words in four.drop(1)) compose.onNodeWithText(words).assertDoesNotExist()
+        play(330) { }
+        for (i in 1..3) {
+            compose.onNodeWithText(four[i]).assertIsDisplayed()
+            for (words in four.drop(i + 1)) compose.onNodeWithText(words).assertDoesNotExist()
+            // The end is followed: nothing hides under the text field.
+            compose.onNodeWithTag("jump-to-end").assertDoesNotExist()
+            play(540) { }
+        }
+        play(1_000) { }
+        assertTrue(compose.onNodeWithText(four[3]).fetchSemanticsNode().boundsInRoot.bottom <= stood.bottom + 1)
         bubble.assertDoesNotExist()
     }
 
@@ -289,8 +372,9 @@ class MessageMotionFilm(private val dark: Boolean) {
     private var lower = false
     private fun play(ms: Int, first: () -> Unit) {
         compose.runOnUiThread(first)
-        repeat(ms / 33) {
-            compose.mainClock.advanceTimeBy(33)
+        // The clock goes in whole frames of 16 ms: a picture is two of them, or the film runs faster than the app.
+        repeat(ms / PICTURE) {
+            compose.mainClock.advanceTimeBy(PICTURE.toLong())
             val whole = compose.onRoot().captureToImage().asAndroidBitmap()
             frames.add(if (lower) Bitmap.createBitmap(whole, 0, whole.height - HIGH, whole.width, HIGH) else Bitmap.createScaledBitmap(whole, WIDE, HIGH, true))
             // What a capture leaves outside the heap goes only with a collection, which a film wouldn't live to see by itself.

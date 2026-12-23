@@ -1,7 +1,6 @@
 package com.waifucave.moss.phone.ui
 
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.style.TextOverflow
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -507,7 +506,7 @@ private fun QuestionPart(p: AskQuestion.Part, part: Int, draft: QuestionDraft, o
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text(o.label, style = MossType.body, color = c.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        Text(o.label, style = MossType.body, color = c.text)
                         o.detail?.let { ScrollCapped(64.dp) { Text(it, style = MossType.footnote, color = c.secondary) } }
                         o.preview?.let {
                             ScrollCapped(96.dp, Modifier.padding(top = 4.dp).fillMaxWidth().background(c.background, RoundedCornerShape(8.dp)).padding(8.dp)) {

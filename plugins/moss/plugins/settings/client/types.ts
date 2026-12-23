@@ -195,6 +195,8 @@ export interface SettingsModalProps {
   sandboxCall?: (method: string) => Promise<unknown>;
   /** The host's way to the engine for "Use moss in the terminal" (`cli.path.get` / `cli.path.set`); absent, the row is not drawn. */
   terminalCall?: (method: string, params: unknown) => Promise<unknown>;
+  /** The host's way to `release.status`, for the version line; absent, the line is not drawn. */
+  versionCall?: () => Promise<unknown>;
   /** Moves when a setting changed anywhere: a row that reads its own state reads it again. */
   changes?: number;
   /** Opens the setup guide again (Account's "Setup guide" row); none: no row. */

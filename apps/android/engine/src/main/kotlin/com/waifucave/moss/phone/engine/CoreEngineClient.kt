@@ -418,6 +418,7 @@ class CoreEngineClient(
                 events.tryEmit(EngineEvent.BotChanged(b))
                 events.tryEmit(EngineEvent.StatusLine(b.mainSession, if (b.state == BotState.thinking) "${b.name} is thinking" else null))
             }
+            is ConnEvent.BotOrderChanged -> events.tryEmit(EngineEvent.BotOrderChanged(Typed.order(e.order)))
             is ConnEvent.BotSummaryChanged -> events.tryEmit(EngineEvent.BotSummaryChanged(Typed.summary(e.summary)))
             is ConnEvent.BotRemoved -> {
                 val main = synchronized(this) {
@@ -1028,6 +1029,8 @@ class CoreEngineClient(
         page(p)
     }
 
+    override suspend fun botOrder(): BotOrder? = io { c().botOrder()?.let(Typed::order) }
+    override suspend fun setBotOrder(order: BotOrder): BotOrder? = io { c().setBotOrder(com.waifucave.moss.phonecore.BotOrder(order.pinned, order.others))?.let(Typed::order) }
     override suspend fun markRead(bot: String): Unit = io { c().markRead(bot, System.currentTimeMillis()) }
 
     override suspend fun notices(): List<EngineNotice> = io { c().notices().notices.map(Typed::notice) }
@@ -1348,6 +1351,7 @@ class CoreEngineClient(
 
     override suspend fun watchableTabs(): List<ViewableTab> = io { c().watchable().map(TabTyped::tab) }
     override suspend fun watchTab(id: String): TabWatching = io { TabWatchImpl(c().watchTab(id, null)) }
+    override suspend fun watchTabPictures(id: String): TabWatching = io { TabWatchImpl(c().watchTabPictures(id)) }
 
     // Watching and driving a display (`screen.displays`, `screen.watch`): the core's `ScreenWatch` is wrapped in `ScreenWatches.kt`.
     // An engine that doesn't offer them reads as `ScreenNotOffered` (the screens say to update the computer).
@@ -1357,6 +1361,9 @@ class CoreEngineClient(
     }
     override suspend fun watchScreen(display: Long): ScreenWatching = io {
         try { ScreenWatchImpl(c().watchScreen(display.toUInt(), null)) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) }
+    }
+    override suspend fun watchScreenPictures(display: Long): ScreenWatching = io {
+        try { ScreenWatchImpl(c().watchScreenPictures(display.toUInt())) } catch (e: CoreException.Rpc) { throw ScreenTyped.notOffered(e) }
     }
 
     // The link

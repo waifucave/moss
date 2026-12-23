@@ -8,6 +8,14 @@ import com.waifucave.moss.phone.client.LevelNotOffered
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.ui.openui.ReplyBlocks
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 
 /** Said when a press of a reply's interface did not go. */
@@ -266,8 +274,73 @@ class ConversationModel(
 
     suspend fun run() {
         if (ownerDriven) { prepare(); return }
-        listener.run(client, ::readFirst) { apply(it) }
+        try {
+            coroutineScope {
+                launch { while (true) { val wait = showDue(); if (wait == null) nudge.receive() else withTimeoutOrNull(wait) { nudge.receive() } } }
+                listener.run(client, ::readFirst) { hears(it) }
+            }
+        } finally {
+            // Whoever leaves finds everything that came when the conversation is opened again.
+            withContext(NonCancellable) { turn.withLock { flush() } }
+        }
     }
+
+    /** The person looks at the end of this conversation: only then a bubble waits for the one before it ([BubblePace]). */
+    var watched = false
+        set(v) { field = v; if (!v) nudge.trySend(Unit) }
+    private val pace = BubblePace<EngineEvent>()
+    private val nudge = Channel<Unit>(Channel.CONFLATED)
+    /** One event is applied after the other, whoever applies it. */
+    private val turn = Mutex()
+    private var hurry = false
+    /** The answer as far as it was heard: some of it may still wait. */
+    private var ahead = ""
+
+    /** Shows at once what still waits: the person writes. */
+    private fun showAll() { hurry = true; nudge.trySend(Unit) }
+    private suspend fun flush() { hurry = false; for (e in pace.all()) apply(e) }
+    /** Shows what is due; returned: how long until the next. */
+    private suspend fun showDue(): Long? = turn.withLock {
+        if (hurry || !watched) { flush(); return@withLock null }
+        var wait = pace.wait(uptime())
+        while (wait == 0L) { apply(pace.take(uptime())); wait = pace.wait(uptime()) }
+        wait
+    }
+
+    /** What the engine says, shown when its turn comes. What follows a bubble that waits stays after it. */
+    internal suspend fun hears(event: EngineEvent) = turn.withLock {
+        val now = uptime()
+        when {
+            event is EngineEvent.ReplyBubble && event.subject == sessionID -> {
+                // The first thing heard of a turn that ran already stands at once.
+                val begins = !event.first || heard || !pace.isEmpty
+                ahead = if (event.first) event.text else ahead + event.text
+                if (!watched || !begins) { flush(); apply(event); return@withLock }
+                BubblePace.parts(event.text, ::bubbles).forEachIndexed { i, part ->
+                    pace.come(EngineEvent.ReplyBubble(sessionID, part, event.first && i == 0), part.length, now)
+                }
+            }
+            event is EngineEvent.Message && event.subject == sessionID && source is Source.OfBot -> {
+                val m = event.message
+                val begun = ahead.trim()
+                ahead = ""
+                if (!watched || m.role == MessageRole.user || messages.any { it.id == m.id }) { flush(); apply(event); return@withLock }
+                if (m.role != MessageRole.bot || m.text.isEmpty() || !(heard || !pace.isEmpty) || !m.text.startsWith(begun)) pace.come(event, m.text.length, now)
+                else {
+                    val rest = m.text.drop(begun.length).trimStart()
+                    val parts = BubblePace.parts(rest, ::bubbles)
+                    parts.dropLast(1).forEachIndexed { i, part -> pace.come(EngineEvent.ReplyBubble(sessionID, part, begun.isEmpty() && i == 0), part.length, now) }
+                    pace.come(event, if (rest.isEmpty()) 0 else parts.last().length, now)
+                }
+            }
+            !pace.isEmpty && (event is EngineEvent.StatusLine && event.subject == sessionID || event is EngineEvent.TurnStep && event.subject == sessionID ||
+                event is EngineEvent.Delivered && event.subject == sessionID || event is EngineEvent.QuestionChanged && event.subject == sessionID) -> pace.come(event, 0, now)
+            else -> { if (event is EngineEvent.EventsMissed) flush(); apply(event); return@withLock }
+        }
+        nudge.trySend(Unit)
+        Unit
+    }
+    private fun bubbles(text: String): Int = com.waifucave.moss.phone.ui.bubblesOf(ChatMessage("", MessageRole.bot, text, 0))
 
     suspend fun apply(event: EngineEvent) {
         when (event) {
@@ -430,6 +503,7 @@ class ConversationModel(
         if (gone) return false
         val body = draft.trim()
         if (body.isEmpty()) return false
+        showAll()
         val sent = draft
         val sentQuote = quote
         val text = MessageQuote.compose(sentQuote, body)
