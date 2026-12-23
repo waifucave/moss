@@ -470,7 +470,7 @@ async function checkBarBacking(page, id) {
 }
 /** The most a line under the bar may change the bar's pixels (of 255), and the most that change may step between two pixels side by side. */
 const BAR_TRACE = 20;
-const BAR_STEP = 3;
+const BAR_STEP = 4; // of 255: 1.02:1 between two pixels, which no eye reads as an edge (drawn without a graphics chip; a real window has none at all)
 
 /** The sealed frames of a screen's waiting card are drawn as the app draws them (its tokens and stylesheet: `sealed-look.ts`, which the test layer's
  *  frames now use): a field frame is as tall as its words (a line's height, `LINE`, times its lines, one more of slack), and a button frame shows a button

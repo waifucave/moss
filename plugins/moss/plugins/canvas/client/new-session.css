@@ -72,6 +72,11 @@
   line-height: 22px;
 }
 
+.cv-start__field:focus-visible,
+.cv-start__name:focus-visible {
+  outline: none;
+}
+
 .cv-start__field::placeholder,
 .cv-start__name::placeholder {
   color: var(--moss-composer-placeholder);
@@ -310,11 +315,7 @@
   cursor: pointer;
 }
 
-.cv-start :is(button, textarea, input):focus-visible {
+.cv-start :is(.cv-start__pill, .cv-start__icon, .cv-start__send, .cv-start__act, .cv-start__remove):focus-visible {
   outline: 2px solid var(--moss-color-text-secondary);
   outline-offset: 1px;
-}
-
-.cv-start :is(.cv-start__field, .cv-start__name):focus-visible {
-  outline: none;
 }

@@ -500,7 +500,8 @@ const TAB_SCREENS: { id: string; title: string; notes: string; config: ScreenCon
 // The page a session is started from (the canvas plugin's, over sample data: ../../canvas/gallery/new-session.tsx), at rest and with each menu.
 const starting = (menu?: "folder" | "where" | "environment" | "model", words?: string): ScreenConfig => ({
   start: { route: { route: "new", params: {} }, tabs: ["session-panels", "session-docs"] },
-  world: { extra: [{ pluginId: "canvas", entries: [{ id: "new", spot: "main", key: "new", component: "NewSessionStart" }], components: { NewSessionStart: () => <NewSessionSample {...(menu !== undefined ? { menu } : {})} {...(words !== undefined ? { words } : {})} /> } }] },
+  // An id of its own per screen: the gallery's screens share one register of components.
+  world: { extra: [{ pluginId: `canvas-${menu ?? "rest"}`, entries: [{ id: "new", spot: "main", key: "new", component: "NewSessionStart" }], components: { NewSessionStart: () => <NewSessionSample {...(menu !== undefined ? { menu } : {})} {...(words !== undefined ? { words } : {})} /> } }] },
 });
 const NEW_SESSION: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
   { id: "new-session", title: "A new session", notes: "A greeting, the person's shard on the box, room for two lines, and under it where the session works. Everything is preselected from the last start.", config: starting() },

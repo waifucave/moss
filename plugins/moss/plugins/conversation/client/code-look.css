@@ -910,3 +910,27 @@
 .cl-conv-ask :is(.cl-conv-question__failed) {
   padding: 4px 10px;
 }
+
+/* The permission card: on the page's own ground in a quiet frame, its question on a strip of its own at the top. Only paint and the split of the
+   same height change here (the strip takes 4px over the old gap and the buttons' row gives them back), so every measure of the stack
+   (styles.css: what folds, when, and how tall) holds. A card folded to one line has no strip. */
+.cl-conv-approval[data-state="pending"]:not([data-access]) .cl-conv-approval__card {
+  border-radius: 14px;
+  border-color: var(--moss-color-hairline);
+  background: var(--moss-color-surface);
+}
+
+.cl-conv-approval[data-state="pending"]:not([data-access]) .cl-conv-approval__head > .cl-conv-icon {
+  display: none;
+}
+
+.cl-conv__unit:is([data-keeps], :only-child) .cl-conv-approval[data-state="pending"]:not([data-access]) .cl-conv-approval__head {
+  margin: -14px -16px 0;
+  padding: 9px 16px;
+  border-radius: 13px 13px 0 0;
+  background: var(--moss-color-raised);
+}
+
+.cl-conv__unit:is([data-keeps], :only-child) .cl-conv-approval[data-state="pending"]:not([data-access]) .cl-conv-approval__buttons {
+  margin-top: 0;
+}

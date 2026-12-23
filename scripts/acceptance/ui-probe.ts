@@ -14,6 +14,7 @@ import { USAGE_INERT_ENV } from "../../packages/core/src/usage/wiring";
 import { startFakeAnthropic } from "./fake-anthropic";
 import { Cdp } from "./cdp";
 import { MossClient, hello } from "./client";
+import { resolveEndpoint } from "../../packages/core/src/platform/transport";
 import { MOSS_PROTOCOL_VERSION } from "../../packages/protocol/src/index";
 
 /** A window a person could see (apps/desktop/scripts/glass-probe.ts photographs one): only on a GitHub-hosted runner, never on someone's screen. */
@@ -86,7 +87,7 @@ async function main(): Promise<void> {
     try { cdp = await Cdp.connect(port); } catch { /* not yet */ }
   }
   if (cdp === undefined) throw new Error("no devtools endpoint");
-  const rpc = (await hello(join(home, "run", "core.sock"), "app", readFileSync(join(home, "run", "app.token"), "utf8").trim(), "moss-ui-probe", MOSS_PROTOCOL_VERSION)).client;
+  const rpc = (await hello(resolveEndpoint(join(home, "run")).path, "app", readFileSync(join(home, "run", "app.token"), "utf8").trim(), "moss-ui-probe", MOSS_PROTOCOL_VERSION)).client;
   const script = process.argv[2]!;
   const mod = await import(resolve(script)) as { run(ctx: { cdp: Cdp; rpc: MossClient; home: string; fake: typeof fake; root: string; logs: string; dummyKey: string; daemon: ChildProcess }): Promise<void> };
   try { await mod.run({ cdp, rpc, home, fake, root, logs, dummyKey, daemon }); } finally { cdp.close(); }

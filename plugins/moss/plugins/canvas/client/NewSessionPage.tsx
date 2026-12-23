@@ -384,7 +384,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
   };
   const pill = (which: Exclude<StartMenu, "add">, name: string, body: React.ReactNode, about?: Refusal["about"]) => (
     <span className="cv-start__at">
-      <button ref={pills[which]} type="button" className="cv-start__pill" data-start={which} aria-haspopup="menu" aria-expanded={menu === which} aria-label={name} data-refused={(about !== undefined && refusal?.about === about) || undefined} disabled={busy || unsent !== undefined} onClick={toggle(which)}>
+      <button ref={pills[which]} type="button" className="cv-start__pill" data-start={which} aria-haspopup="menu" aria-expanded={menu === which} aria-label={name} title={name} data-refused={(about !== undefined && refusal?.about === about) || undefined} disabled={busy || unsent !== undefined} onClick={toggle(which)}>
         {body}
         <MossIcon name="chevron-down" size={14} />
       </button>
@@ -434,7 +434,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
             ? pill("environment", S.environmentPill(environment ?? ""), <><MossIcon name={environment === here ? "laptop" : "monitor"} size={16} /><span className="cv-start__word">{environment}</span></>, "environment")
             : <span className="cv-start__pill" data-still="" aria-label={S.environmentPill(here ?? "")}><MossIcon name="laptop" size={16} /><span className="cv-start__word">{here}</span></span>)}
           <span className="cv-start__push" />
-          {chosen !== undefined && (choices?.length ?? 0) > 1 && pill("agent", S.agentPill(chosen.name), <><AgentMark backend={chosen} size={16} /><span className="cv-start__word">{chosen.name}</span></>, "agent")}
+          {chosen !== undefined && (choices?.length ?? 0) > 1 && pill("agent", S.agentPill(chosen.name), <AgentMark backend={chosen} size={16} />, "agent")}
           {models.length > 0 && pick !== undefined && pill("model", S.modelPill(label ?? S.ownDefault(chosen?.name ?? "")), <><span className="cv-start__word">{label ?? S.defaultEffort}</span>{pick.effort !== undefined && <span className="cv-start__quiet">{effortName(pick.effort)}</span>}</>)}
         </div>
         {choices !== undefined && !choices.some((c) => c.installed) && <p className="cv-start__line" role="status">{S.noAgents}</p>}
