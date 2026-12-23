@@ -83,12 +83,12 @@ final class BlockSight {
     struct Measured: Equatable { let look: Look; let height: CGFloat }
     /// Everything a block's height hangs on: what its rows say, the marks under them, and the day its times are told by.
     struct Look: Equatable { let version: Int; var seen: String?; var last: String?; var day = 0 }
-    /// Off until it is proven on long conversations; a Debug build launched with `-farRows` has it.
+    /// A Debug build launched with `-allRows` keeps every row live, to compare with.
     static let isOn: Bool = {
         #if DEBUG
-        ProcessInfo.processInfo.arguments.contains("-farRows")
+        !ProcessInfo.processInfo.arguments.contains("-allRows")
         #else
-        false
+        true
         #endif
     }()
 
@@ -129,6 +129,19 @@ final class BlockSight {
         guard back.contains(id), let m = heights[id], m.look == look else { return nil }
         return m.height
     }
+
+    #if DEBUG
+    /// How much of the screen shows the empty space of a far block, in points, with the content's end `above` its bottom.
+    func empty(above: CGFloat, height: CGFloat) -> CGFloat {
+        var y: CGFloat = 0, empty: CGFloat = 0
+        for id in order.reversed() {
+            guard let h = heights[id]?.height else { break }
+            if far.contains(id) { empty += max(0, min(y + h, above + height) - max(y, above)) }
+            y += h + ChatRhythm.sameSpeaker
+        }
+        return empty
+    }
+    #endif
 
     private func settle() {
         var out: Set<String> = []

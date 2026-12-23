@@ -251,6 +251,9 @@ public struct ConversationScreen: View {
             }
           }
             .modifier(ScrollByHook(by: scrollBy))
+            #if DEBUG
+            .modifier(ReadsBack(sight: sight))
+            #endif
             // A tap anywhere on the conversation closes the open composer.
             .simultaneousGesture(TapGesture().onEnded { NotificationCenter.default.post(name: ComposerView.closeRequest, object: nil) })
             .scrollDismissesKeyboard(.interactively)
