@@ -14,7 +14,8 @@
   min-height: 0;
   overflow: hidden;
   border: 1px solid var(--moss-color-hairline-raised);
-  border-radius: var(--moss-radius-large);
+  /* A window over the window: a step rounder than what lies in it. */
+  border-radius: calc(var(--moss-radius-large) + 4px);
   background: var(--moss-color-float);
   box-shadow: var(--moss-shadow-float);
   color: var(--moss-color-text);

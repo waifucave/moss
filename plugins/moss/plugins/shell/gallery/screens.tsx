@@ -182,6 +182,8 @@ interface ScreenConfig {
   /** Words typed into the composer and sent with its Send button once the screen has drawn: the screen then shows what the real
    *  composer does with the refusal the world gives (the page that takes the pictures can't press anything itself). */
   pressSend?: string;
+  /** Words typed into the composer the same way and left there: the send button wears the colour of the person's shard. */
+  draft?: string;
   /** The label of a button in a reply's interface that the picture-taker presses with a real click before the shot (shoot.mjs; a reply's
    *  button acts only on the person's own input, which the page itself can't make): the screen then shows what the real conversation
    *  does with the refusal the world gives. Named on the screen's holder as `data-press-choice`. */
@@ -241,8 +243,8 @@ function Screen({ config, backdrop }: { config: ScreenConfig; backdrop?: boolean
     }, ms));
     return () => timers.forEach(clearTimeout);
   }, [config.scrollTabs]);
+  const words = config.pressSend ?? config.draft, send = config.pressSend !== undefined;
   useEffect(() => {
-    const words = config.pressSend;
     if (words === undefined) return;
     let press: ReturnType<typeof setTimeout> | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -254,12 +256,12 @@ function Screen({ config, backdrop }: { config: ScreenConfig; backdrop?: boolean
         // The same typing and the same click a person makes: React hears the input event, and Send is the composer's own button.
         Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(box, words);
         box.dispatchEvent(new Event("input", { bubbles: true }));
-        press = setTimeout(() => holder.current?.querySelector<HTMLButtonElement>('.cl-composer button[aria-label="Send"]')?.click(), 50);
+        if (send) press = setTimeout(() => holder.current?.querySelector<HTMLButtonElement>('.cl-composer button[aria-label="Send"]')?.click(), 50);
       }, 200);
     };
     attempt(50);
     return () => { if (timer !== undefined) clearTimeout(timer); if (press !== undefined) clearTimeout(press); };
-  }, [config.pressSend]);
+  }, [words, send]);
   return (
     <div ref={holder} style={{ display: "contents" }} {...(config.pressChoice !== undefined ? { "data-press-choice": config.pressChoice } : {})} {...(config.focusEdge ? { "data-focus-edge": "" } : {})} {...(config.act !== undefined ? { "data-act": JSON.stringify(config.act) } : {})}>
       <TestLayer runtime={runtime}>
@@ -300,7 +302,7 @@ const SUBJECTS: Record<string, string | readonly string[]> = {
   code: ".cl-session__section:first-child", "agent-ends": ".cl-session__section:last-child", tasks: ".cl-tasks", "session-menu": ".cl-sidebar__scroll", terminal: ".cl-term", diff: ".cl-diff", browser: ".cl-browser-panel", files: ".cl-files", "two-panels": ".cl-window__panel .cl-panel-tabs",
   settings: ".cl-settings", "settings-pending-card": ".cl-conv__unit[data-pending]", languages: ".cl-languages",
   "approval-answered": ".cl-conv__viewport", approval: ".cl-conv__unit[data-pending]", "cards-two": ".cl-conv__unit[data-pending]", "cards-three": ".cl-conv__unit[data-pending]", "card-long": ".cl-conv__unit[data-pending]",
-  "owner-session": ".cl-session", "owner-files": ".cl-files", "card-under-bar": ".cl-conv__unit[data-pending]",
+  "owner-session": ".cl-session", "owner-files": ".cl-files", "look-tabs": ".cl-window__panel .cl-panel-tabs", "look-shard-teal": ".cl-composer__box", "look-shard-amber": ".cl-composer__box", "card-under-bar": ".cl-conv__unit[data-pending]",
   "settings-plugins": ".cl-settings", "settings-keys": ".cl-settings", "settings-levels": ".cl-settings", "settings-devices": ".cl-settings", "settings-screen": ".cl-settings", "settings-device-item": ".cl-settings",
   "plugins-installed": ".cl-plugin-index", "plugins-detail": ".cl-plugin-index", "plugin-index": ".cl-plugin-index", "plugin-index-for-panel": ".cl-plugin-index",
   archive: ".cl-archive", "archive-session": ".cl-conv__viewport", "agent-tab": ".cl-conv__viewport",
@@ -375,10 +377,20 @@ const SCREENS: { id: string; title: string; notes: string; config: ScreenConfig 
   },
 ];
 
+/** A running session with words in the box, in the colour of the person's shard. */
+const shardScreen = (seam: string): ScreenConfig => ({
+  draft: "Now the empty room too",
+  start: { route: CODE_TAB, tabs: ["session-panels"] },
+  world: { transcripts: { "session-panels": { items: CODE_ITEMS, running: true } }, settings: { "appearance.shard": JSON.stringify({ seed: "Garden", seam }) } },
+});
+
 /** At the reference shots' window size: two laid out like them, and the card under the bar. */
 const OWNER: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
   { id: "owner-session", title: "Like the first reference shot: a session with its column", notes: "1512 × 950, the reference shots' window. The code side, a long session scrolled to its end under the title bar, and the session column.", config: code(["session"], LONG_ITEMS) },
   { id: "owner-files", title: "Like the annotated shot: the files panel open", notes: "1512 × 950. The conversation beside the files panel, no file open; the sidebar's material and the title bar's blur are what the annotations point at.", config: code(["files"], LONG_ITEMS) },
+  { id: "look-tabs", title: "Three session tabs and a panel of three", notes: "1512 × 950. The open tab alone has a ground, a rim and its cross, among the sessions as in the panel's row; the others are an icon and a name.", config: { start: { route: { route: "agent", params: { session: "session-hub" } }, tabs: ["session-panels", "session-hub", "session-docs"], panels: ["browser", "files", "diff"] }, world: { transcripts: { "session-hub": { items: CODE_ITEMS } } } } },
+  { id: "look-shard-teal", title: "The person's shard is teal", notes: "1512 × 950. A running session with words in the box: the running marks and the send button wear the shard's colour.", config: shardScreen("#1AAAAB") },
+  { id: "look-shard-amber", title: "The person's shard is amber", notes: "1512 × 950. The same window with another shard: the arrow on the light colour is dark, so it reads.", config: shardScreen("#E5A72E") },
   {
     id: "card-under-bar",
     title: "A waiting card, the transcript scrolled past it",

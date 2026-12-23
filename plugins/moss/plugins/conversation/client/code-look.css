@@ -81,6 +81,7 @@
   max-width: min(100%, 614px);
   padding: 11.5px 16px;
   border-radius: var(--moss-radius-large);
+  background: light-dark(var(--moss-color-control), var(--moss-color-raised));
 }
 
 .cl-conv__column .cl-conv-user__images {
