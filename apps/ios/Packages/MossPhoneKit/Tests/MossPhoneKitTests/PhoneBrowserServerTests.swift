@@ -228,7 +228,7 @@ final class PhoneBrowserServerTests: XCTestCase {
         let heard = wire.raw.count
         await backend.setHeld(false, tab: "b")
         try await Task.sleep(for: .milliseconds(100))
-        XCTAssertEqual(wire.raw.count, heard, "b's release is not the computer's to hear of")
+        XCTAssertEqual(wire.raw.count, heard, "b's release is not the environment's to hear of")
         // The person leaves its sheet: the tab goes with it.
         let m = await MainActor.run { PhoneBrowserModel(tab: PhoneTab(id: "b", url: "https://example.com/b"), backend: backend) }
         await backend.setHeld(true, tab: "b")

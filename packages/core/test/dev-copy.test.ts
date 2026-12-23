@@ -1,10 +1,22 @@
 // The dev copy's engine draws no island (src/dev-copy.ts): its cards go to the dev window, as for a host the engine gave up on.
 import { describe, expect, test } from "bun:test";
-import { DEV_COPY_ENV, devCopyNoIsland } from "../src/dev-copy";
+import { DEV_COPY_ENV, devCopyNoIsland, engineAbout } from "../src/dev-copy";
 import { FakeClock } from "../src/contracts/fakes/clock";
 import { EngineCardRouter } from "../src/surfaces/card-router";
 import { EngineSurfaceDoor } from "../src/surfaces/door";
 import { cardPressGate } from "../src/surfaces/routing";
+
+describe("what the engine says it is", () => {
+  const env = { MOSS_DEV_COPY_MARK: "lane/x · abc1234" };
+  test("a release build says when it was built; a dev copy its own file's time and its commit; anything else neither", () => {
+    expect(engineAbout({ build: "20261223004809", env, devCopy: false, binary: process.execPath })).toEqual({ builtAt: Date.UTC(2026, 11, 23, 0, 48, 9) });
+    const dev = engineAbout({ env, devCopy: true, binary: process.execPath });
+    expect(dev.mark).toBe("lane/x · abc1234");
+    expect(dev.builtAt).toBeGreaterThan(Date.UTC(2020, 0, 1));
+    expect(engineAbout({ env: {}, devCopy: true, binary: "/not/here" })).toEqual({});
+    expect(engineAbout({ env, devCopy: false, binary: process.execPath })).toEqual({});
+  });
+});
 
 describe("the dev copy leaves the island out", () => {
   test("only with MOSS_DEV_COPY=1, on the dev profile, in a build that isn't a release", () => {

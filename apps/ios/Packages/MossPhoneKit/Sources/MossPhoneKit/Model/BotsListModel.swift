@@ -107,7 +107,7 @@ public final class BotsListModel {
             errorText = nil
             await readOrder()
         } catch {
-            errorText = "Can't reach your computer."
+            errorText = "Can't reach your environment."
         }
         loaded = true
         rebuild()

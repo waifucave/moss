@@ -1,7 +1,7 @@
 // The dev copy's side in both apps (src/dev-copy.ts): read only unpackaged on the dev profile, its mark in the window's title.
 import { describe, expect, test } from "bun:test";
-import { DEV_COPY_ENV as CORE_DEV_COPY_ENV } from "../../core/src/dev-copy";
-import { DEV_COPY_ENV, DEV_COPY_LINE_ID, devCopyLineScript, devCopyOf, devCopyTitle } from "../src/dev-copy";
+import { DEV_COPY_ENV as CORE_DEV_COPY_ENV, DEV_COPY_MARK_ENV as CORE_DEV_COPY_MARK_ENV } from "../../core/src/dev-copy";
+import { DEV_COPY_ENV, DEV_COPY_LINE_ID, DEV_COPY_MARK_ENV, devCopyLineScript, devCopyOf, devCopyTitle } from "../src/dev-copy";
 import { updatesItself } from "../src/updater";
 
 const env = { MOSS_DEV_COPY: "1", MOSS_DEV_COPY_MARK: "lane/x · abc1234" };
@@ -9,6 +9,7 @@ const env = { MOSS_DEV_COPY: "1", MOSS_DEV_COPY_MARK: "lane/x · abc1234" };
 describe("the dev copy in the apps", () => {
   test("the same variable as the engine's", () => {
     expect(DEV_COPY_ENV).toBe(CORE_DEV_COPY_ENV);
+    expect(DEV_COPY_MARK_ENV).toBe(CORE_DEV_COPY_MARK_ENV);
   });
 
   test("only unpackaged, on the dev profile, with MOSS_DEV_COPY=1: a packaged build never takes it", () => {
