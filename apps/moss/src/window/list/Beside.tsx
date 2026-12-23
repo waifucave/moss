@@ -1,5 +1,6 @@
 // What opens beside the strip (a new bot, the search, the person's menu): one plain card at its button's height, that takes the
-// keyboard while it is open. Escape, a press outside it or leaving the window closes it; Escape gives the button its focus back.
+// keyboard while it is open. Escape or a press outside it closes it; Escape gives the button its focus back. Going to another app and back
+// leaves it as it is.
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 
 export function Beside(props: { label: string; from: "top" | "bottom"; opener: () => HTMLElement | null; className?: string; onClose: () => void; children: ReactNode }) {
@@ -14,8 +15,8 @@ export function Beside(props: { label: string; from: "top" | "bottom"; opener: (
       if (box.current?.contains(at) || props.opener()?.contains(at)) return;
       close.current();
     };
-    // A sealed card is its own page: a press there reaches this one only as the focus leaving it.
-    const left = (): void => close.current();
+    // A sealed card is its own page: a press there reaches this one only as the focus going into its frame.
+    const left = (): void => { if (document.activeElement?.tagName === "IFRAME") close.current(); };
     document.addEventListener("mousedown", away, true);
     window.addEventListener("blur", left);
     return () => { document.removeEventListener("mousedown", away, true); window.removeEventListener("blur", left); };

@@ -296,6 +296,22 @@ describe("the person's button", () => {
   });
 });
 
+describe("a new bot", () => {
+  test("what is typed stays while the person looks something up in another app; a made bot opens", async () => {
+    const r = await draw();
+    (window as unknown as { moss: Partial<MossBridge> }).moss.models = async () => [{ id: "a/b", title: "B", provider: "A", ready: true }] as never;
+    await press(r.q('[aria-label="New bot"]'));
+    const field = r.q(".new-bot input") as HTMLInputElement;
+    expect(document.activeElement).toBe(field);
+    await act(async () => { fireEvent.change(field, { target: { value: "Moth" } }); });
+    await act(async () => { window.dispatchEvent(new Event("blur")); });
+    expect((r.q(".new-bot input") as HTMLInputElement).value).toBe("Moth");
+    await press(r.q("[data-make-bot]"));
+    expect(pages).toEqual([{ bot: "new" }]);
+    expect(r.q(".new-bot")).toBeNull();
+  });
+});
+
 describe("few bots and none", () => {
   test("none: the plus is there, and the words are for a screen reader (the page says them to the eye)", async () => {
     const r = await draw(view({ bots: [] }), { page: "plugins" });
