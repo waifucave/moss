@@ -26,7 +26,9 @@ final class FieldHintUITests: XCTestCase {
         AuditRunner.settle(app, name: "hint", size: nil)
         let image = XCUIScreen.main.screenshot().image
         let k = image.scale, cg = try XCTUnwrap(image.cgImage)
-        let box = field.frame.applying(CGAffineTransform(scaleX: k, y: k)).integral
+        // The field is one line high; a hint of two stands half a line above it and half below.
+        let beyond = field.frame.height / 2
+        let box = field.frame.insetBy(dx: 0, dy: -beyond).applying(CGAffineTransform(scaleX: k, y: k)).integral
         let part = try XCTUnwrap(cg.cropping(to: box)), w = part.width, h = part.height
         var data = [UInt8](repeating: 0, count: w * h * 4)
         data.withUnsafeMutableBytes { raw in
@@ -44,10 +46,15 @@ final class FieldHintUITests: XCTestCase {
         // The strokes' own colour: a letter's edge is thinner, so the hundredth of the ink farthest from the ground.
         let ranked = all.map { contrast($0, ground) }.sorted(by: >)
         let ink = ranked[ranked.count / 100]
-        let rows = (0..<h).filter { y in (0..<w).contains { contrast(all[y * w + $0], ground) > 2 } }
+        let inked = (0..<h).map { y in (0..<w).contains { contrast(all[y * w + $0], ground) > 2 } }
+        let rows = inked.indices.filter { inked[$0] }
         let height = rows.isEmpty ? 0 : Double(rows.last! - rows.first!) / Double(k)
         print("IW hint \(more): '\(field.label)' contrast \(String(format: "%.2f", ink)), ink \(height) high in a field of \(field.frame.height)")
         XCTAssertGreaterThan(rows.first ?? 0, 0, "the hint is not cut at the top"); XCTAssertLessThan(rows.last ?? h, h - 1, "nor at the bottom")
+        // Nor at the field's own edges: ink that reaches one goes on past it.
+        let top = Int((beyond * k).rounded()), foot = h - 1 - top
+        XCTAssertFalse((top...top + 1).contains { inked[$0] } && !(top - 3..<top - 1).contains { inked[$0] }, "the hint is not cut where the field begins")
+        XCTAssertFalse((foot - 1...foot).contains { inked[$0] } && !(foot + 2...foot + 3).contains { inked[$0] }, "nor where it ends")
         return (field.label, ink, height)
     }
 
