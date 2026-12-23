@@ -32,6 +32,9 @@
 // The bridge's server name is `moss_` and a random suffix, new for each session (review 14), so no MCP server of
 // the user's own can share it. The bridge's methods land here too: `SendMessage` from an agent folds into its bot's
 // conversation (§9.3), and only into another session of the same bot.
+import { stageSessionImage, type StageImageMediaType } from "../agent/stage-image";
+import { receivedRootOf } from "../bots/staged-files";
+import type { PromptPicture } from "./acp/session";
 import type { DurableSessionHost } from "../sessions/durable-host";
 import { HarnessGroup } from "./bridge/group";
 import type { MossExecTools } from "../contracts/exec-tools";
@@ -361,7 +364,7 @@ export interface RemoteAgentEntry {
   record: AgentRecordFile;
   daemon: DaemonAgentRecord;
   driver: SessionDriver & { open(): Promise<void>; detach(): void };
-  promptOf(input: TurnInput): Promise<{ text: string; images?: { mimeType: string; data: string }[] }>;
+  promptOf(input: TurnInput): Promise<{ text: string; images?: PromptPicture[] }>;
   /** The agent's own session id, once it started there. */
   started(agentSessionId: string): void;
   /** The plugin whose backend runs it there, as that computer said at its first open. */
@@ -1432,7 +1435,7 @@ export class AgentManager {
       ownCallNote: (call) => this.#ownCallNote(entry, call),
       started: (s) => this.#o.modelsReported?.(backend, s),
       // A turn another computer sent carries the prompt it built there (its images read there).
-      promptOf: async (input) => this.#peerPrompt(input) ?? promptOf(input, (id) => this.#o.host.get(id)?.title, (path) => this.#hostPathOf(path), deviceLineOf(this.#o, id, input)),
+      promptOf: async (input) => picturesHere(this.#o.home, id, this.#peerPrompt(input)) ?? promptOf(input, (id) => this.#o.host.get(id)?.title, (path) => this.#hostPathOf(path), deviceLineOf(this.#o, id, input)),
       redact: (v) => transcript.redacted(v),
       // A paused agent is sent no new prompt until the switch is back.
       beforeTurn: async (session) => {
@@ -2781,18 +2784,31 @@ function cardFields(e: Entry, ask: AgentPermissionAsk): ApprovalRequest["fields"
   return fields as ApprovalRequest["fields"];
 }
 
+/** A prompt another computer sent for an agent it keeps here: its pictures are put where this session's lie, so an agent that
+ *  takes none in its prompt can open them. */
+function picturesHere(home: string, id: string, prompt: { text: string; images?: PromptPicture[] } | undefined): { text: string; images?: PromptPicture[] } | undefined {
+  if (prompt?.images === undefined) return prompt;
+  return { ...prompt, images: prompt.images.map((i) => {
+    try {
+      return { ...i, path: stageSessionImage({ sessionId: id, mediaType: i.mimeType as StageImageMediaType, dataBase64: i.data }, { folder: join(receivedRootOf(home), id) }) };
+    } catch { return i; }
+  }) };
+}
+
 const IMAGE_TYPES: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp" };
 
 /** What a session input says to the agent: a message from its bot is its next prompt as written (§9.3); another session's is
  *  framed as that session's (`titleOf` gives its title), never as the user's words (§9.5). */
-export async function promptOf(input: TurnInput, titleOf?: (session: string) => string | undefined, filePath: (path: string) => string = (p) => p, deviceLine?: string): Promise<{ text: string; images?: { mimeType: string; data: string }[] }> {
+export async function promptOf(input: TurnInput, titleOf?: (session: string) => string | undefined, filePath: (path: string) => string = (p) => p, deviceLine?: string): Promise<{ text: string; images?: PromptPicture[] }> {
   switch (input.from) {
     case "user": {
       const images = (input.images ?? []).flatMap((img) => {
         const mimeType = IMAGE_TYPES[extname(img.path).toLowerCase()];
-        if (!mimeType) return [];
+        const at = { n: img.n, path: img.path };
+        // One no prompt carries (HEIC, say) is named only: the agent opens it itself.
+        if (!mimeType) return [{ mimeType: "application/octet-stream", data: "", ...at }];
         try {
-          return [{ mimeType, data: readFileSync(img.path).toString("base64") }];
+          return [{ mimeType, data: readFileSync(img.path).toString("base64"), ...at }];
         } catch {
           return [];
         }

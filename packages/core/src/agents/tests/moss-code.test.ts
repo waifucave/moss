@@ -191,10 +191,13 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     const path = stageSessionImage({ sessionId, mediaType: "image/png", dataBase64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==" }, { folder: join(receivedRootOf(w.mossHome), sessionId) });
     await w.host.sendUser(sessionId, { text: "What is in [Image #1]?", device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now(), images: [{ n: 1, path }] });
     await waitFor(() => ends() === 2, "its turn");
-    const sid = w.manager.movable(sessionId)!.agentSession!;
-    const said = [...new Bun.Glob(`projects/*/${sid}.jsonl`).scanSync(w.mossHome)].map((f) => readFileSync(join(w.mossHome, f), "utf8")).join("");
-    expect(said).toContain("What is in [Image #1");
-    expect(said).toContain(path);
+    const sid = readAgentRecord(w.mossHome, sessionId)!.agentSessionId!;
+    const said = () => [...new Bun.Glob(`projects/*/${sid}.jsonl`).scanSync(w.mossHome)].map((f) => readFileSync(join(w.mossHome, f), "utf8")).join("");
+    expect(said()).toContain(`[Image #1: ${path}]`);
+    // And opens it there with its own tool.
+    await w.host.sendUser(sessionId, { text: `CALL Read ${JSON.stringify({ file_path: path })}`, device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
+    await waitFor(() => ends() === 3, "the picture read");
+    expect([said().includes('"type":"image"'), said().includes('"is_error":true')]).toEqual([true, false]);
   });
 
   test("a copy of a session goes on from a saved conversation of its own; the first one's stays as it was", async () => {
