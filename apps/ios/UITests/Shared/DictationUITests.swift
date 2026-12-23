@@ -31,7 +31,16 @@ final class DictationUITests: XCTestCase {
         XCTAssertTrue(microphone.waitForExistence(timeout: 10), "the microphone is a button a screen reader finds")
     }
     func says(_ e: XCUIElement, _ label: String, _ why: String) {
-        XCTAssertEqual(XCTWaiter().wait(for: [expectation(for: NSPredicate(format: "label == %@", label), evaluatedWith: e)], timeout: 10), .completed, why)
+        // What the last look saw decides, not how long the look itself took: on a busy runner one took nine seconds, and a waiter threw its
+        // right answer away. No look begins after the ten seconds.
+        let end = Date().addingTimeInterval(10)
+        var seen = ""
+        repeat {
+            seen = e.label
+            if seen == label { return }
+            Thread.sleep(forTimeInterval: 0.25)
+        } while Date() < end
+        XCTFail("\(why): it says '\(seen)'")
     }
     func holds(_ part: String, _ why: String) {
         for _ in 0..<40 { if text.contains(part) { return }; Thread.sleep(forTimeInterval: 0.25) }
