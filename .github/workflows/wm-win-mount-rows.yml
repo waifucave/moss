@@ -176,6 +176,16 @@ jobs:
         run: |
           bun scripts/release/build.ts --channel latest
           ls -l apps/desktop/out/dist
-      - name: The rows
+      - name: The apps installed, and what their engines say without WinFsp
+        id: installed
+        timeout-minutes: 15
+        run: "& native/mount/ci/windows/packaged.ps1 -Part installed"
+      - name: Their first run, and what the engines say after it
+        id: first-run
+        if: ${{ !cancelled() && steps.installed.conclusion != 'skipped' }}
         timeout-minutes: 30
-        run: "& native/mount/ci/windows/packaged.ps1"
+        run: "& native/mount/ci/windows/packaged.ps1 -Part first-run"
+      - name: The sandbox taken down again
+        if: ${{ !cancelled() && steps.first-run.conclusion != 'skipped' }}
+        timeout-minutes: 15
+        run: "& native/mount/ci/windows/packaged.ps1 -Part remove"
