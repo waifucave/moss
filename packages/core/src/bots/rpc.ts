@@ -51,6 +51,8 @@ export { MethodError, handler, requireUser, toMethodError, type MethodContext, t
 import { MethodError, handler, requireUser, toMethodError, type MethodContext, type MethodHandler } from "../rpc/handler";
 
 export interface SessionsMethodsDeps {
+  /** Stages a picture on `computer`, which keeps the session (the link's `picture.put`); answers its path there. */
+  pictureThere?(computer: string, p: { id: string; mediaType: StageImageMediaType; dataBase64: string }): Promise<string>;
   homeReads?: HomeReads;
   home: string;
   bots: BotService;
@@ -141,6 +143,8 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
         if (!mine.has(ref.path)) throw new MethodError(ERR.INVALID_PARAMS, `[Image #${ref.n}] isn't an image this device staged for this session`, { code: IMAGE_REFERENCE_INVALID, n: ref.n });
       }
     }
+    // Its pictures are where the session is kept, which checks them.
+    if (host.get(id)?.kind !== "bot" && host.runsElsewhere(id)) return [...images];
     try {
       return validateImageRefs(id, text, images, { mossHome: deps.home, folder: picturesFolder(id) });
     } catch (err) {
@@ -239,8 +243,12 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       if (v.kind === "bot" && v.bot !== undefined && bots.mainSession(v.bot) === id) {
         if (!bots.botsRunHere().includes(v.bot)) throw new ContractError("refused", `${v.bot}'s conversation runs on another environment; stage the image there`);
       } else if (v.computer !== deps.computer && host.runsElsewhere(id)) {
-        // (A session this computer keeps while its agent runs elsewhere takes its pictures here: they go there with the message.)
-        throw new ContractError("refused", `${id} runs on ${v.computer}; stage the image there`);
+        // A session another environment keeps has its pictures there, and the message names them there. (One this computer keeps
+        // while its agent runs elsewhere takes them here: they go there with the message.)
+        if (deps.pictureThere === undefined) throw new ContractError("refused", `${id} runs on ${v.computer}; stage the image there`);
+        const there = await deps.pictureThere(v.computer, { id, mediaType, dataBase64 });
+        if (!isLocal(caller)) staged.add(remoteKey(id, caller), there);
+        return { path: there };
       }
       const path = stagePictureFor(id, mediaType, dataBase64);
       if (!isLocal(caller)) staged.add(remoteKey(id, caller), path);
@@ -438,7 +446,6 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       if (host.runsElsewhere(id)) {
         // A side thread takes no message from the person, wherever it runs: said before where it runs.
         if (v.kind === "side-thread") throw new ContractError("refused", sideThreadWords);
-        if (images !== undefined) throw new MethodError(ERR.INVALID_PARAMS, "images reach only a session that runs on this environment", { code: IMAGE_REFERENCE_INVALID });
         const { seq } = await bots.sendUserToSession(v.computer, id, input, message);
         attached.commit();
         return { seq };
@@ -626,6 +633,8 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
 }
 
 export interface PeerSessionMethodsDeps {
+  /** The MOSS home, beside which a session's pictures are kept. Without it a relayed message carries none. */
+  home?: string;
   bots: Pick<BotService, "has" | "botsRunHere" | "mainSession" | "computerFor">;
   host: Pick<DurableSessionHost, "get" | "sendUser" | "deliver"> & Partial<Pick<DurableSessionHost, "botsThatWrote" | "runsElsewhere">>;
   clock: Pick<Clock, "now">;
@@ -669,6 +678,17 @@ export const PEER_SESSION_DELIVER = "peer.session.deliver";
 /** The receiving side of `peer.session.send` (§6.4): a user's message another computer relays to a session here, a bot's
  *  conversation this computer runs or any other session it runs. It counts as the user's turn only with the sending device's good signature (N3);
  *  otherwise it still arrives, as the user's words in a turn that isn't the user's. */
+/** A picture of the person's next message to a session this computer keeps, typed at another of their computers. */
+export function stagePictureHere(o: { home: string; host: Pick<DurableSessionHost, "get" | "keptHere"> }, p: { id: string; mediaType: StageImageMediaType; dataBase64: string }): string {
+  const v = o.host.get(p.id);
+  if (v === undefined || (v.kind !== "coding" && v.kind !== "agent") || !o.host.keptHere(p.id)) throw new ContractError("not_found", "That session isn't here.");
+  try {
+    return stageSessionImage({ sessionId: p.id, mediaType: p.mediaType, dataBase64: p.dataBase64 }, { folder: join(receivedRootOf(o.home), p.id) });
+  } catch (err) {
+    throw err instanceof StageImageRefusal && !err.internal ? new ContractError("refused", err.message) : new ContractError("failed", "the image couldn't be staged");
+  }
+}
+
 export function peerSessionMethods(deps: PeerSessionMethodsDeps): Record<string, MethodHandler> {
   const P = DEVICES_METHODS.peerSessionDeliver;
   const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -726,17 +746,26 @@ export function peerSessionMethods(deps: PeerSessionMethodsDeps): Record<string,
       const relayedBy = ctx.caller.device;
       // A bot's main conversation, or any other session, this computer runs takes a relayed message of the person's, on the terms a bot's
       // has: from a paired computer over the link, the same checks below, and this computer's own level and cards govern what it then does.
-      runningSession(id, P.name, relayedBy);
+      const v = runningSession(id, P.name, relayedBy);
       if (message.text.trim() === "") throw new ContractError("invalid", "a message needs text");
       if (message.clientMessageId.startsWith(ANSWER_MESSAGE_ID_PREFIX)) throw new ContractError("invalid", reservedMessageIdWords);
-      // Images name files on the computer they were staged on, which isn't this one.
-      if (message.images !== undefined && message.images.length > 0) throw new MethodError(ERR.INVALID_PARAMS, "a relayed message can't carry images yet", { code: IMAGE_REFERENCE_INVALID });
+      // A session's pictures were staged here before the message (`picture.put`). A bot's conversation takes none this way yet.
+      let images: UserMessageImageRef[] | undefined;
+      if (message.images !== undefined && message.images.length > 0) {
+        if (v.kind === "bot" || deps.home === undefined) throw new MethodError(ERR.INVALID_PARAMS, "a relayed message can't carry images yet", { code: IMAGE_REFERENCE_INVALID });
+        try {
+          images = validateImageRefs(id, message.text, message.images, { mossHome: deps.home, folder: join(receivedRootOf(deps.home), id), stagedOnly: true });
+        } catch (err) {
+          throw err instanceof StageImageRefusal ? new MethodError(ERR.INVALID_PARAMS, err.message, { code: err.code }) : err;
+        }
+      }
       const signed = deps.devices === undefined ? false : await verifyUserMessage({ session: id, device, message }, { now: deps.clock.now(), sha256, devices: deps.devices });
       const { seq } = await deps.host.sendUser(id, {
         text: message.text,
         device,
         sentAt: message.sentAt ?? sentAt,
         clientMessageId: message.clientMessageId,
+        ...(images === undefined ? {} : { images }),
         ...(message.files === undefined ? {} : { files: message.files }),
         relayed: { by: relayedBy, signed },
       });

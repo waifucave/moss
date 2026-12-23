@@ -123,7 +123,7 @@ import { computerNodeLinks, fencingLease, type DeviceLinks } from "./links/node"
 import { linkBotRelay, linkDeliverySender, mountSessionDoors, outboxRelay, peerAgentsOf } from "./links/bot-relay";
 import { LinkOutbox } from "./links/outbox";
 import { leaseFence } from "./tree/fencing";
-import { mountPeerUserMessageDoor, peerSessionMethods } from "./bots/rpc";
+import { mountPeerUserMessageDoor, peerSessionMethods, stagePictureHere } from "./bots/rpc";
 import { replyFilesDepsFor, replyRefusal, type ReplyFilesWiring } from "./sessions/reply-files-deps";
 import type { SessionMeta } from "./sessions/durable-host";
 import { hostForSync } from "./daemon-session-sync";
@@ -908,6 +908,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             ...(links.main ? { isStale: (epoch: number, scope?: string) => links.main!.lease.isStale(epoch, scope) } : {}),
           }));
           const peerMethods = peerSessionMethods({
+            home: input.mossHome,
             bots: s.bots, host: s.host, clock: input.clock, devices: links.registry, ...(s.routines ? { routines: s.routines } : {}),
             ...(input.updateGate ? { updateGate: input.updateGate } : {}),
             ...(links.main ? { computerOf: (device: string) => links.main!.computerOf(device) } : {}),
@@ -958,7 +959,9 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       await during("parts: the bot side started", () => s.start());
       await nextTurn();
       blocking("parts: the bot side's methods and usage", () => {
-        Object.assign(input.handlers, laneMethodHandlers(s.methods({ localDevice: links?.key.id ?? "local", ...(links ? { phoneMay: (device: string) => mayStartSessions(links.registry.get(device)) } : {}), ...(b.composerModels === undefined ? {} : { composer: { models: b.composerModels, commands: () => commandViews(b.registry).map((c) => ({ name: c.name, description: c.description })) } }) })));
+        Object.assign(input.handlers, laneMethodHandlers(s.methods({ localDevice: links?.key.id ?? "local",
+          pictureThere: async (computer, p) => { if (place === undefined) throw new ContractError("refused", "MOSS is still starting. Try again in a moment."); return (await place.ask<{ path: string }>(computer, "picture.put", p)).path; },
+          ...(links ? { phoneMay: (device: string) => mayStartSessions(links.registry.get(device)) } : {}), ...(b.composerModels === undefined ? {} : { composer: { models: b.composerModels, commands: () => commandViews(b.registry).map((c) => ({ name: c.name, description: c.description })) } }) })));
         // The session panels' reads: a coding session's or an agent's changes (its folder on this computer, through the
         // tree), its outputs, its context use and its connectors (sessions/panel-reads.ts).
         const treeOf = node?.tree;
@@ -1155,7 +1158,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       const self = () => computers.self().name;
       const arriving = new HandOver({ host: side!.host, manager, self, deleted: (id) => refusedSessionRecords(input.mossHome, id, undefined, Number.POSITIVE_INFINITY), log: (line) => log(line) });
       place = new AnyPlace({
-        self, moves: new MoveHalves({ self, mossHome: input.mossHome, userHome: input.userHome, os: hostOs(), startRoot: (root) => manager.startRoot(root), reads: personReads, memory: () => agentMemoryDirs(input.mossHome), over: arriving }),
+        self, picture: (p) => stagePictureHere({ home: input.mossHome, host: side!.host }, p), moves: new MoveHalves({ self, mossHome: input.mossHome, userHome: input.userHome, os: hostOs(), startRoot: (root) => manager.startRoot(root), reads: personReads, memory: () => agentMemoryDirs(input.mossHome), over: arriving }),
         files: new SentFiles({ mossHome: input.mossHome, userHome: input.userHome, self }),
         here: new StartPlaces({ self, userHome: input.userHome, startRoot: (root) => manager.startRoot(root), ...(input.github === undefined ? {} : { github: input.github }) }),
         link: { transport: links.transport, registry: links.registry, level: () => computers.self().level, ...(links.main ? { isStale: (epoch: number, scope?: string) => links.main!.lease.isStale(epoch, scope) } : {}) },

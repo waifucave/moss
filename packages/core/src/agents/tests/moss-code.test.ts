@@ -4,7 +4,7 @@
 // level, its bridge is in-process, and the pause holds its tool calls, read-only ones too.
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { query as sdkQuery, type CanUseTool, type Options, type SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
 import { buildCoreBrand } from "../../runtime-sdk/brand";
@@ -23,6 +23,8 @@ import { agentMemoryDirs, keysOf, memoryOf, memoryPlace } from "../agent-memory"
 import { mossSessions } from "../../runtime-sdk/sessions";
 import { embeddedSessionOptions } from "../../runtime-sdk/turn-loop/embedded-session";
 import { readAgentRecord } from "../records";
+import { stageSessionImage } from "../../agent/stage-image";
+import { receivedRootOf } from "../../bots/staged-files";
 import type { DurableSessionHost } from "../../sessions/durable-host";
 import { waitFor, World, type WorldOptions } from "./world";
 
@@ -179,6 +181,20 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     const now = (await memoryOf(dirs, sid)).files.find((f) => f.rel === `store/${sid}.jsonl`)!;
     const said = readFileSync(now.path, "utf8");
     expect([now.path.includes(keys.transcriptProjectKey), said.includes("quince"), said.indexOf("Go on.") > said.indexOf("quince"), said.trimEnd().split("\n").at(-1)!.includes(root)]).toEqual([true, true, true, true]);
+  });
+
+  test("a picture the person sends reaches the agent: it is told where it lies", async () => {
+    const w = make(spawn, { durableHost: true });
+    const { sessionId } = await w.manager.start({ caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() }, backend: MOSS_CODE_ID, root: "home/Studio/project1", model: MODEL, prompt: "Hello." });
+    const ends = () => w.host.history(sessionId).filter((r) => r.type === "turn_ended").length;
+    await waitFor(() => ends() === 1 && w.host.get(sessionId)?.status === "idle", "the first turn");
+    const path = stageSessionImage({ sessionId, mediaType: "image/png", dataBase64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==" }, { folder: join(receivedRootOf(w.mossHome), sessionId) });
+    await w.host.sendUser(sessionId, { text: "What is in [Image #1]?", device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now(), images: [{ n: 1, path }] });
+    await waitFor(() => ends() === 2, "its turn");
+    const sid = w.manager.movable(sessionId)!.agentSession!;
+    const said = [...new Bun.Glob(`projects/*/${sid}.jsonl`).scanSync(w.mossHome)].map((f) => readFileSync(join(w.mossHome, f), "utf8")).join("");
+    expect(said).toContain("What is in [Image #1");
+    expect(said).toContain(path);
   });
 
   test("a copy of a session goes on from a saved conversation of its own; the first one's stays as it was", async () => {

@@ -15,6 +15,7 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import {
   AGENTS_METHODS, DEVICES_METHODS, RECENT_FOLDERS_MAX, SESSIONS_METHODS, START_FOLDERS_MAX, type AgentBackendOptions, type AgentBackendView, type AgentPlaceCall, type CloneState, type StartAbout, type StartFolder, type StartFolders, type StartRepository,
 } from "@waifucave/moss-protocol";
+import type { StageImageMediaType } from "../agent/stage-image";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
 import type { FileDeviceRegistry } from "../devices/registry";
@@ -307,15 +308,17 @@ export function cloneRefusal(said: string, repo: string, signedIn: boolean): str
 
 const PLACE = DEVICES_METHODS.linkAgentPlace;
 /** What changes something on the computer asked. */
-const CHANGES: ReadonlySet<AgentPlaceCall> = new Set(["agent.clone", "worktree.make", "worktree.drop", "file.put", "move.begin", "move.write", "move.place", "move.session", "move.take"]);
+const CHANGES: ReadonlySet<AgentPlaceCall> = new Set(["agent.clone", "worktree.make", "worktree.drop", "file.put", "picture.put", "move.begin", "move.write", "move.place", "move.session", "move.take"]);
 
 /** A large repository's worktree takes a while to write: longer than git is given there (`personGit`), so the answer comes
  *  before the wait ends and a refused start's `worktree.drop` never meets one still being written. */
 const WORKTREE_WAIT_MS = 4 * 60_000;
 /** What reads or writes a whole folder. */
-const LONG_CALLS: ReadonlySet<AgentPlaceCall> = new Set(["move.look", "move.pack", "move.same", "move.place", "move.take", "move.settle"]);
+const LONG_CALLS: ReadonlySet<AgentPlaceCall> = new Set(["picture.put", "move.look", "move.pack", "move.same", "move.place", "move.take", "move.settle"]);
 
 export interface AnyPlaceOptions {
+  /** Stages a picture of the person's next message to a session this computer keeps; answers its path here. */
+  picture?(p: { id: string; mediaType: StageImageMediaType; dataBase64: string }): string;
   here: StartPlaces;
   self(): string;
   files: SentFiles;
@@ -395,6 +398,11 @@ export class AnyPlace {
       case "agent.cloneStatus": return here.cloneStatus(text("clone"));
       case "agent.cloneStop": here.cloneStop(text("clone")); return { ok: true };
       case "file.put": return this.o.files.put(SESSIONS_METHODS.sessionPutFile.params.parse(params));
+      case "picture.put": {
+        if (this.o.picture === undefined) throw new ContractError("refused", "This environment isn't ready to take a picture yet. Try again in a moment.");
+        const p = SESSIONS_METHODS.sessionStageImage.params.parse(params);
+        return { path: this.o.picture(p) };
+      }
       case "move.look": return this.o.moves.look(params);
       case "move.pack": return this.o.moves.pack(params);
       case "move.read": return this.o.moves.read(params);
