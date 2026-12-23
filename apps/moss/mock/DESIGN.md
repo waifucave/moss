@@ -14,6 +14,7 @@ One bar across the window's top, in the bots' strip's own ground, so bar and str
 | Bell, sidebar button | at the right end: 28 x 28 each, 4 apart, 8 from the top and the right; signs 20; no glass, as nothing passes under them |
 | Under the pointer, or open | `--hover` behind the sign, a rounded square of 28 with corner 8, the same as on every sign of both strips; a row with its name is 32 high and wears it whole. The iPad's, for a finger: signs 22, the square 36 with corner 10 |
 | The right sidebar's signs | on one line with the sidebar's button: 22 from the window's right side; its strip is 44 wide while a page is open. The page's name and its expand button stand level with the first sign, the expand button under the bell (54 from the side) |
+| Closing the right sidebar | it slides out whole in 0.32 s as it was: the rows keep their names, an open page stays and keeps its width; only then is it put back to the rows |
 | The bell's list | its top 46 under the window's |
 | The page | starts under the bar; radius 16 only where bar and strip meet (top left; top right while the right sidebar is open); a 1 pt rim (8 % black, 16 % white in dark) and a soft shadow (`0 0 20px`) |
 | The bot's face and name | stay on the page, not in the bar |

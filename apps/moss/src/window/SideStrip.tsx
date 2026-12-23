@@ -2,7 +2,7 @@
 // routines, its memory, another computer's screen, its settings). It takes the bots' place: while it stands open the bots are away. It
 // starts wide enough for each entry's name beside its icon; an entry that shows something widens it and leaves the icons. What it shows
 // can take the whole window (`wide`), and comes back.
-import { createContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { AgentMark, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import * as T from "../../../../plugins/moss/plugins/shell/client/panel-tabs";
 import { bridge } from "./bridge";
@@ -22,18 +22,32 @@ const ENTRIES: { id: SideEntry; name: string; icon: "monitor" | "folder" | "agen
 /** Shows a file a reply sent in the strip beside the conversation; none where there is no strip (the menu bar's panel). */
 export const FilePreview = createContext<((file: Attachment) => void) | undefined>(undefined);
 
-export function SideStrip(props: {
+/** As long as the strip slides away (window.css, `.window`). */
+const AWAY_MS = 320;
+
+export function SideStrip(now: {
   open: boolean; at?: SideEntry; bot: BotRow; environment: EnvironmentTab;
   /** What the bot sent in its replies, and the one that is looked at. */
   files: readonly Attachment[]; file?: Attachment; wide: boolean; cardsKey?: string;
   onAt: (to: SideEntry | undefined) => void; onFile: (file: Attachment | undefined) => void; onWide: (wide: boolean) => void; onSettings: () => void;
 }) {
+  // While it slides away it stays as it was: its rows, or the page it showed.
+  const was = useRef(now);
+  const [there, setThere] = useState(now.open);
+  if (now.open) was.current = now;
+  if (now.open && !there) setThere(true);
+  useEffect(() => {
+    if (now.open || !there) return;
+    const t = setTimeout(() => setThere(false), matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : AWAY_MS);
+    return () => clearTimeout(t);
+  }, [now.open, there]);
+  const props = now.open || !there ? now : was.current;
   const { bot } = props;
-  const shown = props.open ? ENTRIES.find((e) => e.id === props.at) : undefined;
+  const shown = now.open || there ? ENTRIES.find((e) => e.id === props.at) : undefined;
   const file = shown?.id === "files" ? props.file : undefined;
   const panel = (kind: string): ReactNode => <SidePanel key={`${bot.id}-${kind}`} bot={bot} environment={props.environment} kept={new Map([[bot.id, T.front(T.fromKinds([kind]), kind)]])} onClose={() => props.onAt(undefined)} />;
   return (
-    <aside className="side" aria-label={`More of ${bot.name}`} inert={!props.open}>
+    <aside className="side" aria-label={`More of ${bot.name}`} data-form={shown === undefined ? "thin" : "wide"} inert={!now.open}>
       {shown !== undefined ? (
         <section className="side__page">
           <header className="side__head">

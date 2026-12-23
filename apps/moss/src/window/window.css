@@ -853,13 +853,15 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .conversation__actions { gap: 8px; }
 .side { grid-row: 1; grid-column: -2 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; min-width: 0; min-height: 0; overflow: clip; background: var(--list-bg); }
 .window:not([data-side]) > .side { visibility: hidden; transition: visibility 0s 0.32s; }
+/* On its way out it slides whole: a page in it keeps its width instead of being pressed together. */
+.window:not([data-side]) > .side[data-form="wide"] { grid-template-columns: calc(min(380px, 55vw) - 76px) auto; }
 .side__rail { grid-column: 2; width: 76px; display: flex; flex-direction: column; align-items: stretch; gap: 12px; padding: 12px 16px; box-sizing: border-box; transition: width 0.32s cubic-bezier(0.32, 0.72, 0, 1); }
 /* The icon keeps its place in the row while the name beside it comes and goes. */
 .side__rail .rail-button { display: flex; align-items: center; gap: 12px; flex: none; width: auto; height: 36px; margin: 4px; padding: 0 7px; background-clip: border-box !important; border-radius: 10px; overflow: hidden; font: inherit; font-size: 15px; white-space: nowrap; text-align: left; }
 .side__rail .rail-button > svg { flex: none; }
 .side__rail .rail-button > span { opacity: 0; transition: opacity 0.2s; }
-.window[data-side="thin"] .side__rail { width: 216px; gap: 4px; }
-.window[data-side="thin"] .side__rail .rail-button > span { opacity: 1; }
+.side[data-form="thin"] .side__rail { width: 216px; gap: 4px; }
+.side[data-form="thin"] .side__rail .rail-button > span { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .side__rail, .side__rail .rail-button > span { transition: none; } }
 .side__rail .rail-button[aria-pressed="true"] { background: var(--mark-fill); }
 .side__rail > .side__last { margin-top: auto; }
@@ -952,9 +954,10 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 /* Its signs stand on one line with the sidebar's button over them: 22 from the window's side. With their names beside them the rows are 32 high. */
 :root[data-os="mac"] .side__rail { padding: 4px 4px 12px; }
 :root[data-os="mac"] .side__rail .rail-button { height: 28px; padding: 0 4px; border-radius: 8px; }
-:root[data-os="mac"] .window[data-side="thin"] .side__rail .rail-button { height: 32px; margin-block: 2px; padding: 0 8px; }
-:root[data-os="mac"] .window[data-side] .side__rail > .side__last { margin-top: auto; }
-:root[data-os="mac"] .window:not([data-side="thin"]) .side__rail { width: 44px; }
+:root[data-os="mac"] .side[data-form="thin"] .side__rail .rail-button { height: 32px; margin-block: 2px; padding: 0 8px; }
+:root[data-os="mac"] .side[data-form] .side__rail > .side__last { margin-top: auto; }
+:root[data-os="mac"] .side[data-form="wide"] .side__rail { width: 44px; }
+:root[data-os="mac"] .window:not([data-side]) > .side[data-form="wide"] { grid-template-columns: calc(min(380px, 55vw) - 44px) auto; }
 /* An open page's name and its button stand level with the first sign, the button under the bell (54 from the window's side). */
 :root[data-os="mac"] .side__head { padding: 0 0 8px 20px; }
 :root[data-os="mac"] .side__head:has(> .rail-button:first-child) { padding-left: 8px; }
