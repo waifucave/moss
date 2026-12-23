@@ -3,11 +3,9 @@
 // nothing: a move that began goes on, and the page opens where it stands. While a request waits in the window the page steps aside, so it
 // never lies over one. A session of either kind uses it: one with a folder (coding) and one without (a chat), for which the answers simply
 // leave the folder's part out. `useMoveSession` is the page for whatever opens it (a menu, a button), `MoveButton` the button.
-import { Answer, Answers } from "@waifucave/moss-plugin-sdk/answers";
-import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
-import { Fade } from "./Sidebar";
+import { Answer, Answers } from "../answers";
+import { MossIcon } from "../icons";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { S } from "./strings";
 
 /** One thing that may go along (`MoveThing`), with the door's own id for it. */
@@ -64,6 +62,22 @@ export interface MovePageProps {
   onClose(): void;
 }
 
+/** Words that end in a fade where they don't fit, never in dots. */
+function Fade({ children }: { children: ReactNode }) {
+  const at = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const e = at.current;
+    if (e === null) return;
+    const measure = () => { if (e.scrollWidth > e.clientWidth + 0.5) e.dataset.cut = ""; else delete e.dataset.cut; };
+    measure();
+    if (typeof ResizeObserver !== "function") return;
+    const watch = new ResizeObserver(measure);
+    watch.observe(e);
+    return () => watch.disconnect();
+  }, [children]);
+  return <span className="cl-move__fade" ref={at}>{children}</span>;
+}
+
 /** What is said beside a thing: the agent's own word for it, that it is only a guess, or where it lies. */
 const why = (t: MoveItem): string | undefined => t.why ?? (t.by === "guess" ? S.moveGuess : t.where);
 
@@ -76,9 +90,9 @@ function Things({ things, taken, onToggle }: { things: readonly MoveItem[]; take
     <li key={t.id}>
       <label className="cl-move__thing" title={[t.name, t.where].filter(Boolean).join(" · ")}>
         <input type="checkbox" checked={taken.has(t.id)} onChange={() => onToggle(t.id)} />
-        <MossIcon name={t.kind} size={16} className="cl-sidebar-icon" />
-        <span className="cl-move__name"><Fade className="cl-sidebar__title">{t.name}</Fade></span>
-        {why(t) !== undefined && <span className="cl-move__why"><Fade className="cl-sidebar__title">{why(t)}</Fade></span>}
+        <MossIcon name={t.kind} size={16} />
+        <span className="cl-move__name"><Fade>{t.name}</Fade></span>
+        {why(t) !== undefined && <span className="cl-move__why"><Fade>{why(t)}</Fade></span>}
         <span className="cl-move__size">{sizeWords(t.size)}</span>
       </label>
     </li>
@@ -170,7 +184,7 @@ export function MovePage({ title, to, stand, refused, busy = false, onPrepare, o
       <div ref={box} className="cl-move__box" role="dialog" aria-modal="true" aria-labelledby={heading} tabIndex={-1} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
         <header className="cl-move__head">
           <h2 id={heading}>{S.moveTitle(title, where)}</h2>
-          <button type="button" className="cl-sidebar__icon-button" aria-label={S.moveClose} title={S.moveClose} onClick={onClose}><MossIcon name="close" size={16} className="cl-sidebar-icon" /></button>
+          <button type="button" className="cl-move__close" aria-label={S.moveClose} title={S.moveClose} onClick={onClose}><MossIcon name="close" size={16} /></button>
         </header>
         <div className="cl-move__body">{body}{refused !== undefined && <p className="cl-move__refused" role="alert">{refused}</p>}</div>
         {foot !== null && <footer className="cl-move__foot"><Answers>{foot}</Answers></footer>}
@@ -212,15 +226,15 @@ export function MoveSession({ session, title, to, aside, call, onOpen, onClose }
     }, (err: unknown) => { if (live.current) setRefused(err instanceof Error && err.message !== "" ? err.message : S.moveRefused); }).finally(() => { if (live.current) setBusy(false); });
   };
   if (aside) return null;
-  return createPortal(
+  return (
     <MovePage title={title} to={to} stand={stand} busy={busy} {...(refused !== undefined ? { refused } : {})} onClose={onClose}
       onPrepare={(ask) => act("session.move", { computer: stand?.computer ?? to, ...(ask ? {} : { ask: false }) })}
-      onGo={(take) => act("session.moveGo", { take })} onStop={() => act("session.moveStop")} onCopy={() => act("session.moveCopy")} onOpen={(id) => onOpen(id ?? session)} />,
-    document.querySelector<HTMLElement>(".cl-window") ?? document.body,
+      onGo={(take) => act("session.moveGo", { take })} onStop={() => act("session.moveStop")} onCopy={() => act("session.moveCopy")} onOpen={(id) => onOpen(id ?? session)} />
   );
 }
 
-/** What a menu or a button needs to open the page: `open` with the session and where to, and `page` to draw. */
+/** What a menu or a button needs to open the page: `open` with the session and where to, and `page` to draw
+ *  in the window (`.cl-window`), over everything else. */
 export function useMoveSession({ call, aside, onOpen }: { call: Call | undefined; aside: boolean; onOpen(session: string): void }): { open(id: string, title: string, to: string): void; page: ReactNode } {
   const [moving, setMoving] = useState<{ id: string; title: string; to: string } | undefined>(undefined);
   const open = useCallback((id: string, title: string, to: string) => setMoving({ id, title, to }), []);
