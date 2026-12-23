@@ -1975,6 +1975,82 @@
       }
     },
     {
+      "name": "file.view",
+      "shape": "list",
+      "declaredBy": "file-view",
+      "botsOffer": false,
+      "needs": [
+        "files"
+      ],
+      "doc": "A file shown where it is only looked at, for the file extensions the entry names (the library, beside its list): the first entry that names the extension draws it. It gets the file's bytes, never a path: `onNeed(id, ask, at)` asks for the piece that begins at `at`, and it comes as `piece` with the same `id` and `ask` (`next`: where the following one begins); `onNeed(id, ask, -1)` says it has them all. `id` changes when another file is picked. Nothing it changes is kept, so it offers no way to change it.",
+      "fields": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "extensions": {
+            "minItems": 1,
+            "maxItems": 64,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9+_-]{0,15}$"
+            }
+          }
+        },
+        "required": [
+          "extensions"
+        ]
+      },
+      "props": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "extension": {
+            "type": "string"
+          },
+          "piece": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "ask": {
+                "type": "number"
+              },
+              "at": {
+                "type": "number"
+              },
+              "dataBase64": {
+                "type": "string"
+              },
+              "next": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "id",
+              "ask",
+              "at",
+              "dataBase64"
+            ]
+          },
+          "onNeed": {}
+        },
+        "required": [
+          "id",
+          "name",
+          "extension",
+          "onNeed"
+        ]
+      }
+    },
+    {
       "name": "island.tab",
       "shape": "list",
       "declaredBy": "island",

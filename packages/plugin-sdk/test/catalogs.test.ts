@@ -229,7 +229,7 @@ describe("points and spots", () => {
     const names = SPOTS.map((s) => s.name);
     for (const n of ["app.root", "app.surface", "sidebar", "sidebar.app", "main", "panel", "panel.view", "settings.section",
       "conversation", "composer", "composer.action", "conversation.message", "tool.result",
-      "conversation.message.extra", "status", "file.preview", "file.open", "island.tab", "pill.target"]) expect(names).toContain(n);
+      "conversation.message.extra", "status", "file.preview", "file.open", "file.view", "island.tab", "pill.target"]) expect(names).toContain(n);
     // A bot's tab and its points are retired (spec revision 19, §5.5, G8): none is in the catalog.
     for (const n of ["bot.tab", "bot.header", "bot.header.action", "bot.side", "bot.controls", "bar", "sidebar.bot", "bot.editor.section", "chrome.title", "chrome.action", "chrome.actions", "chrome.sidebar", "chrome.drag", "chrome.panels"]) expect(names).not.toContain(n);
     // The session tab declares the conversation and the composer.
@@ -252,6 +252,13 @@ describe("points and spots", () => {
     expect(spot.fields.safeParse({ title: "Vectors", extensions: [".ai"] }).success).toBe(false);
     expect(spot.fields.safeParse({ extensions: ["ai"] }).success).toBe(false);
     expect(spot.props.safeParse({ path: "home/S/p/a.ai", extension: "ai" }).success).toBe(true);
+  });
+
+  test("file.view shows a file from its bytes: a plugin with files, for the extensions it names, and no path", () => {
+    const spot = SPOTS.find((s) => s.name === "file.view")!;
+    expect([spot.shape, spot.declaredBy, spot.botsOffer, spot.needs]).toEqual(["list", "file-view", false, ["files"]]);
+    expect([spot.fields.safeParse({ extensions: ["docx"] }).success, spot.fields.safeParse({ extensions: [] }).success]).toEqual([true, false]);
+    expect(Object.keys((spot.props as unknown as { shape: object }).shape)).not.toContain("path");
   });
 
   test("what Bots offers a bot's plugin is a closed list: inside its tab, its top bar, the Browser and agent panels; never the sidebar, Settings or the Edit page", () => {

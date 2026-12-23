@@ -1,19 +1,27 @@
 // The library's states.
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Library } from "../client/library/Library";
 import type { LibraryFilter, LibraryItem, LibraryLook, LibraryShown } from "../client/library/types";
 import { FILES, NOW, pictureUrl, previewOf, textOf } from "./library-fixtures";
 import type { Story } from "./story";
 
-const nothing = () => undefined;
-const shownOf = (i: LibraryItem): LibraryShown => (i.kind === "picture" ? { url: pictureUrl, mediaType: "image/jpeg" } : textOf(i.name) === undefined ? {} : { text: textOf(i.name)! });
+const PAGE = "A very long name for a page about watering in the hottest weeks of the summer.html";
+/** Stands where the app draws the page itself, or a plugin its editor: neither draws in a gallery. */
+const Sheet = ({ title, children }: { title: string; children: ReactNode }) => (
+  <div style={{ flex: "1 1 0", minHeight: 0, overflow: "auto", padding: "28px 32px", background: "#fff", color: "#1c1c1c", fontSize: 14, lineHeight: 1.6 }}><h1 style={{ margin: "0 0 12px", fontSize: 24 }}>{title}</h1>{children}</div>
+);
+const SOURCE = '<!doctype html>\n<title>Watering guide</title>\n<h1>Watering in the hottest weeks</h1>\n<p>Early in the morning, slowly, at the roots.</p>\n';
 
-function Demo({ items = FILES, look = "grid", filter = "all", query = "", pick, loading = false }: { items?: LibraryItem[]; look?: LibraryLook; filter?: LibraryFilter; query?: string; pick?: string; loading?: boolean }) {
+const nothing = () => undefined;
+const shownOf = (i: LibraryItem): LibraryShown => (i.kind === "picture" ? { url: pictureUrl, mediaType: "image/jpeg" } : textOf(i.name) !== undefined ? { text: textOf(i.name)! } : i.kind === "page" ? { text: SOURCE } : {});
+
+function Demo({ items = FILES, look = "grid", filter = "all", query = "", pick, loading = false, viewer, source = false }: { viewer?: ReactNode; source?: boolean; items?: LibraryItem[]; look?: LibraryLook; filter?: LibraryFilter; query?: string; pick?: string; loading?: boolean }) {
   const [is, setLook] = useState(look);
   const [kind, setKind] = useState(filter);
   const [words, setWords] = useState(query);
+  const [asSource, setAsSource] = useState(source);
   const [at, setAt] = useState(items.find((i) => i.name === pick));
-  return <div className="story-library"><Library items={items} loading={loading} more={false} onMore={nothing} query={words} onQuery={setWords} filter={kind} onFilter={setKind} look={is} onLook={setLook} preview={previewOf} {...(at === undefined ? {} : { selected: at, shown: shownOf(at) })} onSelect={setAt} onOpen={nothing} onSession={nothing} now={NOW} /></div>;
+  return <div className="story-library"><Library {...(viewer === undefined || at?.name !== pick || asSource ? {} : { viewer })} {...(at?.kind === "page" ? { source: { on: asSource, onChange: setAsSource } } : {})} items={items} loading={loading} more={false} onMore={nothing} query={words} onQuery={setWords} filter={kind} onFilter={setKind} look={is} onLook={setLook} preview={previewOf} {...(at === undefined ? {} : { selected: at, shown: shownOf(at) })} onSelect={setAt} onOpen={nothing} onSession={nothing} now={NOW} /></div>;
 }
 
 export const libraryStories: Story[] = [
@@ -21,6 +29,9 @@ export const libraryStories: Story[] = [
   { id: "panel/library-list", title: "The library as a list", width: 1180, height: 560, render: () => <Demo look="list" /> },
   { id: "panel/library-picked", title: "A document picked", notes: "It shows beside the list, with the way to its session first, then the ways to open it.", width: 1180, height: 720, render: () => <Demo pick="garden-plan.md" /> },
   { id: "panel/library-picked-picture", title: "A picture picked", width: 1180, height: 720, render: () => <Demo pick="beds-from-above.png" /> },
+  { id: "panel/library-picked-page", title: "A page picked", notes: "The page itself, kept to itself: it reaches neither the internet nor MOSS. Its source is a press away.", width: 1180, height: 720, render: () => <Demo pick={PAGE} viewer={<Sheet title="Watering in the hottest weeks"><p>Early in the morning, slowly, at the roots.</p><p>Beds 1 and 2 every day, bed 3 every other day.</p></Sheet>} /> },
+  { id: "panel/library-picked-source", title: "The page's source", width: 1180, height: 560, render: () => <Demo pick={PAGE} source /> },
+  { id: "panel/library-picked-viewer", title: "Slides in their editor", notes: "The editor MOSS has for the kind, only looking.", width: 1180, height: 720, render: () => <Demo look="list" pick="harvest-talk.pptx" viewer={<Sheet title="Harvest talk"><p>What we grew, what we learned, what comes next.</p></Sheet>} /> },
   { id: "panel/library-picked-off", title: "One that is on an environment that is off", notes: "No way to open it: only to its session.", width: 1180, height: 520, render: () => <Demo look="list" pick="timelapse.mp4" /> },
   { id: "panel/library-picked-other", title: "A kind that isn't shown here", width: 1180, height: 520, render: () => <Demo look="list" pick="harvest-talk.pptx" /> },
   { id: "panel/library-empty", title: "Nothing made yet", width: 1180, height: 420, render: () => <Demo items={[]} /> },

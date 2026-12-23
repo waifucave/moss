@@ -18,5 +18,5 @@ export const SHOWN_AS: Readonly<Record<string, string>> = {
   png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml", avif: "image/avif", bmp: "image/bmp", mp4: "video/mp4", m4v: "video/mp4", webm: "video/webm", mov: "video/quicktime",
   mp3: "audio/mpeg", wav: "audio/wav", m4a: "audio/mp4", ogg: "audio/ogg", flac: "audio/flac", aac: "audio/aac",
 };
-const TEXTS = new Set("md markdown txt csv tsv json jsonl yaml yml toml xml css js mjs cjs ts tsx jsx py rb rs go java kt swift c h cpp hpp cs sh zsh bash sql log ini conf diff patch".split(" "));
+const TEXTS = new Set("html htm md markdown txt csv tsv json jsonl yaml yml toml xml css js mjs cjs ts tsx jsx py rb rs go java kt swift c h cpp hpp cs sh zsh bash sql log ini conf diff patch".split(" "));
 export const isText = (name: string): boolean => TEXTS.has(extOf(name));

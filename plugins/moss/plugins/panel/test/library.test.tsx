@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { AGAIN, LibraryEntry } from "../client/library/entry";
 import { sizeOf, when } from "../client/library/strings";
+import { useEffect, useState } from "react";
 import type { LibraryItem } from "../client/library/types";
 
 afterEach(cleanup);
@@ -10,7 +11,15 @@ afterEach(cleanup);
 const item = (n: number, name: string, more: Partial<LibraryItem> = {}): LibraryItem => ({ id: `o.s${n}.${name}`, name, kind: "document", at: 10_000 - n, session: `s${n}`, title: `Session ${n}`, computer: "Studio", ...more });
 const ALL = [item(1, "plan.md"), item(2, "tree.png", { kind: "picture" }), item(3, "film.mp4", { kind: "video", computer: "Laptop", off: true })];
 
-function mount(calls: Record<string, (p: any) => unknown> = {}, params: { item?: string } = {}) {
+/** A plugin's viewer, as the catalog says one behaves. */
+function Viewer({ props: p }: { props: { id: string; name: string; piece?: { id: string; at: number; dataBase64: string; next?: number }; onNeed(id: string, ask: number, at: number): void } }) {
+  const [got, setGot] = useState("");
+  useEffect(() => { setGot(""); p.onNeed(p.id, 1, 0); }, [p.id]);
+  useEffect(() => { if (p.piece !== undefined) { setGot((g) => g + atob(p.piece!.dataBase64)); p.onNeed(p.id, 1, p.piece.next ?? -1); } }, [p.piece?.at, p.piece?.id]);
+  return <p data-viewer="">{`${p.name} ${got}`}</p>;
+}
+
+function mount(calls: Record<string, (p: any) => unknown> = {}, params: { item?: string } = {}, viewer = false) {
   const core = fakeCore({
     "library.list": (p: { query?: string; kinds?: string[]; session?: string }) => ({ items: ALL.filter((i) => (p.query === undefined || i.name.includes(p.query)) && (p.kinds === undefined || p.kinds.includes(i.kind)) && (p.session === undefined || i.session === p.session)), more: false, asking: false }),
     "library.preview": ({ id }: { id: string }) => (id.endsWith(".md") ? { text: "# The plan" } : {}),
@@ -19,7 +28,10 @@ function mount(calls: Record<string, (p: any) => unknown> = {}, params: { item?:
     ...calls,
   } as never);
   const routes: unknown[] = [];
-  render(<TestLayer runtime={runtimeWith({ api: () => fakeApi({}), core: () => core })}><LibraryEntry props={{ params, navigate: (r) => routes.push(r), now: 20_000 }} /></TestLayer>);
+  render(<TestLayer runtime={runtimeWith({ api: () => fakeApi({}), core: () => core, ...(viewer ? {
+    spot: (name) => (name === "file.view" ? { shape: "list" as const } : undefined), component: () => Viewer as never,
+    entries: [{ pluginId: "office", id: "view-documents", spot: "file.view", component: "Viewer", fields: { extensions: ["docx"] } }],
+  } : {}) })}><LibraryEntry props={{ params, navigate: (r) => routes.push(r), now: 20_000 }} /></TestLayer>);
   return { core, routes, of: (m: string) => core.calls.filter((c) => c.method === m).map((c) => c.params) };
 }
 const ready = () => act(() => settle());
@@ -96,6 +108,33 @@ describe("the library", () => {
     expect(names().slice(0, 3)).toEqual(["plan.md", "tree.png", "film.mp4"]);
     if (names().length === 3) await press("Show more");
     expect([names().at(-1), w.of("library.list").filter((p) => (p as { cursor?: string }).cursor === "c").length]).toEqual(["old.md", 1]);
+  });
+
+  test("a document shows in the viewer a plugin has for it, handed over piece by piece; without one it says so", async () => {
+    const asked: unknown[] = [];
+    const w = mount({ "library.list": () => ({ items: [item(1, "plan.docx"), item(2, "deck.key", { kind: "slides" })], more: false, asking: false }),
+      "library.read": (p: { offset?: number; whole?: true }) => { asked.push(p); return p.whole !== true ? { name: "deck.key", size: 3 } : p.offset === 0 ? { name: "plan.docx", dataBase64: "QUI=", next: 2 } : { name: "plan.docx", dataBase64: "Qw==" }; } }, {}, true);
+    await ready();
+    await press(/^plan\.docx/);
+    expect([document.querySelector("[data-viewer]")!.textContent, asked]).toEqual(["plan.docx ABC", [{ id: "o.s1.plan.docx", whole: true, offset: 0 }, { id: "o.s1.plan.docx", whole: true, offset: 2 }]]);
+    await press(/^deck\.key/);
+    expect([document.querySelector("[data-viewer]"), screen.getByText("Files of this kind aren't shown here.") !== null]).toEqual([null, true]);
+    expect(w.of("library.open")).toEqual([]);
+  });
+
+  test("a page shows as the page, with its source, the browser and its session a press away", async () => {
+    const made = '<script src="https://cdn.example/x.js"></script><h1>Shop</h1>';
+    const w = mount({ "library.list": () => ({ items: [item(1, "shop.html", { kind: "page" })], more: false, asking: false }), "library.read": () => ({ name: "shop.html", text: made }) });
+    await ready();
+    await press(/^shop\.html/);
+    const page = () => document.querySelector("[data-moss-app-view]");
+    expect([page()!.getAttribute("data-moss-app-view"), document.querySelector(".cl-library__text")]).toEqual(["page:9999:o.s1.shop.html", null]);
+    expect(screen.getByText("Parts of this page come from the internet and show only in the browser.")).toBeTruthy();
+    await press("Source");
+    expect([page(), document.querySelector(".cl-library__text")!.textContent]).toEqual([null, made]);
+    await press("Open in browser");
+    await press("Go to session");
+    expect([w.of("library.open"), w.routes]).toEqual([[{ id: "o.s1.shop.html", action: "open" }], [{ route: "agent", params: { session: "s1" } }]]);
   });
 
   test("times and sizes in few words", () => {

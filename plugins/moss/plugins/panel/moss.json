@@ -45,7 +45,29 @@
       {
         "spot": "main",
         "key": "library",
-        "component": "LibraryEntry"
+        "component": "LibraryEntry",
+        "declares": {
+          "file.view": {
+            "shape": "list",
+            "props": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "extension": {
+                  "type": "string"
+                },
+                "piece": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
       }
     ]
   }

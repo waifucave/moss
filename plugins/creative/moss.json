@@ -167,6 +167,33 @@
           "tiff"
         ],
         "component": "LibraryOpen"
+      },
+      {
+        "spot": "file.view",
+        "id": "view-pdf",
+        "extensions": [
+          "pdf"
+        ],
+        "component": "PdfView"
+      },
+      {
+        "spot": "file.view",
+        "id": "view-vector",
+        "extensions": [
+          "ai",
+          "eps",
+          "vectorcraft"
+        ],
+        "component": "VectorView"
+      },
+      {
+        "spot": "file.view",
+        "id": "view-design",
+        "extensions": [
+          "figcraft",
+          "fig"
+        ],
+        "component": "DesignView"
       }
     ]
   }

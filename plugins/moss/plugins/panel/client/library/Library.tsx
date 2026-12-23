@@ -58,8 +58,9 @@ function File({ item, look, on, props }: { item: LibraryItem; look: LibraryProps
   );
 }
 
-function Body({ item, shown }: { item: LibraryItem; shown: LibraryShown | undefined }): ReactNode {
+function Body({ item, shown, viewer }: { item: LibraryItem; shown: LibraryShown | undefined; viewer?: ReactNode }): ReactNode {
   if (item.off === true) return <p className="cl-library__say">{L.offLong(item.name, item.computer)}</p>;
+  if (shown?.why === undefined && viewer !== undefined) return <>{shown?.partsAway === true && <p className="cl-library__say">{L.partsAway}</p>}<div className="cl-library__viewer">{viewer}</div></>;
   if (shown === undefined) return <p className="cl-library__say" role="status">{L.loading}</p>;
   if (shown.why !== undefined) return <p className="cl-library__say" role="alert">{shown.why}</p>;
   if (shown.text !== undefined) return <>{shown.cut === true && <p className="cl-library__say">{L.cut}</p>}<pre className="cl-library__text" data-prose={item.kind === "document" || undefined} tabIndex={0}>{shown.text}</pre></>;
@@ -79,11 +80,12 @@ function Beside({ item, props }: { item: LibraryItem; props: LibraryProps }) {
       <p className="cl-library__facts">{[item.title ?? L.untitled, ...(item.project === undefined ? [] : [item.project.name]), item.computer, when(item.at, props.now), ...(item.size === undefined ? [] : [sizeOf(item.size)])].join(" · ")}</p>
       <div className="cl-library__acts">
         <button type="button" className="cl-library__act" data-first="" onClick={() => props.onSession(item.session)}>{L.session}</button>
-        {item.off !== true && <button type="button" className="cl-library__act" onClick={() => props.onOpen("open")}>{L.open}</button>}
+        {item.off !== true && <button type="button" className="cl-library__act" onClick={() => props.onOpen("open")}>{item.kind === "page" ? L.openPage : L.open}</button>}
         {item.off !== true && <button type="button" className="cl-library__act" onClick={() => props.onOpen("reveal")}>{L.reveal}</button>}
+        {item.off !== true && props.source !== undefined && <button type="button" className="cl-library__act" aria-pressed={props.source.on} onClick={() => props.source!.onChange(!props.source!.on)}>{L.source}</button>}
       </div>
       {props.problem !== undefined && <p className="cl-library__say" role="alert">{props.problem}</p>}
-      <div className="cl-library__body"><Body item={item} shown={props.shown} /></div>
+      <div className="cl-library__body"><Body item={item} shown={props.shown} viewer={props.viewer} /></div>
     </aside>
   );
 }

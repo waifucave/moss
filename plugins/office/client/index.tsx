@@ -6,6 +6,7 @@ import { aboutSize, appById, appForFile, appForMediaType, baseName, creditOf, ty
 import { PanelController, type PanelView } from "./controller";
 import { editorFor, findBundled, type Bundled, type CellFormat, type EditorLike } from "./editor";
 import { followAppearance } from "../../../vendor/craft/own-appearance";
+import { FileView, onlyLooks, type ViewProps } from "../../../vendor/craft/view";
 import { appearanceOf, editorTheme } from "./craft-theme";
 import { lookOf, SheetsToolbar, type Look } from "./toolbar";
 
@@ -268,3 +269,59 @@ export function OfficePreview({ props }: { props: { path: string; mediaType?: st
     </section>
   );
 }
+
+/** A file only looked at (`file.view`): the app's editor with the file's bytes, no channel to the host half and no way to save. */
+export function OfficeView({ app, props, editor }: { app: OfficeApp; props: ViewProps; editor?: EditorLike }) {
+  const api = usePluginApi();
+  const tokens = useTokens();
+  const pluginId = useEntry()?.pluginId ?? "office";
+  const ed = useMemo<EditorLike>(() => editor ?? editorFor(app), [editor, app]);
+  const ctl = useMemo(() => new PanelController({ api, app, editor: ed, view: true, ...(app.bundled ? { bundle: () => findBundled(app, pluginId) } : {}), beforeStart: async () => ed.setChrome?.("none") }), [api, app, ed]);
+  const [view, setView] = useState<PanelView>(ctl.view);
+  const [, again] = useState(0);
+  const file = useMemo(() => new FileView(ed, () => again((n) => n + 1)), [ed]);
+  const stage = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (app.bundled !== undefined) ed.setTheme?.(editorTheme(tokens));
+  }, [app, ed, tokens]);
+  const appearance = appearanceOf(tokens);
+  const dress = useMemo(() => followAppearance(app.id, ed), [app, ed]);
+  useEffect(() => () => dress.stop(), [dress]);
+  useEffect(() => dress.set(appearance), [dress, appearance]);
+  // Before the editor starts: what changes a document never reaches it.
+  useLayoutEffect(() => {
+    if (stage.current !== null) ed.attach(stage.current);
+    const canvas = stage.current?.querySelector("canvas") ?? undefined;
+    return onlyLooks(window, canvas, true, () => file.touched());
+  }, [ed, file]);
+  useEffect(() => {
+    const off = ctl.subscribe(() => setView(ctl.view));
+    void ctl.init();
+    return () => { off(); ctl.dispose(); };
+  }, [ctl]);
+  useEffect(() => () => file.end(), [file]);
+  useEffect(() => file.give(props), [file, props]);
+
+  const started = view.fetched === "ready" && view.editor !== "idle";
+  const failed = view.editor === "failed" || file.says.failed === true;
+  const shows = started && !failed && file.says.shown === props.id;
+  return (
+    <div className="office" data-office-view={app.id} data-office-state={started ? view.editor : `download-${view.fetched}`} data-shown={shows ? "" : undefined}>
+      {started ? null : view.fetched === "unbundled" ? <Unbundled app={app} /> : <DownloadCard app={app} view={view} ctl={ctl} />}
+      {failed ? <p className="office__line office__line--error" role="alert">{props.name} couldn't be shown here. Open it instead.</p> : started && !shows ? <p className="office__line" role="status">Opening {props.name}…</p> : null}
+      {shows && file.says.dropped === true ? <p className="office__line" role="status">Changes aren't kept here. Open the file to change it.</p> : null}
+      <div ref={stage} className="office__stage" data-shown={started && !failed ? "true" : "false"} />
+    </div>
+  );
+}
+
+const viewFor = (id: AppId) => {
+  const app = appById(id)!;
+  return function View({ props }: { props: ViewProps }) {
+    return <OfficeView app={app} props={props} />;
+  };
+};
+
+export const DocumentsView = viewFor("wordcraft");
+export const SheetsView = viewFor("gridcraft");
+export const SlidesView = viewFor("deckcraft");

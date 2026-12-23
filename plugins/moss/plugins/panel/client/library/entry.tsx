@@ -1,6 +1,6 @@
 // The library on the runtime: `main` keyed `library`. The list, the previews and the file shown are the engine's (`library.*`); it
 // answers at once from memory and says when it is still looking (`asking`), so the page asks again until it isn't.
-import { useCore, useKept } from "@waifucave/moss-plugin-sdk/ui";
+import { AppView, Spot, useCore, useKept, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Library } from "./Library";
 import { L } from "./strings";
@@ -20,6 +20,10 @@ const PAGE = 60;
 export const AGAIN = { asking: 1_000, open: 10_000 };
 const kindsOf = (f: LibraryFilter): LibraryKind[] | undefined => (f === "all" ? undefined : f === "other" ? ["sound", "file"] : [f]);
 
+const extOf = (name: string): string => (name.lastIndexOf(".") <= 0 ? "" : name.slice(name.lastIndexOf(".") + 1).toLowerCase());
+/** A script, style, picture or frame of the page's from an address on the internet. */
+const PARTS_AWAY = /<(?:script|link|img|iframe|video|audio|source)\b[^>]*\s(?:src|href)\s*=\s*["']?(?:https?:)?\/\/|@import\s+(?:url\()?["']?https?:/i;
+
 const PREVIEWS_KEPT = 400;
 const previews = new Map<string, Promise<LibraryPreview>>();
 
@@ -32,6 +36,10 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
   const [selected, setSelected] = useState<LibraryItem | undefined>(undefined);
   const [shown, setShown] = useState<{ id: string; is: LibraryShown } | undefined>(undefined);
   const [problem, setProblem] = useState<string | undefined>(undefined);
+  const [source, setSource] = useState(false);
+  /** The piece a viewer asked for last. */
+  const [piece, setPiece] = useState<{ id: string; ask: number; at: number; dataBase64: string; next?: number } | undefined>(undefined);
+  const { entries: viewers } = useSpotEntries("file.view");
   const words = query.trim();
   const ask = useMemo(() => ({ ...(words === "" ? {} : { query: words.slice(0, 200) }), ...(kindsOf(filter) === undefined ? {} : { kinds: kindsOf(filter) }) }), [words, filter]);
   const of = JSON.stringify(ask);
@@ -98,9 +106,23 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
   }, [core, wanted]);
 
   const at = selected === undefined || selected.off === true ? undefined : `${selected.id} ${selected.at}`;
+  const extension = selected === undefined ? "" : extOf(selected.name);
+  const viewer = viewers.find((e) => Array.isArray(e.fields.extensions) && e.fields.extensions.includes(extension))?.ref;
+  useEffect(() => { setProblem(undefined); setSource(false); setPiece(undefined); setShown(undefined); }, [at]);
+  /** A viewer's next piece (`file.view`): only of the file picked now. */
+  const newest = useRef(at);
+  newest.current = at;
+  const onNeed = useCallback((of: string, ask: number, from: number) => {
+    if (core === undefined || of !== newest.current || selected === undefined) return;
+    if (from < 0) return setPiece(undefined);
+    (core.call("library.read", { id: selected.id, whole: true, offset: from }) as Promise<{ dataBase64?: string; next?: number; why?: string }>).then((r) => {
+      if (newest.current !== of) return;
+      if (r.dataBase64 === undefined) setShown({ id: selected.id, is: { why: r.why ?? L.failed } });
+      else setPiece({ id: of, ask, at: from, dataBase64: r.dataBase64, ...(r.next === undefined ? {} : { next: r.next }) });
+    }, () => { if (newest.current === of) setShown({ id: selected.id, is: { why: L.failed } }); });
+  }, [core, at]);
   useEffect(() => {
-    setProblem(undefined);
-    if (core === undefined || at === undefined) return;
+    if (core === undefined || at === undefined || viewer !== undefined) return;
     const id = selected!.id;
     let live = true, url: string | undefined;
     interface Piece { text?: string; cut?: true; dataBase64?: string; mediaType?: string; next?: number; why?: string }
@@ -112,17 +134,21 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
     read().then((r) => {
       if (!live) return;
       if (bytes.length > 0 && r.mediaType !== undefined) url = URL.createObjectURL(new Blob(bytes, { type: r.mediaType }));
-      setShown({ id, is: { ...(r.text === undefined ? {} : { text: r.text }), ...(r.cut === undefined ? {} : { cut: true }), ...(url === undefined ? {} : { url, mediaType: r.mediaType! }), ...(r.why === undefined ? {} : { why: r.why }) } });
+      setShown({ id, is: { ...(r.text === undefined ? {} : { text: r.text, ...(selected!.kind === "page" && PARTS_AWAY.test(r.text) ? { partsAway: true } : {}) }), ...(r.cut === undefined ? {} : { cut: true }), ...(url === undefined ? {} : { url, mediaType: r.mediaType! }), ...(r.why === undefined ? {} : { why: r.why }) } });
     }, () => live && setShown({ id, is: { why: L.failed } }));
     return () => { live = false; if (url !== undefined) URL.revokeObjectURL(url); };
-  }, [core, at]);
+  }, [core, at, viewer]);
 
   const mine = page?.of === of ? page : undefined;
   // What is listed of it now, so an environment that came back is seen.
   const now = selected === undefined ? undefined : mine?.items.find((i) => i.id === selected.id) ?? selected;
   useEffect(() => { if (now !== undefined && selected !== undefined && (now.off !== selected.off || now.at !== selected.at)) setSelected(now); }, [now?.off, now?.at]);
+  const view = now === undefined || now.off === true || at === undefined ? undefined
+    : viewer !== undefined ? <Spot name="file.view" entry={viewer} fill props={{ id: at, name: now.name, extension, onNeed, ...(piece === undefined || piece.id !== at ? {} : { piece }) }} />
+      : now.kind === "page" && !source ? <AppView key={at} fill className="cl-library__made" call={{ session: now.session, callId: `page:${now.at}:${now.id}` }} fallback={<p className="cl-library__say" role="alert">{L.noPage}</p>} /> : undefined;
   return (
     <Library
+      {...(view === undefined ? {} : { viewer: view })} {...(now?.kind === "page" ? { source: { on: source, onChange: setSource } } : {})}
       items={mine?.items ?? []} loading={mine === undefined || (mine.items.length === 0 && mine.asking)} more={mine?.more ?? false} onMore={onMore}
       query={query} onQuery={setQuery} filter={filter} onFilter={setFilter} look={look} onLook={setLook} preview={preview}
       {...(now === undefined ? {} : { selected: now })} {...(shown !== undefined && shown.id === now?.id ? { shown: shown.is } : {})}

@@ -5,6 +5,7 @@ import { MossIcon, useEntry, useHoldAwake, useRestartFrame, useTabTitle, usePlug
 import { aboutSize, appById, appForMediaType, baseName, creditOf, type AppId, type CreativeApp } from "../shared/apps";
 import { findBundled } from "../../../vendor/craft/bundle";
 import { appearanceOf, editorTheme } from "../../../vendor/craft/host-theme";
+import { FileView, onlyLooks, type ViewProps } from "../../../vendor/craft/view";
 import quietEditors from "../../../vendor/craft/quiet/editors.json";
 import { CreativeToolbar } from "./toolbar";
 import { PanelController, type PanelView } from "./controller";
@@ -312,3 +313,56 @@ export function LibraryOpen({ props }: { props: { path: string; extension?: stri
 export function PhotosPanel({ props }: PanelProps) {
   return <LibraryPanel {...(props?.session !== undefined ? { session: props.session } : {})} />;
 }
+
+/** A file only looked at (`file.view`): the app's editor with the file's bytes, no channel to the host half and no way to save. */
+export function CreativeView({ app, props, editor }: { app: CreativeApp; props: ViewProps; editor?: EditorLike }) {
+  const api = usePluginApi();
+  const restart = useRestartFrame();
+  const tokens = useTokens();
+  const pluginId = useEntry()?.pluginId ?? "creative";
+  const ed = useMemo<EditorLike>(() => editor ?? editorFor(app, restart), [editor, app, restart]);
+  const ctl = useMemo(() => new PanelController({ api, app, editor: ed, view: true, ...(app.bundled ? { bundle: () => findBundled(app, pluginId) } : {}) }), [api, app, ed]);
+  const [view, setView] = useState<PanelView>(ctl.view);
+  const [, again] = useState(0);
+  const file = useMemo(() => new FileView(ed, () => again((n) => n + 1)), [ed]);
+  const stage = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    ed.setTheme?.(editorTheme(tokens, app.id === "pdfcraft" ? { controlPin: null } : {}));
+  }, [app, ed, tokens]);
+  // Before the editor starts: what changes a document never reaches it.
+  useLayoutEffect(() => {
+    if (stage.current !== null) ed.attach(stage.current);
+    const canvas = stage.current?.querySelector("canvas") ?? undefined;
+    return onlyLooks(window, canvas, app.id === "pdfcraft", () => file.touched());
+  }, [ed, file]);
+  useEffect(() => {
+    const off = ctl.subscribe(() => setView(ctl.view));
+    void ctl.init();
+    return () => { off(); ctl.dispose(); };
+  }, [ctl]);
+  useEffect(() => () => file.end(), [file]);
+  useEffect(() => file.give(props), [file, props]);
+
+  const started = view.fetched === "ready" && view.editor !== "idle";
+  const failed = view.editor === "failed" || file.says.failed === true;
+  const shows = started && !failed && file.says.shown === props.id;
+  return (
+    <div className="creative" data-creative-view={app.id} data-creative-state={started ? view.editor : `download-${view.fetched}`} data-shown={shows ? "" : undefined}>
+      {started ? null : <DownloadCard app={app} view={view} ctl={ctl} />}
+      {failed ? <p className="creative__line creative__line--error" role="alert">{props.name} couldn't be shown here. Open it instead.</p> : started && !shows ? <p className="creative__line" role="status">Opening {props.name}…</p> : null}
+      {shows && file.says.dropped === true ? <p className="creative__line" role="status">Changes aren't kept here. Open the file to change it.</p> : null}
+      <div ref={stage} className="creative__stage" data-shown={started && !failed ? "true" : "false"} />
+    </div>
+  );
+}
+
+const viewFor = (id: AppId) => {
+  const app = appById(id)!;
+  return function View({ props }: { props: ViewProps }) {
+    return <CreativeView app={app} props={props} />;
+  };
+};
+
+export const PdfView = viewFor("pdfcraft");
+export const VectorView = viewFor("vectorcraft");
+export const DesignView = viewFor("figcraft");

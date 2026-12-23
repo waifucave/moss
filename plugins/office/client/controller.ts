@@ -35,6 +35,8 @@ type Api = Pick<PluginApi, "downloads" | "host" | "streams"> & { readonly files?
 
 export interface ControllerOptions {
   documentId?: string;
+  /** The file is only looked at (`vendor/craft/view.ts`): no channel to the host half, so no bot finds it, no save and no new document. */
+  view?: true;
   api: Api;
   app: OfficeApp;
   session?: string;
@@ -120,6 +122,7 @@ export class PanelController {
     this.#activeAt = (o.now ?? Date.now)();
     this.view = { fetched: "checking", size: o.app.size, editor: o.editor.status, dirty: o.editor.dirty };
     this.#undo.push(o.editor.onChange(() => this.#fromEditor()));
+    if (o.view === true) return;
     this.#undo.push(o.editor.onHeld((f) => {
       // The editor's own save of the document counts it as saved; until somebody keeps the file, it isn't.
       if (o.app.writes.includes(extOf(f.name))) this.#stillUnsaved(this.view.dirty);
@@ -204,7 +207,7 @@ export class PanelController {
 
   /** Reads where the download stands; starts the editor if it is already there. Connects to the host half. */
   async init(): Promise<void> {
-    void this.#connect();
+    if (this.#o.view !== true) void this.#connect();
     if (this.#o.bundle !== undefined) {
       const b = await this.#o.bundle().catch(() => undefined);
       if (this.#disposed) return;
@@ -260,7 +263,7 @@ export class PanelController {
 
   #afterReady(): void {
     // Documents (WordCraft) starts with no document: one is made when nothing was opened meanwhile.
-    if (this.#o.app.id !== "wordcraft") return;
+    if (this.#o.app.id !== "wordcraft" || this.#o.view === true) return;
     setTimeout(() => {
       if (this.#disposed || this.view.name !== undefined || this.#opening > 0) return;
       void this.#o.editor.call("execute", ["file.new", {}]).catch(() => undefined);

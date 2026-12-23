@@ -60,7 +60,7 @@ describe("moss.json (spec §5.9, format 1)", () => {
   });
 
   test("the library is the page the sidebar's button names", () => {
-    expect(manifest.contributes.ui.filter((u: { spot: string }) => u.spot === "main")).toEqual([{ spot: "main", key: "library", component: "LibraryEntry" }]);
+    expect(manifest.contributes.ui.filter((u: { spot: string }) => u.spot === "main")).toMatchObject([{ spot: "main", key: "library", component: "LibraryEntry", declares: { "file.view": { shape: "list" } } }]);
   });
 
   test("lane B's validator finds nothing it would report, loaded as a bundled part of moss", () => {

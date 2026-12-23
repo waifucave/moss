@@ -109,6 +109,8 @@ export function sessionDeletionMethods(deps: SessionDeletionMethodsDeps): Record
       const main = isMain(deps, v);
       /** The other environment that keeps it. */
       let kept: string | undefined;
+      /** It said the session is deleted there. */
+      let goneThere = false;
       if (main && v.bot !== undefined && deps.bots?.botsRunHere !== undefined && !deps.bots.botsRunHere().includes(v.bot)) {
         throw new ContractError("refused", `${v.bot}'s conversation runs on another computer: delete it there, where the copy the others follow is kept`);
       }
@@ -135,14 +137,14 @@ export function sessionDeletionMethods(deps: SessionDeletionMethodsDeps): Record
           ],
         },
         run: async () => {
-          if (kept !== undefined) await deps.there!.delete(kept, p.id);
+          if (kept !== undefined && !goneThere) { await deps.there!.delete(kept, p.id); goneThere = true; }
           await deleteSession(deps, p.id);
           return {};
         },
         onError: (err) => {
-          if (kept === undefined || deps.host.get(p.id) === undefined) return deps.log?.(`[sessions] ${p.id}'s deletion didn't finish (${err instanceof Error ? err.name : "error"}): it is finished at the next start`);
+          if (kept === undefined || goneThere) return deps.log?.(`[sessions] ${p.id}'s deletion didn't finish (${err instanceof Error ? err.name : "error"}): it is finished at the next start`);
           // Nothing is deleted here before the other environment says it did: the person hears why, on a card that can be answered again.
-          const said = err instanceof ContractError && err.code !== "computer_offline" ? err.message : `${kept} couldn't be reached.`;
+          const said = err instanceof ContractError && err.code !== "computer_offline" ? err.message.slice(0, 300) : `${kept} couldn't be reached.`;
           deps.log?.(`[sessions] ${p.id} wasn't deleted: ${said}`);
           ask(`${said} Nothing was deleted on this environment. Deleting it removes it from ${kept}, where it runs, and from here for good.`).catch((again: unknown) => deps.log?.(`[sessions] ${p.id}: it couldn't be asked about again (${again instanceof Error ? again.name : "error"})`));
         },

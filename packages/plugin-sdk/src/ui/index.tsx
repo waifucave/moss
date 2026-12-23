@@ -2318,11 +2318,18 @@ function clippedAway(el: HTMLElement, b: DOMRect): boolean {
   return b.top < -1 || b.left < -1 || b.bottom > document.documentElement.clientHeight + 1 || b.right > document.documentElement.clientWidth + 1;
 }
 
+/** Whether something of the window (a dialog, a menu) lies over the middle of `b`: the core's view would draw over it. */
+function coveredAt(el: HTMLElement, b: DOMRect): boolean {
+  if (typeof document.elementFromPoint !== "function") return false;
+  const top = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+  return top !== null && top !== el && !el.contains(top);
+}
+
 /** MCP Apps views (§5.5): the page of a tool call, drawn by the core in an isolated view of its own over this element. The
  *  element takes the height the page says it needs (capped by the core); while the core reads the page it holds a short
  *  placeholder, and when no page can be shown (another computer's tool, a refusal, a host with no views) it draws nothing,
  *  so the tool's text result is what shows. */
-export function AppView({ call, className }: AppViewProps) {
+export function AppView({ call, className, fill, fallback }: AppViewProps) {
   const part = usePart();
   const [el, setEl] = useState<HTMLElement | null>(null);
   const [view, setView] = useState<{ gone: boolean; height: number }>({ gone: false, height: 160 });
@@ -2333,7 +2340,7 @@ export function AppView({ call, className }: AppViewProps) {
     let last = "";
     const measure = () => {
       const b = el.getBoundingClientRect();
-      const shown = b.width > 0 && b.height > 0 && document.visibilityState !== "hidden" && el.isConnected && !clippedAway(el, b);
+      const shown = b.width > 0 && b.height > 0 && document.visibilityState !== "hidden" && el.isConnected && !clippedAway(el, b) && !(fill === true && coveredAt(el, b));
       const rect = shown ? { x: b.x, y: b.y, width: b.width, height: b.height } : null;
       const key = JSON.stringify(rect);
       if (key === last) return;
@@ -2347,9 +2354,9 @@ export function AppView({ call, className }: AppViewProps) {
     });
     const stop = trackRect(el, measure, () => { void bridge.appView!(part.mount, call, null).catch(() => undefined); });
     return () => { off(); stop(); };
-  }, [el, part.mount, call.session, call.callId]);
-  if (view.gone) return null;
-  return <div ref={setEl} className={className} data-moss-app-view={call.callId} style={{ display: "block", width: "100%", height: view.height }} />;
+  }, [el, part.mount, call.session, call.callId, fill]);
+  if (view.gone) return <>{fallback}</>;
+  return <div ref={setEl} className={className} data-moss-app-view={call.callId} style={{ display: "block", width: "100%", height: fill === true ? "100%" : view.height }} />;
 }
 
 /** The UI API as lane B declared it. */

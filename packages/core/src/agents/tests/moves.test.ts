@@ -835,6 +835,11 @@ describe("what a moved session made", () => {
     expect([got.length, Buffer.concat(got).equals(big)]).toEqual([3, true]);
     made(w.p.b, id, { "huge.png": Buffer.alloc(13 * 1024 * 1024, 7) });
     expect(await w.press("library.read", { id: `o.${id}.huge.png` })).toEqual({ name: "huge.png", size: 13 * 1024 * 1024 });
+    // For a viewer that knows the kind: the bytes of a document too, up to its own limit.
+    made(w.p.b, id, { "plan.docx": Buffer.from("PK\u0003\u0004plan"), "film.docx": Buffer.alloc(65 * 1024 * 1024) });
+    expect(await w.press("library.read", { id: `o.${id}.plan.docx` })).toEqual({ name: "plan.docx", size: 8 });
+    expect(await w.press("library.read", { id: `o.${id}.plan.docx`, whole: true })).toEqual({ name: "plan.docx", size: 8, dataBase64: Buffer.from("PK\u0003\u0004plan").toString("base64") });
+    expect(await w.press("library.read", { id: `o.${id}.film.docx`, whole: true })).toEqual({ name: "film.docx", size: 65 * 1024 * 1024, why: "film.docx is too large to show here. Open it instead." });
   });
 
   test("another environment has a session deleted only where it is kept, and not where the level is read only; a path is no output's name", async () => {
@@ -860,6 +865,11 @@ describe("what a moved session made", () => {
     expect(w.box.cards[1]).toBe("Laptop couldn't be reached. Nothing was deleted on this environment. Deleting it removes it from Laptop, where it runs, and from here for good.");
     expect([w.host.get(id) !== undefined, w.there.host.get(id) !== undefined]).toEqual([true, true]);
     w.box.lostDelete = false;
+    w.p.b.level = "read-only";
+    w.box.answer!(true);
+    await waitFor(() => w.box.cards.length === 3, "asked once more");
+    expect(w.box.cards[2]).toContain("Laptop is set to read only, so nothing is made there from another environment. Nothing was deleted on this environment.");
+    w.p.b.level = "automatic";
     w.box.answer!(true);
     await waitFor(() => w.host.get(id) === undefined && w.there.host.get(id) === undefined, "both gone");
   });

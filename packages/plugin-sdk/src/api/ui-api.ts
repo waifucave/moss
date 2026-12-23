@@ -193,9 +193,14 @@ export function isSealedLookAllowed(look: SealedLook, option: { kind: "approve" 
 /** `<AppView call>`: places an MCP Apps page where a tool's result shows (§5.5). A page no component places within 2
  *  seconds shows as text. */
 export interface AppViewProps {
-  /** The tool call: its session and its id, which is unique only within the session. */
+  /** The tool call: its session and its id, which is unique only within the session. For a page a session made (the library's, for a
+   *  part whose plugin holds `files` too), `page:<version>:<the file's id in the library>` in the id's place. */
   call: { session: string; callId: string };
   className?: string;
+  /** The page takes the height of its place and scrolls inside itself, and hides while something of the window lies over it. */
+  fill?: boolean;
+  /** What shows where the page can't. */
+  fallback?: UiNode;
 }
 
 export interface CardComponents extends UiComponent<CardElementProps> {

@@ -37,6 +37,8 @@ export interface PanelView {
 type Api = Pick<PluginApi, "downloads" | "host" | "streams"> & { readonly files?: PluginApi["files"] };
 
 export interface ControllerOptions {
+  /** The file is only looked at (`vendor/craft/view.ts`): no channel to the host half, so no bot finds it, no save and no new document. */
+  view?: true;
   documentId?: string;
   api: Api;
   app: CreativeApp;
@@ -82,6 +84,7 @@ export class PanelController {
     this.#activeAt = (o.now ?? Date.now)();
     this.view = { fetched: "checking", size: o.app.size, editor: o.editor.status, dirty: o.editor.dirty };
     this.#undo.push(o.editor.onChange(() => this.#fromEditor()));
+    if (o.view === true) return;
     // The person's own Save inside the editor (Ctrl/Cmd+S): the file is written through MOSS and the editor told it is stored.
     const person = o.editor.onPersonSave?.((save) => void this.#personSave(save));
     if (person !== undefined) this.#undo.push(person);
@@ -156,7 +159,7 @@ export class PanelController {
   }
 
   async init(): Promise<void> {
-    void this.#connect();
+    if (this.#o.view !== true) void this.#connect();
     if (this.#o.bundle) {
       const build = await this.#o.bundle().catch(() => undefined);
       if (this.#disposed) return;

@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 export type LibraryKind = "page" | "document" | "sheet" | "slides" | "picture" | "video" | "sound" | "file";
 /** One file, as the engine lists it (`library.list`). */
 export interface LibraryItem {
@@ -10,9 +12,13 @@ export type LibraryFilter = "all" | "page" | "document" | "sheet" | "slides" | "
 export type LibraryLook = "grid" | "list";
 export interface LibraryPreview { picture?: string; text?: string }
 /** The file shown beside the list; undefined while it is read. */
-export interface LibraryShown { text?: string; cut?: boolean; url?: string; mediaType?: string; why?: string }
+export interface LibraryShown { text?: string; cut?: boolean; url?: string; mediaType?: string; why?: string; /** A page that loads something from the internet. */ partsAway?: boolean }
 
 export interface LibraryProps {
+  /** What shows the picked file in place of its text or picture: a plugin's viewer, or the page itself. */
+  viewer?: ReactNode;
+  /** For a page: whether its source shows instead, and the change of it. */
+  source?: { on: boolean; onChange(on: boolean): void };
   items: readonly LibraryItem[];
   /** Nothing is known yet. */
   loading: boolean;

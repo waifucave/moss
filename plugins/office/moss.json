@@ -291,6 +291,38 @@
           "pps"
         ],
         "component": "OfficePreview"
+      },
+      {
+        "spot": "file.view",
+        "id": "view-documents",
+        "extensions": [
+          "docx",
+          "doc",
+          "odt"
+        ],
+        "component": "DocumentsView"
+      },
+      {
+        "spot": "file.view",
+        "id": "view-sheets",
+        "extensions": [
+          "xlsx",
+          "xls",
+          "ods",
+          "xlsb"
+        ],
+        "component": "SheetsView"
+      },
+      {
+        "spot": "file.view",
+        "id": "view-slides",
+        "extensions": [
+          "pptx",
+          "ppt",
+          "pot",
+          "pps"
+        ],
+        "component": "SlidesView"
       }
     ]
   }

@@ -27,7 +27,7 @@ import type { UiPlugin } from "./model";
 import { NAMED_EVENTS, NAMED_METHODS, type IpcStats } from "./ipc-stats";
 import { isComponentCall } from "@waifucave/moss-plugin-sdk";
 import type { AppNote } from "./web-views";
-import { mayPlaceAppView } from "./app-page";
+import { madePageOf, mayPlaceAppView } from "./app-page";
 import { parsePressRef, type PressRef } from "../press-bound";
 import { ENGINE_SAID } from "./engine-send";
 
@@ -793,12 +793,13 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     const s = sender(event);
     const mount = str(a.mount, 32);
     const session = str(a.session, 64);
-    const callId = str(a.callId, 128);
+    // A library file's id is longer than a tool call's (`madePageOf`).
+    const callId = str(a.callId, 128) ?? (typeof a.callId === "string" && madePageOf(a.callId) !== undefined ? str(a.callId, 730) : undefined);
     if (mount === undefined || session === undefined || callId === undefined) throw new LayerError("bad request");
     runtime.partOf(s.frame, mount);
     // Only a part that draws a conversation (one its OK let read sessions or bots' conversations) may place a page: any other
     // part that learns a (session, call) can't open one, and so can't replace the real page's bridge under it.
-    if (!mayPlaceAppView(runtime.capabilitiesOf(s.frame, mount))) {
+    if (!mayPlaceAppView(runtime.capabilitiesOf(s.frame, mount), callId)) {
       log(`layers: ${runtime.partOf(s.frame, mount)} may not place an app view (it needs a conversation or session read capability)`);
       return { state: "hidden" };
     }
