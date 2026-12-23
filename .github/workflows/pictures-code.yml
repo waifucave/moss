@@ -14,11 +14,18 @@ name: pictures-code
 # words, a picture over 400 KB or a missing one. TMPDIR is a real folder (no symlink in its path), so the throwaway user home
 # is the same path the engine resolves and the window shortens a project's folder to `~/work/<name>`. With the dispatch input readme_only
 # only the readme mode runs.
+#
+# Mode `glass` (apps/desktop/scripts/glass-probe.ts) opens MOSS Code in a REAL window on the runner's screen, over two desktop pictures it
+# sets, and photographs the screen: the Mac's own material behind the sidebar can't be drawn offscreen. A GitHub-hosted runner only.
 on:
   workflow_dispatch:
     inputs:
       readme_only:
         description: "Take only the README's pictures"
+        type: boolean
+        default: false
+      glass_only:
+        description: "Only the glass: MOSS Code in a real window over a red and a bright desktop picture"
         type: boolean
         default: false
 
@@ -65,7 +72,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: ${{ inputs.readme_only && fromJSON('["readme"]') || fromJSON('["review","readme"]') }}
+        mode: ${{ inputs.readme_only && fromJSON('["readme"]') || fromJSON(inputs.glass_only && '["glass"]' || '["review","readme","glass"]') }}
     env:
       MOSS_PINNED_BUN: "0"
       MOSS_ACCEPT_TIME_SCALE: "3"
@@ -118,8 +125,22 @@ jobs:
         working-directory: apps/desktop
         run: bun x tsc --noEmit -p tsconfig.tools.json
 
+      # A real window on the runner's screen over two desktop pictures, photographed: the sidebar's material and the bar's blur.
+      - name: Photograph the glass (MOSS Code in a real window)
+        id: glass
+        if: ${{ matrix.mode == 'glass' }}
+        continue-on-error: true
+        timeout-minutes: 30
+        run: |
+          mkdir -p "$RUNNER_TEMP/pc-logs" "$RUNNER_TEMP/pc-out"
+          export PROBE_LOGS="$RUNNER_TEMP/pc-logs" PICTURES_OUT="$RUNNER_TEMP/pc-out" PROBE_REAL_WINDOW=1
+          export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)/probe-tmp"
+          mkdir -p "$TMPDIR"
+          bun scripts/acceptance/ui-probe.ts apps/desktop/scripts/glass-probe.ts
+
       - name: Take the pictures (MOSS Code offscreen over a real engine on a throwaway home)
         id: pictures
+        if: ${{ matrix.mode != 'glass' }}
         continue-on-error: true
         timeout-minutes: 50
         run: |
@@ -168,7 +189,7 @@ jobs:
           exit "$bad"
 
       - name: Print the pictures
-        if: ${{ !cancelled() && matrix.mode == 'review' }}
+        if: ${{ !cancelled() && matrix.mode != 'readme' }}
         run: |
           bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pc-out" moss-code
           PRINT_AS=png bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pc-out" moss-code-png '(02-start-page-sessions|02-session-tools|02-session-panel-changes|03-model-menu|03-model-menu-effort|04-settings-06-tools)-(light|dark)\.png$'
@@ -179,8 +200,10 @@ jobs:
         env:
           TYPECHECK: ${{ steps.typecheck.outcome }}
           PICTURES: ${{ steps.pictures.outcome }}
+          GLASS: ${{ steps.glass.outcome }}
         run: |
           bad=0
           [ "$TYPECHECK" != failure ] || { echo "::error::the step 'Typecheck the pictures probe (apps/desktop's tools)' failed"; bad=1; }
+          [ "$GLASS" != failure ] || { echo "::error::the step 'Photograph the glass (MOSS Code in a real window)' failed"; bad=1; }
           [ "$PICTURES" != failure ] || { echo "::error::the step 'Take the pictures (MOSS Code offscreen over a real engine on a throwaway home)' failed"; bad=1; }
           exit "$bad"

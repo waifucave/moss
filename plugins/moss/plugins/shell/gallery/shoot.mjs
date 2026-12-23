@@ -414,8 +414,9 @@ async function checkTabRule(page, id) {
   return { has: true, ...res };
 }
 
-/** The bar's backing: a heavy line (the text colour, 14 px tall) is laid just under the bar, and the bar's strip is shot with it and without it. No
- *  pixel of the bar may differ by more than a trace between the two: what scrolls under the bar does not read through it. */
+/** The bar's backing: a heavy line (the text colour, 14 px tall) is laid just under the bar, and the bar's strip is shot with it and without it. It
+ *  shows as a soft patch: no pixel of the bar differs by more than `BAR_TRACE` between the two, and no edge of the line is left (the change
+ *  goes from one pixel to the next by at most `BAR_STEP`), so nothing under the bar can be read. */
 async function checkBarBacking(page, id) {
   const bar = page.locator(`[data-story="${id}"] .cl-window__bar`).first();
   if ((await bar.count()) === 0) return { has: false };
@@ -435,7 +436,7 @@ async function checkBarBacking(page, id) {
   const withLine = await page.screenshot({ clip, caret: "hide" });
   await page.evaluate(() => document.querySelectorAll("[data-bar-probe]").forEach((e) => e.remove()));
   const frost = await bar.evaluate((e) => getComputedStyle(e).backdropFilter);
-  const worst = await page.evaluate(async ([a, b]) => {
+  const { worst, step } = await page.evaluate(async ([a, b]) => {
     const load = async (b64) => {
       const img = new Image();
       await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:image/png;base64,${b64}`; });
@@ -443,17 +444,22 @@ async function checkBarBacking(page, id) {
       c.width = img.width; c.height = img.height;
       const g = c.getContext("2d");
       g.drawImage(img, 0, 0);
+      width = img.width;
       return g.getImageData(0, 0, img.width, img.height).data;
     };
+    let width = 0;
     const [x, y] = [await load(a), await load(b)];
-    let max = 0;
+    let max = 0, step = 0;
+    const off = (i) => y[i] - x[i];
+    for (let i = width * 4; i < x.length; i += 4) step = Math.max(step, Math.abs(off(i) - off(i - width * 4)), i % (width * 4) ? Math.abs(off(i) - off(i - 4)) : 0);
     for (let i = 0; i < x.length; i += 4) max = Math.max(max, Math.abs(x[i] - y[i]), Math.abs(x[i + 1] - y[i + 1]), Math.abs(x[i + 2] - y[i + 2]));
-    return max;
+    return { worst: max, step };
   }, [without.toString("base64"), withLine.toString("base64")]);
-  return { has: true, worst, frost };
+  return { has: true, worst, step, frost };
 }
-/** The most a line under the bar may change the bar's pixels (of 255): a trace, never a readable line. */
-const BAR_TRACE = 8;
+/** The most a line under the bar may change the bar's pixels (of 255), and the most that change may step between two pixels side by side. */
+const BAR_TRACE = 20;
+const BAR_STEP = 3;
 
 /** The sealed frames of a screen's waiting card are drawn as the app draws them (its tokens and stylesheet: `sealed-look.ts`, which the test layer's
  *  frames now use): a field frame is as tall as its words (a line's height, `LINE`, times its lines, one more of slack), and a button frame shows a button
@@ -807,7 +813,8 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
       const backing = await checkBarBacking(page, id);
       if (backing.has) {
         if (backing.worst > BAR_TRACE) problems.push(`${theme}/${id}: a heavy line under the bar shows through it (${backing.worst} of 255 at most ${BAR_TRACE})`);
-        else console.log(`  ${theme}/${id}: bar backing, a line under the bar changes at most ${backing.worst} of 255 (backdrop-filter: ${backing.frost})`);
+        else if (backing.step > BAR_STEP) problems.push(`${theme}/${id}: an edge of what lies under the bar can be seen through it (a step of ${backing.step}, at most ${BAR_STEP})`);
+        else console.log(`  ${theme}/${id}: bar backing, a line under the bar changes at most ${backing.worst} of 255, by ${backing.step} from pixel to pixel (backdrop-filter: ${backing.frost})`);
         if (!/blur/.test(backing.frost)) problems.push(`${theme}/${id}: the bar has no backdrop blur (${backing.frost})`);
       }
     }

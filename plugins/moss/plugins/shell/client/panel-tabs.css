@@ -75,7 +75,7 @@
   padding: 0;
   border: none;
   border-radius: var(--moss-control-tab-radius);
-  background: var(--moss-plugin-moss-bar-tint);
+  background: var(--moss-color-surface);
   color: var(--moss-color-text-secondary);
   cursor: pointer;
 }

@@ -75,8 +75,7 @@ function checkSamples() {
   const point = (swatch, y) => [rect(swatch).left + rect(swatch).width * .14, y];
   return { scroll: document.querySelector(".messages, .cl-conv__viewport").scrollTop, filters,
     points: [point(first, rect(bar).bottom - 18), point(last, rect(editor).top + 9),
-      // MOSS Code's sidebar has its glass at the top and is one plain ground from its first folders down: both places are read.
-      ...(document.querySelector(".cl-window") ? [22, 420] : [420]).map(y => [rect(document.querySelector('[data-moss-material="sidebar"]')).left + 6, y])] };
+      [rect(document.querySelector('[data-moss-material="sidebar"]')).left + 6, 420]] };
 }
 
 // Read the finished pixels over the coral swatches and at the sidebar margin.
@@ -103,8 +102,9 @@ async function readPatches({ data, points, brightness, redBlue }) {
 
 // How far the words stand inside the input's edges: 12 in MOSS, 16 in MOSS Code (a column of 736 under a box of 768).
 const inset = name => name.startsWith("code") ? 16 : 12;
-// MOSS Code's sidebar has a ground of its own, one step from the window's; MOSS's three surfaces rest at one tone.
-const SIDEBAR_GROUND = { "code-light": 236, "code-dark": 38 };
+// MOSS Code's sidebar is glass with a ground of its own (#ECECEC, #262626) at 61%: over the plain page behind it here it rests at these.
+// MOSS's three surfaces rest at one tone.
+const SIDEBAR_GROUND = { "code-light": 244, "code-dark": 32 };
 
 // Compare the raw log, the full-width backing, and the finished field.
 // Stripes must blur in both gutters. The second coat must stop exactly
@@ -331,15 +331,20 @@ async function colourTransition(page, name) {
 // Render the former 96% title over the same moving log. Keep the input
 // and sidebar fixed, and compare the real pixels under the title.
 async function compareTitle(page, board, app, theme, capture, current, colour) {
-  const box = await page.evaluate(() => {
+  // MOSS Code's bar is one blur under one tint: what passes beneath is a soft patch at about a seventh of its strength. MOSS's has a
+  // second layer that takes nearly all of it away.
+  const frosted = app === "code";
+  const box = await page.evaluate(frosted => {
     const title = document.querySelector('[data-moss-material="bar"]');
     const input = document.querySelector('[data-moss-material="composer"]');
     const style = getComputedStyle(title);
-    if (!style.backdropFilter.includes("blur(38px)")) throw new Error("Missing wide title blur over the moving log");
+    if (!style.backdropFilter.includes(frosted ? "blur(20px)" : "blur(38px)")) throw new Error("Missing wide title blur over the moving log");
     const tone = title.previousElementSibling;
-    if (!tone?.matches('.cl-title-tone[aria-hidden="true"]') || getComputedStyle(tone).pointerEvents !== "none" ||
+    if (frosted) {
+      if (tone?.matches(".cl-title-tone") && getComputedStyle(tone).display !== "none") throw new Error("A second layer lies under the frosted bar");
+    } else if (!tone?.matches('.cl-title-tone[aria-hidden="true"]') || getComputedStyle(tone).pointerEvents !== "none" ||
         getComputedStyle(tone).backdropFilter === "none") throw new Error("Missing non-interactive title backing");
-    for (const edge of ["left", "right", "top", "bottom"]) {
+    if (!frosted) for (const edge of ["left", "right", "top", "bottom"]) {
       if (Math.abs(tone.getBoundingClientRect()[edge] - title.getBoundingClientRect()[edge]) > .5) {
         throw new Error("Title backing missed its " + edge + " edge");
       }
@@ -356,7 +361,7 @@ async function compareTitle(page, board, app, theme, capture, current, colour) {
     const r = title.getBoundingClientRect();
     const palette = document.querySelector(".garden-palette").getBoundingClientRect();
     return { alpha, weight, left: r.left, width: r.width, bottom: r.bottom, x: palette.x + palette.width * .14 };
-  });
+  }, frosted);
   const old = await page.addStyleTag({ content: `
     .conversation, .cl-window { --cl-bar-cover: 96% !important }
     .cl-title-tone { display: none !important }
@@ -480,14 +485,16 @@ export async function compareMaterials(browser, page, app, theme, capture) {
     }
     console.log(`MATERIAL_COLOUR ${app} ${theme} bar/input/sidebar ${JSON.stringify(colour)}`);
     // B is the look the apps ship. A only shows what more colour would do.
-    if (colour[1].slice(0, 3).some((value, i) => value < 3 || value > colour[0][i])) {
+    if (colour[1].some((value, i) => value < 3 || value > colour[0][i])) {
       throw new Error("Colour must come through all three surfaces");
     }
-    if (app === "code" && colour.some(levels => levels[3] > 2)) throw new Error("The sidebar's rows must stand on its plain ground");
     // The fade under the input carries the rest of its tint (checkRest compares the finished tones).
     if (Math.abs(title.alpha - .85) > 1 / 255 || Math.abs(title.weight - .6) > 1 / 255) throw new Error("Expected 85% on the title and 60% on the input");
     if (title.colour <= title.before) throw new Error("No increase in colour through the title");
-    if (Math.max(...title.trace) > 8) throw new Error("Title shows too much ink: " + title.trace);
+    if (app === "code") {
+      // Black against white under the bar: 15% of 255 is 38.
+      if (title.trace.some(n => n < 26 || n > 46)) throw new Error("What passes under the bar should show at about a seventh: " + title.trace);
+    } else if (Math.max(...title.trace) > 8) throw new Error("Title shows too much ink: " + title.trace);
     if (Math.max(start, end) > 1) throw new Error(`Colour spills out under the input: ${start}, ${end}`);
     if (steps.some(step => step.far < 6 || step.near > step.far / 2)) {
       throw new Error("Expected distinct colours with a soft transition: " + JSON.stringify(steps));

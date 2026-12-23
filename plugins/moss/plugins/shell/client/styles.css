@@ -48,14 +48,7 @@
 .cl-window[data-translucent] .cl-window__sidebar {
   --cl-solid: var(--moss-plugin-moss-sidebar-solid);
   --cl-tint: var(--moss-plugin-moss-sidebar-tint);
-  /* The desktop shows softly at the top and is gone by the first folder: the system's material behind, the sidebar's own ground over
-     it, thin at the top edge and whole from 300 px down, so the rows below always stand on one plain colour. */
-  --cl-material-fill: linear-gradient(to bottom,
-    color-mix(in srgb, var(--cl-solid) 30%, transparent),
-    color-mix(in srgb, var(--cl-solid) 58%, transparent) 44px,
-    color-mix(in srgb, var(--cl-solid) 84%, transparent) 120px,
-    color-mix(in srgb, var(--cl-solid) 95%, transparent) 200px,
-    var(--cl-solid) 300px);
+  /* Glass over its whole height: the system's own material behind (vibrancy, acrylic), the sidebar's ground over it as a tint. */
   background: var(--cl-material-fill);
 }
 
@@ -89,9 +82,12 @@
   padding: 0 var(--moss-space-s) 2px 14px;
   border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
   overflow: hidden;
+  /* Frosted: what scrolls beneath comes through blurred, at about a seventh of its strength. One blur under one tint; the stock second
+     layer (`.cl-title-tone`, which takes the last of it away) is not drawn in this window. */
   --cl-solid: var(--moss-color-surface);
   --cl-tint: var(--moss-plugin-moss-bar-tint);
-  --cl-radius: var(--moss-plugin-moss-bar-blur);
+  --cl-bar-softness: var(--moss-plugin-moss-bar-blur);
+  --cl-bar-colour: 1;
   background: var(--cl-material-fill);
   backdrop-filter: var(--cl-material-filter);
   -webkit-app-region: drag;
@@ -408,7 +404,7 @@ button.cl-tab--start[data-selected] {
   display: flex;
   max-width: 9ch;
   min-width: 0;
-  color: var(--moss-color-text-muted);
+  color: var(--moss-color-text-secondary);
 }
 
 .cl-tab__shard {
@@ -1847,18 +1843,9 @@ button.cl-tab--start[data-selected] {
   position: relative;
   z-index: 1;
 }
-.cl-window:has(:where(.cl-agent-tab[data-place="main"], .cl-window__content > .cl-bot-tab)) {
-  --cl-title-tone-display: block;
-  --cl-title-height: var(--moss-plugin-moss-bar-height);
-  --cl-title-fill: color-mix(in srgb, var(--moss-color-surface) var(--cl-bar-cover), transparent);
-}
-.cl-window:has(:where(.cl-agent-tab[data-place="main"], .cl-window__content > .cl-bot-tab)) .cl-panel-tabs {
-  background: var(--cl-title-fill);
-}
 .cl-window:has(:where(.cl-agent-tab[data-place="main"], .cl-window__content > .cl-bot-tab)) .cl-window__bar {
   will-change: backdrop-filter;
   transition: none;
-  box-shadow: var(--cl-material-shadow);
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
   .cl-window[data-translucent] .cl-window__sidebar { background: var(--moss-plugin-moss-sidebar-solid); }
