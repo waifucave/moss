@@ -145,6 +145,8 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "conversation.messageAction": { disposition: GESTURE, chat: NOT_A_SETTING.talk },
   // A session's reads, by the kind of the session named (`byKind`): its changes, outputs, context use and connectors.
   // The archive (the previous app's sessions, whose kind isn't kept): both kinds' capabilities.
+  // The person's coding sessions by words said in them (MOSS Code's search window).
+  "session.search": read(SESSIONS_READ),
   "session.diff": SESSION_READ,
   "session.outputs": SESSION_READ,
   "session.context": SESSION_READ,

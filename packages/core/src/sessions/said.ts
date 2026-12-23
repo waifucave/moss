@@ -1,0 +1,183 @@
+// The words said in the person's coding sessions, found as they type (`session.search`, MOSS Code's search window).
+//
+// What is searched is what the conversation shows as said: the person's messages, the agent's answers and what other sessions
+// and agents wrote into it. Never what a step was given or printed, and never an agent's thinking.
+//
+// * **Read off the logs, never on the engine's time.** A search starts one reading of every session's log, the lately used ones
+//   first, in pieces of `PIECE` bytes with the file calls off the main thread; between pieces the engine does its other work. A
+//   log's lines are told apart by their bytes, so only the few that hold something said are parsed. Another environment's
+//   session is here too: its record is copied to this one.
+// * **An answer comes with what is read so far** (`reading: true` while there is more): the window asks again.
+// * **Nothing is written.** The words stay in memory while the person searches and `KEEP_MS` after; a log that grew is read on
+//   from where it stood; a deleted session's words go with the next search. Over `HELD_MAX` characters the older sessions' words
+//   are not held, and a search says so (`cut`).
+import { open, stat } from "node:fs/promises";
+import type { SessionKind } from "@waifucave/moss-protocol";
+import type { SessionRecord } from "../contracts/session-host";
+import { projectRecords } from "./wire";
+
+const PIECE = 256 * 1024;
+/** A longer line holds no message a person reads (the longest message fits): passed over unparsed. */
+const LINE_MAX = 2 * 1024 * 1024;
+/** The engine's other work comes round at least this often. */
+const SLICE_MS = 4;
+/** How long one answer waits for the reading before it says what it has. */
+const WAIT_MS = 200;
+const KEEP_MS = 5 * 60_000;
+const HELD_MAX = 48_000_000;
+const SNIPPET = 200;
+/** How much stands before the found word. */
+const LEAD = 40;
+
+/** `under`: the session its finds are shown as (a side chat's main session). */
+export interface SaidSession { id: string; kind: SessionKind; path: string; updatedAt: number; under?: string }
+export interface SaidHit { session: string; at: number; by: "person" | "agent"; text: string }
+
+interface Said { at: number; by: SaidHit["by"]; text: string; low: string }
+interface Held { path: string; ino: number; size: number; offset: number; said: Said[]; chars: number; /** Its words were let go for room. */ over?: true }
+
+const SPOKEN: Readonly<Record<string, SaidHit["by"]>> = { user_message: "person", assistant_message: "agent", agent_message: "agent", session_message: "agent", bot_message: "agent" };
+const MARKS = ['"type":"input"', '"assistant_message"', '"agent_text"', '"agent_text_end"'].map((m) => Buffer.from(m));
+
+/** Words as they are compared: small letters, accents off, so "Cafe" finds "café". */
+export const plainWords = (text: string): string => text.normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase();
+export const wordsOf = (query: string): string[] => plainWords(query).split(/\s+/).filter((w) => w !== "").slice(0, 12);
+
+/** The part of a message a row shows: from a little before the first found word, on one line. */
+export function snippetOf(text: string, words: readonly string[]): string {
+  const line = text.replace(/\s+/g, " ").trim();
+  const low = plainWords(line);
+  // Accents taken off may shorten the text: then the place is near enough.
+  const found = words.map((w) => low.indexOf(w)).filter((i) => i >= 0);
+  const at = found.length === 0 ? 0 : Math.min(...found);
+  let from = at <= LEAD ? 0 : line.lastIndexOf(" ", at - LEAD / 2) + 1;
+  if (at - from > LEAD * 2) from = at;
+  // Never half of a pair (an emoji).
+  if (from > 0 && /[\uDC00-\uDFFF]/.test(line[from] ?? "")) from++;
+  return line.slice(from, from + SNIPPET).replace(/[\uD800-\uDBFF]$/, "");
+}
+
+export class SaidWords {
+  readonly #held = new Map<string, Held>();
+  #reading: Promise<void> | undefined;
+  #chars = 0;
+  #cut = false;
+  #forget: ReturnType<typeof setTimeout> | undefined;
+  #asked = 0;
+  #closed = false;
+
+  constructor(private readonly o: { sessions(): SaidSession[]; waitMs?: number; keepMs?: number; heldMax?: number; log?(line: string): void }) {}
+
+  /** The newest message of each session that holds every word, the lately used sessions first. */
+  async search(query: string, limit: number): Promise<{ hits: SaidHit[]; reading: boolean; cut: boolean }> {
+    const words = wordsOf(query);
+    const mine = ++this.#asked;
+    if (words.length === 0) return { hits: [], reading: false, cut: false };
+    this.#keep();
+    this.#reading ??= this.#read().catch((err: unknown) => this.o.log?.(`search: a reading ended early: ${err instanceof Error ? err.message : String(err)}`)).finally(() => { this.#reading = undefined; });
+    let done = false;
+    await Promise.race([this.#reading.then(() => { done = true; }), new Promise<void>((r) => { setTimeout(r, this.o.waitMs ?? WAIT_MS); })]);
+    const hits: SaidHit[] = [];
+    const named = new Set<string>();
+    let since = performance.now();
+    for (const s of this.#inOrder()) {
+      const session = s.under ?? s.id;
+      const said = named.has(session) ? [] : this.#held.get(s.id)?.said ?? [];
+      for (let i = said.length - 1; i >= 0; i--) {
+        const m = said[i]!;
+        if (!words.every((w) => m.low.includes(w))) continue;
+        named.add(session);
+        hits.push({ session, at: m.at, by: m.by, text: snippetOf(m.text, words) });
+        break;
+      }
+      if (hits.length >= limit) break;
+      if (performance.now() - since > SLICE_MS) {
+        await new Promise<void>((r) => { setImmediate(r); });
+        // The person typed on: this answer is for nobody.
+        if (mine !== this.#asked) return { hits: [], reading: true, cut: false };
+        since = performance.now();
+      }
+    }
+    return { hits, reading: !done, cut: this.#cut };
+  }
+
+  close(): void { this.#closed = true; clearTimeout(this.#forget); this.#drop(); }
+
+  #drop(): void { this.#held.clear(); this.#chars = 0; this.#cut = false; }
+
+  #keep(): void {
+    clearTimeout(this.#forget);
+    this.#forget = setTimeout(() => this.#drop(), this.o.keepMs ?? KEEP_MS);
+    (this.#forget as { unref?: () => void }).unref?.();
+  }
+
+  #inOrder(): SaidSession[] { return this.o.sessions().sort((a, b) => b.updatedAt - a.updatedAt); }
+
+  async #read(): Promise<void> {
+    const all = this.#inOrder();
+    const here = new Set(all.map((s) => s.id));
+    for (const [id, h] of this.#held) if (!here.has(id)) { this.#held.delete(id); this.#chars -= h.chars; }
+    for (const s of all) {
+      if (this.#closed) return;
+      await this.#one(s).catch(() => { /* a log that is gone, or can't be read now, has nothing to find */ });
+    }
+  }
+
+  async #one(s: SaidSession): Promise<void> {
+    const st = await stat(s.path);
+    let h = this.#held.get(s.id);
+    // Another file, or a shorter one: a copy that was cut back is read anew.
+    if (h !== undefined && (h.path !== s.path || h.ino !== st.ino || st.size < h.offset)) { this.#chars -= h.chars; h = undefined; }
+    if (h !== undefined && (h.size === st.size || h.over === true)) return;
+    h ??= { path: s.path, ino: st.ino, size: 0, offset: 0, said: [], chars: 0 };
+    this.#held.set(s.id, h);
+    if (this.#chars >= (this.o.heldMax ?? HELD_MAX)) { h.over = true; this.#cut = true; return; }
+    const file = await open(s.path, "r");
+    try {
+      const buf = Buffer.allocUnsafe(PIECE);
+      let rest: Buffer[] = [];
+      let kept = 0;
+      let skip = false;
+      let at = h.offset;
+      let since = performance.now();
+      for (;;) {
+        const { bytesRead } = await file.read(buf, 0, PIECE, at);
+        if (bytesRead === 0 || this.#closed) break;
+        let from = 0;
+        for (let nl = buf.indexOf(10); nl >= 0 && nl < bytesRead; nl = buf.indexOf(10, from)) {
+          const tail = buf.subarray(from, nl);
+          if (!skip && kept + tail.length <= LINE_MAX) this.#line(h, s, kept === 0 ? tail : Buffer.concat([...rest, tail]));
+          rest = []; kept = 0; skip = false;
+          from = nl + 1;
+          h.offset = at + from;
+          if (performance.now() - since > SLICE_MS) { await new Promise<void>((r) => { setImmediate(r); }); since = performance.now(); }
+        }
+        // The start of a line that goes on in the next piece.
+        if (!skip && from < bytesRead) {
+          kept += bytesRead - from;
+          if (kept > LINE_MAX) { skip = true; rest = []; } else rest.push(Buffer.from(buf.subarray(from, bytesRead)));
+        }
+        at += bytesRead;
+        since = performance.now();
+      }
+      h.size = at;
+    } finally {
+      await file.close();
+    }
+  }
+
+  #line(h: Held, s: SaidSession, line: Buffer): void {
+    if (!MARKS.some((m) => line.includes(m))) return;
+    let record: SessionRecord;
+    try { record = JSON.parse(line.toString("utf8")) as SessionRecord; } catch { return; }
+    if (record === null || typeof record !== "object" || typeof record.ts !== "number") return;
+    for (const e of projectRecords([record], { kind: s.kind, sealed: true })) {
+      const by = Object.hasOwn(SPOKEN, e.type) ? SPOKEN[e.type]! : undefined;
+      const text = e["text"];
+      if (by === undefined || typeof text !== "string" || text.trim() === "") continue;
+      h.said.push({ at: record.ts, by, text, low: plainWords(text) });
+      h.chars += text.length;
+      this.#chars += text.length;
+    }
+  }
+}

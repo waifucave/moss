@@ -522,6 +522,7 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "session.export": { needs: ["sessions.read"], gesture: true },
   "session.move": { needs: ["sessions.work"], gesture: true },
   "session.moveStatus": { needs: ["sessions.read"], gesture: false },
+  "session.search": { needs: ["sessions.read"], gesture: false },
   "session.moveGo": { needs: ["sessions.work"], gesture: true },
   "session.moveStop": { needs: ["sessions.work"], gesture: true },
   "session.moveCopy": { needs: ["sessions.work"], gesture: true },
@@ -650,6 +651,7 @@ const WORST: Record<string, Worst> = {
   "agent.repositories": "read", // the names of their GitHub repositories
   "session.move": "starts a model turn", // its agent gets ready in a turn of its own; nothing is copied before moveGo
   "session.moveStatus": "read",
+  "session.search": "read", // a line of each coding session whose messages hold the words, never a bot's conversation
   "session.moveGo": "user's permission press", // copies its folder and what the person ticked to another of their environments; the old folder stays
   "session.moveStop": "harmless change",
   "session.moveCopy": "harmless change",
@@ -722,6 +724,8 @@ function paramsFor(method: string, part: string, tokens: PickTokens, cap = ""): 
       return { id: cap === "bots.edit" ? "alpha" : "tarot", key: "token" };
     case "account.signIn":
       return { provider: "discord" };
+    case "session.search":
+      return { query: "words" };
     case "session.resend":
       return { session: "b_alpha" };
     case "conversation.messageAction":
@@ -910,7 +914,7 @@ describe("the door, table by table: what each entry needs, with what press", () 
       [PLUGINS_PART]: ["plugin.install", "plugin.remove", "plugin.get", "plugin.settings.get", "plugin.settings.set", "ui.pick", "ui.secret", "plugin.logs", "notify.setMuted", "computer.list", "command.list"],
       [BOT_EDITOR_PART]: ["bot.setUserLayer", "models.list", "plugin.list", "plugin.ui", "ui.secret", "ui.settings"],
       [CONVERSATION_PART]: ["archive.history", "session.resend", "conversation.messageAction", "session.replyFileOpen"],
-      [SHELL_PART]: ["account.status", "computer.list", "agent.backends", "agent.start", "ui.pick"],
+      [SHELL_PART]: ["session.search", "account.status", "computer.list", "agent.backends", "agent.start", "ui.pick"],
       "moss/sidebar": ["agent.listOutside", "agent.adoptOutside", "account.status", "computer.list", "session.delete", "session.organize"],
       "moss/panel": ["session.outputs", "session.context", "session.connectors", "computer.list", "session.changes", "session.branches", "session.switchBranch", "session.createPr", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks", "session.outputOpen"],
       "moss/panel-diff": ["session.diff", "session.diffLines", "session.markSeen"],
