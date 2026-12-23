@@ -117,10 +117,12 @@ describe.skipIf(!enabled)("MOSS in Electron, headless, against the fake engine",
       expect(f.bridge).toBe("object");
       // The three columns.
       expect(f.columns).toEqual(["list", "conversation", "panel"]);
-      // Eight bots, each with a face and its mood in words (eight moods).
+      // Eight bots, each with a face and its mood in words. Two need the person: Kite asks, and a card of Juniper's is open while she
+      // works; the other six each do something else.
       expect(f.rows).toBe(8);
       expect(f.faces).toBeGreaterThanOrEqual(9); // the rows' and the header's
-      expect(new Set(f.moods).size).toBe(8);
+      expect(f.moods.filter((m) => m === "Needs you").length).toBe(2);
+      expect(new Set(f.moods).size).toBe(7);
       // The conversation, its attachment, the composer.
       expect(f.bubbles).toBe(4);
       expect(f.attachments).toBe(1);
