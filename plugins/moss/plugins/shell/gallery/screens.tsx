@@ -358,6 +358,19 @@ const SCREENS: { id: string; title: string; notes: string; config: ScreenConfig 
   { id: "terminal", title: "The terminal panel open", notes: "panel-terminal fills the panel spot keyed terminal; its tabs sit in the panel's header.", config: code(["terminal"]) },
   { id: "diff", title: "The changes panel open", notes: "panel-diff: main → working tree, the first file open, unified.", config: code(["diff"]) },
   { id: "browser", title: "The browser panel", notes: "The Browser plugin's panel open beside the conversation: its tab row, address line and the frame the live view fills (a placeholder here: no browser runs in the gallery).", config: { ...code(["browser"]), world: { ...code(["browser"]).world, extra: [REAL_BROWSER_PLUGIN] } } },
+  {
+    id: "browser-did-not-load",
+    title: "The browser panel, a page that didn't load",
+    notes: "In the look of a tab with no page: that it didn't load, the reason in plain words, and a button that asks for the page again.",
+    config: {
+      start: { route: CODE_TAB, panels: ["browser"] },
+      world: {
+        transcripts: { "session-panels": { items: CODE_ITEMS } },
+        browserTabs: [{ url: "https://docs.moss.dev/start", failed: "ERR_NAME_NOT_RESOLVED" }],
+        extra: [REAL_BROWSER_PLUGIN],
+      },
+    },
+  },
   { id: "files", title: "The files panel open", notes: "panel-files: the session's folder, read from the environment that holds it.", config: code(["files"]) },
   { id: "two-panels", title: "Two panel tabs in the one panel", notes: "The changes and the terminal as two tabs of the side panel (one panel, one tab shown at a time), the tab row naming both.", config: code(["diff", "terminal"]) },
   { id: "settings", title: "Settings", notes: "The settings window over the app: MOSS's own sections on the left, Appearance on the right.", config: { start: { route: { route: "settings", params: {} }, under: CODE_TAB, panels: ["session"] }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } } } },
