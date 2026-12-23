@@ -198,6 +198,7 @@ describe("the conversation entry", () => {
     const core = fakeCore({
       "archive.history": extra.history ?? (() => ({ events: [ev("user_message", { text: "From the old app" }), ev("approval_requested", { toolName: "Bash" })] })),
       ...(extra.action ? { "conversation.messageAction": extra.action } : {}),
+      "session.organize": () => ({ ok: true }),
     } as never);
     const api = fakeApi({
       // Code sessions (`sessions.*`), as MOSS Code's window reads them.
@@ -259,6 +260,18 @@ describe("the conversation entry", () => {
     expect(edits()).toHaveLength(3);
     await act(async () => core.emit("session_changed", { session: { id: "s_alpha", kind: "coding", status: "idle", transcript: "short" } }));
     expect(says()).toEqual([false, false]);
+    // A press stands until the engine has answered, whatever a working session says of itself meanwhile; a refused one leaves what the session has.
+    let answer: { ok: () => void; no: () => void } | undefined;
+    core.call = ((method: string) => (method === "session.organize" ? new Promise((ok, no) => (answer = { ok: () => ok({ ok: true }), no: () => no(new Error("refused")) })) : Promise.resolve(undefined))) as never;
+    const working = () => act(async () => core.emit("session_changed", { session: { id: "s_alpha", kind: "coding", status: "working", transcript: "short" } }));
+    await press({});
+    await working();
+    expect(says()).toEqual([false, true]);
+    await act(async () => { answer!.ok(); await settle(); });
+    expect(says()).toEqual([false, true]);
+    await press({});
+    await act(async () => { answer!.no(); await settle(); });
+    expect(says()).toEqual([false, true]);
     cleanup();
     const bot = mount({ liveHistory });
     await act(() => settle());

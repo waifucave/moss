@@ -68,6 +68,21 @@ describe("the three views", () => {
     expect(text()).not.toContain("Now the tests.");
   });
 
+  test("short, while it works: the line and, opened, its rows grow with the work, and the answer takes the last words' place", async () => {
+    const live = (n: number) => view("short", { items: TURN.slice(0, n), turn: { running: true } as never });
+    const { rerender } = render(live(3));
+    await act(() => settle());
+    const line = () => document.querySelector<HTMLElement>(".cl-conv-tools__summary")!;
+    expect(line().textContent).toBe("Read cart.tscart.ts1 line");
+    fireEvent.click(line());
+    rerender(live(7));
+    expect(line().textContent).toContain("Read a file, edited a file, and ran a command");
+    expect(line().getAttribute("aria-expanded")).toBe("true");
+    expect(text()).toContain("Now the tests.");
+    rerender(view("short"));
+    expect(text()).toContain("Fixed, and the tests pass.");
+  });
+
   test("every step: runs, their calls and thoughts stand open, and each can be folded; back in the usual view they are closed", async () => {
     const { rerender } = render(view("all"));
     await act(() => settle());

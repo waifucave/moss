@@ -69,6 +69,16 @@ To bring it back, drag the window's tab onto the main window's tab bar, or choos
 
 When MOSS Code opens again, these windows open where they were. A window whose screen is no longer connected opens on your main screen. A session you deleted doesn't come back. This works the same on macOS, Windows and Linux. On Linux under Wayland, a tab you drag back onto the main window stays where it is: use the menu instead.
 
+## How much a conversation shows
+
+Each session shows as much of the agent's work as you like. Choose **Transcript** in the session's menu, or press **Ctrl+O** to go to the next view:
+
+- **Short**: for each of your messages one line for all the work, then the answer. Click the line to see that work.
+- **Normal**: each group of steps is a line you can open.
+- **Every step**: all steps are open.
+
+The session keeps your choice.
+
 ## The canvas
 
 MOSS Code's start page is a canvas of all your sessions, each one a block with its agent, its title, its model and one line saying what it's doing.

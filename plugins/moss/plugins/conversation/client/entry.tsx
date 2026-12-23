@@ -311,7 +311,10 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   // How much of the work it shows: the person's choice for this session, kept with it (`session.organize`); the archive's is this look's own.
   const [chosen, setChosen] = useState<{ session: string; view: TranscriptView } | undefined>(undefined);
   const code = shownKind === "coding" || shownKind === "agent" || archived;
-  const show: TranscriptView = code && chosen?.session === props.session ? chosen.view : "normal";
+  // A press shows at once and stands until the engine has answered: what a working session says of itself meanwhile still has the old view.
+  const [asked, setAsked] = useState<{ session: string; view: TranscriptView } | undefined>(undefined);
+  const said = asked?.session === props.session ? asked : chosen?.session === props.session ? chosen : undefined;
+  const show: TranscriptView = code && said !== undefined ? said.view : "normal";
   useEffect(() => {
     if (!core || archived) return;
     return core.on("session_changed", (e) => {
@@ -330,9 +333,12 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
       if (at?.closest('[data-view="terminal"]') || frame.current?.checkVisibility?.() === false || (mine?.getAttribute("data-place") === "panel" && !mine.contains(at))) return;
       if (mine?.getAttribute("data-place") !== "panel" && at?.closest('.cl-agent-tab[data-place="panel"]')) return;
       e.preventDefault();
-      const next = NEXT_VIEW[show];
-      setChosen({ session: props.session, view: next });
-      if (!archived) void core?.call("session.organize", { id: props.session, edit: { transcript: next } }).catch(() => undefined);
+      const next = { session: props.session, view: NEXT_VIEW[show] };
+      if (archived || !core) return setChosen(next);
+      setAsked(next);
+      // Of several presses only the last one's answer counts; a refused one leaves the view the session has.
+      const answered = () => setAsked((now) => (now === next ? undefined : now));
+      core.call("session.organize", { id: next.session, edit: { transcript: next.view } }).then(() => { setChosen(next); answered(); }, answered);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);

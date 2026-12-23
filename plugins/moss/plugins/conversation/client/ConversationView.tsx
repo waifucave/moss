@@ -421,7 +421,10 @@ export function ConversationView(props: ConversationViewProps) {
     if (following.current) return toBottom(el);
     const rows = new Map([...el.querySelectorAll<HTMLElement>(".cl-conv__column > .cl-conv__unit")].map((r) => [r.dataset.key, r]));
     const row = was.keys.map((k) => rows.get(k)).find((r) => r !== undefined);
-    if (row) el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - was.top;
+    if (!row) return;
+    // A row that got shorter could end above what is read: then it stands at the top.
+    const at = row.getBoundingClientRect(), inset = Number.parseFloat(getComputedStyle(el).scrollPaddingTop) || 0;
+    el.scrollTop += at.top - el.getBoundingClientRect().top - (was.top + at.height > inset ? was.top : inset);
   }, [show]);
   const growth = `${items.length}:${streamingText(items)?.length ?? -1}:${turn?.running ? turn.phase ?? "on" : "off"}`;
   useLayoutEffect(() => {

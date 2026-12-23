@@ -6,7 +6,7 @@
 // The world counts the calls still in flight, so the gallery says it is ready only once every screen has drawn its
 // data (`whenIdle`).
 import { NOW } from "./clock";
-import { type TestEntry as UiEntry, type TestRuntime as UiRuntime, card, catalogSpot, computerView, deviceView, fakeApi, pluginDetail, pluginSummary, runtimeWith } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { type TestEntry as UiEntry, type TestRuntime as UiRuntime, card, catalogSpot, computerView, deviceView, emitLayerMessage, fakeApi, pluginDetail, pluginSummary, runtimeWith } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { ActivityView, BotView, CardMeta, ComputerView, DeviceView, PluginApi, PluginSummary, PointEntry, SessionView } from "@waifucave/moss-plugin-sdk";
 import type { CoreClient } from "@waifucave/moss-plugin-sdk/ui";
 import type { EntryComponent } from "../client/local";
@@ -413,6 +413,15 @@ export function world(options: WorldOptions = {}): UiRuntime {
 
   const core: CoreClient = {
     call(method, params) {
+      if (method === "session.organize") {
+        // What the person set of a session holds in this world too, and is told like the core tells it.
+        const { id, edit } = params as { id: string; edit: { transcript?: "short" | "normal" | "all" } };
+        const at = sessions.findIndex((s) => s.id === id);
+        if (at < 0) return fail("no session", method);
+        sessions[at] = { ...sessions[at]!, ...edit, ...(edit.transcript === "normal" ? { transcript: undefined } : {}) } as (typeof sessions)[number];
+        for (const { pluginId } of BUNDLED) emitLayerMessage({ type: "api-event", pluginId, method: "core.event", params: { type: "session_changed", session: sessions[at] } });
+        return later({ ok: true }, method) as never;
+      }
       const handler = (method === "account.status" && options.accountName !== undefined
         ? () => ({ signedIn: true, provider: "email", user: { id: "u1", name: options.accountName } })
         : method === "session.diff" && options.changes !== undefined ? () => ({ ...(coreHandlers[method]!({}) as object), files: options.changes, notice: undefined })

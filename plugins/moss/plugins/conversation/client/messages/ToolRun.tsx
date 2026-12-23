@@ -279,8 +279,8 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult, line = fa
         body={custom === undefined ? standard : <div className="cl-conv-call__custom">{custom}</div>}
         under={call.children && <ol className="cl-conv-tools__calls cl-conv-call__children">{call.children.map((c) => action(c, true))}</ol>}
         aside={<>
-          {/* A command shows whole in its own frame, and a file by its name in the row: the hint is for the others, and for the way to the file. */}
-          {call.command === undefined && ((!nested && alone) || callWords(call) === undefined) && <CallDetail call={call} ctx={ctx} />}
+          {/* A command shows whole in its own frame, and a file by its name in the row: the hint is for the others, and for the way to the file. Of several files it would name one. */}
+          {call.command === undefined && (call.edits?.length ?? 0) < 2 && ((!nested && alone) || callWords(call) === undefined) && <CallDetail call={call} ctx={ctx} />}
           <DiffChip call={call} ctx={ctx} />
           {call.computer && !computer && <span className="cl-conv-call__computer">{S.toolOnComputer(call.computer)}</span>}
           {call.reviewing && <span className="cl-conv-tools__reviewing">{S.toolReviewing}</span>}
