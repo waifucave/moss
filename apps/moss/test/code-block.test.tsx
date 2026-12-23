@@ -34,7 +34,7 @@ describe("code in a bot's answer", () => {
     const code = bubbles[1]!;
     expect(code.querySelector(".code-block__bar bdi")!.textContent).toBe("Shell");
     expect(code.querySelector("button")!.getAttribute("aria-label")).toBe("Copy code");
-    expect(code.querySelector("pre")!.textContent).toBe("cd site\n\n  bun run dev");
+    expect(code.querySelector("pre")!.textContent).toBe("cd site\n\n  bun run dev\n");
     expect(code.querySelectorAll(".bubble__rim[aria-hidden=true]")).toHaveLength(1);
     expect(r.container.querySelector(".bubble .cl-conv-code")).toBeNull();
     r.unmount();

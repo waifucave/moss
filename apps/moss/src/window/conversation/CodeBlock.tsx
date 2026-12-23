@@ -35,6 +35,6 @@ export function CodeBlock({ fence }: { fence: FenceBlock }) {
       <MossIcon name="code" size={16} /><bdi>{languageName(language)}</bdi>
       <CopyButton text={code} label="Copy code" />
     </div>
-    <pre className="code-block__lines" tabIndex={0}><code>{drawn.map((p, i) => p.is === undefined ? p.text : <span key={i} data-code={p.is}>{p.text}</span>)}</code></pre>
+    <pre className="code-block__lines" tabIndex={0}><code>{drawn.map((p, i) => p.is === undefined ? p.text : <span key={i} data-code={p.is}>{p.text}</span>)}{"\n"}</code></pre>
   </>;
 }
