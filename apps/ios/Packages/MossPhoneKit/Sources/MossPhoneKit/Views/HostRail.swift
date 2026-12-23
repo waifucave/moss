@@ -56,12 +56,10 @@ struct HostMark: View {
     }
 }
 
-/// The person's own mark (Settings), as the first screen's corner had it.
+/// The person's own mark (Settings): a plain sign, like the plus and the search.
 struct ProfileMark: View {
-    var size: CGFloat = 40
     var body: some View {
-        MossGlyph(.account, size: size * 0.55).foregroundStyle(.primary)
-            .frame(width: size, height: size).background(Color.primary.opacity(0.1), in: Circle())
+        MossGlyph(.account, size: 22).foregroundStyle(.primary)
             .dynamicTypeSize(...DynamicTypeSize.large)
     }
 }
