@@ -20,6 +20,7 @@ import type { Os } from "@waifucave/moss-protocol";
 import { chatFolderOf, outsideTestRoot } from "../bots/staged-files";
 import { ContractError } from "../contracts/common";
 import { HOME_PATH_FOLDERS, type SandboxPolicy } from "../contracts/fence";
+import { innerShimPlaces } from "../fence/runtime-sockets";
 import { everythingBut, strictlyInside } from "../runtime-sdk/turn-loop/home-deny";
 import type { CoreToolDef } from "../runtime-sdk/turn-loop/servers";
 import { isPictureName, type ReplyFilesDeps } from "../sessions/reply-files";
@@ -100,7 +101,9 @@ export function chatReads(os: Os, userHome: string, keep: readonly string[], sha
 /** The sandbox of a chat's commands, over the one drawn from its session's fence. `temp`: the session's own temp folder. */
 export function chatSandbox(drawn: SandboxSettingsConfig, o: ChatPlaces & { os: Os; temp?: string }): SandboxSettingsConfig {
   const fs = drawn.filesystem ?? {};
-  const reads = chatReads(o.os, o.userHome, [o.folder, ...(o.temp === undefined ? [] : [o.temp]), ...o.programs]);
+  // On Linux a program of MOSS's own starts inside the sandbox in front of the command, from wherever MOSS lies: in the home, for some.
+  const own = o.os === "linux" ? innerShimPlaces() : [];
+  const reads = chatReads(o.os, o.userHome, [o.folder, ...(o.temp === undefined ? [] : [o.temp]), ...o.programs, ...own]);
   return { ...drawn, filesystem: {
     ...fs, allowWrite: [o.folder],
     // Nothing else can be written, so of the places never to be written only a name that may lie in the folder counts.
