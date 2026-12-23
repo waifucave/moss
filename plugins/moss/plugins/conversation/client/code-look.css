@@ -284,6 +284,7 @@
 
 .cl-conv__column .cl-conv-call__body .cl-conv-output > * {
   padding: 0;
+  color: var(--moss-color-text-muted);
 }
 
 /* A failed call says so in a word, in the warning colour; the cross is for what waits or was stopped. */
