@@ -53,7 +53,7 @@ describe("the engine's half", () => {
   test("the program's home is a folder of the plugin's own, where macOS keeps its prepared reader", async () => {
     const folder = mkdtempSync(join(tmpdir(), "creative-read-"));
     try {
-      const run = programIn(folder, { command: [process.execPath], env: () => ({}), takesArgs: true });
+      const run = programIn(folder, { command: (args) => [process.execPath, ...args], env: () => ({}) });
       // No signal: this suite's stand-in browser puts its own AbortSignal in the place of Bun's, which a program doesn't take.
       const homes = await run(["-e", "console.log(JSON.stringify([process.env.HOME, process.env.CFFIXED_USER_HOME]))"], undefined, undefined as never, 1000);
       expect(JSON.parse(homes)).toEqual([join(folder, "reader"), join(folder, "reader")]);
@@ -62,13 +62,23 @@ describe("the engine's half", () => {
     }
   });
 
-  test("on Windows its own PowerShell runs the plugin's script, asked through one variable; on Linux there is no reader", () => {
+  test("on Windows its own PowerShell runs the plugin's script, asked through one variable", () => {
     const w = readerHere("win32", { SystemRoot: "D:\\Win" })!;
-    expect(w.command[0]).toBe("D:\\Win\\System32\\WindowsPowerShell\\v1.0\\powershell.exe");
-    expect(existsSync(w.command.at(-1)!)).toBe(true);
-    expect(w.takesArgs).toBe(false);
+    const command = w.command(["languages"]);
+    expect(command[0]).toBe("D:\\Win\\System32\\WindowsPowerShell\\v1.0\\powershell.exe");
+    expect(existsSync(command.at(-1)!)).toBe(true);
     expect([w.env(["languages"]).MOSS_READ, w.env(["page", "--language", "de-DE"]).MOSS_READ]).toEqual(["languages", "page de-DE"]);
-    expect(readerHere("linux")).toBeUndefined();
+  });
+
+  test("on Linux Tesseract reads, where the person has it, and there is no reader where he hasn't", () => {
+    expect(readerHere("linux", {}, () => null)).toBeUndefined();
+    const t = readerHere("linux", { LANG: "de_AT.UTF-8" }, () => "/usr/bin/tesseract")!;
+    const listed = 'List of available languages in "/usr/share/tesseract-ocr/5/tessdata/" (5):\nchi_sim\neng\ndeu\nfra\nosd\n';
+    expect(JSON.parse(t.answer!(["languages"], listed))).toEqual({ languages: ["deu", "eng", "zh-Hans", "fra"], preferred: "deu" });
+    expect(t.command(["page", "--language", "zh-Hans"])).toEqual(["/usr/bin/tesseract", "stdin", "stdout", "-l", "chi_sim", "--psm", "3", "tsv"]);
+    const head = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n";
+    const rows = "4\t1\t1\t1\t1\t0\t10\t20\t90\t20\t-1\t\n5\t1\t1\t1\t1\t1\t10\t20\t40\t20\t96.5\tGrößere\n5\t1\t1\t1\t1\t2\t60\t20\t40\t20\t91\tÄpfel\n5\t1\t1\t1\t2\t1\t10\t50\t40\t20\t80\tMüller\n";
+    expect(JSON.parse(t.answer!(["page"], head + rows))).toEqual({ lines: [[["Größere", 10, 20, 50, 40, 96.5], ["Äpfel", 60, 20, 100, 40, 91]], [["Müller", 10, 50, 50, 70, 80]]] });
   });
 
   test("only the PDF panel is answered", async () => {
