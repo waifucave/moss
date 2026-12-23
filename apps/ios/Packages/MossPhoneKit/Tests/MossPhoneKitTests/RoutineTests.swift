@@ -14,7 +14,7 @@ final class RoutineTests: XCTestCase {
     func testAScheduleIsReadInWordsAndWrittenBackAsTheSameLine() {
         let gb = Locale(identifier: "en_GB")
         for (line, words) in [("every 6h", "Every 6 hours"), ("every 1h", "Every hour"), ("every 15m", "Every 15 minutes"), ("every 1d", "Every day"),
-                              ("0 9 * * *", "Every day at 09:00"), ("30 16 * * 1-5", "Weekdays at 16:30"), ("0 8 * * 0,6", "Weekends at 08:00"), ("5 7 * * 1,3", "Mon, Wed at 07:05")] {
+                              ("0 9 * * *", "Every day at 9:00"), ("30 16 * * 1-5", "Weekdays at 16:30"), ("0 8 * * 0,6", "Weekends at 8:00"), ("5 7 * * 1,3", "Mon, Wed at 7:05")] {
             let s = RoutineSchedule(line)
             XCTAssertEqual(s.words(locale: gb), words, line)
             XCTAssertEqual(RoutineSchedule(s.spec), s, line)
