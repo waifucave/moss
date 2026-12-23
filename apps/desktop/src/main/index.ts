@@ -52,6 +52,7 @@ import { AppLog, appLogPath, LineLimiter } from "./app-log";
 import { fileLine } from "./file-log";
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
 import { installGpuGuard, nodeGpuFiles } from "@waifucave/moss-app-release/gpu-guard";
+import { leaveAtSignal } from "@waifucave/moss-app-release/system-end";
 import { keepLastLook, readLastLook } from "@waifucave/moss-app-release/last-look";
 import { StartClock } from "@waifucave/moss-app-release/start-time";
 import { devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
@@ -81,7 +82,7 @@ import { markEmits, startHangStack, traceMark, type Emitting } from "./hang-stac
 import { liveFrames } from "./live-frames";
 import { Worker } from "node:worker_threads";
 import { desktopProgram, headlessUserData, hostHello, hostIdentity, hostProfileAndHome, hostStartInfo, hostTrayMenu, midWorkWarning, takeHostLock, type HostLock, type HostTrayActions } from "./host-program";
-import { EngineWatch, HOST_ENGINE_GONE_MS, hostBundlePath, installHostHandlers, leaveFor, sayHostReady, stopEverything, type HostRuntimeDeps } from "./host-runtime";
+import { EngineWatch, HOST_ENGINE_GONE_MS, hostBundlePath, installHostHandlers, leaveFor, sayHostReady, sayLeaving, stopEverything, type HostRuntimeDeps } from "./host-runtime";
 import { fallbackHere as fallbackHereOf, fallbackMayDraw, hostOwnsScreen, mountPlan, type MountPlan } from "./mount-plan";
 import { drawerExempt, overlayStandsDown, surfacesReport } from "./host-stacking";
 import { giveKeyBack, handBack as islandKeyHandBack, shrank as boundsShrank } from "./island-key";
@@ -509,7 +510,7 @@ async function ready(): Promise<void> {
     shuttingDown = true;
   });
   // A TERM, INT or HUP (a logout on Linux, a kill, a terminal) is no person at a card: the app leaves at once, asks nothing and doesn't tell the engine to quit.
-  // Linux ends every process of the app together at a logout, the one that draws with them: an app that stayed had Chromium start that one again, and crashed.
+  // On Linux at a logout its helpers end with it (`leaveAtSignal`).
   for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
     process.on(sig, () => {
       // A second one while the first is still being handled ends the app at once, as a TERM would have.
@@ -517,7 +518,12 @@ async function ready(): Promise<void> {
       signalled = true;
       shuttingDown = true;
       gpuGuard.leaves();
-      void requestQuit("signal");
+      const helpers = app.getAppMetrics().filter((m) => m.type !== "Browser").map((m) => m.pid);
+      // The host's engine hears that it leaves on purpose; the words go out with this call, and nobody waits for the answer.
+      if (program === "host") { sayLeaving(hostDeps(), "quit-everything"); hostLock?.release(); }
+      log("quit (signal): the system ends the app (the engine is not told to quit)");
+      leaveApp();
+      leaveAtSignal({ platform: process.platform, helpers, exit: () => app.exit(0) });
     });
   }
   // A laptop suspends: the lease goes without leaving, so the bots are taken while this computer sleeps (§6.4,
@@ -2685,11 +2691,9 @@ async function unsavedAllowed(source: string): Promise<boolean> {
 
 async function requestQuit(source: string): Promise<void> {
   if (leaving) return;
-  const ends = systemEnds({ source, saidAt: systemEndsAt, now: Date.now() });
+  const ends = source === "os" && systemEnds(systemEndsAt, Date.now());
   if (!(await unsavedAllowed(source))) { systemEndsAt = 0; return; }
   // lane HS: the host never quits the pair: the OS's quit (a logout) is a leave on purpose, the menu's is "stop everything".
-  // (at a signal the engine has one second to hear it: the host's own drawing process is gone already)
-  if (program === "host" && source === "signal") setTimeout(() => { if (!leaving) hostDeps().leave(); }, 1_000);
   if (program === "host") { if (source === "tray") await hostStopEverything(); else await leaveFor(hostDeps(), "quit-everything"); return; }
   // lane HS: with a background host owning the screen, quitting MOSS Code quits this window's program alone: the engine,
   // the host and the bots keep working (spec §3.1). Stand-in until the pair is retired (lanes RT, RL, then HS).

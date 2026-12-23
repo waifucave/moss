@@ -556,8 +556,9 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
       if (linux) process.kill(-app.pid!, "SIGTERM"); else writeFileSync(ends, "now");
       const end = await Promise.race([exited, new Promise<undefined>((r) => setTimeout(() => r(undefined), 20_000))]);
       expect(end, `still running 20 s after the system's word\n${output.slice(-4000)}`).toBeDefined();
-      expect(end!.signal, howItEnded({ ...end!, pid: app.pid!, began, home: h, all: output })).toBeNull();
-      expect(end!.status, output.slice(-4000)).toBe(0);
+      // On Linux its helpers ended with it, so it ended itself on the spot (SIGKILL, by its own hand); a crash is another signal.
+      expect(end, howItEnded({ ...end!, pid: app.pid!, began, home: h, all: output })).toEqual(linux ? { status: null, signal: "SIGKILL" } : { status: 0, signal: null });
+      expect(output).not.toContain("GPU process isn't usable");
       console.log(`the app left ${Date.now() - told} ms after the system's word`);
       expect(events()).not.toContain("request pair.quit");
       expect(events()).not.toContain("daemon-quit");

@@ -173,8 +173,10 @@ describe.skipIf(!enabled)("MOSS in Electron, headless, against the fake engine",
       await Bun.sleep(2_000);
       expect(child.exitCode, output.slice(-4000)).toBeNull();
       if (linux) process.kill(-child.pid!, "SIGTERM"); else writeFileSync(ends, "now");
+      // On Linux its helpers end with it, so it ends itself on the spot (SIGKILL, by its own hand); a crash is another signal.
       const left = await Promise.race([exited, Bun.sleep(20_000).then(() => undefined)]);
-      expect(left, `still running 20 s after the system's word, or crashed\n${output.slice(-4000)}`).toEqual({ status: 0, signal: null });
+      expect(left, `still running 20 s after the system's word, or crashed\n${output.slice(-4000)}`).toEqual(linux ? { status: null, signal: "SIGKILL" } : { status: 0, signal: null });
+      expect(output).not.toContain("GPU process isn't usable");
       expect(e.calls().some((c) => c.method === "pair.quit")).toBe(false);
       // The next start draws as before: a drawing process that ended with MOSS is no sign of a broken one.
       expect(output).not.toContain("the next start draws in software");

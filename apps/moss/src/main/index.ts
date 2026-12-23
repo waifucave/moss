@@ -21,6 +21,7 @@ import { InstallGate, MOSS_APP_FEED_PREFIX, startUpdater, type Updater } from "@
 import { AppLog, appLogPath, LineLimiter, MOSS_APP_LOG_FILE } from "@waifucave/moss-app-release/app-log";
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
 import { installGpuGuard, nodeGpuFiles } from "@waifucave/moss-app-release/gpu-guard";
+import { leaveAtSignal } from "@waifucave/moss-app-release/system-end";
 import { keepLastLook, readLastLook } from "@waifucave/moss-app-release/last-look";
 import { StartClock } from "@waifucave/moss-app-release/start-time";
 import { devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
@@ -1671,8 +1672,8 @@ if (!app.requestSingleInstanceLock()) {
     startClock.at("ready");
     // The Mac says it before it asks every app to quit; Linux at a shutdown.
     powerMonitor.on("shutdown", () => { systemEnds = true; });
-    // Linux ends every process of the app together at a logout, the one that draws with them: a MOSS that stayed would have Chromium start that one again and crash.
-    if (process.platform !== "win32") for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(sig, () => { leaveNow(); app.exit(0); });
+    // A signal: on Linux a logout, which ends its helpers with it (`leaveAtSignal`).
+    if (process.platform !== "win32") for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(sig, () => { const helpers = app.getAppMetrics().filter((m) => m.type !== "Browser").map((m) => m.pid); leaveNow(); leaveAtSignal({ platform: process.platform, helpers, exit: () => app.exit(0) }); });
     if ((typeof __MOSS_TEST_BUILD__ === "string") && headless && process.env.MOSS_TEST_SYSTEM_ENDS !== undefined) {
       // The app's own tests: once the named file is there, the system ends the session as it does on this one: it says so, then has the app quit.
       const file = process.env.MOSS_TEST_SYSTEM_ENDS;

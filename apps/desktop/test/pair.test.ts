@@ -628,14 +628,12 @@ describe("quit with unsaved work", () => {
     expect(unsavedQuitQuestion([""]).detail).toContain("A panel has changes");
   });
 
-  test("a quit is the system's after a signal, or right after the Mac said it is ending; a person's Quit never is", () => {
+  test("a quit the Mac asks for is the system's right after it said it is ending, and the person's otherwise", () => {
     const now = 1_000_000;
-    expect(systemEnds({ source: "signal", saidAt: 0, now })).toBe(true);
-    expect(systemEnds({ source: "os", saidAt: now - 1_000, now })).toBe(true);
+    expect(systemEnds(now - 1_000, now)).toBe(true);
     // The Dock's Quit, and one long after a restart that was called off.
-    expect(systemEnds({ source: "os", saidAt: 0, now })).toBe(false);
-    expect(systemEnds({ source: "os", saidAt: now - SYSTEM_ENDS_MS, now })).toBe(false);
-    for (const source of ["menu", "tray", "launcher"]) expect(systemEnds({ source, saidAt: now - 1_000, now })).toBe(false);
+    expect(systemEnds(0, now)).toBe(false);
+    expect(systemEnds(now - SYSTEM_ENDS_MS, now)).toBe(false);
   });
 
   test("leaving: nothing held asks nothing; Keep open stops it; Quit anyway goes on; a logout or another process's quit never asks", async () => {
