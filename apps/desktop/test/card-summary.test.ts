@@ -333,7 +333,8 @@ describe("a paired environment's sealed tool card", () => {
     expect(s.note).toContain("only in home/Beta/app");
     expect(s.note).toContain("never its .git or settings");
     expect(summaryFieldPage({ cardId: "card_1", token: "t", field: "preview", summary: s })).toContain("line.scrollWidth > line.clientWidth");
-    expect(previewHtml(s)).toContain("echo &lt;yes&gt; ↵ " + "x".repeat(300));
+    // The colours are marks round the words; without them the command stands there letter for letter.
+    expect(previewHtml(s).replace(/<\/?span[^>]*>/g, "")).toContain("echo &lt;yes&gt; ↵ " + "x".repeat(300));
     expect(previewHtml(s)).not.toContain("…");
   });
   test("a bot and a remote read name the file without showing input JSON", () => {

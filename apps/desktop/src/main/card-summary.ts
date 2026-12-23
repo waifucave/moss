@@ -21,7 +21,7 @@ export type PreviewBlock =
   | { kind: "diff"; removed: readonly string[]; added: readonly string[]; hiddenRemoved: number; hiddenAdded: number; edits?: number }
   /** A command, or the start of what a file will hold. */
   | { kind: "command"; command: string }
-  | { kind: "lines"; label?: string; lines: readonly string[]; hidden: number; mono: boolean }
+  | { kind: "lines"; label?: string; lines: readonly string[]; hidden: number; mono: boolean; /** The lines are a command, drawn in code's colours. */ shell?: true }
   /** The input of a tool this card doesn't know the shape of, as rows. */
   | { kind: "rows"; rows: readonly { label: string; value: string; cut: boolean }[]; hidden: number };
 
@@ -364,7 +364,7 @@ export function summarize(card: { session?: string; kind: string; say?: CardSay;
       if (textOf(f.reason)?.includes(HELD_COMMAND_REASON) === true) out.note = "The bot isn't waiting: allowing sends it a message to run this once.";
       if (text !== undefined) {
         const h = head(text);
-        out.preview = { kind: "lines", lines: h.lines, hidden: h.hidden, mono: true };
+        out.preview = { kind: "lines", lines: h.lines, hidden: h.hidden, mono: true, shell: true };
         out.shortened = h.hidden > 0 || h.cut;
       }
       return out;
