@@ -5,7 +5,7 @@ description: Take over a browser tab, check routines, browse the bot’s home fo
 
 > **Not released yet.** This page describes the apps in development.
 
-In MOSS on macOS, Windows or Linux, open a conversation and press the side panel button at the top right. Press it again to hide the panel. Press **+** in the tab row to choose a view.
+In MOSS on macOS, Windows or Linux, open a conversation and press the side panel button at the top right. Press **+** in the tab row to choose a view.
 
 ## The bot’s screen
 
