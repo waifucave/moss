@@ -11,6 +11,7 @@
 //   view places its sealed frames.
 // Events the view doesn't know are skipped, as the inherited clients do.
 import { coarseStatus, endOfReason, type EndedItem } from "./agent-end";
+import { readEdits } from "./edits";
 import { S } from "./strings";
 import { knownTool, splitPluginTool } from "./tool-phrases";
 import type {
@@ -73,7 +74,7 @@ function pictureUrl(e: CoreEvent): string | undefined {
 const COMMAND_MAX = 8_000;
 
 /** What a call's own arguments say of it: which known tool it is under an agent's name for it, what it is for, and its command. */
-export function toolFacts(name: string, argsJson: string | undefined): Pick<ToolCall, "tool" | "about" | "command"> {
+export function toolFacts(name: string, argsJson: string | undefined): Pick<ToolCall, "tool" | "about" | "command" | "loads"> {
   let args: Record<string, unknown> = {};
   try {
     const parsed: unknown = JSON.parse(argsJson ?? "{}");
@@ -87,6 +88,7 @@ export function toolFacts(name: string, argsJson: string | undefined): Pick<Tool
   const about = shell ? oneLine(args.description, 120) : undefined;
   return {
     ...(known !== undefined && known !== name ? { tool: known } : {}),
+    ...((known ?? name) === "Glossary" && args.load !== undefined ? { loads: true as const } : {}),
     ...(about ? { about } : {}),
     ...(shell && command !== undefined && command.trim() !== "" ? { command: command.slice(0, COMMAND_MAX) } : {}),
   };
@@ -324,6 +326,9 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         if (shown) item.call.display = shown;
         const diff = e.fileDiff as { path?: string; added?: number; removed?: number; diffId?: string } | undefined;
         if (diff?.path && diff.diffId) item.call.diff = { path: diff.path, added: diff.added ?? 0, removed: diff.removed ?? 0, diffId: diff.diffId };
+        const edits = readEdits(e.edits);
+        if (edits) item.call.edits = edits;
+        else delete item.call.edits;
         const icons = e.siteIcons as { url: string; icon?: string }[] | undefined;
         if (Array.isArray(icons)) item.call.sites = icons.map((s) => ({ url: s.url, ...(s.icon ? { icon: s.icon } : {}) }));
         // MCP Apps: the engine stamped the page this result names (§5.5); `<AppView>` asks the core for it.
@@ -416,7 +421,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
       case "continuity_warning": {
         // No internet: the model MOSS runs itself answered, or the message waits. The runtime's other notices aren't shown here.
         const text = str(e.text)?.trim();
-        if ((e.warning === "local_model" || e.warning === "waiting_for_internet") && text) add<NoteItem>({ id: `n${key}`, kind: "note", at, text, tone: "info" });
+        if ((e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "model_ended") && text) add<NoteItem>({ id: `n${key}`, kind: "note", at, text, tone: "info" });
         break;
       }
       case "hook_notice": {

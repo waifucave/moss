@@ -4,6 +4,8 @@
 // with a reload when the shell's layer stops (S9: detected by the main process's census).
 import { startConnection } from "@waifucave/moss-plugin-sdk/start";
 import { unmountCreator, showKey, showPlugins, showWelcome, stepAside } from "./pages";
+import { faceAccentPaint } from "@waifucave/moss-plugin-sdk/ui/faces";
+import { readShard, shardBot } from "@waifucave/moss-plugin-sdk/ui/shards";
 import { mountNotices } from "./notices";
 import { EMPTY_STRINGS, translate, type LayerBridge, type LayerMessage, type MountInfo, type SpotView, type StringTable } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { markThinBars } from "@waifucave/moss-plugin-sdk/scroll-bars";
@@ -38,6 +40,13 @@ let placementReceived = false;
 
 function cssName(token: string): string {
   return `--moss-${token.replace(/-/g, "_").replace(/\./g, "-")}`;
+}
+
+/** What is new wears the person's own colour, as every small mark in this window does: their shard's (the shell's person-colour.ts). */
+async function personColour(): Promise<void> {
+  const kept = await root.call("welcome.shard").catch(() => undefined);
+  const paint = faceAccentPaint(shardBot(readShard(kept)).seam);
+  if (paint !== undefined) document.documentElement.style.setProperty("--moss-notices-new", `light-dark(${paint.rimLight}, ${paint.rimDark})`);
 }
 
 function applyTokens(tokens: Readonly<Record<string, string | number>>): void {
@@ -127,10 +136,11 @@ let strings: StringTable = EMPTY_STRINGS;
 /** The core's own text, in the app's language (`moss.core.…`, core-strings.ts). */
 const t = (key: string, params?: Record<string, string | number>) => translate(strings, `moss.core.${key}`, params);
 
-function frameFor(item: { mount: string; url: string; ref: string; layer: string; isolated?: true; autoplay?: true; microphone?: true }): HTMLIFrameElement {
+function frameFor(item: { mount: string; url: string; ref: string; name?: string; layer: string; isolated?: true; autoplay?: true; microphone?: true }): HTMLIFrameElement {
   const frame = document.createElement("iframe");
   frame.src = item.url;
-  frame.title = item.ref;
+  // Its name, for a screen reader only: a `title` would come up as a tooltip wherever the pointer rests in the window.
+  frame.setAttribute("aria-label", item.name ?? "MOSS Code");
   frame.dataset.mossEntry = item.ref;
   frame.dataset.mossLayer = item.layer;
   frame.dataset.mossMount = item.mount;
@@ -158,7 +168,7 @@ const rendered = new Map<string, () => void>();
  *  sends after its first render), so the window never shows an empty stage or a first page that isn't the user's (the
  *  parts keep their place with `useKept`). The old one is inert meanwhile: main let it go already. After 5 s the new
  *  one takes the place anyway, but never before it has loaded (a document that hasn't is the blank one). */
-function reloadIn(item: { mount: string; url: string; ref: string; layer: string; isolated?: true; autoplay?: true; microphone?: true }): void {
+function reloadIn(item: { mount: string; url: string; ref: string; name?: string; layer: string; isolated?: true; autoplay?: true; microphone?: true }): void {
   const frames = Array.from(stage.querySelectorAll("iframe")).filter((f) => f.dataset.mossMount === item.mount);
   // A load still pending from an earlier reload is for a token main has spent: it goes, and the frame showing stays.
   for (const f of frames) if (f.dataset.mossPending !== undefined) f.remove();
@@ -198,7 +208,7 @@ function reloadIn(item: { mount: string; url: string; ref: string; layer: string
   shown = { mount: item.mount, url: item.url };
 }
 
-function mount(item: { mount: string; url: string; ref: string; layer: string; isolated?: true; autoplay?: true; microphone?: true }): void {
+function mount(item: { mount: string; url: string; ref: string; name?: string; layer: string; isolated?: true; autoplay?: true; microphone?: true }): void {
   if (shown?.mount === item.mount && shown.url === item.url && stage.querySelector("iframe") !== null) return;
   const frame = frameFor(item);
   if (afterConnection) frame.addEventListener("load", () => {
@@ -281,7 +291,7 @@ function syncDrag(): void {
 }
 
 function onMessage(m: LayerMessage): void {
-  if (m.type === "respot") { void render(); void drawRelease(); void notices?.retry(); }
+  if (m.type === "respot") { void render(); void drawRelease(); void notices?.retry(); if (notices !== undefined) void personColour(); }
   if (m.type === "rect-query") {
     // The menu broker asks where the frame is in the window.
     const el = Array.from(stage.querySelectorAll("iframe")).find((f) => f.dataset.mossMount === m.child);
@@ -296,7 +306,7 @@ function onMessage(m: LayerMessage): void {
     if (shown === undefined) void render();
     if (page !== null) void showPage(page);
   }
-  if (m.type === "core-notices") void notices?.refresh();
+  if (m.type === "core-notices") { void personColour(); void notices?.refresh(); }
   if (m.type === "core-notices-placement") {
     placementReceived = true;
     noticesHost.toggleAttribute("data-floating", m.floating);
@@ -400,7 +410,12 @@ async function start(): Promise<void> {
   }, () => undefined);
   if (info.context.surface === undefined) {
     notices = mountNotices(noticesHost, t, root.call);
+    // The floating bell stands in the shell's first row, which a banner over the stage moves down.
+    const stageTop = () => document.documentElement.style.setProperty("--moss-stage-top", `${stage.getBoundingClientRect().top}px`);
+    stageTop();
+    if (typeof ResizeObserver === "function") new ResizeObserver(stageTop).observe(stage);
     void notices.refresh();
+    void personColour();
   }
   reportTitlebar();
   navigator.windowControlsOverlay?.addEventListener("geometrychange", reportTitlebar);

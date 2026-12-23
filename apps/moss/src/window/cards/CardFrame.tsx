@@ -42,7 +42,7 @@ export function CardFrame(props: { card: CardRow; room?: number; /** The frame's
   return (
     <div className="card" data-device-confirmation={props.card.own || undefined} data-card-painted={painted && measured || undefined} data-card={props.card.id} data-card-place={props.card.place}>
       {src !== undefined
-        ? <iframe data-card-frame={props.card.id} src={src} title="A card that needs you" style={{ height: fit }} />
+        ? <iframe data-card-frame={props.card.id} src={src} aria-label="A card that needs you" style={{ height: fit }} />
         : <p className="card__wait">Opening the card…</p>}
       {said !== undefined ? <p className="card__said" role="status" data-card-said>{said}</p> : null}
     </div>

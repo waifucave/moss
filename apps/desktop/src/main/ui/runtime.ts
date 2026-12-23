@@ -24,7 +24,7 @@ import { builtClientUrl } from "./files";
 import { StringStore, stringTable } from "./strings";
 import { CORE_STRINGS } from "./core-strings";
 import { isSealedLookAllowed } from "@waifucave/moss-plugin-sdk";
-import { accessFieldPage, fieldPage, pairFieldPage, buttonPage, ownCardPage, placeholderPage, summaryFieldPage, labelOf, REVIEW_IN_MOSS_TEXT } from "../sealed-pages";
+import { accessFieldPage, fieldPage, pairFieldPage, buttonPage, ownCardPage, placeholderPage, questionFieldPage, summaryFieldPage, labelOf, REVIEW_IN_MOSS_TEXT } from "../sealed-pages";
 import { alwaysSentence, summarize as summarizeCard } from "../card-summary";
 import { homedir } from "node:os";
 import { sealHeaders } from "./documents";
@@ -57,6 +57,12 @@ export const MAX_PART_CHILDREN = 4096;
  *  places it means (places are looked up under the part the document placed, never across parts or documents). */
 const INSTANCE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 export const isInstanceId = (v: unknown): v is string => typeof v === "string" && INSTANCE_ID.test(v);
+
+/** A field's words: plain, or by language (the English ones). */
+const wordsOf = (v: unknown): string | undefined => {
+  const said = typeof v === "string" ? v : typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>).en : undefined;
+  return typeof said === "string" && said.trim() !== "" ? displayText(said, 64) : undefined;
+};
 
 /** A place under a part: which `<Spot>` instance drew it (none: a caller that sends no instance, the core's root and a client built
  *  before instances, all of whom share one place per entry as before), the spot, its key and the entry. JSON, so a spot, key or entry
@@ -856,14 +862,9 @@ export class UiRuntime {
    *  sidebar can offer every button the stock one does. Only the sidebar part declares the spot; the main process reads it for the window. */
   appButtons(): { id: string; title: string; icon?: string }[] {
     const cell = resolveCell({ plugins: this.plugins, choices: this.choices, ctx: { os: this.opts.os, safeMode: this.safeModeValue }, tree: this.tree }, "sidebar.app");
-    const text = (v: unknown): string | undefined => {
-      if (typeof v === "string") return displayText(v, 64);
-      const t = typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
-      return typeof t?.en === "string" ? displayText(t.en, 64) : undefined;
-    };
     return cell.shown.flatMap((c) => {
       const f = c.entry.fields ?? {};
-      const title = text(f.title);
+      const title = wordsOf(f.title);
       return typeof f.opens === "string" && title !== undefined ? [{ id: f.opens, title, ...(typeof f.icon === "string" && f.icon.length <= 512 ? { icon: f.icon } : {}) }] : [];
     });
   }
@@ -1027,11 +1028,17 @@ export class UiRuntime {
     };
   }
 
+  /** What the person calls a part in a frame of its own: the app for its window, a panel's or a page's title, else its plugin's name. */
+  private nameOf(m: Mount): string {
+    if (m.spot === "app.root") return "MOSS Code";
+    return wordsOf(m.plugin?.entries.find((e) => e.id === m.entryId)?.fields?.title) ?? wordsOf(m.plugin?.name) ?? "Plugin";
+  }
+
   private item(m: Mount, parent: Mount): SpotItem {
     const ref = `${m.plugin!.id}#${m.entryId}`;
     if (m.kind === "web") return { kind: "web", mount: m.id, ref, pluginId: m.plugin!.id, entryId: m.entryId };
     if (m.kind === "frame") {
-      const isolated = this.frameFlags(m);
+      const isolated = { name: this.nameOf(m), ...this.frameFlags(m) };
       if (m.tokenState === "asleep") return { kind: "frame", mount: m.id, ref, pluginId: m.plugin!.id, entryId: m.entryId, layer: m.layer, url: "", asleep: true, ...isolated };
       return { kind: "frame", mount: m.id, ref, pluginId: m.plugin!.id, entryId: m.entryId, layer: m.layer, url: this.frameUrl(m), ...isolated };
     }
@@ -1628,13 +1635,20 @@ export class UiRuntime {
     return summarizeCard(card, card.bot !== undefined ? this.botName?.(card.bot) : undefined, homedir(), card.session ? this.sessionName?.(card.session) : undefined);
   }
 
+  /** What a tool card without a line of the app's own asks (one that names no tool): the engine's sentence, else its title. */
+  private sentenceOf(card: { kind: string; say?: CardSay; fields: Readonly<Record<string, unknown>> }): string | undefined {
+    if (card.kind !== "tool" && card.kind !== "agent-permission") return undefined;
+    const title = card.fields.title as { type?: string; text?: string } | undefined;
+    return card.say?.ask ?? (title?.type === "text" ? title.text : undefined);
+  }
+
   /** The sentence for what the card's "always" would store, from the rule the broker wrote into the card. */
   private alwaysOf(card: { say?: CardSay; fields: Readonly<Record<string, unknown>>; bot?: string; options?: readonly { remember?: string }[] }): string | undefined {
     return alwaysSentence(card, card.bot !== undefined ? this.botName?.(card.bot) : undefined, homedir());
   }
 
   private hasField(card: { access?: unknown; accessRow?: unknown; kind: string; say?: CardSay; fields: Readonly<Record<string, unknown>>; bot?: string; options?: readonly { remember?: string }[] }, name: string): boolean {
-    if (name === "summary") return accessCardOf(card) !== undefined || this.summaryOf(card) !== undefined;
+    if (name === "summary") return accessCardOf(card) !== undefined || this.summaryOf(card) !== undefined || this.sentenceOf(card) !== undefined;
     if (name === "preview") return this.summaryOf(card)?.preview !== undefined;
     if (name === "always") return this.alwaysOf(card) !== undefined;
     const v = card.fields[name];
@@ -1668,6 +1682,8 @@ export class UiRuntime {
     if (access !== undefined && element === "field:summary") return accessFieldPage({ cardId: card.id, token, access, tokens, ...(icon !== undefined ? { icon } : {}) });
     if (element === "field:summary" || element === "field:preview") {
       const summary = this.summaryOf(card);
+      const sentence = summary === undefined && element === "field:summary" ? this.sentenceOf(card) : undefined;
+      if (sentence !== undefined) return questionFieldPage({ cardId: card.id, token, ask: sentence, who: card.bot !== undefined ? this.botName?.(card.bot) ?? card.bot : "", tokens });
       if (summary === undefined || (element === "field:preview" && summary.preview === undefined)) return undefined;
       return summaryFieldPage({ cardId: card.id, token, field: element === "field:summary" ? "summary" : "preview", summary, tokens });
     }
@@ -1832,7 +1848,7 @@ export class UiRuntime {
     const session = typeof props.session === "string" && /^[A-Za-z0-9._:-]{1,128}$/.test(props.session) ? props.session : undefined;
     if (session === undefined) return undefined;
     const bot = (props.bot as { id?: unknown } | undefined)?.id;
-    return { windowId: part.windowId, pluginId: part.plugin.id, session, ...(typeof bot === "string" ? { bot } : {}), capabilities: part.plugin.capabilities };
+    return { windowId: part.windowId, pluginId: part.plugin.id, session, ...(typeof bot === "string" ? { bot } : {}), capabilities: part.plugin.capabilities, own: part.plugin.source === "bundled" && part.plugin.topId === "moss" };
   }
 
   /** The part sending the user's own words, in the document `frame` (throws otherwise): the entry the core mounted in the
@@ -1933,7 +1949,7 @@ export class UiRuntime {
   }
 
   /** The frame mount a document's mount token names, for the protocol handler's document. */
-  mountForDocument(m: Mount): { pluginId: string; layer: string; assets: { module?: string; css: string[] }; layers: readonly string[] } {
-    return { pluginId: m.plugin?.id ?? "core", layer: m.layer, assets: this.assets(m), layers: m.allowedLayers ?? this.layerLabels() };
+  mountForDocument(m: Mount): { pluginId: string; name: string; layer: string; assets: { module?: string; css: string[] }; layers: readonly string[] } {
+    return { pluginId: m.plugin?.id ?? "core", name: this.nameOf(m), layer: m.layer, assets: this.assets(m), layers: m.allowedLayers ?? this.layerLabels() };
   }
 }

@@ -193,10 +193,11 @@ describe("project", () => {
 describe("the conversation entry", () => {
   const HISTORY = [ev("user_message", { text: "Hello there" }), ev("assistant_message", { text: "Hi! What can I do?" })];
 
-  function mount(extra: { follow?: NonNullable<PluginApi["sessions"]>["follow"]; props?: Record<string, unknown>; kind?: string | Promise<never>; liveHistory?: () => Promise<{ events: CoreEvent[]; hasMore: boolean }>; archived?: boolean; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; history?: (p: { cursor?: string }) => { events: CoreEvent[]; cursor?: string }; bots?: unknown[]; tokens?: Record<string, number>; action?: (p: unknown) => unknown; cards?: { list: CardMeta[]; listeners: Set<() => void> } } = {}) {
+  function mount(extra: { file?: (p: { action: string }) => unknown; follow?: NonNullable<PluginApi["sessions"]>["follow"]; props?: Record<string, unknown>; kind?: string | Promise<never>; liveHistory?: () => Promise<{ events: CoreEvent[]; hasMore: boolean }>; archived?: boolean; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; history?: (p: { cursor?: string }) => { events: CoreEvent[]; cursor?: string }; bots?: unknown[]; tokens?: Record<string, number>; action?: (p: unknown) => unknown; cards?: { list: CardMeta[]; listeners: Set<() => void> } } = {}) {
     let listener: ((e: CoreEvent) => void) | undefined;
     const core = fakeCore({
       "archive.history": extra.history ?? (() => ({ events: [ev("user_message", { text: "From the old app" }), ev("approval_requested", { toolName: "Bash" })] })),
+      ...(extra.file ? { "session.replyFileOpen": extra.file } : {}),
       ...(extra.action ? { "conversation.messageAction": extra.action } : {}),
     } as never);
     const api = fakeApi({
@@ -265,6 +266,29 @@ describe("the conversation entry", () => {
     await act(() => settle());
     expect(core.calls.filter((c) => c.method === "conversation.messageAction").map((c) => c.params)).toEqual([{ entry: "alpha#pin", session: "s_alpha", seq: reply }]);
     expect(screen.getByText("Pinned.")).toBeTruthy();
+  });
+
+  test("a file a coding session's conversation names: opened by its entry or its path; why it can't be now is said, one that is gone greys", async () => {
+    const shown = ev("reply_files", { files: [{ n: 1, name: "chair.obj", kind: "file", state: "ok" }] });
+    const events = [ev("user_message", { text: "go" }), ev("turn_started"), ev("tool_call", { callId: "r1", name: "Read", argsJson: JSON.stringify({ file_path: "/Users/me/left.txt" }) }), ev("tool_result", { callId: "r1", output: "ok" }), shown, ev("turn_completed", { stopReason: "end_turn" })];
+    const away = "chair.obj is on Studio, which can't be reached now. Try again when it is back.";
+    let answer: object = { name: "chair.obj", why: away };
+    const { core } = mount({ kind: "coding", liveHistory: async () => ({ events, hasMore: false }), file: (p) => (p.action === "stat" ? { name: "chair.obj", exists: true } : answer) });
+    await act(() => settle());
+    const chip = () => screen.getByRole("button", { name: /chair\.obj/ }) as HTMLButtonElement;
+    const press = async (b: HTMLElement) => { await act(async () => void fireEvent.click(b)); await act(() => settle()); };
+    await press(chip());
+    expect(core.calls.filter((c) => c.method === "session.replyFileOpen").map((c) => c.params)).toEqual([{ id: "s_alpha", seq: shown.seq, n: 1, action: "stat" }, { id: "s_alpha", seq: shown.seq, n: 1, action: "open" }]);
+    expect([document.querySelector(".cl-conv__notice")?.textContent, chip().disabled]).toEqual([away, false]);
+    answer = { name: "chair.obj", exists: false };
+    await press(chip());
+    expect(chip().disabled).toBe(true);
+    // A tool's file, by its path.
+    await press(document.querySelector<HTMLElement>(".cl-conv-tools__summary")!);
+    const path = document.querySelector<HTMLElement>(".cl-conv-call__path");
+    if (path !== null) await press(path);
+    expect([path !== null, core.calls.at(-1)?.params]).toEqual([true, { id: "s_alpha", path: "/Users/me/left.txt", action: "open" }]);
+    expect(document.querySelector(".cl-conv__notice")?.textContent).toBe("That file isn't there any more.");
   });
 
   test("the theme's conversation.extra.inline sets a reply's add-ons in its actions row, unless a plugin draws the reply", async () => {
@@ -500,5 +524,75 @@ describe("the conversation entry", () => {
         else delete (HTMLElement.prototype as unknown as Record<string, unknown>)[k];
       }
     }
+  });
+});
+
+describe("a reply's own ways on", () => {
+  const WORDS = "Oak, because it lasts.";
+  const events = (running = false) => {
+    seq = 0;
+    return [ev("user_message", { text: "Which wood?" }), ev("turn_started"), ev("assistant_message", { text: WORDS }), ev("turn_completed", { stopReason: "end_turn" }),
+      ...(running ? [ev("user_message", { text: "And the legs?" }), ev("turn_started"), ev("assistant_message", { text: "Ash." }), ev("tool_call", { callId: "c1", name: "Bash", argsJson: "{}" }), ev("assistant_message", { text: "Ash again." })] : [])];
+  };
+  async function draw(props: Record<string, unknown>, o: { running?: boolean; refuse?: string } = {}) {
+    const sent: unknown[] = [];
+    const api = fakeApi({ sessions: { history: async () => ({ events: events(o.running), hasMore: false }), follow: () => () => undefined, list: async () => [], get: async () => ({ id: "side", kind: "coding" }), watch: () => () => undefined } as unknown as PluginApi["sessions"] });
+    const runtime = runtimeWith({ api: () => api, core: () => fakeCore({}), sessionKind: () => "coding", userSend: () => (to: unknown, message: unknown) => { sent.push([to, message]); if (o.refuse !== undefined) throw new Error(o.refuse); } } as never);
+    render(<TestLayer runtime={runtime}><ConversationEntry props={{ bot: { id: "b", name: "MOSS" }, session: "side", ...props } as never} /></TestLayer>);
+    await act(() => settle(20));
+    return sent;
+  }
+  const names = () => [...document.querySelectorAll("[data-beside]")].map((b) => b.getAttribute("aria-label"));
+
+  test("a side chat about it and a new session from it, by its words and its place; neither where the shell gives none", async () => {
+    const did: unknown[] = [];
+    await draw({ onSideChat: (about: string) => did.push(about), onBranch: (at: number) => did.push(at), branchFrom: "answer" });
+    expect(names()).toEqual(["Go on from here in a new session", "Ask about this in a side chat"]);
+    for (const b of document.querySelectorAll<HTMLElement>("[data-beside]")) fireEvent.click(b);
+    expect(did).toEqual([3, WORDS]);
+    cleanup();
+    await draw({});
+    expect(names()).toEqual([]);
+  });
+
+  test("while a turn runs only the finished answers can be gone on from; an agent that goes on from its last answer offers that one", async () => {
+    const branches = () => document.querySelectorAll('[data-beside="branch"]').length;
+    await draw({ onBranch: () => {}, branchFrom: "answer" }, { running: true });
+    expect(branches()).toBe(1);
+    cleanup();
+    await draw({ onBranch: () => {}, branchFrom: "end" }, { running: true });
+    expect(branches()).toBe(0);
+    cleanup();
+    await draw({ onBranch: () => {}, branchFrom: "end" });
+    expect(branches()).toBe(1);
+  });
+
+  test("in a side chat a press sends the answer to the main conversation as the person's message; a no says why", async () => {
+    const sent = await draw({ sendOnTo: "main" });
+    expect(sent).toEqual([]);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send to the main conversation" })); await settle(20); });
+    expect(sent).toEqual([[{ session: "main" }, { text: WORDS }]]);
+    expect(screen.getByRole("button", { name: "Sent to the main conversation" })).toBeTruthy();
+    cleanup();
+    await draw({ sendOnTo: "main" }, { refuse: "not sent: the engine said: Laptop is off." });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send to the main conversation" })); await settle(20); });
+    expect(document.querySelector(".cl-conv-bot__note")?.textContent).toBe("Laptop is off.");
+  });
+
+  test("words marked in a side chat can be sent alone", async () => {
+    const sent = await draw({ sendOnTo: "main" });
+    const words = [...document.querySelectorAll(".cl-conv-md p")].at(-1)!.firstChild!;
+    await act(async () => {
+      const range = document.createRange();
+      range.setStart(words, 0);
+      range.setEnd(words, 3);
+      getSelection()!.removeAllRanges();
+      getSelection()!.addRange(range);
+      document.dispatchEvent(new Event("selectionchange"));
+      await settle(5);
+    });
+    await act(async () => { fireEvent.click(document.querySelector(".cl-conv-marked button")!); await settle(20); });
+    expect(sent).toEqual([[{ session: "main" }, { text: "Oak" }]]);
+    getSelection()!.removeAllRanges();
   });
 });

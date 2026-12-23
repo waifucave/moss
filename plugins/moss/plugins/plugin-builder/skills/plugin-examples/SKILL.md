@@ -43,7 +43,7 @@ File `moss.json`:
       "tools": {
         "type": "host",
         "tools": {
-          "hello": "preload"
+          "hello": "on-demand"
         }
       }
     }
@@ -1268,7 +1268,7 @@ export async function ready({ language }: { language?: string }, ctx: HandlerCon
   try {
     await ctx.api.net.fetch("https://api.example.com/v1/me", { signal: ctx.signal }, { auth: "ex-listener-key" });
   } catch (err) {
-    if ((err as { code?: string }).code === "no_credential") return { ready: false, why: "add your key in its settings", languages: LANGUAGES };
+    if ((err as { code?: string }).code === "no_credential") return { ready: false, needs: "key", why: "add your key in its settings", languages: LANGUAGES };
   }
   return { ready: true, languages: LANGUAGES };
 }

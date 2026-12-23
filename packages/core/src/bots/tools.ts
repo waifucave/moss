@@ -299,6 +299,7 @@ export function botToolDefs(deps: BotToolsDeps, sessionId: string): CoreToolDef[
         const agentRows = deps.agents?.list();
         const sessions = agentRows === undefined ? host.list() : [...host.list().filter((v) => v.kind !== "agent"), ...agentRows];
         const all = sessions
+          .filter((v) => v.sideOf === undefined)
           .filter((v) => !isEnded(v) || (v.status === "stopped" && deps.agents?.resumable?.(v.id) === true))
           .filter((v) => kind === undefined || v.kind === kind)
           .filter((v) => bot === undefined || v.bot === bot)

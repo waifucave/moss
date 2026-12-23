@@ -122,6 +122,8 @@ export type SpotItem =
     kind: "frame";
     mount: string;
     ref: string;
+    /** What the person calls it (a panel's title, the app's or the plugin's name): the frame's name for a screen reader, never a tooltip. */
+    name?: string;
     pluginId: string;
     entryId: string;
     layer: string;
@@ -228,6 +230,8 @@ export type LayerMessage =
   | { type: "shell-act"; act: ShellAct }
   /** The window's shell only: the sessions that are in windows of their own now (each shows there, and not as a tab of this window). */
   | { type: "session-windows"; sessions: readonly string[] }
+  /** The window's shell only: whether the engine has notices for the person. The app draws their bell itself; the shell only leaves it room. */
+  | { type: "notices"; any: boolean }
   /** Where the window is now (`ShellState`), to the frames of the plugin whose bot's tab shows that hold `shell.read`. */
   | { type: "shell-state"; state: ShellState }
   /** Which essential handles the shown bot's own controls offer (`shell.provide`), to the `moss` shell only. */
@@ -401,9 +405,9 @@ export interface LayerBridge {
    *  own sight of the press and the cursor, and only for the shell it mounted in `app.root`. */
   windowDrag(mount: string): void;
   /** The `composer` spot's host callbacks (spec §5.5), for the entry the core mounted there: `models` and `commands`,
-   *  and the acting `setModel`, `setOption`, `interrupt`, `stop` and `runCommand`, each of which counts only inside the user's own key
-   *  press or click. `commands` and `runCommand` are the bundled composer's only. */
-  composer(mount: string, op: "models" | "setModel" | "setOption" | "interrupt" | "stop" | "commands" | "runCommand", args?: unknown): Promise<unknown>;
+   *  and the acting `setModel`, `setOption`, `setLevel`, `interrupt`, `stop` and `runCommand`, each of which counts only inside the user's own
+   *  key press or click. `commands`, `runCommand` and `setLevel` are the bundled composer's only. */
+  composer(mount: string, op: "models" | "setModel" | "setOption" | "setLevel" | "interrupt" | "stop" | "commands" | "runCommand", args?: unknown): Promise<unknown>;
   /** `PluginApi.shell` from a component: the window's state and apps, or an act of the window's own. Main checks the plugin's capability, that a bot of
    *  the plugin shows its tab, and for an act the user's own key press or click in this frame. */
   shell(mount: string, method: ShellMethod, args?: unknown): Promise<unknown>;
@@ -419,7 +423,7 @@ export interface LayerBridge {
   terminalInput(mount: string, terminalId: string, input: { kind: "key"; key: string } | { kind: "paste" }): Promise<void>;
   /** The user's own words from a `moss` surface's part, inside the key press or click that sends (`useUserSend`):
    *  the core carries them to the daemon as `user.send` only after it saw that input come to this window. */
-  userSend(mount: string, to: UserSendTarget, message: { text: string; images?: readonly { mediaType: string; data: Uint8Array }[] }): Promise<{ seq?: number }>;
+  userSend(mount: string, to: UserSendTarget, message: { text: string; images?: readonly { mediaType: string; data: Uint8Array }[]; files?: readonly { name: string; data: Uint8Array }[] }): Promise<{ seq?: number }>;
   /** Offers data for a drag from the part `mount`: a token to put in the drag's `DRAG_GRANT_TYPE`. */
   dragOffer(mount: string, offer: DragOffer): Promise<{ token: string } | { error: string }>;
   /** Claims a dropped grant for the part `mount`. */

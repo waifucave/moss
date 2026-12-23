@@ -624,9 +624,10 @@ export function openTarget(v: unknown): OpenTarget | undefined {
   if (v === null || typeof v !== "object") return undefined;
   const t = v as Record<string, unknown>;
   if (t.kind === "settings") {
-    const section = text(t.section, 64);
+    // One of MOSS's own sections, or a page a plugin adds (`<plugin id>#<entry id>`).
+    const section = text(t.section, 128);
     const item = text(t.item, 256);
-    if (t.section !== undefined && (section === undefined || !/^[a-z][a-z0-9.-]*$/.test(section))) return undefined;
+    if (t.section !== undefined && (section === undefined || !/^[a-z][a-z0-9.-]*(?:(?:\/[a-z][a-z0-9-]*)?#[a-z0-9][a-z0-9._-]*)?$/.test(section))) return undefined;
     if (t.item !== undefined && item === undefined) return undefined;
     return { kind: "settings", ...(section !== undefined ? { section } : {}), ...(item !== undefined ? { item } : {}) };
   }

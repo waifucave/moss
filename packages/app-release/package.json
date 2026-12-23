@@ -14,10 +14,12 @@
     "./app-log": "./src/app-log.ts",
     "./stall-watch": "./src/stall-watch.ts",
     "./gpu-guard": "./src/gpu-guard.ts",
+    "./system-end": "./src/system-end.ts",
     "./start-time": "./src/start-time.ts",
     "./last-look": "./src/last-look.ts",
     "./dev-copy": "./src/dev-copy.ts",
-    "./window-pause": "./src/window-pause.ts"
+    "./window-pause": "./src/window-pause.ts",
+    "./xvfb-visible": "./src/xvfb-visible.ts"
   },
   "scripts": {
     "test": "bun test",

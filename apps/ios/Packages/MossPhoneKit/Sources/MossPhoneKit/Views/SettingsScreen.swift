@@ -610,8 +610,11 @@ struct SettingEntryRow: View {
                             TextField(
                                 entry.title,
                                 text: Binding(get: { model.draft(for: entry) }, set: { model.setDraft($0, for: entry) }),
-                                prompt: Text("Value").foregroundStyle(Theme.subtle)
+                                prompt: Text("Value").foregroundStyle(Theme.subtle),
+                                // The one setting of more than a line: Return starts a new one, Save keeps it.
+                                axis: entry.id == "coding.instructions" ? .vertical : .horizontal
                             )
+                            .lineLimit(entry.id == "coding.instructions" ? 6 : 1)
                             .multilineTextAlignment(dynamicTypeSize.isAccessibilitySize ? .leading : .trailing)
                             .submitLabel(.done)
                             .onSubmit { Task { await model.setText(entry, text: model.draft(for: entry)) } }

@@ -220,6 +220,8 @@ export const PluginSettingView = z.object({
   hidden: z.literal(true).optional(),
   /** An `enum` field's choices, as the manifest lists them: a value, or a value with its title (lane F's ask). */
   options: z.array(z.union([utf16(256, 1), z.object({ value: utf16(256, 1), title: Text })])).max(256).optional(),
+  /** A `string` field whose choices the plugin names when asked: `settings.choices` with the list `plugin:<id>.<key>`. */
+  choices: z.literal(true).optional(),
   /** A `number` field's bounds, as the manifest sets them. */
   min: z.number().optional(),
   max: z.number().optional(),
@@ -885,7 +887,8 @@ export const PLUGINS_METHODS = {
     /** A plugin caller needs `call:<the target's top-level id>`, which its OK lists (§5.4). */
     capability: "call:*",
     /** `held`: a held key binding's down, release or cancel (§5.4 `hold`), the app's own alone (main sends it from the key). */
-    params: z.object({ name: utf16(128, 3), args: z.unknown().optional(), held: z.enum(["down", "up", "cancel"]).optional() }),
+    /** `bot`, with `held`: whose conversation it was held in (MOSS's window). What the handler does with the hold is for that bot alone. */
+    params: z.object({ name: utf16(128, 3), args: z.unknown().optional(), held: z.enum(["down", "up", "cancel"]).optional(), bot: BotId.optional() }),
     result: z.object({ result: z.unknown() }),
     doc: "Runs `<namespace>.<name>` at once, with no model turn; the handler is told who called (§5.4).",
   }),

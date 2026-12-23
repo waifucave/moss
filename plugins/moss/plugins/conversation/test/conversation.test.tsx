@@ -7,12 +7,14 @@ import { ConversationView, workingText, type ConversationViewProps } from "../cl
 import { QuestionMessage } from "../client/messages/QuestionMessage";
 import { thinkingLabel } from "../client/messages/ThinkingRow";
 import { MAX_OUTPUT_LINES, outputPreview } from "../client/messages/ToolRun";
+import { formatTokens } from "../client/format";
 import { project } from "../client/project";
 import { buildTimeline } from "../client/timeline";
 import type { ConversationItem } from "../client/types";
 import {
   APPROVAL_PENDING,
   APPROVAL_PENDING_CARD,
+  LONG_CARD,
   APPROVAL_STATES,
   ATTACHMENTS,
   BOT,
@@ -460,6 +462,32 @@ describe("user and bot messages", () => {
     expect(icon()).toBe("tools");
   });
 
+  test("the load of a tool isn't counted as a step: one press shows the used tool's own view", () => {
+    const events = [
+      { type: "tool_call", seq: 1, ts: NOW, callId: "l", name: "Glossary", argsJson: JSON.stringify({ load: "mcp__acme-tools__Window" }) },
+      { type: "tool_result", seq: 2, ts: NOW, callId: "l", output: "Loaded." },
+      { type: "tool_call", seq: 3, ts: NOW, callId: "w", name: "mcp__acme-tools__Window", argsJson: "{}" },
+      { type: "tool_result", seq: 4, ts: NOW, callId: "w", output: "pong" },
+    ];
+    const items = project(events as never).items;
+    const drawn = { renderToolResult: (call: { name: string }) => (call.name.endsWith("__Window") ? <b data-own-view="">own view</b> : undefined) };
+    const { container, rerenderWith } = renderView({ items, ...drawn });
+    const summary = () => container.querySelector(".cl-conv-tools__summary")!;
+    const sentence = () => summary().querySelector(".cl-conv-tools__sentence")!.textContent;
+    expect(sentence()).not.toContain("glossary");
+    fireEvent.click(summary());
+    expect(container.querySelectorAll(".cl-conv-call")).toHaveLength(1);
+    expect(container.querySelector("[data-own-view]")).not.toBeNull();
+    // The load under way, and a run that only loaded, still show what the bot does.
+    rerenderWith({ items: project(events.slice(0, 1) as never).items, ...drawn });
+    expect(sentence()).toBe("Searching the glossary");
+    expect(container.querySelector(".cl-conv-tools")!.getAttribute("data-status")).toBe("running");
+    // A search is a step like any other.
+    const searched = [{ ...events[0]!, argsJson: JSON.stringify({ query: "window" }) }, ...events.slice(1)];
+    rerenderWith({ items: project(searched as never).items, ...drawn });
+    expect(sentence()).toContain("Searched the glossary");
+  });
+
   test("a run's tool set, one call's hint and its lines", () => {
     const { container } = renderView({ items: [tool(at(0, 1, 0), { name: "Read", detail: "notes/kyoto.md", output: "a\nb\nc\n" })] });
     const summary = container.querySelector(".cl-conv-tools__summary")!;
@@ -539,6 +567,10 @@ describe("thinking", () => {
     let opened = 0;
     rerenderWith({ items, now: NOW, turn: { running: true, phase: "working", startedAt: NOW - 72_000 }, background: { agents: 2, commands: 1 }, onOpenTasks: () => { opened++; } });
     fireEvent.click(screen.getByRole("button", { name: "3 tasks running" }));
+    rerenderWith({ items, now: NOW, turn: { running: true, phase: "working", startedAt: NOW - 72_000 }, turnTokens: 5_240 });
+    expect(line()!.textContent).toBe("1m 12s5.2k tokens");
+    // What its model has written, once its agent says so.
+    expect([formatTokens(840), formatTokens(5_240), formatTokens(2_000), formatTokens(120_400)]).toEqual(["840 tokens", "5.2k tokens", "2k tokens", "120k tokens"]);
     expect(opened).toBe(1);
     // Said once in words for a screen reader, never the count of seconds.
     expect(screen.getByRole("status").textContent).toBe("Alpha is working");
@@ -710,26 +742,30 @@ describe("approvals", () => {
     const { container } = await renderSettled({ items: APPROVAL_PENDING });
     const card = sealedCardIn(container, APPROVAL_PENDING_CARD)!;
     expect(card).toBeTruthy();
-    // A tool card reads as the island's: the app's composed line and preview and what "Always allow" stores, beside
-    // the card's own facts. Never the call's raw input (`detail`): no card shows raw JSON.
+    // This card has no warning of its own, so none is drawn (the next test but one has one).
+    // One question for its title, why it is asked, what is run, and what "Always allow" would keep. Never the call's raw input (`detail`): no card shows raw JSON.
     expect([...card.querySelectorAll("[data-slot]")].map((f) => (f as HTMLElement).dataset.slot).sort()).toEqual(
-      ["summary", "preview", "computer", "risk", "reason", "always", "expires"].sort(),
+      ["reason", "risk", "preview", "always"].sort(),
     );
     expect(card.querySelector('[data-slot="detail"]')).toBeNull();
-    expect(framesOf(card, "field")).toEqual(["title", "summary", "preview", "computer", "risk", "reason", "always", "expires"]);
+    expect(framesOf(card, "field")).toEqual(["summary", "reason", "preview", "always"]);
     expect(framesOf(card, "button")).toEqual(["deny", "allow_always", "allow_once"]);
+    // That it waits is said by the card and the step over it; a card that is denied in time says when (below).
+    expect(sealedWords(card)).not.toContain("Waits for your answer");
+    // "Show everything" stands first in the row of the answers.
+    expect(card.querySelector(".cl-conv-approval__buttons > .cl-conv-approval__show-all")!.textContent).toBe("Show everything");
     // The view adds no deadline words of its own: the core's sealed field says when.
     expect(screen.queryByText(/Denied in/)).toBeNull();
     // The call it holds says it is waiting, not that it ran.
     expect(screen.getByText("Waiting to run a command")).toBeTruthy();
   });
 
-  test("a coding agent's card reads as a tool card: title, line, preview, the always line, and the rest behind one control", async () => {
+  test("a coding agent's card reads as a tool card: its question, preview, the always line, and the rest behind one control", async () => {
     const { container } = await renderSettled({ items: AGENT_EDIT });
     const card = sealedCardIn(container, AGENT_CARD)!;
     expect(card).toBeTruthy();
     // The same fields a bot's tool card places: the line and the preview, never the agent's rows or files until asked for.
-    expect(framesOf(card, "field")).toEqual(["title", "summary", "preview", "computer", "risk", "reason", "always", "expires"]);
+    expect(framesOf(card, "field")).toEqual(["summary", "preview", "always"]);
     expect(framesOf(card, "button")).toEqual(["deny", "allow_always", "allow_once"]);
     expect(card.querySelector('[data-slot="source"]')).toBeNull();
     expect(card.querySelector('[data-slot="paths"]')).toBeNull();
@@ -737,7 +773,7 @@ describe("approvals", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     await act(async () => { fireEvent.click(toggle); await settle(6); });
     const opened = sealedCardIn(container, AGENT_CARD)!;
-    expect(framesOf(opened, "field")).toEqual(["title", "summary", "preview", "source", "what", "paths", "command", "computer", "risk", "reason", "always", "expires"]);
+    expect(framesOf(opened, "field")).toEqual(["summary", "preview", "always", "source", "what", "paths", "computer"]);
     // Never the call's raw input, open or shut.
     expect(opened.querySelector('[data-slot="detail"]')).toBeNull();
     expect(screen.getByRole("button", { name: "Show less" }).getAttribute("aria-expanded")).toBe("true");
@@ -780,6 +816,13 @@ describe("approvals", () => {
   test("with no options known, it places the card's first deny and first approve", async () => {
     const { container } = await renderSettled({ items: [approval(at(0, 1, 0), { cardId: "card-routine" })] });
     expect(framesOf(container, "button")).toEqual(["deny", "approve"]);
+  });
+
+  test("a card's warning is in plain sight, never behind the control", async () => {
+    const { container } = await renderSettled({ items: [approval(at(0, 1, 0), { cardId: LONG_CARD })] });
+    const card = sealedCardIn(container, LONG_CARD)!;
+    expect(screen.getByRole("button", { name: "Show everything this approves" }).getAttribute("aria-expanded")).toBe("false");
+    expect(sealedWords(card.querySelector('[data-slot="risk"]')!)).toContain("Deletes files in two folders");
   });
 
   test("a card from a turn the user did not start places the core's own deadline", async () => {
@@ -1268,7 +1311,7 @@ describe("following the bottom around a waiting card", () => {
 });
 
 describe("the window's title bar over the view (spec §5.5: a covered card counts as hidden)", () => {
-  test("a pending card is marked to pin below the bar; an answered one is not", () => {
+  test("a pending card is marked as waiting; an answered one is not", () => {
     const { container, rerenderWith } = renderView({ items: APPROVAL_PENDING });
     const unit = container.querySelector<HTMLElement>('.cl-conv__unit[data-unit="approval"]')!;
     expect(unit.hasAttribute("data-pending")).toBe(true);
@@ -1287,11 +1330,14 @@ describe("the window's title bar over the view (spec §5.5: a covered card count
     expect(units.map((u) => u.hasAttribute("data-keeps"))).toEqual([true, false, false]);
     expect(units.every((u) => u.hasAttribute("data-pending"))).toBe(true);
     expect(units.every((u) => u.querySelector(".cl-conv-approval__buttons > [data-open-card]:first-child") !== null)).toBe(true);
+    // It stands after the transcript, at the conversation's end.
+    expect(stack.previousElementSibling?.classList.contains("cl-conv__column")).toBe(true);
+    expect(stack.nextElementSibling).toBeNull();
     // Never drawn twice: no waiting card in the transcript's column.
     expect(container.querySelectorAll(".cl-conv__column .cl-conv__unit[data-pending]")).toHaveLength(0);
   });
 
-  test("a card that starts waiting is brought into view, to the nearest edge below the bar", async () => {
+  test("a card that starts waiting is brought into view, to the nearest edge", async () => {
     const calls: { el: Element; arg: unknown }[] = [];
     const original = HTMLElement.prototype.scrollIntoView;
     HTMLElement.prototype.scrollIntoView = function (this: HTMLElement, arg?: boolean | ScrollIntoViewOptions) {

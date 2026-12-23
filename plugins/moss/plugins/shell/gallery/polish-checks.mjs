@@ -234,6 +234,13 @@ export async function perform(page, id, act) {
     const selection = await page.locator(`[data-story="${id}"] ${act.target}`).first().evaluate((e) => getComputedStyle(e, "::selection").backgroundColor);
     return { held, selection, release: async () => {} };
   }
+  if (act.kind === "tab") {
+    // A real Tab from the target to the next control, as a person moves: the ring stands on that one.
+    await page.locator(`[data-story="${id}"] ${act.target}`).first().evaluate((e) => e.focus({ preventScroll: true }));
+    await page.keyboard.press("Tab");
+    const ring = await page.evaluate(() => { const s = getComputedStyle(document.activeElement.closest(".cl-tab") ?? document.activeElement); return { on: document.activeElement.className, width: s.outlineStyle === "none" ? 0 : parseFloat(s.outlineWidth), colour: s.outlineColor }; });
+    return { ring, release: async () => { await page.evaluate(() => document.activeElement?.blur?.()); } };
+  }
   const x = b.x + b.width / 2;
   const y = b.y + b.height * (act.y ?? 0.5);
   await page.mouse.move(x, y, { steps: 4 });
@@ -241,6 +248,12 @@ export async function perform(page, id, act) {
     // Past the copy's and the menu's short delays.
     await page.waitForTimeout(700);
     return { x, y, release: async () => { await page.mouse.move(0, 0); } };
+  }
+  if (act.kind === "mark") {
+    // Its words marked, as a person drags over them.
+    await page.locator(`[data-story="${id}"] ${act.target}`).first().evaluate((e) => getSelection()?.selectAllChildren(e));
+    await page.waitForTimeout(300);
+    return { x, y, release: async () => { await page.evaluate(() => getSelection()?.removeAllRanges()); } };
   }
   if (act.kind === "press") {
     // The control's own click, not the mouse's: every story is on this one page, and a press of the mouse outside them closes the others' open menus.

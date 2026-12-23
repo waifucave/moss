@@ -6,6 +6,7 @@ import { legacyImportOn } from "./migration/legacy-imports";
 import { z } from "zod";
 import { ROUTINES_OFFLINE, WHEN_OFFLINE, type RoutineOffline, type WhenOffline } from "./local-model/offline";
 import { activeCatalog, activeCatalogGeneration } from "./runtime-sdk/model-plugins/catalog-source";
+import { modelEnded } from "@waifucave/clover-provider-catalog";
 import { familyOfModel, lightModelForJob, type LightChoice } from "./runtime-sdk/model-plugins/light-model";
 import { choicesOf, FAMILY_LIGHT_MODELS } from "./runtime-sdk/model-plugins/family-defaults";
 import { ensureGlobalGitignore, MOSS_PERSONAL_IGNORES } from "./global-gitignore";
@@ -666,6 +667,8 @@ export const Settings = z.object({
     /** What a routine does then, unless its own file says (`offline:`): wait for the connection (the default), run on the local model, skip the run. */
     routines: z.enum(ROUTINES_OFFLINE).optional(),
   }).optional(),
+  /** MOSS's coding agent: what the branches MOSS names start with (none written: `moss/`). */
+  coding: z.object({ branchPrefix: z.string().max(60).optional() }).optional(),
   toolTypes: z.object({
     coding: z.enum(["normal", "script"]).optional(),
     bots: z.record(z.string(), z.enum(["normal", "script"])).optional(),
@@ -950,6 +953,7 @@ export const SYNCED_SETTINGS_KEYS = [
   "setup.dismissed",
   "computers.mode",
   "toolTypes",
+  "coding.branchPrefix",
 ] as const;
 
 /** The top-level keys that never sync (see `SYNCED_SETTINGS_KEYS`). */
@@ -2364,7 +2368,7 @@ export function permittedProviders(filterProviderIds?: ReadonlySet<string>): Arr
     if (filterProviderIds !== undefined && !filterProviderIds.has(p.id)) continue;
     // `deprecated` (SDK 0.0.23: a vendor-retired row) is never offered either — it still resolves for a
     // stored tag, but nothing here may name it as a fresh choice.
-    const models = catalog.models.filter((m) => m.providerId === p.id && m.status !== "blocked" && m.status !== "deprecated").map((m) => m.key as ModelTag);
+    const models = catalog.models.filter((m) => m.providerId === p.id && m.status !== "blocked" && !modelEnded(m)).map((m) => m.key as ModelTag);
     if (models.length === 0) continue;
     out.push({ providerId: p.id, displayName: p.displayName, models });
   }

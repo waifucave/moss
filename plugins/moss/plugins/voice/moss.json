@@ -43,12 +43,15 @@
             "about": {
               "type": "string"
             },
+            "price": {
+              "type": "string"
+            },
             "fallback": {
               "type": "boolean"
             }
           }
         },
-        "doc": "A voice provider, which speaks, listens or both: `speak` answers `{ text, voice, model?, format }` with the audio as it is made (pcm16-24k bytes, through points.stream); the optional `listen` answers `{ audio, format, language? }` (one recording, pcm16-16k bytes; `language` as `de` or `en-US`, when the person said which he speaks) with `{ text }`, or with `{ note }`, one plain sentence he is shown instead; the optional `ready` answers `{ ready, why?, languages? }` to `{ language? }`: whether the user set it up (its key or sign-in) and it writes down that language, and which it can. The optional `live`, beside `listen`, writes a recording down while it is spoken: called with each new piece in turn, `{ take, audio, format, language? }`, it answers `{ text }`, all the words of that take so far; the last call has `end: true` and answers the final words, `drop: true` says the take was thrown away; if a call fails, `listen` gets the whole recording. `about`: one sentence the choice in Settings shows, such as what it costs and where the sound goes. `fallback`: it needs no setting up, so it writes down what is said to coding sessions until the person picks another; no other is used unasked. A bot's voice names the entry's id.",
+        "doc": "A voice provider, which speaks, listens or both: `speak` answers `{ text, voice, model?, format }` with the audio as it is made (pcm16-24k bytes, through points.stream); the optional `listen` answers `{ audio, format, language? }` (one recording, pcm16-16k bytes; `language` as `de` or `en-US`, when the person said which he speaks) with `{ text }`, or with `{ note }`, one plain sentence he is shown instead; the optional `ready` answers `{ ready, why?, languages? }` to `{ language? }`: whether the user set it up (its key or sign-in) and it writes down that language, and which it can. The optional `live`, beside `listen`, writes a recording down while it is spoken: called with each new piece in turn, `{ take, audio, format, language? }`, it answers `{ text }`, all the words of that take so far; the last call has `end: true` and answers the final words, `drop: true` says the take was thrown away; if a call fails, `listen` gets the whole recording. `about`: one sentence behind the question mark of the choice in Settings, such as what it costs and where the sound goes; `price`: what it costs in a few words, beside its name, such as `$0.27 an hour`. `fallback`: it needs no setting up, so it writes down what is said to coding sessions until the person picks another; no other is used unasked. A bot's voice names the entry's id.",
         "title": "Voice providers",
         "fills": {
           "ok": "when you or a bot's default picks one of its voices, it is sent what your bots say, to speak it, and what you say with push-to-talk; what it writes down is sent to your bot as your message, with nothing shown to you first, or put into your coding session's box for you to read",
@@ -150,7 +153,8 @@
     "conversation.read",
     "sessions.read",
     "microphone",
-    "user.send"
+    "user.send",
+    "shell.control"
   ],
   "settings": {
     "speakReplies": {
@@ -163,7 +167,8 @@
     "provider": {
       "type": "string",
       "title": "Voice provider",
-      "description": "The provider of this bot's voice (an entry of MOSS Voice's providers, such as fish-audio). Empty: the bot is text-only.",
+      "description": "Who speaks this bot's replies. None: the bot is text-only.",
+      "choices": "providerChoices",
       "default": "",
       "scope": "bot"
     },
@@ -197,15 +202,17 @@
     },
     "listener": {
       "type": "string",
-      "title": "Listens to you in coding sessions",
-      "description": "Who writes down what you say to coding sessions (a voice provider's plugin and entry). Empty: the one you set up, else this environment's own.",
+      "title": "Writes down what you say",
+      "description": "To your bots and your coding sessions; a bot whose own voice listens, as Fish Audio's does, keeps it. None: this environment's own.",
+      "choices": "listenerChoices",
       "default": "",
       "scope": "account"
     },
     "language": {
       "type": "string",
       "title": "The language you speak",
-      "description": "The language you dictate in, such as en or de. Empty: your environment's own.",
+      "description": "What is written down when you dictate or talk.",
+      "choices": "languageChoices",
       "default": "",
       "scope": "account"
     },

@@ -4,7 +4,7 @@ import type { BotView, ComputerView, SessionView } from "@waifucave/moss-plugin-
 import type { EntryComponent } from "../client/local";
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { ComposerEntry, writtenPath } from "../client/entry";
+import { ComposerEntry, MAX_FILE_BYTES, writtenPath } from "../client/entry";
 import type { SlashCommand } from "../client/slash";
 
 afterEach(cleanup);
@@ -13,7 +13,7 @@ const ALPHA: BotView = { id: "alpha", name: "Alpha", model: "openai/gpt-6", effo
 const STUDIO: ComputerView = computerView("Studio", { device: "d1", level: "ask-risky", link: "self", isMain: true });
 const session = (extra: Partial<SessionView>): SessionView => ({ id: "s_alpha", kind: "bot", bot: "alpha", computer: "Studio", status: "idle", startedAt: 0, updatedAt: 0, ...extra });
 
-async function mount(s: SessionView = session({}), opts: { options?: unknown[]; refuseOption?: boolean; level?: "applied" | "card"; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; refuse?: string; kept?: Map<string, string>; models?: { id: string; name: string; providerName: string; plugin?: string; signedIn?: boolean; efforts?: string[]; defaultEffort?: string }[]; modelsRead?: () => Promise<unknown>; commands?: SlashCommand[]; run?: (name: string, args: unknown) => unknown; tokens?: Record<string, number>; calls?: Parameters<typeof fakeCore>[0]; onOpenPlugins?: (id?: string) => void; computers?: ComputerView[]; files?: Parameters<typeof fakeFiles>[0] } = {}) {
+async function mount(s: SessionView = session({}), opts: { options?: unknown[]; refuseOption?: boolean; refuseLevel?: string; level?: "applied" | "card"; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; refuse?: string; kept?: Map<string, string>; models?: { id: string; name: string; providerName: string; plugin?: string; signedIn?: boolean; endsOn?: string; efforts?: string[]; defaultEffort?: string }[]; modelsRead?: () => Promise<unknown>; commands?: SlashCommand[]; run?: (name: string, args: unknown) => unknown; tokens?: Record<string, number>; calls?: Parameters<typeof fakeCore>[0]; onOpenPlugins?: (id?: string) => void; computers?: ComputerView[]; files?: Parameters<typeof fakeFiles>[0] } = {}) {
   const core = fakeCore({ "computer.setLevel": () => (opts.level === "applied" ? { applied: true } : { applied: false, card: "card-level" }), ...opts.calls });
   // The composer spot's host callbacks: the core decides what each one is (a bot's user layer, a session's model).
   const host: string[][] = [];
@@ -21,6 +21,7 @@ async function mount(s: SessionView = session({}), opts: { options?: unknown[]; 
   const composerHost = {
     models: opts.modelsRead ?? (async () => ({ models: opts.models ?? [{ id: "openai/gpt-6", name: "GPT-6", providerName: "OpenAI" }, { id: "xai/grok-5", name: "Grok 5", providerName: "xAI" }], ...(opts.options ? { options: opts.options } : {}) })),
     setOption: async (option: string, value: string) => { host.push(["setOption", option, value]); if (opts.refuseOption) throw new Error("refused"); },
+    setLevel: async (level: unknown) => { host.push(["setLevel", String(level)]); if (opts.refuseLevel !== undefined) throw new Error(opts.refuseLevel); },
     setModel: async (model: string, effort?: string) => { host.push(["setModel", model, effort ?? ""]); held = { ...held, model, ...(effort !== undefined ? { effort } : {}) }; },
     interrupt: async () => { host.push(["interrupt"]); },
     stop: async () => { host.push(["stop"]); },
@@ -279,6 +280,29 @@ describe("the composer entry", () => {
     expect(core.calls.some((c) => c.method === "computer.setLevel")).toBe(false);
   });
 
+  test("a coding session's level is set through the host; the cross follows the environment again; a bot's level is words", async () => {
+    const coding = await mount(session({ id: "code-9", kind: "coding", bot: undefined, level: "accept-edits" }));
+    fireEvent.click(screen.getByRole("button", { name: "Same as Studio" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Approval level: / }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Read only/ }));
+    await act(() => settle());
+    expect(coding.host).toEqual([["setLevel", "null"], ["setLevel", "read-only"]]);
+    expect(screen.queryByRole("alert")).toBeNull();
+    cleanup();
+    await mount();
+    expect(screen.queryByRole("button", { name: /^Approval level/ })).toBeNull();
+  });
+
+  test("a level the engine refuses is said; a no in MOSS's own question is not", async () => {
+    for (const [refuseLevel, said] of [["the engine said: closed", true], ["Fully automatic wasn't confirmed: nothing changed", false]] as const) {
+      cleanup();
+      await mount(session({ id: "code-9", kind: "coding", bot: undefined, level: "ask" }), { refuseLevel });
+      fireEvent.click(screen.getByRole("button", { name: "Same as Studio" }));
+      await act(() => settle());
+      expect([refuseLevel, screen.queryByRole("alert") !== null]).toEqual([refuseLevel, said]);
+    }
+  });
+
   test("a card in this session holds the pills", async () => {
     const { approvals } = await mount();
     act(() => approvals.set([card("c1", { session: "s_alpha" })]));
@@ -315,16 +339,20 @@ describe("the composer entry", () => {
     expect([box.selectionStart, box.selectionEnd]).toEqual([13, 13]);
   });
 
-  test("a voice plugin with nothing that can listen draws no microphone: Send stands there, off", async () => {
+  test("at rest there is no Send, with a microphone or without; it comes with the first word", async () => {
     await mount(session({}), { component: () => null, entries: [{ pluginId: "any-voice", id: "talk", spot: "composer.action", key: "voice", component: "Talk", source: "installed", enabledAt: 1 }] });
-    expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+    fireEvent.change(screen.getByRole("textbox", { name: "Message to Alpha" }), { target: { value: "Hello" } });
+    expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(false);
   });
 
-  test("a plugin's own button that is not a voice button keeps its place beside Send, empty box or not", async () => {
+  test("a plugin's own button that is not a voice button keeps its place, empty box or not", async () => {
     const Suggest: EntryComponent = ({ props }) => <button type="button">{`Suggest for ${(props.bot as { name: string }).name}`}</button>;
     await mount(session({}), { component: Suggest, entries: [{ pluginId: "suggest", id: "suggest", spot: "composer.action", key: "suggest", component: "Suggest", source: "installed", enabledAt: 1 }] });
     expect(screen.getByRole("button", { name: "Suggest for Alpha" })).toBeTruthy();
+    fireEvent.change(screen.getByRole("textbox", { name: "Message to Alpha" }), { target: { value: "Hello" } });
     expect(screen.getByRole("button", { name: "Send" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Suggest for Alpha" })).toBeTruthy();
   });
 
   test("the model menu lists the signed-in providers' models first; the rest are under More models", async () => {
@@ -343,6 +371,17 @@ describe("the composer entry", () => {
     expect(screen.getAllByRole("menuitemradio")).toHaveLength(4);
     fireEvent.click(screen.getByRole("menuitemradio", { name: /Grok 5/ }));
     expect(host).toEqual([["setModel", "xai/grok-5", "medium"]]);
+  });
+
+  test("a model whose provider ends it soon says the day in its row", async () => {
+    await mount(session({}), {
+      models: [
+        { id: "openai/gpt-6", name: "GPT-6", providerName: "OpenAI", signedIn: true, endsOn: "2027-02-18" },
+        { id: "openai/gpt-6-mini", name: "GPT-6 mini", providerName: "OpenAI", signedIn: true },
+      ],
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^Model:/ }));
+    expect(screen.getAllByRole("menuitemradio").map((e) => /ends (18 \S+|\S+ 18)/.test(e.textContent ?? ""))).toEqual([true, false]);
   });
 
   test("the model menu offers the current model's effort levels; a pick sets it, and a model that lacks the level gets its own default", async () => {
@@ -370,10 +409,10 @@ describe("the composer entry", () => {
 
   test("a session's model is read by its name while the list isn't there, and when no list names it", async () => {
     await mount(session({ id: "code-9", kind: "coding", bot: undefined, model: "anthropic/claude-opus-5-6" }), { modelsRead: () => new Promise(() => undefined) });
-    expect(screen.getByRole("button", { name: /^Model:/ }).textContent).toContain("Claude Opus 5.6");
+    expect(screen.getByRole("button", { name: /^Model:/ }).textContent).toBe("Opus 5.6");
     cleanup();
     await mount(session({ id: "code-9", kind: "coding", bot: undefined, model: "anthropic/claude-opus-5-6" }));
-    expect(screen.getByRole("button", { name: /^Model:/ }).textContent).toContain("Claude Opus 5.6");
+    expect(screen.getByRole("button", { name: /^Model:/ }).textContent).toBe("Opus 5.6");
     expect(document.body.textContent).not.toContain("anthropic/");
   });
 
@@ -408,6 +447,8 @@ describe("the composer entry", () => {
     expect([screen.queryByRole("dialog"), document.activeElement]).toEqual([null, meter]);
     cleanup();
     await mount(CODING, { calls: { "session.context": () => ({ reported: false }) } });
+    // Its room is kept from the start, so the row's other buttons stay where they are when it comes.
+    expect(document.querySelector(".cl-composer__under")!.lastElementChild!.className).toBe("cl-composer__meter-room");
     expect(screen.queryByRole("button", { name: /^Context/ })).toBeNull();
   });
 
@@ -417,7 +458,7 @@ describe("the composer entry", () => {
     const add = () => fireEvent.click(document.querySelector(".cl-composer__row button[aria-haspopup=menu]")!);
     add();
     const top = [...document.querySelectorAll(".cl-menu:not([data-second]) .cl-menu__label")].map((e) => e.textContent);
-    expect(top.slice(0, 3)).toEqual(["Add pictures", "Plugin commands", "Plugins"]);
+    expect(top.slice(0, 3)).toEqual(["Add files or pictures", "Plugin commands", "Plugins"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Plugins" }));
     expect([...document.querySelectorAll("[data-second] [role=menuitem]")].map((e) => e.textContent)).toEqual(["Calendar", "IssuesSign in", "All plugins"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "Calendar" }));
@@ -593,6 +634,63 @@ describe("the composer entry", () => {
       await act(() => settle());
       expect(screen.queryByRole("button", { name: "Remove notes.txt" })).toBeNull();
       expect(screen.getByRole("alert").textContent).toContain("Only PNG, JPEG and WebP pictures can be attached here.");
+    });
+
+    const coding = (): SessionView => session({ kind: "coding", bot: undefined });
+    const file = (name: string, body = "notes", size?: number): File => {
+      const f = new File([body], name, { type: "text/plain" });
+      if (size !== undefined) Object.defineProperty(f, "size", { value: size });
+      return f;
+    };
+    const paste = async (...files: File[]): Promise<void> => {
+      fireEvent.paste(screen.getByRole("textbox"), { clipboardData: { files, types: ["Files"], getData: () => "" } });
+      await act(() => settle());
+    };
+
+    test("a coding session takes any file: the menu says so, it stands as a chip with its name, and goes with the words beside a picture", async () => {
+      const { sends } = await mount(coding());
+      fireEvent.click(screen.getByRole("button", { name: "Add" }));
+      expect(screen.getByRole("menuitem", { name: "Add files or pictures" })).toBeTruthy();
+      fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+      await paste(file("notes.txt"), png());
+      expect([...document.querySelectorAll(".cl-composer__attachment")].map((e) => e.getAttribute("title"))).toEqual(["notes.txt", "shot.png"]);
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: "read this" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      await act(() => settle());
+      expect(sends.map((s) => s.message)).toEqual([{
+        text: "read this",
+        images: [{ mediaType: "image/png", data: new Uint8Array([137, 80, 78, 71]) }],
+        files: [{ name: "notes.txt", data: new TextEncoder().encode("notes") }],
+      }]);
+      expect(document.querySelector(".cl-composer__attachment")).toBeNull();
+    });
+
+    test("a ninth file, one over 20 MB, an empty one and a folder are each refused in a line", async () => {
+      await mount(coding());
+      await paste(file("big.log", "x", MAX_FILE_BYTES + 1));
+      expect(screen.getByRole("alert").textContent).toBe("A file over 20 MB wasn't attached.");
+      await paste(file("nothing.txt", ""));
+      expect(screen.getByRole("alert").textContent).toBe("nothing.txt is empty or couldn't be read, so it wasn't attached.");
+      const folder = file("src", "x");
+      folder.arrayBuffer = () => Promise.reject(new Error("a folder"));
+      await paste(folder);
+      expect(screen.getByRole("alert").textContent).toContain("src is empty or couldn't be read");
+      expect(document.querySelector(".cl-composer__attachment")).toBeNull();
+      await paste(...Array.from({ length: 9 }, (_, i) => file(`${i}.txt`)));
+      expect(document.querySelectorAll(".cl-composer__attachment").length).toBe(8);
+      expect(screen.getByRole("alert").textContent).toBe("A message can carry at most 8 files.");
+    });
+
+    test("the engine's no to a file is shown in its own words, and the words and the file stay", async () => {
+      await mount(coding(), { refuse: "the engine said: that file is a program, and a program can't be sent" });
+      await paste(file("tool"));
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: "run it" } });
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+      await act(() => settle());
+      expect(screen.getByRole("alert").textContent).toContain("that file is a program");
+      expect(screen.getByRole("button", { name: "Remove tool" })).toBeTruthy();
+      expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("run it");
+      expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(false);
     });
 
     test("a fifth picture is refused in a line; four ride", async () => {

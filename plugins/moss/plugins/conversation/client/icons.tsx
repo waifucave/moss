@@ -22,6 +22,9 @@ export const IconFile = iconComponent("file", 16, "cl-conv-icon");
 export const IconSparkles = iconComponent("spark", 16, "cl-conv-icon");
 export const IconImage = iconComponent("image", 16, "cl-conv-icon");
 export const IconArrowDown = iconComponent("arrow-down", 16, "cl-conv-icon");
+export const IconBranch = iconComponent("branch", 16, "cl-conv-icon");
+export const IconSideChat = iconComponent("chats", 16, "cl-conv-icon");
+export const IconSendOn = iconComponent("reply", 16, "cl-conv-icon");
 export const IconMessage = iconComponent("chat", 16, "cl-conv-icon");
 
 export const IconMoss = ({ size = 16 }: { size?: number } = {}) => (

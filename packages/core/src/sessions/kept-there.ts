@@ -11,12 +11,15 @@ import { CONTRACT_ERROR_CODES, ContractError, type ContractErrorCode, type Unsub
 import { MethodError, type MethodHandler } from "../rpc/handler";
 import { composerModes, type ComposerOffersDeps } from "./composer-offers";
 import type { DurableSessionHost, ToldSession } from "./durable-host";
+import { besideCall, isBesideCall, type Besides } from "../agents/beside";
+import { isMoveCall, moveCall, type SessionMoves } from "../agents/moves";
 
 const M = SESSIONS_METHODS;
 /** The calls that run where the session is kept, each with the name of its session's id. */
 export const KEPT_ACTS: Readonly<Record<string, "id" | "session">> = {
   [M.sessionInterrupt.name]: "id", [M.sessionSetModel.name]: "id", [M.sessionSetLevel.name]: "id", [M.sessionSetConfig.name]: "id",
   [M.sessionCompact.name]: "id", [M.sessionAnswer.name]: "id", [M.sessionResend.name]: "session", [M.sessionComposerOffers.name]: "id", [M.modelsList.name]: "session",
+  [M.sessionKeepAwake.name]: "id", [M.sessionSetPlugin.name]: "id", [M.sessionConnectors.name]: "id",
 };
 /** One act for the keeper. `phone`: it came from the person's phone, which may choose only what its composer offers. */
 export const KeptAct = z.object({ method: z.string().max(64), params: z.record(z.string(), z.unknown()), phone: z.literal(true).optional() });
@@ -29,8 +32,19 @@ export const actThere = (ask: (computer: string, act: KeptAct) => Promise<unknow
   ask(computer, act).catch((err: unknown) => { throw err instanceof ContractError && err.code === "computer_offline" ? new ContractError("computer_offline", awayWords(computer)) : err; });
 
 /** The keeper's side: the act on this computer's own method. */
-export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptHere">; methods: Readonly<Record<string, MethodHandler>>; models?: ComposerOffersDeps["models"] }, raw: unknown): Promise<unknown> {
+export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptHere">; methods: Readonly<Record<string, MethodHandler>>; models?: ComposerOffersDeps["models"]; moves?: () => SessionMoves | undefined; besides?: () => Besides | undefined }, raw: unknown): Promise<unknown> {
   const { method, params, phone } = KeptAct.parse(raw);
+  // Its move, on from here: asked about to its end, when another computer keeps it.
+  if (isMoveCall(method) && phone === undefined) {
+    const moves = o.moves?.();
+    if (moves === undefined) throw new ContractError("refused", "This environment isn't ready yet. Try again in a moment.");
+    return moveCall(moves, method, params);
+  }
+  if (isBesideCall(method) && phone === undefined) {
+    const besides = o.besides?.();
+    if (besides === undefined) throw new ContractError("refused", "This environment isn't ready yet. Try again in a moment.");
+    return besideCall(besides, method, params);
+  }
   const key = Object.hasOwn(KEPT_ACTS, method) ? KEPT_ACTS[method]! : undefined;
   const id = key === undefined ? undefined : params[key];
   if (typeof id !== "string") throw new ContractError("invalid", "not something done to a session kept elsewhere");
@@ -58,7 +72,7 @@ const Told = z.object({
   id: SessionId,
   title: z.string().max(400).optional(), titleBy: z.enum(["user", "spawn", "engine"]).optional(), pinned: z.boolean().optional(), archived: z.boolean().optional(), archivedWhy: z.string().max(300).optional(),
   at: z.object({ title: At.optional(), pinned: At.optional(), archived: At.optional() }),
-  settings: z.object({ model: z.string().max(256).optional(), effort: z.string().max(128).optional(), level: z.string().max(32).optional() }).optional(),
+  settings: z.object({ model: z.string().max(256).optional(), effort: z.string().max(128).optional(), level: z.string().max(32).optional(), awake: z.literal(true).optional() }).optional(),
 });
 /** Sessions told in one call. */
 const TOLD_MAX = 100;

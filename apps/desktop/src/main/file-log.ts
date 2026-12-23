@@ -63,8 +63,8 @@ export const KEEP: RegExp[] = [
   // The window seam's `state` read (a test-marked build only): yes/no flags, numbers, a scale.
   kp(String.raw`window: the test seam reads the main window: (?:none|shown (?:yes|no), minimized (?:yes|no), focused (?:yes|no), offscreen (?:yes|no), painting (?:yes|no|n/a), frame rate (?:${N}|n/a), throttled (?:yes|no), bounds ${SN},${SN} ${N}x${N}, display ${N}x${N} at ${SN},${SN} scale ${DEC})`),
   // xvfb-visible.ts (CI's acceptance host only: the call is folded out of a release build): which display served it, or why the host's surfaces stay offscreen. A display name and one tool's name: nothing personal.
-  kp(String.raw`window: visible-on-xvfb: :${N} is served by Xvfb; the host's surfaces are real visible windows`),
-  kp(String.raw`window: visible-on-xvfb asked for but not taken \((?:not Linux|CI is not true|no DISPLAY|the server on \S+ is (?:not known|\S+), not Xvfb)\); the host's surfaces stay offscreen`),
+  kp(String.raw`window: visible-on-xvfb: :${N} is served by Xvfb; the windows are real visible ones`),
+  kp(String.raw`window: visible-on-xvfb asked for but not taken \((?:not Linux|CI is not true|no DISPLAY|the server on \S+ is (?:not known|\S+), not Xvfb)\); the windows stay as a headless run has them`),
   kp(String.raw`window ${N} (?:stayed unresponsive: restarting in safe mode|went unresponsive; not answering: (?:none|${REF}(?:, ${REF})*))`),
   kp(String.raw`window ${N}: every document answers; it has ${N} s to come back`),
   kp(String.raw`audio: (?:muted \(a headless run or a test build\)|NOT muted in a headless run or a test build|all plugin sound (?:muted|unmuted) from the tray)`),
@@ -103,6 +103,8 @@ export const KEEP: RegExp[] = [
   // a plugin's client changed while its frame holds unsaved work (it keeps its document); the quit seam and the unsaved-work question's answer: ids, a count and fixed words only (no panel title, no path)
   kp(String.raw`layers: ${REF} \(${REF}\): its client changed, but it holds unsaved work; it keeps its document until it lets go`),
   kp(String.raw`test: quit seam asks for a Quit \((?:cancel|quit)\)`),
+  // main's own question before "Fully automatic", answered by a test's file: a session's only (an environment's names it)
+  kp(String.raw`test: main asked Set this session to Fully automatic\?`),
   kp(String.raw`quit \([a-z-]{1,16}\): unsaved work in ${N} panel\(s\), (?:kept open|quit anyway)`),
   // The unsaved-work report to the engine (unsaved-report.ts): fixed words, never a count of files or a name.
   kp(String.raw`unsaved: (?:the engine does not take the report; not sent on this connection|the report did not reach the engine; trying again|the engine could not be told nothing is held)`),
@@ -126,8 +128,10 @@ export const KEEP: RegExp[] = [
   kp(String.raw`touches: four-finger tap (?:turned (?:on|off)|listening|found no trackpad)`),
   kp(String.raw`menu: ${N} item\(s\) at ${SN},${SN} \(not shown: headless\)`),
   kp(String.raw`open: [a-z-]{1,24}(?: [\w-]{1,40})? for ${REF}`),
-  kp(String.raw`quit \(${W}\): (?:MOSS Code only \(the engine and the host keep working\)|[a-z-]{1,24})`),
+  kp(String.raw`quit \(${W}\): (?:MOSS Code only \(the engine and the host keep working\)|the system ends the app \(the engine is not told to quit\)|[a-z-]{1,24})`),
   kp(String.raw`browser: (?:the engine (?:starts|stops) a tab's stream [\w-]{1,40} \([\w.,-]{1,60}\)|the test seam pressed the panel at ${SN},${SN} \(${N} view\(s\)\)|a tab's stream [\w-]{1,40} started \([\w.-]{1,40}\))`),
+  // The network filter's word on a connection: a port, a count and why, never a page or a host. Without it a page that didn't load can't be explained.
+  kp(String.raw`browser network filter: (?:a connection from another process \(port ${N}\) was closed|the browser's own connection from port ${N} was seen only in reading ${N}|the connection from port ${N} isn't the browser's own after ${N} reading\(s\): (?:it isn't in the socket table|its other end is closed already|another process holds it) \(${N} process\(es\) asked for\))`),
   kp(String.raw`browser: (?:view [\w-]{1,40} has (?:(?:a|no) place in the window(?: now)?|its first picture)|the panel drew the host's tab \(${N}x${N}\))`),
   kp(String.raw`web: ${REF}'s page(?: isn't one the app shows \(a URL or a page in its folder, and a partition\)| failed to load \([A-Z_0-9]{1,50}, -?\d{1,6}\)(?:; asking once more)?|'s process went \([a-z-]{1,30}\))`),
   kp(String.raw`mcp-apps: (?:a page asked to open a link with no press just before; it didn't|a page tried to navigate away; it stays|a page's process went \([a-z-]{1,30}\))`),
@@ -222,6 +226,8 @@ export const REDUCE: [RegExp, string | ((m: RegExpExecArray) => string)][] = [
   [/^keys: \S+ (down|up|repeat) failed\b.*/, "keys: a command's key ($1) failed"],
   [/^keys: reading the commands' keys failed\b.*/, "keys: reading the commands' keys failed"],
   [/^keys: \S+ failed\b.*/, "keys: a command failed"],
+  [/^keys: a new session didn't open\b.*/, "keys: a new session didn't open"],
+  [/^keys: the engine wasn't told about the key\b.*/, "keys: the engine wasn't told about the key"],
   [/^overlap: no window list\b.*/, "overlap: no window list; the in-page check stands alone"],
   [/^overlap: the OS window list couldn't be read for a press\b.*/, "overlap: the OS window list couldn't be read for a press; the in-page check stands alone"],
   [/^prefs: not saved\b.*/, "prefs: not saved"],

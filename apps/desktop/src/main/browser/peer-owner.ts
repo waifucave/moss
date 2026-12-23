@@ -10,7 +10,9 @@
 // * Windows: `netstat -ano -p TCP` (`GetExtendedTcpTable` underneath), which names each connection's process.
 //
 // Lookups that arrive together share one reading of the table, taken after the newest of them arrived, so a page's
-// burst of connections costs one `lsof` or `netstat`. A table that can't be read refuses (fail closed). Lane C's fence
+// burst of connections costs one `lsof` or `netstat`. Just after the start the network process may not be listed
+// yet, so a connection no allowed process is seen to hold waits, unanswered, for a few more readings before it is refused.
+// Only a reading that shows an allowed process holding it lets it in. A table that can't be read refuses (fail closed). Lane C's fence
 // denies the listeners' ports (`NetworkFilter.listenerPorts`) to fenced commands as well, as a backstop.
 //
 // Plain Node, no Electron; the app's `apps/desktop/src/main/browser/peer-owner.ts` is a copy a test keeps identical.
@@ -31,7 +33,12 @@ export interface PeerOwnerOptions {
   run: RunCommand;
   fs?: PeerOwnerFs;
   log?: (line: string) => void;
+  /** The pauses before each further reading for a connection no allowed process was seen to hold. */
+  pausesMs?: readonly number[];
 }
+
+/** Three more readings within about half a second: the browser's own connection is there in the next one, and another process's is closed soon enough. */
+const PAUSES_MS: readonly number[] = [20, 100, 400];
 
 /** One connection as the table shows it: the connecting end's port, the listener's port, and who holds it. */
 interface Row {
@@ -98,18 +105,33 @@ export class PeerOwner {
   async accepts(peer: { address: string; port: number }, listenerPort: number): Promise<boolean> {
     if (!/^(127\.|::1$|::ffff:127\.)/.test(peer.address)) return false;
     try {
-      const table = await this.reading();
-      const rows = table.rows.filter((r) => r.from === peer.port && r.to === listenerPort);
-      if (this.opts.platform === "linux") {
-        if (table.held === "unknown") return false;
+      const pauses = this.opts.pausesMs ?? PAUSES_MS;
+      for (let look = 0; ; look++) {
+        const table = await this.reading();
+        const rows = table.rows.filter((r) => r.from === peer.port && r.to === listenerPort);
         const held = table.held;
-        return rows.some((r) => r.inode !== undefined && held.has(r.inode));
+        if (this.opts.platform === "linux") {
+          if (held === "unknown") return false;
+          if (rows.some((r) => r.inode !== undefined && held.has(r.inode))) return this.known(peer.port, look);
+        } else if (rows.some((r) => r.pid !== undefined && table.pids.has(r.pid))) return this.known(peer.port, look);
+        const pause = pauses[look];
+        if (pause === undefined) {
+          const why = rows.length === 0 ? "it isn't in the socket table" : rows.every((r) => r.inode === 0) ? "its other end is closed already" : "another process holds it";
+          this.opts.log?.(`browser network filter: the connection from port ${peer.port} isn't the browser's own after ${look + 1} reading(s): ${why} (${table.pids.size} process(es) asked for)`);
+          return false;
+        }
+        await new Promise((r) => setTimeout(r, pause));
       }
-      return rows.some((r) => r.pid !== undefined && table.pids.has(r.pid));
     } catch (e) {
       this.opts.log?.(`browser network filter: the socket table can't be read (${e instanceof Error ? e.message : String(e)}); the connection is refused`);
       return false;
     }
+  }
+
+  /** The browser's own. One that a first reading missed is said, so a log shows how often that happens. */
+  private known(port: number, missed: number): true {
+    if (missed > 0) this.opts.log?.(`browser network filter: the browser's own connection from port ${port} was seen only in reading ${missed + 1}`);
+    return true;
   }
 
   /** A reading of the table that starts after this call: joins the next one if one is already waiting. */

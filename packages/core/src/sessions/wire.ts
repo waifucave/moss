@@ -34,6 +34,7 @@
 // fields never reach it"), and of the streaming events only the reply's text is sent.
 import { MossSessionEvent, PicturePreviewEvent, ReplyFile, SessionEvent, ToolApp, type Caller, type SessionKind } from "@waifucave/moss-protocol";
 import { z } from "zod";
+import { editsOfRecord } from "../agents/edits";
 import type { SessionRecord, TurnEnd } from "../contracts/session-host";
 import { ThinkingBlocks } from "../projector/thinking";
 import { toolDisplay, toolDisplayTitle } from "../runtime-sdk/tool-display";
@@ -123,7 +124,7 @@ export function acpRecordEvent(event: { type: string; [key: string]: unknown }, 
     }
     case "agent_notice":
       // The local model answered: the notice a bot's conversation carries for it.
-      if ((s("warning") === "local_model" || s("warning") === "waiting_for_internet") && s("text") !== undefined) return { type: "continuity_warning", warning: s("warning"), text: s("text") };
+      if ((s("warning") === "local_model" || s("warning") === "waiting_for_internet" || s("warning") === "model_ended") && s("text") !== undefined) return { type: "continuity_warning", warning: s("warning"), text: s("text") };
       return s("text") === undefined ? undefined : { type: "hook_notice", text: s("text"), level: "notice" };
     case "agent_tool_call": {
       const id = s("id");
@@ -153,7 +154,8 @@ export function acpRecordEvent(event: { type: string; [key: string]: unknown }, 
       // MCP Apps: the page a plugin tool's successful result named (the driver stamped it; a log may come from elsewhere, so
       // it is parsed again here).
       const app = status === "completed" ? ToolApp.safeParse(event["app"]) : undefined;
-      return { type: "tool_result", callId: id, output, isError: status === "failed", ...ancestry, ...(display === undefined ? {} : { display }), ...(app?.success ? { app: app.data } : {}) };
+      const edits = status === "completed" ? editsOfRecord(event["edits"]) : undefined;
+      return { type: "tool_result", callId: id, output, isError: status === "failed", ...ancestry, ...(edits === undefined ? {} : { edits }), ...(display === undefined ? {} : { display }), ...(app?.success ? { app: app.data } : {}) };
     }
     default:
       return undefined;

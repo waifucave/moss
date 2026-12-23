@@ -1,8 +1,8 @@
 // The engine's notices in MOSS Code's window (the engine has things to tell the person that are neither a card nor a
-// message): one small bell, docked outside the stage while an approval waits, only while there are notices, with a count while some are
-// unseen. It opens a short list: each notice's sentence, where it is about and when, a dismiss for one and for all. Opening
+// message): one small bell, docked outside the stage while an approval waits, only while there are notices, with a small dot while some are
+// unseen (how many is in its tooltip, in what is read aloud and in the list). It opens a short list: each notice's sentence, where it is about and when, a dismiss for one and for all. Opening
 // it marks them seen. Core code, plain DOM and no inline styles (the root's CSP); no colour of its own; every word is set as
-// text, never as markup. Draws in the main window only, never a surface's: the island is for when no window is in front.
+// text, never as markup. The dot wears the person's own colour for this window (root.ts sets it). Draws in the main window only, never a surface's: the island is for when no window is in front.
 import { iconElement } from "@waifucave/moss-plugin-sdk/ui/icon-element";
 import type { Call, Translate } from "./pages";
 
@@ -64,7 +64,8 @@ export function mountNotices(host: HTMLElement, t: Translate, call: Call): { ref
   // Keep the actual pointer target attached while the seen event refreshes the list.
   // Removing it between pointerdown and pointerup loses the person's close click.
   const pill = el("button", { type: "button", class: "moss-notices__pill", "data-notices-row": "" });
-  pill.append(iconElement("bell", 17));
+  // The sidebar's button beside it has this size.
+  pill.append(iconElement("bell", 18));
   const draw = (restore = host.contains(document.activeElement)): void => {
     host.querySelector("[data-notices-list]")?.remove();
     const unseen = rows.filter((r) => !r.seen).length;
@@ -80,14 +81,14 @@ export function mountNotices(host: HTMLElement, t: Translate, call: Call): { ref
       }
       const all = el("button", { type: "button", "data-notices-dismiss-all": "" }, t("notices.dismiss-all"));
       all.addEventListener("click", () => void call("notices.dismiss", {}).then(refresh, refresh));
-      host.prepend(el("section", { class: "moss-notices__panel", "aria-label": t("notices.title"), "data-notices-list": "" }, el("header", { class: "moss-notices__head" }, el("h2", {}, t("notices.title")), all), list));
+      host.prepend(el("section", { class: "moss-notices__panel", "aria-label": t("notices.title"), "data-notices-list": "" }, el("header", { class: "moss-notices__head" }, el("h2", {}, t("notices.title"), " ", el("span", { class: "moss-notices__many", "data-notices-many": "" }, String(rows.length))), all), list));
     }
     const label = t("notices.row");
-    pill.title = label;
-    pill.setAttribute("aria-label", unseen ? label + " (" + unseen + ")" : label);
+    const said = unseen ? label + " (" + unseen + ")" : label;
+    pill.title = said;
+    pill.setAttribute("aria-label", said);
     pill.setAttribute("aria-expanded", String(open));
-    pill.querySelector("[data-notices-count]")?.remove();
-    if (unseen > 0) pill.append(el("span", { class: "moss-notices__count", "data-notices-count": "" }, String(unseen)));
+    pill.toggleAttribute("data-new", unseen > 0);
     if (!pill.parentElement) host.append(pill);
     if (restore && document.activeElement !== pill) pill.focus({ preventScroll: true });
   };

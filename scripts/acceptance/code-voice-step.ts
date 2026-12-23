@@ -4,13 +4,16 @@
 import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { fail, sleep, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { escape, fail, sleep, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { wholeClip } from "./listen-step";
+import { openSettingsSection } from "./window-open";
 
-export const CODE_VOICE_STEP = "the microphone in MOSS Code: a click in a coding session's box dictates, the words appear where the cursor is and nothing is sent, Escape stops it; held, the words are sent to the session and its answer is said aloud; a listener that writes down live has its words shown by the button while they are spoken, on the page a session is started from too, which starts none";
+export const CODE_VOICE_STEP = "the microphone in MOSS Code: a click in a coding session's box dictates, the words appear where the cursor is and nothing is sent, Escape stops it; held, the words are sent to the session and its answer is said aloud; a listener that writes down live has its words shown by the button while they are spoken, on the page a session is started from too, which starts none; Settings, Voice lists who can write it down with what each says of itself, and what the providers without a key need";
 
 const VOICE = "acceptance-voice";
-const BUTTON = ".cl-voice-talk__button";
+const BUTTON = ".cl-voice-talk:not([data-voice-talk=off]) .cl-voice-talk__button";
+/** It, dimmed, where nobody writes it down. */
+const DIMMED = ".cl-voice-talk[data-voice-talk=off] .cl-voice-talk__button";
 const BOX = ".cl-composer textarea";
 /** The page a session is started from. */
 const START_BOX = ".cv-start__field";
@@ -63,9 +66,19 @@ export async function codeVoiceStep(ctx: ExampleCtx): Promise<string> {
     session = (await rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer, root: `home/${computer}/code-voice`, model }, 60_000)).session;
     await toSessionTab(ctx, session);
     await until("the session's box", 30_000, () => find(BOX));
-    // Only a Mac has a listener of its own; elsewhere nothing can listen yet.
-    await sleep(1_000);
-    if (process.platform !== "darwin" && (await find(BUTTON)) !== undefined) fail("the box shows a microphone although nothing can listen");
+    // Only a Mac has a listener of its own; elsewhere nobody writes it down yet: the microphone stands dimmed, a press says why, the next opens Settings, Voice.
+    if (process.platform !== "darwin") {
+      const off = await until("the dimmed microphone", 30_000, () => find(DIMMED));
+      await mouse(off, "mousePressed");
+      await mouse(off, "mouseReleased");
+      await until("why nobody writes it down", 10_000, async () => ((await cdp.evaluate(off.doc, "document.querySelector('.cl-voice-talk__note')?.textContent")) === "Pick who writes down what you say." ? true : undefined), async () => String(await cdp.evaluate(off.doc, "document.querySelector('.cl-voice-talk')?.outerHTML")));
+      const go = await until("the way to Settings", 10_000, () => find(".cl-voice-talk__open"));
+      await mouse(go, "mousePressed");
+      await mouse(go, "mouseReleased");
+      await until("Settings at its Voice page", 20_000, async () => { for (const d of await treeDocs(cdp)) if (String(await cdp.evaluate(d.session, "document.querySelector('.cl-settings__sections [aria-current]')?.textContent ?? ''").catch(() => "")).includes("Voice")) return true; return undefined; });
+      await escape(cdp);
+      await until("Settings closed", 10_000, async () => { for (const d of await treeDocs(cdp)) if ((await cdp.evaluate(d.session, "!!document.querySelector('.cl-settings__sections')").catch(() => false)) === true) return undefined; return true; });
+    }
 
     const r = await rpc.request<{ id: string }>("plugin.install", { source: { from: "folder", path: resolve(import.meta.dir, "fixtures", VOICE) } }, 60_000);
     installed = true;
@@ -76,7 +89,7 @@ export async function codeVoiceStep(ctx: ExampleCtx): Promise<string> {
     for (const [key, value] of [["provider", VOICE], ["voice", "tone"]] as const) await rpc.request("plugin.settings.set", { id: "moss/voice", key, value, bot: "alpha" });
     await toSessionTab(ctx, session);
     await until("the microphone in the session's box", 30_000, () => find(BUTTON));
-    done.push(`${process.platform === "darwin" ? "" : "no microphone while nothing listens; "}with a listener it stands in the session's box`);
+    done.push(`${process.platform === "darwin" ? "" : "while nobody writes it down the microphone stands dimmed, says why and leads to Settings, Voice; "}with a listener it stands in the session's box`);
 
     // Dictation: between two words, ended by a second click.
     const doc = await type(BOX, "Before after", 5);
@@ -157,6 +170,47 @@ export async function codeVoiceStep(ctx: ExampleCtx): Promise<string> {
     await until("the new session page's box empty again", 10_000, async () => ((await field(start, START_BOX)) === "" ? true : undefined));
     done.push("on the page a session is started from too, and no session began");
 
+    // Settings, Voice: one a line with its price, its own sentence behind a question mark, the used one marked; the rest can't be picked yet. The run points Google and OpenAI at fakes of its own (`providers.<id>.baseUrl`); the other three have no key.
+    await openSettingsSection(ctx, "Voice");
+    const page = async () => {
+      for (const d of await treeDocs(cdp)) {
+        const got = await cdp.evaluate(d.session, "(() => { const g = document.querySelector('.cl-voice-choices'); if (!g) return null; return JSON.stringify({ choices: [...g.querySelectorAll('.cl-voice-choice__pick')].map((r) => [r.firstChild?.textContent ?? '', r.getAttribute('aria-checked') ?? 'false', r.hasAttribute('data-off'), r.parentElement.querySelector('.cl-voice-choice__price').textContent, r.parentElement.querySelector('[data-help-mark] button')?.getAttribute('aria-label') ?? '']), row: g.parentElement.textContent }); })()").catch(() => null);
+        if (typeof got === "string") return JSON.parse(got) as { choices: [name: string, picked: string, off: boolean, price: string, more: string][]; row: string };
+      }
+      return undefined;
+    };
+    const waiting = ["Fish Audio", "Google", "OpenAI", "OpenRouter", "xAI"];
+    const list = await until("Settings, Voice with who writes it down", 60_000, async () => { const p = await page(); return p !== undefined && waiting.every((k) => p.row.includes(k)) ? p : undefined; }, async () => JSON.stringify(await page()));
+    await picture(ctx, "listeners");
+    if (!list.choices.some(([name, on, off, , more]) => name === "Acceptance live voice" && on === "true" && !off && more === "More about Acceptance live voice")) fail(`the picked one isn't marked, with its sentence behind a question mark: ${JSON.stringify(list.choices)}`);
+    if (!waiting.every((k) => list.choices.some(([name, on, off, price, more]) => name === k && on === "false" && off && price.includes("an hour") && more === `More about ${k}`))) fail(`a provider that can't yet isn't shown with its price, or can be picked: ${JSON.stringify(list.choices)}`);
+    // A press on one at an address of his own says why; on one without a key goes to where it is entered.
+    const pressed = async (name: string) => {
+      for (const d of await treeDocs(cdp)) {
+        const at = await cdp.evaluate(d.session, `(() => { const b = [...document.querySelectorAll('.cl-voice-choice__pick')].find((x) => x.firstChild?.textContent === ${JSON.stringify(name)}); if (!b) return null; b.scrollIntoView({ block: 'center' }); const r = b.getBoundingClientRect(); return { x: r.left + 4, y: r.top + r.height / 2 }; })()`).catch(() => null) as { x: number; y: number } | null;
+        if (at !== null) { await cdp.click(d.session, at.x, at.y); return; }
+      }
+      fail(`${name} isn't in the list to press`);
+    };
+    await pressed("OpenAI");
+    const why = "OpenAI is set to an address of your own, which MOSS doesn't use for speech.";
+    await until("why OpenAI can't be picked", 10_000, async () => ((await page())?.row.includes(why) === true ? true : undefined), async () => JSON.stringify(await page()));
+    await pressed("xAI");
+    // Its row on the keys' page, marked; there a press of its own opens the app's key dialog.
+    const KEY = '[data-item="moss/model-xai#0"][data-marked] [data-key-edit]';
+    const key = await until("xAI's row on the keys' page", 20_000, () => find(KEY));
+    await sleep(500);
+    await picture(ctx, "listeners-key");
+    const add = (await find(KEY)) ?? key;
+    await cdp.click(add.doc, add.x, add.y);
+    const root = await until("the app's key dialog", 20_000, async () => { for (const d of await cdp.documents()) if ((await cdp.evaluate(d.session, "!!document.querySelector('[data-moss-key-field]')").catch(() => false)) === true) return d.session; return undefined; });
+    const close = await until("the key dialog's way out", 10_000, () => cdp.centerOf(root, ".moss-page__close"));
+    await cdp.click(root, close.x, close.y);
+    await openSettingsSection(ctx, "Voice");
+    await until("Settings, Voice again, nothing picked anew", 10_000, async () => ((await page())?.choices.some(([name, on]) => name === "Acceptance live voice" && on === "true") === true ? true : undefined), async () => JSON.stringify(await page()));
+    await escape(cdp);
+    done.push(`Settings, Voice lists ${list.choices.map(([name]) => name).join(", ")}, the picked one marked; a press on one at an address of his own says why, and on one without a key goes to its row on the keys' page, where a press opens the app's key dialog`);
+
     return done.join("; ");
   } catch (err) {
     return fail(`${err instanceof Error ? err.message : String(err)} (passed before it: ${done.join("; ") || "nothing"})`);
@@ -173,7 +227,7 @@ export async function codeVoiceStep(ctx: ExampleCtx): Promise<string> {
 }
 
 /** The window as it is now, light and dark, printed into the log for a person to look at (the form `pictures.yml` prints; the first page alone holds the window). */
-async function picture(ctx: ExampleCtx, what: string): Promise<void> {
+export async function picture(ctx: ExampleCtx, what: string): Promise<void> {
   const page = ctx.cdp.mainPage();
   if (page === undefined) return;
   try {

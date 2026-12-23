@@ -6,6 +6,7 @@
 // On desktops the app and the daemon are one always-on pair: starting either starts the other, the daemon restarts
 // a crashed app (safe mode after three crashes in two minutes), and Quit stops both, first offering Hand over and
 // quit on a computer running bots, routines or agents. A side that exits on purpose tells the other first.
+import { CODE_FONT, CODE_THEME_IDS } from "./code-look";
 import { z } from "zod";
 import { utf16 } from "./strings";
 import { AnyPluginId, BotId, CardId, ChangeResult, Empty, Ok, SessionId, Text, Timestamp } from "./common";
@@ -85,6 +86,12 @@ export const UiSettings = z.object({
   language: utf16(35).optional(),
   /** Light, dark or the OS's choice (lane F's Appearance section); unset is `system`. */
   appearance: z.enum(["light", "dark", "system"]).optional(),
+  /** The colours of code in MOSS Code (`code-look.ts`); unset is the theme's. */
+  codeTheme: z.enum(CODE_THEME_IDS).optional(),
+  /** The font of code there, by its name; empty is the app's own. */
+  codeFont: utf16(60).regex(CODE_FONT).optional(),
+  /** The letter that begins a new session from anywhere on this environment, with Cmd+Option+Shift (Ctrl+Alt+Shift); unset is N. */
+  newSessionKey: z.union([z.literal("off"), z.string().regex(/^[A-Z]$/)]).optional(),
   /** The app's text size; unset is `default`. */
   textSize: z.enum(["small", "default", "large"]).optional(),
   /** A pack chosen for a language when two translate the same keys (§5.5). */
@@ -420,7 +427,7 @@ export const APP_METHODS = {
        *  folder, which the tree doesn't name, is copied into the bot's scratch folder first. A refusal (typed
        *  `file_reference_invalid`, `INVALID_PARAMS`) carries a plain sentence in `message` for the window to show as it is:
        *  more than `BOT_FILES_MAX`, a file over `BOT_FILE_MAX_BYTES`, a folder, a file that can't be read, a file inside
-       *  MOSS's own folder, or a target that isn't a bot. */
+       *  MOSS's own folder, or a target that isn't a bot. (A coding session's files go by `session.putFile`.) */
       files: z.array(z.strictObject({ path: utf16(4096, 1) })).max(100).optional(),
       /** The client's id for this message, so a resend is not a second message. */
       clientMessageId: utf16(128, 1),

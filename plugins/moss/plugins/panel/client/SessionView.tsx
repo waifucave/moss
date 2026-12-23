@@ -19,6 +19,7 @@ import {
   IconChevronRight,
   IconComputer,
   IconDiffRow,
+  IconAwake,
   IconFile,
   IconFolderRow,
   IconImage,
@@ -110,6 +111,11 @@ function CreatePr({ creating, onCreate }: { creating: boolean; onCreate: (draft:
   );
 }
 
+/** A small switch at a row's end. */
+function Switch({ on, label, onSwitch }: { on: boolean; label: string; onSwitch: (on: boolean) => void }) {
+  return <button type="button" role="switch" aria-checked={on} aria-label={label} className="cl-session__switch" onClick={() => onSwitch(!on)}><span className="cl-session__knob" /></button>;
+}
+
 export function SessionView(props: SessionViewProps) {
   const { kind = "coding", agents, context, outputs } = props;
   // A bot's tab and a side thread are slim: whatever the host passes, they never show a folder's things.
@@ -150,7 +156,7 @@ export function SessionView(props: SessionViewProps) {
             {environment.level && (
               <li className="cl-session__row cl-session__row--static" data-requested={environment.level.requested ? "" : undefined}>
                 <IconLevel />
-                <span className="cl-session__name">{S.level(environment.level.label)}</span>
+                <span className="cl-session__name" title={S.level(environment.level.label)}>{S.level(environment.level.short ?? environment.level.label)}</span>
                 {environment.level.requested ? (
                   <span className="cl-session__meta cl-session__requested" title={S.levelRequestedTitle(environment.level.requested)}>
                     {S.levelRequested(environment.level.requested)}
@@ -162,6 +168,13 @@ export function SessionView(props: SessionViewProps) {
                     </button>
                   )
                 )}
+              </li>
+            )}
+            {environment.awake && (
+              <li className="cl-session__row cl-session__row--static" title={S.keepAwakeTitle}>
+                <IconAwake />
+                <span className="cl-session__name">{S.keepAwake}</span>
+                <Switch on={environment.awake.on} label={S.keepAwake} onSwitch={environment.awake.onSwitch} />
               </li>
             )}
             {environment.folders.map((f) => (
@@ -219,15 +232,16 @@ export function SessionView(props: SessionViewProps) {
         </Section>
       )}
 
-      {connectors && connectors.total > 0 && (connectors.items && connectors.items.length > 0 ? (
+      {connectors && (connectors.total > 0 || (connectors.items?.length ?? 0) > 0) && (connectors.items && connectors.items.length > 0 ? (
         <Section title={S.connectors}>
           <Some items={connectors.items} few={FEW} row={(c) => (
-            <li key={c.plugin}>
+            <li key={c.plugin} className="cl-session__connector" data-off={c.off || undefined}>
               <button type="button" className="cl-session__row" onClick={() => connectors.onOpen?.(c.plugin)} title={c.name}>
                 <span className="cl-session__tile" aria-hidden="true">{[...c.name][0]?.toUpperCase()}</span>
                 <span className="cl-session__name">{c.name}</span>
-                {c.needSignIn && <span className="cl-session__meta" data-status="needs-you">{S.signIn}</span>}
+                {c.needSignIn && !c.off && <span className="cl-session__meta" data-status="needs-you">{S.signIn}</span>}
               </button>
+              {connectors.onSwitch && <Switch on={!c.off} label={S.useHere(c.name)} onSwitch={(on) => connectors.onSwitch!(c.plugin, on)} />}
             </li>
           )} />
         </Section>
@@ -264,9 +278,10 @@ export function SessionView(props: SessionViewProps) {
       {changes && (
         <Section title={S.changes}>
           <div className="cl-session__changes">
-            <button type="button" className="cl-session__row cl-session__diffstat" onClick={changes.onOpenDiff} aria-label={`${changes.label}: ${S.diffStatLabel(changes.files, changes.added, changes.removed)}`}>
+            <button type="button" className="cl-session__row cl-session__diffstat" onClick={changes.onOpenDiff} title={changes.label} aria-label={`${changes.label}: ${S.diffStatLabel(changes.files, changes.added, changes.removed)}`}>
               <IconDiffRow />
-              <span className="cl-session__name">{changes.label}</span>
+              {/* Beside Create PR there is no room for the branch's name: it is in the tooltip, and in its own row above. */}
+              {!changes.onCreatePr && <span className="cl-session__name">{changes.label}</span>}
               <span className="cl-session__added">+{changes.added.toLocaleString("en-US")}</span>
               <span className="cl-session__removed">−{changes.removed.toLocaleString("en-US")}</span>
             </button>

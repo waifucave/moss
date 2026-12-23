@@ -47,9 +47,9 @@ function world() {
     userEndpoint,
   });
   const router = createApiRouter({ registry, handlers: [model], allowNetwork: pluginNetworkAllowed, userEndpoint });
-  const fetch = async (pluginId: string, url: string): Promise<{ status: number; text: string } | { error: string }> => {
+  const fetch = async (pluginId: string, url: string, options: { auth?: string | false } = {}): Promise<{ status: number; text: string } | { error: string }> => {
     try {
-      const r = (await router({ pluginId, process: "moss", path: "net.fetch", args: [url, {}, {}], caller: { kind: "plugin", pluginId } as never })) as Response;
+      const r = (await router({ pluginId, process: "moss", path: "net.fetch", args: [url, {}, options], caller: { kind: "plugin", pluginId } as never })) as Response;
       return { status: r.status, text: await r.text() };
     } catch (err) {
       return { error: `${(err as { code?: string }).code ?? ""}: ${(err as Error).message}` };
@@ -66,10 +66,13 @@ describe("a provider pointed at the user's own endpoint", () => {
     expect(user.seen.map((s) => [s.path, s.headers["x-goog-api-key"]])).toEqual([["/v1beta/models", KEY]]);
   });
 
-  test("its declared host still goes through; any other origin, and a redirect off the user's origin, is refused", async () => {
+  test("its declared host still goes through without the key; with it, it is refused and nothing is sent; any other origin, and a redirect off the user's origin, is refused", async () => {
     const w = world();
     other.seen.length = 0;
-    expect(await w.fetch(GOOGLE, "https://generativelanguage.googleapis.com/v1beta/models")).toEqual({ status: 200, text: "declared host" });
+    expect(await w.fetch(GOOGLE, "https://generativelanguage.googleapis.com/v1beta/models", { auth: false })).toEqual({ status: 200, text: "declared host" });
+    for (const keyed of [{}, { auth: "api-key" }]) {
+      expect(await w.fetch(GOOGLE, "https://generativelanguage.googleapis.com/v1beta/models", keyed)).toEqual({ error: expect.stringMatching(/^refused: .*its key goes there and nowhere else/) });
+    }
     expect(await w.fetch(GOOGLE, `${other.origin}/x`)).toEqual({ error: expect.stringMatching(/^refused: /) });
     expect(await w.fetch(GOOGLE, `${user.origin.replace("http:", "https:")}/v1beta/models`)).toEqual({ error: expect.stringMatching(/^refused: /) });
     const away = await w.fetch(GOOGLE, `${user.origin}/away`);

@@ -135,7 +135,7 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
   }
   if (e.type === "agent_error" && typeof e.message === "string") return { id, from: "note", text: e.message.slice(0, 500), at };
   // No internet: the model MOSS runs itself answered, or the message waits.
-  if (e.type === "continuity_warning" && (e.warning === "local_model" || e.warning === "waiting_for_internet") && typeof e.text === "string") return { id, from: "note", text: e.text.slice(0, 500), at };
+  if (e.type === "continuity_warning" && (e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "model_ended") && typeof e.text === "string") return { id, from: "note", text: e.text.slice(0, 500), at };
   // A turn that ended in an error: the conversation's note, with Try again while it is the last thing there.
   if (e.type === "turn_completed" && e.stopReason === "error") return { id: `${id}:failed`, from: "note", text: "The turn ended with an error.", at, failed: true };
   // A routine's raw result, shown only when its bot could not write its notification up (§7): a note naming the
@@ -512,6 +512,8 @@ export class MossEngine {
   private talk: TalkCommand = { why: "Talking waits for the engine's voice plugin list." };
   /** Whether the person is currently holding talk (mic button or shortcut). */
   private speaking = false;
+  private talkSeq = 0;
+  private saidOfTalk: { bot: string; why: string; words?: string; settings?: "microphone" | "voice"; n: number } | undefined;
 
   /** The three lists the window draws (bots, summaries, activity) and whether each was read on this connection. A list
    *  whose first read failed, timed out or wasn't served yet is read again (`rereadUnlisted`) until it answers. */
@@ -566,7 +568,7 @@ export class MossEngine {
       if (p === undefined || (p.kind !== "conversation" && p.kind !== "strip") || p.program !== "moss" || p.window !== MAIN_WINDOW_ID) continue;
       cards.push({ id: c.id, ...(c.bot !== undefined ? { bot: c.bot } : {}), kind: c.kind, ...(c.kind === "change" && c.origin === "user" && c.change === "device-add" ? { own: true as const } : {}), ...(c.kind === "change" && (c.change === "local-model" || c.change === "default-model") ? { short: true as const } : {}), ...(c.small === true ? { small: true as const } : {}), place: p.kind });
     }
-    const talk = "command" in this.talk ? { ready: true as const, ...(this.speaking ? { speaking: true } : {}) } : { ready: false as const, why: this.talk.why };
+    const talk = "command" in this.talk ? { ready: true as const, ...(this.speaking ? { speaking: true } : {}), ...(this.saidOfTalk !== undefined ? { said: this.saidOfTalk } : {}) } : { ready: false as const, why: this.talk.why };
     // The engine's offer to copy an old install's home comes first: the setup guide waits while it is pending.
     const copyOffered = [...this.cards.values()].some((c) => c.change === "home-copy" && this.sealed.isPending(c.id));
     const botsRun = botsRunOf(this.leaseNow, this.localEnvironment);
@@ -906,6 +908,17 @@ export class MossEngine {
   setSpeaking(speaking: boolean): void {
     if (this.speaking === speaking) return;
     this.speaking = speaking;
+    // A new hold puts away what the last one came to.
+    if (speaking) this.saidOfTalk = undefined;
+    this.changed();
+  }
+
+  /** What became of a hold, shown at the message box of its bot: why it came to nothing (`words`: what he said, put into the box when it couldn't be sent; `settings`: where he can change it,
+   *  the system's page of the microphone or Settings' own Voice page), that it is being written down; none, once it was sent. */
+  talkSaid(said: { bot: string; why: string; words?: string; settings?: "microphone" | "voice" } | undefined): void {
+    if (said === undefined && this.saidOfTalk === undefined) return;
+    if (said !== undefined && said.words === undefined && this.saidOfTalk?.bot === said.bot && this.saidOfTalk.why === said.why) return;
+    this.saidOfTalk = said === undefined ? undefined : { ...said, n: ++this.talkSeq };
     this.changed();
   }
 
@@ -1560,14 +1573,20 @@ export class MossEngine {
   /** Every plugin's bot-scoped settings for one bot (a voice plugin's voice), with this bot's values (`bot.pluginSettings`),
    *  for the window to draw from their schema. A secret is never drawn here. */
   async botSettings(bot: string): Promise<BotSetting[] | { waiting: true }> {
-    type Row = Omit<BotSetting, "pluginId" | "pluginName" | "options"> & { scope?: string; options?: (string | { value: string; title: string | { en: string } })[]; title: string | { en: string }; description?: string | { en: string } };
+    type Row = Omit<BotSetting, "pluginId" | "pluginName" | "options"> & { scope?: string; choices?: true; options?: (string | { value: string; title: string | { en: string } })[]; title: string | { en: string }; description?: string | { en: string } };
     const r = await this.read<{ plugins: { pluginId: string; name: string | { en: string }; settings: Row[] }[] }>("bots", "bot.pluginSettings", { id: bot });
     if (r === undefined) return { waiting: true };
     const out: BotSetting[] = [];
     for (const p of r.plugins) {
       for (const s of p.settings) {
         if ((s.scope !== undefined && s.scope !== "bot") || s.type === "secret") continue;
-        const { scope: _scope, options, title, description, ...rest } = s;
+        const { scope: _scope, options, choices, title, description, ...rest } = s;
+        // A field whose choices its plugin names (`settings.choices`): drawn as a choice; as text where they can't be read.
+        const named = choices === true ? await this.pluginChoices(`plugin:${p.pluginId}.${s.key}`) : undefined;
+        if (named !== undefined) {
+          out.push({ ...rest, type: "enum", options: named, title: textOf(title), ...(description !== undefined ? { description: textOf(description) } : {}), pluginId: p.pluginId, pluginName: textOf(p.name) });
+          continue;
+        }
         out.push({
           ...rest, title: textOf(title), ...(description !== undefined ? { description: textOf(description) } : {}), pluginId: p.pluginId, pluginName: textOf(p.name),
           ...(options !== undefined ? { options: options.map((o) => typeof o === "string" ? { value: o, title: o } : { value: o.value, title: textOf(o.title) }) } : {}),
@@ -1575,6 +1594,15 @@ export class MossEngine {
       }
     }
     return out;
+  }
+
+  /** What a plugin names for one of its fields on this environment, or undefined when it can't be read. */
+  private async pluginChoices(list: string): Promise<{ value: string; title: string }[] | undefined> {
+    const listed = await this.ask<{ computers: { computer: string; self: boolean }[] }>("settings.list", {});
+    const computer = listed?.computers.find((c) => c.self)?.computer;
+    if (computer === undefined) return undefined;
+    const r = await this.ask<{ choices: { value: unknown; title: string }[] }>("settings.choices", { computer, list });
+    return r?.choices.flatMap((c) => (typeof c.value === "string" ? [{ value: c.value, title: c.title }] : []));
   }
 
   async setBotSetting(bot: string, pluginId: string, key: string, value: unknown): Promise<boolean> {
@@ -1960,7 +1988,7 @@ export class MossEngine {
       const o = v as { model?: unknown; label?: unknown } | undefined;
       return typeof o?.model === "string" && o.model.length > 0 && typeof o.label === "string" && o.label.length > 0 ? { variantOf: { model: o.model, label: o.label } } : {};
     };
-    const r = await this.read<{ models: { id: string; name: string | { en: string }; providerName: string | { en: string }; signedIn?: boolean; efforts?: unknown; defaultEffort?: unknown; variantOf?: unknown }[] }>("models", "models.list", {});
+    const r = await this.read<{ models: { id: string; name: string | { en: string }; providerName: string | { en: string }; signedIn?: boolean; efforts?: unknown; defaultEffort?: unknown; variantOf?: unknown; endsOn?: unknown }[] }>("models", "models.list", {});
     if (r === undefined) return { waiting: true };
     return r.models.map((m) => {
       // Read defensively: only non-empty strings, and a default only when it is one of the levels.
@@ -1970,6 +1998,7 @@ export class MossEngine {
         ...(efforts.length > 0 ? { efforts } : {}),
         ...(efforts.length > 0 && typeof m.defaultEffort === "string" && efforts.includes(m.defaultEffort) ? { defaultEffort: m.defaultEffort } : {}),
         ...variantOfRow(m.variantOf),
+        ...(typeof m.endsOn === "string" && /^\d{4}-\d{2}-\d{2}$/.test(m.endsOn) ? { endsOn: m.endsOn } : {}),
       };
     });
   }

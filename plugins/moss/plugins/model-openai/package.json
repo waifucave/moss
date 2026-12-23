@@ -1,0 +1,23 @@
+{
+  "name": "@waifucave/moss-plugin-model-openai",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "moss/model-openai: OpenAI's models, and OpenAI as a listener of MOSS Voice's (spec \u00a76.6).",
+  "type": "module",
+  "exports": {
+    ".": "./host/index.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@waifucave/clover-provider-runtime": "0.0.130",
+    "@waifucave/moss-plugin-sdk": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.4",
+    "typescript": "5.9.3"
+  }
+}

@@ -22,7 +22,7 @@ import { openWindow, OPEN_TARGETS } from "./open";
 import { RENDER_CONSOLE_MAX, RenderQueue, renderPlace, type RenderConsoleLine, type RenderHandle } from "./render";
 import type { ShellState } from "@waifucave/moss-plugin-sdk";
 import { pluginIconFile } from "./ui/plugin-icon";
-import { app, BrowserWindow, ipcMain, Menu, webContents, Notification, clipboard, dialog, nativeImage, nativeTheme, powerMonitor, safeStorage, screen, session, shell, systemPreferences, webFrameMain, type Input, type MenuItemConstructorOptions } from "electron";
+import { app, BrowserWindow, globalShortcut, ipcMain, Menu, webContents, Notification, clipboard, dialog, nativeImage, nativeTheme, powerMonitor, safeStorage, screen, session, shell, systemPreferences, webFrameMain, type Input, type MenuItemConstructorOptions } from "electron";
 import { APP_METHODS, BROWSER_METHODS, TabChangedEvent, TabClosedEvent, TabView, PLUGINS_METHODS, MOSS_PROTOCOL_VERSION, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, compareReleases, CardPlacedEvent, CardRequestedEvent, CardResolvedEvent, PairStatus, PRESENCE_REFRESH_MS, SURFACES_METHODS, UiSettings, LeaseView, LeaseChangedEvent, SettingsChangedEvent, UiSettingsChangedEvent, pairJoinNotice, type CardPlacement } from "@waifucave/moss-protocol";
 import { systemAccentFromOs } from "@waifucave/moss-plugin-sdk";
 import { testBrowserNames } from "./browser/test-names";
@@ -37,9 +37,10 @@ import { appIdentity, daemonHome, parseLaunchArgs, resolveAppProfile, SMOKE_PREF
 import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, locateDaemonBinary, engineAnswered, prepareHomeEngine, preparedNoLoginUnit, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "./pair/login";
 import { appRelease, bundlePathOf, createRelease, writeOwnRecord } from "./release";
 import { Pair, type PairState } from "./pair/pair";
-import { mayLeave, quitQuestion, type QuitChoice } from "./pair/quit";
+import { mayLeave, quitQuestion, systemEnds, type QuitChoice } from "./pair/quit";
 import { appHello, devOverridesAllowed, pairEnv, readAppToken, readStartInfo } from "./pair/start";
-import { requestUserSend } from "./ui/engine-send";
+import { ENGINE_SAID, requestSendWith, requestUserSend } from "./ui/engine-send";
+import { sentFiles } from "./ui/sent-with";
 import { daemonEndpoint, dial as dialDaemon, RpcCallError, type DaemonClient } from "./protocol/client";
 import { FileGrants, answersFor } from "./ui/file-grants";
 import { OptionalCalls } from "./pair/optional-calls";
@@ -52,6 +53,7 @@ import { AppLog, appLogPath, LineLimiter } from "./app-log";
 import { fileLine } from "./file-log";
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
 import { installGpuGuard, nodeGpuFiles } from "@waifucave/moss-app-release/gpu-guard";
+import { leaveAtSignal } from "@waifucave/moss-app-release/system-end";
 import { keepLastLook, readLastLook } from "@waifucave/moss-app-release/last-look";
 import { StartClock } from "@waifucave/moss-app-release/start-time";
 import { devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
@@ -67,7 +69,8 @@ import { FRESH_LIMIT_MS, NOT_CHECKED_REASON, NOT_SHOWN_REASON, ownCardPage, pinV
 import { translate } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { Notifications } from "./notify";
 import { gateAnswer, RegistryReadOrder } from "./registry-gate";
-import { appShortcut, closeChordGoes, fallbackMayShow, fallbackOnVisibility, sealedInputAllowed, tabChord, type TabChord } from "./shortcuts";
+import { appShortcut, closeChordGoes, fallbackMayShow, fallbackOnVisibility, newSessionPress, sealedInputAllowed, tabChord, type TabChord } from "./shortcuts";
+import { SystemKey, systemKey } from "./system-key";
 import { InstallGate, installKindOf, startUpdater, writeInstallMarker, type Updater } from "./updater";
 import { UnsavedReporter, UpdateConsent, withLocalUnsaved } from "./unsaved-report";
 import { FEED_SEAM_MARKER, testFeedFromEnv } from "@waifucave/moss-app-release/test-feed";
@@ -75,13 +78,12 @@ import { devAppIcon } from "./icons";
 import { CodePanel } from "./code-panel";
 import { AppTray } from "./tray";
 // lane HS: start
-import { spawnSync as xvfbSpawn } from "node:child_process";
-import { visibleOnXvfb, visibleSurface, xServerOf } from "./xvfb-visible";
+import { visibleOnXvfb, visibleSurface, xServerNow } from "@waifucave/moss-app-release/xvfb-visible";
 import { markEmits, startHangStack, traceMark, type Emitting } from "./hang-stack";
 import { liveFrames } from "./live-frames";
 import { Worker } from "node:worker_threads";
 import { desktopProgram, headlessUserData, hostHello, hostIdentity, hostProfileAndHome, hostStartInfo, hostTrayMenu, midWorkWarning, takeHostLock, type HostLock, type HostTrayActions } from "./host-program";
-import { EngineWatch, HOST_ENGINE_GONE_MS, hostBundlePath, installHostHandlers, leaveFor, sayHostReady, stopEverything, type HostRuntimeDeps } from "./host-runtime";
+import { EngineWatch, HOST_ENGINE_GONE_MS, hostBundlePath, installHostHandlers, leaveFor, sayHostReady, sayLeaving, stopEverything, type HostRuntimeDeps } from "./host-runtime";
 import { fallbackHere as fallbackHereOf, fallbackMayDraw, hostOwnsScreen, mountPlan, type MountPlan } from "./mount-plan";
 import { drawerExempt, overlayStandsDown, surfacesReport } from "./host-stacking";
 import { giveKeyBack, handBack as islandKeyHandBack, shrank as boundsShrank } from "./island-key";
@@ -169,15 +171,14 @@ const invisible: "shown" | "hidden" | undefined = headless && args.capture === u
   : undefined;
 const home = hostWhere?.home ?? daemonHome(process.env);
 const guideProgress = setupProgress(home, "code");
-/** CI only (xvfb-visible.ts): the acceptance host's surfaces as real, fully visible windows on a virtual display, when every guard holds. */
+/** CI only (xvfb-visible.ts): the windows an acceptance run drives as real, fully visible windows on a virtual display, when every guard holds: the host's
+ *  island and pill (`visibleXvfb`), and MOSS Code's own windows (`shownOnXvfb`). */
 // The guard is the compile-time expression itself, so a release build (both marks `false`) folds it and carries none of xvfb-visible.ts.
-const visibleXvfb = headless && program === "host" && (typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string")
-  ? visibleOnXvfb({
-    platform: process.platform,
-    env: process.env,
-    server: () => { try { return xServerOf(xvfbSpawn("ss", ["-xlp"], { encoding: "utf8", timeout: 5000 }).stdout ?? "", process.env.DISPLAY ?? ""); } catch { return undefined; } },
-  })
+const onXvfb = headless && args.capture === undefined && invisible === undefined && (typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string")
+  ? visibleOnXvfb({ platform: process.platform, env: process.env, server: () => xServerNow() })
   : { on: false, line: undefined as string | undefined };
+const visibleXvfb = { on: onXvfb.on && program === "host" };
+const shownOnXvfb = onXvfb.on && program !== "host";
 /** No other surface than the one window: a headless run draws nothing, the preview draws only its window. */
 const quiet: boolean = headless || preview;
 /** What the preview's command hands its app: the words the window says it is (its title and one plain line), the file whose changes
@@ -307,6 +308,8 @@ let leaving = false;
 let shuttingDown = false;
 /** A TERM, INT or HUP arrived: nobody is at a card (`mayLeave` never asks for source `signal`). */
 let signalled = false;
+/** When the Mac said it is shutting down or logging out while a panel held unsaved work (0: it didn't). */
+let systemEndsAt = 0;
 let updater: Updater | undefined;
 // One release for everything (spec §3.1; release.ts). This app's release, its bundle (what its record names), and the two
 // things it can be told: it is behind the engine (it updates itself before it connects), or ahead of it (it asks for its
@@ -416,6 +419,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on("browser-window-created", (_event, win) => {
     win.on("show", () => {
       if (!headless) return;
+      if (shownOnXvfb && win === shownHere) return; // MOSS Code's own window there, shown by showMainWindow
       if (visibleXvfb.on && visibleSurface(true, [...surfaces.values()].find((x) => x.win === win)?.id)) return; // the one exemption: the island and the pill on CI's virtual display (xvfb-visible.ts)
       let opacity = 1;
       try { opacity = win.getOpacity(); } catch { /* a platform without window opacity */ }
@@ -480,7 +484,7 @@ async function microphoneProblem(): Promise<string | undefined> {
 async function ready(): Promise<void> {
   startClock.at("ready");
   // The acceptance run's end-of-run report reads these: the app started muted, and no page made sound unmuted.
-  if (visibleXvfb.line !== undefined) log(visibleXvfb.line);
+  if (onXvfb.line !== undefined) log(onXvfb.line);
   if (silent) log(app.commandLine.hasSwitch("mute-audio") ? "audio: muted (a headless run or a test build)" : "audio: NOT muted in a headless run or a test build");
   if (process.platform === "darwin") {
     app.setActivationPolicy("accessory");
@@ -503,16 +507,24 @@ async function ready(): Promise<void> {
     // macOS: an app with unsaved work holds a logout and asks (the quit the system then asks for goes through `requestQuit`, whose Keep
     // open stops it, and the system says the app stopped the logout). The question is shown even with no window (the native dialog).
     // Linux: the system gives a delay lock of seconds, not time to answer, so no block there: it goes through as before.
-    if (process.platform === "darwin" && unsavedPanels().length > 0) return;
+    if (process.platform === "darwin" && unsavedPanels().length > 0) { systemEndsAt = Date.now(); return; }
     shuttingDown = true;
   });
-  // A plain TERM or INT (a kill, a terminal) is no person at a card: it quits through the same path and never asks.
+  // A TERM, INT or HUP (a logout on Linux, a kill, a terminal) is no person at a card: the app leaves at once, asks nothing and doesn't tell the engine to quit.
+  // On Linux at a logout its helpers end with it (`leaveAtSignal`).
   for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
     process.on(sig, () => {
       // A second one while the first is still being handled ends the app at once, as a TERM would have.
       if (signalled) { app.exit(0); return; }
       signalled = true;
-      void requestQuit("signal");
+      shuttingDown = true;
+      gpuGuard.leaves();
+      const helpers = app.getAppMetrics().filter((m) => m.type !== "Browser").map((m) => m.pid);
+      // The host's engine hears that it leaves on purpose; the words go out with this call, and nobody waits for the answer.
+      if (program === "host") { sayLeaving(hostDeps(), "quit-everything"); hostLock?.release(); }
+      log("quit (signal): the system ends the app (the engine is not told to quit)");
+      leaveApp();
+      leaveAtSignal({ platform: process.platform, helpers, exit: () => app.exit(0) });
     });
   }
   // A laptop suspends: the lease goes without leaving, so the bots are taken while this computer sleeps (§6.4,
@@ -632,6 +644,7 @@ async function ready(): Promise<void> {
       if (sessionWindows.entries().some((e) => !e.win.isDestroyed() && e.win.id === id) && dialogBefore !== state.dialog) void reportPresence();
       // Each shell hears which sessions are in windows of their own (one place at a time), whenever it says where it is.
       tellSessionWindows(id);
+      tellNotices(id);
       // What the main window shows is its presence too (lane RT): a new tab is reported at once.
       if (mainWindow !== undefined && !mainWindow.isDestroyed() && id === mainWindow.id && presence.showingChanged(showingOf(state))) void reportPresence();
     },
@@ -680,8 +693,8 @@ async function ready(): Promise<void> {
       const client = pair.client;
       if (client === undefined) throw new LayerError("MOSS Code isn't running");
       // A large repository's worktree takes a while to write, and GitHub's list or another environment a moment.
-      if (method === "agent.start") return client.request(method, params ?? {}, 5 * 60_000);
-      if (method === "agent.repositories" || carries) return client.request(method, params ?? {}, 90_000);
+      if (method === "agent.start" || method === "session.branch") return client.request(method, params ?? {}, 5 * 60_000);
+      if (method === "agent.repositories" || method === "session.sideChat" || carries) return client.request(method, params ?? {}, 90_000);
       // Only our bundled Settings part can read settings.list. Include just the holder's
       // display information, keeping device IDs and the rest of the lease in main.
       if (method === "settings.list") {
@@ -777,14 +790,21 @@ async function ready(): Promise<void> {
     },
     // Settings' "Open the setup guide" (`app.openSetup`): the same page the app menu's item opens.
     openGuide: async () => { await openPage("welcome"); },
-    // Settings raising an environment's level to Fully automatic (`settings.set`, the settings list): main's own question, a
+    // Settings raising an environment's level to Fully automatic (`settings.set`, the settings list), or the composer its session's
+    // (`session.setLevel`): main's own question, a
     // native dialog over the window that the page can't draw or answer; only a yes sends the engine `confirmed`. A headless
     // run has no one to ask: no.
     confirmFullyAutomatic: async (windowId, q) => {
+      // A headless test-marked or acceptance build answers as the harness wrote (MOSS_TEST_QUESTION_FILE: `yes`, else Cancel) and logs what was asked;
+      // a release compiles that out and always asks the person.
+      if ((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") && headless && process.env.MOSS_TEST_QUESTION_FILE) {
+        log(`test: main asked ${q.session === true ? "Set this session to" : `Set ${q.environment} to`} ${q.choice}?`);
+        try { return readFileSync(process.env.MOSS_TEST_QUESTION_FILE, "utf8").trim() === "yes"; } catch { return false; }
+      }
       if (headless || preview) return false;
       const where = q.self ? "this environment" : q.environment;
       const parent = BrowserWindow.fromId(windowId);
-      const options = { type: "question" as const, message: `Set ${where} to ${q.choice}?`, detail: `Agents on ${where} will act without asking first. You can lower it again in Settings.`, buttons: ["Cancel", q.choice], defaultId: 0, cancelId: 0, noLink: true };
+      const options = { type: "question" as const, ...(q.session === true ? { message: `Set this session to ${q.choice}?`, detail: "It will act without asking first. You can lower it again under its message box." } : { message: `Set ${where} to ${q.choice}?`, detail: `Agents on ${where} will act without asking first. You can lower it again in Settings.` }), buttons: ["Cancel", q.choice], defaultId: 0, cancelId: 0, noLink: true };
       const r = parent !== null && !parent.isDestroyed() ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);
       return r.response === 1;
     },
@@ -987,6 +1007,10 @@ async function ready(): Promise<void> {
       if (target === undefined) return refuse("not a place the user's words go");
       const images = sendImages(message.images);
       if ("error" in images) return refuse(`images: ${images.error}`, images.error);
+      // Files go to a coding session, as with its first message; a bot's are the ones the person picked in the app's own dialog.
+      const files = sentFiles(message.files);
+      if ("error" in files) return refuse("files that can't go", `${ENGINE_SAID}${files.error}`);
+      if (files.length > 0 && !("session" in target)) return refuse("files go to a coding session only");
       const client = pair.client;
       if (client === undefined) return refuse("MOSS Code isn't running");
       // One key press or click that came to THIS frame (its own activation) and that the main process saw come to the
@@ -1001,6 +1025,7 @@ async function ready(): Promise<void> {
         if (!sends.takeIn(windowId, frameId, arrived)) return refuse(`the main process saw no key press or click land in this frame just before (${sends.whyNot(windowId, frameId, arrived)})`, "the user's words go only right after their own key press or click");
       }
       // A refusal of the engine's with a sentence for the person reaches the composer as that sentence, marked (ui/engine-send.ts).
+      if (files.length > 0 && "session" in target) return requestSendWith(client, target.session, message.text, images, files, log, why);
       return requestUserSend(client, { to: target, text: message.text, ...(images.length > 0 ? { images } : {}), clientMessageId: randomUUID() }, log, why);
     },
     windowDrag: (windowId, shell) => {
@@ -1118,6 +1143,18 @@ async function ready(): Promise<void> {
   // `display-metrics-changed` emit those events, `suspend`, `resume` and `unlock-screen` the power monitor's; `front` and `back` are
   // the engine's word that a window is or is no longer in front (the host's island steps aside and comes back). Each is emitted on
   // the real module, so every listener the program has runs as it would.
+  // The app's own tests (run from the sources, headless): once the named file is there, the system ends the session as it does on this one: it says so, then has
+  // the app quit. (Linux needs none: there it is a signal.)
+  if (!app.isPackaged && headless && process.env.MOSS_SMOKE_SYSTEM_ENDS !== undefined) {
+    const file = process.env.MOSS_SMOKE_SYSTEM_ENDS;
+    const wait = setInterval(() => {
+      if (!existsSync(file)) return;
+      clearInterval(wait);
+      if (process.platform === "win32") (BrowserWindow.getAllWindows()[0] as unknown as NodeJS.EventEmitter | undefined)?.emit("session-end");
+      else (powerMonitor as unknown as NodeJS.EventEmitter).emit("shutdown");
+      app.quit();
+    }, 100);
+  }
   // The quit seam (test and acceptance builds, headless): a file the harness writes `cancel` or `quit` to asks for one Quit with that answer
   // to the unsaved-work question (a Keep open or a Quit anyway press); the app's log says what it asked and what came of it.
   if ((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") && headless && process.env.MOSS_TEST_QUIT_FILE) {
@@ -1869,7 +1906,7 @@ const adoptedStatus = new TakeOnce<AutostartStatus>();
 const adoptedStart = new TakeOnce<LoginResult>();
 /** Stopped once the app really quits (`will-quit`: a quit the person called off doesn't count): an `engine prepare` still running is told to start nothing (its SIGTERM). */
 const prepareStop = new AbortController();
-app.on?.("will-quit", () => prepareStop.abort());
+app.on?.("will-quit", () => { prepareStop.abort(); newSessionKey.close(); });
 /** The dev profile's `engine prepare` found no login unit: the pair's first `autostart enable` is skipped (it registers none there). */
 const adoptedNoUnit = new TakeOnce<boolean>();
 
@@ -2092,6 +2129,7 @@ function makePair(): Pair {
       const parsed = UiSettingsChangedEvent.safeParse(params);
       if (parsed.success) {
         runtime.setChoices(parsed.data.settings as never);
+        takeNewSessionKey(parsed.data.settings);
         applyThemeSource(parsed.data.settings.appearance);
       } else log("pair: ignored a ui_settings_changed event that isn't one");
     }
@@ -2122,6 +2160,8 @@ function makePair(): Pair {
     if (type === "plugin_settings_changed") {
       const id = (params as { pluginId?: unknown }).pluginId;
       if (id === "moss/shell" && pair.client) void refreshMenuShard(pair.client);
+      // The window's colour may be another one now: the bell's dot wears it.
+      if (id === "moss/shell" && program === "code") for (const w of appWindows()) runtime.rootMessage(w.id, { type: "core-notices" });
       if (typeof id === "string" && runtime.surfaceEntries().some((w) => w.pluginId === id && w.setting !== undefined)) {
         surfaceSettings.delete(id);
         readSurfaceSettings(id);
@@ -2241,14 +2281,29 @@ async function openMenuDestination(target: MenuDestination) {
   else menuDestinations.set(win.id, target);
 }
 
+/** A new session, from the menu bar or from the one key: here, or in MOSS Code through the engine from its host. */
+async function openFromAnywhere(target: MenuDestination): Promise<void> {
+  if (program !== "host") return openMenuDestination(target);
+  const client = pair?.client;
+  if (!client) throw new Error("Not connected");
+  await client.request("host.menu", { action: "open-code", ...target }, 30000);
+}
+
+const sayKeyTaken = (taken: boolean): void => void pair?.client?.request("ui.keyTaken", { taken }, 10_000).catch((err: unknown) => log(`keys: the engine wasn't told about the key: ${why(err)}`));
+const newSessionKey = new SystemKey({
+  taken: sayKeyTaken,
+  register: (key, press) => globalShortcut.register(key, press), unregister: (key) => globalShortcut.unregister(key),
+  press: () => void openFromAnywhere({ newSession: true }).catch((err: unknown) => log(`keys: a new session didn't open: ${why(err)}`)),
+});
+/** Held by the program with the menu bar icon, so never in a headless, preview or test run. */
+function takeNewSessionKey(settings: { newSessionKey?: UiSettings["newSessionKey"] }): void {
+  if (tray !== undefined && !quiet && (program === "code" || program === "host")) newSessionKey.set(systemKey(settings.newSessionKey, process.platform));
+}
+
 function withCodePanel<A extends { open?(): void }>(item: AppTray<A>) {
   if (runtime.safeMode) return item;
   return item.withPanel(new CodePanel(here, () => pair?.client, sends, async session => {
-    const target: MenuDestination = session === undefined ? { newSession: true } : { session };
-    if (program !== "host") return openMenuDestination(target);
-    const client = pair?.client;
-    if (!client) throw new Error("Not connected");
-    await client.request("host.menu", { action: "open-code", ...target }, 30000);
+    await openFromAnywhere(session === undefined ? { newSession: true } : { session });
   }));
 }
 
@@ -2349,7 +2404,7 @@ function applyMount(): void {
     try { browser.shutdown(); } catch (err) { log(`browser: shutdown failed: ${why(err)}`); }
     browser = undefined;
   }
-  if (next.tray === "none" && program === "code" && tray !== undefined) { tray.destroy(); tray = undefined; }
+  if (next.tray === "none" && program === "code" && tray !== undefined) { tray.destroy(); tray = undefined; newSessionKey.close(); }
   // The window half of the browser: with no pages here, the panel shows the host's tabs (their list read once now).
   if (program === "code") {
     const remote = !next.browser;
@@ -2480,6 +2535,11 @@ async function loadRegistry(client: DaemonClient): Promise<void> {
     layerLinks.closeGone(new Set(plugins.map((p) => p.id)));
   } else log("pair: an empty UI list while a shell is showing; keeping it until it lasts");
   runtime.setChoices((settings.success ? settings.data : { picks: [], lists: [] }) as never);
+  if (settings.success) {
+    // An engine that has just come up hears again what was said before it.
+    if (tray !== undefined && newSessionKey.isTaken !== undefined) sayKeyTaken(newSessionKey.isTaken);
+    takeNewSessionKey(settings.data);
+  }
   syncSurfaces();
   syncBackgrounds();
   log(`layers: ${plugins.length} plugin(s) with UI`);
@@ -2537,6 +2597,11 @@ const pageDeps = {
   },
   page: () => corePage,
   noticesMayFloat: () => !sealed.anyPending(),
+  noticesRead: (any: boolean) => {
+    if (any === noticesAny) return;
+    noticesAny = any;
+    tellNotices();
+  },
   closePage: () => {
     corePage = null;
     keyTarget = undefined;
@@ -2668,12 +2733,14 @@ async function unsavedAllowed(source: string): Promise<boolean> {
 
 async function requestQuit(source: string): Promise<void> {
   if (leaving) return;
-  if (!(await unsavedAllowed(source))) return;
+  const ends = source === "os" && systemEnds(systemEndsAt, Date.now());
+  if (!(await unsavedAllowed(source))) { systemEndsAt = 0; return; }
   // lane HS: the host never quits the pair: the OS's quit (a logout) is a leave on purpose, the menu's is "stop everything".
   if (program === "host") { if (source === "tray") await hostStopEverything(); else await leaveFor(hostDeps(), "quit-everything"); return; }
   // lane HS: with a background host owning the screen, quitting MOSS Code quits this window's program alone: the engine,
   // the host and the bots keep working (spec §3.1). Stand-in until the pair is retired (lanes RT, RL, then HS).
   if (program === "code" && mountNow.tray === "none" && pair?.client !== undefined) { log(`quit (${source}): MOSS Code only (the engine and the host keep working)`); exitApp(); return; }
+  if (ends) { log(`quit (${source}): the system ends the app (the engine is not told to quit)`); exitApp(); return; }
   const client = pair?.client;
   let status: unknown;
   try {
@@ -2796,9 +2863,16 @@ function syncActivation(): void {
  *  an accessory app shows can come up over another app's full-screen space; so the app is made a regular one FIRST, then the
  *  window shows (it takes its own place in a desktop space, and the OS brings that space forward). Only the pill, the island
  *  and the cards float. */
+/** The window `showMainWindow` is showing on CI's virtual display: the one exemption from "shown while headless" there. */
+let shownHere: BrowserWindow | undefined;
 function showMainWindow(win: BrowserWindow): void {
   if (invisible !== undefined) {
     if (invisible === "shown") showInvisible(win);
+    return;
+  }
+  if (shownOnXvfb) {
+    shownHere = win;
+    win.showInactive();
     return;
   }
   if (headless) return;
@@ -2913,9 +2987,6 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
     event.preventDefault();
     void unsavedAllowed("session").then((go) => { if (go) { shuttingDown = true; app.quit(); } });
   });
-  win.on("session-end", () => {
-    shuttingDown = true;
-  });
   win.on("focus", () => { appWindowFocused(MAIN_WINDOW); runtime.focusReturned(id); });
   win.webContents.on("before-input-event", (event, input) => shortcut(event, input, win));
   win.once("ready-to-show", () => showMainWindow(win));
@@ -2982,6 +3053,12 @@ function appWindowFocused(name: string): void {
 function tellSessionWindows(only?: number): void {
   const sessions = sessionWindows.sessions();
   for (const w of appWindows()) if (only === undefined || w.id === only) runtime.rootPartMessage(w.id, { type: "session-windows", sessions });
+}
+
+/** Whether the engine has notices, as the window last read them: each shell leaves their bell room in its first row. */
+let noticesAny = false;
+function tellNotices(only?: number): void {
+  for (const w of appWindows()) if (only === undefined || w.id === only) runtime.rootPartMessage(w.id, { type: "notices", any: noticesAny });
 }
 
 /** The kept list, written a beat after the last change; never while the app is leaving (its windows close then, and open again next time). */
@@ -3436,6 +3513,8 @@ const isSurfaceWindow = (id: number): boolean => [...surfaces.values()].some((x)
 app.on("browser-window-focus", (_e, w) => focusBack.focused(w.id, isSurfaceWindow(w.id)));
 app.on("browser-window-blur", (_e, w) => focusBack.blurred(w.id, isSurfaceWindow(w.id)));
 app.on("browser-window-created", (_e, w) => { const id = w.id; w.once("closed", () => focusBack.closed(id)); });
+// Windows ends the session (a logoff, a restart): any window hears it, the main one may be closed. Nothing is asked from here on.
+app.on("browser-window-created", (_e, w) => { w.on("session-end", () => { shuttingDown = true; }); });
 /** Hides a surface's window; one that is key and took key from a window of this program at a press gives it back to that
  *  window (a press never focuses anything by itself, and nothing the person did not have in front is raised). */
 function hideSurface(s: Surface): void {
@@ -4393,6 +4472,11 @@ function shortcut(event: Electron.Event, input: Input, win: BrowserWindow): void
     if (chord !== undefined && chord !== "close") {
       event.preventDefault();
       tabKey(win, chord);
+      return;
+    }
+    if (command === undefined && mayRun && program === "code" && newSessionPress(press, process.platform)) {
+      event.preventDefault();
+      runtime.command(win.id, "open-new-session");
       return;
     }
     if (command !== undefined) {

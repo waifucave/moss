@@ -206,6 +206,8 @@ export interface TurnControl {
    *  ends (or when a restart finds it cut off) are put back in line once. The host always supplies it; it is optional here
    *  only so a test's or a remote's own control needn't. */
   inputsTaken?(count: number): void;
+  /** The tokens this turn's model has written so far: the session's view shows them while the turn runs; never recorded. */
+  written?(tokens: number): void;
 }
 
 /** Runs one session's turns. */
@@ -270,6 +272,8 @@ export type SessionRecord = SessionRecordBody & {
 };
 
 export interface SessionHost {
+  /** The plugins the person turned off for a session. */
+  pluginsOff?(id: string): readonly string[];
   importCodingHistory?(id: string, device: string, messages: readonly { role: "user" | "assistant"; text: string }[]): void;
   open(spec: SessionSpec, driver: SessionDriver): SessionView;
   /** A freshly minted project member. Prepare its initial files before publishing it. */
@@ -277,7 +281,7 @@ export interface SessionHost {
   list(filter?: { bot?: string; kind?: SessionKind; parent?: string }): SessionView[];
   get(id: string): SessionView | undefined;
   /** Changes what a session's view says about it (here only its `level`); a host that cannot says nothing. */
-  update?(id: string, patch: { level?: string }): SessionView;
+  update?(id: string, patch: { level?: string | null; model?: string; effort?: string | null }): SessionView;
   /** The user's message. Its `sentAt` is clamped to the host's clock plus or minus `SENT_AT_WINDOW_MS` first (N5). */
   sendUser(id: string, input: Omit<UserInput, "from">): Promise<{ disposition: Disposition }>;
   /** Another session's, a routine's or a plugin's input. A `deliveryId` the session has already recorded answers the first

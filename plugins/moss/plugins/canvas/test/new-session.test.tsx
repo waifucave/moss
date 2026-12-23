@@ -53,6 +53,7 @@ function show(d: ReturnType<typeof door>, props: Partial<NewSessionPageProps> = 
 const box = () => screen.getByRole("textbox", { name: "Describe a task or ask a question" });
 const write = (text: string) => fireEvent.change(box(), { target: { value: text } });
 const send = () => screen.getByRole("button", { name: "Start the session" }) as HTMLButtonElement;
+const noSend = () => expect(screen.queryByRole("button", { name: "Start the session" })).toBeNull();
 const pill = (name: RegExp) => screen.findByRole("button", { name });
 
 describe("the new session page", () => {
@@ -63,12 +64,30 @@ describe("the new session page", () => {
     await pill(/^Where in the repository/);
     await pill(/^Agent: Claude Code/);
     await pill(/^Model:/);
-    expect(send().disabled).toBe(true);
+    noSend();
     write("Fix the login page");
     press(box(), { key: "Enter" });
     await waitFor(() => expect(started).toEqual(["s_new"]));
     // The folder's fresh token, the environment by name, in the folder itself.
     expect(d.of("agent.start")).toEqual([{ backend: "claude-code", root: "r1b", computer: "Studio", model: RECENT.model, effort: RECENT.effort, prompt: "Fix the login page" }]);
+  });
+
+  test("a picture and any other file go with the first words, as the bytes they are; an empty one is refused in a line", async () => {
+    const d = door();
+    const { started } = show(d);
+    await pill(/^Where in the repository/);
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(screen.getByRole("menuitem", { name: "Add files or pictures" })).toBeTruthy();
+    const paste = (...files: File[]) => fireEvent.paste(box(), { clipboardData: { files, getData: () => "" } });
+    paste(new File([], "nothing.txt"));
+    await screen.findByText(/nothing\.txt is empty or couldn't be read/);
+    paste(new File([new Uint8Array([137, 80])], "shot.png", { type: "image/png" }), new File(["notes"], "notes.txt", { type: "text/plain" }));
+    await screen.findByRole("button", { name: "Remove shot.png" });
+    await screen.findByRole("button", { name: "Remove notes.txt" });
+    write("Read these");
+    press(send());
+    await waitFor(() => expect(started).toEqual(["s_new"]));
+    expect(d.of("agent.start")[0]).toMatchObject({ prompt: "Read these", images: [{ mediaType: "image/png", data: new Uint8Array([137, 80]) }], files: [{ name: "notes.txt", data: new TextEncoder().encode("notes") }] });
   });
 
   test("a click a page makes itself starts nothing", async () => {
@@ -134,6 +153,7 @@ describe("the new session page", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Search folders and repositories" }), { target: { value: "https://github.com/acme/shop.git" } });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Clone acme/shop" }));
     expect((await screen.findByRole("status")).textContent).toContain("Cloning acme/shop");
+    write("Open the shop");
     expect(send().disabled).toBe(true);
     await screen.findByRole("button", { name: "Folder: site" }, { timeout: 3_000 });
     expect(screen.queryByRole("status")).toBeNull();
@@ -224,9 +244,9 @@ describe("the new session page", () => {
     expect(el.value).toBe("Fix the login and start page.");
   });
 
-  test("a microphone that draws nothing leaves the arrow in the empty box, off", async () => {
-    show(door(), { mic: () => null });
+  test("the empty box has no arrow without a microphone either", async () => {
+    show(door());
     await pill(/^Folder: web-app/);
-    expect(send().disabled).toBe(true);
+    noSend();
   });
 });

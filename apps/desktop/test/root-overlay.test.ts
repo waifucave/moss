@@ -67,6 +67,9 @@ describe("what the root document draws beside the shell's frame", () => {
     expect(strip.background).toBeUndefined();
     expect(strip["border-top"]).toBeUndefined();
     expect(declarations("#moss-notices[data-floating]")).toMatchObject({ position: "fixed", "pointer-events": "none" });
+    // In the window's first row and over the drag strip, which would take its press while a core page is open.
+    expect(declarations("#moss-notices[data-floating]").top).toContain("--moss-stage-top");
+    expect(Number(declarations("#moss-notices[data-floating]")["z-index"])).toBeGreaterThan(Number(declarations("#moss-drag")["z-index"]));
     // The action and list never move out of their host, even while the host floats.
     expect(declarations(".moss-notices__pill")["pointer-events"]).toBe("auto");
     expect(declarations(".moss-notices__panel")["pointer-events"]).toBe("auto");
