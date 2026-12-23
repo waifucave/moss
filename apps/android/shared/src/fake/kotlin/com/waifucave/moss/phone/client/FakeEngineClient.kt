@@ -210,9 +210,8 @@ class FakeEngineClient(
             Scenario.newReplies, Scenario.newRepliesDone -> {
                 val works = scenario == Scenario.newReplies
                 cardList = mutableListOf()
-                sessionList.replaceAll { it.copy(needsYou = null) }
-                val i = sessionList.indexOfFirst { it.id == "c1" }
-                sessionList[i] = sessionList[i].copy(title = "Settings as forms", seen = SampleNewReplies.SEEN, status = if (works) SessionStatus.prompting else SessionStatus.idle)
+                sessionList.clear()
+                sessionList.addAll(SampleNewReplies.sessions(works))
                 conversations["c1"] = SampleNewReplies.messages.toMutableList()
                 if (works) statusLines["c1"] = "Working"
             }

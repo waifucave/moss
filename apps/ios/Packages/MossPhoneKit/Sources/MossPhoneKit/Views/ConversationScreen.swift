@@ -480,6 +480,8 @@ public struct ConversationScreen: View {
         .onChange(of: freshLook, initial: true) { _, now in
             model.fresh?.look(model.messages, hasEarlier: now.earlier, running: now.running, here: now.here, atEnd: now.atEnd)
         }
+        // The list was read again after a gap: what another device saw meanwhile.
+        .onChange(of: sessionControls?.row.seen) { _, upTo in model.fresh?.saw(upTo) }
         .onDisappear { model.fresh?.leaves() }
     }
 

@@ -624,7 +624,9 @@ public struct MossCodeRoot: View {
         if launch.screen == .canvas { _tab = State(initialValue: .canvas) }
         _sidebarOpen = State(initialValue: launch.screen == .sessions || launch.sidebar)
         _hostsRail = State(initialValue: HostsRailModel(client: c))
-        if [.session, .barIcons, .barEdit].contains(launch.screen), let s = Fake.sessions.first(where: { $0.id == (launch.openID ?? "c2") }) {
+        if [.session, .barIcons, .barEdit].contains(launch.screen), var s = Fake.sessions.first(where: { $0.id == (launch.openID ?? "c2") }) {
+            // As the list gives it: how far the person has seen it.
+            if [.newReplies, .newRepliesDone].contains(launch.scenario) { s.seen = 9 }
             _path = State(initialValue: [s])
             tabBar.show(s.id)
         }

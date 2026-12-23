@@ -6,6 +6,11 @@ import com.waifucave.moss.phone.model.*
 /** A coding session that went on while the person was away: they had seen it up to [SEEN], two answers came since. */
 object SampleNewReplies {
     const val SEEN = 9L
+    /** The sample's sessions, the first of them at work still or done. */
+    fun sessions(works: Boolean): List<SessionRow> = SampleData.sessions.map {
+        if (it.id != "c1") it.copy(needsYou = null)
+        else it.copy(title = "Settings as forms", needsYou = null, seen = SEEN, status = if (works) SessionStatus.prompting else SessionStatus.idle)
+    }
     val messages: List<ChatMessage> get() = listOf(
         ChatMessage("c1#2", MessageRole.user, "Split the settings page into one form per section, and keep its tests green.", ago(1800)),
         ChatMessage("c1#5", MessageRole.agent, "I read the page first. It draws every section itself, saves them all with one button, and its tests press that button.\n\nSo I'll go section by section: each gets its own form and saves by itself, and the tests follow the section they are about.\n\nThe order stays as it is now: appearance, notifications, keys, devices. Nothing a person set is lost on the way.", ago(1500)),

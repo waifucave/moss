@@ -416,6 +416,8 @@ fun ConversationScreen(
     val side = if (bot == null) 24.dp else 22.dp
     val original = model.currentSession ?: (model.source as? ConversationModel.Source.OfSession)?.session
     val row = original?.let { current -> sessions?.sessions?.firstOrNull { it.id == current.id } ?: current }
+    // The list was read again after a gap: what another device saw meanwhile.
+    LaunchedEffect(fresh, row?.seen) { fresh?.saw(row?.seen) }
     val showProject = sessions != null && row?.codingProject != null
     // The session's side chats: `sideChats` is the open panel (at one chat, or at the list).
     val beside = if (row?.sideOf == null) sessions?.beside else null
