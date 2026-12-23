@@ -286,7 +286,7 @@ enum AuditRunner {
         return nil
     }
 
-    /// Audits one screen. Returns the texts that were scrolled into view to be measured (`AUDIT SCROLLED` in the log).
+    /// Audits one screen. Returns the texts that were scrolled into view to be measured (`IW AUDIT SCROLLED` in the log).
     @discardableResult
     static func run(bundleID: String, screen: String, size: String?, in test: XCTestCase) throws -> [String] {
         try run(bundleID: bundleID, scene: XCTUnwrap(screensByApp[bundleID]?.first { $0.0 == screen }), size: size, in: test)
@@ -446,7 +446,7 @@ enum AuditRunner {
                     guard let snapshot = f.snapshot else { continue }
                     scrolled.append(f.name)
                     guard let there = try bringIntoView(snapshot, app) else {
-                        print("AUDIT SCROLLED \(name) \(size ?? "default"): \(f.name) (frame \(snapshot.frame)) can't be brought wholly into view")
+                        print("IW AUDIT SCROLLED \(name) \(size ?? "default"): \(f.name) (frame \(snapshot.frame)) can't be brought wholly into view")
                         printScreen("\(name)-\(wide)-scrolled\(n)", header: header)
                         XCTFail("Contrast failed twice on \(name), \(size ?? "default"), and the text can't be brought wholly into view: \(f.name)")
                         continue
@@ -459,7 +459,7 @@ enum AuditRunner {
                         guard let s = g.snapshot, let found = find(s, in: now) else { return true }
                         return same(s, there) || boxCutting(found.element, within: found.within) == nil
                     }.map(\.name)).subtracting(red)
-                    print("AUDIT SCROLLED \(name) \(size ?? "default"): \(f.name) from \(snapshot.frame) to \(there.frame): \(bad.isEmpty ? "readable there" : "failed there")")
+                    print("IW AUDIT SCROLLED \(name) \(size ?? "default"): \(f.name) from \(snapshot.frame) to \(there.frame): \(bad.isEmpty ? "readable there" : "failed there")")
                     if !bad.isEmpty { printScreen("\(name)-\(wide)-scrolled\(n)", header: header) }
                     for element in bad.sorted() { XCTFail("Contrast failed on \(name), \(size ?? "default"), scrolled into view: \(element)") }
                 }

@@ -287,7 +287,7 @@ jobs:
       - name: Texts the audit scrolled into view
         if: ${{ !cancelled() && steps.ui.conclusion != 'skipped' }}
         run: |
-          grep "^AUDIT SCROLLED" "$RUNNER_TEMP/ui.log" | sort -u | tee -a "$GITHUB_STEP_SUMMARY" | grep . || echo "AUDIT SCROLLED: none"
+          grep "^IW AUDIT SCROLLED" "$RUNNER_TEMP/ui.log" | sort -u | tee -a "$GITHUB_STEP_SUMMARY" | grep . || echo "IW AUDIT SCROLLED: none"
       # The bundle holds only the FAKE app's screens (sample data, no person's words or computer): a screenshot and the view hierarchy at each failed test,
       # and at each failed contrast, known or not, the whole screen and the element's crop. Kept for pushes and manual runs, never from a pull request's run.
       - name: Keep the results (the pictures of each failure and each failed contrast)

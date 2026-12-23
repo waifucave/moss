@@ -23,6 +23,9 @@ struct AuditBox: ViewModifier {
             }
             // Five lines and the empty top of the sixth: its letters begin below.
             .frame(height: 248)
+            // What shows on under the box, as the page does under a question: the audit reads these faint letters as the cut-off text's own.
+            Text("Under the box").font(.system(size: 40)).foregroundStyle(Color(white: 0.85)).fixedSize()
+                .frame(maxWidth: .infinity, alignment: .leading).accessibilityHidden(true)
             Spacer()
         }
         .padding(24).padding(.top, 60).background(Color.white)
