@@ -8,6 +8,7 @@
 // Video's editor is this class. Motion's (EffectCraft, which has no ready event and hands renders over as downloads) is its own class in
 // effect-editor.ts; the panel and the host half work on `EditorLike` and an `AppId`, and `editorFor` (editors.ts) picks the class.
 import type { DownloadsApi } from "@waifucave/moss-plugin-sdk";
+import { PointerNudge } from "../../../vendor/craft/nudge";
 import { baseName, type MediaApp } from "../shared/apps";
 import type { ExportKind } from "../shared/exports";
 import { looksLike } from "../shared/save";
@@ -58,6 +59,8 @@ export interface EditorLike {
   bindActive(): Promise<void>;
   refresh(): Promise<void>;
   onChange(fn: () => void): () => void;
+  /** The editor's own Save was chosen in the editor (its command search has one): it writes nothing, and the editor calls the project saved. */
+  onOwnSave(fn: () => void): () => void;
 }
 
 export const CALL_MS = 22_000;
@@ -173,15 +176,17 @@ export class FilmEditor implements EditorLike {
   #clean?: number;
   /** The revision the last copy was made of: once that copy is the project's file, this revision is saved, whatever the editor says. */
   #copied?: number;
+  /** The project the panel saved under a name is one the editor has no file for. */
+  #nameless = false;
   #reported = false;
   #asked?: Asked;
   #busy = 0;
-  #pending = 0;
-  #nudge?: ReturnType<typeof setInterval>;
+  readonly #nudge: PointerNudge;
   #watch?: ReturnType<typeof setInterval>;
   #line: Promise<unknown> = Promise.resolve();
   #copies = 0;
   readonly #change = new Set<() => void>();
+  readonly #ownSave = new Set<() => void>();
 
   constructor(readonly app: MediaApp, protected readonly doc: Document = document, protected readonly o: { confirmMs?: number; pollMs?: number; watchMs?: number; startMs?: number; nudgeMs?: number; reload?: () => void } = {}) {
     const c = doc.createElement("canvas");
@@ -190,6 +195,7 @@ export class FilmEditor implements EditorLike {
     c.tabIndex = 0;
     c.setAttribute("data-host", "page");
     this.canvas = c;
+    this.#nudge = new PointerNudge(doc, () => doc.getElementById(app.canvasId) ?? this.canvas, o.nudgeMs ?? NUDGE_MS);
     // The elements the editor's own page has around its canvas (it removes the loading note once it runs and says why it stopped in the other).
     const loading = doc.createElement("div");
     loading.id = `${app.id}_loading`;
@@ -230,6 +236,11 @@ export class FilmEditor implements EditorLike {
     return () => this.#change.delete(fn);
   }
 
+  onOwnSave(fn: () => void): () => void {
+    this.#ownSave.add(fn);
+    return () => this.#ownSave.delete(fn);
+  }
+
   attach(el: HTMLElement): void {
     if (this.canvas.parentElement !== el) el.append(this.canvas, ...this.#extras);
   }
@@ -262,23 +273,11 @@ export class FilmEditor implements EditorLike {
   }
 
   #draw(): void {
-    if (this.#pending++ === 0) {
-      let i = 0;
-      this.#nudge = setInterval(() => {
-        i++;
-        const c = this.doc.getElementById(this.app.canvasId) ?? this.canvas;
-        const o = { bubbles: true, clientX: 120 + (i % 9), clientY: 120 + (i % 7) };
-        c.dispatchEvent(new PointerEvent("pointermove", { ...o, pointerType: "mouse" }));
-        c.dispatchEvent(new MouseEvent("mousemove", o));
-      }, this.o.nudgeMs ?? NUDGE_MS);
-    }
+    this.#nudge.draw();
   }
 
   #rest(): void {
-    if (--this.#pending === 0 && this.#nudge !== undefined) {
-      clearInterval(this.#nudge);
-      this.#nudge = undefined;
-    }
+    this.#nudge.rest();
   }
 
   execute(command: string, params: unknown = {}, ms = CALL_MS): Promise<unknown> {
@@ -452,6 +451,7 @@ export class FilmEditor implements EditorLike {
     }
     if (after.path !== res.path) return no(`${title} shows ${after.path ?? "no project"}, not ${name}`);
     this.#bound = res.path;
+    this.#nameless = false;
     this.#clean = after.revision;
     this.name = name;
     this.dirty = this.#isDirty(after);
@@ -541,11 +541,20 @@ export class FilmEditor implements EditorLike {
     const asked = this.#asked;
     // Only a file that was asked for is taken; anything else (an autosave, the schema backup beside an upgraded project, a bot's own export) is never written.
     if (asked !== undefined && asked.names.has(lower(String(d.name ?? ""))) && bytes.length > 0) asked.take(bytes);
+    else if (asked === undefined && this.dirty && this.#bound !== undefined && lower(baseName(String(d.name ?? ""))) === lower(baseName(this.#bound))) void this.#ownSaved();
+  }
+
+  /** The project's own file was handed over unasked: a save, if the editor calls the project saved now (an autosave doesn't). */
+  async #ownSaved(): Promise<void> {
+    const p = await this.#project().catch(() => undefined);
+    if (p?.dirty === false) for (const fn of [...this.#ownSave]) fn();
   }
 
   save(): Promise<{ name: string; bytes: Uint8Array }> {
     return this.#inLine(async () => {
       if (this.status !== "ready") throw new Error(`${this.app.title}'s editor isn't ready`);
+      // A new project saved under a name has no file in the editor: it goes on being handed over as a copy.
+      if (this.#nameless && (await this.#project().catch(() => undefined))?.path === undefined) return this.#copyOf(this.name ?? this.app.untitled);
       const path = await this.#assertBound();
       const name = baseName(path);
       const bytes = await this.#produce([name], () => this.execute("file.save", {}, SAVE_EVENT_MS), (a) => ((a as { path?: unknown } | null)?.path as string | undefined) ?? path);
@@ -560,14 +569,18 @@ export class FilmEditor implements EditorLike {
     return this.#inLine(async () => {
       if (this.status !== "ready") throw new Error(`${this.app.title}'s editor isn't ready`);
       if (this.#bound !== undefined) await this.#assertBound();
-      const file = `${++this.#copies}-${baseName(name)}`;
-      const at = `/copies/${file}`;
-      const bytes = await this.#produce([file], () => this.execute("file.saveCopy", { path: at }, SAVE_EVENT_MS), (a) => ((a as { path?: unknown } | null)?.path as string | undefined) ?? at);
-      if (this.#bound !== undefined) await this.#assertBound();
-      if (!looksLike("fcproj", bytes)) throw new Error("the editor's file isn't a .fcproj project, so nothing was written");
-      this.#copied = await this.#project().then((p) => p.revision, () => undefined);
-      return { name, bytes };
+      return this.#copyOf(name);
     });
+  }
+
+  async #copyOf(name: string): Promise<{ name: string; bytes: Uint8Array }> {
+    const file = `${++this.#copies}-${baseName(name)}`;
+    const at = `/copies/${file}`;
+    const bytes = await this.#produce([file], () => this.execute("file.saveCopy", { path: at }, SAVE_EVENT_MS), (a) => ((a as { path?: unknown } | null)?.path as string | undefined) ?? at);
+    if (this.#bound !== undefined) await this.#assertBound();
+    if (!looksLike("fcproj", bytes)) throw new Error("the editor's file isn't a .fcproj project, so nothing was written");
+    this.#copied = await this.#project().then((p) => p.revision, () => undefined);
+    return { name, bytes };
   }
 
   exportAs(kind: ExportKind): Promise<{ name: string; bytes: Uint8Array }> {
@@ -610,6 +623,7 @@ export class FilmEditor implements EditorLike {
     try {
       const p = await this.#project();
       if (p.path !== undefined) this.#bound = p.path;
+      this.#nameless = p.path === undefined;
     } catch {
       // The binding stays as it was.
     }

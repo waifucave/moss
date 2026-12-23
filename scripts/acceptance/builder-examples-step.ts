@@ -1,5 +1,5 @@
 // The plugin builder's examples (checklist 5.4), each installed on the real app and its UI drawn. The builder's skill
-// (plugins/moss/plugins/plugin-builder/skills/plugin-examples) holds 15 examples; each validates and loads in the unit
+// (plugins/moss/plugins/plugin-builder/skills/plugin-examples) holds 16 examples; each validates and loads in the unit
 // tests, and this row installs every one from a folder (its files written under the run's temp folder, `plugin.install`
 // over RPC, its `plugin-ok` OK card approved: ex-tool's pressed in the window), reaches running or enabled, and then, in
 // the window, sees each part drawn by its own layer:
@@ -8,8 +8,8 @@
 //   ex-board-widget: its widget inside ex-board's section; ex-fit-tile: its tile inside ex-fit's page;
 //   ex-buddy, ex-bot: installed and running, and no bot in `bot.list` (bots are the engine's records; the move runs once);
 //   ex-theme: listed as a theme (`plugin.ui`); ex-model: its model listed (`models.list`);
-//   ex-tool, ex-timeline: the tool answers one call from Alpha; ex-trigger: installed and running.
-// All fifteen are installed first and then looked at: a plugin with UI installed after the window was served loads the
+//   ex-tool, ex-timeline: the tool answers one call from Alpha; ex-trigger, ex-listener: installed and running.
+// All sixteen are installed first and then looked at: a plugin with UI installed after the window was served loads the
 // window's document again, so the checks wait until that has settled. Each is removed afterwards (the fillers first).
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -17,14 +17,14 @@ import { readExamples, type Example } from "../../plugins/moss/plugins/plugin-bu
 import { callTurn, fail, frames, leave, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { drawn, drawnInSettings, openSidebarEntry, reloadsSettled } from "./window-open";
 
-export const BUILDER_EXAMPLES_STEP = "the plugin builder's 15 examples, each installed from a folder over RPC behind its OK card (ex-tool's pressed in the window) and running: Settings sections (ex-settings, ex-point, ex-board with ex-board-widget's widget in it, ex-buddy's child), the status line (ex-status), the pages from their sidebar entries (ex-app, ex-timeline, ex-fit with ex-fit-tile's tile in it) are drawn in the window; ex-theme is listed as a theme, ex-bot and ex-buddy as bots, ex-model's model as a model; ex-tool and ex-timeline's tools answer a call from MOSS; each removed afterwards";
+export const BUILDER_EXAMPLES_STEP = "the plugin builder's 16 examples, each installed from a folder over RPC behind its OK card (ex-tool's pressed in the window) and running: Settings sections (ex-settings, ex-point, ex-board with ex-board-widget's widget in it, ex-buddy's child), the status line (ex-status), the pages from their sidebar entries (ex-app, ex-timeline, ex-fit with ex-fit-tile's tile in it) are drawn in the window; ex-theme is listed as a theme, ex-bot and ex-buddy as bots, ex-model's model as a model; ex-tool and ex-timeline's tools answer a call from MOSS; each removed afterwards";
 
 interface Card { id: string; kind: string; pluginId?: string }
 
 /** The order they install in: a plugin that declares a point before the ones that fill it. */
 export const INSTALL_ORDER = [
   "ex-tool", "ex-settings", "ex-theme", "ex-bot", "ex-model", "ex-trigger", "ex-point", "ex-status", "ex-app", "ex-board",
-  "ex-board-widget", "ex-buddy", "ex-timeline", "ex-fit", "ex-fit-tile",
+  "ex-board-widget", "ex-buddy", "ex-timeline", "ex-fit", "ex-fit-tile", "ex-listener",
 ] as const;
 
 /** An example's files written as a plugin folder under `dir`; the folder. */

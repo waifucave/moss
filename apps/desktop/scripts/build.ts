@@ -155,6 +155,7 @@ await build({ ...browser, entrypoints: [join(root, "src", "layer", "boot.tsx")],
 writeFileSync(join(layerOut, "layer.css"), [
   readFileSync(join(root, "src/layer/layer.css"), "utf8"),
   readFileSync(join(dirname(sdkUi), "ultra-thin-material.css"), "utf8"),
+  readFileSync(join(dirname(sdkUi), "choice-menu", "choice-menu.css"), "utf8"),
 ].join("\n"));
 
 // ---- The `moss` tree: every child's client entry, found by its manifest ----

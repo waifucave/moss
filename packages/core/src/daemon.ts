@@ -251,7 +251,7 @@ import { readProviders, SetupService, setupMethods } from "./setup-state";
 import { RetentionOffer, retentionCard, withRetentionOffer } from "./model-retention";
 import { endedName, movedOn, movedText, withEndedModels } from "./model-ended";
 import { defaultEffortFor, providerOfTag, recommended, setNoDefaultModelContext, movedDefault } from "./default-model";
-import { clearProviderModel, agentsPerBotFrom, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, localModelEnabledFrom, routinesOfflineFrom, whenOfflineFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, toolTypeFrom, type Settings, defaultMovedFrom } from "./settings";
+import { clearProviderModel, agentsPerBotFrom, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, localModelEnabledFrom, routinesOfflineFrom, whenOfflineFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, scriptToolFrom, toolTypeFrom, type Settings, defaultMovedFrom } from "./settings";
 import { ProjectSettingsResolver } from "./project-settings";
 import { memoryDirFor, globalMemoryDirFor, assistantMemoryDirFor, memoryProjectKeyFor } from "./agent/memory-dir";
 import { migrateMemoryStore } from "./agent/memory-migrate";
@@ -288,7 +288,7 @@ import { defaultPlace, ReleaseService, releaseHandlers } from "./update/release-
 import { UPDATE_RESTART_EXIT_CODE } from "./platform/login/supervise";
 import { appPeerRequirement } from "./platform/peer-signature";
 import { DEVELOPER_ID_CLAUSES } from "./bundled-identities";
-import { APP_ACCESS_FOREGROUND, APP_ACCESS_OWN_BROWSER, SemverVersion, SETTINGS_LIST_FEATURE, SETTINGS_LIST_METHODS, UNSAVED_HOLD_FEATURE } from "@waifucave/moss-protocol";
+import { SESSIONS_METHODS, APP_ACCESS_FOREGROUND, APP_ACCESS_OWN_BROWSER, SemverVersion, SETTINGS_LIST_FEATURE, SETTINGS_LIST_METHODS, UNSAVED_HOLD_FEATURE } from "@waifucave/moss-protocol";
 import { SecretPrompts } from "./settings-list/secret-prompts";
 import { privateCommand, secretsTool } from "./settings-list/secrets-tool";
 import { fencedPath } from "./computers/fenced-executor";
@@ -4045,6 +4045,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     defaultModel: () => { const model = turnModel(); return (model === "" ? undefined : movedOn(activeCatalog(), model)?.model ?? model); },
     inUse: () => { const bots = offlineParts?.side()?.bots; return bots === undefined ? [] : bots.list().map((b) => b.model).filter((m): m is string => m !== undefined); },
     modelOf: (id) => offlineParts?.side()?.host.get(id)?.model,
+    there: (id) => {
+      const host = daemonParts?.bots?.host, v = host?.get(id);
+      return v?.kind === "coding" && host!.runsElsewhere(id) ? daemonParts?.place?.ask(v.computer, "session.act", { method: SESSIONS_METHODS.modelsList.name, params: { session: id } }) : undefined;
+    },
     // An agent session's own models (lane MS): what its agent reported, else the agent's list as known; any other
     // session takes the catalog, as before.
     sessionModels: async (id) => {
@@ -4481,6 +4485,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       return registry === undefined ? undefined : agentDefinitionOf(registry, name, (pluginId, entryScope) => partsServe(registry, pluginId, { kind: "coding", backend }, entryScope));
     },
     place: () => daemonParts?.place,
+    moves: () => daemonParts?.moves,
     session: (id) => daemonParts?.bots?.host.get(id),
   });
   Object.assign(mossLaneHandlers, mcpAppMethods(() => mcpApps));
@@ -5668,7 +5673,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           const auth = await pluginAuth?.list(plugin).catch(() => []) ?? [];
           waiting.set(plugin, auth.length > 0 && !auth.some((a) => a.state === "signed-in" || a.state === "refreshing"));
         }
-        return { total: servers.length, needSignIn: servers.filter((x) => waiting.get(x.plugin) === true).length };
+        const items = [...waiting].map(([plugin, needSignIn]) => ({ plugin, name: plainText(registry.get(plugin)?.name ?? plugin) || plugin, needSignIn })).sort((a, b) => a.name.localeCompare(b.name)).slice(0, 100);
+        return { total: servers.length, needSignIn: servers.filter((x) => waiting.get(x.plugin) === true).length, items };
       },
       defaultModel: () => ({ model: turnModel(), ...(liveEffort?.() ? { effort: liveEffort() } : {}) }),
       // How a session that starts now picks its computer (the person's `computers.mode`, the one reader, live): each session
@@ -5681,7 +5687,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const own = offered.default === undefined ? daemonParts?.agents?.lists.ownModel(backend) : undefined;
         return own === undefined ? offered : { ...offered, default: { model: own } };
       },
-      execTool: (bot) => toolTypeFrom(settings, bot) === "script",
+      execTool: (bot) => scriptToolFrom(settings, bot),
       // Lane D's bot-side inputs (daemon-parts.ts `botSideOptions`): a plugin's model only where the user holds its
       // key (§6.1), from the same stored credentials the provider fill reads (`credentialPresenceFrom`), else the bot
       // falls back to the user's default and nothing asks; the routines' secrets and the user's time zone; and the
@@ -6246,7 +6252,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         };
         const botDeps: BotDriverDeps = {
         home: mossHome,
-        execTool: (bot) => toolTypeFrom(settings, bot) === "script",
+        execTool: (bot) => scriptToolFrom(settings, bot),
         readRules: personReads,
         ...(localNetwork === undefined ? {} : { localNetwork }),
         ...(sessionMounts === undefined ? {} : { mounts: sessionMounts }),

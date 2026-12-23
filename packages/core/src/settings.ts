@@ -1557,6 +1557,11 @@ export function toolTypeFrom(s: Settings | null | undefined, bot?: string): "nor
   const value = bot === undefined ? s?.toolTypes?.coding : s?.toolTypes?.bots?.[bot];
   return value === "script" ? "script" : "normal";
 }
+/** Whether a turn here gets the script tool: the choice, where the runtime has a sandbox for the script. It has none on Windows, and the choice comes
+ *  there from the person's other environments: taken as it is, the model got every plugin's tools at once and no script tool. The ONE reader for a turn. */
+export function scriptToolFrom(s: Settings | null | undefined, bot?: string, platform: NodeJS.Platform = process.platform): boolean {
+  return platform !== "win32" && toolTypeFrom(s, bot) === "script";
+}
 
 /** Minor 5e (fix wave, pre-merge review): computer use (Phase 5 CU) gate — the ONE place
  *  `settings.computerUse.enabled` is decided, replacing THREE independently hand-spelled copies

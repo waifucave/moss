@@ -141,6 +141,13 @@
         "observedAt": "2026-12-23T00:00:00Z"
       },
       "unsupportedParameters": [],
+      "successor": {
+        "value": "gemini-3.5-flash-lite",
+        "source": "official-doc",
+        "sourceRef": "https://ai.google.dev/gemini-api/docs/deprecations — shut down December 1, 2026; recommended replacement `gemini-3.5-flash-lite`, which Google routes the old id to",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "deprecated",
       "canonicalModelId": "gemini-2.5-flash",
       "modelFamily": "gemini",
@@ -368,6 +375,13 @@
         "observedAt": "2026-12-23T00:00:00Z"
       },
       "unsupportedParameters": [],
+      "successor": {
+        "value": "gemini-3.8-flash",
+        "source": "official-doc",
+        "sourceRef": "https://ai.google.dev/gemini-api/docs/deprecations — shut down December 1, 2026; recommended replacement `gemini-3.8-flash`, which Google routes the old id to",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "deprecated",
       "canonicalModelId": "gemini-2.5-pro",
       "modelFamily": "gemini",
@@ -642,6 +656,20 @@
         "observedAt": "2026-09-25T08:40:00Z"
       },
       "unsupportedParameters": [],
+      "successor": {
+        "value": "gemini-3.5-flash-lite",
+        "source": "official-doc",
+        "sourceRef": "https://ai.google.dev/gemini-api/docs/deprecations — May 7, 2027, \"the earliest possible\" date; recommended replacement `gemini-3.5-flash-lite`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
+      "endsOn": {
+        "value": "2027-05-07",
+        "source": "official-doc",
+        "sourceRef": "https://ai.google.dev/gemini-api/docs/deprecations — May 7, 2027, \"the earliest possible\" date; recommended replacement `gemini-3.5-flash-lite`",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "candidate",
       "canonicalModelId": "gemini-3.1-flash-lite",
       "modelFamily": "gemini",
@@ -1591,6 +1619,13 @@
         "observedAt": "2026-12-23T00:00:00Z"
       },
       "unsupportedParameters": [],
+      "successor": {
+        "value": "gemini-4-carbon",
+        "source": "official-doc",
+        "sourceRef": "https://ai.google.dev/gemini-api/docs/deprecations — shut down December 15, 2026; recommended replacement `gemini-4-carbon`, which Google routes the old id to",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "deprecated",
       "canonicalModelId": "gemini-4-argon",
       "modelFamily": "gemini",

@@ -128,6 +128,24 @@ final class ViewModelTests: XCTestCase {
         XCTAssertEqual(said(m), ["one", "Earlier on iPhone", "two"])
     }
 
+    /// A conversation being opened: what is heard while its first page is on its way stays, once, after the page.
+    func testWhatIsHeardWhileTheFirstPageIsOnItsWayStaysAfterIt() async {
+        let c = fake(.quiet)
+        await c.setConversation("s_alpha", [rec(0, "one", at: 1), rec(1, "two", at: 2)])
+        let m = ConversationModel(source: .bot(SampleData.bots[0]), client: c)
+        await c.holdPage()
+        let loading = Task { await m.load() }
+        await c.pageIsOnItsWay()
+        m.apply(.message(subject: "s_alpha", rec(1, "two", at: 2)))
+        m.apply(.message(subject: "s_alpha", rec(2, "three", at: 3, role: .bot)))
+        await c.letPageGo()
+        await loading.value
+        XCTAssertEqual(said(m), ["one", "two", "three"])
+        XCTAssertNil(m.rereadTask, "nothing is read again for it")
+        m.apply(.message(subject: "s_alpha", rec(3, "four", at: 4)))
+        XCTAssertEqual(said(m), ["one", "two", "three", "four"])
+    }
+
     /// Events went past unread (`Lagged`): an open conversation fills its gap from the page; a re-read that fails keeps
     /// what is shown.
     func testMissedEventsFillAnOpenConversationsGap() async {

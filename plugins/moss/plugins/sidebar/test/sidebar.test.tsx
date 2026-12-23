@@ -1,5 +1,6 @@
+import { fullest, planLine } from "../client/AccountMenu";
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Sidebar } from "../client/Sidebar";
 import type { SidebarProps } from "../client/types";
 import { ACCOUNT, APPS, PROJECTS } from "../gallery/fixtures";
@@ -50,11 +51,35 @@ describe("the actions (no bots in MOSS Code's window)", () => {
     }
   });
 
-  test("the account and the gear at the bottom open settings", () => {
-    const h = setup();
+  test("the account at the bottom opens its menu, with Settings and Usage; the gear opens settings at once", () => {
+    const onOpenUsage = mock(() => undefined);
+    const h = setup({ onOpenUsage });
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    const account = screen.getByRole("button", { name: "Account: Sam" });
+    fireEvent.click(account);
+    expect([...document.querySelectorAll("[role=menuitem]")].map((e) => e.textContent)).toEqual(["Settings", "Usage"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Settings" }));
+    expect([h.onOpenSettings.mock.calls.length, document.querySelector("[role=menu]")]).toEqual([2, null]);
+    fireEvent.click(account);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Usage" }));
+    expect(onOpenUsage).toHaveBeenCalledTimes(1);
+  });
+
+  test("with a plan read, a ring stands at the foot and opens Usage; the menu says how much is used", () => {
+    const onOpenUsage = mock(() => undefined);
+    setup({ onOpenUsage, plan: { usedPercent: 43.2 } });
+    expect(screen.queryByRole("button", { name: "Settings" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Plan: 43%" }));
+    expect(onOpenUsage).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Account: Sam" }));
-    expect(h.onOpenSettings).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("menuitem", { name: /Usage/ }).textContent).toBe("Usage43%");
+  });
+
+  test("the fullest window that still runs is the one shown", () => {
+    const now = 1_000_000;
+    expect(fullest([{ usedPercent: 99, resetsAt: now - 1 }, { usedPercent: 20 }, { usedPercent: 61, resetsAt: now + 1 }], now)).toEqual({ usedPercent: 61, resetsAt: now + 1 });
+    expect(fullest([], now)).toBeUndefined();
+    expect(planLine({ usedPercent: 60.6, resetsAt: now + 200_000_000 }, now)).toMatch(/^61% · resets \S+$/);
   });
 });
 
@@ -65,7 +90,7 @@ describe("the code side", () => {
     expect(row.getAttribute("aria-current")).toBe("page");
     // The row names its session by id (what never changes as its title lands), for whatever finds it.
     expect(row.getAttribute("data-session")).toBe("session-panels");
-    expect(within(row).getByLabelText("On lane/f-m1, 14 files changed").textContent).toBe("14");
+    expect(document.querySelector('[title$="On lane/f-m1, 14 files changed"]')).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "New session in moss" }));
     expect(h.onNewSession).toHaveBeenCalledWith("moss");
     expect(screen.getByText("No sessions here yet")).toBeTruthy();

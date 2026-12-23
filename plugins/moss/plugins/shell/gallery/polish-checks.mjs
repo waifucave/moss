@@ -244,6 +244,13 @@ export async function perform(page, id, act) {
     await page.waitForTimeout(700);
     return { x, y, release: async () => { await page.mouse.move(0, 0); } };
   }
+  if (act.kind === "press") {
+    // The control's own click, not the mouse's: every story is on this one page, and a press of the mouse outside them closes the others' open menus.
+    const press = () => page.locator(`[data-story="${id}"] ${act.target}`).first().evaluate((e) => e.click());
+    await press();
+    await page.waitForTimeout(300);
+    return { x, y, release: press };
+  }
   await page.mouse.down();
   const dx = act.dx ?? 0;
   for (let i = 1; i <= 6; i++) await page.mouse.move(x + (dx * i) / 6, y, { steps: 2 });

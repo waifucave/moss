@@ -31,18 +31,17 @@ export function useSeen(session: string | undefined): Seen {
     let live = true;
     const fold = seenFolder();
     // The history is folded once, in order; each followed event after it costs one fold and draws only if it changed what she shows.
-    let waiting: Record<string, unknown>[] | undefined = [];
-    const apply = (e: Record<string, unknown>) => { if (fold.take(e) && live) setSeen(fold.seen()); };
+    // Followed from its last event, so nothing written between the two is missed (a turn's end lost left her at work).
+    let stop: (() => void) | undefined;
+    const follow = (since?: number) => { if (live) stop = api.conversation.follow(session, (e: Record<string, unknown>) => { if (fold.take(e) && live) setSeen(fold.seen()); }, ...(since === undefined ? [] : [{ since }])); };
     void api.conversation.history(session, { limit: 300 }).then((h: any) => {
       const events = (h.events as Record<string, unknown>[]).slice().sort((a, b) => Number(a.seq ?? 0) - Number(b.seq ?? 0));
-      const held = waiting ?? [];
-      waiting = undefined;
       for (const e of events) fold.take(e);
-      for (const e of held) fold.take(e);
       if (live) setSeen(fold.seen());
-    }, () => { waiting = undefined; });
-    const stop = api.conversation.follow(session, (e: Record<string, unknown>) => { if (waiting !== undefined) waiting.push(e); else apply(e); });
-    return () => { live = false; stop(); };
+      // (Numbers from 2^50 are what an environment set aside until it is copied back, no place in the log.)
+      follow(events.reduce((last, e) => (typeof e.seq === "number" && e.seq < 2 ** 50 && e.seq > last ? e.seq : last), -1));
+    }, () => follow());
+    return () => { live = false; stop?.(); };
   }, [api, session]);
   return seen;
 }

@@ -2,12 +2,13 @@
 // symlink shown as its target, the bounds), a folder that isn't a repository, the outputs folder's names, the context
 // use from the last measured turn, and the connectors' counts. Temp folders only.
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SessionView } from "@waifucave/moss-protocol";
 import type { SessionRecord } from "../../contracts/session-host";
-import { DIFF_FILE_MAX_LINES, folderDiff } from "../diff";
+import { DIFF_FILE_MAX_LINES, folderDiff, folderDiffLines } from "../diff";
+import { personGit } from "../work/git";
 import { phoneDiff, sessionPanelMethods } from "../panel-reads";
 
 const temps: string[] = [];
@@ -146,6 +147,37 @@ describe("the session panels' reads", () => {
     }) as Record<string, (params: unknown, ctx: unknown) => Promise<unknown>>;
   }
 
+  test("where the person's git writes files with other line ends (Git for Windows' own setting), only what they changed is a change, in a folder and in a worktree of it", async () => {
+    const home = temp("crlf-home");
+    writeFileSync(join(home, ".gitconfig"), "[core]\n\tautocrlf = true\n[user]\n\tname = t\n\temail = t@example.invalid\n");
+    const was = process.env.HOME;
+    process.env.HOME = home;
+    try {
+      const top = temp("crlf"), dir = join(top, "work"), tree = join(top, "tree");
+      mkdirSync(dir);
+      const own = async (...args: string[]) => { const r = await personGit(dir, args); if (!r.ok) throw new Error(`git ${args.join(" ")}: ${r.err}`); };
+      await own("init", "-q", "-b", "main");
+      writeFileSync(join(dir, "notes.txt"), "one\r\ntwo\r\nthree\r\n");
+      writeFileSync(join(dir, "other.txt"), "a\r\nb\r\n");
+      await own("add", ".");
+      await own("commit", "-q", "-m", "first");
+      await own("worktree", "add", "-q", "-b", "moss/x", tree);
+      expect(readFileSync(join(tree, "notes.txt"), "utf8")).toBe("one\r\ntwo\r\nthree\r\n");
+      for (const at of [dir, tree]) {
+        expect((await folderDiff(at)).files).toEqual([]);
+        writeFileSync(join(at, "notes.txt"), "one\r\nTWO\r\nthree\r\n");
+        writeFileSync(join(at, "other.txt"), "a\r\nb\r\n");
+        writeFileSync(join(at, "new.txt"), "new\r\nlines\r\n");
+        const d = await folderDiff(at);
+        expect(d.files.map((f) => [f.path, f.added, f.removed])).toEqual([["notes.txt", 1, 1], ["new.txt", 2, 0]]);
+        expect(d.files.flatMap((f) => (f.hunks ?? []).flatMap((h) => h.lines.map((l) => `${l.kind}:${l.text}`)))).toEqual(["context:one", "del:two", "add:TWO", "context:three", "add:new", "add:lines"]);
+        expect(await folderDiffLines(at, { path: "notes.txt", from: 1, to: 3 })).toEqual({ lines: ["one", "TWO", "three"], total: 3 });
+      }
+    } finally {
+      if (was === undefined) delete process.env.HOME; else process.env.HOME = was;
+    }
+  });
+
   test("a large patch keeps its counts and fits the phone frame", () => {
     const lines = Array.from({ length: 1200 }, () => ({ kind: "add" as const, text: "x".repeat(900) }));
     const result = phoneDiff({ base: "main", target: "working tree", targets: [], files: [
@@ -251,6 +283,37 @@ describe("the session panels' reads", () => {
 
   test("session.connectors: the counts the daemon gives", async () => {
     expect(await methods()["session.connectors"]!({ id: "s_code" }, USER)).toEqual({ total: 3, needSignIn: 1 });
+  });
+  test("session.folderOpen: the session's folder is shown here; one that is on another computer, or gone, is refused, and so is another device", async () => {
+    const dir = temp("folder");
+    const did: [string, boolean][] = [];
+    let where: { path: string } | { reason: string } = { path: dir };
+    const m = sessionPanelMethods({ home: temp("home"), view: (id) => (id === "s_code" ? view() : undefined), history: () => [], length: () => 0, localFolder: () => where, open: async (path, reveal) => { did.push([path, reveal]); } }) as Record<string, (params: unknown, ctx: unknown) => Promise<unknown>>;
+    const call = (ctx: unknown = USER) => m["session.folderOpen"]!({ id: "s_code" }, ctx);
+    expect(await call()).toEqual({ ok: true });
+    await expect(call({ caller: { ...(USER as { caller: object }).caller, device: "a-phone" } })).rejects.toMatchObject({ message: "a session's folder is opened from the app on this computer" });
+    where = { path: join(dir, "gone") };
+    await expect(call()).rejects.toMatchObject({ message: "This session's folder isn't there any more." });
+    where = { reason: "another computer's" };
+    await expect(call()).rejects.toMatchObject({ message: "This session's folder isn't on this computer." });
+    expect(did).toEqual([[dir, false]]);
+  });
+  test("session.outputOpen: a file the list gives is opened, or shown in its folder; any other name is refused, and so is another device", async () => {
+    const home = temp("home"), dir = join(home, "outputs", "s_code");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "report.html"), "x");
+    writeFileSync(join(dir, ".hidden"), "x");
+    mkdirSync(join(dir, "folder"));
+    writeFileSync(join(home, "outputs", "other.txt"), "x");
+    const did: [string, boolean][] = [];
+    const m = sessionPanelMethods({ home, view: (id) => (id === "s_code" ? view() : undefined), history: () => [], length: () => 0, localFolder: () => ({ path: dir }), open: async (path, reveal) => { did.push([path, reveal]); } }) as Record<string, (params: unknown, ctx: unknown) => Promise<unknown>>;
+    const call = (output: string, action = "open", ctx: unknown = USER) => m["session.outputOpen"]!({ id: "s_code", output, action }, ctx);
+    expect(await call("report.html")).toEqual({ ok: true });
+    await call("report.html", "reveal");
+    expect(did).toEqual([[join(dir, "report.html"), false], [join(dir, "report.html"), true]]);
+    for (const name of [".hidden", "folder", "../other.txt", "gone.txt"]) await expect(call(name)).rejects.toMatchObject({ message: `${name} isn't there any more.` });
+    await expect(call("report.html", "open", { caller: { ...(USER as { caller: object }).caller, device: "a-phone" } })).rejects.toMatchObject({ message: "a session's file is opened from the app on this computer" });
+    expect(did).toHaveLength(2);
   });
   describe("a bot listed before its conversation's copy arrives", () => {
     const m = () => methods({ awaiting: "s_bot_wait" });

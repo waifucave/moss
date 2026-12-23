@@ -9,6 +9,7 @@
 // catches (the bytes only, no browser download). The panel writes every byte through MOSS's files. Footage is never relinked in this
 // build: a project that records footage opens with it missing.
 import type { MediaApp } from "../shared/apps";
+import { PointerNudge } from "../../../vendor/craft/nudge";
 import { baseName } from "../shared/apps";
 import type { ExportKind } from "../shared/exports";
 import { looksLike } from "../shared/save";
@@ -95,14 +96,16 @@ export class EffectEditor implements EditorLike {
   /** The undo list at which the editor's unsaved report is taken as clean (what the panel itself did: a save, a render queue item, an open). */
   #cleanSig?: string;
   #busy = 0;
-  #pending = 0;
-  #nudge?: ReturnType<typeof setInterval>;
+  readonly #nudge: PointerNudge;
   #watch?: ReturnType<typeof setInterval>;
   #line: Promise<unknown> = Promise.resolve();
   #copies = 0;
   /** What the last start said about the editor's own session (`restored`), for MediaStatus. */
   restored?: boolean;
   readonly #change = new Set<() => void>();
+  readonly #ownSave = new Set<() => void>();
+  /** The undo list at the last report: a project that turns clean with the same list was saved by the editor itself (it says so by no event). */
+  #seen?: string;
   readonly #hooks: PageHooks;
   readonly #win: Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -115,6 +118,7 @@ export class EffectEditor implements EditorLike {
     c.tabIndex = 0;
     c.setAttribute("data-host", "page");
     this.canvas = c;
+    this.#nudge = new PointerNudge(doc, () => doc.getElementById(app.canvasId) ?? this.canvas, o.nudgeMs ?? E_NUDGE_MS);
     // The elements the editor's own page has around its canvas (it removes the loading note once it runs and says why it stopped in the other).
     const loading = doc.createElement("div");
     loading.id = "loading";
@@ -142,6 +146,11 @@ export class EffectEditor implements EditorLike {
   onChange(fn: () => void): () => void {
     this.#change.add(fn);
     return () => this.#change.delete(fn);
+  }
+
+  onOwnSave(fn: () => void): () => void {
+    this.#ownSave.add(fn);
+    return () => this.#ownSave.delete(fn);
   }
 
   attach(el: HTMLElement): void {
@@ -175,23 +184,11 @@ export class EffectEditor implements EditorLike {
   }
 
   #draw(): void {
-    if (this.#pending++ === 0) {
-      let i = 0;
-      this.#nudge = setInterval(() => {
-        i++;
-        const c = this.doc.getElementById(this.app.canvasId) ?? this.canvas;
-        const o = { bubbles: true, clientX: 120 + (i % 9), clientY: 120 + (i % 7) };
-        c.dispatchEvent(new PointerEvent("pointermove", { ...o, pointerType: "mouse" }));
-        c.dispatchEvent(new MouseEvent("mousemove", o));
-      }, this.o.nudgeMs ?? E_NUDGE_MS);
-    }
+    this.#nudge.draw();
   }
 
   #rest(): void {
-    if (--this.#pending === 0 && this.#nudge !== undefined) {
-      clearInterval(this.#nudge);
-      this.#nudge = undefined;
-    }
+    this.#nudge.rest();
   }
 
   execute(command: string, params: unknown = {}, ms = E_CALL_MS): Promise<any> { // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -325,11 +322,16 @@ export class EffectEditor implements EditorLike {
 
   async #readDirty(): Promise<void> {
     try {
-      const now = this.#isDirty(await this.#summary());
+      const s = await this.#summary();
+      const now = this.#isDirty(s);
+      const undo = JSON.stringify(s.undo);
+      const own = !s.dirty && this.dirty && this.#seen === undo;
+      this.#seen = undo;
       if (now !== this.dirty) {
         this.dirty = now;
         this.#tell();
       }
+      if (own) for (const fn of [...this.#ownSave]) fn();
     } catch {
       // Not ready, or not answering: the last report stands.
     }
@@ -364,6 +366,8 @@ export class EffectEditor implements EditorLike {
         return this.#ask((a) => a.screenshot({}), E_CALL_MS, "screenshot");
       case "execute": {
         const answer = await this.execute(String(args[0]), args[1] ?? {});
+        // A bot's command: what it had the editor save is no save of the person's either.
+        this.#seen = undefined;
         void this.refresh();
         return answer;
       }
@@ -506,6 +510,8 @@ export class EffectEditor implements EditorLike {
       if (b !== undefined && b.length > 0) bytes = b;
       else await sleep(this.o.pollMs ?? 50);
     }
+    // What the panel had it store is no save of the person's.
+    this.#seen = undefined;
     if (bytes === undefined) throw new Error(`${this.app.title} gave no file at ${at}`);
     return bytes;
   }

@@ -46,7 +46,7 @@ export const UI_STEPS = [
   "a third-party plugin with UI installed from its folder as it is (a TSX client importing React and the UI SDK, no react shipped) renders in its own layer once OK'd, its client built by the registry at load; turned off in the Plugins page it leaves the window, and its layer's own connection to the core closes",
   "the bot editor opens the user's way, from MOSS's Edit button and from Settings → Bots → Edit, and draws its controls",
   GENERAL_POINTS_STEP,
-  "a bot's question card (AskUserQuestion) takes a pressed option and Send answer in the window and the turn goes on with the answer; a turn that fails shows Try again on its error row; one click sends the same message again (the user's own, byte for byte), the turn completes, the button goes, and nothing was sent twice",
+  "a bot's question card (AskUserQuestion) takes a pressed option in the window and the turn goes on with the answer; a turn that fails shows Try again on its error row; one click sends the same message again (the user's own, byte for byte), the turn completes, the button goes, and nothing was sent twice",
   FIGURE_PACK_STEP,
   FIGURE_RENDERER_STEP,
   FIGURE_REACTS_STEP,
@@ -361,7 +361,8 @@ export function alwaysLineProblem(words: string, rule: { thing: string; bot: str
   if (!line.toLowerCase().startsWith(`always: ${who.toLowerCase()} may `)) return `it isn't for ${who}: ${end}`;
   const act = line.slice(`Always: ${who} may `.length);
   if (!act.startsWith("change ")) return `it doesn't say "change": ${end}`;
-  const tail = rule.thing.split("/").slice(-2).join("/");
+  // (A Windows path has backslashes; the card shortens it to the same "…/folder/name".)
+  const tail = rule.thing.split(/[\\/]/).slice(-2).join("/");
   const file = act.slice("change ".length).split(" on ")[0]!;
   if (file !== rule.thing && file !== `…/${tail}`) return `it names ${JSON.stringify(file)}, not ${tail}: ${end}`;
   const where = act.slice("change ".length + file.length);
@@ -587,9 +588,10 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
   });
 
   // 2: the model picker.
-  // The menu's model rows, and its Effort section's (the current model's levels; none for a model that takes no effort).
-  const MODEL_ROWS = '[role=menu] [role=group]:not([aria-label="Effort"]) [role=menuitemradio]';
-  const EFFORT_ROWS = '[role=menu] [role=group][aria-label="Effort"] [role=menuitemradio]';
+  // The menu's model rows, the row that opens its Effort menu, and that menu's rows (the current model's levels; none for a model that takes no effort).
+  const MODEL_ROWS = '[role=menu]:not([data-second]) [role=menuitemradio]';
+  const EFFORT_OPENS = '[role=menu]:not([data-second]) [data-menu-item="effort"]';
+  const EFFORT_ROWS = '[role=menu][data-second][aria-label="Effort"] [role=menuitemradio]';
   await step(2, async () => {
     const pill = await until("the model pill", 20_000, async () => {
       for (const d of await treeDocs(cdp)) {
@@ -638,7 +640,13 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
     const again = await until("the model pill, for the effort", 10_000, () => cdp.centerOf(pill.session, ".cl-composer button[aria-label^=\"Model:\"]").catch(() => undefined));
     await cdp.click(pill.session, again.x, again.y);
     await until("the picker open again", 10_000, async () => (Number(await cdp.evaluate(pill.session, `document.querySelectorAll('${MODEL_ROWS}').length`)) > 0 ? true : undefined));
-    const shown = JSON.parse(String(await cdp.evaluate(pill.session, `JSON.stringify([...document.querySelectorAll('${EFFORT_ROWS}')].map((e) => ({ t: (e.innerText || '').trim(), c: e.getAttribute('aria-checked') })))`))) as { t: string; c: string }[];
+    const opens = await cdp.centerOf(pill.session, EFFORT_OPENS).catch(() => undefined);
+    if (levels.length > 0 && opens === undefined) fail(`the picker has no Effort row for ${now}, whose levels are [${levels.join(", ")}]`);
+    if (opens !== undefined) {
+      await cdp.click(pill.session, opens.x, opens.y);
+      await until("the Effort menu open", 10_000, async () => (Number(await cdp.evaluate(pill.session, `document.querySelectorAll('${EFFORT_ROWS}').length`)) > 0 ? true : undefined));
+    }
+    const shown = JSON.parse(String(await cdp.evaluate(pill.session, `JSON.stringify([...document.querySelectorAll('${EFFORT_ROWS}')].map((e) => ({ t: (e.getAttribute('data-menu-item') || '').replace(/^effort-/, ''), c: e.getAttribute('aria-checked') })))`))) as { t: string; c: string }[];
     if (shown.map((e) => e.t).join(",") !== levels.join(",")) fail(`the picker's Effort section shows [${shown.map((e) => e.t).join(", ")}] for ${now}, whose levels are [${levels.join(", ")}]`);
     if (levels.length > 1) {
       const at = shown.findIndex((e) => e.c !== "true");
@@ -1833,8 +1841,8 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
     if (ends.at(-1) !== "end_turn" || ends.at(-2) !== "error") fail(`the turns ended ${ends.slice(-3).join(", ")}, not an error then a completed turn`);
     const stale = await cdp.centerOf(button.session, ".cl-conv-note__retry").catch(() => undefined);
     if (stale !== undefined || (await treeText(cdp)).includes("Try again")) fail("Try again is still on screen after the turn completed");
-    // The bot asks a question (the fake calls AskUserQuestion): the card in the conversation shows its options; one is pressed and "Send answer"
-    // pressed, in the window. The conversation part answers on its plugin's own connection (session.answer needs conversation.post, which its
+    // The bot asks a question (the fake calls AskUserQuestion): the card in the conversation shows its options; one is pressed
+    // in the window, which is the answer. The conversation part answers on its plugin's own connection (session.answer needs conversation.post, which its
     // OK lists), so the answer is accepted, the card shows it answered, and the turn goes on with that answer as the tool's result.
     const qTag = `ACCEPTANCE-ASK-${randomBytes(3).toString("hex").toUpperCase()}`;
     const choice = "Blue sky";
@@ -1855,20 +1863,14 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
     const optSel = ".cl-conv-question[data-state=pending] .cl-conv-question__option";
     const optAt = await until("the first option on the card", 10_000, () => cdp.centerOf(pending.session, optSel, choice).catch(() => undefined));
     await cdp.click(pending.session, optAt.x, optAt.y);
-    await sleep(300);
-    const sendSel = ".cl-conv-question[data-state=pending] button.cl-conv-question__send";
-    const sendAt = await until("an enabled Send answer", 10_000, async () => {
-      const ok = await cdp.evaluate(pending.session, `(() => { const b = document.querySelector(${JSON.stringify(sendSel)}); return !!b && !b.disabled; })()`).catch(() => false);
-      return ok === true ? await cdp.centerOf(pending.session, sendSel).catch(() => undefined) : undefined;
-    });
-    await cdp.click(pending.session, sendAt.x, sendAt.y);
+    // One question of one choice: the press on the option is the answer.
     await until("the card answered and the turn gone on with the answer", 90_000, async () => {
       const failed = await cdp.evaluate(pending.session, `!!document.querySelector('.cl-conv-question__failed')`).catch(() => false);
       if (failed === true) return fail("the card said the answer didn't go through");
       return ctx.requests().some((r) => r.toolResult?.text.includes(choice) && r.lastUserText.length >= 0) && (await treeText(cdp)).includes("ACCEPTANCE-DONE") ? true : undefined;
     }, async () => `tool results: ${ctx.requests().slice(-3).map((r) => r.toolResult?.text.slice(0, 120)).join(" | ")}`);
     const asked = ctx.requests().filter((r) => r.lastUserText.includes(tag));
-    return `the bot's question card (${qTag}) took a pressed option and "Send answer" in the window and the turn went on with "${choice}" as the tool's result (no "didn't go through"); a failed turn (${tag}) showed Try again on its error row; one click sent the same words again (the log holds two, equal byte for byte, ${sent[1]!.device ? "as the user's own message" : "as a user message"}), the next turn completed with its own reply, and the button is gone (${asked.length} request(s) reached the fake)`;
+    return `the bot's question card (${qTag}) took a pressed option in the window as the answer and the turn went on with "${choice}" as the tool's result (no "didn't go through"); a failed turn (${tag}) showed Try again on its error row; one click sent the same words again (the log holds two, equal byte for byte, ${sent[1]!.device ? "as the user's own message" : "as a user message"}), the next turn completed with its own reply, and the button is gone (${asked.length} request(s) reached the fake)`;
   });
   // 17: the avatar plugin's figure beside a coding session: a third-party pack (the placeholder Live2D files), drawn by the
   // bundled 2D renderer in the session's Avatar panel (figure-steps.ts).
@@ -3108,7 +3110,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
 
   await step(31, async () => {
     const id = "coding.toolType";
-    const settings = await rpc.request<{ computers: { self: boolean; computer: string; entries: { id: string; value: string }[] }[] }>("settings.list", {});
+    const settings = await rpc.request<{ computers: { self: boolean; computer: string; entries: { id: string; value: string; help?: string }[] }[] }>("settings.list", {});
     const local = settings.computers.find((c) => c.self) ?? fail("no local settings");
     const previous = local.entries.find((e) => e.id === id)?.value ?? fail("no coding tool type");
     const set = (value: string) => rpc.request("settings.set", { computer: local.computer, id, value });
@@ -3120,6 +3122,16 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       await until("the coding session's opening reply", 60_000, async () => (await history()).find((e) => e.type === "assistant_message" && String(e.text).includes("ACCEPTANCE-REPLY-OK")));
       const files = ["script-first.txt", "script-second.txt"];
       for (const file of files) writeFileSync(join(dirname(ctx.home!), "alpha-code-work", file), file);
+      // On Windows the runtime has no script tool: the same choice keeps the normal tools, one of them called here, and Settings says so.
+      if (process.platform === "win32") {
+        const help = local.entries.find((e) => e.id === id)?.help ?? "";
+        if (!help.includes("On Windows the script tool isn't available yet")) fail(`Settings doesn't say that the script tool isn't available here: ${help}`);
+        for (const file of files) {
+          const { result } = await f.callTool!(session, "Read", { file_path: join(dirname(ctx.home!), "alpha-code-work", file) });
+          if (result.isError || !result.text.includes(file)) fail(`with the script tool chosen, Read of ${file} gave: ${result.text.slice(0, 200)}`);
+        }
+        return "Windows has no script tool yet: the session kept its normal tools with the script tool chosen (both files read), and Settings says so";
+      }
       const code = files.map((path) => `text(await tools.read_file(${JSON.stringify({ path })}));`).join(" ");
       const { result } = await f.callTool!(session, "exec", { code });
       if (result.isError || !files.every((file) => result.text.includes(file))) fail("the script did not return both file contents");

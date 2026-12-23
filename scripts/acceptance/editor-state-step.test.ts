@@ -30,7 +30,7 @@ test("a side bar width is kept within two pixels, not more", () => {
   expect(widthKept(380, 300)).toBe(false);
 });
 
-test("the person's setting and keybinding are not keys MOSS's look writes, and the chord has no default binding's shape", () => {
+test("the person's setting isn't the minimap (held to on its own), and the chord has no default binding's shape", () => {
   expect(STATE_SETTING.key).not.toBe("editor.minimap.enabled");
   expect(STATE_KEY.key).toBe("ctrl+alt+shift+j");
 });

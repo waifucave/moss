@@ -87,7 +87,7 @@ import type { StartLook, StartPlace } from "./start-check";
 import { withPersonLiterals } from "../fence/person-fence";
 import { personReadDenied, type PersonReadRules } from "../fence/person-reads";
 import { OutsideHistory, type OutsideSession } from "./acp/outside";
-import { agentRecordPath, type DaemonAgentRecord, readAgentRecordFully, removeAgentRecord, writeAgentRecord } from "./records";
+import { agentRecordPath, type DaemonAgentRecord, readAgentRecordFully, removeAgentRecord, writeAgentRecord, markMoving, settleMoving, unmarkMoving, type HandedRecord } from "./records";
 import { redactDeep, AgentTranscript, type AgentRecordFile } from "./transcript";
 import { peerLevel, peerPromptOf, type AgentPeers, type PeerOpen } from "./remote";
 import type { StallWatchdog } from "./watchdog";
@@ -862,7 +862,7 @@ export class AgentManager {
     // A root a bot names (model text) holds to `botRootRefusal`: a folder of the user's own, never their whole home.
     if (req.caller.kind !== "user") await this.#checkNamedRoot(req.root, rootPath, req.caller.kind, req.caller.kind === "bot" ? req.caller.bot : undefined);
 
-    const id = `agent_${randomBytes(9).toString("base64url")}`;
+    const id = this.newSessionId();
     const project = req.projectName === undefined ? lead?.project : { id, name: req.projectName };
     const bot = req.caller.kind === "bot" ? req.caller.bot : undefined;
     const parent = req.caller.kind === "bot" ? req.caller.session : undefined;
@@ -952,7 +952,7 @@ export class AgentManager {
     if (loc.area !== "home" || loc.computer !== computer) {
       throw new ContractError("refused", `an agent on ${computer} works in a folder of ${computer}'s home (home/${computer}/…)`);
     }
-    const id = `agent_${randomBytes(9).toString("base64url")}`;
+    const id = this.newSessionId();
     const bot = req.caller.kind === "bot" ? req.caller.bot : undefined;
     const parent = req.caller.kind === "bot" ? req.caller.session : undefined;
     const level = req.caller.kind === "bot" ? req.caller.level : undefined;
@@ -1090,6 +1090,85 @@ export class AgentManager {
     return { rebound: false, pluginId: backend.pluginId };
   }
 
+  /** What a move needs to know of a coding session's agent: its own session's id, its backend. Undefined for one with no record. */
+  movable(id: string): { backend: string; name: string; agentSession?: string } | undefined {
+    const view = this.#o.host.get(id);
+    const read = view === undefined ? undefined : readAgentRecordFully(this.#o.home, id, this.#o.readRecord);
+    if (view?.backend === undefined || read?.kind !== "ok") return undefined;
+    return { backend: view.backend, name: (this.#o.backends().find((b) => b.id === view.backend) as { name?: string } | undefined)?.name ?? view.backend, ...(read.record.agentSessionId === undefined ? {} : { agentSession: read.record.agentSessionId }) };
+  }
+
+  /** The switch of a move (moves.ts), once everything lies on the other side: the idle session's agent is stopped where it runs,
+   *  and opened at `to` on its saved session. When it can't be opened there, everything is put back and it opens where it was. */
+  async moveSession(id: string, to: { computer: string; root: string; fresh: boolean }): Promise<void> {
+    const host = this.#o.host as SessionHost & { update(id: string, patch: { computer?: string; root?: string }): SessionView };
+    const view = host.get(id);
+    const read = readAgentRecordFully(this.#o.home, id, this.#o.readRecord);
+    if (view?.root === undefined || read.kind !== "ok") throw new ContractError("refused", "The session's record can't be read.");
+    const before = read.record;
+    const { agentSessionId, ...rest } = before;
+    const after: DaemonAgentRecord = { ...rest, computer: to.computer, root: to.root, ...(to.fresh || agentSessionId === undefined ? {} : { agentSessionId }) };
+    const set = (r: DaemonAgentRecord): SessionView => {
+      markMoving(this.#o.home, before, after);
+      const v = host.update(id, { computer: r.computer, root: r.root });
+      writeAgentRecord(this.#o.home, r);
+      unmarkMoving(this.#o.home, id);
+      return v;
+    };
+    // (A reason a message may start it again after: a stop of the engine here leaves a session a message reopens.)
+    await host.stop(id, "stopped");
+    const open = async (v: SessionView): Promise<void> => {
+      if (v.computer === this.#o.computer ? !this.reattach(v, true) : !(await this.#resumeRemote(v))) {
+        // A message in between opened it already.
+        if (host.get(id)?.status === "stopped") throw new ContractError("refused", `It couldn't be opened on ${v.computer}.`);
+      }
+    };
+    try {
+      await open(set(after));
+    } catch (err) {
+      await open(set(before)).catch((e: unknown) => this.#o.log?.(`agents: ${id} waits for a message to go on on ${before.computer}: ${e instanceof Error ? e.message : String(e)}`));
+      throw err;
+    }
+  }
+
+  /** What of the agent's own record goes with a session handed over. */
+  handedRecord(id: string): HandedRecord | undefined {
+    const read = readAgentRecordFully(this.#o.home, id, this.#o.readRecord);
+    if (read.kind !== "ok") return undefined;
+    const { backend, pluginId, definition, visual, bridge, startedAt, agentSessionId } = read.record;
+    return { backend, startedAt, ...(pluginId === undefined ? {} : { pluginId }), ...(definition === undefined ? {} : { definition }), ...(visual === undefined ? {} : { visual }), ...(bridge === undefined ? {} : { bridge }), ...(agentSessionId === undefined ? {} : { agentSessionId }) };
+  }
+
+  /** A session comes to this computer to stay: its agent must be one this computer has, and its folder one it may work in. Then
+   *  its record is written; without the session itself nothing reads it. Throws the reason. */
+  async takeRecord(id: string, r: HandedRecord, root: string): Promise<void> {
+    const backend = this.#o.backends().find((b) => b.id === r.backend);
+    const name = (backend as { name?: string } | undefined)?.name ?? r.backend;
+    const ours = backend !== undefined && ((backend as { bundled?: boolean }).bundled === true || (backend as { inProcess?: boolean }).inProcess === true);
+    if (backend === undefined || (r.pluginId !== undefined ? r.pluginId !== backend.pluginId : !ours) || !(await backend.detect()).installed) throw new ContractError("refused", `Its agent (${name}) isn't on ${this.#o.computer}.`);
+    await this.#rootPathAsync(root);
+    writeAgentRecord(this.#o.home, { v: 1, sessionId: id, computer: this.#o.computer, root, ...r });
+  }
+
+  /** The session is another computer's now, or was never this one's. */
+  dropRecord(id: string): void { removeAgentRecord(this.#o.home, id); }
+
+  /** The agent of a session let go of for a hand-over that didn't come about, opened where it was. */
+  reopen(id: string): boolean {
+    const view = this.#o.host.get(id);
+    return view !== undefined && this.reattach(view, true);
+  }
+
+  /** The record of a session's copy (`DurableSessionHost.duplicate`), its agent going on from `agentSessionId`. */
+  copyRecord(id: string, as: string, agentSessionId: string | undefined): void {
+    const read = readAgentRecordFully(this.#o.home, id, this.#o.readRecord);
+    if (read.kind !== "ok") throw new ContractError("refused", "The session's record can't be read.");
+    const { agentSessionId: _was, ...rest } = read.record;
+    writeAgentRecord(this.#o.home, { ...rest, sessionId: as, ...(agentSessionId === undefined ? {} : { agentSessionId }) });
+  }
+
+  newSessionId(): string { return `agent_${randomBytes(9).toString("base64url")}`; }
+
   /** B: a folder another computer names for a session it keeps and this one runs: held to what an agent's root here is
    *  (`openForPeer`). Throws. */
   async checkPeerRoot(root: string): Promise<void> {
@@ -1214,6 +1293,7 @@ export class AgentManager {
   /** `resuming`: a message came to a stopped agent, which takes up its saved conversation in a driver the host opens again. */
   reattach(view: SessionView, resuming = false): boolean {
     if ((view.kind !== "agent" && view.kind !== "coding") || this.#entries.has(view.id)) return false;
+    settleMoving(this.#o.home, view);
     const refuse = (why: string) => {
       this.#o.log?.(`agents: not reattaching ${view.id}: ${why}`);
       return false;
@@ -1347,6 +1427,7 @@ export class AgentManager {
   async #resumeRemote(view: SessionView): Promise<boolean> {
     const peers = this.#peers;
     if (peers === undefined || !this.canResume(view.id)) return false;
+    settleMoving(this.#o.home, view);
     const off = await this.#placedOffWhy(view.id);
     // A computer that is off may come back (the sender's window decides); one the person removed won't, so its answer is final.
     if (off !== undefined) throw new ContractError(off.removed ? "refused" : "computer_offline", `Not delivered: ${off.why}`, { computer: view.computer, notDelivered: true, why: off.why });
@@ -1474,9 +1555,15 @@ export class AgentManager {
         await this.#refreshing.then(() => this.#syncTools(entry)).catch(() => {});
         const renewed = await this.#renewIfOld(entry, session);
         // Its tools changed and it takes that by being opened again (`toolListChanges: "next-turn"`).
-        const reopened = renewed === undefined ? await this.#reopenForTools(entry, session) : undefined;
-        await this.#applyLevel(entry, renewed ?? reopened ?? session);
-        return renewed ?? reopened;
+        let opened = renewed ?? await this.#reopenForTools(entry, session);
+        // Opening takes a moment, and a list that arrived in it (a plugin just switched on, slower than the wait above) is newer than the one the
+        // agent was opened with: opened once more now, before its prompt, not at its next turn.
+        if (opened !== undefined) {
+          await this.#refreshing.then(() => this.#syncTools(entry)).catch(() => {});
+          opened = await this.#reopenForTools(entry, opened) ?? opened;
+        }
+        await this.#applyLevel(entry, opened ?? session);
+        return opened;
       },
       // An agent that keeps its tool list for its next session says so to the person, once per change.
       noticeBeforeTurn: () => this.#toolsNotice(entry),
@@ -2825,26 +2912,25 @@ function picturesHere(home: string, id: string, prompt: { text: string; images?:
   }) };
 }
 
-const IMAGE_TYPES: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp" };
+const IMAGE_TYPES: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".heic": "image/heic", ".heif": "image/heic", ".tif": "image/tiff", ".tiff": "image/tiff", ".bmp": "image/bmp" };
 
 /** What a session input says to the agent: a message from its bot is its next prompt as written (§9.3); another session's is
  *  framed as that session's (`titleOf` gives its title), never as the user's words (§9.5). */
 export async function promptOf(input: TurnInput, titleOf?: (session: string) => string | undefined, filePath: (path: string) => string = (p) => p, deviceLine?: string): Promise<{ text: string; images?: PromptPicture[] }> {
   switch (input.from) {
     case "user": {
+      const missing: string[] = [];
       const images = (input.images ?? []).flatMap((img) => {
-        const mimeType = IMAGE_TYPES[extname(img.path).toLowerCase()];
-        const at = { n: img.n, path: img.path };
-        // One no prompt carries (HEIC, say) is named only: the agent opens it itself.
-        if (!mimeType) return [{ mimeType: "application/octet-stream", data: "", ...at }];
         try {
-          return [{ mimeType, data: readFileSync(img.path).toString("base64"), ...at }];
+          return [{ mimeType: IMAGE_TYPES[extname(img.path).toLowerCase()] ?? "application/octet-stream", data: readFileSync(img.path).toString("base64"), n: img.n, path: img.path }];
         } catch {
+          // Said, so the agent doesn't answer as if it had seen it.
+          missing.push(`[Image #${img.n} couldn't be read, so it isn't with this message.]`);
           return [];
         }
       });
       // The agent is told where each file really is (a message names it by its folder-tree path).
-      const files = (input.files ?? []).map((f) => `[File #${f.n}: ${filePath(f.path)}]`).join("\n");
+      const files = [...missing, ...(input.files ?? []).map((f) => `[File #${f.n}: ${filePath(f.path)}]`)].join("\n");
       const text = files ? `${input.text}\n\n${files}` : input.text;
       return { text: deviceLine === undefined ? text : `${deviceLine}\n${text}`, ...(images.length ? { images } : {}) };
     }

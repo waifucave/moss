@@ -5,7 +5,7 @@ declare const __MOSS_TEST_BUILD__: boolean | string | undefined;
 
 /** The exact peer versions this daemon was written against (P8b-3). The ^ ranges in package.json
  *  are what INSTALLS; these are what the tests PROVE installed. Bump together with the pins. */
-export const REQUIRED_WINTER_AGENT_SDK = "0.0.127";
+export const REQUIRED_WINTER_AGENT_SDK = "0.0.129";
 /** The first agent runtime whose Linux sandbox CAN run a session's commands in one network namespace the host holds (`launcher.networkNamespace: "joined"`,
  *  0.0.104). The real-sandbox rows that drive the feature need only this: they build the session's namespace themselves, so they run on the pin. */
 export const NETWORK_NAMESPACE_RUNTIME_MIN = "0.0.104";
@@ -47,6 +47,9 @@ export function runtimeAtLeast(version: string, min: string): boolean {
  * builds its own.
  */
 export const CODING_AGENT_BINARY_VERSION = "0.0.55";
+/** Bumped to 0.0.129 (2026-12-23; 0.0.128 was never published): a tool that was withdrawn in a conversation and is loaded again is offered to Claude again; an ended
+ *  model's row names the one that takes its place and an announced end its day (`successorOf`, `modelEnded`); what the sandbox stopped is reported as data; speech to
+ *  text for a recording and live sound; the local engine says `stopping` until its process has ended; on Linux a start the sandbox lost is always made again. */
 /** Bumped to 0.0.127 (2026-12-23): a resumed session has its task list again (rebuilt from its transcript, over a compaction, with its subagents' tasks), and on Linux
  *  a command starts even while settings are saved. */
 /** Bumped to 0.0.126 (2026-12-23): the models of the last weeks (Claude Opus and Sonnet 5.6, GPT-6.3 Astra, Gemini Helium, GLM-5.4, MiniMax M4 and others), 148 rows marked

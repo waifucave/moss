@@ -10,6 +10,10 @@ export interface PanelOption {
   id: string;
   title: string;
   icon: ReactNode;
+  /** What is in it now, after its name: lines changed, tasks running. */
+  note?: ReactNode;
+  /** The keys that open it. */
+  keys?: string;
 }
 
 export interface PanelOptionsProps {
@@ -21,8 +25,7 @@ export interface PanelOptionsProps {
 
 export function PanelOptions({ options, onOpen, column }: PanelOptionsProps) {
   return (
-    <div className="cl-panel-options" data-panel-options="">
-      <h2 className="cl-panel-options__heading">{S.panelOptions}</h2>
+    <div className="cl-panel-options" data-panel-options="" role="group" aria-label={S.panelOptions}>
       {options.length === 0 && column === undefined ? <p className="cl-panel-options__none">{S.noPanels}</p> : null}
       <ul className="cl-panel-options__list">
         {options.map((o) => (
@@ -30,6 +33,8 @@ export function PanelOptions({ options, onOpen, column }: PanelOptionsProps) {
             <button type="button" className="cl-panel-options__item" data-panel-option={o.id} onClick={() => onOpen(o.id)}>
               <span className="cl-panel-options__icon">{o.icon}</span>
               <span className="cl-panel-options__title">{o.title}</span>
+              {o.note !== undefined && <span className="cl-panel-options__note">{o.note}</span>}
+              {o.keys !== undefined && <span className="cl-panel-options__keys" aria-hidden="true">{o.keys}</span>}
             </button>
           </li>
         ))}

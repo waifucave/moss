@@ -17,6 +17,7 @@ import { PLUGINS_EVENTS, PLUGINS_METHODS } from "./plugins";
 import { RELEASE_EVENTS, RELEASE_METHODS } from "./release";
 import { SCREEN_EVENTS, SCREEN_METHODS } from "./screen";
 import { MOSS_ROLES, MossHelloParams, MossHelloResult, type MossRole } from "./roles";
+import { NOT_A_SETTING } from "./chat-reach";
 import { defineMethod, type EventSpec, type MethodSpec } from "./rpc";
 import { SESSIONS_EVENTS, SESSIONS_METHODS } from "./sessions";
 import { SURFACES_EVENTS, SURFACES_METHODS } from "./surfaces";
@@ -63,6 +64,7 @@ export const CORE_METHODS = {
   }),
   eventsSubscribe: defineMethod({
     name: "events.subscribe", owner: "C", roles: ["app", "cli", "layer", "remote", "web", "peer"],
+    chat: NOT_A_SETTING.window,
     params: z.object({ areas: z.array(z.enum(MOSS_AREAS)).min(1).max(MOSS_AREAS.length) }), result: Ok,
     doc: "Receive the `core.event`s of these areas that this role may receive.",
   }),

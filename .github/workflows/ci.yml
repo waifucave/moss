@@ -876,6 +876,12 @@ jobs:
           if [ "${{ matrix.arch }}" = arm64 ]; then dir=apps/desktop/out/dist/linux-arm64-unpacked; fi
           bun scripts/release/helper-programs-check.ts "$dir/resources/plugins"
 
+      # What each archive holds, by size and checksum: the jobs that install them check it (scripts/ci/kept-files.sh).
+      - name: The lists of the packages to keep
+        run: |
+          bash scripts/ci/kept-files.sh list debs-${{ matrix.arch }} apps/desktop/out/dist/*.deb
+          bash scripts/ci/kept-files.sh list rpms-appimages-${{ matrix.arch }} apps/desktop/out/dist/*.rpm apps/desktop/out/dist/*.AppImage
+
       # What `packages-installed` installs, and `stock-ubuntu-26` (the x64 debs). They are compressed already. As every upload here, not this job's verdict:
       # the job that finds no artifact fails.
       - name: Keep the debs for the jobs that install them
@@ -884,7 +890,9 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: debs-${{ matrix.arch }}
-          path: apps/desktop/out/dist/*.deb
+          path: |
+            apps/desktop/out/dist/*.deb
+            apps/desktop/out/dist/debs-${{ matrix.arch }}.sha256
           retention-days: 1
           compression-level: 0
           if-no-files-found: error
@@ -908,6 +916,7 @@ jobs:
           path: |
             apps/desktop/out/dist/*.rpm
             apps/desktop/out/dist/*.AppImage
+            apps/desktop/out/dist/rpms-appimages-${{ matrix.arch }}.sha256
           retention-days: 1
           compression-level: 0
           if-no-files-found: error
@@ -954,6 +963,23 @@ jobs:
           pattern: "{debs,rpms-appimages}-${{ matrix.arch }}"
           merge-multiple: true
           path: apps/desktop/out/dist
+
+      # A download that was cut short has ended with success before: what isn't whole is fetched once more, and nothing is installed until all of it is.
+      - name: Whether the packages arrived whole
+        id: arrived
+        run: bash scripts/ci/kept-files.sh check "apps/desktop/out/dist" debs-${{ matrix.arch }} rpms-appimages-${{ matrix.arch }}
+
+      - name: Once more, what was cut short
+        if: steps.arrived.outputs.again != ''
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: ${{ steps.arrived.outputs.again }}
+          merge-multiple: true
+          path: apps/desktop/out/dist
+
+      - name: The packages are whole
+        if: steps.arrived.outputs.again != ''
+        run: bash scripts/ci/kept-files.sh whole "apps/desktop/out/dist" debs-${{ matrix.arch }} rpms-appimages-${{ matrix.arch }}
 
       # An archive keeps no file modes: the AppImages are made executable again, as a person makes a downloaded one.
       - name: The packages of this architecture, as they were built
@@ -1200,6 +1226,23 @@ jobs:
         with:
           name: debs-x64
           path: ${{ runner.temp }}/debs
+
+      # A download that was cut short has ended with success before: what isn't whole is fetched once more, and nothing is installed until all of it is.
+      - name: Whether the packages arrived whole
+        id: arrived
+        run: bash scripts/ci/kept-files.sh check "$RUNNER_TEMP/debs" debs-x64
+
+      - name: Once more, what was cut short
+        if: steps.arrived.outputs.again != ''
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: ${{ steps.arrived.outputs.again }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/debs
+
+      - name: The packages are whole
+        if: steps.arrived.outputs.again != ''
+        run: bash scripts/ci/kept-files.sh whole "$RUNNER_TEMP/debs" debs-x64
 
       - name: The bot sandbox on stock Ubuntu 26.04 (the restriction stays on)
         run: |

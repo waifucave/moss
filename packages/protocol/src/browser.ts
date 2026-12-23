@@ -10,6 +10,7 @@
 import { z } from "zod";
 import { utf16 } from "./strings";
 import { AnyPluginId, BotId, ComputerName, Ok, SessionId, Timestamp } from "./common";
+import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 
 /** DevTools domains the API never passes (§12.1). */
@@ -255,6 +256,7 @@ export const BROWSER_METHODS = {
     /** From the app only: its main process sees the user's gesture in the view (§5.5's rule for sends, applied to
      *  taking a tab). */
     name: "browser.hold", owner: "L", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.looking,
     params: z.object({ id: utf16(128, 1), held: z.boolean() }), result: Ok,
     doc: "The user takes or gives back a tab in the view; an agent's commands on it are refused while held.",
   }),

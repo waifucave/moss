@@ -11,6 +11,7 @@
 import { z } from "zod";
 import { utf16 } from "./strings";
 import { AnyPluginId, ComputerName, Empty, Ok, SessionId, Text, Timestamp, TreePath } from "./common";
+import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { LIST_SESSIONS_MAX, ReachableSession } from "./reach";
 import { SessionBranch } from "./sessions";
@@ -239,6 +240,7 @@ export const AGENTS_METHODS = {
   }),
   agentListOutside: defineMethod({
     name: "agent.listOutside", owner: "K", roles: ["app"], userOnly: true, windowOnly: true,
+    chat: NOT_A_SETTING.session,
     params: z.object({ backend: utf16(128, 1) }).strict(),
     result: z.object({ sessions: z.array(z.object({
       token: utf16(64, 1), folder: utf16(4096, 1), title: utf16(120, 1), updatedAt: z.number().optional(),
@@ -247,11 +249,13 @@ export const AGENTS_METHODS = {
   }),
   agentAdoptOutside: defineMethod({
     name: "agent.adoptOutside", owner: "K", roles: ["app"], userOnly: true, windowOnly: true,
+    chat: NOT_A_SETTING.session,
     params: z.object({ token: utf16(64, 1) }).strict(), result: z.object({ session: SessionId }),
     doc: "Open a listed conversation as a local coding session, or return its existing tab.",
   }),
   agentStart: defineMethod({
     name: "agent.start", owner: "K", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: NOT_A_SETTING.session,
     params: z.object({
       backend: utf16(128, 1),
       computer: ComputerName,
@@ -271,12 +275,14 @@ export const AGENTS_METHODS = {
   }),
   agentFolders: defineMethod({
     name: "agent.folders", owner: "K", roles: ["app", "cli"], userOnly: true,
+    chat: "reads",
     params: z.object({ computer: ComputerName, root: TreePath.optional() }),
     result: StartFolders,
     doc: "The folders inside a folder of an environment's home (`root` absent: the home itself), for choosing where a session starts, with the folder's repository and its branches when it is in one. Hidden folders are left out.",
   }),
   agentRepositories: defineMethod({
     name: "agent.repositories", owner: "K", roles: ["app", "cli"], userOnly: true,
+    chat: "reads",
     params: z.object({ computer: ComputerName, refresh: z.boolean().optional() }),
     result: z.object({
       /** Whether that environment's GitHub CLI is there and signed in. Without it the list is empty; a public repository can still be cloned by its name. */
@@ -288,22 +294,26 @@ export const AGENTS_METHODS = {
   }),
   agentClone: defineMethod({
     name: "agent.clone", owner: "K", roles: ["app", "cli"], userOnly: true,
+    chat: NOT_A_SETTING.session,
     params: z.object({ computer: ComputerName, repo: GithubRepo }),
     result: z.object({ clone: utf16(64, 1) }),
     doc: "Begins to clone a GitHub repository into that environment's `MOSS` folder with the person's own sign-in there, and answers at once; `agent.cloneStatus` says how it goes. A clone that is there already is done at once. It appears whole or not at all.",
   }),
   agentCloneStatus: defineMethod({
     name: "agent.cloneStatus", owner: "K", roles: ["app", "cli"], userOnly: true,
+    chat: "reads",
     params: z.object({ computer: ComputerName, clone: utf16(64, 1) }), result: CloneState,
     doc: "How a clone stands: its step and how far it is, or its folder, or why it failed. Kept for an hour after it ended.",
   }),
   agentCloneStop: defineMethod({
     name: "agent.cloneStop", owner: "K", roles: ["app", "cli"], userOnly: true,
+    chat: NOT_A_SETTING.session,
     params: z.object({ computer: ComputerName, clone: utf16(64, 1) }), result: Ok,
     doc: "Stops a clone on its way; nothing of it is left.",
   }),
   agentFinishProject: defineMethod({
     name: "agent.finishProject", owner: "K", roles: ["app", "remote"], userOnly: true,
+    chat: NOT_A_SETTING.session,
     params: z.object({ session: SessionId }), result: Ok,
     doc: "From the app or a paired phone with an answer key, finish coordination on an idle project. Keep the lead conversation and leave each member running as an independent coding session.",
   }),
@@ -325,6 +335,7 @@ export const AGENTS_METHODS = {
   // takes only `codeAgent.send`, and the session ends when the connection does.
   codeAgentOpen: defineMethod({
     name: "codeAgent.open", owner: "K", roles: ["cli"], userOnly: true,
+    chat: NOT_A_SETTING.session,
     params: z.object({
       /** The folder the client opened, as an absolute path: a folder of this computer's tree, under the fence. */
       cwd: utf16(4096, 1),
@@ -336,6 +347,7 @@ export const AGENTS_METHODS = {
   }),
   codeAgentSend: defineMethod({
     name: "codeAgent.send", owner: "K", roles: ["cli"], userOnly: true,
+    chat: NOT_A_SETTING.session,
     params: z.object({ line: utf16(CODE_AGENT_MAX_LINE, 1) }), result: Ok,
     doc: "One ACP line from the outside client to the coding agent of this connection's session.",
   }),
