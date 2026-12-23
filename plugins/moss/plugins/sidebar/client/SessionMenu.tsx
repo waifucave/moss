@@ -30,7 +30,7 @@ export interface SessionMenuProps {
 }
 
 /** A menu's place: in the window's own box, hung from the opener's row (`beside`), within the row's width and flush with its end. */
-export function MenuPlace({ opener, beside, width, over = false, children }: { opener: RefObject<HTMLButtonElement | null>; beside: string; width: number; /** Its rows' own menus stand beside it, past the sidebar. */ over?: boolean; children: ReactNode }) {
+export function MenuPlace({ opener, beside, width, over = false, whole = false, children }: { opener: RefObject<HTMLButtonElement | null>; beside: string; width: number; /** Its rows' own menus stand beside it, past the sidebar. */ over?: boolean; /** It stands on `beside`'s own left edge, as wide as that. */ whole?: boolean; children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<{ left: number; top: number } | undefined>(undefined);
   const row = opener.current?.closest<HTMLElement>(beside);
@@ -41,10 +41,10 @@ export function MenuPlace({ opener, beside, width, over = false, children }: { o
     const r = row.getBoundingClientRect(), of = host.getBoundingClientRect(), h = box.current.offsetHeight, room = of.bottom;
     // Under the row; over it where the window ends first.
     const top = r.bottom + 4 + h > room - 8 && r.top - 4 - h > of.top + 8 ? r.top - 4 - h : r.bottom + 4;
-    setAt({ left: Math.max(8, r.right - of.left - Math.min(width, r.width)), top: Math.max(8, top - of.top) });
-  }, [row, host, width]);
+    setAt({ left: whole ? r.left - of.left : Math.max(8, r.right - of.left - Math.min(width, r.width)), top: Math.max(8, top - of.top) });
+  }, [row, host, width, whole]);
   return createPortal(
-    <div ref={box} className="cl-sidebar__menu" data-over={over || undefined} style={at === undefined ? { visibility: "hidden" } : { left: at.left, top: at.top, width: Math.min(width, row?.clientWidth ?? width) }}>{children}</div>,
+    <div ref={box} className="cl-sidebar__menu" data-over={over || undefined} data-row={whole || undefined} style={at === undefined ? { visibility: "hidden" } : { left: at.left, top: at.top, width: whole ? row?.clientWidth : Math.min(width, row?.clientWidth ?? width) }}>{children}</div>,
     host,
   );
 }

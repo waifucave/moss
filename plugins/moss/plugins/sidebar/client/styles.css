@@ -603,6 +603,11 @@
   max-height: min(420px, calc(100vh - 16px));
 }
 
+/* The person's stands over their row, as wide as it; a value ends where the row ends. */
+.cl-sidebar__menu[data-row] .cl-menu__value + .cl-menu__end:empty {
+  display: none;
+}
+
 /* A row's own menu beside it, past the sidebar: as wide as its longest line. */
 .cl-sidebar__menu[data-over] .cl-menus {
   flex-wrap: nowrap;
@@ -672,7 +677,8 @@
   color: var(--moss-color-text);
 }
 
-.cl-sidebar__project-toggle {
+/* (Said with the sidebar, so the window's own rule for buttons, `.cl-window button`, doesn't give it the rows' size.) */
+.cl-sidebar .cl-sidebar__project-toggle {
   display: inline-flex;
   flex: 1 1 auto;
   align-items: center;

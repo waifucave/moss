@@ -46,7 +46,7 @@ export function AccountMenu({ opener, name, use, onSettings, onUsage, onLanguage
     ...(onKeys === undefined ? [] : [{ id: "keys", label: S.keys, action: true, icon: <IconKey />, onPick: onKeys }]),
   ];
   return (
-    <MenuPlace opener={opener} beside=".cl-sidebar__footer" width={280}>
+    <MenuPlace opener={opener} beside=".cl-sidebar__account" width={280} whole>
       <ChoiceMenu label={S.account(name)} side="start" sections={more.length === 0 ? [{ items }] : [{ items }, { items: more }]} opener={opener} onClose={onClose} />
     </MenuPlace>
   );
