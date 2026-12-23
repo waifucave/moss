@@ -205,8 +205,8 @@
 .ask__foot { display: flex; align-items: center; justify-content: space-between; min-height: 32px; margin-top: auto; }
 .ask__skip { height: 32px; padding: 0 var(--edge); border: 0; border-radius: 16px; background: none; color: inherit; font: inherit; }
 .ask__skip:enabled:hover, .ask__turn button:enabled:hover { background: var(--hover); }
-.ask__send { height: 32px; padding: 0 16px; border: 0; border-radius: 16px; background: var(--text); color: var(--bg); font: inherit; font-weight: 600; }
-.ask__send:disabled { background: color-mix(in srgb, var(--bot-text) 8%, transparent); color: var(--muted); }
+.ask__send { display: flex; align-items: center; gap: 6px; height: 32px; margin: 0 4px 4px 0; padding: 0 7px 0 13px; border: 0; border-radius: 10px; background: var(--text); color: var(--bg); font: inherit; font-weight: 600; }
+.ask__send:disabled { color: color-mix(in srgb, var(--bg) 60%, var(--text)); }
 /* The arrows stand on the question's first line, at its end; the question keeps clear of them. */
 .ask__turn { position: absolute; top: 9px; right: 8px; display: flex; align-items: center; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 .ask__turn button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--bot-text); }

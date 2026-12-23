@@ -367,7 +367,7 @@ struct ComposerView: View {
             }
             if attached {
                 AttachedKeysField(text: $model.draft, typing: $typing, wanted: ready, label: hint,
-                                  send: { if canSend { send() } }, step: { stepBot?($0) },
+                                  send: { if canSend { send() } else if text.isEmpty { QuestionRun.open?.goOn() } }, step: { stepBot?($0) },
                                   // While a coding agent works Command with Return is for the next turn.
                                   queue: twoRow && isStreaming ? { if canSend { send() } } : nil,
                                   // Escape closes what is open first; then it stops the bot.
@@ -575,9 +575,9 @@ struct ComposerView: View {
                     if model.isInterrupting { ProgressView().tint(Color(uiColor: .systemBackground)) }
                     else { MossGlyph(.stop, size: ComposerMetrics.actionSize).foregroundStyle(Color(uiColor: .systemBackground)) }
                     // With a keyboard attached it names its key.
-                    if attached { Text("esc").font(.footnote.weight(.semibold)).foregroundStyle(Color(uiColor: .systemBackground)) }
+                    if attached { KeyCap(ink: Color(uiColor: .systemBackground), word: "esc") }
                 }
-                .padding(.leading, attached ? 8 : 0).padding(.trailing, attached ? 12 : 0)
+                .padding(.leading, attached ? 8 : 0).padding(.trailing, attached ? 8 : 0)
                 .frame(minWidth: 36).frame(height: 36).background(Theme.inverse, in: Capsule())
                 .dynamicTypeSize(...ComposerMetrics.iconCap)
                 .padding(.horizontal, 4).frame(height: ComposerMetrics.primarySlot).contentShape(.capsule)

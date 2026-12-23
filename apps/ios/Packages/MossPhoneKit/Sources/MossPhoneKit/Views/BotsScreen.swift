@@ -159,12 +159,12 @@ struct BotSearch: View {
                     ToolbarItem(placement: .confirmationAction) {
                         Button { leave() } label: {
                             HStack(spacing: 5) {
-                                // With keys attached Return presses it, until a result is chosen.
-                                if AttachedKeyboard.shared.here, top == nil { ReturnSign(size: 18, color: Color(uiColor: .systemBackground)) }
                                 Text("Done").font(.body.weight(.semibold)).foregroundStyle(Color(uiColor: .systemBackground))
+                                // With keys attached Return presses it, until a result is chosen.
+                                if AttachedKeyboard.shared.here, top == nil { KeyCap(ink: Color(uiColor: .systemBackground)) }
                             }
                             // As wide without the sign, so the tabs beside it stay where they are.
-                            .frame(minWidth: AttachedKeyboard.shared.here ? 68 : nil)
+                            .frame(minWidth: AttachedKeyboard.shared.here ? 72 : nil)
                         }
                             .buttonStyle(.glassProminent).tint(Theme.inverse)
                             .accessibilityLabel("Done")

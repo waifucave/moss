@@ -1,8 +1,10 @@
 // A bot's open question, drawn as a choice is (BasicReply.tsx): a bubble with a tile for each option, the question over them and a last tile for
 // the person's own words. One question shows at a time, with arrows to the others. A press on an option marks it; the button goes on to the
-// next question without an answer ("Next"), and at the last one sends them all ("Done"). Return in the own words does the same.
+// next question without an answer ("Next"), and at the last one sends them all ("Done"). Return does the same, in the own words, on a marked option and in an
+// empty message box.
 import { useEffect, useRef, useState } from "react";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
+import { KeyCap } from "../ReturnSign";
 import { answerOf, type QuestionDraft } from "../../../../../plugins/moss/plugins/conversation/client/messages/QuestionMessage";
 import type { Question } from "../../../../../plugins/moss/plugins/conversation/client/types";
 
@@ -27,6 +29,23 @@ export function BotQuestionCard({ questions, name, answer, skip }: {
   useEffect(() => {
     if (card.current?.contains(document.activeElement)) card.current.querySelector<HTMLElement>("[data-shown] .ask__option")?.focus();
   }, [at]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      const el = card.current, to = e.target;
+      if (e.key !== "Enter" || e.repeat || e.isComposing || e.keyCode === 229 || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey || el === null || !(to instanceof HTMLElement) || el.closest("[hidden]") !== null) return;
+      const box = to.closest(".composer");
+      const mine = to === document.body || (el.contains(to) ? to.matches('.ask__option:is([aria-pressed="true"], [aria-checked="true"])')
+        : to instanceof HTMLTextAreaElement && box !== null && to.value === "" && box.querySelector(".attachment") === null && box.closest(".conversation") === el.closest(".conversation"));
+      const go = el.querySelector<HTMLButtonElement>("[data-shown] .ask__send:enabled");
+      if (!mine || go === null || document.querySelector("[role=dialog], dialog[open]") !== null) return;
+      e.preventDefault();
+      e.stopPropagation();
+      go.click();
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, []);
 
   const send = (going: Promise<unknown>) => { setSent(true); going.then(undefined, () => setSent(false)); };
   const keep = (i: number, draft: QuestionDraft) => { const all = drafts.map((d, j) => (j === i ? draft : d)); setDrafts(all); };
@@ -74,7 +93,7 @@ export function BotQuestionCard({ questions, name, answer, skip }: {
         </label>
         <div className="ask__foot">
           <button type="button" className="ask__skip" data-question-skip disabled={sent} onMouseDown={stay} onClick={() => send(skip())}>Skip</button>
-          <button type="button" className="ask__send" disabled={sent || answerOf(q, draft) === ""} onMouseDown={stay} onClick={() => goOn(i, drafts)}>{go}</button>
+          <button type="button" className="ask__send" disabled={sent || answerOf(q, draft) === ""} onMouseDown={stay} onClick={() => goOn(i, drafts)}>{go}<KeyCap /></button>
         </div>
       </div>
     );

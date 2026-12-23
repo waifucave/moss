@@ -23,7 +23,7 @@ import { followTables, wholeTable } from "./replyTables";
 import { openUIFence } from "../../../../../plugins/moss/plugins/conversation/client/openui/Block";
 import { AccentContext } from "../../../../../plugins/moss/plugins/conversation/client/openui/block-context";
 import { faceAccent, type ReplyAccent } from "../../../../../plugins/moss/plugins/conversation/client/openui/palette";
-import { ReturnSign } from "../ReturnSign";
+import { KeyCap, ReturnSign } from "../ReturnSign";
 import { FilePreview } from "../SideStrip";
 import { bubbleFill } from "./bubble";
 import { calm, JumpToEnd } from "./JumpToEnd";
@@ -1022,7 +1022,7 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Cou
         {/* One of the two: with something to send it is Send, and Escape still stops. */}
         {turnLive && (props.compact || (text.trim() === "" && images.length === 0 && files.length === 0)) ? (
           <button type="button" className="icon-button stop" aria-label="Stop" title={`Stop ${props.bot.name}'s turn`} data-stop onClick={() => void stop()}>
-            <MossIcon name="stop" size={props.compact ? 17 : 21} selected />{props.compact ? null : <span aria-hidden="true">esc</span>}
+            <MossIcon name="stop" size={props.compact ? 17 : 21} selected />{props.compact ? null : <KeyCap>esc</KeyCap>}
           </button>
         ) : null}
         {/* One round black button at the right: the mic while there is nothing to send, Send once there is (a held mic stays). */}

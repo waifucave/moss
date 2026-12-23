@@ -32,6 +32,8 @@ struct BotQuestionView: View {
         .cardRim(ChatRhythm.radius)
         .frame(maxWidth: 440, alignment: .leading)
         .accessibilityElement(children: .contain).accessibilityLabel("\(asker) asks")
+        .onAppear { QuestionRun.open = run }
+        .onDisappear { if QuestionRun.open === run { QuestionRun.open = nil } }
     }
 
     private func page(_ p: Int, live: Bool) -> some View {
@@ -65,9 +67,14 @@ struct BotQuestionView: View {
                 Spacer(minLength: 0)
                 let ready = run.draft.isAnswered(p)
                 Button(action: goOn) {
-                    // Not faded when it waits (a faded label fails the contrast audit): a quiet fill and the readable grey.
-                    Text(run.othersAnswered ? "Done" : "Next").font(.body.weight(.semibold)).foregroundStyle(ready ? Color(uiColor: .systemBackground) : Theme.subtle)
-                        .padding(.horizontal, 18).frame(height: 38).background(ready ? Color.primary : Color.primary.opacity(ChoiceStyle.fill), in: Capsule()).frame(height: 44)
+                    let ink = Color(uiColor: .systemBackground).opacity(ready ? 1 : 0.6)
+                    HStack(spacing: 6) {
+                        Text(run.othersAnswered ? "Done" : "Next").font(.body.weight(.semibold)).foregroundStyle(ink)
+                        // With keys attached Return presses it, from the empty message box too.
+                        if AttachedKeyboard.shared.here { KeyCap(ink: ink) }
+                    }
+                    .padding(.leading, 16).padding(.trailing, AttachedKeyboard.shared.here ? 9 : 16).frame(height: 38)
+                    .background(Color.primary, in: RoundedRectangle(cornerRadius: 12, style: .continuous)).frame(height: 44)
                 }
                 .buttonStyle(UndimmedButtonStyle()).disabled(!ready || run.sending).padding(.trailing, 4)
             }

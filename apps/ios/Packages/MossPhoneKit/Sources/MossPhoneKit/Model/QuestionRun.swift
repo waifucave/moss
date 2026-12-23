@@ -4,6 +4,8 @@ import SwiftUI
 /// (`BotQuestionView`, `CodeQuestionView`) draw it.
 @MainActor @Observable
 final class QuestionRun {
+    /// The bot's question that stands in the conversation on the screen: Return in the empty message box presses its button.
+    @ObservationIgnored static weak var open: QuestionRun?
     let question: AskQuestion
     private(set) var draft: QuestionDraft
     private(set) var at = 0

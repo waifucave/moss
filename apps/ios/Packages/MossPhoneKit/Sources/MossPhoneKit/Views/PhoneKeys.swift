@@ -119,6 +119,21 @@ struct ReturnSign: View {
     }
 }
 
+/// A key as it stands on a keyboard, in a filled button beside what it does: the sign or the word in a thin rounded rim of the button's ink.
+struct KeyCap: View {
+    let ink: Color
+    var word: String?
+    var body: some View {
+        Group {
+            if let word { Text(word).font(.caption.weight(.semibold)).foregroundStyle(ink).padding(.horizontal, 6) }
+            else { ReturnSign(size: 16, color: ink) }
+        }
+        .frame(minWidth: 26, minHeight: 22)
+        .overlay { RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(ink.opacity(0.75), lineWidth: 1) }
+        .accessibilityHidden(true)
+    }
+}
+
 /// The message box while a keyboard is attached: the system's text view with keys of its own. (SwiftUI's field gives the keyboard up at
 /// every Return, whatever is done with the press.) Return sends, Command or Shift with it makes a new line, Option with an arrow in an
 /// empty box goes to another bot. It grows with its lines to eight, then scrolls.

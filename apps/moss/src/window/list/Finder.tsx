@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { Face } from "../faces/Face";
 import { bridge, shortTime } from "../bridge";
-import { ReturnSign } from "../ReturnSign";
+import { KeyCap, ReturnSign } from "../ReturnSign";
 import type { BotRow, Message } from "../../shared/view";
 
 type Kind = "all" | "chats" | "images" | "files" | "links";
@@ -131,7 +131,7 @@ export function Finder(props: { bots: BotRow[]; empty: string; opener: () => HTM
             {/* The field keeps the keyboard. */}
             {KINDS.map((k) => <button key={k.id} type="button" role="tab" aria-selected={k.id === kind} onMouseDown={(e) => e.preventDefault()} onClick={() => { setKind(k.id); setAt(undefined); }}>{k.name}</button>)}
           </div>
-          <button type="button" className="finder__done" aria-label="Done" title="Done" onClick={close}>{on === undefined ? <ReturnSign size={18} /> : null}Done</button>
+          <button type="button" className="finder__done" aria-label="Done" title="Done" onClick={close}>Done{on === undefined ? <KeyCap /> : null}</button>
         </div>
         <label className="search">
           <MossIcon name="search" size={18} />
