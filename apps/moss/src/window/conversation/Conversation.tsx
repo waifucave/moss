@@ -309,12 +309,15 @@ export function Conversation(props: { /** What stands at the top right: the bell
         {phrase !== undefined ? props.compact ? <div role="status" className="menu-thinking" aria-label={phrase}><MossIcon name="more" size={22} /></div> : <StatusLine key={id} bot={bot} phrase={phrase} {...(accent !== undefined ? { accent } : {})} /> : null}
         <div />
       </div>
-      {!props.compact && <ConversationEdge />}
+      {!props.compact && <><SoftEdge at="top" /><SoftEdge at="foot" /><ConversationEdge /></>}
       {/* No jump-to-latest button (the owner, 2026-12-20: "remove the scrolling indicator"). */}
       <Composer dock={dock} compact={props.compact} bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
     </main>
   );
 }
+
+/** The soft edge of a conversation: what scrolls under it blurs a little more with each step (window.css). */
+const SoftEdge = ({ at }: { at: "top" | "foot" }) => <div className={`soft-edge soft-edge--${at}`} aria-hidden="true">{[0, 1, 2, 3, 4, 5].map((n) => <i key={n} style={{ "--n": n } as CSSProperties} />)}</div>;
 
 /** Older messages before the ones shown, each once (a message that came live while a page was read is not doubled). */
 export function merge(older: readonly Message[], now: readonly Message[]): Message[] {

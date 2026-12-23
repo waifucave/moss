@@ -6,7 +6,7 @@ import type { Setup } from "./stage";
 import { decode, encode, type ToPage } from "./wire";
 
 const page = document.documentElement;
-let setup: Setup = { theme: "light" };
+let setup: Setup = { theme: new URLSearchParams(location.search).get("look") === "dark" ? "dark" : "light" };
 let version = 0;
 
 // ---- The look: this device's own, whatever the computer's is ----
@@ -79,7 +79,7 @@ async function take(next: Setup): Promise<void> {
 }
 
 async function start(): Promise<void> {
-  window.addEventListener("message", (e: MessageEvent<Setup>) => { if (e.origin === location.origin && e.source === window.parent) void take(e.data); });
+  window.addEventListener("message", (e: MessageEvent<Setup>) => { if (e.origin === location.origin && e.source === window.parent && e.data.theme !== undefined) void take(e.data); });
   await Promise.all([styles(), connect()]);
   const { App } = await import("../src/window/App");
   createRoot(document.getElementById("mock")!).render(<App />);
