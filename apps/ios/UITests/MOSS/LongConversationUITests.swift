@@ -102,6 +102,34 @@ final class LongConversationUITests: XCTestCase {
         }
     }
 
+    /// "Show earlier messages": they come in above, and the messages on the screen stay where they are.
+    func testEarlierMessagesComeInAboveWhatIsRead() {
+        let app = numbered(["-paged", "YES"])
+        let page = app.scrollViews["conversation-transcript"], button = app.buttons["Show earlier messages"]
+        XCTAssertTrue(page.waitForExistence(timeout: 30))
+        Thread.sleep(forTimeInterval: 3)
+        for round in 1...2 {
+            for _ in 0..<20 where !(button.exists && button.isHittable) { page.swipeDown(velocity: .fast) }
+            XCTAssertTrue(button.isHittable, "round \(round): the button is at the top")
+            Thread.sleep(forTimeInterval: 1.5)
+            let before = inSight(app)
+            button.tap()
+            Thread.sleep(forTimeInterval: 3)
+            let after = inSight(app)
+            print("IW round \(round): \(before.keys.sorted()) before, \(after.keys.sorted()) after")
+            let first = 240 - 60 * round
+            XCTAssertNotNil(before[first], "round \(round): the first message there is on the screen")
+            for (n, frame) in before {
+                guard let now = after[n] else { XCTFail("round \(round): message \(n) left the screen"); continue }
+                XCTAssertEqual(now.minY, frame.minY, accuracy: 1, "round \(round): message \(n)")
+            }
+            // And the ones before are there, right above.
+            page.swipeDown(velocity: .slow)
+            Thread.sleep(forTimeInterval: 1.5)
+            XCTAssertNotNil(inSight(app).keys.first { $0 < first }, "round \(round): the earlier ones came in")
+        }
+    }
+
     /// Scrolled back quickly through a long conversation, no empty space of a far row is ever in sight.
     func testNoEmptySpaceIsSeenWhileItScrollsBack() {
         for speed in [2_500, 6_000] {

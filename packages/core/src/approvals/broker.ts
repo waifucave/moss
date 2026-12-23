@@ -142,6 +142,8 @@ export interface MossApprovalBrokerOptions {
   /** The kind a paired device was recorded with at pairing (`registry.get(id)?.kind`): what decides who is a computer for a
    *  computers-only card. Without it no paired device is one. */
   deviceKind?: (device: string) => string | undefined;
+  /** Whether the person answers approvals on their phones too (Settings, on unless they turned it off): off, no phone is sent a card or answers one. */
+  phonesAnswer?: () => boolean;
   log?: (line: string) => void;
 }
 
@@ -184,6 +186,7 @@ export class MossApprovalBroker implements ApprovalBroker {
   readonly #verify: ProofVerifier;
   readonly #localDevice: string | undefined;
   readonly #deviceKind: ((device: string) => string | undefined) | undefined;
+  readonly #phonesAnswer: (() => boolean) | undefined;
   readonly #store: RuleStore | undefined;
   readonly #log: (line: string) => void;
   /** The bot side's names (`setBotNames`), for a headline that names the bot. */
@@ -204,6 +207,7 @@ export class MossApprovalBroker implements ApprovalBroker {
     this.#verify = opts.verify ?? (() => false);
     this.#localDevice = opts.localDevice;
     this.#deviceKind = opts.deviceKind;
+    this.#phonesAnswer = opts.phonesAnswer;
     this.#store = opts.rules;
     this.#log = opts.log ?? (() => {});
     this.#localComputer = opts.localComputer;
@@ -244,11 +248,16 @@ export class MossApprovalBroker implements ApprovalBroker {
     return this.#pending.get(cardId)?.req.aboutDevice ?? this.#resolved.get(cardId)?.aboutDevice;
   }
 
+  #mayHave(req: Parameters<typeof deviceMayHaveCard>[0], device: string | undefined): boolean {
+    if (device !== undefined && this.#deviceKind?.(device) === "phone" && this.#phonesAnswer?.() === false) return false;
+    return deviceMayHaveCard(req, device, this.#deviceKind);
+  }
+
   answerableBy(cardId: string, device: string | undefined): boolean {
     const p = this.#pending.get(cardId);
-    if (p) return deviceMayHaveCard(p.req, device, this.#deviceKind);
+    if (p) return this.#mayHave(p.req, device);
     const r = this.#resolved.get(cardId);
-    return r === undefined ? true : deviceMayHaveCard(r, device, this.#deviceKind);
+    return r === undefined ? true : this.#mayHave(r, device);
   }
 
   pending(computer?: string): CardMeta[] {
@@ -273,13 +282,13 @@ export class MossApprovalBroker implements ApprovalBroker {
     // A card about a device is never that device's to answer: not by its own link, and not as a signed answer another computer relays.
     // Refused here, at the engine, by the answering device's id, before any proof is looked at.
     // A computers-only card is a computer's alone (or its requester's), by the registry's kind of the device, not by anything it says.
-    if (!deviceMayHaveCard(p.req, from.device, this.#deviceKind)) return "bad-origin";
+    if (!this.#mayHave(p.req, from.device)) return "bad-origin";
     if (a.proof.via === "device") {
       // The local app signs with this computer's answer key even though its connection has no link device.
       if (p.req.computersOnly?.thisOnly) {
         if (from.role !== "app" || from.device !== undefined || this.#localDevice === undefined ||
             a.proof.device !== this.#localDevice || a.proof.device === p.req.aboutDevice) return "bad-origin";
-      } else if (!deviceMayHaveCard(p.req, a.proof.device, this.#deviceKind)) return "bad-origin";
+      } else if (!this.#mayHave(p.req, a.proof.device)) return "bad-origin";
     }
     if (a.hash !== p.card.hash) return "hash-mismatch";
     const option = p.card.options.find((o) => o.id === a.optionId);

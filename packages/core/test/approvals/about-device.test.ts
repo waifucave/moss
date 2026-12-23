@@ -65,6 +65,22 @@ describe("a card about a device", () => {
     await expect(decided).resolves.toMatchObject({ allowed: true });
   });
 
+  test("with approvals kept off the phones, a card is on no phone, and on a computer as before", async () => {
+    let phones = true;
+    const broker = new MossApprovalBroker({ clock: new FakeClock(), deviceKind: (id) => (id === MINE ? "phone" : "desktop"), phonesAnswer: () => phones });
+    const mine = phone(MINE), laptop = phone("laptop-device-0001"), app = conn("app", { kind: "user", client: "app" });
+    approvalCoreEvents(broker, (event, opts) => sendCoreEvent({ connections: () => [mine, laptop, app][Symbol.iterator](), now: () => 1 }, event, opts), () => 1);
+    const list = async (c: MossConn) => ((await cardMethods(() => broker)["card.list"]!(c, {})) as { cards: unknown[] }).cards.length;
+    phones = false;
+    const { card } = await raised(broker, revoke());
+    expect([mine.got.length, laptop.got.length, app.got.length]).toEqual([0, 1, 1]);
+    expect([await list(mine), await list(laptop), await list(app)]).toEqual([0, 1, 1]);
+    const proof = { via: "device" as const, device: MINE, at: 1, signature: "" };
+    expect(await broker.answer(card.id, { hash: card.hash, optionId: card.options[0]!.id, proof }, { role: "remote", device: MINE })).toBe("bad-origin");
+    phones = true;
+    expect(await list(mine)).toBe(1);
+  });
+
   test("the events go to every connection but that device's, resolved too; the replay to a late subscriber leaves it out", async () => {
     const broker = new MossApprovalBroker({ clock: new FakeClock() });
     const lost = phone(LOST), mine = phone(MINE), app = conn("app", { kind: "user", client: "app" });

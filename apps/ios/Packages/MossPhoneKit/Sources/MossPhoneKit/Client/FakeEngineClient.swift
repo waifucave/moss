@@ -145,6 +145,7 @@ public actor FakeEngineClient: EngineClient {
     private var summaryList: [BotSummary]
     private var conversations: [String: [ChatMessage]] = [:]      // by session id
     private var sessionList: [SessionRow]
+    private var optionsBySession: [String: SessionOptions] = [:]
     private var cardList: [Card]
     private var noticeList: [EngineNotice] = []
     private var settingsEnvironments: [SettingsComputerList] = SampleData.settingsEnvironments
@@ -814,6 +815,18 @@ public actor FakeEngineClient: EngineClient {
         let entry = SessionFilePage.Entry(name: path.isEmpty ? "Sources" : "Retry.swift", folder: path.isEmpty)
         return SessionFilePage(entries: [entry], data: nil, size: nil, modified: nil, next: nil)
     }
+    public func options(session: String) async throws -> SessionOptions {
+        try await maybeFail()
+        return optionsBySession[session] ?? SessionOptions(awake: false, connectors: [.init(id: "calendar", name: "Calendar", on: true), .init(id: "issues", name: "Issues", on: true)])
+    }
+    public func setOption(session: String, _ change: SessionOption) async throws {
+        var now = try await options(session: session)
+        switch change {
+        case .awake(let on): now.awake = on
+        case .connector(let id, let on): if let i = now.connectors.firstIndex(where: { $0.id == id }) { now.connectors[i].on = on }
+        }
+        optionsBySession[session] = now
+    }
     public func organize(session: String, edit: SessionEdit) async throws {
         try await maybeFail()
         guard let i = sessionList.firstIndex(where: { $0.id == session }) else { throw SessionEditUnavailable() }
@@ -840,7 +853,8 @@ public actor FakeEngineClient: EngineClient {
     private func page(_ session: String, before: Int64?, limit: Int) -> MessagePage {
         var all = conversations[session] ?? []
         if let before { all = all.filter { $0.at < before } }
-        if scenario == .botStepsLong { return MessagePage(session: session, messages: all, hasMore: false) }
+        // `-paged YES`: the long sample conversation comes a page at a time, as an engine gives it.
+        if scenario == .botStepsLong, !UserDefaults.standard.bool(forKey: "paged") { return MessagePage(session: session, messages: all, hasMore: false) }
         let hasMore = all.count > limit
         return MessagePage(session: session, messages: Array(all.suffix(limit)), hasMore: hasMore)
     }
