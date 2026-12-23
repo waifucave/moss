@@ -101,6 +101,7 @@ export type SessionView = {
     endedAt?: number;
   }[];
   icon?: string;
+  sideOf?: string;
 };
 
 export type ArchivedSessionView = {

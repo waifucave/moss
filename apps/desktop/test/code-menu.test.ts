@@ -5,7 +5,7 @@ test("one Code shard shows work and gives a waiting session priority", () => {
   const working = { id: "s1", title: "Check changes", status: "prompting", updatedAt: 2, root: "home/Studio/Project" };
   const waiting = { id: "s2", title: "Build", status: "ready", needsYou: { cards: 1, questions: 0 }, updatedAt: 4 };
   const done = { id: "s3", title: "Review", status: "idle", updatedAt: 6 };
-  const rows = recentCode([working, done, waiting, { ...working, archived: true }, { ...working, id: "s4", status: "stopped" }]);
+  const rows = recentCode([working, done, waiting, { ...working, archived: true }, { ...working, id: "s5", sideOf: "s1" }, { ...working, id: "s4", status: "stopped" }]);
   expect(rows).toEqual([
     { id: "s2", title: "Build", folder: "", state: "Needs you" },
     { id: "s1", title: "Check changes", folder: "Project", state: "Working" },

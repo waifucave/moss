@@ -34,9 +34,20 @@ export function AgentStatus({ session, quiet = false }: { session: SessionView; 
   );
 }
 
+/** What a coding session's tab offers beside it (the shell's: beside.ts), and, in a side chat, the session its words may go to. */
+export interface BesideProps {
+  onSideChat?: (ask: { about?: string; question?: string }) => void;
+  sideChatOff?: string;
+  /** From the answer at `seq`, else from the last one. */
+  onBranch?: (seq?: number) => void;
+  forkOff?: string;
+  branchFrom?: "answer" | "end";
+  sendOnTo?: string;
+}
+
 /** An agent's live tab: watch it, type to it (spec §9.3). Its interrupt and stop buttons are hidden until the host callbacks cover them (backlog: agent-tab controls). In `main` for an agent or a coding
  *  session; in the panel for a bot's coding agent, without a column or code panels of its own (item 90). */
-export function AgentTab({ props }: Pick<EntryProps<{ route?: string; params?: { session?: string }; app?: string; session?: string; navigate?: (route: { route: string; params: Record<string, string> }) => void; onOpenPanel?: (id: string) => void; tasksPanel?: boolean; terminalPanel?: boolean; onOpenChanges?: (files: readonly string[], file?: string) => void }>, "props">) {
+export function AgentTab({ props }: Pick<EntryProps<{ route?: string; params?: { session?: string }; app?: string; session?: string; navigate?: (route: { route: string; params: Record<string, string> }) => void; onOpenPanel?: (id: string) => void; tasksPanel?: boolean; terminalPanel?: boolean; onOpenChanges?: (files: readonly string[], file?: string) => void } & BesideProps>, "props">) {
   const id = props.params?.session ?? props.session;
   const api = usePluginApi();
   const nameOf = useBackendNames();
@@ -52,18 +63,18 @@ export function AgentTab({ props }: Pick<EntryProps<{ route?: string; params?: {
   const inPanel = props.app === "agent";
   // The status sits over the composer in the panel only (where it also says where the session runs). In `main` there is no status line
   // (the owner, 2026-12-20: "remove this"): the tab's mark and the session's row already show the state.
-  const status = inPanel ? <AgentStatus session={session} quiet={false} /> : null;
+  const status = inPanel && props.sendOnTo === undefined ? <AgentStatus session={session} quiet={false} /> : null;
   return (
     <div className="cl-agent-tab" data-place={inPanel ? "panel" : "main"} data-status={session.status}>
       {/* The tab's top corner (spec revision 20, §9.5): small controls plugins add (the canvas's switch back to the start page), given the session, its kind and `navigate`. In `main` only. */}
       {!inPanel && <div className="cl-agent-tab__corner"><Spot name="session.corner" props={{ session: id, kind: session.kind, sessionKind: session.kind, ...(props.navigate !== undefined ? { navigate: props.navigate } : {}) }} /></div>}
       <BotTab
         header={!inPanel && session.project && <ProjectHeader session={session} open={(session) => props.navigate?.({ route: "agent", params: { session } })} />}
-        conversation={<Spot name="conversation" props={{ ...at, waitingStatus: true, ...(props.onOpenPanel !== undefined && props.tasksPanel === true ? { onOpenTasks: () => props.onOpenPanel!("tasks") } : {}), ...(props.onOpenChanges !== undefined ? { onOpenChanges: props.onOpenChanges } : {}), ...(props.navigate !== undefined ? { onOpenAgent: (agent: string) => props.navigate?.({ route: "agent", params: { session: agent } }) } : {}) }} />}
+        conversation={<Spot name="conversation" props={{ ...at, ...(props.sendOnTo === undefined ? { waitingStatus: true } : { sendOnTo: props.sendOnTo }), ...(props.onSideChat !== undefined ? { onSideChat: (about: string) => props.onSideChat!({ about }) } : {}), ...(props.onBranch !== undefined ? { onBranch: props.onBranch, branchFrom: props.branchFrom } : {}), ...(props.onOpenPanel !== undefined && props.tasksPanel === true ? { onOpenTasks: () => props.onOpenPanel!("tasks") } : {}), ...(props.onOpenChanges !== undefined ? { onOpenChanges: props.onOpenChanges } : {}), ...(props.navigate !== undefined ? { onOpenAgent: (agent: string) => props.navigate?.({ route: "agent", params: { session: agent } }) } : {}) }} />}
         composer={
           <>
             {status}
-            <Spot name="composer" props={{ ...at, ...(props.onOpenPanel !== undefined && props.terminalPanel === true ? { onOpenPanel: props.onOpenPanel } : {}), ...(session.kind === "coding" && props.navigate !== undefined ? { onOpenPlugins: (plugin?: string) => props.navigate?.({ route: "plugins", params: plugin === undefined ? {} : { id: plugin } }) } : {}) }} />
+            <Spot name="composer" props={{ ...at, ...(props.onSideChat !== undefined ? { onSideChat: (question: string) => props.onSideChat!(question.trim() === "" ? {} : { question }) } : {}), ...(props.sideChatOff !== undefined ? { sideChatOff: props.sideChatOff } : {}), ...(props.onBranch !== undefined ? { onFork: () => props.onBranch!() } : {}), ...(props.forkOff !== undefined ? { forkOff: props.forkOff } : {}), ...(props.onOpenPanel !== undefined && props.terminalPanel === true ? { onOpenPanel: props.onOpenPanel } : {}), ...(session.kind === "coding" && props.navigate !== undefined ? { onOpenPlugins: (plugin?: string) => props.navigate?.({ route: "plugins", params: plugin === undefined ? {} : { id: plugin } }) } : {}) }} />
           </>
         }
       />

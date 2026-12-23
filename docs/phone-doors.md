@@ -127,7 +127,7 @@ at every call):
 ## The one settings list (G1)
 
 A paired phone reads and changes the entries of the Settings pages through three calls: `settings.list` (every environment's entries, a
-key only as "set"), `settings.choices` (a long choice list, the models) and `settings.set` (one entry). The engine that runs the setting
+key only as "set"), `settings.choices` (a choice list kept out of the record: the models, and a plugin's own field, whose plugin names the choices when asked) and `settings.set` (one entry). The engine that runs the setting
 holds each change to the entry's own rule (`packages/core/src/settings-list/who.ts`): an entry that can only be changed on its own
 environment (the macOS grants of MOSS Screen, the Windows sandbox) is refused from the phone with "Do this on <Name>"; raising an
 environment's level to Fully automatic needs `confirmed: true`, which the phone's Settings sends after its own confirmation; lowering it

@@ -1,7 +1,7 @@
 // The keys that open a panel, and how the options page writes them.
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, expect, test } from "bun:test";
-import { panelOfKey, writtenKey } from "../client/panel-keys";
+import { panelOfKey, setLayout, writtenKey } from "../client/panel-keys";
 import { PanelOptions } from "../client/PanelOptions";
 
 afterEach(cleanup);
@@ -23,4 +23,14 @@ test("the options page writes a panel's keys and what it holds; the keys are no 
   render(<PanelOptions options={[{ id: "tasks", title: "Background tasks", icon: <i />, note: "3 running" }, { id: "diff", title: "Changes", icon: <i />, keys: writtenKey("diff", true)! }]} onOpen={() => undefined} />);
   expect([...document.querySelectorAll("[data-panel-option]")].map((e) => e.textContent)).toEqual(["Background tasks3 running", "Changes\u21e7\u2318D"]);
   expect(document.querySelector(".cl-panel-options__keys")!.getAttribute("aria-hidden")).toBe("true");
+});
+
+test("the side chat's key is where the sign is, or in its place on a keyboard that has it only with Shift; never over another letter's shortcut", () => {
+  const on = (key: string, code: string) => panelOfKey({ ...press(key, { metaKey: true }), code }, false, true);
+  expect([on(";", "Semicolon"), on(";", "Comma"), on("\u00e7", "Semicolon"), on("\u00f6", "Semicolon")]).toEqual(["side-chat", "side-chat", "side-chat", "side-chat"]);
+  // A French keyboard's M and a Dvorak one's S stand there.
+  expect([on("m", "Semicolon"), on("s", "Semicolon")]).toEqual([undefined, undefined]);
+  const written = (keys: [string, string][] | undefined) => { setLayout(keys === undefined ? undefined : new Map(keys)); return writtenKey("side-chat", true); };
+  expect([written(undefined), written([["Semicolon", ";"]]), written([["Semicolon", "\u00e7"]]), written([["Semicolon", "m"], ["Comma", ";"]]), written([["Semicolon", "m"]])]).toEqual(["\u2318;", "\u2318;", "\u2318\u00c7", "\u2318;", "\u2318;"]);
+  setLayout(undefined);
 });

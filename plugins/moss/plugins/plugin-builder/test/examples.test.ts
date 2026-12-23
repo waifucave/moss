@@ -374,7 +374,7 @@ describe.skipIf(process.platform === "win32")("the examples' host halves run in 
     const asked: unknown[] = [];
     const off = ph.addApiHandlers({ "net.fetch": async (_ctx, args) => { asked.push([args[0], args[2]]); throw Object.assign(new Error("no key is saved"), { code: "no_credential" }); } });
     try {
-      expect(await call("ready", { language: "de-CH" })).toMatchObject({ ready: false, why: "add your key in its settings" });
+      expect(await call("ready", { language: "de-CH" })).toMatchObject({ ready: false, needs: "key", why: "add your key in its settings" });
     } finally {
       off();
     }

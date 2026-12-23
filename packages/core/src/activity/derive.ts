@@ -120,6 +120,8 @@ export class ActivityTracker {
   }
 
   #see(view: SessionView): void {
+    // A side chat isn't a session at work: nobody counts it.
+    if (view.sideOf !== undefined) return;
     let t = this.#sessions.get(view.id);
     if (t === undefined) {
       const tracked: Tracked = { view, running: new Map(), inTurn: false, doneAt: undefined, off: () => {} };

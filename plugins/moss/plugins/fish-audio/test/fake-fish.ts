@@ -230,15 +230,17 @@ export class FakeFish {
   }
 
   async #asr(headers: Headers, init: RequestInit, call: FakeCall): Promise<Response> {
-    if (!(init.body instanceof FormData)) return json(415, cassette.errors["415"]);
+    // A form as the platform sends one, or its bytes with their own boundary (the SDK's call, which goes through the core's keyed fetch as bytes).
+    const form = init.body instanceof FormData ? init.body : await new Response(init.body as BodyInit, { headers }).formData().catch(() => undefined);
+    if (form === undefined) return json(415, cassette.errors["415"]);
     const modelHeader = headers.get("model");
     const billed = modelHeader === "transcribe-2-pro" || modelHeader === "transcribe-1-pro" ? modelHeader : "transcribe-1";
     if (this.asrForbidden) return json(403, { status: 403, message: `not for ${headers.get("authorization")}` });
     call.billedModel = billed;
-    const audios = init.body.getAll("audio");
+    const audios = form.getAll("audio");
     const file = audios[0];
     if (audios.length !== 1 || !(file instanceof Blob)) return json(400, cassette.errors.asr_invalid_request);
-    const language = init.body.get("language");
+    const language = form.get("language");
     if (language !== null && !/^[a-z]{2}$/.test(String(language))) return json(400, cassette.errors.asr_invalid_parameter);
     const bytes = new Uint8Array(await file.arrayBuffer());
     if (sniffAudio(bytes) === "unknown") return json(400, cassette.errors.asr_invalid_audio);
@@ -257,9 +259,9 @@ export class FakeFish {
     }
     const heard = (wav && this.#spoken.get(sha(wav.pcm))) ?? cassette.transcript.text;
     // The pro models mark who speaks and what else is heard, unless told not to.
-    const on = (field: string): boolean => billed !== "transcribe-1" && (init.body as FormData).get(field) !== "false";
+    const on = (field: string): boolean => billed !== "transcribe-1" && form.get(field) !== "false";
     const text = `${on("diarize") ? "<|speaker:0|>" : ""}${on("tag_audio_events") ? "[noise] " : ""}${heard}`;
-    const timestamps = String(init.body.get("ignore_timestamps") ?? "true").toLowerCase() === "false";
+    const timestamps = String(form.get("ignore_timestamps") ?? "true").toLowerCase() === "false";
     const words = heard.split(/\s+/).filter(Boolean);
     return json(200, {
       text,

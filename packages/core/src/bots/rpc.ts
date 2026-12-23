@@ -378,8 +378,9 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
 
     [M.botSetUserLayer.name]: handler(M.botSetUserLayer, async ({ id, patch }, ctx): Promise<ChangeResult> => bots.setUserLayer(id, patch, ctx.caller)),
 
-    [M.sessionList.name]: handler(M.sessionList, async ({ kinds, bot }) => ({
-      sessions: host.list(bot === undefined ? {} : { bot }).filter((s) => kinds === undefined || kinds.includes(s.kind)),
+    [M.sessionList.name]: handler(M.sessionList, async ({ kinds, bot }, ctx) => ({
+      // A phone has no place for a side chat yet, so it isn't told of one (`session_changed` neither, ipc/core-events.ts).
+      sessions: host.list(bot === undefined ? {} : { bot }).filter((s) => (kinds === undefined || kinds.includes(s.kind)) && (s.sideOf === undefined || !isPhoneCaller(ctx.caller))),
     })),
 
     [M.sessionGet.name]: handler(M.sessionGet, async ({ id }) => ({
@@ -678,6 +679,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       const v = view(id);
       // A bot, its side threads and its background agents use their computer's level; only a coding session has its own.
       if (v.kind !== "coding") throw new ContractError("refused", "a bot uses its environment's level, set in Settings");
+      if (v.sideOf !== undefined) throw new ContractError("refused", "A side chat only reads. The session it stands beside has the level you choose.");
       if (v.status === "stopped" || v.status === "failed") throw new ContractError("closed", `session ${id} has ended`);
       // Fully automatic is the one level that asks first: the person's press in the composer, then this confirmation, from any client.
       // Following an environment that is there, or whose level isn't known here, is the same step.

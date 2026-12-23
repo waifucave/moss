@@ -3,7 +3,7 @@
 // saved secrets. The entry gives the words, the choices and the value; places.ts says which page an entry is on.
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { APP_ENTRY, AppMark } from "./AppMark";
-import type { ListedEnvironment, ListedSetting, SavedSecretRow, SettingInput, SettingsDoor } from "./door";
+import type { ListedChoice, ListedEnvironment, ListedSetting, SavedSecretRow, SettingInput, SettingsDoor } from "./door";
 import { IconCheck, IconSearch } from "./icons";
 import { placeOf, type SettingsAppName } from "./places";
 import { Choice, marks, Row, Saves, Subhead, TextBox, Toggle } from "./rows";
@@ -43,9 +43,9 @@ export const PICK_SHOWN = 12;
 
 /** A long list of choices: the one in force, and "Change", which opens a search with the choices under it. */
 function Pick({ entry, computer, door, busy, onPick, children }: { entry: ListedSetting; computer: string; door: SettingsDoor; busy: boolean; onPick: (value: string) => void; children: (now: string, change: ReactNode) => ReactNode }) {
-  const [read, setAll] = useState<{ value: string; title: string }[] | undefined>(undefined);
+  const [read, setAll] = useState<ListedChoice[] | undefined>(undefined);
   // The entry's own choices, or the list it names.
-  const all = entry.choicesFrom === undefined ? (entry.choices ?? []).map((c) => ({ value: String(c.value), title: c.title })) : read;
+  const all: ListedChoice[] | undefined = entry.choicesFrom === undefined ? (entry.choices ?? []).map((c) => ({ value: String(c.value), title: c.title })) : read;
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   // Read again with the list: a provider added a moment ago brings its models.
@@ -56,7 +56,7 @@ function Pick({ entry, computer, door, busy, onPick, children }: { entry: Listed
     return () => { live = false; };
   }, [door, computer, entry.choicesFrom]);
   const value = typeof entry.value === "string" ? entry.value : "";
-  const now = value === "" ? S.notSet : all === undefined ? "" : all.find((c) => c.value === value)?.title ?? value.slice(value.indexOf("/") + 1);
+  const now = value === "" ? all?.find((c) => c.now === true)?.title ?? S.notSet : all === undefined ? "" : all.find((c) => c.value === value)?.title ?? value.slice(value.indexOf("/") + 1);
   // Two models may share a name (a dated one and its newest): then each says its id too.
   const titles = new Map<string, number>();
   for (const c of all ?? []) titles.set(c.title, (titles.get(c.title) ?? 0) + 1);
@@ -78,8 +78,8 @@ function Pick({ entry, computer, door, busy, onPick, children }: { entry: Listed
               </label>
               <div role="radiogroup" aria-label={entry.title} className="cl-settings__pick-list">
                 {shown.map((c) => (
-                  <button key={c.value} type="button" role="radio" aria-checked={c.value === value} data-value={c.value} className="cl-settings__pick-option" onClick={() => { setOpen(false); if (c.value !== value) onPick(c.value); }}>
-                    <span>{c.title}{(titles.get(c.title) ?? 0) > 1 ? <span className="cl-settings__pick-id">{c.value.slice(c.value.indexOf("/") + 1)}</span> : null}</span>
+                  <button key={c.value} type="button" role="radio" aria-checked={c.value === value} data-value={c.value} disabled={c.off !== undefined} className="cl-settings__pick-option" onClick={() => { setOpen(false); if (c.value !== value) onPick(c.value); }}>
+                    <span>{c.title}{(titles.get(c.title) ?? 0) > 1 ? <span className="cl-settings__pick-id">{c.value.slice(c.value.indexOf("/") + 1)}</span> : null}{c.off !== undefined || c.detail !== undefined ? <span className="cl-settings__pick-id">{c.off ?? c.detail}</span> : null}</span>
                     {c.value === value ? <IconCheck /> : null}
                   </button>
                 ))}

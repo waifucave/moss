@@ -368,3 +368,10 @@ describe("the sidebar hidden", () => {
     expect(decl(".cl-window__reveal-mark", "background")).toBe("var(--moss-color-text)");
   });
 });
+
+test("the side chat's stylesheet: every colour a token, nothing out of the flow, no name ends in three dots", () => {
+  const beside = parseCss(readFileSync(join(import.meta.dir, "../client/beside.css"), "utf8"));
+  const all = beside.flatMap((r) => r.declarations.map((d) => ({ on: r.prelude, ...d })));
+  expect(all.filter((d) => COLOR_LITERAL.test(d.value.replace(/#7A7A7A|#000\b/g, ""))).map((d) => `${d.on}: ${d.value}`)).toEqual([]);
+  expect(all.filter((d) => d.property === "position" || (d.property === "text-overflow" && d.value !== "clip"))).toEqual([]);
+});

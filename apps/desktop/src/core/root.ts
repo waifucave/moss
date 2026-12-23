@@ -4,6 +4,8 @@
 // with a reload when the shell's layer stops (S9: detected by the main process's census).
 import { startConnection } from "@waifucave/moss-plugin-sdk/start";
 import { unmountCreator, showKey, showPlugins, showWelcome, stepAside } from "./pages";
+import { faceAccentPaint } from "@waifucave/moss-plugin-sdk/ui/faces";
+import { readShard, shardBot } from "@waifucave/moss-plugin-sdk/ui/shards";
 import { mountNotices } from "./notices";
 import { EMPTY_STRINGS, translate, type LayerBridge, type LayerMessage, type MountInfo, type SpotView, type StringTable } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { markThinBars } from "@waifucave/moss-plugin-sdk/scroll-bars";
@@ -38,6 +40,13 @@ let placementReceived = false;
 
 function cssName(token: string): string {
   return `--moss-${token.replace(/-/g, "_").replace(/\./g, "-")}`;
+}
+
+/** What is new wears the person's own colour, as every small mark in this window does: their shard's (the shell's person-colour.ts). */
+async function personColour(): Promise<void> {
+  const kept = await root.call("welcome.shard").catch(() => undefined);
+  const paint = faceAccentPaint(shardBot(readShard(kept)).seam);
+  if (paint !== undefined) document.documentElement.style.setProperty("--moss-notices-new", `light-dark(${paint.rimLight}, ${paint.rimDark})`);
 }
 
 function applyTokens(tokens: Readonly<Record<string, string | number>>): void {
@@ -281,7 +290,7 @@ function syncDrag(): void {
 }
 
 function onMessage(m: LayerMessage): void {
-  if (m.type === "respot") { void render(); void drawRelease(); void notices?.retry(); }
+  if (m.type === "respot") { void render(); void drawRelease(); void notices?.retry(); if (notices !== undefined) void personColour(); }
   if (m.type === "rect-query") {
     // The menu broker asks where the frame is in the window.
     const el = Array.from(stage.querySelectorAll("iframe")).find((f) => f.dataset.mossMount === m.child);
@@ -296,7 +305,7 @@ function onMessage(m: LayerMessage): void {
     if (shown === undefined) void render();
     if (page !== null) void showPage(page);
   }
-  if (m.type === "core-notices") void notices?.refresh();
+  if (m.type === "core-notices") { void personColour(); void notices?.refresh(); }
   if (m.type === "core-notices-placement") {
     placementReceived = true;
     noticesHost.toggleAttribute("data-floating", m.floating);
@@ -405,6 +414,7 @@ async function start(): Promise<void> {
     stageTop();
     if (typeof ResizeObserver === "function") new ResizeObserver(stageTop).observe(stage);
     void notices.refresh();
+    void personColour();
   }
   reportTitlebar();
   navigator.windowControlsOverlay?.addEventListener("geometrychange", reportTitlebar);

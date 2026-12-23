@@ -47,6 +47,12 @@ export const S = {
   copy: "Copy",
   copied: "Copied",
   copyMessage: "Copy message",
+  /** Beside a reply: a side chat about it, and a new session that goes on from it. */
+  askBeside: "Ask about this in a side chat",
+  branch: "Go on from here in a new session",
+  /** In a side chat: a reply, or the words marked in it, to the session it stands beside. */
+  sendOn: "Send to the main conversation",
+  sentOn: "Sent to the main conversation",
   copyCode: "Copy code",
   copyCommand: "Copy command",
   copyOutput: "Copy output",

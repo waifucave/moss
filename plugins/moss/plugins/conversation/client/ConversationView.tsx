@@ -26,6 +26,7 @@ import { NoteMessage } from "./messages/NoteMessage";
 import { CodeQuestion } from "./messages/CodeQuestion";
 import { RoutineResult } from "./messages/RoutineResult";
 import { TaskNotification } from "./messages/TaskNotification";
+import { branchableOf, SendMarked } from "./messages/beside";
 import { ThinkingRow } from "./messages/ThinkingRow";
 import { EditsBox } from "./messages/EditsBox";
 import { ToolRun, type ToolRunProps } from "./messages/ToolRun";
@@ -86,6 +87,8 @@ export interface ConversationViewProps extends ConversationActions {
   agentStatus?: Readonly<Record<string, AgentStatus>>;
   /** What goes on in the background, as counts: agents at work and commands still running. */
   background?: { agents: number; commands: number };
+  /** Where a new session can go on from: any finished reply, or the last one only. */
+  branchFrom?: "answer" | "end";
   /** Opens the panel that lists them; none: the count is words alone. */
   onOpenTasks?: () => void;
   bot: { id: string; name: string };
@@ -317,6 +320,9 @@ export function ConversationView(props: ConversationViewProps) {
     onCopy,
     onMessageAction,
     onTryAgain,
+    onSideChat,
+    onBranch,
+    onSendOn,
     agentStatus,
   } = props;
   // The clock the view was opened at, when the host passes none: never a new one per render.
@@ -337,7 +343,7 @@ export function ConversationView(props: ConversationViewProps) {
   }, [items, now, format.locale, format.timeZone, editsLive]); // eslint-disable-line react-hooks/exhaustive-deps
   const latest = useRef(props);
   latest.current = props;
-  const handlers = { onAnswerQuestion, onSkipQuestion, onOpenLink, onOpenFile, onReplyFile, onOpenDiff, onOpenChanges, onOpenThread, onOpenAgent, onCopy, onMessageAction, onTryAgain };
+  const handlers = { onAnswerQuestion, onSkipQuestion, onOpenLink, onOpenFile, onReplyFile, onOpenDiff, onOpenChanges, onOpenThread, onOpenAgent, onCopy, onMessageAction, onTryAgain, onSideChat, onBranch, onSendOn };
   const present = (Object.keys(handlers) as (keyof typeof handlers)[]).filter((k) => handlers[k] !== undefined).join(",");
   const actions = useMemo<ConversationActions>(() => {
     const out: Record<string, unknown> = {};
@@ -355,9 +361,12 @@ export function ConversationView(props: ConversationViewProps) {
     if (!sameData(next, keptAgents.current)) keptAgents.current = next;
     return keptAgents.current;
   }, [items, agentStatus]);
+  const running = turn?.running === true;
+  const branchKey = onBranch === undefined ? undefined : JSON.stringify(branchableOf(items, running, props.branchFrom));
+  const branchable = useMemo(() => (branchKey === undefined ? undefined : (JSON.parse(branchKey) as NonNullable<MessageContext["branchable"]>)), [branchKey]);
   const ctx = useMemo<MessageContext>(
-    () => ({ ...(agents.length > 0 ? { agents } : {}), botId: bot.id, botName: bot.name, session: props.session ?? "", now, format, device, turnLive: turn?.running === true, actions, ...(messageActions && messageActions.length > 0 ? { messageActions } : {}) }),
-    [bot.id, bot.name, props.session, now, format.locale, format.timeZone, device?.id, device?.name, turn?.running, actions, agents, messageActions],
+    () => ({ ...(branchable === undefined ? {} : { branchable }), ...(agents.length > 0 ? { agents } : {}), botId: bot.id, botName: bot.name, session: props.session ?? "", now, format, device, turnLive: turn?.running === true, actions, ...(messageActions && messageActions.length > 0 ? { messageActions } : {}) }),
+    [bot.id, bot.name, props.session, now, format.locale, format.timeZone, device?.id, device?.name, turn?.running, actions, agents, messageActions, branchable],
   );
 
   // A finished reply's add-ons go in its actions row when the theme asks: only where that row shows (its last word in a
@@ -507,6 +516,7 @@ export function ConversationView(props: ConversationViewProps) {
   const besideShown = props.onOpenTasks !== undefined
     ? <button type="button" className="cl-conv-working__beside" onClick={props.onOpenTasks}>{beside}</button>
     : <span className="cl-conv-working__beside">{beside}</span>;
+  const sendOn = useCallback((text: string) => latest.current.onSendOn?.(text) ?? Promise.resolve(), []);
   // A question waits: the line under it says so, in place of the running line, and the step that asked it says nothing of its own.
   const asks = turn?.phase === "waiting" && units.some((u) => u.type === "message" && u.item.kind === "question" && u.item.state === "pending");
   const onlyAsks = (u: Unit) => asks && u.type === "tools" && u.calls.every((c) => c.name === "AskUserQuestion" && (c.status === "running" || c.status === "waiting"));
@@ -615,6 +625,7 @@ export function ConversationView(props: ConversationViewProps) {
         <TurnNavigator key={props.session} session={props.session} units={units} viewport={viewport}
           onJump={() => { following.current = false; pinnedTop.current = -1; }} />
       )}
+      {onSendOn !== undefined && <SendMarked root={viewport} send={sendOn} />}
       <div className="cl-conv__footer">
         {/* The turn's state for screen readers: outside the log, so the log only ever gains messages. */}
         <span className="cl-conv__announce" role="status">

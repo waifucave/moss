@@ -78,7 +78,7 @@ export interface SettingsLinks {
   clock: { now(): number };
 }
 
-export interface SettingsListWiringOptions extends Pick<SettingsSources, "keyTaken" | "coding" | "alerts" | "appearance" | "defaultModel" | "toolRows" | "toolType" | "setToolType" | "apps" | "setApp" | "appIcon" | "localModel" | "setLocalModel" | "offline" | "setOffline" | "agentsPerBot" | "setAgentsPerBot"> {
+export interface SettingsListWiringOptions extends Pick<SettingsSources, "keyTaken" | "coding" | "alerts" | "appearance" | "defaultModel" | "toolRows" | "toolType" | "setToolType" | "apps" | "setApp" | "appIcon" | "localModel" | "setLocalModel" | "offline" | "setOffline" | "agentsPerBot" | "setAgentsPerBot" | "pluginChoices"> {
   home: string;
   /** This environment's node (the environments' registry), once the parts are up. */
   node(): SettingsComputersNode | undefined;
@@ -175,7 +175,7 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
   const sources: SettingsSources = {
     ...(o.appearance ? { appearance: () => (appearanceCache ??= o.appearance!()) } : {}),
     ...(o.toolRows ? { toolRows: o.toolRows } : {}),
-    ...(o.apps && o.setApp ? { apps: o.apps, setApp: o.setApp } : {}), ...(o.appIcon ? { appIcon: o.appIcon } : {}),
+    ...(o.apps && o.setApp ? { apps: o.apps, setApp: o.setApp } : {}), ...(o.appIcon ? { appIcon: o.appIcon } : {}), ...(o.pluginChoices ? { pluginChoices: o.pluginChoices } : {}),
     alerts: o.alerts,
     ...(o.coding ? { coding: o.coding } : {}),
     toolType: o.toolType, setToolType: o.setToolType, agentsPerBot: o.agentsPerBot, setAgentsPerBot: o.setAgentsPerBot, ...(o.keyTaken === undefined ? {} : { keyTaken: o.keyTaken }),

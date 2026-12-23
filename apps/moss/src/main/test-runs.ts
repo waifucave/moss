@@ -683,6 +683,9 @@ export const SCENES: readonly Scene[] = [
   { name: "settings-tab-models-open", go: { page: "settings", section: "models", strip: false }, run: SETTINGS_PRESS("[data-item='model.default'] [data-pick-open]") },
   { name: "settings-tab-menu-bar", go: { page: "settings", section: "menu-bar", strip: false } },
   { name: "settings-tab-voice", go: { page: "settings", section: "voice", strip: false } },
+  // The provider that waits for its key, pressed: its key is typed under its line.
+  { name: "settings-tab-voice-key", go: { page: "settings", section: "voice", strip: false }, run: SETTINGS_PRESS(".cl-voice-choice:last-of-type .cl-voice-choice__pick[data-off]") },
+  { name: "settings-tab-voice-language", go: { page: "settings", section: "voice", strip: false }, run: SETTINGS_PRESS("[data-item='plugin:moss/voice.language'] [data-pick-open]") },
   { name: "settings-tab-plugins", go: { page: "settings", section: "plugins", strip: false } },
   { name: "settings-tab-plugins-one", go: { page: "settings", section: "plugins", strip: false }, run: SETTINGS_PRESS("[data-plugin-settings='moss/web']") },
   { name: "settings-tab-plugins-added", go: { page: "settings", section: "plugins", strip: false }, run: SETTINGS_PRESS("[data-plugin-settings='weather-notes']") },
@@ -802,6 +805,22 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
   if (only?.startsWith("start-")) return ["starting", "slow", "failed", 300, 480, 580, 720, 920].map((start) => ({
     name: `start-${start}`, go: { bot: "juniper", panel: false, strip: false, start },
   }));
+  // What the engine has to tell the person (the fake engine has such a thing then, render.ts): the row with its bell and the dot of something new,
+  // and its list.
+  // The row is in the menu of the person's button. A window that already has the menu or the list open is left as it is there.
+  const notices = (list: boolean) => `new Promise((ok, no) => {
+    const row = () => document.querySelector("[data-notices-row]");
+    if (!row()) document.querySelector("[data-person]").click();
+    setTimeout(() => {
+      if (!row()) return no(new Error("no row of notices"));
+      if ((document.querySelector("[data-notices-list]") !== null) !== ${list}) row().click();
+      ok(true);
+    }, 400);
+  })`;
+  if (only === "notices") return [
+    { name: "notices", go: { bot: "juniper", panel: false, strip: false }, run: notices(false) },
+    { name: "notices-open", go: { bot: "juniper", panel: false, strip: false }, run: notices(true) },
+  ];
   if (only === "pair-one") return ["scan", "words", "done", "cancelled"].map(stage => ({
     name: "pair-one-" + stage, go: { bot: "fern", panel: false },
   }));
