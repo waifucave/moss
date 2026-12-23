@@ -72,7 +72,9 @@ function world(o: { listens?: boolean; heard?: { text?: string; note?: string };
   const key = (phase: "down" | "up" | "cancel") => { for (const fn of heard.get(`talk-${phase}`) ?? []) fn({}); };
   /** Its host half saying whose voice sounds. */
   const sounds = (...who: string[]) => { for (const fn of heard.get("sounding") ?? []) fn({ who }); };
-  return { calls, turns, done, written, streams, sent, key, box, sounds };
+  /** Its host half passing on the words so far of a recording. */
+  const words = (utterance: unknown, text: string) => { for (const fn of heard.get("words") ?? []) fn({ utterance, text }); };
+  return { calls, turns, done, written, streams, sent, key, box, sounds, words };
 }
 
 /** A test source: two chunks at once, then nothing until stopped. */
@@ -109,6 +111,20 @@ describe("MOSS Voice's hold-to-talk button", () => {
     expect(w.calls.find((c) => c.name === "heard")?.args).toEqual({ utterance: w.streams[0]!.meta.utterance });
     expect(w.sent).toEqual([{ to: { session: "b_alpha" }, message: { text: "hello from the clip" } }]);
     expect(button.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  test("the words so far of what is being said stand by the button, this recording's alone, until it is over", async () => {
+    twoChunks();
+    const w = world();
+    await act(() => settle(6));
+    const button = screen.getByRole("button", { name: "Hold to talk" });
+    await act(async () => { fireEvent.pointerDown(button, { pointerId: 1, button: 0 }); await settle(6); });
+    await act(async () => { w.words("another", "not these"); w.words(w.streams[0]!.meta.utterance, "Run the"); await settle(2); });
+    expect(document.querySelector(".cl-voice-talk__words")?.textContent).toBe("Run the");
+    await act(async () => { fireEvent.pointerUp(button, { pointerId: 1, button: 0 }); await settle(10); });
+    expect(document.querySelector(".cl-voice-talk__words")).toBeNull();
+    await act(async () => { w.words(w.streams[0]!.meta.utterance, "too late"); await settle(2); });
+    expect(document.querySelector(".cl-voice-talk__words")).toBeNull();
   });
 
   test("by key: Space held while it has the focus does the same", async () => {

@@ -84,9 +84,9 @@
   align-items: center;
   gap: var(--moss-space-s);
   height: var(--moss-plugin-moss-bar-height);
-  /* The bar's content row stands half a pixel higher than its middle (1px below it): the window's own top edge sits above the bar, so the tab's shape
+  /* The bar's content row stands 1px higher than its middle (2px below it): the window's own top edge sits above the bar, so the tab's shape
      is centred between the window's visible top and the bar's bottom line. The bar's height and its line stay. */
-  padding: 0 var(--moss-space-s) 1px 14px;
+  padding: 0 var(--moss-space-s) 2px 14px;
   border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
   overflow: hidden;
   /* Frosted: what scrolls beneath comes through blurred, at about a seventh of its strength. One blur under one tint; the stock second
@@ -326,7 +326,6 @@ button.cl-tab--start[data-selected] {
 }
 
 .cl-tab[data-page] .cl-tab__main {
-  padding-right: var(--moss-control-tab-padding);
   cursor: default;
 }
 
@@ -591,22 +590,15 @@ button.cl-tab--start[data-selected] {
   -webkit-app-region: no-drag;
 }
 
-/* This window's tabs, the sessions' and the panel's alike, measured from the owner's reference of 2026-12-22: 32 high with corners of 8. The open
-   one has a quiet ground, a rim of one line and its close mark; the others are an icon and a name, with nothing between them. MOSS's window draws
-   its own tabs from the rules above, so all of this hangs on `.cl-window`, as do the corners its Settings share. */
+/* This window's tabs, the sessions' and the panel's alike, measured from the owner's reference of 2026-12-22: corners of 8, and 31 high where the
+   reference has 32 (in a bar of 45 a tab of 32 can't have the same room above and below). The open one has a quiet ground, a rim of one line and
+   its close mark; the others are an icon and a name, with nothing between them. MOSS's window draws its own tabs from the rules above, so all of
+   this hangs on `.cl-window`, as do the corners its Settings share. */
 .cl-window {
-  --moss-control-tab-height: 32px;
   --moss-control-tab-radius: var(--moss-radius-medium);
   /* A window over the window is a step rounder than what lies in it; a button or a part of a row of choices has the fields' corner. */
   --cl-over-radius: calc(var(--moss-radius-large) + 4px);
   --cl-button-radius: var(--moss-radius-medium);
-  /* The bar's lift of its content row, for the panel's row beside it. */
-  --cl-row-lift: 1px;
-}
-
-/* As tall as the row: a scrolling box snaps to whole pixels, and the tab in it stands on a half one. */
-.cl-window .cl-tabs__scroll {
-  align-self: stretch;
 }
 
 .cl-window .cl-tab {
@@ -1691,7 +1683,7 @@ button.cl-tab--start[data-selected] {
 
 .cl-window__reveal {
   position: absolute;
-  top: calc((var(--moss-plugin-moss-bar-height) - 1px - 28px) / 2);
+  top: calc((var(--moss-plugin-moss-bar-height) - 2px - 28px) / 2);
   left: calc(var(--cl-safe-left, 0px) + var(--moss-space-s));
   z-index: 3;
   display: inline-flex;
@@ -1982,6 +1974,7 @@ button.cl-tab--start[data-selected] {
      inner edge, so a transparent border would expose an untinted line. */
   --cl-control-rim: color-mix(in srgb, var(--moss-color-text) 12%, var(--moss-color-surface));
   /* At 60% over the page this rests on the box's own grey (#303030 in dark, white in light), as measured in the reference. */
+  --cl-control-rest: var(--moss-composer-background);
   --cl-control-lift: light-dark(var(--moss-composer-background), color-mix(in srgb, var(--moss-composer-background) 92%, var(--moss-color-text)));
 }
 .cl-bot-tab__composer {

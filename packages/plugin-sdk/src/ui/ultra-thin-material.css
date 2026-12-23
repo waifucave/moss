@@ -62,7 +62,7 @@
 /* With no edge (a card, a separate row) the field keeps the live
    material's neutral lift over an empty conversation. */
 :where([data-dock-clear]) [data-moss-material="composer"] {
-  --cl-material-fill: color-mix(in srgb, var(--cl-glass-plane, var(--cl-solid)) 97%, gray);
+  --cl-material-fill: var(--cl-control-rest, color-mix(in srgb, var(--cl-glass-plane, var(--cl-solid)) 97%, gray));
 }
 /* Only the transcript hides its indicator. The draft, sidebar, menus
    and Settings retain the host's scrollbar style. */

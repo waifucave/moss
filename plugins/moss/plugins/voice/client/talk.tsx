@@ -157,6 +157,18 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
   const [note, setNote] = useState<string | undefined>(undefined);
   /** Writing it down takes long. */
   const [slow, setSlow] = useState(false);
+  /** What is being said now, as far as a listener that takes it live has written it down. */
+  const [words, setWords] = useState("");
+  const newest = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const off = api.host.on("words", (data) => {
+      const w = data as { utterance?: unknown; text?: unknown } | null | undefined;
+      if (w?.utterance === newest.current && typeof w?.text === "string") setWords(w.text);
+    });
+    return () => off();
+  }, [api]);
+  /** This recording is the one whose words are shown; undefined: none. */
+  const showing = useCallback((utterance: string | undefined) => { newest.current = utterance; if (live.current) setWords(""); }, []);
   /** This coding session's answer is being said aloud. */
   const [speaks, setSpeaks] = useState(false);
   useEffect(() => {
@@ -210,8 +222,9 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
       }
     } finally {
       if (live.current) setSlow(false);
+      if (newest.current === utterance) showing(undefined);
     }
-  }, [api]);
+  }, [api, showing]);
 
   /** The user let go: the recording ends, its words are heard, and they go to the bot as the user's message. */
   const finish = useCallback(async (rec: Rec) => {
@@ -256,19 +269,22 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
     void rec.writer?.abort("the hold ended without a release").catch(() => undefined);
     void Promise.resolve(rec.turn?.done()).catch(() => undefined);
     if (current.current === rec) current.current = undefined;
+    if (newest.current === rec.id) showing(undefined);
     if (live.current) {
       setPhase("idle");
       setNote(why);
     }
-  }, []);
+  }, [showing]);
 
   const start = useCallback(async () => {
     if (current.current !== undefined) return;
     const rec: Rec = { id: nextId(), released: false };
     current.current = rec;
+    showing(rec.id);
     setNote(undefined);
     setMode("talk");
     setPhase("listening");
+    mark({ voiceTalkBytes: 0 });
     try {
       // One recording at a time on this device.
       rec.turn = await api.turns.take(DEVICE_MICROPHONE, { limitMs: 70_000, note: bot ?? "a coding session" });
@@ -307,7 +323,7 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
       setPhase("idle");
       setNote(S.talkRefused);
     }
-  }, [api, bot, whom, finish, drop, mark]);
+  }, [api, bot, whom, finish, drop, mark, showing]);
 
   const end = useCallback(() => {
     const rec = current.current;
@@ -327,16 +343,21 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
     if (current.current !== undefined || dictation.current !== undefined) return;
     setNote(undefined);
     setMode("dictate");
-    mark({ voiceTalkSource: made !== undefined ? "test" : testBuild() ? "clip" : "mic" });
+    mark({ voiceTalkSource: made !== undefined ? "test" : testBuild() ? "clip" : "mic", voiceTalkBytes: 0 });
+    const source = made ?? defaultSource();
+    let bytes = 0;
     const d: Dictation = new Dictation({
-      source: made ?? defaultSource(),
+      source: (sink) => source({ chunk: (pcm) => { mark({ voiceTalkBytes: (bytes += pcm.length) }); sink.chunk(pcm); }, end: () => sink.end() }),
       take: async () => {
         const turn = await api.turns.take(DEVICE_MICROPHONE, { limitMs: 600_000, note: "dictation" });
         // No voice speaks into the microphone: an open stream says so to the host half, and ends by itself should this window go.
         const still = await api.streams.open("talk", { meta: { utterance: nextId(), dictating: true } }).then((s) => s.getWriter(), () => undefined);
         return { lost: turn.lost, done: () => { void still?.close().catch(() => undefined); return turn.done(); } };
       },
-      open: async (utterance) => (await api.streams.open("talk", { meta: { ...whom, utterance } })).getWriter(),
+      open: async (utterance) => {
+        showing(utterance);
+        return (await api.streams.open("talk", { meta: { ...whom, utterance } })).getWriter();
+      },
       heard: hearing,
       insert: (words) => insert.current?.(words),
       changed: (now, why) => {
@@ -352,7 +373,7 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
     });
     dictation.current = d;
     void d.start();
-  }, [api, whom, mark, hearing]);
+  }, [api, whom, mark, hearing, showing]);
 
   /** Down, by mouse or key: a click or a hold, told apart by how long it lasts. */
   const press = useCallback((byKey = false) => {
@@ -497,7 +518,8 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
       >
         {says ? <MossIcon name="stop" size={12} selected /> : <MossIcon name="microphone" size={18} />}
       </button>
-      {phase !== "idle" && <span className="cl-voice-talk__status" role="status">{slow ? S.talkSlow : phase === "hearing" ? S.talkHearing : mode === "dictate" ? S.dictationListening : S.talkListening}</span>}
+      {phase !== "idle" && <span className="cl-voice-talk__status" role="status" data-words={words !== "" ? "" : undefined}>{slow ? S.talkSlow : phase === "hearing" ? S.talkHearing : mode === "dictate" ? S.dictationListening : S.talkListening}</span>}
+      {phase !== "idle" && words !== "" && <span className="cl-voice-talk__words" aria-hidden="true"><span>{words.slice(-300)}</span></span>}
       {phase === "idle" && note !== undefined && <span className="cl-voice-talk__note" role="note">{note}</span>}
     </span>
   );

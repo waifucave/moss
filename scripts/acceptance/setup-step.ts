@@ -25,11 +25,11 @@ import type { Status } from "./steps";
 import { SCROLL_BARS_STEP, scrollBarsRow } from "./scroll-bars-step";
 
 export const SETUP_OPEN_STEP = "the setup guide on a fresh home (no provider, no default model): MOSS Code and MOSS each open it by themselves (the engine's setup.state says a provider and a model are missing); in MOSS, Skip for now leaves the app usable (a message to MOSS is answered with the plain sentence that leads to adding a provider, no provider called) and the engine keeps the skip for both apps; MOSS's Settings opens it again";
-export const SETUP_ONE_STEP = "the setup guide in MOSS Code: a key typed in the guide's own field adds the provider; its family's default (Claude Opus 5.5 at medium) is the default with nothing to pick, shown chosen with its effort in the guide's model step; Start lands on a new code session, and a code session with no model of its own gets its first reply on that default";
+export const SETUP_ONE_STEP = "the setup guide in MOSS Code: a key typed in the guide's own field adds the provider; its family's default (Claude Opus 5.6 at medium) is the default with nothing to pick, shown chosen with its effort in the guide's model step; Start lands on a new code session, and a code session with no model of its own gets its first reply on that default";
 export const SETUP_PICK_STEP = "two providers: a second one added leaves the default as it was; the picker in MOSS's guide (Change) sets the other provider's model as the default (the engine's setup.state), Talk to MOSS opens her conversation ready to type, and her next turn runs on the picked model";
 
 /** The owner's default for the Claude family, as Anthropic serves it. */
-export const CLAUDE_DEFAULT = "anthropic/claude-opus-5-5";
+export const CLAUDE_DEFAULT = "anthropic/claude-opus-5-6";
 
 export const SETUP_CARD_STEP = "a card raised while MOSS's guide is open: the guide (which covers the window) steps aside, the approval card is drawn on top in MOSS's window and a real press on its Approve answers it, and the guide is back, at the step it was on, once no card waits";
 export const SETUP_STEPS: readonly string[] = [SETUP_OPEN_STEP, SETUP_ONE_STEP, SETUP_PICK_STEP, SETUP_CARD_STEP];
@@ -322,7 +322,7 @@ async function oneRow(s: Ctx): Promise<string> {
   const st = await s.x.until("the engine's default from the one provider", 30_000, async () => { const x = await setupState(s.c); return x.ready ? x : undefined; }, 300);
   const rec = st.recommended?.anthropic?.model;
   if (rec === undefined) s.x.fail(`setup.state names no recommended model for anthropic: ${JSON.stringify(st)}`);
-  // The owner's Claude default: Opus 5.5 at medium.
+  // The owner's Claude default: Opus 5.6 at medium.
   if (rec !== CLAUDE_DEFAULT) s.x.fail(`Anthropic's recommended model is ${rec}, not ${CLAUDE_DEFAULT}`);
   if (st.default?.model !== rec || st.default.effort !== "medium") s.x.fail(`the default is ${JSON.stringify(st.default)}, not Anthropic's recommended ${rec} at medium`);
   if (JSON.stringify(st.providers) !== JSON.stringify(["anthropic"])) s.x.fail(`setup.state's providers: ${JSON.stringify(st.providers)}`);
@@ -330,7 +330,7 @@ async function oneRow(s: Ctx): Promise<string> {
   const shown = await s.code.waitFor<string>("the guide's model step, the default shown chosen", `document.querySelector('${CODE_STEP("model")} [data-moss-default]')?.getAttribute('data-moss-default') ?? null`);
   if (shown !== rec) s.x.fail(`the guide shows ${shown} chosen, not ${rec}`);
   const words = await s.code.eval<string>(`document.querySelector('${CODE_STEP("model")} [data-moss-default]')?.textContent ?? ''`);
-  if (!/Claude Opus 5\.5 · medium/.test(words)) s.x.fail(`the guide's model step says "${words}", not the model and its effort ("Claude Opus 5.5 · medium")`);
+  if (!/Claude Opus 5\.6 · medium/.test(words)) s.x.fail(`the guide's model step says "${words}", not the model and its effort ("Claude Opus 5.6 · medium")`);
   const pictures = [...await codePicture(s, "2-model")];
   await s.code.click("[data-moss-welcome=next]");
   await s.code.waitFor("the third step is the shard", `!!document.querySelector('${CODE_STEP("shard")}')`);
@@ -386,7 +386,7 @@ async function pickRow(s: Ctx): Promise<string> {
   await s.moss.waitFor("MOSS's model step, the default shown chosen", `document.querySelector('${MOSS_STEP("model")} [data-setup-default]')?.getAttribute('data-setup-default') ?? null`);
   const pictures = [...await mossPicture(s, "2-model")];
   const summary = await s.moss.eval<string>("document.querySelector('[data-setup-default]')?.innerText ?? ''");
-  if (!summary.includes("Claude Opus 5.5") || !summary.includes("medium") || !summary.includes("Anthropic")) s.x.fail("the model summary lost its effort or provider");
+  if (!summary.includes("Claude Opus 5.6") || !summary.includes("medium") || !summary.includes("Anthropic")) s.x.fail("the model summary lost its effort or provider");
   await s.moss.click("[data-setup=next]");
   await s.moss.waitFor("the third step is the default bot’s look", "!!document.querySelector('[data-setup-step=face] button[data-material=glow]')");
   if (!await s.moss.eval("!!document.querySelector('[data-setup=pair]')")) s.x.fail("pairing unavailable on the bot step");

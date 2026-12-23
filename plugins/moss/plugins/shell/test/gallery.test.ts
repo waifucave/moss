@@ -166,10 +166,10 @@ describe("the gallery", () => {
 
   test("every whole-window screen holds the sidebar; every tab's, the toggles, the conversation and the composer", () => {
     expect(root!.querySelectorAll('[data-story="screen/project"] .cl-project-member')).toHaveLength(3);
-    expect(screenStories.length).toBe(145); // the new session page at rest, with its four menus, and with a session that waits; the background tasks and a session's menu at two sizes (12-23)
+    expect(screenStories.length).toBe(146); // the pointer on an answer (12-23); the new session page at rest, with its four menus, and with a session that waits; the background tasks and a session's menu at two sizes (12-23)
     // the status-line screen (two sizes) removed 12-20: // with the project tab, a session window and the main window beside it (each at two sizes), with the panel tabs named after what they show (at 1024 and 1440), with settings-keys, the Files header at 460 px and the three-card stack at two sizes, with the hidden sidebar's three screens (each at two sizes), with the panel filling the area, alone and with a question waiting (each at two sizes), with the narrow compact row at 1440 and 1024, with the layers' four (a long card and two cards, at two sizes), the panel's options page and its four mixed tabs, each at 1024 and 1440, the panel edge's seven (rest, focused, kept width at 1024 and 1440, a narrow drawer), and the polish lane's eighteen at 1440 and 1024 with its frame series
     expect(M2_SCREENS).toHaveLength(17); // with settings-screen (the Devices page opened at the Screen row) and settings-keys
-    expect(screenStories.filter((s) => s.width === 1512 && s.height === 950)).toHaveLength(6);
+    expect(screenStories.filter((s) => s.width === 1512 && s.height === 950)).toHaveLength(7);
     // A hidden sidebar is drawn nowhere: no sidebar element and no strip, and the button that shows it again in the bar.
     // A session window starts with its sidebar hidden too.
     const hiddenSide = (id: string) => id.includes("polish-sidebar-hidden") || /^screen\/session-window-\d/.test(id);
@@ -264,7 +264,7 @@ describe("the gallery", () => {
     // Every screen names one.
     for (const story of screenStories) expect([story.id, story.subject !== undefined]).toEqual([story.id, true]);
     const kinds = (k: string) => screenStories.filter((s) => frames.get(s.id)!.querySelector(`.cl-panel-toggles[data-kind="${k}"]`)).length;
-    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 130]); // the open tab's picture and the two shards' (12-23); // the status-line screen (two sizes) removed 12-20; // with the project tab, the panel tabs named after what they show (two sizes), with settings-keys, the Files header at 460 px and the three-card stack's two, with the hidden sidebar's screens, with the panel-filling screens (two stories, two sizes), with the layers' four, the panel edge's seven and the tab strip's screens (seven stories, two sizes: the start-page one has no toggles), and the session window's two (a session window and the main window beside it, two sizes)
+    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 131]); // the open tab's picture and the two shards' (12-23); // the status-line screen (two sizes) removed 12-20; // with the project tab, the panel tabs named after what they show (two sizes), with settings-keys, the Files header at 460 px and the three-card stack's two, with the hidden sidebar's screens, with the panel-filling screens (two stories, two sizes), with the layers' four, the panel edge's seven and the tab strip's screens (seven stories, two sizes: the start-page one has no toggles), and the session window's two (a session window and the main window beside it, two sizes)
   });
 
   test("the card-under-bar screen has a waiting card with more of the transcript after it", () => {

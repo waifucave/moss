@@ -219,10 +219,10 @@ function privacy(): Html {
   return html`<section class="band" id="privacy" aria-labelledby="privacy-title">
 <div class="band__head">
 <h2 id="privacy-title">Your own model, and what leaves your environment</h2>
-<p class="lead">MOSS doesn't come with a model: you bring one. Sign in to a subscription you already have or paste an API key, from OpenAI, Anthropic, Google, OpenRouter, xAI and many more, or run a model on your own environment with Ollama or LM Studio.</p>
+<p class="lead">MOSS comes with a small model of its own. Where your computer can run it, it answers with no account and no internet. For everything else, bring yours: sign in to a subscription you already have or paste an API key, from OpenAI, Anthropic, Google, OpenRouter, xAI and many more, or run a model on your own environment with Ollama or LM Studio.</p>
 </div>
 <div class="split split--wide">
-${picture({ name: "moss-setup", alt: "MOSS's setup guide, step 1 of 3: Welcome to MOSS. MOSS needs a model to talk to. Add a provider: sign in to a subscription you have, or paste an API key. A list of providers: Codex, Grok, OpenAI, Anthropic, Google Gemini API, OpenRouter, xAI.", caption: "The setup guide that greets you on first open." })}
+${picture({ name: "moss-setup", alt: "MOSS's setup guide, step 1 of 3: Choose a provider. Three suggestions, Codex by signing in, Anthropic (added) and OpenCode Go by API key, with More providers below them.", caption: "The setup guide that greets you on first open." })}
 <div class="connects">
 <h3>What leaves your environment</h3>
 <ul class="connects__list">

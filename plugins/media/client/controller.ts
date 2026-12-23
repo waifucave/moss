@@ -78,6 +78,8 @@ export class PanelController {
   #queue: Promise<unknown> = Promise.resolve();
   /** The project changed elsewhere than its own file: unsaved until a Save of it, an open or an adopt. */
   #stale = false;
+  /** A bot's calls the editor is answering: a save it makes meanwhile is the bot's. */
+  #relaying = 0;
   #sheet?: (yes: boolean) => void;
   /** Whether the project was opened with footage in its item list (a project that records footage is never saved in place: see guardPlan). */
   #openedFootage = false;
@@ -91,6 +93,11 @@ export class PanelController {
     this.#activeAt = (o.now ?? Date.now)();
     this.view = { fetched: "checking", size: o.app.size, editor: o.editor.status, dirty: o.editor.dirty, missing: [] };
     this.#undo.push(o.editor.onChange(() => this.#fromEditor()));
+    // The editor's own Save writes nothing: the panel's Save is what the person meant (a bot has MediaSave for it).
+    this.#undo.push(o.editor.onOwnSave(() => {
+      this.#stillUnsaved(true);
+      if (this.#relaying === 0 && this.view.busy === undefined) void this.save();
+    }));
     const doc = o.doc ?? (typeof document === "undefined" ? undefined : document);
     if (doc !== undefined) {
       const vis = () => this.#push();
@@ -260,7 +267,8 @@ export class PanelController {
       }
       case "call": {
         const wasDirty = this.view.dirty;
-        const result = await this.#call(m.method, m.args);
+        this.#relaying++;
+        const result = await this.#call(m.method, m.args).finally(() => void this.#relaying--);
         // What a bot has the editor itself save stays in the page: no file holds it.
         if (savesInPage(m.method, m.args)) this.#stillUnsaved(wasDirty);
         return reply({ result });

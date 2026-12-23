@@ -101,6 +101,8 @@ export type FencedRunResult =
 export interface FencedSpawner {
   /** False while no fenced process can be started on this OS: `run` refuses every call. */
   readonly available: boolean;
+  /** Looks whether one can be, off the event loop, so that `available` answers without a wait for the disk. Windows only: elsewhere nothing is read. */
+  look?(): Promise<void>;
   run(run: FencedRun): Promise<FencedRunResult>;
   /** The second line behind each run's git-key revert (#321's review): the watched git config files the session's
    *  runs touched are looked at again, and a risky key set since the last look is reverted the same way. INT calls it

@@ -5,6 +5,7 @@ import { IconMic } from "../client/icons";
 import { MOSS_LEVELS, DEFAULT_LEVEL } from "../client/levels";
 import type { SlashCommand } from "../client/slash";
 import type { ComposerAttachment, ComposerLevel, ComposerModelChoice, ComposerProps, ComposerSlash } from "../client/types";
+import { CURRENT_MODELS } from "./current-models";
 import type { Story } from "./story";
 
 const noop = () => undefined;
@@ -127,6 +128,16 @@ export const stories: Story[] = [
     render: () => (
       <Bottom>
         <Demo initialMenu="model" />
+      </Bottom>
+    ),
+  },
+  {
+    id: "composer/model-menu-today",
+    title: "Picking among the models of today",
+    notes: "Each family's current models first, in its own order, then the older ones by version.",
+    render: () => (
+      <Bottom>
+        <Demo initialMenu="model" model={{ model: "anthropic/claude-opus-5-6", effort: "medium", models: CURRENT_MODELS, efforts: ["low", "medium", "high", "xhigh", "max"], defaultEffort: "medium", onChange: noop }} />
       </Bottom>
     ),
   },

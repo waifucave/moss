@@ -98,7 +98,7 @@
 
 /* The microphone, the voice plugin's own button beside the arrow, drawn as in a session's box: quiet at rest, in the person's colour while it
    listens, its short line to its left on one line. */
-.cv-start__row > .cl-voice-talk {
+.cv-start__mic > .cl-voice-talk {
   flex: 0 1 auto;
   min-width: 0;
 }
@@ -239,6 +239,10 @@
 }
 
 /* The composer's own send: an arrow on the person's colour, quiet while there is nothing to send. */
+.cv-start__mic {
+  display: contents;
+}
+
 .cv-start__send {
   display: inline-flex;
   flex: none;

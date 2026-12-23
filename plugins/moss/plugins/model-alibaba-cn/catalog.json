@@ -287,6 +287,104 @@
       "strength": "strong"
     },
     {
+      "key": "alibaba-cn/deepseek-v4.1-flash",
+      "providerId": "alibaba-cn",
+      "upstreamId": "deepseek-v4.1-flash",
+      "displayName": "deepseek-v4.1-flash",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/deepseek-v4-1-flash (read 2026-12-23) — context window 1,000,000 tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 393216,
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/deepseek-v4-1-flash (read 2026-12-23) — maximum output 393,216 tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/deepseek-v4-1-flash (read 2026-12-23) — input modality text, image; output text.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/deepseek-v4-1-flash (read 2026-12-23) — output modality text.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/deepseek-v4-1-flash (read 2026-12-23) — function calling supported.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/deepseek-v4-1-flash (read 2026-12-23) — function calling supported.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/deep-thinking (read 2026-09-27): \"Hybrid thinking mode, thinking mode enabled by default: deepseek-v4.1-flash、deepseek-v4-pro、deepseek-v4-flash\" INFERRED for deepseek-v4.1-flash: carried from the sibling row; not read for this model.",
+          "confidence": "inferred",
+          "observedAt": "2026-09-27T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.283,
+          "outputPerMTokUsd": 1.131,
+          "cacheReadPerMTokUsd": 0.006
+        },
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/deepseek-v4-1-flash (read 2026-12-23) — China (Beijing), peak: input $0.283, output $1.131, cache hit $0.006 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/deepseek-v4-1-flash (read 2026-12-23) — structured output supported.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/deepseek-v4-1-flash (read 2026-12-23) — context cache supported.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "deepseek-v4.1-flash",
+      "modelFamily": "deepseek",
+      "strength": "medium"
+    },
+    {
       "key": "alibaba-cn/glm-5.2",
       "providerId": "alibaba-cn",
       "upstreamId": "glm-5.2",
@@ -450,6 +548,332 @@
       "strength": "strong"
     },
     {
+      "key": "alibaba-cn/glm-5.3",
+      "providerId": "alibaba-cn",
+      "upstreamId": "glm-5.3",
+      "displayName": "GLM-5.3",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/glm-5-3 (read 2026-12-23) — context window 1,048,576 tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 131072,
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/glm-5-3 (read 2026-12-23) — maximum output 131,072 tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/glm-5-3 (read 2026-12-23) — input modality text; output text.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/glm-5-3 (read 2026-12-23) — output modality text.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/glm-5-3 (read 2026-12-23) — function calling supported.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/glm-5-3 (read 2026-12-23) — function calling supported.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/glm (read 2026-12-23) — \"glm-5.4, glm-5.3, glm-5.3-prime | low, high, max (highest)\"; https://www.alibabacloud.com/help/en/model-studio/deep-thinking: thinking-only, cannot be disabled.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "high",
+          "max"
+        ],
+        "continuation": "plaintext",
+        "readableState": {
+          "value": "full-exposed",
+          "source": "official-doc",
+          "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/deep-thinking (read 2026-10-29): \"The thinking content is returned through the `reasoning_content` field.\"",
+          "confidence": "declared",
+          "observedAt": "2026-10-29T20:00:00Z"
+        },
+        "replayScope": {
+          "value": "current-tool-loop",
+          "source": "official-doc",
+          "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/qwen-api-via-openai-chat-completions (read 2026-10-29): `clear_thinking` \"is supported only by the GLM series models glm-5.3, glm-5.2, glm-5.1, and glm-5. The default value is true for glm-5.3 and false for the other models\"; https://www.alibabacloud.com/help/en/model-studio/glm: \"false: Retains the reasoning_content from previous turns and provides it to the model along with the context.\" INFERRED for glm-5.3: carried from the sibling row; not read for this model.",
+          "confidence": "inferred",
+          "observedAt": "2026-10-29T20:00:00Z"
+        },
+        "continuationDomain": {
+          "value": [
+            "alibaba-cn/glm-5.3"
+          ],
+          "source": "official-doc",
+          "sourceRef": "BOTH halves. Own-state acceptance: https://www.alibabacloud.com/help/en/model-studio/deep-thinking (read 2026-12-23) — the reasoning is returned in `reasoning_content` and goes back with the assistant message. Narrow: only this row's own reasoning is documented as accepted.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        }
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 1.131,
+          "outputPerMTokUsd": 3.957
+        },
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/glm-5-3 and https://www.alibabacloud.com/help/en/model-studio/model-pricing (read 2026-12-23) — `glm-5.3`, China (Beijing): input $1.131, output $3.957 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/glm-5-3 (read 2026-12-23) — structured output supported.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/glm-5-3 (read 2026-12-23) — context cache supported.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "glm-5.3",
+      "modelFamily": "glm",
+      "strength": "strong"
+    },
+    {
+      "key": "alibaba-cn/glm-5.3-prime",
+      "providerId": "alibaba-cn",
+      "upstreamId": "glm-5.3-prime",
+      "displayName": "GLM-5.3 Prime",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://docs.qwencloud.com/models/glm-5-3-prime (read 2026-12-23): Context Window 1000000.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 131072,
+        "source": "official-doc",
+        "sourceRef": "https://docs.qwencloud.com/models/glm-5-3-prime (read 2026-12-23): Max Output Length 131072.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://docs.qwencloud.com/models/glm-5-3-prime (read 2026-12-23): Input Modality Text.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://docs.qwencloud.com/models/glm-5-3-prime (read 2026-12-23): Output Modality Text.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://docs.qwencloud.com/models/glm-5-3-prime (read 2026-12-23): Function Calling Supported.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.qwencloud.com/models/glm-5-3-prime (read 2026-12-23): Function Calling Supported.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/glm (read 2026-12-23) — \"glm-5.4, glm-5.3, glm-5.3-prime | low, high, max (highest)\"; https://www.alibabacloud.com/help/en/model-studio/deep-thinking: thinking-only, cannot be disabled.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "high",
+          "max"
+        ],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 2.262,
+          "outputPerMTokUsd": 7.914
+        },
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/model-pricing and https://www.alibabacloud.com/help/en/model-studio/model-pricing (read 2026-12-23) — `glm-5.3-prime`, China (Beijing): input $2.262, output $7.914 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.qwencloud.com/models/glm-5-3-prime (read 2026-12-23): Structured Outputs Supported.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.qwencloud.com/models/glm-5-3-prime (read 2026-12-23): Context Caching Supported.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "glm-5.3-prime",
+      "modelFamily": "glm",
+      "strength": "strong"
+    },
+    {
+      "key": "alibaba-cn/glm-5.4",
+      "providerId": "alibaba-cn",
+      "upstreamId": "glm-5.4",
+      "displayName": "GLM-5.4",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/glm-5-4 (read 2026-12-23) — context window 1,048,576 tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 131072,
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/glm-5-4 (read 2026-12-23) — maximum output 131,072 tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image",
+          "video"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/glm-5-4 (read 2026-12-23) — input modality text, image, video; output text.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/glm-5-4 (read 2026-12-23) — output modality text.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/glm-5-4 (read 2026-12-23) — function calling supported.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/glm-5-4 (read 2026-12-23) — function calling supported.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/glm (read 2026-12-23) — \"glm-5.4, glm-5.3, glm-5.3-prime | low, high, max (highest)\"; https://www.alibabacloud.com/help/en/model-studio/deep-thinking: thinking-only, cannot be disabled.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "high",
+          "max"
+        ],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 1.131,
+          "outputPerMTokUsd": 3.957,
+          "cacheReadPerMTokUsd": 0.283
+        },
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/glm-5-4 and https://www.alibabacloud.com/help/en/model-studio/model-pricing (read 2026-12-23) — `glm-5.4`, China (Beijing): input $1.131, output $3.957, cache hit $0.283 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/glm-5-4 (read 2026-12-23) — structured output supported.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/glm-5-4 (read 2026-12-23) — context cache supported.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "glm-5.4",
+      "modelFamily": "glm",
+      "strength": "strong"
+    },
+    {
       "key": "alibaba-cn/kimi-k2.7-code",
       "providerId": "alibaba-cn",
       "upstreamId": "kimi-k2.7-code",
@@ -555,6 +979,238 @@
       "canonicalModelId": "kimi-k2.7-code",
       "modelFamily": "kimi",
       "strength": "medium"
+    },
+    {
+      "key": "alibaba-cn/kimi-k3.1-pro",
+      "providerId": "alibaba-cn",
+      "upstreamId": "kimi-k3.1-pro",
+      "displayName": "Kimi K3.1 Pro",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/kimi-k3-1-pro (read 2026-12-23) — context window 1,048,576 tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/kimi-k3-1-pro (read 2026-12-23) — maximum output 1,048,576 tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/kimi-k3-1-pro (read 2026-12-23) — input modality text, image; output text.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/kimi-k3-1-pro (read 2026-12-23) — output modality text.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/kimi-k3-1-pro (read 2026-12-23) — function calling supported.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/kimi-k3-1-pro (read 2026-12-23) — function calling supported.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/kimi-api (read 2026-12-23) — kimi-k3.1-pro: top-level reasoning_effort `max` (default), `high`, `medium`, `low`; \"keeping it enabled is strongly recommended\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "max"
+        ],
+        "continuation": "plaintext",
+        "defaultEffort": "max",
+        "readableState": {
+          "value": "full-exposed",
+          "source": "official-doc",
+          "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/deep-thinking (read 2026-12-23) — the thinking content is returned through the `reasoning_content` field.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "replayScope": {
+          "value": "all-turns",
+          "source": "official-doc",
+          "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/deep-thinking (read 2026-12-23) — \"kimi-k3.1-pro and kimi-k3 ... retain historical reasoning_content supplied by the client by default. We recommend returning historical assistant messages and their complete reasoning_content in multi-turn requests.\"",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "continuationDomain": {
+          "value": [
+            "alibaba-cn/kimi-k3.1-pro"
+          ],
+          "source": "official-doc",
+          "sourceRef": "BOTH halves. Own-state acceptance: https://www.alibabacloud.com/help/en/model-studio/deep-thinking (read 2026-12-23) — \"kimi-k3.1-pro and kimi-k3 ... retain historical reasoning_content supplied by the client by default\". Narrow: only this row's own reasoning is documented as accepted.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        }
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 1.837,
+          "outputPerMTokUsd": 9.611,
+          "cacheReadPerMTokUsd": 0.184,
+          "cacheWritePerMTokUsd": 1.837
+        },
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/kimi-k3-1-pro and https://www.alibabacloud.com/help/en/model-studio/model-pricing (read 2026-12-23) — `kimi-k3.1-pro`, China (Beijing): input $1.837, output $9.611, cache hit $0.184, 5-minute explicit cache creation $1.837 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/kimi-k3-1-pro (read 2026-12-23) — structured output supported.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/kimi-k3-1-pro (read 2026-12-23) — context cache supported.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "kimi-k3.1-pro",
+      "modelFamily": "kimi",
+      "strength": "strong"
+    },
+    {
+      "key": "alibaba-cn/kimi-k3.1-pro-prime",
+      "providerId": "alibaba-cn",
+      "upstreamId": "kimi-k3.1-pro-prime",
+      "displayName": "Kimi K3.1 Pro Prime",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/kimi-k3-1-pro (read 2026-12-23) — context window 1,048,576 tokens.",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/kimi-k3-1-pro (read 2026-12-23) — maximum output 1,048,576 tokens.",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/kimi-k3-1-pro (read 2026-12-23) — input modality text, image; output text.",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the provider's page read for this row states no output modality; \"text\" is Winter's inference for a chat model.",
+        "observedAt": "2026-12-23T00:00:00Z",
+        "confidence": "unknown"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/kimi-k3-1-pro (read 2026-12-23) — function calling supported.",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/kimi-k3-1-pro (read 2026-12-23) — function calling supported.",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/kimi-api (read 2026-12-23) — kimi-k3.1-pro: top-level reasoning_effort `max` (default), `high`, `medium`, `low`; \"keeping it enabled is strongly recommended\".",
+          "confidence": "inferred",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "max"
+        ],
+        "defaultEffort": "max",
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 3.674,
+          "outputPerMTokUsd": 19.222,
+          "cacheReadPerMTokUsd": 0.184
+        },
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/kimi-k3-1-pro and https://www.alibabacloud.com/help/en/model-studio/model-pricing (read 2026-12-23) — `kimi-k3.1-pro-prime`, China (Beijing): input $3.674, output $19.222, cache hit $0.184 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/kimi-k3-1-pro (read 2026-12-23) — structured output supported.",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/kimi-k3-1-pro (read 2026-12-23) — context cache supported.",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "kimi-k3.1-pro-prime",
+      "modelFamily": "kimi",
+      "strength": "strong"
     },
     {
       "key": "alibaba-cn/qwen3-coder-next",
@@ -2308,6 +2964,112 @@
       "strength": "weak"
     },
     {
+      "key": "alibaba-cn/qwen4-35b-a3b",
+      "providerId": "alibaba-cn",
+      "upstreamId": "qwen4-35b-a3b",
+      "displayName": "Qwen4 35B A3B",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/qwen4-35b-a3b (read 2026-12-23) — context window 1,000,000 tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image",
+          "video"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/qwen4-35b-a3b (read 2026-12-23) — input modality text, image, video; output text.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/qwen4-35b-a3b (read 2026-12-23) — output modality text.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/qwen4-35b-a3b (read 2026-12-23) — function calling supported.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/qwen4-35b-a3b (read 2026-12-23) — function calling supported.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/qwen4-35b-a3b (read 2026-12-23) — structured output supported.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/qwen4-35b-a3b (read 2026-12-23) — context cache supported.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/qwen-api-via-openai-chat-completions (read 2026-12-23) — \"qwen4-max and qwen4-35b-a3b\": default reasoning_effort=high; minimal/low -> low, medium/high -> high, xhigh/max -> xhigh, none disables thinking.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "none",
+          "low",
+          "high",
+          "xhigh"
+        ],
+        "defaultEffort": "high",
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.057,
+          "outputPerMTokUsd": 0.339,
+          "cacheReadPerMTokUsd": 0.003,
+          "cacheWritePerMTokUsd": 0.071
+        },
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/qwen4-35b-a3b and https://www.alibabacloud.com/help/en/model-studio/model-pricing (read 2026-12-23) — `qwen4-35b-a3b`, China (Beijing): input $0.057, output $0.339, cache hit $0.003, 5-minute explicit cache creation $0.071 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "maxOutputTokens": {
+        "value": 128000,
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/qwen4-35b-a3b (read 2026-12-23) — max output 128K without thinking, 256K with; the row records the lower.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "qwen4-35b-a3b",
+      "modelFamily": "qwen",
+      "strength": "weak"
+    },
+    {
       "key": "alibaba-cn/qwen4-max",
       "providerId": "alibaba-cn",
       "upstreamId": "qwen4-max",
@@ -2414,12 +3176,14 @@
       "pricing": {
         "value": {
           "inputPerMTokUsd": 1.413,
-          "outputPerMTokUsd": 4.24
+          "outputPerMTokUsd": 4.24,
+          "cacheReadPerMTokUsd": 0.071,
+          "cacheWritePerMTokUsd": 1.767
         },
         "source": "official-doc",
-        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/qwen4-max (read 2026-11-24) — China (Beijing): input \"$1.413\", output \"$4.24\" per 1M tokens; https://www.alibabacloud.com/help/en/model-studio/model-pricing (read 2026-11-24) lists the same. The cache unit price is not shown (linked to the explicit cache billing page), so no cache rate is recorded.",
+        "sourceRef": "https://docs.qwencloud.com/developer-guides/getting-started/pricing (read 2026-12-23), Qwen4-Max prices, Beijing (China): input $1.413, output $4.24, explicit / implicit cache read $0.071, cache write (5m) $1.767. The 1h write is dearer and has no field.",
         "confidence": "declared",
-        "observedAt": "2026-11-24T00:00:00Z"
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "unsupportedParameters": [],
       "status": "candidate",

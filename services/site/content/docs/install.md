@@ -64,15 +64,15 @@ Removing one app leaves the other working.
 
 A setup guide walks you through three steps. [Adding a model provider](/docs/setup/) goes through each in more detail.
 
-**1. Add a model provider.** MOSS needs a model to talk to, and doesn't come with one: you need an account or an API key with a model provider, or a model running on your own environment, with Ollama, LM Studio or another local server. Sign in to a subscription you already have, or paste an API key. You can search the list of providers, and add more than one.
+**1. Add a model provider.** MOSS comes with a small model of its own. Where your computer can run it, it answers with no account and no internet. For everything else you need an account or an API key with a model provider, or a model running on your own environment, with Ollama, LM Studio or another local server. Sign in to a subscription you already have, or paste an API key. You can search the list of providers, and add more than one.
 
-{{picture moss-setup "Step 1 of 3 of MOSS's setup guide: Welcome to MOSS. MOSS needs a model to talk to. Add a provider: sign in to a subscription you have, or paste an API key. A search field and a list of providers: Codex, Grok, OpenAI, Anthropic, Google Gemini API, OpenRouter, xAI." "Step 1: add a provider."}}
+{{picture moss-setup "Step 1 of 3 of MOSS's setup guide: Choose a provider. Three suggestions, Codex by signing in, Anthropic (added) and OpenCode Go by API key, More providers below them, and Back, Skip for now and Next." "Step 1: add a provider."}}
 
 For Anthropic’s built-in model provider, use an Anthropic API key. A Claude subscription won’t work here.
 
-**2. Pick your default model.** Your bots use this model unless you pick another for one of them in its settings. If you added one provider, its model is already chosen, and you can change it. If you added several, you pick.
+**2. Pick your default model.** Your bots use this model unless you pick another for one of them in its settings. If you added one provider, its model is already chosen (Claude Opus 5.6 at medium for Anthropic, GPT-6.2 Sol at medium for OpenAI), and you can change it. If you added several, you pick.
 
-{{picture moss-setup-model "Step 2 of 3: Your default model. MOSS will use Claude Opus 5.5, medium, from Anthropic, with a Change button." "Step 2: the default model."}}
+{{picture moss-setup-model "Step 2 of 3: Your default model. New conversations use this model: Claude Opus 5.6, medium, from Anthropic, in a menu, with Advanced below it." "Step 2: the default model."}}
 
 **3. Talk to MOSS.** The guide ends at the conversation with MOSS, the default bot, ready for your first message. From there, [Your first bot](/docs/first-bot/) goes on.
 

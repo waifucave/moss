@@ -231,13 +231,13 @@
       },
       "pricing": {
         "value": {
-          "inputPerMTokUsd": 0.15,
-          "outputPerMTokUsd": 0.6
+          "inputPerMTokUsd": 0.33,
+          "outputPerMTokUsd": 0.71
         },
         "source": "official-doc",
-        "sourceRef": "https://console.groq.com/docs/models — current GroqCloud model table: context window, maximum completion tokens, and where published input/output price per million tokens (retrieved 2026-09-19).",
+        "sourceRef": "https://console.groq.com/docs/models (read 2026-12-23) — input $0.33, output $0.71 per 1M tokens.",
         "confidence": "declared",
-        "observedAt": "2026-09-19T00:00:00Z"
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "reasoning": {
         "supported": {
@@ -318,13 +318,13 @@
       },
       "pricing": {
         "value": {
-          "inputPerMTokUsd": 0.075,
-          "outputPerMTokUsd": 0.3
+          "inputPerMTokUsd": 0.17,
+          "outputPerMTokUsd": 0.36
         },
         "source": "official-doc",
-        "sourceRef": "https://console.groq.com/docs/models — current GroqCloud model table: context window, maximum completion tokens, and where published input/output price per million tokens (retrieved 2026-09-19).",
+        "sourceRef": "https://console.groq.com/docs/models (read 2026-12-23) — input $0.17, output $0.36 per 1M tokens.",
         "confidence": "declared",
-        "observedAt": "2026-09-19T00:00:00Z"
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "reasoning": {
         "supported": {
@@ -405,13 +405,13 @@
       },
       "pricing": {
         "value": {
-          "inputPerMTokUsd": 0.075,
-          "outputPerMTokUsd": 0.3
+          "inputPerMTokUsd": 0.17,
+          "outputPerMTokUsd": 0.36
         },
         "source": "official-doc",
-        "sourceRef": "https://console.groq.com/docs/models — current GroqCloud model table: context window, maximum completion tokens, and where published input/output price per million tokens (retrieved 2026-09-19).",
+        "sourceRef": "https://console.groq.com/docs/models (read 2026-12-23) — input $0.17, output $0.36 per 1M tokens.",
         "confidence": "declared",
-        "observedAt": "2026-09-19T00:00:00Z"
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "reasoning": {
         "supported": {
