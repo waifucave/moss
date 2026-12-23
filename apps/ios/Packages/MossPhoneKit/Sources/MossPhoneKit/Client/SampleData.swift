@@ -131,7 +131,7 @@ public enum SampleData {
                                                      options: [.init(label: "Yes"), .init(label: "No")])
     public static let questions: [String: AskQuestion] = [
         // A tall question with a long preview: the options and Submit stay on screen (the reviewer's rule for computer text).
-        "c5": AskQuestion(callId: "ask_3", header: "Header", text: (1...10).map { "Line \($0) of a question that runs on and on, as a computer may send it." }.joined(separator: "\n"),
+        "c5": AskQuestion(callId: "ask_3", header: "Header", text: (1...10).map { "Line \($0) of a question that runs on and on, as an environment may send it." }.joined(separator: "\n"),
                           options: [.init(label: "Keep the old header", detail: "Nothing changes", preview: (1...40).map { "- old line \($0)\n+ new line \($0)" }.joined(separator: "\n")),
                                     .init(label: "Use the new header")]),
         "c4": AskQuestion(callId: "ask_1", header: "Tag colour", text: "Which colour should the new tag have?",
@@ -234,8 +234,8 @@ public enum SampleData {
     /// Engine notices as the desktop would list them: one with where names, one said 3 times, one with "and 2 more", newest first.
     public static let notices: [EngineNotice] = [
         EngineNotice(id: "n3", text: "A folder on another environment was not checked before it was shared.", names: "\"Laptop\" · \"/Users/sam/Code/site\"", first: ago(600), at: ago(120)),
-        EngineNotice(id: "n2", text: "Two relays are on, so MOSS keeps no mail for your computers that are off. Turn one off.", first: ago(7200), at: ago(1800), count: 3),
-        EngineNotice(id: "n1", text: "A file was moved aside because another computer changed it too.", names: "\"Laptop\" · \"notes.md\"", more: 2, first: ago(86400), at: ago(5400), seen: true),
+        EngineNotice(id: "n2", text: "Two relays are on, so MOSS keeps no mail for your environments that are off. Turn one off.", first: ago(7200), at: ago(1800), count: 3),
+        EngineNotice(id: "n1", text: "A file was moved aside because another environment changed it too.", names: "\"Laptop\" · \"notes.md\"", more: 2, first: ago(86400), at: ago(5400), seen: true),
     ]
 
     /// A conversation with a message waiting for the next turn, one dropped with the engine's reason, and one the person's Stop dropped.

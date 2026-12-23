@@ -198,13 +198,13 @@ public struct RoutineListUnavailable: Error, Sendable { public init() {} }
 /// A computer whose MOSS does not let a phone set the approval level yet (an older engine refuses the call).
 public struct LevelNotOffered: Error, LocalizedError, Equatable, Sendable {
     public init() {}
-    public var errorDescription: String? { "Update MOSS on the computer to change this here." }
+    public var errorDescription: String? { "Update MOSS on the environment to change this here." }
 }
 
 /// A computer whose MOSS does not keep session icons yet.
 public struct IconsNotKept: Error, LocalizedError, Equatable, Sendable {
     public init() {}
-    public var errorDescription: String? { "This computer's MOSS can't keep icons yet." }
+    public var errorDescription: String? { "This environment's MOSS can't keep icons yet." }
 }
 
 public extension EngineClient {

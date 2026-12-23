@@ -11,7 +11,7 @@
 // No value passes through here but the bytes the caller hands `writePrivateFile`; nothing is logged.
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
-import { chmodSync, closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, constants, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { open as openHandle } from "node:fs/promises";
 import { basename, dirname, join, sep } from "node:path";
 import { ContractError } from "../contracts/common";
@@ -30,12 +30,16 @@ const ownRunner: Runner = async (argv) => {
 };
 
 /** The durable steps of a write, in the order they happen. */
-export type PrivateFileStep = "created" | "locked" | "written" | "file-flushed" | "renamed" | "rename-flushed";
+/** (`shortened`: only a write into the file itself, `keepsFile`: `written`, `shortened`, `file-flushed`.) */
+export type PrivateFileStep = "created" | "locked" | "written" | "shortened" | "file-flushed" | "renamed" | "rename-flushed";
 
 export interface PrivateFileDeps {
   /** Where the temporary file is made: a folder on the same volume as the file, by default the file's own. The secrets
    *  files pass the run folder, which every fence hides, so a half-made copy never sits under a name no deny list knows. */
   tmpDir?: string;
+  /** Linux: a file that is there already is written into, never replaced by another (`writeInto`). For a file a command's sandbox covers by
+   *  name, whose caller has made a whole copy of `data` beside it first: a write cut short leaves this one damaged. */
+  keepsFile?: boolean;
   /** A test seam: called right after each durable step. A throw here is a crash at that point: nothing after it runs. */
   step?: (name: PrivateFileStep, detail?: string) => void;
   /** Defaults to this process's platform. */
@@ -213,12 +217,44 @@ async function renameDurablyUntracked(from: string, to: string, deps: PrivateFil
 /** Writes `data` to `path`: owner-only from the first byte, flushed to the disk before the rename that puts it in place,
  *  and the rename itself made durable (`renameDurably`). It returns only when a power cut can no longer take the new
  *  file back or leave a short one: the name holds the old whole file or the new whole file. (Windows: see `renameDurably`
- *  for what is and is not promised of the rename itself.) */
+ *  for what is and is not promised of the rename itself.) With `keepsFile`, on Linux, the file itself is written into (`writeInto`). */
 export function writePrivateFile(path: string, data: Buffer | string, deps: PrivateFileDeps = {}): Promise<void> {
   return trackWrite(path, writePrivateFileUntracked(path, data, deps));
 }
 
+/** Writes `data` into the file at `path` itself and flushes it; false when there is no plain file of this user's alone there (missing, a link,
+ *  a second name), and nothing is written.
+ *
+ *  Why not a rename: on Linux a command's sandbox covers the file with an empty one mounted over its name, and a mount belongs to the file it
+ *  was put on. Another file renamed over the name takes the cover away: from a sandbox being set up (bubblewrap then stops, and the command
+ *  never runs: run 51207666763) and from every command already running, which would see the new file. */
+async function writeInto(path: string, data: Buffer | string, deps: PrivateFileDeps): Promise<boolean> {
+  let h: Awaited<ReturnType<typeof openHandle>>;
+  try { h = await openHandle(path, constants.O_RDWR | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)); }
+  catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ELOOP" || code === "ENXIO" || code === "EISDIR" || code === "EACCES") return false;
+    throw e;
+  }
+  try {
+    const st = await h.stat();
+    if (!st.isFile() || st.nlink !== 1 || (process.getuid !== undefined && st.uid !== process.getuid())) return false;
+    if ((st.mode & 0o777) !== 0o600) await h.chmod(0o600);
+    const bytes = typeof data === "string" ? Buffer.from(data) : data;
+    assertLocksHeld();
+    for (let at = 0; at < bytes.length;) at += (await h.write(bytes, at, bytes.length - at, at)).bytesWritten;
+    deps.step?.("written");
+    await h.truncate(bytes.length);
+    deps.step?.("shortened");
+    await deps.beforeFlush?.("file", path);
+    await h.sync();
+    deps.step?.("file-flushed");
+    return true;
+  } finally { await h.close(); }
+}
+
 async function writePrivateFileUntracked(path: string, data: Buffer | string, deps: PrivateFileDeps): Promise<void> {
+  if (deps.keepsFile === true && (deps.platform ?? process.platform) === "linux" && await writeInto(path, data, deps)) return;
   const tmpDir = deps.tmpDir ?? dirname(path);
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   mkdirSync(tmpDir, { recursive: true, mode: 0o700 });

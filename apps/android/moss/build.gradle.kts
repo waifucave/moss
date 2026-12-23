@@ -12,8 +12,10 @@ android {
         applicationId = "com.waifucave.moss.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = rootProject.extra["mossBuild"] as Int
+        versionName = rootProject.extra["mossVersion"] as String
+        manifestPlaceholders["mossBuiltAt"] = rootProject.extra["mossBuiltAt"] as String
+        manifestPlaceholders["mossCommit"] = rootProject.extra["mossCommit"] as String
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     // Which engine client the app runs on: `real`, the shared core over the link to the person's computer (anything a

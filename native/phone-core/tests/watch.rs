@@ -333,6 +333,11 @@ async fn a_relayed_link_is_told_to_the_app_and_an_older_computer_reads_as_not_re
     let relayed = conn.watch_tab("tab_relayed".into(), None).await.unwrap();
     let mut o = c.next_opened().await;
     assert_eq!((relayed.relayed(), relayed.mode()), (true, Some("stills".to_string())));
+    // A phone that can't decode the video asks for pictures alone.
+    let pictures = conn.watch_tab_pictures("tab1".into()).await.unwrap();
+    let _p = c.next_opened().await;
+    assert_eq!(c.calls_of("browser.stream").last().unwrap()["codecs"], json!(["jpeg"]));
+    pictures.stop();
     // Pictures at a low rate still arrive as they always do.
     write_frame(&mut o.send, &config_frame("jpeg")).await.unwrap();
     write_frame(&mut o.send, &frame(2, 1, 1, &[0xff, 0xd8, 0xff, 0xd9])).await.unwrap();
