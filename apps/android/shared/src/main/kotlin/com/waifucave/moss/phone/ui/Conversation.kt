@@ -364,8 +364,16 @@ fun ConversationScreen(
     val original = model.currentSession ?: (model.source as? ConversationModel.Source.OfSession)?.session
     val row = original?.let { current -> sessions?.sessions?.firstOrNull { it.id == current.id } ?: current }
     val showProject = sessions != null && row?.codingProject != null
+    // The session's side chats: `sideChats` is the open panel (at one chat, or at the list).
+    val beside = if (row?.sideOf == null) sessions?.beside else null
+    val sideWaits = row?.let { beside?.waiting(it.id)?.firstOrNull() }
+    var sideChats by remember(model) { mutableStateOf<SideChatsAt?>(null) }
+    val opening = sessions?.openingSideChat?.takeIf { row != null && beside?.sessionOf(it) == row.id }
+    LaunchedEffect(opening) {
+        if (opening != null) { sessions?.openingSideChat = null; sideChats = SideChatsAt(opening) }
+    }
     val headerHeight = if (bot != null) BOT_TOP_HEIGHT else sessionHeaderHeight() +
-        (if (showProject) projectBarHeight(row?.isProjectLead == true) else 0.dp)
+        (if (showProject) projectBarHeight(row?.isProjectLead == true) else 0.dp) + (if (sideWaits != null) sideChatWaitsHeight() else 0.dp)
     val appCtx = LocalContext.current
     var linked by remember(model) { mutableStateOf<ConversationModel?>(null) }
     val openLinked: suspend (String) -> Boolean = { id ->
@@ -515,10 +523,13 @@ fun ConversationScreen(
         )
     }
     if (bot != null) BotTop(bot, mood, { onRoutines(bot) }, { onBotSettings(bot) }, onBell, cards.waitingCount, browser = model.browserTab != null, onBack = onBack, onBrowser = { model.watchModel()?.let(onBrowser) })
-    else if (row != null) Column(if (showProject) Modifier.background(c.background) else Modifier) {
-        ConversationHeader(model, row, onBack, onNewSession, sessions, onArchived, onBrowser = { model.watchModel()?.let(onBrowser) })
+    else if (row != null) Column(if (showProject || sideWaits != null) Modifier.background(c.background) else Modifier) {
+        ConversationHeader(model, row, onBack, onNewSession, sessions, onArchived, onBrowser = { model.watchModel()?.let(onBrowser) },
+            onSideChats = if (beside?.of(row.id).isNullOrEmpty()) null else ({ sideChats = SideChatsAt(null) }))
+        sideWaits?.let { chat -> SideChatWaits(chat) { sideChats = SideChatsAt(chat.id) } }
         if (showProject && sessions != null) ProjectMembers(row, sessions, cards, onOpenSession)
     }
+    sideChats?.let { at -> if (sessions != null && row != null) SideChatsPanel(row.id, sessions, cards, at.chat) { sideChats = null } }
     if (model.reconnecting) ReconnectingBar(Modifier.align(Alignment.TopCenter).padding(top = headerHeight))
     }
     }
@@ -601,13 +612,17 @@ private fun BotTop(bot: Bot, mood: FaceMood, routines: () -> Unit, settings: () 
     }
 }
 
+/** The open panel of a session's side chats: at one chat, or at the list. */
+private data class SideChatsAt(val chat: String?)
+
 // Reserve the extra room for text by reducing the decorative shard at accessibility sizes.
 @Composable
 private fun sessionHeaderHeight() = if (largeText()) 96.dp else 64.dp
 
 @Composable
-private fun ConversationHeader(model: ConversationModel, session: SessionRow, onBack: () -> Unit, create: (() -> Unit)?, sessions: com.waifucave.moss.phone.vm.SessionsListModel?, onArchived: () -> Unit, onBrowser: () -> Unit) {
+private fun ConversationHeader(model: ConversationModel, session: SessionRow, onBack: () -> Unit, create: (() -> Unit)?, sessions: com.waifucave.moss.phone.vm.SessionsListModel?, onArchived: () -> Unit, onBrowser: () -> Unit, onSideChats: (() -> Unit)? = null) {
     val c = MossTheme.colors
+    val side = session.sideOf != null
     var menu by remember(session.id) { mutableStateOf(false) }
     val context = LocalContext.current
     var action by remember(session.id) { mutableStateOf<CodeAction?>(null) }
@@ -617,10 +632,11 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
     Row(Modifier.fillMaxWidth().height(sessionHeaderHeight()).background(c.background.copy(alpha = .95f))
         .padding(horizontal = 16.dp).testTag("session-top"), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        RoundButton(MossIcon.Sidebar.vector, "Open the side panel", onClick = onBack)
+        if (side) RoundButton(MossIcon.ArrowLeft.vector, "All side chats", onClick = onBack)
+        else RoundButton(MossIcon.Sidebar.vector, "Open the side panel", onClick = onBack)
         Column(Modifier.weight(1f).semantics(mergeDescendants = true) { heading() }, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            NameText(session.codingProject?.takeIf { session.isProjectLead }?.name ?: session.title ?: "Session", MossType.name, c.text, Modifier.testTag("session-title"))
-            NameText(listOf(session.computer, session.project).filter { it.isNotBlank() }.joinToString(" • "),
+            NameText(session.codingProject?.takeIf { session.isProjectLead }?.name ?: if (side) session.sideTitle else session.title ?: "Session", MossType.name, c.text, Modifier.testTag("session-title"))
+            NameText(if (side) "Side chat" else listOf(session.computer, session.project).filter { it.isNotBlank() }.joinToString(" • "),
                 MossType.footnote, c.secondary, Modifier.testTag("session-subtitle"))
         }
         if (model.browserTab != null) RoundButton(MossIcon.Browser.vector, "Browser", onClick = onBrowser)
@@ -651,6 +667,7 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
                     DropdownMenuItem({ Text("Changes") }, leadingIcon = { Icon(MossIcon.Branch.vector, null) }, onClick = { menu = false; action = CodeAction.Changes })
                     DropdownMenuItem({ Text("Files") }, leadingIcon = { Icon(MossIcon.Folder.vector, null) }, onClick = { menu = false; action = CodeAction.Files })
                     DropdownMenuItem({ Text("Options") }, leadingIcon = { Icon(MossIcon.Gear.vector, null) }, onClick = { menu = false; action = CodeAction.Options })
+                    if (onSideChats != null) DropdownMenuItem({ Text("Side chats") }, leadingIcon = { Icon(MossIcon.Chat.vector, null) }, onClick = { menu = false; onSideChats() })
                 }
             }
         }

@@ -1,0 +1,95 @@
+package com.waifucave.moss.phone
+
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.test.platform.app.InstrumentationRegistry
+import com.waifucave.moss.phone.client.*
+import com.waifucave.moss.phone.model.*
+import com.waifucave.moss.phone.ui.*
+import com.waifucave.moss.phone.vm.*
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** A coding session's side chats: its own, in no list of sessions, read and answered in the session. */
+class SideChatsTest {
+    private suspend fun listed() = SessionsListModel(FakeEngineClient(FakeEngineClient.Scenario.sideChats)).also { it.load() }
+
+    @Test fun aSideChatIsItsSessionsAndNeverOneOfTheList() = runTest {
+        val sessions = listed()
+        assertTrue(sessions.sessions.none { it.sideOf != null })
+        assertEquals(listOf("side1", "side2"), sessions.beside.of("c1").map { it.id })
+        assertTrue(sessions.beside.of("c2").isEmpty())
+        assertEquals("c1", sessions.beside.sessionOf("side2"))
+    }
+
+    @Test fun aSessionSaysThatItsSideChatNeedsThePerson() = runTest {
+        val sessions = listed()
+        val badge = { sessions.sessions.first { it.id == "c1" }.badge }
+        assertEquals(SessionBadge.needsYou, badge())
+        assertEquals(1, sessions.needsYouCount)
+        // Answered: the session goes back to its own state. A new one that asks is heard as it comes.
+        val chat = sessions.beside.of("c1").first()
+        sessions.apply(EngineEvent.SessionChanged(chat.copy(needsYou = NeedsYou(0, 0))))
+        assertEquals(SessionBadge.running, badge())
+        sessions.apply(EngineEvent.SessionChanged(chat.copy(id = "side3", title = null, needsYou = NeedsYou(1, 0))))
+        assertEquals(SessionBadge.needsYou, badge())
+        assertEquals(listOf("Side chat"), sessions.beside.waiting("c1").map { it.sideTitle })
+        sessions.apply(EngineEvent.SessionRemoved("side3"))
+        assertEquals(setOf("side1", "side2"), sessions.beside.of("c1").map { it.id }.toSet())
+        assertEquals(SessionBadge.running, badge())
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w412dp-h915dp-xxhdpi")
+class SideChatScreensTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    /** As a phone in the hand: outside touch mode a sheet's handle takes the focus and shows its hint, and the first tap only closes that. */
+    @Before fun touched() = InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
+    @After fun untouched() = InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+
+    /** Waits for it; a wait in vain says what is on the screen. */
+    private fun shows(what: SemanticsMatcher) {
+        try { compose.waitUntil(10_000) { compose.onAllNodes(what).fetchSemanticsNodes().isNotEmpty() } }
+        catch (e: ComposeTimeoutException) {
+            val roots = compose.onAllNodes(isRoot())
+            throw AssertionError("not shown: ${what.description}\n" + roots.fetchSemanticsNodes().indices.joinToString("\n") { roots[it].printToString() }, e)
+        }
+    }
+
+    /** The sheet has come to rest: a tap goes where it stands. */
+    private fun settled() { compose.waitForIdle(); compose.mainClock.advanceTimeBy(1_000); compose.waitForIdle() }
+
+    @Test fun theOneThatAsksIsOpenedFromItsSessionAndTheRestFromTheMenu() {
+        val launch = FakeLaunch.of(AppLaunch.Screen.session, FakeEngineClient.Scenario.sideChats, openID = "c1").still()
+        val client = launch.client()
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) { MossCodeApp(client, launch.launch, false) }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("side-chat-waits").assertIsDisplayed().performClick()
+        shows(hasText("Which runs do you mean?"))
+        compose.onNodeWithContentDescription("All side chats").performClick()
+        settled()
+        compose.onNodeWithTag("side-chat-side2").assertIsDisplayed().performClick()
+        shows(hasContentDescription("You: Why does the test wait at all?"))
+        compose.onNodeWithContentDescription("All side chats").performClick()
+        settled()
+        compose.onNodeWithText("Done").performClick()
+        compose.onNodeWithContentDescription("Session actions").performClick()
+        compose.onNodeWithText("Side chats").performClick()
+        settled()
+        compose.onNodeWithTag("side-chat-side1").assertIsDisplayed()
+    }
+}
