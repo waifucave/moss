@@ -104,6 +104,9 @@ export interface AcpStartSpec extends AgentStartSpec {
   importHistory?: import("./acp/outside").OutsideHistory;
   background?: import("./background").AgentBackground;
   coordinating?: boolean;
+  /** The session's memory folder, there and as it really is, for MOSS's coding agent in a session the person opened: the one folder of the
+   *  MOSS home it reads and writes. None: the runtime keeps no memory for it. */
+  memory?: string;
   /** The session runs at read-only: an agent that acts without asking must start in its read-only mode. */
   readOnly?: boolean;
   /** The session's level, for its sandbox writer (which modes it may run in). */

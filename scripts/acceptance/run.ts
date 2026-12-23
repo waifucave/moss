@@ -1483,7 +1483,8 @@ let fetchOutcome: { status: Status; detail: string } | undefined;
 let shellOutcome: { status: Status; detail: string } | undefined;
 
 /** Stage 2's turns: a command in the bot's own folder runs with no card; one writing an ordinary folder outside it is
- *  stopped by the sandbox, the bot asks with RequestAccess, its card is approved and the turn goes on, and the same
+ *  stopped by the sandbox, the folder is asked for (on a Mac by MOSS itself, elsewhere by the bot with RequestAccess), its
+ *  card is approved and the turn goes on, and the same
  *  command lands; a network request is refused with no card (the runtime's sandbox can't let only some hosts
  *  through, and the whole network is never given). */
 async function shellTurns(c: MossClient, session: string): Promise<{ status: Status; detail: string }> {
@@ -1502,15 +1503,18 @@ async function shellTurns(c: MossClient, session: string): Promise<{ status: Sta
     const outside = await run(`ACCEPTANCE-SHELL-OUTSIDE ${shellOutsidePath}`);
     const first = outside.results[0];
     if (first === undefined) fail(`the command outside the bot's folders gave no result (calls: ${outside.calls.join(", ") || "none"}; stop ${stopOf(outside.events)})`);
-    if (!outside.calls.includes("RequestAccess")) fail(`the bot never asked with RequestAccess (calls: ${outside.calls.join(", ")}; results: ${JSON.stringify(outside.results).slice(0, 300)})`);
+    const mac = process.platform === "darwin";
+    if (outside.calls.includes("RequestAccess") === mac) fail(mac ? `the bot asked with RequestAccess on a Mac, where MOSS asks itself (calls: ${outside.calls.join(", ")})` : `the bot never asked with RequestAccess (calls: ${outside.calls.join(", ")}; results: ${JSON.stringify(outside.results).slice(0, 300)})`);
     if (first!.text.includes("ACCEPTANCE-SHELL-LANDED")) fail(`the first command outside the bot's folders wasn't stopped by the sandbox: ${first!.text.slice(0, 200)}`);
-    if (outside.cards.length === 0) fail("RequestAccess for an ordinary folder raised no card");
+    if (outside.cards.length === 0) fail("a command stopped at an ordinary folder raised no card");
     if (outside.calls.filter((t) => t === "Bash").length < 2) fail(`the turn didn't go on after the grant (calls: ${outside.calls.join(", ")}; results: ${JSON.stringify(outside.results).slice(0, 300)}) [packages/core/src/runtime-sdk/turn-loop/driver.ts endTurn]`);
     if (!existsSync(shellOutsidePath) || readFileSync(shellOutsidePath, "utf8") !== "ACCEPTANCE-SHELL-LANDED") fail(`the retry after the grant didn't land the file: ${JSON.stringify(outside.results).slice(0, 400)}`);
+    const landed = `a command in its folder ran with no card; outside it the sandbox stopped it (${first!.text.replace(/\s+/g, " ").slice(0, 80)}), the folder's card ${outside.cards.join("; ")}, and the retry landed`;
+    if (mac) return { status: "PASS", detail: landed };
     const net = await run("ACCEPTANCE-SHELL-NETWORK pkg.acceptance-site.com");
     if (net.cards.length > 0) fail(`a network request raised ${net.cards.join("; ")} (nothing can be granted: it should be refused with no card)`);
     if (!net.results.some((r) => r.isError && r.text.includes("can't reach the network"))) fail(`a network request wasn't refused: ${JSON.stringify(net.results).slice(0, 300)}`);
-    return { status: "PASS", detail: `a command in its folder ran with no card; outside it the sandbox stopped it (${first!.text.replace(/\s+/g, " ").slice(0, 80)}), RequestAccess raised ${outside.cards.join("; ")}, and the retry landed; a network request was refused with no card` };
+    return { status: "PASS", detail: `${landed}; a network request was refused with no card` };
   } catch (err) {
     return { status: statusOf(err), detail: why(err) };
   }

@@ -13,7 +13,7 @@ import type { EntryComponent } from "../client/local";
 import { startStill, type StartState } from "@waifucave/moss-plugin-sdk/start";
 import "../../../../../packages/plugin-sdk/src/ui/start/start.css";
 import { useEffect, useRef, useState } from "react";
-import type { ConversationItem } from "../../conversation/client/types";
+import type { ConversationItem, FileEdit, ToolCall } from "../../conversation/client/types";
 import { APPROVAL_PENDING, APPROVAL_PENDING_CARD, LONG_CARD, THIRD_CARD, WAITING_CARD, approval, at, bot, openuiBlock, tool, user } from "../../conversation/gallery/fixtures";
 import type { ShellStart } from "../client/Shell";
 import creativeManifest from "../../../../creative/moss.json";
@@ -46,6 +46,64 @@ const CODE_ITEMS: ConversationItem[] = [
     at(0, 15, 6),
     "Done. The host now holds at most two views, one above the other, and each panel is a plugin of its own:\n\n- **Terminal**, **Changes** and **Files** each fill the `panel` spot, keyed by their name.\n- The session column stays beside the conversation, apart from the two.\n\nThe panel's tests pass. Want me to open a pull request?",
   ),
+];
+
+/** Two small pictures an agent looked at: a box with a word in it, empty and filled. */
+const SHOTS = [
+  "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//2wBDAQ4ODhMREyYVFSZPNS01T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0//wAARCABsAMADASIAAhEBAxEB/8QAGwABAQACAwEAAAAAAAAAAAAAAAMBBQIEBgf/xAA2EAEAAQIEBQIDBAoDAAAAAAAAAQIDBBESEwVUY6GiITEGQVEVFyJSFCMkQmFlcYGSpNLi8P/EABQBAQAAAAAAAAAAAAAAAAAAAAD/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwD6WAAAAAAAAAAAAAAAAAAAAAAAATMRGc+kCWKmYw9eX/vUGIm7enO3MUW/lVMZzP8AZy2b3MeELUxFNMUx7RGUNVx3jNrhuBv1WL+GqxdvTlZrriZ9Zj92Jz9pzB39m9zHhBs3uY8IcsPibGKomvDX7d6iJymq3XFURP09Hl+OfGv2Rxe/gPs7e2tP49/TnnTE+2mfqD02ze5jwg2b3MeEPFfeP/KP9n/q2/w38Wfb3ELmF/QdjRam5q3dWeUxGWWmPqDfbN7mPCDZvcx4QuAhs3uY8INm9zHhC4CGze5jwg2b3MeELgIbN7mPCDZvcx4QuAhs3uY8INm9zHhC4CGze5jwg2b3MeELgIbN7mPCGKov2vxTVFyiPf0ymHYATpqiqmKqZziWUcPGUXKY9qa5iP4LAJYmJnD1xH9VQHKiqK6Iqp9phreMcFwvE8Leo27NrEXNP7RtRVXGUx8/SfaMvd29u5RVnZqiI/JV7M6sT0e4OWHw1jC0TRhrFuzRM5zTboimJn6+jRcV+DuHcV4jdx2IvYqm7dy1RRXTFPpER86Z+jd6sT0e5qxPR7g8z933COZx3+dH/FseCfC2B4JjK8VhLuJrrrtzbmLtVMxlMxPyiPo2urE9HuasT0e4LiGrE9HuasT0e4LiGrE9HuasT0e4LiGrE9HuasT0e4LiGrE9HuasT0e4LiGrE9HuasT0e4LiGrE9HuasT0e4LkzERnM5RCGrE9HuxNF65P62uIp/LR8wYw050115elVczCxEREZR6QAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA//9k=",
+  "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//2wBDAQ4ODhMREyYVFSZPNS01T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0//wAARCABsAMADASIAAhEBAxEB/8QAGwABAAMAAwEAAAAAAAAAAAAAAAMEBgECBQf/xAA5EAACAQIDBwAGCQMFAAAAAAAAAQIDBAURExIhMVNUkqIGFRciQVEHNEJhZYGk0uIUc7EkUnGh8P/EABQBAQAAAAAAAAAAAAAAAAAAAAD/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwD6WAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAG0lm9yBFdNq3nl/7eBwnVrPOm1Cn8JNZt/kdtGt1HgiaKUYqK4JZI8rHcZpYbY15UK9tK7p7OVGc03va+ynnweYF/RrdR4IaNbqPBHa3uaF1Bztq9OtBPJypzUkn8txl8c9NfVGL17D1draWz7+vs55xT4bL+YGm0a3UeCGjW6jwRivaP8AhH6n+I9o/wCEfqf4gbXRrdR4IaNbqPBGK9o/4R+p/iab0bxv19h9S6/p9DYquns7e1nkk888l8wL+jW6jwQ0a3UeCJwBBo1uo8ENGt1HgicAQaNbqPBDRrdR4InAEGjW6jwQ0a3UeCJwBBo1uo8ENGt1HgicAQaNbqPBHElXpe85KpBcd2TRYAEcZKUVKLzTOSG3WSqRXCM2l9xMAIrr6vP8v8kpFdfV5/l/kCweZjGC2uJ2taGnRpXFTZ/1GkpTWTXx3PgsuJ6YAit7ahawcLahTowbzcacFFN/PceFivodh2K4jVvritdRq1ctpQnFR3JL4xfyNEAMl7PsI6m+74ftHs+wjqb7vh+01oAyXs+wjqb7vh+09zBMHtsEs52tpOrOE6jqN1Wm82kvgl8j0QAAAAAAAAAAAAHzD6SfSO89aTwa0rVKNvRgtfZ911ZSjnk2nvjsyW7dvbzz3GQwfGb/AAW7jcWFeUHtJzptvYqZZ7pL4re/+M92TA+/AhsrqF7Y293SUlTuKUasVLilJZrP795MBXocav8AcZKRUONX+4yUAdK8HUoyiuL4HcAKNRVIJ8JfaXyZ3IJ0Yzltb4y/3ReTONF86t3AWAV9F86t3DRfOrdwFgFfRfOrdw0Xzq3cBYBX0Xzq3cNF86t3AWAV9F86t3DRfOrdwFgFfRfOrdw0Xzq3cBYBX0Xzq3cNF86t3AWAV9F86t3DRfOrdwGF+kD0RvL69eL4VR1pShlcUov324rdJZvfuSWS37lknm8srg/oZjeJ3caVSzrWdFSWpWuKbgorfvSeTk93BfdnlxPsmi+dW7hovnVu4CS2oUrW2pW1COxSowVOEc28opZJZv7jtOcacHKTyS/7IdF86t3CNCKntScpyXByeeQC3jJQcprKU5OTXyJQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP/Z",
+];
+const edited = (minute: number, files: FileEdit[], more: Partial<ToolCall> = {}): ConversationItem =>
+  tool(at(0, 15, minute), { name: "Edit", detail: `/Users/me/projects/moss/${files[0]!.path}`, computer: "Studio", edits: files, ...more });
+
+/** Steps that changed files, laid out like the owner's picture of 2026-12-23: the lines in the row, two pictures at its end, the box. */
+const EDIT_ITEMS: ConversationItem[] = [
+  user(at(0, 15, 30), "The box on the start page grows by one word at a time. Let it grow by whole lines, on the Mac and on the phone."),
+  edited(31, [{ path: "plugins/moss/panel/client/PanelToggles.tsx", added: 2, removed: 3 }]),
+  edited(31, [{ path: "plugins/moss/shell/client/window.css", added: 2, removed: 3 }]),
+  edited(32, [{ path: "apps/phone/Sources/ComposerView.swift", added: 4, removed: 3 }]),
+  edited(32, [{ path: "apps/phone/Sources/PhoneKeys.swift", added: 2, removed: 2 }]),
+  tool(at(0, 15, 32), { name: "Read", detail: `/Users/me/projects/moss/shots/empty.jpg`, computer: "Studio", picture: { name: "empty.jpg", url: SHOTS[0]! } }),
+  tool(at(0, 15, 33), { name: "Read", detail: `/Users/me/projects/moss/shots/two-lines.jpg`, computer: "Studio", picture: { name: "two-lines.jpg", url: SHOTS[1]! } }),
+  tool(at(0, 15, 33), { name: "Bash", detail: "bun test plugins/moss/panel", computer: "Studio", output: "16 pass\n0 fail" }),
+  bot(at(0, 15, 34), "The box now grows by whole lines in both places. Its height is taken from the text once a line is full, so nothing moves while you type inside one."),
+];
+
+/** A larger turn: files new, gone and renamed, two of one name, one with a long name, one too large to count, and more than the box shows. */
+const MANY_EDIT_ITEMS: ConversationItem[] = [
+  user(at(0, 15, 40), "Now move the phone's words into one table, and take the old one out."),
+  edited(41, [{ path: "apps/phone/Sources/Words.swift", added: 214, removed: 0, change: "added" }], { name: "Write" }),
+  edited(41, [{ path: "apps/phone/Sources/ConversationListWithEveryEnvironmentTogether.swift", added: 38, removed: 61 }]),
+  edited(42, [
+    { path: "plugins/moss/panel/client/index.tsx", added: 1, removed: 0 },
+    { path: "plugins/moss/shell/client/index.tsx", added: 0, removed: 9 },
+    { path: "apps/phone/Sources/OldWords.swift", added: 0, removed: 187, change: "deleted" },
+    { path: "apps/phone/fixtures/words-in-every-language.json" },
+    { path: "docs/phone-words.md", added: 12, removed: 2 },
+    { path: "apps/phone/Sources/PhoneKeys.swift", added: 3, removed: 3 },
+    { path: "apps/phone/Tests/WordsTests.swift", added: 46, removed: 0, change: "added" },
+    { path: "plugins/moss/panel/client/PanelToggles.tsx", added: 1, removed: 1 },
+  ], { name: "Editing files" }),
+  tool(at(0, 15, 44), { name: "Bash", detail: "bun run check:words", computer: "Studio", output: "0 missing" }),
+  bot(at(0, 15, 45), "Every word of the phone app is in `Words.swift` now, and the old table is gone."),
+];
+
+/** The session's own changes, the files of both turns among them: the panel stands at those of the box it was opened from. */
+const EDIT_CHANGES: NonNullable<WorldOptions["changes"]> = [
+  { path: "apps/phone/Sources/ConversationListWithEveryEnvironmentTogether.swift", status: "modified", added: 38, removed: 61, hunks: [{ header: "@@ -12,6 +12,6 @@ struct ConversationList", lines: [
+    { kind: "context", old: 12, new: 12, text: "  var body: some View {" }, { kind: "del", old: 13, text: "    Text(\"Nothing here yet\")" }, { kind: "add", new: 13, text: "    Text(Words.emptyList)" }, { kind: "context", old: 14, new: 14, text: "  }" },
+  ] }] },
+  { path: "apps/phone/Sources/ComposerView.swift", status: "modified", added: 4, removed: 3, hunks: [{ header: "@@ -40,4 +40,5 @@", lines: [{ kind: "context", old: 40, new: 40, text: "  let lines = text.lines" }, { kind: "add", new: 41, text: "  let height = lines * lineHeight" }] }] },
+  { path: "apps/phone/Sources/OldWords.swift", status: "deleted", added: 0, removed: 187, hunks: [{ header: "@@ -1,187 +0,0 @@", lines: [{ kind: "del", old: 1, text: "enum OldWords {" }] }] },
+  { path: "apps/phone/Sources/PhoneKeys.swift", status: "modified", added: 5, removed: 5, hunks: [{ header: "@@ -8,1 +8,1 @@", lines: [{ kind: "del", old: 8, text: "  static let send = \"Send\"" }, { kind: "add", new: 8, text: "  static let send = Words.send" }] }] },
+  { path: "apps/phone/Sources/Words.swift", status: "added", added: 214, removed: 0, hunks: [{ header: "@@ -0,0 +1,214 @@", lines: [{ kind: "add", new: 1, text: "enum Words {" }, { kind: "add", new: 2, text: "  static let emptyList = \"Nothing here yet\"" }, { kind: "add", new: 3, text: "  static let send = \"Send\"" }] }] },
+  { path: "apps/phone/Tests/WordsTests.swift", status: "added", added: 46, removed: 0, hunks: [{ header: "@@ -0,0 +1,46 @@", lines: [{ kind: "add", new: 1, text: "import Testing" }] }] },
+  { path: "apps/phone/fixtures/words-in-every-language.json", status: "modified", added: 9_120, removed: 0, tooLarge: true },
+  { path: "docs/phone-words.md", status: "modified", added: 12, removed: 2, hunks: [{ header: "@@ -1,2 +1,2 @@", lines: [{ kind: "del", old: 1, text: "# Words" }, { kind: "add", new: 1, text: "# The phone's words" }] }] },
+  { path: "plugins/moss/panel/client/PanelToggles.tsx", status: "modified", added: 3, removed: 4, hunks: [{ header: "@@ -21,1 +21,1 @@", lines: [{ kind: "del", old: 21, text: "  return (" }, { kind: "add", new: 21, text: "  return available && (" }] }] },
+  { path: "plugins/moss/panel/client/index.tsx", status: "modified", added: 1, removed: 0, hunks: [{ header: "@@ -4,0 +5,1 @@", lines: [{ kind: "add", new: 5, text: "export * from \"./words\";" }] }] },
+  { path: "plugins/moss/shell/client/index.tsx", status: "modified", added: 0, removed: 9, hunks: [{ header: "@@ -30,1 +29,0 @@", lines: [{ kind: "del", old: 30, text: "export { oldWords } from \"./old-words\";" }] }] },
+  { path: "plugins/moss/shell/client/window.css", status: "modified", added: 2, removed: 3, hunks: [{ header: "@@ -9,1 +9,1 @@", lines: [{ kind: "del", old: 9, text: "  min-height: 52px;" }, { kind: "add", new: 9, text: "  min-height: 1lh;" }] }] },
 ];
 
 /** A coding session whose last reply carries a choice in OpenUI (two buttons): a press sends the button's words. */
@@ -292,6 +350,7 @@ function Screen({ config, backdrop }: { config: ScreenConfig; backdrop?: boolean
 /** What each screen is about: the selector(s) of its subject inside the story. shoot.mjs fails a screen whose subject element is missing, has no size or draws
  *  nothing; a screen listed nowhere here fails the gallery's build, so every screen names one. */
 const SUBJECTS: Record<string, string | readonly string[]> = {
+  "browser-did-not-load": ".cl-browser__placeholder",
   "polish-panel-closed": ".cl-window__toggles",
   "polish-panel-open": ".cl-window__panel .cl-panel-tabs",
   "polish-panel-full": ".cl-window__panel .cl-panel-tabs",
@@ -320,7 +379,7 @@ const SUBJECTS: Record<string, string | readonly string[]> = {
   code: ".cl-session__section:first-child", "agent-ends": ".cl-session__section:last-child", tasks: ".cl-tasks", "session-menu": ".cl-sidebar__scroll", terminal: ".cl-term", diff: ".cl-diff", browser: ".cl-browser-panel", files: ".cl-files", "two-panels": ".cl-window__panel .cl-panel-tabs",
   settings: ".cl-settings", "settings-pending-card": ".cl-conv__unit[data-pending]", languages: ".cl-languages",
   "approval-answered": ".cl-conv__viewport", approval: ".cl-conv__unit[data-pending]", "cards-two": ".cl-conv__unit[data-pending]", "cards-three": ".cl-conv__unit[data-pending]", "card-long": ".cl-conv__unit[data-pending]",
-  "owner-session": ".cl-session", "owner-files": ".cl-files", "look-tabs": ".cl-window__panel .cl-panel-tabs", "look-answer": ".cl-conv-bot", "look-ring": ".cl-tab[data-selected]", "look-level": ".cl-composer__level[data-own]", "side-chat": ".cl-side .cl-conv-send-on", "side-chat-marked": ".cl-side .cl-conv-md", "side-chat-new": ".cl-conv__viewport", "side-chat-answer": ".cl-conv-bot", "side-chat-options": "[data-panel-option=side-chat]", "branch-place": ".cl-conv-bot", "look-shard-own": ".cl-composer__box", "look-shard-gold": ".cl-composer__box", "card-under-bar": ".cl-conv__unit[data-pending]",
+  "owner-session": ".cl-session", "owner-files": ".cl-files", "look-tabs": ".cl-window__panel .cl-panel-tabs", "look-answer": ".cl-conv-bot", "look-edits": ".cl-conv-edits", "look-edits-many": ".cl-conv-edits", "look-edits-panel": ".cl-conv-edits", "look-ring": ".cl-tab[data-selected]", "look-level": ".cl-composer__level[data-own]", "side-chat": ".cl-side .cl-conv-send-on", "side-chat-marked": ".cl-side .cl-conv-md", "side-chat-new": ".cl-conv__viewport", "side-chat-answer": ".cl-conv-bot", "side-chat-options": "[data-panel-option=side-chat]", "branch-place": ".cl-conv-bot", "look-shard-own": ".cl-composer__box", "look-shard-gold": ".cl-composer__box", "card-under-bar": ".cl-conv__unit[data-pending]",
   "settings-plugins": ".cl-settings", "settings-keys": ".cl-settings", "settings-levels": ".cl-settings", "settings-devices": ".cl-settings", "settings-screen": ".cl-settings", "settings-device-item": ".cl-settings",
   "plugins-installed": ".cl-plugin-index", "plugins-detail": ".cl-plugin-index", "plugin-index": ".cl-plugin-index", "plugin-index-for-panel": ".cl-plugin-index",
   archive: ".cl-archive", "archive-session": ".cl-conv__viewport", "agent-tab": ".cl-conv__viewport",
@@ -376,6 +435,19 @@ const SCREENS: { id: string; title: string; notes: string; config: ScreenConfig 
   { id: "terminal", title: "The terminal panel open", notes: "panel-terminal fills the panel spot keyed terminal; its tabs sit in the panel's header.", config: code(["terminal"]) },
   { id: "diff", title: "The changes panel open", notes: "panel-diff: main → working tree, the first file open, unified.", config: code(["diff"]) },
   { id: "browser", title: "The browser panel", notes: "The Browser plugin's panel open beside the conversation: its tab row, address line and the frame the live view fills (a placeholder here: no browser runs in the gallery).", config: { ...code(["browser"]), world: { ...code(["browser"]).world, extra: [REAL_BROWSER_PLUGIN] } } },
+  {
+    id: "browser-did-not-load",
+    title: "The browser panel, a page that didn't load",
+    notes: "In the look of a tab with no page: that it didn't load, the reason in plain words, and a button that asks for the page again.",
+    config: {
+      start: { route: CODE_TAB, panels: ["browser"] },
+      world: {
+        transcripts: { "session-panels": { items: CODE_ITEMS } },
+        browserTabs: [{ url: "https://docs.moss.dev/start", failed: "ERR_NAME_NOT_RESOLVED" }],
+        extra: [REAL_BROWSER_PLUGIN],
+      },
+    },
+  },
   { id: "files", title: "The files panel open", notes: "panel-files: the session's folder, read from the environment that holds it.", config: code(["files"]) },
   { id: "two-panels", title: "Two panel tabs in the one panel", notes: "The changes and the terminal as two tabs of the side panel (one panel, one tab shown at a time), the tab row naming both.", config: code(["diff", "terminal"]) },
   { id: "settings", title: "Settings", notes: "The settings window over the app: MOSS's own sections on the left, Appearance on the right.", config: { start: { route: { route: "settings", params: {} }, under: CODE_TAB, panels: ["session"] }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } } } },
@@ -410,6 +482,9 @@ const OWNER: { id: string; title: string; notes: string; config: ScreenConfig }[
   { id: "look-shard-own", title: "A shard the person made in the creator", notes: "1512 × 950. Shuffled, then its shape and pieces chosen, no ready colour picked: the running marks and the send button wear the colour that came with it.", config: shardScreen({ seed: "2f9d61c4-8b07-4e5a-b3d2-9c1e70a54f83", shape: "pebble", pieces: 5 }) },
   { id: "look-shard-gold", title: "A shard in the creator's gold", notes: "1512 × 950. The same window with one of the creator's ready colours: the arrow on the light colour is dark, so it reads.", config: shardScreen({ seed: "2f9d61c4-8b07-4e5a-b3d2-9c1e70a54f83", shape: "egg", pieces: 3, seam: "#E5A72E" }) },
   { id: "look-answer", title: "The pointer on an answer", notes: "1512 × 950. Under the answer the pointer rests on: copy, read aloud and the time. They are there with the pointer or the keyboard's focus only.", config: { ...code([]), act: { kind: "hover", target: ".cl-conv-bot:has(.cl-conv-bot__actions) .cl-conv-bot__actions" } } },
+  { id: "look-edits", title: "Files the steps changed", notes: "1512 × 950. The lines added and removed in the row of steps, two of its pictures at its end, and under it one box over the text's width: a head line and a row per file, whose bars are by one measure everywhere.", config: code([], EDIT_ITEMS) },
+  { id: "look-edits-many", title: "More files than the box shows", notes: "1512 × 950. A new, a deleted and a renamed file say so; two of one name carry their folder; a long name gives way in its middle; a file whose lines couldn't be counted has no bars.", config: code([], [...EDIT_ITEMS, ...MANY_EDIT_ITEMS]) },
+  { id: "look-edits-panel", title: "The changes, opened from the box", notes: "1512 × 950. View changes was pressed: the panel stands at the files these steps changed, says in its head that it shows the session's changes, with the first of them in sight. Beside it the conversation is narrow.", config: { start: { route: CODE_TAB, panels: [] }, world: { transcripts: { "session-panels": { items: MANY_EDIT_ITEMS } }, changes: EDIT_CHANGES }, act: { kind: "press", target: ".cl-conv-edits__view" } } },
   { id: "look-ring", title: "Moving with the keyboard", notes: "1512 × 950. After a Tab: a thin ring in the person's colour on the control the keyboard is on. A press of the mouse shows none.", config: { start: { route: CODE_TAB, tabs: ["session-panels", "session-docs"] }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } }, act: { kind: "tab", target: ".cl-tab--start" } } },
   { id: "look-level", title: "A session with a level of its own", notes: "1512 × 950. Its environment is at Ask before risky actions, the session at Edits allowed: the words stand in a box in the warning colour, with the cross that follows the environment again.", config: { start: { route: { route: "agent", params: { session: "session-own" } }, tabs: ["session-own"] }, world: { transcripts: { "session-own": { items: CODE_ITEMS } }, extraSessions: [{ id: "session-own", kind: "coding", computer: "Studio", backend: "Codex", title: "Orders page", status: "idle", startedAt: NOW - 60_000, updatedAt: NOW - 30_000, root: "home/Studio/projects/shop", branch: "main", model: "anthropic/claude-opus-5-5", effort: "medium", level: "accept-edits" }] } } },
   { id: "side-chat", title: "A side chat beside a session", notes: "1512 × 950. In a tab of the side panel, under its name and the way back to all of them: what was asked beside the session and the answers. Under each answer stands the one way to the main conversation, which only a press takes.", config: beside({ chat: "side-column" }) },
