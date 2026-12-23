@@ -14,7 +14,11 @@ extension View {
 struct BotSearch: View {
     let rows: [BotRow]
     let client: any EngineClient
+    /// Over a wide page: its top stays, and it grows downwards with what is found.
+    var floats = false
     let pick: (Bot, String?) -> Void
+    /// As tall as what is found; nil until the list has been measured.
+    @State private var tall: CGFloat?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var query = ""
@@ -57,6 +61,13 @@ struct BotSearch: View {
         var detail: String?
         var preview: String?
         var url: URL?
+    }
+
+    @State private var leaving = false
+    private func leave() {
+        guard floats else { return dismiss() }
+        leaving = true
+        Task { try? await Task.sleep(for: .milliseconds(160)); dismiss() }
     }
 
     private var words: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -123,6 +134,8 @@ struct BotSearch: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
+            .contentMargins(.bottom, 8, for: .scrollContent)
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height + $0.contentInsets.top + $0.contentInsets.bottom } action: { _, all in tall = all }
             .overlay {
                 if !running, !failed, bots.isEmpty, messages.isEmpty, pieces.isEmpty {
                     if words.isEmpty { ContentUnavailableView("No \(kind.rawValue.lowercased()) yet", systemImage: "magnifyingglass").allowsHitTesting(false) }
@@ -142,7 +155,7 @@ struct BotSearch: View {
                 // On an iPhone the tabs need the whole row, and the cross beside the field closes the search.
                 if !Self.phone {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button { dismiss() } label: {
+                        Button { leave() } label: {
                             HStack(spacing: 5) {
                                 MossGlyph(.check, size: 22).foregroundStyle(Color(uiColor: .systemBackground))
                                 // With keys attached Return presses it, until a result is chosen.
@@ -165,7 +178,7 @@ struct BotSearch: View {
             }
             .onSubmit(of: .search) {
                 guard AttachedKeyboard.shared.here else { return }
-                guard top != nil else { return dismiss() }
+                guard top != nil else { return leave() }
                 if let bot = bots.first { pick(bot.bot, nil) }
                 else if let hit = messages.first ?? pieces.first?.hit { pick(hit.bot, hit.message.id) }
             }
@@ -175,19 +188,18 @@ struct BotSearch: View {
             // A pressed tab leaves the field too, and then the field gets the keyboard back.
             .onAppear { AttachedKeyboard.shared.watchEscape() }
             .onChange(of: searching) { _, on in
-                if !on, Self.phone { return dismiss() }
+                if !on, Self.phone { return leave() }
                 guard !on, query.isEmpty, AttachedKeyboard.shared.here else { return }
                 Task {
                     try? await Task.sleep(for: .milliseconds(150))
-                    if AttachedKeyboard.shared.justEscaped ?? !searching { dismiss() } else { searching = true }
+                    if AttachedKeyboard.shared.justEscaped ?? !searching { leave() } else { searching = true }
                 }
             }
             .onChange(of: kind) { if AttachedKeyboard.shared.here { searching = true } }
             .onChange(of: kind != .all || !words.isEmpty) { _, needed in if needed { reads = true } }
             .task(id: reads) { if reads { await read() } }
         }
-        // One ground behind the bar and the list.
-        .presentationBackground(Color(uiColor: .systemBackground))
+        .modifier(FoundGround(floats: floats, tall: tall, empty: !running && bots.isEmpty && messages.isEmpty && pieces.isEmpty, leaving: leaving, away: leave))
     }
 
     private func row(_ piece: Piece, chosen: Bool) -> some View {
@@ -250,6 +262,51 @@ struct BotSearch: View {
         var seen = Set<URL>()
         return find.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap(\.url)
             .filter { ($0.scheme == "https" || $0.scheme == "http") && seen.insert($0).inserted }
+    }
+}
+
+/// One ground behind the bar and the list. Floating, it is a layer of its own over the page, where the system's sheet would stand: that one keeps
+/// its height or moves its top. This one's top stays, and its foot follows what is found, up to the sheet's height; a press beside it closes it.
+private struct FoundGround: ViewModifier {
+    static let size = CGSize(width: 580, height: 660)
+    let floats: Bool
+    let tall: CGFloat?
+    let empty: Bool
+    let leaving: Bool
+    let away: () -> Void
+    @State private var up = false
+    /// The page's height without the keys on the screen: they never move the top.
+    @State private var page: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    func body(content: Content) -> some View {
+        if floats {
+            GeometryReader { room in
+                let edges = room.safeAreaInsets, whole = max(page, room.size.height + edges.top + edges.bottom)
+                let top = max(24, (whole - Self.size.height) / 2 - edges.top)
+                let limit = min(Self.size.height, room.size.height - top - 24)
+                let height = min(limit, max(tall ?? limit, empty ? 330 : 0)), shown = up && !leaving
+                ZStack(alignment: .top) {
+                    Color.black.opacity(shown ? 0.2 : 0).ignoresSafeArea().contentShape(.rect).onTapGesture(perform: away).accessibilityHidden(true)
+                    content.frame(width: min(Self.size.width, room.size.width - 48), height: height)
+                        .background(Color(uiColor: .secondarySystemGroupedBackground))
+                        .clipShape(RoundedRectangle(cornerRadius: 38, style: .continuous))
+                        .shadow(color: .black.opacity(0.16), radius: 30, y: 10)
+                        .animation(still ? nil : .smooth(duration: 0.28), value: height)
+                        .padding(.top, top).offset(y: shown || still ? 0 : 18).opacity(shown ? 1 : 0)
+                }
+                .frame(maxWidth: .infinity)
+                .onChange(of: room.size, initial: true) { old, new in
+                    let all = new.height + edges.top + edges.bottom
+                    page = old.width == new.width ? max(page, all) : all
+                }
+            }
+            .animation(.smooth(duration: leaving ? 0.16 : 0.24), value: up && !leaving)
+            .onAppear { up = true }
+            .presentationBackground(.clear)
+        } else {
+            content.presentationBackground(Color(uiColor: .systemBackground))
+        }
     }
 }
 

@@ -67,6 +67,11 @@ export async function sampleEngine(home: string): Promise<{ fake: FakeEngine; en
   for (const [bot, talk] of Object.entries(MORE)) {
     for (const [who, text] of talk) fake.say(bot, who === "user" ? { type: "user_message", text, clientName: "MOSS" } : { type: "assistant_message", text });
   }
+  // A question that is open, as the iPad's sample has it.
+  fake.say("juniper", { type: "question_asked", callId: "ask_pair", questions: [
+    { header: "Trip", question: "Which day should I book the train for?", multiSelect: false, options: [{ label: "Friday" }, { label: "Saturday" }] },
+    { header: "Seat", question: "Which seats do you want?", multiSelect: true, options: [{ label: "Window" }, { label: "Aisle" }, { label: "Table" }] },
+  ] });
   const client = await dial(daemonEndpoint(home));
   if (client === undefined) throw new Error("the made-up engine doesn't answer");
   await client.request("protocol.prove", { nonce: "mock" });

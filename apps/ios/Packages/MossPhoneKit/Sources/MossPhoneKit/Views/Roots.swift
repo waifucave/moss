@@ -194,6 +194,7 @@ public struct MossRoot: View {
     @State private var selectedID: String?
     @State private var searchTarget: String?
     @State private var showSearch = false
+    @Environment(\.horizontalSizeClass) private var widthClass
     @State private var botTab: BotTab = .chat
     /// The strip at the page's other side in a wide window, and what it shows.
     @State private var sideOpen = false
@@ -340,6 +341,14 @@ public struct MossRoot: View {
         return keys
     }
 
+    private var searchFloats: Bool { UIDevice.current.userInterfaceIdiom == .pad && widthClass == .regular }
+    private func search(on host: PairedComputer) -> some View {
+        BotSearch(rows: bots.pinned + bots.others, client: client, floats: searchFloats) { bot, target in
+            select(bot, on: host, target: target)
+            showSearch = false
+        }
+    }
+
     private var sideStrip: DockedSide? {
         guard let bot = bots.rows.first(where: { $0.id == selectedID })?.bot else { return nil }
         return DockedSide(open: sideOpen, width: BotSideStrip.width(sideEntry), view: AnyView(BotSideStrip(bot: bot, entry: $sideEntry, onSettings: { settingsBot = bot })))
@@ -428,12 +437,10 @@ public struct MossRoot: View {
                         bots.apply(.botChanged(current))
                     }
                 }
-                .sheet(isPresented: $showSearch) {
-                    BotSearch(rows: bots.pinned + bots.others, client: client) { bot, target in
-                        select(bot, on: paired, target: target)
-                        showSearch = false
-                    }
-                }
+                // Over a wide page the search is a layer of its own (FoundGround); elsewhere the system's sheet.
+                .fullScreenCover(isPresented: Binding(get: { showSearch && searchFloats }, set: { showSearch = $0 })) { search(on: paired) }
+                .transaction(value: showSearch) { if searchFloats { $0.disablesAnimations = true } }
+                .sheet(isPresented: Binding(get: { showSearch && !searchFloats }, set: { showSearch = $0 })) { search(on: paired) }
                 .focusedSceneValue(\.phoneKeys, keys(paired))
                 .environment(\.stepBot, { step($0, on: paired) })
                 .environment(\.escapeCloses, sideOpen || railOpen)

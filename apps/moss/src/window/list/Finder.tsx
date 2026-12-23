@@ -1,7 +1,7 @@
 // The search the strip's magnifier opens, as on the iPad: a sheet over the window, its tabs in the top row beside the check, the field
-// under them. "All" finds bots by name and what was said; the others list what the conversations hold, newest first, and the words typed
+// under them. Its top stays where it is; it grows downwards with what is found, up to a limit, and then scrolls. "All" finds bots by name and what was said; the others list what the conversations hold, newest first, and the words typed
 // narrow it. The arrow keys choose, Return opens what is chosen; with nothing chosen it closes, as the check does, which then wears its sign.
-import { useEffect, useMemo, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { Face } from "../faces/Face";
 import { bridge, shortTime } from "../bridge";
@@ -108,6 +108,19 @@ export function Finder(props: { bots: BotRow[]; empty: string; opener: () => HTM
     else if (e.key === "ArrowUp" && rows.length > 0) { e.preventDefault(); go(on === undefined ? rows.length - 1 : on - 1); }
     else if (e.key === "Enter") { e.preventDefault(); if (on === undefined) close(); else open(rows[on]!); }
   };
+  // As tall as what is found: read off the results, so it can glide to its next height.
+  const results = useRef<HTMLDivElement>(null);
+  const [tall, setTall] = useState<number>();
+  useLayoutEffect(() => {
+    const el = results.current;
+    if (el === null) return;
+    const read = (): void => setTall(el.offsetHeight);
+    read();
+    if (typeof ResizeObserver !== "function") return;
+    const seen = new ResizeObserver(read);
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, []);
   const look = KINDS.findIndex((k) => k.id === kind);
   return (
     <div className="finder-layer" onMouseDown={(e) => { if (e.target === e.currentTarget) props.onClose(); }}>
@@ -125,6 +138,7 @@ export function Finder(props: { bots: BotRow[]; empty: string; opener: () => HTM
           <input type="search" autoFocus placeholder={KINDS[look]!.hint} value={query} onChange={(e) => { setQuery(e.target.value); setAt(undefined); }}
             role="combobox" aria-label="Search" aria-expanded="true" aria-controls="find-list" aria-activedescendant={on !== undefined ? `find-${on}` : undefined} />
         </label>
+        <div className="finder__scroll" style={tall !== undefined ? { height: tall } : undefined}><div ref={results}>
         <ul className={`finder__list${kind === "images" ? " finder__list--grid" : ""}`} role="listbox" id="find-list" aria-label="Results">
           {rows.map((r, i) => (
             <li key={r.key} id={`find-${i}`} role="option" aria-selected={i === on} className={`found${i === on ? " is-on" : ""}`} data-find={r.key} onClick={() => open(r)}>
@@ -133,6 +147,7 @@ export function Finder(props: { bots: BotRow[]; empty: string; opener: () => HTM
           ))}
         </ul>
         {rows.length === 0 ? <p className="finder__none" role="status">{reading ? "Searching…" : q !== "" ? `Nothing found for “${query.trim()}”.` : kind === "all" ? props.empty : `No ${kind} yet.`}</p> : null}
+        </div></div>
       </div>
     </div>
   );

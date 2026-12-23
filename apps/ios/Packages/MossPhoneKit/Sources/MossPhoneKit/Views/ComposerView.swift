@@ -227,6 +227,13 @@ struct ComposerView: View {
         // A tap on the conversation closes the open composer, as the downward swipe does.
         .onReceive(NotificationCenter.default.publisher(for: ComposerView.closeRequest)) { _ in
             guard !ready, wide || focused || keyboardUp else { return }
+            if !twoRow {
+                // The tap may be into a question's own field: the keys stay up for that one.
+                isPickerPresented = false
+                guard focused else { return }
+                Task { try? await Task.sleep(for: .milliseconds(80)); if focused { focused = false } }
+                return
+            }
             isPickerPresented = false
             sliderOpen = false
             refocusAfterSheet = false
@@ -661,9 +668,12 @@ struct CameraPicker: UIViewControllerRepresentable {
     }
 }
 
-/// The question box: while a question waits, the composer's place becomes this box, in the composer's own material.
+/// The question box. A coding session waits for its answer, so there it stands in the composer's place, in the composer's own material. A bot
+/// goes on meanwhile: its question is answered in the conversation, where it was asked (`asker`), and the message box stays.
 struct QuestionComposerView: View {
     let question: AskQuestion
+    /// The bot that asks, in its conversation; nil in the composer's place.
+    var asker: String? = nil
     /// Answers the question this view drew (the model refuses if another one has taken its place meanwhile).
     let onSubmit: (AskQuestion, [String: String]) async -> Bool
     /// Skips it (a bot's question stays open across turns until answered or skipped; nil where skipping isn't offered).
@@ -673,21 +683,23 @@ struct QuestionComposerView: View {
     @State private var questionHeight: CGFloat?
     @State private var submitting = false
 
-    init(question: AskQuestion, onSubmit: @escaping (AskQuestion, [String: String]) async -> Bool, onSkip: ((AskQuestion) async -> Bool)? = nil) {
-        self.question = question; self.onSubmit = onSubmit; self.onSkip = onSkip
+    init(question: AskQuestion, asker: String? = nil, onSubmit: @escaping (AskQuestion, [String: String]) async -> Bool, onSkip: ((AskQuestion) async -> Bool)? = nil) {
+        self.question = question; self.asker = asker; self.onSubmit = onSubmit; self.onSkip = onSkip
         _draft = State(initialValue: QuestionDraft(question))
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            // Every question of the call, one after another; a call of several scrolls in its box, so Submit stays on screen.
-            ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
-                    ForEach(question.questions.indices, id: \.self) { p in part(p) }
-                }
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { questionHeight = $0 }
+            if let asker {
+                HStack(spacing: 6) { MossGlyph(.question, size: 17); Text("\(asker) asks").font(.footnote.weight(.semibold)) }
+                    .foregroundStyle(Theme.subtle).accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+                // In the conversation it stands whole.
+                parts
+            } else {
+                // Every question of the call, one after another; a call of several scrolls in its box, so Submit stays on screen.
+                ScrollView { parts.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { questionHeight = $0 } }
+                    .frame(maxHeight: min(questionHeight ?? 520, question.questions.count > 1 ? 420 : 520)).scrollBounceBehavior(.basedOnSize)
             }
-            .frame(maxHeight: min(questionHeight ?? 520, question.questions.count > 1 ? 420 : 520)).scrollBounceBehavior(.basedOnSize)
             if question.questions.count > 1, draft.unanswered > 0 {
                 Text(draft.unanswered == 1 ? "1 question still needs an answer." : "\(draft.unanswered) questions still need an answer.")
                     .font(.footnote).foregroundStyle(Theme.subtle)
@@ -723,9 +735,24 @@ struct QuestionComposerView: View {
             }
         }
         .padding(16)
-        // The computer's words read on a solid ground, whatever the conversation behind the glass shows.
-        .background(Color(uiColor: .systemBackground).opacity(0.92), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .modifier(ComposerChrome(horizontal: 12, bottom: 12, radius: 28))
+        .modifier(Ground(inChat: asker != nil))
+    }
+
+    private struct Ground: ViewModifier {
+        let inChat: Bool
+        func body(content: Content) -> some View {
+            if inChat {
+                content.background(Theme.botBubble, in: RoundedRectangle(cornerRadius: 22, style: .continuous)).frame(maxWidth: 560, alignment: .leading)
+            } else {
+                // The computer's words read on a solid ground, whatever the conversation behind the glass shows.
+                content.background(Color(uiColor: .systemBackground).opacity(0.92), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+                    .modifier(ComposerChrome(horizontal: 12, bottom: 12, radius: 28))
+            }
+        }
+    }
+
+    private var parts: some View {
+        VStack(alignment: .leading, spacing: 18) { ForEach(question.questions.indices, id: \.self) { p in part(p) } }
     }
 
     /// One question of the call: its header, its text in its own box (never read as markup), its options, and its own
@@ -734,14 +761,18 @@ struct QuestionComposerView: View {
         let q = question.questions[p]
         VStack(alignment: .leading, spacing: 10) {
             if let h = q.header { Text(verbatim: h).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle) }
-            // A tall question scrolls in its box, so it can never push its options away or pass itself off as one.
-            ScrollView { Text(verbatim: Sealed.visible(q.text)).font(.body).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true) }
-                .frame(maxHeight: 140).scrollBounceBehavior(.basedOnSize)
-                // The box is the element, its label the whole question: VoiceOver reads every line, and the element's
-                // frame is the box (a tall text's own frame ran on under the options, where the audit read it).
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text(verbatim: Sealed.visible(q.text)))
-                .accessibilityAddTraits(.isStaticText)
+            if asker != nil {
+                Text(verbatim: Sealed.visible(q.text)).font(.body.weight(.semibold)).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+            } else {
+                // A tall question scrolls in its box, so it can never push its options away or pass itself off as one.
+                ScrollView { Text(verbatim: Sealed.visible(q.text)).font(.body).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true) }
+                    .frame(maxHeight: 140).scrollBounceBehavior(.basedOnSize)
+                    // The box is the element, its label the whole question: VoiceOver reads every line, and the element's
+                    // frame is the box (a tall text's own frame ran on under the options, where the audit read it).
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(verbatim: Sealed.visible(q.text)))
+                    .accessibilityAddTraits(.isStaticText)
+            }
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(q.options.indices, id: \.self) { i in
                     if i > 0 { Divider() }

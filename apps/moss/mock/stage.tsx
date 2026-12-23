@@ -4,14 +4,13 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 /** What the window's page is told. */
-export interface Setup { theme: "light" | "dark"; /** One bar across the window's top, a try. */ bar?: boolean }
-interface Choice { look: "light" | "dark"; mac: "usual" | "small"; bar: "off" | "on"; scale: "fit" | "real" }
+export interface Setup { theme: "light" | "dark" }
+interface Choice { look: "light" | "dark"; mac: "usual" | "small"; scale: "fit" | "real" }
 
-const FIRST: Choice = { look: "light", mac: "usual", bar: "off", scale: "fit" };
+const FIRST: Choice = { look: "light", mac: "usual", scale: "fit" };
 const PICKS: { key: keyof Choice; name: string; of: [value: string, words: string][] }[] = [
   { key: "look", name: "Look", of: [["light", "Light"], ["dark", "Dark"]] },
   { key: "mac", name: "Window", of: [["usual", "Usual"], ["small", "Small"]] },
-  { key: "bar", name: "Top bar", of: [["off", "Off"], ["on", "On"]] },
   { key: "scale", name: "Scale", of: [["fit", "Fit"], ["real", "Real size"]] },
 ];
 const MACS = { usual: { w: 1180, h: 780 }, small: { w: 760, h: 600 } };
@@ -27,7 +26,7 @@ function Screen({ setup }: { setup: Setup }) {
   const now = useRef(setup);
   now.current = setup;
   const say = (): void => frame.current?.contentWindow?.postMessage(now.current, location.origin);
-  useEffect(say, [setup.theme, setup.bar]);
+  useEffect(say, [setup.theme]);
   useEffect(() => {
     const ready = (e: MessageEvent<{ ready?: boolean }>): void => { if (e.origin === location.origin && e.data?.ready === true) say(); };
     window.addEventListener("message", ready);
@@ -40,8 +39,8 @@ function Mac({ c }: { c: Choice }) {
   const { w, h } = MACS[c.mac];
   return (
     <div className="mac" style={{ width: w, height: h }}>
-      <Screen setup={{ theme: c.look, bar: c.bar === "on" }} />
-      <span className="lights" data-bar={c.bar === "on" ? "" : undefined} aria-hidden="true"><i /><i /><i /></span>
+      <Screen setup={{ theme: c.look }} />
+      <span className="lights" aria-hidden="true"><i /><i /><i /></span>
     </div>
   );
 }

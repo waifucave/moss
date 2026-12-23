@@ -64,10 +64,10 @@ public struct ConversationScreen: View {
     }
     /// A turn is running: the bot thinks or works (a coding session: its status line is up).
     private var busy: Bool { model.turnLine != nil || (topBot != nil && (botMood == .thinking || botMood == .working)) }
-    /// The turn's own bubble is drawn: a bot's answer, a card or a question stands instead of its line.
+    /// The turn's own bubble is drawn: a bot's answer or a card stands instead of its line. A question holds no bot up.
     private var writing: Bool {
         guard busy, topBot != nil else { return busy }
-        return model.stepLine != nil && model.question == nil && privateRequests.isEmpty && !waitingCards.contains { cards.note(for: $0) == nil }
+        return model.stepLine != nil && privateRequests.isEmpty && !waitingCards.contains { cards.note(for: $0) == nil }
     }
     private var jumpKind: JumpToEnd.Kind { writing ? .thinking : unseenAnswer ? .answer : .arrow }
 
@@ -75,6 +75,15 @@ public struct ConversationScreen: View {
         (topBot?.state ?? .idle).mood(
             waiting: model.question != nil || !privateRequests.isEmpty || waitingCards.contains { cards.note(for: $0) == nil },
             working: model.turnLine != nil, activity: botControls?.activity)
+    }
+
+    /// A bot's open question, answered in the conversation: it doesn't hold the bot, nor the message box.
+    private var chatQuestion: AskQuestion? { model.kind == .bot && !model.gone ? model.question : nil }
+    private func answering(_ q: AskQuestion) -> some View {
+        QuestionComposerView(question: q, asker: speaker, onSubmit: { drawn, answers in await model.answerQuestion(answers, to: drawn) },
+                             onSkip: { drawn in await model.skipQuestion(drawn) })
+            // A new question is a new view: nothing picked for one is ever shown, or sent, for another.
+            .id(q.callId)
     }
 
     private var privateRequests: [PrivatePrompt] {
@@ -130,12 +139,16 @@ public struct ConversationScreen: View {
                                 .padding(.top, chat ? 20 : 6).padding(.bottom, chat ? 12 : 6)
                                 .accessibilityAddTraits(.isHeader)
                         }
-                        MessageRow(message: m, botName: speaker,
-                                   mark: m.delivery?.visible(in: model.kind, newest: m.id == seenID),
-                                   answered: answeredText, replied: m.role == .bot ? model.messages[(i + 1)...].first { $0.role == .user }?.text : nil,
-                                   onOpenReplyFile: { f in
-                            Task { if let url = await model.fetchReplyFile(f, in: m) { shareFile = ShareFile(url: url) } }
-                        })
+                        Group {
+                            if let q = chatQuestion, m.question?.callId == q.callId { answering(q) } else {
+                                MessageRow(message: m, botName: speaker,
+                                           mark: m.delivery?.visible(in: model.kind, newest: m.id == seenID),
+                                           answered: answeredText, replied: m.role == .bot ? model.messages[(i + 1)...].first { $0.role == .user }?.text : nil,
+                                           onOpenReplyFile: { f in
+                                    Task { if let url = await model.fetchReplyFile(f, in: m) { shareFile = ShareFile(url: url) } }
+                                })
+                            }
+                        }
                             .modifier(MessageActions(message: m, model: model))
                             .modifier(BubbleColumn(outgoing: m.role == .user))
                             .id(m.id)
@@ -155,6 +168,11 @@ public struct ConversationScreen: View {
                             .environment(\.cardOpened) { showWhole(card.id == pending.last?.id ? "end" : card.id, proxy, movement) }
                             .padding(.top, card.id == pending.first?.id ? ChatRhythm.extra(after: model.messages.last?.role, before: .bot) : 0)
                             .id(card.id)
+                    }
+                    // A question whose message isn't among the loaded ones stands at the end.
+                    if let q = chatQuestion, !model.messages.contains(where: { $0.question?.callId == q.callId }) {
+                        HStack { answering(q); Spacer(minLength: 0) }
+                            .padding(.top, ChatRhythm.extra(after: model.messages.last?.role, before: .bot))
                     }
                     if let topBot {
                         PrivateEntryCards(bot: topBot, entries: cards.privateEntries)
@@ -287,6 +305,10 @@ public struct ConversationScreen: View {
             .onChange(of: privateRequests) { old, new in
                 if followsEnd, new.count > old.count { proxy.scrollTo("end", anchor: .bottom) }
             }
+            // A bot's question that comes in at the end stands over the message box.
+            .onChange(of: chatQuestion?.callId) { _, asked in
+                if asked != nil, followsEnd { withAnimation(movement) { proxy.scrollTo("end", anchor: .bottom) } }
+            }
             .onChange(of: busy) { _, _ in
                 if followsEnd {
                     withAnimation(movement) { proxy.scrollTo("end", anchor: .bottom) }
@@ -337,10 +359,8 @@ public struct ConversationScreen: View {
                             if model.gone {
                                 // Deleted on the computer: nothing to send to.
                                 EmptyView()
-                            } else if let q = model.question {
-                                // A bot's question doesn't hold the bot: it stays open until answered or skipped, so it can be skipped here.
-                                QuestionComposerView(question: q, onSubmit: { drawn, answers in await model.answerQuestion(answers, to: drawn) },
-                                                     onSkip: model.kind == .bot ? { drawn in await model.skipQuestion(drawn) } : nil)
+                            } else if model.kind != .bot, let q = model.question {
+                                QuestionComposerView(question: q, onSubmit: { drawn, answers in await model.answerQuestion(answers, to: drawn) })
                                     // A new question is a new view: nothing picked for one is ever shown, or sent, for another.
                                     .id(q.callId)
                             } else {
@@ -955,7 +975,7 @@ extension EnvironmentValues {
 
 
 /// A question where it was asked: the question and its options as asked, and how it ended. The person answers an open one
-/// in the composer's place, below; this row never takes an answer.
+/// in a coding session in the composer's place, below; a bot's in `QuestionComposerView` in this row's own place. This row never takes an answer.
 struct AskedQuestionRow: View {
     let question: AskedQuestion
     let asker: String

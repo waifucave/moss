@@ -266,8 +266,8 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .bot-tip .row__last { color: var(--muted); font-size: 13px; white-space: nowrap; }
 @media (prefers-reduced-motion: no-preference) { .bot-tip { animation: bot-tip 0.12s ease-out; } @keyframes bot-tip { from { opacity: 0; transform: translateX(-4px); } } }
 /* The search: the iPad's sheet, on one ground. */
-.finder-layer { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 24px; background: var(--scrim); -webkit-app-region: no-drag; }
-.finder { display: flex; flex-direction: column; box-sizing: border-box; width: min(560px, 100%); height: min(620px, 100%); padding-top: 12px; border-radius: 30px; background: var(--float); box-shadow: var(--float-shadow); overflow: hidden; }
+.finder-layer { position: fixed; inset: 0; z-index: 50; display: grid; place-items: start center; padding: max(24px, calc(50vh - 310px)) 24px 24px; background: var(--scrim); -webkit-app-region: no-drag; }
+.finder { display: flex; flex-direction: column; box-sizing: border-box; width: min(560px, 100%); max-height: min(620px, 100%); padding-top: 12px; border-radius: 30px; background: var(--float); box-shadow: var(--float-shadow); overflow: hidden; }
 .finder__top { flex: none; display: flex; align-items: center; gap: 12px; padding: 0 16px 0 12px; }
 /* The bottom tab bar's own look, with words. */
 .finder__tabs { position: relative; flex: 1; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); height: 44px; }
@@ -282,7 +282,9 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .finder .search input { font: inherit; }
 .finder .search input::-webkit-search-cancel-button { appearance: none; width: 18px; height: 18px; background: var(--muted); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath fill-rule='evenodd' d='M9 0a9 9 0 1 0 0 18A9 9 0 0 0 9 0ZM6.6 5.4 9 7.8l2.4-2.4 1.2 1.2L10.200 9l2.4 2.4-1.2 1.2L9 10.200l-2.4 2.4-1.2-1.200L7.800 9 5.400 6.600Z'/%3E%3C/svg%3E") center / contain no-repeat; }
 .finder .search input::placeholder { color: var(--muted); }
-.finder__list { list-style: none; flex: 1; min-height: 0; margin: 0; padding: 2px 8px 12px; overflow-y: auto; }
+.finder__scroll { flex: 0 1 auto; min-height: 0; overflow-y: auto; transition: height 0.26s cubic-bezier(0.32, 0.72, 0, 1); }
+.finder__list { list-style: none; margin: 0; padding: 2px 8px 12px; }
+.finder__list:empty { display: none; }
 .found { position: relative; display: flex; align-items: center; gap: 12px; min-height: 60px; box-sizing: border-box; padding: 9px 12px 9px 8px; border-radius: 14px; font-size: 16px; cursor: default; }
 .found > svg:last-child { flex: none; margin-left: auto; color: var(--muted); }
 .found small { color: var(--muted); font-size: 13px; }
@@ -303,9 +305,9 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .finder__list--grid small { font-size: 12px; }
 .found__picture { display: grid; place-items: center; aspect-ratio: 1; margin-bottom: 3px; border-radius: 12px; background: var(--field); color: var(--muted); overflow: hidden; }
 .found__picture img { width: 100%; height: 100%; object-fit: cover; }
-.finder__none { position: absolute; inset: 50% 0 auto; margin: 0; text-align: center; color: var(--muted); pointer-events: none; }
+.finder__none { margin: 0; padding: 26px 20px 38px; text-align: center; color: var(--muted); }
 @media (prefers-reduced-motion: no-preference) { .finder-layer { animation: finder-in 0.16s ease-out; } .finder { animation: finder-up 0.24s cubic-bezier(0.2, 0.9, 0.3, 1); } @keyframes finder-in { from { opacity: 0; } } @keyframes finder-up { from { translate: 0 14px; } } }
-@media (prefers-reduced-motion: reduce) { .finder__mark { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .finder__mark, .finder__scroll { transition: none; } }
 .person-menu { width: min(248px, calc(100vw - var(--list-w) - 12px)); overflow: visible; }
 /* What the question mark says opens upwards: the menu stands at the window's foot. */
 .person-menu [data-help-text] { inset-block: auto calc(100% + 6px) !important; }
@@ -856,3 +858,22 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
   .rail-face, .key-hint, .send { transition: scale 0.18s cubic-bezier(0.3, 1.4, 0.5, 1), opacity 0.12s; }
   .round-button, .rail-button, .composer__box > .icon-button, .places button, .places button::before { transition: background-color 0.14s, opacity 0.14s, scale 0.14s; }
 }
+
+/* ---- The Mac's top bar (the owner, 2026-12-23) ---- */
+/* One bar across the window's top in the strip's own ground, so the two are one piece round the page. The window's buttons stand in it, and
+   at its other end the bell and the sidebar's button; the page keeps its face and its name. */
+:root[data-os="mac"] { --top: 40px; }
+:root[data-os="mac"] .window { box-sizing: border-box; padding-top: var(--top); }
+:root[data-os="mac"] .window::before { content: ""; position: absolute; inset: 0 0 auto; height: var(--top); -webkit-app-region: drag; }
+:root[data-os="mac"] .list > .list__top { padding-top: 2px; }
+:root[data-os="mac"] .side__rail { padding-top: 2px; }
+/* Round only where the bar and the strip meet; its other sides are the window's. */
+:root[data-os="mac"] .window > .middle { border-radius: var(--page-radius) 0 0 0; box-shadow: 0 0 0 1px var(--page-rim), 0 0 20px var(--page-shadow); }
+:root[data-os="mac"] .window[data-side] > .middle { border-radius: 0 var(--page-radius) 0 0; }
+/* In the bar nothing passes under a button: plain signs, no glass. */
+:root[data-os="mac"] :is(.conversation__actions, .place__corner) { position: fixed; top: 4px; right: 8px; z-index: 4; display: flex; gap: 2px; padding: 0; -webkit-app-region: no-drag; }
+:root[data-os="mac"] :is(.conversation__actions, .place__corner) .round-button { width: 32px; height: 32px; border-radius: 9px; background: none; backdrop-filter: none; box-shadow: none; }
+:root[data-os="mac"] :is(.conversation__actions, .place__corner) .round-button:is(:hover, [aria-expanded="true"]) { background: var(--hover); }
+:root[data-os="mac"] :is(.conversation__actions, .place__corner) .round-button svg { width: 22px; height: 22px; }
+:root[data-os="mac"] .bell__list { top: 42px; }
+:root[data-os="mac"] .conversation > .conversation__head, :root[data-os="mac"] .place__title { -webkit-app-region: no-drag; }

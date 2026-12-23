@@ -178,10 +178,27 @@ struct AttachedKeysField: UIViewRepresentable {
         @objc private func stops() { stop?() }
 
         override func didMoveToWindow() { super.didMoveToWindow(); take() }
+        /// Another field the person writes in (a question's own answer, a private entry): the cursor is never taken from it.
+        private var othersTurn: Bool {
+            func holds(_ view: UIView) -> Bool { (view.isFirstResponder && view !== self && view is UITextInput) || view.subviews.contains(where: holds) }
+            return window.map(holds) ?? false
+        }
+        private var watching = false
         func take() {
             guard wanted, window != nil, !isFirstResponder else { return }
+            if othersTurn {
+                // It comes back here once that one is done.
+                guard !watching else { return }
+                watching = true
+                Task { [weak self] in
+                    while let self, self.window != nil, self.othersTurn { try? await Task.sleep(for: .milliseconds(200)) }
+                    self?.watching = false
+                    self?.take()
+                }
+                return
+            }
             // Once the page stands: a bot just opened, or a sheet just gone.
-            DispatchQueue.main.async { [weak self] in if let self, self.wanted, self.window != nil { self.becomeFirstResponder() } }
+            DispatchQueue.main.async { [weak self] in if let self, self.wanted, self.window != nil, !self.othersTurn { self.becomeFirstResponder() } }
         }
     }
 
