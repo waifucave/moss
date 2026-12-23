@@ -981,6 +981,8 @@ export class AcpAgentSession implements AgentSession {
         if (str(update?.["sessionUpdate"]) === "usage_update" && turn) {
           const used = Number(update?.["used"]);
           if (Number.isInteger(used) && used >= 0) turn.contextTokens = used;
+          const written = Number(obj(obj(update?.["_meta"])?.["moss"])?.["written"]);
+          if (Number.isInteger(written) && written > 0) this.#emit({ type: "written", tokens: written });
         }
         if (str(update?.["sessionUpdate"]) === "available_commands_update") this.#commands = readCommands(update?.["availableCommands"]);
         if (str(update?.["sessionUpdate"]) === "config_option_update") this.#takeConfig(update?.["configOptions"]);

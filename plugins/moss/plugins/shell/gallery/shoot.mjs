@@ -17,6 +17,7 @@ import { chromium } from "playwright";
 import { ownsPosition, parseShard } from "./shard.mjs";
 import { art, chromePictures } from "./chrome-pictures.mjs";
 import { measureIcons, weightStudy } from "./icon-measures.mjs";
+import { checkReadBack } from "./read-back.mjs";
 import { captureToolMotion } from "./tool-motion.mjs";
 import { actOf, checkFloat, checkHandle, frames, perform, pillBoxes, readStill } from "./polish-checks.mjs";
 
@@ -970,6 +971,7 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
     // The line, the handle and the fade (polish-checks.mjs): every story, read before anything is pressed.
     const still = await readStill(page, id);
     for (const p of still.problems) problems.push(`${theme}/${id}: ${p}`);
+    if (id === "conversation/read-back") problems.push(...await checkReadBack(page, id, theme));
     if (theme === "light") for (const n of still.notes) console.log(`  ${theme}/${id}: ${n}`);
     // The frame series (light only): the pointer down the panel's edge, then a drag, as twelve numbered pictures under frames/.
     if (id === "screen/polish-frames-1440" && theme === "light") for (const p of await frames(page, id, frame, out)) problems.push(p);

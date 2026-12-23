@@ -12,9 +12,11 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import type { MessageContext, MessageSpotProps } from "./context";
 import { liveAgents, type AgentStatus } from "./agents";
+import { KeepPlace, nearTop } from "./earlier";
 import { afterContentChange, distanceFromBottom, isAtBottom } from "./follow";
 import { CodeColours } from "@waifucave/moss-plugin-sdk/code-colours";
 import { IconArrowDown } from "./icons";
+import { formatTokens } from "./format";
 import { Elapsed, RunningDots } from "./Running";
 import { TurnNavigator } from "./TurnNavigator";
 import { AgentReport } from "./messages/AgentReport";
@@ -93,6 +95,8 @@ export interface ConversationViewProps extends ConversationActions {
   bot: { id: string; name: string };
   items: readonly ConversationItem[];
   turn?: TurnState;
+  /** The tokens the running turn's model has written so far. */
+  turnTokens?: number;
   /** The session tab already names a waiting turn above its composer. */
   waitingStatus?: boolean;
   /** The shared clock's now, for deadlines and day labels. */
@@ -111,9 +115,15 @@ export interface ConversationViewProps extends ConversationActions {
    *  "This is the start of your conversation" only once the transcript is known to have nothing in it, never while it
    *  is merely not read yet (a tab drawn again, a session switched). Default: read. */
   loaded?: boolean;
-  /** Older items exist beyond what the host has handed over. */
+  /** Older items exist beyond what the host has handed over: the view asks for them as the reader nears the top, or when what it has doesn't fill the view. The
+   *  button does the same by hand, and is the way on after `earlierFailed` (nothing is asked for by itself then). */
   hasEarlier?: boolean;
   onLoadEarlier?: () => void;
+  earlierFailed?: boolean;
+  /** The reader is at the end again, after they were further up. */
+  onBackAtEnd?: () => void;
+  /** A message to go to, by its event's number, once it is among the items; `ask` tells one asking from the next. */
+  show?: { seq: number; ask: number };
   /** Later items exist beyond what the host has handed over (a transcript read from its start, as the archive's is):
    *  the view asks for them as the reader nears the end, or when what it has doesn't fill the view. */
   hasLater?: boolean;
@@ -302,6 +312,7 @@ export function ConversationView(props: ConversationViewProps) {
     hasEarlier,
     loaded = true,
     onLoadEarlier,
+    earlierFailed = false,
     hasLater,
     onLoadLater,
     renderToolResult,
@@ -413,6 +424,37 @@ export function ConversationView(props: ConversationViewProps) {
     const el = viewport.current;
     if (el && hasLater && onLoadLater && nearEnd(el)) onLoadLater();
   }, [growth, hasLater, onLoadLater]);
+  // Read back from its end, the other way round: the page before comes as the reader nears the top, and at once while what is here doesn't fill the view. After one
+  // that failed only the button asks again, so an environment that can't be read isn't asked without end.
+  const readBack = () => {
+    const el = viewport.current;
+    if (el && hasEarlier && !earlierFailed && onLoadEarlier && nearTop(el)) onLoadEarlier();
+  };
+  const readBackNow = useRef(readBack);
+  readBackNow.current = readBack;
+  const front = `${items[0]?.id ?? ""}|${hasEarlier}|${earlierFailed}`;
+  useLayoutEffect(() => readBackNow.current(), [front, growth]);
+  // The button goes away under the focus with the first message: the transcript takes it, so the keyboard stays in the conversation.
+  const earlierPressed = useRef(false);
+  useLayoutEffect(() => {
+    if (hasEarlier || !earlierPressed.current) return;
+    earlierPressed.current = false;
+    if (document.activeElement === null || document.activeElement === document.body) viewport.current?.focus({ preventScroll: true });
+  }, [hasEarlier]);
+  // The message asked for, at the view's upper edge, once it is there; from then on the reader is there, not at the end.
+  const shown = useRef<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    const el = viewport.current;
+    const show = props.show;
+    if (!el || show === undefined || shown.current === show.ask) return;
+    const unit = units.find((u) => u.type === "message" && (u.item as { seq?: number }).seq === show.seq);
+    const row = unit === undefined ? undefined : [...el.querySelectorAll<HTMLElement>(".cl-conv__column > .cl-conv__unit")].find((r) => r.dataset.key === unit.key);
+    if (row === undefined) return;
+    shown.current = show.ask;
+    following.current = false;
+    pinnedTop.current = -1;
+    row.scrollIntoView({ block: "start" });
+  }, [props.show, units]);
   // Content can also grow inside an item already drawn (a code block's last line, a tool run opening, an
   // app page sizing itself): while following, any growth of the column keeps the bottom in view.
   const column = useRef<HTMLDivElement>(null);
@@ -422,6 +464,8 @@ export function ConversationView(props: ConversationViewProps) {
     if (!el || !inner || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
       if (following.current) toBottom(el);
+      // A tab that had no size when its first page came has one now.
+      readBackNow.current();
     });
     observer.observe(inner);
     return () => observer.disconnect();
@@ -500,10 +544,13 @@ export function ConversationView(props: ConversationViewProps) {
   const onScroll = () => {
     const el = viewport.current;
     if (!el) return;
+    const away = !following.current;
     following.current = isAtBottom(el) || (following.current && pinnedTop.current >= 0 && el.scrollTop >= pinnedTop.current - 1);
     if (following.current) setShowJump(false);
     else if (!pendingKey && el.closest('.cl-agent-tab[data-place="main"]')) setShowJump(true);
     if (hasLater && onLoadLater && nearEnd(el)) onLoadLater();
+    if (away && following.current) props.onBackAtEnd?.();
+    readBack();
   };
 
   const lastUnit = units[units.length - 1];
@@ -565,9 +612,11 @@ export function ConversationView(props: ConversationViewProps) {
       }}
     >
       <div className="cl-conv__viewport" data-moss-transcript="" ref={viewport} onScroll={onScroll} onWheel={moved} onTouchStart={moved} onPointerDown={moved} onKeyDown={moved} role="log" aria-label={S.conversationLabel(bot.name)} tabIndex={0}>
+        <KeepPlace top={front} viewport={viewport} stays={() => !following.current} />
         <div className="cl-conv__column" ref={column}>
+          {earlierFailed && <p className="cl-conv__earlier-failed" role="alert">{S.earlierFailed}</p>}
           {hasEarlier && onLoadEarlier && (
-            <button type="button" className="cl-conv__earlier" onClick={onLoadEarlier}>
+            <button type="button" className="cl-conv__earlier" onClick={() => { earlierPressed.current = true; onLoadEarlier(); }}>
               {S.showEarlier}
             </button>
           )}
@@ -597,6 +646,7 @@ export function ConversationView(props: ConversationViewProps) {
             <div className="cl-conv-working" data-phase={turn?.phase ?? "thinking"}>
               <RunningDots />
               {plain ? <Elapsed key={turn!.startedAt} since={turn!.startedAt!} now={now} /> : <span className="cl-conv-working__text">{status}</span>}
+              {plain && props.turnTokens !== undefined && <span className="cl-conv-working__tokens" aria-hidden="true">{formatTokens(props.turnTokens)}</span>}
               {beside !== undefined && besideShown}
             </div>
           )}

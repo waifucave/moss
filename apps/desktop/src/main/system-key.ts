@@ -1,14 +1,14 @@
 // One key for a new session, wherever the person is on this environment (Settings, Appearance: `newSessionKey`). The program that shows
 // the menu bar icon holds it, MOSS Code or its host. A key another program has is left to it: nothing is taken, Settings says so, and it
-// is asked for again now and then, for when that program ends.
-import { createRequire } from "node:module";
+// is asked for again now and then, for when that program ends. A Mac gives one key to every program that asks and tells none of them,
+// so there it is off until the person picks a letter.
 import type { UiSettings } from "@waifucave/moss-protocol";
 
 const AGAIN_MS = 30_000;
 
 export function systemKey(choice: UiSettings["newSessionKey"], platform: NodeJS.Platform): string | undefined {
-  if (choice === "off") return undefined;
-  return `${platform === "darwin" ? "Command+Option+Shift" : "Control+Alt+Shift"}+${choice ?? "N"}`;
+  if (platform === "darwin") return choice === undefined || choice === "off" ? undefined : `Command+Option+Shift+${choice}`;
+  return choice === "off" ? undefined : `Control+Alt+Shift+${choice ?? "N"}`;
 }
 
 export class SystemKey {
@@ -49,13 +49,4 @@ export class SystemKey {
     if (this.#held !== undefined) this.o.unregister(this.#held);
     this.#held = this.#wanted = undefined;
   }
-}
-
-/** The Mac's word on a key another program has (`keyTaken` in native/input/macos/screen.mm); elsewhere asking for the key says it. */
-export function takenOnMac(path: string, platform: NodeJS.Platform = process.platform): ((key: string) => boolean) | undefined {
-  if (platform !== "darwin") return undefined;
-  try {
-    const m = createRequire(import.meta.url)(path) as { keyTaken?: (letter: number) => unknown };
-    return typeof m.keyTaken === "function" ? (key) => m.keyTaken!(key.charCodeAt(key.length - 1)) === 1 : undefined;
-  } catch { return undefined; }
 }

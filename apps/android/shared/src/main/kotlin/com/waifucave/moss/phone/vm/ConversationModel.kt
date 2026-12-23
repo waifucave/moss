@@ -210,12 +210,14 @@ class ConversationModel(
         }
     }
 
-    suspend fun loadEarlier() {
+    /** `arriving` is said right before the page goes in above what is shown: the screen keeps the reader where they are. */
+    suspend fun loadEarlier(arriving: () -> Unit = {}) {
         val first = kept.firstOrNull() ?: return
         if (!hasEarlier) return
         try {
             val p = page(first.at)
-            kept = ChatMessage.named(foldQuestions(p.messages + kept))
+            arriving()
+            kept = ChatMessage.named(foldQuestions(p.kept + kept))
             hasEarlier = p.hasMore
         } catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = UNREACHABLE_TEXT }
     }

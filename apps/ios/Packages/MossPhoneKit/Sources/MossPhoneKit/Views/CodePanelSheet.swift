@@ -94,6 +94,7 @@ private struct SessionOptionsList: View {
                 List {
                     Section {
                         Toggle("Keep awake", isOn: Binding(get: { options.awake }, set: { set(.awake($0)) }))
+                            .tint(Theme.switchTint)
                             .accessibilityIdentifier("session-awake")
                     } footer: {
                         Text("The environment doesn’t go to sleep until you archive this session or turn this off.")
@@ -102,6 +103,7 @@ private struct SessionOptionsList: View {
                         Section("Connectors") {
                             ForEach(options.connectors) { item in
                                 Toggle(item.name, isOn: Binding(get: { item.on }, set: { set(.connector(item.id, $0)) }))
+                                    .tint(Theme.switchTint)
                                     .accessibilityIdentifier("connector-" + item.id)
                             }
                         }

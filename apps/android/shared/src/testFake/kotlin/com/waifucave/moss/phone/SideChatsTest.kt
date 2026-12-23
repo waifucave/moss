@@ -19,6 +19,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 /** A coding session's side chats: its own, in no list of sessions, read and answered in the session. */
 class SideChatsTest {
@@ -50,12 +51,14 @@ class SideChatsTest {
     }
 }
 
+// Native graphics: a sheet is rounded only at its top, and without them that outline takes no touch inside it.
 @RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w412dp-h915dp-xxhdpi")
 class SideChatScreensTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    /** As a phone in the hand: outside touch mode a sheet's handle takes the focus and shows its hint, and the first tap only closes that. */
+    /** As a phone in the hand: outside touch mode a sheet's handle takes the focus and shows its hint. */
     @Before fun touched() = InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
     @After fun untouched() = InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
 
