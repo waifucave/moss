@@ -3,7 +3,8 @@ name: screen-joined
 # Watching and driving another environment's screen, all the halves joined: the real capture program on the runner's screen, two engines over
 # two link sidecars on loopback, and the Screen panel of MOSS Code (offscreen) with its own decoder. The driver and what it checks:
 # scripts/acceptance/screen-joined.ts. It prints `[joined] <row>=<value>`: the pictures a second, how old a picture is once drawn, how long
-# a press takes to show. On the integration branch it runs twice a day (nightly-lane-int.yml). Nothing is uploaded. Runner only: it captures the screen and presses on it.
+# a press takes to show. On the integration branch it runs twice a day (nightly-lane-int.yml). Its programs' logs
+# are kept for a week, also when it fails, without the run's own key, tokens and pairing code (the driver takes them out). Runner only: it captures the screen and presses on it.
 on:
   push:
     branches: ['lane/ctl-remote-screen*', 'lane/ctl-screen-sound']
@@ -94,6 +95,14 @@ jobs:
         run: |
           mkdir -p /private/tmp/sr && export TMPDIR=/private/tmp/sr JOINED_LOGS="$RUNNER_TEMP/joined-relay-logs"
           bun scripts/acceptance/screen-joined.ts --relay --helper native/screen/macos/.build/release/moss-screen --harness native/screen/macos/.build/release/screen-harness --link native/link/target/release/moss-link
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        with:
+          name: screen-joined${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
+          path: ${{ runner.temp }}/joined*-logs-kept/*.log
+          retention-days: 7
+          if-no-files-found: warn
 
   away:
     name: nobody at the Mac · macos-26
