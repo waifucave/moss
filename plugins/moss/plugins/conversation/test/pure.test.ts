@@ -6,7 +6,7 @@ import { basename, clip, dayKey, dayLabel, firstLine, formatAgo, formatDuration,
 import { safeLink, targetOf, wordsShowTarget } from "../client/links";
 import { toolFacts } from "../client/project";
 import { buildTimeline, streamingText } from "../client/timeline";
-import { formOf, runStatus, sharedComputer, splitPluginTool, stretches, shortenPaths, toolFragment, toolSentence } from "../client/tool-phrases";
+import { formOf, goingOn, runStatus, sharedComputer, splitPluginTool, stretches, shortenPaths, toolFragment, toolSentence } from "../client/tool-phrases";
 import type { ConversationItem, ToolCall } from "../client/types";
 import { at, bot, FORMAT, NOW, note, thinking, tool, user } from "../gallery/fixtures";
 
@@ -111,17 +111,18 @@ describe("tool phrases", () => {
     expect(toolSentence(calls)).toBe("Read 3 files, looked for files, and ran 3 commands");
   });
 
-  test("a call still going reads in the present, a held one as waiting; done ones stay past", () => {
+  test("a call still going reads in the present, one whose card waits too; done ones stay past", () => {
     expect(formOf("running")).toBe("doing");
-    expect(formOf("waiting")).toBe("waiting");
+    expect(formOf("waiting")).toBe("doing");
     expect(formOf("failed")).toBe("done");
     expect(toolFragment("Bash", 1, "doing")).toBe("running a command");
-    expect(toolFragment("Bash", 1, "waiting")).toBe("waiting to run a command");
     expect(toolFragment("Edit", 2, "doing")).toBe("making 2 edits");
     expect(toolFragment("mcp__moss__WebSearch", 1, "doing")).toBe("searching the web");
-    expect(toolFragment("mcp__blender__Render", 1, "waiting")).toBe("waiting to use Blender's Render");
+    expect(toolFragment("mcp__blender__Render", 1, "doing")).toBe("using Blender's Render");
     expect(toolSentence([call("Bash"), call("Bash"), call("Bash", { status: "running" })])).toBe("Ran 2 commands and running a command");
-    expect(toolSentence([call("Bash", { status: "waiting" })])).toBe("Waiting to run a command");
+    expect(toolSentence([call("Bash", { status: "waiting" })])).toBe("Running a command");
+    expect(toolSentence([call("Bash", { status: "waiting", about: "create an empty test file in your home folder" })])).toBe("Creating an empty test file in your home folder");
+    expect(["Run the tests", "Commit it", "edit the page", "See what is there", "Get the log", "Rebuild it", "Nothing new"].map(goingOn)).toEqual(["running the tests", "committing it", "editing the page", "seeing what is there", "getting the log", "rebuilding it", "Nothing new"]);
     expect(toolSentence([call("Edit"), call("Bash", { status: "interrupted" })])).toBe("Made an edit and stopped running a command");
   });
 

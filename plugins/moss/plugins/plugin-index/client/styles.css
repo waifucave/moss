@@ -1,43 +1,14 @@
-/* The plugin index browser: a page in the main area, below the title bar. Every colour, face and size is a theme token
+/* The plugin index browser: a page in the main area, in the SDK's page frame. Every colour, face and size is a theme token
    from lane B's catalog (`--moss-*`, listed in tokens.ts). Results are rows like Settings' plugin rows: an icon, the
    name with its badges, where it comes from, and the action at the end. */
 
-.cl-plugin-index {
-  box-sizing: border-box;
-  flex: 1 1 auto;
-  min-height: 0;
-  padding: var(--moss-space-l) var(--moss-space-xl) var(--moss-space-xl);
-  overflow-y: auto;
-  color: var(--moss-color-text);
-  font-family: var(--moss-font-sans);
-  font-size: var(--moss-font-size-control);
-  line-height: var(--moss-font-line-tight);
-}
-
-.cl-plugin-index button,
-.cl-plugin-index input,
 .cl-plugin-index select,
 .cl-plugin-index textarea {
   font: inherit;
 }
 
-.cl-plugin-index__page {
-  max-width: 760px;
-  margin: 0 auto;
-}
-
-.cl-plugin-index__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--moss-space-m);
-}
-
-.cl-plugin-index__title {
-  margin: 0;
-  font-size: var(--moss-font-size-title);
-  font-weight: var(--moss-font-weight-medium);
-  line-height: var(--moss-font-line-body);
+.cl-plugin-index__body {
+  margin-top: 14px;
 }
 
 .cl-plugin-index__intro,
@@ -57,13 +28,6 @@
   border-radius: var(--moss-radius-large);
   background: var(--moss-color-raised);
   color: var(--moss-color-text-muted);
-}
-
-.cl-plugin-index__kinds {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  margin-top: var(--moss-space-s);
 }
 
 .cl-plugin-index__search:focus-within {
@@ -105,8 +69,8 @@
 }
 
 .cl-plugin-index__install {
-  background: var(--moss-color-accent-fill);
-  color: var(--moss-color-accent-contrast);
+  background: var(--moss-color-text);
+  color: var(--moss-color-surface);
 }
 
 .cl-plugin-index__looking {
@@ -201,9 +165,9 @@
   display: inline-flex;
   align-items: center;
   gap: var(--moss-space-xs);
-  padding: 0 var(--moss-space-s);
-  border: 1px solid var(--moss-color-hairline-raised);
-  border-radius: var(--moss-radius-round);
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--moss-color-control);
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-caption);
   line-height: 18px;
@@ -240,35 +204,167 @@
   color: var(--moss-color-danger);
 }
 
-/* The Plugins page: its tabs, what is installed, and one plugin opened. */
+/* The Plugins page: its front (measured on the owner's picture 126: rows of 63, the line from the words on), and one plugin opened. */
 
-.cl-plugin-index__tabs {
-  display: flex;
-  gap: var(--moss-space-xs);
-  margin: 0 0 var(--moss-space-m);
-  border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
+.cl-plugin-index__view {
+  margin-top: 14px;
 }
 
-.cl-plugin-index__tab {
-  height: 32px;
-  padding: 0 var(--moss-space-m);
+.cl-plugin-index__view > .cl-page__row {
+  margin-top: 0;
+}
+
+.cl-plugin-index__segments {
+  display: inline-flex;
+  height: 28px;
+  border-radius: var(--moss-radius-medium);
+  background: var(--moss-color-control);
+}
+
+.cl-plugin-index__segment {
+  height: 28px;
+  padding: 0 10px;
   border: none;
-  border-bottom: 2px solid transparent;
+  border-radius: var(--moss-radius-medium);
   background: transparent;
-  color: var(--moss-color-text-muted);
+  color: var(--moss-color-text);
+  white-space: nowrap;
   cursor: pointer;
 }
 
-.cl-plugin-index__tab[aria-selected="true"] {
-  border-bottom-color: var(--moss-color-accent-fill);
-  color: var(--moss-color-text);
-  font-weight: var(--moss-font-weight-medium);
+.cl-plugin-index__segment[aria-checked="true"] {
+  background: var(--moss-color-selected);
 }
 
+.cl-plugin-index__with-menu {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+/* Under its button, from the button's end. */
+.cl-plugin-index__menu {
+  position: absolute;
+  z-index: 3;
+  top: calc(100% + 4px);
+  right: 0;
+  width: 240px;
+}
+
+.cl-plugin-index__section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-top: 30px;
+}
+
+.cl-plugin-index__section-head > .cl-plugin-index__subhead {
+  margin: 0 0 var(--moss-space-xs);
+}
+
+.cl-plugin-index__show-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--moss-color-text);
+  cursor: pointer;
+}
+
+.cl-page li.cl-plugin-index__plugin {
+  gap: 0;
+  min-height: 63px;
+  padding: 0;
+  border: none;
+}
+
+.cl-plugin-index__open {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 17px;
+  align-self: stretch;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--moss-color-text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.cl-plugin-index__open > .cl-plugin-index__icon {
+  width: 26px;
+  height: 26px;
+  background: none;
+}
+
+/* One with no picture of its own: its sign on a small tile, darker than the page in dark, as heavy as a picture. */
+.cl-plugin-index__open > .cl-plugin-index__icon[data-sign] {
+  border-radius: 6px;
+  background: light-dark(var(--moss-color-control), var(--moss-plugin-moss-scrim));
+}
+
+.cl-plugin-index__open > .cl-plugin-index__icon[data-sign] > svg {
+  width: 15px;
+  height: 15px;
+}
+
+.cl-plugin-index__open > .cl-plugin-index__text {
+  gap: 3px;
+}
+
+/* The line under a row stands from the words on, to the row's end. */
+.cl-plugin-index__open > .cl-plugin-index__text,
+.cl-plugin-index__plugin > .cl-plugin-index__with-menu {
+  box-sizing: border-box;
+  align-self: stretch;
+  justify-content: center;
+  border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
+}
+
+.cl-plugin-index__plugin > .cl-plugin-index__with-menu {
+  align-items: center;
+  width: 28px;
+}
+
+.cl-plugin-index__under {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-label);
+}
+
+.cl-plugin-index__chip {
+  flex: none;
+  padding: 0 7px;
+  border-radius: var(--moss-radius-round);
+  background: var(--moss-color-control);
+  color: var(--moss-color-text-secondary);
+  font-size: var(--moss-font-size-caption);
+  line-height: 18px;
+}
+
+.cl-plugin-index__chip + .cl-plugin-index__line::before {
+  content: "· ";
+}
+
+.cl-plugin-index__rest {
+  margin: 14px 0 0 43px;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-label);
+}
+
+.cl-plugin-index__line[data-tone="attention"],
 .cl-plugin-index__description[data-tone="attention"] {
   color: var(--moss-color-attention-text);
 }
 
+.cl-plugin-index__line[data-tone="danger"],
 .cl-plugin-index__description[data-tone="danger"],
 .cl-plugin-index__status[data-tone="danger"],
 .cl-plugin-index__button[data-tone="danger"] {
@@ -293,7 +389,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--moss-space-s) var(--moss-space-xl);
-  margin: var(--moss-space-s) 0;
+  margin: 14px 0 var(--moss-space-s);
 }
 
 .cl-plugin-index__action-group {
@@ -382,13 +478,6 @@
   margin: var(--moss-space-s) 0;
 }
 
-.cl-plugin-index__choice {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--moss-space-xs);
-  color: var(--moss-color-text-secondary);
-}
-
 .cl-plugin-index__field,
 .cl-plugin-index__paste {
   box-sizing: border-box;
@@ -472,19 +561,14 @@
 }
 
 .cl-plugin-index__line {
+  flex: 0 1 auto;
+  min-width: 0;
   overflow: hidden;
-  color: var(--moss-color-text-secondary);
+  color: inherit;
   text-overflow: clip;
   animation: cl-fade-end linear both;
   animation-timeline: scroll(self inline);
   white-space: nowrap;
-}
-
-.cl-plugin-index__title-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--moss-space-s);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -504,13 +588,30 @@
 }
 
 .cl-plugin-index__label {
-  padding: 0 var(--moss-space-s);
-  border: 1px solid var(--moss-color-hairline-raised);
-  border-radius: var(--moss-radius-round);
+  padding: 0 6px;
+  border-radius: 5px;
+  background: var(--moss-color-control);
   color: var(--moss-color-text-secondary);
   font-size: var(--moss-font-size-caption);
   line-height: 18px;
   white-space: nowrap;
+}
+
+/* In a row they are words, a dot between two. */
+.cl-plugin-index__labels[data-plain] {
+  display: block;
+  margin: 0;
+}
+
+.cl-plugin-index__labels[data-plain] > .cl-plugin-index__label {
+  padding: 0;
+  background: none;
+  color: inherit;
+  font-size: inherit;
+}
+
+.cl-plugin-index__labels[data-plain] > .cl-plugin-index__label + .cl-plugin-index__label::before {
+  content: " · ";
 }
 
 /* The second switch under a plugin that has a bot and parts beside it. */

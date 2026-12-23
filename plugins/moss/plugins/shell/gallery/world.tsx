@@ -209,14 +209,16 @@ const DEVICES: DeviceView[] = SETTINGS.devices.map((d, i) =>
 );
 
 const SOURCE_OF: Record<string, PluginSummary["source"]> = { Bundled: "bundled", "From the plugin index": "index" };
-const dataPlugin = (id: string, name: string, source: PluginSummary["source"]): PluginSummary => pluginSummary(id, name, { source, class: "data" });
+const dataPlugin = (id: string, name: string, source: PluginSummary["source"], labels: string[]): PluginSummary => pluginSummary(id, name, { source, class: "data", labels });
+/** What the ones Settings lists too bring. */
+const BRINGS: Record<string, string[]> = { moss: ["Tools", "Skills", "Theme", "Settings section"], "tarot-panel": ["Tools", "Panel"], "story-mode": ["Panel"] };
 const PLUGINS: PluginSummary[] = [
-  ...SETTINGS.plugins.map((p) => pluginSummary(p.id, p.name, { state: p.state, enabled: p.enabled, ...(p.reason ? { reason: p.reason } : {}), source: SOURCE_OF[p.source] ?? "local" })),
+  ...SETTINGS.plugins.map((p) => pluginSummary(p.id, p.name, { state: p.state, enabled: p.enabled, ...(p.reason ? { reason: p.reason } : {}), source: SOURCE_OF[p.source] ?? "local", ...(BRINGS[p.id] !== undefined ? { labels: BRINGS[p.id]! } : {}) })),
   // The bot, the avatar packs and the theme the bot editor's screen shows.
-  dataPlugin("alpha", "Alpha", "bundled"),
-  dataPlugin("chibi-pack", "Chibi pack", "index"),
-  dataPlugin("paper-dolls", "Paper dolls", "index"),
-  dataPlugin("midnight", "Midnight", "index"),
+  dataPlugin("alpha", "Alpha", "bundled", ["Tools", "App page"]),
+  dataPlugin("chibi-pack", "Chibi pack", "index", ["Bot"]),
+  dataPlugin("paper-dolls", "Paper dolls", "index", ["Skills"]),
+  dataPlugin("midnight", "Midnight", "index", ["Theme"]),
 ];
 const CAPABILITIES: Record<string, { capabilities: string[]; networkHosts: string[] }> = {
   moss: { capabilities: ["conversation.read", "bots.read", "approvals", "files", "terminal"], networkHosts: [] },
@@ -593,7 +595,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
   };
 
   // What the cards' sealed frames say (the mock core's words).
-  const sealedText = mockRuntime({ cards: { ...SEALED_CARDS, ...WAITING_CARDS } }).sealedText!;
+  const sealedText = mockRuntime({ cards: { ...SEALED_CARDS, ...WAITING_CARDS, ...REMOVAL_CARD } }).sealedText!;
   const approvals = {
     cards: () => cards,
     subscribe: (l: () => void) => {
@@ -623,6 +625,18 @@ export function world(options: WorldOptions = {}): UiRuntime {
   arrivals.set(runtime, () => { const c = options.comes; if (c !== undefined) for (const e of all(c.session).slice(cut(c.session))) follows.get(c.session)?.(e); });
   return runtime;
 }
+
+/** The card for removing an environment that is off, in the engine's words (`REVOKE_WORDS.off`, core's devices/rpc.ts). */
+const REMOVAL_CARD_ID = "card-device-away";
+const REMOVAL_CARD = {
+  [REMOVAL_CARD_ID]: {
+    title: "Revoke this device?",
+    what: "It is off now: it loses access at once, and deletes its copies of your keys when it is next online. If you lost it, change your keys at their providers.",
+    detail: "The device: Laptop\nWhat it is: desktop",
+  },
+};
+export const removalCard = (): CardMeta =>
+  card(REMOVAL_CARD_ID, { kind: "change", origin: "user", subject: "device-revoke", issuedAt: NOW, options: [{ id: "approve", kind: "approve" }, { id: "deny", kind: "deny" }] });
 
 /** A card waiting in a session, as plugins hear of it. */
 export const waitingCard = (id: string, session?: string): CardMeta =>

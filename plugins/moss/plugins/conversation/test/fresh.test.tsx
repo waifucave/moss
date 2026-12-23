@@ -39,7 +39,7 @@ const seqOf = (i: ConversationItem) => Number(i.id.slice(1));
 function open(items: ConversationItem[], seen: number | undefined, more: Partial<ConversationViewProps> = {}) {
   const onSeen = mock((_: number) => undefined);
   let now = { items, seen, more };
-  const draw = () => <ConversationView bot={{ id: "a", name: "Alpha" }} session="s_1" now={at(1000)} items={now.items} fresh={{ came: new Map(now.items.map((i) => [i.id, seqOf(i)])), seen: now.seen, onSeen }} {...now.more} />;
+  const draw = () => <ConversationView bot={{ id: "a", name: "Alpha" }} session="s_1" now={at(1000)} items={now.items} fresh={{ came: new Map(now.items.flatMap((i) => [[i.id, seqOf(i)], [`c${seqOf(i)}`, seqOf(i)]] as [string, number][])), seen: now.seen, onSeen }} {...now.more} />;
   const view = render(draw());
   return { onSeen, view, told: () => onSeen.mock.calls.map((c) => c[0]), set: (next: Partial<typeof now>) => { now = { ...now, ...next }; view.rerender(draw()); } };
 }
@@ -64,6 +64,13 @@ test("the line stands before the first thing that came since the person last saw
   cleanup();
   open([asked(1), said(2), asked(3), said(4)], 2);
   expect([before(), document.querySelectorAll(".cl-conv-new").length]).toEqual(["b4", 1]);
+  cleanup();
+  // A run of steps they saw only the beginning of holds something new: the line stands before it, and before the box under it.
+  open([asked(1), said(2), step(3), step(4), said(5)], 3);
+  expect(before()).toBe("tools:t3");
+  cleanup();
+  open([asked(1), said(2), step(3), step(4), said(5)], 4);
+  expect(before()).toBe("b5");
   cleanup();
   // Where the pages before aren't here, its place isn't known until they are.
   open([said(8), said(9)], 5, { hasEarlier: true });

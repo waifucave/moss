@@ -100,6 +100,8 @@ export interface WireConn {
   onStream(fn: (stream: WireStream) => void): Unsubscribe;
   close(code: number, reason: string): void;
   readonly closed: Promise<WireClose>;
+  /** It ended because this side's own link process went: it says nothing about the peer. Set before `closed` resolves. */
+  readonly processWent?: boolean;
 }
 
 /** Where a peer may be reached: its key, and the candidates the handshake, the LAN or the last link gave. */
