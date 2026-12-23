@@ -111,7 +111,8 @@ export function useSlashMenu({ line, groups, armed, empty, open, field, onLine, 
     const box = place.current;
     if (!row || !n || !box) return;
     const [r, b] = [row.getBoundingClientRect(), box.getBoundingClientRect()];
-    n.style.top = `${Math.max(0, Math.min(r.top - b.top, b.height - n.offsetHeight))}px`;
+    // Level with its row, never past the menu's own end. The menus stand over the box, so this is mostly above it.
+    n.style.top = `${Math.min(r.top, (row.closest(".cl-slash__menu") ?? box).getBoundingClientRect().bottom - n.offsetHeight) - b.top}px`;
     n.style.left = `${r.right - b.left + 12}px`;
     n.style.maxWidth = `${Math.min(260, room - (r.right - b.left) - 20)}px`;
   });
@@ -189,8 +190,10 @@ function Scrolling({ className, id, label, foot, children }: { className: string
   }, []);
   useLayoutEffect(look);
   return (
-    <div className={`cl-menu cl-slash__menu ${className}`} data-up={more.up || undefined} data-down={more.down || undefined}>
-      <div ref={list} id={id} className="cl-slash__list" role="listbox" aria-label={label} onScroll={look}>{children}</div>
+    <div className={`cl-menu cl-slash__menu ${className}`}>
+      <div className="cl-slash__scroll" data-up={more.up || undefined} data-down={more.down || undefined}>
+        <div ref={list} id={id} className="cl-slash__list" role="listbox" aria-label={label} onScroll={look}>{children}</div>
+      </div>
       {foot}
     </div>
   );

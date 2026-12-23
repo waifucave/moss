@@ -127,10 +127,11 @@ export function slashGroups(i: SlashMenuInput): { groups: SlashGroup[]; armed?: 
     return { groups: groups.filter((g) => g.rows.length > 0) };
   }
   const found = (e: SlashEntry): number => {
-    const keys = [e.name, e.name.slice(e.name.lastIndexOf(":") + 1), ...(e.setting ? [e.title ?? ""] : []), ...(e.words ?? [])].map((k) => k.toLowerCase());
+    const keys = [e.name, e.name.slice(e.name.lastIndexOf(":") + 1), ...(e.setting ? [e.title ?? ""] : [])].map((k) => k.toLowerCase());
     if (e.name.toLowerCase() === t) return 0;
     if (i.named) return -1;
-    return keys.some((k) => k.startsWith(t)) ? 1 : keys.some((k) => k.includes(t)) ? 2 : -1;
+    // The other words it is found by come after every name.
+    return keys.some((k) => k.startsWith(t)) ? 1 : keys.some((k) => k.includes(t)) ? 2 : (e.words ?? []).some((k) => k.toLowerCase().includes(t)) ? 3 : -1;
   };
   const items = matchCommands(i.commands, i.token);
   const commandRank = (display: string, full: string) => (display.toLowerCase() === t || full.toLowerCase() === t ? 0 : display.toLowerCase().startsWith(t) ? 1 : 2);

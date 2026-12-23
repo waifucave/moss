@@ -488,7 +488,8 @@
   pointer-events: auto;
 }
 
-.cl-slash__menu {
+/* Over the shared menu's own box, whichever sheet comes last. */
+.cl-menu.cl-slash__menu {
   position: absolute;
   max-height: none;
   padding: 0;
@@ -496,23 +497,42 @@
   box-shadow: var(--cl-box-shadow, none);
 }
 
-.cl-slash__first {
+.cl-menu.cl-slash__first {
   bottom: calc(100% + var(--moss-space-xs));
   left: 0;
   width: 280px;
 }
 
 /* Beside the first, 8 px on; where the page ends before it does, over the first one's end. */
-.cl-slash__second {
+.cl-menu.cl-slash__second {
   bottom: 0;
   left: max(0px, min(288px, var(--cl-slash-room, 100vw) - 268px));
   width: 260px;
 }
 
+.cl-slash__scroll {
+  position: relative;
+}
+
 .cl-slash__list {
   max-height: min(60vh, 390px);
   padding: 6px;
+  overflow-x: hidden;
   overflow-y: auto;
+}
+
+.cl-slash .cl-menu__section {
+  border-color: var(--moss-color-hairline-raised);
+}
+
+/* What is set stands on its name's own line. */
+.cl-slash__row {
+  box-sizing: border-box;
+  align-items: baseline;
+}
+
+.cl-slash__row > .cl-menu__end {
+  align-self: center;
 }
 
 .cl-slash__row[data-on] {
@@ -533,8 +553,8 @@
 }
 
 /* More that way: the list goes soft under the menu's own ground. */
-.cl-slash__menu::before,
-.cl-slash__menu::after {
+.cl-slash__scroll::before,
+.cl-slash__scroll::after {
   content: "";
   position: absolute;
   z-index: 1;
@@ -545,22 +565,22 @@
   pointer-events: none;
 }
 
-.cl-slash__menu::before {
+.cl-slash__scroll::before {
   top: 0;
   background: linear-gradient(to bottom, var(--moss-composer-background), transparent);
 }
 
-.cl-slash__menu::after {
+.cl-slash__scroll::after {
   bottom: 0;
   background: linear-gradient(to top, var(--moss-composer-background), transparent);
 }
 
-.cl-slash__menu[data-up]::before,
-.cl-slash__menu[data-down]::after {
+.cl-slash__scroll[data-up]::before,
+.cl-slash__scroll[data-down]::after {
   opacity: 1;
 }
 
-.cl-slash__foot {
+.cl-menu__note.cl-slash__foot {
   margin: 0 6px;
   padding-bottom: 8px;
 }

@@ -58,7 +58,7 @@ const ENTRIES: SlashEntry[] = [
   { id: "copy", name: "copy", about: "Copy the last answer", run: noop },
   { id: "export", name: "export", about: "Save this conversation as a file", run: noop },
   { id: "rename", name: "rename", about: "Give this session another name", takes: "the new name", run: noop },
-  { id: "command:compact", name: "compact", about: "Shorten the conversation", agent: true, whose: "Claude Code", run: noop },
+  { id: "command:commit", name: "commit", about: "Commit what changed with a message", agent: true, whose: "Claude Code", run: noop },
   { id: "command:review", name: "review", about: "Review the changes in the working folder", agent: true, whose: "Claude Code", run: noop },
   { id: "command:init", name: "init", about: "Write a first set of notes on this project", agent: true, whose: "Claude Code", run: noop },
   ago("release-notes", "Write the notes for a release from the commits since the last one"), ago("charts", "Draw a chart from a table"), ago("slides", "Make a set of slides"), ago("tidy-imports", "Sort and clean a file's imports"),
@@ -255,6 +255,7 @@ export const stories: Story[] = [
     id: "composer/waiting",
     title: "Messages that wait for the turn's end",
     notes: "Over the box, each sent now, changed or taken back. The grey line says what Return and the other key do.",
+    height: 220,
     render: () => <Bottom><Coding initial="Also run the slow tests" running whileRunning="joins" waiting={WAITING} /></Bottom>,
   },
   {

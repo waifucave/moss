@@ -270,6 +270,8 @@ describe("what the menu lists", () => {
   test("a letter more is one list over skills, settings and commands, found by their other words too; the exact name first", () => {
     expect(labels(list("/co"))).toEqual([["compact · MOSS", "compact · Claude Code", "evil.compact · evil"]]);
     expect(labels(list("/summ"))).toEqual([["compact · MOSS"]]);
+    // Its other words come after every name, wherever they stand.
+    expect(labels(list("/co", { entries: [entry("mcp", { words: ["connectors"] }), entry("copy")], commands: [] }))).toEqual([["copy", "mcp"]]);
     expect(labels(list("/sl"))).toEqual([["slides"]]);
     expect(labels(list("/zzz"))).toEqual([]);
   });
