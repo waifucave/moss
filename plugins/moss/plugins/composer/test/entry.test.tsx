@@ -6,7 +6,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { useFill } from "@waifucave/moss-plugin-sdk/ui";
 import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { ComposerEntry, type ComposerEntryProps, MAX_FILE_BYTES, writtenPath, lastAnswer } from "../client/entry";
+import { ComposerEntry, type ComposerEntryProps, type HandedPart, MAX_FILE_BYTES, writtenPath, lastAnswer } from "../client/entry";
 import type { SlashCommand } from "../client/slash";
 
 afterEach(cleanup);
