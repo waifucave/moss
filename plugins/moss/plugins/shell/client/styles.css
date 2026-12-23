@@ -583,7 +583,8 @@ button.cl-tab--start[data-selected] {
 /* Dialogs cover the window, but never a card: the frame opens none while a card this window will draw
    waits and closes any that is open when one arrives (`cardPending`). The layer stays inside the window.
    It never drags the window (the bar's and sidebar's drag areas would otherwise take clicks through it),
-   and the dialog starts below the title bar's height, clear of the window's own controls. */
+   and the dialog starts below the title bar's height, clear of the window's own controls. The same room is left
+   below it, so it stands in the middle of the window. */
 .cl-window__dialog {
   position: absolute;
   inset: 0;
@@ -593,7 +594,7 @@ button.cl-tab--start[data-selected] {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: calc(var(--moss-plugin-moss-bar-height) + var(--moss-space-s)) var(--moss-space-xl) var(--moss-space-xl);
+  padding: calc(var(--moss-plugin-moss-bar-height) + var(--moss-space-s)) var(--moss-space-xl);
   background: var(--moss-plugin-moss-scrim);
   -webkit-app-region: no-drag;
 }
