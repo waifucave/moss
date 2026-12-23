@@ -297,7 +297,7 @@ describe("the language chooser", () => {
   test("each language in itself and in the app's language; the current one checked; a pick reaches the host", () => {
     const onPick = mock((_id: string) => undefined);
     render(<LanguageChooser languages={LANGUAGES} current="en-US" onPick={onPick} onClose={() => undefined} />);
-    expect(screen.getByRole("dialog", { name: "Language" })).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "Choose your language" })).toBeTruthy();
     const current = screen.getByRole("radio", { name: /English \(United States\)/ });
     expect(current.getAttribute("aria-checked")).toBe("true");
     fireEvent.click(screen.getByRole("radio", { name: /日本語/ }));
