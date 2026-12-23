@@ -1351,9 +1351,15 @@ export class AgentManager {
         await this.#refreshing.then(() => this.#syncTools(entry)).catch(() => {});
         const renewed = await this.#renewIfOld(entry, session);
         // Its tools changed and it takes that by being opened again (`toolListChanges: "next-turn"`).
-        const reopened = renewed === undefined ? await this.#reopenForTools(entry, session) : undefined;
-        await this.#applyLevel(entry, renewed ?? reopened ?? session);
-        return renewed ?? reopened;
+        let opened = renewed ?? await this.#reopenForTools(entry, session);
+        // Opening takes a moment, and a list that arrived in it (a plugin just switched on, slower than the wait above) is newer than the one the
+        // agent was opened with: opened once more now, before its prompt, not at its next turn.
+        if (opened !== undefined) {
+          await this.#refreshing.then(() => this.#syncTools(entry)).catch(() => {});
+          opened = await this.#reopenForTools(entry, opened) ?? opened;
+        }
+        await this.#applyLevel(entry, opened ?? session);
+        return opened;
       },
       // An agent that keeps its tool list for its next session says so to the person, once per change.
       noticeBeforeTurn: () => this.#toolsNotice(entry),
