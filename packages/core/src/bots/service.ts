@@ -68,13 +68,14 @@ import { outdirPath } from "../sessions/outdir";
 import { botEntries, loadPluginBot, type PluginBot } from "./plugin-bot";
 import { parseUserLayerPatch, userLayerFields, UserLayerStore, type UserLayer, type UserLayerField } from "./user-layer";
 import type { BotProviderConsent, ProviderConsent } from "./provider-consent";
+import { BotOrder } from "@waifucave/moss-protocol";
 import type { ArchivedBot, BotFace, BotMaker, BotMoveJournal, BotPatch, BotRecordView, BotSummary } from "@waifucave/moss-protocol";
 import { projectRecords } from "../sessions/wire";
 import { readJson as readJsonFile } from "../sessions/atomic-file";
 import { defaultBotForMove } from "./default-bot";
 import { markDefaultBotTouched, refreshDefaultBot } from "./default-bot-refresh";
 import { moveInputs, pendingPluginBots } from "./move";
-import { readMarkFile, type BotRecordStore, type SyncedBotFields } from "./records";
+import { botOrderFile, readMarkFile, type BotRecordStore, type SyncedBotFields } from "./records";
 import type { BotSource } from "./source";
 import { hostOs } from "../tree/names";
 import type { OutboxHooks } from "../links/outbox";
@@ -235,6 +236,7 @@ export type BotServiceEvent =
   | { type: "bot_record_changed"; ts: number; bot: BotRecordView }
   | { type: "bot_record_removed"; ts: number; id: string }
   | { type: "bot_summary_changed"; ts: number; summary: BotSummary }
+  | { type: "bot_order_changed"; ts: number; order: BotOrder }
   | { type: "bots_moved"; ts: number; journal: BotMoveJournal };
 
 export interface BotServiceOptions {
@@ -1121,6 +1123,9 @@ export class BotService {
     const archived = await this.#serial(() => store.deleteArchived(id, (s) => before?.([...new Set([...live, ...s])])));
     await this.settled();
     this.#events.emit({ type: "bot_deleted", ts: this.#o.clock.now(), id });
+    // A later bot of the same name is a new one: it doesn't take this one's place.
+    const { pinned, others } = this.order();
+    this.setOrder({ pinned: pinned.filter((x) => x !== id), ...(others === undefined ? {} : { others: others.filter((x) => x !== id) }) });
     return [...new Set([...live, ...archived])];
   }
 
@@ -1202,6 +1207,22 @@ export class BotService {
   /** Each record bot's line in MOSS's list (`bot.summaries`). */
   summaries(): BotSummary[] {
     return [...this.#bots.values()].filter((l) => l.plugin === undefined).map((l) => this.#summaryOf(l));
+  }
+
+  /** `bot.order`: the person's own order of their bots; nothing kept (or nothing readable), nobody pinned and nobody moved. */
+  order(): BotOrder {
+    const kept = BotOrder.safeParse((readJsonFile(botOrderFile(this.#o.home)) as { order?: unknown } | undefined)?.order);
+    return kept.success ? kept.data : { pinned: [] };
+  }
+
+  /** `bot.setOrder`: each bot once, a pinned one among the pinned. Bots that aren't listed now keep their place for when they are. */
+  setOrder(order: BotOrder): BotOrder {
+    const pinned = [...new Set(order.pinned)];
+    const next: BotOrder = { pinned, ...(order.others === undefined ? {} : { others: [...new Set(order.others)].filter((id) => !pinned.includes(id)) }) };
+    if (JSON.stringify(next) === JSON.stringify(this.order())) return next;
+    writeJsonAtomic(botOrderFile(this.#o.home), { v: 1, order: next }, { mode: 0o600 });
+    this.#events.emit({ type: "bot_order_changed", ts: this.#o.clock.now(), order: next });
+    return next;
   }
 
   /** `bot.markRead`: the user has read the bot's conversation up to `at`. */
@@ -1778,6 +1799,9 @@ export class BotService {
   #context(live: Live, sessionId: string, kind: "bot" | "side-thread", computer: string, level?: Level, shellMode?: string, attachedComputer?: string): BotSessionContext {
     const paths = botPaths(this.#o.home, live.id);
     const gate = this.#o.gate;
+    // A bot's conversation moves with the environment that runs the bots, and its context lives on: read now, never as it was when it
+    // opened (a card then named the environment that ran it before).
+    const runsOn = (): string => (kind === "bot" ? this.#runner() : computer);
     return {
       ...(level === undefined ? {} : { level }),
       ...(shellMode === undefined ? {} : { shellMode }),
@@ -1793,7 +1817,7 @@ export class BotService {
       botId: live.id,
       sessionId,
       kind,
-      computer,
+      get computer() { return runsOn(); },
       paths,
       caller: { kind: "session", sessionId, sessionKind: kind, bot: live.id },
       current: () => this.#withVisualAnswers(live, kind, this.#current(live, sessionId)),
@@ -1803,7 +1827,7 @@ export class BotService {
         ),
       }),
       // A live folder is read-only on macOS until a write there can be opened for one command (lane XC, condition 25).
-      memoryBlock: (o) => memoryBlock({ paths, computer: kind === "bot" ? this.#runner() : computer, ...(o?.shell === undefined ? {} : { shell: o.shell }), ...(this.#o.canMount?.() && o?.shell !== "attached" ? { mount: hostOs() === "macos" ? { macPrivacy: true } : {} } : {}) }),
+      memoryBlock: (o) => memoryBlock({ paths, computer: runsOn(), ...(o?.shell === undefined ? {} : { shell: o.shell }), ...(this.#o.canMount?.() && o?.shell !== "attached" ? { mount: hostOs() === "macos" ? { macPrivacy: true } : {} } : {}) }),
       mayAct: () => gate.mayAct({ kind }),
       whenMayAct: (signal) => gate.whenMayAct({ kind }, signal),
       mayStart: () => gate.mayStart({ kind }),

@@ -283,6 +283,23 @@ for (const appId of ["wordcraft", "gridcraft", "deckcraft"] as const) {
       expect(w.fs.store.get(A)).toEqual(a0);
     });
 
+    test("a Save chosen inside the editor is the panel's Save; one of another file is kept for a Save as, and the document stays unsaved", async () => {
+      const w = await world(appId, { [A]: a0 });
+      await w.tool("OfficeOpen", { path: A, app: appId });
+      w.craft.edit("+search");
+      await w.craft.api().execute("file.save");
+      for (let i = 0; i < 400 && (w.ctl.view.dirty || w.ctl.view.busy !== undefined); i++) await new Promise((r) => setTimeout(r, 5));
+      expect(textOf(w.fs.store.get(A))).toBe("A-original+search");
+      expect(w.ctl.view.held).toBeUndefined();
+      expect(w.ctl.view.dirty).toBe(false);
+      w.craft.edit("+other");
+      w.craft.saveName = `Other.${ext}`;
+      await w.craft.api().execute("file.save");
+      expect(w.ctl.view.held?.name).toBe(`Other.${ext}`);
+      expect(w.ctl.view.dirty).toBe(true);
+      expect(textOf(w.fs.store.get(A))).toBe("A-original+search");
+    });
+
     test("a document whose file could not be written, or that only the editor saved, stays unsaved and says why", async () => {
       const w = await world(appId, { [A]: a0 });
       await w.tool("OfficeOpen", { path: A, app: appId });

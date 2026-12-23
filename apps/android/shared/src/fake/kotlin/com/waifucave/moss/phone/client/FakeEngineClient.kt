@@ -50,6 +50,8 @@ class FakeEngineClient(
         startAgentOld,
         /** The same, from an engine that says the card in words. */
         startAgent,
+        /** The same on a model with no plain name, with a saved key. */
+        startAgentModel,
         /** Paired; a card of a kind, fields, shapes and an answer this phone has never heard of. */
         inventedCard,
         /** Paired; a change another bot wanted, and a plugin's OK card it wanted (no bot's, MOSS Code's). */
@@ -223,6 +225,7 @@ class FakeEngineClient(
             Scenario.noInternet -> cardList = mutableListOf(SampleData.noInternetCard)
             Scenario.startAgentOld -> cardList = mutableListOf(SampleData.startAgentOldCard)
             Scenario.startAgent -> cardList = mutableListOf(SampleData.startAgentCard)
+            Scenario.startAgentModel -> cardList = mutableListOf(SampleData.startAgentModelCard)
             Scenario.inventedCard -> cardList = mutableListOf(SampleData.inventedCard)
             Scenario.wantedBy -> cardList = SampleData.wantedCards.toMutableList()
             Scenario.appAccess -> cardList = mutableListOf(SampleData.accessCards[0])
@@ -547,6 +550,17 @@ class FakeEngineClient(
         maybeFail()
         val b = botList.firstOrNull { it.id == bot } ?: throw Failure("no such bot")
         return page(b.mainSession, before, limit)
+    }
+    /** What this environment keeps of the person's order; `null`, an older one that keeps none. */
+    var keptOrder: BotOrder? = BotOrder()
+    /** The person moved a bot at their desk. */
+    fun orderElsewhere(order: BotOrder) { keptOrder = order; emit(EngineEvent.BotOrderChanged(order)) }
+    override suspend fun botOrder(): BotOrder? { maybeFail(); return keptOrder }
+    override suspend fun setBotOrder(order: BotOrder): BotOrder? {
+        maybeFail()
+        if (keptOrder == null) return null
+        orderElsewhere(order)
+        return order
     }
     override suspend fun markRead(bot: String) {
         markedRead.add(bot)

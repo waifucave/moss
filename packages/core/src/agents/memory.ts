@@ -9,13 +9,17 @@
 // and a check of each path as it really is (a link from the root into the home is refused too); a permission request
 // that touches it is refused without a card, whatever the level. A bot's own memory (`ownMemory`) is a bot runner's,
 // never an agent's.
-import { realpathSync } from "node:fs";
-import { dirname, isAbsolute, resolve } from "node:path";
+//
+// One folder is carved out (the owner's ask of 2026-12-22): an agent whose root is its bot's own work folder (`work-folder.ts`)
+// reads and writes in that root (`ownScratch` of its policy), and nowhere else in the home.
+import { readdirSync, realpathSync } from "node:fs";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
 import { isInsideFolded, secretReadPlaces, type SandboxPolicy } from "../contracts/fence";
 import { canonicalPath } from "../fence/canonical";
 import { pathWithin } from "../fence/fold";
 import { ContractError } from "../contracts/common";
+import { LIVE_FOLDERS } from "./work-folder";
 
 /** The policy an agent's sandbox starts from. A bot's own Bash may work in its own memory (the controller's ruling: B's
  *  policy carries that as `ownMemory`, applied after the denials); an agent never may, so a policy that carries it is
@@ -31,10 +35,31 @@ export function agentPolicyOf(policy: SandboxPolicy): SandboxPolicy {
   return policy;
 }
 
-/** The policy with the whole MOSS home denied to an agent, for reads and writes. */
-export function withHomeDenied(policy: SandboxPolicy, home: string): SandboxPolicy {
-  const add = (list: readonly string[]) => (list.includes(home) ? [...list] : [...list, home]);
-  return { ...policy, denyRead: add(policy.denyRead), denyWrite: add(policy.denyWrite) };
+/** The policy with the whole MOSS home denied to an agent, for reads and writes. `own`: the agent's root, when it is its bot's own
+ *  work folder: carved out of that denial, but for the other environments' live folders in it. */
+export function withHomeDenied(policy: SandboxPolicy, home: string, own?: string): SandboxPolicy {
+  const places = own === undefined ? [home] : [home, join(own, LIVE_FOLDERS)];
+  const add = (list: readonly string[]) => [...new Set([...list, ...places])];
+  return { ...policy, denyRead: add(policy.denyRead), denyWrite: add(policy.denyWrite), ...(own === undefined ? {} : { ownScratch: own }) };
+}
+
+/** Denied folders written out around `own` (a policy's `ownScratch`): one that holds it becomes its other entries, level by level, as
+ *  a deny rule can't have a hole in it. Unchanged without one. What appears beside it later is `fileToolRefusal`'s to refuse. */
+export function deniesAround(denies: readonly string[], own: string | undefined): string[] {
+  if (own === undefined) return [...denies];
+  const around = (folder: string): string[] => {
+    if (folder.includes("*") || !reachesInside(own, folder)) return [folder];
+    if (reachesInside(folder, own)) return [];
+    let names: string[];
+    try { names = readdirSync(folder); } catch { return [folder]; }
+    return names.flatMap((n) => around(join(folder, n)));
+  };
+  return [...new Set(denies.flatMap(around))];
+}
+
+/** Whether a path really is in `own`: its real path, so a link there that leads out isn't. */
+export function reallyInside(path: string, own: string | undefined, cwd: string): boolean {
+  return own !== undefined && reachesInside(realPathOf(path, cwd), realPathOf(own, cwd));
 }
 
 /** The policy with the user's secret places (`SECRET_READ_PLACES`) denied to an agent, for reads and writes: its

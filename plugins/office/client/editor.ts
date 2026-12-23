@@ -47,8 +47,9 @@ export interface EditorLike {
    *  editor counts it as saved), else as a copy. */
   save(format: string): Promise<{ name: string; bytes: Uint8Array }>;
   /** The document's bytes in `format` as a copy named `name`: the document keeps its own file. */
-  /** A copy of the shown document under `name`. With `confirm`, the shown document must first be the one Office opened. */
-  copy(format: string, name: string, confirm?: boolean): Promise<{ name: string; bytes: Uint8Array }>;
+  /** A copy of the shown document under `name`. With `confirm`, the shown document must first be the one Office opened. With
+   *  `becomes`, the document is that file from now on: the editor counts it as saved as it stands. */
+  copy(format: string, name: string, confirm?: boolean, becomes?: boolean): Promise<{ name: string; bytes: Uint8Array }>;
   /** Tells the editor the file was stored under `name` (the shared contract's `saved`). */
   saved(name: string): void;
   onChange(fn: () => void): () => void;
@@ -65,6 +66,8 @@ export interface CellFormat { bold?: boolean; italic?: boolean; underline?: bool
 
 /** How long a Save waits for the file the editor hands over. */
 export const SAVE_EVENT_MS = 15_000;
+/** How long the editor's own Save may take where only its word "saved" is wanted. */
+export const COUNT_SAVED_MS = 3_000;
 /** The most an editor's Save or copy takes here, every step bounded: one call and its file, twice at most (a Save that
  *  falls back to a copy). The panel's own write comes after it (WRITE_MS); a bot's OfficeSave waits longer than both. */
 export const EDITOR_SAVE_MAX_MS = 2 * (22_000 + 15_000);
@@ -128,6 +131,8 @@ export class Editor implements EditorLike {
   #asked: { format: string; copy: boolean; names?: ReadonlySet<string>; take(e: SaveEvent & { bytes: Uint8Array }): void; other(): void } | undefined;
   /** The document Office opened (or saved as): what the editor must show for a Save to write its file. */
   #bound?: Bound;
+  #late = false;
+  #drop?: () => void;
   /** The format of the file the shown document was opened from (none: a new document). */
   #file?: string;
   #binding?: Promise<void>;
@@ -215,6 +220,7 @@ export class Editor implements EditorLike {
     const raw = d.bytes;
     const bytes = raw instanceof ArrayBuffer ? new Uint8Array(raw) : raw instanceof Uint8Array ? raw : ArrayBuffer.isView(raw) ? new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength) : new Uint8Array();
     const e: SaveEvent & { bytes: Uint8Array } = { name: String(d.name ?? "untitled"), size: bytes.length, bytes, ...(typeof d.saveAs === "boolean" ? { saveAs: d.saveAs } : {}) };
+    if (this.#drop !== undefined) return this.#drop();
     const asked = this.#asked;
     // While we wait for our own Save or copy, a file in the format asked is ours; anything else (an export the person
     // or a bot made meanwhile, a new deck's own format) is held for the person's Save as…, as any other is. A Save of
@@ -226,6 +232,11 @@ export class Editor implements EditorLike {
     }
     if (asked !== undefined && route === "other") {
       asked.other();
+      return;
+    }
+    // The file of a save of ours that was given up waiting for: a copy was written in its place.
+    if (this.#late && asked === undefined) {
+      this.#late = false;
       return;
     }
     for (const fn of [...this.#held]) fn({ name: e.name, bytes: e.bytes, ...(e.saveAs !== undefined ? { saveAs: e.saveAs } : {}) });
@@ -487,6 +498,7 @@ export class Editor implements EditorLike {
       take = r;
       other = () => r({ other: true });
     });
+    this.#late = false;
     this.#asked = { format, copy, ...(names !== undefined ? { names } : {}), take: (e) => take({ name: e.name, bytes: e.bytes }), other };
     try {
       const answer = await act();
@@ -494,6 +506,7 @@ export class Editor implements EditorLike {
       if (direct !== undefined) return { name: this.name ?? `${this.app.untitled}.${format}`, bytes: direct };
       return await within(got, SAVE_EVENT_MS, `${this.app.title}: the saved file`);
     } catch {
+      this.#late = true;
       return undefined;
     } finally {
       this.#asked = undefined;
@@ -516,6 +529,7 @@ export class Editor implements EditorLike {
       // A document the editor opened from a file of this format is handed over by the editor's own Save, and counts as saved there.
       // A new one, or one opened in another format, the editor would hand over under a name of its own: a copy is written.
       const own = this.#file === format && this.name !== undefined && this.name.toLowerCase().endsWith(`.${format}`);
+      if (!own) await this.#countAsSaved();
       if (own) {
         const names = new Set([...(this.#bound?.names ?? []), nameKey(this.name!)]);
         const r = await this.#handed(format, false, () => this.call("execute", ["file.save", {}]), names);
@@ -528,8 +542,27 @@ export class Editor implements EditorLike {
     });
   }
 
-  copy(format: string, name: string, confirm = false): Promise<{ name: string; bytes: Uint8Array }> {
+  /** The editor's own Save, its file dropped: the editor then calls the document as it stands saved, and says so at the next change.
+   *  For a document it has no file of this format for, whose bytes come as a copy, which alone leaves it calling the document
+   *  changed for good. The panel keeps it unsaved until its own write is done. */
+  async #countAsSaved(): Promise<void> {
+    if (!this.dirty) return;
+    let took!: () => void;
+    const got = new Promise<void>((r) => (took = r));
+    this.#drop = took;
+    try {
+      await this.call("execute", ["file.save", {}]);
+      await within(got, COUNT_SAVED_MS, "the editor's own save");
+    } catch {
+      // It says "changed" once too often, then: nothing is lost by it.
+    } finally {
+      this.#drop = undefined;
+    }
+  }
+
+  copy(format: string, name: string, confirm = false, becomes = false): Promise<{ name: string; bytes: Uint8Array }> {
     return this.#inLine(async () => {
+      if (becomes) await this.#countAsSaved();
       // A copy under the open document's own name may be written over its file: the shown document must be that one.
       if (confirm || this.#bound?.names.has(nameKey(name))) await this.#assertBound();
       return this.#copy(format, name);

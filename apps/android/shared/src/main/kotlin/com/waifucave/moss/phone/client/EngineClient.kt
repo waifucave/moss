@@ -65,6 +65,9 @@ interface EngineClient {
     suspend fun conversation(bot: String, before: Long?, limit: Int): MessagePage
     /** `bot.markRead`. */
     suspend fun markRead(bot: String)
+    /** `bot.order` and `bot.setOrder`: the person's own order of their bots; `null` from an environment that keeps none. */
+    suspend fun botOrder(): BotOrder? = null
+    suspend fun setBotOrder(order: BotOrder): BotOrder? = null
 
     /** `session.list`. */
     suspend fun pendingSecrets(): List<SecretPrompt> = emptyList()

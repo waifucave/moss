@@ -125,6 +125,28 @@ describe("a project with no footage", () => {
     expect(dec(w.fs.store.get(path))).not.toContain("Third");
   });
 
+  test("the editor's own save, which no event tells of, becomes the panel's: the file is written; a copy a bot had made does not", async () => {
+    const path = "home/S/work/Intro.ecproj";
+    const w = await motionWorld(files());
+    await w.tool("MediaOpen", { path });
+    await w.tool("MediaExecute", { command: "comp.new", params: { name: "Own" } });
+    await settled(() => w.ctl.view.dirty);
+    await w.tool("MediaSave", { path: "home/S/work/Copy.ecproj" });
+    await w.editor.refresh();
+    await w.editor.refresh();
+    await new Promise((r) => setTimeout(r, 60));
+    expect(dec(w.fs.store.get(path))).not.toContain("Own");
+    expect(w.ctl.view.dirty).toBe(true);
+    await w.tool("MediaExecute", { command: "comp.new", params: { name: "Mine" } });
+    await settled(() => w.editor.dirty);
+    await w.editor.refresh();
+    w.fake.dirty = false;
+    await w.editor.refresh();
+    await settled(() => !w.ctl.view.dirty);
+    expect(dec(w.fs.store.get(path))).toContain("Mine");
+    expect(w.ctl.view.dirty).toBe(false);
+  });
+
   test("a copy elsewhere doesn't make the project's own file current: it stays unsaved, though the editor's own save cleared its flag", async () => {
     const w = await motionWorld(files(), { clearsDirty: true });
     await w.tool("MediaOpen", { path: "home/S/work/Intro.ecproj" });
