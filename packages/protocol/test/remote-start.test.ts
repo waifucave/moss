@@ -28,7 +28,7 @@ const BEFORE = [
 const SETTINGS_BY_HAND = [
   "plugin.list", "plugin.setEnabled", "plugin.settings.set", "plugin.remove", "notify.mutes", "notify.setMuted",
   "tool.permissions", "tool.setPermission", "tool.setAvailability", "tool.takeBackRule",
-  "reads.list", "reads.deny", "reads.remove", "secret.saved", "secret.save", "secret.remove", "plugin.auth.list", "plugin.auth.signIn",
+  "reads.list", "reads.deny", "reads.remove", "coding.list", "coding.get", "coding.set", "secret.saved", "secret.save", "secret.remove", "plugin.auth.list", "plugin.auth.signIn",
 ];
 
 /** What a paired phone reads and presses about a coding session's work, beside `session.diff`: the reads as that one, each act the person's own. */

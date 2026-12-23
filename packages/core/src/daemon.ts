@@ -276,7 +276,7 @@ import { PermissionGate, type SessionApprovalPolicy } from "./agent/gate";
 import { PermissionRules } from "./agent/permission-rules";
 import { ApprovedProjectRules } from "./agent/approved-project-rules";
 import { sdkGlobalConfigPath, sdkHomeFor, sdkSettingsPath, trustRecordFile } from "./agent/paths";
-import { forgetSdkFile, liveSdkGlobalConfig, liveSdkSettings, readSdkGlobalConfigDetailed, readSdkSettingsDetailed } from "./sdk-files";
+import { forgetSdkFile, liveSdkGlobalConfig, liveSdkSettings, readSdkGlobalConfigDetailed, readSdkSettingsDetailed, updateSdkSettings } from "./sdk-files";
 import { ApprovalBroker } from "./agent/approvals";
 import { UpdateGate } from "./update/gate";
 import { acceptUpdateExit, updateHandlers, type SelfUpdate } from "./update/service";
@@ -294,6 +294,8 @@ import { privateCommand, secretsTool } from "./settings-list/secrets-tool";
 import { fencedPath } from "./computers/fenced-executor";
 import { managesSettings, settingsTools, type SettingsTools } from "./settings-list/bot-tools";
 import { readRuleMethods } from "./settings-list/reads";
+import { ProjectTexts, projectTextMethods } from "./agents/moss-code/project-texts";
+import { BRANCH_PREFIX, branchPrefixOf } from "./agents/places";
 import { settingsListMethods } from "./settings-list/rpc";
 import { settingsListWiring } from "./settings-list/wiring";
 import { deviceRelayMethods } from "./devices/relay";
@@ -1501,6 +1503,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // nothing relocated) leaves the derivation exactly as it was.
   const memoryDirOf = (cwd: string): string =>
     memoryDirFor(cwd, { mossHome, directory: memoryDirectoryHot(), relocatedKey: (k) => runtime?.relocatedMemoryKey(k) });
+  const branchPrefix = (): string => settings?.coding?.branchPrefix ?? BRANCH_PREFIX;
   const memoryGlobalDirOf = (): string => globalMemoryDirFor({ mossHome, directory: memoryDirectoryHot() });
   const assembler = new ContextAssembler({
     mossHome, trust: trustStore, skills: skillStore,
@@ -4203,6 +4206,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     setToolType: async (value, bot) => writeSettings((s) => ({
       ...s, toolTypes: { ...s.toolTypes, ...(bot === undefined ? { coding: value } : { bots: { ...s.toolTypes?.bots, [bot]: value } }) },
     })),
+    coding: {
+      instructions: async () => { const text = await projectTexts.read({}).catch(() => undefined); return text === undefined || text.length > 8_000 ? undefined : text; },
+      setInstructions: (text) => projectTexts.set({}, text),
+      memory: memoryEnabledHot, setMemory: async (on) => { updateSdkSettings(mossHome, (s) => ({ ...s, autoMemoryEnabled: on })); },
+      branchPrefix, setBranchPrefix: async (typed) => { const prefix = branchPrefixOf(typed); writeSettings((s) => ({ ...s, coding: { ...s.coding, branchPrefix: prefix } })); },
+    },
     agentsPerBot: () => agentsPerBotFrom(settings),
     setAgentsPerBot: async (perBot) => writeSettings((s) => ({ ...s, botAgents: { ...(s.botAgents ?? {}), perBot } })),
     setAttach: async (mode) => writeSettings((s) => ({ ...s, computers: { ...(s.computers ?? {}), mode } })),
@@ -4221,6 +4230,17 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     if (computer !== undefined) void mossServer?.coreEvent({ type: "settings_changed", ts: Date.now(), computer, ids: [what] });
   };
   Object.assign(mossLaneHandlers, laneMethodHandlers(secretPrompts.methods(device => mayStartSessions(ownDevices?.get(device)), () => listChanged("secrets"))));
+  // What MOSS's coding agent is told and noted, per project: the folders of the coding sessions on this environment.
+  const projectTexts = new ProjectTexts({
+    home: mossHome, memoryFolder: memoryDirOf, changed: () => listChanged("neighbours"),
+    roots: async () => {
+      const agents = daemonParts?.agents;
+      if (agents === undefined) return [];
+      const trees = [...new Set((daemonParts?.bots?.host.list({ kind: "coding" }) ?? []).sort((a, b) => b.updatedAt - a.updatedAt).flatMap((v) => (v.root === undefined ? [] : [v.root])))].slice(0, 300);
+      return (await Promise.all(trees.map((root) => agents.manager.startRoot(root).catch(() => undefined)))).filter((r) => r !== undefined);
+    },
+  });
+  Object.assign(mossLaneHandlers, laneMethodHandlers(projectTextMethods(projectTexts)));
   Object.assign(mossLaneHandlers, laneMethodHandlers(readRuleMethods({ home: mossHome, changed: () => listChanged("reads") })));
   settingsChangeListeners.add(() => settingsListWire.settingsChanged());
   settingsChangeListeners.add(() => void followLocalModel());
@@ -5920,7 +5940,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
               return typeof n === "string" ? n.trim() || undefined : n?.en;
             },
             granted: () => granted(ctx),
-            list: settingsListWire.list, routines: () => side()?.routines, changed: listChanged, terminal: terminalSwitch,
+            list: settingsListWire.list, routines: () => side()?.routines, changed: listChanged, terminal: terminalSwitch, texts: projectTexts,
             request: async (req, signal) => (await broker.request(req, signal ? { signal } : {})).allowed,
             dispatch: (method, params) => mossServer!.dispatch(method, params, { caller: { kind: "user", client: "app" }, role: "app" }),
             step: async params => {
@@ -6859,6 +6879,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           turnStarted: (id, input, origin) => agentTurnSeen?.(id, input, origin),
           deviceLine: (id, input) => deviceLineTold?.lineFor(id, input),
           memoryFolder: (root) => (memoryEnabledHot() ? memoryDirOf(root) : undefined),
+          branchPrefix,
           // The bots' plugin hooks (made with the bot side), so an in-process delegation's tool calls and an agent's
           // permission requests meet them too; none to wait for when plugins are off or their registry gave up.
           hooks: agentHookSource({ hooks: () => agentTurnHooks, plugins: () => opts.plugins !== false, registryGaveUp: () => pluginsGaveUp, ownBots: () => opts.parts?.bots === undefined }),

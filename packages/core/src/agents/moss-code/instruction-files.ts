@@ -3,7 +3,7 @@
 //
 // Only their text goes in. The runtime's own sources (`settingSources`) stay off: with them a folder's settings, plugins and tool servers
 // would load too.
-import { open } from "node:fs/promises";
+import { open, stat } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
 import { neutralizeReminderTags } from "../../agent/context";
 import { storeHomeFor } from "../../agent/paths";
@@ -23,6 +23,15 @@ export interface InstructionFilesInput {
   root: string;
   /** Whether the agent itself may not read this file (its fence, the person's read rules): it is then not given either. */
   refused(path: string): boolean;
+}
+
+/** Where the person's own instructions are. */
+export const ownInstructionsPath = (home: string): string => join(storeHomeFor(home), "MOSS.md");
+
+/** The file that counts in a folder, or undefined when it has none. */
+export async function instructionsIn(folder: string): Promise<string | undefined> {
+  for (const name of INSTRUCTION_NAMES) if (await stat(join(folder, name)).then((s) => s.isFile(), () => false)) return name;
+  return undefined;
 }
 
 /** A file's text, at most `INSTRUCTIONS_MAX_BYTES` of it, and its whole size; undefined when it isn't a file that can be read. */
@@ -61,7 +70,7 @@ function foldersOf(root: string): string[] {
 /** What the agent is told, or undefined when there is no such file. */
 export async function instructionFilesText(o: InstructionFilesInput): Promise<string | undefined> {
   const parts: string[] = [];
-  const own = await read(join(storeHomeFor(o.home), "MOSS.md"));
+  const own = await read(ownInstructionsPath(o.home));
   if (own !== undefined && own.text !== "") parts.push(section("The person's own, for every project", own, "The rest can't be read from here."));
   for (const folder of foldersOf(o.root)) {
     for (const name of INSTRUCTION_NAMES) {

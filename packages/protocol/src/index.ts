@@ -24,6 +24,7 @@ export * from "./pair-words-card";
 export * from "./access-card";
 export * from "./computers";
 export * from "./settings-list";
+export * from "./coding-texts";
 export * from "./mount";
 export * from "./agents";
 export * from "./app";

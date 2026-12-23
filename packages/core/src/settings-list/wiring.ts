@@ -78,7 +78,7 @@ export interface SettingsLinks {
   clock: { now(): number };
 }
 
-export interface SettingsListWiringOptions extends Pick<SettingsSources, "alerts" | "appearance" | "defaultModel" | "toolRows" | "toolType" | "setToolType" | "apps" | "setApp" | "appIcon" | "localModel" | "setLocalModel" | "offline" | "setOffline" | "agentsPerBot" | "setAgentsPerBot"> {
+export interface SettingsListWiringOptions extends Pick<SettingsSources, "coding" | "alerts" | "appearance" | "defaultModel" | "toolRows" | "toolType" | "setToolType" | "apps" | "setApp" | "appIcon" | "localModel" | "setLocalModel" | "offline" | "setOffline" | "agentsPerBot" | "setAgentsPerBot"> {
   home: string;
   /** This environment's node (the environments' registry), once the parts are up. */
   node(): SettingsComputersNode | undefined;
@@ -177,6 +177,7 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
     ...(o.toolRows ? { toolRows: o.toolRows } : {}),
     ...(o.apps && o.setApp ? { apps: o.apps, setApp: o.setApp } : {}), ...(o.appIcon ? { appIcon: o.appIcon } : {}),
     alerts: o.alerts,
+    ...(o.coding ? { coding: o.coding } : {}),
     toolType: o.toolType, setToolType: o.setToolType, agentsPerBot: o.agentsPerBot, setAgentsPerBot: o.setAgentsPerBot,
     ...(o.defaultModel ? { defaultModel: o.defaultModel } : {}),
     ...(o.offline && o.setOffline ? { offline: o.offline, setOffline: o.setOffline } : {}),

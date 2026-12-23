@@ -20,6 +20,7 @@ const full: SettingsSources = {
   alerts: { ready: () => false, sessions: () => [{ id: "s_1", title: "Changelog" }], values: () => ({}), set: async () => {} },
   toolType: () => "normal", setToolType: async () => {}, agentsPerBot: () => 6, setAgentsPerBot: async () => {},
   appearance: () => [{ pluginId: "moss/base-theme", name: "Plain", themes: [{ id: "base" }], locales: [{ lang: "de" }] }],
+  coding: { instructions: async () => "Be brief.", setInstructions: async () => {}, memory: () => true, setMemory: async () => {}, branchPrefix: () => "moss/", setBranchPrefix: async () => {} },
   defaultModel: () => "anthropic/claude-x",
   localModel: () => ({ state: "ready", name: "Small" }), setLocalModel: async () => {}, offline: () => ({ when: "ask", routines: "wait" }), setOffline: async () => {},
   toolRows: () => [{ pluginId: "moss/web", name: "Web", server: "web", tools: [{ permission: "ask" }] }],

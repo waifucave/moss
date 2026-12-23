@@ -56,6 +56,12 @@ export interface SettingsSources {
   toolRows?(): { pluginId: string; name: string; server: string; tools: { permission: "allow" | "ask" | "deny" }[] }[];
   /** "Agents per bot" here (settings.ts's one reader), and its writer. */
   agentsPerBot?(): number;
+  /** MOSS's coding agent: the person's instructions (undefined: longer than a setting holds), its memory, and what its branches start with. */
+  coding?: {
+    instructions(): Promise<string | undefined>; setInstructions(text: string): Promise<void>;
+    memory(): boolean; setMemory(on: boolean): Promise<void>;
+    branchPrefix(): string; setBranchPrefix(text: string): Promise<void>;
+  };
   setAgentsPerBot?(n: number): Promise<void>;
   /** This environment. */
   self(): { name: string; device: string; os: Os; level: Level };
@@ -90,7 +96,7 @@ const LANGUAGE_NAMES: Record<string, string> = {
 };
 
 /** The order of MOSS Code's sections (lane G5's pages); a plugin's own sections and the bots' come after. */
-export const SECTION_ORDER = ["account", "keys", "models", "devices", "appearance", "notifications", "plugins", "tools", APP_ACCESS_SECTION, "levels"] as const;
+export const SECTION_ORDER = ["account", "keys", "models", "devices", "appearance", "notifications", "coding", "plugins", "tools", APP_ACCESS_SECTION, "levels"] as const;
 
 /** The most apps the list holds: each travels in this environment's one bounded record. The newest answers stay. */
 export const APP_ROWS_MAX = 60;
@@ -198,7 +204,7 @@ export type SettingsState = Awaited<ReturnType<typeof readSettingsState>>;
 export type SettingsParts = Awaited<ReturnType<typeof gatherSettings>>;
 /** The sources without what they read: what the entries' own building gets, so a value it would show that isn't in the state or the parts
  *  (and whose change nobody would then notice) doesn't compile. */
-export type SettingsSetters = Pick<SettingsSources, "call" | "setLevel" | "setAttach" | "setToolType" | "setApp" | "setLocalModel" | "setOffline" | "setAgentsPerBot"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set"> };
+export type SettingsSetters = Pick<SettingsSources, "call" | "setLevel" | "setAttach" | "setToolType" | "setApp" | "setLocalModel" | "setOffline" | "setAgentsPerBot"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set">; coding?: Pick<NonNullable<SettingsSources["coding"]>, "setInstructions" | "setMemory" | "setBranchPrefix"> };
 
 /** A turn of the event loop given back once this much of it is used, never one per plugin: on a busy engine each costs a wait in line. */
 const TURN_MS = 8;
@@ -251,6 +257,7 @@ export async function gatherSettings(s: SettingsSources, state: Pick<Awaited<Ret
     // What the list shows of a bot, and no more: its instructions' size isn't there, so a change to them is none of the list's.
     bots: bots.map((b) => ({ id: b.id, name: b.name, model: b.model, visualAnswers: b.visualAnswers, face: b.face, toolType: s.toolType?.(b.id) })),
     toolType: s.toolType?.(),
+    coding: s.coding && await quiet(async () => ({ instructions: await s.coding!.instructions(), memory: s.coding!.memory(), branchPrefix: s.coding!.branchPrefix() })),
   };
 }
 
@@ -379,6 +386,18 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     await s.setAttach(value as "attached" | "by-folder");
   });
   putToolType(parts.toolType);
+
+  // ---- MOSS's coding agent
+  const coding = parts.coding;
+  if (coding && s.coding) {
+    const c = s.coding;
+    const at = { section: "coding", apps: CODE } as const;
+    const told = "Its rules and what it should know of you. A project's own file counts more. It counts from your next message.";
+    if (coding.instructions === undefined) put({ ...at, id: "coding.instructions", title: "Instructions for every project", help: told, kind: "state", value: "Too long to change here", belongs: "computer", rule: "no" });
+    else put({ ...at, id: "coding.instructions", title: "Instructions for every project", help: told, kind: "text", value: coding.instructions, belongs: "computer", rule: "open" }, async (value) => { await c.setInstructions(value as string); });
+    put({ ...at, id: "coding.memory", title: "Memory", help: "MOSS's agent notes what is worth knowing of a project and reads it in the next session there. A session takes the change when it starts.", kind: "toggle", value: coding.memory, belongs: "computer", rule: "open" }, async (value) => { await c.setMemory(value as boolean); });
+    put({ ...at, id: "coding.branchPrefix", title: "New branches start with", help: "The branch of a new worktree, like moss/quiet-river. Empty: only the name.", kind: "text", value: coding.branchPrefix, belongs: "person", rule: "open" }, async (value) => { await c.setBranchPrefix(value as string); });
+  }
 
   // ---- Appearance
   put({ id: "ui.appearance", section: "appearance", title: "Light or dark", apps: BOTH, kind: "choice", choices: [{ value: "light", title: "Light" }, { value: "dark", title: "Dark" }, { value: "system", title: "System" }], value: ui?.appearance ?? "system", belongs: "computer", rule: "open" }, async (value) => {
