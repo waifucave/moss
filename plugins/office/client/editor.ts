@@ -133,6 +133,7 @@ export class Editor implements EditorLike {
   #bound?: Bound;
   #late = false;
   #drop?: () => void;
+  #copyNo = 0;
   /** The format of the file the shown document was opened from (none: a new document). */
   #file?: string;
   #binding?: Promise<void>;
@@ -572,7 +573,8 @@ export class Editor implements EditorLike {
   async #copy(format: string, name: string): Promise<{ name: string; bytes: Uint8Array }> {
     this.#api();
     const r = this.app.id === "wordcraft"
-      ? await this.#handed(format, true, () => this.call("execute", ["file.saveAs", { path: name, copy: true }]))
+      // Its copy may not go by the open document's name, and the file is written under `name` here: a name of ours for the handover.
+      ? await this.#handed(format, true, () => this.call("execute", ["file.saveAs", { path: `MOSS copy ${++this.#copyNo}.${format}`, copy: true }]))
       : await this.#handed(format, true, () => this.call("execute", ["file.saveBytes", { format }]));
     if (r === undefined || "other" in r) throw new Error(`${this.app.title}'s editor didn't hand over a .${format} file`);
     return { name, bytes: r.bytes };
