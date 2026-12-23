@@ -113,7 +113,7 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
   const nameOf = useBackendNames();
   const kind = props.sessionKind ?? "coding";
   const [data, again, moreOutputs] = useColumn(api, core, props.session, kind === "coding");
-  const beside = useTasks(api, core, props.session, kind === "coding");
+  const beside = useTasks(api, core, props.session, kind === "coding" || kind === "bot", kind === "bot");
   const openLink = useOpenLink();
   const [creating, setCreating] = useState(false);
   const [problem, setProblem] = useState<string | undefined>(undefined);
@@ -159,7 +159,7 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
     <SessionView
       kind={kind}
       agents={panel ? rows.filter((t) => !isOver(t)) : rows}
-      {...(core && panel ? { onStopTask: (t: SessionTaskRow) => void core.call("session.stopTask", { id: s.id, task: t.task ?? t.id }).catch(() => undefined).then(beside.again) } : {})}
+      {...(core && (panel || kind === "bot") ? { onStopTask: (t: SessionTaskRow) => void core.call("session.stopTask", { id: s.id, task: t.task ?? t.id }).catch(() => undefined).then(beside.again) } : {})}
       {...(panel ? { finishedTasks: Math.max(beside.tasks?.finished ?? 0, rows.filter(isOver).length), failedTasks: rows.filter((t) => isOver(t) && t.status !== "completed").length, onOpenTasks: () => props.onOpenPanel!("tasks") } : {})}
       {...(props.onOpenAddress ? { onOpenAddress: props.onOpenAddress } : {})}
       {...(props.onOpenAgent ? { onOpenAgent: props.onOpenAgent } : {})}

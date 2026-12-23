@@ -343,6 +343,15 @@ button.cl-session__row[aria-current="true"] {
   cursor: default;
 }
 
+/* A task's own words keep to one line and fade at its end. */
+.cl-tasks__note {
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
+}
+
 .cl-session__time {
   font-variant-numeric: tabular-nums;
 }

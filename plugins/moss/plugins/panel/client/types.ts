@@ -28,6 +28,8 @@ export interface SessionTaskRow {
   task?: string;
   steps?: boolean;
   output?: boolean;
+  /** What it says of itself now. */
+  note?: string;
 }
 
 /** One step of a task, and all that one holds. */

@@ -33,6 +33,10 @@ Some servers ask you to sign in. MOSS finds out when it first reaches the server
 
 A server that gives out a key instead works as before: paste its configuration with the key in its header.
 
+## Work that takes long
+
+A server that speaks the current MCP protocol may take a while over something and say so. The bot or session goes on meanwhile, the work stands in its background tasks with what the server says of it, and you can stop it there. When it ends, the bot or session hears what came of it, also after MOSS was closed in between. If the server needs to know something, its question appears in that conversation.
+
 ## Keys stay out of the folder
 
 When MOSS wraps an MCP configuration, it moves every value under `env` and `headers` into your system's secret store and leaves a reference to it in the plugin instead, so the plugin's folder can be shared without its keys.

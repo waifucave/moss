@@ -28,6 +28,7 @@ import {
   IconStop,
   IconTasks,
 } from "./icons";
+import { isOver } from "./tasks";
 import { S } from "./strings";
 import type { SessionPr, SessionTaskRow, SessionViewProps } from "./types";
 
@@ -135,6 +136,7 @@ export function SessionView(props: SessionViewProps) {
         {a.startedAt !== undefined && <Elapsed from={a.startedAt} to={a.endedAt} brief />}
       </button>
       {a.canStop && props.onStopTask && <button type="button" className="cl-tasks__stop" aria-label={S.stopTask(a.title)} title={S.stopTask(a.title)} onClick={() => props.onStopTask?.(a)}><IconStop /></button>}
+      {a.note !== undefined && !isOver(a) && <p className="cl-session__meta cl-tasks__note" title={a.note}>{a.note}</p>}
       {a.server && <Server at={a.server} {...(props.onOpenAddress ? { onOpen: props.onOpenAddress } : {})} />}
     </li>
   );
