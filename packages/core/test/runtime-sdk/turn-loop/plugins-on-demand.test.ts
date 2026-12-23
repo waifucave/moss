@@ -8,7 +8,7 @@ import { TOOLS as MEDIA } from "../../../../../plugins/media/host/tools";
 import { TOOLS as OFFICE } from "../../../../../plugins/office/host/tools";
 import { FileFormStream, filesInWords, takeFileForms } from "../../../src/bots/file-forms";
 import type { PluginRegistry } from "../../../src/contracts/plugin-registry";
-import { glossaryTool, stillAfterWait } from "../../../src/runtime-sdk/turn-loop/glossary";
+import { glossaryTool, RUNTIME_LOAD_KEY, stillAfterWait } from "../../../src/runtime-sdk/turn-loop/glossary";
 import { PLUGIN_TEXT_RULE, pluginLine, textInPrompt, textsWithLoad } from "../../../src/runtime-sdk/turn-loop/plugin-texts";
 import { mcpBlock } from "../../../src/runtime-sdk/turn-loop/prompt";
 import type { BotMcpServer } from "../../../src/runtime-sdk/turn-loop/servers";
@@ -27,7 +27,7 @@ const registry = {
 const glossary = (told = new Set<string>()) => glossaryTool({
   tools: () => servers.flatMap((s) => s.tools.map((t) => ({ ...t, name: `mcp__${s.server}__${t.name}` }))), registry, servers: () => servers, told: (change) => change(told),
 });
-const loads = (r: { meta?: Record<string, unknown> }) => (r.meta?.["clover/load"] ?? []) as string[];
+const loads = (r: { meta?: Record<string, unknown> }) => (r.meta?.[RUNTIME_LOAD_KEY] ?? []) as string[];
 
 describe("the editors, on demand", () => {
   test("their manifests ask for no tool to be loaded always", () => {
