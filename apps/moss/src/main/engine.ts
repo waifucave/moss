@@ -512,7 +512,8 @@ export class MossEngine {
   private talk: TalkCommand = { why: "Talking waits for the engine's voice plugin list." };
   /** Whether the person is currently holding talk (mic button or shortcut). */
   private speaking = false;
-  private saidOfTalk: { bot: string; why: string } | undefined;
+  private talkSeq = 0;
+  private saidOfTalk: { bot: string; why: string; words?: string; n: number } | undefined;
 
   /** The three lists the window draws (bots, summaries, activity) and whether each was read on this connection. A list
    *  whose first read failed, timed out or wasn't served yet is read again (`rereadUnlisted`) until it answers. */
@@ -912,9 +913,12 @@ export class MossEngine {
     this.changed();
   }
 
-  /** Why a hold came to nothing, shown at the message box of its bot. */
-  talkSaid(said: { bot: string; why: string }): void {
-    this.saidOfTalk = said;
+  /** What became of a hold, shown at the message box of its bot: why it came to nothing (`words`: what he said, put into the box when it couldn't be sent), that it is
+   *  being written down; none, once it was sent. */
+  talkSaid(said: { bot: string; why: string; words?: string } | undefined): void {
+    if (said === undefined && this.saidOfTalk === undefined) return;
+    if (said !== undefined && said.words === undefined && this.saidOfTalk?.bot === said.bot && this.saidOfTalk.why === said.why) return;
+    this.saidOfTalk = said === undefined ? undefined : { ...said, n: ++this.talkSeq };
     this.changed();
   }
 

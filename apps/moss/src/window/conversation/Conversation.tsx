@@ -812,6 +812,14 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Cou
     setText(value);
     bridge().menuAction?.({ bot: props.bot.id, draft: value });
   };
+  // What he said and MOSS couldn't send goes into the box, once.
+  const said = props.talk?.ready === true && props.talk.said?.bot === props.bot.id ? props.talk.said : undefined;
+  const taken = useRef(0);
+  useEffect(() => {
+    if (said?.words === undefined || taken.current === said.n) return;
+    taken.current = said.n;
+    edit(text.trim() === "" ? said.words : `${text.trimEnd()} ${said.words}`);
+  }, [said?.n]);
   // Grow with the text, up to COMPOSER_MAX_HEIGHT, then scroll inside the box.
   useLayoutEffect(() => {
     const el = field.current;
@@ -904,7 +912,7 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Cou
   return (
     <div ref={props.dock} className="composer" data-composer onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
       {why !== undefined ? <p className="composer__why" role="status">{why}</p> : null}
-      {why === undefined && props.talk?.ready === true && props.talk.said?.bot === props.bot.id ? <p className="composer__why" role="status">{props.talk.said.why}</p> : null}
+      {why === undefined && said !== undefined ? <p className="composer__why" role="status">{said.why}</p> : null}
       {images.length > 0 || files.length > 0 ? (
         <div className="composer__files">
           {images.map((i) => (

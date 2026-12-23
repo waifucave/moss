@@ -107,7 +107,7 @@ describe("the MOSS composer", () => {
 
   test("the held microphone names the bot whose conversation it stands in, and why a hold came to nothing shows at that bot's box alone", async () => {
     const fake = fakeBridge();
-    const said = { ready: true as const, said: { bot: "kite", why: "Nothing was heard." } };
+    const said = { ready: true as const, said: { bot: "kite", why: "Nothing was heard.", n: 1 } };
     const r = render(h(Conversation, { bot: botA, cards: [], panelOpen: false, onPanel: () => {}, talk: said }));
     await settle();
     const mic = within(r.container).getByRole("button", { name: "Hold to talk" });
@@ -118,6 +118,22 @@ describe("the MOSS composer", () => {
     r.rerender(h(Conversation, { bot: botB, cards: [], panelOpen: false, onPanel: () => {}, talk: said }));
     await settle();
     expect(within(r.container).queryByRole("status")).toBeNull();
+  });
+
+  test("words that were said and not sent stand in the box, once, after what is there", async () => {
+    fakeBridge();
+    const said = (n: number) => ({ ready: true as const, said: { bot: "kite", why: "The engine didn't take the message. Your words are in the box.", words: "Book the table.", n } });
+    const at = (n: number) => h(Conversation, { bot: botA, cards: [], panelOpen: false, onPanel: () => {}, talk: said(n) });
+    const r = render(at(1));
+    await settle();
+    const box = () => within(r.container).getByRole("textbox", { name: "Message Kite" }) as HTMLTextAreaElement;
+    expect(box().value).toBe("Book the table.");
+    r.rerender(at(1));
+    await settle();
+    expect(box().value).toBe("Book the table.");
+    r.rerender(at(2));
+    await settle();
+    expect(box().value).toBe("Book the table. Book the table.");
   });
 
   test("Enter sends; Alt+Enter starts a new line instead", async () => {
