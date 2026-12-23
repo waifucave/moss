@@ -34,6 +34,9 @@ public struct ConversationScreen: View {
     /// Whether the conversation was at its end before the area below it last changed size (see `.onScrollGeometryChange`).
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var atEnd = true
+    /// Earlier messages are going in above what is read: for that one change of its height the conversation keeps its distance from the end, not from the top, so the
+    /// message under the eye stays there.
+    @State private var growsAbove = false
     @State private var endVisible = false
     private var movement: Animation? { reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.2) }
     /// How the end is followed: in a bot's conversation it is there at once, and the bubbles make room by themselves (`MessageMotion`).
@@ -154,7 +157,13 @@ public struct ConversationScreen: View {
                 // more. From then on a bot's rows far from the screen stand as empty space of their own height (`BlockSight`).
                 VStack(alignment: .leading, spacing: ChatRhythm.sameSpeaker) {
                     if model.hasEarlier {
-                        Button("Show earlier messages") { Task { await model.loadEarlier() } }
+                        Button("Show earlier messages") {
+                            Task {
+                                await model.loadEarlier { growsAbove = true }
+                                await FrameClock.presented()
+                                growsAbove = false
+                            }
+                        }
                             .font(.footnote).frame(maxWidth: .infinity)
                     }
                     if model.messages.isEmpty, model.errorText == nil {
@@ -280,7 +289,7 @@ public struct ConversationScreen: View {
             }
             // Let the scroll view resize in the keyboard transaction. Expanding cards keep their top.
             .defaultScrollAnchor(startsAtTop ? .top : .bottom, for: .initialOffset)
-            .defaultScrollAnchor(followsEnd ? .bottom : .top, for: .sizeChanges)
+            .defaultScrollAnchor(followsEnd || growsAbove ? .bottom : .top, for: .sizeChanges)
             .defaultScrollAnchor(startsAtTop ? .top : .bottom, for: .alignment)
             .cardViewport(cards, covered: composerCovering)
             .task(id: model.loaded && cards.loaded ? scrollTarget : nil) {

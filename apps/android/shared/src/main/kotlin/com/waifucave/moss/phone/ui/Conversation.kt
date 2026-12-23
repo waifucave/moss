@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -104,6 +105,31 @@ private sealed class Item {
     data class CardItem(val card: Card) : Item()
     data class Private(val prompt: SecretPrompt) : Item()
     data object Status : Item()
+}
+
+/** What a row is called in the list: the same from one drawing to the next. */
+private fun rowKey(item: Item): String = when (item) {
+    is Item.Divider -> item.key
+    is Item.Msg -> "m-" + item.m.rowId
+    is Item.CardItem -> "c-" + item.card.id
+    is Item.Private -> "private-" + item.prompt.request
+    Item.Status -> "status"
+}
+
+/** Where the first message on the screen stands while earlier ones go in above it (`at` right before, `put` with the rows that hold them). */
+private class KeptPlace {
+    private var row: Pair<Any, Int>? = null
+
+    fun at(list: LazyListState) {
+        row = list.layoutInfo.visibleItemsInfo.firstOrNull { (it.key as? String)?.startsWith("m-") == true }?.let { it.key to it.offset }
+    }
+
+    fun put(list: LazyListState, rows: List<Item>, before: Int) {
+        val (key, offset) = row ?: return
+        row = null
+        val index = rows.indexOfFirst { rowKey(it) == key }
+        if (index >= 0) list.requestScrollToItem(index + before, -offset)
+    }
 }
 
 /**
@@ -228,6 +254,10 @@ fun ConversationScreen(
     val cardPlaces = rows.withIndex().filter { it.value is Item.CardItem }.associate { (it.value as Item.CardItem).card.id to it.index }
     var lastPlaces by remember(model) { mutableStateOf(cardPlaces) }
     val latest = rememberUpdatedState(itemCount)
+    // Earlier messages went in above: the one that was first on the screen is put back where it stood, in the same layout that shows them. Without it the list
+    // stays at its topmost item, the button, and the reader is at the start of what came in.
+    val keep = remember(model) { KeptPlace() }
+    SideEffect { keep.put(list, rows, before = if (model.hasEarlier) 1 else 0) }
     var following by rememberSaveable(model) { mutableStateOf(!startsAtTop && scrollTo == null) }
     var seenAnswer by rememberSaveable(model) { mutableStateOf(model.answerRevision) }
     var handledSend by remember(model) { mutableLongStateOf(model.sentRevision) }
@@ -409,7 +439,7 @@ fun ConversationScreen(
                     verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Top),
                 ) {
                     if (model.hasEarlier) item("earlier") {
-                        TextButton(onClick = { scope.launch { model.loadEarlier() } }, modifier = Modifier.fillMaxWidth()) {
+                        TextButton(onClick = { scope.launch { model.loadEarlier { keep.at(list) } } }, modifier = Modifier.fillMaxWidth()) {
                             Text("Show earlier messages", style = MossType.footnote, color = c.text)
                         }
                     }
@@ -419,9 +449,7 @@ fun ConversationScreen(
                             style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().padding(top = 40.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         )
                     }
-                    items(rows, key = {
-                        when (it) { is Item.Divider -> it.key; is Item.Msg -> "m-" + it.m.rowId; is Item.CardItem -> "c-" + it.card.id; is Item.Private -> "private-" + it.prompt.request; Item.Status -> "status" }
-                    }) { item ->
+                    items(rows, key = ::rowKey) { item ->
                         val after = below[item] ?: 0
                         when (item) {
                             is Item.Divider -> Text(item.text, style = MossType.footnote, color = c.secondary,
