@@ -15,7 +15,7 @@ import type { Story } from "./story";
 
 const noop = () => undefined;
 
-interface State { ready?: true; used?: true; why?: string }
+interface State { ready?: true; used?: true; why?: string; needs?: "key" }
 const entries = [mac, fish, google, openai, openrouter, xai].map((m) => m.contributes["moss.voice.providers"][0]!);
 const noKey = (id: string): State => ({ needs: "key", why: `add your ${entries.find((e) => e.id === id)!.name} key in Settings first` });
 
