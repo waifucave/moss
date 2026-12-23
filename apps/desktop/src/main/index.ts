@@ -70,7 +70,7 @@ import { translate } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { Notifications } from "./notify";
 import { gateAnswer, RegistryReadOrder } from "./registry-gate";
 import { appShortcut, closeChordGoes, fallbackMayShow, fallbackOnVisibility, newSessionPress, sealedInputAllowed, tabChord, type TabChord } from "./shortcuts";
-import { SystemKey, systemKey } from "./system-key";
+import { SystemKey, systemKey, takenOnMac } from "./system-key";
 import { InstallGate, installKindOf, startUpdater, writeInstallMarker, type Updater } from "./updater";
 import { UnsavedReporter, UpdateConsent, withLocalUnsaved } from "./unsaved-report";
 import { FEED_SEAM_MARKER, testFeedFromEnv } from "@waifucave/moss-app-release/test-feed";
@@ -2288,8 +2288,11 @@ async function openFromAnywhere(target: MenuDestination): Promise<void> {
   await client.request("host.menu", { action: "open-code", ...target }, 30000);
 }
 
+const takenElsewhere = takenOnMac(join(here, "native", "screen.node"));
+const sayKeyTaken = (taken: boolean): void => void pair?.client?.request("ui.keyTaken", { taken }, 10_000).catch((err: unknown) => log(`keys: the engine wasn't told about the key: ${why(err)}`));
 const newSessionKey = new SystemKey({
-  register: (key, press) => globalShortcut.register(key, press), unregister: (key) => globalShortcut.unregister(key),
+  taken: sayKeyTaken,
+  register: (key, press) => takenElsewhere?.(key) !== true && globalShortcut.register(key, press), unregister: (key) => globalShortcut.unregister(key),
   press: () => void openFromAnywhere({ newSession: true }).catch((err: unknown) => log(`keys: a new session didn't open: ${why(err)}`)),
 });
 /** Held by the program with the menu bar icon, so never in a headless, preview or test run. */
@@ -2401,7 +2404,7 @@ function applyMount(): void {
     try { browser.shutdown(); } catch (err) { log(`browser: shutdown failed: ${why(err)}`); }
     browser = undefined;
   }
-  if (next.tray === "none" && program === "code" && tray !== undefined) { tray.destroy(); tray = undefined; }
+  if (next.tray === "none" && program === "code" && tray !== undefined) { tray.destroy(); tray = undefined; newSessionKey.close(); }
   // The window half of the browser: with no pages here, the panel shows the host's tabs (their list read once now).
   if (program === "code") {
     const remote = !next.browser;
@@ -2532,7 +2535,11 @@ async function loadRegistry(client: DaemonClient): Promise<void> {
     layerLinks.closeGone(new Set(plugins.map((p) => p.id)));
   } else log("pair: an empty UI list while a shell is showing; keeping it until it lasts");
   runtime.setChoices((settings.success ? settings.data : { picks: [], lists: [] }) as never);
-  if (settings.success) takeNewSessionKey(settings.data);
+  if (settings.success) {
+    // An engine that has just come up hears again what was said before it.
+    if (tray !== undefined && newSessionKey.isTaken !== undefined) sayKeyTaken(newSessionKey.isTaken);
+    takeNewSessionKey(settings.data);
+  }
   syncSurfaces();
   syncBackgrounds();
   log(`layers: ${plugins.length} plugin(s) with UI`);

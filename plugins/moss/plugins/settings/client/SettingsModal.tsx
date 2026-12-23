@@ -735,6 +735,7 @@ function Page({ props }: { props: SettingsModalProps }) {
             </Row>
           )}
           <OwnRow door={props.door} id="ui.newSessionKey" item={props.item} />
+          <OwnRow door={props.door} id="ui.newSessionKeyTaken" item={props.item} />
           <OwnRow door={props.door} id="ui.codeTheme" item={props.item} />
           <OwnRow door={props.door} id="ui.codeFont" item={props.item} />
           {props.onOpenLanguage ? (

@@ -16,7 +16,7 @@ function callerOf(ctx: MethodContext): SettingsCaller {
   return c;
 }
 
-export function settingsListMethods(list: () => SettingsList | undefined, file?: { path: string; open?(path: string, reveal: boolean): Promise<void> }): Record<string, MethodHandler> {
+export function settingsListMethods(list: () => SettingsList | undefined, file?: { path: string; open?(path: string, reveal: boolean): Promise<void> }, keyTaken?: (taken: boolean) => void): Record<string, MethodHandler> {
   const M = SETTINGS_LIST_METHODS;
   const must = (): SettingsList => {
     const l = list();
@@ -32,6 +32,11 @@ export function settingsListMethods(list: () => SettingsList | undefined, file?:
     [M.settingsIcon.name]: handler(M.settingsIcon, async (p, ctx) => {
       callerOf(ctx);
       return { png: await must().icon(p) };
+    }),
+    [M.uiKeyTaken.name]: handler(M.uiKeyTaken, async ({ taken }, ctx) => {
+      requireUser(ctx, "say who has a key");
+      keyTaken?.(taken);
+      return { ok: true as const };
     }),
     [M.settingsOpenFile.name]: handler(M.settingsOpenFile, async (_p, ctx) => {
       requireUser(ctx, "open the settings file");

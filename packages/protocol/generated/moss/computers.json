@@ -987,6 +987,42 @@
         "additionalProperties": false
       }
     },
+    "ui.keyTaken": {
+      "doc": "MOSS Code, or its host, says whether another program on this environment has the key for a new session, so that Settings can.",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "taken": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "taken"
+        ],
+        "additionalProperties": false
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
     "settings.openFile": {
       "doc": "Opens this environment's settings file in the person's usual editor. A change they save there counts at once.",
       "owner": "J",

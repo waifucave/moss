@@ -251,6 +251,7 @@
       "tool.setAvailability",
       "tool.setPermission",
       "tool.takeBackRule",
+      "ui.keyTaken",
       "ui.set",
       "ui.settings",
       "update.apply",

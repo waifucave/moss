@@ -63,6 +63,8 @@ export interface SettingsSources {
     branchPrefix(): string; setBranchPrefix(text: string): Promise<void>;
   };
   setAgentsPerBot?(n: number): Promise<void>;
+  /** Another program here has the key for a new session, as the app said last. */
+  keyTaken?(): boolean;
   /** This environment. */
   self(): { name: string; device: string; os: Os; level: Level };
   /** The main environment's name, when there is one. */
@@ -197,7 +199,7 @@ export async function readSettingsState(s: SettingsSources, failed: () => void) 
   const apps = s.apps ? await quiet(async () => s.apps!()) : undefined;
   const localModel = s.localModel ? await quiet(async () => s.localModel!()) : undefined;
   const offline = s.offline ? await quiet(async () => s.offline!()) : undefined;
-  return { self, apps, localModel, offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), relay, screen, sandbox, model, tools };
+  return { self, keyTaken: s.keyTaken?.() === true, apps, localModel, offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), relay, screen, sandbox, model, tools };
 }
 
 export type SettingsState = Awaited<ReturnType<typeof readSettingsState>>;
@@ -413,6 +415,7 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
   put({ id: "ui.newSessionKey", section: "appearance", title: "Key for a new session", help: `Hold ${keys} and press the letter, wherever you are. MOSS Code opens on a new session.`, apps: CODE, kind: "choice", choices: [{ value: "off", title: "Off" }, ...[..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].map((k) => ({ value: k, title: k }))], value: ui?.newSessionKey ?? "N", belongs: "computer", rule: "open" }, async (value) => {
     await s.call("ui.set", { patch: { newSessionKey: value } });
   });
+  if (state.keyTaken && ui?.newSessionKey !== "off") put({ id: "ui.newSessionKeyTaken", section: "appearance", title: "Another program has this key", apps: CODE, kind: "state", value: "Pick another letter", belongs: "computer", rule: "no" });
   put({ id: "ui.codeTheme", section: "appearance", title: "Colours of code", apps: CODE, kind: "choice", choices: CODE_THEME_IDS.map((id) => ({ value: id, title: CODE_THEMES[id].title })), value: ui?.codeTheme ?? "theme", belongs: "computer", rule: "open" }, async (value) => {
     await s.call("ui.set", { patch: { codeTheme: value } });
   });
