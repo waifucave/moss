@@ -1146,8 +1146,7 @@ export class AgentManager {
     // A session whose agent never launched (a code session the user opened and hasn't typed into yet: the agent starts
     // in the first turn) has no agent session id to resume: it reattaches all the same, and its next turn starts the
     // agent new, as that first turn would have.
-    // One started ahead of a first message that never came has an id and no history, which no agent can open again: afresh too.
-    const resume = daemon.agentSessionId === undefined || !this.#spoke(view.id) ? undefined : { agentSessionId: daemon.agentSessionId };
+    const resume = daemon.agentSessionId === undefined ? undefined : { agentSessionId: daemon.agentSessionId };
     const backend = this.#o.backends().find((b) => b.id === view.backend);
     if (!backend) {
       // A plugin's backend may register after this pass: tried again when the backends change.
@@ -1206,14 +1205,6 @@ export class AgentManager {
     return true;
   }
 
-  /** Whether a session's agent ever said or did anything, by its log: then its own session has a history to open again. Only a
-   *  short log is read; a longer one has. */
-  #spoke(id: string): boolean {
-    const host = this.#o.host as SessionHost & { length?(id: string): number };
-    if (host.length === undefined || host.length(id) > 64) return true;
-    return host.history(id).some((r) => r.type === "driver" && ["agent_text", "agent_text_end", "agent_thought", "thinking_delta", "agent_tool_call", "agent_usage"].includes(r.event.type));
-  }
-
   /** A: an agent this computer's bot placed on another computer, after this daemon restarted: its session is opened
    *  here again, and its first turn opens the agent there again, resuming its own session. */
   #reattachRemote(view: SessionView, refuse: (why: string) => boolean, refuseForGood: (why: string) => boolean): boolean {
@@ -1232,7 +1223,6 @@ export class AgentManager {
     if (daemon.backend !== view.backend || daemon.root !== view.root || daemon.computer !== view.computer || daemon.bot !== view.bot || daemon.parent !== view.parent) {
       return refuseForGood("the daemon's record doesn't match the session");
     }
-    if (!this.#spoke(view.id)) delete daemon.agentSessionId;
     const record: AgentRecordFile = {
       v: 1, sessionId: view.id, backend: daemon.backend, computer: daemon.computer, root: daemon.root, startedAt: daemon.startedAt,
       ...(daemon.agentSessionId === undefined ? {} : { agentSessionId: daemon.agentSessionId }),
@@ -1263,7 +1253,6 @@ export class AgentManager {
     if (read.kind !== "ok" || this.#remote.has(view.id)) return false;
     const daemon = read.record;
     if (daemon.backend !== view.backend || daemon.root !== view.root || daemon.computer !== view.computer || daemon.bot !== view.bot || daemon.parent !== view.parent) return false;
-    if (!this.#spoke(view.id)) delete daemon.agentSessionId;
     const record: AgentRecordFile = {
       v: 1, sessionId: view.id, backend: daemon.backend, computer: daemon.computer, root: daemon.root, startedAt: daemon.startedAt,
       ...(daemon.agentSessionId === undefined ? {} : { agentSessionId: daemon.agentSessionId }),

@@ -158,6 +158,20 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     expect([end.reason, asked]).toEqual(["end_turn", ["new", "new"]]);
   });
 
+  test("a session stopped in its first turn, before its agent said anything, still knows that message at the next", async () => {
+    const asked: string[] = [];
+    const w = make(spawn, { durableHost: true, query: (p) => { asked.push(String((p.options as { resume?: string } | undefined)?.resume ?? "new")); return sdkQuery(p); } });
+    const { sessionId } = await w.manager.start({ caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() }, backend: MOSS_CODE_ID, root: "home/Studio/project1", model: "winter-test/hang", prompt: "Remember the word quince." });
+    const said = () => { const sid = readAgentRecord(w.mossHome, sessionId)?.agentSessionId; return sid === undefined ? "" : [...new Bun.Glob(`projects/*/${sid}.jsonl`).scanSync(w.mossHome)].map((f) => readFileSync(join(w.mossHome, f), "utf8")).join(""); };
+    await waitFor(() => said().includes("quince") || undefined, "the first message in its agent's record");
+    const sid = readAgentRecord(w.mossHome, sessionId)!.agentSessionId!;
+    await w.host.stop(sessionId, "stopped");
+    expect(w.host.history(sessionId).filter((r) => r.type === "driver").map((r) => r.event.type).filter((t) => t.startsWith("agent_text") || t === "agent_tool_call")).toEqual([]);
+    await w.host.sendUser(sessionId, { text: "Go on.", device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
+    await waitFor(() => said().includes("Go on.") || undefined, "the second message in its agent's record");
+    expect([asked, said().includes("quince")]).toEqual([["new", sid], true]);
+  });
+
   test("a project runs two lasting sessions and the main agent sums up both reports without another user message", async () => {
     // A fake provider on the real coding backend. Only its prompts and MCP results inform its answer.
     // The second member runs in another process through the scripted ACP backend.

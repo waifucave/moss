@@ -29,9 +29,9 @@ import { LOCAL_MODEL_NOTE, localModelNoteText } from "../../local-model/bot-driv
 import { caughtUp, type Meanwhile } from "../../local-model/meanwhile";
 import { fittedResult, RENEW_AT_TOKENS, SMALL_TOOL_WORDS, SMALL_TOOLS, smallPrompt } from "../../local-model/profile";
 import { randomUUID } from "node:crypto";
-import { statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { query as sdkQuery, SDK_VERSION, type CanUseTool, type HookCallbackMatcher, type McpSdkServerConfigWithInstance, type Options } from "@waifucave/clover-agent-sdk";
 import { serveAcpAgent, type AcpAgentServer, type AcpQuery, type AcpQueryFn } from "@waifucave/clover-agent-sdk/acp";
 import type { AgentBackend, AgentDetection, AgentQuirks } from "../../contracts/agent-backend";
@@ -820,13 +820,26 @@ export class MossCodeBackend implements AgentBackend {
           },
         });
       }
-      const q = run({ prompt: args.prompt, options: { ...o, ...(own !== undefined ? { sandbox: own.sandbox } : {}), ...(own?.env !== undefined ? { env: own.env as Options["env"] } : {}), mcpServers: servers as Options["mcpServers"], canUseTool } }) as unknown as AcpQuery;
+      const q = run({ prompt: args.prompt, options: { ...opened(o), ...(own !== undefined ? { sandbox: own.sandbox } : {}), ...(own?.env !== undefined ? { env: own.env as Options["env"] } : {}), mcpServers: servers as Options["mcpServers"], canUseTool } }) as unknown as AcpQuery;
       const watched = stoppingTasksWhilePaused(q, gate, abort.signal, deps.log);
       const told = onTasks === undefined ? watched : reportingTasks(watched, onTasks, deps.log);
       return onContext === undefined ? told : reportingContext(told, onContext, options.execTool === true ? scripts : undefined);
     };
     return { query, options, abort, bridgeCalls, asking: () => asked > 0, routing };
   }
+}
+
+/** A session opened ahead of a first message that never came has an id and nothing written, which the runtime can't open again
+ *  ("no session …"): it is begun under that id instead. One that was written, if only the person's words, is gone on from. */
+function opened(o: Options): Options {
+  const home = o.env?.["MOSS_HOME"];
+  if (o.resume === undefined || home === undefined) return o;
+  const projects = join(home, "projects");
+  let kept: string[] = [];
+  try { kept = readdirSync(projects); } catch { /* none written yet */ }
+  if (kept.some((key) => existsSync(join(projects, key, `${o.resume}.jsonl`)))) return o;
+  const { resume, ...fresh } = o;
+  return { ...fresh, sessionId: resume };
 }
 
 /** The query, with the agent's background tasks stopped while the pause holds (lane A's rule, #238): through the
