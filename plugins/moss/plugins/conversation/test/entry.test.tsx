@@ -4,7 +4,8 @@ import type { EntryComponent } from "../client/local";
 import type { CardMeta } from "@waifucave/moss-plugin-sdk";
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { ConversationEntry } from "../client/entry";
+import type { PluginApi } from "@waifucave/moss-plugin-sdk";
+import { ConversationEntry, followedFrom } from "../client/entry";
 import { project, toolHint, type CoreEvent } from "../client/project";
 import type { ApprovalItem, BotItem, ToolItem } from "../client/types";
 
@@ -192,7 +193,7 @@ describe("project", () => {
 describe("the conversation entry", () => {
   const HISTORY = [ev("user_message", { text: "Hello there" }), ev("assistant_message", { text: "Hi! What can I do?" })];
 
-  function mount(extra: { props?: Record<string, unknown>; kind?: string | Promise<never>; liveHistory?: () => Promise<{ events: CoreEvent[]; hasMore: boolean }>; archived?: boolean; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; history?: (p: { cursor?: string }) => { events: CoreEvent[]; cursor?: string }; bots?: unknown[]; tokens?: Record<string, number>; action?: (p: unknown) => unknown; cards?: { list: CardMeta[]; listeners: Set<() => void> } } = {}) {
+  function mount(extra: { follow?: NonNullable<PluginApi["sessions"]>["follow"]; props?: Record<string, unknown>; kind?: string | Promise<never>; liveHistory?: () => Promise<{ events: CoreEvent[]; hasMore: boolean }>; archived?: boolean; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; history?: (p: { cursor?: string }) => { events: CoreEvent[]; cursor?: string }; bots?: unknown[]; tokens?: Record<string, number>; action?: (p: unknown) => unknown; cards?: { list: CardMeta[]; listeners: Set<() => void> } } = {}) {
     let listener: ((e: CoreEvent) => void) | undefined;
     const core = fakeCore({
       "archive.history": extra.history ?? (() => ({ events: [ev("user_message", { text: "From the old app" }), ev("approval_requested", { toolName: "Bash" })] })),
@@ -205,10 +206,10 @@ describe("the conversation entry", () => {
         watch: () => () => undefined,
         get: async (session: string) => ({ id: session, kind: await (extra.kind ?? "bot") }) as never,
         history: extra.liveHistory ?? (async () => ({ events: HISTORY, hasMore: false })),
-        follow: (_s, l) => {
+        follow: extra.follow ?? ((_s, l) => {
           listener = l;
           return () => (listener = undefined);
-        },
+        }),
       },
     });
     const runtime = runtimeWith({
@@ -337,6 +338,34 @@ describe("the conversation entry", () => {
       await Bun.sleep(40); // the frame the followed events wait for
     });
     expect(screen.getByText("One more thing")).toBeTruthy();
+  });
+
+  test("what is written after the history is read and before the stream is open is shown: the stream goes on from the history's last event", async () => {
+    // The log as the engine holds it, and a stream that opens a moment late: it gives what came after the number it was asked from, then what comes.
+    const log = [ev("user_message", { text: "Say hello" }), ev("turn_started")];
+    const asked: unknown[] = [];
+    mount({
+      liveHistory: async () => ({ events: [...log], hasMore: false }),
+      follow: (_s, l, o) => {
+        asked.push(o);
+        log.push(ev("assistant_message", { text: "Hello from the gap" }), ev("turn_completed", { stopReason: "end_turn" }));
+        for (const e of log) if (o?.since !== undefined && (e.seq as number) > o.since) l(e as never);
+        return () => undefined;
+      },
+    });
+    await act(async () => { await settle(); await Bun.sleep(40); });
+    expect(asked).toEqual([{ since: log[1]!.seq }]);
+    expect(screen.getByText("Hello from the gap")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("thinking");
+    expect(screen.getAllByText("Say hello").length).toBe(1);
+  });
+
+  test("where the stream goes on from: the log's own last number, never one a set-aside event is shown under; a history that can't be read still leaves the stream", async () => {
+    expect([followedFrom([]), followedFrom([{ seq: 3 }, { seq: 2 ** 50 + 7 }]), followedFrom([{ seq: 4 }, {}, { seq: 9 }])]).toEqual([-1, 3, 9]);
+    const asked: unknown[][] = [];
+    mount({ liveHistory: async () => { throw new Error("not now"); }, follow: (...args) => { asked.push(args.slice(2)); return () => undefined; } });
+    await act(() => settle());
+    expect(asked).toEqual([[]]);
   });
 
   test("a streamed reply's words come in once a frame: one draw of the transcript per frame, however many words came", async () => {
