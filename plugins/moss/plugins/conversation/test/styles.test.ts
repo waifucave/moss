@@ -23,6 +23,7 @@ const LEAVES = [
   ".cl-conv-icon", ".cl-conv-chevron", ".cl-conv-thinking__label",
   ".cl-conv-working__text", ".cl-conv-copy__label", "::after",
   ".cl-conv-dots__dot", // One of the three running dots: a round fill, holding nothing.
+  ".cl-conv-edits__title", // That box's words ("Edited 10 files"), giving way to its counts and its button.
   ".cl-conv-edits__head", // The start of a long file's name in the box of changed files, fading where its end begins.
   ".cl-conv-call__file", // A file's name in a step's row, fading at its end.
   ".cl-conv-folded__title", // A folded message's one line of words, fading at its end.
@@ -307,4 +308,11 @@ describe("the window's title bar over the view", () => {
     expect(decl("contain-intrinsic-block-size")).toBeDefined();
     expect(decl("overflow-y")).toBe("auto");
   });
+});
+
+test("a question's rows count their inner room in the card's width: the person's own answer, which is no button, stays inside the card", () => {
+  const look = readFileSync(join(import.meta.dir, "../client/code-look.css"), "utf8");
+  const rows = parseCss(look).filter((r) => r.prelude === ".cl-conv__column .cl-conv-ask__option").flatMap((r) => r.declarations);
+  expect(rows.find((d) => d.property === "width")?.value).toBe("100%");
+  expect(rows.find((d) => d.property === "box-sizing")?.value).toBe("border-box");
 });

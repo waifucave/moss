@@ -121,11 +121,12 @@ const cut = (s: string, n: number): string => (s.length <= n ? s : `${s.slice(0,
 const hereLine = (name: string) => `Do this on ${name}`;
 
 /** Where a plugin's settings sit on the pages: MOSS Code's own settings part puts its text size under Appearance; the
- *  notifier's four switches are the Notifications section. Every other plugin has a section of its own, in both apps (the
+ *  notifier's four switches are the Notifications section, the composer's suggested messages stand with the models that make them. Every other plugin has a section of its own, in both apps (the
  *  avatar's is MOSS Code's, which draws it). */
 function pluginPlace(pluginId: string, key: string): { section: string; apps: SettingsApp[] } | "skip" {
   if (pluginId === "moss/shell" && key === "appearance.shard") return { section: "appearance", apps: CODE };
   if (pluginId === "moss/settings") return key === "appearance.textSize" ? { section: "appearance", apps: CODE } : "skip";
+  if (pluginId === "moss/composer") return { section: "models", apps: CODE };
   if (pluginId === "moss/notifications") return { section: "notifications", apps: BOTH };
   return { section: `plugin:${pluginId}`, apps: pluginId === "moss/character" ? CODE : BOTH };
 }
@@ -424,8 +425,8 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
       await s.call("ui.set", { patch: { globalTheme: value } });
     });
   }
-  const keys = self.os === "macos" ? "Command, Option and Shift" : "Ctrl, Alt and Shift";
-  put({ id: "ui.newSessionKey", section: "appearance", title: "Key for a new session", help: `Hold ${keys} and press the letter, wherever you are. MOSS Code opens on a new session.`, apps: CODE, kind: "choice", choices: [{ value: "off", title: "Off" }, ...[..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].map((k) => ({ value: k, title: k }))], value: ui?.newSessionKey ?? "N", belongs: "computer", rule: "open" }, async (value) => {
+  const mac = self.os === "macos", keys = mac ? "Command, Option and Shift" : "Ctrl, Alt and Shift";
+  put({ id: "ui.newSessionKey", section: "appearance", title: "Key for a new session", help: `Hold ${keys} and press the letter, wherever you are. MOSS Code opens on a new session.${mac ? " A Mac doesn't say when another program has the same key; then both hear it." : ""}`, apps: CODE, kind: "choice", choices: [{ value: "off", title: "Off" }, ...[..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].map((k) => ({ value: k, title: k }))], value: ui?.newSessionKey ?? (mac ? "off" : "N"), belongs: "computer", rule: "open" }, async (value) => {
     await s.call("ui.set", { patch: { newSessionKey: value } });
   });
   if (state.keyTaken && ui?.newSessionKey !== "off") put({ id: "ui.newSessionKeyTaken", section: "appearance", title: "Another program has this key", apps: CODE, kind: "state", value: "Pick another letter", belongs: "computer", rule: "no" });

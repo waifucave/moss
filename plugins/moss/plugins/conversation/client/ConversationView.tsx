@@ -9,12 +9,14 @@
 // The jump button stays outside the scroller. The shell can float it above the composer in
 // the main session, but while an approval waits the footer keeps its own row. Sealed buttons
 // must stay clear of both the footer and the title bar (spec §5.5).
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import type { MessageContext, MessageSpotProps } from "./context";
 import { liveAgents, type AgentStatus } from "./agents";
+import { KeepPlace, nearTop } from "./earlier";
 import { afterContentChange, distanceFromBottom, isAtBottom } from "./follow";
 import { CodeColours } from "@waifucave/moss-plugin-sdk/code-colours";
 import { IconArrowDown } from "./icons";
+import { formatTokens } from "./format";
 import { Elapsed, RunningDots } from "./Running";
 import { TurnNavigator } from "./TurnNavigator";
 import { AgentReport } from "./messages/AgentReport";
@@ -34,7 +36,7 @@ import { AccentContext } from "./openui/block-context";
 import type { ReplyAccent } from "./openui/palette";
 import { VisualPressContext } from "./openui/press";
 import { S } from "./strings";
-import { buildTimeline, keepUnchanged, sameData, streamingText, withEdits, type MessageItem, type Unit } from "./timeline";
+import { buildTimeline, keepUnchanged, sameData, shortened, streamingText, withEdits, type MessageItem, type Unit } from "./timeline";
 import type {
   AgentReportItem,
   ApprovalItem,
@@ -52,6 +54,7 @@ import type {
   ToolCall,
   TurnState,
   UserItem,
+  TranscriptView,
 } from "./types";
 
 type Renderer<T> = ComponentType<MessageSpotProps<T>>;
@@ -93,6 +96,8 @@ export interface ConversationViewProps extends ConversationActions {
   bot: { id: string; name: string };
   items: readonly ConversationItem[];
   turn?: TurnState;
+  /** The tokens the running turn's model has written so far. */
+  turnTokens?: number;
   /** The session tab already names a waiting turn above its composer. */
   waitingStatus?: boolean;
   /** The shared clock's now, for deadlines and day labels. */
@@ -102,6 +107,8 @@ export interface ConversationViewProps extends ConversationActions {
   navigateTurns?: boolean;
   /** Under the steps that changed files, a box names them (a coding session's). */
   showEdits?: boolean;
+  /** How much of the work it shows. Default: each run of steps on a line that opens. */
+  show?: TranscriptView;
   /** Files dropped on the conversation, for the host to attach. Without it, a drop does nothing. */
   onDropFiles?: (files: File[]) => void;
   /** The device this view is on. */
@@ -111,9 +118,15 @@ export interface ConversationViewProps extends ConversationActions {
    *  "This is the start of your conversation" only once the transcript is known to have nothing in it, never while it
    *  is merely not read yet (a tab drawn again, a session switched). Default: read. */
   loaded?: boolean;
-  /** Older items exist beyond what the host has handed over. */
+  /** Older items exist beyond what the host has handed over: the view asks for them as the reader nears the top, or when what it has doesn't fill the view. The
+   *  button does the same by hand, and is the way on after `earlierFailed` (nothing is asked for by itself then). */
   hasEarlier?: boolean;
   onLoadEarlier?: () => void;
+  earlierFailed?: boolean;
+  /** The reader is at the end again, after they were further up. */
+  onBackAtEnd?: () => void;
+  /** A message to go to, by its event's number, once it is among the items; `ask` tells one asking from the next. */
+  goTo?: { seq: number; ask: number };
   /** Later items exist beyond what the host has handed over (a transcript read from its start, as the archive's is):
    *  the view asks for them as the reader nears the end, or when what it has doesn't fill the view. */
   hasLater?: boolean;
@@ -127,6 +140,8 @@ export interface ConversationViewProps extends ConversationActions {
   extraInline?: boolean;
   /** Plugins' small buttons for a message's row of actions (`conversation.message.action`): drawn here, no frame. */
   messageActions?: readonly MessageAction[];
+  /** The microphone beside the person's own answer to a question (`MessageContext.mic`). */
+  mic?: MessageContext["mic"];
   /** Start at the bottom, following new output (the default), or at the top. */
   initialFollow?: boolean;
   /** Tool items whose runs start open, by item id. */
@@ -166,7 +181,7 @@ function MessageUnit({
   renderToolResult,
   extra,
 }: {
-  unit: Exclude<Unit, { type: "day" }>;
+  unit: Exclude<Unit, { type: "day" | "work" }>;
   renderers: MessageRenderers;
   ctx: MessageContext;
   expanded: boolean;
@@ -189,7 +204,7 @@ function MessageUnit({
       />
     );
   }
-  if (unit.type === "edits") return <EditsBox files={unit.files} ctx={ctx} />;
+  if (unit.type === "edits") return <EditsBox files={unit.files} made={unit.made} ctx={ctx} />;
   if (unit.type === "thinking") return <ThinkingRow item={unit.item} ctx={ctx} />;
   const item = unit.item;
   switch (item.kind) {
@@ -235,7 +250,7 @@ function MessageUnit({
 /** One row of the transcript, drawn again only when one of its props changed (`memo`): its unit (kept as the same object
  *  while its data is the same), the shared context, whether it is open, and the stable functions the view hands it. */
 const Row = memo(function Row({ unit, renderers, ctx, expanded, toggle, inline, keeps, small, renderToolResult, renderMessageExtra }: {
-  unit: Exclude<Unit, { type: "day" }>;
+  unit: Exclude<Unit, { type: "day" | "work" }>;
   /** In the stack of waiting cards: this one keeps its words when the room is short (the others fold to their title and buttons). */
   keeps?: boolean;
   /** In the stack: a card about an app, as tall whole as folded, so it never folds. */
@@ -274,6 +289,19 @@ const Row = memo(function Row({ unit, renderers, ctx, expanded, toggle, inline, 
   );
 });
 
+const NONE_TURNED: ReadonlySet<string> = new Set();
+
+/** The row at the top of what is read, with those before it, nearest first, and how far its top is from the view's. */
+function placeOf(el: HTMLElement | null): { keys: string[]; top: number } | undefined {
+  if (!el) return undefined;
+  const view = el.getBoundingClientRect().top;
+  const inset = Number.parseFloat(getComputedStyle(el).scrollPaddingTop) || 0;
+  const rows = [...el.querySelectorAll<HTMLElement>(".cl-conv__column > .cl-conv__unit")];
+  const at = rows.findIndex((r) => r.getBoundingClientRect().bottom > view + inset);
+  if (at < 0) return undefined;
+  return { keys: rows.slice(0, at + 1).reverse().map((r) => r.dataset.key ?? ""), top: rows[at]!.getBoundingClientRect().top - view };
+}
+
 /** A card that waits for the person's answer: it is drawn in the stack at the conversation's end, not among the transcript's rows. */
 const isWaitingCard = (u: Unit): boolean => u.type === "message" && u.item.kind === "approval" && u.item.state === "pending";
 
@@ -302,12 +330,14 @@ export function ConversationView(props: ConversationViewProps) {
     hasEarlier,
     loaded = true,
     onLoadEarlier,
+    earlierFailed = false,
     hasLater,
     onLoadLater,
     renderToolResult,
     renderMessageExtra,
     extraInline = false,
     messageActions,
+    mic,
     initialFollow = true,
     initialExpanded,
     onAnswerQuestion,
@@ -336,13 +366,15 @@ export function ConversationView(props: ConversationViewProps) {
   // transcript (its cost grew with the conversation). Each unit that holds the same data keeps its object, and the
   // rows' other props are kept stable below (the actions and the host's render functions read the latest props).
   const keptUnits = useRef<ReadonlyMap<string, Unit>>(new Map());
+  const show = props.show ?? "standard";
   const editsLive = props.showEdits === true ? turn?.running === true : undefined;
   const units = useMemo(() => {
     const built = buildTimeline(items, now, format);
-    const { units: out, byKey } = keepUnchanged(keptUnits.current, editsLive === undefined ? built : withEdits(built, editsLive));
+    const edited = editsLive === undefined ? built : withEdits(built, editsLive);
+    const { units: out, byKey } = keepUnchanged(keptUnits.current, show === "short" ? shortened(edited) : edited);
     keptUnits.current = byKey;
     return out;
-  }, [items, now, format.locale, format.timeZone, editsLive]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [items, now, format.locale, format.timeZone, editsLive, show]); // eslint-disable-line react-hooks/exhaustive-deps
   const latest = useRef(props);
   latest.current = props;
   const handlers = { onAnswerQuestion, onSkipQuestion, onOpenLink, onOpenFile, onReplyFile, onOpenDiff, onOpenChanges, onOpenThread, onOpenAgent, onCopy, onMessageAction, onTryAgain, onSideChat, onBranch, onSendOn };
@@ -368,8 +400,8 @@ export function ConversationView(props: ConversationViewProps) {
   const branchKey = onBranch === undefined ? undefined : JSON.stringify(branchableOf(items, running, props.branchFrom));
   const branchable = useMemo(() => (branchKey === undefined ? undefined : (JSON.parse(branchKey) as NonNullable<MessageContext["branchable"]>)), [branchKey]);
   const ctx = useMemo<MessageContext>(
-    () => ({ ...(branchable === undefined ? {} : { branchable }), ...(agents.length > 0 ? { agents } : {}), botId: bot.id, botName: bot.name, session: props.session ?? "", now, format, device, turnLive: turn?.running === true, actions, ...(keyCard !== undefined ? { keyCard } : {}), ...(messageActions && messageActions.length > 0 ? { messageActions } : {}) }),
-    [bot.id, bot.name, props.session, now, format.locale, format.timeZone, device?.id, device?.name, turn?.running, actions, agents, messageActions, keyCard, branchable],
+    () => ({ ...(branchable === undefined ? {} : { branchable }), ...(agents.length > 0 ? { agents } : {}), botId: bot.id, botName: bot.name, session: props.session ?? "", now, format, device, turnLive: turn?.running === true, ...(show === "all" ? { stepsOpen: true } : {}), actions, ...(keyCard !== undefined ? { keyCard } : {}), ...(mic !== undefined ? { mic } : {}), ...(messageActions && messageActions.length > 0 ? { messageActions } : {}) }),
+    [bot.id, bot.name, props.session, now, format.locale, format.timeZone, device?.id, device?.name, turn?.running, show, actions, agents, messageActions, mic, keyCard, branchable],
   );
 
   // A finished reply's add-ons go in its actions row when the theme asks: only where that row shows (its last word in a
@@ -377,15 +409,19 @@ export function ConversationView(props: ConversationViewProps) {
   const inlineExtra = (unit: Unit): boolean =>
     extraInline && unit.type === "message" && unit.item.kind === "bot" && unit.final === true && unit.item.streaming !== true;
 
-  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set((initialExpanded ?? []).map((id) => `tools:${id}`)));
+  // The rows the person turned from how the view has them at first: folded, or with every step open in "all". Another view starts afresh.
+  const [turned, setTurned] = useState<{ show: TranscriptView; keys: ReadonlySet<string> }>(() => ({ show, keys: new Set((initialExpanded ?? []).map((id) => `tools:${id}`)) }));
+  if (turned.show !== show) setTurned({ show, keys: NONE_TURNED });
+  const keys = turned.show === show ? turned.keys : NONE_TURNED;
   const toggle = useCallback((key: string) => {
-    setOpen((prev) => {
-      const next = new Set(prev);
+    setTurned((prev) => {
+      const next = new Set(prev.keys);
       if (next.has(key)) next.delete(key);
       else next.add(key);
-      return next;
+      return { ...prev, keys: next };
     });
   }, []);
+  const isOpen = (unit: Unit) => (unit.type === "tools" && show === "all") !== keys.has(unit.key);
 
   // Follow the bottom while the reader is there; otherwise keep their place and offer the way back.
   const viewport = useRef<HTMLDivElement>(null);
@@ -398,6 +434,27 @@ export function ConversationView(props: ConversationViewProps) {
     pinnedTop.current = el.scrollTop;
   };
   const [showJump, setShowJump] = useState(false);
+  // Another view changes the height of everything: the reader keeps the row they were at (measured while the old rows still stand), or,
+  // where it is folded away now, the nearest one before it.
+  const shownAs = useRef(show);
+  const place = useRef<{ keys: string[]; top: number } | undefined>(undefined);
+  if (shownAs.current !== show) {
+    shownAs.current = show;
+    place.current = placeOf(viewport.current);
+  }
+  useLayoutEffect(() => {
+    const el = viewport.current;
+    const was = place.current;
+    place.current = undefined;
+    if (!el || !was) return;
+    if (following.current) return toBottom(el);
+    const rows = new Map([...el.querySelectorAll<HTMLElement>(".cl-conv__column > .cl-conv__unit")].map((r) => [r.dataset.key, r]));
+    const row = was.keys.map((k) => rows.get(k)).find((r) => r !== undefined);
+    if (!row) return;
+    // A row that got shorter could end above what is read: then it stands at the top.
+    const at = row.getBoundingClientRect(), inset = Number.parseFloat(getComputedStyle(el).scrollPaddingTop) || 0;
+    el.scrollTop += at.top - el.getBoundingClientRect().top - (was.top + at.height > inset ? was.top : inset);
+  }, [show]);
   const growth = `${items.length}:${streamingText(items)?.length ?? -1}:${turn?.running ? turn.phase ?? "on" : "off"}`;
   useLayoutEffect(() => {
     const el = viewport.current;
@@ -413,6 +470,41 @@ export function ConversationView(props: ConversationViewProps) {
     const el = viewport.current;
     if (el && hasLater && onLoadLater && nearEnd(el)) onLoadLater();
   }, [growth, hasLater, onLoadLater]);
+  // Read back from its end, the other way round: the page before comes as the reader nears the top, and at once while what is here doesn't fill the view. After one
+  // that failed only the button asks again, so an environment that can't be read isn't asked without end.
+  const readBack = () => {
+    const el = viewport.current;
+    if (el && hasEarlier && !earlierFailed && onLoadEarlier && nearTop(el)) onLoadEarlier();
+  };
+  const readBackNow = useRef(readBack);
+  readBackNow.current = readBack;
+  const front = `${items[0]?.id ?? ""}|${hasEarlier}|${earlierFailed}`;
+  useLayoutEffect(() => readBackNow.current(), [front, growth]);
+  // The button goes away under the focus with the first message: the transcript takes it, so the keyboard stays in the conversation.
+  const earlierPressed = useRef(false);
+  useLayoutEffect(() => {
+    if (hasEarlier || !earlierPressed.current) return;
+    earlierPressed.current = false;
+    if (document.activeElement === null || document.activeElement === document.body) viewport.current?.focus({ preventScroll: true });
+  }, [hasEarlier]);
+  // The message asked for, at the view's upper edge, once it is there; from then on the reader is there, not at the end.
+  const shown = useRef<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    const el = viewport.current;
+    const goTo = props.goTo;
+    if (!el || goTo === undefined || shown.current === goTo.ask) return;
+    const it = (u: Unit) => u.type === "message" && (u.item as { seq?: number }).seq === goTo.seq;
+    const folded = units.find((u) => u.type === "work" && u.units.some(it));
+    // Folded into its turn's line, in the short view: that opens first.
+    if (folded?.type === "work" && !isOpen(folded)) return toggle(folded.key);
+    const unit = folded?.type === "work" ? folded.units.find(it) : units.find(it);
+    const row = unit === undefined ? undefined : [...el.querySelectorAll<HTMLElement>(".cl-conv__column > .cl-conv__unit")].find((r) => r.dataset.key === unit.key);
+    if (row === undefined) return;
+    shown.current = goTo.ask;
+    following.current = false;
+    pinnedTop.current = -1;
+    row.scrollIntoView({ block: "start" });
+  }, [props.goTo, units, keys]); // eslint-disable-line react-hooks/exhaustive-deps
   // Content can also grow inside an item already drawn (a code block's last line, a tool run opening, an
   // app page sizing itself): while following, any growth of the column keeps the bottom in view.
   const column = useRef<HTMLDivElement>(null);
@@ -422,6 +514,8 @@ export function ConversationView(props: ConversationViewProps) {
     if (!el || !inner || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
       if (following.current) toBottom(el);
+      // A tab that had no size when its first page came has one now.
+      readBackNow.current();
     });
     observer.observe(inner);
     return () => observer.disconnect();
@@ -500,10 +594,13 @@ export function ConversationView(props: ConversationViewProps) {
   const onScroll = () => {
     const el = viewport.current;
     if (!el) return;
+    const away = !following.current;
     following.current = isAtBottom(el) || (following.current && pinnedTop.current >= 0 && el.scrollTop >= pinnedTop.current - 1);
     if (following.current) setShowJump(false);
     else if (!pendingKey && el.closest('.cl-agent-tab[data-place="main"]')) setShowJump(true);
     if (hasLater && onLoadLater && nearEnd(el)) onLoadLater();
+    if (away && following.current) props.onBackAtEnd?.();
+    readBack();
   };
 
   const lastUnit = units[units.length - 1];
@@ -531,13 +628,21 @@ export function ConversationView(props: ConversationViewProps) {
   const smallKeys = units.flatMap((u) => (u.type !== "day" && isSmallCard(u) ? [u.key] : [])).slice(0, SMALL_CARDS);
   const large = stackedKeys.filter((k) => !smallKeys.includes(k));
   const keeper = openCard !== undefined && large.includes(openCard) ? openCard : large[0];
-  const renderRow = (unit: Exclude<Unit, { type: "day" }>) => (
+  const renderRow = (unit: Exclude<Unit, { type: "day" }>): ReactNode => unit.type === "work" ? (
+    <Fragment key={unit.key}>
+      <div className="cl-conv__unit" data-unit="tools" data-key={unit.key}>
+        <ToolRun line bot={{ id: bot.id, name: bot.name }} session={ctx.session} item={{ id: unit.key, kind: "tool", at: unit.at, calls: unit.calls }} ctx={ctx} expanded={isOpen(unit)} onToggle={() => toggle(unit.key)} />
+      </div>
+      {isOpen(unit) && unit.units.map(renderRow)}
+    </Fragment>
+  ) : (
     <Row
-      key={unit.key}
+      // A step's own rows remember what was folded in them: with another view they start as that view has them.
+      key={unit.type === "tools" || unit.type === "thinking" ? `${show}:${unit.key}` : unit.key}
       unit={unit}
       renderers={renderers}
       ctx={ctx}
-      expanded={open.has(unit.key)}
+      expanded={isOpen(unit)}
       toggle={toggle}
       inline={inlineExtra(unit)}
       keeps={unit.key === keeper || smallKeys.includes(unit.key)}
@@ -565,9 +670,11 @@ export function ConversationView(props: ConversationViewProps) {
       }}
     >
       <div className="cl-conv__viewport" data-moss-transcript="" ref={viewport} onScroll={onScroll} onWheel={moved} onTouchStart={moved} onPointerDown={moved} onKeyDown={moved} role="log" aria-label={S.conversationLabel(bot.name)} tabIndex={0}>
+        <KeepPlace top={front} viewport={viewport} stays={() => !following.current} />
         <div className="cl-conv__column" ref={column}>
+          {earlierFailed && <p className="cl-conv__earlier-failed" role="alert">{S.earlierFailed}</p>}
           {hasEarlier && onLoadEarlier && (
-            <button type="button" className="cl-conv__earlier" onClick={onLoadEarlier}>
+            <button type="button" className="cl-conv__earlier" onClick={() => { earlierPressed.current = true; onLoadEarlier(); }}>
               {S.showEarlier}
             </button>
           )}
@@ -597,6 +704,7 @@ export function ConversationView(props: ConversationViewProps) {
             <div className="cl-conv-working" data-phase={turn?.phase ?? "thinking"}>
               <RunningDots />
               {plain ? <Elapsed key={turn!.startedAt} since={turn!.startedAt!} now={now} /> : <span className="cl-conv-working__text">{status}</span>}
+              {plain && props.turnTokens !== undefined && <span className="cl-conv-working__tokens" aria-hidden="true">{formatTokens(props.turnTokens)}</span>}
               {beside !== undefined && besideShown}
             </div>
           )}

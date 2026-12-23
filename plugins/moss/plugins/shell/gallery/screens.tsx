@@ -31,7 +31,7 @@ import { NewSessionSample } from "../../canvas/gallery/new-session";
 import "../../canvas/client/new-session.css";
 import type { Story } from "./story";
 import { TestLayer, computerView } from "@waifucave/moss-plugin-sdk/ui/testing";
-import { NOW, waitingCard, world, type WorldOptions } from "./world";
+import { NOW, removalCard, waitingCard, world, type WorldOptions } from "./world";
 
 /** A coding session: the user's ask, one run of work folded into a line, and the answer. */
 const CODE_ITEMS: ConversationItem[] = [
@@ -232,7 +232,7 @@ const Badge: EntryComponent = () => null;
 // The real Browser panel (browser-view) over a stand-in browser that holds one empty tab: the screen shows what a person sees with the plugin on.
 const REAL_BROWSER_PLUGIN: NonNullable<WorldOptions["extra"]>[number] = {
   pluginId: "browser-view",
-  capabilities: ["browser"],
+  capabilities: ["browser", "sessions.read", "computers.read"],
   components: { BrowserPanel: BrowserPanel as EntryComponent },
   entries: [{ id: "panel-browser", key: "browser", spot: "panel", component: "BrowserPanel", pluginName: browserManifest.name, order: 100, fields: { title: "Browser" } }],
 };
@@ -356,6 +356,7 @@ function Screen({ config, backdrop }: { config: ScreenConfig; backdrop?: boolean
  *  nothing; a screen listed nowhere here fails the gallery's build, so every screen names one. */
 const SUBJECTS: Record<string, string | readonly string[]> = {
   "browser-did-not-load": ".cl-browser__placeholder",
+  "browser-servers": ".cl-browser__placeholder",
   "polish-panel-closed": ".cl-window__toggles",
   "polish-panel-open": ".cl-window__panel .cl-panel-tabs",
   "polish-panel-full": ".cl-window__panel .cl-panel-tabs",
@@ -384,8 +385,8 @@ const SUBJECTS: Record<string, string | readonly string[]> = {
   code: ".cl-session__section:first-child", "agent-ends": ".cl-session__section:last-child", tasks: ".cl-tasks", "session-menu": ".cl-sidebar__scroll", "session-environment": ".cl-composer", terminal: ".cl-term", diff: ".cl-diff", browser: ".cl-browser-panel", files: ".cl-files", "two-panels": ".cl-window__panel .cl-panel-tabs",
   settings: ".cl-settings", "settings-pending-card": ".cl-conv__unit[data-pending]", languages: ".cl-languages",
   "approval-answered": ".cl-conv__viewport", approval: ".cl-conv__unit[data-pending]", "cards-two": ".cl-conv__unit[data-pending]", "cards-three": ".cl-conv__unit[data-pending]", "card-long": ".cl-conv__unit[data-pending]",
-  "owner-session": ".cl-session", "owner-files": ".cl-files", "look-tabs": ".cl-window__panel .cl-panel-tabs", "look-answer": ".cl-conv-bot", "look-edits": ".cl-conv-edits", "look-edits-many": ".cl-conv-edits", "look-edits-panel": ".cl-conv-edits", "look-ring": ".cl-tab[data-selected]", "look-level": ".cl-composer__level[data-own]", "side-chat": ".cl-side .cl-conv-send-on", "side-chat-marked": ".cl-side .cl-conv-md", "side-chat-new": ".cl-conv__viewport", "side-chat-answer": ".cl-conv-bot", "side-chat-options": "[data-panel-option=side-chat]", "branch-place": ".cl-conv-bot", "look-shard-own": ".cl-composer__box", "look-shard-gold": ".cl-composer__box", "card-under-bar": ".cl-conv__unit[data-pending]",
-  "settings-plugins": ".cl-settings", "settings-keys": ".cl-settings", "settings-levels": ".cl-settings", "settings-devices": ".cl-settings", "settings-screen": ".cl-settings", "settings-device-item": ".cl-settings",
+  "owner-session": ".cl-session", "owner-files": ".cl-files", "look-tabs": ".cl-window__panel .cl-panel-tabs", "look-answer": ".cl-conv-bot", "look-edits": ".cl-conv-edits", "look-edits-many": ".cl-conv-edits", "look-edits-panel": ".cl-conv-edits", "look-edits-turn": ".cl-conv-edits", "look-short": ".cl-conv-tools", "look-next": ".cl-composer__next", "look-every-step": ".cl-conv-tools__calls", "look-ring": ".cl-tab[data-selected]", "look-level": ".cl-composer__level[data-own]", "look-shard-own": ".cl-composer__box", "look-shard-gold": ".cl-composer__box", "card-under-bar": ".cl-conv__unit[data-pending]", "side-chat": ".cl-side .cl-conv-send-on", "side-chat-marked": ".cl-side .cl-conv-md", "side-chat-new": ".cl-conv__viewport", "side-chat-answer": ".cl-conv-bot", "side-chat-options": "[data-panel-option=side-chat]", "branch-place": ".cl-conv-bot",
+  "settings-plugins": ".cl-settings", "settings-keys": ".cl-settings", "settings-levels": ".cl-settings", "settings-devices": ".cl-settings", "settings-device-away": ".cl-settings__card", "settings-screen": ".cl-settings", "settings-device-item": ".cl-settings",
   "plugins-installed": ".cl-plugin-index", "plugins-detail": ".cl-plugin-index", "plugin-index": ".cl-plugin-index", "plugin-index-for-panel": ".cl-plugin-index",
   library: ".cl-library__cell", "library-file": ".cl-conv-file:not([data-small])", archive: ".cl-archive", "archive-session": ".cl-conv__viewport", "agent-tab": ".cl-conv__viewport",
   "main-unreachable": ".cl-sidebar", "send-refused": ".cl-composer", "choice-refused": ".cl-conv__viewport", addons: ".story-addon-status",
@@ -442,6 +443,12 @@ const SCREENS: { id: string; title: string; notes: string; config: ScreenConfig 
   { id: "diff", title: "The changes panel open", notes: "panel-diff: main → working tree, the first file open, unified.", config: code(["diff"]) },
   { id: "browser", title: "The browser panel", notes: "The Browser plugin's panel open beside the conversation: its tab row, address line and the frame the live view fills (a placeholder here: no browser runs in the gallery).", config: { ...code(["browser"]), world: { ...code(["browser"]).world, extra: [REAL_BROWSER_PLUGIN] } } },
   {
+    id: "browser-servers",
+    title: "The browser panel, the session's dev servers",
+    notes: "Detect dev server was pressed on the empty page: what the session serves here opens with a press; one on another environment says where it runs.",
+    config: { ...code(["browser"]), world: { ...code(["browser"]).world, extra: [REAL_BROWSER_PLUGIN] }, act: { kind: "press", target: ".cl-browser__detect-button" } },
+  },
+  {
     id: "browser-did-not-load",
     title: "The browser panel, a page that didn't load",
     notes: "In the look of a tab with no page: that it didn't load, the reason in plain words, and a button that asks for the page again.",
@@ -480,6 +487,12 @@ const shardScreen = (shard: ShardDesign): ScreenConfig => ({
   world: { transcripts: { "session-panels": { items: CODE_ITEMS, running: true } }, settings: { "appearance.shard": JSON.stringify(shard) } },
 });
 
+/** A session that shows more or less of its work than usual (its menu's Transcript, or Ctrl+O). */
+const showing = (transcript: "short" | "all" | undefined): ScreenConfig => ({
+  start: { route: { route: "agent", params: { session: "session-view" } }, tabs: ["session-view"] },
+  world: { transcripts: { "session-view": { items: [...EDIT_ITEMS.slice(0, 5), bot(at(0, 15, 32), "Both boxes changed. Now I look at them, empty and with two lines."), ...EDIT_ITEMS.slice(5), ...MANY_EDIT_ITEMS] } }, extraSessions: [{ id: "session-view", kind: "coding", computer: "Studio", backend: "Codex", title: "The start page's box", status: "idle", startedAt: NOW - 60_000, updatedAt: NOW - 30_000, root: "home/Studio/projects/moss", branch: "main", model: "openai/gpt-6", ...(transcript === undefined ? {} : { transcript }) }] },
+});
+
 /** At the reference shots' window size: two laid out like them, and the card under the bar. */
 const OWNER: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
   { id: "owner-session", title: "Like the first reference shot: a session with its column", notes: "1512 × 950, the reference shots' window. The code side, a long session scrolled to its end under the title bar, and the session column.", config: code(["session"], LONG_ITEMS) },
@@ -491,6 +504,10 @@ const OWNER: { id: string; title: string; notes: string; config: ScreenConfig }[
   { id: "look-edits", title: "Files the steps changed", notes: "1512 × 950. The lines added and removed in the row of steps, two of its pictures at its end, and under it one box over the text's width: a head line and a row per file, whose bars are by one measure everywhere.", config: code([], EDIT_ITEMS) },
   { id: "look-edits-many", title: "More files than the box shows", notes: "1512 × 950. A new, a deleted and a renamed file say so; two of one name carry their folder; a long name gives way in its middle; a file whose lines couldn't be counted has no bars.", config: code([], [...EDIT_ITEMS, ...MANY_EDIT_ITEMS]) },
   { id: "look-edits-panel", title: "The changes, opened from the box", notes: "1512 × 950. View changes was pressed: the panel stands at the files these steps changed, says in its head that it shows the session's changes, with the first of them in sight. Beside it the conversation is narrow.", config: { start: { route: CODE_TAB, panels: [] }, world: { transcripts: { "session-panels": { items: MANY_EDIT_ITEMS } }, changes: EDIT_CHANGES }, act: { kind: "press", target: ".cl-conv-edits__view" } } },
+  { id: "look-edits-turn", title: "One turn's changes, opened from the box", notes: "1512 × 950. View changes was pressed in a session that keeps the lines of its edits: the panel shows what those steps changed, each file once, with the way over to the session's.", config: { start: { route: CODE_TAB, panels: [] }, world: { transcripts: { "session-panels": { items: MANY_EDIT_ITEMS } }, changes: EDIT_CHANGES, keepsTurns: true }, act: { kind: "press", target: ".cl-conv-edits__view" } } },
+  { id: "look-next", title: "Messages to write next", notes: "1512 × 950. After the answer: up to three short messages over the empty box, by the light model. A press puts one into the box and sends nothing.", config: { ...showing(undefined), world: { ...showing(undefined).world, nextMessages: ["Add a test for two lines", "Show me both boxes", "Commit and push it"] } } },
+  { id: "look-short", title: "The short view", notes: "1512 × 950. Per turn one line for all its work, then the answer. A press on the line opens the turn as it is usually shown.", config: showing("short") },
+  { id: "look-every-step", title: "Every step open", notes: "1512 × 950. Runs, their steps and thoughts stand open, each to be folded.", config: showing("all") },
   { id: "look-ring", title: "Moving with the keyboard", notes: "1512 × 950. After a Tab: a thin ring in the person's colour on the control the keyboard is on. A press of the mouse shows none.", config: { start: { route: CODE_TAB, tabs: ["session-panels", "session-docs"] }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } }, act: { kind: "tab", target: ".cl-tab--start" } } },
   { id: "look-level", title: "A session with a level of its own", notes: "1512 × 950. Its environment is at Ask before risky actions, the session at Edits allowed: the words stand in a box in the warning colour, with the cross that follows the environment again.", config: { start: { route: { route: "agent", params: { session: "session-own" } }, tabs: ["session-own"] }, world: { transcripts: { "session-own": { items: CODE_ITEMS } }, extraSessions: [{ id: "session-own", kind: "coding", computer: "Studio", backend: "Codex", title: "Orders page", status: "idle", startedAt: NOW - 60_000, updatedAt: NOW - 30_000, root: "home/Studio/projects/shop", branch: "main", model: "anthropic/claude-opus-5-5", effort: "medium", level: "accept-edits" }] } } },
   { id: "side-chat", title: "A side chat beside a session", notes: "1512 × 950. In a tab of the side panel, under its name and the way back to all of them: what was asked beside the session and the answers. Under each answer stands the one way to the main conversation, which only a press takes.", config: beside({ chat: "side-column" }) },
@@ -513,6 +530,7 @@ const M2: { id: string; title: string; notes: string; config: ScreenConfig }[] =
   { id: "settings-plugins", title: "Settings: the plugins and their states", notes: "Each plugin with its state (B's eight), why it is in it, the OKs it runs with in plain words, its logs and its switch.", config: { start: { route: { route: "settings", params: { section: "plugins" } }, under: CODE_TAB }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } } } },
   { id: "settings-levels", title: "Settings: each environment's level", notes: "From the environments the core knows; a pick raises a sealed card, and Settings closes for it.", config: { start: { route: { route: "settings", params: { section: "levels" } }, under: CODE_TAB }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } } } },
   { id: "settings-devices", title: "Settings: devices", notes: "The devices page manages them (R3): pair one by a code, remove one, choose the main environment; each change asks on a card.", config: { start: { route: { route: "settings", params: { section: "devices" } }, under: CODE_TAB }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } } } },
+  { id: "settings-device-away", title: "Settings: removing an environment that is off", notes: "The card over the Devices page, before the press: its access ends at once, its copies of the keys go when it is next online, and what to do if it is lost.", config: { start: { route: { route: "settings", params: { section: "devices" } }, under: CODE_TAB }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, cards: [removalCard()] } } },
   { id: "settings-screen", title: "Settings: the screen row", notes: "The row for MOSS Screen's two macOS permissions in the Devices page, opened at it: Screen Recording is off, with Allow….", config: { start: { route: { route: "settings", params: { section: "devices", item: "screen" } }, under: CODE_TAB }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } } } },
   { id: "settings-device-item", title: "Settings opened at a device", notes: "How the island's Devices tab opens it (lane E's useOpen, a section and an item): the Laptop's row is brought into view and marked until you move on.", config: { start: { route: { route: "settings", params: { section: "devices", item: "dev_laptop" } }, under: CODE_TAB }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } } } },
   { id: "plugins-installed", title: "The Plugins page: what is installed", notes: "Grouped by what needs you, what is on and what is off, searchable; one plugin.list, no call per plugin.", config: { start: { route: { route: "plugins", params: {} } } } },

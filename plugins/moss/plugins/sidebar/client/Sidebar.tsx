@@ -36,7 +36,7 @@ import { AccountMenu, PlanRing } from "./AccountMenu";
 import { SessionMenu } from "./SessionMenu";
 import { S } from "./strings";
 import { needsYouCount } from "./types";
-import type { AgentStatus, SidebarApp, SidebarProject, SidebarProps, SidebarRoute, SidebarSession } from "./types";
+import type { AgentStatus, SidebarApp, SidebarProject, SidebarProps, SidebarRoute, SidebarSession, TranscriptView } from "./types";
 
 const ARCHIVED = "moss:archived";
 const FINISHED: ReadonlySet<AgentStatus | "idle"> = new Set(["completed", "failed", "stopped", "stalled", "crashed", "sign-in"]);
@@ -202,17 +202,18 @@ function SessionRow({ session, props }: { session: SidebarSession; props: Sideba
       )}
       {menu && does !== undefined && (
         <SessionMenu
-          opener={dots} row={{ title: session.title, ...(session.pinned ? { pinned: true } : {}), ...(session.archived ? { archived: true } : {}), ...(session.level !== undefined ? { level: session.level } : {}) }} ownWindow={own} beside={!waits} onClose={closeMenu}
+          opener={dots} row={{ title: session.title, ...(session.pinned ? { pinned: true } : {}), ...(session.archived ? { archived: true } : {}), ...(session.level !== undefined ? { level: session.level } : {}), ...(session.transcript !== undefined ? { transcript: session.transcript } : {}) }} ownWindow={own} beside={!waits} onClose={closeMenu}
           {...(does.onOpenPr && pr !== undefined ? { onOpenPr: () => does.onOpenPr!(session.id, pr.url) } : {})}
           {...(does.onWindow && !session.archived ? { onWindow: () => does.onWindow!(session.id) } : {})}
           {...(does.onFolder && session.here ? { onFolder: () => does.onFolder!(session.id), onProgram: (program: string) => does.onFolder!(session.id, program), ...(does.programs ? { programs: does.programs } : {}) } : {})}
-          {...(does.onLevel && !session.archived ? { onLevel: does.onLevel } : {})}
+          {...(does.onLevel && !session.archived ? { onLevel: () => does.onLevel!(session.id) } : {})}
+          {...(does.onBranchOff && session.branches ? { onBranchOff: () => does.onBranchOff!(session.id) } : {})}
           {...(does.onMove && session.moveTo?.length ? { moveTo: session.moveTo, onMove: (to: string) => does.onMove!(session.id, session.title, to) } : {})}
           {...(does.onOrganize ? {
             ...(session.archived ? {} : { onPin: () => does.onOrganize!(session.id, { pinned: !session.pinned }), onRename: () => setNaming("title"), labels: {
               ...(session.label === undefined ? {} : { on: session.label }), all: [...new Set((props.projects ?? []).flatMap((p) => p.sessions.flatMap((x) => x.label ?? [])))].sort((a, b) => a.localeCompare(b)),
               onPick: (label: string | null) => does.onOrganize!(session.id, { label }), onNew: () => setNaming("label"),
-            }, ...(session.unread ? {} : { onUnread: () => does.onOrganize!(session.id, { unread: true }) }) }),
+            }, onTranscript: (transcript: TranscriptView) => does.onOrganize!(session.id, { transcript }), ...(session.unread ? {} : { onUnread: () => does.onOrganize!(session.id, { unread: true }) }) }),
             onArchive: () => does.onOrganize!(session.id, { archived: !session.archived }),
           } : {})}
           {...(does.onCopy ? { onCopyId: () => does.onCopy!(session.id), ...(session.branch ? { onCopyBranch: () => does.onCopy!(session.branch!) } : {}) } : {})}

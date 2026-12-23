@@ -36,7 +36,7 @@ function Answered({ item }: { item: QuestionItem }) {
         {item.questions.map((q, i) => (
           <div key={i} className="cl-conv-question__answer">
             <dt dir="auto"><bdi>{q.question}</bdi></dt>
-            <dd dir="auto"><bdi>{item.answers?.[q.question] ?? ""}</bdi></dd>
+            {item.answers?.[q.question] ? <dd dir="auto"><bdi>{item.answers[q.question]}</bdi></dd> : <dd data-skipped="">{S.questionSkippedOne}</dd>}
           </div>
         ))}
       </dl>

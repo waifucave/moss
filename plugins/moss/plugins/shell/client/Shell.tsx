@@ -330,8 +330,13 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const agent = agents[key];
   const agentSession = agent ? sessions?.find((s) => s.id === agent) : undefined;
 
-  const navigate = (next: ShellRoute) => {
-    if (keptRouteOf(next) === undefined) return;
+  const [wish, setWish] = useState<{ of: string; what: "level" | "branch"; n: number } | undefined>(undefined);
+  const navigate = (asked: ShellRoute) => {
+    if (keptRouteOf(asked) === undefined) return;
+    // What a session's menu wants done once the session is on show (`wish`) is no part of the route that is kept.
+    const { wish: wished, ...params } = asked.params ?? {};
+    const next: ShellRoute = wished === undefined ? asked : { route: asked.route, params };
+    setWish((was) => (params.session !== undefined && (wished === "level" || wished === "branch") ? { of: params.session, what: wished, n: (was?.n ?? 0) + 1 } : undefined));
     // A side chat has no tab of its own: its session's, with the chat in the panel.
     const chat = next.route === "agent" ? sessions?.find((x) => x.id === next.params.session) : undefined;
     if (chat?.sideOf !== undefined) {
@@ -592,11 +597,11 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // A file the person opened from the changes: the files panel comes forward with it. `n` counts the asks, so the same file opens again.
   const [fileAsk, setFileAsk] = useState<{ session: string; path: string; n: number } | undefined>(undefined);
   // The files a step changed, asked for from the transcript: the changes panel comes forward at them. `n` as above.
-  const [changesAsk, setChangesAsk] = useState<{ session: string; files: string[]; file?: string; n: number } | undefined>(undefined);
+  const [changesAsk, setChangesAsk] = useState<{ session: string; files: string[]; file?: string; made?: readonly { call: string; path: string }[]; n: number } | undefined>(undefined);
   /** What the stock panels hand each other through the window; never in `panelProps`, which also goes to the core as plain data. */
   const panelLinks = (id: string): Record<string, unknown> =>
     id === "diff" && session?.root !== undefined
-      ? { ...(changesAsk !== undefined && changesAsk.session === session.id ? { openChanges: { files: changesAsk.files, ...(changesAsk.file !== undefined ? { file: changesAsk.file } : {}), n: changesAsk.n } } : {}), ...(!filled.has("files") ? {} : { onOpenFile: (path: string) => { setFileAsk((a) => ({ session: session.id, path: `${session.root!.replace(/\/+$/, "")}/${path}`, n: (a?.n ?? 0) + 1 })); openPanelTab("files", { person: true }); } }) }
+      ? { ...(changesAsk !== undefined && changesAsk.session === session.id ? { openChanges: { files: changesAsk.files, ...(changesAsk.file !== undefined ? { file: changesAsk.file } : {}), ...(changesAsk.made !== undefined ? { made: changesAsk.made } : {}), n: changesAsk.n } } : {}), ...(!filled.has("files") ? {} : { onOpenFile: (path: string) => { setFileAsk((a) => ({ session: session.id, path: `${session.root!.replace(/\/+$/, "")}/${path}`, n: (a?.n ?? 0) + 1 })); openPanelTab("files", { person: true }); } }) }
       : id === "files" && fileAsk !== undefined && fileAsk.session === tabSession ? { openFile: { path: fileAsk.path, n: fileAsk.n } } : {};
   const panelProps = (id: string): Record<string, unknown> =>
     id === "agent" && agentSession
@@ -762,11 +767,18 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     ...(besideAgent.sideChats === true ? { onSideChat: openBeside } : { sideChatOff: S.sideChatOff(besideAgent.name) }),
     ...(besideAgent.branches !== undefined ? { onBranch: branchFrom, branchFrom: besideAgent.branches } : { forkOff: S.forkOff(besideAgent.name) }),
   };
+  // Branching off from the session's menu: the same as from its last answer, once the session and its agent are known.
+  const wishes = wish !== undefined && wish.of === session?.id ? wish : undefined;
+  useEffect(() => {
+    if (wishes?.what !== "branch" || besideAgent === undefined) return;
+    setWish(undefined);
+    if (besideAgent.branches !== undefined) branchFrom();
+  }, [wishes?.n, besideAgent]); // eslint-disable-line react-hooks/exhaustive-deps
   /** Opens or fronts a panel's tab. */
   const openPanelTab = (id: string, o: T.OpenOptions = {}) => setModel((m) => T.openTab(m, id, o));
-  const openChanges = (files: readonly string[], file?: string) => {
+  const openChanges = (files: readonly string[], file?: string, made?: readonly { call: string; path: string }[]) => {
     if (session === undefined) return;
-    setChangesAsk((a) => ({ session: session.id, files: [...files], ...(file !== undefined ? { file } : {}), n: (a?.n ?? 0) + 1 }));
+    setChangesAsk((a) => ({ session: session.id, files: [...files], ...(file !== undefined ? { file } : {}), ...(made !== undefined ? { made } : {}), n: (a?.n ?? 0) + 1 }));
     openPanelTab("diff", { person: true });
   };
   const hidePanel = () => {
@@ -887,7 +899,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     {below !== null && createPortal(<Waiting sessions={waiting} open={openedRequest} onOpen={openRequest} onSession={(id) => navigate({ route: "agent", params: { session: id } })} />, below)}
     </>
   ) : (
-    <Spot key="page" name="main" spotKey={shown.route} props={{ route: shown.route, params: shown.params, navigate, ...underBar, ...(shown.route === "agent" && kind ? { onOpenPanel: (id: string) => openPanelTab(id, { person: true }), terminalPanel: filled.has("terminal"), tasksPanel: filled.has("tasks"), ...beside, ...(kind === "coding" && filled.has("diff") && session?.root !== undefined ? { onOpenChanges: openChanges } : {}) } : {}) }} fallback={<NothingHere title={S.nothingHere} />} />
+    <Spot key="page" name="main" spotKey={shown.route} props={{ route: shown.route, params: shown.params, navigate, ...underBar, ...(shown.route === "agent" && kind ? { onOpenPanel: (id: string) => openPanelTab(id, { person: true }), terminalPanel: filled.has("terminal"), tasksPanel: filled.has("tasks"), ...(wishes?.what === "level" ? { openLevel: wishes.n } : {}), ...beside, ...(kind === "coding" && filled.has("diff") && session?.root !== undefined ? { onOpenChanges: openChanges } : {}) } : {}) }} fallback={<NothingHere title={S.nothingHere} />} />
   );
 
   const tokens = useTokens();

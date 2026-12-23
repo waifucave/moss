@@ -8,6 +8,7 @@ import { ConversationView, workingText, type ConversationViewProps } from "../cl
 import { QuestionMessage } from "../client/messages/QuestionMessage";
 import { thinkingLabel } from "../client/messages/ThinkingRow";
 import { MAX_OUTPUT_LINES, outputPreview } from "../client/messages/ToolRun";
+import { formatTokens } from "../client/format";
 import { project } from "../client/project";
 import { buildTimeline } from "../client/timeline";
 import type { ConversationItem } from "../client/types";
@@ -570,6 +571,10 @@ describe("thinking", () => {
     let opened = 0;
     rerenderWith({ items, now: NOW, turn: { running: true, phase: "working", startedAt: NOW - 72_000 }, background: { agents: 2, commands: 1 }, onOpenTasks: () => { opened++; } });
     fireEvent.click(screen.getByRole("button", { name: "3 tasks running" }));
+    rerenderWith({ items, now: NOW, turn: { running: true, phase: "working", startedAt: NOW - 72_000 }, turnTokens: 5_240 });
+    expect(line()!.textContent).toBe("1m 12s5.2k tokens");
+    // What its model has written, once its agent says so.
+    expect([formatTokens(840), formatTokens(5_240), formatTokens(2_000), formatTokens(120_400)]).toEqual(["840 tokens", "5.2k tokens", "2k tokens", "120k tokens"]);
     expect(opened).toBe(1);
     // Said once in words for a screen reader, never the count of seconds.
     expect(screen.getByRole("status").textContent).toBe("Alpha is working");
@@ -1064,6 +1069,41 @@ describe("a coding agent's question", () => {
     expect(onAnswerQuestion).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Send answer" }));
     expect(onAnswerQuestion.mock.calls[0]![1]).toEqual({ answers: { "Where should it run?": "a box in the attic" } });
+  });
+
+  test("the own answer takes several lines: Shift and Enter begin a new one; a microphone puts its words where the cursor is", () => {
+    const onAnswerQuestion = mock((_id: string, _a: unknown) => undefined);
+    renderView({ items: [question(at(0, 1, 0), { questions: [deploy] })], onAnswerQuestion, mic: (insert) => <button type="button" aria-label="Dictate" onClick={() => insert("in the attic")} /> });
+    const field = screen.getByRole("textbox") as HTMLTextAreaElement;
+    fireEvent.change(field, { target: { value: "a box" } });
+    fireEvent.keyDown(field, { key: "Enter", shiftKey: true });
+    expect(onAnswerQuestion).not.toHaveBeenCalled();
+    field.setSelectionRange(5, 5);
+    fireEvent.click(screen.getByRole("button", { name: "Dictate" }));
+    expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe("a box in the attic");
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+    expect(onAnswerQuestion.mock.calls[0]![1]).toEqual({ answers: { "Where should it run?": "a box in the attic" } });
+  });
+
+  test("Skip leaves the question on show without an answer: the others are sent alone, and with none answered the agent is told of the skip", () => {
+    const onAnswerQuestion = mock((_id: string, _a: unknown) => undefined), onSkipQuestion = mock((_id: string) => undefined);
+    const ask = () => renderView({ items: [question(at(0, 1, 0), { questions: [deploy, { ...deploy, question: "And the copy?" }] })], onAnswerQuestion, onSkipQuestion });
+    const skip = () => fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+    ask();
+    skip();
+    expect(screen.getByText("2 of 2")).toBeTruthy();
+    fireEvent.click(opt(/In the cloud/));
+    expect([onAnswerQuestion.mock.calls[0]![1], onSkipQuestion.mock.calls.length]).toEqual([{ answers: { "And the copy?": "In the cloud" } }, 0]);
+    cleanup();
+    ask();
+    skip();
+    skip();
+    expect([onAnswerQuestion.mock.calls.length, onSkipQuestion.mock.calls.length]).toEqual([1, 1]);
+  });
+
+  test("answered in part, the card in the transcript says which question was skipped", () => {
+    renderView({ items: [question(at(0, 1, 0), { questions: [deploy, { ...deploy, question: "And the copy?" }], state: "answered", answers: { "And the copy?": "In the cloud" } })] });
+    expect([...document.querySelectorAll(".cl-conv-question__answer")].map((e) => [e.querySelector("dt")!.textContent, e.querySelector("dd")!.textContent])).toEqual([["Where should it run?", "Skipped"], ["And the copy?", "In the cloud"]]);
   });
 
   test("an answer that didn't go through gives the card back, with a note; Skip is there as before", async () => {

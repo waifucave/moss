@@ -2,6 +2,7 @@
 export const S = {
   placeholder: (bot: string) => `Message ${bot}`,
   placeholderCommands: "Type / for commands",
+  next: "What you might write next",
   label: (bot: string) => `Message to ${bot}`,
   send: "Send",
   stop: "Stop",
@@ -52,6 +53,8 @@ export const S = {
   environmentHere: "It works here",
   thisSession: "this session",
   environmentOff: "Off",
+  newSession: "New session",
+  newSessionOn: "New session on",
   continueOn: (name: string) => `Continue on ${name}`,
   attachedHere: "This environment",
   attachedAway: "Off",

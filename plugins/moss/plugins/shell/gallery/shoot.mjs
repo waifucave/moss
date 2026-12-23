@@ -17,6 +17,7 @@ import { chromium } from "playwright";
 import { ownsPosition, parseShard } from "./shard.mjs";
 import { art, chromePictures } from "./chrome-pictures.mjs";
 import { measureIcons, weightStudy } from "./icon-measures.mjs";
+import { checkReadBack } from "./read-back.mjs";
 import { captureToolMotion } from "./tool-motion.mjs";
 import { actOf, checkFloat, checkHandle, frames, perform, pillBoxes, readStill } from "./polish-checks.mjs";
 
@@ -988,6 +989,7 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
     // The line, the handle and the fade (polish-checks.mjs): every story, read before anything is pressed.
     const still = await readStill(page, id);
     for (const p of still.problems) problems.push(`${theme}/${id}: ${p}`);
+    if (id === "conversation/read-back") problems.push(...await checkReadBack(page, id, theme));
     if (theme === "light") for (const n of still.notes) console.log(`  ${theme}/${id}: ${n}`);
     // The frame series (light only): the pointer down the panel's edge, then a drag, as twelve numbered pictures under frames/.
     if (id === "screen/polish-frames-1440" && theme === "light") for (const p of await frames(page, id, frame, out)) problems.push(p);
@@ -1205,7 +1207,7 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
       }
     }
     if (id === "screen/browser-1440") {
-      // An empty Browser tab says where to type: the address line carries a hint in the placeholder colour (no box or background brought back), and the
+      // An empty Browser tab says where to type: the address line carries a hint in the placeholder colour (a thin box with its words at the left, on the panel's own ground: the owner's picture of 2026-12-23), and the
       // words under the frame say no page is coming until one is asked for.
       const g = await page.evaluate((id) => {
         const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
@@ -1217,15 +1219,16 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
         const want = getComputedStyle(probe).color;
         probe.remove();
         const cs = getComputedStyle(input);
-        return { placeholder: input.getAttribute("placeholder"), hintColour: getComputedStyle(input, "::placeholder").color, want, background: cs.backgroundColor, border: cs.borderTopStyle, words: story.querySelector(".cl-browser__placeholder-text")?.textContent ?? "" };
+        return { placeholder: input.getAttribute("placeholder"), hintColour: getComputedStyle(input, "::placeholder").color, want, background: cs.backgroundColor, sides: [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth].join(" "), border: cs.borderTopStyle, align: cs.textAlign, words: story.querySelector(".cl-browser__placeholder-text")?.textContent ?? "" };
       }, id);
       if (g.missing) problems.push(`${theme}/${id}: no address line is drawn`);
       else {
         if (!g.placeholder) problems.push(`${theme}/${id}: the empty tab's address line has no hint`);
         else if (g.hintColour !== g.want) problems.push(`${theme}/${id}: the hint is ${g.hintColour}, not the hint colour ${g.want}`);
-        if (g.background !== "rgba(0, 0, 0, 0)" || g.border !== "none") problems.push(`${theme}/${id}: the address line has a box again (${g.background}, border ${g.border})`);
+        if (g.background !== "rgba(0, 0, 0, 0)" || g.border !== "solid" || g.sides !== "1px 1px 1px 1px") problems.push(`${theme}/${id}: the address isn't in a thin box on the panel's ground (${g.background}, border ${g.border} ${g.sides})`);
+        if (g.align !== "left") problems.push(`${theme}/${id}: the address's words stand at the ${g.align}, not the left`);
         if (!/Type an address/.test(g.words)) problems.push(`${theme}/${id}: the words under the frame do not say to type an address ("${g.words}")`);
-        else console.log(`  ${theme}/${id}: the address line says "${g.placeholder}" in the hint colour, no box; the frame says "${g.words}"`);
+        else console.log(`  ${theme}/${id}: the address line says "${g.placeholder}" in the hint colour, in a thin box; the frame says "${g.words}"`);
       }
     }
     if (id.startsWith("screen/cards-three-")) {

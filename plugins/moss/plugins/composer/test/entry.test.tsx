@@ -13,7 +13,7 @@ const ALPHA: BotView = { id: "alpha", name: "Alpha", model: "openai/gpt-6", effo
 const STUDIO: ComputerView = computerView("Studio", { device: "d1", level: "ask-risky", link: "self", isMain: true });
 const session = (extra: Partial<SessionView>): SessionView => ({ id: "s_alpha", kind: "bot", bot: "alpha", computer: "Studio", status: "idle", startedAt: 0, updatedAt: 0, ...extra });
 
-async function mount(s: SessionView = session({}), opts: { onOpenSession?: (id: string) => void; options?: unknown[]; refuseOption?: boolean; refuseLevel?: string; level?: "applied" | "card"; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; refuse?: string; kept?: Map<string, string>; models?: { id: string; name: string; providerName: string; plugin?: string; signedIn?: boolean; endsOn?: string; efforts?: string[]; defaultEffort?: string }[]; modelsRead?: () => Promise<unknown>; commands?: SlashCommand[]; run?: (name: string, args: unknown) => unknown; tokens?: Record<string, number>; calls?: Parameters<typeof fakeCore>[0]; onOpenPlugins?: (id?: string) => void; computers?: ComputerView[]; files?: Parameters<typeof fakeFiles>[0] } = {}) {
+async function mount(s: SessionView = session({}), opts: { settings?: Record<string, unknown>; openLevel?: number; onNewSession?: (at: { computer: string; folder: string }) => void; onOpenSession?: (id: string) => void; options?: unknown[]; refuseOption?: boolean; refuseLevel?: string; level?: "applied" | "card"; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; refuse?: string; kept?: Map<string, string>; models?: { id: string; name: string; providerName: string; plugin?: string; signedIn?: boolean; endsOn?: string; efforts?: string[]; defaultEffort?: string }[]; modelsRead?: () => Promise<unknown>; commands?: SlashCommand[]; run?: (name: string, args: unknown) => unknown; tokens?: Record<string, number>; calls?: Parameters<typeof fakeCore>[0]; onOpenPlugins?: (id?: string) => void; computers?: ComputerView[]; files?: Parameters<typeof fakeFiles>[0] } = {}) {
   const core = fakeCore({ "computer.setLevel": () => (opts.level === "applied" ? { applied: true } : { applied: false, card: "card-level" }), ...opts.calls });
   // The composer spot's host callbacks: the core decides what each one is (a bot's user layer, a session's model).
   const host: string[][] = [];
@@ -39,6 +39,7 @@ async function mount(s: SessionView = session({}), opts: { onOpenSession?: (id: 
   const approvals = fakeApprovals();
   const sends: { to: unknown; message: unknown }[] = [];
   const api = fakeApi({
+    ...(opts.settings === undefined ? {} : { settings: opts.settings }),
     // The session as the core holds it (`sessions.get`): its model is what a pick last set.
     sessions: { list: async () => [s], get: async () => (held === ALPHA && s.kind !== "bot" ? s : { ...s, model: held.model, ...(held.effort !== undefined ? { effort: held.effort } : {}) }), watch: () => () => undefined, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined },
     computers: { list: async () => opts.computers ?? [STUDIO] },
@@ -60,12 +61,44 @@ async function mount(s: SessionView = session({}), opts: { onOpenSession?: (id: 
   });
   render(
     <TestLayer runtime={runtime} spot="composer">
-      <ComposerEntry props={{ bot: { id: s.kind === "bot" ? "alpha" : "codex", name: s.kind === "bot" ? "Alpha" : "Codex" }, session: s.id, ...(opts.onOpenPlugins ? { onOpenPlugins: opts.onOpenPlugins } : {}), ...(opts.onOpenSession ? { onOpenSession: opts.onOpenSession } : {}) }} />
+      <ComposerEntry props={{ bot: { id: s.kind === "bot" ? "alpha" : "codex", name: s.kind === "bot" ? "Alpha" : "Codex" }, session: s.id, ...(opts.onOpenPlugins ? { onOpenPlugins: opts.onOpenPlugins } : {}), ...(opts.onOpenSession ? { onOpenSession: opts.onOpenSession } : {}), ...(opts.onNewSession ? { onNewSession: opts.onNewSession } : {}), ...(opts.openLevel !== undefined ? { openLevel: opts.openLevel } : {}) }} />
     </TestLayer>,
   );
   await act(() => settle());
   return { core, approvals, sends, host };
 }
+
+describe("what the person might write next", () => {
+  const code = (extra: Partial<SessionView> = {}) => session({ id: "code-1", kind: "coding", ...extra });
+  const calls = { "session.nextMessages": () => ({ messages: ["Add a test", "Push it"] }) };
+  const shown = () => [...document.querySelectorAll(".cl-composer__next-one")].map((e) => e.textContent);
+  const asks = (core: { calls: { method: string; params?: unknown }[] }) => core.calls.filter((c) => c.method === "session.nextMessages").map((c) => c.params);
+
+  test("stands over an empty box after an answer; a press puts it into the box and sends nothing; words in the box put them away", async () => {
+    const { core, sends } = await mount(code(), { calls });
+    expect([shown(), asks(core)]).toEqual([["Add a test", "Push it"], [{ id: "code-1" }]]);
+    fireEvent.click(screen.getByRole("button", { name: "Push it" }));
+    await act(() => settle());
+    const box = screen.getByRole("textbox") as HTMLTextAreaElement;
+    expect([box.value, document.activeElement === box, sends, shown()]).toEqual(["Push it", true, [], []]);
+  });
+
+  test("none, and nothing asked for, while the agent works, for a bot, in a side chat, and with the switch in Settings off", async () => {
+    for (const [s, settings] of [[code({ status: "prompting" }), {}], [session({}), {}], [code({ sideOf: "code-0" }), {}], [code(), { nextMessages: false }]] as const) {
+      const { core } = await mount(s, { calls, settings });
+      expect([shown(), asks(core)]).toEqual([[], []]);
+      cleanup();
+    }
+  });
+
+  test("an engine that has none, or doesn't know the call, leaves the box as it is", async () => {
+    for (const answer of [() => ({ messages: [] }), () => { throw new Error("no such method"); }]) {
+      await mount(code(), { calls: { "session.nextMessages": answer } });
+      expect(document.querySelector(".cl-composer__next")).toBeNull();
+      cleanup();
+    }
+  });
+});
 
 describe("the composer entry", () => {
   test("sends the draft as the user's words through useUserSend (never a bare session.send), and clears it", async () => {
@@ -757,6 +790,11 @@ describe("the composer entry", () => {
     expect((screen.getByRole("textbox", { name: "Message to Alpha" }) as HTMLTextAreaElement).value).toBe("");
   });
 
+  test("asked by the session's own menu, the level's menu opens under the box, once the level can be changed", async () => {
+    await mount(session({ id: "code-1", kind: "coding", bot: undefined, level: "ask" }), { openLevel: 1 });
+    expect(screen.getByRole("menuitemradio", { name: /^Read only/ })).toBeTruthy();
+  });
+
   describe("the environment under the box", () => {
     const mine = (extra: Partial<SessionView> = {}): SessionView => session({ id: "code-1", kind: "coding", bot: undefined, title: "Garden calendar", root: "home/Studio/projects/garden", ...extra });
     const THREE = [STUDIO, computerView("Laptop", { device: "d2", level: "ask", link: "lan" }), computerView("Attic", { device: "d3", level: "ask", state: "offline" }), computerView("Phone", { device: "d4", level: "ask", link: "lan", kind: "phone" })];
@@ -779,6 +817,23 @@ describe("the composer entry", () => {
       await act(() => settle());
       expect(screen.getByRole("dialog", { name: "Move Garden calendar to Laptop" })).toBeTruthy();
       expect(core.calls.filter((c) => c.method.startsWith("session.move")).map((c) => c.method)).toEqual(["session.moveStatus"]);
+    });
+
+    test("New session begins in the same folder here, New session on in it elsewhere; a session that can't be moved has these two alone", async () => {
+      const asked: unknown[] = [];
+      const at = { computers: THREE, calls, onOpenSession: () => undefined, onNewSession: (x: unknown) => { asked.push(x); } };
+      const open = () => fireEvent.click(document.querySelector<HTMLElement>("button[data-place=environment]")!);
+      await mount(mine(), at);
+      open();
+      fireEvent.click(screen.getByRole("menuitem", { name: "New session" }));
+      open();
+      fireEvent.click(screen.getByRole("menuitem", { name: "New session on" }));
+      fireEvent.click(document.querySelector<HTMLElement>("[data-second] [role=menuitem]")!);
+      expect(asked).toEqual([{ computer: "Studio", folder: "garden" }, { computer: "Laptop", folder: "garden" }]);
+      cleanup();
+      await mount(mine({ project: { id: "p1", name: "Shop" } } as Partial<SessionView>), at);
+      open();
+      expect([...document.querySelectorAll("[role^=menuitem] .cl-menu__label")].map((e) => e.textContent)).toEqual(["Studio", "New session", "New session on"]);
     });
 
     test("where nothing can be moved the name stays plain words: a project's session, one that works elsewhere, no other environment", async () => {

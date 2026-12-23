@@ -66,5 +66,7 @@ describe("side cards give a name the room, then fade it, never an ellipsis (docs
   test("the counts keep their size and Create PR its place at the row's end: the branch's name gives way", () => {
     for (const s of [".cl-session__added", ".cl-session__removed", ".cl-session__create", ".cl-session__button"]) expect([s, decl(s, "flex")]).toEqual([s, "none"]);
     expect([decl(".cl-session__changes", "flex-wrap"), decl(".cl-session__diffstat", "flex"), decl(".cl-session__diffstat", "min-width"), decl(".cl-session__create", "margin-left")]).toEqual([undefined, "1 1 0", "0", "auto"]);
+    // Its end stands under the switches above it, inside the rows' own padding.
+    expect([decl(".cl-session__create", "margin-right"), decl(".cl-session__connector > .cl-session__switch", "margin-right"), decl(".cl-session__row", "padding")]).toEqual(["8px", "8px", "4px 8px"]);
   });
 });

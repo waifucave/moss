@@ -172,6 +172,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   const [discovering, setDiscovering] = useState(false);
   const [note, setNote] = useState<string>();
   const [looks, setLooks] = useState(new Map<string, AgentMarkProps["backend"]>());
+  const [branching, setBranching] = useState<ReadonlySet<string>>(() => new Set());
 
   useEffect(() => {
     let live = true;
@@ -181,6 +182,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
         const here = b.computers?.find(c => c.installed);
         return b.outsideSessions && b.userStartable !== false && here ? [{ id: b.id, name: fieldText(b.name) ?? b.id, computer: here.computer }] : [];
       }));
+      setBranching(new Set((result.backends as { id: string; branches?: string }[]).filter((b) => b.branches !== undefined).map((b) => b.id)));
       setLooks(new Map(result.backends.map((b: AgentMarkProps["backend"]) => [b.id, { ...b, name: fieldText(b.name) ?? b.id }] as const)));
     }, () => undefined);
     // The link to the main computer: its mark on the computers list, read once and kept by the watch (`computers.read`). What
@@ -293,10 +295,12 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       ...(s.backend ? { backend: s.backend, look: looks.get(s.backend) } : {}),
       computer: s.computer,
       ...(offlineComputers.has(s.computer) ? { offline: true } : {}),
+      ...(s.transcript !== undefined ? { transcript: s.transcript } : {}),
       ...(level !== undefined ? { level: LEVEL_WORDS[level]?.short ?? level } : {}), ...(s.computer === here && s.root !== undefined ? { here: true } : {}),
       ...(s.pinned ? { pinned: true } : {}), ...(s.label !== undefined ? { label: s.label } : {}), ...(s.archived ? { archived: true, ...(s.archivedWhy ? { why: s.archivedWhy } : {}) } : {}), ...(s.unread ? { unread: true } : {}),
       // What the engine never moves has no such row (a bot's task, a project's session, one that works on another environment); the rest it says itself.
       ...(s.kind === "coding" && s.bot === undefined && s.project === undefined && !s.archived && s.computer === here && reachable.length > 0 ? { moveTo: reachable } : {}),
+      ...(s.kind === "coding" && !s.archived && s.backend !== undefined && branching.has(s.backend) ? { branches: true as const } : {}),
     };
   };
   // Code sessions by project folder: a coding session the person started, and a bot's coding task (an agent), which is
@@ -388,7 +392,9 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     ...(core ? { onOrganize: (id: string, edit: object) => ask("session.organize", { id, edit }), onDelete: (id: string) => ask("session.delete", { id }), onFolder: (id: string, program?: string) => ask("session.folderOpen", { id, ...(program === undefined ? {} : { program }) }),
       programs: () => (core.call as (m: string, p: unknown) => Promise<{ programs: { id: string; name: string }[] }>)("session.programs", {}).then((r) => r.programs) } : {}),
     ...(core ? { onMove: (id: string, title: string, to: string) => move.open(id, title, to) } : {}),
-    onLevel: () => props.navigate({ route: "settings", params: { section: "levels" } }),
+    // A coding session has a level of its own, changed under its box: it opens there. An agent's task has its environment's, changed in Settings.
+    onLevel: (id: string) => props.navigate(sessions.find((x) => x.id === id)?.kind === "coding" ? { route: "agent", params: { session: id, wish: "level" } } : { route: "settings", params: { section: "levels" } }),
+    onBranchOff: (id: string) => props.navigate({ route: "agent", params: { session: id, wish: "branch" } }),
   };
   const archived = sessions.filter((x) => (x.kind === "coding" || x.kind === "agent") && x.archived === true).map((x) => rowOf(x));
 

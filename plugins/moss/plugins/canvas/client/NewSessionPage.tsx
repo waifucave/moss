@@ -37,6 +37,8 @@ export interface NewSessionPageProps {
   mic?: (insert: (words: string) => void) => ReactNode;
   /** The model and effort just picked in setup, for the first session. */
   firstChoice?: { model?: string; effort?: string } | undefined;
+  /** Where a session's own menu wants the new one: an environment, and a folder there by its name. */
+  at?: { computer?: string; folder?: string };
   onStarted: (session: string) => void;
   /** Sends the box to a session that started without its first message. Inside the press. */
   onSend: (session: string, text: string, images: readonly StartImage[], files: readonly StartFile[]) => Promise<unknown>;
@@ -93,6 +95,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
   const files = useRef<HTMLInputElement>(null);
   const pills = { add: useRef<HTMLButtonElement>(null), folder: useRef<HTMLButtonElement>(null), where: useRef<HTMLButtonElement>(null), environment: useRef<HTMLButtonElement>(null), agent: useRef<HTMLButtonElement>(null), model: useRef<HTMLButtonElement>(null) } satisfies Record<StartMenu, RefObject<HTMLButtonElement | null>>;
   const wide = source.wide();
+  const wanted = useRef(p.at);
   const here = environments.find((e) => e.here)?.name;
   const refuse = useCallback((e: unknown) => {
     if (e instanceof Refused) {
@@ -127,7 +130,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
       setEnvironments(list);
       setRecent(p.firstChoice?.model ? { backend: MOSS_CODE, ...p.firstChoice } : last);
       const self = list.find((e) => e.here)?.name;
-      setEnvironment((p.library === true ? self : undefined) ?? list.find((e) => e.online && e.name === (last as { computer?: string } | undefined)?.computer)?.name ?? self);
+      setEnvironment((p.library === true ? self : undefined) ?? list.find((e) => e.online && e.name === wanted.current?.computer)?.name ?? list.find((e) => e.online && e.name === (last as { computer?: string } | undefined)?.computer)?.name ?? self);
       if (list.length === 0) setEnvironment("");
     });
     return () => { live = false; };
@@ -147,12 +150,29 @@ export function NewSessionPage(p: NewSessionPageProps) {
       setLists({ home: l });
       // Without the calls that reach further, a session starts on this computer only.
       if (!source.wide() && here !== undefined && on !== undefined && on !== here) return setEnvironment(here);
-      const first = l.recent?.[0];
       if (p.library === true && on !== undefined && on === here && source.wide()) return source.library(on).then((f) => { if (live && f !== undefined) choose(f, on); }, (e: unknown) => { if (live) refuse(e); });
-      if (first !== undefined) choose(first, on);
+      // The folder asked for, once: its name among the last ones there, then in the home folder. Not there, the person chooses.
+      const asked = wanted.current?.computer === on ? wanted.current?.folder : undefined;
+      wanted.current = undefined;
+      if (asked === undefined) {
+        const first = l.recent?.[0];
+        if (first !== undefined) choose(first, on);
+        return;
+      }
+      const same = [...(l.recent ?? []), ...l.folders].find((f) => f.name === asked);
+      if (same !== undefined) choose(same, on);
+      else setRefusal({ about: "folder", why: S.notThere(asked, on ?? "") });
     }, (e: unknown) => { if (live) { setLists({ home: { folders: [] } }); refuse(e); } }).then(() => source.agents(on)).then((r) => { if (live && r !== undefined) { setRows(r); setOptions({}); } }, () => { if (live) setRows([]); });
     return () => { live = false; };
   }, [source, environment, here, choose, refuse]);
+
+  // Taken before it was known that files can't go from here: they leave the page with a word, never the message without one.
+  const narrow = source.narrow();
+  useEffect(() => {
+    if (!narrow || attached.length === 0) return;
+    setRefusal({ about: "message", why: S.unread(attached[0]!.name) });
+    setAttached([]);
+  }, [narrow, attached]);
 
   // The chosen folder's token is good for five minutes: a new one before that, for as long as the page is open.
   useEffect(() => {

@@ -570,7 +570,7 @@
 
 /* Projects: a heading row with its fold and a +, then its sessions. */
 .cl-sidebar__projects {
-  gap: 18px;
+  gap: 20px;
 }
 
 .cl-sidebar__project-head {

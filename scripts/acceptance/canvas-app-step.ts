@@ -62,9 +62,9 @@ export interface CanvasAppUnitCtx extends Pick<SetupUnitCtx, "root" | "logs" | "
   home: string;
   requests(): readonly { toolResult?: { images?: number } }[];
   /** Installs the fixture plugin (`fixtures/acceptance-canvas`) and answers its OK card, over the run's client. */
-  installFixture(c: MossClient): Promise<void>;
+  installFixture(c: MossClient, cdp: Cdp, appLog: string): Promise<void>;
   /** Removes it again (its card answered), so the bundled canvas is the start page for lane CP's rows. */
-  removeFixture(c: MossClient): Promise<void>;
+  removeFixture(c: MossClient, cdp: Cdp, appLog: string): Promise<void>;
   /** The model a session may be started on (signed in by the run's dummy key), and the one the engine defaults to. */
   keyedModel: string;
   /** run.ts's `pressInHerTab`: a card pressed with her tab open (her conversation's buttons, else the island's or the fallback
@@ -125,7 +125,7 @@ export async function canvasAppUnit(x: CanvasAppUnitCtx): Promise<void> {
     await row(CANVAS_CORNER_STEP, () => cornerRow(s));
     await row(CANVAS_OPEN_IN_STEP, () => openInRow(s));
     // Lane CP's rows: the fixture removed and the canvas switched on again, the start page once more.
-    await x.removeFixture(c);
+    await x.removeFixture(c, cdp, app.log);
     await c.request("plugin.setEnabled", { id: "moss/canvas", enabled: true }, 60_000);
     const cp: CpState = {};
     await row(CANVAS_PLUS_STEP, () => plusRow(s, cp));
@@ -256,7 +256,7 @@ async function startRow(s: Ctx): Promise<string> {
   await waitDoc(s, "the shell's own new-session page again", ".cl-new-session__agent", 30_000);
   // The fixture plugin installed: its entry keyed `start` is the start page (CA's rows drive it), one press on the start tab away.
   await toStart("the start tab, before the fixture");
-  await s.x.installFixture(s.c);
+  await s.x.installFixture(s.c, s.cdp, s.apps[0]!.log);
   const page = await waitDoc(s, "the plugin's start page", "[data-canvas-start]", 90_000);
   if (await anyDoc(s, "section.cv") !== undefined) s.x.fail("the canvas still shows beside the installed plugin's start page");
   if (await anyDoc(s, ".cl-new-session") !== undefined) s.x.fail("the shell's own new-session page shows beside the plugin's start page");

@@ -32,8 +32,8 @@ export interface CanvasStartProps {
   firstChoice?: { model?: string; effort?: string };
   clearFirstChoice?: () => void;
   route?: string;
-  /** `session`: the block to bring into view (the fixed canvas tab). */
-  params?: { session?: string; /** The new session page: a file of the person's library it is about. */ library?: string };
+  /** `session`: the block to bring into view (the fixed canvas tab). `computer` and `folder`: where the new session page opens (a session's own menu). */
+  params?: { session?: string; computer?: string; folder?: string; /** The new session page: a file of the person's library it is about. */ library?: string };
   navigate?: (route: ShellRoute) => void;
   /** The window's bar's height (the shell's, since this plugin fills `page.bar`): the page runs up under it. */
   barHeight?: number;
@@ -178,6 +178,7 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
         ? { mic: (insert: (words: string) => void) => mics.map((e) => <Spot key={`${e.pluginId}#${e.id}`} name="composer.action" spotKey={e.key} entry={`${e.pluginId}#${e.id}`} props={{ insert }} />) }
         : {})}
       {...(about !== undefined ? { library: true } : {})} source={source} draft={draft} onDraft={setDraft} firstChoice={props.firstChoice} belowRef={props.belowRef}
+      {...(props.params?.computer !== undefined ? { at: { computer: props.params.computer, ...(props.params.folder !== undefined ? { folder: props.params.folder } : {}) } } : {})}
       onStarted={(session) => {
         if (props.firstChoice) props.clearFirstChoice?.();
         props.navigate?.({ route: "agent", params: { session } });
