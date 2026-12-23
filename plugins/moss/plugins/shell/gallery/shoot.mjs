@@ -874,7 +874,7 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
   mkdirSync(join(out, theme), { recursive: true });
   for (const [idAt, id] of ids.entries()) {
     if (icons !== id.startsWith("icons/")) continue;
-    if (!ownsPosition(shard, themeAt * ids.length + idAt)) continue;
+    if (true) continue; // PROBE: the bar's cause alone
     shotCount++;
     const page = interactive.get(id) ?? (icons ? kit : overview);
     if (foreground !== page) {
@@ -1336,63 +1336,74 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
 }
 await browser.close();
 
-// The top bar, in its own pass: the same windows once more, drawn through the graphics path (SwiftShader on a runner), one shown at a time.
-if (bars.length > 0) {
-  // `run-all-compositor-stages-before-draw`: a frame is put on the screen, and so photographed, only when every stage of it is done; none is shown with
-  // a part of the one before. `disable-checker-imaging` and `ui-disable-partial-swap`: a picture in the page is never filled in later, and
-  // every frame is drawn whole.
-  const graphics = await chromium.launch({ args: ["--run-all-compositor-stages-before-draw", "--disable-checker-imaging", "--ui-disable-partial-swap", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] });
-  const real = await openGallery(undefined, "windows", graphics);
-  await real.addStyleTag({ content: "body[data-one-window] [data-story]:not([data-shown]) { display: none !important; }" });
-  // The bar is read bare, over its whole length: what stands in it covers what lies beneath, and the rim of a tab's small round mark is smoothed a
-  // little differently from one drawing to the next (four pixels, up to 24 of 255, hundreds of pixels from the line), which says nothing about the bar.
-  await real.addStyleTag({ content: ".cl-window__bar * { visibility: hidden !important; }" });
-  // Every photograph paints the whole view, in software, and only the bar's 45 px are read: a lower view shows the same bar with room to spare round
-  // it (the windows keep their own sizes) and paints a third of it. At the full 1100 the pass took four to six of a leg's 18 minutes.
-  await real.setViewportSize({ width: 1600, height: 360 });
-  const barsFrom = Date.now();
-  /** The appearances in which the bar without its blur was seen to fail the check, as it must. */
-  const seen = new Set();
-  for (const theme of themes) {
-    await real.emulateMedia({ colorScheme: theme });
-    await real.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
-    for (const [, id] of bars.filter(([t]) => t === theme)) {
-      const bar = real.locator(`[data-story="${id}"] .cl-window__bar`).first();
-      if ((await bar.count()) === 0) continue;
-      let backing;
-      try {
-        backing = await checkBarBacking(real, id, (name, png) => {
-          const file = `edge-${id.replaceAll("/", "--")}--${name}.png`;
-          writeFileSync(join(out, theme, file), png);
-          printPicture(`${theme}/${file}`, png);
-        });
-      } catch (error) {
-        problems.push(`${theme}/${id}: the bar could not be photographed (${String(error.message).split("\n")[0]}; its place ${JSON.stringify(await bar.boundingBox().catch(() => null))})`);
-        continue;
+// PROBE, not for joining: does the blur of the title bar end where something small under or in it was drawn anew?
+const cause = async (label, args) => {
+  const browser2 = await chromium.launch({ args: [...args, "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] });
+  const page = await openGallery(undefined, "windows", browser2);
+  await page.addStyleTag({ content: "body[data-one-window] [data-story]:not([data-shown]) { display: none !important; } .cl-window__bar > :not([data-spot]) , .cl-window__bar > :not([data-spot]) * { visibility: hidden !important; }" });
+  await page.setViewportSize({ width: 1600, height: 360 });
+  for (const theme of ["light", "dark"]) {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+    const id = ids.filter((i) => /^screen\/.*-1440$/.test(i));
+    let story;
+    for (const i of id) { const bar = page.locator(`[data-story="${i}"] .cl-window__bar`); if ((await bar.count()) > 0) { story = i; break; } }
+    if (story === undefined) { console.log(`CAUSE ${label} ${theme}: no window here`); continue; }
+    await showWindow(page, story, "var(--moss-color-text)");
+    const box = await page.locator(`[data-story="${story}"] .cl-window__bar`).first().boundingBox();
+    const clip = { x: box.x, y: box.y, width: box.width, height: box.height };
+    await page.waitForTimeout(1500);
+    const right = await page.screenshot({ clip, caret: "hide" });
+    printPicture(`${label}_${theme}_right.png`, right);
+    // How far a photograph is from the right one: the most any pixel differs, where, and between which rows and columns more than 4 differ.
+    const off = (shot, without) => page.evaluate(async ([a, b, skip]) => {
+      const load = async (b64) => { const img = new Image(); await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = `data:image/png;base64,${b64}`; }); const c = document.createElement("canvas"); c.width = img.width; c.height = img.height; const g = c.getContext("2d"); g.drawImage(img, 0, 0); return g.getImageData(0, 0, img.width, img.height); };
+      const x = await load(a), y = await load(b), w = x.width; let most = 0, at = "", top = 1e9, foot = -1, left = 1e9, end = -1;
+      for (let i = 0; i < x.data.length; i += 4) {
+        const px = (i / 4) % w, py = Math.floor(i / 4 / w);
+        if (skip && px >= skip[0] - 2 && px < skip[2] + 2 && py >= skip[1] - 2 && py < skip[3] + 2) continue;
+        const by = Math.abs(x.data[i] - y.data[i]);
+        if (by > most) { most = by; at = `${px},${py}`; }
+        if (by > 4) { top = Math.min(top, py); foot = Math.max(foot, py); left = Math.min(left, px); end = Math.max(end, px); }
       }
-      if (!backing.has) continue;
-      if (backing.worst > BAR_TRACE) problems.push(`${theme}/${id}: a heavy line under the bar shows through it (${backing.worst} of 255 at most ${BAR_TRACE}; at ${backing.most}; ${backing.at})`);
-      else if (backing.step > BAR_STEP) problems.push(`${theme}/${id}: an edge of what lies under the bar can be seen through it (a step of ${backing.step}, at most ${BAR_STEP}; ${backing.at})`);
-      else console.log(`  ${theme}/${id}: bar backing, a line under the bar changes at most ${backing.worst} of 255, by ${backing.step} from pixel to pixel (backdrop-filter: ${backing.frost})`);
-      if (!/blur/.test(backing.frost)) problems.push(`${theme}/${id}: the bar has no backdrop blur (${backing.frost})`);
-      if ((backing.ground < 128) !== (theme === "dark")) problems.push(`${theme}/${id}: the bar was measured on a ground of ${backing.ground}, which is not ${theme}`);
-      // The check still sees: the same bar without its blur, in the same page, lets the line's edge through far over the limit. Taken in the first
-      // window where the line lies under the open bar (over Settings nothing of it shows, blurred or not).
-      if (!seen.has(theme) && backing.worst >= 10) {
-        seen.add(theme);
-        const bare = await real.addStyleTag({ content: ".cl-window__bar { backdrop-filter: none !important; }" });
-        const without = await checkBarBacking(real, id);
-        await bare.evaluate((e) => e.remove());
-        console.log(`BAR_EDGE ${theme}/${id}: ground ${backing.ground}, a step of ${backing.step} as it is, of ${without.step} without its blur (at most ${BAR_STEP})`);
-        if (without.step < 5 * BAR_STEP) problems.push(`${theme}/${id}: without its blur the bar steps by ${without.step} only, so the check would not see an edge (at least ${5 * BAR_STEP})`);
+      const mid = Math.round(w * 0.575), jump = (r) => Math.abs((y.data[((r - 1) * w + mid) * 4] - x.data[((r - 1) * w + mid) * 4]) - (y.data[((r + 1) * w + mid) * 4] - x.data[((r + 1) * w + mid) * 4]));
+      return { most, at, rows: foot < 0 ? "" : `${top}-${foot}`, columns: end < 0 ? "" : `${left}-${end}`, share: [jump(12), jump(40)] };
+    }, [right.toString("base64"), shot.toString("base64"), without]);
+    // What is drawn anew: [name, in the bar or under it, left %, top, width, height] in points. Its colour goes between two that differ by 1 of 255.
+    const things = [["foot 12", "under", 50, 4, 60, 8], ["foot 20", "under", 50, 6, 60, 14], ["foot 30", "under", 50, 20, 60, 10], ["foot 38.5", "under", 50, 7.5, 60, 31], ["left half", "under", 5, 6, 60, 30], ["tab in the bar", "in", 20, 7, 14, 14], ["mark over the line", "in", 55, 7, 14, 14], ["wide, foot 38.5", "under", 0, 7.5, 440, 31]];
+    for (const [name, where, left, top, width, height] of things) {
+      const worst = []; let bad = 0; const n = 60;
+      const rect = [box.width * 2 * left / 100, top * 2, (box.width * left / 100 + width) * 2, (top + height) * 2].map(Math.round);
+      for (let k = 0; k < n; k++) {
+        await page.evaluate(([story, where, left, top, width, height, k]) => {
+          const bar = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === story).querySelector(".cl-window__bar"), into = where === "in" ? bar : bar.parentElement;
+          let d = into.querySelector(":scope > [data-spot]");
+          if (!d) { document.querySelectorAll("[data-spot]").forEach((e) => e.remove()); d = document.createElement("div"); d.setAttribute("data-spot", ""); into.append(d); }
+          d.style.cssText = `position:absolute;z-index:${where === "in" ? 1 : 0};pointer-events:none;left:${left}%;top:${top}px;width:${width}px;height:${height}px;background:${where === "in" ? `rgb(128 128 128 / ${k % 2 ? 0.5 : 0.496})` : `rgb(128 128 128 / ${k % 2 ? 0.004 : 0.008})`}`;
+        }, [story, where, left, top, width, height, k]);
+        const shot = await page.screenshot({ clip, caret: "hide" }), d = await off(shot, where === "in" ? rect : undefined);
+        if (d.most > 4) { bad++; if (worst.length < 4) worst.push(d); if (bad === 1) printPicture(`${label}_${theme}_${name.replaceAll(/[ ,.]+/g, "-")}.png`, shot); }
       }
+      console.log(`CAUSE ${label} ${theme} ${story} "${name}" (rows ${rect[1]}-${rect[3]}, columns ${rect[0]}-${rect[2]}): ${bad} of ${n} differ from the right picture; ${JSON.stringify(worst)}`);
     }
-    if (!seen.has(theme) && bars.some(([t]) => t === theme)) problems.push(`${theme}: no window showed the line under its bar, so the bar's check proved nothing`);
+    // The window put away and shown, photographed at once, and after the time the check waits.
+    for (const wait of [0, 100, 350]) {
+      let bad = 0; const worst = [];
+      for (let k = 0; k < 25; k++) {
+        await page.evaluate(async (story) => { const e = [...document.querySelectorAll("[data-story]")].find((x) => x.getAttribute("data-story") === story), frames = () => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))); document.querySelectorAll("[data-spot]").forEach((x) => x.remove()); e.removeAttribute("data-shown"); await frames(); e.setAttribute("data-shown", ""); e.querySelector(".cl-window__bar").scrollIntoView({ block: "center", behavior: "instant" }); }, story);
+        if (wait > 0) await page.waitForTimeout(wait);
+        const b = await page.locator(`[data-story="${story}"] .cl-window__bar`).first().boundingBox();
+        const shot = await page.screenshot({ clip: { ...clip, x: b.x, y: b.y }, caret: "hide" }), d = await off(shot);
+        if (d.most > 4) { bad++; if (worst.length < 4) worst.push(d); if (bad === 1) printPicture(`${label}_${theme}_shown-${wait}.png`, shot); }
+      }
+      console.log(`CAUSE ${label} ${theme} ${story} "shown, after ${wait} ms": ${bad} of 25 differ; ${JSON.stringify(worst)}`);
+    }
   }
-  console.log(`the bar's pass: ${bars.length} windows in ${((Date.now() - barsFrom) / 60000).toFixed(1)} minutes`);
-  await graphics.close();
-}
-const expected = Array.from({ length: themes.length * ids.length }, (_, i) => i).filter(i => ownsPosition(shard, i)).length;
+  await browser2.close();
+};
+await cause("plain", []);
+await cause("whole", ["--run-all-compositor-stages-before-draw", "--disable-checker-imaging", "--ui-disable-partial-swap"]);
+const expected = 0; // PROBE
 if (shotCount !== expected) problems.push(`The gallery shot ${shotCount} pairs, expected ${expected}`);
 
 for (const id of broken) problems.push(`story failed to render: ${id}`);
