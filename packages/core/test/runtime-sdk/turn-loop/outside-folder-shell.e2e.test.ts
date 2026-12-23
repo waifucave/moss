@@ -54,6 +54,9 @@ function contextOf(home: string, bot: string): BotSessionContext & { bot: Effect
 }
 const user = (text: string): TurnInput => ({ from: "user", text, device: "d_1", sentAt: Date.now(), clientMessageId: crypto.randomUUID() });
 const results = (end: { text?: string }) => JSON.parse(end.text ?? "[]") as { name: string | null; isError: boolean; content: string }[];
+/** A bot asks for a folder as it does on Linux and Windows: the tool isn't loaded from the start, so it loads it first. */
+const askFolder = (input: { folder: string; why: string }): TurnInput => user(`CALL Glossary ${JSON.stringify({ load: ["RequestAccess"] })}\nCALL RequestAccess ${JSON.stringify(input)}`);
+const answerOf = (end: { text?: string }) => results(end).find((r) => r.name === "RequestAccess")!;
 
 function handGit(dir: string): void {
   for (const d of ["objects", "refs", "hooks", "info"]) mkdirSync(join(dir, d), { recursive: true });
@@ -149,8 +152,8 @@ describeWithEmbeddedRuntime("a bot's shell outside the home's ordinary folders, 
       seen.beforeGrantWrites = existsSync(before);
       expect(seen.beforeGrantWrites).toBe(false);
       // The grant: no card, a log line, a note to the bot.
-      const end = await luna.driver.turn(user(`CALL RequestAccess ${JSON.stringify({ folder: w.proj, why: "build the project that lives on another disk" })}`), control());
-      const r = results(end)[0]!;
+      const end = await luna.driver.turn(askFolder({ folder: w.proj, why: "build the project that lives on another disk" }), control());
+      const r = answerOf(end);
       expect(r.isError).toBe(false);
       expect(r.content).toContain("Granted: write access to");
       seen.cardsAsked = w.asked.length;
@@ -222,7 +225,7 @@ describeWithEmbeddedRuntime("a bot's shell outside the home's ordinary folders, 
       try {
         // A no: the card was asked, nothing is given, the write fails.
         w.answer.allowed = false;
-        const no = results(await luna.driver.turn(user(`CALL RequestAccess ${JSON.stringify({ folder: w.proj, why: "build it" })}`), control()))[0]!;
+        const no = answerOf(await luna.driver.turn(askFolder({ folder: w.proj, why: "build it" }), control()));
         expect(no.isError).toBe(true);
         expect(w.asked).toHaveLength(1);
         await run(`printf x > ${q(f1)}`);
@@ -230,7 +233,7 @@ describeWithEmbeddedRuntime("a bot's shell outside the home's ordinary folders, 
         expect(existsSync(f1)).toBe(false);
         // A yes: one card more, then the write works.
         w.answer.allowed = true;
-        const yes = results(await luna.driver.turn(user(`CALL RequestAccess ${JSON.stringify({ folder: w.proj, why: "build it" })}`), control()))[0]!;
+        const yes = answerOf(await luna.driver.turn(askFolder({ folder: w.proj, why: "build it" }), control()));
         expect(yes.isError).toBe(false);
         expect(w.asked).toHaveLength(2);
         const card = w.asked[1]!;
@@ -260,7 +263,7 @@ describeWithEmbeddedRuntime("a bot's shell outside the home's ordinary folders, 
     try {
       const home = join(w.userDir, "Documents");
       for (const [name, folder] of [["pathFolder", w.bin], ["homeLink", link], ["mossHome", w.mossHome], ["wholeDisk", w.base]] as const) {
-        const r = results(await luna.driver.turn(user(`CALL RequestAccess ${JSON.stringify({ folder, why: "x" })}`), control()))[0]!;
+        const r = answerOf(await luna.driver.turn(askFolder({ folder, why: "x" }), control()));
         seen[name] = `${r.isError ? "refused" : "GIVEN"}: ${r.content.slice(0, 120)}`;
         expect([name, r.isError]).toEqual([name, true]);
       }
@@ -282,7 +285,7 @@ describeWithEmbeddedRuntime("a bot's shell outside the home's ordinary folders, 
     const luna = w.driverOf(spawn, "luna");
     const seen: Record<string, boolean | string> = {};
     try {
-      const grant = results(await luna.driver.turn(user(`CALL RequestAccess ${JSON.stringify({ folder: w.proj, why: "build it" })}`), control()))[0]!;
+      const grant = answerOf(await luna.driver.turn(askFolder({ folder: w.proj, why: "build it" }), control()));
       expect(grant.isError).toBe(false);
       const one = join(w.proj, "one.txt"), two = join(w.proj, "two.txt"), three = join(w.proj, "three.txt");
       const end = await luna.driver.turn(user([
@@ -320,7 +323,7 @@ describeWithEmbeddedRuntime("a bot's shell outside the home's ordinary folders, 
       // This engine's home is `.moss`: the other profile's is never given; the PATH folder is two folders down inside `opt-x`.
       w.heldMore.push(join(x, "a", "bin"));
       for (const [name, folder] of [["otherProfileHome", dev], ["otherProfileInside", join(dev, "sdk")], ["holdsPathFolderDeeper", x]] as const) {
-        const r = results(await luna.driver.turn(user(`CALL RequestAccess ${JSON.stringify({ folder, why: "x" })}`), control()))[0]!;
+        const r = answerOf(await luna.driver.turn(askFolder({ folder, why: "x" }), control()));
         seen[name] = `${r.isError ? "refused" : "GIVEN"}: ${r.content.slice(0, 110)}`;
         expect([name, r.isError]).toEqual([name, true]);
       }
