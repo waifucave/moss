@@ -256,10 +256,20 @@ index 29311f7..e281e63 100644
      }
  }
 diff --git a/crates/ui-egui/src/panels.rs b/crates/ui-egui/src/panels.rs
-index edb6cce..c98883d 100644
+index edb6cce..991ed00 100644
 --- a/crates/ui-egui/src/panels.rs
 +++ b/crates/ui-egui/src/panels.rs
-@@ -104,12 +104,13 @@ pub fn toast(app: &mut LightcraftApp, ctx: &egui::Context) {
+@@ -98,18 +98,23 @@ pub fn toast(app: &mut LightcraftApp, ctx: &egui::Context) {
+         app.ui.toast = None;
+         return;
+     }
++    // MOSS keeps the backup of the library itself, after every change, and says how it went in the panel.
++    if crate::quiet::own_backup(&text) {
++        return;
++    }
+     let Some(canvas) = app.canvas_rect else { return };
+     let t = Tokens::get(ctx);
+     let fade = ((until - now) / 0.25).clamp(0.0, 1.0) as f32;
      let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::unique("toast")));
      // long messages (a save warning, the web build's notices) wrap within the canvas
      let wrap = (canvas.width() - 80.0).clamp(200.0, 720.0);
@@ -276,7 +286,7 @@ index edb6cce..c98883d 100644
      let r = Rect::from_center_size(pos2(canvas.center().x, y), size);
      painter.rect_filled(r, 6.0, background.gamma_multiply(fade));
      painter.galley(r.center() - galley.size() / 2.0, galley, foreground);
-@@ -191,7 +192,7 @@ pub fn empty_state(ui: &mut egui::Ui, rect: Rect, title: &str, body: &str, actio
+@@ -191,7 +196,7 @@ pub fn empty_state(ui: &mut egui::Ui, rect: Rect, title: &str, body: &str, actio
          };
          let label = egui::RichText::new(crate::i18n::tr(a.label)).font(t.semibold(13.0));
          let button =
@@ -685,7 +695,7 @@ new file mode 100644
 index 0000000..12a9586
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,636 @@
+@@ -0,0 +1,641 @@
 +//! MOSS: the Photo library in the Quiet style (vendor/craft/README.md). The photos fill the panel; one bar of tools, a
 +//! bubble at the photo picked in the grid, and the library, the edits and every other panel as a card that shows when
 +//! asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -788,6 +798,11 @@ index 0000000..12a9586
 +    }
 +    let p = parts::palette();
 +    (y.min(STATE.with_borrow(|s| s.bar) - 34.0), (p.strong, p.on_strong))
++}
++
++/// Whether `text` is the editor's word on a backup MOSS had it make: it speaks of a download nobody asked for.
++pub(crate) fn own_backup(text: &str) -> bool {
++    parts::hosted() && (text.starts_with("Backing up the library…") || text.starts_with("Library backed up:"))
 +}
 +
 +/// What is written on the accent: it is near white in the dark.
