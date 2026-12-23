@@ -3269,7 +3269,7 @@ index 684f951..bfcad12 100644
      let st = app.session.prefs.status_bar;
      for (key, label, mut on) in [
 diff --git a/crates/ui-egui/src/theme.rs b/crates/ui-egui/src/theme.rs
-index 8b9038e..a7fbefe 100644
+index 8b9038e..fa4cba7 100644
 --- a/crates/ui-egui/src/theme.rs
 +++ b/crates/ui-egui/src/theme.rs
 @@ -212,15 +212,91 @@ impl Tokens {
@@ -3364,7 +3364,7 @@ index 8b9038e..a7fbefe 100644
      /// GridCraft's own palette: each colour is written once, with its light and dark values.
      fn own_palette(dark: bool) -> Tokens {
          Tokens {
-@@ -490,6 +566,16 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
+@@ -490,9 +566,23 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
              v.menu_corner_radius = egui::CornerRadius::same(popup);
              v.window_corner_radius = egui::CornerRadius::same(window);
          }
@@ -3381,6 +3381,13 @@ index 8b9038e..a7fbefe 100644
          if let Some(focus) = host_theme().and_then(|h| HostTheme::pin(if dark { &h.dark } else { &h.light }, "line.focus")) {
              v.selection.stroke = Stroke::new(1.0, focus);
          }
++        if crate::moss_quiet::hosted() {
++            // The words of a chosen row take this colour.
++            v.selection.stroke = Stroke::new(1.0, crate::moss_quiet::Palette::base(dark).muted);
++        }
+         ctx.set_visuals_of(theme, v);
+     }
+     ctx.options_mut(|o| o.fallback_theme = egui::Theme::Light);
 diff --git a/crates/ui-egui/src/theme/font_setup.rs b/crates/ui-egui/src/theme/font_setup.rs
 index d7803d9..f53c1da 100644
 --- a/crates/ui-egui/src/theme/font_setup.rs

@@ -1500,7 +1500,7 @@ index d888021..96bc418 100644
      if let Err(e) = app.run(f, json!({}))
          && matches!(f, "app.export" | "app.exportPrevious")
 diff --git a/crates/ui-egui/src/theme.rs b/crates/ui-egui/src/theme.rs
-index d3fc53f..fd6d227 100644
+index d3fc53f..7481303 100644
 --- a/crates/ui-egui/src/theme.rs
 +++ b/crates/ui-egui/src/theme.rs
 @@ -470,6 +470,12 @@ pub fn apply_kind(ctx: &egui::Context, kind: ThemeKind) {
@@ -1511,7 +1511,7 @@ index d3fc53f..fd6d227 100644
 +    if crate::moss_quiet::hosted() {
 +        let p = crate::moss_quiet::palette();
 +        v.selection.bg_fill = p.selected;
-+        v.selection.stroke = Stroke::new(1.0, p.text);
++        v.selection.stroke = Stroke::new(1.0, p.faint);
 +    }
      v.override_text_color = Some(t.text_label);
      let (popup, window) = if dark { (140, 160) } else { (50, 60) };

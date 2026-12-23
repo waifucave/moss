@@ -418,10 +418,10 @@ index 68344fe..4ddde17 100644
              let _ = app.run(id, json!({"value": false}));
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..49c2cd3
+index 0000000..15f5975
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,892 @@
+@@ -0,0 +1,894 @@
 +//! MOSS: Documents in the Quiet style (vendor/craft/README.md). The pages fill the panel; one bar of tools, a bubble
 +//! at what is selected, and the outline, the options, the exports, each task pane and each of the ribbon's tabs as a
 +//! card that shows when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -489,6 +489,8 @@ index 0000000..49c2cd3
 +    map.insert("text.on_strong".into(), text(p.on_strong).into());
 +    map.insert("overlay.handle_fill".into(), "#FFFFFF".into());
 +    map.insert("state.text_selection".into(), "#8080804D".into());
++    // The caret tells where one types; the line round the field stays quiet.
++    map.insert("line.focus".into(), text(p.faint).into());
 +    let theme = craft::theme::format::parse(serde_json::to_string(&v).ok()?.as_bytes()).ok()?.theme;
 +    THEME.replace(Some(Arc::new(theme)));
 +    parts::set_palette(p);

@@ -2506,7 +2506,7 @@ index 0000000..03aae20
 +    }
 +}
 diff --git a/crates/ui-egui/src/theme.rs b/crates/ui-egui/src/theme.rs
-index bc5f712..db5cd17 100644
+index bc5f712..69b961f 100644
 --- a/crates/ui-egui/src/theme.rs
 +++ b/crates/ui-egui/src/theme.rs
 @@ -157,6 +157,58 @@ impl Tokens {
@@ -2594,7 +2594,7 @@ index bc5f712..db5cd17 100644
 +    if crate::moss_quiet::hosted() {
 +        let p = crate::moss_quiet::palette();
 +        v.selection.bg_fill = p.selected;
-+        v.selection.stroke = Stroke::new(1.0, p.text);
++        v.selection.stroke = Stroke::new(1.0, p.faint);
 +    }
      v.hyperlink_color = t.accent;
      v.window_stroke = Stroke::new(1.0, t.field_border);

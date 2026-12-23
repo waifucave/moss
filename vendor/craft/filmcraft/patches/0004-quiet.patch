@@ -179,7 +179,7 @@ index 43b08bd..366efe6 100644
  pub mod scope_worker;
  pub mod scrub;
 diff --git a/crates/ui-egui/src/menus.rs b/crates/ui-egui/src/menus.rs
-index cc25758..5f25aad 100644
+index cc25758..e6149b3 100644
 --- a/crates/ui-egui/src/menus.rs
 +++ b/crates/ui-egui/src/menus.rs
 @@ -1213,8 +1213,8 @@ pub fn menu_items_for(session: &filmcraft_engine::Session) -> Vec<MenuItem> {
@@ -193,7 +193,7 @@ index cc25758..5f25aad 100644
  }
  
  /// Parse "Cmd+Shift+K" into the modifiers a chord requires + its key. Off macOS the Control key
-@@ -1377,6 +1377,29 @@ pub fn external_commands() -> Vec<filmcraft_engine::shortcuts::CommandInfo> {
+@@ -1377,6 +1377,31 @@ pub fn external_commands() -> Vec<filmcraft_engine::shortcuts::CommandInfo> {
      v
  }
  
@@ -211,7 +211,9 @@ index cc25758..5f25aad 100644
 +        }
 +        let r = ui.menu_button(app.ui.language.tr(top), |ui| {
 +            ui.set_min_width(260.0);
-+            menu_level(ui, &mine, 1, &mut clicked, &mut app.auto, &labels);
++            // A long one stays clear of the strip above the picture.
++            let room = (ui.ctx().content_rect().height() - crate::moss_quiet::TOP - 30.0).max(200.0);
++            egui::ScrollArea::vertical().max_height(room).show(ui, |ui| menu_level(ui, &mine, 1, &mut clicked, &mut app.auto, &labels));
 +        });
 +        app.auto.add(&format!("menu.{top}"), r.response.rect, top);
 +    }
@@ -389,6 +391,24 @@ index c83e55a..7ba22b6 100644
              elems.push((format!("{p}.ok"), o.rect, "OK".into()));
              if o.clicked() {
                  apply = true;
+diff --git a/crates/ui-egui/src/panels/marker_properties.rs b/crates/ui-egui/src/panels/marker_properties.rs
+index 240521d..d6586af 100644
+--- a/crates/ui-egui/src/panels/marker_properties.rs
++++ b/crates/ui-egui/src/panels/marker_properties.rs
+@@ -206,10 +206,11 @@ fn field_area(app: &mut FilmcraftApp, ui: &mut egui::Ui, draft: &mut Draft, widt
+ 
+ fn action_button(ui: &mut egui::Ui, label: &str, width: f32, enabled: bool, primary: bool) -> egui::Response {
+     ui.add_enabled(enabled, |ui: &mut egui::Ui| {
+-        let text = if primary { egui::RichText::new(label).color(ui.visuals().selection.stroke.color) } else { egui::RichText::new(label) };
++        let text = if primary { egui::RichText::new(label).color(crate::quiet::on_accent()) } else { egui::RichText::new(label) };
+         let mut button = egui::Button::new(text).corner_radius(14.0);
+         if primary {
+-            button = button.fill(ui.visuals().selection.bg_fill);
++            let quiet = crate::moss_quiet::hosted();
++            button = button.fill(if quiet { crate::moss_quiet::palette().strong } else { ui.visuals().selection.bg_fill });
+         }
+         ui.add_sized(vec2(width, 28.0), button)
+     })
 diff --git a/crates/ui-egui/src/panels/media_dialogs.rs b/crates/ui-egui/src/panels/media_dialogs.rs
 index 3d6aa8f..4145a3c 100644
 --- a/crates/ui-egui/src/panels/media_dialogs.rs
@@ -2158,7 +2178,7 @@ index 0000000..e11f73c
 +    }
 +}
 diff --git a/crates/ui-egui/src/theme.rs b/crates/ui-egui/src/theme.rs
-index e4e494e..f720943 100644
+index e4e494e..76499cc 100644
 --- a/crates/ui-egui/src/theme.rs
 +++ b/crates/ui-egui/src/theme.rs
 @@ -150,6 +150,68 @@ pub struct Tokens {
@@ -2230,7 +2250,7 @@ index e4e494e..f720943 100644
      pub fn for_kind(kind: ThemeKind) -> Self {
          // Measured from Premiere 26 "Darkest" (plan/premiere/02-ui-ux.md §1).
          let dark = Tokens {
-@@ -462,6 +524,7 @@ pub fn apply_visuals(ctx: &egui::Context, t: &Tokens) {
+@@ -462,19 +524,23 @@ pub fn apply_visuals(ctx: &egui::Context, t: &Tokens) {
      // FilmCraft decides between light and dark itself (Settings ▸ Appearance ▸ Appearance Mode), so
      // egui must not switch to its other built-in style when the system appearance changes.
      ctx.set_theme(if light { egui::Theme::Light } else { egui::Theme::Dark });
@@ -2238,12 +2258,15 @@ index e4e494e..f720943 100644
      let mut v = if light { Visuals::light() } else { Visuals::dark() };
      v.panel_fill = t.panel_bg;
      v.window_fill = t.panel_bg;
-@@ -469,12 +532,13 @@ pub fn apply_visuals(ctx: &egui::Context, t: &Tokens) {
+     v.extreme_bg_color = t.field_bg;
      v.faint_bg_color = t.row_alt;
      v.override_text_color = Some(t.text);
-     v.selection.bg_fill = t.accent;
+-    v.selection.bg_fill = t.accent;
 -    v.selection.stroke = Stroke::new(1.0, Color32::WHITE);
-+    v.selection.stroke = Stroke::new(1.0, if quiet { crate::moss_quiet::palette().on_strong } else { Color32::WHITE });
++    // MOSS: a chosen row or tab is a quiet step, and its words stay as they are.
++    let p = crate::moss_quiet::palette();
++    v.selection.bg_fill = if quiet { p.selected } else { t.accent };
++    v.selection.stroke = Stroke::new(1.0, if quiet { p.faint } else { Color32::WHITE });
      v.hyperlink_color = t.accent;
      v.window_stroke = Stroke::new(1.0, t.field_border);
 -    v.window_corner_radius = egui::CornerRadius::same(6);

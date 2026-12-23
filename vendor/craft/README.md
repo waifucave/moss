@@ -59,7 +59,7 @@ the reading direction. Photo library has its own icon enum and does not use this
 `libs/patches/0007-latex-source-link.patch` (Documents only), in `crates/latex/src/export.rs`: the comment at the top of an
 exported `.tex` file links to the editor's source, not the makers' site.
 `libs/patches/0008-comment-card.patch` (Documents only), in `crates/review/src/ui/comments/row.rs`: a comment's card beside
-the page has round corners and room around its words; the selected one is marked by its line.
+the page has round corners, room around its words, one fine line, and grey buttons without outlines.
 `libs/patches/0009-toast-room.patch` (PDF and Vector), in `crates/ui-shell/src/shell/app_shell.rs`: short messages keep to
 the room the panel names, above its bar.
 `libs/patches/0010-page-grid.patch` (PDF only), in `crates/ui-widgets/src/tile_grid/tile.rs`: the ring of the current page
