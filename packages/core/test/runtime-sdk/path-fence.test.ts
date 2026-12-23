@@ -2,13 +2,14 @@
 // bridge's third layer — a protected write is never auto-allowed, under any policy.
 import { describe, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
-import { linkSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CanUseTool, HookCallback, HookCallbackMatcher } from "@waifucave/clover-agent-sdk";
 import { ApprovalBroker } from "../../src/agent/approvals";
 import { QuestionBroker } from "../../src/agent/questions";
 import { persistencePaths } from "../../src/runtime-sdk/mode-options";
+import { protectedPathsFor, protectedWriteDecision } from "../../src/runtime-sdk/protected-paths";
 import { PermissionGate, type SessionApprovalPolicy } from "../../src/agent/gate";
 import { canUseToolFor, type BridgeLogger } from "../../src/runtime-sdk/approval-bridge";
 import { BASH_WRITE_CHECK_BOUND, _setInodeScanBudgetForTests, bashProtectedWriteHit, sessionHooksFor, type SessionHooksDeps } from "../../src/runtime-sdk/hooks";
@@ -736,5 +737,26 @@ describe("what the fence asks the disk for one call", () => {
     // A place in the linked folder, not made yet: held where it would land too.
     const inside = first.find((p) => p.startsWith(join(user, ".config") + "/"))!;
     expect(now).toContain(join(kept, inside.slice(join(user, ".config").length + 1)));
+  });
+
+  // Nothing of one call is kept for the next, so there is no stored answer that could be out of date: each change below counts at the very next call.
+  test("a start file that appears, becomes a link, or is led somewhere else after a call is noticed at the next one", async () => {
+    const user = real("moss-fence-next-"), kept = real("moss-fence-next-kept-"), other = real("moss-fence-next-other-");
+    writeFileSync(join(kept, "shell"), "");
+    writeFileSync(join(other, "shell"), "");
+    const write = (file_path: string) => protectedWriteDecision("Write", { file_path, content: "x" }, { mode: "code", cwd: user, protected: protectedPathsFor(home, null, { cwd: user, userHome: user }) })?.decision ?? "none";
+    expect([write(join(user, ".zshrc")), write(join(kept, "shell")), write(join(other, "shell"))]).toEqual(["ask", "none", "none"]);
+    writeFileSync(join(user, ".zshrc"), "");
+    expect([write(join(user, ".zshrc")), write(join(kept, "shell")), write(join(other, "shell"))]).toEqual(["ask", "none", "none"]);
+    rmSync(join(user, ".zshrc"));
+    symlinkSync(join(kept, "shell"), join(user, ".zshrc"));
+    expect([write(join(user, ".zshrc")), write(join(kept, "shell")), write(join(other, "shell"))]).toEqual(["ask", "ask", "none"]);
+    rmSync(join(user, ".zshrc"));
+    symlinkSync(join(other, "shell"), join(user, ".zshrc"));
+    expect([write(join(user, ".zshrc")), write(join(kept, "shell")), write(join(other, "shell"))]).toEqual(["ask", "none", "ask"]);
+    // A folder on the way becomes a link.
+    expect(write(join(kept, "git", "config"))).toBe("none");
+    symlinkSync(kept, join(user, ".config"));
+    expect([write(join(user, ".config", "git", "config")), write(join(kept, "git", "config"))]).toEqual(["ask", "ask"]);
   });
 });
