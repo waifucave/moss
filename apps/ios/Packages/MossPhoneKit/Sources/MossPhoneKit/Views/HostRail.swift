@@ -1,4 +1,5 @@
 import SwiftUI
+import QuartzCore
 
 /// The hosts paired with this phone, for the side panel: read when it opens, and the switch Settings > Hosts makes (hosts are
 /// never merged; each keeps its own drafts and pins).
@@ -84,12 +85,46 @@ struct HostRail: View {
     let onNew: () -> Void
     let onSettings: () -> Void
     static let width: CGFloat = 76
+    static let space = "bot-rail"
     let onSearch: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.drawerFacesPaused) private var hidden
     @Namespace private var pick
     @Environment(\.scenePhase) private var scenePhase
     @State private var portraits: [Portrait: FaceAnimator.Frame] = [:]
+    @State private var held: Held?
+    /// When a hold last ended: the lift of that finger is no tap.
+    @State private var letGo = 0.0
+    /// The bot whose menu is open.
+    @State private var menu: String?
+    @State private var scroll = ScrollPosition()
+    @State private var view = Viewport()
+    /// The list's top edge in the panel, which moves as it scrolls.
+    @State private var listTop: CGFloat = 0
+    @State private var drifting: Task<Void, Never>?
+
+    private struct Viewport: Equatable { var offset: CGFloat = 0; var end: CGFloat = 0; var top: CGFloat = 0; var bottom: CGFloat = 0 }
+
+    private enum Line: Identifiable {
+        case bot(BotRow), line
+        var id: String { if case .bot(let row) = self { row.id } else { " line" } }
+    }
+
+    /// A bot in the person's hand: the list as it stood, the finger, and where the bot would land.
+    private struct Held: Equatable {
+        let id: String
+        let from: Int
+        let places: RailPlaces
+        let ids: [String]
+        /// From the finger to the bot's middle.
+        let grip: CGFloat
+        var finger: CGFloat
+        let start: CGFloat
+        var landing: RailPlaces.Landing
+        var moved = false
+        /// Let go: on its way into its place, this far down the list.
+        var settles: CGFloat?
+    }
 
     private struct Portrait: Hashable {
         let name: String
@@ -141,7 +176,7 @@ struct HostRail: View {
         let state = row.bot.state ?? .idle
         let key = portrait(row, waiting: waiting)
         let selected = current == row.id
-        return Button { onPick(row.bot) } label: {
+        return Button { if held == nil, menu == nil, CACurrentMediaTime() - letGo > 0.3 { onPick(row.bot) } } label: {
             // The list itself keeps only the rows near the screen. A face is not asked whether it is in view: the first rows are
             // told they are not while the list settles under its bar, and nothing tells them otherwise until it is scrolled.
             BotFaceView(name: row.bot.name, face: row.bot.face, mood: key.mood, size: 40, inPanel: true)
@@ -154,6 +189,8 @@ struct HostRail: View {
                     }
                 }
                 .overlay { if row.unread { UnreadDot(size: 10).offset(Self.dot(on: row.bot.face?.shape, top: false)) } }
+                // In the hand it is drawn over the list, where its place stays open.
+                .opacity(held?.id == row.id ? 0 : 1)
                 .frame(width: Self.width, height: 56)
                 // The selected bot: a short bar in its colour at the panel's edge, which slides to the next pick.
                 .overlay(alignment: .leading) {
@@ -171,17 +208,119 @@ struct HostRail: View {
         .accessibilityValue((waiting ? "Needs you" : row.statusLine ?? state.rawValue) + (row.unread ? ", unread" : "") + (model.isPinned(row.id) ? ", pinned" : ""))
         .accessibilityIdentifier("rail-bot-" + row.id)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .contextMenu {
-            Button("Bot settings", moss: .gear) { onBotSettings(row.bot) }
-            Button(model.isPinned(row.id) ? "Unpin" : "Pin", moss: model.isPinned(row.id) ? .unpin : .pin) { model.togglePin(row.id) }
-                .accessibilityIdentifier("rail-pin-" + row.id)
+        .background { MenuDoor(open: menu == row.id, items: choices(row)) { if menu == row.id { menu = nil } } }
+        .gesture(HoldToMove(began: { lift(row.id, at: $0.y) }, moved: { follow($0.y) }, ended: { drop(cancelled: $0) }))
+        .accessibilityActions {
+            ForEach(choices(row), id: \.id) { item in Button(item.title, action: item.act) }
+            if model.canStep(row.id, by: -1) { Button("Move up") { model.step(row.id, by: -1) } }
+            if model.canStep(row.id, by: 1) { Button("Move down") { model.step(row.id, by: 1) } }
+        }
+    }
+
+    private func choices(_ row: BotRow) -> [MenuDoor.Item] {
+        let pinned = model.isPinned(row.id)
+        return [.init(id: "rail-settings-" + row.id, title: "Bot settings", icon: .gear) { onBotSettings(row.bot) },
+                .init(id: "rail-pin-" + row.id, title: pinned ? "Unpin" : "Pin", icon: pinned ? .unpin : .pin) { model.togglePin(row.id) }]
+    }
+
+    // MARK: A bot in the hand
+
+    private var quiet: Bool { reduceMotion || Motion.stillForTests }
+
+    private func lift(_ id: String, at finger: CGFloat) {
+        let ids = (model.pinned + model.others).map(\.id)
+        guard held == nil, let from = ids.firstIndex(of: id) else { return }
+        let places = RailPlaces(count: ids.count, pinned: model.pinned.count)
+        let middle = listTop + places.middle(from, pinned: places.pinned)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        withAnimation(quiet ? nil : .snappy(duration: 0.18)) {
+            held = Held(id: id, from: from, places: places, ids: ids, grip: middle - finger, finger: finger, start: finger,
+                        landing: places.landing(from: from, y: places.middle(from, pinned: places.pinned)))
+        }
+    }
+
+    private func follow(_ finger: CGFloat) {
+        guard var next = held, next.settles == nil else { return }
+        next.finger = finger
+        if abs(finger - next.start) > 6 { next.moved = true }
+        guard next.moved else { return }
+        let landing = next.places.landing(from: next.from, y: finger + next.grip - listTop)
+        if landing != next.landing { UISelectionFeedbackGenerator().selectionChanged() }
+        next.landing = landing
+        held = next
+        drift()
+    }
+
+    /// At an edge the list goes on under the finger.
+    private func drift() {
+        guard drifting == nil else { return }
+        drifting = Task {
+            defer { drifting = nil }
+            while !Task.isCancelled, let now = held, now.moved, now.settles == nil {
+                let by = RailPlaces.drift(y: now.finger, top: view.top, bottom: view.bottom)
+                let to = min(view.end, max(0, view.offset + by))
+                guard by != 0, to != view.offset else { return }
+                scroll.scrollTo(y: to)
+                try? await Task.sleep(for: .milliseconds(16))
+                follow(now.finger)
+            }
+        }
+    }
+
+    private func drop(cancelled: Bool) {
+        guard var last = held, last.settles == nil else { return }
+        drifting?.cancel()
+        letGo = CACurrentMediaTime()
+        if !last.moved {
+            held = nil
+            if !cancelled { menu = last.id }
+            return
+        }
+        let back = cancelled || last.landing == last.places.landing(from: last.from, y: last.places.middle(last.from, pinned: last.places.pinned))
+        if back { last.landing = .init(at: last.from, place: .init(pinned: last.from < last.places.pinned, index: 0)) }
+        let landing = last.landing
+        last.settles = last.places.middle(landing.at, pinned: pinnedNow(last))
+        UIImpactFeedbackGenerator(style: .light).impactOccurred(intensity: 0.6)
+        withAnimation(quiet ? nil : .snappy(duration: 0.2), completionCriteria: .logicallyComplete) { held = last } completion: {
+            held = nil
+            if !back { model.place(last.id, at: landing.place) }
+        }
+    }
+
+    /// How many stand above the line while a bot is held.
+    private func pinnedNow(_ held: Held) -> Int {
+        held.places.pinned - (held.from < held.places.pinned ? 1 : 0) + (held.landing.place.pinned ? 1 : 0)
+    }
+
+    /// The list with the held bot's open place where it would land.
+    private func shown() -> (rows: [BotRow], pinned: Int, lined: Bool) {
+        guard let held else {
+            let top = model.pinned, rest = model.others
+            return (top + rest, top.count, !top.isEmpty && !rest.isEmpty)
+        }
+        var ids = held.ids.filter { $0 != held.id }
+        ids.insert(held.id, at: min(ids.count, held.landing.at))
+        return (ids.compactMap { id in model.rows.first { $0.id == id } }, pinnedNow(held), held.places.lined)
+    }
+
+    @ViewBuilder private var inHand: some View {
+        if let held, let row = model.rows.first(where: { $0.id == held.id }) {
+            let waiting = needsAttention(row), key = portrait(row, waiting: waiting)
+            BotFaceView(name: row.bot.name, face: row.bot.face, mood: key.mood, size: 40, inPanel: true)
+                .prepared(LivingFaces.shared.pose(.init(look: BotFaceView.look(name: row.bot.name, face: row.bot.face), dark: scheme == .dark), size: 40) ?? portraits[key])
+                .frame(width: 56, height: 56)
+                .scaleEffect(held.settles == nil ? 1.16 : 1)
+                .shadow(color: .black.opacity(held.settles == nil ? 0.18 : 0), radius: 10, y: 4)
+                .position(x: Self.width / 2, y: held.settles.map { listTop + $0 } ?? held.finger + held.grip)
+                .allowsHitTesting(false).accessibilityHidden(true)
+                .transition(.identity)
         }
     }
 
     var body: some View {
         GeometryReader { geo in
             let frame = geo.frame(in: .global)
-            let rows = model.pinned + model.others
+            let (rows, pinnedCount, lined) = shown()
             let count = min(rows.count, Int(ceil(frame.height / 66)) + 1)
             let keys = rows.prefix(count).map { portrait($0, waiting: needsAttention($0)) }
             // Only immutable poses remain while closed. The toolbar must leave the
@@ -192,11 +331,27 @@ struct HostRail: View {
                     NavigationStack {
                         VStack(spacing: 0) {
                             ScrollView {
-                                LazyVStack(spacing: 10) {
-                                    ForEach(rows) { row in face(row) }
-                                }.padding(.vertical, 8)
+                                LazyVStack(spacing: RailPlaces.gap) {
+                                    // One run of rows, the line among them: a bot that crosses it stays the same row, and in the hand.
+                                    ForEach(lined ? rows.prefix(pinnedCount).map(Line.bot) + [.line] + rows.dropFirst(pinnedCount).map(Line.bot) : rows.map(Line.bot)) { line in
+                                        switch line {
+                                        case .bot(let row): face(row)
+                                        case .line: Capsule().fill(Color.primary.opacity(0.14)).frame(width: 24, height: 1).accessibilityHidden(true)
+                                        }
+                                    }
+                                }.padding(.vertical, RailPlaces.top)
+                                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.space)).minY } action: { listTop = $0 }
+                                .animation(quiet ? nil : .snappy(duration: 0.22), value: held?.landing)
                                 .animation(reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.25), value: current)
                             }
+                            .scrollPosition($scroll)
+                            .onScrollGeometryChange(for: Viewport.self) { g in
+                                Viewport(offset: g.contentOffset.y + g.contentInsets.top,
+                                         end: max(0, g.contentSize.height + g.contentInsets.top + g.contentInsets.bottom - g.containerSize.height),
+                                         top: g.contentInsets.top, bottom: g.containerSize.height - g.contentInsets.bottom)
+                            } action: { view = $1 }
+                            .overlay(alignment: .topLeading) { inHand }
+                            .coordinateSpace(.named(Self.space))
                             .scrollIndicators(.hidden)
                             .scrollEdgeEffectStyle(.soft, for: .vertical)
                             // A bar, not an inset: the faces fade out under it, as the system does at a list's edge.
