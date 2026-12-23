@@ -10,8 +10,11 @@ export interface EditProps {
   path?: string;
   /** What `onPlace` was answered: no `path`, not saved. */
   place?: { ask: number; path?: string; name?: string };
+  /** Another number: the person pressed Save outside the editor. */
+  save?: number;
   onPlace?: (id: string, ask: number, extension: string) => void;
-  onState?: (id: string, state: { dirty: boolean }) => void;
+  /** `saved`: the `save` that is through; `dirty` then says whether it was saved. */
+  onState?: (id: string, state: { dirty: boolean; saved?: number }) => void;
 }
 
 type Grant = { token: string; name: string; kind: "file"; access: "write" };

@@ -862,6 +862,10 @@ button.cl-session__row[aria-current="true"] {
   white-space: pre-wrap;
 }
 
+.cl-library__paper[data-drawn] {
+  white-space: normal;
+}
+
 .cl-library__blank {
   display: flex;
   align-items: center;
@@ -955,6 +959,11 @@ button.cl-session__row[aria-current="true"] {
   background: transparent;
   color: var(--moss-color-text);
   font: inherit;
+}
+
+.cl-library__naming[data-asks] {
+  flex: none;
+  background: var(--moss-color-surface);
 }
 
 .cl-library__leaving {

@@ -1,8 +1,9 @@
 // The library: one page with what every coding session made and the person's own files, newest first; the coloured tiles make new ones. A
 // file picked shows beside the list, with the ways to open it and to its session. It draws what it is given (`entry.tsx` reads it from the engine).
+import { Answer, Answers } from "@waifucave/moss-plugin-sdk/answers";
 import { MakeMark, MakeTiles, Page, PageKinds, PageLooks, PageMenu, PageRow, PageSearch } from "@waifucave/moss-plugin-sdk/page";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { L, sizeOf, when } from "./strings";
 import type { LibraryFilter, LibraryFrom, LibraryItem, LibraryKind, LibraryPreview, LibraryProps, LibraryShown, LibrarySort } from "./types";
 
@@ -29,7 +30,12 @@ function useNear(on: boolean): [(el: Element | null) => void, boolean] {
   return [setEl, near];
 }
 
-function Thumb({ item, preview }: { item: LibraryItem; preview: LibraryProps["preview"] }) {
+function Paper({ item, text, draw }: { item: LibraryItem; text: string; draw: LibraryProps["draw"] }) {
+  const drawn = useMemo(() => draw?.(item, text), [draw, item.id, item.name, text]);
+  return <span className="cl-library__paper" data-drawn={drawn !== undefined || undefined} inert={drawn !== undefined}>{drawn ?? text}</span>;
+}
+
+function Thumb({ item, preview, draw }: { item: LibraryItem; preview: LibraryProps["preview"]; draw: LibraryProps["draw"] }) {
   const [box, near] = useNear(item.off !== true);
   const [got, setGot] = useState<LibraryPreview | undefined>(undefined);
   useEffect(() => {
@@ -41,7 +47,7 @@ function Thumb({ item, preview }: { item: LibraryItem; preview: LibraryProps["pr
   return (
     <span className="cl-library__thumb" ref={box} aria-hidden="true">
       {got?.picture !== undefined ? <img className="cl-library__picture" src={`data:image/jpeg;base64,${got.picture}`} alt="" decoding="async" />
-        : got?.text !== undefined && got.text.trim() !== "" ? <span className="cl-library__paper">{got.text}</span>
+        : got?.text !== undefined && got.text.trim() !== "" ? <Paper item={item} text={got.text} draw={draw} />
           : <span className="cl-library__blank"><Icon name={ICONS[item.kind]} size={24} /></span>}
     </span>
   );
@@ -55,7 +61,7 @@ function File({ item, look, on, props }: { item: LibraryItem; look: LibraryProps
   return (
     <li className="cl-library__cell">
       <button type="button" className="cl-library__file" data-look={look} data-off={item.off || undefined} data-item={item.id} aria-current={on ? "true" : undefined} aria-label={`${item.name}, ${L.kind[item.kind]}, ${item.title ?? L.untitled}, ${last(item, props.now)}`} title={item.name} onClick={() => props.onSelect(item)}>
-        {look === "grid" ? <Thumb item={item} preview={props.preview} /> : <Icon name={ICONS[item.kind]} />}
+        {look === "grid" ? <Thumb item={item} preview={props.preview} draw={props.draw} /> : <Icon name={ICONS[item.kind]} />}
         <span className="cl-library__name">{item.name}</span>
         <span className="cl-library__under"><span className="cl-library__from">{from(item)}</span><span className="cl-library__when">{` · ${last(item, props.now)}`}</span></span>
       </button>
@@ -75,6 +81,25 @@ function Body({ item, shown, viewer }: { item: LibraryItem; shown: LibraryShown 
   return <div className="cl-library__nothing"><Icon name={ICONS[item.kind]} size={32} /><p className="cl-library__say">{L.noView}</p></div>;
 }
 
+/** Before a file with changes that aren't saved is left: save it, let them go, or stay. A new one without a name is given one here. */
+function Leaving({ item, leaving, named }: { item: LibraryItem; leaving: NonNullable<LibraryProps["leaving"]>; named?: { name: string; onName(name: string): void } }) {
+  const [asks] = useState(named !== undefined && named.name.trim() === "");
+  const stay = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (!asks) stay.current?.focus(); }, [asks]);
+  const busy = leaving.saving === true;
+  return (
+    <div className="cl-library__leaving" role="alertdialog" aria-label={L.unsaved(item.name)}>
+      <p className="cl-library__say">{L.unsaved(item.name)}</p>
+      {asks && named !== undefined && <input className="cl-library__naming" data-asks="" autoFocus aria-label={L.nameIt} value={named.name} placeholder={item.name} maxLength={100} onChange={(e) => named.onName(e.target.value)} />}
+      <Answers>
+        <Answer onPress={leaving.onLeave} disabled={busy}>{L.leave}</Answer>
+        <Answer ref={stay} onPress={leaving.onStay}>{L.stay}</Answer>
+        <Answer main keyed onPress={leaving.onSave} disabled={busy}>{L.save}</Answer>
+      </Answers>
+    </div>
+  );
+}
+
 function Beside({ item, props }: { item: LibraryItem; props: LibraryProps }) {
   const { editing, leaving } = props;
   const fresh = editing?.name !== undefined;
@@ -88,13 +113,7 @@ function Beside({ item, props }: { item: LibraryItem; props: LibraryProps }) {
       </header>
       <p className="cl-library__facts">{[...facts, ...(item.size === undefined ? [] : [sizeOf(item.size)])].join(" · ")}</p>
       {leaving !== undefined && (
-        <div className="cl-library__leaving" role="alertdialog" aria-label={L.unsaved(item.name)}>
-          <p className="cl-library__say">{L.unsaved(item.name)}</p>
-          <div className="cl-library__acts">
-            <button type="button" className="cl-library__act" autoFocus onClick={leaving.onStay}>{L.stay}</button>
-            <button type="button" className="cl-library__act" onClick={leaving.onLeave}>{L.leave}</button>
-          </div>
-        </div>
+        <Leaving item={item} leaving={leaving} {...(editing?.name === undefined ? {} : { named: { name: editing.name, onName: editing.onName } })} />
       )}
       {!fresh && <div className="cl-library__acts">
         {item.session !== undefined && <button type="button" className="cl-library__act" data-first="" onClick={() => props.onSession(item.session!)}>{L.session}</button>}

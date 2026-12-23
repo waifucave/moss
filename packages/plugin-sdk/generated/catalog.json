@@ -1982,7 +1982,7 @@
       "needs": [
         "files"
       ],
-      "doc": "A file shown where it is only looked at, for the file extensions the entry names (the library, beside its list): the first entry that names the extension draws it. It gets the file's bytes, never a path: `onNeed(id, ask, at)` asks for the piece that begins at `at`, and it comes as `piece` with the same `id` and `ask` (`next`: where the following one begins); `onNeed(id, ask, -1)` says it has them all. `id` changes when another file is picked. Nothing it changes is kept, so it offers no way to change it.",
+      "doc": "A file shown where it is only looked at, for the file extensions the entry names (the library, beside its list): the first entry that names the extension draws it. It gets the file's bytes, never a path: `onNeed(id, ask, at)` asks for the piece that begins at `at`, and it comes as `piece` with the same `id` and `ask` (`next`: where the following one begins); `onNeed(id, ask, -1)` says it has them all. `id` changes when another file is picked. Nothing it changes is kept, so it offers no way to change it. An entry with `text: true` gets the file's text in `text` instead and asks for nothing; `small`: it is drawn as a small picture of the file, with nothing to press.",
       "fields": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -1995,6 +1995,9 @@
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9+_-]{0,15}$"
             }
+          },
+          "text": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -2040,7 +2043,13 @@
               "dataBase64"
             ]
           },
-          "onNeed": {}
+          "onNeed": {},
+          "text": {
+            "type": "string"
+          },
+          "small": {
+            "type": "boolean"
+          }
         },
         "required": [
           "id",
@@ -2058,7 +2067,7 @@
       "needs": [
         "files"
       ],
-      "doc": "An editor for a file of the person's own outside a session (the library's New, and a file made there): `extensions` are the ones it opens, `makes` the one a new file gets, `title` its name in the New menu. `path` is the file's tree path; none for a new one, which is not written before its first save: `onPlace(id, ask, extension)` then asks where, and `place` answers with the same `ask` (no `path`: not saved, and the page said why). `onState(id, { dirty })` says whether it holds changes that aren't saved.",
+      "doc": "An editor for a file of the person's own outside a session (the library's New, and a file made there): `extensions` are the ones it opens, `makes` the one a new file gets, `title` its name in the New menu. `path` is the file's tree path; none for a new one, which is not written before its first save: `onPlace(id, ask, extension)` then asks where, and `place` answers with the same `ask` (no `path`: not saved, and the page said why). `onState(id, { dirty })` says whether it holds changes that aren't saved. `save`, each time it is another number, is the person's Save pressed outside the editor: once it is through, `onState(id, { dirty, saved })` names that number.",
       "fields": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
@@ -2132,6 +2141,9 @@
             "required": [
               "ask"
             ]
+          },
+          "save": {
+            "type": "number"
           },
           "onPlace": {},
           "onState": {}

@@ -778,6 +778,21 @@
   overflow-x: auto;
 }
 
+/* A Markdown file (MarkdownFile.tsx), in whatever shows it: the reading column without the conversation around it. */
+.cl-conv-file {
+  width: 100%;
+  margin: 0;
+  color: var(--moss-color-text);
+  font-family: var(--moss-font-sans);
+  font-size: var(--moss-font-size-body);
+  line-height: var(--moss-font-line-body);
+}
+
+.cl-conv-file[data-small] {
+  max-width: none;
+  zoom: 0.55;
+}
+
 .cl-conv-code {
   margin: 0 0 10px;
   overflow: hidden;

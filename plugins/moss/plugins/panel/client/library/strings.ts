@@ -43,6 +43,8 @@ export const L = {
   untitledFile: (title: string) => `Untitled ${title.toLowerCase().replace(/s$/, "")}`,
   unsaved: (name: string) => `${name} has changes that aren't saved.`,
   stay: "Keep editing",
+  save: "Save",
+  nameIt: "Its name",
   leave: "Leave without saving",
   offLong: (name: string, computer: string) => `${name} is on ${computer}, which can't be reached now.`,
   noView: "Files of this kind aren't shown here.",

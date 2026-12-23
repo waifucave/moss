@@ -19,9 +19,15 @@ function Viewer({ props: p }: { props: { id: string; name: string; piece?: { id:
   return <p data-viewer="">{`${p.name} ${got}`}</p>;
 }
 
+/** The conversation's Markdown, as a stand-in. */
+const Reader = ({ props: p }: { props: { text: string; small?: boolean } }) => <p data-reader={p.small === true ? "small" : "whole"}>{p.text}</p>;
+
 /** An editor: a press changes the document, another saves it, first asking where. */
-function Editor({ props: p }: { props: { id: string; path?: string; place?: { ask: number; path?: string }; onPlace(id: string, ask: number, ext: string): void; onState(id: string, s: { dirty: boolean }): void } }) {
+function Editor({ props: p }: { props: { id: string; path?: string; save?: number; place?: { ask: number; path?: string }; onPlace(id: string, ask: number, ext: string): void; onState(id: string, s: { dirty: boolean; saved?: number }): void } }) {
   const at = p.path ?? p.place?.path;
+  // Save, pressed outside: through once the page has answered where, saved if it had a place.
+  useEffect(() => { if (p.save !== undefined) { if (at === undefined) p.onPlace(p.id, 100 + p.save, "xlsx"); else p.onState(p.id, { dirty: false, saved: p.save }); } }, [p.save]);
+  useEffect(() => { if (p.save !== undefined && p.place?.ask === 100 + p.save) p.onState(p.id, { dirty: p.place.path === undefined, saved: p.save }); }, [p.place?.ask]);
   useEffect(() => { if (p.place?.path !== undefined) p.onState(p.id, { dirty: false }); }, [p.place?.ask]);
   return <div data-editor={at ?? "new"}><button onClick={() => p.onState(p.id, { dirty: true })}>Write in it</button><button onClick={() => (at === undefined ? p.onPlace(p.id, 7, "xlsx") : p.onState(p.id, { dirty: false }))}>Save it</button></div>;
 }
@@ -36,8 +42,8 @@ function mount(calls: Record<string, (p: any) => unknown> = {}, params: { item?:
   } as never);
   const routes: unknown[] = [];
   render(<TestLayer runtime={runtimeWith({ api: () => fakeApi({}), core: () => core, ...(viewer ? {
-    spot: (name) => (name === "file.view" || name === "file.edit" ? { shape: "list" as const } : undefined), component: (_: string, name: string) => (name === "Editor" ? Editor : Viewer) as never,
-    entries: [{ pluginId: "office", id: "edit-sheets", spot: "file.edit", component: "Editor", fields: { title: "Sheets", extensions: ["xlsx"], makes: "xlsx" } }, { pluginId: "creative", id: "edit-pdf", spot: "file.edit", component: "Editor", fields: { title: "PDF", extensions: ["pdf"] } }, { pluginId: "office", id: "view-documents", spot: "file.view", component: "Viewer", fields: { extensions: ["docx"] } }],
+    spot: (name) => (name === "file.view" || name === "file.edit" ? { shape: "list" as const } : undefined), component: (_: string, name: string) => (name === "Editor" ? Editor : name === "Reader" ? Reader : Viewer) as never,
+    entries: [{ pluginId: "moss/conversation", id: "view-markdown", spot: "file.view", component: "Reader", fields: { extensions: ["md"], text: true } }, { pluginId: "office", id: "edit-sheets", spot: "file.edit", component: "Editor", fields: { title: "Sheets", extensions: ["xlsx"], makes: "xlsx" } }, { pluginId: "creative", id: "edit-pdf", spot: "file.edit", component: "Editor", fields: { title: "PDF", extensions: ["pdf"] } }, { pluginId: "office", id: "view-documents", spot: "file.view", component: "Viewer", fields: { extensions: ["docx"] } }],
   } : {}) })}><LibraryEntry props={{ params, navigate: (r) => routes.push(r), now: 20_000 }} /></TestLayer>);
   return { core, routes, of: (m: string) => core.calls.filter((c) => c.method === m).map((c) => c.params) };
 }
@@ -206,6 +212,34 @@ describe("the library", () => {
     await press(/^plan\.md/);
     await press("Leave without saving");
     expect([document.querySelector("[data-editor]"), document.querySelector(".cl-library__beside-name")!.textContent, w.routes]).toEqual([null, "plan.md", []]);
+  });
+
+  test("Save in that question saves and goes on; a new file without a name is given one there; one that can't be saved stays", async () => {
+    let why: string | undefined = "The folder MOSS/Library couldn't be made in your home.";
+    const w = mount({ "library.place": ({ name }: { name: string }) => { if (why !== undefined) throw new Error(why); return { id: `p.Studio/${name}.xlsx`, name: `${name}.xlsx`, path: `home/Studio/MOSS/Library/${name}.xlsx`, folder: "MOSS/Library" }; } }, {}, true);
+    await ready();
+    await press("Sheets");
+    await press("Write in it");
+    await press(/^tree\.png/);
+    expect([...document.querySelectorAll(".cl-answer")].map((e) => e.firstChild!.textContent)).toEqual(["Leave without saving", "Keep editing", "Save"]);
+    await act(async () => void fireEvent.change(screen.getByRole("textbox", { name: "Its name" }), { target: { value: "Budget" } }));
+    await press(/^Save$/);
+    expect([screen.getByText(why).textContent, screen.queryByRole("alertdialog") !== null, document.querySelector("[data-editor]") !== null]).toEqual([why, true, true]);
+    why = undefined;
+    await press(/^Save$/);
+    expect([w.of("library.place").at(-1), document.querySelector("[data-editor]"), document.querySelector(".cl-library__beside-name")!.textContent]).toEqual([{ name: "Budget", extension: "xlsx" }, null, "tree.png"]);
+  });
+
+  test("a Markdown file reads as an answer does, on its card too, and its source is a press away", async () => {
+    // Every card is in view.
+    const real = globalThis.IntersectionObserver;
+    globalThis.IntersectionObserver = class { constructor(private readonly f: (all: { isIntersecting: boolean }[]) => void) {} observe() { this.f([{ isIntersecting: true }]); } disconnect() {} } as never;
+    try { mount({}, {}, true); await ready(); } finally { globalThis.IntersectionObserver = real; }
+    expect(document.querySelector('[data-item="o.s1.plan.md"] [data-reader="small"]')!.textContent).toBe("# The plan");
+    await press(/^plan\.md/);
+    expect([document.querySelector('[data-reader="whole"]')!.textContent, document.querySelector(".cl-library__text")]).toEqual(["# The plan\nall of it", null]);
+    await press("Source");
+    expect([document.querySelector('[data-reader="whole"]'), document.querySelector(".cl-library__text")!.textContent]).toEqual([null, "# The plan\nall of it"]);
   });
 
   test("times and sizes in few words", () => {

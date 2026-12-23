@@ -30,7 +30,7 @@ export interface LibraryProps {
   /** The file beside the list is edited there; `name`: a new one that isn't saved yet, called this. */
   editing?: { name?: string; onName(name: string): void };
   /** Another file was picked, or this one closed, with changes that aren't saved. */
-  leaving?: { onStay(): void; onLeave(): void };
+  leaving?: { onStay(): void; onLeave(): void; /** Saved first, then left. */ onSave(): void; saving?: boolean };
   /** A session in the folder of the person's own files, about this one. */
   onStart?(item: LibraryItem): void;
   /** What shows the picked file in place of its text or picture: a plugin's viewer, or the page itself. */
@@ -53,6 +53,8 @@ export interface LibraryProps {
   look: LibraryLook;
   onLook(l: LibraryLook): void;
   preview(item: LibraryItem): Promise<LibraryPreview>;
+  /** A text as it reads (Markdown), small on its card; none: the text as it is. */
+  draw?(item: LibraryItem, text: string): ReactNode | undefined;
   selected?: LibraryItem;
   shown?: LibraryShown;
   onSelect(item: LibraryItem | undefined): void;
