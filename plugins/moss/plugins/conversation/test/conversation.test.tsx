@@ -1096,6 +1096,11 @@ describe("a coding agent's question", () => {
     expect([onAnswerQuestion.mock.calls.length, onSkipQuestion.mock.calls.length]).toEqual([1, 1]);
   });
 
+  test("answered in part, the card in the transcript says which question was skipped", () => {
+    renderView({ items: [question(at(0, 1, 0), { questions: [deploy, { ...deploy, question: "And the copy?" }], state: "answered", answers: { "And the copy?": "In the cloud" } })] });
+    expect([...document.querySelectorAll(".cl-conv-question__answer")].map((e) => [e.querySelector("dt")!.textContent, e.querySelector("dd")!.textContent])).toEqual([["Where should it run?", "Skipped"], ["And the copy?", "In the cloud"]]);
+  });
+
   test("an answer that didn't go through gives the card back, with a note; Skip is there as before", async () => {
     let fail: (e: Error) => void = () => undefined;
     const onSkipQuestion = mock((_id: string) => undefined);

@@ -118,6 +118,18 @@ describe("the new session page", () => {
     expect(d.of("agent.start")[0]).toMatchObject({ prompt: "Read this", files: [{ name: "notes.txt" }] });
   });
 
+  test("where files can't go, one pasted before that is known leaves the page with a word", async () => {
+    let refuse!: (e: Error) => void;
+    const d = door({ "agent.folders": () => new Promise((_, no) => { refuse = no; }) }, true);
+    show(d);
+    await waitFor(() => expect(refuse).toBeDefined());
+    fireEvent.paste(box(), { clipboardData: { files: [new File(["notes"], "notes.txt", { type: "text/plain" })], getData: () => "" } });
+    await screen.findByRole("button", { name: "Remove notes.txt" });
+    await act(async () => { refuse(new Error("unknown method")); });
+    await screen.findByText(/notes\.txt is empty or couldn't be read/);
+    expect(screen.queryByRole("button", { name: "Remove notes.txt" })).toBeNull();
+  });
+
   test("a click a page makes itself starts nothing", async () => {
     const d = door();
     show(d);

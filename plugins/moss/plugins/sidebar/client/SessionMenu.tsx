@@ -73,7 +73,7 @@ export function SessionMenu(p: SessionMenuProps) {
     { items: [...item("archive", p.row.archived ? S.putBack : S.archive, p.onArchive, "A"), ...item("delete", S.deleteSession, p.onDelete, "Backspace", { danger: true })] },
   ].filter((s) => s.items.length > 0);
   return (
-    <MenuPlace opener={p.opener} beside="li" width={248} over={p.beside}>
+    <MenuPlace opener={p.opener} beside="li" width={296} over={p.beside}>
       <ChoiceMenu label={S.menuOf(p.row.title)} side="start" place="below" sections={sections} opener={p.opener} onClose={p.onClose} />
     </MenuPlace>
   );

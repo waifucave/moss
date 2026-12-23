@@ -156,6 +156,10 @@ export type AskUserQuestionBridge = ((toolUseID: string, input: unknown, ctx: { 
 /** What the agent hears when the person skips its question: nobody waits for an answer any more, and it goes on. */
 export const skippedReply = (asked: number): string => `The person skipped your ${asked === 1 ? "question" : "questions"}. Carry on without an answer, and do not ask the same thing again.`;
 
+/** What stands as the answer to one question the person skipped while they answered another: the agent hears that it was left out on purpose. The log
+ *  keeps the answers as given, without it. */
+export const SKIPPED_ANSWER = "(The person skipped this question. Carry on without an answer to it.)";
+
 export function askUserQuestionBridge(deps: AskUserQuestionDeps): AskUserQuestionBridge {
   const threadId = deps.threadId ?? "main";
   const log = deps.log;
@@ -297,7 +301,7 @@ export function askUserQuestionBridge(deps: AskUserQuestionDeps): AskUserQuestio
       behavior: "allow",
       updatedInput: {
         ...priorInput,
-        answers,
+        answers: Object.fromEntries(questions.map((q) => [q.question, answers[q.question] ?? SKIPPED_ANSWER])),
         ...(annotations ? { annotations } : {}),
       },
       decisionClassification: "user_temporary",

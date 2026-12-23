@@ -124,6 +124,8 @@ const QUESTION_OWN: QuestionItem = {
     ],
   }],
 };
+/** The same, sent with its first question skipped. */
+const QUESTION_OWN_SENT: QuestionItem = { ...QUESTION_OWN, id: `${QUESTION_OWN.id}-sent`, state: "answered", answers: { [QUESTION_OWN.questions[1]!.question]: "After the backup of the photos" } };
 
 /** The `tool.result` spot in use: a plugin draws its own tool's result. */
 function blenderResult(call: ToolCall): ReactNode | undefined {
@@ -243,8 +245,8 @@ export const stories: Story[] = [
   {
     id: "conversation/question-own",
     title: "The person's own answer, on several lines",
-    notes: "The option the agent would take wears a chip; the last row grows with the words, the microphone and the arrow under them; the pages at the left, Skip at the right.",
-    render: () => <Parts><div className="cl-conv__column"><CodeQuestion item={QUESTION_OWN} ctx={ASKING} initialPage={1} initialDraft={[{ selected: ["Studio"], other: "" }, { selected: [], other: "After the backup of the photos, and only on days when the laptop is at home. If the photos are not done by five, wait for the next night." }]} /></div></Parts>,
+    notes: "The option the agent would take wears a chip; the last row grows with the words, the microphone and the arrow under them; the pages at the left, Skip at the right. Under it the same questions once sent, the first skipped.",
+    render: () => <Parts><div className="cl-conv__column"><CodeQuestion item={QUESTION_OWN} ctx={ASKING} initialPage={1} initialDraft={[{ selected: ["Studio"], other: "" }, { selected: [], other: "After the backup of the photos, and only on days when the laptop is at home. If the photos are not done by five, wait for the next night." }]} /><QuestionMessage item={QUESTION_OWN_SENT} ctx={ASKING} /></div></Parts>,
   },
   {
     id: "conversation/question-states",
