@@ -17,8 +17,8 @@ export const INSTRUCTIONS_MAX_BYTES = 32 * 1024;
 const MAX_FOLDERS = 16;
 
 export interface InstructionFilesInput {
-  /** The MOSS home. */
-  home: string;
+  /** The MOSS home, for the person's own file; none for a bot's agent, which gets the project's alone. */
+  home?: string;
   /** The session's folder. */
   root: string;
   /** Whether the agent itself may not read this file (its fence, the person's read rules): it is then not given either. */
@@ -70,7 +70,7 @@ function foldersOf(root: string): string[] {
 /** What the agent is told, or undefined when there is no such file. */
 export async function instructionFilesText(o: InstructionFilesInput): Promise<string | undefined> {
   const parts: string[] = [];
-  const own = await read(ownInstructionsPath(o.home));
+  const own = o.home === undefined ? undefined : await read(ownInstructionsPath(o.home));
   if (own !== undefined && own.text !== "") parts.push(section("The person's own, for every project", own, "The rest can't be read from here."));
   for (const folder of foldersOf(o.root)) {
     for (const name of INSTRUCTION_NAMES) {
@@ -81,5 +81,5 @@ export async function instructionFilesText(o: InstructionFilesInput): Promise<st
       break;
     }
   }
-  return parts.length === 0 ? undefined : `# Instructions of the person and the project\n\nFollow them. Where two differ, the later one counts.\n\n${parts.join("\n\n")}`;
+  return parts.length === 0 ? undefined : `# Instructions of ${o.home === undefined ? "" : "the person and "}the project\n\nFollow them. Where two differ, the later one counts.\n\n${parts.join("\n\n")}`;
 }

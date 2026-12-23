@@ -162,13 +162,16 @@ describeWithEmbeddedRuntime("MOSS's coding agent, its instruction files and its 
     expect(api.asked[from]!.system).not.toContain("# auto memory");
   }, 60_000);
 
-  test("a bot's agent is given none of these files, as before", async () => {
+  test("an agent a bot sends into a project gets the project's file, not the person's own, and no memory folder", async () => {
     const api = anthropic();
     const w = make(spawn, api.url);
+    put(join(w.mossHome, "sdk", "MOSS.md"), "Answer in British English.");
     put(join(w.project, "AGENTS.md"), "Run the tests with make check.");
     await w.manager.start({ caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" }, backend: MOSS_CODE_ID, root: "home/Studio/project1", title: "Look", prompt: "hello", model: MODEL });
     await waitFor(() => api.asked.length > 0, "the request");
-    expect(api.asked[0]!.whole).not.toContain("make check");
+    const { whole } = api.asked[0]!;
+    expect([whole.includes("make check"), whole.includes("British English")]).toEqual([true, false]);
+    expect(existsSync(memoryDirFor(w.project, { mossHome: w.mossHome }))).toBe(false);
   }, 60_000);
 });
 

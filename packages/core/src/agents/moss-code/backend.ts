@@ -471,13 +471,14 @@ export class MossCodeBackend implements AgentBackend {
     });
   }
 
-  /** The text of the instruction files for a session the person has (`instruction-files.ts`); none for a bot's agent. */
+  /** The text of the instruction files (`instruction-files.ts`). A bot's agent gets the project's, not the person's own, and none in its
+   *  bot's own work folder, which is no project. */
   async #instructionFiles(spec: Pick<AcpStartSpec, "root" | "fence"> & { bot?: string }): Promise<string | undefined> {
     const home = this.#deps.home;
-    if (home === undefined || spec.bot !== undefined) return undefined;
+    if (home === undefined || spec.fence.ownScratch !== undefined) return undefined;
     await projectRootsOffLoop(spec.root);
     const rules = this.#deps.readRules?.() as PersonReadRules | undefined;
-    return instructionFilesText({ home, root: spec.root, refused: (path) => {
+    return instructionFilesText({ ...(spec.bot === undefined ? { home } : {}), root: spec.root, refused: (path) => {
       const input = { file_path: path };
       return fileToolRefusal({ tool_name: "Read", tool_input: input }, spec.fence, spec.root) !== undefined
         || (rules?.held !== undefined && personReadFileRefusal("Read", input, rules, { cwd: spec.root, userHome: homedir() }) !== undefined);
