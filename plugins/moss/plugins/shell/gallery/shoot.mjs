@@ -213,7 +213,8 @@ async function checkLayers(page, id) {
           const lh = Number.parseFloat(getComputedStyle(body).lineHeight) || (Number.parseFloat(getComputedStyle(body).fontSize) || 14) * 1.38;
           if (body.scrollTop !== 0) failures.push(`a card's words are scrolled (${body.scrollTop}) when it opens: it does not start with what it asks`);
           if (body.clientHeight < 2 * lh - 1) failures.push(`a card shows ${body.clientHeight.toFixed(1)} px of words, under two lines (${(2 * lh).toFixed(1)})`);
-          const first = [...body.children].find((k) => k.getBoundingClientRect().height > 0);
+          // The topmost as drawn: with little room the command stands above the reason (`data-tight`).
+          const first = [...body.children].filter((k) => k.getBoundingClientRect().height > 0).sort((x, y) => x.getBoundingClientRect().top - y.getBoundingClientRect().top)[0];
           const br = body.getBoundingClientRect();
           if (first) {
             const fr = first.getBoundingClientRect();
