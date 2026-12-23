@@ -80,7 +80,8 @@ body { font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: v
   background: var(--moss-composer-background, var(--moss-color-float, Canvas));
   box-shadow: 0 6px 16px light-dark(color-mix(in srgb, var(--moss-color-text, CanvasText) 6%, transparent), transparent);
 }
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+/* It lets nothing through, so only a wish for contrast changes it. */
+@media (prefers-contrast: more), (forced-colors: active) {
   #moss-notices[data-floating] > .moss-notices__panel {
     background: var(--moss-color-float, Canvas);
     border-color: currentColor;
