@@ -1137,8 +1137,8 @@ export class DurableSessionHost implements SessionHost {
     });
     this.projects = opts.projects ?? new ProjectStore(projectsPath(this.#home));
     this.#offProjects = this.projects.watch((id) => {
-      // Finished on another environment: the sessions this one keeps go on by themselves from then on.
-      const over = this.projects.get(id)?.finishedAt !== undefined;
+      // Finished or deleted on another environment: the sessions this one keeps go on by themselves from then on.
+      const over = this.#projectOver(id);
       for (const s of this.#sessions.values()) if (s.meta.project?.id === id) { if (over && !s.copy && s.meta.id !== id) this.#detachMember(s); else this.#emitView(s); }
     });
     this.titles = opts.titles === undefined ? undefined : new EngineSessionTitles({ ...opts.titles, store: this.#titleStore(), warn: this.#warn });
@@ -1808,6 +1808,12 @@ export class DurableSessionHost implements SessionHost {
     this.#emitView(lead);
     for (const s of this.#sessions.values()) if (s.meta.project?.id === id) this.#detachMember(s);
     this.projects.edit(id, { finishedAt: this.#clock.now() }, this.#clock.now());
+  }
+
+  /** Whether a project has ended. Its main conversation says so where it is kept; on another environment the project's record does. */
+  #projectOver(id: string): boolean {
+    const lead = this.#sessions.get(id), about = this.projects.get(id);
+    return lead === undefined || lead.copy ? about === undefined || about.finishedAt !== undefined : lead.meta.project?.id !== id;
   }
 
   /** Puts a session this environment keeps into a project of the person's, or takes it out (`undefined`). Its folder, level, model and
@@ -3715,9 +3721,7 @@ export class DurableSessionHost implements SessionHost {
     for (const s of this.#sessions.values()) {
       const id = s.meta.project?.id;
       if (!id || id === s.meta.id || s.copy) continue;
-      // Its main conversation may be another environment's: then the project's record says whether it goes on.
-      const lead = this.#sessions.get(id), about = this.projects.get(id);
-      if (lead === undefined || lead.copy ? about === undefined || about.finishedAt !== undefined : lead.meta.project?.id !== id) this.#detachMember(s);
+      if (this.#projectOver(id)) this.#detachMember(s);
     }
     // What was owed when the engine stopped (or crashed) is delivered now, once (each names its delivery).
     for (const s of this.#sessions.values()) if (s.owed.size > 0) this.#settleOwed(s);

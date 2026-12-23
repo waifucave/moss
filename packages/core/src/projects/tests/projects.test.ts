@@ -201,6 +201,16 @@ test("a session another environment keeps joins there, is readable at the main a
   expect(b.host.get(id)?.project).toBeUndefined();
 });
 
+test("the project deleted on its own environment, a session another one keeps goes on by itself", async () => {
+  const { a, b } = world();
+  const { project } = await shop(a);
+  const id = await own(b, "stock");
+  await b.call("projects.moveSession", { session: id, project });
+  await a.host.remove(project);
+  expect(b.host.get(id)).toMatchObject({ title: "stock", computer: "Laptop" });
+  expect(b.host.get(id)?.project).toBeUndefined();
+});
+
 test("with the project's environment off a session stays where it was", async () => {
   const { a, b, cut } = world();
   const { project } = await shop(a);
