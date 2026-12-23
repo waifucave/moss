@@ -5,6 +5,8 @@
 // * What the folder holds is one tree (`work`), read byte for byte: no line-ending change, no filter (a large-file store's
 //   files are carried as they are on the disk). The staged state is another (`index`). On the other computer the folder is
 //   written from `work` and read again: the same tree is the proof of the copy. Until then it has another name.
+// * Then its text files take the line ends git writes there (`takeLineEnds`): from a Windows checkout to a Mac, \r\n becomes \n.
+//   Otherwise git there says of every file that it changed, and a script doesn't start.
 // * Not carried: ignored files (named in the answer), stashes, other branches. A folder with no repository is carried as it
 //   is, everything in it.
 // * Refused, with the reason: a merge or a rebase under way, a repository inside the folder (a submodule too), a checkout of
@@ -15,7 +17,7 @@ import { copyFile, link, lstat, mkdir, readdir, readFile, rename, rm, writeFile 
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { z } from "zod";
 import { ContractError } from "../contracts/common";
-import { personGit, readGit } from "../sessions/work/git";
+import { lineEndsOf, personGit, readGit } from "../sessions/work/git";
 import { repoOf, repositoryName, type Repo } from "../sessions/work/repo";
 
 const LONG_MS = 10 * 60_000;
@@ -37,6 +39,8 @@ export const Carried = z.object({
     refs: z.array(z.object({ ref: RefName, sha: Sha })).max(64),
     remotes: z.array(z.object({ name: z.string().regex(/^[A-Za-z0-9][\w.-]{0,99}$/), url: z.string().min(1).max(2000).regex(/^[^\u0000-\u001f]+$/) })).max(32),
     shallow: z.string().max(1024 * 1024).regex(/^[0-9a-f\n]*$/).optional(),
+    /** Git had \r\n in this folder where it keeps \n: in any text file, or in those the repository calls text. */
+    lineEnds: z.enum(["every", "text"]).optional(),
   }).optional(),
 });
 export type Carried = z.infer<typeof Carried>;
@@ -54,6 +58,26 @@ async function must(dir: string, args: string[], o: { env?: Record<string, strin
   o.signal?.throwIfAborted();
   if (!r.ok) throw refuse(/no space left/i.test(r.err) ? "The disk is full." : `${o.what} ${lastLine(r.err)}`.trim());
   return r.out;
+}
+
+/** The text files of the copy at `top` with the line ends git would have written there, where the other computer's git had \r\n for
+ *  them. As git itself judges it: a file that is no text, one the repository keeps with \r\n, and one it wants so everywhere stay. */
+async function takeLineEnds(top: string, had: "every" | "text", signal?: AbortSignal): Promise<void> {
+  const here = await lineEndsOf(top);
+  const listed = await must(top, ["ls-files", "--eol", "-z", "-c", "-o", "--exclude-standard"], { what: "The copy's line ends couldn't be read.", ...(signal ? { signal } : {}) });
+  for (const l of listed.split("\0")) {
+    const m = /^i\/(\S*) +w\/(crlf|mixed) +attr\/([^\t]*)\t(.+)$/s.exec(l);
+    if (m === null) continue;
+    const [, kept, , attr, path] = m as unknown as [string, string, string, string, string];
+    const named = attr.trim();
+    if (/^-text/.test(named) || /eol=crlf/.test(named)) continue;
+    // Kept with \r\n already: git leaves it so, unless the repository calls it text outright.
+    if ((kept === "crlf" || kept === "mixed") && !/^text(?!=auto)/.test(named)) continue;
+    if (named === "" ? had !== "every" || (here.every && here.crlf) : here.crlf && !/eol=lf/.test(named)) continue;
+    signal?.throwIfAborted();
+    const at = join(top, path);
+    await writeFile(at, Buffer.from((await readFile(at)).toString("latin1").replaceAll("\r\n", "\n"), "latin1"));
+  }
 }
 
 /** The copy's own repository, borrowing the folder's objects. */
@@ -119,6 +143,7 @@ export async function packFolder(path: string, out: string, userHome: string, si
   const tree = await workTree(b, signal);
   const staged = index === undefined ? undefined : (await must(out, ["commit-tree", index, "-m", "staged", ...(repo!.head === undefined ? [] : ["-p", repo!.head])], o)).trim();
   const work = (await must(out, ["commit-tree", tree, "-m", "work", ...(staged === undefined ? [] : ["-p", staged])], o)).trim();
+  const ends = repo === undefined ? undefined : await lineEndsOf(top);
   const refs = repo === undefined ? [] : repo.refs.filter((r) => r.branch === repo.branch || r.ref === repo.trunk?.ref || (repo.trunk !== undefined && r.branch === repo.trunk.branch)).slice(0, 64)
     .filter((r) => RefName.safeParse(r.ref).success);
   await must(out, ["pack-objects", "--revs", "-q", "--delta-base-offset", join(out, "pack")], { ...o, input: [...new Set([work, ...(repo?.head === undefined ? [] : [repo.head]), ...refs.map((r) => r.sha)])].join("\n") + "\n" });
@@ -132,6 +157,7 @@ export async function packFolder(path: string, out: string, userHome: string, si
       index: staged!, ...(repo.head === undefined ? {} : { head: repo.head }), ...(repo.branch === undefined ? {} : { branch: repo.branch }),
       refs: refs.map((r) => ({ ref: r.ref, sha: r.sha })), remotes: repo.remotes.flatMap((r) => { const url = withoutPassword(r.url); return /^[A-Za-z0-9][\w.-]{0,99}$/.test(r.name) ? [{ name: r.name, url }] : []; }),
       ...(shallow === undefined ? {} : { shallow }),
+      ...(ends!.every ? { lineEnds: "every" as const } : ends!.crlf ? { lineEnds: "text" as const } : {}),
     } }),
   });
   return {
@@ -192,6 +218,7 @@ export async function placeFolder(c: Carried, file: string, under: string, signa
       } else if (g.head !== undefined) await git("update-ref", "--no-deref", "HEAD", g.head);
       await git("read-tree", `${g.index}^{tree}`);
       await rm(join(dir, "info", "attributes"), { force: true });
+      if (g.lineEnds !== undefined) await takeLineEnds(beside, g.lineEnds, signal);
       // Says only which files differ, which is as it should be.
       await personGit(beside, ["update-index", "-q", "--refresh"], LONG_MS);
     }
@@ -253,6 +280,7 @@ export async function placeWorktree(c: Carried, file: string, clone: string, und
     await git("add", "-A", "-f", "--", ".", ":(exclude,top).git");
     if ((await git("write-tree")).trim() !== (await git("rev-parse", `${c.work}^{tree}`)).trim()) throw refuse("The copy there doesn't match the folder: a name there can't be the same, perhaps.");
     await must(dest, ["read-tree", `${g.index}^{tree}`], { what });
+    if (g.lineEnds !== undefined) await takeLineEnds(dest, g.lineEnds, signal);
     await personGit(dest, ["update-index", "-q", "--refresh"], LONG_MS);
     if (c.inside !== "") await mkdir(join(dest, c.inside), { recursive: true });
     signal?.throwIfAborted();
