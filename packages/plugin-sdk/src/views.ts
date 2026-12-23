@@ -72,6 +72,7 @@ export type SessionView = {
   archivedWhy?: string;
   pinned?: boolean;
   transcript?: "short" | "all";
+  pins?: number;
   unread?: true;
   awake?: true;
   startedBy?: {

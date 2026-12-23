@@ -214,6 +214,8 @@
       "session.organize",
       "session.outputOpen",
       "session.outputs",
+      "session.pin",
+      "session.pins",
       "session.programs",
       "session.putFile",
       "session.read",

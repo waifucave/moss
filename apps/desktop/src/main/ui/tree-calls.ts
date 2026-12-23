@@ -150,6 +150,7 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.outputs": SESSION_READ,
   "session.context": SESSION_READ,
   // Made for the person by the light model, nothing sent and nothing changed; it costs a little, so only a part that works on sessions asks.
+  "session.pins": SESSION_READ,
   "session.nextMessages": { disposition: READ, needs: SESSIONS_WORK },
   "session.connectors": SESSION_READ,
   // And its folder's and its tasks': what it changed, its branches, the lines between the changes, what runs beside it.
@@ -168,6 +169,8 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.clearTasks": press(SESSIONS_WORK),
   // The person's own list: a session renamed, pinned, archived or taken back.
   "session.organize": press(SESSIONS_WORK),
+  // An answer pinned under it, or taken off.
+  "session.pin": press(SESSIONS_WORK),
   // The session the person has open is read; it changes nothing but its mark in the list, and comes without a press.
   "session.read": read(SESSIONS_READ),
   // One session's own switches: its environment stays awake for it, a plugin off for it.

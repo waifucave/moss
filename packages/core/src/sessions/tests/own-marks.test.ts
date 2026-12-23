@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { SessionView } from "@waifucave/moss-protocol";
 import { FakeClock } from "../../contracts/fakes/clock";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
-import { DurableSessionHost } from "../durable-host";
+import { DurableSessionHost, PINS_MAX } from "../durable-host";
 import { markUnread } from "../unread";
 
 let home: string | undefined;
@@ -49,4 +49,29 @@ test("a session is unread once its turn ended, and read again when the person wr
   await say("s_member", "m3");
   expect(host.get("s_member")?.unread).toBeUndefined();
   stop();
+});
+
+test("answers are pinned in their order with their first line; not a question, nothing past the bound, nothing in a side chat; a branch keeps those up to its last answer", async () => {
+  home = mkdtempSync(join(tmpdir(), "moss-marks-"));
+  const host = new DurableSessionHost({ home, clock: new FakeClock(), computer: "Studio" } as never);
+  const driver = new FakeSessionDriver();
+  host.open({ id: "s_code", kind: "coding", computer: "Studio" }, driver);
+  await host.sendUser("s_code", { text: "go", device: "d", clientMessageId: "m", sentAt: 1 });
+  for (let i = 0; i <= PINS_MAX; i++) driver.emit({ type: "assistant_message", text: `\n## **Answer** ${i}\nmore` });
+  const answers = host.history("s_code").filter((r) => r.type === "driver" && r.event.type === "assistant_message").map((r) => r.seq);
+  for (const seq of answers.slice(0, PINS_MAX).reverse()) host.pin("s_code", seq, true);
+  expect(host.pins("s_code").map((p) => p.seq)).toEqual(answers.slice(0, PINS_MAX).reverse());
+  expect(host.pins("s_code").at(-1)).toMatchObject({ text: "Answer 0" });
+  expect(() => host.pin("s_code", answers.at(-1)!, true)).toThrow(`This session has ${PINS_MAX} pinned answers already. Take one off first.`);
+  host.pin("s_code", answers[1]!, false);
+  expect(() => host.pin("s_code", 0, true)).toThrow("Only an answer of this session can be pinned.");
+  expect(() => host.pin("s_code", 1_000_000, true)).toThrow("Only an answer");
+  host.pin("s_code", answers.at(-1)!, true);
+  host.duplicate("s_code", "s_branch", "Branch", { upTo: answers[3]! + 1 });
+  expect(host.pins("s_branch").map((p) => p.seq)).toEqual([answers[3]!, answers[2]!, answers[0]!]);
+  host.duplicate("s_code", "s_side", undefined, { side: true });
+  expect(host.get("s_side")!.pins).toBeUndefined();
+  expect(() => host.pin("s_side", 0, true)).toThrow("A side chat has no pins.");
+  for (const seq of host.pins("s_branch").map((p) => p.seq)) host.pin("s_branch", seq, false);
+  expect([host.get("s_branch")!.pins, typeof host.get("s_code")!.pins]).toEqual([undefined, "number"]);
 });

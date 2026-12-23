@@ -655,6 +655,16 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       return { ok: true as const };
     }),
 
+    [M.sessionPin.name]: handler(M.sessionPin, async ({ id, seq, on }, ctx) => {
+      requireUser(ctx, "pin an answer");
+      host.pin(id, seq, on);
+      return { ok: true as const };
+    }),
+    [M.sessionPins.name]: handler(M.sessionPins, async ({ id }, ctx) => {
+      requireUser(ctx, "read pinned answers");
+      return { pins: host.pins(id) };
+    }),
+
     [M.sessionSetIcon.name]: handler(M.sessionSetIcon, async ({ id, icon }, ctx) => {
       requireUser(ctx, "choose a session's icon");
       // Any session this computer knows, a copy of another computer's included (and a record bot's conversation still waiting for its copy).

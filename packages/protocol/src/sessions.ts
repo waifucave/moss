@@ -270,6 +270,8 @@ export const SessionView = z.object({
   /** How much of its work its conversation shows, as the person chose it for this session: `short` (its answers, and one line for the
    *  work before each) or `all` (every step open). Absent: the usual (each run of steps on a line that opens). */
   transcript: z.enum(["short", "all"]).optional(),
+  /** When its pinned answers last changed (`session.pins`); absent: it has none. */
+  pins: z.number().int().nonnegative().optional(),
   /** It ended a turn and the person hasn't had it open since (`session.read`), or they marked it so. Absent: read. */
   unread: z.literal(true).optional(),
   /** Its environment stays awake for it (`session.keepAwake`). */
@@ -920,6 +922,20 @@ export const SESSIONS_METHODS = {
     ]) }),
     result: Ok,
     doc: "Rename, pin, archive or mark as unread a coding session in the person's list, or choose how much of its work its conversation shows. Archiving only hides the row. The session keeps running and can be restored.",
+  }),
+  sessionPin: defineMethod({
+    name: "session.pin", owner: "D", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: SessionParams.extend({ seq: z.number().int().nonnegative(), on: z.boolean() }),
+    result: Ok,
+    doc: "Pins an answer of a coding session, by its event's number, or takes the pin off. A session keeps at most 50; one more is refused.",
+  }),
+  sessionPins: defineMethod({
+    name: "session.pins", owner: "D", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: SessionParams,
+    result: z.object({ pins: z.array(z.object({ seq: z.number().int().nonnegative(), at: z.number(), text: utf16(200) })).max(50) }),
+    doc: "A coding session's pinned answers, the oldest pin first, each with its first line and when it was said.",
   }),
   sessionSetIcon: defineMethod({
     name: "session.setIcon", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
