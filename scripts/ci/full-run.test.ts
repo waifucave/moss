@@ -1,6 +1,6 @@
 // When the integration branch's full run starts (full-run.ts): about every 11 hours, asked at each push and by the schedule. GitHub is a stand-in here.
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Doors, due, type ManualRun, startDue, TARGETS } from "./full-run";
 
@@ -76,8 +76,24 @@ test("a workflow GitHub refuses to start is said, the others start, and the call
   expect(g.said).toContain("::error::deb-mount.yml could not be started: HTTP 500");
 });
 
+const WORKFLOWS = join(import.meta.dir, "..", "..", ".github", "workflows");
+
+test("everything the twice-a-day workflow started before it asked here is still started", () => {
+  expect(TARGETS.map((t) => `${t.file}${t.title?.startsWith("CI") ? ` ${t.title}` : ""}`)).toEqual([
+    "ci.yml CI · all · all", "ci.yml CI · acceptance-windows · all", "ios.yml", "ios-engine.yml", "phone-core.yml", "wm-win-mount-rows.yml", "android.yml", "android-engine.yml",
+    "deb-mount.yml", "fedora-mount.yml", "local-ports-apparmor.yml", "services-dry-run.yml", "screen-joined.yml",
+  ]);
+});
+
+test("a workflow that says nightly-lane-int.yml starts it is a target, and one that can be started by hand", () => {
+  const says = readdirSync(WORKFLOWS).filter((f) => f.endsWith(".yml") && f !== "nightly-lane-int.yml" && readFileSync(join(WORKFLOWS, f), "utf8").includes("nightly-lane-int.yml"));
+  expect(says.length).toBeGreaterThan(10);
+  expect(says.sort()).toEqual([...new Set(TARGETS.map((t) => t.file))].sort());
+  for (const f of says) expect([f, "workflow_dispatch" in (Bun.YAML.parse(readFileSync(join(WORKFLOWS, f), "utf8")) as { on: object }).on]).toEqual([f, true]);
+});
+
 test("the titles asked for are the ones the workflows give their runs", () => {
-  const text = (f: string) => readFileSync(join(import.meta.dir, "..", "..", ".github", "workflows", f), "utf8");
+  const text = (f: string) => readFileSync(join(WORKFLOWS, f), "utf8");
   expect(text("ci.yml")).toContain("format('CI · {0} · {1}{2}', inputs.only, inputs.scope");
   expect(text("ios.yml")).toMatch(/^run-name: .*iOS apps · .*full/m);
 });
