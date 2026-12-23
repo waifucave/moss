@@ -38,6 +38,8 @@ export interface PageHost {
   /** The person just opened this tab: its address line takes the focus once, then says so (`onFocused`). */
   focus: boolean;
   onFocused(): void;
+  /** A tab with no page yet that opens this address at once (the person pressed it elsewhere in the window). */
+  address?: string;
 }
 
 export function usePageHost({ model, setModel }: { model: T.PanelTabs; setModel: (f: (m: T.PanelTabs) => T.PanelTabs) => void; kind?: unknown }) {
@@ -68,6 +70,7 @@ export function usePageHost({ model, setModel }: { model: T.PanelTabs; setModel:
     control,
     focus: shownTab?.ask === true && shownTab.page === undefined,
     onFocused,
+    ...(shownTab?.address !== undefined && shownTab.page === undefined ? { address: shownTab.address } : {}),
   };
   // While no browser tab draws the pages (none exists, or the panel is hidden), a hidden browser view only watches: it asks nothing of a page,
   // and every page the session's browser holds, a bot's among them, joins the row as a tab (never fronted by this).

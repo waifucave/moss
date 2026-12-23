@@ -8,7 +8,7 @@ import { isContractError } from "../../src/contracts/common";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import { FakeComputerRegistry } from "../../src/contracts/fakes/computer-registry";
 import type { SettingsSources } from "../../src/settings-list/entries";
-import { Settings, toolTypeFrom } from "../../src/settings";
+import { agentsPerBotFrom, Settings, toolTypeFrom } from "../../src/settings";
 import { SettingsList, recordEntries, type SettingsComputer, type StoredSettingsRecord } from "../../src/settings-list/service";
 import { settingsListWiring } from "../../src/settings-list/wiring";
 import type { SettingsCaller } from "../../src/settings-list/who";
@@ -423,6 +423,21 @@ describe("settings.set on this environment", () => {
     expect(w.sources.attach()).toBeUndefined();
   });
 
+  test("Agents per bot: 6 until changed, a whole number from 1 to 20, from the desktop and a phone alike", async () => {
+    const w = world();
+    let settings = Settings.parse({ schemaVersion: 3 });
+    w.sources.agentsPerBot = () => agentsPerBotFrom(settings);
+    w.sources.setAgentsPerBot = async (perBot) => { settings = { ...settings, botAgents: { perBot } }; };
+    const read = async () => (await w.list.list(phone, "Studio"))[0]!.entries.find((e) => e.id === "bots.agentsPerBot");
+    expect(await read()).toMatchObject({ title: "Agents per bot", kind: "number", min: 1, max: 20, value: 6, apps: ["moss"], belongs: "computer", change: "yes" });
+    await w.list.set(phone, { computer: "Studio", id: "bots.agentsPerBot", value: 12 });
+    expect([(await read())?.value, agentsPerBotFrom(settings)]).toEqual([12, 12]);
+    for (const value of [0, 21, 2.5, "8", true]) expect((await refusal(w.list.set(app, { computer: "Studio", id: "bots.agentsPerBot", value }))).code).toBe("invalid");
+    expect(agentsPerBotFrom(settings)).toBe(12);
+    // A number out of the range, written by hand, is read as the nearest one in it.
+    for (const [written, read] of [[0, 1], [400, 20], [7.9, 7]] as const) expect(agentsPerBotFrom({ ...settings, botAgents: { perBot: written } })).toBe(read);
+  });
+
   test("a change goes to the owning handler, answers with the new entry and is announced", async () => {
     const w = world();
     await w.list.refresh();
@@ -614,14 +629,15 @@ describe("the record stream's source", () => {
 
 import { managesSettings, settingsTools } from "../../src/settings-list/bot-tools";
 import type { ApprovalRequest } from "../../src/contracts/approval-broker";
+import type { TurnOrigin } from "@waifucave/moss-protocol";
 import { RoutineEngine, routineFilePath } from "../../src/routines/engine";
 
-function conversation(permission: "ask" | "allow" = "ask", routines?: RoutineEngine) {
+function conversation(permission: "ask" | "allow" = "ask", origin: () => TurnOrigin = () => "user", routines?: RoutineEngine) {
   const w = world();
   const cards: ApprovalRequest[] = [];
   let approved = false;
   const defs = settingsTools({
-    home: mkdtempSync(join(tmpdir(), "settings-chat-")), bot: "alpha", session: "s_alpha", origin: () => "user",
+    home: mkdtempSync(join(tmpdir(), "settings-chat-")), bot: "alpha", session: "s_alpha", origin,
     granted: () => true, list: w.list, routines: () => routines,
     request: async req => { cards.push(req); return approved; },
     dispatch: async (method, params) => {
@@ -644,6 +660,18 @@ describe("Settings from the conversation", () => {
     // A record an earlier version gave the tools to has them no more.
     expect(managesSettings({ madeBy: { kind: "user" }, manageSettings: true } as never)).toBe(false);
   });
+  test("Agents per bot changes with no card in the person's own turn, and in no other", async () => {
+    let origin: TurnOrigin = "user";
+    const { w, set, cards } = conversation("ask", () => origin);
+    let n = 6;
+    w.sources.agentsPerBot = () => n;
+    w.sources.setAgentsPerBot = async (v) => { n = v; };
+    expect(await set("bots.agentsPerBot", 10)).toMatchObject({ isError: false, text: "Agents per bot is now 10. Undo by setting bots.agentsPerBot to 6." });
+    for (origin of ["routine", "task-notification", "agent", "bot", "plugin", "peer"] as const) {
+      expect(await set("bots.agentsPerBot", 20)).toEqual({ isError: true, text: "No change made. Agents per bot changes only when the person asks for it in a message of their own." });
+    }
+    expect([n, cards.length]).toEqual([10, 0]);
+  });
   test("discovery follows plugin entries, plain changes and lowering need no card", async () => {
     const { call, set, cards } = conversation();
     expect((await call("SettingsSearch", { query: "speak replies" })).text).toContain("plugin:moss/voice.speakReplies");
@@ -660,7 +688,7 @@ describe("Settings from the conversation", () => {
     const engine = new RoutineEngine({ home, computer: "Studio", clock: new FakeClock(), computerLevel: () => "ask-risky", watchFiles: false, bots: { has: () => true, runSideThread: () => { throw new Error("not run here"); } } });
     await engine.start();
     try {
-      const { w, set, call, act, cards } = conversation("ask", engine);
+      const { w, set, call, act, cards } = conversation("ask", undefined, engine);
       const chosen = { when: "ask", routines: "wait" } as ReturnType<NonNullable<typeof w.sources.offline>>;
       w.sources.localModel = () => ({ state: "ready", name: "Small", model: "local/small" });
       w.sources.offline = () => chosen;

@@ -14,8 +14,10 @@
 // * `s2.1-pro-free` costs nothing, under fair-use limits Fish doesn't state, with "No TTFA or DPA guarantees".
 // * The audio streams back (`Transfer-Encoding: chunked`) in the format asked for: raw 16-bit mono `pcm` at 8, 16, 24,
 //   32 or 44.1 kHz (24 kHz is `voice.play`'s `pcm16-24k`), `wav`, `mp3` at 32 or 44.1 kHz, or `opus` at 48 kHz.
-// * `POST /v1/asr`, multipart, model in a `model` header (`transcribe-1`, or `transcribe-1-pro` for recordings); a
-//   missing or unknown model runs and bills as `transcribe-1`. Raw headerless PCM is refused, so PCM goes as WAV.
+// * `POST /v1/asr`, multipart, model in a `model` header (`transcribe-2-pro`, $0.06 per hour of audio, $0.16 from
+//   January 1, 2027; `transcribe-1-pro`, $0.36). `transcribe-1` retires on December 31, 2026, and is served as `transcribe-2-pro` after it.
+//   A missing or unknown model runs and bills as `transcribe-1`. These models write who speaks (`<|speaker:0|>`) and what
+//   else is heard (`[laughter]`) among the words unless told not to. Raw headerless PCM is refused, so PCM goes as WAV.
 // * Errors are JSON `{ status, message }` (speech-to-text's newer errors add `code` and `request_id`); some from the
 //   network edge have no body. 429 means the account's concurrent requests are all in use (5 on the starter tier) and
 //   comes with no `Retry-After`; it and 5xx are retried with backoff. 401, 402 and 4xx are not. A retry after a 5xx or
@@ -32,10 +34,10 @@ export type TtsModel = (typeof TTS_MODELS)[number];
 /** Spec §6.6: Alpha's default. */
 export const FREE_TTS_MODEL: TtsModel = "s2.1-pro-free";
 
-export const ASR_MODELS = ["transcribe-1", "transcribe-1-pro"] as const;
+export const ASR_MODELS = ["transcribe-2-pro", "transcribe-1-pro"] as const;
 export type AsrModel = (typeof ASR_MODELS)[number];
-/** Push-to-talk is short speech, which `transcribe-1` is documented for. */
-export const DEFAULT_ASR_MODEL: AsrModel = "transcribe-1";
+/** Fish's own recommendation for a recording. */
+export const DEFAULT_ASR_MODEL: AsrModel = "transcribe-2-pro";
 
 export const TTS_FORMATS = ["pcm", "wav", "mp3", "opus"] as const;
 export type TtsFormat = (typeof TTS_FORMATS)[number];
@@ -51,7 +53,7 @@ export type Latency = (typeof LATENCIES)[number];
 
 /** The longest text one request speaks; a bot's reply is split into sentences before it is spoken. */
 export const TEXT_MAX_CHARS = 20_000;
-/** `transcribe-1` takes up to 50 MiB, and asks for compressed audio under 25 MiB. */
+/** Our own bound on one recording; Fish's is 60 minutes of audio. */
 export const ASR_MAX_BYTES = 50 * 1024 * 1024;
 
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
@@ -212,6 +214,8 @@ export interface TranscribeRequest {
   model?: AsrModel;
   /** A lowercase ISO 639-1 code (`en`); Fish detects the language either way. */
   language?: string;
+  /** Who speaks and what else is heard, marked among the words; off by default (Fish's own default is on). */
+  marks?: boolean;
   /** Word timings in `segments`; off by default, as Fish's is. */
   timestamps?: boolean;
   signal?: AbortSignal;
@@ -347,6 +351,10 @@ export class FishAudioClient {
     const form = new FormData();
     form.append("audio", new Blob([audio as Uint8Array<ArrayBuffer>], { type: `audio/${kind === "mp3" ? "mpeg" : kind}` }), `audio.${kind}`);
     if (req.language !== undefined) form.append("language", req.language);
+    if (req.marks !== true) {
+      form.append("diarize", "false");
+      form.append("tag_audio_events", "false");
+    }
     form.append("ignore_timestamps", req.timestamps ? "false" : "true");
     const res = await this.#send("/v1/asr", { method: "POST", headers: { model }, body: form }, req.signal);
     let raw: Record<string, unknown>;

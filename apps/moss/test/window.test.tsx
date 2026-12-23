@@ -36,6 +36,7 @@ let answered: { bot: string; callId: string; answers: Record<string, string>; no
 let answerWhy: string | undefined;
 let stopped: string[] = [];
 let sent: { bot: string; text: string }[] = [];
+let placed: { bot: string; pinned: boolean; index?: number }[] = [];
 let opened: string[] = [];
 let messageTo: ((bot: string, m: import("../src/shared/view").Message) => void)[] = [];
 let viewTo: ((v: MossView) => void)[] = [];
@@ -48,7 +49,7 @@ function stub(v: MossView, page: ConversationPage | { waiting: true }): MossBrid
   const none = () => () => {};
   return {
     retryEngine: async () => {}, view: async () => v, onView: (fn) => { viewTo.push(fn); return () => {}; }, showing: () => {}, pendingShow: async () => pendingBot, onShow: (fn) => { showTo.push(fn); return () => {}; }, conversation: async () => page, onMessage: (fn) => { messageTo.push(fn); return () => {}; },
-    send: async (bot, text) => { sent.push({ bot, text }); return { ok: true }; }, pickAttachments: async () => [], dropAttachments: async () => [], releaseAttachments: () => {}, createBot: async () => ({ ok: false, why: "no" }), markRead: () => {},
+    send: async (bot, text) => { sent.push({ bot, text }); return { ok: true }; }, pickAttachments: async () => [], dropAttachments: async () => [], releaseAttachments: () => {}, createBot: async () => ({ ok: false, why: "no" }), markRead: () => {}, placeBot: (bot, to) => { placed.push({ bot, ...to }); }, pinBot: (bot, pinned) => { placed.push({ bot, pinned }); },
     routines: async () => [], routineInstructions: async () => ({ ok: false, why: "no" }), runRoutine: async () => ({ ok: false, why: "no" }),
     editRoutine: async () => ({ ok: false, why: "no" }), botHome: async () => ({ entries: [] }), memory: async () => ({ waiting: true }), memoryFile: async () => ({ ok: false, why: "no" }),
     pictures: async () => [], openPicture: async () => false, closePicture: () => {}, onPictureFrame: none,
@@ -72,6 +73,80 @@ async function draw(v: MossView, page: ConversationPage | { waiting: true }) {
   await act(async () => { await new Promise((res) => setTimeout(res, 30)); });
   return r;
 }
+
+describe("the person's order of the bots", () => {
+  const four = () => view({ bots: [
+    { id: "fig", name: "Fig", mood: "idle", unread: false, pinned: true },
+    { id: "luna", name: "Luna", mood: "idle", unread: true }, { id: "wren", name: "Wren", mood: "working", unread: false }, { id: "ash", name: "Ash", mood: "idle", unread: false },
+  ] });
+  const names = (r: { container: HTMLElement }) => [...r.container.querySelectorAll("[data-bot-place]")].map((x) => x.getAttribute("data-bot-place"));
+  /** Rows of 60 under each other, the line of 9 after the first. */
+  const lay = (r: { container: HTMLElement }) => {
+    const tops: Record<string, number> = { fig: 0, luna: 69, wren: 129, ash: 189 };
+    for (const li of r.container.querySelectorAll<HTMLElement>("[data-bot-place]")) li.getBoundingClientRect = () => ({ top: tops[li.dataset.botPlace!]!, height: 60, bottom: 0, left: 0, right: 0, width: 200, x: 0, y: 0, toJSON() {} }) as DOMRect;
+    const line = r.container.querySelector<HTMLElement>("[data-bot-line]")!;
+    line.getBoundingClientRect = () => ({ top: 60, height: 9, bottom: 69, left: 0, right: 0, width: 200, x: 0, y: 0, toJSON() {} }) as DOMRect;
+    r.container.querySelector<HTMLElement>(".rows")!.getBoundingClientRect = () => ({ top: 0, height: 600, bottom: 600, left: 0, right: 0, width: 200, x: 0, y: 0, toJSON() {} }) as DOMRect;
+  };
+  const drag = async (r: { container: HTMLElement }, id: string, from: number, to: number, end: "up" | "escape" = "up") => {
+    const li = r.container.querySelector<HTMLElement>(`[data-bot-place="${id}"]`)!;
+    fireEvent.pointerDown(li, { button: 0, clientY: from, pointerId: 1, pointerType: "mouse" });
+    fireEvent.pointerMove(li, { clientY: from + (to > from ? 7 : -7), pointerId: 1 });
+    fireEvent.pointerMove(li, { clientY: to, pointerId: 1 });
+    const during = r.container.querySelector(".is-held") !== null;
+    if (end === "escape") fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.pointerUp(li, { clientY: to, pointerId: 1 });
+    fireEvent.click(li.querySelector("button")!);
+    await act(async () => { await new Promise((res) => setTimeout(res, 220)); });
+    return during;
+  };
+
+  test("a row dragged with the mouse goes to its place, and the bot's conversation doesn't open for it", async () => {
+    placed = [];
+    const r = await draw(four(), { waiting: true });
+    lay(r);
+    const open = r.container.querySelector("[aria-current=true]")?.getAttribute("data-bot-row");
+    expect(await drag(r, "ash", 219, 100)).toBe(true);
+    expect(placed).toEqual([{ bot: "ash", pinned: false, index: 1 }]);
+    expect(names(r)).toEqual(["fig", "luna", "ash", "wren"]);
+    expect(r.container.querySelector("[aria-current=true]")?.getAttribute("data-bot-row")).toBe(open!);
+    expect(r.container.querySelector('[data-bot-row="luna"] [data-unread]')).not.toBeNull();
+    r.unmount();
+  });
+
+  test("over the line it is pinned; Escape puts it back; a press that doesn't move opens the bot", async () => {
+    placed = [];
+    const r = await draw(four(), { waiting: true });
+    lay(r);
+    await drag(r, "luna", 99, 50);
+    expect(placed).toEqual([{ bot: "luna", pinned: true, index: 1 }]);
+    r.unmount();
+    placed = [];
+    const again = await draw(four(), { waiting: true });
+    lay(again);
+    expect(await drag(again, "ash", 219, 20, "escape")).toBe(true);
+    expect(placed).toEqual([]);
+    expect(names(again)).toEqual(["fig", "luna", "wren", "ash"]);
+    fireEvent.click(again.container.querySelector('[data-bot-row="wren"]')!);
+    await act(async () => {});
+    expect(again.container.querySelector("[aria-current=true]")?.getAttribute("data-bot-row")).toBe("wren");
+    again.unmount();
+  });
+
+  test("Alt and the arrows move it too, and its menu pins it", async () => {
+    placed = [];
+    const r = await draw(four(), { waiting: true });
+    const row = (id: string) => r.container.querySelector<HTMLElement>(`[data-bot-row="${id}"]`)!;
+    fireEvent.keyDown(row("luna"), { key: "ArrowDown", altKey: true });
+    fireEvent.keyDown(row("luna"), { key: "ArrowUp", altKey: true });
+    fireEvent.keyDown(row("fig"), { key: "ArrowDown", altKey: true });
+    fireEvent.keyDown(row("ash"), { key: "ArrowDown", altKey: true });
+    fireEvent.contextMenu(row("wren"));
+    fireEvent.click(r.container.querySelector("[data-bot-menu-pin]")!);
+    expect(placed).toEqual([{ bot: "luna", pinned: false, index: 1 }, { bot: "luna", pinned: true, index: 1 }, { bot: "fig", pinned: false, index: 0 }, { bot: "wren", pinned: true }]);
+    r.unmount();
+  });
+});
 
 describe("MOSS's window", () => {
   test("a private entry goes to the card alone and clears the password field", async () => {
@@ -155,9 +230,12 @@ describe("MOSS's window", () => {
     // The person's own words stay plain text.
     expect(bubbles[1]?.textContent).toBe("<i>me</i>");
     expect(bubbles[1]?.children.length).toBe(0);
-    // The list's last line too.
-    expect(r.container.querySelector("[data-bot-row=juniper] .row__last")?.textContent).toBe(EVIL);
-    expect(r.container.querySelector("[data-bot-row=juniper] .row__last")?.children.length).toBe(0);
+    // Its last line too: in the card beside its face, and in the search.
+    await act(async () => { fireEvent.pointerEnter(r.container.querySelector("[data-bot-place=juniper]")!, { pointerType: "mouse" }); await new Promise((res) => setTimeout(res, 400)); });
+    const plain = (place: string) => { const line = r.container.querySelector(`${place} .row__last`); return [line?.textContent, line?.children.length]; };
+    expect(plain("[data-bot-tip=juniper]")).toEqual([EVIL, 0]);
+    await act(async () => { (r.container.querySelector("[data-find-open]") as HTMLElement).click(); });
+    expect(plain("[data-find=juniper]")).toEqual([EVIL, 0]);
     expect(r.container.querySelectorAll("img, b, i, script").length).toBe(0);
     expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined();
     r.unmount();
@@ -1000,8 +1078,12 @@ describe("the engine's notices in the window", () => {
     ...over,
   });
 
+  const openPerson = async (r: { container: HTMLElement }) => { await act(async () => { (r.container.querySelector("[data-person]") as HTMLElement).click(); }); };
+
   test("none: no row at all", async () => {
     const r = await draw(view(), { waiting: true });
+    expect(r.container.querySelector("[data-notices-badge]")).toBeNull();
+    await openPerson(r);
     expect(r.container.querySelector("[data-notices]")).toBeNull();
     r.unmount();
   });
@@ -1009,6 +1091,11 @@ describe("the engine's notices in the window", () => {
   test("unseen ones show a small count on a quiet row; the list is closed until it is pressed", async () => {
     noticeCalls = [];
     const r = await draw(view({ notices: notices() }), { waiting: true });
+    // The count is on the person's button, in its words too; the row itself is in the menu it opens.
+    expect(r.container.querySelector("[data-notices-badge]")?.textContent).toBe("2");
+    expect(r.container.querySelector("[data-person]")?.getAttribute("aria-label")).toContain("2");
+    expect(r.container.querySelector("[data-notices]")).toBeNull();
+    await openPerson(r);
     expect(r.container.querySelector("[data-notices-count]")?.textContent).toBe("2");
     expect(r.container.querySelector("[data-notices-list]")).toBeNull();
     expect(noticeCalls).toEqual([]);
@@ -1018,6 +1105,7 @@ describe("the engine's notices in the window", () => {
   test("pressing the row opens the short list (sentence, where, repeats and time as text) and counts what is there as seen", async () => {
     noticeCalls = [];
     const r = await draw(view({ notices: notices() }), { waiting: true });
+    await openPerson(r);
     await act(async () => { (r.container.querySelector("[data-notices-row]") as HTMLElement).click(); await new Promise((res) => setTimeout(res, 10)); });
     const items = [...r.container.querySelectorAll("[data-notice-id]")];
     expect(items.map((i) => i.getAttribute("data-notice-id"))).toEqual(["n-2", "n-1"]);
@@ -1033,6 +1121,7 @@ describe("the engine's notices in the window", () => {
   test("a dismiss button removes one, Dismiss all removes every one, Escape closes the list", async () => {
     noticeCalls = [];
     const r = await draw(view({ notices: notices({ unseen: 0 }) }), { waiting: true });
+    await openPerson(r);
     await act(async () => { (r.container.querySelector("[data-notices-row]") as HTMLElement).click(); await new Promise((res) => setTimeout(res, 10)); });
     expect(noticeCalls).toEqual([]); // nothing unseen: opening asks for nothing
     await act(async () => { (r.container.querySelector("[data-notice-id=n-1] [data-notice-dismiss]") as HTMLElement).click(); await new Promise((res) => setTimeout(res, 10)); });

@@ -1,7 +1,7 @@
 // A coding session's repository as its folder says it, and what its changes are compared with. Read only (`readGit`): the
 // names a client may pick (a base, a target, a branch) are always looked up in this list, so a word a client sends never
 // reaches git as a revision or an option.
-import { basename } from "node:path";
+import { basename, isAbsolute, resolve } from "node:path";
 import type { SessionBranch } from "@waifucave/moss-protocol";
 import { readGit } from "./git";
 
@@ -30,6 +30,8 @@ export interface Repo {
   /** The repository's own folder. */
   top: string;
   gitDir: string;
+  /** The folder is a linked worktree of the repository. */
+  worktree?: boolean;
   /** The commit the folder is on; none before the first. */
   head?: string;
   /** The branch it is on; none on a detached commit. */
@@ -44,7 +46,7 @@ const line = async (dir: string, args: string[]): Promise<string | undefined> =>
 
 /** The repository `dir` is in, or undefined for a folder with none. */
 export async function repoOf(dir: string): Promise<Repo | undefined> {
-  const where = (await readGit(dir, ["rev-parse", "--show-toplevel", "--absolute-git-dir"]))?.out.split("\n");
+  const where = (await readGit(dir, ["rev-parse", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"]))?.out.split("\n");
   if (where === undefined || !where[0] || !where[1]) return undefined;
   const [head, branch, listed, urls] = await Promise.all([
     line(dir, ["rev-parse", "--verify", "-q", "HEAD"]),
@@ -78,7 +80,8 @@ export async function repoOf(dir: string): Promise<Repo | undefined> {
   }
   const trunk = refs.find((r) => r.ref === trunkRef)
     ?? ["origin/main", "origin/master", "main", "master"].map((n) => refs.find((r) => r.name === n)).find((r) => r !== undefined);
-  return { top: where[0], gitDir: where[1], ...(head === undefined ? {} : { head }), ...(branch === undefined ? {} : { branch }), refs, remotes, ...(trunk === undefined ? {} : { trunk }) };
+  // git names a linked worktree's repository by its whole path, and a folder's own `.git` as seen from the folder.
+  return { top: where[0], gitDir: where[1], ...(where[2] && isAbsolute(where[2]) && resolve(where[2]) !== resolve(where[1]) ? { worktree: true } : {}), ...(head === undefined ? {} : { head }), ...(branch === undefined ? {} : { branch }), refs, remotes, ...(trunk === undefined ? {} : { trunk }) };
 }
 
 export interface Comparison {

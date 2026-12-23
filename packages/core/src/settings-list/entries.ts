@@ -13,6 +13,7 @@ import type { AppAccessAnswer, BotRecordView, Level, Os, PluginSettingView, Rela
 import { APP_ACCESS_ANSWERS, APP_ACCESS_SECTION, BOT_FACE_COLORS, BOT_FACE_EYES, BOT_FACE_MATERIALS, BOT_FACE_SHAPES, BOT_FACE_TEMPERS, LEVELS } from "@waifucave/moss-protocol";
 import { blocking, during, point } from "../loop-watch";
 import { ContractError } from "../contracts/common";
+import { AGENTS_PER_BOT_MAX, AGENTS_PER_BOT_MIN, AGENTS_PER_BOT_TITLE } from "../settings";
 import { ROUTINES_OFFLINE, WHEN_OFFLINE, type RoutineOffline, type WhenOffline } from "../local-model/offline";
 
 /** How a setter was reached: the person's terminal on this environment, or a press that carried its confirmation. */
@@ -53,6 +54,9 @@ export interface SettingsSources {
   setApp?(row: string, answer: AppAccessAnswer): void;
   appIcon?(row: string): string | null | Promise<string | null>;
   toolRows?(): { pluginId: string; name: string; server: string; tools: { permission: "allow" | "ask" | "deny" }[] }[];
+  /** "Agents per bot" here (settings.ts's one reader), and its writer. */
+  agentsPerBot?(): number;
+  setAgentsPerBot?(n: number): Promise<void>;
   /** This environment. */
   self(): { name: string; device: string; os: Os; level: Level };
   /** The main environment's name, when there is one. */
@@ -187,14 +191,14 @@ export async function readSettingsState(s: SettingsSources, failed: () => void) 
   const apps = s.apps ? await quiet(async () => s.apps!()) : undefined;
   const localModel = s.localModel ? await quiet(async () => s.localModel!()) : undefined;
   const offline = s.offline ? await quiet(async () => s.offline!()) : undefined;
-  return { self, apps, localModel, offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), relay, screen, sandbox, model, tools };
+  return { self, apps, localModel, offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), relay, screen, sandbox, model, tools };
 }
 
 export type SettingsState = Awaited<ReturnType<typeof readSettingsState>>;
 export type SettingsParts = Awaited<ReturnType<typeof gatherSettings>>;
 /** The sources without what they read: what the entries' own building gets, so a value it would show that isn't in the state or the parts
  *  (and whose change nobody would then notice) doesn't compile. */
-export type SettingsSetters = Pick<SettingsSources, "call" | "setLevel" | "setAttach" | "setToolType" | "setApp" | "setLocalModel" | "setOffline"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set"> };
+export type SettingsSetters = Pick<SettingsSources, "call" | "setLevel" | "setAttach" | "setToolType" | "setApp" | "setLocalModel" | "setOffline" | "setAgentsPerBot"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set"> };
 
 /** A turn of the event loop given back once this much of it is used, never one per plugin: on a busy engine each costs a wait in line. */
 const TURN_MS = 8;
@@ -469,6 +473,16 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     // here), so every raise it lets through carries the list's proof; a lowering needs none.
     await s.setLevel(level, how.terminal ? "terminal" : "confirmed");
   });
+
+  if (state.agentsPerBot !== undefined && s.setAgentsPerBot !== undefined) {
+    put({
+      id: "bots.agentsPerBot", section: "levels", title: AGENTS_PER_BOT_TITLE, help: "How many agents one of your bots may have working at once, and start in one turn or one routine.", apps: MOSS, kind: "number",
+      min: AGENTS_PER_BOT_MIN, max: AGENTS_PER_BOT_MAX, value: state.agentsPerBot, belongs: "computer", rule: "open",
+    }, async (value) => {
+      if (!Number.isInteger(value)) throw new ContractError("invalid", `${AGENTS_PER_BOT_TITLE} takes a whole number from ${AGENTS_PER_BOT_MIN} to ${AGENTS_PER_BOT_MAX}`);
+      await s.setAgentsPerBot!(value as number);
+    });
+  }
 
   // ---- The plugins' own sections, then each bot this environment runs (MOSS's bot pages).
   out.push(...later);
