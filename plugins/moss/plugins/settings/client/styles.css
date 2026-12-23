@@ -1096,6 +1096,20 @@ li:first-child > .cl-settings__group {
   flex: 0 1 auto;
 }
 
+/* The same in a narrow window: one line where it fits. */
+@media (max-width: 900px) {
+  [data-code-settings] .cl-settings__row--wraps {
+    flex-flow: row wrap;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  [data-code-settings] .cl-settings__row--wraps :is(.cl-settings__control, .cl-settings__segmented) {
+    flex: 0 1 auto;
+    flex-direction: row;
+  }
+}
+
 [data-code-settings] .cl-settings__app {
   width: 28px;
   height: 28px;
