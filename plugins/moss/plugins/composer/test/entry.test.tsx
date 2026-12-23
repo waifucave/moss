@@ -4,7 +4,7 @@ import type { BotView, ComputerView, SessionView } from "@waifucave/moss-plugin-
 import type { EntryComponent } from "../client/local";
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { ComposerEntry, MAX_FILE_BYTES, writtenPath, lastAnswer } from "../client/entry";
+import { ComposerEntry, type ComposerEntryProps, MAX_FILE_BYTES, writtenPath, lastAnswer } from "../client/entry";
 import type { SlashCommand } from "../client/slash";
 
 afterEach(cleanup);
@@ -13,7 +13,7 @@ const ALPHA: BotView = { id: "alpha", name: "Alpha", model: "openai/gpt-6", effo
 const STUDIO: ComputerView = computerView("Studio", { device: "d1", level: "ask-risky", link: "self", isMain: true });
 const session = (extra: Partial<SessionView>): SessionView => ({ id: "s_alpha", kind: "bot", bot: "alpha", computer: "Studio", status: "idle", startedAt: 0, updatedAt: 0, ...extra });
 
-async function mount(s: SessionView = session({}), opts: { options?: unknown[]; refuseOption?: boolean; refuseLevel?: string; level?: "applied" | "card"; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; refuse?: string; kept?: Map<string, string>; models?: { id: string; name: string; providerName: string; plugin?: string; signedIn?: boolean; endsOn?: string; efforts?: string[]; defaultEffort?: string }[]; modelsRead?: () => Promise<unknown>; commands?: SlashCommand[]; run?: (name: string, args: unknown) => unknown; tokens?: Record<string, number>; calls?: Parameters<typeof fakeCore>[0]; onOpenPlugins?: (id?: string) => void; computers?: ComputerView[]; files?: Parameters<typeof fakeFiles>[0] } = {}) {
+async function mount(s: SessionView = session({}), opts: { options?: unknown[]; refuseOption?: boolean; refuseLevel?: string; level?: "applied" | "card"; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; refuse?: string; kept?: Map<string, string>; models?: { id: string; name: string; providerName: string; plugin?: string; signedIn?: boolean; endsOn?: string; efforts?: string[]; defaultEffort?: string }[]; modelsRead?: () => Promise<unknown>; commands?: SlashCommand[]; run?: (name: string, args: unknown) => unknown; tokens?: Record<string, number>; calls?: Parameters<typeof fakeCore>[0]; onOpenPlugins?: (id?: string) => void; actions?: ComposerEntryProps["actions"]; onActions?: ComposerEntryProps["onActions"]; computers?: ComputerView[]; files?: Parameters<typeof fakeFiles>[0] } = {}) {
   const core = fakeCore({ "computer.setLevel": () => (opts.level === "applied" ? { applied: true } : { applied: false, card: "card-level" }), ...opts.calls });
   // The composer spot's host callbacks: the core decides what each one is (a bot's user layer, a session's model).
   const host: string[][] = [];
@@ -60,7 +60,7 @@ async function mount(s: SessionView = session({}), opts: { options?: unknown[]; 
   });
   render(
     <TestLayer runtime={runtime} spot="composer">
-      <ComposerEntry props={{ bot: { id: s.kind === "bot" ? "alpha" : "codex", name: s.kind === "bot" ? "Alpha" : "Codex" }, session: s.id, ...(opts.onOpenPlugins ? { onOpenPlugins: opts.onOpenPlugins } : {}) }} />
+      <ComposerEntry props={{ bot: { id: s.kind === "bot" ? "alpha" : "codex", name: s.kind === "bot" ? "Alpha" : "Codex" }, session: s.id, ...(opts.onOpenPlugins ? { onOpenPlugins: opts.onOpenPlugins } : {}), ...(opts.actions ? { actions: opts.actions } : {}), ...(opts.onActions ? { onActions: opts.onActions } : {}) }} />
     </TestLayer>,
   );
   await act(() => settle());
@@ -643,6 +643,7 @@ describe("the composer entry", () => {
       "agent.backends": () => ({ backends: [{ id: "claude-code", name: "Claude Code" }] }),
       "session.offers": () => ({ joins: true, compacts: false, commands: [], waiting: [], ...offers }), ...more,
     }) as Parameters<typeof fakeCore>[0];
+    const tick = async (fn: () => void) => { await act(async () => { fn(); await settle(); }); };
     const type = async (text: string) => { fireEvent.change((screen.queryByRole("combobox") ?? document.querySelector("textarea"))!, { target: { value: text } }); await act(() => settle()); };
     const enter = async () => { fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter" }); await act(() => settle()); };
 
@@ -679,6 +680,25 @@ describe("the composer entry", () => {
       await type("/");
       expect(screen.getAllByRole("option").map((o) => o.textContent)[0]).toBe("slides");
       expect(localStorage.getItem("moss.composer.skills")).toBe('["slides"]');
+    });
+
+    test("the window's own actions are commands too, and it is handed this session's", async () => {
+      const did: string[] = [];
+      let handed: readonly { id: string; title: string; value?: string; run(rest?: string): void }[] | undefined;
+      const does = (id: string, name: string) => ({ id, name, title: id, about: `About ${id}`, run: () => did.push(id) });
+      await mount({ ...CODING, model: "openai/gpt-6" }, { commands: [], calls: calls({ compacts: true }), actions: () => [does("panel-diff", "diff"), does("panel-tasks", "tasks"), does("plugins", "plugins")], onActions: (a) => { handed = a; } });
+      await type("/diff");
+      await enter();
+      await type("/agents");
+      await enter();
+      expect(did).toEqual(["panel-diff", "panel-tasks"]);
+      expect(handed!.map((a) => [a.id, a.value].filter(Boolean).join(" · "))).toEqual(["model · GPT-6", "permissions · Ask if risky", "compact", "clear", "copy", "export"]);
+      // One with choices opens the menu at them.
+      await tick(() => handed![0]!.run());
+      expect((screen.getByRole("combobox") as HTMLTextAreaElement).value).toBe("/model ");
+      expect(screen.getAllByRole("option").map((o) => o.getAttribute("aria-label"))).toContain("Grok 5, xAI");
+      cleanup();
+      expect(handed).toBeUndefined();
     });
 
     test("rename and export act on the session", async () => {

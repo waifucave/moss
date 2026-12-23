@@ -27,6 +27,7 @@ import { resend } from "./resend";
 import { messageAction } from "./message-action";
 import { startCall, START_CALLS } from "./start-calls";
 import { sessionExport } from "./session-export";
+import { startOver } from "./start-over";
 import { MOVE_CALLS, moveCall } from "./move-calls";
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -180,6 +181,8 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.folderOpen": press(SESSIONS_WORK),
   // The session as a file, where the person puts it in main's own save dialog (`session-export.ts`): what a reader of it sees.
   "session.export": { ...press(SESSIONS_READ), chat: NOT_A_SETTING.session },
+  // A fresh session beside this one, with its agent, model and folder (`start-over.ts`).
+  "session.startOver": { ...press(SESSIONS_WORK), chat: NOT_A_SETTING.session },
   // A session moved to another of the person's environments (`move-calls.ts`): begun, chosen for and given up by the person's own
   // press; what may go along comes as names and ids of this door's, never paths. MOSS's own parts' only.
   "session.move": press(SESSIONS_WORK),
@@ -752,6 +755,7 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
     return moveCall(r);
   }
   if (r.method === "session.export") return sessionExport(r, c.windowId);
+  if (r.method === "session.startOver") return startOver(r, c.windowId);
   if (r.method === "agent.recent") return agentRecent(r);
   if (r.method === "app.openIn") return openIn(r, part, has);
   if (r.method === "app.openSetup") {

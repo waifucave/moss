@@ -13,6 +13,7 @@ export const COMMAND_WORDS = {
   tasks: "What runs beside this session",
   agents: "The agents this session started",
   terminal: "A terminal in the session's folder",
+  clear: "Start fresh in the same folder; this session stays as it is",
   copy: "Copy the last answer",
   export: "Save this conversation as a file",
   rename: "Give this session another name",
@@ -22,6 +23,12 @@ export const COMMAND_WORDS = {
 } as const;
 
 export const COMMAND_TITLES = { model: "Model", permissions: "Permissions", environment: "Environment", plugins: "Plugins", compact: "Compact session" } as const;
+
+/** The same as the search window says them. */
+export const ACTION_TITLES: Readonly<Record<string, string>> = {
+  model: "Choose the model", effort: "Choose the effort", permissions: "Change the permissions", compact: "Compact session", context: "Show the context", clear: "Start this session over",
+  copy: "Copy the last answer", export: "Export this conversation", fork: "Branch off from here",
+};
 
 export const TAKES = { rename: "the new name", btw: "your question", skill: "what it should do" } as const;
 

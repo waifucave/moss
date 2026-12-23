@@ -25,13 +25,13 @@
 // didn't run, shows as a row above the box, here only: it isn't added to the conversation, so neither the bot nor any
 // other plugin reads it.
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
-import { modelName } from "@waifucave/moss-plugin-sdk/choice-menu";
+import { effortName, LEVEL_WORDS, modelName, type WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { Spot, useApprovals, useComposerHost, useKept, usePluginApi, useSpotEntries, useTokens, useUserSend, useWordsAtCursor, useCore, useOpenLink } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Composer } from "./Composer";
 import { argsFor, inScope, refusalText, resultText, type SlashCommand } from "./slash";
 import type { SlashEntry } from "./slash-rows";
-import { COMMAND_TITLES, COMMAND_WORDS, keyRows, TAKES } from "./slash-words";
+import { ACTION_TITLES, COMMAND_TITLES, COMMAND_WORDS, keyRows, TAKES } from "./slash-words";
 import { MOSS_LEVELS } from "./levels";
 import { S } from "./strings";
 import type { ComposerActionId, ComposerBranches, ComposerModel, ComposerModelChoice, ComposerProps, ComposerSlash, ComposerWaiting } from "./types";
@@ -52,8 +52,10 @@ export interface ComposerEntryProps {
   sideChatOff?: string;
   onFork?: () => void;
   forkOff?: string;
-  /** What the window can do (the shell's list, which its search shows too): those with a `name` are commands here. */
-  actions?: readonly (Omit<SlashEntry, "name"> & { name?: string })[];
+  /** What the window can do now, as its search lists it: those with a `name` are commands here. */
+  actions?: () => readonly WindowAction[];
+  /** Hands the window what this session's box can do, for its search; undefined when the box goes. */
+  onActions?: (actions: readonly WindowAction[] | undefined) => void;
 }
 
 /** A failed read is tried again after these waits (ms), then left: a read that fails while the window's document reloads, or
@@ -427,20 +429,18 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   };
   const mod = /mac/i.test(globalThis.navigator?.platform ?? "") ? "\u2318" : "Ctrl+";
   const own = offers?.commands.find((c) => c.name === "compact" && c.kind === "command");
+  const windowDoes = props.actions?.() ?? [];
   const entries: SlashEntry[] = kind !== "coding" || core === undefined ? [] : [
     ...(offers?.compacts || own ? [{ id: "compact", name: "compact", title: COMMAND_TITLES.compact, about: COMMAND_WORDS.compact, setting: true, words: ["summarize"], run: (rest: string) => {
       if (!offers?.compacts) return say(rest === "" ? "/compact" : `/compact ${rest}`, true);
       said("compact", S.compacting);
       core.call("session.compact", { id: props.session }).then(() => said("compact", S.compacted), (err: unknown) => said("compact", refusalText(err), true));
     } }] : []),
-    ...(props.onOpenPanel !== undefined ? [
-      { id: "diff", name: "diff", about: COMMAND_WORDS.diff, words: ["changes"], run: () => props.onOpenPanel!("diff") },
-      { id: "tasks", name: "tasks", about: COMMAND_WORDS.tasks, words: ["background"], run: () => props.onOpenPanel!("tasks") },
-      { id: "agents", name: "agents", about: COMMAND_WORDS.agents, words: ["subagents"], run: () => props.onOpenPanel!("tasks") },
-      { id: "terminal", name: "terminal", about: COMMAND_WORDS.terminal, words: ["shell"], run: () => props.onOpenPanel!("terminal") },
-    ] : []),
+    // What the agent started runs beside the session, in the window's own list of tasks.
+    ...(windowDoes.flatMap((a) => (a.name === "tasks" ? [{ id: "agents", name: "agents", about: COMMAND_WORDS.agents, words: ["subagents"], run: () => a.run() }] : []))),
     ...(props.onSideChat !== undefined || props.sideChatOff !== undefined ? [{ id: "btw", name: "btw", about: COMMAND_WORDS.btw, words: ["side chat"], takes: TAKES.btw, ...(props.onSideChat === undefined ? { unavailable: props.sideChatOff } : { run: (rest: string) => props.onSideChat!(rest) }) }] : []),
     ...(props.onFork !== undefined || props.forkOff !== undefined ? [{ id: "fork", name: "fork", about: COMMAND_WORDS.fork, words: ["branch off"], ...(props.onFork === undefined ? { unavailable: props.forkOff } : { run: () => props.onFork!() }) }] : []),
+    { id: "clear", name: "clear", about: COMMAND_WORDS.clear, words: ["new", "reset"], run: () => does("clear", () => core.call("session.startOver", { id: props.session })) },
     { id: "copy", name: "copy", about: COMMAND_WORDS.copy, run: () => does("copy", async () => {
       const page = await api.sessions?.history?.(props.session, { limit: 200 });
       const text = lastAnswer(page?.events ?? []);
@@ -449,7 +449,10 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     }, S.copied) },
     { id: "export", name: "export", about: COMMAND_WORDS.export, words: ["save"], run: () => does("export", () => core.call("session.export", { id: props.session })) },
     { id: "rename", name: "rename", about: COMMAND_WORDS.rename, words: ["title"], takes: TAKES.rename, run: (rest) => { if (rest !== "") does("rename", () => core.call("session.organize", { id: props.session, edit: { title: rest.slice(0, 200) } })); } },
-    ...(props.actions ?? []).flatMap((a): SlashEntry[] => (a.name === undefined ? [] : [{ ...a, name: a.name }])),
+    // The window's own, but for those the box has itself.
+    ...windowDoes.flatMap((a): SlashEntry[] => (a.name === undefined || a.name === "plugins" ? [] : [{
+      id: `window:${a.id}`, name: a.name, about: a.about, words: a.words ?? [], ...(a.takes !== undefined ? { takes: a.takes } : {}), ...(a.unavailable !== undefined ? { unavailable: a.unavailable } : {}), run: a.run,
+    }])),
     { id: "help", name: "help", about: COMMAND_WORDS.help, words: ["keys", "shortcuts"], choices: () => [{ rows: keyRows(mod).map(([label, value]) => ({ key: label, label, value })) }] },
     ...(offers?.commands ?? []).filter((c) => c !== own).map((c): SlashEntry => ({
       id: `${c.kind}:${c.name}`, name: c.name, about: c.description,
@@ -544,6 +547,25 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     onCopyPath: () => void globalThis.navigator?.clipboard?.writeText(writtenPath(root)).catch(() => undefined),
     ...(props.onOpenPanel !== undefined ? { onTerminal: () => props.onOpenPanel!("terminal") } : {}),
   } : undefined;
+
+  // The window's search lists this session's own too. One with choices opens the menu here, at them.
+  const levelNow = session?.level ?? computer?.level;
+  const openAt = (name: string) => () => { setDraft(`/${name} `); requestAnimationFrame(() => { const el = field.current; el?.focus(); el?.setSelectionRange(el.value.length, el.value.length); }); };
+  const handed: WindowAction[] = [
+    ...(model ? [{ id: "model", value: modelName(current ?? "") || S.defaultModel, setting: true as const, run: openAt("model") }] : []),
+    ...(model?.efforts?.length ? [{ id: "effort", ...((effort ?? model.defaultEffort) !== undefined ? { value: effortName((effort ?? model.defaultEffort)!) } : {}), setting: true as const, run: openAt("effort") }] : []),
+    ...(kind === "coding" && host !== undefined && levelNow !== undefined ? [{ id: "permissions", value: LEVEL_WORDS[levelNow]?.short ?? levelNow, setting: true as const, run: openAt("permissions") }] : []),
+    ...entries.filter((e) => ["compact", "clear", "copy", "export", "fork"].includes(e.id) && e.unavailable === undefined && e.run !== undefined).map((e) => ({ id: e.id, words: e.words, run: () => e.run!("") })),
+  ].map((a) => ({ about: COMMAND_WORDS[a.id as keyof typeof COMMAND_WORDS], title: ACTION_TITLES[a.id]!, name: a.id, ...a }));
+  const latest = useRef(handed);
+  latest.current = handed;
+  const { onActions } = props;
+  const handedKey = JSON.stringify(handed.map((a) => [a.id, "value" in a ? a.value : ""]));
+  useEffect(() => {
+    onActions?.(latest.current.map((a) => ({ ...a, run: (rest?: string) => latest.current.find((x) => x.id === a.id)?.run(rest) })));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onActions, handedKey]);
+  useEffect(() => () => onActions?.(undefined), [onActions]);
 
   // The theme can set the row under the text inside the box (`composer.controls.inside`).
   const tokens = useTokens();
