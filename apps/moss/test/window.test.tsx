@@ -1212,7 +1212,7 @@ describe("OpenUI Lang in MOSS's conversation (2026-12-10)", () => {
     const r = await draw(IDLE(), basic({ type: "session", title: "Review", id: "c2" }));
     const ids: string[] = [];
     window.moss!.openCodingSession = async id => { ids.push(id); return true; };
-    await realPress(r.container.querySelector(".basic-row")!);
+    await realPress(r.container.querySelector(".basic-session")!);
     expect(ids).toEqual(["c2"]);
     expect(sent).toEqual([]);
     r.unmount();

@@ -89,6 +89,9 @@ export interface FakeEngineOptions {
   pairScanWhileFile?: string;
   /** No approval cards at all (a render of a scene that is about something else: its sealed fields cannot draw offscreen). */
   noCards?: boolean;
+  /** The coding sessions `session.list` lists, and the agents `agent.backends` serves. */
+  sessions?: readonly unknown[];
+  backends?: readonly unknown[];
   /** A third card waiting (Cobalt's): the strip scene with three cards. */
   thirdCard?: boolean;
   /** Juniper's short card and one long card: the strip scene with a card too tall for the strip's room. */
@@ -406,6 +409,10 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "events.subscribe":
         for (const a of (params.areas as string[]) ?? []) c.areas.add(a);
         return { ok: true };
+      case "session.list":
+        return { sessions: o.sessions ?? [] };
+      case "agent.backends":
+        return { backends: o.backends ?? [] };
       case "bot.records":
         piece("bots", method);
         return { bots: bots.list() };
