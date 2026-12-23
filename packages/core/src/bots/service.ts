@@ -93,6 +93,8 @@ export interface EffectiveBot {
    *  asks nothing, like the user's own choice. Only with `modelFrom: "plugin"`. */
   modelBundled?: true;
   effort?: string;
+  /** The model it is set to, when that one has ended: `model` is then the one that takes its place (`model-ended.ts`). */
+  movedFrom?: string;
   theme?: string;
   layout?: string;
   greeting?: string;
@@ -281,6 +283,8 @@ export interface BotServiceOptions {
    *  words the picker shows; `starting` is accepted (the session reopens on the plugins' catalog once it lands).
    *  Default: every model is offered. */
   modelOffer?(model: string): "offered" | "starting" | "absent" | "not-running";
+  /** Where a model that has ended goes, and the sentence that says so (`model-ended.ts`); undefined for one that is still served. */
+  movedOn?(model: string, effort?: string): { model: string; effort?: string; from: string; text: string } | undefined;
   /** Asks the local servers again where their answer is out of date (`LocalServers.refresh`, at most 1.5 s), before a
    *  decision that needs a fresh fact: a bot made or edited on a local model. Default: nothing to ask. */
   refreshModels?(): Promise<void>;
@@ -830,11 +834,15 @@ export class BotService {
    *  agent the bot starts runs on (`checkAgentModel`); else the bot's own, with the one plain line the result
    *  notification carries saying so. Its effort: its file's, else the bot's own one's when the model is the bot's. */
   async #routineModel(live: Live, eff: EffectiveBot, session: string, run: SideThreadRun): Promise<{ model: string; effort?: string; note?: string }> {
-    const wanted = run.model?.trim();
-    if (wanted === undefined || wanted === "") {
+    const named = run.model?.trim();
+    if (named === undefined || named === "") {
       const effort = run.effort ?? eff.effort;
       return { model: eff.model, ...(effort === undefined ? {} : { effort }) };
     }
+    // The model the routine names has ended: the one that takes its place, said once in the bot's conversation.
+    const to = this.#o.movedOn?.(named, run.effort);
+    const wanted = to?.model ?? named;
+    const said = to !== undefined && this.#o.host.history(live.mainSession).some((r) => (r.event as { note?: unknown }).note === to.text);
     const fallback = (): { model: string; effort?: string; note: string } => ({
       model: eff.model, ...(eff.effort === undefined ? {} : { effort: eff.effort }),
       note: `The routine's model ${wanted} isn't available, so this run used the bot's own model (${eff.model}).`,
@@ -847,8 +855,8 @@ export class BotService {
       const verdict = await consent.checkAgentModel(eff, wanted, live.mainSession, { asker: session, origin: "routine" });
       if (!verdict.ok) return fallback();
     }
-    const effort = run.effort ?? (wanted === eff.model ? eff.effort : undefined);
-    return { model: wanted, ...(effort === undefined ? {} : { effort }) };
+    const effort = to !== undefined && run.effort !== undefined ? to.effort : run.effort ?? (wanted === eff.model ? eff.effort : undefined);
+    return { model: wanted, ...(effort === undefined ? {} : { effort }), ...(to === undefined || said ? {} : { note: to.text }) };
   }
 
   /** Gives a finished run's report to its bot's conversation: as a notification (`notify`) the bot takes a turn on
@@ -1301,7 +1309,7 @@ export class BotService {
       modelFrom = "default";
       effort = effort ?? f.effort;
     }
-    return {
+    return this.#onward({
       id: live.id,
       name: rec?.name ?? live.id,
       instructions: rec === undefined ? "" : this.#records!.instructions(live.id),
@@ -1310,7 +1318,15 @@ export class BotService {
       ...(rec?.greeting === undefined ? {} : { greeting: rec.greeting }),
       ...(layer.lan === true ? { lan: true } : {}),
       userLayer: [],
-    };
+    });
+  }
+
+  /** A bot whose model has ended goes on with the one that takes its place; what it is set to stays written as it is. */
+  #onward(bot: EffectiveBot): EffectiveBot {
+    const to = bot.model === "" ? undefined : this.#o.movedOn?.(bot.model, bot.effort);
+    if (to === undefined) return bot;
+    const { effort: _was, ...rest } = bot;
+    return { ...rest, model: to.model, ...(to.effort === undefined ? {} : { effort: to.effort }), movedFrom: to.from };
   }
 
   /** Today's Edit page on a record bot (`bot.setUserLayer`): its name, instructions, model and effort change the record;
@@ -1657,7 +1673,7 @@ export class BotService {
     const bundled = plugin.bundled;
     const theme = layer.theme ?? entry.theme;
     const layout = layer.layout ?? entry.layout;
-    return {
+    return this.#onward({
       id: live.id,
       name: layer.name ?? entry.name,
       instructions: layer.instructions ?? plugin.instructions,
@@ -1670,7 +1686,7 @@ export class BotService {
       ...(plugin.greeting === undefined ? {} : { greeting: plugin.greeting }),
       ...(layer.lan === true ? { lan: true } : {}),
       userLayer: userLayerFields(layer),
-    };
+    });
   }
 
   /** The session's driver, behind the provider check: a turn on a provider the bot's plugin chose waits for the
@@ -1757,7 +1773,7 @@ export class BotService {
     })();
     const side = this.#sideModels.get(sessionId);
     if (side === undefined) return base;
-    const { effort: _botEffort, ...rest } = base;
+    const { effort: _botEffort, movedFrom: _botModel, ...rest } = base;
     return { ...rest, model: side.model, ...(side.effort === undefined ? {} : { effort: side.effort }) };
   }
 

@@ -416,7 +416,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
       case "continuity_warning": {
         // No internet: the model MOSS runs itself answered, or the message waits. The runtime's other notices aren't shown here.
         const text = str(e.text)?.trim();
-        if ((e.warning === "local_model" || e.warning === "waiting_for_internet") && text) add<NoteItem>({ id: `n${key}`, kind: "note", at, text, tone: "info" });
+        if ((e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "model_ended") && text) add<NoteItem>({ id: `n${key}`, kind: "note", at, text, tone: "info" });
         break;
       }
       case "hook_notice": {

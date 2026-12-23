@@ -82,6 +82,8 @@ export interface AgentDriverOptions {
   /** A turn has ended, whatever way (the session is idle again unless another begins): a raise of the approval level that waited for
    *  this moment takes effect. */
   turnEnded?(): void;
+  /** The session is set to another model from now on, the one that takes the place of its own, which has ended. */
+  moved?(to: { model: string; effort?: string }): void;
   /** The agent answered on its own after its last turn, with no turn running (its background work finished): start a
    *  turn for it (an input of task `LATE_RESULT_TASK`), whose end carries that answer to the bot. Absent: the answer
    *  waits for the next turn. */
@@ -600,6 +602,7 @@ class TextRuns {
         return;
       case "notice":
         this.record({ type: "agent_notice", text: e.text, warning: e.warning });
+        if (e.moved !== undefined) this.#opts.moved?.(e.moved);
         return;
       default:
         return;
