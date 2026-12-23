@@ -154,6 +154,7 @@ describe("the session tabs in the title bar keep their place", () => {
     expect(decl(".cl-tabs", "align-self")).toBe("stretch");
     expect(decl(".cl-tabs", "align-items")).toBe("center");
     expect(decl(".cl-tab", "flex")).toBe("0 1 180px");
+    expect([decl(".cl-window .cl-tab", "flex"), decl(".cl-window .cl-tab", "max-width")]).toEqual(["0 1 auto", "220px"]);
     expect(decl(".cl-tab", "min-width")).toBe("120px");
     expect(decl(".cl-tab", "max-width")).toBe("180px");
     expect(decl(".cl-tabs__scroll", "overflow-x")).toBe("auto");
@@ -246,13 +247,41 @@ describe("the line and the handle (docs/brand.md)", () => {
   });
   const LINE = "var(--moss-line-width) solid var(--moss-color-hairline)";
 
-  test("every separator is one colour token at one width token: sidebar | conversation, conversation | panel, the bar's rule, the panel row's rule, between tabs", () => {
+  test("every separator is one colour token at one width token: sidebar | conversation, conversation | panel, the bar's rule, the panel row's rule; between tabs there is none", () => {
     expect(decl(rules, ".cl-window__sidebar", "border-right")).toBe(LINE);
     expect(decl(rules, ".cl-window__panel", "border-left")).toBe(LINE);
     expect(decl(rules, ".cl-window__bar", "border-bottom")).toBe(LINE);
     expect(decl(tabsCss, ".cl-panel-tabs", "border-bottom")).toBe(LINE);
+    expect(decl(rules, ".cl-window .cl-tab + .cl-tab::before", "content")).toBe("none");
+    // The open tab alone has a ground, a rim of the line's width and its close mark.
+    const of = (prelude: string, property: string) => rules.find((r) => r.prelude === prelude)?.declarations.find((d) => d.property === property)?.value;
+    const OPEN = ".cl-window .cl-tab:is([data-selected], [data-active], [data-on])";
+    expect([of(OPEN, "background"), of(".cl-window .cl-tab", "background")]).toEqual(["var(--moss-color-control)", undefined]);
+    expect(of(OPEN, "box-shadow")).toContain("inset 0 0 0 var(--moss-line-width)");
+    expect(of(".cl-window .cl-tab:not([data-selected], [data-active], [data-on]) .cl-tab__close", "visibility")).toBe("hidden");
+  });
+
+  test("MOSS's window draws its tabs and its Settings from these sheets: this window's look hangs on .cl-window, and the shared rules keep their numbers", () => {
+    expect(["flex", "max-width", "color"].map((p) => decl(rules, ".cl-tab", p))).toEqual(["0 1 180px", "180px", "var(--moss-color-text-secondary)"]);
+    expect(decl(rules, ".cl-tab[data-selected]", "background")).toBe("var(--moss-state-selected-background)");
     expect(decl(rules, ".cl-tab + .cl-tab::before", "width")).toBe("var(--moss-line-width)");
-    expect(decl(rules, ".cl-tab + .cl-tab::before", "background")).toBe("var(--moss-color-hairline)");
+    const settings = readFileSync(join(import.meta.dir, "../../settings/client/styles.css"), "utf8");
+    for (const rest of ["var(--cl-over-radius, var(--moss-radius-large))", "var(--cl-button-radius, var(--moss-radius-small))", "var(--cl-person-line, var(--moss-color-accent-fill))"]) expect(settings).toContain(rest);
+  });
+
+  test("the shift beside the session's column is a length worked out where it is set, so the text and the box move by the same", () => {
+    expect(readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8")).toMatch(/@property --cl-axis-shift \{\s*syntax: "<length>";\s*inherits: true;\s*initial-value: 0px;\s*\}/);
+  });
+
+  test("the ring of a tab goes round the whole tab, its name and its cross", () => {
+    expect(decl(rules, ".cl-window .cl-tab:has(> .cl-tab__main:focus-visible)", "outline")).toBe("var(--cl-ring-width) solid var(--cl-ring-color, transparent)");
+    expect(decl(rules, ".cl-window .cl-tab__main:focus-visible", "outline")).toBe("none");
+  });
+
+  test("while nobody moves with keys nothing is drawn round what has the focus: no ring, no line in a field, and a box keeps its own edge", () => {
+    const rest = (name: string) => rules.filter((r) => r.prelude === ".cl-window").flatMap((r) => r.declarations).find((d) => d.property === name)?.value;
+    expect([rest("--moss-focus-ring-width"), rest("--cl-ring-width"), rest("--cl-field-line"), rest("--cl-field-edge")]).toEqual(["0px", "0px", "transparent", "initial"]);
+    expect([decl(rules, ".cl-window[data-keys]", "--moss-focus-ring-width"), decl(rules, ".cl-window[data-keys]", "--moss-focus-ring-color")]).toEqual(["1.5px", "var(--cl-person-line, var(--moss-color-focus))"]);
   });
 
   test("a divider's handle is never part of the window's drag area, and its highlight and circle share one colour", () => {

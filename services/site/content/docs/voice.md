@@ -22,7 +22,7 @@ Without a voice set up, the button stays dimmed and says why.
 
 ## In MOSS Code
 
-The microphone stands beside the send arrow in a coding session.
+The microphone stands beside the send arrow, in a coding session and on the page where you start one.
 
 - **Click it to dictate.** What you say appears in the box where your cursor is, a phrase at a time. Read it, change it, and send it yourself. Click again or press Escape to stop.
 - **Hold it to talk to the session.** Let go and your words are sent; the session's answer is said aloud, without its code and tables. Click to stop the voice.

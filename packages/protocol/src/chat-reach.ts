@@ -10,7 +10,7 @@ export type ChatReach =
   /** An entry of the settings list holds the same value. */
   | { readonly setting: string }
   /** Another of MOSS's own tools does it. */
-  | { readonly tool: "Secrets" | "EditBotInstructions" }
+  | { readonly tool: "Secrets" | "EditBot" }
   /** Only the person can: the line of core's `BY_HAND` that says where and why. */
   | { readonly hand: string }
   /** Not a setting: something the person does, in words (`NOT_A_SETTING` has the usual ones). */

@@ -60,8 +60,9 @@ describe("the footer row stays on one line", () => {
     expect(onButtons).toEqual([":where(.cl-composer) button"]);
   });
 
-  test("the effort word gives way whole first, then the environment's name", () => {
-    expect(decl('.cl-composer__under[data-drop="1"] [data-drop-order="1"]', "display")).toBe("none");
-    expect(decl('.cl-composer__under[data-drop="2"] [data-drop-order]', "display")).toBe("none");
+  test("the names shorten first, then the effort word goes, then the places are icons, the level and last the model", () => {
+    for (const s of ['.cl-composer__under:not([data-drop="0"]) [data-long]', '.cl-composer__under:not([data-drop="0"], [data-drop="1"]) [data-drop-order="1"]', '.cl-composer__under:is([data-drop="3"], [data-drop="4"], [data-drop="5"]) [data-drop-order="2"]', '.cl-composer__under[data-drop="5"] [data-short]', ".cl-composer__pill-icon"])
+      expect([s, rules.find((r) => r.context.length === 0 && r.prelude.includes(s))?.declarations.find((d) => d.property === "display")?.value]).toEqual([s, "none"]);
+    expect(rules.find((r) => r.prelude.includes('[data-drop="5"] .cl-composer__pill-icon'))?.declarations.find((d) => d.property === "display")?.value).toBe("inline-flex");
   });
 });

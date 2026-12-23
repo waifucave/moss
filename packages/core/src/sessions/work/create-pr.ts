@@ -80,5 +80,5 @@ export async function createPr(dir: string, o: { title?: string; body?: string; 
 
 /** A pull request as a client gets it. */
 export function publicPr(p: SessionPullRequest): SessionPullRequest {
-  return { number: p.number, repo: p.repo, title: p.title, url: p.url, state: p.state, ...(p.checks === undefined ? {} : { checks: p.checks }) };
+  return { number: p.number, repo: p.repo, title: p.title, url: p.url, state: p.state, ...(p.checks === undefined ? {} : { checks: p.checks }), ...(p.counts === undefined ? {} : { counts: p.counts }), ...(p.added === undefined ? {} : { added: p.added }), ...(p.removed === undefined ? {} : { removed: p.removed }) };
 }

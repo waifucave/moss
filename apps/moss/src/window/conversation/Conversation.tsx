@@ -891,7 +891,7 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Cou
   const release = (): void => {
     if (!holding) return;
     setHolding(false);
-    bridge().talk("up");
+    bridge().talk("up", props.bot.id);
   };
   // Something dropped on the composer: the preload reads each file's path, main keeps it (the window holds names only), and the
   // engine carries the file to the bot (a picture goes as a picture). A refusal is the engine's own sentence, shown as it is.
@@ -904,6 +904,7 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Cou
   return (
     <div ref={props.dock} className="composer" data-composer onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
       {why !== undefined ? <p className="composer__why" role="status">{why}</p> : null}
+      {why === undefined && props.talk?.ready === true && props.talk.said?.bot === props.bot.id ? <p className="composer__why" role="status">{props.talk.said.why}</p> : null}
       {images.length > 0 || files.length > 0 ? (
         <div className="composer__files">
           {images.map((i) => (
@@ -944,7 +945,7 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; /** Cou
           type="button" className={`icon-button mic${holding ? " is-on" : ""}`} aria-label="Hold to talk" aria-pressed={holding}
           // Without a voice plugin's talk command the button stays, dimmed, and says why (voice.ts talkCommandOf).
           title={props.talk?.ready === false ? props.talk.why : "Hold to talk (Ctrl+Shift+Space)"} disabled={props.talk?.ready === false} data-talk={props.talk?.ready === false ? "none" : "ready"}
-          onPointerDown={() => { setHolding(true); bridge().talk("down"); }} onPointerUp={release} onPointerLeave={release}
+          onPointerDown={() => { setHolding(true); bridge().talk("down", props.bot.id); }} onPointerUp={release} onPointerLeave={release}
         >
           <MossIcon name="microphone" size={17} />
         </button>

@@ -2,14 +2,22 @@
 // its own agent all stop at EXCHANGE_DEPTH_LIMIT messages without the person, whatever the order turns start and end in (a
 // message that finds the receiver mid-turn folds into it and still counts); the person writing to one of them lifts that one's
 // count and the exchange can go on. Generated: seeded random schedules over each shape.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
+import { SessionLogFile } from "../../sessions/event-log";
 import { EXCHANGE_DEPTH_LIMIT } from "../../sessions/exchange-depth";
 import { botToolDefs, SendLimiter } from "../tools";
 import { ALPHA_FOLDER, boot, botManifest, pluginFromFolder, removeTemps, tempDir, writePlugin } from "./fixtures";
 
-afterEach(() => removeTemps());
+// The sessions' logs are written as ever, but not flushed to the drive after each record: these rows are about counting, and hundreds of flushes were nine tenths
+// of their time (4 ms each on a Mac, more when others write too: the 5 s limit was passed with every row right).
+let appends: { mockRestore(): void };
+beforeEach(() => {
+  const append = SessionLogFile.prototype.append;
+  appends = spyOn(SessionLogFile.prototype, "append").mockImplementation(function (this: SessionLogFile, record) { append.call(this, record, { durable: false }); });
+});
+afterEach(() => { appends.mockRestore(); return removeTemps(); });
 
 const BRAKE = (n: number) => `This exchange has gone ${n} messages between sessions without the person; stop here and wait for them to write to you.`;
 

@@ -104,6 +104,9 @@ final class MessageMotionTests: XCTestCase {
         for b in blocks { sight.measured(b.id, .init(look: look(b), height: 400)) }
         sight.shows(.init(above: 0, height: 800, width: 390))
         XCTAssertEqual(sight.space(for: blocks[0].id, look(blocks[0])), 400)
+        // What the scrolling row on the phone counts: none of the far ones' space is in sight here, and all of it is where only they stand.
+        XCTAssertEqual(sight.empty(above: 0, height: 800), 0)
+        XCTAssertGreaterThan(sight.empty(above: 6000, height: 800), 700)
         sight.want(blocks[0].id)
         XCTAssertNil(sight.space(for: blocks[0].id, look(blocks[0])))
         sight.want(nil)
