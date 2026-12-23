@@ -114,7 +114,7 @@ describe("the attach and detach results, for a harness", () => {
     expect(ATTACH_BUILTINS_CLAUSE).toBe("All your own built-in tools (shell, file reading and editing, search, images) still act where you run; this server's tools act in the attached environment, until you call attach_environment again.");
     expect(DETACH_BUILTINS_CLAUSE).toBe("Your own built-in tools act here too.");
     const persists = "The attach lasts across turns until attach_environment is called again, also to come back to this one.";
-    const browser = "The Browser tool opens a new tab on the environment you are attached to; a tab stays where it was opened, and later calls on it still go there.";
+    const browser = "MOSS's built-in browser opens a new tab on the environment you are attached to, and the tab stays there: to use it again later, attach to that environment again.";
     const attach = await t("attach_environment").run({ environment_id: "Beta" });
     expect(attach.text).toContain(
       `Attached to Beta (macOS). exec_command, apply_patch and view_image act on Beta now, starting in home/Beta (its home folder). ${persists}\n`

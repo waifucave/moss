@@ -142,6 +142,8 @@ test("where a session's call runs: an attached one follows its tool or stays hom
   const computers = ["Studio", "Laptop"];
   expect(callRunsOn({ self: "Studio", attached: { name: "Laptop", follows: true }, computers })).toBe("Laptop");
   expect(callRunsOn({ self: "Studio", attached: { name: "Laptop", follows: false }, computers })).toBe("Studio");
+  // Attached to a phone, whatever name it goes by: at home.
+  expect(callRunsOn({ self: "Studio", attached: { name: "p".repeat(32), follows: true, phone: true }, computers })).toBe("Studio");
   expect(callRunsOn({ self: "Studio", named: "Laptop", computers })).toBe("Laptop");
   expect(callRunsOn({ self: "Studio", computers })).toBe("Studio");
   expect(callRunsOn({ self: "Studio", computers: ["Laptop"] })).toBe("Laptop");

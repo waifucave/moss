@@ -11,6 +11,7 @@ import com.waifucave.moss.phone.ui.Connecting
 import com.waifucave.moss.phone.ui.Daybreak
 import com.waifucave.moss.phone.ui.Destination
 import com.waifucave.moss.phone.ui.LocalDestination
+import com.waifucave.moss.phone.ui.LocalDictationEar
 import com.waifucave.moss.phone.ui.BotFace
 import com.waifucave.moss.phone.ui.LocalFaceSampleSteps
 import com.waifucave.moss.phone.ui.LocalStartHeld
@@ -392,7 +393,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
             }
         }
         compose.setContent {
-            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity, LocalDictationEar provides { ScriptedEar() }) {
                 Themed(dark, picture.fontScale) {
                     if (picture.name.contains("-daybreak-") && picture.launch.scenario == Scenario.multiHost) {
                         val gone = picture.name.endsWith("-unpaired")
