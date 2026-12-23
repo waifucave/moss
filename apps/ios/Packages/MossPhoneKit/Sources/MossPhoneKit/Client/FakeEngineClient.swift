@@ -1556,6 +1556,7 @@ public actor FakeEngineClient: EngineClient {
         playing = true
         let session = "s_alpha"
         while !continuations.isEmpty {
+            if await FrameTimes.shared.hasAll { break }
             try? await Task.sleep(for: .seconds(1.5))
             var mine = ChatMessage(id: UUID().uuidString, role: .user, text: "Yes, a spring onion", at: clock())
             mine.sent = true

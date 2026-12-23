@@ -16,6 +16,9 @@ final class FrameTimes: NSObject {
     @ObservationIgnored private var before = 0.0
     private static let watched = 0.4, most = 12
 
+    /// All that is measured has come: the sample conversation falls silent then, so an app that is behind catches up and can be read.
+    var hasAll: Bool { enabled && longest.count + came.count >= Self.most }
+
     func start() {
         guard enabled, link == nil else { return }
         let l = CADisplayLink(target: self, selector: #selector(frame))
