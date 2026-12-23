@@ -81,7 +81,9 @@ export interface AgentHooks {
   /** `session.setConfig` on an agent or coding session. */
   setAgentOption?(id: string, option: string, value: string): Promise<void>;
   /** `session.setLevel` on an agent or coding session: says when the new level applies. */
-  setAgentLevel?(id: string, level: Level): Promise<"now" | "at-turn-end">;
+  setAgentLevel?(id: string, level: Level | null): Promise<"now" | "at-turn-end">;
+  /** The level a coding session follows with none of its own: its environment's. */
+  followedLevel?(id: string): Level | undefined;
   /** A restart's dormant agent and coding sessions, reattached. */
   reattach(views: readonly SessionView[]): void | Promise<void>;
 }
@@ -195,7 +197,7 @@ export interface BotSide {
   /** `SendMessage` and `ListAgents` for one bot's session (or an agent's, through the bridge), with K's agent rows. */
   tools(sessionId: string): CoreToolDef[];
   /** Lane D's sessions methods, with K's `setAgentModel`. */
-  methods(deps: Pick<SessionsMethodsDeps, "localDevice"> & Partial<Pick<SessionsMethodsDeps, "clock" | "phoneMay" | "stageLimits" | "pictureThere" | "actThere">> & { composer?: ComposerSources }): Record<string, MethodHandler>;
+  methods(deps: Pick<SessionsMethodsDeps, "localDevice"> & Partial<Pick<SessionsMethodsDeps, "clock" | "phoneMay" | "stageLimits" | "pictureThere" | "fileThere" | "actThere" | "settled" | "opened">> & { composer?: ComposerSources }): Record<string, MethodHandler>;
   /** Starts the bots (`BotService.start`). */
   start(): Promise<void>;
   /** Detaches everything, leaving it dormant on disk (a shutdown). */
@@ -590,13 +592,13 @@ export function createBotSide(o: BotSideOptions): BotSide {
         ...(deps.composer ? { composerModels: deps.composer.models } : {}),
         home: o.home, computer: o.computer, bots, host, clock: deps.clock ?? o.clock, localDevice: deps.localDevice,
         ...(updates === undefined ? {} : { updateGate: updates }),
-        ...(hooks === undefined ? {} : { setAgentModel: (id: string, model: string, effort?: string) => hooks.setAgentModel(id, model, effort), ...(hooks.setAgentOption === undefined ? {} : { setAgentOption: (id: string, option: string, value: string) => hooks.setAgentOption!(id, option, value) }), ...(hooks.setAgentLevel === undefined ? {} : { setAgentLevel: (id: string, level: Level) => hooks.setAgentLevel!(id, level) }) }),
+        ...(hooks === undefined ? {} : { setAgentModel: (id: string, model: string, effort?: string) => hooks.setAgentModel(id, model, effort), ...(hooks.setAgentOption === undefined ? {} : { setAgentOption: (id: string, option: string, value: string) => hooks.setAgentOption!(id, option, value) }), ...(hooks.setAgentLevel === undefined ? {} : { setAgentLevel: (id: string, level: Level | null) => hooks.setAgentLevel!(id, level) }), ...(hooks.followedLevel === undefined ? {} : { followedLevel: (id: string) => hooks.followedLevel!(id) }) }),
         questions,
         capabilitiesOf: (pluginId: string) => grantsInForce(o.registry.get(pluginId)),
         ...(deps.phoneMay === undefined ? {} : { phoneMay: deps.phoneMay }),
         ...(deps.stageLimits === undefined ? {} : { stageLimits: deps.stageLimits }),
-        ...(deps.pictureThere === undefined ? {} : { pictureThere: deps.pictureThere }),
-        ...(deps.actThere === undefined ? {} : { actThere: deps.actThere }),
+        ...(deps.pictureThere === undefined ? {} : { pictureThere: deps.pictureThere }), ...(deps.fileThere === undefined ? {} : { fileThere: deps.fileThere }),
+        ...(deps.actThere === undefined ? {} : { actThere: deps.actThere }), ...(deps.settled === undefined ? {} : { settled: deps.settled }), ...(deps.opened === undefined ? {} : { opened: deps.opened }),
         // Only what the folder tree calls `home/<Computer>/` (to name a file). Nothing is written there: the folder a phone's files for a
         // coding session go in is beside MOSS's own home (`receivedRootOf`), so a throwaway home never writes the person's real one.
         userHome: o.userHome ?? homedir(),

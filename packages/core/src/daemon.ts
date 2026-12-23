@@ -4489,6 +4489,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     },
     place: () => daemonParts?.place,
     moves: () => daemonParts?.moves,
+    keeper: (id) => { const host = daemonParts?.bots?.host, v = host?.get(id); return v?.kind === "coding" && host!.runsElsewhere(id) ? v.computer : undefined; },
+    startThere: () => daemonParts?.startThere,
+    sendThere: (computer, session, m) => { const now = Date.now(); return daemonParts!.bots!.bots.sendUserToSession(computer, session, { ...m, sentAt: now }, { text: m.text, clientMessageId: m.clientMessageId, sentAt: now }); },
     session: (id) => daemonParts?.bots?.host.get(id),
   });
   Object.assign(mossLaneHandlers, mcpAppMethods(() => mcpApps));

@@ -21,6 +21,7 @@ import { InstallGate, MOSS_APP_FEED_PREFIX, startUpdater, type Updater } from "@
 import { AppLog, appLogPath, LineLimiter, MOSS_APP_LOG_FILE } from "@waifucave/moss-app-release/app-log";
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
 import { installGpuGuard, nodeGpuFiles } from "@waifucave/moss-app-release/gpu-guard";
+import { leaveAtSignal } from "@waifucave/moss-app-release/system-end";
 import { keepLastLook, readLastLook } from "@waifucave/moss-app-release/last-look";
 import { StartClock } from "@waifucave/moss-app-release/start-time";
 import { devCopyOf, devCopyTitle } from "@waifucave/moss-app-release/dev-copy";
@@ -1677,8 +1678,14 @@ if (!app.requestSingleInstanceLock()) {
   });
   // The person's Quit tells the engine first (quit.ts: `pair.quit { handOver: false }`; the engine stops itself only when
   // MOSS is the last window of ours and no host owns the screen), then the connection closes.
+  // The system ending the app (a logout, a restart, a shutdown) is no person's Quit: MOSS goes at once, holds nothing up and doesn't tell the engine to quit. The
+  // engine gets the system's own signal where it ends with the session, and runs on where it is meant to.
   let quitTold = false;
+  let systemEnds = false;
+  const leaveNow = (): void => { log("quit: the system ends MOSS (the engine is not told to quit)"); gpuGuard.leaves(); presence.stop(); connection.stop(); installs.stop(); };
+  app.on("browser-window-created", (_e, w) => { w.on("session-end", () => { systemEnds = true; }); });
   app.on("before-quit", (e) => {
+    if (systemEnds) { leaveNow(); return; }
     if (!quitTold) {
       e.preventDefault();
       quitTold = true;
@@ -1697,6 +1704,21 @@ if (!app.requestSingleInstanceLock()) {
   });
   void app.whenReady().then(async () => {
     startClock.at("ready");
+    // The Mac says it before it asks every app to quit; Linux at a shutdown.
+    powerMonitor.on("shutdown", () => { systemEnds = true; });
+    // A signal: on Linux a logout, which ends its helpers with it (`leaveAtSignal`).
+    if (process.platform !== "win32") for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(sig, () => { const helpers = app.getAppMetrics().filter((m) => m.type !== "Browser").map((m) => m.pid); leaveNow(); leaveAtSignal({ platform: process.platform, helpers, exit: () => app.exit(0) }); });
+    if ((typeof __MOSS_TEST_BUILD__ === "string") && headless && process.env.MOSS_TEST_SYSTEM_ENDS !== undefined) {
+      // The app's own tests: once the named file is there, the system ends the session as it does on this one: it says so, then has the app quit.
+      const file = process.env.MOSS_TEST_SYSTEM_ENDS;
+      const wait = setInterval(() => {
+        if (!existsSync(file)) return;
+        clearInterval(wait);
+        if (process.platform === "win32") (BrowserWindow.getAllWindows()[0] as unknown as NodeJS.EventEmitter | undefined)?.emit("session-end");
+        else (powerMonitor as unknown as NodeJS.EventEmitter).emit("shutdown");
+        app.quit();
+      }, 100);
+    }
     powerMonitor.on("suspend", () => windowPause.setSuspended(true));
     powerMonitor.on("resume", () => windowPause.setSuspended(false));
     powerMonitor.on("lock-screen", () => windowPause.setScreenLocked(true));

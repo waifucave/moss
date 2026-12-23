@@ -97,6 +97,11 @@ export async function leaveFor(d: Pick<HostRuntimeDeps, "client" | "leave" | "lo
   d.leave();
 }
 
+/** As `leaveFor` for a host that a signal ends: the words go out with this call, and nobody waits for the answer. */
+export function sayLeaving(d: Pick<HostRuntimeDeps, "client">, reason: HostExitReason): void {
+  void d.client()?.request(HOST_METHODS.hostExiting.name, { reason }, 3_000).catch(() => undefined);
+}
+
 /** How long the host stays without its engine before it leaves by itself (lane HV). The engine owns the host: one that is
  *  gone for good (it crashed and nothing starts it again, it was force-quit, its home was deleted) leaves a host that would
  *  redial forever, its island and pages with it, answering nothing. The legitimate gaps are far shorter: launchd starts a

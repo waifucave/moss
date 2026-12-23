@@ -1832,7 +1832,7 @@ export class UiRuntime {
     const session = typeof props.session === "string" && /^[A-Za-z0-9._:-]{1,128}$/.test(props.session) ? props.session : undefined;
     if (session === undefined) return undefined;
     const bot = (props.bot as { id?: unknown } | undefined)?.id;
-    return { windowId: part.windowId, pluginId: part.plugin.id, session, ...(typeof bot === "string" ? { bot } : {}), capabilities: part.plugin.capabilities };
+    return { windowId: part.windowId, pluginId: part.plugin.id, session, ...(typeof bot === "string" ? { bot } : {}), capabilities: part.plugin.capabilities, own: part.plugin.source === "bundled" && part.plugin.topId === "moss" };
   }
 
   /** The part sending the user's own words, in the document `frame` (throws otherwise): the entry the core mounted in the
