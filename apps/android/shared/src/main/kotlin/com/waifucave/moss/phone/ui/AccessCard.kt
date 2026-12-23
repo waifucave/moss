@@ -95,11 +95,7 @@ internal fun AccessCard(
         val press = { if (armed) onAnswer(option) }
         val said = Modifier.semantics { contentDescription = option.label; stateDescription = if (quiet) "Refuses this request" else "Approves this request" }
         val label = Sealed.visible(option.label)
-        if (option in rest && !quiet) OutlinedButton(press, m.then(said), enabled = !busy && armed, colors = ButtonDefaults.outlinedButtonColors(contentColor = c.text)) { Text(label) }
-        else FilledTonalButton(press, m.then(said), enabled = !busy && armed, colors = ButtonDefaults.filledTonalButtonColors(
-            containerColor = if (quiet) c.text.copy(alpha = 0.05f) else (tint ?: c.text).copy(alpha = if (tint != null) (if (c.dark) 0.34f else 0.2f) else if (c.dark) 0.22f else 0.12f),
-            contentColor = if (quiet) c.secondary else c.text,
-        )) { Text(label) }
+        FilledTonalButton(press, m.then(said), enabled = !busy && armed, colors = answerColours(tint, first = option !in rest, quiet = quiet)) { Text(label) }
     }
 
     Column(modifier.fillMaxWidth().cardSurface(c).padding(14.dp).alpha(if (note == null || note == CardNote.failed) 1f else 0.75f), verticalArrangement = Arrangement.spacedBy(12.dp)) {

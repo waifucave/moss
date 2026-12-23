@@ -11,8 +11,8 @@
 // | what the person sent          | `bots/staged-files.ts` `receivedRootOf`                                             |
 // | skills (a plugin's folder)    | the plugin registry's records' `folder`                                             |
 //
-// Pictures the person attached are named to the session as single files by `bots/staged-images.ts` (no folder of their own
-// that this list can name): `extra` is where a caller adds paths it knows by name.
+// Pictures the person attached are kept with what they sent (`receivedRootOf`); one staged before that is in the session's temp
+// folder, named to it as a single file: `extra` is where a caller adds paths it knows by name.
 import type { Os } from "@waifucave/moss-protocol";
 import { storeProjectsDir } from "../agent/paths";
 import { receivedRootOf } from "../bots/staged-files";

@@ -18,6 +18,8 @@ export interface PanelTab {
   documentId?: string;
   /** A browser tab the person just opened: its address line takes the focus once (never kept, so a restored or a bot's tab has none). */
   ask?: true;
+  /** The address a new browser tab opens at once, by the person's press on it elsewhere in the window: until it has its page. */
+  address?: string;
 }
 
 export interface PanelTabs {
@@ -83,6 +85,8 @@ export interface OpenOptions {
   /** Of a kind with several: open one more even when a tab of the kind exists (the options page's press). */
   fresh?: boolean;
   documentId?: string;
+  /** An address to open in a new browser tab. */
+  address?: string;
   /** The person opened it (a press on a shortcut, the + menu or the options page): a new browser tab then asks for the address line's focus. */
   person?: boolean;
 }
@@ -108,7 +112,7 @@ export function openTab(s: PanelTabs, kind: string, o: OpenOptions = {}): PanelT
   // A kind with several: the first of a kind that does not share a view is plain (`terminal`), the rest numbered; pages are always numbered.
   const plain = !isMulti(kind) || (!SHARED_VIEW_KINDS.includes(kind) && !s.tabs.some((t) => t.id === kind));
   const id = plain ? kind : `${kind}:${s.seq + 1}`;
-  const tab: PanelTab = { id, kind, ...(o.documentId ? { documentId: o.documentId } : {}), ...(o.page !== undefined ? { page: o.page } : {}), ...(o.person === true && kind === "browser" && o.page === undefined ? { ask: true as const } : {}) };
+  const tab: PanelTab = { id, kind, ...(o.documentId ? { documentId: o.documentId } : {}), ...(o.page !== undefined ? { page: o.page } : {}), ...(o.address !== undefined && kind === "browser" ? { address: o.address } : o.person === true && kind === "browser" && o.page === undefined ? { ask: true as const } : {}) };
   const next = insertAt(settled(s), tab, insertIndex(s));
   return noted({ ...next, front: id, shown: true, seq: plain ? s.seq : s.seq + 1 });
 }
@@ -196,7 +200,7 @@ export function setPage(s: PanelTabs, id: string, page: string): PanelTabs {
   // A page is in one tab: another that already shows it gives way (the front, if it was, passes to this one).
   const twin = s.tabs.find((t) => t.id !== id && t.page === page);
   const base = twin === undefined ? s : { ...closeTab(s, twin.id), ...(s.front === twin.id ? { front: id } : {}) };
-  return { ...base, tabs: base.tabs.map((t) => (t.id === id ? { ...t, page } : t)) };
+  return { ...base, tabs: base.tabs.map((t) => { if (t.id !== id) return t; const { address: _a, ...rest } = t; return { ...rest, page }; }) };
 }
 
 /** The pages the browser holds for this session that no tab shows yet join the row at its end, behind the tabs there, with
@@ -233,7 +237,7 @@ export function fromKinds(kinds: readonly string[]): PanelTabs {
 
 /** A kept value read back: anything of another shape gives the empty panel, and a tab with no sound id, a repeated id, or a
  *  front that names no tab is dropped or set right. Never throws. */
-export function sanitize(raw: unknown): PanelTabs {
+export function sanitize(raw: unknown, live = false): PanelTabs {
   if (typeof raw !== "object" || raw === null) return EMPTY_TABS;
   const r = raw as Record<string, unknown>;
   if (!Array.isArray(r.tabs)) return EMPTY_TABS;
@@ -241,13 +245,13 @@ export function sanitize(raw: unknown): PanelTabs {
   const tabs: PanelTab[] = [];
   for (const t of r.tabs.slice(0, 64)) {
     if (typeof t !== "object" || t === null) continue;
-    const { id, kind, page, documentId } = t as Record<string, unknown>;
+    const { id, kind, page, documentId, address, ask } = t as Record<string, unknown>;
     if (typeof id !== "string" || typeof kind !== "string" || id === "" || kind === "" || id.length > 200 || kind.length > 200 || seen.has(id)) continue;
     seen.add(id);
     // Every render and every tab change reads the kept model through this
     // path, including the first render before the editor connects.
     const request = DOCUMENT_KINDS.includes(kind) && typeof documentId === "string" && /^[a-zA-Z0-9-]{1,64}$/.test(documentId) ? { documentId } : {};
-    tabs.push({ id, kind, ...request, ...(typeof page === "string" && page !== "" && page.length <= 200 ? { page } : {}) });
+    tabs.push({ id, kind, ...request, ...(typeof page === "string" && page !== "" && page.length <= 200 ? { page } : kind === "browser" && typeof address === "string" && address.length <= 2000 && /^https?:\/\//.test(address) ? { address } : live && kind === "browser" && ask === true ? { ask: true as const } : {}) });
   }
   const front = typeof r.front === "string" && seen.has(r.front) ? r.front : null;
   const anchor = front === null && typeof r.anchor === "string" && seen.has(r.anchor) ? r.anchor : undefined;

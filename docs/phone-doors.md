@@ -1,7 +1,7 @@
 # What a paired phone can do, and what a lost one can
 
 Owner: lane PH. Written with PH3's follow-up (2026-11-24). The facts here come from the remote role's list
-(`packages/protocol/generated/moss/allowlists.json`, pinned by `packages/protocol/test/remote-start.test.ts`: 99 calls, among them `settings.list`, `settings.choices` and `settings.set` (the one settings list, below), and before them `screen.displays`, `screen.watch` and `screen.stop` (watching and driving a display of the computer over the link), `notices.list`, `notices.seen` and `notices.dismiss`, and `session.setIcon`) and from the
+(`packages/protocol/generated/moss/allowlists.json`, pinned by `packages/protocol/test/remote-start.test.ts`: 115 calls, among them `routine.get`, `routine.edit` and `routine.runNow` (a bot's routines, from a paired phone only), `settings.list`, `settings.choices` and `settings.set` (the one settings list, below), and before them `screen.displays`, `screen.watch` and `screen.stop` (watching and driving a display of the computer over the link), `notices.list`, `notices.seen` and `notices.dismiss`, and `session.setIcon`) and from the
 doors named below.
 
 A phone is the role `remote`. Every call it makes arrives as the person's own (`{ kind: "user", client: "ios" | "android", device }`, the
@@ -16,7 +16,7 @@ These are open to a paired phone today and were not changed by PH2 or PH3:
 - Answer every card (`card.answer`), including the cards a start from that same phone raises (a start in a new folder, an unsandboxed agent,
   a tool's OK). A card a phone answers is answered with that phone's own answer key, so a stolen phone holds the key that answers it.
 - Message every bot and every session on the computer (`session.send`, `session.answer`, `session.interrupt`, `session.stop`,
-  `bots.pause`, `bot.markRead`), and read every bot's conversation, every session's history, diffs, outputs and context
+  `bots.pause`, `bot.markRead`), put the bots in the person's own order (`bot.setOrder`), and read every bot's conversation, every session's history, diffs, outputs and context
   (`bot.conversation`, `session.history`, `session.diff`, `session.outputs`, `session.context`, …).
 - Run any plugin's command (`command.run`).
 - Watch the person's browser: `browser.stream` is on the phone's list, so a phone can have the computer send a browser tab to it live, as
@@ -151,6 +151,12 @@ does too, always on the environment it is linked to (none of these names another
 The forms that are shorter from a phone are the methods' `roleParams.remote`. `device.rename` and `main.set` (its card included) were open
 before and are unchanged. A key or a secret travels once, over the link, and is never repeated: the phone core sends it on the live link only,
 with no retry, and gives the app a fixed sentence when it fails.
+
+## A bot's routines
+
+A paired phone reads, runs, pauses, resumes and edits a routine as the bot's own window does: `routine.get` (its words as its file has them now),
+`routine.edit` (its name, schedule, instructions, model, effort and whether it is paused) and `routine.runNow`. The phone has an answer key and
+isn't revoked. No plugin, bot, web page or other environment reads or edits one this way, and the terminal only runs one. A webhook's key is never told to a phone.
 
 ## What a phone still cannot do
 

@@ -180,6 +180,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
   // The sandbox row's door to the core, kept the same between draws.
   const sandboxCall = useMemo(() => (core ? (m: string) => (core.call as (m: string, p: unknown) => Promise<unknown>)(m, {}) : undefined), [core]);
   const terminalCall = useMemo(() => (core ? (m: string, p: unknown) => (core.call as (m: string, p: unknown) => Promise<unknown>)(m, p) : undefined), [core]);
+  const versionCall = useMemo(() => (core ? () => (core.call as (m: string, p: unknown) => Promise<unknown>)("release.status", {}) : undefined), [core]);
   const [themePick, setThemePick] = useState<"light" | "dark" | "system" | undefined>(undefined);
   const [computers, setComputers] = useState<Awaited<ReturnType<NonNullable<NonNullable<typeof api.computers>["list"]>>>>([]);
   const [devices, setDevices] = useState<Awaited<ReturnType<NonNullable<typeof api.devices>["list"]>>>([]);
@@ -607,6 +608,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
       {...(pairing ? { pairing } : {})}
       {...(sandboxCall ? { sandboxCall } : {})}
       {...(terminalCall ? { terminalCall } : {})}
+      {...(versionCall ? { versionCall } : {})}
       changes={revision}
       keys={keys}
       keysListed={core !== undefined}

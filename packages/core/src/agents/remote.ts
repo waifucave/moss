@@ -25,19 +25,22 @@
 // * **Bounds:** A takes a streamed line only for an agent it opened on that device, up to `MAX_STREAM_LINE` per line
 //   and `MAX_STREAM_TURN` per turn; past that, one record says so and the rest of the turn's lines are dropped.
 //
-// Wire (all `control`, so a turn's end never overtakes its events): A → B `agent.open`, `agent.turn` (answered at once),
+// Wire (all `control`, so a turn's end never overtakes its events): A → B `agent.look` and `agent.startOptions` (before a start is
+// put to the person: the folder and the models there), `agent.open`, `agent.turn` (answered at once),
 // `agent.interrupt`, `agent.stop`, `agent.setModel`, `agent.turnState` (requests) and `agent.pause` (a notice); B → A
 // `agent.event`, `agent.transcript`, `agent.turnEnded`, `agent.truncated`, `agent.late` (notices) and `agent.message` (a
 // request). A turn's notices carry the run (the opener's daemon) that sent it.
+import type { PromptPicture } from "./acp/session";
 import { randomBytes } from "node:crypto";
 import { closeSync, constants, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { BotId, FencingToken, Level, levelAbove, SessionFailure as SessionFailureSchema, SessionId, TreePath, TurnOrigin, type SessionFailure } from "@waifucave/moss-protocol";
+import { AgentBackendOptions, BotId, FencingToken, Level, levelAbove, SessionFailure as SessionFailureSchema, SessionId, TreePath, TurnOrigin, type SessionFailure } from "@waifucave/moss-protocol";
 import type { Clock } from "../contracts/clock";
 import { ContractError, isContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../contracts/session-host";
+import type { StartLook, StartPlace } from "./start-check";
 import type { AgentManager, AgentPauseGate, PeerHostedAgent, RemoteAgentEntry } from "./manager";
 import { checkActFence, fenceParam, type ActFence } from "../tree/fencing";
 import { OUTBOX_OFFLINE_WINDOW_MS } from "../links/outbox";
@@ -73,7 +76,7 @@ const AgentId = SessionId.regex(/^agent_[A-Za-z0-9_-]{6,64}$/);
 const Model = z.string().min(1).max(256);
 const Prompt = z.object({
   text: z.string().max(MAX_PROMPT),
-  images: z.array(z.object({ mimeType: z.string().min(1).max(128), data: z.string().max(MAX_PROMPT) })).max(64).optional(),
+  images: z.array(z.object({ mimeType: z.string().min(1).max(128), data: z.string().max(MAX_PROMPT), n: z.number().int().positive().optional() })).max(64).optional(),
 }).refine((p) => p.text.length + (p.images ?? []).reduce((n, i) => n + i.data.length, 0) <= MAX_PROMPT, "the prompt is too large");
 
 const OpenParams = z.object({
@@ -85,6 +88,13 @@ const OpenParams = z.object({
   paused: z.boolean(), epoch: z.string().min(1).max(64), ...Fence,
 });
 export type PeerOpen = Omit<z.infer<typeof OpenParams>, "paused" | "epoch" | "fence">;
+/** A asks before a bot's start is put to the person: is this agent here, and may it work in this folder (none: the bot's own work
+ *  folder here). Read-only but for making that work folder; it opens nothing. */
+const LookParams = z.object({ backend: z.string().min(1).max(128), bot: BotId, root: z.string().min(1).max(4096).optional(), ...Fence });
+const LookReply = z.object({ computer: z.string().min(1).max(256), root: TreePath, own: z.literal(true).optional() });
+const OptionsParams = z.object({ backend: z.string().min(1).max(128), ...Fence });
+/** How long A waits for either: an agent's own list command may run there. */
+const LOOK_TIMEOUT_MS = 40_000;
 const TurnParams = z.object({ id: AgentId, turn: z.number().int().positive(), prompt: Prompt, origin: TurnOrigin, paused: z.boolean(), epoch: z.string().min(1).max(64), ...Fence });
 const IdParams = z.object({ id: AgentId, ...Fence });
 const IdParamsLoose = z.object({ ...Fence });
@@ -131,11 +141,11 @@ function parse<T>(schema: z.ZodType<T>, raw: unknown, what: string): T {
 /** What B's driver is handed for a turn: the prompt A built from the turn's input (its images read on A). */
 interface PeerPromptInput {
   from: "peer-prompt";
-  prompt: { text: string; images?: { mimeType: string; data: string }[] };
+  prompt: { text: string; images?: PromptPicture[] };
 }
 
 /** The prompt of a turn A sent, or undefined for any other input (the manager's `promptOf` then applies). */
-export function peerPromptOf(input: TurnInput): { text: string; images?: { mimeType: string; data: string }[] } | undefined {
+export function peerPromptOf(input: TurnInput): { text: string; images?: PromptPicture[] } | undefined {
   const i = input as unknown as Partial<PeerPromptInput>;
   return i.from === "peer-prompt" && i.prompt !== undefined ? i.prompt : undefined;
 }
@@ -297,6 +307,20 @@ export class AgentPeers {
         for (const fn of this.#pauseWatchers) fn(from);
       }
       return { ok: true, pluginId };
+    }));
+    this.#offs.push(t.handle("agent.look", async (raw, from) => {
+      guard(from);
+      const { fence: _fence, ...q } = parse(LookParams, raw, "agent.look");
+      checkActFence(o.fence, _fence, "agent.look", from);
+      this.#heard(from);
+      return this.#manager.lookForPeer({ backend: q.backend, bot: q.bot, ...(q.root === undefined ? {} : { root: q.root }) });
+    }));
+    this.#offs.push(t.handle("agent.startOptions", async (raw, from) => {
+      guard(from);
+      const p = parse(OptionsParams, raw, "agent.startOptions");
+      checkActFence(o.fence, p.fence, "agent.startOptions", from);
+      this.#heard(from);
+      return (await this.#manager.startOptions(p.backend)) ?? { backend: p.backend, known: false, source: "unknown", models: [] };
     }));
     this.#offs.push(t.handle("agent.turn", (raw, from) => {
       guard(from);
@@ -1014,6 +1038,31 @@ export class AgentPeers {
     return c.device;
   }
 
+  /** A: `agent.look` on `computer`; undefined when that environment is on a version that has none. */
+  async lookAtStart(computer: string, q: StartLook): Promise<StartPlace | undefined> {
+    const got = await this.#ask(computer, "agent.look", { ...q });
+    if (got === undefined) return undefined;
+    const p = LookReply.safeParse(got);
+    if (!p.success || !p.data.root.startsWith(`home/${computer}/`)) throw new ContractError("failed", `${computer} didn't say whether the agent can start there; try again`);
+    return { computer, root: p.data.root, ...(p.data.own === true ? { own: true as const } : {}) };
+  }
+
+  /** A: what an agent offers to start with on `computer`; undefined when that environment can't say. */
+  async startOptions(computer: string, backend: string): Promise<AgentBackendOptions | undefined> {
+    const p = AgentBackendOptions.safeParse(await this.#ask(computer, "agent.startOptions", { backend }));
+    return p.success ? p.data : undefined;
+  }
+
+  /** One read-only question; undefined when that environment serves no such method (an earlier version). */
+  async #ask(computer: string, method: string, params: Record<string, unknown>): Promise<unknown> {
+    try {
+      return await this.request<unknown>(this.deviceOf(computer), method, params, undefined, LOOK_TIMEOUT_MS);
+    } catch (err) {
+      if (isContractError(err, "not_found") && err.message.includes(`serves no \`${method}\``)) return undefined;
+      throw err;
+    }
+  }
+
   /** This computer's pause switch: true while its bots and their agents are paused. */
   #paused(): boolean {
     return this.#o.pause ? !this.#o.pause.mayAct() : false;
@@ -1177,7 +1226,10 @@ export class RemoteAgentDriver implements SessionDriver {
     if (!(await holdWhilePaused(this.#peers.pauseGate(), ctl.signal))) return { reason: "interrupted" };
     let prompt: PeerPromptInput["prompt"];
     try {
-      prompt = await this.#e.promptOf(input);
+      const { text, images } = await this.#e.promptOf(input);
+      // Its pictures go as they are; where they lie here says nothing there.
+      const carried = images?.filter((i) => i.data !== "").map(({ path: _here, ...i }) => i) ?? [];
+      prompt = { text, ...(carried.length === 0 ? {} : { images: carried }) };
     } catch (err) {
       return { reason: "failed", failure: "error", text: err instanceof Error ? err.message : String(err) };
     }

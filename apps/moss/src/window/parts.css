@@ -198,6 +198,10 @@
 .bot-tabs { min-width: 0; }
 .bot-tabs .panel__head { padding: 0 6px 0 0; }
 .bot-tabs .cl-panel-tabs { flex: 1; min-width: 0; background: transparent; border: 0; }
+/* The strip of bots shows no scroll bar, as the iPhone's: its faces fade where more follow. */
+.rows { scrollbar-width: none; }
+/* The page goes on under the panel: one ground, the panel's. */
+.bot-tabs, .bot-tabs .cl-panel { background: var(--panel-bg); }
 .bot-tabs .cl-panel__body { overflow: auto; }
 /* Another environment's screen fills its tab: its own rows and the view, no padding around them. */
 .environment-screen { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; height: 100%; }
@@ -208,6 +212,7 @@
 .panel-files bdi { overflow-wrap: anywhere; }
 .window.has-panel:has(> .bot-tabs[data-full]) { grid-template-columns: var(--list-w) minmax(0, 1fr); }
 .window:has(> .bot-tabs[data-full]) > :is(.middle, .cl-panel-resizer) { display: none; }
+.bot-tabs[data-full] { border-left-color: transparent; }
 
 .panel-files [data-bot-home] header { display: flex; align-items: center; gap: 8px; }
 .panel-files [data-bot-home] h3 { flex: 1; min-width: 0; }

@@ -1,6 +1,18 @@
 {
-  "notes": "Antigravity CLI (`agy acp`, missing from its top-level help), 1.4.12. S5 §2, edits 3, 4 and 8.",
+  "notes": "Antigravity CLI (`agy acp`, missing from its top-level help), 1.4.12. S5 §2, edits 3, 4 and 8. Its own model list is `agy models` (measured on 1.6.2: the id, a tab, the name).",
   "source": "measured (S5)",
+  "modelList": {
+    "command": {
+      "program": "agy",
+      "args": [
+        "models"
+      ],
+      "timeoutMs": 20000
+    },
+    "reader": {
+      "line": "^(?<id>\\S+)\\t(?<name>\\S.*)$"
+    }
+  },
   "quirks": {
     "launch": {
       "identity": {

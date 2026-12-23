@@ -1072,6 +1072,8 @@ extension EnvironmentValues {
 struct AskedQuestionRow: View {
     let question: AskedQuestion
     let asker: String
+    /// A long one is kept short in the conversation; a press shows the rest of it.
+    @State private var whole = false
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             // The bot's words, in their own box: nothing in them can pass for the status below.
@@ -1081,9 +1083,9 @@ struct AskedQuestionRow: View {
                     let part = question.parts[i]
                     VStack(alignment: .leading, spacing: 4) {
                         if let h = part.header { Text(verbatim: h).font(.caption.weight(.semibold)).foregroundStyle(Theme.subtle) }
-                        Text(verbatim: part.text).font(.subheadline).lineLimit(6)
+                        Text(verbatim: part.text).font(.subheadline).modifier(Folded(open: whole, lines: 6))
                         if !part.options.isEmpty {
-                            Text(verbatim: part.options.joined(separator: " · ")).font(.footnote).foregroundStyle(Theme.subtle).lineLimit(3)
+                            Text(verbatim: part.options.joined(separator: " · ")).font(.footnote).foregroundStyle(Theme.subtle).modifier(Folded(open: whole, lines: 3))
                         }
                     }
                 }
@@ -1110,6 +1112,7 @@ struct AskedQuestionRow: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.primary.opacity(0.12), lineWidth: 0.5))
+        .contentShape(.rect).onTapGesture { whole.toggle() }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(asker) asked: \(question.parts.map(\.text).joined(separator: " ")). \(question.state.status.map { s in s.detail.map { "\(s.title): \($0)" } ?? s.title } ?? "Waiting for your answer")")
     }

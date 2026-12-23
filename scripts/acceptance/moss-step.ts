@@ -44,7 +44,7 @@ export const MOSS_ROUTINE_FAIL_STEP = "MOSS's side panel: a routine whose run fa
 export const MOSS_DROP_STEP = "MOSS's composer: a file dropped on it is named in the composer, Send carries it to the bot, and the bot's turn names its folder-tree path";
 export const MOSS_TICKS_STEP = "MOSS's plugin OK card with three boxes: the person unticks one in MOSS's window and presses Approve; the engine runs the plugin and the two ticked boxes and keeps the third off";
 export const MOSS_STATUS_STEP = "MOSS: while MOSS's turn runs her conversation shows ONE plain status line (no tool name, no argument, not a control) and her list row says the same short phrase; when the turn ends the line is gone, and no tool row or \"Used …\" line was ever drawn";
-export const MOSS_GLASS_STEP = "MOSS's glass: where the window has a material, a vivid colour painted under the page shows through the list column and not the conversation, in light and dark; with nothing painted the list is see-through and the conversation opaque; a message scrolled half under the conversation's bar passes beneath it and can't be read through it (the bar changes by at most 8 of 255 over it, light and dark); the first message and the newest keep clear of the bar; where the window has none, the list is its solid colour";
+export const MOSS_GLASS_STEP = "MOSS's glass: where the window has a material, a vivid colour painted under the page shows through neither the strip of bots nor the conversation, in light and dark, each on its own solid ground; a message scrolled half under the conversation's bar passes beneath it and can't be read through it (the bar changes by at most 8 of 255 over it, light and dark); the first message and the newest keep clear of the bar; where the window has none, the strip is the same solid colour";
 export const MOSS_BOTH_KEYS_STEP = "MOSS beside MOSS Code on one computer: with MOSS Code's own answer key registered too, MOSS still answers its card with its own key (program moss), and MOSS Code's connection can't answer a card MOSS draws, even signed with MOSS Code's own key";
 
 /** The unit's rows, in the order it runs them. */
@@ -222,6 +222,7 @@ export async function mossListsArchived(x: MossUnitCtx, at: { port: number; log:
   try {
     const w = new MossWindow(x, cdp, at.log);
     await w.main();
+    await w.click("[data-person]");
     await w.click(".list__bottom .nav-item.account");
     await w.click(`[data-section="archived"]`);
     const ids = JSON.stringify(bots.map((b) => b.id));
@@ -827,6 +828,7 @@ async function toolsRow(s: UnitState): Promise<string> {
   await botSaid(s, `ACCEPTANCE-REPLY-OK ${t0}`);
   const offered = s.x.fake.requests.slice(asked0).some((r) => r.tools.some((n) => n.endsWith("FeedProbe")));
   // The Plugins page: FeedProbe's "Bots get it" set to Off.
+  await s.w.click("[data-person]");
   await s.w.click(".list__bottom .nav-item", "Plugins");
   const off = `[data-plugin=${JSON.stringify(plugin)}] [data-tool="FeedProbe"] [data-setting="availability"] [data-value="off"]`;
   await s.w.waitFor("the plugin's FeedProbe row on the Plugins page", `!!document.querySelector(${JSON.stringify(off)})`, 30_000);
@@ -934,6 +936,7 @@ async function archiveRow(s: UnitState): Promise<string> {
   if (!archived.some((b) => b.id === id)) s.x.fail(`${id} isn't in bot.archived`);
   if ((await records(s.c)).some((b) => b.id === id)) s.x.fail(`${id} is still a record after the archive`);
   // Settings' Archived bots, then Bring back.
+  await s.w.click("[data-person]");
   await s.w.click(".list__bottom .nav-item.account");
   await s.w.click(`[data-section="archived"]`);
   const item = `[data-archived-bot=${JSON.stringify(id)}]`;
@@ -1369,19 +1372,18 @@ async function statusRow(s: UnitState): Promise<string> {
   return `her running turn showed one plain line "${phrase}" (not a control, polite status) and her list row said "${moodWords}"; after the turn the line was gone and no tool row was drawn`;
 }
 
-/** The glass the owner asked for (2026-11-22): MOSS's list column is the window's material under MOSS Code's sidebar tint, and
+/** The strip of bots is the iPhone's plain grey ground (the owner, 2026-12-23: its colours too), whatever is behind the window; and
+ *  the glass the owner asked for (2026-11-22):
  *  its top bars float over their column, frosted and backed (MOSS Code's bar, one bar in both apps): what passes beneath a bar can't be
  *  read through it and doesn't disturb its title. The material itself is the window server's, and a headless
  *  offscreen window has none: what this row proves is what MOSS's own page does with one. The test build's glass seam gives the
  *  offscreen window the clear backing and the page's word that a material is behind it (what a real macOS window gets), a colour
  *  painted under the page stands in for the desktop, and the capture's pixels say what shows through. Not shown here: the
  *  system's own blur and saturation of the real desktop (the owner's screen judges that). */
-const GLASS_MIN = 95;
 const MAIN_MAX = 8;
 /** The most what passes beneath the bar may change the bar, per channel mean (of 255): the render's bar-backing limit
  *  (apps/moss/src/main/test-runs.ts BAR_PROBE_TOLERANCE). A dark bubble read through a see-through bar changes it by far more. */
 const BAR_TRACE_MAX = 8;
-const GLASS_ALPHA_MAX = 150;
 /** Measure the same conversation twice. The old layout kept the editor below the log.
  * GPU here is the GPU process's cumulative CPU, as in MOSS's idle sample, not GPU utilisation. */
 async function scrollMaterials(w: MossWindow): Promise<void> {
@@ -1510,14 +1512,14 @@ async function glassRow(s: UnitState): Promise<string> {
       const img = await shoot(`moss-glass-unpainted-${which}`);
       if (img.bpp !== 4) { notes.push(`${which} unpainted: the capture keeps no alpha here`); } else {
         const alpha = (px: number, py: number) => img.rows[Math.round(py * g.dpr)]![Math.round(px * g.dpr) * 4 + 3]!;
-        const list = alpha(g.list.x + 3, g.list.y + g.list.h * 0.6);
+        const list = alpha(g.list.x + 8, g.list.y + g.list.h * 0.6);
         const middle = alpha(g.middle.x + 8, g.middle.y + g.middle.h * 0.5);
-        if (list > GLASS_ALPHA_MAX) x.fail(`in ${which}, with nothing painted, the list is ${list === 255 ? "opaque" : "too nearly opaque"} (alpha ${list}, at most ${GLASS_ALPHA_MAX}): something under it hides the window's material (picture: logs/moss-glass-unpainted-${which}.png)`);
+        if (list !== 255) x.fail(`in ${which}, the strip isn't opaque (alpha ${list}; picture: logs/moss-glass-unpainted-${which}.png)`);
         if (middle !== 255) x.fail(`in ${which}, the conversation column isn't opaque (alpha ${middle})`);
         notes.push(`${which} unpainted: list alpha ${list}, conversation ${middle}`);
       }
     }
-    // A vivid colour painted under the page (the desktop's stand-in): it must show through the list, never the conversation.
+    // A vivid colour painted under the page (the desktop's stand-in): it shows through neither column.
     await w.eval("(() => { document.body.style.setProperty('background', '#FF00FF', 'important'); return true; })()");
     for (const which of ["light", "dark"] as const) {
       await scheme(which);
@@ -1526,9 +1528,9 @@ async function glassRow(s: UnitState): Promise<string> {
       const px = (x0: number, y0: number) => { const row = img.rows[Math.round(y0 * g.dpr)]!; const i = Math.round(x0 * g.dpr) * img.bpp; return [row[i]!, row[i + 1]!, row[i + 2]!]; };
       const magenta = (p: readonly number[]) => ((p[0]! - p[1]!) + (p[2]! - p[1]!)) / 2;
       const median = (v: number[]) => v.sort((a, b) => a - b)[Math.floor(v.length / 2)]!;
-      const list = median(Array.from({ length: 15 }, (_, i) => magenta(px(g.list.x + 3, g.list.y + g.list.h * (0.33 + i * 0.04)))));
+      const list = median(Array.from({ length: 15 }, (_, i) => Math.abs(magenta(px(g.list.x + 8, g.list.y + g.list.h * (0.33 + i * 0.04))))));
       const middle = median(Array.from({ length: 9 }, (_, i) => Math.abs(magenta(px(g.middle.x + 8, g.middle.y + g.middle.h * (0.3 + i * 0.05))))));
-      if (list < GLASS_MIN) x.fail(`in ${which}, the list lets too little of what is behind the window through (magenta ${list.toFixed(0)}, at least ${GLASS_MIN}; picture: logs/moss-glass-${which}.png)`);
+      if (list > MAIN_MAX) x.fail(`in ${which}, what is behind the window shows through the strip (magenta ${list.toFixed(0)}; picture: logs/moss-glass-${which}.png)`);
       if (middle > MAIN_MAX) x.fail(`in ${which}, what is behind the window shows through the conversation column (magenta ${middle.toFixed(0)}; picture: logs/moss-glass-${which}.png)`);
       notes.push(`${which}: list ${list.toFixed(0)}, conversation ${middle.toFixed(0)}`);
     }
@@ -1599,7 +1601,7 @@ async function glassRow(s: UnitState): Promise<string> {
     writeFileSync(s.glassFile, "off");
     writeFileSync(s.appearanceFile, "");
   }
-  return `no material: the list was its solid colour (${notes.slice(0, 2).join("; ")}); with the material (the test seam), a magenta ground under the page showed through the list and not the conversation (${notes.slice(2, 6).join("; ")}; at least ${GLASS_MIN} and at most ${MAIN_MAX}); a message half under the bar passed beneath it unreadable (${notes.slice(6).join("; ")}; at most ${BAR_TRACE_MAX} apart); the system's own blur of a real desktop isn't drawn here`;
+  return `no material: the list was its solid colour (${notes.slice(0, 2).join("; ")}); with the material (the test seam), a magenta ground under the page showed through neither the strip nor the conversation (${notes.slice(2, 6).join("; ")}; at most ${MAIN_MAX}); a message half under the bar passed beneath it unreadable (${notes.slice(6).join("; ")}; at most ${BAR_TRACE_MAX} apart); the system's own blur of a real desktop isn't drawn here`;
 }
 
 /** The last row: MOSS Code's own answer key registered on the same computer (as MOSS Code's window registers it,
@@ -1770,7 +1772,7 @@ async function questionRow(s: UnitState): Promise<string> {
   await s.w.waitFor("Send answer enabled once an option is chosen", `(() => { const b = document.querySelector(${JSON.stringify(`${pendingSel} .cl-conv-question__send`)}); return b && !b.disabled ? 'ready' : null; })()`, 10_000);
   await s.w.click(`${pendingSel} .cl-conv-question__send`);
   await s.x.until("the model's next request carries the person's answer as their message", 120_000, () => s.x.fake.requests.slice(asked0).find((r) => r.lastUserText.includes('My answer to your question') && r.lastUserText.includes("Use opus")));
-  await s.w.waitFor("the answer drawn as the person's own bubble, a small Q line over an A line", `[...document.querySelectorAll('.bubble--user')].some((b) => b.textContent.includes('Q: ') && b.textContent.includes(${JSON.stringify(t)}) && b.textContent.includes('A: Use opus')) ? 'drawn' : null`, 60_000)
+  await s.w.waitFor("the answer alone drawn as the person's own bubble, its question small above it", `[...document.querySelectorAll('.bubble--user[data-answer]')].some((b) => b.textContent.trim() === 'Use opus' && b.previousElementSibling?.matches('[data-quoted]') && b.previousElementSibling.textContent.includes(${JSON.stringify(t)})) ? 'drawn' : null`, 60_000)
     .catch(async (err) => s.x.fail(`${s.x.why(err)} [the card shows: ${await mood(".messages [data-kind=question]")}]`));
   await s.w.waitFor("her turn after the answer ended", `!document.querySelector('[data-composer] [data-stop]') ? 'quiet' : null`, 120_000);
   const answered = await s.w.eval<{ state: string; text: string; controls: number; n: number }>(`(() => { const all = [...document.querySelectorAll('.messages [data-kind=question]')].filter((q) => q.textContent.includes(${JSON.stringify(t)})); const q = all[0]; return { n: all.length, state: q?.getAttribute('data-state') ?? '', text: q?.querySelector('dd')?.textContent ?? '', controls: q ? q.querySelectorAll('button, input').length : -1 }; })()`);
@@ -1786,10 +1788,10 @@ async function questionRow(s: UnitState): Promise<string> {
   await s.w.waitFor("her turn ended with the second question open", `!document.querySelector('[data-composer] [data-stop]') ? 'quiet' : null`, 120_000);
   const skipped0 = s.x.fake.requests.length;
   await s.w.click(`${pendingSel} [data-question-skip]`);
-  await s.w.waitFor("the second question skipped", `[...document.querySelectorAll('.bubble--user')].some((b) => b.textContent.includes('Q: ') && b.textContent.includes(${JSON.stringify(u)}) && b.textContent.includes('A: Skipped')) ? 'skipped' : null`, 60_000)
+  await s.w.waitFor("the second question skipped", `[...document.querySelectorAll('.bubble--user[data-answer]')].some((b) => b.textContent.trim() === 'Skipped' && b.previousElementSibling?.matches('[data-quoted]') && b.previousElementSibling.textContent.includes(${JSON.stringify(u)})) ? 'skipped' : null`, 60_000)
     .catch(async (err) => s.x.fail(`${s.x.why(err)} [the card shows: ${await mood(".messages [data-kind=question]")}]`));
   await s.x.until("the model's next request carries the skip as the person's message", 120_000, () => s.x.fake.requests.slice(skipped0).find((r) => r.lastUserText.includes("I skipped your question")));
-  await s.w.waitFor("the skip drawn as the person's own bubble, no card left", `[...document.querySelectorAll('.bubble--user')].some((b) => b.textContent.includes('A: Skipped') && b.textContent.includes(${JSON.stringify(u)})) && ![...document.querySelectorAll('.messages [data-kind=question]')].some((q) => q.textContent.includes(${JSON.stringify(u)})) ? 'drawn' : null`, 60_000);
+  await s.w.waitFor("the skip drawn as the person's own bubble, no card left", `[...document.querySelectorAll('.bubble--user[data-answer]')].some((b) => b.textContent.trim() === 'Skipped' && b.previousElementSibling?.matches('[data-quoted]') && b.previousElementSibling.textContent.includes(${JSON.stringify(u)})) && ![...document.querySelectorAll('.messages [data-kind=question]')].some((q) => q.textContent.includes(${JSON.stringify(u)})) ? 'drawn' : null`, 60_000);
   const second = (await events()).filter((e) => e.type === "question_asked" && JSON.stringify(e.questions).includes(u)).map((e) => String(e.callId));
   const gone = (await events()).filter((e) => e.type === "question_resolved" && second.includes(String(e.callId)));
   if (second.length !== 1 || gone.length !== 1 || gone[0]!.by !== "user" || gone[0]!.skipped !== true) s.x.fail(`the second question's resolution is ${JSON.stringify(gone)}, not one skip (by user, skipped)`);

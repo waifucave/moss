@@ -151,6 +151,8 @@ export const SessionWork = z.object({
   branch: utf16(256, 1).optional(),
   /** Its repository: `owner/name` on GitHub, else the name of the repository's folder. */
   repository: utf16(200, 1).optional(),
+  /** Its folder is a git worktree, beside the repository's own folder. */
+  worktree: z.boolean().optional(),
   /** How many files the branch changed against its base, what isn't committed yet included: the count its changes panel opens with. */
   changes: z.number().int().nonnegative().optional(),
   /** The lines added and removed in those files. */
@@ -160,6 +162,11 @@ export const SessionWork = z.object({
   prs: z.array(SessionPullRequest).max(SESSION_PRS_MAX).optional(),
 });
 export type SessionWork = z.infer<typeof SessionWork>;
+/** A file of a message from the desktop: its size, and one piece of it on the wire. */
+export const PUT_FILE_MAX_BYTES = 20 * 1024 * 1024;
+export const PUT_FILE_CHUNK_BYTES = 3 * 1024 * 1024;
+export const PUT_FILE_CHUNK_B64_MAX = 4 * 1024 * 1024;
+export const PUT_FILES_MAX = 8;
 /** The branches of a session's work the engine keeps with it. */
 export const SESSION_WORK_BRANCHES_MAX = 10;
 
@@ -407,6 +414,9 @@ export const SessionTask = z.object({
   steps: z.boolean().optional(),
   /** What it printed can be read (`session.taskOutput`). */
   output: z.boolean().optional(),
+  /** A command still running that said it serves a page on its own computer (a dev server): the address it printed, and the
+   *  computer whose localhost that is. Only there does the address lead to it. */
+  server: z.object({ url: utf16(500, 1), computer: ComputerName, /** Only the session's own commands reach it (the sandbox's network on Linux). */ inside: z.boolean().optional() }).optional(),
 });
 export type SessionTask = z.infer<typeof SessionTask>;
 /** One step of a task: a tool call its agent made. */
@@ -791,6 +801,17 @@ export const SESSIONS_METHODS = {
     result: z.object({ path: utf16(4096, 1) }),
     doc: "Stages an image for a session's next message, on the computer that holds it, with the app's caps (§6.6 \"attachments\"): the media types the bytes must sniff as, and the size. `session.send` names it by the path given back; a client off this computer (a phone, lane I) names only images staged so, never a file of its own.",
   }),
+  sessionPutFile: defineMethod({
+    name: "session.putFile", owner: "K", roles: ["app"], userOnly: true,
+    params: z.union([
+      z.strictObject({ id: SessionId, name: utf16(1024, 1), dataBase64: z.string().max(PUT_FILE_CHUNK_B64_MAX), last: z.boolean() }),
+      /** The next piece of a file, after the ones sent. */
+      z.strictObject({ id: SessionId, upload: utf16(64, 1), dataBase64: z.string().max(PUT_FILE_CHUNK_B64_MAX), last: z.boolean() }),
+    ]),
+    /** `path` once the last piece is in: what `session.send`'s `files` names it by. */
+    result: z.object({ upload: utf16(64, 1), path: TreePath.optional() }),
+    doc: "Puts a file of the person's next message to a coding session where its agent can open it, on the environment the agent runs on: a folder of the session's own beside MOSS's home, never the project. At most `PUT_FILE_MAX_BYTES`; a program is refused.",
+  }),
   sessionStageFile: defineMethod({
     name: "session.stageFile", owner: "D", roles: ["remote"], userOnly: true,
     params: z.union([
@@ -993,18 +1014,18 @@ export const SESSIONS_METHODS = {
     doc: "A routine's runs, newest first.",
   }),
   routineRunNow: defineMethod({
-    name: "routine.runNow", owner: "D", roles: ["app", "cli"], userOnly: true,
+    name: "routine.runNow", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
     params: z.object({ id: utf16(128, 1) }), result: z.object({ session: SessionId }),
-    doc: "Runs a routine now, in a side thread on its computer.",
+    doc: "Runs a routine now, in a side thread on its computer: the person's own app, terminal or paired phone.",
   }),
   routineGet: defineMethod({
-    name: "routine.get", owner: "D", roles: ["app"], userOnly: true, windowOnly: true,
+    name: "routine.get", owner: "D", roles: ["app", "remote"], userOnly: true, windowOnly: true,
     params: z.object({ bot: BotId, id: utf16(128, 1) }),
     result: z.object({ routine: RoutineView, instructions: z.string() }),
-    doc: "One routine of the bot on this computer with its instructions, read from its file as it is now, for the person's edit (`routine.edit`), so an edit never writes over text the person couldn't see. The person's window only.",
+    doc: "One routine of the bot on this computer with its instructions, read from its file as it is now, for the person's edit (`routine.edit`), so an edit never writes over text the person couldn't see. The person's window and their paired phone only.",
   }),
   routineEdit: defineMethod({
-    name: "routine.edit", owner: "D", roles: ["app"], userOnly: true, windowOnly: true,
+    name: "routine.edit", owner: "D", roles: ["app", "remote"], userOnly: true, windowOnly: true,
     params: z.object({
       /** The bot whose routine it is: a routine of another bot is not found through it. */
       bot: BotId,
@@ -1026,7 +1047,7 @@ export const SESSIONS_METHODS = {
       }).strict(),
     }),
     result: z.object({ routine: RoutineView }),
-    doc: "The user changes a routine on this computer: the core rewrites that routine's own file (§7, the file stays the truth) under the Routine tool's rules: a schedule that doesn't read is refused, its id and webhook key stay where they are, a new name renames its file in the bot's own folder and can't take another routine's name, and a raised level waits for its OK again. The person's window only.",
+    doc: "The user changes a routine on this computer: the core rewrites that routine's own file (§7, the file stays the truth) under the Routine tool's rules: a schedule that doesn't read is refused, its id and webhook key stay where they are, a new name renames its file in the bot's own folder and can't take another routine's name, and a raised level waits for its OK again. The person's window and their paired phone only.",
   }),
   routineWebhookKey: defineMethod({
     name: "routine.webhookKey", owner: "D", roles: ["app", "cli"], userOnly: true,

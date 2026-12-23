@@ -39,6 +39,9 @@ public protocol EngineClient: AnyObject, Sendable {
     func searchPage(bot: String, cursor: Int64?) async throws -> (messages: [ChatMessage], next: Int64?)
     /// `bot.markRead`.
     func markRead(bot: String) async throws
+    /// `bot.order` and `bot.setOrder`: the person's own order of their bots; `nil` from an environment that keeps none.
+    func botOrder() async throws -> BotOrder?
+    func setBotOrder(_ order: BotOrder) async throws -> BotOrder?
 
     /// `session.list`.
     func sessionConnections() async throws -> [SessionConnection]
@@ -195,19 +198,21 @@ public struct RoutineListUnavailable: Error, Sendable { public init() {} }
 /// A computer whose MOSS does not let a phone set the approval level yet (an older engine refuses the call).
 public struct LevelNotOffered: Error, LocalizedError, Equatable, Sendable {
     public init() {}
-    public var errorDescription: String? { "Update MOSS on the computer to change this here." }
+    public var errorDescription: String? { "Update MOSS on the environment to change this here." }
 }
 
 /// A computer whose MOSS does not keep session icons yet.
 public struct IconsNotKept: Error, LocalizedError, Equatable, Sendable {
     public init() {}
-    public var errorDescription: String? { "This computer's MOSS can't keep icons yet." }
+    public var errorDescription: String? { "This environment's MOSS can't keep icons yet." }
 }
 
 public extension EngineClient {
     func finishProject(session: String) async throws { throw SessionEditUnavailable() }
     func memberActivity(session: String) async throws -> String? { nil }
     func botMoods() async -> [String: String] { [:] }
+    func botOrder() async throws -> BotOrder? { nil }
+    func setBotOrder(_ order: BotOrder) async throws -> BotOrder? { nil }
     func sessionConnections() async throws -> [SessionConnection] { [] }
     func environmentStates() async throws -> [CodeEnvironment] { [] }
     func changes(session: String) async throws -> SessionChanges { throw SessionPanelUnavailable() }

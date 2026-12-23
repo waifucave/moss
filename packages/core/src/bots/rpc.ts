@@ -37,7 +37,8 @@ import { botHome, type HomeReads } from "./home-files";
 import { listMemory, readMemory } from "./memory";
 import { botPaths } from "./paths";
 import { StagedImages } from "./staged-images";
-import { FileStager, stageTargetOf, type StageLimits, type StageTarget } from "./staged-files";
+import { join } from "node:path";
+import { FileStager, receivedRootOf, stageTargetOf, type StageLimits, type StageTarget } from "./staged-files";
 import { refuseWhileUpdating, type UpdateGateLike } from "./update-gate";
 import type { BotService } from "./service";
 import { ANSWER_MESSAGE_ID_PREFIX, reservedMessageIdWords, type BotQuestions } from "./questions";
@@ -126,6 +127,9 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     if (caller.device === undefined) throw new MethodError(ERR.INVALID_PARAMS, "a client off this environment says which device it is to attach images", { code: IMAGE_REFERENCE_INVALID });
     return StagedImages.key(id, caller.client, caller.device);
   };
+  // Where a session's pictures are kept: beside the files it was sent, not in the system's temp folder, which a restart or a few
+  // days clear. The agent reads them there, and they go with the session.
+  const picturesFolder = (id: string): string => join(receivedRootOf(deps.home), id);
   /** A message's images (§6.6 "attachments"), each held to the inherited rules (staged for this session, or the user's
    *  own image file, never inside the MOSS home). A client on this computer names either; a client off it (the
    *  phone) names only images it staged itself through `session.stageImage` in this session, never a file of its own. */
@@ -138,7 +142,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       }
     }
     try {
-      return validateImageRefs(id, text, images, { mossHome: deps.home });
+      return validateImageRefs(id, text, images, { mossHome: deps.home, folder: picturesFolder(id) });
     } catch (err) {
       if (err instanceof StageImageRefusal) throw new MethodError(err.internal ? ERR.INTERNAL : ERR.INVALID_PARAMS, err.message, { code: err.code, ...(err.n === undefined ? {} : { n: err.n }) });
       throw new MethodError(ERR.INTERNAL, "the message's images couldn't be checked", { code: IMAGE_REFERENCE_INVALID });
@@ -198,7 +202,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
   const stagePictureFor = (id: string, mediaType: StageImageMediaType, dataBase64: string): string => {
     const longLived = host.get(id)?.kind === "bot";
     try {
-      return stageSessionImage({ sessionId: id, mediaType, dataBase64 }, longLived ? { keep: () => namedStaged(id) } : {});
+      return stageSessionImage({ sessionId: id, mediaType, dataBase64 }, { folder: picturesFolder(id), ...(longLived ? { keep: () => namedStaged(id) } : {}) });
     } catch (err) {
       if (err instanceof StageImageRefusal) throw new MethodError(err.internal ? ERR.INTERNAL : ERR.INVALID_PARAMS, err.message, { code: err.code });
       throw new MethodError(ERR.INTERNAL, "the image couldn't be staged", { code: "image_stage_failed" });
@@ -234,7 +238,8 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       // On the computer that holds the session: a bot's conversation where its bot runs, any other session here.
       if (v.kind === "bot" && v.bot !== undefined && bots.mainSession(v.bot) === id) {
         if (!bots.botsRunHere().includes(v.bot)) throw new ContractError("refused", `${v.bot}'s conversation runs on another environment; stage the image there`);
-      } else if (v.computer !== deps.computer) {
+      } else if (v.computer !== deps.computer && host.runsElsewhere(id)) {
+        // (A session this computer keeps while its agent runs elsewhere takes its pictures here: they go there with the message.)
         throw new ContractError("refused", `${id} runs on ${v.computer}; stage the image there`);
       }
       const path = stagePictureFor(id, mediaType, dataBase64);
