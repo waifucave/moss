@@ -19,6 +19,8 @@ import { agentMethods } from "../rpc";
 import { agentPluginTools } from "../plugin-reach";
 import { InvocationTable } from "../../plugin-host/invocations";
 import { startBackground } from "../../plugin-host/background";
+import { agentMemoryDirs, keysOf, memoryOf, memoryPlace } from "../agent-memory";
+import { embeddedSessionOptions } from "../../runtime-sdk/turn-loop/embedded-session";
 import { waitFor, World, type WorldOptions } from "./world";
 
 setDefaultTimeout(60_000);
@@ -144,6 +146,37 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
   test("a coding session's plugin child uses the bridge judge and reports to that session", () => pluginChild("session"));
   test("a project's lead keeps judged background plugin work", () => pluginChild("lead"));
   test("a project's member keeps judged background plugin work", () => pluginChild("member"));
+
+  test("its saved session, carried to another folder's place, is opened there by the switch of a move, with everything said before", async () => {
+    // Where the engine's own options have the runtime keep its sessions is where a move looks. (This suite's options keep them in
+    // the home itself.)
+    const real = embeddedSessionOptions({ home: "/h/.moss", spawn } as never, { model: MODEL, cwd: "/h" } as never).env as Record<string, string>;
+    expect((await agentMemoryDirs("/h/.moss")).projects).toBe(join(real["MOSS_HOME"]!, "projects"));
+    const resumed: string[] = [];
+    const w = make(spawn, { durableHost: true, query: (p) => { resumed.push(String((p.options as { resume?: string } | undefined)?.resume ?? "new")); return sdkQuery(p); } });
+    const { sessionId } = await w.manager.start({ caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() }, backend: MOSS_CODE_ID, root: "home/Studio/project1", model: MODEL, prompt: "Remember the word quince." });
+    const ends = () => w.host.history(sessionId).flatMap((r) => (r.type === "turn_ended" ? [r.end.reason] : []));
+    await waitFor(() => ends().length === 1 && w.host.get(sessionId)?.status === "idle", "the first turn");
+    const sid = w.manager.movable(sessionId)!.agentSession!;
+    const dirs = { projects: join(w.mossHome, "projects"), temp: join(w.userHome, "agent-temp") };
+    const memory = await memoryOf(dirs, sid);
+    expect([memory.spoke, memory.files.map((f) => f.rel).includes(`store/${sid}.jsonl`)]).toEqual([true, true]);
+    const files = memory.files.map((f) => ({ ...f, bytes: readFileSync(f.path) }));
+    const root = join(w.userHome, "MOSS", "chair");
+    mkdirSync(root, { recursive: true });
+    // As on another computer: only what was carried is there.
+    rmSync(dirs.projects, { recursive: true, force: true });
+    const keys = await keysOf(root);
+    for (const f of files) writeFileSync((await memoryPlace(dirs, keys, sid, f.rel))!, f.bytes);
+    await w.manager.moveSession(sessionId, { computer: "Studio", root: "home/Studio/MOSS/chair", fresh: false });
+    await w.host.sendUser(sessionId, { text: "Go on.", device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
+    await waitFor(() => ends().length === 2, "its turn there");
+    expect([ends(), resumed]).toEqual([["end_turn", "end_turn"], ["new", sid]]);
+    // One conversation in the carried file: the words from before, and the new ones after them.
+    const now = (await memoryOf(dirs, sid)).files.find((f) => f.rel === `store/${sid}.jsonl`)!;
+    const said = readFileSync(now.path, "utf8");
+    expect([now.path.includes(keys.transcriptProjectKey), said.includes("quince"), said.indexOf("Go on.") > said.indexOf("quince"), said.trimEnd().split("\n").at(-1)!.includes(root)]).toEqual([true, true, true, true]);
+  });
 
   test("a project runs two lasting sessions and the main agent sums up both reports without another user message", async () => {
     // A fake provider on the real coding backend. Only its prompts and MCP results inform its answer.
