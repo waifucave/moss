@@ -1833,21 +1833,36 @@ async function tryAgainRow(s: UnitState): Promise<string> {
   await openBot(s, "alpha", "MOSS");
   const id = randomBytes(3).toString("hex").toUpperCase();
   const words = `ACCEPTANCE-FAIL-${id}`;
+  // Where the button is drawn, picture by picture from the first one it is in, until it is pressed: a button that slides away in its
+  // first moment takes the person's press nowhere.
+  await s.w.eval(`(() => {
+    const at = window.__tryAgainAt = [];
+    let last;
+    const look = () => {
+      const b = document.querySelector('.messages [data-try-again]');
+      if (b) { const y = Math.round(b.getBoundingClientRect().top); if (last === undefined || Math.abs(y - last) > 1) { at.push(y); last = y; } }
+      if (window.__tryAgainAt === at) requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+    return true;
+  })()`);
   await sendInMoss(s, "MOSS", words);
   await s.w.waitFor("the failed turn's Try again in her conversation", "!!document.querySelector('.messages [data-try-again]')", 120_000);
   const sentBefore = (await s.c.request<{ events: { type: string; text?: string }[] }>("bot.conversation", { id: "alpha", limit: 200 })).events.filter((e) => e.type === "user_message" && e.text === words).length;
   s.x.fake.heal(id);
   await s.w.click(".messages [data-try-again]");
+  const places = await s.w.eval<number[]>("(() => { const at = window.__tryAgainAt; delete window.__tryAgainAt; return at; })()");
   const said = await botSaid(s, `ACCEPTANCE-REPLY-OK ${words}`, 120_000).catch(async (err) => {
     // What the press did: how many times the words are in her conversation now, whether the button is still there, and the app's last lines.
     const now = (await s.c.request<{ events: { type: string; text?: string }[] }>("bot.conversation", { id: "alpha", limit: 200 }).catch(() => ({ events: [] }))).events.filter((e) => e.type === "user_message" && e.text === words).length;
     const still = await s.w.eval<boolean>("!!document.querySelector('.messages [data-try-again]')").catch(() => "?");
-    return s.x.fail(`${String((err as Error).message).slice(0, 200)} [the words are in her conversation ${now} time(s) (sent before the press: ${sentBefore}); Try again still shown: ${String(still)}]`);
+    return s.x.fail(`${String((err as Error).message).slice(0, 200)} [the words are in her conversation ${now} time(s) (sent before the press: ${sentBefore}); Try again still shown: ${String(still)}; drawn before the press at ${places.slice(0, 40).join(", ")} px from the top]`);
   });
   await s.w.waitFor("Try again gone", "!document.querySelector('.messages [data-try-again]') ? 'gone' : null", 15_000);
   const page = await s.c.request<{ session: string; events: { type: string; text?: string }[] }>("bot.conversation", { id: "alpha", limit: 200 });
   const sent = page.events.filter((e) => e.type === "user_message" && e.text === words).length;
   if (sentBefore !== 1 || sent !== 2) s.x.fail(`the words were in her conversation ${sentBefore} time(s) before the press and ${sent} after (want 1, then 2: sent once more)`);
   if (page.session !== a.mainSession) s.x.fail("Try again went to another session");
+  if (places.length > 1) s.x.fail(`Try again moved while it could be pressed: drawn at ${places.slice(0, 40).join(", ")} px from the top`);
   return `her turn failed and MOSS showed Try again; one press sent the same words once more (in her conversation 1, then 2 times), the next turn completed ("${said.slice(0, 50)}"), and the button went`;
 }
