@@ -43,6 +43,8 @@ public struct ConversationScreen: View {
     @State private var rows = RowBlocks()
     @State private var sight = BlockSight()
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// VoiceOver goes through every row there is: then all of them are.
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var replyTurn = ReplyTurn()
     /// An answer that finished while the person was reading further up.
     @State private var unseenAnswer = false
@@ -146,10 +148,12 @@ public struct ConversationScreen: View {
                         Text(emptyText).font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 40)
                     }
                     ForEach(blocks) { block in
-                        BlockPlace(block: block, sight: topBot == nil || !BlockSight.isOn ? nil : sight) {
+                        let seen = seenID != nil && (block.before?.id == seenID || block.rows.contains { $0.id == seenID }) ? seenID : nil
+                        BlockPlace(id: block.id, look: .init(version: block.version, seen: seen, last: block.rows.contains { $0.id == lastAnswer } ? lastAnswer : nil, day: day),
+                                   sight: topBot == nil || !BlockSight.isOn || voiceOver ? nil : sight) {
                         ConversationRows(block: block, model: model, speaker: speaker, room: topBot == nil ? nil : room,
                                          places: topBot == nil ? [:] : inSight(block, places),
-                                         seenID: seenID != nil && (block.before?.id == seenID || block.rows.contains { $0.id == seenID }) ? seenID : nil,
+                                         seenID: seen,
                                          lastAnswer: lastAnswer, now: nowOverride, day: day) { f, m in
                             Task { if let url = await model.fetchReplyFile(f, in: m) { shareFile = ShareFile(url: url) } }
                         }

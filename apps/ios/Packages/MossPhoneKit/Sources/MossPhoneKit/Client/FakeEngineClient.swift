@@ -280,7 +280,9 @@ public actor FakeEngineClient: EngineClient {
                                                  (.user, "No need, I have everything"), (.bot, "Perfect. Do you want something green in it?")]
             let count = scenario == .botStepsLong ? max(4, UserDefaults.standard.object(forKey: "messages") == nil ? 240 : UserDefaults.standard.integer(forKey: "messages")) : talk.count, now = Self.wall()
             conversations["s_alpha"] = (0..<count).map { i in
-                ChatMessage(id: "talk-\(i)", role: talk[i % 4].0, text: talk[i % 4].1, at: now - Int64(50 + (count - i) * 10) * 1000)
+                // `-numbered YES`: each says which one it is, and some bring a table.
+                let named = UserDefaults.standard.bool(forKey: "numbered") ? "Message \(i). " : "", table = named.isEmpty || i % 12 != 3 ? "" : "\n\n| Place | Price |\n|---|---|\n| Casa Azul | 90 |\n| The Mill | 75 |"
+                return ChatMessage(id: "talk-\(i)", role: talk[i % 4].0, text: named + talk[i % 4].1 + table, at: now - Int64(50 + (count - i) * 10) * 1000)
             }
             self.clock = Self.wall
         case .toolActivity:

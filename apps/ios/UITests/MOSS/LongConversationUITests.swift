@@ -26,4 +26,54 @@ final class LongConversationUITests: XCTestCase {
         XCTAssertLessThanOrEqual(long, short + 17)
         XCTAssertLessThanOrEqual(longer, short + 17)
     }
+
+    private func numbered(_ more: [String]) -> XCUIApplication {
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
+        app.launchArguments = ["-screen", "conversation", "-open", "alpha", "-scenario", "botStepsLong", "-messages", "240", "-numbered", "YES", "-farRows"] + more
+        app.launch()
+        return app
+    }
+    /// The numbered messages on the screen, and where they stand.
+    private func inSight(_ app: XCUIApplication) -> [Int: CGRect] {
+        let page = app.windows.firstMatch.frame.insetBy(dx: 0, dy: 160)
+        var out: [Int: CGRect] = [:]
+        for e in app.scrollViews["conversation-transcript"].descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Message '")).allElementsBoundByIndex where e.exists {
+            guard let n = e.label.components(separatedBy: "Message ").last.flatMap({ Int($0.prefix { $0.isNumber }) }), page.intersects(e.frame), out[n] == nil else { continue }
+            out[n] = e.frame
+        }
+        return out
+    }
+
+    /// A message far up, which stands as empty space, is there when the conversation is opened at it.
+    func testAFarMessageIsFoundWhenItIsScrolledTo() {
+        let app = numbered(["-scrollTo", "talk-12"])
+        XCTAssertTrue(app.scrollViews["conversation-transcript"].waitForExistence(timeout: 30))
+        Thread.sleep(forTimeInterval: 4)
+        let there = inSight(app)
+        print("IW scrolled to 12: \(there.keys.sorted())")
+        XCTAssertNotNil(there[12])
+    }
+
+    /// Read further up, rows come back where they were: what is on the screen stays where it is once the finger is gone.
+    func testNothingJumpsWhileTheConversationIsReadFurtherUp() {
+        let app = numbered([])
+        let page = app.scrollViews["conversation-transcript"]
+        XCTAssertTrue(page.waitForExistence(timeout: 30))
+        Thread.sleep(forTimeInterval: 3)
+        var last = 240
+        for _ in 0..<6 {
+            page.swipeDown(velocity: .fast)
+            Thread.sleep(forTimeInterval: 1.5)
+            let first = inSight(app)
+            Thread.sleep(forTimeInterval: 3.5)
+            let later = inSight(app)
+            print("IW read up to \(first.keys.sorted())")
+            XCTAssertFalse(first.isEmpty, "rows came back")
+            XCTAssertEqual(first.keys.sorted(), later.keys.sorted())
+            for (n, frame) in first { if let now = later[n] { XCTAssertEqual(now.minY, frame.minY, accuracy: 1, "message \(n)") } }
+            let top = first.keys.min() ?? last
+            XCTAssertLessThan(top, last)
+            last = top
+        }
+    }
 }

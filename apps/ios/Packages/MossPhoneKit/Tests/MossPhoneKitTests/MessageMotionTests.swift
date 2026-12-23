@@ -87,39 +87,49 @@ final class MessageMotionTests: XCTestCase {
     /// Only the blocks near the screen are live; a far one keeps its exact height, and one that changed, or is scrolled to, is there.
     @MainActor func testBlocksFarFromTheScreenAreSpaceOfTheirOwnHeight() {
         func said(_ n: Int) -> [ChatMessage] { (0..<n).map { ChatMessage(id: "m\($0)", role: $0 % 2 == 0 ? .user : .bot, text: "\($0)", at: Int64($0) * 1000) } }
+        func look(_ b: RowBlocks.Block, seen: String? = nil) -> BlockSight.Look { .init(version: b.version, seen: seen) }
         func live(_ count: Int) -> Int {
             let rows = RowBlocks(), sight = BlockSight(), blocks = rows.of(said(count), whole: false)
             sight.holds(blocks)
-            XCTAssertTrue(blocks.allSatisfy { sight.space(for: $0) == nil }, "nothing is known yet: all are drawn")
-            for b in blocks { sight.measured(b.id, .init(version: b.version, height: 400)) }
+            XCTAssertTrue(blocks.allSatisfy { sight.space(for: $0.id, look($0)) == nil }, "nothing is known yet: all are drawn")
+            for b in blocks { sight.measured(b.id, .init(look: look(b), height: 400)) }
             sight.shows(.init(above: 0, height: 800, width: 390))
-            return blocks.filter { sight.space(for: $0) == nil }.count
+            return blocks.filter { sight.space(for: $0.id, look($0)) == nil }.count
         }
         XCTAssertEqual(live(240), live(1000), "as many whatever the length")
         XCTAssertLessThan(live(1000) * RowBlocks.size, 50)
 
         let rows = RowBlocks(), sight = BlockSight(), all = said(240), blocks = rows.of(all, whole: false)
         sight.holds(blocks)
-        for b in blocks { sight.measured(b.id, .init(version: b.version, height: 400)) }
+        for b in blocks { sight.measured(b.id, .init(look: look(b), height: 400)) }
         sight.shows(.init(above: 0, height: 800, width: 390))
-        XCTAssertEqual(sight.space(for: blocks[0]), 400)
+        XCTAssertEqual(sight.space(for: blocks[0].id, look(blocks[0])), 400)
         sight.want(blocks[0].id)
-        XCTAssertNil(sight.space(for: blocks[0]))
+        XCTAssertNil(sight.space(for: blocks[0].id, look(blocks[0])))
         sight.want(nil)
         // Read further up: what is there is live, the end is always.
         sight.shows(.init(above: 6000, height: 800, width: 390))
-        XCTAssertNil(sight.space(for: blocks[blocks.count - 1 - 15]))
-        XCTAssertNil(sight.space(for: blocks.last!))
-        XCTAssertEqual(sight.space(for: blocks[blocks.count - 4]), 400)
+        XCTAssertNil(sight.space(for: blocks[blocks.count - 1 - 15].id, look(blocks[blocks.count - 1 - 15])))
+        XCTAssertNil(sight.space(for: blocks.last!.id, look(blocks.last!)))
+        XCTAssertEqual(sight.space(for: blocks[blocks.count - 4].id, look(blocks[blocks.count - 4])), 400)
         // Something in a far block changed: it is drawn, and measured, again.
         var changed = all
         changed[1].text = "another"
         let after = rows.of(changed, whole: false)
-        XCTAssertNil(sight.space(for: after[0]))
-        XCTAssertEqual(sight.space(for: after[1]), 400)
+        XCTAssertNil(sight.space(for: after[0].id, look(after[0])))
+        XCTAssertEqual(sight.space(for: after[1].id, look(after[1])), 400)
+        // So is one that gets a mark ("Seen") under a row.
+        XCTAssertNil(sight.space(for: after[1].id, look(after[1], seen: "m9")))
+        // One that comes back keeps the height it had while what it holds loads, and is never lower meanwhile.
+        XCTAssertNil(sight.least(for: after[1].id, look(after[1])))
+        sight.want(after[1].id)
+        XCTAssertEqual(sight.least(for: after[1].id, look(after[1])), 400)
+        sight.measured(after[1].id, .init(look: look(after[1]), height: 180))
+        XCTAssertEqual(sight.least(for: after[1].id, look(after[1])), 400)
+        sight.want(nil)
         // Another width: every height is another.
         sight.shows(.init(above: 0, height: 390, width: 800))
-        XCTAssertTrue(after.allSatisfy { sight.space(for: $0) == nil })
+        XCTAssertTrue(after.allSatisfy { sight.space(for: $0.id, look($0)) == nil })
     }
 
     /// Plays what a bot does at its times (ms; `nil` words: a message came) and looks when the line asks to be looked at.

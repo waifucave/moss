@@ -67,7 +67,8 @@ final class RowBlocks {
 }
 
 /// Which blocks are far from the screen. A far one stands as empty space of exactly the height it has, so nothing moves when it goes
-/// or comes back; one whose height isn't known as it is now is always live. Places are told from the conversation's end.
+/// or comes back; one whose height isn't known as it is now is always live. One that comes back keeps the height it had until what it
+/// holds is there again (a picture that loads). Places are told from the conversation's end.
 @MainActor @Observable
 final class BlockSight {
     /// What the scroll view shows, in points above its content's end, and how wide it is.
@@ -79,7 +80,9 @@ final class BlockSight {
             self.above = (above / step).rounded() * step; self.height = height; self.width = width
         }
     }
-    struct Measured: Equatable { let version: Int; let height: CGFloat }
+    struct Measured: Equatable { let look: Look; let height: CGFloat }
+    /// Everything a block's height hangs on: what its rows say, the marks under them, and the day its times are told by.
+    struct Look: Equatable { let version: Int; var seen: String?; var last: String?; var day = 0 }
     /// Off until it is proven on long conversations; a Debug build launched with `-farRows` has it.
     static let isOn: Bool = {
         #if DEBUG
@@ -95,10 +98,17 @@ final class BlockSight {
     @ObservationIgnored private var shown: Shown?
     /// A block that must be there: the one that is scrolled to.
     @ObservationIgnored private var wanted: String?
+    /// The ones that came back a moment ago: they keep the height they had.
+    private(set) var back: Set<String> = []
+    private static let loads = Duration.seconds(3)
 
     /// The blocks there are now, in order.
     func holds(_ blocks: [RowBlocks.Block]) { order = blocks.map(\.id) }
-    func measured(_ id: String, _ m: Measured) { heights[id] = m; settle() }
+    func measured(_ id: String, _ m: Measured) {
+        if back.contains(id), let known = heights[id], known.look == m.look, m.height < known.height { return }
+        heights[id] = m
+        settle()
+    }
     func shows(_ now: Shown) {
         // Another width sets the rows anew.
         if let shown, shown.width != now.width { heights = [:] }
@@ -110,8 +120,13 @@ final class BlockSight {
     func want(_ id: String?) { wanted = id; settle() }
 
     /// The height of the empty space a block stands as; none: it is live.
-    func space(for block: RowBlocks.Block) -> CGFloat? {
-        guard far.contains(block.id), let m = heights[block.id], m.version == block.version else { return nil }
+    func space(for id: String, _ look: Look) -> CGFloat? {
+        guard far.contains(id), let m = heights[id], m.look == look else { return nil }
+        return m.height
+    }
+    /// The least height of a live block; none: as high as its rows are.
+    func least(for id: String, _ look: Look) -> CGFloat? {
+        guard back.contains(id), let m = heights[id], m.look == look else { return nil }
         return m.height
     }
 
@@ -127,20 +142,33 @@ final class BlockSight {
                 y += height + ChatRhythm.sameSpeaker
             }
         }
-        if out != far { far = out }
+        guard out != far else { return }
+        let came = far.subtracting(out)
+        far = out
+        if came.isEmpty { return }
+        back.formUnion(came)
+        Task { [weak self] in
+            try? await Task.sleep(for: Self.loads)
+            self?.back.subtract(came)
+        }
     }
 }
 
 /// One block's place: its rows, or while it is far from the screen the space they take.
 struct BlockPlace<Rows: View>: View {
-    let block: RowBlocks.Block
+    let id: String
+    let look: BlockSight.Look
     let sight: BlockSight?
     @ViewBuilder let rows: Rows
     var body: some View {
-        if let space = sight?.space(for: block) {
+        if let space = sight?.space(for: id, look) {
             Color.clear.frame(height: space)
         } else {
-            rows.onGeometryChange(for: BlockSight.Measured.self) { .init(version: block.version, height: $0.size.height) } action: { sight?.measured(block.id, $0) }
+            let least = sight?.least(for: id, look)
+            rows.onGeometryChange(for: BlockSight.Measured.self) { .init(look: look, height: $0.size.height) } action: { sight?.measured(id, $0) }
+                .frame(minHeight: least, alignment: .top)
+                // What it holds is there now: from here on it is as high as it is.
+                .onGeometryChange(for: BlockSight.Measured?.self) { least == nil ? .init(look: look, height: $0.size.height) : nil } action: { if let now = $0 { sight?.measured(id, now) } }
         }
     }
 }
