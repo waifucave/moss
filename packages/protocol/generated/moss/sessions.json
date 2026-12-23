@@ -778,6 +778,13 @@
                 "pinned": {
                   "type": "boolean"
                 },
+                "transcript": {
+                  "type": "string",
+                  "enum": [
+                    "short",
+                    "all"
+                  ]
+                },
                 "startedBy": {
                   "oneOf": [
                     {
@@ -1534,6 +1541,13 @@
               },
               "pinned": {
                 "type": "boolean"
+              },
+              "transcript": {
+                "type": "string",
+                "enum": [
+                  "short",
+                  "all"
+                ]
               },
               "startedBy": {
                 "oneOf": [
@@ -3918,7 +3932,7 @@
       }
     },
     "session.organize": {
-      "doc": "Rename, pin or archive a coding session in the person's list. Archiving only hides the row. The session keeps running and can be restored.",
+      "doc": "Rename, pin or archive a coding session in the person's list, or choose how much of its work its conversation shows. Archiving only hides the row. The session keeps running and can be restored.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
@@ -3973,6 +3987,23 @@
                 },
                 "required": [
                   "archived"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "transcript": {
+                    "type": "string",
+                    "enum": [
+                      "short",
+                      "normal",
+                      "all"
+                    ]
+                  }
+                },
+                "required": [
+                  "transcript"
                 ],
                 "additionalProperties": false
               }
@@ -8501,6 +8532,13 @@
               },
               "pinned": {
                 "type": "boolean"
+              },
+              "transcript": {
+                "type": "string",
+                "enum": [
+                  "short",
+                  "all"
+                ]
               },
               "startedBy": {
                 "oneOf": [

@@ -33,7 +33,7 @@ import { SettingsFeed, type Feed, type LiveLookup, type Snapshot } from "./openu
 import { liveKindOfSecret } from "../src/live";
 import type { MessageSpotProps } from "./context";
 import { project, type CoreEvent } from "./project";
-import type { ActionOutcome, ConversationItem, MessageAction, QuestionAnswer, SharedTime } from "./types";
+import type { ActionOutcome, ConversationItem, MessageAction, QuestionAnswer, SharedTime, TranscriptView } from "./types";
 
 export interface ConversationEntryProps {
   waitingStatus?: boolean;
@@ -116,6 +116,9 @@ function spotRenderers(): Partial<MessageRenderers> {
 
 const RENDERERS = spotRenderers();
 
+/** The view a press of the key goes on to. */
+const NEXT_VIEW: Record<TranscriptView, TranscriptView> = { normal: "all", all: "short", short: "normal" };
+
 /** An agent session's statuses while it works. */
 const AGENT_AT_WORK: ReadonlySet<string> = new Set(["starting", "prompting", "working", "cancelling"]);
 
@@ -168,7 +171,11 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   useEffect(() => {
     if (archived) return;
     let live = true;
-    conv?.get?.(props.session).then((v) => live && setKindOf({ session: props.session, kind: String(v.kind) }), () => undefined);
+    conv?.get?.(props.session).then((v) => {
+      if (!live) return;
+      setKindOf({ session: props.session, kind: String(v.kind) });
+      setChosen({ session: props.session, view: v.transcript ?? "normal" });
+    }, () => undefined);
     return () => {
       live = false;
     };
@@ -301,6 +308,36 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     commands: own?.session === props.session ? own.commands : 0,
   }), [agentStatus, own, props.session]);
 
+  // How much of the work it shows: the person's choice for this session, kept with it (`session.organize`); the archive's is this look's own.
+  const [chosen, setChosen] = useState<{ session: string; view: TranscriptView } | undefined>(undefined);
+  const code = shownKind === "coding" || shownKind === "agent" || archived;
+  const show: TranscriptView = code && chosen?.session === props.session ? chosen.view : "normal";
+  useEffect(() => {
+    if (!core || archived) return;
+    return core.on("session_changed", (e) => {
+      const me = (e as { session?: SessionView }).session;
+      if (me?.id === props.session) setChosen({ session: me.id, view: me.transcript ?? "normal" });
+    });
+  }, [core, archived, props.session]);
+  const frame = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!code) return;
+    // Ctrl+O, on every system: the next view. A terminal keeps the key, and of two conversations in a window it is the one with the focus, else the window's own.
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.key.toLowerCase() !== "o" || e.defaultPrevented || e.isComposing || e.repeat) return;
+      const at = e.target instanceof Element ? e.target : null;
+      const mine = frame.current?.closest(".cl-agent-tab") ?? frame.current;
+      if (at?.closest('[data-view="terminal"]') || frame.current?.checkVisibility?.() === false || (mine?.getAttribute("data-place") === "panel" && !mine.contains(at))) return;
+      if (mine?.getAttribute("data-place") !== "panel" && at?.closest('.cl-agent-tab[data-place="panel"]')) return;
+      e.preventDefault();
+      const next = NEXT_VIEW[show];
+      setChosen({ session: props.session, view: next });
+      if (!archived) void core?.call("session.organize", { id: props.session, edit: { transcript: next } }).catch(() => undefined);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [code, show, core, archived, props.session]);
+
   const nameOf = useBackendNames();
   const { names, here } = useNames(api, nameOf);
   const shownStatus = useMemo(() => Object.fromEntries(Object.entries(agentStatus).map(([id, s]) => [id, s.backend === undefined ? s : { ...s, backend: nameOf(s.backend) ?? s.backend }])), [agentStatus, nameOf]);
@@ -366,7 +403,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
      <ReplyLibrary.Provider value={shownKind === "coding" ? codeLibrary : library}>
      <SettingsFeed.Provider value={liveFeeds}>
      <TurnLiveContext.Provider value={turn?.running === true}>
-      <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
+      <div ref={frame} style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
       <ConversationView
         bot={props.bot}
         waitingStatus={props.waitingStatus === true}
@@ -393,6 +430,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         onAnswerQuestion={archived ? undefined : (callId: string, answer: QuestionAnswer) => api.conversation?.answer?.(props.session, callId, answer.answers)}
         onOpenAgent={props.onOpenAgent}
         onOpenFile={props.onOpenFile}
+        show={show}
         showEdits={shownKind === "coding" || shownKind === "agent"}
         {...(props.onOpenChanges !== undefined ? { onOpenChanges: props.onOpenChanges } : {})}
         {...(props.onReplyFile !== undefined || archived || core === undefined

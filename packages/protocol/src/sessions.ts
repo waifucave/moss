@@ -267,6 +267,9 @@ export const SessionView = z.object({
   /** Why MOSS put it in the archive itself, in a sentence for the person (`session.moveCopy`). Absent: they did. */
   archivedWhy: utf16(300, 1).optional(),
   pinned: z.boolean().optional(),
+  /** How much of its work its conversation shows, as the person chose it for this session: `short` (its answers, and one line for the
+   *  work before each) or `all` (every step open). Absent: the usual (each run of steps on a line that opens). */
+  transcript: z.enum(["short", "all"]).optional(),
   // The session graph (spec revision 20, §9.5; session-graph.ts, lane CG). `parent` and `bot` above stay as they are.
   /** Who started it: the person, a bot, another session or a routine. The engine's, set at the start. Absent on a session
    *  from before revision 20 (read it as `parent`/`bot` say: a bot's agent was its bot's; a coding session the person's). */
@@ -852,9 +855,10 @@ export const SESSIONS_METHODS = {
       z.object({ title: utf16(200, 1) }).strict(),
       z.object({ pinned: z.boolean() }).strict(),
       z.object({ archived: z.boolean() }).strict(),
+      z.object({ transcript: z.enum(["short", "normal", "all"]) }).strict(),
     ]) }),
     result: Ok,
-    doc: "Rename, pin or archive a coding session in the person's list. Archiving only hides the row. The session keeps running and can be restored.",
+    doc: "Rename, pin or archive a coding session in the person's list, or choose how much of its work its conversation shows. Archiving only hides the row. The session keeps running and can be restored.",
   }),
   sessionSetIcon: defineMethod({
     name: "session.setIcon", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,

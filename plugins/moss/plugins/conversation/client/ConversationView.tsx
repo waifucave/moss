@@ -9,7 +9,7 @@
 // The jump button stays outside the scroller. The shell can float it above the composer in
 // the main session, but while an approval waits the footer keeps its own row. Sealed buttons
 // must stay clear of both the footer and the title bar (spec §5.5).
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import type { MessageContext, MessageSpotProps } from "./context";
 import { liveAgents, type AgentStatus } from "./agents";
 import { afterContentChange, distanceFromBottom, isAtBottom } from "./follow";
@@ -33,7 +33,7 @@ import { AccentContext } from "./openui/block-context";
 import type { ReplyAccent } from "./openui/palette";
 import { VisualPressContext } from "./openui/press";
 import { S } from "./strings";
-import { buildTimeline, keepUnchanged, sameData, streamingText, withEdits, type MessageItem, type Unit } from "./timeline";
+import { buildTimeline, keepUnchanged, sameData, shortened, streamingText, withEdits, type MessageItem, type Unit } from "./timeline";
 import type {
   AgentReportItem,
   ApprovalItem,
@@ -51,6 +51,7 @@ import type {
   ToolCall,
   TurnState,
   UserItem,
+  TranscriptView,
 } from "./types";
 
 type Renderer<T> = ComponentType<MessageSpotProps<T>>;
@@ -99,6 +100,8 @@ export interface ConversationViewProps extends ConversationActions {
   navigateTurns?: boolean;
   /** Under the steps that changed files, a box names them (a coding session's). */
   showEdits?: boolean;
+  /** How much of the work it shows. Default: each run of steps on a line that opens. */
+  show?: TranscriptView;
   /** Files dropped on the conversation, for the host to attach. Without it, a drop does nothing. */
   onDropFiles?: (files: File[]) => void;
   /** The device this view is on. */
@@ -163,7 +166,7 @@ function MessageUnit({
   renderToolResult,
   extra,
 }: {
-  unit: Exclude<Unit, { type: "day" }>;
+  unit: Exclude<Unit, { type: "day" | "work" }>;
   renderers: MessageRenderers;
   ctx: MessageContext;
   expanded: boolean;
@@ -232,7 +235,7 @@ function MessageUnit({
 /** One row of the transcript, drawn again only when one of its props changed (`memo`): its unit (kept as the same object
  *  while its data is the same), the shared context, whether it is open, and the stable functions the view hands it. */
 const Row = memo(function Row({ unit, renderers, ctx, expanded, toggle, inline, keeps, small, renderToolResult, renderMessageExtra }: {
-  unit: Exclude<Unit, { type: "day" }>;
+  unit: Exclude<Unit, { type: "day" | "work" }>;
   /** In the stack of waiting cards: this one keeps its words when the room is short (the others fold to their title and buttons). */
   keeps?: boolean;
   /** In the stack: a card about an app, as tall whole as folded, so it never folds. */
@@ -270,6 +273,19 @@ const Row = memo(function Row({ unit, renderers, ctx, expanded, toggle, inline, 
     </div>
   );
 });
+
+const NONE_TURNED: ReadonlySet<string> = new Set();
+
+/** The row at the top of what is read, with those before it, nearest first, and how far its top is from the view's. */
+function placeOf(el: HTMLElement | null): { keys: string[]; top: number } | undefined {
+  if (!el) return undefined;
+  const view = el.getBoundingClientRect().top;
+  const inset = Number.parseFloat(getComputedStyle(el).scrollPaddingTop) || 0;
+  const rows = [...el.querySelectorAll<HTMLElement>(".cl-conv__column > .cl-conv__unit")];
+  const at = rows.findIndex((r) => r.getBoundingClientRect().bottom > view + inset);
+  if (at < 0) return undefined;
+  return { keys: rows.slice(0, at + 1).reverse().map((r) => r.dataset.key ?? ""), top: rows[at]!.getBoundingClientRect().top - view };
+}
 
 /** A card that waits for the person's answer: it is drawn in the view's pinned stack, not in the transcript. */
 const isWaitingCard = (u: Unit): boolean => u.type === "message" && u.item.kind === "approval" && u.item.state === "pending";
@@ -325,13 +341,15 @@ export function ConversationView(props: ConversationViewProps) {
   // transcript (its cost grew with the conversation). Each unit that holds the same data keeps its object, and the
   // rows' other props are kept stable below (the actions and the host's render functions read the latest props).
   const keptUnits = useRef<ReadonlyMap<string, Unit>>(new Map());
+  const show = props.show ?? "normal";
   const editsLive = props.showEdits === true ? turn?.running === true : undefined;
   const units = useMemo(() => {
     const built = buildTimeline(items, now, format);
-    const { units: out, byKey } = keepUnchanged(keptUnits.current, editsLive === undefined ? built : withEdits(built, editsLive));
+    const edited = editsLive === undefined ? built : withEdits(built, editsLive);
+    const { units: out, byKey } = keepUnchanged(keptUnits.current, show === "short" ? shortened(edited) : edited);
     keptUnits.current = byKey;
     return out;
-  }, [items, now, format.locale, format.timeZone, editsLive]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [items, now, format.locale, format.timeZone, editsLive, show]); // eslint-disable-line react-hooks/exhaustive-deps
   const latest = useRef(props);
   latest.current = props;
   const handlers = { onAnswerQuestion, onSkipQuestion, onOpenLink, onOpenFile, onReplyFile, onOpenDiff, onOpenChanges, onOpenThread, onOpenAgent, onCopy, onMessageAction, onTryAgain };
@@ -353,8 +371,8 @@ export function ConversationView(props: ConversationViewProps) {
     return keptAgents.current;
   }, [items, agentStatus]);
   const ctx = useMemo<MessageContext>(
-    () => ({ ...(agents.length > 0 ? { agents } : {}), botId: bot.id, botName: bot.name, session: props.session ?? "", now, format, device, turnLive: turn?.running === true, actions, ...(messageActions && messageActions.length > 0 ? { messageActions } : {}) }),
-    [bot.id, bot.name, props.session, now, format.locale, format.timeZone, device?.id, device?.name, turn?.running, actions, agents, messageActions],
+    () => ({ ...(agents.length > 0 ? { agents } : {}), botId: bot.id, botName: bot.name, session: props.session ?? "", now, format, device, turnLive: turn?.running === true, ...(show === "all" ? { stepsOpen: true } : {}), actions, ...(messageActions && messageActions.length > 0 ? { messageActions } : {}) }),
+    [bot.id, bot.name, props.session, now, format.locale, format.timeZone, device?.id, device?.name, turn?.running, show, actions, agents, messageActions],
   );
 
   // A finished reply's add-ons go in its actions row when the theme asks: only where that row shows (its last word in a
@@ -362,15 +380,19 @@ export function ConversationView(props: ConversationViewProps) {
   const inlineExtra = (unit: Unit): boolean =>
     extraInline && unit.type === "message" && unit.item.kind === "bot" && unit.final === true && unit.item.streaming !== true;
 
-  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set((initialExpanded ?? []).map((id) => `tools:${id}`)));
+  // The rows the person turned from how the view has them at first: folded, or with every step open in "all". Another view starts afresh.
+  const [turned, setTurned] = useState<{ show: TranscriptView; keys: ReadonlySet<string> }>(() => ({ show, keys: new Set((initialExpanded ?? []).map((id) => `tools:${id}`)) }));
+  if (turned.show !== show) setTurned({ show, keys: NONE_TURNED });
+  const keys = turned.show === show ? turned.keys : NONE_TURNED;
   const toggle = useCallback((key: string) => {
-    setOpen((prev) => {
-      const next = new Set(prev);
+    setTurned((prev) => {
+      const next = new Set(prev.keys);
       if (next.has(key)) next.delete(key);
       else next.add(key);
-      return next;
+      return { ...prev, keys: next };
     });
   }, []);
+  const isOpen = (unit: Unit) => (unit.type === "tools" && show === "all") !== keys.has(unit.key);
 
   // Follow the bottom while the reader is there; otherwise keep their place and offer the way back.
   const viewport = useRef<HTMLDivElement>(null);
@@ -383,6 +405,24 @@ export function ConversationView(props: ConversationViewProps) {
     pinnedTop.current = el.scrollTop;
   };
   const [showJump, setShowJump] = useState(false);
+  // Another view changes the height of everything: the reader keeps the row they were at (measured while the old rows still stand), or,
+  // where it is folded away now, the nearest one before it.
+  const shownAs = useRef(show);
+  const place = useRef<{ keys: string[]; top: number } | undefined>(undefined);
+  if (shownAs.current !== show) {
+    shownAs.current = show;
+    place.current = placeOf(viewport.current);
+  }
+  useLayoutEffect(() => {
+    const el = viewport.current;
+    const was = place.current;
+    place.current = undefined;
+    if (!el || !was) return;
+    if (following.current) return toBottom(el);
+    const rows = new Map([...el.querySelectorAll<HTMLElement>(".cl-conv__column > .cl-conv__unit")].map((r) => [r.dataset.key, r]));
+    const row = was.keys.map((k) => rows.get(k)).find((r) => r !== undefined);
+    if (row) el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - was.top;
+  }, [show]);
   const growth = `${items.length}:${streamingText(items)?.length ?? -1}:${turn?.running ? turn.phase ?? "on" : "off"}`;
   useLayoutEffect(() => {
     const el = viewport.current;
@@ -514,13 +554,21 @@ export function ConversationView(props: ConversationViewProps) {
   const smallKeys = units.flatMap((u) => (u.type !== "day" && isSmallCard(u) ? [u.key] : [])).slice(0, SMALL_CARDS);
   const large = stackedKeys.filter((k) => !smallKeys.includes(k));
   const keeper = openCard !== undefined && large.includes(openCard) ? openCard : large[0];
-  const renderRow = (unit: Exclude<Unit, { type: "day" }>) => (
+  const renderRow = (unit: Exclude<Unit, { type: "day" }>): ReactNode => unit.type === "work" ? (
+    <Fragment key={unit.key}>
+      <div className="cl-conv__unit" data-unit="tools" data-key={unit.key}>
+        <ToolRun line bot={{ id: bot.id, name: bot.name }} session={ctx.session} item={{ id: unit.key, kind: "tool", at: unit.at, calls: unit.calls }} ctx={ctx} expanded={isOpen(unit)} onToggle={() => toggle(unit.key)} />
+      </div>
+      {isOpen(unit) && unit.units.map(renderRow)}
+    </Fragment>
+  ) : (
     <Row
-      key={unit.key}
+      // A step's own rows remember what was folded in them: with another view they start as that view has them.
+      key={unit.type === "tools" || unit.type === "thinking" ? `${show}:${unit.key}` : unit.key}
       unit={unit}
       renderers={renderers}
       ctx={ctx}
-      expanded={open.has(unit.key)}
+      expanded={isOpen(unit)}
       toggle={toggle}
       inline={inlineExtra(unit)}
       keeps={unit.key === keeper || smallKeys.includes(unit.key)}

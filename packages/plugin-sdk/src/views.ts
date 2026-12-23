@@ -71,6 +71,7 @@ export type SessionView = {
   archived?: boolean;
   archivedWhy?: string;
   pinned?: boolean;
+  transcript?: "short" | "all";
   startedBy?: {
     kind: "user";
   } | {

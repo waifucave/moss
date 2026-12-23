@@ -26,6 +26,8 @@ export interface MessageContext {
   device?: DeviceRef;
   /** The bot's main conversation has a turn running. */
   turnLive: boolean;
+  /** Every step stands open at first (the view "all"). */
+  stepsOpen?: boolean;
   /** Plugins' small buttons for a message's row of actions (`conversation.message.action`). */
   messageActions?: readonly MessageAction[];
   actions: ConversationActions;
