@@ -81,6 +81,27 @@ final class BotTopUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Select Text"].waitForExistence(timeout: 10))
     }
 
+    /// The app is busy for 200 ms just after the finger went down: the way the finger went meanwhile counts.
+    func testASwipeAnswersWhenTheAppIsBusyJustAfterTheTouch() {
+        let app = launch(["-scrollTop", "-holdAfterTouch", "200"])
+        let bubble = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You: Can you ship the docs fix tonight?'")).firstMatch
+        XCTAssertTrue(bubble.waitForExistence(timeout: 30))
+        bubble.swipeLeft()
+        XCTAssertTrue(app.buttons["Cancel reply"].waitForExistence(timeout: 10))
+    }
+
+    /// A drag that goes mostly up is the list's, however far it also goes to the left.
+    func testADragMostlyUpScrollsAndAnswersNothing() {
+        let app = launch(["-scrollTop"])
+        let bubble = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You: Can you ship the docs fix tonight?'")).firstMatch
+        XCTAssertTrue(bubble.waitForExistence(timeout: 30))
+        let before = bubble.frame
+        let from = bubble.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        from.press(forDuration: 0.01, thenDragTo: from.withOffset(CGVector(dx: -80, dy: -160)))
+        XCTAssertFalse(app.buttons["Cancel reply"].waitForExistence(timeout: 3))
+        XCTAssertTrue(!bubble.exists || bubble.frame.minY < before.minY - 60, "the list went with the finger: \(before) to \(bubble.exists ? bubble.frame : .zero)")
+    }
+
     func testPairingWaitsForTheComputer() {
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
         app.launchArguments = ["-screen", "pairWords", "-stillMotion"]
