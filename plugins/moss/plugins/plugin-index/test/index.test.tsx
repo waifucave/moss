@@ -167,7 +167,7 @@ describe("the Plugins page: what is installed", () => {
     const ids = (kind?: string) => arrange(all, { kind }).rest.map((x) => x.id);
     expect([kindsOf(all), ids(), ids("Theme"), ids("App page")]).toEqual([["Theme", "Tools", "App page"], ["paint", "tarot", "a-moss"], ["paint", "a-moss"], ["tarot"]]);
     render(<Installed plugins={all} query="" onQuery={() => undefined} onOpen={() => undefined} loading={false} />);
-    fireEvent.click(screen.getByRole("radio", { name: "Theme" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Themes" }));
     expect(screen.getAllByRole("button", { name: /^Open/ }).map((b) => b.getAttribute("aria-label"))).toEqual(["Open paint", "Open a-moss"]);
     fireEvent.click(screen.getByRole("radio", { name: "All" }));
     expect(screen.getAllByRole("button", { name: /^Open/ })).toHaveLength(3);
