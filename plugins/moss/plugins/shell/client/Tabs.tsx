@@ -5,6 +5,7 @@ import type { BotRef } from "./local";
 import type { EntryProps, SessionView } from "@waifucave/moss-plugin-sdk";
 import { failureEndWhenIdle, END_LABEL } from "@waifucave/moss-plugin-sdk/session-words";
 import { Spot, useApprovals, useBackendNames, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import type { WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { useLoad } from "./data";
 import { S } from "./strings";
 import { ProjectHeader } from "./ProjectHeader";
@@ -36,7 +37,7 @@ export function AgentStatus({ session, quiet = false }: { session: SessionView; 
 
 /** An agent's live tab: watch it, type to it (spec §9.3). Its interrupt and stop buttons are hidden until the host callbacks cover them (backlog: agent-tab controls). In `main` for an agent or a coding
  *  session; in the panel for a bot's coding agent, without a column or code panels of its own (item 90). */
-export function AgentTab({ props }: Pick<EntryProps<{ route?: string; params?: { session?: string }; app?: string; session?: string; navigate?: (route: { route: string; params: Record<string, string> }) => void; onOpenPanel?: (id: string) => void; tasksPanel?: boolean; terminalPanel?: boolean }>, "props">) {
+export function AgentTab({ props }: Pick<EntryProps<{ route?: string; params?: { session?: string }; app?: string; session?: string; navigate?: (route: { route: string; params: Record<string, string> }) => void; onOpenPanel?: (id: string) => void; actions?: () => readonly WindowAction[]; onActions?: (actions: readonly WindowAction[] | undefined) => void; tasksPanel?: boolean; terminalPanel?: boolean }>, "props">) {
   const id = props.params?.session ?? props.session;
   const api = usePluginApi();
   const nameOf = useBackendNames();
@@ -63,7 +64,7 @@ export function AgentTab({ props }: Pick<EntryProps<{ route?: string; params?: {
         composer={
           <>
             {status}
-            <Spot name="composer" props={{ ...at, ...(props.onOpenPanel !== undefined && props.terminalPanel === true ? { onOpenPanel: props.onOpenPanel } : {}), ...(session.kind === "coding" && props.navigate !== undefined ? { onOpenPlugins: (plugin?: string) => props.navigate?.({ route: "plugins", params: plugin === undefined ? {} : { id: plugin } }) } : {}) }} />
+            <Spot name="composer" props={{ ...at, ...(props.actions !== undefined ? { actions: props.actions, onActions: props.onActions } : {}), ...(props.onOpenPanel !== undefined && props.terminalPanel === true ? { onOpenPanel: props.onOpenPanel } : {}), ...(session.kind === "coding" && props.navigate !== undefined ? { onOpenPlugins: (plugin?: string) => props.navigate?.({ route: "plugins", params: plugin === undefined ? {} : { id: plugin } }) } : {}) }} />
           </>
         }
       />

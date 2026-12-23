@@ -22,6 +22,8 @@ const LEAVES: string[] = [
 const POSITIONED: string[] = [
   // The show button of a hidden sidebar, and its dot: in the bar's first place, over the bar's own content (which starts after it).
   ".cl-window__reveal", ".cl-window__reveal-mark",
+  // The two buttons to the place before and after, beside it there.
+  ".cl-window__places",
   ".cl-window__bar", ".cl-window__dialog", ".cl-skin-paint", ".cl-skin-paint__layer",
   // A bot's shape (SHELL_SHAPE): the shell's own panel lifted over the page (shell over frames, never a frame over the shell),
   // and the no-bar fallback (a place to drag, the sidebar's button), all inside the window.
@@ -64,6 +66,23 @@ describe("the shell stylesheet", () => {
 
   test("animations stop for reduced motion", () => {
     expect(css).toContain("@media (prefers-reduced-motion: reduce)");
+  });
+});
+
+describe("the search window's stylesheet", () => {
+  const search = readFileSync(join(import.meta.dir, "../client/search.css"), "utf8");
+  test("wears tokens this part names, and no colour of its own", () => {
+    const listed = new Set(TOKENS.map(cssVariable));
+    expect([...search.matchAll(/var\((--moss-[a-z0-9_-]+)/g)].map((m) => m[1]!).filter((v) => !listed.has(v))).toEqual([]);
+    expect(parseCss(search).flatMap((r) => r.declarations.filter((d) => COLOR_LITERAL.test(d.value)).map((d) => `${r.prelude} { ${d.property}: ${d.value} }`))).toEqual([]);
+  });
+  test("only its layer lies over the window, inside it; what fades is a row's own words", () => {
+    expect(positionedRules(search)).toEqual([{ selector: ".cl-window__search", escapes: false }]);
+    expect(frameUnsafeRules(`${css}\n${search}`, [...LEAVES, ".cl-search__line", ".cl-search__said"])).toEqual([]);
+  });
+  test("while a card waits in view it wears no scrim and is only as large as the search", () => {
+    const room = parseCss(search).find((r) => r.prelude === ".cl-window__search[data-room]")!;
+    expect(Object.fromEntries(room.declarations.map((d) => [d.property, d.value]))).toMatchObject({ background: "none", padding: "0" });
   });
 });
 
