@@ -2,6 +2,7 @@
 // It keeps tabs in memory, answers like lane B's contract says (`show` moves a tab to the view, `hide` back to headless,
 // `navigate` changes its address), and writes every call down so a test can say what was asked, in order.
 import type { BrowserApi, BrowserChange, TabOwner, TabView, Viewport } from "../client/types";
+import type { PageReading, PartWords } from "../client/point";
 import { tabView } from "./fixtures";
 
 export interface Call {
@@ -26,6 +27,8 @@ export interface FakeBrowser extends BrowserApi {
   failNext(method: string, message: string): void;
   /** What `Page.getNavigationHistory` answers, per tab. */
   history: Record<string, { currentIndex: number; entries: { id: number; url: string }[] }>;
+  /** What the page answers the panel's own reading (point.ts): its parts, and the words of a part or an area. */
+  page: { reading: PageReading; words: PartWords } | undefined;
 }
 
 const sameOwner = (a: TabOwner, b: TabOwner): boolean =>
@@ -60,6 +63,7 @@ export function fakeBrowser(initial: TabView[] = [], opts: { shows?: boolean } =
 
   return {
     calls,
+    page: undefined,
     of: (method) => calls.filter((c) => c.method === method).map((c) => c.args),
     get all() {
       return tabs;
@@ -117,6 +121,9 @@ export function fakeBrowser(initial: TabView[] = [], opts: { shows?: boolean } =
         const h = history[id] ?? { currentIndex: 0, entries: [{ id: 1, url: find(id).url }] };
         return h as R;
       }
+      if (method === "Page.getFrameTree") return { frameTree: { frame: { id: "main" } } } as R;
+      if (method === "Page.createIsolatedWorld") return { executionContextId: 7 } as R;
+      if (method === "Runtime.evaluate" && this.page !== undefined) return { result: { value: String(params?.expression).includes("})(null, ") ? this.page.reading : this.page.words } } as R;
       return {} as R;
     },
     async screenshot(id, opts) {
