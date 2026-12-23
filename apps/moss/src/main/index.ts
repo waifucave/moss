@@ -880,7 +880,7 @@ const talk = new Talk(async (held, bot) => {
       const { result } = await client.request<{ result?: { ok?: unknown; why?: unknown; text?: unknown; waiting?: unknown; settings?: unknown } | null }>("command.run", { name: command.command, held, bot }, 12_000);
       if (result?.ok === false) {
         engine.setSpeaking(false);
-        if (typeof result.why === "string") engine.talkSaid({ bot, why: result.why.slice(0, 300), ...(result.settings === "microphone" && MICROPHONE_SETTINGS !== undefined ? { settings: true as const } : {}) });
+        if (typeof result.why === "string") engine.talkSaid({ bot, why: result.why.slice(0, 300), ...(result.settings === "voice" || (result.settings === "microphone" && MICROPHONE_SETTINGS !== undefined) ? { settings: result.settings } : {}) });
         else if (held === "up") engine.talkSaid(undefined);
         return false;
       }

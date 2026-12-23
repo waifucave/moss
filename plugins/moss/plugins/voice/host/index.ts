@@ -651,11 +651,11 @@ export function pushToTalk(args: unknown): { ok: boolean } | Promise<BotHoldAnsw
 
 /** What a hold for a bot answers: `why` it came to nothing, in a sentence he is shown; on its release the words (`text`), which MOSS sends as his message, or
  *  `waiting` while they are still being written down, or while the system still asks him for the microphone (`why` says so): MOSS asks again, with the same key.
- *  `settings`: the system lets MOSS have no microphone, and its settings are where he can change that. */
-export type BotHoldAnswer = { ok: true; text?: string; waiting?: true; why?: string } | { ok: false; why?: string; settings?: "microphone" };
+ *  `settings`: where he can change it: the system lets MOSS have no microphone (`microphone`), or nobody writes it down (`voice`: MOSS's own Voice page). */
+export type BotHoldAnswer = { ok: true; text?: string; waiting?: true; why?: string } | { ok: false; why?: string; settings?: "microphone" | "voice" };
 /** The hold that is on, or whose words are being written down: one at a time. `begun`: why it can't be recorded, once that is known;
  *  `mic`: the microphone opened (`open`: while he held), or why it didn't; `words`: what it was heard as, once he let go; `over`: thrown away. */
-let botHold: { id: string; bot: string; begun: Promise<string | undefined>; mic: Promise<{ why?: string; denied?: true }>; heardOfMic(m: { why?: string; denied?: true }): void; open?: true; told?: true; words?: Promise<BotHoldAnswer>; over: boolean } | undefined;
+let botHold: { id: string; bot: string; begun: Promise<{ why: string; settings?: "voice" } | undefined>; mic: Promise<{ why?: string; denied?: true }>; heardOfMic(m: { why?: string; denied?: true }): void; open?: true; told?: true; words?: Promise<BotHoldAnswer>; over: boolean } | undefined;
 let holdSeq = 0;
 /** Who waits for a hold's recording to begin, by its id. */
 const beginnings = new Map<string, () => void>();
@@ -675,8 +675,8 @@ const tellHold = (key: "down" | "up" | "cancel", hold: { id: string; bot: string
 
 /** The words of a hold he let go of, or why there are none. */
 async function wordsOf(hold: NonNullable<typeof botHold>): Promise<BotHoldAnswer> {
-  const why = await hold.begun;
-  if (why !== undefined) return { ok: false, why };
+  const not = await hold.begun;
+  if (not !== undefined) return { ok: false, ...not };
   const held = hold.open === true;
   tellHold("up", hold);
   if (!held) return afterAsking(hold);
@@ -710,20 +710,20 @@ async function holdForBot(key: "down" | "up" | "cancel", bot: string): Promise<B
     botHold = mine;
     mine.begun = (async () => {
       const by = await writerFor(bot);
-      if ("note" in by) return by.note;
-      if (mine.over) return "Stopped. Hold to talk again.";
+      if ("note" in by) return { why: await deafWhy(), settings: "voice" as const };
+      if (mine.over) return { why: "Stopped. Hold to talk again." };
       const begins = new Promise<boolean>((done) => { beginnings.set(mine.id, () => done(true)); setTimeout(() => done(false), beginWithin); });
       tellHold("down", mine);
       const began = await begins;
       beginnings.delete(mine.id);
       if (!began) tellHold("cancel", mine);
-      return began ? undefined : "Nothing can record here right now. Try again in a moment.";
-    })().catch((err: unknown) => `That didn't work: ${reason(err)}`);
-    return inTime(mine.begun.then((why): BotHoldAnswer => (why === undefined ? { ok: true } : { ok: false, why })), { ok: true });
+      return began ? undefined : { why: "Nothing can record here right now. Try again in a moment." };
+    })().catch((err: unknown) => ({ why: `That didn't work: ${reason(err)}` }));
+    return inTime(mine.begun.then((not): BotHoldAnswer => (not === undefined ? { ok: true } : { ok: false, ...not })), { ok: true });
   }
   const mine = botHold;
   if (mine === undefined || mine.bot !== bot || mine.over) return { ok: false };
-  if (key === "cancel" && (mine.open === true || (await inTime(mine.begun.then((why): BotHoldAnswer => ({ ok: why === undefined })), { ok: false })).ok === false)) {
+  if (key === "cancel" && (mine.open === true || (await inTime(mine.begun.then((not): BotHoldAnswer => ({ ok: not === undefined })), { ok: false })).ok === false)) {
     if (botHold === mine) botHold = undefined;
     mine.over = true;
     tellHold("cancel", mine);

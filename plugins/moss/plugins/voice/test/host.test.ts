@@ -329,7 +329,7 @@ describe("MOSS Voice's host half", () => {
 
     test("says why at once where nobody writes it down, and where nothing can record", async () => {
       fake({ providers: [] });
-      expect(await host.pushToTalk({ key: "down", bot: "luna" })).toEqual({ ok: false, why: "Nothing can write down what you say here. Settings, Voice says why." });
+      expect(await host.pushToTalk({ key: "down", bot: "luna" })).toEqual({ ok: false, why: "Nothing here can write down what you say.", settings: "voice" });
       host.setBeginWithin(20);
       const f = fake({ providers: [mac] });
       expect(await host.pushToTalk({ key: "down", bot: "luna" })).toEqual({ ok: false, why: "Nothing can record here right now. Try again in a moment." });
