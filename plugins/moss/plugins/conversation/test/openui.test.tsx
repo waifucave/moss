@@ -1037,6 +1037,7 @@ describe("the whole visual reply", () => {
       expect(contrast(paint.fill, paint.ink)).toBeGreaterThanOrEqual(4.5);
       for (const theme of ["light", "dark"] as const) {
         for (const surface of SURFACES[theme]) expect(contrast(paint[theme], surface)).toBeGreaterThanOrEqual(4.5);
+        for (const surface of SURFACES[theme]) expect(contrast(paint[theme === "light" ? "rimLight" : "rimDark"], surface)).toBeGreaterThanOrEqual(3);
       }
     }
     expect(faceAccentPaint("invalid")).toBeUndefined();

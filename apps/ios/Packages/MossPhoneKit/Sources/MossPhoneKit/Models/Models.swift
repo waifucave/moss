@@ -105,6 +105,24 @@ public struct AskedQuestion: Hashable, Sendable {
     }
 }
 
+/// What the person gave for one question: the answer as they chose or wrote it, with their note under it.
+public struct QuestionAnswer: Hashable, Sendable {
+    public var question: String
+    public var answer: String
+    public init(question: String, answer: String) { self.question = question; self.answer = answer }
+
+    /// The answers in the order they were asked, as the person's own message shows them. A question left without an answer says so,
+    /// and a skipped one too. With none of the questions read, the answers stand in the order given.
+    public static func shown(asked: [String], given: [QuestionAnswer], skipped: Bool) -> [QuestionAnswer] {
+        if skipped { return (asked.isEmpty ? [""] : asked).map { .init(question: $0, answer: "Skipped") } }
+        return asked.isEmpty ? given : asked.map { q in given.first { $0.question == q } ?? .init(question: q, answer: "No answer") }
+    }
+    /// The message's plain words: one answer alone, several each under its question.
+    public static func words(_ all: [QuestionAnswer]) -> String {
+        all.count == 1 ? all[0].answer : all.map { $0.question + "\n" + $0.answer }.joined(separator: "\n\n")
+    }
+}
+
 /// One message of a conversation, already read out of the session's events by the client.
 public struct ChatFile: Hashable, Sendable {
     public var name: String
@@ -145,6 +163,8 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     public var answersQuestion: String?
     /// That question's words, when the client knows them (from any page it read, or one it read back for them).
     public var answersQuestionText: String?
+    /// What the person answered (or that they skipped), from the question's own record: drawn instead of the words written for the bot.
+    public var answers: [QuestionAnswer]?
     /// An agent's report: who it is from and how it ended ("Codex finished"), drawn above its words.
     public var title: String?
     /// An agent's report: the agent's session id, and its backend when the event or another one of the same agent says it.
@@ -341,6 +361,8 @@ public enum EngineEvent: Hashable, Sendable {
     case botOrderChanged(BotOrder)
     /// A turn's one status line for a bot or session; `nil` when the turn ended.
     case statusLine(subject: String, line: String?)
+    /// What a bot is doing right now, in the engine's words, while its turn runs (`turn_step`); `nil`: it has answered.
+    case turnStep(subject: String, text: String?)
     case toolActivity(subject: String, callId: String, icon: MossIcon?)
     case message(subject: String, ChatMessage)
     /// A message already shown changed how it stands (`message_delivery`, or a `turn_started` naming it): its mark now, `nil` for none.

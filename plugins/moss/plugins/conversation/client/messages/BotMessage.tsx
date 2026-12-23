@@ -52,6 +52,7 @@ export function BotMessage({ item, ctx, final, extra }: { item: BotItem; ctx: Me
           <CopyButton text={item.text} label={S.copyMessage} onCopy={ctx.actions.onCopy} />
           {plugged.length > 0 && <MessageActions actions={plugged} seq={item.seq!} ctx={ctx} onNote={setNote} />}
           {extra !== undefined && <div className="cl-conv__extra" data-inline="">{extra}</div>}
+          <time className="cl-conv-bot__time" dateTime={new Date(item.at).toISOString()}>{formatTime(item.at, ctx.format)}</time>
         </div>
       )}
       {note !== undefined && (

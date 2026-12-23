@@ -16,7 +16,7 @@ import { canonicalJson } from "./approvals";
 import { STAGE_IMAGE_B64_MAX_LENGTH, STAGE_IMAGE_MAX_BYTES, STAGE_IMAGE_MEDIA_TYPES } from "./methods";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { SessionLinkEvent, SessionLinksParams, SessionLinksResult, SessionStarter, SessionSubagent, SessionWaiting, SUBAGENTS_MAX } from "./session-graph";
-import { ReplyFile, REPLY_FILE_SEND_TOOL_MAX } from "./events";
+import { PICTURE_PREVIEW_B64_MAX_LENGTH, ReplyFile, REPLY_FILE_SEND_TOOL_MAX } from "./events";
 
 // -------------------------------------------------------------------------------------------------
 // Bots
@@ -1129,6 +1129,19 @@ export const ReplyFilesEvent = sessionEvent("reply_files", {
   caption: utf16(500).optional(),
 });
 
+/** A small preview of one picture of a code session (longest side 480, base64 JPEG), made by the engine after the picture was shown:
+ *  one the person sent with a message (`message`, the `seq` that message is shown under, and `n`, its `[Image #n]`), or one an agent
+ *  read (`callId`, its call). Kept with the session's record, so it still shows when the file is gone. It comes after what it belongs
+ *  to, never before, and nothing waits for it. Sent to the person's own app and to plugins that read conversations, not to a phone. */
+export const PicturePreviewEvent = sessionEvent("picture_preview", {
+  threadId: z.string().min(1),
+  message: MessageSeq.optional(),
+  callId: utf16(256, 1).optional(),
+  n: z.number().int().positive(),
+  name: utf16(255, 1),
+  preview: z.string().min(1).max(PICTURE_PREVIEW_B64_MAX_LENGTH),
+});
+
 /** Another bot's `SendMessage`, folded into this conversation (§6.4). */
 export const BotMessageEvent = sessionEvent("bot_message", { from: BotId, fromSession: SessionId, text: utf16(1_000_000), ...delivered });
 /** Another session's `SendMessage` to this one, where neither is a bot's (§9.5: a session the person drives messaging
@@ -1212,6 +1225,12 @@ export const PluginMessageEvent = sessionEvent("plugin_message", {
   app: z.object({ callId: utf16(128, 1) }).optional(),
   ...delivered,
 });
+/** What a bot is doing right now, in plain words, while its turn runs: the line a client writes out in the conversation until
+ *  the answer comes. `null`: the bot has answered, and there is no line until the next step. Live only: never in a log or a
+ *  page of one, sent to the person's own app and devices that follow a bot's conversation, with the current step when they
+ *  start to. `text` is a file's name or a site's host at most, never a path, a command or a query (`status-line.ts`). A
+ *  client that hears none (an older engine) shows its own words. */
+export const TurnStepEvent = sessionEvent("turn_step", { text: utf16(80, 1).nullable() });
 /** The fields the user's `user_message` gains (§6.4): the device it came from and its send time on the shared
  *  clock. A message stamped before output the model already produced sits after that output, showing its time. */
 export const UserMessageStamp = z.object({ device: DeviceId, sentAt: Timestamp, ...delivered });
@@ -1220,7 +1239,7 @@ export const SetupChangedEvent = coreEvent("setup_changed", { setup: SetupState 
 
 export const MossSessionEvent = z.discriminatedUnion("type", [
   BotMessageEvent, AgentMessageEvent, AgentFinishedEvent, RoutineResultEvent, RoutineNotificationEvent, NoteEvent, PluginMessageEvent, SessionMessageEvent,
-  MessageDeliveryEvent, AgentStartRefusedEvent, ReplyFilesEvent,
+  MessageDeliveryEvent, AgentStartRefusedEvent, ReplyFilesEvent, PicturePreviewEvent, TurnStepEvent,
 ]);
 export type MossSessionEvent = z.infer<typeof MossSessionEvent>;
 
@@ -1331,5 +1350,15 @@ export const SESSIONS_EVENTS = {
     type: "reply_files", owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: ReplyFilesEvent,
     fixture: { type: "reply_files", seq: 21, sessionId: "s_alpha", ts: 1781270009000, threadId: "main", caption: "the build", files: [{ n: 1, written: "~/build/app.dmg", treePath: "home/Studio/build/app.dmg", name: "app.dmg", size: 5600000, kind: "file", state: "ok" }] },
     doc: "The files one `send_file` call showed the person, at the call's place.",
+  }),
+  picturePreview: defineEvent({
+    type: "picture_preview", owner: "D", roles: ["app", "layer"], capability: "conversation.read", scope: "session", schema: PicturePreviewEvent,
+    fixture: { type: "picture_preview", seq: 22, sessionId: "s_code_1", ts: 1781270010000, threadId: "main", message: 12, n: 1, name: "cart.png", preview: "/9j/4AAQSkZJRg==" },
+    doc: "A small preview of a picture the person sent with a message, or that an agent read.",
+  }),
+  turnStep: defineEvent({
+    type: "turn_step", owner: "D", roles: ["app", "remote", "web"], capability: "conversation.read", scope: "session", schema: TurnStepEvent, transient: true,
+    fixture: { type: "turn_step", seq: 22, sessionId: "s_alpha", ts: 1781270010000, text: "Listing OpenCode's models" },
+    doc: "What a bot is doing right now, in plain words, while its turn runs; null once it answered.",
   }),
 } as const;

@@ -185,6 +185,7 @@ enum Records {
             // Ended by the person's Stop: the "Interrupted" note.
             return reason == "aborted" ? .turnAborted(ChatMessage(id: i.id, role: .note, text: DeliveryWords.interrupted, at: i.at)) : .turnEnded
         case .turnStarted(let messages): return .turnStarted(messages: messages)
+        case .turnStep(let text): return .turnStep(text)
         case .messageDelivery(let messages, let state, let why):
             let change: DeliveryChange
             switch state { case .taken: change = .taken; case .waiting: change = .waiting; case .notDelivered: change = .notDelivered }
@@ -200,7 +201,7 @@ enum Records {
                                         question: AskedQuestion(callId: q.callId, parts: q.questions.map {
                                             AskedQuestion.Part(header: $0.header, text: Sealed.visible($0.question), options: $0.options.map(\.label))
                                         })))
-        case .questionResolved(let callId, _, _, _, _, let end):
+        case .questionResolved(let callId, _, _, let toBot, _, let end, let answers):
             // How it closed is the core's decision (`QuestionEnd`), the same for every app.
             let state: AskedQuestion.State
             switch end {
@@ -211,7 +212,8 @@ enum Records {
             case .engineStopped: state = .engineStopped
             case .closed: state = .closed
             }
-            return .questionResolved(callId: callId, state: state)
+            // Its question reads as where it was asked (above), so its answer is found under it.
+            return .questionResolved(callId: callId, state: state, answers: toBot ? answers.map { a in .init(question: Sealed.visible(a.question), answer: [a.answer, a.note].compactMap { $0 }.joined(separator: "\n")) } : nil)
         // A reasoning block: one row by its block id, live and closed alike (a live event's seq is not its own place).
         case .thinking(let blockId, let live, let title, let text, let hidden, let truncated, let durationMs):
             return .message(ChatMessage(id: ThinkingBlock.messageID(session: i.session, block: blockId), role: .thinking, text: "", at: i.at,
@@ -475,7 +477,7 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     func providerKey(plugin: String, index: Int, key: String) async throws -> Bool {
         do { return try await c.providerKey(plugin: plugin, index: UInt32(index), key: key) } catch { throw NotSaved() }
     }
-    func createBot(name: String, model: String?) async throws -> MossPhoneKit.Bot { try await mapped { Records.bot(try await c.createBot(name: name, model: model)) } }
+    func createBot(name: String, model: String?, instructions: String?) async throws -> MossPhoneKit.Bot { try await mapped { Records.bot(try await c.createBot(name: name, model: model, instructions: instructions)) } }
     private struct Links: Decodable { let pairs: [SessionConnection] }
     private struct Computers: Decodable { let computers: [CodeEnvironment] }
     func sessionConnections() async throws -> [SessionConnection] {

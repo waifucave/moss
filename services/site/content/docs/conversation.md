@@ -31,15 +31,17 @@ Messages from your other bots, and results from its routines, never cut it off t
 
 ## What it's doing
 
-While a bot works, one line under the conversation says what it is doing, in plain words, and the same words show beside its face in the list of bots:
+While a bot works, a bubble under the conversation writes out what it is doing, in plain words, one step after the other. Always the newest step: the ones that passed quickly are left out. The answer takes the bubble's place the moment it is there. It is the same on your phone.
 
-*Thinking*, *Searching the web*, *Reading a page*, *Reading a file*, *Editing a file*, *Writing a file*, *Running commands*, *Using the browser*, *Making a routine*, *Making a bot*, *Saving to memory*, or *Working*.
+A step is what the bot says it is thinking about, such as *Comparing two recipes*, or the tool it is using: *Searching the web*, *Reading notes.txt*, *Running commands*, *Listing OpenCode's models*, *Starting OpenCode*, *Making a routine*. It names a file or a website at most, never a folder, a command or what was searched for.
+
+In the list of bots, a few words beside its face say the same in short.
 
 Its face shows it too: [Faces and moods](/docs/faces/).
 
 ## Its questions
 
-When a bot needs a choice from you, it asks a question in the conversation: the question, a few answers to pick from, each with a line about it, and a box for your own words. Some questions take more than one answer. Once answered, the question says what you chose.
+When a bot needs a choice from you, it asks a question in the conversation: the question, a few answers to pick from, each with a line about it, and a box for your own words. Some questions take more than one answer. Once answered, your answer stands in the conversation as your own message, with the question small above it.
 
 ## Maths in replies
 

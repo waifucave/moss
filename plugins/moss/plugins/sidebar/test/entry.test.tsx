@@ -30,7 +30,9 @@ async function mount(route: ShellRoute = { route: "agent", params: { session: "c
     computers: { list: async () => { await opts.listGate; return opts.computers ?? [computerView("Studio", { device: "d1", level: "ask", link: "self", isMain: true })]; }, watch: (l) => { opts.onComputers?.(l); return () => undefined; } },
   });
   const routes: ShellRoute[] = [];
+  const picks: string[] = [];
   const runtime = runtimeWith({
+    menu: () => picks.shift() ?? null,
     api: () => api,
     core: () => core,
     spot: (name) => (name === "sidebar.app" ? { shape: "list" } : undefined),
@@ -46,7 +48,7 @@ async function mount(route: ShellRoute = { route: "agent", params: { session: "c
     </TestLayer>,
   );
   await act(() => settle());
-  return { routes, core };
+  return { routes, core, picks };
 }
 
 describe("a row's branch and pull requests", () => {
@@ -155,15 +157,29 @@ describe("the sidebar entry", () => {
   });
 
 
-  test("deleting a session (the deletion lane): its row's button asks the engine once, by id; the engine's card decides", async () => {
-    const { core, routes } = await mount();
-    const button = document.querySelector("[data-delete-session=agent-1]") as HTMLButtonElement;
-    expect(button.getAttribute("aria-label")).toBe("Delete this session…");
+  test("deleting a session (the deletion lane): the item in its row's menu asks the engine once, by id; the engine's card decides", async () => {
+    const { core, routes, picks } = await mount();
+    picks.push("delete");
+    const button = document.querySelector("[data-session-menu=agent-1]") as HTMLButtonElement;
+    expect(button.getAttribute("aria-label")).toBe("Session menu");
     fireEvent.click(button);
     await act(() => settle());
     expect(core.calls.filter((c) => c.method === "session.delete").map((c) => c.params)).toEqual([{ id: "agent-1" }]);
     // The press asked; it didn't open the session.
     expect(routes).toEqual([]);
+  });
+
+  test("a session started by another in the same folder stands under it, one step in; one whose starter isn't there stays where it is", async () => {
+    const root = "home/Studio/projects/moss";
+    await mount(undefined, { list: async () => [
+      s("child-1", { parent: "code-1", root, title: "Read the logs" }),
+      s("code-1", { kind: "coding", root, title: "The panels" }),
+      s("code-2", { kind: "coding", root, title: "The docs" }),
+      s("child-2", { parent: "code-1", root, title: "Run the tests" }),
+      s("far", { parent: "elsewhere", root, title: "On its own" }),
+    ] });
+    const rows = [...document.querySelectorAll<HTMLElement>(".cl-sidebar__agent")].map((e) => [e.querySelector(".cl-sidebar__title")?.textContent, e.dataset.child === "true"]);
+    expect(rows).toEqual([["The panels", false], ["Read the logs", true], ["Run the tests", true], ["The docs", false], ["On its own", false]]);
   });
 
   test("no bot and no switch; a bot's coding task is a code session under its folder; the account, New and the apps", async () => {

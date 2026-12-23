@@ -185,6 +185,8 @@ fun ConversationScreen(
         else -> (bot?.state ?: BotState.idle).faceMood
     }
     val busy = model.turnLine != null || (bot != null && (mood == FaceMood.thinking || mood == FaceMood.working))
+    // A bot's answer, a card or a question stands instead of its line.
+    val writing = busy && (bot == null || (model.stepLine != null && model.question == null && privatePrompts.isEmpty() && waitingCards.none { cards.note(it) == null }))
     val newestUser = model.messages.lastOrNull { it.role == MessageRole.user }?.id
     val rows = buildList<Item> {
         visible.forEachIndexed { i, m ->
@@ -200,7 +202,7 @@ fun ConversationScreen(
             add(Item.Msg(if (mark == m.delivery) m else m.copy(delivery = mark), gap))
         }
         waitingCards.forEach { add(Item.CardItem(it)) }
-        if (busy) add(Item.Status)
+        if (writing) add(Item.Status)
         privatePrompts.forEach { add(Item.Private(it)) }
     }
     // Place an already-pending card above the composer in the very first layout, before it
@@ -258,7 +260,7 @@ fun ConversationScreen(
         }
     }
     // A search target or a picture's initial position applies once, never again on an incoming answer.
-    LaunchedEffect(rows.size, scrollTo, model.messages.lastOrNull()?.id, busy, model.sentRevision, cardPlaces) {
+    LaunchedEffect(rows.size, scrollTo, model.messages.lastOrNull()?.id, writing, model.sentRevision, cardPlaces) {
         // The card list and history can arrive in either order. When the first card arrives
         // after history, the previous end is still above it. Follow once before the newly
         // drawn buttons accept a tap. Never move an existing card to follow a later arrival.
@@ -316,6 +318,11 @@ fun ConversationScreen(
     }
     val newestReply = model.messages.lastOrNull { it.role == MessageRole.bot || it.role == MessageRole.agent }?.id
     // A card in a bot's reply wears the bot's face colour (the faces kit's own, one of the ten names); an agent's reply has none.
+    // What the person said after each of the bot's messages: the option of a choice they took stays marked.
+    val replies = remember(model.messages) {
+        var next: String? = null
+        HashMap<String, String>().apply { for (m in model.messages.asReversed()) if (m.role == MessageRole.user) next = m.text else next?.let { put(m.id, it) } }
+    }
     val botAccent = remember(bot?.name, bot?.face) { bot?.let { CardPalette.botAccent(it.name, it.face) } }
     val replyAccent = remember(bot?.name, bot?.face) { bot?.let { CardPalette.replyAccent(it.name, it.face) } }
     val reply = remember(model, newestReply, model.isRunning, model.canPress, replyAccent) {
@@ -394,7 +401,7 @@ fun ConversationScreen(
                                 running = !model.reconnecting && waitingCards.isEmpty() && item.m.action.callId in model.runningActions) {
                                 expandedActions = if (item.m.id in expandedActions) expandedActions - item.m.id else expandedActions + item.m.id
                             } else MessageActions(item.m, model::replyTo) {
-                                MessageRow(item.m, speaker, replyStyle, answeredText, Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove), accent = botAccent, answerActions = bot == null && item.m.id == newestReply && item.m.text.isNotBlank(), onOpenReplyFile = { f ->
+                                MessageRow(item.m, speaker, replyStyle, answeredText, Modifier.testTag("transcript-" + item.m.id).padding(top = item.gapAbove), replied = replies[item.m.id], accent = botAccent, answerActions = bot == null && item.m.id == newestReply && item.m.text.isNotBlank(), onOpenReplyFile = { f ->
                                     scope.launch { openAttachment(appCtx, model, item.m, f) }
                                 })
                             }
@@ -408,8 +415,11 @@ fun ConversationScreen(
                             is Item.Private -> if (requests != null && privateClient != null && bot != null) key(item.prompt) {
                                 PrivateEntryCard(item.prompt, bot.name, privateClient, requests, entrySecure && !pickerOpen && controlsOpen == null)
                             }
-                            Item.Status -> TurnBubble(model.turnLine ?: "${bot?.name ?: "Session"} is ${mood.name}",
-                                afterUser = waitingCards.isEmpty() && visible.lastOrNull()?.role == MessageRole.user)
+                            Item.Status -> {
+                                val afterUser = waitingCards.isEmpty() && visible.lastOrNull()?.role == MessageRole.user
+                                if (bot != null) StepBubble(model.stepLine ?: "Thinking", botAccent, afterUser)
+                                else TurnBubble(model.turnLine ?: "Session is ${mood.name}", afterUser)
+                            }
                         }
                     }
                 }
@@ -454,7 +464,7 @@ fun ConversationScreen(
                 } }
                 if (positioned && endHidden && list.canScrollForward && !pickerOpen && controlsOpen == null && !model.gone) {
                     val kind = when {
-                        busy -> JumpKind.Thinking
+                        writing -> JumpKind.Thinking
                         model.answerRevision > seenAnswer -> JumpKind.Answer
                         else -> JumpKind.Arrow
                     }
@@ -641,6 +651,8 @@ internal fun MessageRow(
     style: ReplyStyle,
     answered: Map<String, String> = emptyMap(),
     modifier: Modifier = Modifier,
+    /** What the person said next: the option of a choice they took. */
+    replied: String? = null,
     onOpenReplyFile: ((ChatReplyFile) -> Unit)? = null,
     accent: String? = null,
     answerActions: Boolean = false,
@@ -663,89 +675,55 @@ internal fun MessageRow(
             },
             horizontalAlignment = Alignment.End,
         ) {
-            message.answersQuestion?.let { id ->
-                // The person's answer to (or skip of) a question asked above: said so, never read as a plain message.
-                val label = (answered[id] ?: message.answersQuestionText)?.let { "Answer to: $it" } ?: "Answer to a question"
-                Row(
-                    modifier = Modifier.padding(bottom = 2.dp).testTag("answer-caption"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(MossIcon.Reply.vector, null, tint = c.secondary, modifier = Modifier.size(12.dp))
-                    FadingText(label, MossType.small, c.secondary, maxLines = 1, softWrap = false)
+            // Several questions stand in the bubble, each over its answer: only one is named above it.
+            message.answersQuestion?.takeIf { (message.answers?.size ?: 1) == 1 }?.let { id ->
+                // The person's answer to (or skip of) a question asked above: the question small above it.
+                Box(Modifier.padding(bottom = 2.dp).testTag("answer-caption")) {
+                    FadingText(answered[id] ?: message.answersQuestionText ?: "Answer to a question", MossType.small, c.secondary, maxLines = 1, softWrap = false)
                 }
             }
             if (quote != null) QuoteStrip(quote)
-            Text(body, style = MossType.body, color = if (tint == null) c.userBubbleText else CardPalette.inkOn(accent, c.dark),
-                modifier = Modifier.background(tint ?: c.userBubble, shape).padding(horizontal = 15.dp, vertical = 11.dp))
+            val ink = if (tint == null) c.userBubbleText else CardPalette.inkOn(accent, c.dark)
+            val bubble = Modifier.background(tint ?: c.userBubble, shape).padding(horizontal = BubbleSize.horizontal, vertical = BubbleSize.vertical)
+            val several = message.answers?.takeIf { it.size > 1 }
+            if (several == null) Text(body, style = MossType.body, color = ink, modifier = bubble)
+            else Column(bubble.testTag("answers"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                several.forEach { a ->
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(a.question, style = MossType.footnote, color = ink.copy(alpha = 0.72f))
+                        Text(a.answer, style = MossType.body, color = ink)
+                    }
+                }
+            }
             message.delivery?.let { DeliveryMark(it) }
         }
         MessageRole.bot, MessageRole.agent -> {
             val reply = LocalReplyInterface.current.takeUnless { message.markdownOnly }
-            // A mixed answer shares one message surface. Each control keeps its own semantics and block state.
             val segments = remember(body, reply != null) {
                 if (reply == null) listOf(MarkdownParser.Segment.Prose(body)) else MarkdownParser.segments(body)
             }
             val galleryFiles = remember(message.id, segments, message.files) { mutableStateMapOf<Any, Set<Int>>() }
-            val basic = remember(segments, message.role) {
-                if (message.role == MessageRole.bot) segments.filterIsInstance<MarkdownParser.Segment.Visual>()
-                    .filter { it.botPart }.associateWith { basicPart(it.code) } else emptyMap()
-            }
-            Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // A bot's words stand in bubbles and its components between them, on the conversation's own ground. One message still:
+            // one speaker's small gap between the pieces, read in the order it was written.
+            val pieces = remember(segments, message.role) { if (message.role == MessageRole.bot) replyPieces(segments) else null }
+            Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (pieces != null) 4.dp else 6.dp)) {
                 if (quote != null) QuoteStrip(quote)
-                val media = basic.values.any { it?.type == "photos" || it?.type == "map" }
-                val grouped = !media && style == ReplyStyle.Bubbles && segments.any { it is MarkdownParser.Segment.Visual }
-                val surface = if (grouped) Modifier.fillMaxWidth().background(c.botBubble, shape).padding(horizontal = 15.dp, vertical = 11.dp) else Modifier
-                Column(surface, verticalArrangement = Arrangement.spacedBy(if (grouped) 12.dp else 6.dp)) {
-                    var named = false
-                    segments.forEachIndexed { n, segment ->
-                        when (segment) {
-                            is MarkdownParser.Segment.Prose -> if (segment.text.isNotBlank()) {
-                                val first = !named
-                                named = true
-                                val wide = remember(segment.text) {
-                                    MarkdownParser.parse(segment.text).any { it is MdBlock.ListBlock || it is MdBlock.Code || it == MdBlock.Rule } ||
-                                        segment.text.lineSequence().any { it.trim().startsWith('|') && it.count { ch -> ch == '|' } >= 2 }
-                                }
-                                val bubble = if (grouped || style == ReplyStyle.FullWidth || wide) Modifier.fillMaxWidth() else Modifier.layout { measurable, bounds ->
-                                    val cap = style.proseWidth(bounds.maxWidth.toDp() + 44.dp, false).roundToPx().coerceIn(0, bounds.maxWidth)
-                                    val child = measurable.measure(bounds.copy(minWidth = 0, maxWidth = cap))
-                                    layout(child.width, child.height) { child.placeRelative(0, 0) }
-                                }
-                                Column(when {
-                                    grouped -> bubble
-                                    style == ReplyStyle.FullWidth -> bubble.padding(vertical = 4.dp)
-                                    else -> bubble.background(c.botBubble, shape).padding(horizontal = 15.dp, vertical = 11.dp)
-                                },
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    // An agent's report names the agent and how it ended ("Codex finished") above its words; TalkBack reads it once, with them.
-                                    if (first) message.title?.let { Text(it, style = MossType.small, fontWeight = FontWeight.SemiBold, color = c.secondary, modifier = Modifier.clearAndSetSemantics {}) }
-                                    MarkdownText(segment.text, speaker = message.title ?: speaker)
-                                }
+                if (pieces == null) ReplySurface(segments, message, speaker, style, true, 0, onOpenReplyFile, galleryFiles)
+                else {
+                    val first = pieces.indexOfFirst { it !is ReplyPiece.Part }
+                    pieces.forEachIndexed { n, piece ->
+                        when (piece) {
+                            is ReplyPiece.Words -> WordsBubble(style, wideWords(piece.blocks), message.title.takeIf { n == first }) {
+                                MarkdownBlocks(piece.blocks, speaker = if (n == first) message.title ?: speaker else null)
                             }
-                            is MarkdownParser.Segment.Visual -> {
-                                val key = message.id + "#" + n
-                                if (segment.botPart) {
-                                    val part = basic[segment]
-                                    if (part != null && reply != null) BasicReply(part, message, reply, onOpenReplyFile)
-                                    else MarkdownBlockView(MdBlock.Code("moss-bot", segment.code))
-                                } else VisualBlock(
-                                    code = segment.code, key = key, coding = style == ReplyStyle.FullWidth, files = message.files,
-                                    onOpenFile = onOpenReplyFile, onGallery = { tile, shown ->
-                                        if (shown.isEmpty()) galleryFiles.remove(tile) else galleryFiles[tile] = shown
-                                    },
-                                    live = reply!!.running && reply.newestReplyId == message.id,
-                                    canSend = reply.canPress, send = reply.send, blocks = reply.blocks,
-                                    fallback = { MarkdownBlockView(MdBlock.Code(VisualLibrary.FENCE_TAG, segment.code)) },
-                                    width = if (style == ReplyStyle.FullWidth) VisualWidth.of(segment.code) else VisualWidth.Fill,
-                                )
-                            }
+                            is ReplyPiece.Mixed -> ReplySurface(piece.segments, message, speaker, style, n == first, n * 1000, onOpenReplyFile, galleryFiles)
+                            is ReplyPiece.Part -> BasicReply(piece.part, message, reply!!, onOpenReplyFile, replied)
                         }
                     }
                 }
                 message.file?.let { FileCard(it) }
                 if (message.files.isNotEmpty()) {
-                    val claimed = basic.values.filterNotNull().filter { it.type == "photos" }.flatMap { it.rows }.mapNotNull { it.file }.toSet()
+                    val claimed = pieces.orEmpty().filterIsInstance<ReplyPiece.Part>().filter { it.part.type == "photos" }.flatMap { it.part.rows }.mapNotNull { it.file }.toSet()
                     val shown = claimed + galleryFiles.values.flatten()
                     val remaining = message.files.filterNot { it.picture && it.preview != null && it.n in shown }
                     if (remaining.isNotEmpty()) ReplyFilesRow(message.copy(files = remaining), onOpenReplyFile)
@@ -782,6 +760,64 @@ internal fun MessageRow(
         }
         MessageRole.question -> message.question?.let { AskedQuestionRow(it, speaker, modifier) }
         MessageRole.thinking -> message.thinking?.let { ThinkingRow(it, LocalReplyInterface.current?.running ?: false, modifier) }
+    }
+}
+
+/** One bubble of a reply, as wide as its words need. An agent's report names the agent and how it ended ("Codex finished") above them. */
+@Composable
+private fun WordsBubble(style: ReplyStyle, wide: Boolean, title: String?, words: @Composable () -> Unit) {
+    val c = MossTheme.colors
+    val bubble = if (style == ReplyStyle.FullWidth || wide) Modifier.fillMaxWidth() else Modifier.layout { measurable, bounds ->
+        val cap = style.proseWidth(bounds.maxWidth.toDp() + 44.dp, false).roundToPx().coerceIn(0, bounds.maxWidth)
+        val child = measurable.measure(bounds.copy(minWidth = 0, maxWidth = cap))
+        layout(child.width, child.height) { child.placeRelative(0, 0) }
+    }
+    Column(if (style == ReplyStyle.FullWidth) bubble.padding(vertical = 4.dp) else bubble.background(c.botBubble, RoundedCornerShape(20.dp)).padding(horizontal = BubbleSize.horizontal, vertical = BubbleSize.vertical),
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        // TalkBack reads the title once, with the words.
+        title?.let { Text(it, style = MossType.small, fontWeight = FontWeight.SemiBold, color = c.secondary, modifier = Modifier.clearAndSetSemantics {}) }
+        words()
+    }
+}
+
+/** A reply's words and its interactive blocks. In a bubble they share one surface; each control keeps its own semantics and block state. */
+@Composable
+private fun ReplySurface(segments: List<MarkdownParser.Segment>, message: ChatMessage, speaker: String, style: ReplyStyle, first: Boolean, key: Int,
+    onOpenReplyFile: ((ChatReplyFile) -> Unit)?, galleryFiles: MutableMap<Any, Set<Int>>) {
+    val c = MossTheme.colors
+    val reply = LocalReplyInterface.current
+    val grouped = style == ReplyStyle.Bubbles && segments.any { it is MarkdownParser.Segment.Visual }
+    val surface = if (grouped) Modifier.fillMaxWidth().background(c.botBubble, RoundedCornerShape(20.dp)).padding(horizontal = BubbleSize.horizontal, vertical = BubbleSize.vertical) else Modifier
+    val titled = if (first) segments.indexOfFirst { it is MarkdownParser.Segment.Words || it is MarkdownParser.Segment.Prose && it.text.isNotBlank() } else -1
+    Column(surface, verticalArrangement = Arrangement.spacedBy(if (grouped) 12.dp else 6.dp)) {
+        segments.forEachIndexed { n, segment ->
+            when (segment) {
+                is MarkdownParser.Segment.Words -> Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    message.title.takeIf { n == titled }?.let { Text(it, style = MossType.small, fontWeight = FontWeight.SemiBold, color = c.secondary, modifier = Modifier.clearAndSetSemantics {}) }
+                    MarkdownBlocks(segment.blocks, speaker = message.title ?: speaker)
+                }
+                is MarkdownParser.Segment.Prose -> if (segment.text.isNotBlank()) {
+                    val title = message.title.takeIf { n == titled }
+                    val said = @Composable { MarkdownText(segment.text, speaker = message.title ?: speaker) }
+                    if (grouped) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        title?.let { Text(it, style = MossType.small, fontWeight = FontWeight.SemiBold, color = c.secondary, modifier = Modifier.clearAndSetSemantics {}) }
+                        said()
+                    } else WordsBubble(style, remember(segment.text) { wideWords(MarkdownParser.parse(segment.text)) }, title, said)
+                }
+                // A component stands on its own (`replyPieces`): here it is one that can't be drawn, as its words.
+                is MarkdownParser.Segment.Visual -> if (segment.botPart || reply == null) MarkdownBlockView(MdBlock.Code("moss-bot", segment.code))
+                else VisualBlock(
+                    code = segment.code, key = message.id + "#" + (key + n), coding = style == ReplyStyle.FullWidth, files = message.files,
+                    onOpenFile = onOpenReplyFile, onGallery = { tile, shown ->
+                        if (shown.isEmpty()) galleryFiles.remove(tile) else galleryFiles[tile] = shown
+                    },
+                    live = reply.running && reply.newestReplyId == message.id,
+                    canSend = reply.canPress, send = reply.send, blocks = reply.blocks,
+                    fallback = { MarkdownBlockView(MdBlock.Code(VisualLibrary.FENCE_TAG, segment.code)) },
+                    width = if (style == ReplyStyle.FullWidth) VisualWidth.of(segment.code) else VisualWidth.Fill,
+                )
+            }
+        }
     }
 }
 

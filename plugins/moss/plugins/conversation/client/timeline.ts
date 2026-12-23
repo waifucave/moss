@@ -7,7 +7,8 @@ export type MessageItem = Exclude<ConversationItem, { kind: "tool" } | { kind: "
 
 export type Unit =
   | { type: "day"; key: string; label: string }
-  | { type: "tools"; key: string; at: SharedTime; calls: ToolCall[] }
+  /** `since`: when its call that runs now began. */
+  | { type: "tools"; key: string; at: SharedTime; calls: ToolCall[]; since?: SharedTime }
   | { type: "thinking"; key: string; item: ThinkingItem }
   | { type: "message"; key: string; item: MessageItem; final?: boolean };
 
@@ -36,6 +37,8 @@ export function buildTimeline(items: readonly ConversationItem[], now: SharedTim
       const last = units[units.length - 1];
       if (last?.type === "tools" && !item.call.children && !last.calls[0]?.children) last.calls.push(item.call);
       else units.push({ type: "tools", key: `tools:${item.id}`, at: item.at, calls: [item.call] });
+      const run = units[units.length - 1] as Extract<Unit, { type: "tools" }>;
+      if (item.call.status === "running" && run.since === undefined) run.since = item.at;
       continue;
     }
     if (item.kind === "thinking") {

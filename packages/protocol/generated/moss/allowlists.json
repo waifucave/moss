@@ -274,6 +274,7 @@
       "pairing_changed",
       "picture_changed",
       "picture_ended",
+      "picture_preview",
       "plan_alarm",
       "plugin_auth_changed",
       "plugin_card_note",
@@ -300,6 +301,7 @@
       "tab_closed",
       "terminal_output",
       "tool_settings_changed",
+      "turn_step",
       "ui_settings_changed",
       "update_available",
       "usage_changed"
@@ -439,6 +441,7 @@
       "pairing_changed",
       "picture_changed",
       "picture_ended",
+      "picture_preview",
       "plugin_api_event",
       "plugin_card_note",
       "plugin_changed",
@@ -721,6 +724,7 @@
       "bot.create",
       "bot.get",
       "bot.instructions.get",
+      "bot.instructions.set",
       "bot.list",
       "bot.markRead",
       "bot.order",
@@ -859,7 +863,8 @@
       "session_link",
       "session_message",
       "session_removed",
-      "settings_changed"
+      "settings_changed",
+      "turn_step"
     ],
     "daemonSends": []
   },
@@ -911,7 +916,8 @@
       "session_changed",
       "session_link",
       "session_message",
-      "session_removed"
+      "session_removed",
+      "turn_step"
     ],
     "daemonSends": []
   },

@@ -299,7 +299,7 @@ describe("screen.permissions and screen.ask", () => {
     expect(allowedMethods("remote").has("secret.submit")).toBe(true);
     expect(allowedMethods("remote").has("phone.push")).toBe(true);
     expect(allowedMethods("remote").has("agent.finishProject")).toBe(true);
-    expect(allowedMethods("remote").size).toBe(111); // The prior 79, `bot.order` and `bot.setOrder`, a coding session's work in eleven (its branch, changes, pull request and tasks), the eighteen Settings calls a paired phone makes (docs/phone-doors.md): plugins, notifications, tools, reads, saved secrets and a provider's key; and an app's own icon (settings.icon).
+    expect(allowedMethods("remote").size).toBe(112); // The prior 79, `bot.order` and `bot.setOrder`, a coding session's work in eleven (its branch, changes, pull request and tasks), the eighteen Settings calls a paired phone makes (docs/phone-doors.md): plugins, notifications, tools, reads, saved secrets and a provider's key; an app's own icon (settings.icon); and bot.instructions.set (2026-12-22): what a bot should do, changed from a paired phone.
   });
 
   test("permissions reads and never asks; ask asks once and answers what macOS then says", async () => {

@@ -126,7 +126,8 @@ interface EngineClient {
      * conversation opens next). The engine allows a device 5 a day and refuses past that with [com.waifucave.moss.phone.model.EngineRefusal].
      */
     suspend fun newBotOptions(): NewBotOptions
-    suspend fun createBot(name: String, model: String?): Bot
+    /** `instructions`: what the bot should do, in the person's words; null when they left it empty. */
+    suspend fun createBot(name: String, model: String?, instructions: String? = null): Bot
     /** `command.run`. */
     suspend fun runCommand(session: String, command: String)
     /** The question waiting in a conversation, if any, and `session.answer`. */

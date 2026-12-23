@@ -177,8 +177,8 @@ class CoreEngineClient(
     private val followed = FollowSet()
     /** Per session: a message's time -> the smallest seq at that time (the screens page back by a message's time). */
     private val seqAt = HashMap<String, TreeMap<Long, Long>>()
-    /** Asked question text by call id (bounded), so an answer bubble whose question is on an older page can name it. */
-    private val questionTexts = LinkedHashMap<String, String>()
+    /** The questions asked and what the person gave (bounded), so their answer is drawn from them, also when they are on an older page. */
+    private val questions = QuestionRecords()
     private val lookedFor = LinkedHashSet<String>()
 
     private suspend fun c(): Connection = connection() ?: throw IllegalStateException("not paired")
@@ -309,7 +309,7 @@ class CoreEngineClient(
             devices = null
             followed.clear()
             seqAt.clear()
-            questionTexts.clear()
+            questions.clear()
             lookedFor.clear()
             trackers.clear()
             thinkingSaid.clear()
@@ -547,6 +547,7 @@ class CoreEngineClient(
             if (!i.late && end.reason != "aborted" && (bot != null) == (app == PhoneApp.moss) &&
                 feedback.turn(bot?.id ?: i.session, i.session, i.seq.toLong())) events.tryEmit(EngineEvent.AnswerFinished)
         }
+        (i.kind as? ItemKind.TurnStep)?.let { events.tryEmit(EngineEvent.TurnStep(i.session, it.text)) }
         val changes = observe(i)
         message(i)?.let { if (thinkingChanged(it)) events.tryEmit(EngineEvent.Message(i.session, it)) }
         for (c in changes) events.tryEmit(EngineEvent.Delivered(i.session, "${i.session}#${c.seq}", c.mark))
@@ -575,29 +576,15 @@ class CoreEngineClient(
 
     /** An item's part in the delivery marks: a user message is noted as it arrived; a `turn_started` or `message_delivery` changes the marks. */
     private fun observe(i: SessionItem): List<MarkChange> {
+        questions.note(i)
         val t = tracker(i.session)
         synchronized(t) { return Typed.observe(i, t) }
-    }
-
-    private fun noteQuestionText(callId: String, text: String) {
-        if (text.isEmpty()) return
-        synchronized(this) {
-            questionTexts.remove(callId)
-            questionTexts[callId] = text
-            while (questionTexts.size > 256) questionTexts.remove(questionTexts.keys.first())
-        }
     }
 
     private fun message(i: SessionItem): ChatMessage? {
         var m = Typed.message(i, isBot(i.session), ::deviceName) ?: return null
         m = tracker(i.session).let { t -> synchronized(t) { Typed.withMark(i, m, t) } }
-        val asked = m.question
-        if (asked != null && !asked.closing && asked.text.isNotEmpty()) noteQuestionText(asked.callId, asked.text)
-        val ans = m.answersQuestion
-        if (ans != null && m.answersQuestionText == null) {
-            val text = synchronized(this) { questionTexts[ans] }
-            if (text != null) m = m.copy(answersQuestionText = text)
-        }
+        m = questions.answered(m)
         // A record shown as set aside ([EarlierShown]) has no place in the log to page back from.
         // A live reasoning event borrows the log's newest seq: no place to page back from either.
         if (m.thinking?.live != true && !EarlierShown.isShown(i.seq.toLong())) synchronized(this) { seqAt.getOrPut(i.session) { TreeMap() }.merge(m.at, i.seq.toLong()) { a, b -> minOf(a, b) } }
@@ -628,27 +615,17 @@ class CoreEngineClient(
         // The whole page's delivery events first (oldest first), so each message shows its mark as of the page's end.
         for (item in p.items) observe(item)
         var msgs = p.items.mapNotNull { message(it) }
-        val inPage = msgs.mapNotNull { it.question?.takeIf { q -> !q.closing && q.text.isNotEmpty() }?.callId }.toSet()
-        val missing = msgs.mapNotNull { m ->
-            val id = m.answersQuestion ?: return@mapNotNull null
-            if (id in inPage || m.answersQuestionText != null) null else id
-        }.filter { id -> synchronized(this) { id !in questionTexts && id !in lookedFor } }.toMutableSet()
+        val missing = msgs.mapNotNull { it.answersQuestion }.filter { id -> !questions.knows(id) && synchronized(this) { id !in lookedFor } }.toMutableSet()
         if (missing.isNotEmpty() && p.hasMore) {
-            findAskedTexts(p.session, p.items.minOfOrNull { it.seq.toLong() }, missing)
-            msgs = msgs.map { m ->
-                val id = m.answersQuestion
-                if (id != null && m.answersQuestionText == null) {
-                    val found = synchronized(this) { questionTexts[id] }
-                    if (found != null) m.copy(answersQuestionText = found) else m
-                } else m
-            }
+            findQuestions(p.session, p.items.minOfOrNull { it.seq.toLong() }, missing)
+            msgs = msgs.map(questions::answered)
         }
         follow(p.session, p.items.lastOrNull()?.seq?.toLong())
         return MessagePage(p.session, msgs, p.hasMore)
     }
 
-    /** Looks back at most two older pages for the text of questions answered on this page (bounded, never looping). */
-    private suspend fun findAskedTexts(session: String, startBefore: Long?, want: MutableSet<String>) {
+    /** Looks back at most two older pages for the questions answered on this page (bounded, never looping). */
+    private suspend fun findQuestions(session: String, startBefore: Long?, want: MutableSet<String>) {
         synchronized(this) {
             for (id in want) {
                 lookedFor.add(id)
@@ -661,13 +638,8 @@ class CoreEngineClient(
             if (want.isEmpty()) return
             val older = runCatching { conn.history(session, before, 60u) }.getOrNull() ?: return
             for (item in older.items) {
-                val k = item.kind
-                if (k is ItemKind.QuestionAsked) {
-                    k.question.questions.firstOrNull()?.let { q ->
-                        noteQuestionText(k.question.callId, q.question)
-                        want.remove(k.question.callId)
-                    }
-                }
+                questions.note(item)
+                (item.kind as? ItemKind.QuestionAsked)?.let { want.remove(it.question.callId) }
             }
             if (!older.hasMore) return
             val low = older.items.minOfOrNull { it.seq.toLong() } ?: return
@@ -1039,7 +1011,8 @@ class CoreEngineClient(
     override suspend fun searchPage(bot: String, cursor: Long?): Pair<List<ChatMessage>, Long?> = io {
         val page = c().conversation(bot, cursor, 60u)
         val next = page.items.map { it.seq.toLong() }.filter { it >= 0 && !EarlierShown.isShown(it) }.minOrNull()
-        page.items.mapNotNull { Typed.message(it, true, ::deviceName) } to next?.takeIf { page.hasMore }
+        page.items.forEach(questions::note)
+        page.items.mapNotNull { Typed.message(it, true, ::deviceName)?.let(questions::answered) } to next?.takeIf { page.hasMore }
     }
 
     override suspend fun routines(bot: String): List<PhoneRoutine> = io { calls.routines(bot) }
@@ -1342,13 +1315,13 @@ class CoreEngineClient(
 
     override suspend fun newBotOptions(): NewBotOptions = io { Typed.newBot(c().models(null)) }
 
-    override suspend fun createBot(name: String, model: String?): Bot = io {
+    override suspend fun createBot(name: String, model: String?, instructions: String?): Bot = io {
         // A refusal (the day's limit, a name or model the engine won't take) in the engine's own words, cleaned by the core.
         val c = c()
         try {
             val before = c.bots().map { it.id }.toSet()
             // A bot may have been made though the answer never came: read the bots back before anyone makes it again.
-            ReadBack.afterUncertain({ Typed.bot(c.createBot(name, model)) }, ::uncertain) { run {
+            ReadBack.afterUncertain({ Typed.bot(c.createBot(name, model, instructions)) }, ::uncertain) { run {
                 val stored = calls.botStoredModels()
                 ReadBack.madeBot(before, c.bots().map(Typed::bot), name, model, { visibleText(it, false) }) { b -> if (b.id in stored) stored[b.id] else NO_RECORD }
             } }
