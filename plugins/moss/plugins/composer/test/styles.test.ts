@@ -60,9 +60,10 @@ describe("the footer row stays on one line", () => {
     expect(onButtons).toEqual([":where(.cl-composer) button"]);
   });
 
-  test("the names shorten first, then the effort word goes, then the places are icons, the level and last the model", () => {
-    for (const s of ['.cl-composer__under:not([data-drop="0"]) [data-long]', '.cl-composer__under:not([data-drop="0"], [data-drop="1"]) [data-drop-order="1"]', '.cl-composer__under:is([data-drop="3"], [data-drop="4"], [data-drop="5"]) [data-drop-order="2"]', '.cl-composer__under[data-drop="5"] :is([data-short], [data-model])', ".cl-composer__pill-icon"])
+  test("the effort word goes first, then the places are icons and the cross goes, then the level, and last the model", () => {
+    for (const s of ['.cl-composer__under:not([data-drop="0"]) [data-drop-order="1"]', '.cl-composer__under:is([data-drop="2"], [data-drop="3"], [data-drop="4"]) [data-drop-order="2"]',
+      '.cl-composer__under:is([data-drop="2"], [data-drop="3"], [data-drop="4"]) .cl-composer__follow', '.cl-composer__under:is([data-drop="3"], [data-drop="4"]) [data-level] [data-short]', '.cl-composer__under[data-drop="4"] [data-model]'])
       expect([s, rules.find((r) => r.context.length === 0 && r.prelude.includes(s))?.declarations.find((d) => d.property === "display")?.value]).toEqual([s, "none"]);
-    expect(rules.find((r) => r.prelude.includes('[data-drop="5"] .cl-composer__pill-icon'))?.declarations.find((d) => d.property === "display")?.value).toBe("inline-flex");
+    expect(rules.find((r) => r.prelude.includes('[data-drop="4"] .cl-composer__pill-icon'))?.declarations.find((d) => d.property === "display")?.value).toBe("inline-flex");
   });
 });

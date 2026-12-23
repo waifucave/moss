@@ -776,7 +776,7 @@ fence/fenced-process.ts | spawnSync | 1 | NOT YET JUDGED (LS)
 fence/fenced-process.ts | unlinkSync | 4 | NOT YET JUDGED (LS)
 fence/fenced-process.ts | writeFileSync | 3 | NOT YET JUDGED (LS)
 fence/git-bash.ts | Bun.spawnSync | 1 | NOT YET JUDGED (LS)
-fence/git-bash.ts | existsSync | 1 | NOT YET JUDGED (LS)
+fence/git-bash.ts | existsSync | 1 | kept sync: a shell's program file, never a live folder, and only one no look has seen yet (the fence looks at them off the main thread as the engine starts)
 fence/git-bash.ts | statSync | 1 | NOT YET JUDGED (LS)
 fence/git-config.ts | mkdtempSync | 1 | NOT YET JUDGED (LS)
 fence/git-config.ts | rmSync | 1 | NOT YET JUDGED (LS)
@@ -946,7 +946,6 @@ fence/socket-table.ts | ffi sendmsg | 1 | NOT YET JUDGED (LS)
 fence/socket-table.ts | fstatSync | 1 | NOT YET JUDGED (LS)
 fence/spawn.ts | Bun.spawnSync | 1 | a system program's answer (ps, the process table), named; never a live folder
 fence/spawn.ts | closeSync | 2 | a holder's status file in the system temp folder, never a live folder
-fence/spawn.ts | existsSync | 1 | a shell's program file (Git Bash, PowerShell), never a live folder
 fence/spawn.ts | mkdtempSync | 1 | a holder's status file in the system temp folder, never a live folder
 fence/spawn.ts | openSync | 1 | a holder's status file in the system temp folder, never a live folder
 fence/spawn.ts | readFileSync | 1 | a holder's status file in the system temp folder, never a live folder
@@ -964,7 +963,7 @@ fence/win-credential-roots.ts | lstatSync | 2 | TO FIX (LS)
 fence/win-credential-roots.ts | readdirSync | 1 | TO FIX (LS)
 fence/win-fenced.ts | Atomics.wait | 1 | TO FIX (LS)
 fence/win-fenced.ts | cpSync | 1 | TO FIX (LS)
-fence/win-fenced.ts | existsSync | 6 | TO FIX (LS)
+fence/win-fenced.ts | existsSync | 4 | TO FIX (LS)
 fence/win-fenced.ts | ffi CloseHandle | 1 | TO FIX (LS)
 fence/win-fenced.ts | ffi CreateFileW | 1 | TO FIX (LS)
 fence/win-fenced.ts | lstatSync | 16 | TO FIX (LS)

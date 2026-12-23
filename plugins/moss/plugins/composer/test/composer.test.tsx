@@ -306,10 +306,10 @@ describe("model, voice and actions", () => {
   test("where it works stands at the row's start, the model and the level at its end", () => {
     const { container } = setup({ model: MODELS, level: LEVEL, place: { folder: { name: "web", path: "home/Studio/web" }, computer: { name: "Studio" } } });
     const row = [...container.querySelector(".cl-composer__under")!.children];
-    // The level's short name waits beside the whole one, drawn only where that doesn't fit, and never read aloud.
-    expect([...container.querySelectorAll("[data-short]")].map((e) => [e.textContent, e.getAttribute("aria-hidden")])).toEqual([["Ask if risky", "true"]]);
-    for (const e of container.querySelectorAll("[data-short]")) e.remove();
-    expect(row.map((c) => c.textContent)).toEqual(["web", "Studio", "", "GPT-6Medium", "Ask before risky actions"]);
+    // The level goes by its short name; its whole one is in the tooltip and read aloud.
+    expect(row.map((c) => c.textContent)).toEqual(["web", "Studio", "", "GPT-6Medium", "Ask if risky"]);
+    expect(container.querySelector<HTMLElement>("[data-level] [data-short]")!.title).toBe("Ask before risky actions, Studio");
+    expect(container.querySelector("[data-level]")!.getAttribute("aria-label")).toContain("Ask before risky actions");
   });
 
   test("a model's faster modes: the model is listed once, its modes are a Speed choice, a pick sets the mode's own model id", () => {
