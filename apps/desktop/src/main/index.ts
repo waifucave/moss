@@ -9,7 +9,7 @@
 // never takes the focus: on macOS the app is an accessory from its first line, and everything it writes stays in its
 // temporary home.
 import { setupProgress } from "@waifucave/moss-app-release/setup-progress";
-import { existsSync, mkdirSync, readFileSync, rmSync, watchFile, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, watchFile, writeFileSync, statSync } from "node:fs";
 import { homedir, hostname, release as osRelease, userInfo } from "node:os";
 import { randomUUID } from "node:crypto";
 import { dirname, isAbsolute, join } from "node:path";
@@ -3262,10 +3262,14 @@ function startFrontSeam(): void {
   // false and drops the block, the variable's name with it. An early return on `!headless || …` left the name in.
   if ((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") && headless && process.env.MOSS_TEST_MAIN_FRONT_FILE) {
     const file = process.env.MOSS_TEST_MAIN_FRONT_FILE;
+    let written = 0;
     const read = () => {
-      let word = "";
-      try { word = readFileSync(file, "utf8").trim(); } catch { return; }
+      let word = "", at = 0;
+      try { word = readFileSync(file, "utf8").trim(); at = statSync(file).mtimeMs; } catch { return; }
       const next = word === "front" ? true : word === "back" ? false : undefined;
+      // Each time the run brings it to the front a window that is really shown (xvfb-visible.ts) comes above the other app's, as a person's does: a covered window draws nothing.
+      if (next === true && at !== written && shownOnXvfb && mainWindow !== undefined && !mainWindow.isDestroyed()) mainWindow.moveTop();
+      written = at;
       if (next === undefined || next === frontSeam) return;
       frontSeam = next;
       log(`window: the test seam says the main window is ${next ? "in front" : "not in front"}`);
