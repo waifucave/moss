@@ -1,47 +1,56 @@
 import XCTest
 
-/// A message costs the same however long the conversation is: the longest frame after each thing that comes, with 20, 240 and 1,000
-/// messages loaded, with the far rows as empty space (`BlockSight`, off in the app until these rows and the ones below prove it).
+/// A message costs the same however long the conversation is: the longest frame after each thing that comes, over 20 messages and over
+/// 240 or 1,000. Only the rows near the screen are live, the far ones are empty space (`BlockSight`).
 /// The app counts its own frames (`-frameTimes`) and is not looked at while it does: reading the screen costs it frames.
 @MainActor
 final class LongConversationUITests: XCTestCase {
-    private func longest(_ messages: Int) throws -> [Int] {
+    /// The middle of the longest frames after the things that came, in one launch.
+    private func middle(_ messages: Int) -> Int {
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
-        app.launchArguments = ["-screen", "conversation", "-open", "alpha", "-scenario", "botStepsLong", "-messages", "\(messages)", "-frameTimes", "-farRows"]
+        app.launchArguments = ["-screen", "conversation", "-open", "alpha", "-scenario", "botStepsLong", "-messages", "\(messages)", "-frameTimes"]
         app.launch()
-        Thread.sleep(forTimeInterval: messages > 500 ? 40 : 25)
+        Thread.sleep(forTimeInterval: messages > 500 ? 30 : 25)
         let report = app.staticTexts["frame-times"]
         XCTAssertTrue(report.waitForExistence(timeout: 60))
         let times = report.label.split(separator: ":").last.map { $0.split(separator: " ").compactMap { Int($0) } } ?? []
         app.terminate()
         print("IW arrivals over \(messages) messages: \(times.map(String.init).joined(separator: " ")) ms")
         XCTAssertGreaterThanOrEqual(times.count, 8, "\(messages): too few arrivals were watched")
-        return times
+        return times.isEmpty ? 0 : times.sorted()[times.count / 2]
     }
-
-    func testAMessageCostsTheSameHoweverLongTheConversationIs() throws {
-        func middle(_ all: [Int]) -> Int { all.sorted()[all.count / 2] }
-        let short = middle(try longest(20)), long = middle(try longest(240)), longer = middle(try longest(1000))
-        print("IW middle of the longest frames: 20 messages \(short) ms, 240 messages \(long) ms, 1000 messages \(longer) ms")
+    /// Three rounds, the two lengths in turns first, and the middle of what the long one costs more: one slow moment of the machine
+    /// is in one launch, a cost of the length is in every round.
+    private func costsTheSame(_ long: Int) {
+        var more: [Int] = []
+        for round in 0..<3 {
+            var took: [Int: Int] = [:]
+            for n in round % 2 == 0 ? [20, long] : [long, 20] { took[n] = middle(n) }
+            more.append(took[long]! - took[20]!)
+        }
+        print("IW \(long) messages cost more than 20 by \(more) ms")
         // One frame at 60 a second is the measure's own grain.
-        XCTAssertLessThanOrEqual(long, short + 17)
-        XCTAssertLessThanOrEqual(longer, short + 17)
+        XCTAssertLessThanOrEqual(more.sorted()[1], 17)
     }
+    func testAMessageCostsTheSameOver240Messages() { costsTheSame(240) }
+    func testAMessageCostsTheSameOver1000Messages() { costsTheSame(1000) }
 
     private func numbered(_ more: [String]) -> XCUIApplication {
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
-        app.launchArguments = ["-screen", "conversation", "-open", "alpha", "-scenario", "botStepsLong", "-messages", "240", "-numbered", "YES", "-farRows"] + more
+        app.launchArguments = ["-screen", "conversation", "-open", "alpha", "-scenario", "botStepsLong", "-messages", "240", "-numbered", "YES"] + more
         app.launch()
         return app
     }
-    /// The numbered messages on the screen, and where they stand.
+    /// The numbered messages on the screen, and where they stand. Read in one go: asked one by one, the messages take the test minutes.
     private func inSight(_ app: XCUIApplication) -> [Int: CGRect] {
-        let page = app.windows.firstMatch.frame.insetBy(dx: 0, dy: 160)
+        guard let screen = try? app.snapshot() else { XCTFail("the screen can't be read"); return [:] }
+        let page = screen.frame.insetBy(dx: 0, dy: 160)
         var out: [Int: CGRect] = [:]
-        for e in app.scrollViews["conversation-transcript"].descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Message '")).allElementsBoundByIndex where e.exists {
-            guard let n = e.label.components(separatedBy: "Message ").last.flatMap({ Int($0.prefix { $0.isNumber }) }), page.intersects(e.frame), out[n] == nil else { continue }
-            out[n] = e.frame
+        func look(_ e: any XCUIElementSnapshot) {
+            if page.intersects(e.frame), let r = e.label.range(of: "Message ", options: .backwards), let n = Int(e.label[r.upperBound...].prefix { $0.isNumber }), out[n] == nil { out[n] = e.frame }
+            e.children.forEach(look)
         }
+        look(screen)
         return out
     }
 
@@ -75,6 +84,22 @@ final class LongConversationUITests: XCTestCase {
             let top = first.keys.min() ?? last
             XCTAssertLessThan(top, last)
             last = top
+        }
+    }
+
+    /// Scrolled back quickly through a long conversation, no empty space of a far row is ever in sight.
+    func testNoEmptySpaceIsSeenWhileItScrollsBack() {
+        for speed in [2_500, 6_000] {
+            let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
+            app.launchArguments = ["-screen", "conversation", "-open", "alpha", "-scenario", "botStepsLong", "-messages", "1000", "-numbered", "YES", "-readBack", "\(speed)"]
+            app.launch()
+            Thread.sleep(forTimeInterval: 25)
+            let report = app.staticTexts["read-back"]
+            XCTAssertTrue(report.waitForExistence(timeout: 60))
+            print("IW \(speed) points a second. \(report.label)")
+            XCTAssertTrue(report.label.contains("went "), "it scrolled")
+            XCTAssertTrue(report.label.contains("empty in sight 0 times"), report.label)
+            app.terminate()
         }
     }
 }
