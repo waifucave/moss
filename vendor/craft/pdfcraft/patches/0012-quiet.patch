@@ -423,6 +423,50 @@ index c22a375..1e81816 100644
      if app.palette_open {
          let ctx = ui.ctx().clone();
          let entries = palette_entries(app, &ctx);
+diff --git a/crates/ui-egui/src/commands.rs b/crates/ui-egui/src/commands.rs
+index 76729bd..41c19ec 100644
+--- a/crates/ui-egui/src/commands.rs
++++ b/crates/ui-egui/src/commands.rs
+@@ -282,6 +282,9 @@ impl PdfCraftApp {
+     /// Whether a registered command can run now. The engine judges the document (security,
+     /// contents, undo history); view state it can't see is checked here.
+     pub(crate) fn command_enabled(&self, spec: &CommandSpec) -> bool {
++        if crate::quiet::left_out(spec.id) {
++            return false;
++        }
+         // Undo and Redo act on the Combine files list while its tab shows.
+         if self.combine_showing() && matches!(spec.needs, commands::Needs::Undo | commands::Needs::Redo) {
+             return self.combine_can_undo(spec.needs == commands::Needs::Undo);
+@@ -334,6 +337,9 @@ impl PdfCraftApp {
+ 
+     /// Why the command can't run right now, for the user.
+     fn disabled_reason(&self, spec: &CommandSpec) -> String {
++        if crate::quiet::left_out(spec.id) {
++            return tl!("This is not available here yet").to_string();
++        }
+         match spec.needs {
+             commands::Needs::Undo => tl!("Nothing to undo").to_string(),
+             commands::Needs::Redo => tl!("Nothing to redo").to_string(),
+diff --git a/crates/ui-egui/src/dialogs/signature.rs b/crates/ui-egui/src/dialogs/signature.rs
+index b58f22c..774e5b5 100644
+--- a/crates/ui-egui/src/dialogs/signature.rs
++++ b/crates/ui-egui/src/dialogs/signature.rs
+@@ -31,9 +31,13 @@ pub(crate) fn open(app: &mut PdfCraftApp, initials: bool, editing: bool) {
+         None => {}
+     }
+     draft.editing = editing;
+-    let tab = scan::tab(app.host.clone(), app.wake.clone());
+     // PLAN: assumed `dialogs::host::open<D: StackDialog>(app: &mut PdfCraftApp, dialog: D) -> DialogId` (pdf-hub-w2).
+-    crate::dialogs::host::open(app, SignaturePadDialog::new(draft).scan(tab));
++    let mut pad = SignaturePadDialog::new(draft);
++    // MOSS: a photo of a signature is cleaned in a job a web page doesn't run yet: typed, drawn and a picture as it is.
++    if !crate::quiet::left_out("signature.scan") {
++        pad = pad.scan(scan::tab(app.host.clone(), app.wake.clone()));
++    }
++    crate::dialogs::host::open(app, pad);
+ }
+ 
+ /// The pad's answer: Apply stores the slot and selects its Fill & Sign tool; Cancel changes nothing.
 diff --git a/crates/ui-egui/src/hotbar.rs b/crates/ui-egui/src/hotbar.rs
 index f55f9d9..4d781ad 100644
 --- a/crates/ui-egui/src/hotbar.rs
@@ -533,6 +577,19 @@ index 38e252c..fadde26 100644
              pins.colors.insert(craft::theme::ColorToken::AccentSoft, panel);
          }
      }
+diff --git a/crates/ui-egui/src/panels/all_tools_ui.rs b/crates/ui-egui/src/panels/all_tools_ui.rs
+index 69e8263..8bbfddc 100644
+--- a/crates/ui-egui/src/panels/all_tools_ui.rs
++++ b/crates/ui-egui/src/panels/all_tools_ui.rs
+@@ -37,7 +37,7 @@ fn matches(matcher: &Matcher, group: &ToolGroup) -> Option<Vec<&'static str>> {
+             .is_some_and(|spec| matcher.score(spec.label).is_some() || matcher.score(&crate::i18n::menu_label(spec.id, spec.label)).is_some())
+     };
+     let items: Vec<_> =
+-        group.sections.iter().flat_map(|s| s.items.iter()).filter(|i| hit(i.label) || i.actions.iter().any(action_hit)).map(|i| i.label).collect();
++        group.sections.iter().flat_map(|s| s.items.iter()).filter(|i| !crate::quiet::left_out(i.command)).filter(|i| hit(i.label) || i.actions.iter().any(action_hit)).map(|i| i.label).collect();
+     (!items.is_empty()).then_some(items)
+ }
+ 
 diff --git a/crates/ui-egui/src/panels/edit.rs b/crates/ui-egui/src/panels/edit.rs
 index f486a4e..ba2f21a 100644
 --- a/crates/ui-egui/src/panels/edit.rs
@@ -601,7 +658,7 @@ index adc2a59..8dfb931 100644
      if app.full_screen_document() {
          ui.painter().rect_filled(rect, 0.0, egui::Color32::BLACK);
 diff --git a/crates/ui-egui/src/panels/tools.rs b/crates/ui-egui/src/panels/tools.rs
-index cd429c1..2f7f6ae 100644
+index cd429c1..ad4a896 100644
 --- a/crates/ui-egui/src/panels/tools.rs
 +++ b/crates/ui-egui/src/panels/tools.rs
 @@ -175,7 +175,9 @@ fn item_row(g: &'static ToolGroup, item: &'static ToolItem) -> ListRow<'static>
@@ -615,12 +672,31 @@ index cd429c1..2f7f6ae 100644
      if ready {
          row.hue(data_hue(g), HueTarget::Icon).tooltip(format!("{} — {}", tl!(item.label), item.command))
      } else {
+@@ -224,11 +226,17 @@ fn tool_detail(app: &mut PdfCraftApp, ui: &mut egui::Ui, g: &'static ToolGroup)
+     let mut run = None;
+     let mut lines = Vec::new();
+     for s in g.sections {
+-        lines.push(Line::Heading(s.title));
++        // MOSS: what is left of this section recognizes nothing.
++        if g.id != "scan" || !crate::quiet::left_out("ocr.recognize") {
++            lines.push(Line::Heading(s.title));
++        }
+         for item in s.items {
+             if g.id == "fill_sign" && (item.command.starts_with("sign.fill.signature") || item.command.starts_with("sign.fill.initials")) {
+                 continue;
+             }
++            if crate::quiet::left_out(item.command) {
++                continue;
++            }
+             lines.push(Line::Item(item));
+         }
+     }
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..d70c9b6
+index 0000000..d1db01f
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,1229 @@
+@@ -0,0 +1,1235 @@
 +//! MOSS: PDF in the Quiet style (vendor/craft/README.md). The pages fill the panel; one bar of tools, a bubble at what
 +//! is selected, and the pages, the comments and the other side panels, the tools and the options as a card that shows
 +//! when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -752,6 +828,12 @@ index 0000000..d70c9b6
 +}
 +
 +// ---- before a frame ----
++
++/// What the panel doesn't offer yet: its work waits in a queue that a web page doesn't run, or for reading models that are
++/// not in the build.
++pub(crate) fn left_out(id: &str) -> bool {
++    parts::hosted() && matches!(id, "ocr.recognize" | "ocr.recognize_batch" | "ocr.enhance" | "signature.scan")
++}
 +
 +/// Whether shortcuts are written with the Mac's signs.
 +pub(crate) fn mac() -> bool {
@@ -1852,10 +1934,10 @@ index 0000000..d70c9b6
 +}
 diff --git a/crates/ui-egui/src/quiet_tests.rs b/crates/ui-egui/src/quiet_tests.rs
 new file mode 100644
-index 0000000..39c6ba3
+index 0000000..b2e217d
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet_tests.rs
-@@ -0,0 +1,229 @@
+@@ -0,0 +1,246 @@
 +//! MOSS: PDF in the Quiet style ([`crate::quiet`]).
 +#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 +
@@ -1864,6 +1946,7 @@ index 0000000..39c6ba3
 +use craft::host::{AppInfo, Host, ManualJobs, ScriptedFiles, Wake};
 +use egui::{Rect, vec2};
 +use egui_kittest::Harness;
++use egui_kittest::kittest::Queryable as _;
 +
 +use crate::moss_quiet as parts;
 +use crate::{LeftPanel, PdfCraftApp, QuickTool, RightPanel};
@@ -2085,6 +2168,35 @@ index 0000000..39c6ba3
 +    p.press_at(close);
 +    assert!(!parts::open().right && !p.app().left_open(), "the tool's card stayed");
 +}
++
++#[test]
++fn what_would_wait_forever_in_a_web_page_is_not_offered() {
++    let mut p = Panel::new(1286.0);
++    let ctx = p.h.ctx.clone();
++    p.app().select_tool(&ctx, "scan");
++    p.frames(6);
++    assert!(p.h.query_all_by_label_contains("Enhance camera image").next().is_some(), "the card of the scans does not show");
++    for name in ["In this file", "In multiple files", "Enhance scanned file"] {
++        assert!(p.h.query_all_by_label_contains(name).next().is_none(), "{name} is still offered");
++    }
++    for id in ["ocr.recognize", "ocr.recognize_batch", "ocr.enhance"] {
++        let spec = pdfcraft_engine::commands::command(id).unwrap();
++        assert!(!p.app().command_enabled(spec), "{id} still runs");
++    }
++}
+diff --git a/crates/ui-egui/src/tools/edit_text_ui/image.rs b/crates/ui-egui/src/tools/edit_text_ui/image.rs
+index 8928e6b..b4c4937 100644
+--- a/crates/ui-egui/src/tools/edit_text_ui/image.rs
++++ b/crates/ui-egui/src/tools/edit_text_ui/image.rs
+@@ -821,7 +821,7 @@ pub(crate) fn picture_menu(ui: &mut egui::Ui, session: &mut PageSession, menu: &
+     if item(ui, true, tl!("Create Link…")) {
+         action = Some(ImageAction::Link(page, hit));
+     }
+-    if item(ui, true, tl!("Recognize Text…")) {
++    if !crate::quiet::left_out("ocr.recognize") && item(ui, true, tl!("Recognize Text…")) {
+         action = Some(ImageAction::Recognize(page));
+     }
+     let _ = Divider::horizontal().show(ui);
 diff --git a/crates/ui-egui/src/tools/object_ui.rs b/crates/ui-egui/src/tools/object_ui.rs
 index 131a924..11a3504 100644
 --- a/crates/ui-egui/src/tools/object_ui.rs
@@ -2115,3 +2227,18 @@ index 112fae8..0dcb81a 100644
              .unwrap_or_default();
          self.notify_fmt("This document hides the toolbars and panels. Press {key} to show them.", &[("key", &key)]);
      }
+diff --git a/crates/ui-egui/src/workflows/ocr_ui.rs b/crates/ui-egui/src/workflows/ocr_ui.rs
+index 3b43427..baa8f9c 100644
+--- a/crates/ui-egui/src/workflows/ocr_ui.rs
++++ b/crates/ui-egui/src/workflows/ocr_ui.rs
+@@ -569,6 +569,10 @@ impl PdfCraftApp {
+     /// is one undoable step, "Recognize text", and is not run again for that page after Undo.
+     /// Without an engine the page waits for one (see [`Self::await_ocr_models`]).
+     pub(crate) fn auto_ocr_scanned_page(&mut self, ctx: &egui::Context) {
++        // MOSS: nothing here reads a scan yet, so nothing starts by itself either.
++        if crate::quiet::left_out("ocr.recognize") {
++            return;
++        }
+         let Some(scan) = self.scan_to_read() else { return };
+         // the engine this run will use, not always the built-in one
+         let mut settings = self.ocr_draft.settings();
