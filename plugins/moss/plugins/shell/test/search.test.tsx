@@ -228,6 +228,23 @@ describe("back and forward", () => {
     expect(shows()).toBe("plugins:{}");
   });
 
+  test("Settings is a place: Back closes it, Forward opens it again; the search opens over it, and Escape then closes only the search", async () => {
+    await mount();
+    await key("k", mod()); await type("settings");
+    fireEvent.click(screen.getAllByRole("option").find((r) => r.querySelector(".cl-search__title")!.textContent === "Settings")!);
+    await act(() => settle(20));
+    expect(shows()).toContain("settings:");
+    await key("k", mod());
+    expect(document.activeElement).toBe(field());
+    await key("Escape");
+    expect(box()).toBeNull();
+    expect(shows()).toContain("settings:");
+    await key("[", mod());
+    expect(shows()).toBe("agent:panels");
+    await key("]", mod());
+    expect(shows()).toContain("settings:");
+  });
+
   test("with the sidebar hidden the two buttons stand in the bar; a window of one session has none", async () => {
     await mount({ start: { route: { route: "agent", params: { session: "panels" } }, sidebarHidden: true } });
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "Back" }).disabled).toBe(true);

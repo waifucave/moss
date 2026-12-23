@@ -76,9 +76,9 @@ describe("the search window's stylesheet", () => {
     expect([...search.matchAll(/var\((--moss-[a-z0-9_-]+)/g)].map((m) => m[1]!).filter((v) => !listed.has(v))).toEqual([]);
     expect(parseCss(search).flatMap((r) => r.declarations.filter((d) => COLOR_LITERAL.test(d.value)).map((d) => `${r.prelude} { ${d.property}: ${d.value} }`))).toEqual([]);
   });
-  test("only its layer lies over the window, inside it; what fades is a row's own words", () => {
+  test("only its layer lies over the window, inside it; what fades is its list and a row's own words, which hold no frame", () => {
     expect(positionedRules(search)).toEqual([{ selector: ".cl-window__search", escapes: false }]);
-    expect(frameUnsafeRules(`${css}\n${search}`, [...LEAVES, ".cl-search__line", ".cl-search__said"])).toEqual([]);
+    expect(frameUnsafeRules(`${css}\n${search}`, [...LEAVES, ".cl-search__list", ".cl-search__line", ".cl-search__said"])).toEqual([]);
   });
   test("while a card waits in view it wears no scrim and is only as large as the search", () => {
     const room = parseCss(search).find((r) => r.prelude === ".cl-window__search[data-room]")!;

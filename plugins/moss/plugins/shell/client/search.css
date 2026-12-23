@@ -123,6 +123,22 @@
   padding: 10px;
   overflow-y: auto;
   overscroll-behavior: contain;
+  /* More below: the list fades into the line of keys, as the sidebar's does into the account's; at its end nothing fades. */
+  animation: cl-search-more linear both;
+  animation-timeline: scroll(self block);
+}
+
+@keyframes cl-search-more {
+  0%,
+  99.9% {
+    -webkit-mask-image: linear-gradient(to bottom, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+    mask-image: linear-gradient(to bottom, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+  }
+
+  100% {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
 }
 
 .cl-search__group + .cl-search__group {
