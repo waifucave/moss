@@ -2,6 +2,14 @@ import XCTest
 
 /// The message field's hint on the real screen. It is a drawing (`FieldHint`), so the audit reads neither its contrast nor its
 /// size: these rows measure them, and that the field itself still says the words.
+///
+/// Why it is a drawing (Xcode 27, iOS 27.2): on a bot's plain chat `performAccessibilityAudit(for: .textClipped)` never came to an
+/// end while the hint was a `Text`. The smallest view that shows it is the conversation screen with everything out but three things:
+/// the bot's name in the header, one line of a reply, and the empty field in its glass with `Text(hint).accessibilityHidden(true)`
+/// over it. Without the name, or without the hint, or with a draft in the field, it ends within two seconds; so it does in a view of
+/// its own with the same three parts, bars, glass and traits. No face, button, divider, bubble or scroll edge matters. To see whether
+/// it is mended: put `Text(hint).font(.body)` in `FieldHint`'s place and run `MOSSAudits/testDefaultSize_visualReply`; if that ends,
+/// the drawing can be a `Text` again and these rows can go.
 @MainActor
 final class FieldHintUITests: XCTestCase {
     private let code = Bundle(for: FieldHintUITests.self).bundleURL.lastPathComponent.contains("MOSSCode")
