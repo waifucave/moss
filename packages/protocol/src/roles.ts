@@ -79,6 +79,10 @@ export const MossHelloParams = z.object({
 });
 export type MossHelloParams = z.infer<typeof MossHelloParams>;
 
+/** A `remote` hello's feature: this phone app shows side chats under their session (`SessionView.sideOf`), so it is told of them
+ *  (`session.list`, `session_changed`). A phone app without it would list one as a session of its own, and isn't. */
+export const SIDE_CHATS_FEATURE = "side-chats";
+
 export const MossHelloResult = z.object({
   ok: z.literal(true),
   serverVersion: z.string(),

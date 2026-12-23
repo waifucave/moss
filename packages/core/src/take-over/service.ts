@@ -3,7 +3,7 @@
 // with an OK card of its own. The other agent's files are never changed.
 import { createHash } from "node:crypto";
 import { join } from "node:path";
-import { TAKE_OVER_METHODS, type InstallSource, type NotTakenOver, type OtherAgent, type OtherAgentFound, type TakeOverItem } from "@waifucave/moss-protocol";
+import { TAKE_OVER_METHODS, type InstallSource, type NotTakenOver, type Os, type OtherAgent, type OtherAgentFound, type TakeOverItem } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
 import { personReadRules } from "../fence/person-reads";
 import { frontMatter } from "../registry/wrap";
@@ -22,6 +22,8 @@ export interface TakeOverDeps {
   instructions(): Promise<string>;
   setInstructions(text: string): Promise<void>;
   reads(): readonly string[];
+  /** The system the read rules are held on; default this one. */
+  os?: Os;
   denyRead(rule: string): Promise<void>;
 }
 
@@ -102,8 +104,10 @@ export class TakeOver {
   #reads(agent: OtherAgent, rules: readonly string[], not: NotTakenOver[]): Thing[] {
     const now = new Set(this.o.reads());
     return [...new Set(rules)].flatMap((rule) => {
-      const held = personReadRules({ user: [rule], userHome: this.o.userHome, sdkHome: this.o.sdkHome });
-      if (held.held.length !== 1 || held.unmapped.length > 0 || held.partial.length > 0) { not.push({ kind: "deny", what: shown(rule), why: "MOSS can't hold it whole on this system." }); return []; }
+      const held = personReadRules({ user: [rule], userHome: this.o.userHome, sdkHome: this.o.sdkHome, ...(this.o.os === undefined ? {} : { os: this.o.os }) });
+      // What a system says of all read rules at once (outside macOS: a plugin's own programs aren't held to them) is as true of one written under
+      // Data & privacy: only what it says of this rule counts here.
+      if (held.held.length !== 1 || held.unmapped.length > 0 || held.partial.some((p) => p.why !== "plugins-unfenced")) { not.push({ kind: "deny", what: shown(rule), why: "MOSS can't hold it whole on this system." }); return []; }
       return [this.#thing(agent, { kind: "rule", name: `Never read ${shown(rule.slice(5, -1), 180)}`, ...(now.has(rule) ? { here: true as const } : {}) }, rule, async () => { await this.o.denyRead(rule); return {}; })];
     });
   }

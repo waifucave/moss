@@ -1,0 +1,14 @@
+diff --git a/crates/ui-shell/src/shell/app_shell.rs b/crates/ui-shell/src/shell/app_shell.rs
+index 4523c16..38282ab 100644
+--- a/crates/ui-shell/src/shell/app_shell.rs
++++ b/crates/ui-shell/src/shell/app_shell.rs
+@@ -805,6 +805,9 @@ impl<'a, S> AppShell<'a, S> {
+ 
+             // The window's toasts sit in its body; an embedded shell's in the part of it in view.
+             let body = if embedded { regions.body.intersect(region) } else { regions.body };
++            // MOSS: the panel may keep the messages clear of what floats at its foot.
++            let room = ui.ctx().data(|data| data.get_temp::<Rect>(egui::Id::unique("moss_toast_room")));
++            let body = room.map_or(body, |room| body.intersect(room));
+             ToastStack::show_at(ui, &window, body, toast_alignment);
+ 
+             let mut edges: Vec<(RevealEdge, Rect)> = regions

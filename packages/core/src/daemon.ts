@@ -183,7 +183,7 @@ import { registryEvents } from "./plugin-host/registry-events";
 import { uiSettingsMethods } from "./plugin-host/ui-settings";
 import { PhoneAlerts } from "./notify/phone-push";
 import type { PhonePush } from "@waifucave/moss-protocol";
-import { CoreNotices } from "./notify/core-updates";
+import { CoreNotices, mayTellPerson } from "./notify/core-updates";
 import { notifyLayerMethods, notifyMuteMethods, NotifyService, type DesktopPort } from "./notify/service";
 import { beforePluginsOpen, completePendingRemovals, PLUGIN_METHOD_NAMES, pluginRegistryMethods, removeForSync, type ComponentInstallDoor, type PersonInstallDoor } from "./plugin-host/registry-methods";
 import { TakeOver, takeOverMethods } from "./take-over/service";
@@ -4311,6 +4311,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     },
   };
   let notifyService: NotifyService | undefined;
+  /** The core's own notices, made with the bot side: what an agent's `NotifyPerson` goes through. */
+  let coreNotices: CoreNotices | undefined;
   // Picked files (`plugin.grant.*`, lane G's pickers): served from the start, not through the registry's late-bound
   // names (`PLUGIN_METHOD_NAMES`), which these were missing from in 14c (main read the -32601 as "the core keeps no
   // grants yet"). A pick before the registry opens is refused as "still opening" (`installed` above).
@@ -5670,8 +5672,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         });
         // The core's own updates for the notifiers (a bot's message, an agent's report, a routine's result, a card or a
         // question that waits), through the notify service (`notify/core-updates.ts`).
-        const notices = notifyService === undefined ? undefined : new CoreNotices({ host: side.host, sink: notifyService, phone: (u, preview) => { void phoneAlerts.notify(u, preview).catch(() => {}); }, log: (line) => console.error(line) });
-        return () => { offBots(); offEnded(); notices?.close(); };
+        const notices = coreNotices = notifyService === undefined ? undefined : new CoreNotices({ host: side.host, sink: notifyService, phone: (u, preview, title) => { void phoneAlerts.notify(u, preview, title).catch(() => {}); }, standing: (u) => phoneAlerts.standing(u), log: (line) => console.error(line) });
+        return () => { offBots(); offEnded(); notices?.close(); coreNotices = undefined; };
       },
       registry: registry,
       // The engine titles a code session after a turn of it ends (§9.5 "Titles"), on the light model of its own model's
@@ -6908,6 +6910,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           botWriteRoots: (conversation, bot, level) => botShellRoots?.(conversation, bot, level) ?? [],
           turnStarted: (id, input, origin) => agentTurnSeen?.(id, input, origin),
           deviceLine: (id, input) => deviceLineTold?.lineFor(id, input),
+          tellPerson: { may: mayTellPerson, say: (id, text) => coreNotices?.say(id, text) ?? "Not sent: notifications aren't up yet." },
           memoryFolder: (root) => (memoryEnabledHot() ? memoryDirOf(root) : undefined),
           branchPrefix,
           // The bots' plugin hooks (made with the bot side), so an in-process delegation's tool calls and an agent's

@@ -7158,6 +7158,10 @@
                     ],
                     "additionalProperties": false
                   }
+                },
+                "canSkip": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [

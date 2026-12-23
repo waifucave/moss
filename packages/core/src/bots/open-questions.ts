@@ -22,8 +22,8 @@ export const cutQuestion = (question: string): string => clip(question, QUESTION
 const text = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
 
 /** The held questions in the order asked, as the wire's `OpenQuestion`s; a call whose id `session.answer` can't take, or that holds no
- *  question to draw, is left out, and only the newest `OPEN_QUESTIONS_MAX` are given. */
-export function openQuestionsOf(held: readonly HeldQuestion[]): OpenQuestion[] {
+ *  question to draw, is left out, and only the newest `OPEN_QUESTIONS_MAX` are given. `canSkip`: whether this engine takes a skip of it. */
+export function openQuestionsOf(held: readonly HeldQuestion[], canSkip: (callId: string) => boolean = () => false): OpenQuestion[] {
   const out: OpenQuestion[] = [];
   for (const h of held) {
     if (h.callId.length > 128) continue;
@@ -51,7 +51,7 @@ export function openQuestionsOf(held: readonly HeldQuestion[]): OpenQuestion[] {
         ...(placeholder === undefined ? {} : { placeholder: clip(placeholder, 80) }),
       });
     }
-    if (questions.length > 0) out.push({ callId: h.callId, seq: h.seq, askedAt: h.askedAt, questions });
+    if (questions.length > 0) out.push({ callId: h.callId, seq: h.seq, askedAt: h.askedAt, questions, ...(canSkip(h.callId) ? { canSkip: true as const } : {}) });
   }
   return out.slice(-OPEN_QUESTIONS_MAX);
 }

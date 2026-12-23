@@ -672,6 +672,8 @@ export const OpenQuestion = z.object({
   seq: z.number().int().nonnegative(),
   askedAt: Timestamp,
   questions: z.array(OpenQuestionItem).min(1).max(4),
+  /** The person may skip it here (`session.answer`'s `skipped`), and whoever asked goes on without an answer. Absent: a client shows no Skip for an agent's question. */
+  canSkip: z.literal(true).optional(),
 });
 export type OpenQuestion = z.infer<typeof OpenQuestion>;
 

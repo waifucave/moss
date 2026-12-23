@@ -663,12 +663,15 @@ fun MossCodeApp(
                 }
                 LaunchedEffect(alert, hostID, sessions.sessions) {
                     if (sample == null && alert != null && alert.host == hostID) {
-                        val row = sessions.sessions.firstOrNull { it.id == alert.session } ?: return@LaunchedEffect
+                        // A side chat opens over the session it stands beside.
+                        val of = alert.session?.let(sessions.beside::sessionOf)
+                        val row = sessions.sessions.firstOrNull { it.id == (of ?: alert.session) } ?: return@LaunchedEffect
                         page = PhoneTab.Home
                         showEditor = false
                         stack.clear()
                         stack.add(CodeDest.Home)
                         selectOnBar(stack, row)
+                        if (of != null) sessions.openingSideChat = alert.session
                         AlertDestination.route = null
                     }
                 }
@@ -814,7 +817,7 @@ private fun rememberOwners(client: EngineClient, paired: Boolean): CardOwners {
     LaunchedEffect(client, paired) {
         if (!paired) return@LaunchedEffect
         val bots = try { client.bots() } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
-        val sessions = try { client.sessions().associate { it.id to it.title } } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyMap() }
+        val sessions = try { client.sessions().let { rows -> rows.associate { row -> row.id to (rows.firstOrNull { it.id == row.sideOf } ?: row).title } } } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyMap() }
         owners = CardOwners(bots.associate { it.id to it.name }, sessions, bots.associate { it.id to CardPalette.replyAccent(it.name, it.face) })
     }
     return owners

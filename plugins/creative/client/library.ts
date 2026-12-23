@@ -52,6 +52,8 @@ export interface LibraryOptions {
   /** The pause before the editor's active library is read a second time after a failed read (tests shorten it). */
   readAgainMs?: number;
   now?: () => number;
+  /** How long files the editor hands out by itself are gathered before the person is asked where they go. */
+  gatherMs?: number;
 }
 
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 300);
@@ -92,6 +94,8 @@ export class LibraryController {
     this.view = { fetched: "checking", size: LIBRARY.size, editor: o.editor.status, shown: false, library: { backup: "none" }, notice: false };
     this.#undo.push(o.editor.onChange(() => this.#fromEditor()));
     this.#undo.push(o.editor.onDirty((d) => this.#onDirty(d)));
+    const files = o.editor.onFile?.((f) => this.#handedOut(f));
+    if (files !== undefined) this.#undo.push(files);
     const doc = o.doc ?? (typeof document === "undefined" ? undefined : document);
     if (doc !== undefined) {
       const vis = () => {
@@ -544,6 +548,60 @@ export class LibraryController {
     }
   }
 
+  readonly #out: { name: string; bytes: Uint8Array }[] = [];
+  #outTimer?: ReturnType<typeof setTimeout>;
+
+  /** The editor's own window made files (an export with its options, a contact sheet): one goes where the person says, several into a
+   *  folder the person picks. */
+  #handedOut(file: { name: string; bytes: Uint8Array }): void {
+    this.#out.push(file);
+    if (this.#outTimer !== undefined) clearTimeout(this.#outTimer);
+    this.#outTimer = setTimeout(() => {
+      this.#outTimer = undefined;
+      void this.#keep(this.#out.splice(0));
+    }, this.#o.gatherMs ?? 400);
+  }
+
+  async #keep(made: { name: string; bytes: Uint8Array }[]): Promise<void> {
+    const files = this.#o.api.files;
+    const first = made[0];
+    if (first === undefined || this.#disposed) return;
+    const what = made.length === 1 ? first.name : `${made.length} files`;
+    try {
+      const picked = made.length === 1
+        ? await files?.pickSave?.({ suggestedName: first.name, filters: [{ name: "File", extensions: [extOf(first.name)] }] })
+        : await files?.pickFolder?.({ forWriting: true });
+      if (picked === undefined) throw new Error("saving isn't available here");
+      const g = "cancelled" in picked ? undefined : picked.grants[0];
+      if (g === undefined) return this.#update({ note: { text: `${what} not saved.` } });
+      this.#update({ busy: "Saving…" });
+      const used = new Set<string>();
+      for (const f of made) {
+        const at = made.length === 1 ? g.token : `${g.token}/${await this.#freeName(g.token, baseName(f.name), used)}`;
+        if (made.length === 1 && await this.#exists(at)) return this.#update({ note: { text: exportExists(g.name), error: true } });
+        await this.#write(at, f.bytes);
+      }
+      this.#update({ note: { text: `Saved ${what}.` } });
+    } catch (e) {
+      this.#update({ note: { text: `Not saved: ${message(e)}`, error: true } });
+    } finally {
+      this.#update({ busy: undefined });
+    }
+  }
+
+  /** A name in the picked folder that nothing holds yet: "photo.jpg", else "photo 2.jpg". */
+  async #freeName(folder: string, name: string, used: Set<string>): Promise<string> {
+    const dot = name.lastIndexOf(".");
+    const [stem, end] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
+    for (let n = 1; n < 1000; n++) {
+      const free = n === 1 ? name : `${stem} ${n}${end}`;
+      if (used.has(free.toLowerCase()) || await this.#exists(`${folder}/${free}`)) continue;
+      used.add(free.toLowerCase());
+      return free;
+    }
+    throw new Error(`the folder is full of files named ${name}`);
+  }
+
   /** Whether a picked file already holds something: an export and a backup go to a NEW file only (the picker's own question about
    *  replacing is the person's, but the library's files are never written over). */
   async #exists(token: string): Promise<boolean> {
@@ -613,6 +671,7 @@ export class LibraryController {
   dispose(): void {
     this.#disposed = true;
     if (this.#timer !== undefined) clearTimeout(this.#timer);
+    if (this.#outTimer !== undefined) clearTimeout(this.#outTimer);
     for (const u of this.#undo.splice(0)) u();
     void this.#channel?.close("the panel closed").catch(() => undefined);
     this.#channel = undefined;
