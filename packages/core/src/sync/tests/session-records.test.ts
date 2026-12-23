@@ -283,6 +283,34 @@ describe("sessions' records across environments", () => {
     await waitFor(() => w.h("Laptop").head("b_alpha") === 1);
   });
 
+  test("a reconnect between two running engines asks each other once, not twice", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    const [studio, laptop] = [w.c.devices.get("Studio")!, w.c.devices.get("Laptop")!];
+    for (const n of ["Studio", "Laptop"] as const) {
+      w.h(n).open({ ...view(n), id: `c_${n.toLowerCase()}`, kind: "coding", bot: undefined } as SessionView);
+      w.h(n).record(`c_${n.toLowerCase()}`, { type: "turn_ended", end: { reason: "end_turn" } });
+    }
+    const up = (from: typeof studio, to: typeof studio) => from.transport.links().some((l) => l.peer === to.id && l.up);
+    await laptop.transport.connect(studio.id);
+    await waitFor(() => w.h("Laptop").head("c_studio") === 1 && w.h("Studio").head("c_laptop") === 1);
+    await Bun.sleep(200);
+    const asked: Record<string, number> = { Studio: 0, Laptop: 0 };
+    for (const [n, d] of [["Studio", studio], ["Laptop", laptop]] as const) {
+      const real = d.transport.connect.bind(d.transport);
+      d.transport.connect = (async (peer: string) => new Proxy(await real(peer), { get: (o, k) => (k !== "request" ? Reflect.get(o, k) : (m: string, params: unknown) => { if (m === "sync.heads") asked[n]!++; return o.request(m as never, params as never); }) })) as typeof d.transport.connect;
+    }
+    for (let i = 1; i <= 3; i++) {
+      w.c.net.partition(studio.key.publicKey, laptop.key.publicKey);
+      await waitFor(() => !up(laptop, studio) && !up(studio, laptop));
+      w.c.net.heal(studio.key.publicKey, laptop.key.publicKey);
+      // The first dial after a drop may still find the way closed.
+      while (!up(laptop, studio)) await laptop.transport.connect(studio.id).catch(() => Bun.sleep(50));
+      await waitFor(() => asked["Studio"]! >= i && asked["Laptop"]! >= i);
+      await Bun.sleep(200);
+      expect(asked).toEqual({ Studio: i, Laptop: i });
+    }
+  }, 30_000);
+
   test("a coding session's records are never from an earlier lease: the lease is the bots'", async () => {
     const w = await world(["Studio", "Laptop"], { stale: (n, e) => n === "Laptop" && e < 2 });
     await w.c.devices.get("Studio")!.transport.connect(w.c.devices.get("Laptop")!.id);

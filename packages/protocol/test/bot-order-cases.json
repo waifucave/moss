@@ -1,0 +1,27 @@
+{
+ "bots": [
+  {"id": "alpha", "name": "Alpha", "lastAt": 50},
+  {"id": "fig", "name": "Fig"},
+  {"id": "luna", "name": "Luna", "lastAt": 90},
+  {"id": "wren", "name": "Wren", "lastAt": 70},
+  {"id": "ash", "name": "Ash"}
+ ],
+ "arrange": [
+  {"what": "nothing kept: by the last message, then by name", "order": {"pinned": []}, "pinned": [], "others": ["luna", "wren", "alpha", "ash", "fig"]},
+  {"what": "pinned ones on top in his order, the others by their last message", "order": {"pinned": ["fig", "alpha"]}, "pinned": ["fig", "alpha"], "others": ["luna", "wren", "ash"]},
+  {"what": "his order counts, new ones at the end as the environment lists them", "order": {"pinned": ["luna"], "others": ["wren", "ash"]}, "pinned": ["luna"], "others": ["wren", "ash", "alpha", "fig"]},
+  {"what": "ids that aren't there and ids named twice are passed over", "order": {"pinned": ["gone", "luna", "luna"], "others": ["luna", "gone", "ash", "ash"]}, "pinned": ["luna"], "others": ["ash", "alpha", "fig", "wren"]}
+ ],
+ "place": [
+  {"what": "a first move keeps where all the others stood", "order": {"pinned": []}, "id": "ash", "to": {"pinned": false, "index": 0}, "after": {"pinned": [], "others": ["ash", "luna", "wren", "alpha", "fig"]}},
+  {"what": "over the line into the pinned", "order": {"pinned": ["fig"]}, "id": "wren", "to": {"pinned": true, "index": 0}, "after": {"pinned": ["wren", "fig"], "others": ["luna", "alpha", "ash"]}},
+  {"what": "over the line out of the pinned", "order": {"pinned": ["fig", "luna"]}, "id": "fig", "to": {"pinned": false, "index": 1}, "after": {"pinned": ["luna"], "others": ["wren", "fig", "alpha", "ash"]}},
+  {"what": "past the end is the end", "order": {"pinned": []}, "id": "luna", "to": {"pinned": false, "index": 99}, "after": {"pinned": [], "others": ["wren", "alpha", "ash", "fig", "luna"]}}
+ ],
+ "pin": [
+  {"what": "a pin is no move", "order": {"pinned": ["fig"]}, "id": "luna", "pinned": true, "after": {"pinned": ["fig", "luna"]}},
+  {"what": "nor is an unpin", "order": {"pinned": ["fig", "luna"]}, "id": "fig", "pinned": false, "after": {"pinned": ["luna"]}},
+  {"what": "once he has moved one, an unpinned bot stands first of the others", "order": {"pinned": ["fig"], "others": ["ash", "wren", "luna", "alpha"]}, "id": "fig", "pinned": false, "after": {"pinned": [], "others": ["fig", "ash", "wren", "luna", "alpha"]}},
+  {"what": "and a pinned one last of the pinned", "order": {"pinned": ["fig"], "others": ["ash", "wren", "luna", "alpha"]}, "id": "wren", "pinned": true, "after": {"pinned": ["fig", "wren"], "others": ["ash", "luna", "alpha"]}}
+ ]
+}

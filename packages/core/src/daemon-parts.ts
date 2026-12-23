@@ -890,7 +890,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             // each reader of its kind (`sendCoreEvent`'s gate).
             else if (e.type === "session_changed" || e.type === "session_removed") send(e);
             // Lane BT: bots as engine data (protocol bots.ts), with records as the source.
-            else if (e.type === "bot_record_changed" || e.type === "bot_record_removed" || e.type === "bot_summary_changed" || e.type === "bots_moved") send(e);
+            else if (e.type === "bot_record_changed" || e.type === "bot_record_removed" || e.type === "bot_summary_changed" || e.type === "bot_order_changed" || e.type === "bots_moved") send(e);
           }));
           // A routine made, changed, paused or gone (`routines_changed`: its bot only): an open Routines page reads them again.
           if (s.routines !== undefined) closers.push(s.routines.watch((c) => send({ type: "routines_changed", ts: Date.now(), ...(c.bot === undefined ? {} : { bot: c.bot }) })));
