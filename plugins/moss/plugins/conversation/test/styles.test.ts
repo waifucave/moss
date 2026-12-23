@@ -266,6 +266,12 @@ describe("the window's title bar over the view", () => {
     // The press is the button's own, never a card's frame: the stack reads it by `data-open-card`.
     expect(readFileSync(join(import.meta.dir, "../client/messages/ApprovalMessage.tsx"), "utf8")).toContain("data-open-card");
   });
+  test("where not everything has room the command stands first and then the warning; a folded card that warns offers no answer until it is opened", () => {
+    expect(decl('.cl-conv-approval__body[data-tight] > [data-slot="preview"]', "order")).toBe("-2");
+    expect(decl('.cl-conv-approval__body[data-tight] > [data-slot="risk"]', "order")).toBe("-1");
+    const warned = parseCss(css).find((r) => r.prelude.includes('[data-slot="risk"]:not(:empty)') && r.prelude.includes(".cl-conv-approval__answers"));
+    expect(warned?.declarations.find((d) => d.property === "display")?.value).toBe("none");
+  });
   test("the stack's edge over it is a shadow in the surface token (a band over the box, from solid to nothing); an edge of a card's scrolling words that has more behind it is a hairline (only while marked)", () => {
     expect(decl(".cl-conv__stack", "box-shadow")).toBe("0 -8px 6px 0 var(--moss-color-surface)");
     const body = ".cl-conv__unit[data-pending] .cl-conv-approval__body";
