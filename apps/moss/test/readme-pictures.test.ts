@@ -12,7 +12,7 @@ const README_SCENES = ["readme-conversation", "readme-bot-settings", "readme-plu
 describe("the README's scenes", () => {
   test("a run with no prefix leaves them out; the readme- prefix draws exactly them", () => {
     expect(scenesFor(undefined).some((s) => s.name.startsWith("readme-"))).toBe(false);
-    expect(scenesFor("").length).toBe(SCENES.length - README_SCENES.length - SCENES.filter((s) => s.name.startsWith("pair-")).length); // the pairing scenes have a world of their own too
+    expect(scenesFor("").length).toBe(SCENES.length - README_SCENES.length - SCENES.filter((s) => /^(pair|site)-/.test(s.name)).length); // the pairing scenes and the website's have a world of their own too
     expect(scenesFor("readme-").map((s) => s.name)).toEqual(README_SCENES);
     expect(scenesFor("ma2-").every((s) => s.name.startsWith("ma2-"))).toBe(true);
   });
