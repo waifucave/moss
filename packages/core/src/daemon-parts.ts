@@ -151,6 +151,8 @@ export interface DaemonBotsInput {
   defaultModel: BotSideOptions["defaultModel"];
   /** The person's stored `computers.mode`, read live (settings.ts `computersModeFrom`). */
   shellMode?: BotSideOptions["shellMode"];
+  /** What an agent here offers to start with (`agents/index.ts` `AgentsOptions.startOptions`). */
+  agentStartOptions?: AgentsOptions["startOptions"];
   execTool?: (bot?: string) => boolean;
   hasKeyFor?: BotSideOptions["hasKeyFor"];
   /** Whether a model can be set as a bot's (`bot.setUserLayer`; models-list.ts `modelOffer`). */
@@ -771,6 +773,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             // The person's `computers.mode`, and the device a delegating bot is attached to now: a MOSS coding session made now
             // records the mode, and begins on that computer.
             ...(b.shellMode === undefined ? {} : { shellMode: b.shellMode }),
+            ...(b.agentStartOptions === undefined ? {} : { startOptions: b.agentStartOptions }),
             // The book keeps the device (a name only where no device was known).
             attachedOf: (session: string) => { const at = attachments.get(session); return at === undefined ? undefined : (n.registry.byDevice(at) ?? n.registry.get(at))?.device; },
             mossCode: {

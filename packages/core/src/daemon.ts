@@ -167,7 +167,7 @@ import type { FileDeviceRegistry } from "./devices/registry";
 import { PeerFilesKeeper } from "./bots/peer-files";
 import { agentDefinitionOf, GLOSSARY_TOOL_NAME } from "./runtime-sdk/turn-loop/glossary";
 import { partsServe } from "./runtime-sdk/turn-loop/only-backends";
-import { AgentStarts, agentStartPolicy } from "./agents/start-policy";
+import { AgentStarts, agentStartPolicy, type AgentStartPolicyOptions } from "./agents/start-policy";
 import { computerNameFor } from "./devices/registry";
 import { joinCloudComputerUntilPaired } from "./computers/cloud-join";
 import { askBeforeProviderGoes } from "./computers/cloud-point";
@@ -247,7 +247,7 @@ import { McpAppsService } from "./mcp-apps/service";
 import { mcpAppMethods } from "./mcp-apps/methods";
 import { readProviders, SetupService, setupMethods } from "./setup-state";
 import { defaultEffortFor, providerOfTag, recommended, setNoDefaultModelContext } from "./default-model";
-import { clearProviderModel, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, localModelEnabledFrom, routinesOfflineFrom, whenOfflineFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, toolTypeFrom, type Settings } from "./settings";
+import { clearProviderModel, agentsPerBotFrom, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, localModelEnabledFrom, routinesOfflineFrom, whenOfflineFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, toolTypeFrom, type Settings } from "./settings";
 import { ProjectSettingsResolver } from "./project-settings";
 import { memoryDirFor, globalMemoryDirFor, assistantMemoryDirFor, memoryProjectKeyFor } from "./agent/memory-dir";
 import { migrateMemoryStore } from "./agent/memory-migrate";
@@ -373,7 +373,7 @@ import { mappedNamesSeam, pinnedFetch, type PinnedFetchSeam } from "./plugin-hos
 import { HttpMcpOpener } from "./computers/http-mcp";
 import { DOWNLOAD_LIMITS, httpsFetch, INDEX_FETCH_TIMEOUT_MS } from "./registry/indexes/client";
 import { announceAuthOnOrigins, createPluginAuth, pluginAuthMethods, type PluginAuth } from "./runtime-sdk/plugin-auth";
-import { evictSessionsForCredential, evictSessionsForModelCatalog } from "./runtime-sdk/credentials";
+import { credentialDisplayNameFor, evictSessionsForCredential, evictSessionsForModelCatalog } from "./runtime-sdk/credentials";
 import { activeCatalog, installedModelPlugins, modelProviderKey, onModelCatalogChange } from "./runtime-sdk/model-plugins";
 import { isLocalServerProvider, localModelOffer, localRecommendation, localServerEndpoints, localServers, LocalServers, setLocalServers } from "./runtime-sdk/model-plugins/local-servers";
 import { catalogModelListings, contributedProviders, installAccountTiers, listModels, modelOffer, modelsMethods, type ModelsListDeps } from "./runtime-sdk/models-list";
@@ -4174,6 +4174,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     setToolType: async (value, bot) => writeSettings((s) => ({
       ...s, toolTypes: { ...s.toolTypes, ...(bot === undefined ? { coding: value } : { bots: { ...s.toolTypes?.bots, [bot]: value } }) },
     })),
+    agentsPerBot: () => agentsPerBotFrom(settings),
+    setAgentsPerBot: async (perBot) => writeSettings((s) => ({ ...s, botAgents: { ...(s.botAgents ?? {}), perBot } })),
     setAttach: async (mode) => writeSettings((s) => ({ ...s, computers: { ...(s.computers ?? {}), mode } })),
     emit: (event) => void mossServer?.coreEvent(event),
     now: () => Date.now(),
@@ -5642,6 +5644,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // How a session that starts now picks its computer (the person's `computers.mode`, the one reader, live): each session
       // records its own at its start.
       shellMode: () => computersModeFrom(settings),
+      // What an agent here offers to start with, for a bot of this environment and of another one that means this one.
+      // With the agent's own default model as its last new session came up on it; the start page's preselection stays as it was.
+      agentStartOptions: async (backend) => {
+        const offered = await startOptions.options(backend);
+        const own = offered.default === undefined ? daemonParts?.agents?.lists.ownModel(backend) : undefined;
+        return own === undefined ? offered : { ...offered, default: { model: own } };
+      },
       execTool: (bot) => toolTypeFrom(settings, bot) === "script",
       // Lane D's bot-side inputs (daemon-parts.ts `botSideOptions`): a plugin's model only where the user holds its
       // key (§6.1), from the same stored credentials the provider fill reads (`credentialPresenceFrom`), else the bot
@@ -5692,9 +5701,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         });
         // The bots' Agent tool (the controller's ruling): lane K's manager, its starts judged by `agentStartPolicy`
         // (MOSS's own sandboxed agents with no card, any other by the level: no card at fully automatic, a card with
-        // "Always allow" below it, refused at read-only; a side thread's only the former), at most AGENT_STARTS_PER_TURN a turn. A plugin's definition brings its words only.
+        // "Always allow" below it, refused at read-only; a side thread's only the former), at most "Agents per bot" of them. A plugin's definition brings its words only.
         // One budget per root conversation, reset only by a turn the user's message starts (as `seenUrls`).
-        const agentStarts = new AgentStarts({ rootOf: (id) => { const h = sessionsOf?.(); return h === undefined ? undefined : budgetRootOf(id, (s) => h.get(s)); } });
+        const agentStarts = new AgentStarts({ rootOf: (id) => { const h = sessionsOf?.(); return h === undefined ? undefined : budgetRootOf(id, (s) => h.get(s)); }, perBot: () => agentsPerBotFrom(settings) });
+        const agentModels = async (backend: string, computer?: string) => agents()?.manager.startOptions(backend, computer);
+        const agentLook: NonNullable<AgentStartPolicyOptions["look"]> = async (q) => {
+          const manager = agents()?.manager;
+          if (manager === undefined) throw new ContractError("closed", "MOSS is still starting its agents; try again in a moment");
+          return manager.lookAtStart(q);
+        };
         const agentBackendIds = () => agents()?.backends().map((b) => b.id) ?? [];
         const definitionOf = (name: string) => agentDefinitionOf(registry, name);
         // C-M3: a bot's call that would ask raises a card on the daemon's one broker (lane C's `botApprovalCheck`); the
@@ -5931,7 +5946,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
               return b?.name === undefined || b.pluginId === undefined ? undefined : trustedTitleName({ kind: "plugin", record: registry.get(b.pluginId) }, b.name);
             },
             definition: (ctx, name) => agentDefinitionOf(registry, name, (pluginId, entryScope) => partsServe(registry, pluginId, { kind: ctx.kind, ...(ctx.botId === undefined ? {} : { bot: ctx.botId }) }, entryScope)), starts: agentStarts,
-            running: (bot) => agents()?.manager.running(bot) ?? 0,
+            running: (bot) => agents()?.manager.running(bot) ?? [],
+            look: agentLook, modelsOf: agentModels, botModel: (ctx) => ctx.current().model,
+            // A provider by the name MOSS's own catalog gives it; one a plugin brought is a field.
+            providerName: (provider) => { const n = credentialDisplayNameFor(provider); return n === provider ? undefined : trustedTitleName({ kind: "engine" }, n); },
           }),
           // A refused Agent start leaves one engine record in the conversation, for the person (`agent_start_refused`).
           recordCore: (sessionId, event) => void side()?.host.recordCore(sessionId, event),
@@ -6026,7 +6044,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const check = broker === undefined ? undefined : botApprovalCheck(broker, checkOpts);
         const baseTools = botCoreTools({
           side: { tools: (id) => side()?.tools(id) ?? [] },
-          agents: { manager: () => agents()?.manager, backends: agentBackendIds, levelOf: (ctx) => ctx.level, definition: definitionOf, modelsOf: (backend) => startOptions.options(backend) },
+          agents: { manager: () => agents()?.manager, backends: agentBackendIds, levelOf: (ctx) => ctx.level, definition: definitionOf, modelsOf: agentModels, opened: (ctx) => agentStarts.opened(ctx.sessionId), keyShown: (ctx, start) => agentStarts.keyShown(ctx.sessionId, { ...start, computer: start.computer === "" ? ctx.computer : start.computer }), settled: (ctx, start, end) => agentStarts.settled(ctx.sessionId, { ...start, computer: start.computer === "" ? ctx.computer : start.computer }, end) },
           // A command the person allowed, running in the background (lane M16), stops by its task id through TaskStop; on
           // Windows (lane WS7) the core's background commands too.
           stopTask: async (ctx: BotSessionContext, id: string) =>

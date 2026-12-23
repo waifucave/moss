@@ -25,7 +25,8 @@
 // * **Bounds:** A takes a streamed line only for an agent it opened on that device, up to `MAX_STREAM_LINE` per line
 //   and `MAX_STREAM_TURN` per turn; past that, one record says so and the rest of the turn's lines are dropped.
 //
-// Wire (all `control`, so a turn's end never overtakes its events): A → B `agent.open`, `agent.turn` (answered at once),
+// Wire (all `control`, so a turn's end never overtakes its events): A → B `agent.look` and `agent.startOptions` (before a start is
+// put to the person: the folder and the models there), `agent.open`, `agent.turn` (answered at once),
 // `agent.interrupt`, `agent.stop`, `agent.setModel`, `agent.turnState` (requests) and `agent.pause` (a notice); B → A
 // `agent.event`, `agent.transcript`, `agent.turnEnded`, `agent.truncated`, `agent.late` (notices) and `agent.message` (a
 // request). A turn's notices carry the run (the opener's daemon) that sent it.
@@ -34,11 +35,12 @@ import { randomBytes } from "node:crypto";
 import { closeSync, constants, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
-import { BotId, FencingToken, Level, levelAbove, SessionFailure as SessionFailureSchema, SessionId, TreePath, TurnOrigin, type SessionFailure } from "@waifucave/moss-protocol";
+import { AgentBackendOptions, BotId, FencingToken, Level, levelAbove, SessionFailure as SessionFailureSchema, SessionId, TreePath, TurnOrigin, type SessionFailure } from "@waifucave/moss-protocol";
 import type { Clock } from "../contracts/clock";
 import { ContractError, isContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../contracts/session-host";
+import type { StartLook, StartPlace } from "./start-check";
 import type { AgentManager, AgentPauseGate, PeerHostedAgent, RemoteAgentEntry } from "./manager";
 import { checkActFence, fenceParam, type ActFence } from "../tree/fencing";
 import { OUTBOX_OFFLINE_WINDOW_MS } from "../links/outbox";
@@ -86,6 +88,13 @@ const OpenParams = z.object({
   paused: z.boolean(), epoch: z.string().min(1).max(64), ...Fence,
 });
 export type PeerOpen = Omit<z.infer<typeof OpenParams>, "paused" | "epoch" | "fence">;
+/** A asks before a bot's start is put to the person: is this agent here, and may it work in this folder (none: the bot's own work
+ *  folder here). Read-only but for making that work folder; it opens nothing. */
+const LookParams = z.object({ backend: z.string().min(1).max(128), bot: BotId, root: z.string().min(1).max(4096).optional(), ...Fence });
+const LookReply = z.object({ computer: z.string().min(1).max(256), root: TreePath, own: z.literal(true).optional() });
+const OptionsParams = z.object({ backend: z.string().min(1).max(128), ...Fence });
+/** How long A waits for either: an agent's own list command may run there. */
+const LOOK_TIMEOUT_MS = 40_000;
 const TurnParams = z.object({ id: AgentId, turn: z.number().int().positive(), prompt: Prompt, origin: TurnOrigin, paused: z.boolean(), epoch: z.string().min(1).max(64), ...Fence });
 const IdParams = z.object({ id: AgentId, ...Fence });
 const IdParamsLoose = z.object({ ...Fence });
@@ -298,6 +307,20 @@ export class AgentPeers {
         for (const fn of this.#pauseWatchers) fn(from);
       }
       return { ok: true, pluginId };
+    }));
+    this.#offs.push(t.handle("agent.look", async (raw, from) => {
+      guard(from);
+      const { fence: _fence, ...q } = parse(LookParams, raw, "agent.look");
+      checkActFence(o.fence, _fence, "agent.look", from);
+      this.#heard(from);
+      return this.#manager.lookForPeer({ backend: q.backend, bot: q.bot, ...(q.root === undefined ? {} : { root: q.root }) });
+    }));
+    this.#offs.push(t.handle("agent.startOptions", async (raw, from) => {
+      guard(from);
+      const p = parse(OptionsParams, raw, "agent.startOptions");
+      checkActFence(o.fence, p.fence, "agent.startOptions", from);
+      this.#heard(from);
+      return (await this.#manager.startOptions(p.backend)) ?? { backend: p.backend, known: false, source: "unknown", models: [] };
     }));
     this.#offs.push(t.handle("agent.turn", (raw, from) => {
       guard(from);
@@ -1013,6 +1036,31 @@ export class AgentPeers {
     if (!c) throw new ContractError("not_found", `no environment ${computer}`);
     if (!c.online) throw new ContractError("computer_offline", `${computer} is offline`, { computer });
     return c.device;
+  }
+
+  /** A: `agent.look` on `computer`; undefined when that environment is on a version that has none. */
+  async lookAtStart(computer: string, q: StartLook): Promise<StartPlace | undefined> {
+    const got = await this.#ask(computer, "agent.look", { ...q });
+    if (got === undefined) return undefined;
+    const p = LookReply.safeParse(got);
+    if (!p.success || !p.data.root.startsWith(`home/${computer}/`)) throw new ContractError("failed", `${computer} didn't say whether the agent can start there; try again`);
+    return { computer, root: p.data.root, ...(p.data.own === true ? { own: true as const } : {}) };
+  }
+
+  /** A: what an agent offers to start with on `computer`; undefined when that environment can't say. */
+  async startOptions(computer: string, backend: string): Promise<AgentBackendOptions | undefined> {
+    const p = AgentBackendOptions.safeParse(await this.#ask(computer, "agent.startOptions", { backend }));
+    return p.success ? p.data : undefined;
+  }
+
+  /** One read-only question; undefined when that environment serves no such method (an earlier version). */
+  async #ask(computer: string, method: string, params: Record<string, unknown>): Promise<unknown> {
+    try {
+      return await this.request<unknown>(this.deviceOf(computer), method, params, undefined, LOOK_TIMEOUT_MS);
+    } catch (err) {
+      if (isContractError(err, "not_found") && err.message.includes(`serves no \`${method}\``)) return undefined;
+      throw err;
+    }
   }
 
   /** This computer's pause switch: true while its bots and their agents are paused. */

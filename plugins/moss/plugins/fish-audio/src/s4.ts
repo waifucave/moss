@@ -8,7 +8,7 @@
 //    on `s2.1-pro`, which costs a few cents);
 // 2. what happens with more requests at once than the account's concurrency (5 on the starter tier);
 // 3. a burst of requests one after another, for fair-use limits that show up as 429, 402 or 503;
-// 4. a round trip: speak a sentence, transcribe the audio (`transcribe-1`), and compare the words.
+// 4. a round trip: speak a sentence, transcribe the audio (`transcribe-2-pro`), and compare the words.
 // What it can't measure is how the voice sounds; the owner listens at the gate (the report says so).
 import { pcm16Seconds, pcm16ToWav } from "./audio";
 import { collectSpeech, FishAudioClient, FishError, FREE_TTS_MODEL, type FetchLike, type Timer, type TtsModel } from "./fish";
