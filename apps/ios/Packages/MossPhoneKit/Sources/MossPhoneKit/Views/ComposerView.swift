@@ -120,8 +120,8 @@ struct ComposerView: View {
     private var text: String { model.draft }
     /// Something to send: text, a picture or a file (the send button shows only then).
     private var hasContent: Bool { !text.isEmpty || !model.staged.isEmpty || !model.stagedFiles.isEmpty }
-    /// The field's hint: in a coding session, where its work happens.
-    private var hint: String { twoRow ? ComposerControls.workHint(computer: model.computerName) ?? placeholder : placeholder }
+    /// The field's hint: in a coding session, where its work happens (a side chat only reads).
+    private var hint: String { twoRow && !model.isSideChat ? ComposerControls.workHint(computer: model.computerName) ?? placeholder : placeholder }
     private var shownHint: String { DictationButton.hint(dictation, else: hint) }
     private var canSend: Bool { model.canSend }
 
