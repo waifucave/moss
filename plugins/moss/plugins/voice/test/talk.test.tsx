@@ -427,7 +427,9 @@ describe("in a coding session the same button dictates on a click and talks whil
     speaker();
     const w = world({ code: "session" });
     await act(() => settle(6));
+    const microphone = button().innerHTML;
     await act(async () => { w.sounds("alpha", "s_1"); await settle(2); });
+    expect(button().innerHTML).not.toBe(microphone);
     expect([state(), button().title]).toEqual([["speaking", undefined], "Stop speaking"]);
     await click();
     expect(w.calls.at(-1)).toEqual({ name: "stop", args: { bot: "s_1" } });
@@ -436,6 +438,7 @@ describe("in a coding session the same button dictates on a click and talks whil
     expect(state()).toEqual(["listening", "talk"]);
     await act(async () => { fireEvent.pointerUp(button(), { pointerId: 1, button: 0 }); w.sounds("alpha"); await settle(12); });
     expect([state(), button().title]).toEqual([["idle", undefined], "Click to dictate, hold to talk"]);
+    expect(button().innerHTML).toBe(microphone);
   });
 
   test("in the new session page there is nobody to talk to yet: a click dictates, a hold dictates while it lasts", async () => {
