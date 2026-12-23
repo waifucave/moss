@@ -4,6 +4,7 @@
 // engine from its goal and its folder. A press on one puts it in the composer, to be changed or sent; nothing is sent here.
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { ChoiceMenu, type MenuItem } from "@waifucave/moss-plugin-sdk/choice-menu";
+import { ReturnMark } from "@waifucave/moss-plugin-sdk/answers";
 import { MossIcon, needsYouWords, ProjectMark, runTitle, useCodeRoutines, useCore, useProjects, type ProjectOpened, type ProjectView } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
@@ -134,7 +135,7 @@ export function ProjectOpening({ opened, onTake }: { opened: ProjectOpened; onTa
             <h2><MossIcon name="chat" size={16} />{S.handOver}</h2>
             <ul>{suggestions.map((s) => (
               <li key={s.title}><button type="button" onClick={() => onTake(s.text)}>
-                <span><strong>{s.title}</strong><span>{s.text}</span></span><MossIcon name="arrow-down-left" size={16} />
+                <span><strong>{s.title}</strong><span>{s.text}</span></span><ReturnMark size={16} />
               </button></li>
             ))}</ul>
           </div>

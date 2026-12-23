@@ -274,17 +274,6 @@
   font-size: var(--moss-font-size-body);
 }
 
-.cv-project-back {
-  position: absolute;
-  z-index: 3;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  overflow-y: auto;
-  background: color-mix(in srgb, var(--moss-color-surface) 60%, transparent);
-}
-
 .cv-project .cl-over__body {
   gap: 8px;
 }

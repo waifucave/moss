@@ -1,8 +1,9 @@
 // A coding routine made or changed: its name, when it runs, what it should do, the folder it works in, and the agent. One that exists stays on
 // its environment, since that one runs it; everything else can be changed. The press on Create or Save is the person's own.
 import { HelpMark, MossIcon, specOf, timeOf, WEEKDAYS, type CodeRoutineOpened, type RoutineEvery, type RoutineTime } from "@waifucave/moss-plugin-sdk/ui";
+import { Over } from "./Over";
 import { WindowOver } from "@waifucave/moss-plugin-sdk/window-over";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { FolderPick } from "./FolderPick";
 import { placeOf } from "./project-source";
 import type { RoutineChange, RoutineSource } from "./routine-source";
@@ -29,8 +30,6 @@ export function RoutineDialog({ source, routines, opened, onDone, onClose }: Rou
   const [busy, setBusy] = useState(false);
   const at = useStarting(source, r === undefined ? {} : { was: { environment: r.computer, agent: r.backend, model: r.model, effort: r.effort } });
   const { environments, on, root, setRoot, agent, agentOk, pick } = at;
-  const field = useRef<HTMLInputElement>(null);
-  useEffect(() => { field.current?.focus(); }, []);
   const refuse = useCallback((e: unknown) => setWhy(e instanceof Refused ? e.refusal.why : e instanceof Error ? e.message : String(e)), []);
 
   const schedule = specOf(time);
@@ -58,7 +57,7 @@ export function RoutineDialog({ source, routines, opened, onDone, onClose }: Rou
   const place = root !== undefined ? { name: root.folder.name, environment: root.environment } : r !== undefined ? placeOf(r.root) : undefined;
 
   return (
-    <div className="cv-project-back" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
+    <Over onAside={() => { if (!busy) onClose(); }}>
       <WindowOver title={r === undefined ? S.newRoutine : S.editRoutine} closeLabel={S.close} className="cv-project" onSubmit={save} onClose={() => { if (!busy) onClose(); }}
         foot={<>
           <StartPills at={at} busy={busy} />
@@ -68,7 +67,7 @@ export function RoutineDialog({ source, routines, opened, onDone, onClose }: Rou
         </>}>
         <label className="cv-project__label" htmlFor="cv-routine-name">{S.projectNamed}</label>
         <div className="cv-project__name" data-plain="">
-          <input id="cv-routine-name" ref={field} value={name} maxLength={120} placeholder={S.routineName} disabled={busy} onChange={(e) => setName(e.target.value)} />
+          <input id="cv-routine-name" autoFocus value={name} maxLength={120} placeholder={S.routineName} disabled={busy} onChange={(e) => setName(e.target.value)} />
         </div>
         <div className="cv-project__label"><label htmlFor="cv-routine-told">{S.routineTold}</label><HelpMark text={S.routineToldHelp} /></div>
         <textarea id="cv-routine-told" className="cv-project__text" rows={4} maxLength={32_000} value={told} placeholder={S.routineToldHint} disabled={busy} onChange={(e) => setTold(e.target.value)} />
@@ -94,6 +93,6 @@ export function RoutineDialog({ source, routines, opened, onDone, onClose }: Rou
         </div>
         {(why !== "" || cloning !== "") && <p className="cv-start__line" {...(why !== "" ? { "data-bad": "", role: "alert" } : { role: "status" })}>{why || cloning}</p>}
       </WindowOver>
-    </div>
+    </Over>
   );
 }

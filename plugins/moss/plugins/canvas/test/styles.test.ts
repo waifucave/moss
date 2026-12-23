@@ -38,8 +38,6 @@ const POSITIONED = [
   ".cv-port", ".cv-panel", ".cv-empty",
   // A menu of the new session page: over that page only, which holds no sealed frame and scrolls what doesn't fit.
   ".cv-start__menu",
-  // The project dialog, over the Projects page or the new session page: neither holds a sealed frame.
-  ".cv-project-back",
 ];
 const INSIDE_THE_WORLD = new Set([".cv-node::before", ".cv-ring", ".cv-ring::before", ".cv-react", ".cv-react__from,\n.cv-react__to"]);
 

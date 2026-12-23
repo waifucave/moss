@@ -1,7 +1,7 @@
 // The Projects page and its dialog over a pretend door: what is listed, what a press opens, what a project is made with, and what a change sends.
 import { afterEach, expect, test } from "bun:test";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ProjectsPage } from "../client/ProjectsPage";
 import { agoOf, projectSource, projectsShown } from "../client/project-source";
 import { startSource } from "../client/start";
@@ -114,6 +114,28 @@ test("with no project the page says what one is, and Escape closes the dialog", 
   fireEvent.keyDown(screen.getByRole("textbox", { name: "Name" }), { key: "Escape" });
   expect(screen.queryByRole("dialog")).toBeNull();
   await settle();
+});
+
+test("the dialog lies over the whole window, holds the Tab key, and gives the focus back", async () => {
+  const { Over } = await import("../client/Over");
+  function Whole() {
+    const [open, setOpen] = useState(false);
+    return <div className="cl-window"><aside>Sidebar</aside><main><button type="button" onClick={() => setOpen(true)}>Open it</button>{open && <Over onAside={() => setOpen(false)}><input aria-label="First" autoFocus /><button type="button">Last</button></Over>}</main></div>;
+  }
+  render(<Whole />);
+  const opener = screen.getByRole("button", { name: "Open it" });
+  opener.focus();
+  fireEvent.click(opener);
+  const ground = document.querySelector(".cl-over-ground")!;
+  expect(ground.parentElement!.className).toBe("cl-window");
+  expect(document.activeElement).toBe(screen.getByLabelText("First"));
+  fireEvent.keyDown(document.activeElement!, { key: "Tab", shiftKey: true });
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Last" }));
+  fireEvent.keyDown(document.activeElement!, { key: "Tab" });
+  expect(document.activeElement).toBe(screen.getByLabelText("First"));
+  fireEvent.mouseDown(ground);
+  expect(document.querySelector(".cl-over-ground")).toBeNull();
+  expect(document.activeElement).toBe(opener);
 });
 
 test("the order by name, and how long ago in a few letters", () => {

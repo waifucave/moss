@@ -3,8 +3,9 @@
 // it was started with. The press on Create or Save is the person's own.
 import { projectLeadHint } from "@waifucave/moss-plugin-sdk/session-words";
 import { HelpMark, MossIcon, PROJECT_COLOUR_WORDS, ProjectMark, SESSION_ICONS, type ProjectColour, type ProjectView } from "@waifucave/moss-plugin-sdk/ui";
+import { Over } from "./Over";
 import { WindowOver } from "@waifucave/moss-plugin-sdk/window-over";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { FolderPick } from "./FolderPick";
 import { placeOf, type ProjectSource } from "./project-source";
 import { Refused, type StartFolder, type StartSource } from "./start";
@@ -39,10 +40,8 @@ export function ProjectDialog({ source, projects, project, onDone, onClose, ...p
   const [cloning, setCloning] = useState("");
   const [why, setWhy] = useState("");
   const [busy, setBusy] = useState(false);
-  const field = useRef<HTMLInputElement>(null);
   const refuse = useCallback((e: unknown) => setWhy(e instanceof Refused ? e.refusal.why : e instanceof Error ? e.message : String(e)), []);
 
-  useEffect(() => { field.current?.focus(); }, []);
   const ready = name.trim() !== "" && !busy && cloning === "" && (project !== undefined || (root !== undefined && agentOk && pick !== undefined));
   const save = () => {
     if (!ready) return;
@@ -72,7 +71,7 @@ export function ProjectDialog({ source, projects, project, onDone, onClose, ...p
   const id = project?.id ?? "new";
 
   return (
-    <div className="cv-project-back" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
+    <Over onAside={() => { if (!busy) onClose(); }}>
       <WindowOver title={project === undefined ? S.newProject : S.editProject} closeLabel={S.close} className="cv-project" onSubmit={save}
         onClose={() => { if (choosing) setChoosing(false); else if (!busy) onClose(); }}
         foot={<>
@@ -84,7 +83,7 @@ export function ProjectDialog({ source, projects, project, onDone, onClose, ...p
         <label className="cv-project__label" htmlFor="cv-project-name">{S.projectNamed}</label>
         <div className="cv-project__name">
           <button type="button" className="cv-start__icon" aria-label={S.iconAndColour} title={S.iconAndColour} aria-expanded={choosing} onClick={() => setChoosing(!choosing)}><ProjectMark id={id} icon={icon} colour={colour} size={28} tile /></button>
-          <input id="cv-project-name" ref={field} value={name} maxLength={120} placeholder={S.projectName} disabled={busy} onChange={(e) => setName(e.target.value)} />
+          <input id="cv-project-name" autoFocus value={name} maxLength={120} placeholder={S.projectName} disabled={busy} onChange={(e) => setName(e.target.value)} />
         </div>
         {choosing && (
           <div className="cv-project__looks">
@@ -132,6 +131,6 @@ export function ProjectDialog({ source, projects, project, onDone, onClose, ...p
         {(why !== "" || cloning !== "") && <p className="cv-start__line" {...(why !== "" ? { "data-bad": "", role: "alert" } : { role: "status" })}>{why || cloning}</p>}
         {project === undefined && choices !== undefined && !choices.some((c) => c.installed) && <p className="cv-start__line" role="status">{S.noLeads}</p>}
       </WindowOver>
-    </div>
+    </Over>
   );
 }
