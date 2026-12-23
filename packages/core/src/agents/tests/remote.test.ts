@@ -9,6 +9,9 @@ import { join } from "node:path";
 import { S5_CURSOR_QUIRKS } from "../../contracts/fakes/agent-backend";
 import { isContractError } from "../../contracts/common";
 import { readAgentRecord } from "../records";
+import { stageSessionImage } from "../../agent/stage-image";
+import { receivedRootOf } from "../../bots/staged-files";
+import type { DurableSessionHost } from "../../sessions/durable-host";
 import { AgentPeers, bootFiles, MAX_BOOT_COUNTER, MAX_STREAM_LINE, nextBootBase, peerLevel, STATE_TIMEOUT_MS } from "../remote";
 import { FakeClock } from "../../contracts/fakes/clock";
 import type { LinkTransport } from "../../contracts/link-transport";
@@ -53,6 +56,21 @@ describe("an agent on another environment", () => {
     expect(log).toEqual(expect.arrayContaining(["agent_started", "agent_text", "agent_tool_call", "agent_tool_call_update"]));
     // ListAgents on Studio lists it.
     expect(p.a.manager.list().map((v) => v.id)).toContain(r.sessionId);
+  });
+
+  test("a picture sent to a session whose agent runs there lies there too, and an agent that takes none in its prompt is told where", async () => {
+    const p = make({ a: { durableHost: true }, b: { noPictures: true, script: [[{ say: "Hi." }], [{ say: "A dot." }]] } });
+    const { sessionId } = await p.a.manager.start({ caller: { kind: "user", device: STUDIO, clientMessageId: "c1" }, backend: "fake", computer: "Laptop", root: "home/Laptop/project1", prompt: "Hello" });
+    const host = p.a.host as unknown as DurableSessionHost;
+    const ended = () => host.history(sessionId).filter((r) => r.type === "turn_ended").length;
+    await waitFor(() => ended() === 1 && host.get(sessionId)?.status === "idle", "the first turn");
+    const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+    const path = stageSessionImage({ sessionId, mediaType: "image/png", dataBase64: png }, { folder: join(receivedRootOf(p.a.mossHome), sessionId) });
+    await host.sendUser(sessionId, { text: "What is in [Image #1]?", device: STUDIO, clientMessageId: "c2", sentAt: p.a.clock.now(), images: [{ n: 1, path }] });
+    await waitFor(() => ended() === 2, "its turn");
+    const heard = String(p.b.report("prompt").at(-1)!["text"]);
+    const there = /\[Image #1: ([^\]]+)\]/.exec(heard)?.[1];
+    expect([there?.includes(`${p.b.mossHome}-received/${sessionId}/images/`), readFileSync(there!).toString("base64")]).toEqual([true, png]);
   });
 
   test("a bot's start of an agent on another environment raises no card there: the start is judged on the bot's environment", async () => {

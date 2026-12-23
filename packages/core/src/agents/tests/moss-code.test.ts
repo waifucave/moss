@@ -2,6 +2,9 @@
 // any ACP agent. It runs in the daemon on the embedded runtime (`serveAcpAgent` over `query()`), MOSS's own ACP
 // client talks to it through an in-memory pipe, its writes ask through `session/request_permission` and the approval
 // level, its bridge is in-process, and the pause holds its tool calls, read-only ones too.
+import { readAgentRecord } from "../records";
+import { stageSessionImage } from "../../agent/stage-image";
+import { receivedRootOf } from "../../bots/staged-files";
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -144,6 +147,23 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
   test("a coding session's plugin child uses the bridge judge and reports to that session", () => pluginChild("session"));
   test("a project's lead keeps judged background plugin work", () => pluginChild("lead"));
   test("a project's member keeps judged background plugin work", () => pluginChild("member"));
+
+  test("a picture the person sends reaches the agent: it is told where it lies", async () => {
+    const w = make(spawn, { durableHost: true });
+    const { sessionId } = await w.manager.start({ caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() }, backend: MOSS_CODE_ID, root: "home/Studio/project1", model: MODEL, prompt: "Hello." });
+    const ends = () => w.host.history(sessionId).filter((r) => r.type === "turn_ended").length;
+    await waitFor(() => ends() === 1 && w.host.get(sessionId)?.status === "idle", "the first turn");
+    const path = stageSessionImage({ sessionId, mediaType: "image/png", dataBase64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==" }, { folder: join(receivedRootOf(w.mossHome), sessionId) });
+    await w.host.sendUser(sessionId, { text: "What is in [Image #1]?", device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now(), images: [{ n: 1, path }] });
+    await waitFor(() => ends() === 2, "its turn");
+    const sid = readAgentRecord(w.mossHome, sessionId)!.agentSessionId!;
+    const said = () => [...new Bun.Glob(`projects/*/${sid}.jsonl`).scanSync(w.mossHome)].map((f) => readFileSync(join(w.mossHome, f), "utf8")).join("");
+    expect(said()).toContain(`[Image #1: ${path}]`);
+    // And opens it there with its own tool.
+    await w.host.sendUser(sessionId, { text: `CALL Read ${JSON.stringify({ file_path: path })}`, device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
+    await waitFor(() => ends() === 3, "the picture read");
+    expect([said().includes('"type":"image"'), said().includes('"is_error":true')]).toEqual([true, false]);
+  });
 
   test("a project runs two lasting sessions and the main agent sums up both reports without another user message", async () => {
     // A fake provider on the real coding backend. Only its prompts and MCP results inform its answer.

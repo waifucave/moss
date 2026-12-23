@@ -78,6 +78,9 @@ export interface ToolCallRecord {
   subagent?: { name: string; model?: string };
 }
 
+/** A picture of the person's message: its data for an agent that takes pictures, and where it lies for one that doesn't. */
+export interface PromptPicture { mimeType: string; data: string; n?: number; path?: string }
+
 export interface OpenOptions {
   listing?: OutsideSession[];
   importHistory?: OutsideHistory;
@@ -433,7 +436,7 @@ export class AcpAgentSession implements AgentSession {
     }
   }
 
-  async prompt(input: { text: string; images?: { mimeType: string; data: string }[] }): Promise<AgentTurnEnd> {
+  async prompt(input: { text: string; images?: PromptPicture[] }): Promise<AgentTurnEnd> {
     if (this.#state === "stopped" || this.#state === "failed") throw new ContractError("closed", "the agent's session has ended");
     if (this.#state === "prompting" || this.#state === "cancelling") throw new ContractError("conflict", "a turn is running; the host queues the next prompt");
     if (this.#state === "starting") throw new ContractError("conflict", "the agent is still starting");
@@ -442,10 +445,11 @@ export class AcpAgentSession implements AgentSession {
     const turn: Turn = { text: "", abort: new AbortController(), toolIds: new Set(), endedOnRefusal: false };
     this.#turn = turn;
     this.#state = "prompting";
-    const text = this.#preamble ? `${this.#preamble}\n\n---\n\n${input.text}` : input.text;
+    const said = this.#withPictures(input);
+    const text = this.#preamble ? `${this.#preamble}\n\n---\n\n${said}` : said;
     this.#preamble = undefined;
     const blocks: Obj[] = [{ type: "text", text }];
-    if (this.#caps?.image) for (const img of input.images ?? []) blocks.push({ type: "image", mimeType: img.mimeType, data: img.data });
+    if (this.#caps?.image) for (const img of input.images ?? []) if (img.data !== "") blocks.push({ type: "image", mimeType: img.mimeType, data: img.data });
     const run = (async (): Promise<AgentTurnEnd> => {
       let stopReason: AgentTurnEnd["stopReason"];
       let errorText: string | undefined;
@@ -496,11 +500,18 @@ export class AcpAgentSession implements AgentSession {
     return this.#quirks.turns.steering !== undefined && this.#state === "prompting" && this.#turn !== undefined && !this.#peer.closed;
   }
 
-  async steer(input: { text: string; images?: { mimeType: string; data: string }[] }): Promise<SteerOutcome> {
+  /** The words, and where each picture lies for an agent that takes none in its prompt: it opens them with its own tools, as a
+   *  bot does. A picture the prompt can't carry (its kind, or unread) is named for any agent. */
+  #withPictures(input: { text: string; images?: PromptPicture[] }): string {
+    const named = (input.images ?? []).flatMap((img, i) => (img.path !== undefined && (!this.#caps?.image || img.data === "") ? [`[Image #${img.n ?? i + 1}: ${img.path}]`] : []));
+    return named.length === 0 ? input.text : `${input.text}\n\n${named.join("\n")}`;
+  }
+
+  async steer(input: { text: string; images?: PromptPicture[] }): Promise<SteerOutcome> {
     const method = this.#quirks.turns.steering;
     if (method === undefined || !this.canSteer()) return "refused";
-    const blocks: Obj[] = [{ type: "text", text: input.text }];
-    if (this.#caps?.image) for (const img of input.images ?? []) blocks.push({ type: "image", mimeType: img.mimeType, data: img.data });
+    const blocks: Obj[] = [{ type: "text", text: this.#withPictures(input) }];
+    if (this.#caps?.image) for (const img of input.images ?? []) if (img.data !== "") blocks.push({ type: "image", mimeType: img.mimeType, data: img.data });
     const gaveUp = new AbortController();
     const timer = this.#clock.setTimeout(() => gaveUp.abort(new Error("no answer in time")), STEER_TIMEOUT_MS);
     try {
