@@ -263,6 +263,8 @@ class MessageMotionFilm(private val dark: Boolean) {
             compose.mainClock.advanceTimeBy(33)
             val whole = compose.onRoot().captureToImage().asAndroidBitmap()
             frames.add(Bitmap.createScaledBitmap(whole, WIDE, HIGH, true))
+            // A full-size picture for each frame would fill the machine before it is collected.
+            whole.recycle()
         }
     }
 
