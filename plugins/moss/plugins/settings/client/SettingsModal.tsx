@@ -734,6 +734,7 @@ function Page({ props }: { props: SettingsModalProps }) {
               <Choice label={S.textSize} value={values.appearance.textSize} options={["small", "default", "large"] as const} labels={S.textSizes} onChange={(v) => onChange("appearance.textSize", v)} path="appearance.textSize" />
             </Row>
           )}
+          <OwnRow door={props.door} id="ui.newSessionKey" item={props.item} />
           <OwnRow door={props.door} id="ui.codeTheme" item={props.item} />
           <OwnRow door={props.door} id="ui.codeFont" item={props.item} />
           {props.onOpenLanguage ? (

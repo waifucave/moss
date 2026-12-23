@@ -409,6 +409,10 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
       await s.call("ui.set", { patch: { globalTheme: value } });
     });
   }
+  const keys = self.os === "macos" ? "Command, Option and Shift" : "Ctrl, Alt and Shift";
+  put({ id: "ui.newSessionKey", section: "appearance", title: "Key for a new session", help: `Hold ${keys} and press the letter, wherever you are. MOSS Code opens on a new session.`, apps: CODE, kind: "choice", choices: [{ value: "off", title: "Off" }, ...[..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].map((k) => ({ value: k, title: k }))], value: ui?.newSessionKey ?? "N", belongs: "computer", rule: "open" }, async (value) => {
+    await s.call("ui.set", { patch: { newSessionKey: value } });
+  });
   put({ id: "ui.codeTheme", section: "appearance", title: "Colours of code", apps: CODE, kind: "choice", choices: CODE_THEME_IDS.map((id) => ({ value: id, title: CODE_THEMES[id].title })), value: ui?.codeTheme ?? "theme", belongs: "computer", rule: "open" }, async (value) => {
     await s.call("ui.set", { patch: { codeTheme: value } });
   });

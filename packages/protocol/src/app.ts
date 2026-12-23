@@ -90,6 +90,8 @@ export const UiSettings = z.object({
   codeTheme: z.enum(CODE_THEME_IDS).optional(),
   /** The font of code there, by its name; empty is the app's own. */
   codeFont: utf16(60).regex(CODE_FONT).optional(),
+  /** The letter that begins a new session from anywhere on this environment, with Cmd+Option+Shift (Ctrl+Alt+Shift); unset is N. */
+  newSessionKey: z.union([z.literal("off"), z.string().regex(/^[A-Z]$/)]).optional(),
   /** The app's text size; unset is `default`. */
   textSize: z.enum(["small", "default", "large"]).optional(),
   /** A pack chosen for a language when two translate the same keys (§5.5). */

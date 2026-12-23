@@ -25,6 +25,7 @@ const ENTRIES: ListedSetting[] = [
   RELAY,
   entry("bots.agentsPerBot", { title: "Agents per bot", help: "How many at once.", kind: "number", min: 1, max: 20, value: 6 }),
   entry("coding.instructions", { title: "Instructions for every project", kind: "text", value: "Be brief.\nUse metres." }),
+  entry("ui.newSessionKey", { title: "Key for a new session", kind: "choice", choices: [{ value: "off", title: "Off" }, { value: "N", title: "N" }], value: "N" }),
   entry("ui.codeTheme", { title: "Colours of code", kind: "choice", choices: [{ value: "theme", title: "The theme's" }, { value: "warm", title: "Warm" }], value: "theme" }),
   entry("ui.codeFont", { title: "Font of code", kind: "text", value: "" }),
   entry("coding.memory", { title: "Memory", kind: "toggle", value: true }),

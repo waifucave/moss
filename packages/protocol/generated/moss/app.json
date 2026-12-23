@@ -2088,6 +2088,18 @@
             "maxLength": 60,
             "pattern": "^(?:[\\p{L}\\p{N}][\\p{L}\\p{N} ._-]{0,59})?$"
           },
+          "newSessionKey": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "off"
+              },
+              {
+                "type": "string",
+                "pattern": "^[A-Z]$"
+              }
+            ]
+          },
           "textSize": {
             "type": "string",
             "enum": [
@@ -2288,6 +2300,18 @@
                 "type": "string",
                 "maxLength": 60,
                 "pattern": "^(?:[\\p{L}\\p{N}][\\p{L}\\p{N} ._-]{0,59})?$"
+              },
+              "newSessionKey": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "off"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^[A-Z]$"
+                  }
+                ]
               },
               "textSize": {
                 "type": "string",
@@ -3225,6 +3249,18 @@
                 "type": "string",
                 "maxLength": 60,
                 "pattern": "^(?:[\\p{L}\\p{N}][\\p{L}\\p{N} ._-]{0,59})?$"
+              },
+              "newSessionKey": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "off"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^[A-Z]$"
+                  }
+                ]
               },
               "textSize": {
                 "type": "string",
