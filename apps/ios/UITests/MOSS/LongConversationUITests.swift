@@ -1,12 +1,13 @@
 import XCTest
 
 /// A message costs the same however long the conversation is: the longest frame after each thing that comes, with 20, 240 and 1,000
-/// messages loaded. The app counts its own frames (`-frameTimes`) and is not looked at while it does: reading the screen costs it frames.
+/// messages loaded, with the far rows as empty space (`BlockSight`, off in the app until these rows and the ones below prove it).
+/// The app counts its own frames (`-frameTimes`) and is not looked at while it does: reading the screen costs it frames.
 @MainActor
 final class LongConversationUITests: XCTestCase {
     private func longest(_ messages: Int) throws -> [Int] {
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
-        app.launchArguments = ["-screen", "conversation", "-open", "alpha", "-scenario", "botStepsLong", "-messages", "\(messages)", "-frameTimes"]
+        app.launchArguments = ["-screen", "conversation", "-open", "alpha", "-scenario", "botStepsLong", "-messages", "\(messages)", "-frameTimes", "-farRows"]
         app.launch()
         Thread.sleep(forTimeInterval: messages > 500 ? 40 : 25)
         let report = app.staticTexts["frame-times"]
