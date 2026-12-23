@@ -4,6 +4,7 @@
 // the page says to unzip it first and choose the folder.
 import { useState } from "react";
 import { useKept } from "@waifucave/moss-plugin-sdk/ui";
+import { moveAmong } from "./Installed";
 import { S } from "./strings";
 import type { AddProps, AddSource, PickKind } from "./types";
 
@@ -54,13 +55,12 @@ export function Add(props: AddProps) {
       <section className="cl-plugin-index__section" aria-label={S.addFolder}>
         <h2 className="cl-plugin-index__subhead">{S.addFolder}</h2>
         <p className="cl-plugin-index__note">{S.addFolderDetail}</p>
-        <div className="cl-plugin-index__row" role="radiogroup" aria-label={S.addWhat}>
-          {PICKS.map((p) => (
-            <label key={p.kind} className="cl-plugin-index__choice">
-              <input type="radio" name="cl-plugin-index-pick" checked={pickKind === p.kind} onChange={() => setPickKind(p.kind)} />
-              {S.pickKinds[p.kind]}
-            </label>
-          ))}
+        <div className="cl-plugin-index__row">
+          <div className="cl-plugin-index__options cl-plugin-index__options--whole" role="radiogroup" aria-label={S.addWhat} onKeyDown={moveAmong}>
+            {PICKS.map((p) => (
+              <button key={p.kind} type="button" role="radio" aria-checked={pickKind === p.kind} className="cl-plugin-index__option" onClick={() => setPickKind(p.kind)}>{S.pickKinds[p.kind]}</button>
+            ))}
+          </div>
         </div>
         <div className="cl-plugin-index__row">
           <button type="button" className="cl-plugin-index__button" disabled={busy} onClick={() => props.onPick(pickKind, PICKS.find((p) => p.kind === pickKind)!.file ? "file" : "folder")}>

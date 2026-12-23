@@ -21,6 +21,8 @@ const EVENTS = [
   { seq: 6, type: "assistant_message", ts: T, text: "Fixed: `a < b`." },
   { seq: 7, type: "user_message", ts: T, sentAt: T, text: "Thanks" },
   { seq: 8, type: "message_delivery", ts: T, messages: [7], state: "not_delivered" },
+  { seq: 10, type: "user_message", ts: T, sentAt: T, text: "TAKEN-BACK" },
+  { seq: 11, type: "message_delivery", ts: T, messages: [10], state: "not_delivered", takenBack: true },
   { seq: 9, type: "note", ts: T, label: "Background command", text: "NOTE-TEXT" },
 ];
 

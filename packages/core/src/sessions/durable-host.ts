@@ -115,6 +115,8 @@ export const INPUTS_WITHDRAWN_EVENT = "inputs_withdrawn";
 /** The core's record of inputs dropped from a session's line (its turn failed, it was stopped), so a replay never brings
  *  them back. */
 export const INPUTS_DROPPED_EVENT = "inputs_dropped";
+/** Why a waiting message is gone when the person took it back; a client that knows `takenBack` shows no message at all. */
+const TAKEN_BACK_WHY = "you took it back";
 /** The core's record of a delivery this session owes another (an agent's report, a sender's "not delivered"), written
  *  before it is tried, and of its end (`OWED_DONE_EVENT`): a restart or a failed try delivers what is still owed, once. */
 export const OWED_EVENT = "delivery_owed";
@@ -1267,7 +1269,7 @@ export class DurableSessionHost implements SessionHost {
 
   /** The user's message. Also returns the record's `seq` (`session.send`'s result); a resend with a `clientMessageId`
    *  already seen returns the first one's disposition and seq, and records nothing. */
-  async sendUser(id: string, input: Omit<UserInput, "from">): Promise<{ disposition: Disposition; seq: number }> {
+  async sendUser(id: string, { wait, ...input }: Omit<UserInput, "from"> & { /** It waits for the running turn's end, whatever the agent could take now. */ wait?: true }): Promise<{ disposition: Disposition; seq: number }> {
     // A message after a stop starts the agent's next turn in its saved conversation, the person's as another session's.
     const stopped = this.#sessions.get(id);
     if (stopped?.meta.handing !== undefined) throw handingRefusal(stopped.meta.handing);
@@ -1317,7 +1319,7 @@ export class DurableSessionHost implements SessionHost {
     // The user's message drops a cache-timed compaction, which is tried again later (§6.3).
     if (s.compacting?.reason === "cache") s.compacting.abort.abort("the user's message");
     // To an agent that takes a message mid-turn (Codex's steering), it joins the running turn.
-    if (s.running && (s.meta.kind === "coding" || s.meta.kind === "agent") && s.driver?.steer !== undefined && s.driver.canSteer?.() === true) {
+    if (wait !== true && s.running && (s.meta.kind === "coding" || s.meta.kind === "agent") && s.driver?.steer !== undefined && s.driver.canSteer?.() === true) {
       const steered = this.#steer(s, s.driver, full);
       this.#previewSent(s, full, steered.seq);
       this.#link(undefined, id, "message");
@@ -1325,8 +1327,48 @@ export class DurableSessionHost implements SessionHost {
     }
     const accepted = this.#accept(s, full);
     this.#previewSent(s, full, accepted.seq);
+    if (accepted.disposition === "queued") this.#emitView(s);
     this.#link(undefined, id, "message");
     return accepted;
+  }
+
+  /** The person's own messages waiting for the session's next turn, in the order they go. */
+  waitingMessages(id: string): { seq: number; text: string; images: number; files: number }[] {
+    return (this.#sessions.get(id)?.queue ?? []).flatMap((q) => (q.input.from === "user" ? [{ seq: orderOf(q), text: q.input.text, images: q.input.images?.length ?? 0, files: q.input.files?.length ?? 0 }] : []));
+  }
+
+  #waitingItem(s: Hosted, seq: number): QueueItem & { input: UserInput } {
+    const item = s.queue.find((q) => orderOf(q) === seq && q.input.from === "user");
+    if (item === undefined) throw new ContractError("not_found", "that message isn't waiting any more");
+    return item as QueueItem & { input: UserInput };
+  }
+
+  /** The person takes back a message of theirs that still waits: it leaves the line and the conversation, and its words are theirs again. */
+  takeBack(id: string, seq: number): { text: string } {
+    const s = this.#live(id);
+    const item = this.#waitingItem(s, seq);
+    // Recorded first: a restart never runs what the person was told is back.
+    this.#record(s, { type: "driver", event: { type: INPUTS_DROPPED_EVENT, orders: [seq], why: TAKEN_BACK_WHY, takenBack: true, owed: [] } });
+    s.queue = s.queue.filter((q) => q !== item);
+    this.#emitView(s);
+    return { text: item.input.text };
+  }
+
+  /** The person sends a waiting message of theirs now: into the running turn where its agent takes one, otherwise the running step stops
+   *  and the next turn starts with it. */
+  async sendWaiting(id: string, seq: number): Promise<void> {
+    const s = this.#live(id);
+    const item = this.#waitingItem(s, seq);
+    if (!s.running) return this.#pump(s);
+    s.queue = s.queue.filter((q) => q !== item);
+    if (s.meta.kind !== "bot" && s.driver?.steer !== undefined && s.driver.canSteer?.() === true) {
+      this.#record(s, { type: "driver", event: { type: INPUTS_WITHDRAWN_EVENT, orders: [seq] } });
+      this.#handOver(s, s.driver, item);
+      this.#emitView(s);
+      return;
+    }
+    s.queue.unshift({ ...item, ahead: true });
+    await this.#interruptStep(s);
   }
 
   /** Try again: the latest turn of a bot's main conversation ended in an error, and the message that began it was the
@@ -2939,20 +2981,28 @@ export class DurableSessionHost implements SessionHost {
   #steer(s: Hosted, driver: SessionDriver, input: UserInput): { disposition: Disposition; seq: number } {
     const record = this.#record(s, { type: "input", input, disposition: "folded" });
     rememberClientId(s.clientIds, input.clientMessageId, { seq: record.seq, disposition: "folded" });
-    const item: QueueItem = { seq: record.seq, input };
-    void driver.steer!(input)
+    this.#handOver(s, driver, { seq: record.seq, input });
+    return { disposition: "folded", seq: record.seq };
+  }
+
+  /** The message to the agent, and what its answer means for it. */
+  #handOver(s: Hosted, driver: SessionDriver, item: QueueItem & { input: UserInput }): void {
+    const during = s.running;
+    void driver.steer!(item.input)
       .catch(() => "unclear" as const)
       .then((outcome) => {
         if (outcome === "delivered" || s.driver !== driver || s.stopping || isEnded(s.view.status)) return;
         if (outcome === "refused") {
+          // The person stopped that turn: what they said into it isn't begun by itself either.
+          if (during?.stoppedByUser === true) return this.#dropItems(s, [item], STOPPED_BEFORE_RUN_WHY);
           this.#putBack(s, [item]);
+          this.#emitView(s);
           if (!s.running) this.#pump(s);
           return;
         }
         this.#dropItems(s, [item], STEER_UNCLEAR_WHY);
       })
       .catch((err: unknown) => this.#warn(`session ${s.meta.id}: a message steered into its turn wasn't settled: ${errorText(err)}`));
-    return { disposition: "folded", seq: record.seq };
   }
 
   /** A note, or a posted routine result in a bot's main conversation (no `notify`): it never starts a turn. */
@@ -4026,7 +4076,8 @@ export class DurableSessionHost implements SessionHost {
     // The icon is the store's, never what a copied view carried: the one place every list, get and `session_changed` is built.
     const { icon: _copied, turnTokens: _then, ...view } = structuredClone(s.view);
     const icon = this.icons.get(s.meta.id);
-    return { ...view, ...structuredClone(this.#work.get(s.meta.id)), needsYou: { cards: s.cards, questions: s.questions.size }, ...(s.running?.written === undefined ? {} : { turnTokens: s.running.written }), ...graph, ...(icon === undefined ? {} : { icon }) };
+    const waits = s.meta.kind === "coding" ? s.queue.filter((q) => q.input.from === "user").length : 0;
+    return { ...view, ...(waits === 0 ? {} : { queued: waits }), ...structuredClone(this.#work.get(s.meta.id)), needsYou: { cards: s.cards, questions: s.questions.size }, ...(s.running?.written === undefined ? {} : { turnTokens: s.running.written }), ...graph, ...(icon === undefined ? {} : { icon }) };
   }
 
   #emitView(s: Hosted): void {

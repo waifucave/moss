@@ -17,7 +17,7 @@
 //   session's log through the agent's own words or a tool call's input.
 import type { PromptPicture } from "./acp/session";
 import { EDIT_LINES_EVENT, EDIT_LINES_MAX } from "../diffs/edit-lines";
-import { AGENT_STALL_MS, type AgentEvent, type AgentSession, type AgentTurnEnd, type SteerOutcome } from "../contracts/agent-backend";
+import { AGENT_STALL_MS, type AgentCommand, type AgentEvent, type AgentSession, type AgentTurnEnd, type SteerOutcome } from "../contracts/agent-backend";
 import { isContractError } from "../contracts/common";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../contracts/session-host";
 import { THINKING_TEXT_MAX_LENGTH, type FileEdit, type ToolApp, type ToolDisplay, type TurnOrigin } from "@waifucave/moss-protocol";
@@ -49,6 +49,8 @@ export const WARM_IDLE_MS = 10 * 60_000;
 
 export interface AgentDriverOptions {
   stopChildren?(): void;
+  /** The agent's conversation can be compacted on the person's word (`AgentBackend.compacts`). */
+  compacts?: true;
   /** Runs `fn` once after `ms` (the manager's clock) and gives the way to cancel it. Absent: an agent started early
    *  is never stopped for waiting. */
   after?(ms: number, fn: () => void): () => void;
@@ -174,7 +176,15 @@ export class AgentDriver implements SessionDriver {
 
   constructor(opts: AgentDriverOptions) {
     this.#opts = opts;
+    if (opts.compacts) this.compact = async ({ signal }) => {
+      this.#cancelIdle();
+      const session = await this.#ensure();
+      return signal.aborted || session.compact === undefined ? { compacted: false } : session.compact(signal);
+    };
   }
+
+  /** There only for an agent whose conversation MOSS can compact: the session host reads its presence. */
+  readonly compact?: NonNullable<SessionDriver["compact"]>;
 
   get session(): AgentSession | undefined {
     return this.#session;
@@ -468,6 +478,14 @@ export class AgentDriver implements SessionDriver {
   canSteer(): boolean {
     return this.#origin !== undefined && !this.#stopping && !this.#stalled && this.#session?.steer !== undefined && this.#session.canSteer?.() === true;
   }
+
+  /** Whether the agent takes a message mid-turn, as far as its running session says; undefined before it runs. */
+  takesMidTurn(): boolean | undefined {
+    return this.#session === undefined ? undefined : this.#session.takesMidTurn?.() ?? this.#session.steer !== undefined;
+  }
+
+  /** The agent's own commands; undefined before it runs. */
+  commands(): readonly AgentCommand[] | undefined { return this.#session?.commands?.(); }
 
   /** Steers the person's message into the running turn (`canSteer`). A turn that ended meanwhile, or a session that
    *  can't, is `refused`: nothing reached the agent, so the host puts it in line for the next turn. */

@@ -173,6 +173,22 @@ describe("the dialog layer's keyboard (review minor)", () => {
 });
 
 describe("the dialog layer's keyboard, the focus outside it", () => {
+  test("with something typed and not kept (`data-unsaved`) Escape leaves the dialog open and gives that field the focus, from inside and outside", () => {
+    const onClose = mock(() => undefined);
+    render(<Host cardPending={false} onClose={onClose} />);
+    act(() => screen.getByRole("button", { name: "Open settings" }).click());
+    const typed = screen.getByRole("button", { name: "Last" });
+    typed.setAttribute("data-unsaved", "true");
+    fireEvent.keyDown(screen.getByRole("button", { name: "First" }), { key: "Escape" });
+    expect([screen.queryByRole("dialog") !== null, document.activeElement === typed]).toEqual([true, true]);
+    typed.blur();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect([screen.queryByRole("dialog") !== null, document.activeElement === typed, onClose.mock.calls.length]).toEqual([true, true, 0]);
+    typed.removeAttribute("data-unsaved");
+    fireEvent.keyDown(typed, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   test("Escape closes the dialog when the focus has left it (what held it went away)", async () => {
     const onClose = mock(() => undefined);
     render(<Host cardPending={false} onClose={onClose} />);

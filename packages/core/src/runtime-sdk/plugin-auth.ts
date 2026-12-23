@@ -28,6 +28,7 @@
 // One sign-in per entry runs at a time (`busy`). Signing out deletes the entry's secret (for Codex, every name its
 // older doors used).
 import type { CardOpener } from "../devices/rpc";
+import { verbs } from "../approvals/verbs";
 import { PLUGINS_METHODS, type PluginAuthView } from "@waifucave/moss-protocol";
 import { startXaiLogin, type CredentialStore } from "@waifucave/clover-provider-runtime";
 import { clearCredentialMaterial, readCredentialMaterial, writeCredentialMaterial } from "../auth/credential-material";
@@ -525,7 +526,7 @@ export function pluginAuthMethods(auth: PluginAuth, o: { openCard?: CardOpener; 
       if (o.openCard === undefined) throw new ContractError("refused", "signing out from this page needs a sealed card, and this environment's approval broker isn't running");
       const name = o.nameOf?.(p.id) ?? p.id;
       const opened = await o.openCard({
-        kind: "change", origin: "user", computers: [], effect: "other", change: "plugin-sign-out",
+        kind: "change", origin: "user", computers: [], effect: "other", change: "plugin-sign-out", options: verbs("Sign out"),
         // The plugin's name is its own text: a row of its own, never a word of the engine's title.
         fields: { title: { type: "text", text: titleWithName({ kind: "bundled", bundled: o.bundled?.(p.id) === true }, name, (n) => `Sign ${n} out?`, "Sign out of this plugin?") }, source: { type: "rows", rows: [{ label: "Plugin", value: name, name: true }] }, detail: { type: "list", items: ["Its saved sign-in on this environment is deleted."] } },
       });

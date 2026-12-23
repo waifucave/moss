@@ -82,6 +82,12 @@ export interface FakeAcpConfig {
   /** How a steer into a running turn is answered, where the quirks name a way (`turns.steering`): `injected` by default,
    *  `failed`, or `hang` (never answered). With no turn running it answers `promptRequired`, as asked. */
   steer?: "injected" | "startedNewTurn" | "failed" | "hang";
+  /** It says at `initialize` that it takes a message mid-turn (`_meta.steering.supported`), as Claude Code's adapter and OpenCode do. */
+  saysSteering?: true;
+  /** It takes more folders to work in at `session/new`, `load` and `resume` (`sessionCapabilities.additionalDirectories`), as Antigravity does. */
+  takesFolders?: true;
+  /** The commands it says it takes, once its session is there (`available_commands_update`). */
+  commands?: { name: string; description: string; input?: { hint: string } | null }[];
   /** It takes no pictures in a prompt, as MOSS's own agent doesn't. */
   noPictures?: true;
   /** Variables every MCP server it starts gets, whatever its quirks pass on. A run on a test-marked core gives the
@@ -208,6 +214,7 @@ function caps(): Record<string, unknown> {
   if (q.sessions.load.supported) sessionCaps["load"] = {};
   if (q.sessions.resume.supported) sessionCaps["resume"] = {};
   if (q.sessions.close) sessionCaps["close"] = {};
+  if (cfg.takesFolders) sessionCaps["additionalDirectories"] = {};
   if (q.sessions.fork) sessionCaps["fork"] = {};
   const c: Record<string, unknown> = {
     loadSession: q.sessions.load.supported,
@@ -226,7 +233,7 @@ function caps(): Record<string, unknown> {
 async function handle(method: string, params: Record<string, unknown>): Promise<unknown> {
   switch (method) {
     case "initialize":
-      return { protocolVersion: 1, agentCapabilities: caps(), agentInfo: { name: "fake-acp-agent", version: "1.0.0" }, authMethods: q.auth.methods.map((m) => ({ id: m.id, name: m.id })) };
+      return { protocolVersion: 1, agentCapabilities: caps(), agentInfo: { name: "fake-acp-agent", version: "1.0.0" }, authMethods: q.auth.methods.map((m) => ({ id: m.id, name: m.id })), ...(cfg.saysSteering ? { _meta: { steering: { supported: true } } } : {}) };
     case "session/list": {
       const cursor = String(params["cursor"] ?? "");
       report({ type: "list", cursor });
@@ -235,8 +242,9 @@ async function handle(method: string, params: Record<string, unknown>): Promise<
     case "session/new": {
       if (cfg.signedIn === false) throw new RpcError(q.auth.requiredError.code ?? -32603, "Authentication required. Run 'cursor-agent login' first.");
       sessionId = `fake-session-${++sessionSeq}`;
-      report({ type: "session", how: "new", sessionId, meta: params["_meta"] ?? null, servers: names(params["mcpServers"]), cwd: params["cwd"] ?? null });
+      report({ type: "session", how: "new", sessionId, meta: params["_meta"] ?? null, servers: names(params["mcpServers"]), cwd: params["cwd"] ?? null, ...(params["additionalDirectories"] === undefined ? {} : { folders: params["additionalDirectories"] }) });
       startMcpServers(params["mcpServers"]);
+      if (cfg.commands !== undefined) setTimeout(() => peer.notify("session/update", { sessionId, update: { sessionUpdate: "available_commands_update", availableCommands: cfg.commands } }), 0);
       return { sessionId, configOptions: configOptions(), ...(cfg.acpModes?.length ? { modes: { currentModeId: acpMode, availableModes: cfg.acpModes.map((id) => ({ id, name: id })) } } : {}) };
     }
     case "session/fork": {
@@ -274,7 +282,7 @@ async function handle(method: string, params: Record<string, unknown>): Promise<
         const res = (await ask("session/request_permission", { sessionId, toolCall: { toolCallId: "replay-ask", title: "edit", kind: "edit", status: "pending" }, options: [{ optionId: "allow_once", name: "allow", kind: "allow_once" }, { optionId: "reject_once", name: "reject", kind: "reject_once" }] })) as { outcome?: unknown };
         report({ type: "replay-answer", answer: res.outcome ?? null });
       }
-      report({ type: "session", how: method === "session/load" ? "load" : "resume", sessionId, replayed, servers: names(params["mcpServers"]), cwd: params["cwd"] ?? null });
+      report({ type: "session", how: method === "session/load" ? "load" : "resume", sessionId, replayed, servers: names(params["mcpServers"]), cwd: params["cwd"] ?? null, ...(params["additionalDirectories"] === undefined ? {} : { folders: params["additionalDirectories"] }) });
       startMcpServers(params["mcpServers"]);
       return { configOptions: configOptions() };
     }
@@ -297,7 +305,7 @@ async function handle(method: string, params: Record<string, unknown>): Promise<
     case "session/prompt":
       return runTurn(params);
     case "_session/steering": {
-      if (q.turns.steering !== "_session/steering") throw new RpcError(-32601, `fake agent: no ${method}`);
+      if (q.turns.steering !== "_session/steering" && cfg.saysSteering !== true) throw new RpcError(-32601, `fake agent: no ${method}`);
       const text = ((params["prompt"] as { text?: string }[] | undefined) ?? []).map((b) => b.text ?? "").join("");
       report({ type: "steer", text, turn: turn !== undefined, idle: (params["_meta"] as { steering?: { idleBehavior?: string } } | undefined)?.steering?.idleBehavior ?? null });
       if (turn === undefined) return { outcome: "promptRequired", reason: "noRunningTurn" };

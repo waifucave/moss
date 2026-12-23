@@ -374,6 +374,8 @@ export const SEALED_CARDS: Record<string, SealedCardData> = {
   },
   "card-routine": {
     title: "Run a command on Studio",
+    summary: "Allow the Nightly backup routine to run this on Studio?",
+    preview: "restic backup ~/Projects --exclude node_modules",
     command: "restic backup ~/Projects --exclude node_modules",
     computer: "Studio",
     risk: "Writes to the backup bucket",

@@ -18,6 +18,8 @@ import { APPEARANCE_KEYS, NOTIFICATION_KEYS, secretName, settingKey } from "./ke
 import { LanguageChooser } from "./LanguageChooser";
 import { SettingsCards } from "./SettingsCards";
 import { SettingsModal } from "./SettingsModal";
+import { SettingsRows } from "./SettingsRows";
+import type { WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { S } from "./strings";
 import { IconToolType } from "./icons";
 import type { ExtraSection, KeyRow, Language, OneAtATimeView, RelayChoice, SettingsPairing, SettingsSection, SettingsValues, ToolAvailability, ToolPermission } from "./types";
@@ -44,6 +46,8 @@ export interface SettingsEntryProps {
   params?: { section?: string; item?: string };
   navigate?: (route: { route: string; params: Record<string, string> }) => void;
   close?: () => void;
+  /** The shell asks for the settings as rows (SettingsRows.tsx) instead of their page. */
+  onActions?: (actions: WindowAction[]) => void;
   /** How long a sign-in is waited for and how often the account is read meanwhile (the engine's 10 minutes and 2 seconds; a test's shorter ones). */
   accountTimers?: { waitMs?: number; pollMs?: number };
 }
@@ -142,7 +146,12 @@ async function load(core: CoreClient): Promise<Loaded> {
   };
 }
 
+/** Settings' page; or, for the window's search, only its rows. */
 export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
+  return props.onActions !== undefined ? <SettingsRows navigate={props.navigate} onActions={props.onActions} /> : <SettingsPage props={props} />;
+}
+
+function SettingsPage({ props }: { props: SettingsEntryProps }) {
   const api = usePluginApi();
   const core = useCore();
   const openLink = useOpenLink();

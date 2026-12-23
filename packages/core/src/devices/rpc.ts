@@ -13,6 +13,7 @@ import {
   type AccountView, type Caller, type ChangeResult, type DeviceView, type LinkView, type MethodSpec, type Program,
 } from "@waifucave/moss-protocol";
 import { answerKeyWords } from "../identity/sas";
+import { verbs } from "../approvals/verbs";
 import type { z } from "zod";
 import type { ApprovalBroker, ApprovalRequest } from "../contracts/approval-broker";
 import type { Clock } from "../contracts/clock";
@@ -188,8 +189,8 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
   const { registry, pairing } = deps;
   /** A device's card (§5.5): the engine's own title and sentence, and what a device calls itself only as the value of a row of its
    *  own, never inside a sentence, so no character in a name can close or continue what the engine says. */
-  const changeCard = (change: "device-add" | "device-revoke" | "main-computer", title: string, what: string | undefined, rows: { label: string; value: string; name?: true }[], aboutDevice?: string, computersOnly?: ApprovalRequest["computersOnly"]): ApprovalRequest => ({
-    kind: "change", origin: "user", computers: [], effect: "other", change, ...(aboutDevice === undefined ? {} : { aboutDevice }), ...(computersOnly === undefined ? {} : { computersOnly }),
+  const changeCard = (change: "device-add" | "device-revoke" | "main-computer", options: ApprovalRequest["options"], title: string, what: string | undefined, rows: { label: string; value: string; name?: true }[], aboutDevice?: string, computersOnly?: ApprovalRequest["computersOnly"]): ApprovalRequest => ({
+    kind: "change", origin: "user", computers: [], effect: "other", change, ...(options === undefined ? {} : { options }), ...(aboutDevice === undefined ? {} : { aboutDevice }), ...(computersOnly === undefined ? {} : { computersOnly }),
     fields: { title: { type: "text", text: title }, ...(what === undefined ? {} : { what: { type: "text", text: what } }), detail: { type: "rows", rows } },
   });
 
@@ -215,7 +216,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       watchPairings();
       const ctl = new AbortController();
       withdraw.set(pairingId, ctl);
-      const opened = await deps.openCard(changeCard("device-add", "Add this device?", `${ADD_CARD_WORDS_LEAD}${real.join(" ")}`, [
+      const opened = await deps.openCard(changeCard("device-add", verbs("Add", "Don't add"), "Add this device?", `${ADD_CARD_WORDS_LEAD}${real.join(" ")}`, [
         { label: ADD_CARD_ROW_LABELS.name, value: peer.name, name: true },
         { label: ADD_CARD_ROW_LABELS.kind, value: peer.kind },
         { label: ADD_CARD_ROW_LABELS.joins, value: registry.self().name, name: true },
@@ -319,8 +320,8 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
     const name = shownName(c.name);
     // A computer made the main one from a terminal (lane XC 5c): said, OK only (making another one the main is the way back).
     const req = c.kind === "main"
-      ? changeCard("main-computer", terminalChangeWords(c), undefined, [{ label: "This environment", value: name, name: true }])
-      : changeCard("device-revoke", terminalChangeWords(c), still ? "Remove it if it isn't yours." : undefined, [
+      ? changeCard("main-computer", undefined, terminalChangeWords(c), undefined, [{ label: "This environment", value: name, name: true }])
+      : changeCard("device-revoke", undefined, terminalChangeWords(c), still ? "Remove it if it isn't yours." : undefined, [
         { label: "The device", value: name, name: true },
       ], c.device);
     if (!still) req.options = [{ id: "approve", kind: "approve", label: "OK" }];
@@ -378,7 +379,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
         noteTerminal({ kind: "removed", device: p.id, name: d.name, at: deps.clock.now() });
         return { applied: true };
       }
-      const opened = await deps.openCard(changeCard("device-revoke", "Revoke this device?", words, [
+      const opened = await deps.openCard(changeCard("device-revoke", verbs("Remove", "Keep it"), "Remove this device?", words, [
         { label: "The device", value: d.name, name: true }, { label: "What it is", value: d.kind },
         ...(family.length === 2 ? [{ label: "The apps", value: "MOSS and MOSS Code" }] :
           d.kind === "phone" && (d.app === "moss" || d.app === "code") ? [{ label: "The app", value: PHONE_APP_NAMES[d.app] }] : []),
@@ -608,7 +609,7 @@ function mustMain(deps: Pick<DevicesMethodsDeps, "main">): NonNullable<DevicesMe
 }
 
 const mainCard = (name: string): ApprovalRequest => ({
-  kind: "change", origin: "user", computers: [], effect: "other", change: "main-computer",
+  kind: "change", origin: "user", computers: [], effect: "other", change: "main-computer", options: verbs("Make main"),
   // This computer's name is a row of its own, never a word inside the engine's title (the add card does the same).
   fields: { title: { type: "text", text: "Make this environment the main environment?" }, detail: { type: "rows", rows: [{ label: "This environment", value: name, name: true }] } },
 });

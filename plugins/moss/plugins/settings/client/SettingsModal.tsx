@@ -4,16 +4,17 @@
 // computer's level. Pages with nothing to set yet say so. It fills the shell's `settings.section` spot
 // with its own sections; a plugin adds one there.
 import { HelpMark, SessionShard, ShardCreator, ShardProvider } from "@waifucave/moss-plugin-sdk/ui";
-import { Component, useEffect, useRef, useState, type ReactNode } from "react";
+import { Component, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { AccountControls } from "./account";
-import { IconChevron, IconMenuBar, IconPlugin, IconSearch, IconToolType, IconVoice, SECTION_ICONS } from "./icons";
+import { IconCheck, IconChevron, IconMenuBar, IconPlugin, IconSearch, IconToolType, IconVoice, SECTION_ICONS } from "./icons";
 import { AppsPage, EntryRows, OwnRow, ownEntry, EnvironmentPage, environmentEntries, hasPluginPage, ownEnvironment, PluginPage, PrivateFilesPage, SavedSecrets, SubPage } from "./list";
 import { placeOf } from "./places";
 import { SettingsFrame, type SettingsTab } from "./SettingsFrame";
 import { OpenSourceRow } from "./OpenSource";
+import { unsaved, usePressBeside } from "./unsaved";
 import { PAIR_APPS, pairingQrText, type PairApp } from "./pair-link";
 import { qrEncode, qrPath } from "./qr";
-import { Choice, marks, Row, Saves, Subhead, Toggle } from "./rows";
+import { Choice, marks, moveAmong, Row, Saves, Subhead, Toggle } from "./rows";
 import { SandboxRow } from "./SandboxRow";
 import { TerminalRow } from "./TerminalRow";
 import { VersionRow } from "./VersionRow";
@@ -31,7 +32,7 @@ const sectionGroup: Record<SettingsSection, string> = {
 };
 
 /** The settings each page holds, for the search box. */
-const INDEX: Record<SettingsSection, string[]> = {
+export const INDEX: Record<SettingsSection, string[]> = {
   account: [S.main, S.setupGuide, S.sandbox, S.deleteAccount, S.eraseEverything],
   keys: [S.keysAdd, S.keysFind, "key", "sign in", S.secrets],
   models: ["Default model"],
@@ -261,7 +262,7 @@ function Pairing({ props }: { props: SettingsModalProps }) {
                   if (code.trim()) { props.onPairJoin?.(code.trim()); setCode(""); }
                 }}
               >
-                <input type="password" autoComplete="off" maxLength={4096} className="cl-settings__input" aria-label={S.pairJoinLabel} placeholder={S.pairJoinLabel} value={code} onChange={(e) => setCode(e.target.value)} />
+                <input type="password" {...unsaved(code !== "")} autoComplete="off" maxLength={4096} className="cl-settings__input" aria-label={S.pairJoinLabel} placeholder={S.pairJoinLabel} value={code} onChange={(e) => setCode(e.target.value)} />
                 <button type="submit" className="cl-settings__button" disabled={code.trim() === ""}>
                   {S.pairJoin}
                 </button>
@@ -349,7 +350,7 @@ export function Relay({ held, onSet }: { held: RelayChoice | undefined; onSet: (
       </Row>
       {mode === "custom" ? (
         <form className="cl-settings__add" data-relay-custom onSubmit={(e) => { e.preventDefault(); if (valid && !kept) onSet({ mode: "custom", url: url.trim() }); }}>
-          <input className="cl-settings__input" type="url" aria-label={S.relayCustomLabel} placeholder="https://relay.example.com" value={url} onChange={(e) => setUrl(e.target.value)} />
+          <input className="cl-settings__input" type="url" {...unsaved(!kept && url.trim() !== "")} aria-label={S.relayCustomLabel} placeholder="https://relay.example.com" value={url} onChange={(e) => setUrl(e.target.value)} />
           {kept ? null : <button type="submit" className="cl-settings__button" disabled={!valid}>{S.save}</button>}
           {!valid && url.trim() !== "" ? <span className="cl-settings__reason" role="alert">{S.relayInvalid}</span> : null}
         </form>
@@ -364,7 +365,7 @@ export function RenameField({ name, onKeep, onCancel }: { name: string; onKeep: 
   const ready = draft.trim() !== "";
   return (
     <form className="cl-settings__control" onSubmit={(e) => { e.preventDefault(); if (!ready) return; if (draft.trim() !== name) onKeep(draft.trim()); else onCancel(); }} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onCancel(); } }}>
-      <input className="cl-settings__input" autoFocus aria-label={S.renameFor(name)} maxLength={63} value={draft} spellCheck={false} autoComplete="off" onChange={(e) => setDraft(e.target.value)} />
+      <input className="cl-settings__input" autoFocus {...unsaved(draft !== name)} aria-label={S.renameFor(name)} maxLength={63} value={draft} spellCheck={false} autoComplete="off" onChange={(e) => setDraft(e.target.value)} />
       <button type="submit" className="cl-settings__button" disabled={!ready}>{S.save}</button>
       <button type="button" className="cl-settings__button" onClick={onCancel}>{S.cancel}</button>
     </form>
@@ -462,7 +463,7 @@ export function KeyField({ name, onSave, onCancel }: { name: string; onSave: (ke
   return (
     <>
       <input
-        className="cl-settings__input" type="password" placeholder={S.keysPaste} aria-label={S.keysKeyFor(name)} value={draft} autoFocus autoComplete="off" spellCheck={false} data-key-field
+        className="cl-settings__input" type="password" {...unsaved(draft !== "")} placeholder={S.keysPaste} aria-label={S.keysKeyFor(name)} value={draft} autoFocus autoComplete="off" spellCheck={false} data-key-field
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (draft.trim() !== "") send(); } if (e.key === "Escape") { e.stopPropagation(); setDraft(""); onCancel(); } }}
       />
@@ -641,6 +642,40 @@ function PluginsPage({ props }: { props: SettingsModalProps }) {
   );
 }
 
+/** One environment's level in MOSS Code's window: the one in force on a button, the others in a list that hangs from it. A pick only asks. */
+function LevelRow({ level: l, options, asked, item, onPick, children }: { level: SettingsModalProps["values"]["levels"][number]; options: SettingsModalProps["values"]["levelOptions"]; asked: string | undefined; item: string | undefined; onPick: (level: string) => void; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const list = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const shut = useCallback(() => setOpen(false), []);
+  usePressBeside(open, list, shut);
+  useEffect(() => { if (open) list.current?.querySelector<HTMLElement>('[aria-checked="true"], button')?.focus(); }, [open]);
+  const name = (id: string): string => options.find((o) => o.id === id)?.label ?? id;
+  const close = (): void => { setOpen(false); button.current?.focus(); };
+  return (
+    <>
+      <Row label={l.computer} mark={marks(item, l.computer)} detail={[l.here ? S.thisDevice : "", asked ? S.levelAsked(name(asked)) : ""].filter(Boolean).join(" · ") || undefined}>
+        {children}
+        <button type="button" ref={button} className="cl-settings__button cl-settings__button--menu" data-pick-open data-level={l.level} aria-label={`${S.levelFor(l.computer)}: ${name(l.level)}`} aria-expanded={open} onClick={() => setOpen(!open)}>
+          {name(l.level)}<IconChevron />
+        </button>
+      </Row>
+      {open ? (
+        <div className="cl-settings__pick" ref={list} data-pick="level" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } else moveAmong(e); }}>
+          <div role="radiogroup" aria-label={S.levelFor(l.computer)} className="cl-settings__pick-list">
+            {options.map((o) => (
+              <button key={o.id} type="button" role="radio" aria-checked={o.id === l.level} data-value={o.id} className="cl-settings__pick-option" onClick={() => { close(); if (o.id !== l.level) onPick(o.id); }}>
+                <span>{o.label}</span>
+                {o.id === l.level ? <IconCheck /> : null}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 function Page({ props }: { props: SettingsModalProps }) {
   const { section, values, onChange } = props;
   const extra = props.extraSections?.find((x) => x.id === section);
@@ -793,6 +828,13 @@ function Page({ props }: { props: SettingsModalProps }) {
           {values.levels.map((l) => {
             const name = (id: string) => values.levelOptions.find((o) => o.id === id)?.label ?? id;
             const asked = l.requested && l.requested !== l.level ? l.requested : undefined;
+            const watch = props.onWatchScreen && !l.here ? (
+              <button type="button" className="cl-settings__button" data-watch-screen disabled={!!l.screenUnavailable} aria-label={l.screenUnavailable ? `${l.computer} — ${l.screenUnavailable}` : S.watchScreenOf(l.computer)} onClick={() => props.onWatchScreen?.(l.computer)}>
+                {l.screenUnavailable ?? S.watchScreen}
+              </button>
+            ) : null;
+            const { onRequestLevel } = props;
+            if (props.app !== "moss" && onRequestLevel && !l.fixed) return <LevelRow key={l.computer} level={l} options={values.levelOptions} asked={asked} item={props.item} onPick={(v) => onRequestLevel(l.computer, v)}>{watch}</LevelRow>;
             return (
               <Row stacked={props.onRequestLevel !== undefined && !l.fixed} key={l.computer} label={l.computer} mark={marks(props.item, l.computer)} detail={[l.here ? S.thisDevice : "", asked ? S.levelAsked(name(asked)) : ""].filter(Boolean).join(" · ") || undefined}>
                 {/* A pick only asks: the level that holds stays marked until the engine has it (in MOSS, once its card is answered).
@@ -802,11 +844,7 @@ function Page({ props }: { props: SettingsModalProps }) {
                 ) : (
                   <span className="cl-settings__level" data-level={l.level}>{name(l.level)}</span>
                 )}
-                {props.onWatchScreen && !l.here ? (
-                  <button type="button" className="cl-settings__button" data-watch-screen disabled={!!l.screenUnavailable} aria-label={l.screenUnavailable ? `${l.computer} — ${l.screenUnavailable}` : S.watchScreenOf(l.computer)} onClick={() => props.onWatchScreen?.(l.computer)}>
-                    {l.screenUnavailable ?? S.watchScreen}
-                  </button>
-                ) : null}
+                {watch}
               </Row>
             );
           })}
@@ -851,6 +889,7 @@ export function SettingsModal(input: SettingsModalProps) {
   // MOSS's own sections this app shows; an added section with a section's id is that section's page, listed in its place.
   const among = props.sections ?? SECTIONS.filter((s) => (s !== "models" && s !== "privacy" && s !== "opensky" && s !== "coding") || props.door !== undefined).filter((s) => s !== "coding" || props.app !== "moss").filter((s) => s !== "keys" || props.keysListed === true || props.onKeySave !== undefined || props.onKeyDialog !== undefined || props.onKeySignIn !== undefined);
   // The chosen section is kept by its id; one this app does not list (yet) shows the first section meanwhile, never an empty page.
+  const code = props.app !== "moss";
   const section = (among as readonly string[]).includes(asked) || (props.extraSections ?? []).some((x) => x.id === asked) ? asked : (among[0] ?? asked);
   const [editing, setEditing] = useState(false);
   const [query, setQuery] = useState("");
@@ -899,10 +938,12 @@ export function SettingsModal(input: SettingsModalProps) {
     extras.delete(id);
   }
   for (const { id, title, icon, index } of extras.values()) {
-    const group = id === "menu-bar" || id === "voice" ? groups.app : id === "archived" ? groups.privacy : id === "coding.toolType" ? groups.coding : groups.extensions;
+    const group = id === "menu-bar" || id === "voice" ? groups.app : code && /^moss[/-]usage#/.test(id) ? groups.account : id === "archived" ? groups.privacy : id === "coding.toolType" ? groups.coding : groups.extensions;
     add({ id, title, icon: icon ?? (id === "menu-bar" ? <IconMenuBar /> : id === "voice" ? <IconVoice /> : <IconPlugin section={id} />) }, group, [...(index ?? []), ...(listed.get(id) ?? [])]);
   }
-  const tabs = Object.values(groups).flatMap(group => all.filter(tab => tab.group === group));
+  const listedTabs = Object.values(groups).flatMap(group => all.filter(tab => tab.group === group));
+  // MOSS Code's window has a thin line between the groups and no words over them.
+  const tabs = code ? listedTabs.map(({ group, ...tab }, i) => ({ ...tab, ...(listedTabs[i + 1] !== undefined && listedTabs[i + 1]!.group !== group ? { groupEnd: true } : {}) })) : listedTabs;
   const title = (SECTIONS as readonly string[]).includes(section) ? S.section[section as SettingsSection] : (extras.get(section)?.title ?? "");
   // Keep the pairing page in its original capability-bearing frame. Only the
   // guide's entry omits the Settings navigation. Cards still render above it.
@@ -921,28 +962,14 @@ export function SettingsModal(input: SettingsModalProps) {
       </div>
     </section>;
   }
-  if (editing && props.shard) {
-    const { value, save } = props.shard;
-    return <div ref={editor} className="cl-settings" role="dialog" aria-modal="true" aria-label="Your shard"
-      style={{ overflow: "auto", padding: 24 }} onKeyDown={(e) => {
-        if (e.key === "Escape") {
-          e.stopPropagation();
-          if (!e.currentTarget.querySelector("fieldset:disabled")) setEditing(false);
-        }
-      }}>
-      {props.cards}
-      <small>Settings　 /　 MOSS Code</small>
-      <ShardCreator value={value} onCancel={() => setEditing(false)} onSave={async (design) => {
-        await save(design);
-        setEditing(false);
-      }} />
-    </div>;
-  }
+  // The question mark of a page that is one list (Approval level, Keys and sign-ins): on the page's title, not on a second heading of the same words.
+  const help = section === "levels" ? (code ? S.levelsDetailCode : S.levelsDetail) : section === "keys" ? S.keysHelp : section === "privacy" ? S.privacyHelp : section === "opensky" ? S.appsHelp : extras.get(section)?.help;
+  const shard = editing ? props.shard : undefined;
   return (
     <SettingsFrame
       title={S.title}
       closeLabel={S.close}
-      backLabel={S.backToApp}
+      {...(code ? { root: { "data-code-settings": true } } : { backLabel: S.backToApp })}
       onClose={onClose}
       above={props.cards}
       navLabel={S.sections}
@@ -954,22 +981,30 @@ export function SettingsModal(input: SettingsModalProps) {
       }
       tabs={tabs}
       current={section}
-      onPick={onSection}
+      onPick={(id) => { setEditing(false); onSection(id); }}
       empty={<p className="cl-settings__note">{S.noMatch}</p>}
       pageLabel={title}
       pageRef={page}
-      pageTitle={
-        <>
-          {title}
-          {/* A page that is one list (Approval level, Keys and sign-ins) has its question mark on its title, not on a second heading of the same words. */}
-          {section === "levels" ? <HelpMark text={props.app === "moss" ? S.levelsDetail : S.levelsDetailCode} /> : section === "keys" ? <HelpMark text={S.keysHelp} /> : section === "privacy" ? <HelpMark text={S.privacyHelp} /> : section === "opensky" ? <HelpMark text={S.appsHelp} /> : extras.get(section)?.help !== undefined ? <HelpMark text={extras.get(section)!.help!} /> : null}
-        </>
-      }
+      {...(code ? {} : { pageTitle: <>{title}{help !== undefined ? <HelpMark text={help} /> : null}</> })}
     >
       {props.failure !== undefined && <p role="alert" className="cl-settings__failure">{props.failure}</p>}
       <Saves.Provider value={props.saves ?? { busy: new Set(), failed: new Set() }}>
         <PageBoundary key={section}>
-          <Page props={{ ...props, section, onEditShard: () => setEditing(true) }} />
+          {shard !== undefined ? (
+            <div ref={editor} role="group" aria-label={S.shard} onKeyDown={(e) => {
+              if (e.key !== "Escape") return;
+              e.stopPropagation();
+              if (!e.currentTarget.querySelector("fieldset:disabled")) setEditing(false);
+            }}>
+              <ShardCreator value={shard.value} onCancel={() => setEditing(false)} onSave={async (design) => { await shard.save(design); setEditing(false); }} />
+            </div>
+          ) : (
+            <>
+              {/* MOSS Code's pages have no title of their own: one that is a single list begins with its name and question mark, as any group of rows does. */}
+              {code && help !== undefined ? <Subhead title={title} help={help} /> : null}
+              <Page props={{ ...props, section, onEditShard: () => setEditing(true) }} />
+            </>
+          )}
         </PageBoundary>
       </Saves.Provider>
     </SettingsFrame>

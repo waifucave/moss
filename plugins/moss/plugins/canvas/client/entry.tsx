@@ -39,6 +39,8 @@ export interface CanvasStartProps {
   barHeight?: number;
   /** The new session page's empty place under its box, for what the window says there (sessions that wait). */
   belowRef?: (el: HTMLElement | null) => void;
+  /** Only the box, with the search window's words in it. */
+  compose?: { words: string; onWords: (words: string) => void };
   /** The gallery's pictures only. */
   initial?: CanvasProps["initial"];
 }
@@ -165,7 +167,12 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
   const coreRef = useRef(core);
   coreRef.current = core;
   const send = useUserSend();
-  const [draft, setDraft] = useKept<string>("new.draft", "");
+  const [kept, setKept] = useKept<string>("new.draft", "");
+  // In the search window the words are the window's; the page keeps them too (closing the search then loses nothing), unless words of its own wait there.
+  const empty = useRef(kept === "");
+  const { compose } = props;
+  const draft = compose === undefined ? kept : compose.words;
+  const setDraft = compose === undefined ? setKept : (words: string) => { compose.onWords(words); if (empty.current) setKept(words); };
   const source = useMemo(() => startSource((method, params) => (coreRef.current === undefined ? Promise.reject(new Error("MOSS isn't running")) : Promise.resolve(coreRef.current.call(method, params)))), []);
   // The voice plugin's button, as the composer has it (its `voice` key): dictation works before there is a session.
   const mics = useSpotEntries("composer.action", "*", {}).entries.filter((e) => e.key === "voice");
@@ -175,6 +182,7 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
         ? { mic: (insert: (words: string) => void) => mics.map((e) => <Spot key={`${e.pluginId}#${e.id}`} name="composer.action" spotKey={e.key} entry={`${e.pluginId}#${e.id}`} props={{ insert }} />) }
         : {})}
       source={source} draft={draft} onDraft={setDraft} firstChoice={props.firstChoice} belowRef={props.belowRef}
+      {...(compose !== undefined ? { compose: { onPage: () => { setKept(draft); props.navigate?.({ route: "new", params: {} }); } } } : {})}
       {...(props.params?.computer !== undefined ? { at: { computer: props.params.computer, ...(props.params.folder !== undefined ? { folder: props.params.folder } : {}) } } : {})}
       onStarted={(session) => {
         if (props.firstChoice) props.clearFirstChoice?.();
