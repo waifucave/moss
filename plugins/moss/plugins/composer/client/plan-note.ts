@@ -23,7 +23,7 @@ export function planNote(readings: readonly PlanReading[], o: { source: string; 
     const length = MINUTES[r.window] * 60_000;
     // What was read then was used by then.
     const passed = 1 - (r.resetsAt - r.readAt) / length;
-    const of = { window: r.window, used: Math.round(r.usedPercent), resetsAt: r.resetsAt };
+    const of: Omit<PlanNote, "state"> = { window: r.window, used: Math.round(r.usedPercent), resetsAt: r.resetsAt };
     if (r.usedPercent >= 100) return [{ state: "out", ...of }];
     if (r.usedPercent >= NEAR) return [{ state: "near", ...of }];
     return r.usedPercent >= USED && passed >= PASSED[r.window] && passed < 1 && r.usedPercent / passed >= 100 * OVER ? [{ state: "pace", ...of }] : [];
