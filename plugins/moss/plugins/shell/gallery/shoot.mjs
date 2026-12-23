@@ -482,9 +482,12 @@ async function checkBarBacking(page, id, keep) {
   const stack = await page.evaluate(([x, y]) => document.elementsFromPoint(x, y).slice(0, 8).map((e) => { const r = e.getBoundingClientRect(); return `${e.className?.baseVal ?? e.className}[${Math.round(r.left)}-${Math.round(r.right)},${Math.round(r.top)}-${Math.round(r.bottom)}]`; }), [box.x + atX * css, box.y + atY * css]);
   return { has: true, worst, step, at: `${at}; there: ${stack.join(" < ")}`, frost };
 }
-/** The most a line under the bar may change the bar's pixels (of 255), and the most that change may step between two pixels side by side. */
+/** The most a line under the bar may change the bar's pixels, of 255. It was 8 while the bar let next to nothing through. The owner wanted the
+ *  bar frosted (12-22), and frosted glass shows a soft patch of what lies beneath, so it is 20. What the 8 held, that nothing under the bar can
+ *  be read, is held by the next number: the patch has no edge. */
 const BAR_TRACE = 20;
-const BAR_STEP = 4; // of 255: 1.02:1 between two pixels, which no eye reads as an edge (drawn without a graphics chip; a real window has none at all)
+/** The most that change may step between two pixels side by side, of 255. */
+const BAR_STEP = 3;
 
 /** The sealed frames of a screen's waiting card are drawn as the app draws them (its tokens and stylesheet: `sealed-look.ts`, which the test layer's
  *  frames now use): a field frame is as tall as its words (a line's height, `LINE`, times its lines, one more of slack), and a button frame shows a button
