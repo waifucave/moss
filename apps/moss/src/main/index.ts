@@ -647,7 +647,7 @@ function wireWindow(win: BrowserWindow, panel: boolean): void {
     if (isTalkKey(input) || (talk.holding && input.type === "keyUp" && input.code === "Space")) {
       // The talk key belongs to MOSS's main process: it reads the key here and never prevents it (Chromium would then drop
       // the key's release, and the hold would never end); the preload keeps it from every page (preload.ts).
-      if (input.type === "keyDown" && !input.isAutoRepeat) talk.down("key");
+      if (input.type === "keyDown" && !input.isAutoRepeat) talk.down("key", panel ? menuBot : "bot" in showing && engine.hasBot(showing.bot) ? showing.bot : undefined);
       else if (input.type === "keyUp") talk.up();
       return;
     }
@@ -861,14 +861,20 @@ function personPressed(w: BrowserWindow, what = "a write"): boolean {
   return pressOf(w, what).ok;
 }
 
-const talk = new Talk(async (held) => {
+const talk = new Talk(async (held, bot) => {
   const client = connection.client;
   // The active voice plugin's own held command (voice.ts `talkCommandOf`), read from the plugins' declarations.
   const command = engine.talkCommand();
   if (client === undefined || !("command" in command)) { engine.setSpeaking(false); return false; }
   engine.setSpeaking(held === "down");
   try {
-    await client.request("command.run", { name: command.command, held }, 10_000);
+    // The hold names its bot: the plugin's handler gives what is said to nobody else.
+    const { result } = await client.request<{ result?: { ok?: unknown; why?: unknown } | null }>("command.run", { name: command.command, held, bot }, 10_000);
+    if (result?.ok === false) {
+      engine.setSpeaking(false);
+      if (held !== "cancel") engine.talkSaid({ bot, why: typeof result.why === "string" ? result.why.slice(0, 300) : "That didn't work. Type your message." });
+      return false;
+    }
     return true;
   } catch {
     engine.setSpeaking(false);
@@ -1064,7 +1070,8 @@ function wireBridge(): void {
   });
   on("moss:talk", (w, a) => {
     if (a.phase === "down") {
-      if (personPressed(w, "voice")) talk.down("button");
+      const bot = str(a.bot, 64);
+      if (bot !== undefined && engine.hasBot(bot) && personPressed(w, "voice")) talk.down("button", bot);
     } else talk.up();
   });
   handle("moss:plugins", () => engine.plugins());

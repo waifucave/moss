@@ -54,36 +54,40 @@ export function isTalkKey(input: KeyInput): boolean {
 }
 
 export class Talk {
-  private held = false;
+  /** Whom the hold is for: it names one bot, from its press to its end. */
+  private bot: string | undefined;
 
-  constructor(private readonly run: (held: Held) => Promise<boolean>, private readonly log: (line: string) => void = () => {}) {}
+  constructor(private readonly run: (held: Held, bot: string) => Promise<boolean>, private readonly log: (line: string) => void = () => {}) {}
 
   get holding(): boolean {
-    return this.held;
+    return this.bot !== undefined;
   }
 
-  down(how: "button" | "key"): void {
-    if (this.held) return;
-    this.held = true;
+  /** `bot`: whose conversation is shown; where none is, there is nobody to talk to. */
+  down(how: "button" | "key", bot: string | undefined): void {
+    if (this.bot !== undefined || bot === undefined) return;
+    this.bot = bot;
     this.log(`voice: talk held (${how})`);
-    void this.run("down").then((ok) => {
+    void this.run("down", bot).then((ok) => {
       if (!ok) {
-        this.held = false;
+        this.bot = undefined;
         this.log("voice: the talk command didn't run (no voice plugin's talk command, or the engine didn't take it)");
       }
     });
   }
 
   up(): void {
-    if (!this.held) return;
-    this.held = false;
-    void this.run("up");
+    if (this.bot === undefined) return;
+    const bot = this.bot;
+    this.bot = undefined;
+    void this.run("up", bot);
   }
 
   /** The window lost the focus or closed mid-hold: the recording is dropped, nothing is sent. */
   cancel(): void {
-    if (!this.held) return;
-    this.held = false;
-    void this.run("cancel");
+    if (this.bot === undefined) return;
+    const bot = this.bot;
+    this.bot = undefined;
+    void this.run("cancel", bot);
   }
 }

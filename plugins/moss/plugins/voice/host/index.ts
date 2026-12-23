@@ -574,10 +574,12 @@ function stopBot(bot: string): void {
 /** Its command `push-to-talk`, Ctrl+Shift+Space held anywhere in the window (a held key binding, run only from its key:
  *  `{ key: "down" }` on the press, `{ key: "up" }` on the user's release, `{ key: "cancel" }` for a hold that ended with
  *  none): passed on to its talk buttons (`talk-down`, `talk-up`, `talk-cancel`), which hold to talk exactly as when the
- *  button is held, and drop the recording on a cancel as on a lost pointer. */
-export function pushToTalk(args: unknown): { ok: boolean } {
-  const key = (args as { key?: unknown } | null)?.key;
+ *  button is held, and drop the recording on a cancel as on a lost pointer. A hold that names its `bot` (MOSS's own microphone and key) is for that bot
+ *  alone: no button of a coding session ever hears of it. Nothing records it yet, and the answer says so. */
+export function pushToTalk(args: unknown): { ok: boolean; why?: string } {
+  const { key, bot } = (args ?? {}) as { key?: unknown; bot?: unknown };
   if (key !== "down" && key !== "up" && key !== "cancel") return { ok: false };
+  if (bot !== undefined) return { ok: false, why: "Talking to a bot doesn't work yet. Type your message." };
   try {
     api?.ui.send(`talk-${key}`, {});
   } catch {

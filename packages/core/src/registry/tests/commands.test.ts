@@ -41,6 +41,15 @@ describe("command.run", () => {
     expect(await runCommand(o, { name: "tarot.shuffle" }, CALLERS[0]!)).toEqual({ result: { drawn: {} } });
   });
 
+  test("a held command's handler gets the key's phase, and the bot it was held for when the app names one; never other args", async () => {
+    const { o, calls } = runner();
+    const held = { ...o, find: () => ({ ...o.find("tarot.shuffle")!, hold: true as const }) };
+    const app = { kind: "user", client: "app" } as Caller;
+    await runCommand(held, { name: "tarot.shuffle", held: "down", bot: "luna", args: { extra: 1 } }, app);
+    await runCommand(held, { name: "tarot.shuffle", held: "up" }, app);
+    expect(calls.map((c) => c.args)).toEqual([{ key: "down", bot: "luna" }, { key: "up" }]);
+  });
+
   test("args that don't fit never reach the handler, for every caller: invalid_args with the path, never the value", async () => {
     const secret = "my-private-text";
     const bad: Array<[unknown, string, string]> = [
