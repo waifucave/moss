@@ -46,8 +46,12 @@ test("what the box can do, with the messages that wait; one taken back is gone, 
 test("a paired phone reads it, and takes back or sends what waits, as the app does; a side chat has no side chat of its own", async () => {
   const s = await setup();
   const phone = { kind: "user", client: "ios", device: "phone00000000000000" } as Caller;
+  const says = (text: string) => s.call(M.sessionSend, { id: "c_one", message: { text, clientMessageId: `p-${text}`, wait: true } }, phone) as Promise<{ seq: number }>;
   await s.send("start");
-  const [first, second] = [await s.send("one", true), await s.send("two", true)];
+  const [first, second] = [await says("one"), await says("two")];
+  // Each is named by the place its message has in the conversation: the phone hides that one while it stands over the box.
+  const shown = s.b.host.history("c_one").flatMap((r) => (r.type === "input" && r.input.from === "user" ? [r.seq] : [])).slice(-2);
+  expect(s.b.host.waitingMessages("c_one").map((w) => w.seq)).toEqual(shown);
   expect(((await s.call(M.sessionOffers, { id: "c_one" }, phone)) as { waiting: { text: string }[] }).waiting.map((w) => w.text)).toEqual(["one", "two"]);
   expect(await s.call(M.sessionTakeBack, { id: "c_one", seq: second.seq }, phone)).toEqual({ text: "two" });
   await s.call(M.sessionSendWaiting, { id: "c_one", seq: first.seq }, phone);

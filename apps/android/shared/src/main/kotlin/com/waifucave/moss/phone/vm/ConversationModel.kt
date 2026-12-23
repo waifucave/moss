@@ -10,6 +10,8 @@ import com.waifucave.moss.phone.client.MessageBoxNotOffered
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.ui.openui.ReplyBlocks
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -217,7 +219,7 @@ class ConversationModel(
         try {
             val p = page(first.at)
             arriving()
-            kept = ChatMessage.named(foldQuestions(p.kept + kept))
+            kept = ChatMessage.named(foldQuestions(p.messages + kept))
             hasEarlier = p.hasMore
         } catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = UNREACHABLE_TEXT }
     }
@@ -381,23 +383,23 @@ class ConversationModel(
                         if (m.role == MessageRole.user) sentRevision++
                     }
                 }
-                if (m.role == MessageRole.user) readBox()
+                if (m.role == MessageRole.user) refreshBox()
             }
             is EngineEvent.EventsMissed -> {
                 runningActions = emptySet()
                 reread()
-                readBox(asking = true)
+                refreshBox(asking = true)
             }
             // Back after a failed read: read now what was missed.
             is EngineEvent.Connection -> if (event.state == ConnectionState.Connected && (readAgain || errorText == UNREACHABLE_TEXT)) {
                 readAgain = false
                 if (kept.isEmpty()) read() else reread()
-                readBox(asking = true)
+                refreshBox(asking = true)
             }
             is EngineEvent.Delivered -> if (event.subject == sessionID) {
                 kept = if (event.mark == Delivery.TakenBack) kept.filter { it.id != event.id } else kept.map { if (it.id == event.id) it.copy(delivery = event.mark) else it }
                 if (event.mark != Delivery.Queued) box = box?.let { b -> b.copy(waiting = b.waiting.filter { it.seq != seqOf(event.id) }) }
-                readBox()
+                refreshBox()
             }
             is EngineEvent.StatusLine -> if (event.subject == sessionID) {
                 if (event.line == null || turnLine == null) runningActions = emptySet()
@@ -408,8 +410,8 @@ class ConversationModel(
                 if ((event.line != null) != turnRunning) {
                     turnRunning = event.line != null
                     nextHint()
+                    refreshBox()
                     refreshBrowser()
-                    readBox()
                 }
             }
             is EngineEvent.TurnStep -> if (event.subject == sessionID) {
@@ -615,6 +617,16 @@ class ConversationModel(
     val commandRows: List<SlashCommand> by derivedStateOf { SlashCommands.found(draft, commands) }
 
     /** Reads it again: a turn began or ended, a message began or stopped waiting. One that said it has none is asked again only with [asking]. */
+    private suspend fun refreshBox(asking: Boolean = false) {
+        if (!(asking || box != null)) return
+        boxAgain = true
+        if (boxReading) return
+        boxReading = true
+        // Beside the events, never before the next of them.
+        CoroutineScope(currentCoroutineContext()).launch { try { while (boxAgain) { boxAgain = false; readBox(asking = true) } } finally { boxReading = false } }
+    }
+    private var boxReading = false
+    private var boxAgain = false
     private suspend fun readBox(asking: Boolean = false) {
         if (kind != ConversationKind.codingSession || gone || !(asking || box != null)) return
         val could = canHint

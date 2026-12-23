@@ -101,7 +101,7 @@ class MessageBoxTest {
         backgroundScope.launch { client.events().collect { events.send(it) } }
         runCurrent()
         val m = model("c1", client)
-        suspend fun TestScope.heard() { runCurrent(); while (true) m.apply(events.tryReceive().getOrNull() ?: break) }
+        suspend fun TestScope.heard() { runCurrent(); while (true) m.apply(events.tryReceive().getOrNull() ?: break); runCurrent() }
         heard()
         assertTrue(m.isRunning)
         m.draft = "Use the short name"; m.send()

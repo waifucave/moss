@@ -1448,13 +1448,7 @@ impl Inner {
         let hash = cards::user_message_hash(text, images, files);
         let input = cards::user_message_signing_input(session, client_message_id, &hash, sent_at);
         let signature = bytes::b64(&self.identity.answer.sign(input.as_bytes()));
-        let mut message = json!({
-            "text": text, "clientMessageId": client_message_id, "sentAt": sent_at, "signature": signature,
-            "images": cards::numbered(images), "files": cards::numbered(files),
-        });
-        if wait {
-            message["wait"] = json!(true);
-        }
+        let message = user_message(text, client_message_id, sent_at, &signature, images, files, wait);
         let r = self.call("session.send", json!({ "id": session, "message": message })).await?;
         r.get("seq").and_then(Value::as_u64).ok_or_else(|| CoreError::protocol("session.send answered no seq"))
     }
@@ -2027,5 +2021,29 @@ impl Connection {
 impl Drop for Connection {
     fn drop(&mut self) {
         self.inner.close();
+    }
+}
+
+/// The person's message as `session.send` takes it; `wait` is said only by one told to wait for the running turn's end.
+fn user_message(text: &str, client_message_id: &str, sent_at: i64, signature: &str, images: &[String], files: &[String], wait: bool) -> Value {
+    let mut message = json!({
+        "text": text, "clientMessageId": client_message_id, "sentAt": sent_at, "signature": signature,
+        "images": cards::numbered(images), "files": cards::numbered(files),
+    });
+    if wait {
+        message["wait"] = json!(true);
+    }
+    message
+}
+
+#[cfg(test)]
+mod message_tests {
+    use super::*;
+
+    #[test]
+    fn a_message_says_wait_only_when_it_was_told_to() {
+        let waits = user_message("later", "m1", 5, "sig", &[], &["received/a.pdf".into()], true);
+        assert_eq!((waits["wait"].as_bool(), waits["text"].as_str(), waits["files"][0]["n"].as_u64()), (Some(true), Some("later"), Some(1)));
+        assert!(user_message("now", "m2", 5, "sig", &[], &[], false).get("wait").is_none());
     }
 }

@@ -11,14 +11,16 @@ final class MessageBoxTests: XCTestCase {
         await model.boxTask?.value
         return model
     }
-    /// Hears what the client says while `body` runs, as a conversation on the screen does.
-    private func hearing(_ client: FakeEngineClient, _ model: ConversationModel, _ body: () async -> Void) async {
-        let stream = await client.events()
-        let listener = Task { for await e in stream { model.apply(e) } }
-        await body()
-        for _ in 0..<20 { await Task.yield(); try? await Task.sleep(for: .milliseconds(5)) }
-        await model.boxTask?.value
-        listener.cancel()
+    /// A conversation as the screen has it: it hears what the client says.
+    private func open(_ id: String, _ client: FakeEngineClient) async -> ConversationModel {
+        let model = ConversationModel(source: .session(SampleData.sessions.first { $0.id == id }!), client: client)
+        model.start()
+        await until { model.isRunning && model.box != nil }
+        return model
+    }
+    private func until(_ line: UInt = #line, _ done: () -> Bool) async {
+        for _ in 0..<400 where !done() { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(done(), "not in time", line: line)
     }
 
     func testASlashListsWhatTheEnvironmentOffersAndNarrowsWhileTyping() async {
@@ -94,29 +96,25 @@ final class MessageBoxTests: XCTestCase {
 
     func testAMessageGoesInAtOnceOrWaitsItsTurn() async {
         let client = FakeEngineClient(scenario: .midTurn)
-        let m = await model("c1", client)
-        XCTAssertTrue(m.isRunning)
-        await hearing(client, m) {
-            m.draft = "Use the short name"; _ = await m.send()
-            m.draft = "And then the notes"; _ = await m.send(queue: true)
-            // The agent's own command is only ever a message of its own.
-            m.draft = "/init"; _ = await m.send()
-        }
-        XCTAssertEqual(m.box?.waiting.map(\.text), ["And then the notes", "/init"])
-        XCTAssertTrue(m.messages.contains { $0.text == "Use the short name" })
+        let m = await open("c1", client)
+        m.draft = "Use the short name"; _ = await m.send()
+        m.draft = "And then the notes"; _ = await m.send(queue: true)
+        // The agent's own command is only ever a message of its own.
+        m.draft = "/init"; _ = await m.send()
+        await until { m.box?.waiting.map(\.text) == ["And then the notes", "/init"] && m.messages.contains { $0.text == "Use the short name" } }
         XCTAssertFalse(m.messages.contains { $0.text == "And then the notes" }, "it stands over the box, not in the conversation")
         let first = m.box!.waiting[0], second = m.box!.waiting[1]
         m.draft = "typed since"
-        await hearing(client, m) { await m.takeBack(first) }
+        await m.takeBack(first)
         XCTAssertEqual(m.draft, "And then the notes\ntyped since")
         XCTAssertFalse(m.messages.contains { $0.text == "And then the notes" })
-        await hearing(client, m) { await m.sendNow(second) }
-        XCTAssertEqual(m.box?.waiting, [])
-        XCTAssertTrue(m.messages.contains { $0.text == "/init" })
+        await m.sendNow(second)
+        await until { m.box?.waiting.isEmpty == true && m.messages.contains { $0.text == "/init" } }
         // Gone meanwhile: it is said, and nothing is typed.
         m.draft = ""
         await m.takeBack(first)
         XCTAssertEqual(m.draft, ""); XCTAssertEqual(m.errorText, "That message isn't waiting any more.")
+        m.stopListening()
     }
 
     func testTheHintsAreOnlyWhatIsTrueNow() async {
@@ -136,11 +134,12 @@ final class MessageBoxTests: XCTestCase {
         XCTAssertEqual(BoxHint.next([.compact, .commands, .diff], seen: [.commands]), .compact)
         XCTAssertEqual(BoxHint.next([.commands], seen: [.commands]), .commands)
         XCTAssertNil(BoxHint.next([], seen: [.commands]))
-        let m = await model("c1", FakeEngineClient(scenario: .midTurn))
+        let m = await model("c1", FakeEngineClient(scenario: .quiet))
+        XCTAssertEqual(m.hint, .commands)
+        m.apply(.statusLine(subject: "c1", line: "Working"))
         XCTAssertEqual(m.hint, .queue)
         m.apply(.statusLine(subject: "c1", line: nil))
-        await m.boxTask?.value
-        XCTAssertEqual(m.hint, .commands)
+        XCTAssertEqual(m.hint, .diff)
     }
 
     func testABotsConversationHasNone() async {
