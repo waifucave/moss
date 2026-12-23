@@ -4,7 +4,7 @@ import type { Story } from "./story";
 
 const common = ["welcome", "providers", "more", "models", "advanced", "sign", "key", "local", "model", "join"];
 export const guideStories: Story[] = (["bot", "code"] as const).flatMap(app =>
-  [...common, ...(app === "bot" ? ["face", "settings"] : ["shard"])].map(step => {
+  [...common, ...(app === "bot" ? ["face", "settings", "claude"] : ["shard"])].map(step => {
     const title = (app === "bot" ? "MOSS" : "MOSS Code") + " · " + step;
     return {
       id: `daybreak/${app}-${step}`, title, width: 1000, height: 710, subject: ".guide-frame",

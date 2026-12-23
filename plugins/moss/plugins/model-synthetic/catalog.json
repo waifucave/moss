@@ -38,6 +38,102 @@
   },
   "rows": [
     {
+      "key": "synthetic/hf:Amazon-FMR/Ergo",
+      "providerId": "synthetic",
+      "upstreamId": "hf:Amazon-FMR/Ergo",
+      "displayName": "Amazon Ergo",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 524288,
+        "source": "official-doc",
+        "sourceRef": "https://api.synthetic.new/openai/v1/models — Synthetic's own public model list, entry `hf:Amazon-FMR/Ergo` (read 2026-12-23): context 524288",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 65536,
+        "source": "official-doc",
+        "sourceRef": "https://api.synthetic.new/openai/v1/models — Synthetic's own public model list, entry `hf:Amazon-FMR/Ergo` (read 2026-12-23): maximum output 65536",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://api.synthetic.new/openai/v1/models — Synthetic's own public model list, entry `hf:Amazon-FMR/Ergo` (read 2026-12-23): input_modalities ['text']",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://api.synthetic.new/openai/v1/models (read 2026-12-23): entry `hf:Amazon-FMR/Ergo` output_modalities [\"text\"].",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://api.synthetic.new/openai/v1/models — Synthetic's own public model list, entry `hf:Amazon-FMR/Ergo` (read 2026-12-23): supported_features include `tools`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://api.synthetic.new/openai/v1/models — Synthetic's own public model list, entry `hf:Amazon-FMR/Ergo` (read 2026-12-23): supported_features include `tools`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://api.synthetic.new/openai/v1/models — Synthetic's own public model list, entry `hf:Amazon-FMR/Ergo` (read 2026-12-23): structured outputs listed",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://api.synthetic.new/openai/v1/models — Synthetic's own public model list, entry `hf:Amazon-FMR/Ergo` (read 2026-12-23): supported_features include `reasoning`; reasoning_parameters.efforts ['low', 'medium', 'high', 'xhigh', 'max']",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 1,
+          "outputPerMTokUsd": 3,
+          "cacheReadPerMTokUsd": 0.03
+        },
+        "source": "official-doc",
+        "sourceRef": "https://api.synthetic.new/openai/v1/models — Synthetic's own public model list, entry `hf:Amazon-FMR/Ergo` (read 2026-12-23): pricing {\"prompt\": \"$0.000001\", \"completion\": \"$0.000003\", \"image\": \"0\", \"request\": \"0\", \"input_cache_reads\": \"$0.00000003\", \"input_cache_writes\": \"0\"}",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "amazon/ergo-1.0",
+      "modelFamily": "other",
+      "strength": "medium"
+    },
+    {
       "key": "synthetic/hf:MiniMaxAI/MiniMax-M3",
       "providerId": "synthetic",
       "upstreamId": "hf:MiniMaxAI/MiniMax-M3",
@@ -107,7 +203,7 @@
         "continuation": "none"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "canonicalModelId": "minimaxai/minimax-m3",
       "modelFamily": "other",
       "strength": "medium"
@@ -182,7 +278,7 @@
         "continuation": "none"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "canonicalModelId": "qwen3.6-27b",
       "modelFamily": "qwen",
       "strength": "weak"
@@ -346,7 +442,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "reasoning": {
         "supported": {
           "value": true,
@@ -376,6 +472,103 @@
         "observedAt": "2026-09-28T00:00:00Z"
       },
       "canonicalModelId": "deepseek-v4.1-flash",
+      "modelFamily": "deepseek",
+      "strength": "medium"
+    },
+    {
+      "key": "synthetic/hf:deepseek-ai/DeepSeek-V4.1-Flash-1214",
+      "providerId": "synthetic",
+      "upstreamId": "hf:deepseek-ai/DeepSeek-V4.1-Flash-1214",
+      "displayName": "DeepSeek V4.1 Flash 1214",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 524288,
+        "source": "official-doc",
+        "sourceRef": "https://api.synthetic.new/openai/v1/models — Synthetic's own public model list, entry `hf:deepseek-ai/DeepSeek-V4.1-Flash-1214` (read 2026-12-23): context 524288",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 65536,
+        "source": "official-doc",
+        "sourceRef": "https://api.synthetic.new/openai/v1/models — Synthetic's own public model list, entry `hf:deepseek-ai/DeepSeek-V4.1-Flash-1214` (read 2026-12-23): maximum output 65536",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://api.synthetic.new/openai/v1/models — Synthetic's own public model list, entry `hf:deepseek-ai/DeepSeek-V4.1-Flash-1214` (read 2026-12-23): input_modalities ['text', 'image']",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://api.synthetic.new/openai/v1/models (read 2026-12-23): entry `hf:deepseek-ai/DeepSeek-V4.1-Flash-1214` output_modalities [\"text\"].",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://api.synthetic.new/openai/v1/models — Synthetic's own public model list, entry `hf:deepseek-ai/DeepSeek-V4.1-Flash-1214` (read 2026-12-23): supported_features include `tools`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://api.synthetic.new/openai/v1/models — Synthetic's own public model list, entry `hf:deepseek-ai/DeepSeek-V4.1-Flash-1214` (read 2026-12-23): supported_features include `tools`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://api.synthetic.new/openai/v1/models — Synthetic's own public model list, entry `hf:deepseek-ai/DeepSeek-V4.1-Flash-1214` (read 2026-12-23): structured outputs listed",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://api.synthetic.new/openai/v1/models — Synthetic's own public model list, entry `hf:deepseek-ai/DeepSeek-V4.1-Flash-1214` (read 2026-12-23): supported_features include `reasoning`; reasoning_parameters.efforts ['none', 'low', 'high', 'xhigh', 'max']",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "none",
+          "low",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.6,
+          "outputPerMTokUsd": 1.2,
+          "cacheReadPerMTokUsd": 0.03
+        },
+        "source": "official-doc",
+        "sourceRef": "https://api.synthetic.new/openai/v1/models — Synthetic's own public model list, entry `hf:deepseek-ai/DeepSeek-V4.1-Flash-1214` (read 2026-12-23): pricing {\"prompt\": \"$0.0000006\", \"completion\": \"$0.0000012\", \"image\": \"0\", \"request\": \"0\", \"input_cache_reads\": \"$0.00000003\", \"input_cache_writes\": \"0\"}",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "deepseek-v4.1-flash-1214",
       "modelFamily": "deepseek",
       "strength": "medium"
     },
@@ -449,7 +642,7 @@
         "continuation": "none"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "canonicalModelId": "kimi-k2.7-code",
       "modelFamily": "kimi",
       "strength": "medium"
@@ -518,7 +711,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "reasoning": {
         "supported": {
           "value": true,
@@ -546,6 +739,101 @@
         "observedAt": "2026-09-28T00:00:00Z"
       },
       "canonicalModelId": "kimi-k3",
+      "modelFamily": "kimi",
+      "strength": "strong"
+    },
+    {
+      "key": "synthetic/hf:moonshotai/Kimi-K3.1-Pro",
+      "providerId": "synthetic",
+      "upstreamId": "hf:moonshotai/Kimi-K3.1-Pro",
+      "displayName": "Kimi K3.1 Pro",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 524288,
+        "source": "official-doc",
+        "sourceRef": "https://api.synthetic.new/openai/v1/models — Synthetic's own public model list, entry `hf:moonshotai/Kimi-K3.1-Pro` (read 2026-12-23): context 524288",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 65536,
+        "source": "official-doc",
+        "sourceRef": "https://api.synthetic.new/openai/v1/models — Synthetic's own public model list, entry `hf:moonshotai/Kimi-K3.1-Pro` (read 2026-12-23): maximum output 65536",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://api.synthetic.new/openai/v1/models — Synthetic's own public model list, entry `hf:moonshotai/Kimi-K3.1-Pro` (read 2026-12-23): input_modalities ['text', 'image']",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://api.synthetic.new/openai/v1/models (read 2026-12-23): entry `hf:moonshotai/Kimi-K3.1-Pro` output_modalities [\"text\"].",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://api.synthetic.new/openai/v1/models — Synthetic's own public model list, entry `hf:moonshotai/Kimi-K3.1-Pro` (read 2026-12-23): supported_features include `tools`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://api.synthetic.new/openai/v1/models — Synthetic's own public model list, entry `hf:moonshotai/Kimi-K3.1-Pro` (read 2026-12-23): supported_features include `tools`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://api.synthetic.new/openai/v1/models — Synthetic's own public model list, entry `hf:moonshotai/Kimi-K3.1-Pro` (read 2026-12-23): structured outputs listed",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://api.synthetic.new/openai/v1/models — Synthetic's own public model list, entry `hf:moonshotai/Kimi-K3.1-Pro` (read 2026-12-23): supported_features include `reasoning`; reasoning_parameters.efforts ['low', 'high', 'max']",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "high",
+          "max"
+        ],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 2,
+          "outputPerMTokUsd": 10,
+          "cacheReadPerMTokUsd": 0.2
+        },
+        "source": "official-doc",
+        "sourceRef": "https://api.synthetic.new/openai/v1/models — Synthetic's own public model list, entry `hf:moonshotai/Kimi-K3.1-Pro` (read 2026-12-23): pricing {\"prompt\": \"$0.000002\", \"completion\": \"$0.00001\", \"image\": \"0\", \"request\": \"0\", \"input_cache_reads\": \"$0.0000002\", \"input_cache_writes\": \"0\"}",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "kimi-k3.1-pro",
       "modelFamily": "kimi",
       "strength": "strong"
     },
@@ -618,7 +906,7 @@
         "continuation": "none"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "pricing": {
         "value": {
           "inputPerMTokUsd": 0.3,
@@ -873,8 +1161,102 @@
         "continuation": "none"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "canonicalModelId": "glm-5.2",
+      "modelFamily": "glm",
+      "strength": "strong"
+    },
+    {
+      "key": "synthetic/hf:zai-org/GLM-5.3",
+      "providerId": "synthetic",
+      "upstreamId": "hf:zai-org/GLM-5.3",
+      "displayName": "GLM-5.3",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 524288,
+        "source": "official-doc",
+        "sourceRef": "https://api.synthetic.new/openai/v1/models — Synthetic's own public model list, entry `hf:zai-org/GLM-5.3` (read 2026-12-23): context 524288",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 65536,
+        "source": "official-doc",
+        "sourceRef": "https://api.synthetic.new/openai/v1/models — Synthetic's own public model list, entry `hf:zai-org/GLM-5.3` (read 2026-12-23): maximum output 65536",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://api.synthetic.new/openai/v1/models — Synthetic's own public model list, entry `hf:zai-org/GLM-5.3` (read 2026-12-23): input_modalities ['text']",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://api.synthetic.new/openai/v1/models (read 2026-12-23): entry `hf:zai-org/GLM-5.3` output_modalities [\"text\"].",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://api.synthetic.new/openai/v1/models — Synthetic's own public model list, entry `hf:zai-org/GLM-5.3` (read 2026-12-23): supported_features include `tools`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://api.synthetic.new/openai/v1/models — Synthetic's own public model list, entry `hf:zai-org/GLM-5.3` (read 2026-12-23): supported_features include `tools`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://api.synthetic.new/openai/v1/models — Synthetic's own public model list, entry `hf:zai-org/GLM-5.3` (read 2026-12-23): structured outputs listed",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://api.synthetic.new/openai/v1/models — Synthetic's own public model list, entry `hf:zai-org/GLM-5.3` (read 2026-12-23): supported_features include `reasoning`; reasoning_parameters.efforts ['low', 'high', 'max']",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "high",
+          "max"
+        ],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 1.4,
+          "outputPerMTokUsd": 4.4,
+          "cacheReadPerMTokUsd": 0.26
+        },
+        "source": "official-doc",
+        "sourceRef": "https://api.synthetic.new/openai/v1/models — Synthetic's own public model list, entry `hf:zai-org/GLM-5.3` (read 2026-12-23): pricing {\"prompt\": \"$0.0000014\", \"completion\": \"$0.0000044\", \"image\": \"0\", \"request\": \"0\", \"input_cache_reads\": \"$0.00000026\", \"input_cache_writes\": \"0\"}",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "glm-5.3",
       "modelFamily": "glm",
       "strength": "strong"
     },

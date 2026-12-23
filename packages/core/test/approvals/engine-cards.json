@@ -6305,6 +6305,74 @@
    ]
   },
   {
+   "site": "model-retention.ts",
+   "card": {
+    "id": "card_engine0051",
+    "kind": "change",
+    "computer": null,
+    "session": "s_cook",
+    "bot": "cook",
+    "ownedBy": [
+     "cook"
+    ],
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "change": "default-model",
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Use Claude Opus 5.5 instead?"
+     },
+     "what": {
+      "type": "text",
+      "text": "Claude Opus 5.6 needs 30-day data retention, which your organisation doesn't allow. Claude Opus 5.5 works without it and becomes your default."
+     }
+    },
+    "options": [
+     {
+      "id": "keep",
+      "kind": "deny",
+      "label": "Not now"
+     },
+     {
+      "id": "use",
+      "kind": "approve",
+      "label": "Use Opus 5.5"
+     }
+    ],
+    "say": {
+     "ask": "Use Claude Opus 5.5 instead?",
+     "labels": {
+      "title": "Request",
+      "what": "What it asks"
+     },
+     "said": [
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Use Claude Opus 5.5 instead?"
+     }
+    },
+    {
+     "name": "what",
+     "label": "What it asks",
+     "value": {
+      "type": "text",
+      "text": "Claude Opus 5.6 needs 30-day data retention, which your organisation doesn't allow. Claude Opus 5.5 works without it and becomes your default."
+     }
+    }
+   ]
+  },
+  {
    "site": "plugin-host/api/confirm.ts",
    "card": {
     "id": "card_engine0053",

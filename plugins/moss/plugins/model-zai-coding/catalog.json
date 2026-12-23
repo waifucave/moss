@@ -282,6 +282,130 @@
       "canonicalModelId": "glm-5.3-flash",
       "modelFamily": "glm",
       "strength": "medium"
+    },
+    {
+      "key": "zai-coding/glm-5.4",
+      "providerId": "zai-coding",
+      "upstreamId": "glm-5.4",
+      "displayName": "GLM-5.4 (Coding Plan)",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://docs.z.ai/guides/llm/glm-5.4 (read 2026-12-23) — context length 1M.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 131072,
+        "source": "official-doc",
+        "sourceRef": "https://docs.z.ai/guides/llm/glm-5.4 (read 2026-12-23) — maximum output tokens 128K.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image",
+          "video",
+          "pdf"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://docs.z.ai/guides/llm/glm-5.4 (read 2026-12-23) — input modality Video / Image / Text / File; https://docs.z.ai/api-reference/llm/chat-completion: file URLs (pdf, txt, ...) for the GLM-5.4 series.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://docs.z.ai/guides/llm/glm-5.4 (read 2026-12-23): Output Modality — Text.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://docs.z.ai/guides/llm/glm-5.4 (read 2026-12-23) — Function Calling under Capability Support.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.z.ai/guides/llm/glm-5.4 (read 2026-12-23) — Function Calling under Capability Support.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.z.ai/guides/llm/glm-5.4 (read 2026-12-23) — Structured Output under Capability Support.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.z.ai/guides/llm/glm-5.4 (read 2026-12-23) — Context Caching under Capability Support.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://docs.z.ai/guides/llm/glm-5.4 (read 2026-12-23) — \"`thinking.type` only supports `enabled`\"; https://docs.z.ai/api-reference/llm/chat-completion: reasoning_effort, default max, \"only the `low` / `high` / `max` levels are supported\" on GLM-5.4.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "high",
+          "max"
+        ],
+        "continuation": "plaintext",
+        "defaultEffort": "max",
+        "readableState": {
+          "value": "full-exposed",
+          "source": "official-doc",
+          "sourceRef": "https://docs.z.ai/guides/capabilities/thinking-mode (read 2026-12-23): \"Remember to return the historical `reasoning_content` to keep the reasoning coherent.\" — the reasoning is readable text in `reasoning_content`.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "replayScope": {
+          "value": "all-turns",
+          "source": "official-doc",
+          "sourceRef": "https://docs.z.ai/guides/capabilities/thinking-mode (read 2026-12-23), Preserved thinking: \"Starting from GLM-5.4, this capability is enabled by default (`thinking.clear_thinking` defaults to `false`) on all endpoints.\"",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "toolLoopRequirement": {
+          "value": "silent-degradation",
+          "source": "official-doc",
+          "sourceRef": "https://docs.z.ai/guides/capabilities/thinking-mode (read 2026-12-23): \"When using interleaved thinking with tools, thinking blocks should be explicitly preserved and returned together with the tool results.\"",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "continuationDomain": {
+          "value": [
+            "zai-coding/glm-5.4"
+          ],
+          "source": "official-doc",
+          "sourceRef": "BOTH halves. Own-state acceptance: https://docs.z.ai/guides/capabilities/thinking-mode (read 2026-12-23): \"We support interleaved thinking by default ... When using interleaved thinking with tools, thinking blocks should be explicitly preserved and returned together with the tool results.\" No error is documented for omission; https://docs.z.ai/api-reference/llm/chat-completion: \"Missing, truncated, rewritten, or reordered blocks may degrade performance or prevent the feature from taking effect\" Why the domain is NARROW: the state is valid only for the model that produced it on this route -- a different model, or the same model at another provider (a different credential and account), never receives it, and the history renderer strips it there.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        }
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "canonicalModelId": "glm-5.4",
+      "modelFamily": "glm",
+      "strength": "strong"
     }
   ]
 }

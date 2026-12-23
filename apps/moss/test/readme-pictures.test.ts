@@ -12,7 +12,7 @@ const README_SCENES = ["readme-conversation", "readme-bot-settings", "readme-plu
 describe("the README's scenes", () => {
   test("a run with no prefix leaves them out; the readme- prefix draws exactly them", () => {
     expect(scenesFor(undefined).some((s) => s.name.startsWith("readme-"))).toBe(false);
-    expect(scenesFor("").length).toBe(SCENES.length - README_SCENES.length - SCENES.filter((s) => s.name.startsWith("pair-")).length); // the pairing scenes have a world of their own too
+    expect(scenesFor("").length).toBe(SCENES.length - README_SCENES.length - SCENES.filter((s) => /^(pair|site)-/.test(s.name)).length); // the pairing scenes and the website's have a world of their own too
     expect(scenesFor("readme-").map((s) => s.name)).toEqual(README_SCENES);
     expect(scenesFor("ma2-").every((s) => s.name.startsWith("ma2-"))).toBe(true);
   });
@@ -38,7 +38,7 @@ describe("the README world", () => {
   });
 
   test("its models are the catalog's current ones, and Opus 5.5's fast mode names its base model", () => {
-    expect(README_MODELS.map((m) => m.id)).toEqual(["anthropic/claude-opus-5-5", "anthropic/claude-opus-5-5-fast", "anthropic/claude-sonnet-5-5", "anthropic/claude-haiku-5-5", "openai/gpt-6.2-sol"]);
+    expect(README_MODELS.map((m) => m.id)).toEqual(["anthropic/claude-opus-5-6", "anthropic/claude-sonnet-5-6", "anthropic/claude-opus-5-5", "anthropic/claude-opus-5-5-fast", "anthropic/claude-haiku-5-5", "openai/gpt-6.2-sol"]);
     expect(README_MODELS.find((m) => "variantOf" in m)?.variantOf).toEqual({ model: "anthropic/claude-opus-5-5", label: "fast" });
     expect(README_MODELS.some((m) => m.id === README_DEFAULT_MODEL)).toBe(true);
     expect(card.map((c) => c.computer)).toEqual(["Studio"]);

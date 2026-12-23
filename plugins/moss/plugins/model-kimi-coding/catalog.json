@@ -446,6 +446,112 @@
       "strength": "strong"
     },
     {
+      "key": "kimi-coding/k3.2-flash",
+      "providerId": "kimi-coding",
+      "upstreamId": "k3.2-flash",
+      "displayName": "Kimi K3.2 Flash (Coding Plan Anthropic)",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://www.kimi.com/code/docs/en/kimi-code/models.html (read 2026-12-23) — `k3.2-flash` context \"Up to 1048576\" (plans: Plus and above; legacy Andante and above).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image",
+          "video"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://www.kimi.com/code/docs/en/kimi-code/models.html (read 2026-12-23) — `k3.2-flash` multimodal \"Image, video\" plus text.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: upstream declares no output modality for ANY model, so `text` is Winter's inference for a chat registry, NOT an upstream statement. Stamped `source: winter-default` — the `EvidenceSource` member added for exactly this — so a reader filtering evidence BY SOURCE does not get a Winter guess wearing an upstream label. See PROVENANCE.md.",
+        "confidence": "unknown",
+        "observedAt": "2026-09-25T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://www.kimi.com/code/docs/en/kimi-code-cli/configuration/config-files — official CLI model configuration marks Kimi Code models with tool_use capability",
+        "confidence": "inferred",
+        "observedAt": "2026-10-29T12:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://www.kimi.com/code/docs/en/kimi-code-cli/configuration/config-files — official CLI model configuration marks Kimi Code models with tool_use capability",
+        "confidence": "inferred",
+        "observedAt": "2026-10-29T12:00:00Z"
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://www.kimi.com/code/docs/en/kimi-code/models.html (read 2026-12-23) — \"switching models or thinking effort invalidates the existing context cache\".",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://www.kimi.com/code/docs/en/kimi-code/models.html (read 2026-12-23) — `k3.2-flash`: \"reasoning_effort low / high / max (default high) Thinking cannot be disabled\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "high",
+          "max"
+        ],
+        "defaultEffort": "high",
+        "continuation": "opaque-provider-state",
+        "effortRequest": {
+          "value": {
+            "field": "output_config.effort"
+          },
+          "source": "official-doc",
+          "sourceRef": "https://www.kimi.com/code/docs/en/kimi-code/models.html (read 2026-10-29) — \"K3.1 Pro models, the K3 series, and K2.8 Preview support low / high / max thinking effort levels\" and recommends \"the Kimi Coding Plan's native Responses, chat completion, or message APIs\", but does NOT name the Messages wire field; `output_config.effort` is carried over from the Kimi open platform's Messages schema (https://platform.kimi.ai/docs/api/messages: `output_config.effort` low/high/max, no `thinking` request field) — INFERRED for the Kimi Code endpoint, unprobed.",
+          "confidence": "inferred",
+          "observedAt": "2026-10-29T18:00:00Z"
+        },
+        "continuationDomain": {
+          "value": [
+            "kimi-coding/k3.2-flash"
+          ],
+          "source": "official-doc",
+          "sourceRef": "BOTH halves. Own-state acceptance: https://platform.kimi.ai/docs/api/messages (read 2026-12-23): the Kimi Messages API returns signed `thinking` blocks and says to \"pass the thinking block from the response (including `signature`) back unchanged inside the assistant message\"; Kimi Code's own CLI changelog (https://www.kimi.com/code/docs/en/kimi-code-cli/changelog.html, 2.4.0, read 2026-10-29): \"Preserve prior turns' thinking by default on the Anthropic provider (Claude and Kimi's Anthropic-compatible mode), matching the Kimi default\". Kimi Code's API docs themselves say nothing about thinking blocks, hence `inferred`. Why the domain is NARROW: the state is valid only for the model that produced it on this route -- a different model, or the same model at another provider (a different credential and account), never receives it, and the history renderer strips it there.",
+          "confidence": "inferred",
+          "observedAt": "2026-12-23T00:00:00Z"
+        }
+      },
+      "unsupportedParameters": [
+        "thinking.type.disabled"
+      ],
+      "status": "candidate",
+      "canonicalModelId": "kimi-k3.2-flash",
+      "maxOutputTokens": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://platform.kimi.ai/docs/guide/kimi-k3-2-flash-quickstart (read 2026-12-23): \"`max_completion_tokens` defaults to 131072 and can be set up to 1048576\" — the open platform's figure for the same model; Kimi Code's page states no output ceiling.",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "modelFamily": "kimi",
+      "strength": "medium"
+    },
+    {
       "key": "kimi-coding/kimi-for-coding",
       "providerId": "kimi-coding",
       "upstreamId": "kimi-for-coding",
