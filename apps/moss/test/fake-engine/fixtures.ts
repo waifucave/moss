@@ -42,6 +42,26 @@ export const BOTS: readonly FixtureBot[] = [
   { name: "Onyx", mood: "asleep", ago: 60 * 26, talk: [["bot", "Paused until Monday, as you asked."]] },
 ];
 
+/** The bots of the iPhone's own picture (SampleData.swift, its side panel), so the strip can be laid beside it: two wait for the
+ *  person, three are unread, one sleeps, and there are more than a window shows. */
+export const STRIP_BOTS: readonly FixtureBot[] = [
+  { name: "Luna", mood: "thinking", ago: 1, model: "anthropic/claude-sonnet", face: { shape: "bowl", color: "orchid" }, talk: [
+    ["user", "Can you go through this week's receipts?"],
+    ["bot", "## This week's receipts\n\nI sorted **14** receipts and found *two* that need you:\n\n- The hotel invoice has no date\n- A parking receipt is unreadable\n\n1. Send me a new photo\n2. Or tell me the date\n\n> Totals are in `receipts.csv`."],
+  ] },
+  { name: "Juniper", mood: "idle", ago: 4, face: { shape: "tile", color: "ink" }, talk: [["bot", "Three flights leave before noon. The 8:05 has a window seat."]] },
+  { name: "Tansy", mood: "working", tool: "Read", ago: 9, face: { shape: "bowl", color: "iris" }, talk: [["bot", "Booked the table for four."]] },
+  { name: "Alpha", mood: "asking", unread: true, ago: 14, face: { shape: "drop", color: "coral" }, talk: [["bot", "The deploy finished. May I remove the two old builds?"]] },
+  { name: "Ember", mood: "done", unread: true, ago: 38, face: { shape: "bowl", color: "violet" }, talk: [["bot", "Outreach drafts are ready for you to read."]] },
+  { name: "Pip", mood: "asking", unread: true, ago: 52, face: { shape: "drop", color: "sky" }, talk: [["bot", "Your 3 pm clashes with the dentist. Which one should move?"]] },
+  { name: "Fig", mood: "idle", ago: 60 * 3, face: { shape: "loaf", color: "mint" }, talk: [["user", "Thanks, that is the one I wanted."]] },
+  { name: "Wren", mood: "idle", ago: 60 * 5, face: { shape: "cup", color: "sky" }, talk: [["bot", "The weekly numbers are in the sheet."]] },
+  { name: "Briar", mood: "idle", ago: 60 * 26, face: { shape: "cup", color: "iris" }, talk: [["bot", "Nothing new in the inbox since Friday."]] },
+  { name: "Marlow", mood: "asleep", ago: 60 * 50, face: { shape: "gem", color: "gold" }, talk: [["bot", "I will pick this up when Studio is on."]] },
+  { name: "Sorrel", mood: "stuck", ago: 60 * 70, face: { shape: "peak", color: "lagoon" }, talk: [["bot", "The backup drive isn't plugged in, so I stopped here."]] },
+  { name: "Moss", mood: "idle", ago: 60 * 90, face: { shape: "ball", color: "lime" }, talk: [["bot", "All quiet."]] },
+];
+
 export function botId(name: string): string {
   return name.toLowerCase();
 }

@@ -160,7 +160,8 @@ export function App() {
   if (typeof __MOSS_TEST_BUILD__ === "string") {
     // The test build's hook for the UI test and the renders: open a bot, its panel or a page, and hold the faces still.
     (window as unknown as { __mossTest: unknown }).__mossTest = {
-      go: (g: { menu?: string; bot?: string; panel?: boolean; page?: "plugins" | "settings"; section?: string; item?: string; botPanel?: string | false; botTab?: string; calm?: boolean; strip?: boolean; guide?: SetupStep | false; start?: StartState | "live" }) => {
+      go: (g: { menu?: string; bot?: string; panel?: boolean; page?: "plugins" | "settings"; section?: string; item?: string; botPanel?: string | false; botTab?: string; calm?: boolean; strip?: boolean; guide?: SetupStep | false; start?: StartState | "live"; /** The page as another system draws it. */ os?: "mac" | "other" }) => {
+        if (g.os !== undefined) document.documentElement.dataset.os = g.os;
         document.getElementById("moss-start-still")?.remove();
         if (g.start !== undefined) {
           const still = document.body.appendChild(document.createElement("div"));
@@ -302,6 +303,8 @@ export function App() {
 const root = document.getElementById("moss");
 // MOSS's thin scroll bars where the OS draws classic ones (Linux, Windows; window.css holds the rule): every list, page and panel here.
 markThinBars(document.documentElement, navigator.platform);
+// Only on a Mac do the window's own buttons stand on our page (at the strip's top); Windows and Linux have a title bar of their own.
+document.documentElement.dataset.os = navigator.platform.startsWith("Mac") ? "mac" : "other";
 if (root !== null) {
   const menu = window.location.hash === "#menu";
   if (menu) {

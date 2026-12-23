@@ -65,7 +65,8 @@ const meals = [
   ].join("\n"),
 ];
 const readme = (process.env.MOSS_RENDER_SCENES ?? "").startsWith("readme-");
-const engine = readme
+const strip = process.env.MOSS_RENDER_SCENES?.startsWith("sidebar") === true;
+const engine = strip ? await startFakeEngine({ home, world: "strip", noCards: true, leaseWhileFile: join(resolve(out), LEASE_FILE), peerPid: () => pid }) : readme
   ? await startFakeEngine({ home, world: "readme", signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), peerPid: () => pid,
     // Maple reads the grocery list. The spoken status includes the file name.
     running: { maple: { name: "Read", argsJson: JSON.stringify({ file_path: "/Users/sam/Documents/Groceries.xlsx" }) } } })
@@ -120,7 +121,7 @@ const cardSetWatch = setInterval(() => {
 if (readme) {
   // Maple's open question: a small card, the status line still running under it.
   engine.say("maple", { type: "question_asked", callId: "call_readme_tuesday", questions: [{ question: README_QUESTION.question, header: README_QUESTION.header, multiSelect: false, options: README_QUESTION.options.map((label) => ({ label, description: "" })) }] });
-} else {
+} else if (!strip) {
   engine.feed.set({ subject: { kind: "bots", id: "brook" }, state: "working", name: "Brook", tool: "Read", since: Date.now() - 20_000 });
   if (process.env.MOSS_RENDER_SCENES === "tool-icons") {
     engine.say("fern", { type: "user_message", text: "Copy the notes to the Studio environment.", clientName: "MOSS" });

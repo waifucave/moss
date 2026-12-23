@@ -18,7 +18,7 @@ import { FakeActivityFeed, FakeBotRecords, FakeCardRouter, FakeLivePictures, Fak
 import type { Clock, TimerHandle } from "@waifucave/moss-core/contracts";
 import { daemonEndpoint } from "../../src/main/client";
 import type { CardSet } from "../../src/main/render-marker";
-import { appCardsAt, askingCard, wantedCard, BOTS, botId, cardsAt, sealedCard, LONG_MODELS, MEMORY, MODELS, PLUGINS, README_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES } from "./fixtures";
+import { appCardsAt, askingCard, wantedCard, BOTS, botId, cardsAt, sealedCard, LONG_MODELS, MEMORY, MODELS, PLUGINS, README_BOTS, STRIP_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES } from "./fixtures";
 import { FAKE_APP_ICONS, FakeSettings } from "./settings";
 
 export const FAKE_DEVICE = "devstudio0000000001";
@@ -107,7 +107,7 @@ export interface FakeEngineOptions {
   host?: { state: string; crashes: number; since: number; gaveUp?: boolean };
   /** Which made-up world it serves: the tests' (default) or the README pictures' (`README_BOTS`, its one card, the catalog's
    *  current models, no plugin that isn't in this build). */
-  world?: "test" | "readme";
+  world?: "test" | "readme" | "strip";
 }
 
 interface Conn {
@@ -273,7 +273,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     for (const k of conns.values()) if (k.attached.has(v.mainSession)) write(k, { jsonrpc: "2.0", method: "event", params: full });
   };
   const summaries = new Map<string, { id: string; last?: { text: string; from: "user" | "bot" | "note"; at: number }; unread: boolean }>();
-  for (const b of readme ? README_BOTS : BOTS) {
+  for (const b of readme ? README_BOTS : o.world === "strip" ? STRIP_BOTS : BOTS) {
     const v = await bots.create({ name: b.name, ...(b.face !== undefined ? { face: b.face } : {}), ...(b.model !== undefined ? { model: b.model } : {}), ...(b.effort !== undefined ? { effort: b.effort } : {}), ...(b.instructions !== undefined ? { instructions: b.instructions } : {}) }, { kind: "user" });
     if (o.names?.[v.id] !== undefined) await bots.edit(v.id, { name: o.names[v.id]! });
     const session = v.mainSession;

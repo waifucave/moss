@@ -206,7 +206,9 @@ export interface Scene {
   barProbe?: boolean;
   /** The pointer rests on this handle (real input from main) and drags it 48 px; the picture is taken mid-drag, then the drag ends and
    *  a double click puts the default back (see POINTER). Skipped, with a line in the log, where the handle is not drawn (narrow). */
-  pointer?: "sidebar" | "panel";
+  pointer?: "panel";
+  /** The pointer rests on this element (real input from main) while the picture is taken. */
+  hover?: string;
 }
 
 /** The scenes for the owner's renders (the brief's list). */
@@ -510,12 +512,14 @@ const POLISH_LINES = `(async () => {
   if (lines === 0) throw new Error("no dividing line drawn");
   if (bad.length > 0) throw new Error("dividing lines that are not the one line (1px " + line + "): " + [...new Set(bad)].slice(0, 12).join("; "));
 })()`;
-// 7: every name or line the list cuts fades at its end (a mask, its overflow clipped), never an ellipsis; at the usual size one is cut.
+// 7: every name or line the list cuts fades at its end (a mask, its overflow clipped), never an ellipsis; the search, which lists
+// every bot with its name and last line, has one that is cut.
 const POLISH_NAMES = `(async () => {
   await new Promise((r) => setTimeout(r, 600));
-  const narrow = window.innerWidth <= 900;
-  const cut = [...document.querySelectorAll(".list .row__name, .list .row__last")].filter((e) => e.getClientRects().length > 0 && e.scrollWidth > e.clientWidth + 1);
-  if (!narrow && cut.length === 0) throw new Error("no name or line in the list is cut at this width");
+  document.querySelector("[data-find-open]").click();
+  await new Promise((r) => setTimeout(r, 600));
+  const cut = [...document.querySelectorAll(".finder .row__name, .finder .row__last")].filter((e) => e.getClientRects().length > 0 && e.scrollWidth > e.clientWidth + 1);
+  if (cut.length === 0) throw new Error("no name or line in the list is cut at this width");
   for (const e of cut) {
     const cs = getComputedStyle(e);
     const mask = cs.webkitMaskImage || cs.maskImage;
@@ -523,12 +527,13 @@ const POLISH_NAMES = `(async () => {
     if (!mask || mask === "none") throw new Error("a cut line has no fade: " + e.textContent);
   }
 })()`;
-// 8: the list starts at its default width (LIST_DEFAULT, 300 px: wider than the shell's 264 already); folded to faces when narrow.
+// 8: the strip is as wide as the iPhone's (LIST_WIDTH), in every window; each face stands 66 points under the last.
 const POLISH_WIDTH = `(async () => {
   await new Promise((r) => setTimeout(r, 300));
   const w = Math.round(document.querySelector(".list").getBoundingClientRect().width);
-  const want = window.innerWidth <= 900 ? 84 : 300;
-  if (w !== want) throw new Error("the list is " + w + " px wide, not its default " + want + " px");
+  if (w !== 76) throw new Error("the strip is " + w + " px wide, not 76 px");
+  const tops = [...document.querySelectorAll("[data-bot-place]")].map((e) => e.getBoundingClientRect().top);
+  if (tops.length < 2 || tops.some((t, i) => i > 0 && Math.abs(t - tops[i - 1] - 66) > 0.5)) throw new Error("the faces stand at " + tops.join(", "));
 })()`;
 
 /** The handle under the pointer, for main's input events: its middle column, and a height 40% down the window. Null when not drawn. */
@@ -536,7 +541,7 @@ const HANDLE_AT = (which: string) => `(() => {
   const h = document.querySelector('[data-divider="${which}"]');
   if (!h || h.getClientRects().length === 0 || getComputedStyle(h).display === "none") return null;
   const r = h.getBoundingClientRect();
-  const col = document.querySelector("[data-col=${which === "sidebar" ? "list" : "panel"}]");
+  const col = document.querySelector("[data-col=${which}]");
   return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height * 0.4), width: Math.round(col.getBoundingClientRect().width) };
 })()`;
 /** Mid-drag: the circle is drawn, its centre at the pointer's height, and the column has followed the pointer. */
@@ -547,7 +552,7 @@ const HANDLE_CHECK = (which: string, y: number, from: number, by: number) => `((
   const k = knob.getBoundingClientRect();
   if (Math.abs(k.top + k.height / 2 - ${y}) > 2) throw new Error("the circle's centre is at " + (k.top + k.height / 2) + ", the pointer at ${y}");
   if (knob.querySelectorAll("svg").length !== 2) throw new Error("the circle holds " + knob.querySelectorAll("svg").length + " chevrons, not two");
-  const col = document.querySelector("[data-col=${which === "sidebar" ? "list" : "panel"}]");
+  const col = document.querySelector("[data-col=${which}]");
   const w = Math.round(col.getBoundingClientRect().width);
   if (Math.abs(w - ${from + by}) > 1) throw new Error("dragging the ${which} handle ${by} px made the column " + w + " px, not ${from + by}");
 })()`;
@@ -675,7 +680,7 @@ export const SCENES: readonly Scene[] = [
   // The Model tab with a model title of about 140 characters (the fake engine's long model list): Runs on, Speed and Effort all lie
   // inside the panel's box, and "Runs on" stays on one line. The old grid's column grew to the long menu and pushed them past its edge.
   { name: "settings-tab-bot-panel-long-model", models: "long", go: { bot: "juniper", botPanel: "juniper", botTab: "model", panel: false, strip: false }, run: LONG_MODEL_CHECK },
-  { name: "settings-tab-bot-menu", go: { bot: "juniper", botPanel: false, panel: false, strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 400)); const row = document.querySelector('[data-bot-row="juniper"]'); if (!row) throw new Error("no Juniper in the list"); const r = row.getBoundingClientRect(); row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 60, clientY: r.top + 30 })); await new Promise((r2) => setTimeout(r2, 200)); if (!document.querySelector("[data-bot-menu]")) throw new Error("no menu on a secondary click"); })()` },
+  { name: "settings-tab-bot-menu", go: { bot: "juniper", botPanel: false, panel: false, strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 400)); const row = document.querySelector('[data-bot-row="juniper"]'); if (!row) throw new Error("no Juniper in the strip"); const r = row.getBoundingClientRect(); row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 50, clientY: r.top + 30 })); await new Promise((r2) => setTimeout(r2, 200)); if (!document.querySelector("[data-bot-menu]")) throw new Error("no menu on a secondary click"); })()` },
   // What was built since: a long conversation scrolled up, a routine being edited, a bot's memory, the + flow, a refusal.
   // The bot's living face in the header and at the end of the conversation.
   { name: "status-thinking", go: { bot: "maple", panel: false, strip: false, calm: false }, run: turnMotion("Maple", "thinking") },
@@ -691,7 +696,7 @@ export const SCENES: readonly Scene[] = [
   { name: "new-bot", go: { bot: "juniper", panel: false, strip: false }, run: `(() => { document.querySelector('button[aria-label="New bot"]').click(); setTimeout(() => { const i = document.querySelector(".new-bot input"); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set; set.call(i, "Sparrow"); i.dispatchEvent(new Event("input", { bubbles: true })); }, 300); })()` },
   // Who runs the bots (the lease): another computer runs them, and can't be reached (the question mark open).
   { name: "lease-running", lease: "running", go: { bot: "juniper", panel: false, strip: false } },
-  { name: "lease-paused", lease: "paused", go: { bot: "juniper", panel: false, strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); const m = document.querySelector("[data-bots-run] [data-help-mark] button"); if (!m) throw new Error("no question mark on the paused line"); m.focus(); })()` },
+  { name: "lease-paused", lease: "paused", go: { bot: "juniper", panel: false, strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); document.querySelector("[data-person]").click(); await new Promise((r) => setTimeout(r, 200)); const m = document.querySelector("[data-bots-run] [data-help-mark] button"); if (!m) throw new Error("no question mark on the paused line"); m.focus(); })()` },
   // Whether a bot may use an app: the small card, its other answers open, one that can run commands, the mouse and keyboard, and the list in Settings.
   { name: "app-access", cards: "app", go: { bot: "juniper", panel: false, strip: false } },
   { name: "app-access-more", cards: "app", go: { bot: "juniper", panel: false, strip: false }, card: `document.querySelector(".access-more").open = true` },
@@ -704,7 +709,6 @@ export const SCENES: readonly Scene[] = [
   // or line fades; 8, the list's default width.
   { name: "polish-lines", go: { bot: "juniper", panel: true }, run: POLISH_LINES },
   { name: "polish-lines-settings", go: { page: "settings", strip: false }, run: POLISH_LINES },
-  { name: "polish-drag-list", go: { bot: "maple", panel: true, strip: false }, pointer: "sidebar" },
   { name: "polish-drag-panel", go: { bot: "maple", panel: true, strip: false }, pointer: "panel" },
   { name: "polish-names", go: { bot: "onyx", panel: false, strip: false }, run: POLISH_NAMES },
   { name: "polish-list-width", go: { bot: "juniper", panel: false, strip: false }, run: POLISH_WIDTH },
@@ -742,6 +746,24 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
     })()` },
     { name: "face-ink-menu", go: { menu: "fern" } },
   ];
+  // The strip of bots in a world with the iPhone's own (render.ts): the bare window, a face's card, the search, a new bot, a bot's
+  // menu, the person's menu, a page, and the page's rules on a system with a title bar of its own.
+  if (only?.startsWith("sidebar")) {
+    const go = { bot: "luna", panel: false, strip: false };
+    const all: Scene[] = [
+      { name: "sidebar-chat", go },
+      { name: "sidebar-name", go, hover: '[data-bot-row="alpha"]' },
+      { name: "sidebar-find", go, press: "[data-find-open]" },
+      { name: "sidebar-new", go, press: '[aria-label="New bot"]' },
+      { name: "sidebar-menu", go, run: `document.querySelector('[data-bot-row="tansy"]').dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 50, clientY: 260 }))` },
+      { name: "sidebar-person", go, press: "[data-person]" },
+      { name: "sidebar-paused", lease: "paused", go, press: "[data-person]" },
+      { name: "sidebar-panel", go: { ...go, panel: true } },
+      { name: "sidebar-plugins", go: { page: "plugins", strip: false } },
+      { name: "sidebar-titled", go: { ...go, os: "other" }, hover: '[data-bot-row="ember"]' },
+    ];
+    return all.filter((x) => x.name.startsWith(only));
+  }
   // The start page in its states, and at five moments of its leaving, over the window as it opens.
   if (only?.startsWith("start-")) return ["starting", "slow", "failed", 300, 480, 580, 720, 920].map((start) => ({
     name: `start-${start}`, go: { bot: "juniper", panel: false, strip: false, start },
@@ -898,7 +920,8 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
     if (scene.account !== undefined) rmSync(join(o.dir, ACCOUNT_SIGNED_OUT_FILE), { force: true });
     if (scene.lease !== undefined) rmSync(join(o.dir, LEASE_FILE), { force: true });
     if (scene.models !== undefined) rmSync(join(o.dir, LONG_MODELS_FILE), { force: true });
-    if (scene.run === undefined && scene.card === undefined && scene.said === undefined && scene.account === undefined && scene.lease === undefined && scene.models === undefined) return;
+    if (scene.run === undefined && scene.card === undefined && scene.said === undefined && scene.account === undefined && scene.lease === undefined && scene.models === undefined && scene.hover === undefined && scene.press === undefined) return;
+    if (scene.hover !== undefined || scene.press !== undefined) win.webContents.sendInputEvent({ type: "mouseMove", x: 400, y: 5 });
     // A bot's unsent words outlive a reload (main keeps them per bot): emptied, so the next scene starts with none.
     await win.webContents.executeJavaScript(`(() => {
       const t = document.querySelector("[data-composer] textarea");
@@ -1120,10 +1143,10 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
           let held: { x: number; y: number; by: number } | undefined;
           if (scene.pointer !== undefined) {
             const at = await win.webContents.executeJavaScript(HANDLE_AT(scene.pointer)).catch(() => null) as { x: number; y: number; width: number } | null;
-            if (at === null) o.log(`render: ${scene.name} ${theme} ${size.name}: no ${scene.pointer} handle at this width (the list is folded, the panel lies over)`);
+            if (at === null) o.log(`render: ${scene.name} ${theme} ${size.name}: no ${scene.pointer} handle at this width (the panel lies over)`);
             else {
               const by = 48;
-              const dx = scene.pointer === "sidebar" ? by : -by;
+              const dx = -by;
               win.webContents.sendInputEvent({ type: "mouseMove", x: at.x, y: at.y });
               await sleep(200);
               win.webContents.sendInputEvent({ type: "mouseDown", x: at.x, y: at.y, button: "left", clickCount: 1 });
@@ -1158,6 +1181,11 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
               scriptFailed = true;
               console.error("Device actions are not fully visible");
             }
+          }
+          if (scene.hover !== undefined) {
+            const at = await win.webContents.executeJavaScript(`(() => { const r = document.querySelector(${JSON.stringify(scene.hover)})?.getBoundingClientRect(); return r && { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`).catch(() => undefined) as { x: number; y: number } | undefined;
+            if (at === undefined) { scriptFailed = true; o.log(`render: ${scene.name}: nothing to rest on at ${scene.hover}`); }
+            else { win.webContents.sendInputEvent({ type: "mouseMove", ...at }); await sleep(900); }
           }
           const image = await win.webContents.capturePage(scene.go.menu === "flight" ? { x: 0, y: 0, width: 720, height: 750 } : scene.go.menu === "marks" ? { x: 0, y: 0, width: 720, height: 440 } : scene.go.menu ? { x: 0, y: 0, width: 480, height: scene.go.menu === "fern" ? 240 : 570 } : undefined);
           if (scene.name === "face-capsule" || scene.name === "face-asleep-panel") {
@@ -1282,9 +1310,9 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             }
             win.webContents.sendInputEvent({ type: "mouseMove", x: Math.round(size.width / 2), y: Math.round(size.height / 2) });
             const reset = await win.webContents.executeJavaScript(HANDLE_AT(scene.pointer)).catch(() => null) as { width: number } | null;
-            const want = scene.pointer === "sidebar" ? 300 : 340;
+            const want = 340;
             if (reset === null || Math.abs(reset.width - want) > 1) { scriptFailed = true; o.log(`render: ${scene.name} ${theme} ${size.name}: a double click left the ${scene.pointer} at ${reset?.width} px, not its default ${want}`); }
-            await win.webContents.executeJavaScript(`(() => { try { localStorage.removeItem("moss.listWidth"); localStorage.removeItem("moss.panelWidth"); } catch {} })()`).catch(() => undefined);
+            await win.webContents.executeJavaScript(`(() => { try { localStorage.removeItem("moss.panelWidth"); } catch {} })()`).catch(() => undefined);
           }
           // The probe comes after the scene's own picture is taken: the line it lays under the bar is never in a picture.
           if (scene.barProbe === true) {

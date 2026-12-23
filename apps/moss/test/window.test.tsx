@@ -152,9 +152,12 @@ describe("MOSS's window", () => {
     // The person's own words stay plain text.
     expect(bubbles[1]?.textContent).toBe("<i>me</i>");
     expect(bubbles[1]?.children.length).toBe(0);
-    // The list's last line too.
-    expect(r.container.querySelector("[data-bot-row=juniper] .row__last")?.textContent).toBe(EVIL);
-    expect(r.container.querySelector("[data-bot-row=juniper] .row__last")?.children.length).toBe(0);
+    // Its last line too: in the card beside its face, and in the search.
+    await act(async () => { fireEvent.pointerEnter(r.container.querySelector("[data-bot-place=juniper]")!, { pointerType: "mouse" }); await new Promise((res) => setTimeout(res, 400)); });
+    const plain = (place: string) => { const line = r.container.querySelector(`${place} .row__last`); return [line?.textContent, line?.children.length]; };
+    expect(plain("[data-bot-tip=juniper]")).toEqual([EVIL, 0]);
+    await act(async () => { (r.container.querySelector("[data-find-open]") as HTMLElement).click(); });
+    expect(plain("[data-find=juniper]")).toEqual([EVIL, 0]);
     expect(r.container.querySelectorAll("img, b, i, script").length).toBe(0);
     expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined();
     r.unmount();
@@ -955,8 +958,12 @@ describe("the engine's notices in the window", () => {
     ...over,
   });
 
+  const openPerson = async (r: { container: HTMLElement }) => { await act(async () => { (r.container.querySelector("[data-person]") as HTMLElement).click(); }); };
+
   test("none: no row at all", async () => {
     const r = await draw(view(), { waiting: true });
+    expect(r.container.querySelector("[data-notices-badge]")).toBeNull();
+    await openPerson(r);
     expect(r.container.querySelector("[data-notices]")).toBeNull();
     r.unmount();
   });
@@ -964,6 +971,11 @@ describe("the engine's notices in the window", () => {
   test("unseen ones show a small count on a quiet row; the list is closed until it is pressed", async () => {
     noticeCalls = [];
     const r = await draw(view({ notices: notices() }), { waiting: true });
+    // The count is on the person's button, in its words too; the row itself is in the menu it opens.
+    expect(r.container.querySelector("[data-notices-badge]")?.textContent).toBe("2");
+    expect(r.container.querySelector("[data-person]")?.getAttribute("aria-label")).toContain("2");
+    expect(r.container.querySelector("[data-notices]")).toBeNull();
+    await openPerson(r);
     expect(r.container.querySelector("[data-notices-count]")?.textContent).toBe("2");
     expect(r.container.querySelector("[data-notices-list]")).toBeNull();
     expect(noticeCalls).toEqual([]);
@@ -973,6 +985,7 @@ describe("the engine's notices in the window", () => {
   test("pressing the row opens the short list (sentence, where, repeats and time as text) and counts what is there as seen", async () => {
     noticeCalls = [];
     const r = await draw(view({ notices: notices() }), { waiting: true });
+    await openPerson(r);
     await act(async () => { (r.container.querySelector("[data-notices-row]") as HTMLElement).click(); await new Promise((res) => setTimeout(res, 10)); });
     const items = [...r.container.querySelectorAll("[data-notice-id]")];
     expect(items.map((i) => i.getAttribute("data-notice-id"))).toEqual(["n-2", "n-1"]);
@@ -988,6 +1001,7 @@ describe("the engine's notices in the window", () => {
   test("a dismiss button removes one, Dismiss all removes every one, Escape closes the list", async () => {
     noticeCalls = [];
     const r = await draw(view({ notices: notices({ unseen: 0 }) }), { waiting: true });
+    await openPerson(r);
     await act(async () => { (r.container.querySelector("[data-notices-row]") as HTMLElement).click(); await new Promise((res) => setTimeout(res, 10)); });
     expect(noticeCalls).toEqual([]); // nothing unseen: opening asks for nothing
     await act(async () => { (r.container.querySelector("[data-notice-id=n-1] [data-notice-dismiss]") as HTMLElement).click(); await new Promise((res) => setTimeout(res, 10)); });
