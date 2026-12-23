@@ -8,7 +8,8 @@
 // * Not carried: ignored files (named in the answer), stashes, other branches. A folder with no repository is carried as it
 //   is, everything in it.
 // * Refused, with the reason: a merge or a rebase under way, a repository inside the folder (a submodule too), a checkout of
-//   only some files, more than `CARRY_MAX_BYTES`.
+//   only some files. There is no limit on its size: the caller shows it and asks for the room there first.
+// * Where the other computer has a clone of the same repository, the copy is a worktree of that clone (`placeWorktree`).
 import { randomBytes } from "node:crypto";
 import { copyFile, link, lstat, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
@@ -17,9 +18,7 @@ import { ContractError } from "../contracts/common";
 import { personGit, readGit } from "../sessions/work/git";
 import { repoOf, repositoryName, type Repo } from "../sessions/work/repo";
 
-export const CARRY_MAX_BYTES = 1024 ** 3;
 const LONG_MS = 10 * 60_000;
-const LEFT_NAMES = 10;
 
 const Sha = z.string().regex(/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/);
 const RefName = z.string().max(500).regex(/^refs\/(?:heads|remotes)\/(?!.*\.\.)(?!.*\/\/)(?!.*\.lock(?:\/|$))[^\u0000-\u0020~^:?*[\\\u007f]+$/);
@@ -39,8 +38,6 @@ export const Carried = z.object({
     remotes: z.array(z.object({ name: z.string().regex(/^[A-Za-z0-9][\w.-]{0,99}$/), url: z.string().min(1).max(2000).regex(/^[^\u0000-\u001f]+$/) })).max(32),
     shallow: z.string().max(1024 * 1024).regex(/^[0-9a-f\n]*$/).optional(),
   }).optional(),
-  /** What stays behind because git ignores it: the first names, and how many more. */
-  left: z.object({ names: z.array(z.string().max(300)).max(LEFT_NAMES), more: z.number().int().nonnegative() }),
 });
 export type Carried = z.infer<typeof Carried>;
 
@@ -76,11 +73,21 @@ async function workTree(b: Borrowed, signal?: AbortSignal): Promise<string> {
   return (await must(b.top, ["write-tree"], o)).trim();
 }
 
+/** What git ignores in a session's folder, as it names them (`node_modules/`, `.env`), with the folder they are in. */
+export async function ignoredIn(path: string, userHome: string): Promise<{ top: string; names: string[] }> {
+  const repo = ownRepo(await repoOf(path), userHome);
+  if (repo === undefined) return { top: path, names: [] };
+  const got = await personGit(repo.top, [...PLAIN, "ls-files", "-o", "-i", "--exclude-standard", "--directory", "-z"], 60_000, { maxBytes: 16 * 1024 * 1024 });
+  return { top: repo.top, names: got.out.split("\0").filter((n) => n !== "").slice(0, 5_000) };
+}
+
+/** A repository over the whole home (someone's settings) isn't this folder's. */
+const ownRepo = (found: Repo | undefined, userHome: string): Repo | undefined =>
+  found !== undefined && resolve(found.top) !== resolve(userHome) && !resolve(userHome).startsWith(resolve(found.top) + sep) ? found : undefined;
+
 /** Reads the folder at `path` into `out` (an empty folder of the caller's): the pack is `<pack>.pack` there. */
-export async function packFolder(path: string, out: string, userHome: string, signal?: AbortSignal): Promise<{ carried: Carried; size: number; same(): Promise<boolean> }> {
-  const found = await repoOf(path);
-  // A repository over the whole home (someone's settings) isn't this folder's.
-  const repo = found !== undefined && resolve(found.top) !== resolve(userHome) && !resolve(userHome).startsWith(resolve(found.top) + sep) ? found : undefined;
+export async function packFolder(path: string, out: string, userHome: string, signal?: AbortSignal): Promise<{ carried: Carried; top: string; size: number; same(): Promise<boolean> }> {
+  const repo = ownRepo(await repoOf(path), userHome);
   const top = repo?.top ?? path;
   const git = join(out, "git");
   const b: Borrowed = { top, git, index: join(out, "index-work"), ...(repo ? { repo } : {}) };
@@ -109,13 +116,6 @@ export async function packFolder(path: string, out: string, userHome: string, si
   const o = { env, what, ...(signal ? { signal } : {}) };
   const index = repo === undefined ? undefined : await indexTree(b, signal);
   if (index !== undefined) await must(top, ["read-tree", index], o);
-  // New files are counted before any is read: a folder far too large says so at once.
-  let fresh = 0;
-  for (const name of (await must(top, ["ls-files", "-o", "-z", ...(repo === undefined ? [] : ["--exclude-standard"])], o)).split("\0")) {
-    if (name !== "") fresh += (await lstat(join(top, name)).catch(() => undefined))?.size ?? 0;
-    if (fresh > CARRY_MAX_BYTES) throw tooLarge();
-  }
-  const ignored = repo === undefined ? [] : (await must(top, ["ls-files", "-o", "-i", "--exclude-standard", "--directory", "-z"], o)).split("\0").filter((n) => n !== "");
   const tree = await workTree(b, signal);
   const staged = index === undefined ? undefined : (await must(out, ["commit-tree", index, "-m", "staged", ...(repo!.head === undefined ? [] : ["-p", repo!.head])], o)).trim();
   const work = (await must(out, ["commit-tree", tree, "-m", "work", ...(staged === undefined ? [] : ["-p", staged])], o)).trim();
@@ -125,7 +125,6 @@ export async function packFolder(path: string, out: string, userHome: string, si
   const pack = (await readdir(out)).find((n) => n.endsWith(".pack"));
   if (pack === undefined) throw refuse(what);
   const { size } = await lstat(join(out, pack));
-  if (size > CARRY_MAX_BYTES) throw tooLarge();
   const name = (repo === undefined ? basename(path) : basename(repositoryName(repo))).replace(/[^A-Za-z0-9._ -]/g, "-").replace(/^[. ]+|[. ]+$/g, "").slice(0, 100) || "folder";
   const carried = Carried.parse({
     name, inside: relative(top, path).split(sep).join("/"), pack: pack.slice(0, -".pack".length), format, work,
@@ -134,10 +133,9 @@ export async function packFolder(path: string, out: string, userHome: string, si
       refs: refs.map((r) => ({ ref: r.ref, sha: r.sha })), remotes: repo.remotes.flatMap((r) => { const url = withoutPassword(r.url); return /^[A-Za-z0-9][\w.-]{0,99}$/.test(r.name) ? [{ name: r.name, url }] : []; }),
       ...(shallow === undefined ? {} : { shallow }),
     } }),
-    left: { names: ignored.slice(0, LEFT_NAMES).map((n) => n.slice(0, 300)), more: Math.max(0, ignored.length - LEFT_NAMES) },
   });
   return {
-    carried, size,
+    carried, top, size,
     /** Whether the folder is still what was read: nothing written since. */
     same: async () => {
       if (await workTree(b) !== tree) return false;
@@ -148,7 +146,6 @@ export async function packFolder(path: string, out: string, userHome: string, si
   };
 }
 
-const tooLarge = () => refuse(`Its folder is larger than ${CARRY_MAX_BYTES / 1024 ** 3} GB, which can't be moved yet.`);
 /** A remote's address without a password written into it: each computer has its own sign-in. */
 function withoutPassword(url: string): string {
   try {
@@ -210,4 +207,58 @@ export async function placeFolder(c: Carried, file: string, under: string, signa
     await rm(beside, { recursive: true, force: true }).catch(() => {});
     throw err;
   }
+}
+
+/** The carried folder as a worktree of `clone`, a clone of the same repository there: on its own branch, or on a new one beside it
+ *  when the clone has that branch elsewhere or at another commit. The clone's own folder and branches stay as they are. */
+export async function placeWorktree(c: Carried, file: string, clone: string, under: string, signal?: AbortSignal): Promise<{ top: string; path: string; branch?: string; undo(): Promise<void> }> {
+  const g = c.git;
+  const repo = await repoOf(clone);
+  if (g?.head === undefined || g.shallow !== undefined || repo === undefined) throw refuse("That clone can't take a worktree.");
+  const what = "The copy couldn't be written there.";
+  const carrier = join(under, `.${c.name}.${randomBytes(4).toString("hex")}`);
+  const objects = (await must(repo.top, ["rev-parse", "--path-format=absolute", "--git-path", "objects"], { what })).trim();
+  await mkdir(under, { recursive: true });
+  let top = "";
+  let made: string | undefined;
+  const undo = async () => {
+    if (top !== "") await personGit(repo.top, ["worktree", "remove", "--force", top]);
+    if (made !== undefined) await personGit(repo.top, ["update-ref", "-d", `refs/heads/${made}`, g.head!]);
+  };
+  try {
+    await must(under, ["init", "-q", "--bare", `--object-format=${c.format}`, "--template=", carrier], { what });
+    await mkdir(join(carrier, "info"), { recursive: true });
+    await writeFile(join(carrier, "info", "attributes"), AS_IT_IS);
+    await mkdir(join(carrier, "objects", "info"), { recursive: true });
+    await writeFile(join(carrier, "objects", "info", "alternates"), `${objects}\n`);
+    const pack = join(objects, "pack", `${c.pack}.pack`);
+    if (!await exists(pack)) { await mkdir(dirname(pack), { recursive: true }); await link(file, pack).catch(() => copyFile(file, pack)); await must(repo.top, ["index-pack", pack], { what, ...(signal ? { signal } : {}) }); }
+    let branch = g.branch;
+    if (branch !== undefined) {
+      await must(repo.top, ["check-ref-format", "--branch", branch], { what });
+      const has = (b: string) => repo.refs.find((r) => r.remote === undefined && r.branch === b);
+      const free = (b: string) => { const r = has(b); return r === undefined || (r.sha === g.head && r.at === undefined); };
+      for (let n = 1; !free(branch); n++) branch = `${g.branch}-moved${n === 1 ? "" : `-${n}`}`;
+      if (has(branch) === undefined) { await must(repo.top, ["update-ref", `refs/heads/${branch}`, g.head, ""], { what }); made = branch; }
+    }
+    const name = (branch ?? c.name).replace(/^moss\//, "").replace(/[^A-Za-z0-9._-]/g, "-").replace(/^[.-]+/, "") || "work";
+    let dest = join(under, name);
+    for (let n = 2; await exists(dest); n++) dest = join(under, `${name}-${n}`);
+    await must(repo.top, ["worktree", "add", "--no-checkout", ...(branch === undefined ? ["--detach", dest, g.head] : [dest, branch])], { what });
+    top = dest;
+    const env = { GIT_DIR: carrier, GIT_WORK_TREE: dest, GIT_INDEX_FILE: join(carrier, "index") };
+    const git = (...args: string[]) => must(dest, args, { env, what, ...(signal ? { signal } : {}) });
+    await git("read-tree", `${c.work}^{tree}`);
+    await git("checkout-index", "-a", "-f", "-q");
+    await git("add", "-A", "-f", "--", ".", ":(exclude,top).git");
+    if ((await git("write-tree")).trim() !== (await git("rev-parse", `${c.work}^{tree}`)).trim()) throw refuse("The copy there doesn't match the folder: a name there can't be the same, perhaps.");
+    await must(dest, ["read-tree", `${g.index}^{tree}`], { what });
+    await personGit(dest, ["update-index", "-q", "--refresh"], LONG_MS);
+    if (c.inside !== "") await mkdir(join(dest, c.inside), { recursive: true });
+    signal?.throwIfAborted();
+    return { top: dest, path: c.inside === "" ? dest : join(dest, c.inside), ...(branch === undefined ? {} : { branch }), undo };
+  } catch (err) {
+    await undo().catch(() => {});
+    throw err;
+  } finally { await rm(carrier, { recursive: true, force: true }).catch(() => {}); }
 }

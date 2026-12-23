@@ -3,7 +3,7 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { packFolder, placeFolder } from "../carry";
+import { ignoredIn, packFolder, placeFolder, placeWorktree } from "../carry";
 
 setDefaultTimeout(60_000);
 const temps: string[] = [];
@@ -60,7 +60,7 @@ describe("a folder carried", () => {
     const there = looks(c.top);
     expect({ ...there, status: there.status.split("...")[0] }).toEqual({ ...before, status: before.status.split("...")[0]! });
     expect([c.path.endsWith("/app/src"), readFileSync(join(c.top, "a.txt"), "utf8"), statSync(join(c.top, "run.sh")).mode & 0o111, readlinkSync(join(c.top, "link")), existsSync(join(c.top, "gone.txt"))]).toEqual([true, "staged and more\r\n", 0o111, "a.txt", false]);
-    expect(c.carried.left).toEqual({ names: [".env", "node_modules/"], more: 0 });
+    expect(await ignoredIn(join(dir, "src"), home)).toEqual({ top: dir, names: [".env", "node_modules/"] });
     expect([existsSync(join(c.top, ".env")), git(c.top, "remote", "get-url", "origin").trim()]).toEqual([false, "https://github.com/acme/app.git"]);
     expect(git(c.top, "fsck", "--no-dangling").trim()).toBe("");
   });
@@ -111,6 +111,30 @@ describe("a folder carried", () => {
     expect(at.map((x) => x.slice(under.length))).toEqual(["/notes", "/notes-2"]);
     expect(readdirSync(at[0]!).sort()).toEqual([".gitignore", "a.txt", "b.txt"]);
     expect(readdirSync(under).sort()).toEqual(["notes", "notes-2"]);
+  });
+
+  test("where a clone of it is, the copy is a worktree of that clone; the clone's own folder and branches stay; undone, nothing is left", async () => {
+    const home = temp();
+    const dir = busy(home);
+    const there = temp();
+    const clone = join(there, "MOSS", "app");
+    git(there, "clone", "-q", "-b", "main", `file://${dir}`, clone);
+    put(clone, { "mine.txt": "mine" });
+    const was = [git(clone, "status", "--porcelain"), git(clone, "branch", "--list"), git(clone, "rev-parse", "HEAD")];
+    const out = temp();
+    const p = await packFolder(dir, out, home);
+    const place = () => placeWorktree(p.carried, join(out, `${p.carried.pack}.pack`), clone, join(there, "MOSS", "worktrees", "app"));
+    const w = await place();
+    const { status, staged, unstaged, log } = looks(w.top);
+    const from = looks(dir);
+    expect({ status: status.split("...")[0], staged, unstaged, log }).toEqual({ status: from.status.split("...")[0]!, staged: from.staged, unstaged: from.unstaged, log: from.log });
+    expect([w.branch, readFileSync(join(w.top, "a.txt"), "utf8"), git(clone, "status", "--porcelain"), git(clone, "rev-parse", "HEAD")]).toEqual(["fix", "staged and more\r\n", was[0]!, was[2]!]);
+    const second = await place();
+    expect(second.branch).toBe("fix-moved");
+    await second.undo();
+    await w.undo();
+    expect([git(clone, "status", "--porcelain"), git(clone, "branch", "--list"), git(clone, "rev-parse", "HEAD")]).toEqual(was as [string, string, string]);
+    expect(readdirSync(join(there, "MOSS", "worktrees", "app"))).toEqual([]);
   });
 
   test("files a filter keeps elsewhere are carried as they are on the disk", async () => {
