@@ -50,6 +50,8 @@ export interface ComposerEntryProps {
    *  neither, the command isn't listed. */
   onSideChat?: (question: string) => void;
   sideChatOff?: string;
+  /** The main conversation of a project: asked for work, and its folder and environment are the project's, shown beside it. */
+  lead?: boolean;
   onFork?: () => void;
   forkOff?: string;
 }
@@ -337,6 +339,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     : undefined;
   // A side chat only reads, where its session works: the session's composer has the level and the place.
   const beside = session?.sideOf !== undefined;
+  const lead = props.lead === true;
   const running = session?.status === "prompting" || session?.status === "starting" || session?.status === "cancelling";
   const cardPending = cards.some((c) => c.session === props.session);
   const current = session?.model;
@@ -504,12 +507,12 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
           }
         : {})}
       {...(attached ? { attached } : {})}
-      {...(place && !beside ? { place } : {})}
+      {...(place && !beside && !lead ? { place } : {})}
       {...(full && "used" in full ? { context: full } : kind === "coding" && host ? { contextLater: true } : {})}
-      {...(branches && !beside ? { branches } : {})}
-      {...(folder && !beside ? { folder } : {})}
+      {...(branches && !beside && !lead ? { branches } : {})}
+      {...(folder && !beside && !lead ? { folder } : {})}
       {...(plugins ? { plugins } : {})}
-      {...(slash ? { placeholder: S.placeholderCommands } : {})}
+      {...(lead ? { placeholder: S.placeholderLead(props.bot.name) } : slash ? { placeholder: S.placeholderCommands } : {})}
       renderAction={(id: ComposerActionId, standard: ReactNode) => (
         <Spot name="composer.action" spotKey={id} props={{ bot: props.bot, session: props.session, insert }} fallback={standard} />
       )}

@@ -28,7 +28,7 @@ const WAIT_MS = 1_500;
 const FRESH_MS = 5_000;
 
 const States = z.object({ states: z.record(SessionId, ProjectState) });
-const Theirs = z.object({ sessions: z.array(SessionView).max(SESSIONS_MAX), suggestions: ProjectOpened.shape.suggestions, state: ProjectState });
+const Theirs = z.object({ sessions: z.array(SessionView).max(SESSIONS_MAX), suggestions: ProjectOpened.shape.suggestions, looking: ProjectOpened.shape.looking, state: ProjectState });
 const Page = Began.extend({ more: z.boolean() });
 const Follow = z.object({ session: SessionId, after: z.number().int().min(-1) });
 const Made = z.record(z.string(), z.object({ at: z.number(), items: z.array(ProjectSuggestion) }));
@@ -57,6 +57,8 @@ export class Projects {
   readonly #offs: Unsubscribe[] = [];
   readonly #theirs = new Map<string, { at: number; states: Record<string, ProjectState>; offline: boolean; going?: Promise<void> }>();
   readonly #tried = new Set<string>();
+  /** Those whose suggestions are being made now. */
+  readonly #looking = new Set<string>();
   readonly #opening = new Map<string, Promise<void>>();
   #made: z.infer<typeof Made> | undefined;
   #due: ReturnType<typeof setTimeout> | undefined;
@@ -101,12 +103,12 @@ export class Projects {
 
   async get(id: string): Promise<ProjectOpened> {
     const r = this.#record(id);
-    if (this.#here(id)) return { project: this.#view(id, r), sessions: this.#sessions(id), suggestions: this.#offers(id) };
+    if (this.#here(id)) return { project: this.#view(id, r), sessions: this.#sessions(id), ...this.#offers(id) };
     try {
       const got = Theirs.parse(await this.#ask(r.computer, "projects.get", { id }));
       const known = this.#theirs.get(r.computer);
       this.#theirs.set(r.computer, { at: known?.at ?? 0, states: { ...known?.states, [id]: got.state }, offline: false });
-      return { project: this.#view(id, r), sessions: got.sessions, suggestions: got.suggestions };
+      return { project: this.#view(id, r), sessions: got.sessions, suggestions: got.suggestions, ...(got.looking ? { looking: true as const } : {}) };
     } catch (err) {
       if (!offline(err)) throw err;
       this.#theirs.set(r.computer, { at: this.o.now(), states: {}, offline: true });
@@ -161,7 +163,7 @@ export class Projects {
     const { id } = z.object({ id: SessionId }).parse(raw);
     if (!this.#here(id)) throw new ContractError("not_found", "That project isn't here.");
     if (call === "projects.finish") { await host.finishProject(id); return { ok: true }; }
-    return { sessions: this.#sessions(id), suggestions: this.#offers(id), state: this.#state(id) };
+    return { sessions: this.#sessions(id), ...this.#offers(id), state: this.#state(id) };
   }
 
   #hand({ session, after }: z.infer<typeof Follow>): z.infer<typeof Page> {
@@ -252,7 +254,10 @@ export class Projects {
   }
 
   #spokenTo(id: string): boolean { return this.o.host.history(id, { limit: 200 }).some((r) => r.type === "input" && r.input.from === "user"); }
-  #offers(id: string): ProjectSuggestion[] { return this.#spokenTo(id) ? [] : (this.#offersKept()[id]?.items ?? []); }
+  #offers(id: string): Pick<ProjectOpened, "suggestions" | "looking"> {
+    if (this.#spokenTo(id)) return { suggestions: [] };
+    return { suggestions: this.#offersKept()[id]?.items ?? [], ...(this.#looking.has(id) ? { looking: true as const } : {}) };
+  }
 
   async #suggest(v: SessionView): Promise<void> {
     const { suggest, folder, host } = this.o;
@@ -260,6 +265,7 @@ export class Projects {
     if (suggest === undefined || folder === undefined || r === undefined || r.finishedAt !== undefined || this.#tried.has(v.id)) return;
     this.#tried.add(v.id);
     if (!this.#here(v.id) || this.#offersKept()[v.id] !== undefined || this.#spokenTo(v.id)) return;
+    this.#looking.add(v.id);
     try {
       const words = askingWords(r, await lookAt(await folder(r.root), this.o.keptBack));
       const items = words === "" ? [] : suggestionsOf(await suggest(words, v.model));
@@ -267,7 +273,8 @@ export class Projects {
       const kept = Object.fromEntries(Object.entries(this.#offersKept()).filter(([id]) => host.projects.get(id) !== undefined));
       this.#made = { ...kept, [v.id]: { at: this.o.now(), items } };
       writeJsonAtomic(this.#file, this.#made, { mode: 0o600 });
-      if (items.length > 0) this.#changed();
     } catch (err) { this.o.log?.(`projects: no suggestions for ${v.id}: ${err instanceof Error ? err.message.slice(0, 200) : "failed"}`); }
+    this.#looking.delete(v.id);
+    this.#changed();
   }
 }

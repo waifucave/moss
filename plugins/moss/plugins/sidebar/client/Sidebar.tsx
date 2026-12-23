@@ -124,7 +124,7 @@ function NameField({ title, onDone }: { title: string; onDone: (title: string | 
 
 function SessionRow({ session, props }: { session: SidebarSession; props: SidebarProps }) {
   const target: SidebarRoute = { kind: "agent", agentId: session.id };
-  const selected = sameRoute(props.route, target);
+  const selected = sameRoute(props.route, target) || (props.route.kind === "agent" && session.of?.includes(props.route.agentId) === true);
   // A request waits in what the window shows: the session itself, or on the pages that show others' requests any of them.
   const waits = (props.projects ?? []).some((p) => p.sessions.some((x) => needsYouCount(x.needsYou) > 0 && (props.route.kind !== "agent" || props.route.agentId === x.id)));
   const finished = FINISHED.has(session.status);
@@ -172,6 +172,7 @@ function SessionRow({ session, props }: { session: SidebarSession; props: Sideba
       >
         {/* A row is the session's name (the owner, 12-20): no shard and no agent icon. Its state is one small dot, drawn
             only while it works or waits on the person; the agent and the environment are in its tooltip. */}
+        {session.mark !== undefined && <ProjectMark id={session.id} icon={session.mark.icon} colour={session.mark.colour} size={16} />}
         <span className="cl-sidebar__names">
           <Fade className="cl-sidebar__title">{session.title}</Fade>
           {session.backend && <small className="cl-sidebar__where">
@@ -240,13 +241,12 @@ function ProjectGroup({ project, folded, onFold, props }: { project: SidebarProj
           title={project.path}
           onClick={onFold}
         >
-          {project.lead !== undefined && <ProjectMark id={project.lead} icon={project.mark?.icon} colour={project.mark?.colour} size={16} />}
           {project.routine && <MossIcon name="routine" size={16} />}
           <Fade className="cl-sidebar__project-name">{project.name}</Fade>
           {project.elsewhere !== undefined && <span className="cl-sidebar__elsewhere" role="img" aria-label={S.onEnvironment(project.elsewhere)} title={S.onEnvironment(project.elsewhere)}><IconElsewhere /></span>}
           {folded ? <IconChevronRight /> : <IconChevronDown />}
         </button>
-        {props.onNewSession && project.lead === undefined && !project.routine && project.id !== "moss:pinned" && project.id !== ARCHIVED && (
+        {props.onNewSession && !project.routine && !project.id.startsWith("moss:") && project.id !== ARCHIVED && (
           <button type="button" className="cl-sidebar__icon-button" aria-label={S.newSessionIn(project.name)} title={S.newSessionIn(project.name)} onClick={() => props.onNewSession?.(project.id)}>
             <IconPlusSmall />
           </button>
@@ -397,9 +397,9 @@ export function Sidebar(props: SidebarProps) {
         {action("new", <IconPlus />, S.newSession, props.onNew)}
         {action("search", <IconSearch />, S.search, props.onSearch)}
         {action("projects", <MossIcon name="project" size={18} />, S.projectsPage, props.projectsPage ? () => props.onNavigate(PROJECTS_PAGE) : undefined)}
-        {action("routines", <MossIcon name="routine" size={18} />, S.routinesPage, props.projectsPage ? () => props.onNavigate(ROUTINES_PAGE) : undefined)}
         {action("outputs", <IconOutputs />, S.outputs, props.onOutputs)}
         {action("plugins", <IconPlugins />, S.plugins, props.onPlugins)}
+        {action("routines", <MossIcon name="routine" size={18} />, S.routinesPage, props.projectsPage ? () => props.onNavigate(ROUTINES_PAGE) : undefined)}
         {action("more", <IconMore />, S.more, props.onMore)}
       </ul>
 

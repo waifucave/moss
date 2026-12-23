@@ -3,7 +3,8 @@
 // environment is changed there; with that one off it is listed as it was, and nothing can be changed.
 import { ChoiceMenu, type MenuItem } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { MossIcon, routineStateWords, runTitle, runWord, scheduleWords, type CodeRoutineOpened, type CodeRoutineView, type RoutineRunView } from "@waifucave/moss-plugin-sdk/ui";
-import { useEffect, useRef, useState } from "react";
+import { Page, PageButton } from "@waifucave/moss-plugin-sdk/page";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { agoOf, placeOf } from "./project-source";
 import { RoutineDialog } from "./RoutineDialog";
 import type { RoutineSource } from "./routine-source";
@@ -79,11 +80,12 @@ export function RoutinesPage(p: RoutinesPageProps) {
           <button type="button" className="cv-projects__open" aria-expanded={unfolded} aria-label={S.showRuns(r.name)} aria-describedby={`routine-${r.id}`} onClick={() => setOpen((was) => { const next = new Set(was); if (!next.delete(key)) next.add(key); return next; })}>
             <span className="cv-routine__mark"><MossIcon name="routine" size={20} /></span>
             <span className="cv-projects__words" id={`routine-${r.id}`}>
-              <span className="cv-projects__name">{r.name}</span>
-              <span className="cv-projects__goal">{said?.key === key ? <span role="alert" data-bad="">{said.why}</span> : [scheduleWords(r.schedule), placeOf(r.root).name, r.computer !== p.here && !r.offline ? r.computer : ""].filter((x) => x !== "").join(" · ")}</span>
+              <span className="cv-projects__name">{r.name}<small>{[scheduleWords(r.schedule), placeOf(r.root).name, r.computer !== p.here && !r.offline ? r.computer : ""].filter((x) => x !== "").join(" · ")}</small></span>
               <span className="cv-projects__state">
-                {words !== "" && <span className="cv-projects__standing">{words}</span>}
-                {last !== undefined && <span data-bad={last.outcome === "failed" || undefined}>{S.lastRun(runWord(last), agoOf(last.endedAt ?? last.startedAt, p.now))}</span>}
+                {said?.key === key ? <span role="alert" data-bad="">{said.why}</span> : <>
+                  {words !== "" && <span className="cv-projects__standing">{words}</span>}
+                  {last !== undefined && <span data-bad={last.outcome === "failed" || undefined}>{S.lastRun(runWord(last), agoOf(last.endedAt ?? last.startedAt, p.now))}</span>}
+                </>}
               </span>
             </span>
           </button>
@@ -105,22 +107,19 @@ export function RoutinesPage(p: RoutinesPageProps) {
     );
   };
 
-  const make = <button type="button" className="cv-project__button" data-main="" onClick={() => setDialog({})}><MossIcon name="plus" size={16} />{S.newRoutine}</button>;
+  const make = (words: ReactNode) => <PageButton main onClick={() => setDialog({})}>{words}</PageButton>;
   return (
     <div className="cv-project-room">
-      <section className="cv-projects" aria-label={S.routines}>
-        <div className="cv-projects__page">
-          <header className="cv-projects__head"><h1 className="cv-projects__title">{S.routines}</h1>{all.length > 0 && make}</header>
-          {p.routines === undefined ? <p className="cv-start__line" role="status">{S.loading}</p> : all.length === 0 ? (
-            <div className="cv-projects__none">
-              <span className="cv-projects__none-mark"><MossIcon name="routine" size={28} /></span>
-              <h2>{S.noRoutines}</h2>
-              <p>{S.noRoutinesDetail}</p>
-              {make}
-            </div>
-          ) : <ul className="cv-projects__cards" data-one="">{list.map(row)}</ul>}
-        </div>
-      </section>
+      <Page title={S.routines} className="cv-projects" {...(all.length > 0 ? { actions: make(S.newRoutine) } : {})}>
+        {p.routines === undefined ? <p className="cv-start__line" role="status">{S.loading}</p> : all.length === 0 ? (
+          <div className="cv-projects__none">
+            <span className="cv-projects__none-mark"><MossIcon name="routine" size={28} /></span>
+            <h2>{S.noRoutines}</h2>
+            <p>{S.noRoutinesDetail}</p>
+            {make(<><MossIcon name="plus" size={16} />{S.newRoutine}</>)}
+          </div>
+        ) : <ul className="cv-projects__cards" data-one="">{list.map(row)}</ul>}
+      </Page>
       {dialog !== undefined && <RoutineDialog key={dialog.opened?.routine.id ?? "new"} source={p.source} routines={p.calls} opened={dialog.opened} onClose={() => setDialog(undefined)} onDone={() => setDialog(undefined)} />}
     </div>
   );

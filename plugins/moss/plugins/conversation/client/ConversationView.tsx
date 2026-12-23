@@ -27,6 +27,7 @@ import { RoutineResult } from "./messages/RoutineResult";
 import { TaskNotification } from "./messages/TaskNotification";
 import { branchableOf, SendMarked } from "./messages/beside";
 import { ThinkingRow } from "./messages/ThinkingRow";
+import { StartedSession } from "./messages/StartedSession";
 import { EditsBox } from "./messages/EditsBox";
 import { ToolRun, type ToolRunProps } from "./messages/ToolRun";
 import { UserMessage } from "./messages/UserMessage";
@@ -107,6 +108,10 @@ export interface ConversationViewProps extends ConversationActions {
   /** The device this view is on. */
   device?: DeviceRef;
   format?: ConversationFormat;
+  /** The sessions of the project this conversation leads, live. */
+  members?: MessageContext["members"];
+  /** What stands at the conversation's very beginning, in place of the line an empty one has (a project's welcome). */
+  opening?: () => ReactNode;
   /** Whether the host has read the transcript yet (its first page answered). Until then the view draws no empty state:
    *  "This is the start of your conversation" only once the transcript is known to have nothing in it, never while it
    *  is merely not read yet (a tab drawn again, a session switched). Default: read. */
@@ -189,6 +194,7 @@ function MessageUnit({
       />
     );
   }
+  if (unit.type === "session") return <StartedSession unit={unit} ctx={ctx} />;
   if (unit.type === "edits") return <EditsBox files={unit.files} ctx={ctx} />;
   if (unit.type === "thinking") return <ThinkingRow item={unit.item} ctx={ctx} />;
   const item = unit.item;
@@ -362,8 +368,8 @@ export function ConversationView(props: ConversationViewProps) {
   const branchKey = onBranch === undefined ? undefined : JSON.stringify(branchableOf(items, running, props.branchFrom));
   const branchable = useMemo(() => (branchKey === undefined ? undefined : (JSON.parse(branchKey) as NonNullable<MessageContext["branchable"]>)), [branchKey]);
   const ctx = useMemo<MessageContext>(
-    () => ({ ...(branchable === undefined ? {} : { branchable }), ...(agents.length > 0 ? { agents } : {}), botId: bot.id, botName: bot.name, session: props.session ?? "", now, format, device, turnLive: turn?.running === true, actions, ...(messageActions && messageActions.length > 0 ? { messageActions } : {}) }),
-    [bot.id, bot.name, props.session, now, format.locale, format.timeZone, device?.id, device?.name, turn?.running, actions, agents, messageActions, branchable],
+    () => ({ ...(branchable === undefined ? {} : { branchable }), ...(agents.length > 0 ? { agents } : {}), ...(props.members === undefined ? {} : { members: props.members }), botId: bot.id, botName: bot.name, session: props.session ?? "", now, format, device, turnLive: turn?.running === true, actions, ...(messageActions && messageActions.length > 0 ? { messageActions } : {}) }),
+    [bot.id, bot.name, props.session, now, format.locale, format.timeZone, device?.id, device?.name, turn?.running, actions, agents, messageActions, branchable, props.members],
   );
 
   // A finished reply's add-ons go in its actions row when the theme asks: only where that row shows (its last word in a
@@ -565,9 +571,10 @@ export function ConversationView(props: ConversationViewProps) {
               {S.showEarlier}
             </button>
           )}
-          {units.length === 0 && loaded && <div className="cl-conv__empty">{S.empty(bot.name)}</div>}
+          {props.opening !== undefined && loaded && !hasEarlier && props.opening()}
+          {units.length === 0 && loaded && props.opening === undefined && <div className="cl-conv__empty">{S.empty(bot.name)}</div>}
           {units.map((unit, i) =>
-            unit.type === "day" ? (i === 0 && unit.label === S.today ? null : (
+            unit.type === "day" ? (i === 0 && (unit.label === S.today || (props.opening !== undefined && !hasEarlier)) ? null : (
               <div key={unit.key} className="cl-conv-day" role="separator" aria-label={unit.label}>
                 <span className="cl-conv-day__label">{unit.label}</span>
               </div>

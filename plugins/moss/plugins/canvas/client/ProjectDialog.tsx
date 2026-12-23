@@ -1,9 +1,10 @@
-// A project made or changed: its name with its icon and colour, what it is for, the folder its main agent works in, further folders, and
-// what that agent is told on every start. Everything but the name and the folder may be left empty. A change keeps the folder and the agent
+// A project made or changed: its name with its icon and colour, what it is for, the folder its main agent works in and further folders;
+// once it is there, also what that agent is told on every start. Everything but the name and the folder may be left empty. A change keeps the folder and the agent
 // it was started with. The press on Create or Save is the person's own.
 import { projectLeadHint } from "@waifucave/moss-plugin-sdk/session-words";
 import { HelpMark, MossIcon, PROJECT_COLOUR_WORDS, ProjectMark, SESSION_ICONS, type ProjectColour, type ProjectView } from "@waifucave/moss-plugin-sdk/ui";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { WindowOver } from "@waifucave/moss-plugin-sdk/window-over";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FolderPick } from "./FolderPick";
 import { placeOf, type ProjectSource } from "./project-source";
 import { Refused, type StartFolder, type StartSource } from "./start";
@@ -43,8 +44,7 @@ export function ProjectDialog({ source, projects, project, onDone, onClose, ...p
 
   useEffect(() => { field.current?.focus(); }, []);
   const ready = name.trim() !== "" && !busy && cloning === "" && (project !== undefined || (root !== undefined && agentOk && pick !== undefined));
-  const save = (e: FormEvent) => {
-    e.preventDefault();
+  const save = () => {
     if (!ready) return;
     setBusy(true);
     setWhy("");
@@ -67,18 +67,24 @@ export function ProjectDialog({ source, projects, project, onDone, onClose, ...p
   const add = (folder: StartFolder, environment: string) => { setWhy(""); setMore((was) => (was.some((x) => x.folder.name === folder.name && x.environment === environment) ? was : [...was, { folder, environment }])); };
   const where = (environment: string) => (environments.length > 1 && environment !== "" ? <span className="cv-project__where">{environment}</span> : null);
   const taken = new Set([...more.map((x) => x.folder.name), root?.folder.name, ...kept.map((k) => placeOf(k).name), ...(project === undefined ? [] : [placeOf(project.root).name])]);
-  const offered = recents.filter((r) => !taken.has(r.folder.name)).slice(0, 3);
+  const offered = recents.filter((r) => !taken.has(r.folder.name)).slice(0, 2);
   const picks = { source, environments, disabled: busy, onRefused: refuse, onCloning: setCloning };
   const id = project?.id ?? "new";
 
   return (
     <div className="cv-project-back" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
-      <form className="cv-project" role="dialog" aria-modal="true" aria-label={project === undefined ? S.newProject : S.editProject} onSubmit={save}
-        onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.stopPropagation(); if (choosing) setChoosing(false); else onClose(); } }}>
-        <h2 className="cv-project__title">{project === undefined ? S.newProject : S.editProject}</h2>
+      <WindowOver title={project === undefined ? S.newProject : S.editProject} closeLabel={S.close} className="cv-project" onSubmit={save}
+        onClose={() => { if (choosing) setChoosing(false); else if (!busy) onClose(); }}
+        foot={<>
+          {project === undefined && <StartPills at={at} busy={busy} hint={projectLeadHint} />}
+          <span className="cv-start__push" />
+          <button type="button" className="cv-project__button" disabled={busy} onClick={onClose}>{S.cancel}</button>
+          <button type="submit" className="cv-project__button" data-main="" disabled={!ready}>{project === undefined ? (busy ? S.creating : S.createProject) : S.save}</button>
+        </>}>
+        <label className="cv-project__label" htmlFor="cv-project-name">{S.projectNamed}</label>
         <div className="cv-project__name">
-          <button type="button" className="cv-start__icon" aria-label={S.iconAndColour} title={S.iconAndColour} aria-expanded={choosing} onClick={() => setChoosing(!choosing)}><ProjectMark id={id} icon={icon} colour={colour} size={18} /></button>
-          <input ref={field} value={name} maxLength={120} placeholder={S.projectName} aria-label={S.projectName} disabled={busy} onChange={(e) => setName(e.target.value)} />
+          <button type="button" className="cv-start__icon" aria-label={S.iconAndColour} title={S.iconAndColour} aria-expanded={choosing} onClick={() => setChoosing(!choosing)}><ProjectMark id={id} icon={icon} colour={colour} size={28} tile /></button>
+          <input id="cv-project-name" ref={field} value={name} maxLength={120} placeholder={S.projectName} disabled={busy} onChange={(e) => setName(e.target.value)} />
         </div>
         {choosing && (
           <div className="cv-project__looks">
@@ -90,11 +96,16 @@ export function ProjectDialog({ source, projects, project, onDone, onClose, ...p
             </div>
           </div>
         )}
-        <label className="cv-project__label">{S.projectGoal}
-          <textarea className="cv-project__text" rows={3} maxLength={2_000} value={goal} placeholder={S.projectGoalHint} disabled={busy} onChange={(e) => setGoal(e.target.value)} />
-        </label>
-        <div className="cv-project__label" role="group" aria-label={S.projectFolders}>
-          <span>{S.projectFolders}<HelpMark text={S.projectFoldersHelp} /></span>
+        <label className="cv-project__label" htmlFor="cv-project-goal">{S.projectGoal} <small>{S.optional}</small></label>
+        <textarea id="cv-project-goal" className="cv-project__text" rows={3} maxLength={2_000} value={goal} placeholder={S.projectGoalHint} disabled={busy} onChange={(e) => setGoal(e.target.value)} />
+        {project !== undefined && <>
+          <label className="cv-project__label" htmlFor="cv-project-told">{S.projectTold} <small>{S.optional}</small></label>
+          <textarea id="cv-project-told" className="cv-project__text" rows={3} maxLength={16_000} value={told} placeholder={S.projectToldHint} disabled={busy} onChange={(e) => setTold(e.target.value)} />
+        </>}
+        <div className="cv-project__context" role="group" aria-label={S.projectFolders}>
+          <div className="cv-project__label"><span>{S.projectFolders}<HelpMark text={S.projectFoldersHelp} /></span>
+            <FolderPick {...picks} environment={on} label={S.addFolder} className="cv-start__icon" onPick={add}><MossIcon name="plus" size={16} /></FolderPick>
+          </div>
           <ul className="cv-project__folders">
             <li>
               {project === undefined
@@ -107,27 +118,20 @@ export function ProjectDialog({ source, projects, project, onDone, onClose, ...p
             {[...kept.map((path) => ({ key: path, ...placeOf(path), drop: () => setKept((l) => l.filter((x) => x !== path)) })), ...more.map((x) => ({ key: x.folder.token, name: x.folder.name, environment: x.environment, drop: () => setMore((l) => l.filter((y) => y !== x)) }))].map((f) => (
               <li key={f.key}>
                 <span className="cv-project__folder"><MossIcon name="folder" size={16} /><span className="cv-start__word">{f.name}</span>{where(f.environment)}</span>
-                <button type="button" className="cv-start__icon" disabled={busy} aria-label={S.leaveOut(f.name)} title={S.leaveOut(f.name)} onClick={f.drop}><MossIcon name="close" size={12} /></button>
+                <button type="button" className="cv-start__icon" disabled={busy} aria-label={S.leaveOut(f.name)} title={S.leaveOut(f.name)} onClick={f.drop}><MossIcon name="close" size={14} /></button>
               </li>
             ))}
           </ul>
-          <div className="cv-project__more">
-            <FolderPick {...picks} environment={on} label={S.addFolder} className="cv-start__icon" onPick={add}><MossIcon name="plus" size={16} /></FolderPick>
-            {offered.map((x) => <button key={x.folder.token} type="button" className="cv-project__offer" disabled={busy} onClick={() => add(x.folder, x.environment)}><MossIcon name="folder" size={14} />{x.folder.name}</button>)}
-          </div>
+          {offered.length > 0 && <>
+            <p className="cv-project__suggested">{S.suggested}</p>
+            <ul className="cv-project__folders">
+              {offered.map((x) => <li key={x.folder.token}><button type="button" className="cv-project__offer" disabled={busy} onClick={() => add(x.folder, x.environment)}><MossIcon name="plus" size={16} /><span className="cv-start__word">{x.folder.name}</span>{where(x.environment)}</button></li>)}
+            </ul>
+          </>}
         </div>
-        <label className="cv-project__label">{S.projectTold}
-          <textarea className="cv-project__text" rows={2} maxLength={16_000} value={told} placeholder={S.projectToldHint} disabled={busy} onChange={(e) => setTold(e.target.value)} />
-        </label>
         {(why !== "" || cloning !== "") && <p className="cv-start__line" {...(why !== "" ? { "data-bad": "", role: "alert" } : { role: "status" })}>{why || cloning}</p>}
         {project === undefined && choices !== undefined && !choices.some((c) => c.installed) && <p className="cv-start__line" role="status">{S.noLeads}</p>}
-        <div className="cv-project__foot">
-          {project === undefined && <StartPills at={at} busy={busy} hint={projectLeadHint} />}
-          <span className="cv-start__push" />
-          <button type="button" className="cv-project__button" disabled={busy} onClick={onClose}>{S.cancel}</button>
-          <button type="submit" className="cv-project__button" data-main="" disabled={!ready}>{project === undefined ? (busy ? S.creating : S.createProject) : S.save}</button>
-        </div>
-      </form>
+      </WindowOver>
     </div>
   );
 }

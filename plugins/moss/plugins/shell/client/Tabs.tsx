@@ -1,14 +1,13 @@
 // The tab the shell ships: a session's live tab (`main` keyed `agent`, and `panel` keyed `agent` for a coding agent
 // opened in the panel): the conversation over the composer. MOSS Code's window has no bot's tab (spec §9.4, G8).
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { BotRef } from "./local";
 import type { EntryProps, SessionView } from "@waifucave/moss-plugin-sdk";
 import { failureEndWhenIdle, END_LABEL } from "@waifucave/moss-plugin-sdk/session-words";
 import { Spot, useApprovals, useBackendNames, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useLoad } from "./data";
 import { S } from "./strings";
-import { HandOver } from "./HandOver";
-import { ProjectHeader, RunWaits } from "./ProjectHeader";
+import { ProjectOpening, RunWaits } from "./ProjectHeader";
 import { BotTab } from "./Window";
 
 /** Who speaks in an agent's transcript: its backend, or its bot for a side thread. */
@@ -48,22 +47,27 @@ export interface BesideProps {
 
 /** An agent's live tab: watch it, type to it (spec §9.3). Its interrupt and stop buttons are hidden until the host callbacks cover them (backlog: agent-tab controls). In `main` for an agent or a coding
  *  session; in the panel for a bot's coding agent, without a column or code panels of its own (item 90). */
-export function AgentTab({ props }: Pick<EntryProps<{ route?: string; params?: { session?: string }; app?: string; session?: string; navigate?: (route: { route: string; params: Record<string, string> }) => void; onOpenPanel?: (id: string) => void; tasksPanel?: boolean; terminalPanel?: boolean; onOpenChanges?: (files: readonly string[], file?: string) => void } & BesideProps>, "props">) {
+export function AgentTab({ props }: Pick<EntryProps<{ route?: string; params?: { session?: string }; app?: string; session?: string; /** Words the bar's own buttons put in the composer. */ fill?: { session: string; text: string }; navigate?: (route: { route: string; params: Record<string, string> }) => void; onOpenPanel?: (id: string) => void; tasksPanel?: boolean; terminalPanel?: boolean; onOpenChanges?: (files: readonly string[], file?: string) => void } & BesideProps>, "props">) {
   const id = props.params?.session ?? props.session;
+  const inPanel = props.app === "agent";
   const api = usePluginApi();
   const nameOf = useBackendNames();
   const initial = useLoad(() => (id && api.sessions?.get ? api.sessions.get(id) : Promise.reject(new Error("no session"))), [api, id]);
   const [latest, setLatest] = useState<SessionView>();
   /** Words for the composer: a suggestion the person took. */
   const [fill, setFill] = useState<{ text: string; n: number } | undefined>();
+  const take = useCallback((text: string) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 })), []);
+  const asked = props.fill;
+  useEffect(() => { if (asked !== undefined && asked.session === id) take(asked.text); }, [asked, id, take]);
+  const opening = useCallback(() => (id === undefined ? null : <ProjectOpening project={id} onTake={take} />), [id, take]);
   useEffect(() => {
     if (!initial?.project || initial.id !== id) return;
     return api.sessions?.watch?.((s) => { if (s.id === id) setLatest(s); });
   }, [api, id, initial]);
   const session = latest && latest.id === id ? latest : initial;
   if (!id || !session) return <div className="cl-shell-empty" role="status">{S.loading}</div>;
+  const leads = !inPanel && session.project?.id === session.id;
   const at = { bot: speaker(session, nameOf), session: id, sessionKind: session.kind };
-  const inPanel = props.app === "agent";
   // The status sits over the composer in the panel only (where it also says where the session runs). In `main` there is no status line
   // (the owner, 2026-12-20: "remove this"): the tab's mark and the session's row already show the state.
   const status = inPanel && props.sendOnTo === undefined ? <AgentStatus session={session} quiet={false} /> : null;
@@ -72,13 +76,12 @@ export function AgentTab({ props }: Pick<EntryProps<{ route?: string; params?: {
       {/* The tab's top corner (spec revision 20, §9.5): small controls plugins add (the canvas's switch back to the start page), given the session, its kind and `navigate`. In `main` only. */}
       {!inPanel && <div className="cl-agent-tab__corner"><Spot name="session.corner" props={{ session: id, kind: session.kind, sessionKind: session.kind, ...(props.navigate !== undefined ? { navigate: props.navigate } : {}) }} /></div>}
       <BotTab
-        header={!inPanel && (session.project ? <ProjectHeader session={session} open={(session) => props.navigate?.({ route: "agent", params: { session } })} {...(props.navigate !== undefined ? { onEdit: () => props.navigate!({ route: "projects", params: { edit: session.project!.id } }) } : {})} /> : session.kind === "coding" && session.startedBy?.kind === "routine" ? <RunWaits session={session} /> : undefined)}
-        conversation={<Spot name="conversation" props={{ ...at, ...(props.sendOnTo === undefined ? { waitingStatus: true } : { sendOnTo: props.sendOnTo }), ...(props.onSideChat !== undefined ? { onSideChat: (about: string) => props.onSideChat!({ about }) } : {}), ...(props.onBranch !== undefined ? { onBranch: props.onBranch, branchFrom: props.branchFrom } : {}), ...(props.onOpenPanel !== undefined && props.tasksPanel === true ? { onOpenTasks: () => props.onOpenPanel!("tasks") } : {}), ...(props.onOpenChanges !== undefined ? { onOpenChanges: props.onOpenChanges } : {}), ...(props.navigate !== undefined ? { onOpenAgent: (agent: string) => props.navigate?.({ route: "agent", params: { session: agent } }) } : {}) }} />}
+        header={!inPanel && session.kind === "coding" && session.startedBy?.kind === "routine" && <RunWaits session={session} />}
+        conversation={<Spot name="conversation" props={{ ...at, ...(leads ? { opening } : {}), ...(props.sendOnTo === undefined ? { waitingStatus: true } : { sendOnTo: props.sendOnTo }), ...(props.onSideChat !== undefined ? { onSideChat: (about: string) => props.onSideChat!({ about }) } : {}), ...(props.onBranch !== undefined ? { onBranch: props.onBranch, branchFrom: props.branchFrom } : {}), ...(props.onOpenPanel !== undefined && props.tasksPanel === true ? { onOpenTasks: () => props.onOpenPanel!("tasks") } : {}), ...(props.onOpenChanges !== undefined ? { onOpenChanges: props.onOpenChanges } : {}), ...(props.navigate !== undefined ? { onOpenAgent: (agent: string) => props.navigate?.({ route: "agent", params: { session: agent } }) } : {}) }} />}
         composer={
           <>
             {status}
-            {!inPanel && session.project?.id === session.id && <HandOver key={id} project={id} onTake={(text) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }))} />}
-            <Spot name="composer" props={{ ...at, ...(fill !== undefined ? { fill } : {}), ...(props.onSideChat !== undefined ? { onSideChat: (question: string) => props.onSideChat!(question.trim() === "" ? {} : { question }) } : {}), ...(props.sideChatOff !== undefined ? { sideChatOff: props.sideChatOff } : {}), ...(props.onBranch !== undefined ? { onFork: () => props.onBranch!() } : {}), ...(props.forkOff !== undefined ? { forkOff: props.forkOff } : {}), ...(props.onOpenPanel !== undefined && props.terminalPanel === true ? { onOpenPanel: props.onOpenPanel } : {}), ...(session.kind === "coding" && props.navigate !== undefined ? { onOpenPlugins: (plugin?: string) => props.navigate?.({ route: "plugins", params: plugin === undefined ? {} : { id: plugin } }) } : {}) }} />
+            <Spot name="composer" props={{ ...at, ...(leads ? { lead: true } : {}), ...(fill !== undefined ? { fill } : {}), ...(props.onSideChat !== undefined ? { onSideChat: (question: string) => props.onSideChat!(question.trim() === "" ? {} : { question }) } : {}), ...(props.sideChatOff !== undefined ? { sideChatOff: props.sideChatOff } : {}), ...(props.onBranch !== undefined ? { onFork: () => props.onBranch!() } : {}), ...(props.forkOff !== undefined ? { forkOff: props.forkOff } : {}), ...(props.onOpenPanel !== undefined && props.terminalPanel === true ? { onOpenPanel: props.onOpenPanel } : {}), ...(session.kind === "coding" && props.navigate !== undefined ? { onOpenPlugins: (plugin?: string) => props.navigate?.({ route: "plugins", params: plugin === undefined ? {} : { id: plugin } }) } : {}) }} />
           </>
         }
       />

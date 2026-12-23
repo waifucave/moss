@@ -15,6 +15,7 @@ import { OwnGlyph } from "./OwnPanelToggles";
 import { PanelOptions, type PanelOption } from "./PanelOptions";
 import { panelOfKey, writtenKey } from "./panel-keys";
 import { PanelTabRow } from "./PanelTabRow";
+import { ProjectLead, ProjectTabMark, ProjectTools } from "./ProjectHeader";
 import { IconGlobe } from "./icons";
 import * as T from "./panel-tabs";
 import { SHARED_VIEW_KINDS, type PanelTabs } from "./panel-tabs";
@@ -464,8 +465,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
         : undefined;
       const environment = environments.length > 1 && actsOn?.link !== "self" ? actsOn?.name : undefined;
       const label = x?.title?.trim() ? x.title : S.untitled;
-      const title = x?.project ? (x.project.id === id ? `${x.project.name} · Project` : `${label} · ${x.project.name}`) : label;
-      return { id, title, ...(environment ? { environment } : {}), ...(mark !== undefined ? { mark } : {}), ...(shard !== undefined ? { mood: shard.mood } : {}) };
+      const title = x?.project && x.project.id !== id ? `${label} · ${x.project.name}` : label;
+      return { id, title, ...(x?.project?.id === id ? { picture: <ProjectTabMark session={x} /> } : {}), ...(environment ? { environment } : {}), ...(mark !== undefined ? { mark } : {}), ...(shard !== undefined ? { mood: shard.mood } : {}) };
     });
   // Closing a tab only closes the tab: the session stays in the sidebar. The selected tab's neighbour takes over (the right one, else the left),
   // or the start page with none; a panel of the tab shown that holds unsaved work asks first, as the sidebar's close does.
@@ -647,8 +648,14 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     }
   }, [closing.join("|"), key]);
   // A project's main conversation has its sessions beside it from the first look; put away, they stay away.
-  const leads = kind === "coding" && session !== undefined && session.project?.id === session.id && filled.has("members");
-  useEffect(() => { if (leads && tabStates[key] === undefined) setModel((m) => T.openTab(m, "members")); }, [leads, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const leads = kind === "coding" && session !== undefined && session.project?.id === session.id;
+  useEffect(() => {
+    if (!leads || !filled.has("members") || tabStates[key] !== undefined) return;
+    setModel((m) => { const both = T.openTab(T.openTab(m, "members"), "project"); return T.openTab(both, "members"); });
+  }, [leads, filled.has("members"), key]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** Words the bar puts in the composer of the session shown. */
+  const [fill, setFill] = useState<{ session: string; text: string } | undefined>();
+  useEffect(() => setFill(undefined), [shownId]);
   // The browser's pages, as this panel's tabs: the one browser view told which page to show and reporting its pages back.
   const pages = usePageHost({ model, setModel, kind });
   // What each view's part says it shows (`useTabTitle`): its tab's title in place of the panel's name. A browser page's comes from the page.
@@ -860,6 +867,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     />
   ) : undefined;
 
+  const editProject = () => navigate({ route: "projects", params: { edit: session!.project!.id } });
   const statusEntries = useSpotEntries("status").entries;
   const status = statusEntries.length > 0 ? <Spot name="status" /> : undefined;
 
@@ -897,7 +905,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     {below !== null && createPortal(<Waiting sessions={waiting} open={openedRequest} onOpen={openRequest} onSession={(id) => navigate({ route: "agent", params: { session: id } })} />, below)}
     </>
   ) : (
-    <Spot key="page" name="main" spotKey={shown.route} props={{ route: shown.route, params: shown.params, navigate, ...underBar, ...(shown.route === "agent" && kind ? { onOpenPanel: (id: string) => openPanelTab(id, { person: true }), terminalPanel: filled.has("terminal"), tasksPanel: filled.has("tasks"), ...beside, ...(kind === "coding" && filled.has("diff") && session?.root !== undefined ? { onOpenChanges: openChanges } : {}) } : {}) }} fallback={<NothingHere title={S.nothingHere} />} />
+    <Spot key="page" name="main" spotKey={shown.route} props={{ route: shown.route, params: shown.params, navigate, ...underBar, ...(shown.route === "agent" && fill !== undefined ? { fill } : {}), ...(shown.route === "agent" && kind ? { onOpenPanel: (id: string) => openPanelTab(id, { person: true }), terminalPanel: filled.has("terminal"), tasksPanel: filled.has("tasks"), ...beside, ...(kind === "coding" && filled.has("diff") && session?.root !== undefined ? { onOpenChanges: openChanges } : {}) } : {}) }} fallback={<NothingHere title={S.nothingHere} />} />
   );
 
   const tokens = useTokens();
@@ -1041,6 +1049,10 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       tabs={strip}
       {...(barOwn !== undefined && shown ? { pageBar: <Spot key={`bar:${pageRoute}`} name="page.bar" spotKey={pageRoute} entry={entryRef(barOwn)} props={{ route: pageRoute, params: shown.params, navigate, barHeight }} /> } : {})}
       onBarHeight={setBarMeasured}
+      {...(kind === "coding" && session?.project !== undefined && shownId === session.id ? {
+        afterTabs: <ProjectLead key={session.id} session={session} open={(id) => navigate({ route: "agent", params: { session: id } })} onEdit={editProject} />,
+        ...(leads ? { barTools: <ProjectTools onTellAll={() => setFill({ session: session.id, text: S.tellAllWords })} onEdit={editProject} />, wideConversation: true } : {}),
+      } : {})}
       toggles={toggles}
       side={side}
       panelFull={panelFull}

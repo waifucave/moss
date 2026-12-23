@@ -1552,6 +1552,11 @@ button.cl-tab--start[data-selected] {
   --cl-panel-top: 0px;
 }
 
+/* A project's main conversation is the wide side: three parts to the panel's two. */
+.cl-window[data-split="conversation"][data-panel="open"][data-panel-mode="column"] {
+  grid-template-columns: auto minmax(360px, 3fr) minmax(0, 2fr);
+}
+
 /* A width the person kept for the panel (`--cl-panel-w`, already held to the room the window leaves; the kept value itself is never
    changed by that): the column's panel takes it and the conversation the rest, and a drawer or float takes it as its width. */
 .cl-window[data-panel="open"][data-panel-sized][data-panel-mode="column"] {
@@ -1701,6 +1706,10 @@ button.cl-tab--start[data-selected] {
 
 .cl-window[data-sidebar="hidden"][data-panel="open"][data-panel-mode="column"] {
   grid-template-columns: minmax(360px, 2fr) minmax(0, 3fr);
+}
+
+.cl-window[data-split="conversation"][data-sidebar="hidden"][data-panel="open"][data-panel-mode="column"]:not([data-panel-sized]) {
+  grid-template-columns: minmax(360px, 3fr) minmax(0, 2fr);
 }
 
 .cl-window[data-sidebar="hidden"][data-panel="open"][data-panel-sized][data-panel-mode="column"] {
@@ -1962,7 +1971,7 @@ button.cl-tab--start[data-selected] {
 .cl-first-project .day-model .day-options button { width:100%; }
 .cl-first-project .day-model button > svg { flex: none; align-self: center; }
 
-/* The project's line stays above the conversation. Room for the corner's own control at the right. */
+/* The line over a routine's run that waits stays above the conversation. Room for the corner's own control at the right. */
 .cl-window__content .cl-agent-tab[data-place="main"] > .cl-bot-tab:has(.cl-project) > .cl-bot-tab__conversation {
   --cl-inset-top: 0px;
 }
@@ -1979,24 +1988,32 @@ button.cl-tab--start[data-selected] {
   white-space: nowrap;
 }
 
-.cl-project > strong {
-  font-weight: var(--moss-font-weight-regular);
-}
-
-.cl-project__note,
-.cl-project-confirm {
-  flex: 1 1 auto;
+.cl-project__note {
   min-width: 0;
   color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
 }
 
-.cl-project-confirm {
-  white-space: normal;
+/* A project in the bar: its menu after the tab, its two tools before the panel's own. */
+.cl-project-lead,
+.cl-project-tools {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  -webkit-app-region: no-drag;
 }
 
-.cl-project > button,
+/* Over the conversation, under its button (its place is the button's, `ProjectHeader`): the bar itself cuts what leaves it. */
+.cl-project-lead__menu {
+  position: absolute;
+  z-index: 5;
+  width: 200px;
+}
+
 .cl-project__icon,
-.cl-hand-over button {
+.cl-project-back,
+.cl-opening__card button {
   border: none;
   border-radius: var(--moss-radius-medium);
   background: transparent;
@@ -2005,15 +2022,6 @@ button.cl-tab--start[data-selected] {
   cursor: pointer;
 }
 
-.cl-project > button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 8px;
-}
-
-.cl-project > .cl-project__icon,
 .cl-project__icon {
   display: inline-grid;
   flex: none;
@@ -2023,65 +2031,110 @@ button.cl-tab--start[data-selected] {
   padding: 0;
 }
 
-.cl-project > button:hover,
+.cl-project-back {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  overflow: hidden;
+  font-size: var(--moss-font-size-control);
+  white-space: nowrap;
+  -webkit-app-region: no-drag;
+}
+
 .cl-project__icon:hover,
-.cl-hand-over button:hover {
+.cl-project__icon[aria-expanded="true"],
+.cl-project-back:hover,
+.cl-opening__card button:hover {
   background: var(--moss-color-hover);
 }
 
-/* What a new project could hand over first: a box as wide as the composer it stands on. */
-.cl-hand-over {
+/* The top of a project's main conversation: its day on a thin line, the welcome in the size of an answer, and the card of suggestions. */
+.cl-opening {
+  display: grid;
+  gap: 14px;
+  color: var(--moss-color-text);
+}
+
+.cl-opening p {
+  margin: 0;
+}
+
+.cl-opening .cl-opening__day {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 14px;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+}
+
+.cl-opening__day::before,
+.cl-opening__day::after {
+  content: "";
+  flex: 1;
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
+}
+
+.cl-opening__card {
   box-sizing: border-box;
-  width: calc(100% - 2 * var(--moss-space-xxl));
-  max-width: var(--cl-input-width, 768px);
-  margin: 0 auto 8px;
+  width: min(100%, 480px);
   padding: 6px;
   border: 1px solid var(--moss-color-hairline);
   border-radius: 12px;
-  color: var(--moss-color-text);
-  font-family: var(--moss-font-sans);
-  font-size: var(--moss-font-size-body);
 }
 
-.cl-hand-over > header {
+.cl-opening__card h2 {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding-left: 8px;
-}
-
-.cl-hand-over h2 {
+  gap: 8px;
   margin: 0;
-  color: var(--moss-color-text-muted);
-  font-size: var(--moss-font-size-control);
+  padding: 10px 10px 8px;
+  font-size: var(--moss-font-size-body);
   font-weight: var(--moss-font-weight-regular);
 }
 
-.cl-hand-over ul {
+.cl-opening__card ul {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.cl-hand-over li > button {
-  display: grid;
-  gap: 1px;
+.cl-opening__card button {
+  display: flex;
+  align-items: center;
+  gap: 16px;
   width: 100%;
-  padding: 7px 8px;
+  padding: 8px 10px;
   text-align: start;
 }
 
-.cl-hand-over li strong {
+.cl-opening__card button > span {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.cl-opening__card strong {
   font-weight: var(--moss-font-weight-regular);
 }
 
-.cl-hand-over li span {
+.cl-opening__card button span span,
+.cl-opening__card button > svg {
   color: var(--moss-color-text-muted);
+}
+
+.cl-opening__card button span span {
   font-size: var(--moss-font-size-control);
   line-height: 1.4;
 }
 
-:is(.cl-project, .cl-hand-over) button:focus-visible {
+:is(.cl-project-lead, .cl-project-tools, .cl-opening__card) button:focus-visible,
+.cl-project-back:focus-visible {
   outline: var(--cl-ring-width, 2px) solid var(--cl-ring-color, var(--moss-color-text-secondary));
   outline-offset: -1px;
 }

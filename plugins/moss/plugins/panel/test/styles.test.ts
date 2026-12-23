@@ -17,7 +17,7 @@ const LEAVES: string[] = [
 
 /** Nothing in the panel leaves the flow. */
 /** Create PR's menu and the filter of a project's sessions hang under their buttons, inside the panel. */
-const POSITIONED: string[] = [".cl-session__create-menu", ".cl-members__menu"];
+const POSITIONED: string[] = [".cl-session__create-menu", ".cl-members__menu", ".cl-members__tile > :last-child"];
 
 describe("the panel stylesheet", () => {
   test("uses exactly the tokens tokens.ts names", () => {

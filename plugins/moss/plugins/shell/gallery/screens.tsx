@@ -790,7 +790,8 @@ const projectSessions = ["Storefront", "Checkout", "Inventory", "Design"].map((t
 const inProject = (panels: string[], more: Partial<NonNullable<ScreenConfig["world"]>> = {}): ScreenConfig => ({
   start: { route: { route: "agent", params: { session: project.id } }, panels },
   world: { extraSessions: projectSessions, projects: SAMPLE_PROJECTS, transcripts: {
-    store: { items: [user(at(0, 15, 2), "Prepare the new checkout and check inventory sync."), bot(at(0, 15, 3), "Design finished the order summary. Checkout is updating the form. Inventory needs your approval to run the sync check.")] },
+    store: { items: [user(at(0, 15, 2), "Prepare the new checkout and check inventory sync."),
+      ...projectSessions.slice(1).map((s) => tool(at(0, 15, 2), { name: "ProjectCreate", started: { title: s.title!, session: s.id } })), bot(at(0, 15, 3), "Design finished the order summary. Checkout is updating the form. Inventory needs your approval to run the sync check.")] },
     "store-1": { items: [user(at(0, 15, 2), "Update the checkout form")] },
     "store-2": { items: [user(at(0, 15, 2), "Check inventory sync")] },
     "store-3": { items: [bot(at(0, 15, 3), "Order summary ready")] },
@@ -810,9 +811,9 @@ const routineRuns = ([["r_packages1", 0, true], ["r_packages1", 1, false], ["r_p
   startedAt: NOW - ago * 86_400_000 - 100 * 60_000, updatedAt: NOW, status: waits ? "prompting" : "stopped", ...(waits ? { needsYou: { cards: 1, questions: 0 } } : {}),
 }));
 const PROJECT: { id: string; title: string; notes: string; subject: string[]; config: ScreenConfig }[] = [
-  { id: "project", title: "Inside a project", notes: "The main conversation under the project's own line, and beside it its sessions with search and filter.", subject: [".cl-project", ".cl-members__row"], config: inProject(["project", "members"]) },
-  { id: "project-context", title: "What the person said about it", notes: "The goal, the folders with their environments, and the instructions.", subject: [".cl-members--about"], config: inProject(["project"]) },
-  { id: "project-begin", title: "A project just made", notes: "Nothing said yet: what it could hand over first stands on the composer.", subject: [".cl-hand-over", ".cl-members__none"], config: inProject(["members"], {
+  { id: "project", title: "Inside a project", notes: "The project in the bar with its menu and tools; in the main conversation the sessions where they were started; beside it all of them with search and filter.", subject: [".cl-project-tools", ".cl-members__row", ".cl-conv-started__row"], config: inProject(["members", "project", "members"]) },
+  { id: "project-context", title: "What the person said about it", notes: "The goal, the folders with their environments, and the instructions.", subject: [".cl-members--about"], config: inProject(["members", "project"]) },
+  { id: "project-begin", title: "A project just made", notes: "Nothing said yet: the welcome, and what it could hand over first.", subject: [".cl-opening__card", ".cl-members__none"], config: inProject(["members", "project", "members"], {
     extraSessions: projectSessions.slice(0, 1), transcripts: { store: { items: [] } }, suggestions: [
       { title: "Look at the checkout", text: "Have a session read the checkout and list the steps a buyer takes on a phone, with what makes each one slow." },
       { title: "Write the missing tests", text: "Hand the payment form to a session that writes tests for what it does today, before anything changes." },
@@ -820,8 +821,8 @@ const PROJECT: { id: string; title: string; notes: string; subject: string[]; co
     ] }) },
   { id: "projects", title: "The Projects page", notes: "Pinned ones first; each card says how the project stands, what needs the person, and where it runs.", subject: [".cv-projects__card[data-needs-you]", ".cv-projects__card[data-off]"], config: projectsPage("page") },
   { id: "projects-menu", title: "A project's menu", notes: "Edit and pin.", subject: [".cv-start__menu"], config: projectsPage("menu") },
-  { id: "projects-none", title: "No project yet", notes: "What a project is, and the button that makes one.", subject: [".cv-projects__none"], config: projectsPage("none") },
-  { id: "projects-new", title: "A new project", notes: "Its name with icon and colour, its goal, its folders on any environment, its instructions, and the main agent.", subject: [".cv-project"], config: projectsPage("new") },
+  { id: "projects-none", title: "No project yet", notes: "What a project is, the button that makes one, and an example.", subject: [".cv-intro__example"], config: projectsPage("none") },
+  { id: "projects-new", title: "A new project", notes: "Its name with icon and colour, its goal, its folders on any environment, and the main agent.", subject: [".cv-project"], config: projectsPage("new") },
   { id: "routines", title: "The Routines page", notes: "The person's coding routines on every environment, with what comes next and how the last run went. In the sidebar the runs are folded under their routine, and the one that waits comes forward.", subject: [".cv-routine[data-needs-you]", ".cv-routine[data-off]"], config: routinesPage("page") },
   { id: "routines-runs", title: "A routine's runs", notes: "The newest first; each opens its session.", subject: [".cv-routine__run"], config: routinesPage("runs") },
   { id: "routines-menu", title: "A routine's menu", notes: "Run now, pause, edit and delete.", subject: [".cv-start__menu"], config: routinesPage("menu") },

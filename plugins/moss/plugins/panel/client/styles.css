@@ -839,8 +839,7 @@ button.cl-session__row[aria-current="true"] {
 
 .cl-members__word,
 .cl-members__where,
-.cl-members__line,
-.cl-members__none > span {
+.cl-members__line {
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-control);
 }
@@ -871,7 +870,40 @@ button.cl-session__row[aria-current="true"] {
 }
 
 .cl-members__none > strong {
+  max-width: 220px;
   font-weight: var(--moss-font-weight-regular);
+}
+
+.cl-members__tiles {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+/* A square with its picture, and a small mark over its lower corner. */
+.cl-members__tile {
+  position: relative;
+  width: 38px;
+  height: 38px;
+}
+
+.cl-members__tile > :first-child {
+  box-sizing: border-box;
+  width: 33px;
+  height: 33px;
+  padding: 7.5px;
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: 9px;
+}
+
+.cl-members__tile > :last-child {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: grid;
+  border-radius: 4px;
+  background: var(--moss-color-surface);
 }
 
 .cl-members--about {

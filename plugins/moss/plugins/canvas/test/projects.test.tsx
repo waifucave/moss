@@ -32,12 +32,14 @@ test("the pinned ones first, then what needs the person and the latest; each say
   expect(card("Photo sorter").textContent).toContain("3 sessionsLaptop3h");
   expect(card("Meeting notes").textContent).toContain("No sessions yet");
   expect(card("Radio archive").textContent).toContain("Workshop PC is off");
-  fireEvent.click(screen.getByRole("button", { name: "Finished" }));
+  const finished = () => { fireEvent.click(screen.getByRole("button", { name: /^Order/ })); fireEvent.click(screen.getByRole("menuitemradio", { name: "Finished" })); };
+  finished();
   expect(names()).toEqual(["Recipes"]);
-  fireEvent.click(screen.getByRole("button", { name: "Finished" }));
-  fireEvent.change(screen.getByRole("textbox", { name: "Search projects" }), { target: { value: "laptop" } });
+  finished();
+  fireEvent.click(screen.getByRole("button", { name: "Search projects" }));
+  fireEvent.change(screen.getByRole("searchbox", { name: "Search projects" }), { target: { value: "laptop" } });
   expect(names()).toEqual(["Photo sorter"]);
-  fireEvent.change(screen.getByRole("textbox", { name: "Search projects" }), { target: { value: "zebra" } });
+  fireEvent.change(screen.getByRole("searchbox", { name: "Search projects" }), { target: { value: "zebra" } });
   expect(screen.getByRole("status").textContent).toBe("No project by that name");
 });
 
@@ -57,19 +59,19 @@ test("a press opens it; one kept elsewhere is brought here first, and one whose 
   await waitFor(() => expect(h.of("projects.edit")).toEqual([{ id: "radio", patch: { pinned: true } }]));
 });
 
-test("a new project is made with its look, goal, folders and instructions, and opens", async () => {
+test("a new project is made with its look, goal and folders, and opens", async () => {
   const h = show({ "projects.create": () => ({ project: "agent_new" }) }, []);
   fireEvent.click(screen.getByRole("button", { name: "New project" }));
   const dialog = screen.getByRole("dialog", { name: "New project" });
   const create = within(dialog).getByRole("button", { name: "Create project" }) as HTMLButtonElement;
   await within(dialog).findByRole("button", { name: /^Model/ });
   expect(create.disabled).toBe(true);
-  fireEvent.change(within(dialog).getByRole("textbox", { name: "Project name" }), { target: { value: " Shop " } });
+  fireEvent.change(within(dialog).getByRole("textbox", { name: "Name" }), { target: { value: " Shop " } });
   fireEvent.click(within(dialog).getByRole("button", { name: "Icon and colour" }));
   fireEvent.click(within(dialog).getByRole("radio", { name: "Purple" }));
   fireEvent.click(within(dialog).getByRole("radio", { name: "leaf" }));
-  fireEvent.change(within(dialog).getByRole("textbox", { name: "Goal" }), { target: { value: "Sell chairs" } });
-  fireEvent.click(within(dialog).getByRole("button", { name: "docs-site" }));
+  fireEvent.change(within(dialog).getByRole("textbox", { name: /^What do you want/ }), { target: { value: "Sell chairs" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: /^docs-site/ }));
   expect(create.disabled).toBe(false);
   fireEvent.click(create);
   await waitFor(() => expect(h.opened).toEqual(["agent_new"]));
@@ -83,10 +85,10 @@ test("a refusal is said in the dialog, and what was written stays", async () => 
   show({ "projects.create": () => ({ refused: { about: "environment", why: "Laptop can't be reached now." } }) }, []);
   fireEvent.click(screen.getByRole("button", { name: "New project" }));
   await screen.findByRole("button", { name: /^Model/ });
-  fireEvent.change(screen.getByRole("textbox", { name: "Project name" }), { target: { value: "Shop" } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Shop" } });
   fireEvent.click(screen.getByRole("button", { name: "Create project" }));
   expect((await screen.findByRole("alert")).textContent).toBe("Laptop can't be reached now.");
-  expect((screen.getByRole("textbox", { name: "Project name" }) as HTMLInputElement).value).toBe("Shop");
+  expect((screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement).value).toBe("Shop");
 });
 
 test("a change sends only what changed; an emptied field is taken out, and a folder can be left out", async () => {
@@ -95,7 +97,8 @@ test("a change sends only what changed; an emptied field is taken out, and a fol
   fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
   const dialog = screen.getByRole("dialog", { name: "Edit project" });
   expect(within(dialog).queryByRole("button", { name: /^(Model|Agent)/ })).toBeNull();
-  fireEvent.change(within(dialog).getByRole("textbox", { name: "Goal" }), { target: { value: "" } });
+  expect((within(dialog).getByRole("textbox", { name: /^Instructions/ }) as HTMLTextAreaElement).value).toContain("Keep every change small");
+  fireEvent.change(within(dialog).getByRole("textbox", { name: /^What do you want/ }), { target: { value: "" } });
   fireEvent.click(within(dialog).getByRole("button", { name: "Leave out photos" }));
   fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
   await waitFor(() => expect(h.of("projects.edit")).toEqual([{ id: "store", patch: { goal: null, folders: [] } }]));
@@ -105,9 +108,10 @@ test("a change sends only what changed; an emptied field is taken out, and a fol
 
 test("with no project the page says what one is, and Escape closes the dialog", async () => {
   show({}, []);
-  expect(screen.getByRole("heading", { name: "Work that needs more than one session" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "A project is one conversation" })).toBeTruthy();
+  expect(screen.getByRole("figure", { name: "An example" }).textContent).toContain("I started a session for that.");
   fireEvent.click(screen.getByRole("button", { name: "New project" }));
-  fireEvent.keyDown(screen.getByRole("textbox", { name: "Project name" }), { key: "Escape" });
+  fireEvent.keyDown(screen.getByRole("textbox", { name: "Name" }), { key: "Escape" });
   expect(screen.queryByRole("dialog")).toBeNull();
   await settle();
 });

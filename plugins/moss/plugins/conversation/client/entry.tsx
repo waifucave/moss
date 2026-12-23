@@ -32,7 +32,7 @@ import { codeLibrary } from "./openui/code/library";
 import { TurnLiveContext } from "./openui/press";
 import { SettingsFeed, type Feed, type LiveLookup, type Snapshot } from "./openui/code/connected";
 import { liveKindOfSecret } from "../src/live";
-import type { MessageSpotProps } from "./context";
+import type { MemberLive, MessageSpotProps } from "./context";
 import { project, type CoreEvent } from "./project";
 import type { ActionOutcome, ConversationItem, MessageAction, QuestionAnswer, SharedTime } from "./types";
 
@@ -42,6 +42,8 @@ export interface ConversationEntryProps {
   session: string;
   /** Opens an agent's live tab: a bot's tab opens it in the panel (the owner's item 90). */
   onOpenAgent?: (agentId: string) => void;
+  /** What stands at the very beginning (the shell's: a project's welcome). It says too that this conversation leads a project. */
+  opening?: () => ReactNode;
   /** Opens the panel of background tasks (the shell's, in a coding session). */
   onOpenTasks?: () => void;
   /** A reply's own ways on (the shell's, in a coding session): a side chat about it, and a new session from it; `branchFrom` says from which. */
@@ -328,6 +330,19 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     });
     return () => { live = false; stop?.(); };
   }, [conv, core, archived, props.session]);
+  // The project's own sessions, when this conversation leads one.
+  const leads = props.opening !== undefined;
+  const [members, setMembers] = useState<Readonly<Record<string, MemberLive>>>({});
+  useEffect(() => {
+    setMembers({});
+    if (!core || archived || !leads) return;
+    let live = true;
+    const mine = (s: SessionView | undefined): s is SessionView => s?.kind === "coding" && s.project?.id === props.session && s.id !== props.session;
+    const of = (s: SessionView): MemberLive => ({ ...(s.title ? { title: s.title } : {}), state: (s.needsYou?.cards ?? 0) + (s.needsYou?.questions ?? 0) > 0 ? "needs" : s.status === "prompting" || s.status === "starting" ? "working" : "still" });
+    const stop = core.on("session_changed", (e) => { const s = (e as { session?: SessionView }).session; if (mine(s)) setMembers((m) => ({ ...m, [s.id]: of(s) })); });
+    void Promise.resolve(conv?.list?.()).then((list) => { if (live && Array.isArray(list)) setMembers((m) => ({ ...Object.fromEntries(list.filter(mine).map((s) => [s.id, of(s)])), ...m })); }, () => undefined);
+    return () => { live = false; stop?.(); };
+  }, [conv, core, archived, leads, props.session]);
   const background = useMemo(() => ({
     agents: Object.values(agentStatus).filter((a) => AGENT_AT_WORK.has(a.status)).length + (own?.session === props.session ? own.agents : 0),
     commands: own?.session === props.session ? own.commands : 0,
@@ -410,6 +425,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         now={now}
         hasEarlier={hasEarlier}
         loaded={loadedFor === props.session}
+        {...(props.opening !== undefined ? { opening: props.opening, members } : {})}
         onOpenLink={(url) => void openLink(url)}
         {...(archived ? { initialFollow: false, hasLater: later !== undefined, onLoadLater: loadLater } : {})}
         {...(here ? { device: here } : {})}

@@ -13,9 +13,13 @@ export interface AgentLive {
   line?: string;
 }
 
+export interface MemberLive { title?: string; state: "working" | "needs" | "still" }
+
 export interface MessageContext {
   /** Agents started from this session, newest last (live). */
   agents?: readonly AgentLive[];
+  /** The sessions of the project this conversation leads, by id: each one's name and how it stands. */
+  members?: Readonly<Record<string, MemberLive>>;
   botId: string;
   botName: string;
   /** The session this conversation is, for `<AppView call>` (a call id is unique only within it). */

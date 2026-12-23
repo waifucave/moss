@@ -1,78 +1,22 @@
-/* The Projects page and the dialog a project is made and changed in, in the measures of the new session page: a column of 720 in the page's
-   middle, two cards a row, corners of 12, buttons of 28. */
-.cv-projects {
-  box-sizing: border-box;
-  height: 100%;
-  min-height: 0;
-  padding: 72px var(--moss-space-l) 40px;
-  overflow-y: auto;
-  background: var(--moss-color-surface);
-  color: var(--moss-color-text);
-  font-family: var(--moss-font-sans);
-  font-size: var(--moss-font-size-body);
-}
-
-.cv-projects__page {
-  width: min(100%, 720px);
-  margin: 0 auto;
-}
-
-.cv-projects__head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  margin-bottom: 20px;
-}
-
-.cv-projects__title {
-  flex: 1 1 auto;
-  margin: 0;
-  font-size: calc(var(--moss-font-size-heading) * 1.5);
-  font-weight: var(--moss-font-weight-regular);
-  line-height: 1.2;
-}
-
-.cv-projects__find {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  box-sizing: border-box;
-  width: 180px;
-  height: 28px;
-  padding: 0 8px;
-  border-radius: var(--moss-radius-medium);
-  background: var(--moss-color-control);
-  color: var(--moss-color-text-muted);
-}
-
-.cv-projects__find > input {
-  flex: 1 1 auto;
-  min-width: 0;
-  padding: 0;
-  border: none;
-  outline: none;
-  background: transparent;
-  color: var(--moss-color-text);
-  font: inherit;
-  font-size: var(--moss-font-size-control);
-}
-
-.cv-projects__head .cv-start__pill[aria-pressed="true"] {
-  background: var(--moss-color-hover);
-}
-
+/* What stands in the Projects page (the shared frame's column of 960, `cl-page`) and the window a project is made and changed in (the shared
+   `cl-over`), measured from the look reference of 2026-12-22 (145, 147, 150): two cards of 64 a row, filled, 12 apart. */
 .cv-projects__part {
-  margin: 20px 0 8px;
+  margin: 32px 0 14px;
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-control);
   font-weight: var(--moss-font-weight-regular);
+}
+
+.cl-page__head + .cv-projects__part,
+.cl-page__head + .cv-projects__cards,
+.cl-page__head + .cv-start__line {
+  margin-top: 55px;
 }
 
 .cv-projects__cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: 12px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -80,28 +24,33 @@
 
 .cv-projects__card {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   box-sizing: border-box;
   min-width: 0;
-  padding-right: 8px;
-  border: 1px solid var(--moss-color-hairline);
+  min-height: 64px;
+  padding-right: 12px;
   border-radius: 12px;
+  background: var(--moss-color-float);
 }
 
 .cv-projects__card:hover {
   background: var(--moss-color-hover);
 }
 
-.cv-projects__card > .cv-start__at {
-  margin-top: 10px;
+/* A card's menu shows while the card is pointed at or has the focus, and where nothing can point. */
+@media (hover: hover) {
+  .cv-projects__card:not(:hover, :focus-within, :has([aria-expanded="true"][aria-haspopup])) .cv-start__icon[aria-haspopup] {
+    color: transparent;
+  }
 }
 
 .cv-projects__open {
   display: flex;
   flex: 1 1 auto;
+  align-items: center;
   gap: 12px;
   min-width: 0;
-  padding: 12px;
+  padding: 13px 16px;
   border: none;
   border-radius: 12px;
   background: transparent;
@@ -120,23 +69,24 @@
   line-height: 18px;
 }
 
-.cv-projects__name,
-.cv-projects__goal {
+.cv-projects__name {
   overflow: hidden;
   white-space: nowrap;
   animation: cl-fade-end linear both;
   animation-timeline: scroll(self inline);
 }
 
-.cv-projects__goal,
+.cv-projects__name > small {
+  margin-left: 8px;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+}
+
 .cv-projects__state {
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-control);
 }
 
-.cv-projects__goal > [data-bad] {
-  color: var(--moss-color-danger);
-}
 
 .cv-projects__state {
   display: flex;
@@ -189,11 +139,139 @@
   background: var(--moss-color-control);
 }
 
+/* With no project yet: what one is at the left, an example at the right. */
+.cv-intro {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 40px;
+  margin-top: 125px;
+  padding: 0 14px;
+}
+
+.cv-intro__words {
+  flex: 1 1 520px;
+  min-width: 0;
+  max-width: 520px;
+}
+
+.cv-intro__mark {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-bottom: 18px;
+  border-radius: 8px;
+  background: var(--moss-color-float);
+}
+
+.cv-intro__words > h2 {
+  margin: 0 0 8px;
+  font-size: calc(var(--moss-font-size-heading) * 1.4);
+  font-weight: var(--moss-font-weight-medium);
+  line-height: 1.3;
+}
+
+.cv-intro__words > p {
+  max-width: 430px;
+  margin: 0;
+  color: var(--moss-color-text-muted);
+  line-height: 20px;
+}
+
+.cv-intro__words > ul {
+  display: grid;
+  gap: 20px;
+  margin: 24px 0 36px;
+  padding: 0 0 0 4px;
+  list-style: none;
+}
+
+.cv-intro__words > ul > li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  line-height: 20px;
+}
+
+.cv-intro__words > ul svg {
+  flex: none;
+  color: var(--moss-color-text-muted);
+}
+
+.cl-page .cv-intro button.cl-page__button {
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font-size: var(--moss-font-size-body);
+}
+
+.cv-intro__example {
+  display: flex;
+  flex: 0 1 360px;
+  flex-direction: column;
+  gap: 32px;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 280px;
+  min-height: 490px;
+  margin: 0;
+  padding: 40px 32px;
+  border-radius: 24px;
+  background: linear-gradient(180deg, var(--moss-color-float), color-mix(in srgb, var(--cl-person) 16%, transparent));
+}
+
+.cv-intro__example > p {
+  margin: 0;
+  line-height: 21px;
+}
+
+.cv-intro__example > p[data-person] {
+  align-self: flex-end;
+  max-width: 250px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: var(--moss-color-float);
+}
+
+.cv-intro__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  margin-top: -20px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: var(--moss-color-float);
+  white-space: nowrap;
+}
+
+.cv-intro__row > small {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--moss-color-text-muted);
+  font-size: inherit;
+}
+
+@media (max-width: 1020px) {
+  .cv-intro__example {
+    display: none;
+  }
+}
+
 /* A page with the dialog over it. */
 .cv-project-room {
   position: relative;
+  display: flex;
+  flex-direction: column;
   height: 100%;
   min-height: 0;
+  background: var(--moss-color-surface);
+}
+
+.cl-page.cv-projects {
+  font-size: var(--moss-font-size-body);
 }
 
 .cv-project-back {
@@ -207,44 +285,36 @@
   background: color-mix(in srgb, var(--moss-color-surface) 60%, transparent);
 }
 
-.cv-project {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  box-sizing: border-box;
-  width: min(100%, 520px);
-  padding: 16px;
-  border: 1px solid var(--moss-composer-rim);
-  border-radius: 16px;
-  background: var(--moss-color-float);
-  color: var(--moss-color-text);
-  box-shadow: var(--moss-shadow-float);
-  font-family: var(--moss-font-sans);
-  font-size: var(--moss-font-size-body);
+.cv-project .cl-over__body {
+  gap: 8px;
 }
 
-.cv-project__title {
-  margin: 0;
-  font-size: var(--moss-font-size-heading);
-  font-weight: var(--moss-font-weight-regular);
+.cv-project .cl-over__foot {
+  align-items: center;
 }
 
 .cv-project__name,
 .cv-project__text {
   box-sizing: border-box;
-  border: 1px solid var(--moss-color-hairline);
-  border-radius: var(--moss-radius-medium);
-  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--moss-color-text) 6%, transparent);
   color: var(--moss-color-text);
   font: inherit;
 }
 
 .cv-project__name {
   display: flex;
+  flex: none;
   align-items: center;
-  gap: 4px;
-  height: 36px;
-  padding: 0 10px 0 4px;
+  gap: 8px;
+  height: 40px;
+  padding: 0 10px 0 5px;
+}
+
+.cv-project__name > .cv-start__icon {
+  width: 30px;
+  height: 30px;
 }
 
 .cv-project__name > input {
@@ -266,9 +336,10 @@
 
 .cv-project__text {
   display: block;
+  flex: none;
   width: 100%;
-  margin-top: 6px;
-  padding: 8px 10px;
+  margin-top: 0;
+  padding: 9px 12px;
   line-height: 20px;
   resize: vertical;
 }
@@ -279,12 +350,36 @@
 }
 
 .cv-project__label {
+  color: var(--moss-color-text);
+}
+
+.cv-project .cl-over__body > .cv-project__label:not(:first-child),
+.cv-project .cl-over__body > .cv-project__context {
+  margin-top: 16px;
+}
+
+.cv-project__label small,
+.cv-project__suggested {
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-control);
 }
 
-.cv-project__label > .cv-project__text {
-  font-size: var(--moss-font-size-body);
+/* What the project may use: a box of rows, thin lines between them, and what could join them under it. */
+.cv-project__context {
+  padding: 8px 12px;
+  border: 1px solid var(--moss-color-hairline-raised);
+  border-radius: 12px;
+}
+
+.cv-project__context > .cv-project__label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 28px;
+}
+
+.cv-project__suggested {
+  margin: 8px 0 0;
 }
 
 .cv-project__looks {
@@ -332,7 +427,11 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  min-height: 30px;
+  min-height: 34px;
+}
+
+.cv-project__context .cv-project__folders > li + li {
+  border-top: 1px solid var(--moss-color-hairline);
 }
 
 .cv-project__folders .cv-start__pill {
@@ -356,44 +455,27 @@
   margin-left: auto;
 }
 
-.cv-project__more {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin: 4px 0 0 -6px;
-}
-
 .cv-project__offer {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 5px;
-  max-width: 160px;
-  height: 24px;
-  padding: 0 9px;
-  overflow: hidden;
-  border: 1px dashed var(--moss-color-hairline);
-  border-radius: 12px;
+  gap: 7px;
+  width: 100%;
+  height: 28px;
+  padding: 0;
+  border: none;
   background: transparent;
-  color: var(--moss-color-text-secondary);
+  color: var(--moss-color-text-muted);
   font: inherit;
-  white-space: nowrap;
+  text-align: start;
   cursor: pointer;
 }
 
 .cv-project__offer:hover {
-  background: var(--moss-color-hover);
+  color: var(--moss-color-text);
 }
 
-.cv-project > .cv-start__line {
-  margin: 0;
-}
-
-.cv-project__foot {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 2px 0 0 -8px;
+.cv-project .cv-start__line {
+  margin: 4px 0 0;
 }
 
 .cv-project__button {
@@ -413,8 +495,8 @@
 }
 
 .cv-project__button[data-main] {
-  background: var(--cl-person, var(--moss-color-accent-fill));
-  color: var(--cl-person-ink, var(--moss-color-accent-contrast));
+  background: var(--moss-color-text);
+  color: var(--moss-color-surface);
 }
 
 .cv-project__button:disabled {

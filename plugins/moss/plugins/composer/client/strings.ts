@@ -1,6 +1,7 @@
 // Every string the composer shows, in one place, for the move to `moss.` keys (plan, F-M3).
 export const S = {
   placeholder: (bot: string) => `Message ${bot}`,
+  placeholderLead: (bot: string) => `Ask ${bot} a question or start a task`,
   placeholderCommands: "Type / for commands",
   label: (bot: string) => `Message to ${bot}`,
   send: "Send",

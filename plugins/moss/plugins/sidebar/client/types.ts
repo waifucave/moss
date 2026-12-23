@@ -92,6 +92,12 @@ export interface SidebarSession {
   child?: boolean;
   /** Its approval level, by its name. */
   level?: string;
+  /** The main conversation of a project: its icon and colour. The row stands for the whole project. */
+  mark?: { icon?: string; colour?: ProjectColour };
+  /** That project's other sessions: the row is the chosen one while one of them shows. */
+  of?: readonly string[];
+  /** Its conversation isn't kept on this environment yet: opening the row brings it here. */
+  away?: true;
   /** Its folder is on this computer. */
   here?: boolean;
   pinned?: boolean;
@@ -113,11 +119,6 @@ export interface OutsideRow {
 
 export interface SidebarProject {
   outside?: OutsideRow[];
-  /** Named projects own their sessions across folders. */
-  lead?: string;
-  /** The project's own icon and colour. */
-  mark?: { icon?: string; colour?: ProjectColour };
-  pinned?: boolean;
   /** The runs of one routine, the newest first: folded until the person looks, but for one that needs them. */
   routine?: true;
   id: string;

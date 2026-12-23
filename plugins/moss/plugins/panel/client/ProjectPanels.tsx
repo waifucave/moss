@@ -4,7 +4,7 @@
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { ChoiceMenu, type MenuItem } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { END_LABEL, endOfSession } from "@waifucave/moss-plugin-sdk/session-words";
-import { MossIcon, SessionShard, sessionShardState, useCore, type ProjectOpened } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, PROJECT_COLOUR_WORDS, SessionShard, sessionShardState, useCore, type ProjectOpened } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState } from "react";
 import { S } from "./strings";
 
@@ -60,6 +60,17 @@ export const membersShown = (all: readonly SessionView[], find: string, by: Memb
   return all.filter((s) => (by === "all" || standing(s) === by || by === `on:${s.computer}`) && (word === "" || [s.title ?? "", s.computer, s.branch ?? ""].some((x) => x.toLowerCase().includes(word))));
 };
 
+/** What a session can come to, as three small pictures: an answer, something it asks, a change to look at. */
+function NoneYet() {
+  return (
+    <span className="cl-members__tiles" aria-hidden="true">
+      {([["chat", "check", "green"], ["hand", "globe", "yellow"], ["pull-request", "camera", "purple"]] as const).map(([icon, mark, colour]) => (
+        <span key={icon} className="cl-members__tile"><MossIcon name={icon} size={16} /><span style={{ color: PROJECT_COLOUR_WORDS[colour].paint }}><MossIcon name={mark} size={14} /></span></span>
+      ))}
+    </span>
+  );
+}
+
 export function ProjectSessions({ props }: { props: ProjectPanelProps & { initial?: { filter?: boolean } } }) {
   const { data, failed } = useProject(props.project);
   const [find, setFind] = useState("");
@@ -79,18 +90,16 @@ export function ProjectSessions({ props }: { props: ProjectPanelProps & { initia
   };
   return (
     <section className="cl-members" aria-label={S.projectSessions}>
-      {all.length > 0 && (
-        <div className="cl-members__head">
-          <label className="cl-members__find"><MossIcon name="search" size={16} /><input type="text" value={find} placeholder={S.findSessions} aria-label={S.findSessions} spellCheck={false} onChange={(e) => setFind(e.target.value)} /></label>
-          <span className="cl-members__at">
-            <button ref={button} type="button" className="cl-members__filter" aria-label={S.filterSessions} title={S.filterSessions} aria-haspopup="menu" aria-expanded={open} data-on={by !== "all" || undefined} onClick={() => setOpen(!open)}><MossIcon name="filter-lines" size={16} /></button>
-            {open && <div className="cl-members__menu"><ChoiceMenu label={S.filterSessions} side="end" place="below" opener={button} onClose={() => setOpen(false)}
-              sections={[{ items: [row("all", S.allSessions), row("needs", S.needYou), row("working", S.working), row("still", S.doneWord)] }, ...(computers.length > 1 ? [{ title: S.environments, items: computers.map((c) => row(`on:${c}`, c)) }] : [])]} /></div>}
-          </span>
-        </div>
-      )}
+      <div className="cl-members__head">
+        <label className="cl-members__find"><MossIcon name="search" size={16} /><input type="text" value={find} placeholder={S.findSessions} aria-label={S.findSessions} spellCheck={false} onChange={(e) => setFind(e.target.value)} /></label>
+        <span className="cl-members__at">
+          <button ref={button} type="button" className="cl-members__filter" aria-label={S.filterSessions} title={S.filterSessions} aria-haspopup="menu" aria-expanded={open} data-on={by !== "all" || undefined} onClick={() => setOpen(!open)}><MossIcon name="filter-lines" size={16} /></button>
+          {open && <div className="cl-members__menu"><ChoiceMenu label={S.filterSessions} side="end" place="below" opener={button} onClose={() => setOpen(false)}
+            sections={[{ items: [row("all", S.allSessions), row("needs", S.needYou), row("working", S.working), row("still", S.doneWord)] }, ...(computers.length > 1 ? [{ title: S.environments, items: computers.map((c) => row(`on:${c}`, c)) }] : [])]} /></div>}
+        </span>
+      </div>
       {data.project.offline && <p className="cl-members__line" role="status">{S.projectAway(data.project.computer)}</p>}
-      {all.length === 0 ? <div className="cl-members__none"><strong>{S.noMembers}</strong><span>{S.noMembersDetail}</span></div>
+      {all.length === 0 ? <div className="cl-members__none"><NoneYet /><strong>{S.noMembers}</strong></div>
         : shown.length === 0 ? <p className="cl-members__line" role="status">{S.noSuchSession}</p> : (
           <ul className="cl-members__list">
             {shown.map((s) => (

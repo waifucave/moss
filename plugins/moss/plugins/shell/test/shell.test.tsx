@@ -1775,19 +1775,26 @@ test("the first project offers installed agents and starts only with a picked fo
 const STORE = { id: "store", name: "Store" };
 const projectView = (more: object = {}) => ({ id: "store", name: "Storefront", icon: "leaf", colour: "teal", computer: "Studio", root: "home/Studio/store", backend: "moss-code", createdAt: 1, updatedAt: 1, here: true, ...more });
 
-test("a project's main conversation has its own line, its way to change it, and its sessions beside it; a session of it leads back", async () => {
+test("a project's main conversation: its mark and name on the tab, its menu and tools in the bar, its sessions and context beside it", async () => {
   const lead = s("store", { kind: "coding", title: "Store", project: STORE });
   const ui = s("ui", { kind: "coding", title: "Design", project: STORE, status: "prompting" });
   const { core } = await mount({ route: { route: "agent", params: { session: lead.id } } }, [], [lead, ui, ...SESSIONS], undefined, {}, {
     "projects.list": () => ({ projects: [projectView()] }), "projects.edit": () => ({ ok: true }), "projects.get": () => ({ project: projectView(), sessions: [ui], suggestions: [] }),
   });
-  const line = document.querySelector(".cl-project")!;
-  expect(line.querySelector("strong")!.textContent).toBe("Storefront");
-  expect(line.querySelector("[data-project-mark]")!.getAttribute("data-project-mark")).toBe("teal");
-  fireEvent.click(screen.getByRole("button", { name: "Pin project" }));
+  const tab = document.querySelector('[data-tab="store"]')!;
+  expect(tab.querySelector("[data-project-mark]")!.getAttribute("data-project-mark")).toBe("teal");
+  expect(document.querySelector(".cl-window")!.getAttribute("data-split")).toBe("conversation");
+  expect(document.querySelector(".cl-project")).toBeNull();
+  const pick = (name: string) => { fireEvent.click(screen.getByRole("button", { name: "More for Storefront" })); fireEvent.click(screen.getByRole("menuitem", { name })); };
+  pick("Pin project");
   await act(() => settle(20));
   expect(core.calls.filter((c) => c.method === "projects.edit").map((c) => c.params)).toEqual([{ id: "store", patch: { pinned: true } }]);
-  fireEvent.click(screen.getByRole("button", { name: "Edit project" }));
+  fireEvent.click(screen.getByRole("button", { name: "Tell every session" }));
+  await act(() => settle(20));
+  expect(stubText("composer")).toContain('"text":"Tell every session of this project: "');
+  expect(stubText("composer")).toContain('"lead":true');
+  expect(core.calls.some((c) => c.method === "user.send")).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Project settings" }));
   await act(() => settle(20));
   expect(stubText("sidebar")).toContain('"route":"projects","params":{"edit":"store"}');
 });
@@ -1804,7 +1811,7 @@ test("finishing a project asks first, once, and keeps every session", async () =
   const { core } = await mount({ route: { route: "agent", params: { session: "store" } } }, [], [s("store", { kind: "coding", title: "Store", project: STORE })], undefined, {}, {
     "agent.finishProject": () => ({ ok: true }), "projects.list": () => ({ projects: [projectView()] }),
   });
-  const choose = () => fireEvent.click(screen.getByRole("button", { name: "Finish project" }));
+  const choose = () => { fireEvent.click(screen.getByRole("button", { name: "More for Storefront" })); fireEvent.click(screen.getByRole("menuitem", { name: "Finish project" })); };
   choose();
   expect(screen.getByText(/Every session stays/)).toBeDefined();
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
@@ -1817,13 +1824,18 @@ test("finishing a project asks first, once, and keeps every session", async () =
   expect(core.calls.filter((c) => c.method === "agent.finishProject")).toEqual([{ method: "agent.finishProject", params: { session: "store" } }]);
 });
 
-test("what a new project could hand over stands over the composer; a press puts it there and sends nothing", async () => {
-  const { core } = await mount({ route: { route: "agent", params: { session: "store" } } }, [], [s("store", { kind: "coding", title: "Store", project: STORE })], undefined, {}, {
-    "projects.list": () => ({ projects: [projectView()] }), "projects.get": () => ({ project: projectView(), sessions: [], suggestions: [{ title: "Read the code", text: "Have a session read the code." }] }),
-  });
-  fireEvent.click(screen.getByRole("button", { name: /Read the code/ }));
+test("a new project's welcome says it is looking, then what could come first; a press puts it in the composer and sends nothing", async () => {
+  let got: object = { suggestions: [], looking: true };
+  const { ProjectOpening } = await import("../client/ProjectHeader");
+  const taken: string[] = [], core = fakeCore({ "projects.get": () => ({ project: projectView({ createdAt: new Date(2026, 5, 1, 10, 20).getTime() }), sessions: [], ...got }) });
+  render(<TestLayer runtime={runtimeWith({ core: () => core })}><ProjectOpening project="store" onTake={(t) => taken.push(t)} /></TestLayer>);
   await act(() => settle(20));
-  expect(stubText("composer")).toContain('"fill":{"text":"Have a session read the code.","n":1}');
-  expect(screen.queryByRole("region", { name: "To hand over first" })).toBeNull();
-  expect(core.calls.some((c) => c.method === "user.send")).toBe(false);
+  expect(document.querySelector(".cl-opening__day")!.textContent).toContain("Jun 1 at 10:20 AM");
+  expect(screen.getByText(/^Welcome to Storefront/)).toBeDefined();
+  expect(screen.getByRole("status").textContent).toContain("Suggestions follow");
+  got = { suggestions: [{ title: "Read the code", text: "Have a session read the code." }] };
+  await act(async () => { core.emit("projects_changed", { type: "projects_changed" }); await settle(20); });
+  expect(screen.queryByRole("status")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /Read the code/ }));
+  expect(taken).toEqual(["Have a session read the code."]);
 });

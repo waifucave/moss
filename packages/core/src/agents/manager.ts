@@ -905,7 +905,8 @@ export class AgentManager {
     // Written before its main agent starts, which reads the goal, the folders and the instructions from it.
     if (project?.id === id && this.#o.host.projects !== undefined) {
       const now = this.#o.clock.now(), { icon, ...about } = req.project ?? {};
-      this.#o.host.projects.put(id, { ...about, name: project.name, computer, root: req.root, backend: backend.id, createdAt: now, updatedAt: now });
+      // (A new one stands among the pinned until the person takes it from there.)
+      this.#o.host.projects.put(id, { ...about, name: project.name, pinned: true, computer, root: req.root, backend: backend.id, createdAt: now, updatedAt: now });
       if (icon !== undefined) this.#o.host.icons?.set(id, icon);
     }
     const bot = req.caller.kind === "bot" ? req.caller.bot : undefined;

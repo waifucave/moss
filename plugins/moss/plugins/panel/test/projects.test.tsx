@@ -46,8 +46,8 @@ test("with its environment off the panel says whose sessions these are; with non
   expect(screen.getByRole("status").textContent).toBe("Studio is off. These are the sessions kept here.");
   cleanup();
   await mount(ProjectSessions, { sessions: [] });
-  expect(document.querySelector(".cl-members__none")?.textContent).toBe("No sessions yetAsk the main agent for some work, and it shows here.");
-  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(document.querySelector(".cl-members__none")?.textContent).toBe("No sessions yet. Ask for some work and it shows here.");
+  expect(document.querySelectorAll(".cl-members__tile")).toHaveLength(3);
 });
 
 test("the context: the goal, the folders with their environments, the instructions, and a way to change them", async () => {

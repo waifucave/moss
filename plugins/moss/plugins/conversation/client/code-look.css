@@ -1128,3 +1128,60 @@ button.cl-conv-edits__file:hover {
     animation-timeline: scroll(self inline) !important;
   }
 }
+
+/* A session a project's main agent started: the words, and under them its row, hung from a small corner. */
+.cl-conv-started {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+}
+
+.cl-conv-started p {
+  margin: 0;
+}
+
+.cl-conv-started__row {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 26px;
+  padding: 0 6px 0 20px;
+  border: none;
+  border-radius: var(--moss-radius-small);
+  background: none;
+  color: var(--moss-color-text-muted);
+  font: inherit;
+  font-size: var(--moss-font-size-control);
+}
+
+.cl-conv-started__row::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 1px;
+  width: 11px;
+  height: 11px;
+  border-bottom: 1px solid var(--moss-color-hairline-raised);
+  border-left: 1px solid var(--moss-color-hairline-raised);
+  border-bottom-left-radius: 8px;
+}
+
+button.cl-conv-started__row {
+  cursor: pointer;
+}
+
+button.cl-conv-started__row:hover {
+  background: var(--moss-color-hover);
+  color: var(--moss-color-text);
+}
+
+.cl-conv-started__title {
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.cl-conv-started__needs {
+  color: var(--moss-color-attention-text);
+}

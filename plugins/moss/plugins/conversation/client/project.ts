@@ -57,6 +57,12 @@ export function toolHint(argsJson: string | undefined): string | undefined {
   return undefined;
 }
 
+/** What a project's main agent starts a session with, and the session it got. */
+const STARTS = /(^|__)ProjectCreate$/;
+const readObject = (json: string | undefined): Record<string, unknown> => {
+  try { const v: unknown = JSON.parse(json ?? ""); return typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {}; } catch { return {}; }
+};
+
 /** A preview's address, one string for one event: a transcript is projected again as it grows, and a picture that is the very same string
  *  isn't compared letter by letter, nor drawn again. */
 const pictureUrls = new WeakMap<CoreEvent, string>();
@@ -299,6 +305,8 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         Object.assign(call, toolFacts(call.name, str(e.argsJson)));
         const hint = toolHint(str(e.argsJson));
         if (hint) call.detail = hint;
+        const role = STARTS.test(call.name) ? oneLine(readObject(str(e.argsJson))["role"], 120) : undefined;
+        if (role) call.started = { title: role };
         const computer = str(e.computer);
         if (computer) call.computer = computer;
         const picture = pictures.get(`c${callId}`);
@@ -322,6 +330,11 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         // The core's own result for a call cut off (a stop, a restart, a takeover) reads as interrupted, not failed.
         item.call.status = e.interrupted === true ? "interrupted" : e.isError === true ? "failed" : "succeeded";
         item.call.output = str(e.output) ?? "";
+        if (item.call.started !== undefined) {
+          const member = str(readObject(item.call.output)["member"]);
+          if (member !== undefined && e.isError !== true) item.call.started = { ...item.call.started, session: member };
+          else delete item.call.started;
+        }
         const shown = readDisplay(e.display);
         if (shown) item.call.display = shown;
         const diff = e.fileDiff as { path?: string; added?: number; removed?: number; diffId?: string } | undefined;

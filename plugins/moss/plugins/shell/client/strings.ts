@@ -13,8 +13,16 @@ export const S = {
   pin: "Pin project",
   unpin: "Unpin project",
   cancel: "Cancel",
-  handOver: "To hand over first",
-  handOverAway: "Put away",
+  handOver: "Suggested sessions",
+  projectMenu: (name: string) => `More for ${name}`,
+  finishNamed: (name: string) => `Finish ${name}`,
+  tellAll: "Tell every session",
+  tellAllWords: "Tell every session of this project: ",
+  projectSettings: "Project settings",
+  // The top of a project's main conversation.
+  welcome: (name: string) => `Welcome to ${name}. Start with one thing or a whole list: each piece goes to a session of its own, and what they find comes back here. You can also give the project instructions or a routine.`,
+  looking: "Your goal and folder are being looked at. Suggestions follow in a moment.",
+  looked: "From your goal and folder, this could come first.",
   /** The strip of open sessions at the top of the window, its fixed first tab, and the words a tab's status mark says. */
   openSessions: "Open sessions",
   startTab: "Start page",

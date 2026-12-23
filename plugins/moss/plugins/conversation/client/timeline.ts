@@ -11,12 +11,14 @@ export type Unit =
   /** `since`: when its call that runs now began. */
   | { type: "tools"; key: string; at: SharedTime; calls: ToolCall[]; since?: SharedTime }
   | { type: "thinking"; key: string; item: ThinkingItem }
+  /** A session of the project that was started here. */
+  | { type: "session"; key: string; title: string; session?: string }
   /** The files the steps over it changed (a coding session's). */
   | { type: "edits"; key: string; files: FileEdit[] }
   | { type: "message"; key: string; item: MessageItem; final?: boolean };
 
 /** What follows a bot message inside the same stretch of work, so it is not the last word. */
-const CONTINUES_WORK = new Set(["tools", "thinking"]);
+const CONTINUES_WORK = new Set(["tools", "thinking", "session"]);
 const CONTINUES_KINDS = new Set(["bot", "approval", "question"]);
 
 function continuesWork(unit: Unit | undefined): boolean {
@@ -35,6 +37,10 @@ export function buildTimeline(items: readonly ConversationItem[], now: SharedTim
     if (day === undefined || key > day) {
       day = key;
       units.push({ type: "day", key: `day:${key}`, label: dayLabel(item.at, now, format) });
+    }
+    if (item.kind === "tool" && item.call.started !== undefined) {
+      units.push({ type: "session", key: `session:${item.id}`, ...item.call.started });
+      continue;
     }
     if (item.kind === "tool") {
       const last = units[units.length - 1];

@@ -72,6 +72,8 @@ export const ProjectOpened = z.object({
   sessions: z.array(SessionView).max(1_000),
   /** Only while nothing was said in its main conversation. */
   suggestions: z.array(ProjectSuggestion).max(PROJECT_SUGGESTIONS_MAX),
+  /** They are being made now. */
+  looking: z.literal(true).optional(),
 });
 export type ProjectOpened = z.infer<typeof ProjectOpened>;
 

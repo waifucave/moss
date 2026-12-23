@@ -1,7 +1,8 @@
 // A coding routine made or changed: its name, when it runs, what it should do, the folder it works in, and the agent. One that exists stays on
 // its environment, since that one runs it; everything else can be changed. The press on Create or Save is the person's own.
 import { HelpMark, MossIcon, specOf, timeOf, WEEKDAYS, type CodeRoutineOpened, type RoutineEvery, type RoutineTime } from "@waifucave/moss-plugin-sdk/ui";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { WindowOver } from "@waifucave/moss-plugin-sdk/window-over";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FolderPick } from "./FolderPick";
 import { placeOf } from "./project-source";
 import type { RoutineChange, RoutineSource } from "./routine-source";
@@ -34,8 +35,7 @@ export function RoutineDialog({ source, routines, opened, onDone, onClose }: Rou
 
   const schedule = specOf(time);
   const ready = name.trim() !== "" && told.trim() !== "" && schedule !== "" && !busy && cloning === "" && (r !== undefined || (root !== undefined && agentOk && pick !== undefined));
-  const save = (e: FormEvent) => {
-    e.preventDefault();
+  const save = () => {
     if (!ready) return;
     setBusy(true);
     setWhy("");
@@ -59,15 +59,19 @@ export function RoutineDialog({ source, routines, opened, onDone, onClose }: Rou
 
   return (
     <div className="cv-project-back" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
-      <form className="cv-project" role="dialog" aria-modal="true" aria-label={r === undefined ? S.newRoutine : S.editRoutine} onSubmit={save}
-        onKeyDown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) { e.stopPropagation(); onClose(); } }}>
-        <h2 className="cv-project__title">{r === undefined ? S.newRoutine : S.editRoutine}</h2>
+      <WindowOver title={r === undefined ? S.newRoutine : S.editRoutine} closeLabel={S.close} className="cv-project" onSubmit={save} onClose={() => { if (!busy) onClose(); }}
+        foot={<>
+          <StartPills at={at} busy={busy} />
+          <span className="cv-start__push" />
+          <button type="button" className="cv-project__button" disabled={busy} onClick={onClose}>{S.cancel}</button>
+          <button type="submit" className="cv-project__button" data-main="" disabled={!ready}>{r === undefined ? (busy ? S.creating : S.createRoutine) : S.save}</button>
+        </>}>
+        <label className="cv-project__label" htmlFor="cv-routine-name">{S.projectNamed}</label>
         <div className="cv-project__name" data-plain="">
-          <input ref={field} value={name} maxLength={120} placeholder={S.routineName} aria-label={S.routineName} disabled={busy} onChange={(e) => setName(e.target.value)} />
+          <input id="cv-routine-name" ref={field} value={name} maxLength={120} placeholder={S.routineName} disabled={busy} onChange={(e) => setName(e.target.value)} />
         </div>
-        <label className="cv-project__label"><span>{S.routineTold}<HelpMark text={S.routineToldHelp} /></span>
-          <textarea className="cv-project__text" rows={4} maxLength={32_000} value={told} placeholder={S.routineToldHint} disabled={busy} onChange={(e) => setTold(e.target.value)} />
-        </label>
+        <div className="cv-project__label"><label htmlFor="cv-routine-told">{S.routineTold}</label><HelpMark text={S.routineToldHelp} /></div>
+        <textarea id="cv-routine-told" className="cv-project__text" rows={4} maxLength={32_000} value={told} placeholder={S.routineToldHint} disabled={busy} onChange={(e) => setTold(e.target.value)} />
         <div className="cv-project__label" role="group" aria-label={S.routineWhen}>
           <span>{S.routineWhen}</span>
           <div className="cv-routine__when">
@@ -89,13 +93,7 @@ export function RoutineDialog({ source, routines, opened, onDone, onClose }: Rou
           </li></ul>
         </div>
         {(why !== "" || cloning !== "") && <p className="cv-start__line" {...(why !== "" ? { "data-bad": "", role: "alert" } : { role: "status" })}>{why || cloning}</p>}
-        <div className="cv-project__foot">
-          <StartPills at={at} busy={busy} />
-          <span className="cv-start__push" />
-          <button type="button" className="cv-project__button" disabled={busy} onClick={onClose}>{S.cancel}</button>
-          <button type="submit" className="cv-project__button" data-main="" disabled={!ready}>{r === undefined ? (busy ? S.creating : S.createRoutine) : S.save}</button>
-        </div>
-      </form>
+      </WindowOver>
     </div>
   );
 }

@@ -1,9 +1,10 @@
 // The Projects page (`main` keyed `projects`): every project as a card, the pinned ones first, with how it stands, what needs the person and
 // where it runs. A press opens its main conversation; one another environment keeps is brought here first, and one whose environment is off
-// says so and can still be changed. Finished ones are behind a button of their own.
+// says so and can still be changed. Finished ones are a choice in the sort menu. With none yet the page says what one is, with an example.
 import { ChoiceMenu, type MenuItem } from "@waifucave/moss-plugin-sdk/choice-menu";
-import { MossIcon, needsYouOf, ProjectMark, projectStateWords, type ProjectView } from "@waifucave/moss-plugin-sdk/ui";
-import { useRef, useState } from "react";
+import { Page, PageButton, PageIconButton, PageSearch } from "@waifucave/moss-plugin-sdk/page";
+import { MossIcon, needsYouOf, ProjectMark, projectStateWords, SessionShard, type ProjectView } from "@waifucave/moss-plugin-sdk/ui";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ProjectDialog } from "./ProjectDialog";
 import { agoOf, placeOf, projectsShown, type ProjectSort, type ProjectSource } from "./project-source";
 import type { StartSource } from "./start";
@@ -27,6 +28,9 @@ export interface ProjectsPageProps {
 
 export function ProjectsPage(p: ProjectsPageProps) {
   const [find, setFind] = useState("");
+  const [searching, setSearching] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (searching) field.current?.focus(); }, [searching]);
   const [sort, setSort] = useState<ProjectSort>("recent");
   const [finished, setFinished] = useState(false);
   const [ordering, setOrdering] = useState(false);
@@ -56,13 +60,12 @@ export function ProjectsPage(p: ProjectsPageProps) {
     const words = projectStateWords(x);
     return (
       <li key={x.id} className="cv-projects__card" data-needs-you={needsYouOf(x) > 0 || undefined} data-off={x.offline || undefined}>
-        <button type="button" className="cv-projects__open" aria-label={S.openProject(x.name)} aria-describedby={`project-${x.id}`} disabled={opening === x.id} onClick={() => open(x)}>
-          <ProjectMark id={x.id} icon={x.icon} colour={x.colour} size={36} tile />
+        <button type="button" className="cv-projects__open" aria-label={S.openProject(x.name)} aria-describedby={`project-${x.id}`} title={x.goal ?? placeOf(x.root).name} disabled={opening === x.id} onClick={() => open(x)}>
+          <ProjectMark id={x.id} icon={x.icon} colour={x.colour} size={32} tile />
           <span className="cv-projects__words" id={`project-${x.id}`}>
             <span className="cv-projects__name">{x.name}</span>
-            <span className="cv-projects__goal">{said?.id === x.id ? <span role="alert" data-bad="">{said.why}</span> : x.goal ?? placeOf(x.root).name}</span>
             <span className="cv-projects__state">
-              {words !== "" && <span className="cv-projects__standing">{words}</span>}
+              {said?.id === x.id ? <span role="alert" data-bad="">{said.why}</span> : words !== "" && <span className="cv-projects__standing">{words}</span>}
               {!x.offline && p.here !== undefined && x.computer !== p.here && <span>{x.computer}</span>}
               <span>{agoOf(x.finishedAt ?? x.state?.lastAt ?? x.updatedAt, p.now)}</span>
             </span>
@@ -76,41 +79,58 @@ export function ProjectsPage(p: ProjectsPageProps) {
     );
   };
 
+  const main = (words: ReactNode) => <PageButton main onClick={() => p.onDialog({})}>{words}</PageButton>;
+  const tools = all.length === 0 ? undefined : (
+    <>
+      {searching
+        ? <PageSearch label={S.findProjects} value={find} onChange={setFind} inputRef={field} />
+        : <PageIconButton label={S.findProjects} icon={<MossIcon name="search" size={16} />} onClick={() => setSearching(true)} />}
+      <span className="cv-start__at">
+        <PageIconButton buttonRef={order} label={`${S.sort}: ${S.sortBy[sort]}`} icon={<MossIcon name="sort" size={16} />} aria-haspopup="menu" aria-expanded={ordering} onClick={() => setOrdering(!ordering)} />
+        {ordering && <div className="cv-start__menu" data-side="end"><ChoiceMenu label={S.sort} side="end" place="below" keys opener={order} onClose={() => setOrdering(false)} sections={[
+          { items: (["recent", "name"] as const).map((k) => ({ id: k, label: S.sortBy[k], checked: sort === k, onPick: () => setSort(k) })) },
+          ...(all.some((x) => x.finishedAt !== undefined) ? [{ items: [{ id: "finished", label: S.finishedProjects, checked: finished, onPick: () => setFinished(!finished) }] }] : []),
+        ]} /></div>}
+      </span>
+      {main(S.newProject)}
+    </>
+  );
   return (
     <div className="cv-project-room">
-    <section className="cv-projects" aria-label={S.projects}>
-      <div className="cv-projects__page">
-        <header className="cv-projects__head">
-          <h1 className="cv-projects__title">{S.projects}</h1>
-          {all.length > 0 && (
+      <Page title={S.projects} className="cv-projects" {...(tools === undefined ? {} : { actions: tools })}>
+        {p.projects === undefined ? <p className="cv-start__line" role="status">{S.loading}</p>
+          : all.length === 0 ? <Introduction button={main(<><MossIcon name="plus" size={16} />{S.newProject}</>)} />
+          : pinned.length + rest.length === 0 ? <p className="cv-projects__part" role="status">{find.trim() !== "" ? S.noneFound : finished ? S.noneFinished : S.noneOpen}</p> : (
             <>
-              <label className="cv-projects__find"><MossIcon name="search" size={16} /><input type="text" value={find} placeholder={S.findProjects} aria-label={S.findProjects} spellCheck={false} onChange={(e) => setFind(e.target.value)} /></label>
-              {all.some((x) => x.finishedAt !== undefined) && <button type="button" className="cv-start__pill" aria-pressed={finished} onClick={() => setFinished(!finished)}>{S.finishedProjects}</button>}
-              <span className="cv-start__at">
-                <button ref={order} type="button" className="cv-start__icon" aria-label={`${S.sort}: ${S.sortBy[sort]}`} title={`${S.sort}: ${S.sortBy[sort]}`} aria-haspopup="menu" aria-expanded={ordering} onClick={() => setOrdering(!ordering)}><MossIcon name="sort" size={16} /></button>
-                {ordering && <div className="cv-start__menu" data-side="end"><ChoiceMenu label={S.sort} side="end" place="below" keys opener={order} onClose={() => setOrdering(false)} sections={[{ items: (["recent", "name"] as const).map((k) => ({ id: k, label: S.sortBy[k], checked: sort === k, onPick: () => setSort(k) })) }]} /></div>}
-              </span>
-              <button type="button" className="cv-project__button" data-main="" onClick={() => p.onDialog({})}><MossIcon name="plus" size={16} />{S.newProject}</button>
+              {pinned.length > 0 && <><h2 className="cv-projects__part">{S.pinned}</h2><ul className="cv-projects__cards">{pinned.map(card)}</ul></>}
+              {rest.length > 0 && <><h2 className="cv-projects__part">{finished ? S.finishedProjects : pinned.length > 0 ? S.otherProjects : S.allProjects}</h2><ul className="cv-projects__cards">{rest.map(card)}</ul></>}
             </>
           )}
-        </header>
-        {p.projects === undefined ? <p className="cv-start__line" role="status">{S.loading}</p> : all.length === 0 ? (
-          <div className="cv-projects__none">
-            <span className="cv-projects__none-mark"><MossIcon name="project" size={28} /></span>
-            <h2>{S.noProjects}</h2>
-            <p>{S.noProjectsDetail}</p>
-            <button type="button" className="cv-project__button" data-main="" onClick={() => p.onDialog({})}><MossIcon name="plus" size={16} />{S.newProject}</button>
-          </div>
-        ) : pinned.length + rest.length === 0 ? <p className="cv-start__line" role="status">{find.trim() !== "" ? S.noneFound : finished ? S.noneFinished : S.noneOpen}</p> : (
-          <>
-            {pinned.length > 0 && <><h2 className="cv-projects__part">{S.pinned}</h2><ul className="cv-projects__cards">{pinned.map(card)}</ul></>}
-            {rest.length > 0 && <>{pinned.length > 0 && <h2 className="cv-projects__part">{finished ? S.finishedProjects : S.projects}</h2>}<ul className="cv-projects__cards">{rest.map(card)}</ul></>}
-          </>
-        )}
-      </div>
-    </section>
+      </Page>
       {drawn && <ProjectDialog key={p.dialog!.edit ?? "new"} source={p.source} projects={p.calls} project={changed} {...(p.initial?.choosing ? { choosing: true } : {})}
         onClose={() => p.onDialog(undefined)} onDone={(id) => { p.onDialog(undefined); if (changed === undefined) p.onOpen(id); }} />}
+    </div>
+  );
+}
+
+/** With no project yet: what one is, and a short example of one beside it. */
+function Introduction({ button }: { button: ReactNode }) {
+  return (
+    <div className="cv-intro">
+      <div className="cv-intro__words">
+        <span className="cv-intro__mark"><MossIcon name="project" size={16} /></span>
+        <h2>{S.noProjects}</h2>
+        <p>{S.noProjectsDetail}</p>
+        <ul>{S.projectPoints.map(([icon, words]) => <li key={icon}><MossIcon name={icon} size={16} />{words}</li>)}</ul>
+        {button}
+      </div>
+      <figure className="cv-intro__example" aria-label={S.example}>
+        <p data-person="">{S.exampleAsk}</p>
+        <p>{S.exampleFound}</p>
+        <p data-person="">{S.exampleGo}</p>
+        <p>{S.exampleOn}</p>
+        <span className="cv-intro__row"><SessionShard mood="working" size={18} /><span>{S.exampleSession}</span><small>{S.exampleDoing}</small><MossIcon name="chevron-right" size={14} /></span>
+      </figure>
     </div>
   );
 }

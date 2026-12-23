@@ -12,6 +12,9 @@ export const S = {
   minutes: (n: number) => `${n} min`,
   hours: (n: number) => `${n} h`,
 
+  startedSession: "Started a session",
+  startingSession: "Starting a session",
+  needsYou: "Needs you",
   empty: (bot: string) => `This is the start of your conversation with ${bot}.`,
   showEarlier: "Show earlier messages",
   showLater: "Show later messages",

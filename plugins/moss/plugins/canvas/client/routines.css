@@ -1,4 +1,4 @@
-/* The Routines page and its dialog: the Projects page's column and boxes (projects.css), one routine a row, its runs folded under it. */
+/* The Routines page and its dialog: the Projects page's frame and cards (projects.css), one routine a row, its runs folded under it. */
 .cv-projects__cards[data-one] {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -6,6 +6,7 @@
 .cv-routine {
   flex-direction: column;
   align-items: stretch;
+  justify-content: center;
   padding-right: 0;
 }
 
@@ -21,9 +22,9 @@
   display: grid;
   flex: none;
   place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
   background: var(--moss-color-control);
 }
 
@@ -128,9 +129,9 @@ button.cv-routine__run:hover {
   box-sizing: border-box;
   height: 32px;
   padding: 0 10px;
-  border: 1px solid var(--moss-color-hairline);
-  border-radius: var(--moss-radius-medium);
-  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--moss-color-text) 6%, transparent);
   color: var(--moss-color-text);
   color-scheme: inherit;
   font: inherit;

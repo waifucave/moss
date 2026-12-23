@@ -142,14 +142,20 @@ test("a project finished from another environment keeps its sessions, and stays 
   }
 });
 
-test("suggestions are made once from the goal and the folder, and are gone once the person has said something", async () => {
-  const { a, p, asked } = world();
+test("suggestions are made once from the goal and the folder, said to be on their way meanwhile, and are gone once the person has said something", async () => {
+  let answer = (_: string) => {};
+  const { a, p, asked } = world({ suggest: () => new Promise((r) => { answer = r; }) });
   writeFileSync(join(p.a.project, "README.md"), "A shop for chairs.");
   writeFileSync(join(p.a.project, ".env"), "KEY=dummy");
   const { project } = await a.call("projects.create", { ...about, computer: "Studio", root: "home/Studio/project1" });
   const offers = async () => (await a.call("projects.get", { id: project })).suggestions;
+  expect((await a.call("projects.list")).projects[0]).toMatchObject({ pinned: true });
+  await waitFor(() => asked.length === 1, "the question");
+  expect(await a.call("projects.get", { id: project })).toMatchObject({ looking: true, suggestions: [] });
+  answer(OFFERS);
   await waitFor(async () => (await offers()).length > 0, "the suggestions");
   expect(await offers()).toEqual([{ title: "Read the code", text: "Have a session read the code and say what is there." }, { title: "Write tests", text: "Hand the missing tests to a session." }]);
+  expect("looking" in (await a.call("projects.get", { id: project }))).toBe(false);
   expect(asked[0]).toContain("Goal: Sell chairs");
   expect(asked[0]).toContain("A shop for chairs.");
   expect(asked[0]).not.toContain(".env");

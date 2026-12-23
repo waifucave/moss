@@ -1861,6 +1861,10 @@
               ],
               "additionalProperties": false
             }
+          },
+          "looking": {
+            "type": "boolean",
+            "const": true
           }
         },
         "required": [
