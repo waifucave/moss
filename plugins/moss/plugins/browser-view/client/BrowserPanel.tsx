@@ -385,10 +385,11 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
 
   /** The session's web servers, looked for on the environment that runs it: only one of this environment is this browser's `localhost`. */
   const detect = core === undefined || session === undefined ? undefined : async (): Promise<Found> => {
-    const [found, all] = await Promise.all([core.call("session.servers", { id: session }), Promise.resolve(plugin?.computers?.list?.()).catch(() => undefined)]);
+    type Answer = { servers: { url: string; computer: string; title: string; inside?: boolean }[]; notice?: string };
+    const [found, all] = await Promise.all([core.call("session.servers", { id: session }) as Promise<Answer>, Promise.resolve(plugin?.computers?.list?.()).catch(() => undefined)]);
     const here = all?.find((c) => c.link === "self")?.name;
     return {
-      servers: found.servers.map((s) => ({ url: s.url, title: s.title, ...(here !== undefined && s.computer !== here ? { elsewhere: s.computer } : {}), ...(s.inside === true ? { inside: true } : {}) })),
+      servers: found.servers.map((s) => ({ url: s.url, title: s.title, ...(s.computer !== here ? { elsewhere: s.computer } : {}), ...(s.inside === true ? { inside: true } : {}) })),
       ...(found.notice !== undefined ? { notice: found.notice } : {}),
     };
   };
