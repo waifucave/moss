@@ -29,7 +29,7 @@ import type { McpChannel, PluginHost } from "../contracts/plugin-host";
 import type { Contribution, PluginRegistry } from "../contracts/plugin-registry";
 import type { Secret } from "../contracts/secret-store";
 import type { ConnectorAuth, ConnectorSignIns } from "../agent/mcp/connector-sign-in";
-import { currentHeaders, UNREACHED } from "../agent/mcp/current-protocol";
+import { currentHeaders } from "../agent/mcp/current-protocol";
 import { localHostName, type PlatformFetch } from "../plugin-host/pinned-fetch";
 
 /** The most one message (a JSON answer, or one event's data) may hold. */
@@ -184,12 +184,12 @@ class HttpChannel implements McpChannel {
   }
 
   /** A failed request answers its own id, so the caller hears why at once. */
-  #fail(message: Record<string, unknown>, why: string, reached = true): void {
+  #fail(message: Record<string, unknown>, why: string): void {
     if (message.id === undefined || message.method === undefined) {
       this.o.log?.(`http MCP ${this.o.label}: ${why}`);
       return;
     }
-    this.#deliver({ jsonrpc: "2.0", id: message.id, error: { code: -32000, message: why, ...(reached ? {} : { data: { [UNREACHED]: true } }) } });
+    this.#deliver({ jsonrpc: "2.0", id: message.id, error: { code: -32000, message: why } });
   }
 
   async #post(message: Record<string, unknown>): Promise<void> {
@@ -215,13 +215,13 @@ class HttpChannel implements McpChannel {
         const said = await this.o.auth.refused(bearer, res.headers.get("www-authenticate"));
         if (said !== undefined) {
           await res.body?.cancel().catch(() => undefined);
-          if (!said.retry) return this.#fail(message, said.why, false);
+          if (!said.retry) return this.#fail(message, said.why);
           res = await ask();
           // Refused with the newer one too: the person has to sign in again.
           const again = res.status === 401 ? await this.o.auth.refused(bearer, res.headers.get("www-authenticate")) : undefined;
           if (again !== undefined) {
             await res.body?.cancel().catch(() => undefined);
-            return this.#fail(message, again.retry ? "the server refused the person's sign-in; try again later" : again.why, false);
+            return this.#fail(message, again.retry ? "the server refused the person's sign-in; try again later" : again.why);
           }
         }
       }
@@ -229,7 +229,7 @@ class HttpChannel implements McpChannel {
         const why = await this.o.auth.scopeMissing(res.headers.get("www-authenticate"));
         if (why !== undefined) {
           await res.body?.cancel().catch(() => undefined);
-          return this.#fail(message, why, false);
+          return this.#fail(message, why);
         }
       }
       // Without a bearer it says nothing: some servers answer the handshake, or their list, to anybody.
@@ -269,10 +269,10 @@ class HttpChannel implements McpChannel {
       this.#deliver(parsed);
     } catch (err) {
       if (abort.signal.aborted) return;
-      if (err instanceof SignInFirst) return this.#fail(message, err.message, false);
+      if (err instanceof SignInFirst) return this.#fail(message, err.message);
       const name = err instanceof Error ? err.name : "";
       const code = (err as { code?: unknown } | null)?.code;
-      this.#fail(message, name === "PinnedFetchRefused" ? (err as Error).message : `the server couldn't be reached${typeof code === "string" ? ` (${code})` : ""}`, false);
+      this.#fail(message, name === "PinnedFetchRefused" ? (err as Error).message : `the server couldn't be reached${typeof code === "string" ? ` (${code})` : ""}`);
     } finally {
       this.#inFlight.delete(abort);
     }

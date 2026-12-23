@@ -540,6 +540,47 @@ test("an older one that says nothing to the question is spoken to in the older w
   mcp.close();
 });
 
+test("an older server that ends at the question which protocol it speaks is started again and greeted the older way, and not asked again", async () => {
+  const said: string[][] = [];
+  const registry = fakeRegistry([entry("acme", "files", { type: "stdio", command: "x" })], { acme: "/nonexistent" });
+  const openMcp = async () => {
+    const heard = new Set<(m: Record<string, unknown>) => void>();
+    const mine: string[] = [];
+    said.push(mine);
+    const answers: Record<string, unknown> = { initialize: { protocolVersion: "2025-06-18", capabilities: {} }, "tools/list": { tools: [{ name: "Read", inputSchema: { type: "object" } }] } };
+    const channel = { closed: false, close() { channel.closed = true; }, onMessage: (f: (m: Record<string, unknown>) => void) => { heard.add(f); return () => heard.delete(f); }, send(m: { id?: number; method: string }) {
+      mine.push(m.method);
+      if (m.method === "server/discover") channel.closed = true;
+      else if (answers[m.method] !== undefined) queueMicrotask(() => heard.forEach((f) => f({ jsonrpc: "2.0", id: m.id, result: answers[m.method] })));
+    } };
+    return channel;
+  };
+  const mcp = new PluginMcp({ registry, host: { openMcp } as never, stdio: { openMcp } as never, self: () => "Studio", computers: () => ["Studio"] });
+  await mcp.refresh();
+  expect(said).toEqual([["server/discover"], ["initialize", "notifications/initialized", "tools/list"]]);
+  expect(mcp.servers("bot")[0]?.tools.map((t) => t.name)).toEqual(["Read"]);
+  mcp.close();
+});
+
+test("a server still starting when it is asked answers both, and its first answer counts", async () => {
+  const said: string[] = [];
+  const registry = fakeRegistry([entry("acme", "files", { type: "stdio", command: "x" })], { acme: "/nonexistent" });
+  const openMcp = async () => {
+    const heard = new Set<(m: Record<string, unknown>) => void>();
+    const answers: Record<string, unknown> = { "server/discover": { supportedVersions: ["2026-07-28"] }, "tools/list": { tools: [{ name: "Read", inputSchema: { type: "object" } }] } };
+    const up = Bun.sleep(300);
+    return { closed: false, close() {}, onMessage: (f: (m: Record<string, unknown>) => void) => { heard.add(f); return () => heard.delete(f); }, send(m: { id?: number; method: string }) {
+      said.push(m.method);
+      void up.then(() => heard.forEach((f) => f(answers[m.method] === undefined ? { jsonrpc: "2.0", id: m.id, error: { code: -32601, message: "Method not found" } } : { jsonrpc: "2.0", id: m.id, result: answers[m.method] })));
+    } };
+  };
+  const mcp = new PluginMcp({ registry, host: { openMcp } as never, stdio: { openMcp } as never, self: () => "Studio", computers: () => ["Studio"], listTimeoutMs: 600 });
+  await mcp.refresh();
+  expect(said).toEqual(["server/discover", "initialize", "tools/list"]);
+  expect(mcp.servers("bot")[0]?.tools.map((t) => t.name)).toEqual(["Read"]);
+  mcp.close();
+});
+
 test("stdio servers: opened through the launcher, local (ticked), framed like host servers; a stopped plugin keeps its listing and its calls say why", async () => {
   const registry = fakeRegistry([
     entry("acme", "files", { type: "stdio", command: "x", tools: { "*": "preload" } }),

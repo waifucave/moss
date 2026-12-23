@@ -246,6 +246,19 @@ describe("a question of the server's", () => {
     expect(e.tasks.answer("b_alpha", "toolu_1", { answers: {}, skipped: true })).toBeUndefined();
   });
 
+  test("a coding session's question closed with its turn is put again while the server still waits for it", async () => {
+    const s = serve();
+    const e = await engine(s, { kind: "coding" });
+    await e.call("slow");
+    s.tasks.set(only(s), { status: "input_required", inputRequests: { size: form } });
+    const asked = await until("the question", () => [...e.open.values()][0]);
+    e.open.clear();
+    expect((await until("put again", () => [...e.open.values()][0])).callId).toBe(asked.callId);
+    expect(e.tasks.answer("b_alpha", asked.callId, { answers: { [asked.questions[0].question]: "small" }, skipped: false })).toEqual({ ok: true });
+    await until("the answer there", () => s.updates[0]);
+    expect(s.updates).toEqual([{ size: { action: "accept", content: { size: "small" } } }]);
+  });
+
   test("skipped, the server hears a no; the task's end closes one still open", async () => {
     const s = serve();
     const e = await engine(s);

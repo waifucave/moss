@@ -2,6 +2,8 @@
 // host, the engine's own client (`HttpMcpOpener`), the sessions' tool door (`PluginMcp`), the one set of sign-in doors
 // (`McpOAuthDoors`), the plugins' sign-ins (`plugin.auth.*`) and the session's card, against a made-up connector and sign-in service on
 // this computer, shown under the made-up name `notes.example`. Dummy values only; the "browser" is the fixture's own.
+import { ConnectorTasks } from "../../../src/runtime-sdk/turn-loop/connector-tasks";
+import { startCurrentServer, type CurrentServer } from "../../fixtures/current-mcp-server";
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -41,7 +43,7 @@ async function until<T>(what: string, f: () => T | undefined | Promise<T | undef
 }
 
 /** `open`: this many methods answer without a bearer (a connector that lets anybody say hello). `key`: the only bearer it takes. */
-async function world(o: { as?: FixtureAsOptions; headers?: Record<string, string>; open?: readonly string[]; key?: string; addedFrom?: string } = {}) {
+async function world(o: { as?: FixtureAsOptions; headers?: Record<string, string>; open?: readonly string[]; key?: string; addedFrom?: string; current?: CurrentServer } = {}) {
   const service = startFixtureAs(o.as);
   const requests: { method?: string; auth: string | null }[] = [];
   const here = (s: string) => s.replaceAll(SITE, service.origin).replaceAll(encodeURIComponent(SITE), encodeURIComponent(service.origin)), there = (s: string) => s.replaceAll(service.origin, SITE).replaceAll(encodeURIComponent(service.origin), encodeURIComponent(SITE));
@@ -58,6 +60,11 @@ async function world(o: { as?: FixtureAsOptions; headers?: Record<string, string
         return answer(m.method === "initialize" ? { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "notes", version: "1" } } : m.method === "tools/list" ? { tools: [{ name: "whoami", inputSchema: { type: "object" } }] } : { content: [{ type: "text", text: "by key" }] });
       }
       if (o.key !== undefined) return new Response("no", { status: 401 });
+      // A server of the current protocol behind the same sign-in: whoever the fixture lets in is answered by that one.
+      if (o.current !== undefined && auth !== null) {
+        const asked = await fetch(here(url), { method: "POST", headers: { authorization: auth, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
+        if (asked.status !== 401) return fetch(o.current.url, init);
+      }
     }
     const body = typeof init?.body === "string" ? here(init.body) : init?.body instanceof URLSearchParams ? new URLSearchParams([...init.body].map(([k, v]) => [k, here(v)])) : init?.body;
     const res = await fetch(here(url), { ...init, ...(body === undefined || body === null ? {} : { body }) });
@@ -105,11 +112,18 @@ async function world(o: { as?: FixtureAsOptions; headers?: Record<string, string
   });
   const settings = filePluginSettings(home);
   const http = new HttpMcpOpener({ registry, settings: (id) => settings.read(id), secrets: (id) => host.pluginSecrets.forPlugin(id), fetch: outside as never, localFetch: outside as never, signIns, log });
+  const told: string[] = [];
+  const tasks = new ConnectorTasks({
+    file: join(home, "run", "connector-tasks.json"), now: Date.now, nameOf: () => "Notes", log, ask: (q) => mcp!.askAbout(q), card: () => undefined, withdraw: () => {}, openPage: async () => {},
+    host: () => ({ get: (id: string) => ({ id, kind: "bot", status: "idle" }), list: () => [], openQuestions: () => [], runsNowHere: () => true, watch: () => () => {}, recordCore: () => {}, taskEnded: () => {},
+      taskStarted: (_s: string, _t: string, info: { note?: () => string | undefined }) => { note = info.note!; }, deliver: async (_id: string, input: { text: string }) => void told.push(input.text) }) as never,
+  });
+  let note: () => string | undefined = () => undefined;
   mcp = new PluginMcp({
-    registry, host: host.host, http, self: () => "Studio", log, signInNeeded: (id, server) => signIns.waits(id, server),
+    tasks: () => tasks, registry, host: host.host, http, self: () => "Studio", log, signInNeeded: (id, server) => signIns.waits(id, server),
     onSignInNeeded: ({ pluginId, server, as }) => { if (as.kind === "session") cards.offer(as.sessionId, pluginId, server); },
   });
-  ends.push(async () => { mcp!.close(); doors.dispose(); await host.close(); service.close(); rmSync(home, { recursive: true, force: true }); });
+  ends.push(async () => { tasks.close(); mcp!.close(); doors.dispose(); await host.close(); service.close(); rmSync(home, { recursive: true, force: true }); });
   await mcp.refresh();
   const before = requests.length;
   if (o.addedFrom !== undefined) cards.addedFrom(o.addedFrom, ID);
@@ -124,6 +138,7 @@ async function world(o: { as?: FixtureAsOptions; headers?: Record<string, string
   };
   return {
     service, requests, before, lines, events, opened, store, signIns, doors, auth, clock, broker, cards, mcp: mcpNow, registry,
+    told, note: () => note(),
     tools: () => mcpNow.servers("bot").find((s) => s.plugin === ID)?.tools.map((t) => t.name),
     call: (tool = "whoami") => mcpNow.call({ server: mcpNow.servers("bot").find((s) => s.plugin === ID)?.server ?? "notes-tools-notes", tool, input: {}, as: BOT, session: "b_alpha" } as never),
     /** The person's browser: the sign-in page says yes. */
@@ -190,6 +205,32 @@ describe("a connector that asks for a sign-in", () => {
     expect(w.service.revokedViaEndpoint.length).toBeGreaterThan(0);
     await until("signed out", async () => ((await w.auth.list(ID))[0]?.state === "signed-out" ? true : undefined));
     await expect(w.call()).rejects.toThrow("Notes needs the person to sign in first");
+  }, 60_000);
+
+  test("one that speaks the current protocol does so once signed in; a sign-in that ends while it works is asked for once, and the work goes on after it", async () => {
+    const current = startCurrentServer();
+    ends.push(async () => current.close());
+    const w = await world({ current });
+    expect(w.tools()).toBeUndefined();
+    await w.signedIn();
+    await until("its tools", () => (w.tools()?.includes("slow") ? true : undefined));
+    expect(current.seen.map((s) => s.method)).toEqual(["server/discover", "tools/list"]);
+    expect((await w.call("slow")).content).toMatchObject([{ text: expect.stringContaining("in the background") }]);
+    await until("asked on", () => (current.seen.some((s) => s.method === "tasks/get") ? true : undefined));
+
+    w.service.expireAllAccessTokens();
+    w.service.forgetRegistrations();
+    await until("its card", () => w.card());
+    await until("said on its row", () => (w.note() === "Waits for your sign-in" ? true : undefined));
+    const refused = w.requests.length;
+    await until("asked again meanwhile", () => (w.note() === "Waits for your sign-in" && w.requests.length >= refused ? true : undefined));
+    await Bun.sleep(2_500);
+    expect(w.broker.cards()).toHaveLength(1);
+    await w.signedIn();
+    current.tasks.set([...current.tasks.keys()][0]!, { status: "completed", result: { content: [{ type: "text", text: "All of it is in." }] } });
+    await until("the end", () => w.told[0], 30_000);
+    expect(w.told).toEqual(["Notes: All of it is in."]);
+    expect(await w.quiet()).toBe(true);
   }, 60_000);
 
   test("one that lets anybody say hello and list is asked at the call", async () => {

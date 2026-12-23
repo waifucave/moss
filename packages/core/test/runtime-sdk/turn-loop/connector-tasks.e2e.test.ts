@@ -121,5 +121,16 @@ describeWithEmbeddedRuntime("a connector's long work, on the engine", () => {
     await until("its end", () => log().some((r) => r.type === "input" && (r.input as { from: string; text?: string }).from === "task" && (r.input as { text: string }).text.includes("The large one is ready.")));
     await until("let go", () => existsSync(join(home, "run", "connector-tasks.json")) && kept().tasks.length === 0);
     expect(JSON.stringify(log())).not.toContain(task);
+
+    // Another one, stopped by the person: the server is asked to stop, and the bot hears it.
+    await say("Glossary", { load: TOOL });
+    await say(TOOL);
+    const second = await until("the second one", async () => ((await app.request("session.tasks", { id: session })) as { tasks: { id: string; connector?: boolean; state: string }[] }).tasks.find((t) => t.connector && t.state === "running"));
+    expect(await app.request("session.stopTask", { id: session, task: second.id })).toEqual({ stopped: 1 });
+    await until("asked to stop", () => server.cancelled.length === 1);
+    await until("the bot told", () => log().some((r) => r.type === "input" && JSON.stringify(r.input).includes("The person stopped it.")));
+    expect(await app.request("session.stopTask", { id: session, task: "a command of its own" }).catch((err: Error) => err.message)).toBe("session.stopTask: There is nothing to stop.");
+    const host = daemon.mossParts.bots()!.host;
+    await until("the bot at rest", () => host.turnOrigin(session) === undefined && host.get(session)?.status === "idle");
   }, 150_000);
 });

@@ -334,6 +334,11 @@ button.cl-session__row[aria-current="true"] {
   text-align: left;
 }
 
+/* A task's own words stand under its name. */
+.cl-session__task > .cl-tasks__note {
+  padding-left: 38px;
+}
+
 .cl-tasks__card > :is(.cl-session__link, .cl-session__meta) {
   display: block;
   padding: 0 12px 10px;

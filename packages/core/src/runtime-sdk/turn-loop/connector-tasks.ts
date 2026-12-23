@@ -115,7 +115,10 @@ export class ConnectorTasks {
     };
     if (this.#held.has(h.id)) return this.#said(h);
     this.#begin(h);
-    if (task === undefined) this.#asks(h, o.result);
+    if (task === undefined) {
+      this.#asks(h, o.result);
+      this.#later(h, POLL_MS);
+    }
     else {
       this.#save();
       this.#take(h, o.result);
@@ -235,7 +238,10 @@ export class ConnectorTasks {
     // Its session is deleted, or the person stopped it: nobody is left to tell.
     if (view === undefined || view.status === "stopped" || view.status === "failed") return this.#left(h.session);
     if (h.end !== undefined) return this.#tell(h);
-    if (h.call !== undefined) return;
+    if (h.call !== undefined) {
+      for (const asked of h.asked.values()) this.#standing(h, asked);
+      return this.#later(h, POLL_MS);
+    }
     let got: unknown;
     try {
       got = await this.#o.ask({ plugin: h.plugin, server: h.server, session: h.session, method: "tasks/get", params: { taskId: h.task } });
@@ -297,7 +303,9 @@ export class ConnectorTasks {
     if (h.call !== undefined) h.call.state = typeof from.requestState === "string" ? from.requestState : undefined;
     const requests = isObject(from.inputRequests) ? Object.entries(from.inputRequests).slice(0, 8) : [];
     for (const [key, raw] of requests) {
-      if (h.asked.has(key) || h.answered.has(key)) continue;
+      const put = h.asked.get(key);
+      if (put !== undefined) { this.#standing(h, put); continue; }
+      if (h.answered.has(key)) continue;
       const params = isObject(raw) && raw.method === "elicitation/create" && isObject(raw.params) ? raw.params : undefined;
       const asked: Asked = { cards: new Map() };
       h.asked.set(key, asked);
@@ -307,6 +315,18 @@ export class ConnectorTasks {
     }
     // A server that only wants its call again, with its own note.
     if (h.call !== undefined && h.asked.size === 0) this.#again(h);
+  }
+
+  /** A coding session's questions are closed when its turn is stopped, and this one isn't the turn's: what still waits is put again. */
+  #standing(h: Held, asked: Asked): void {
+    const host = this.#o.host();
+    if (host === undefined || !host.runsNowHere(h.session)) return;
+    const open = new Set(host.openQuestions(h.session).map((q) => q.callId));
+    for (const [callId, c] of asked.cards) if (c.answers === undefined && !open.has(callId)) this.#put(h, callId, c.questions);
+  }
+
+  #put(h: Held, callId: string, questions: readonly FormQuestion[]): void {
+    this.#o.host()?.recordCore(h.session, { type: "question_asked", callId, questions: questions.map(({ question, header, options, multiSelect, placeholder }) => ({ question, header, options, multiSelect, ...(placeholder === undefined ? {} : { placeholder }) })) });
   }
 
   #form(h: Held, key: string, asked: Asked, params: Record<string, unknown>): void {
@@ -327,7 +347,7 @@ export class ConnectorTasks {
       const questions = all.slice(i * 4, i * 4 + 4);
       asked.cards.set(callId, { questions });
       // After a restart a bot's question still stands.
-      if (!open.has(callId)) host.recordCore(h.session, { type: "question_asked", callId, questions: questions.map(({ question, header, options, multiSelect, placeholder }) => ({ question, header, options, multiSelect, ...(placeholder === undefined ? {} : { placeholder }) })) });
+      if (!open.has(callId)) this.#put(h, callId, questions);
     }
   }
 

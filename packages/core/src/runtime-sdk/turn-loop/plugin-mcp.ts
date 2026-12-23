@@ -49,7 +49,7 @@ import { scopeOf, servesBackend, servesScope, type PluginScope } from "./only-ba
 import { LEVEL_META, SESSION_META, descriptionAt, readDescriptionByLevel } from "./description-by-level";
 import { blocking, during, point } from "../../loop-watch";
 import type { ConnectorTasks } from "./connector-tasks";
-import { CURRENT_PROTOCOL, currentParams, headerParams, isCurrentError, PARAM_HEADERS, paramHeaders, UNREACHED, UNSUPPORTED_VERSION } from "../../agent/mcp/current-protocol";
+import { CURRENT_PROTOCOL, currentParams, headerParams, isCurrentError, PARAM_HEADERS, paramHeaders, UNSUPPORTED_VERSION } from "../../agent/mcp/current-protocol";
 
 /** The MCP protocol version the core asks for (the host's servers speak it: the web plugin's `PROTOCOL_VERSIONS`). */
 export const PLUGIN_MCP_PROTOCOL_VERSION = "2025-06-18";
@@ -65,8 +65,8 @@ const CALL_TIMEOUT_MS = 10 * 60_000;
 const CLOSED_POLL_MS = 1_000;
 /** How long a question about work that runs already may take. */
 const ABOUT_TIMEOUT_MS = 60_000;
-/** How long a server has to say which protocol it speaks; an older one that stays silent is then asked the older way. */
-const PROBE_MS = 5_000;
+/** How long a server that stays silent when asked which protocol it speaks is waited for before it is greeted the older way too. */
+const PROBE_QUIET_MS = 1_500;
 /** The most an MCP block's instructions may hold (spec §6.1, "about 4 KB"). */
 const INSTRUCTIONS_MAX_CHARS = 4_096;
 /** The most a tool call's result may hold, as JSON text; past it the content is cut and a marker added. */
@@ -195,16 +195,18 @@ class ChannelClient {
   /** `probe`: ask the server which protocol it speaks; without it, it is spoken to as always (`initialize`). */
   constructor(private readonly open: () => Promise<McpChannel>, private readonly handshakeMs: number = LIST_TIMEOUT_MS, private readonly asks?: ChannelAsks, private readonly probe = false) {}
 
-  /** Asks a server whether it speaks the current protocol. Any answer but its own errors, and none in time, means an older one. */
-  async #discover(channel: McpChannel): Promise<"current" | "older"> {
-    const ask = this.#send(channel, "server/discover", currentParams({}, CLIENT_INFO, false), undefined, undefined, Math.min(this.handshakeMs / 3, PROBE_MS));
+  /** It closed the channel when it was asked: it isn't asked again, unless the older way fails as well. */
+  #shy = false;
+
+  /** Asks a server whether it speaks the current protocol. Any answer but its own errors means an older one; so does none at all, which the
+   *  older greeting then says better (not reached, a sign-in needed). */
+  async #discover(channel: McpChannel): Promise<"current" | "older" | "closed"> {
     let said: unknown;
     try {
-      said = await ask;
+      said = await this.#send(channel, "server/discover", currentParams({}, CLIENT_INFO, false), undefined, undefined, this.handshakeMs);
     } catch (err) {
-      const e = err as { code?: unknown; detail?: { rpc?: unknown; data?: unknown; unreached?: unknown } };
-      // It wasn't asked at all (not reached, a sign-in is needed): nothing is known of it, and the other way would meet the same.
-      if (e.code === "closed" || e.detail?.unreached === true) throw err;
+      const e = err as { code?: unknown; detail?: { rpc?: unknown; data?: unknown } };
+      if (e.code === "closed") return "closed";
       if (!isCurrentError(e.detail?.rpc)) return "older";
       if (e.detail?.rpc !== UNSUPPORTED_VERSION) throw err;
       said = { supportedVersions: isObject(e.detail.data) ? e.detail.data.supported : undefined };
@@ -215,29 +217,71 @@ class ChannelClient {
     throw new ContractError("failed", "the plugin's MCP server speaks only newer versions of the protocol than this MOSS");
   }
 
+  async #open(): Promise<McpChannel> {
+    const channel = await this.open();
+    if (this.#closed) {
+      if (!channel.closed) channel.close();
+      throw new ContractError("closed", "the plugin's MCP channel was closed");
+    }
+    this.#off = channel.onMessage((m) => blocking("plugin MCP: an answer taken", () => { if (!this.#asked(channel, m)) this.#answer(m); }));
+    this.#channel = channel;
+    return channel;
+  }
+
+  #initialize(channel: McpChannel): Promise<unknown> {
+    const asks = this.asks;
+    return this.#send(channel, "initialize", { protocolVersion: PLUGIN_MCP_PROTOCOL_VERSION, capabilities: asks === undefined ? {} : { experimental: { [asks.meta]: { version: asks.version } } }, clientInfo: CLIENT_INFO }, undefined, undefined, this.handshakeMs);
+  }
+
+  /** Greets a new channel: "current", or what an older server answered to `initialize`. A silent server is greeted both ways after a
+   *  moment: one still starting then answers both, and an older one that ignores what it doesn't know costs no more than that moment. */
+  async #greet(channel: McpChannel): Promise<{ current: true } | { hello: unknown }> {
+    if (!this.probe || this.#era === "older" || this.#shy) return { hello: await this.#initialize(channel) };
+    let current = false;
+    const asked = this.#discover(channel).then((era) => { current = era === "current"; return era; });
+    asked.catch(() => {});
+    let quiet: ReturnType<typeof setTimeout> | undefined;
+    const quick = await Promise.race([asked, new Promise<undefined>((resolve) => { quiet = setTimeout(() => resolve(undefined), Math.min(this.handshakeMs / 4, PROBE_QUIET_MS)); })]).finally(() => clearTimeout(quiet));
+    if (quick === "current") return { current: true };
+    if (quick === "closed") throw new ContractError("closed", "the plugin's MCP channel closed during the call");
+    const hello = this.#initialize(channel).then(async (said) => {
+      // Both answers may come at once: the first question's counts.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      return current ? { current: true as const } : { hello: said };
+    }, async (err: unknown) => {
+      if (quick === undefined && await asked === "current") return { current: true as const };
+      throw err;
+    });
+    if (quick === "older") return hello;
+    hello.catch(() => {});
+    return Promise.race([hello, asked.then((era) => (era === "current" ? { current: true as const } : hello))]);
+  }
+
   async #ready(): Promise<McpChannel> {
     if (this.#channel !== undefined && !this.#channel.closed) return this.#channel;
     if (this.#closed) throw new ContractError("closed", "the plugin's MCP channel was closed");
     this.#drop(new ContractError("closed", "the plugin's MCP channel closed"));
     this.#opening ??= (async () => {
-      const channel = await this.open();
-      if (this.#closed) {
-        if (!channel.closed) channel.close();
-        throw new ContractError("closed", "the plugin's MCP channel was closed");
-      }
-      this.#off = channel.onMessage((m) => blocking("plugin MCP: an answer taken", () => { if (!this.#asked(channel, m)) this.#answer(m); }));
-      this.#channel = channel;
+      let channel = await this.#open();
       try {
-        if (this.probe && this.#era !== "older") this.#era = await this.#discover(channel);
-        if (this.#era === "current") return channel;
-        const asks = this.asks;
-        const hello = await this.#send(channel, "initialize", { protocolVersion: PLUGIN_MCP_PROTOCOL_VERSION, capabilities: asks === undefined ? {} : { experimental: { [asks.meta]: { version: asks.version } } }, clientInfo: CLIENT_INFO }, undefined, undefined, this.handshakeMs);
+        const greeted = await this.#greet(channel).catch(async (err: unknown) => {
+          // An older server may end at a question it doesn't know: it is started again and greeted the older way alone.
+          if (!this.probe || this.#shy || this.#era === "older" || !channel.closed) throw err;
+          this.#shy = true;
+          this.#drop(err);
+          channel = await this.#open();
+          return this.#greet(channel);
+        });
+        this.#era = "current" in greeted ? "current" : "older";
+        if ("current" in greeted) return channel;
+        const asks = this.asks, hello = greeted.hello;
         const said = asks === undefined ? undefined : ((hello as { capabilities?: { experimental?: Record<string, unknown> } } | null)?.capabilities?.experimental)?.[asks.meta];
         this.confirmed = isObject(said) && said.version === asks?.version ? said : undefined;
         channel.send({ jsonrpc: "2.0", method: "notifications/initialized" });
       } catch (err) {
         // Asked again at the next try: the server may be another by then.
         this.#era = undefined;
+        this.#shy = false;
         this.#drop(err);
         throw err;
       }
@@ -275,7 +319,7 @@ class ChannelClient {
     const p = this.#pending.get(m.id);
     if (p === undefined) return;
     this.#pending.delete(m.id);
-    if (isObject(m.error)) p.reject(new ContractError("failed", typeof m.error.message === "string" ? m.error.message : "the plugin's MCP server answered with an error", { rpc: m.error.code, data: m.error.data, ...(isObject(m.error.data) && m.error.data[UNREACHED] === true ? { unreached: true } : {}) }));
+    if (isObject(m.error)) p.reject(new ContractError("failed", typeof m.error.message === "string" ? m.error.message : "the plugin's MCP server answered with an error", { rpc: m.error.code, data: m.error.data }));
     else p.resolve(m.result);
   }
 

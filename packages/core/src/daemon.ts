@@ -6513,13 +6513,14 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // The bots' definitions' sync stops before the bot side whose records it follows.
     botSync?.stop();
     botSync = undefined;
+    // Nothing a connector ends now starts a turn in a session that is closing: it is told after the next start.
+    connectorTasks.close();
     if (parts !== undefined) await tracked("the parts' close (the approval broker, the sync, the bot side and its agents, the node)", parts.close());
     offBotKeysWatch?.();
     offBotKeysWatch = undefined;
     botKeys = undefined;
     stopMcpSettings?.();
     stopMcpSettings = undefined;
-    connectorTasks.close();
     pluginMcp?.close();
     pluginMcp = undefined;
     const stdio = stdioMcp;

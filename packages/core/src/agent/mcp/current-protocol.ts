@@ -18,9 +18,6 @@ export const UNSUPPORTED_VERSION = -32022;
 const OWN_CODES: ReadonlySet<unknown> = new Set([HEADER_MISMATCH, MISSING_CAPABILITY, UNSUPPORTED_VERSION]);
 export const isCurrentError = (code: unknown): boolean => OWN_CODES.has(code);
 
-/** In the `data` of an error the client's own channel answers when a request never reached the server (no connection, no sign-in). */
-export const UNREACHED = "moss/unreached";
-
 /** `params` with what each request of the current protocol carries. `tasks`: the caller can wait for a task and for the person. */
 export function currentParams(params: Record<string, unknown>, client: { name: string; version: string }, tasks: boolean): Record<string, unknown> {
   const own = typeof params._meta === "object" && params._meta !== null ? params._meta as Record<string, unknown> : {};
