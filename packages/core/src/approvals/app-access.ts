@@ -27,7 +27,7 @@ import { APP_ACCESS_ANSWERS, APP_ACCESS_FOREGROUND, APP_ACCESS_ID_PREFIX, APP_AC
 import type { ApprovalDecision } from "../contracts/approval-broker";
 import { renameOverSync } from "../platform/rename-retry";
 import type { MossApprovalBroker, MossApprovalRequest } from "./broker";
-import type { BlockedWhy } from "./browser-choice";
+import type { BrowserWord, CardWhy } from "./browser-choice";
 import { plainOf } from "./strings";
 
 /** The interface's name in both sides' `capabilities.experimental` and in a question's `_meta`, and its version. */
@@ -101,9 +101,9 @@ export interface AccessThere {
   close(ask: string, how: Choice | "cancel", tell: boolean): void;
   /** A browser that can't be used: the card that offers MOSS's own shows there, or goes; and what its conversation hears later
    *  (browser-choice.ts). Left out with an environment that is older. */
-  offer?(q: { ask: string; id: string; name: string; why: BlockedWhy }): Promise<void>;
+  offer?(q: { ask: string; id: string; name: string; why: CardWhy }): Promise<void>;
   unoffer?(ask: string): void;
-  word?(what: "builtin" | "ready" | "again" | "free", id: string, name: string): void;
+  word?(what: BrowserWord, id: string, name: string): void;
 }
 
 /** One row of the list in Settings. */
@@ -163,7 +163,7 @@ export function fileAccessStore(mossHome: string): AccessStore {
   };
 }
 
-function writeOwnerOnly(dir: string, path: string, data: string | Uint8Array): void {
+export function writeOwnerOnly(dir: string, path: string, data: string | Uint8Array): void {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   if (lstatSync(dir).isSymbolicLink()) throw new Error("the folder is a link");
   if (process.platform !== "win32") chmodSync(dir, 0o700);

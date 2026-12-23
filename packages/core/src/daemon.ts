@@ -44,6 +44,7 @@ import { botShellWriteRoots, grantsCover, hostShellHeldFolders } from "./agents/
 import { pathFolders, pathsClassOnDisk } from "./approvals/ordinary-paths";
 import { EditFolderGrants, editFolderOffer, endGrantsWhenSessionStops } from "./approvals/edit-folders";
 import { ACCESS_META, ACCESS_VERSION, AccessQuestion, AppAccess, fileAccessStore, fileIconStore, phoneAccessLine, type AccessAsker } from "./approvals/app-access";
+import { EXTENSION_PUBLISHED, OwnBrowser, connectionSaid, extensionName, fileOwnBrowserStore } from "./browser/own-browser";
 import { BROWSER_CHOICE_TAKES, BlockedQuestion, BrowserChoice, BusyQuestion, FreeNotice } from "./approvals/browser-choice";
 import { AccessLink, callRunsOn, peerSession } from "./approvals/app-access-link";
 import { REQUEST_ACCESS_TOOL, requestAccessTool, type RequestAccessDeps } from "./approvals/request-access";
@@ -338,7 +339,7 @@ import { HookRegistry, HookFacade } from "./plugins/hook-registry";
 import { HookRunner } from "./plugins/hook-runner";
 import { parseMcpToolName } from "./computers/mcp";
 import { pluginFenceAvailable } from "./registry/plugin-fence";
-import { ensurePluginRunFiles, verifyPluginBun, isTestKeychainService, type PluginRunGuard } from "./registry/plugin-run";
+import { ensurePluginRunFiles, pluginBun, verifyPluginBun, isTestKeychainService, type PluginRunGuard } from "./registry/plugin-run";
 import { wrapperOpensNetwork } from "./registry/wrap";
 import { wrapperReads } from "./registry/wrap-reads";
 import { BashReviewer } from "./agent/reviewer";
@@ -4137,6 +4138,19 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     tell: (session, text) => tellOfAccess(session, text),
     changed: () => settingsListWire.settingsChanged(), log: (line) => console.error(line),
   });
+  /** The person's own browser, connected through its extension (browser/own-browser.ts), once they ask for that. */
+  const openskyPlugin = process.platform === "darwin" ? "moss/opensky" : "moss/opensky-browser";
+  const ownBrowser = new OwnBrowser({
+    on: EXTENSION_PUBLISHED || process.env.MOSS_CONNECT_BROWSER === "1", platform: process.platform, home: opts.parts?.userHome ?? homedir(), mossHome,
+    store: fileOwnBrowserStore(mossHome),
+    program: async () => {
+      const folder = partsRegistry?.registry.get(openskyPlugin)?.folder;
+      return folder === undefined ? undefined : { bun: pluginBun(mossHome), script: join(folder, "runtime", "src", "browser", "native-host.mjs"), socket: join(pluginDataFolder(mossHome, openskyPlugin), "browser.sock") };
+    },
+    run: (argv) => Bun.spawn(argv, { stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: true }).exited,
+    open: (argv) => { Bun.spawn(argv, { stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: true, detached: true }).unref(); },
+    changed: () => settingsListWire.settingsChanged(), connected: (yes) => { if (yes) browserChoice.connected(); }, log: (line) => console.error(line),
+  });
   /** What the person can do when their own browser can't be used here, and the word that they have stopped using an app
    *  (approvals/browser-choice.ts). */
   const browserChoice = new BrowserChoice({
@@ -4149,7 +4163,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         watch: (fn) => host.watchGuide(fn),
       };
     },
-    readOnly: (session) => appAccess.readOnly(session), tell: (session, text) => tellOfAccess(session, text), log: (line) => console.error(line),
+    readOnly: (session) => appAccess.readOnly(session), tell: (session, text) => tellOfAccess(session, text), log: (line) => console.error(line), own: ownBrowser,
   });
   /** The two ends of such a question between the person's environments (approvals/app-access-link.ts), while the links are up. */
   let accessLink: AccessLink | undefined;
@@ -4201,7 +4215,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           tools: l.tools.map((t) => ({ permission: table[l.server]?.[t.name] ?? "ask" })) };
       });
     },
-    apps: () => appAccess.settingRows(), setApp: (row, answer) => appAccess.setRow(row, answer), appIcon: (row) => appAccess.icon(row),
+    apps: () => appAccess.settingRows(), setApp: (row, answer) => appAccess.setRow(row, answer),
+    appIcon: (row) => appAccess.icon(row),
+    ownBrowser: async () => {
+      const state = await ownBrowser.state();
+      return state === undefined ? undefined : { name: state.browser.name, extension: extensionName(state.browser), on: state.on, connected: state.connected };
+    },
+    setOwnBrowser: async (on) => { await (on ? ownBrowser.connect() : ownBrowser.disconnect()); },
     home: mossHome,
     node: () => daemonParts?.node,
     dispatch: (method, params) => {
@@ -5520,8 +5540,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // OpenSky's question whether a session may use an app (`approvals/app-access.ts`): the person's kept answer, or one card. A
       // bot's turn doesn't wait on the card; a coding agent's call does.
       appAccess: {
-        meta: ACCESS_META, version: ACCESS_VERSION, takes: BROWSER_CHOICE_TAKES,
-        notice: (said) => { const free = FreeNotice.safeParse(said); if (free.success) browserChoice.free(free.data); },
+        meta: ACCESS_META, version: ACCESS_VERSION, takes: { ...BROWSER_CHOICE_TAKES, ...(ownBrowser.shown ? { connect: true } : {}) },
+        notice: (said, ask) => {
+          const free = FreeNotice.safeParse(said);
+          if (free.success) return browserChoice.free(free.data);
+          const connection = connectionSaid(said);
+          if (connection !== undefined) ownBrowser.heard(connection, ask);
+        },
         answer: async (question, { as, session, icon }) => {
           const blocked = BlockedQuestion.safeParse(question);
           const busy = blocked.success ? undefined : BusyQuestion.safeParse(question);
@@ -5552,6 +5577,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         },
       },
     });
+    void ownBrowser.start();
     void pluginMcp.refresh();
     point("plugins: plugin MCP asked; the rest wired next");
     // A stdio server's command, arguments and environment may name the plugin's settings and secrets (`${setting:…}`,

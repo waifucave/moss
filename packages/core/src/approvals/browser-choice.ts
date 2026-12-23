@@ -9,6 +9,9 @@
 //   card, its cards go and the conversations hear that they can go on.
 // * **The person is using the app** (`busy`): the conversation is told to say so in one line, and hears once when they have stopped.
 //   Not a routine's own run, which nobody reads by then.
+// * **Connecting it** (browser/own-browser.ts): once, in passing, when an agent had to stop because the person was using their browser,
+//   and where it can't be used as an app at all, a card offers "Connect Chrome". The press does what can be done from here; the next
+//   card says the one thing left to do in the browser, and goes by itself once it is connected. The conversation hears that.
 // * A conversation of another environment gets both where it is (`AccessThere.offer`, app-access-link.ts); what a button does
 //   happens here, where the app is.
 import { randomBytes } from "node:crypto";
@@ -18,12 +21,16 @@ import { ACCESS_VERSION, AGENT_WAIT_MS, accessRowId, cardName, type AccessAnswer
 import { APP_ACCESS_OWN_BROWSER } from "@waifucave/moss-protocol";
 import { plainOf } from "./strings";
 import type { ApprovalDecision } from "../contracts/approval-broker";
+import { browserOfApp, extensionName, type OwnBrowser } from "../browser/own-browser";
 
 /** The two questions' name in what this side declares (`capabilities.experimental["opensky/access"]`). */
 export const BROWSER_CHOICE_TAKES = { blocked: true, busy: true } as const;
 
 export const BLOCKED_WHYS = ["refused", "permissions", "reopen", "unavailable"] as const;
 export type BlockedWhy = (typeof BLOCKED_WHYS)[number];
+/** The cards of connecting it: this environment's own, never a question of OpenSky's. */
+export const CONNECT_WHYS = ["connect", "connect-instead", "adding"] as const;
+export type CardWhy = BlockedWhy | (typeof CONNECT_WHYS)[number];
 
 const Said = { version: z.literal(ACCESS_VERSION), id: z.string().min(1).max(512), name: z.string().max(512), session: z.string().min(1).max(256) };
 export const BlockedQuestion = z.object({ ...Said, kind: z.literal("blocked"), why: z.enum(BLOCKED_WHYS) });
@@ -33,15 +40,21 @@ export type BusyQuestion = z.infer<typeof BusyQuestion>;
 /** The notification that the person has stopped using it. */
 export const FreeNotice = z.object(Said);
 
-/** The card's answers: MOSS's own browser, the guide to macOS's permissions, "it is open again", and none of it. */
-export const BROWSER_CHOICES = ["builtin", "setup", "again", "no"] as const;
+/** The card's answers: MOSS's own browser, the guide to macOS's permissions, "it is open again", connecting their browser, the page to add
+ *  its extension from once more, and none of it. */
+export const BROWSER_CHOICES = ["builtin", "setup", "again", "connect", "page", "no"] as const;
 export type BrowserChoiceId = (typeof BROWSER_CHOICES)[number];
 
 /** What the card asks, by why the browser can't be used. */
-function cardOf(why: BlockedWhy, name: string): { title: string; note: string; options: NonNullable<MossApprovalRequest["options"]> } {
+function cardOf(why: CardWhy, name: string, id: string): { title: string; note: string; options: NonNullable<MossApprovalRequest["options"]> } {
   const builtin = { id: "builtin", kind: "approve", label: "Use MOSS's browser" } as const;
   const no = { id: "no", kind: "deny", label: "Not now" } as const;
+  const kind = browserOfApp(id), called = kind?.name ?? name;
+  const connect = { id: "connect", kind: "approve", label: `Connect ${called}` } as const;
   switch (why) {
+    case "connect": return { title: `Let agents work in ${called} behind your windows?`, note: `They get tabs of their own and leave yours alone. It adds ${extensionName(kind ?? { key: "" })}.`, options: [connect, no] };
+    case "connect-instead": return { title: `Connect ${called} to MOSS?`, note: `In this desktop session your agents can only use it through ${extensionName(kind ?? { key: "" })}.`, options: [connect, builtin, { ...no, more: true }] };
+    case "adding": return { title: `Add ${extensionName(kind ?? { key: "" })}`, note: `${name} shows its page now. Everything goes on by itself once it is added.`, options: [{ id: "page", kind: "approve", label: "Show the page again" }, builtin, { ...no, more: true }] };
     case "refused": return { title: "Use MOSS's browser instead?", note: `You don't let bots and agents use ${name}. You can change that in Settings.`, options: [builtin, no] };
     case "permissions": return { title: `Allow MOSS to use ${name}?`, note: "macOS asks you for two permissions first.", options: [{ id: "setup", kind: "approve", label: "Set up access" }, builtin, { ...no, more: true }] };
     case "reopen": return { title: `Close ${name} and open it again once`, note: "Then your bots and agents can use it.", options: [{ id: "again", kind: "approve", label: "It's open again" }, builtin, { ...no, more: true }] };
@@ -50,9 +63,9 @@ function cardOf(why: BlockedWhy, name: string): { title: string; note: string; o
 }
 
 /** The card, raised where the conversation is. `on`: the browser's environment, when that is another one. */
-export function blockedRequest(q: { id: string; name: string; why: BlockedWhy }, who: { session: string; bot?: string; waits: boolean }, computer: string, on?: string): MossApprovalRequest {
+export function blockedRequest(q: { id: string; name: string; why: CardWhy }, who: { session: string; bot?: string; waits: boolean }, computer: string, on?: string): MossApprovalRequest {
   const name = cardName(q.id, q.name);
-  const { title, note, options } = cardOf(q.why, on === undefined ? name : `${name} on ${on}`);
+  const { title, note, options } = cardOf(q.why, on === undefined ? name : `${name} on ${on}`, q.id);
   return {
     kind: "tool", session: who.session, ...(who.bot === undefined ? {} : { bot: who.bot }), origin: who.waits ? "user" : "bot", computers: [computer], effect: "screen", cardAlways: true,
     // Its app wasn't looked up when macOS's permissions are missing: then the card has the browser's own mark.
@@ -68,11 +81,16 @@ export const browserChoiceOf = (d: ApprovalDecision): BrowserChoiceId | undefine
 };
 
 /** What the conversation is told when something changed after its call ended. `name`: the app's, with its environment where that is another. */
-export function browserWord(what: "builtin" | "ready" | "again" | "free", name: string): string {
+/** What a conversation hears later, by its name on the wire too. */
+export const BROWSER_WORDS = ["builtin", "ready", "again", "free", "connected"] as const;
+export type BrowserWord = (typeof BROWSER_WORDS)[number];
+
+export function browserWord(what: BrowserWord, name: string): string {
   switch (what) {
     case "builtin": return `The person wants you to use MOSS's own browser instead of ${name}: cua.browsers.get("builtin"). Go on there with what you needed it for.`;
     case "ready": return `${name} can be used now. Go on with what you needed it for.`;
     case "again": return `The person has closed ${name} and opened it again. Try it again and go on with what you needed it for.`;
+    case "connected": return `${name} is connected now. Work there in tabs of your own from here on: cua.browsers.get("extension"). They stay behind what the person does.`;
     case "free": return `The person has stopped using ${name}. Look at it again and go on where you were.`;
   }
 }
@@ -82,6 +100,8 @@ export interface BrowserChoiceOptions {
   computer(): string;
   /** Whether macOS lets apps be used here, and the guide to its permissions; none on another system. */
   screen(): { allowed(): Promise<boolean>; guide(): Promise<void>; watch(fn: (open: boolean) => void): () => void } | undefined;
+  /** Connecting the person's browser, where that is offered (browser/own-browser.ts). */
+  own?: Pick<OwnBrowser, "offers" | "takeOffer" | "connect" | "page">;
   /** Whether the conversation's call now running may only look. */
   readOnly(session: string): boolean;
   tell(session: string, text: string): void;
@@ -95,7 +115,7 @@ const NOT_NOW_MS = 5 * 60_000;
 
 interface Open {
   ask: string;
-  q: BlockedQuestion;
+  q: { id: string; name: string; session: string; why: CardWhy };
   who: AccessAsker;
   cardId?: string;
   waiting: Set<(a: AccessAnswer) => void>;
@@ -118,6 +138,10 @@ export class BrowserChoice {
 
   /** `accept`: MOSS's browser. `cancel`: the card is there, or the person is setting it up. `decline`: nothing is shown, or "Not now". */
   async blocked(q: BlockedQuestion, who: AccessAsker): Promise<AccessAnswer> {
+    return this.#ask(q.why === "unavailable" && this.#o.own?.offers(q.id) === true ? { ...q, why: "connect-instead" } : q, who);
+  }
+
+  async #ask(q: Open["q"], who: AccessAsker): Promise<AccessAnswer> {
     if (this.#o.readOnly(who.session) || Date.now() - (this.#notNow.get(who.session) ?? Number.NEGATIVE_INFINITY) < NOT_NOW_MS) return "decline";
     if (who.there !== undefined && who.there.offer === undefined) return "decline";
     if (q.why === "permissions") {
@@ -173,24 +197,51 @@ export class BrowserChoice {
       void this.#o.screen()?.guide().catch((err: unknown) => this.#o.log?.(`[app access] the permission window didn't open: ${err instanceof Error ? err.message : String(err)}`));
       return;
     }
+    if (choice === "connect" || choice === "page") {
+      const own = this.#o.own;
+      open.cardId = undefined;
+      open.tell = true;
+      for (const w of [...open.waiting]) w("cancel");
+      void (choice === "connect" ? own?.connect(open.q.id) ?? Promise.reject(new Error("it isn't offered here")) : own?.page() ?? Promise.resolve())
+        .then(() => this.#again(open, "adding"), (err: unknown) => {
+          this.#o.log?.(`[app access] their browser wasn't connected: ${err instanceof Error ? err.message : String(err)}`);
+          this.#end(open, "cancel");
+        });
+      return;
+    }
     if (choice === "no") this.#notNow.set(open.who.session, Date.now());
     open.cardId = undefined;
     this.#end(open, choice === undefined ? "cancel" : choice, close);
   }
 
+  /** The same question's next card. */
+  async #again(open: Open, why: CardWhy): Promise<void> {
+    if (this.#open.get(open.who.session) !== open) return;
+    open.q = { ...open.q, why };
+    open.ask = randomBytes(12).toString("hex");
+    const shown = open.who.there === undefined ? this.#raise(open)
+      : await open.who.there.offer?.({ ask: open.ask, id: open.q.id, name: open.q.name, why }).then(() => true, () => false);
+    if (shown !== true) this.#end(open, "cancel");
+  }
+
+  /** Their browser is connected: every conversation with a card about that goes on there. */
+  connected(): void {
+    for (const open of [...this.#open.values()]) if ((CONNECT_WHYS as readonly string[]).includes(open.q.why)) { open.tell = true; this.#end(open, "connected"); }
+  }
+
   /** Ends the question: waiting calls hear it, and a conversation that went on without it is told. */
-  #end(open: Open, how: BrowserChoiceId | "ready" | "cancel", close = true): void {
+  #end(open: Open, how: BrowserChoiceId | "ready" | "connected" | "cancel", close = true): void {
     if (this.#open.get(open.who.session) === open) this.#open.delete(open.who.session);
     const waited = open.waiting.size > 0;
     // Ready, or opened again: the call that waits has already failed, so it hears that something was chosen, and the message says what.
     for (const w of [...open.waiting]) w(how === "builtin" ? "accept" : how === "no" ? "decline" : "cancel");
     if (open.cardId !== undefined) this.#o.broker()?.withdrawHeld({ cardId: open.cardId });
     if (close && open.who.there !== undefined) open.who.there.unoffer?.(open.ask);
-    if (how === "cancel" || how === "no" || how === "setup") return;
-    if (open.tell || (waited && how !== "builtin")) this.#tell(open.who, how === "ready" ? "ready" : how, open.q);
+    if (how === "cancel" || how === "no" || how === "setup" || how === "connect" || how === "page") return;
+    if (open.tell || (waited && how !== "builtin")) this.#tell(open.who, how, open.q);
   }
 
-  #tell(who: AccessAsker, what: "builtin" | "ready" | "again" | "free", q: { id: string; name: string }): void {
+  #tell(who: AccessAsker, what: BrowserWord, q: { id: string; name: string }): void {
     if (who.there !== undefined) { who.there.word?.(what, q.id, q.name); return; }
     this.#o.tell(who.session, browserWord(what, toldBrowser(q)));
   }
@@ -210,6 +261,7 @@ export class BrowserChoice {
   busy(q: BusyQuestion, who: AccessAsker, heard: boolean): AccessAnswer {
     if (!heard || (who.there !== undefined && who.there.word === undefined)) return "cancel";
     this.#busy.set(q.session, who);
+    if (this.#open.get(who.session) === undefined && !this.#o.readOnly(who.session) && this.#o.own?.takeOffer(q.id) === true) void this.#ask({ id: q.id, name: q.name, session: q.session, why: "connect" }, { ...who, waits: false });
     return "accept";
   }
 
