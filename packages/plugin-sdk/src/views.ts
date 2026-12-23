@@ -50,6 +50,13 @@ export type SessionView = {
     url: string;
     state: "open" | "draft" | "merged" | "closed";
     checks?: "running" | "passed" | "failed";
+    counts?: {
+      total: number;
+      done: number;
+      failed: number;
+    };
+    added?: number;
+    removed?: number;
   }[];
   routine?: string;
   shellMode?: string;

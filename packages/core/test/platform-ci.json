@@ -62,6 +62,7 @@
     "test/plugins/hook-runner-windows-shell.test.ts": "a plugin hook runs in Git for Windows' bash on Windows (the windows fence unit jobs run it): Windows only",
     "test/fence/win-automatic-level.e2e.test.ts": "a bot's Bash at the fully automatic level on Windows (real pool principals through srt-win): Windows only, with MOSS_WIN_FENCE_E2E=1, which the standard-user job sets",
     "test/fence/win-new-folders.e2e.test.ts": "srt-win patch 0008 on a real account (a folder made in the home after the engine started is readable to the next command): Windows only, with MOSS_WIN_FENCE_E2E=1, which the standard-user job sets",
+    "test/fence/win-setup-record.test.ts": "the live folders' setup saves its record, by PowerShell itself: Windows only (runs in windows-fence.yml | Core · the Windows fence's unit tests)",
     "test/fence/win-sddl-alias.test.ts": "Windows' own SID for an SDDL short name (ConvertStringSidToSidW): its Windows case runs in windows-fence.yml | Core · the Windows fence's unit tests",
     "test/fence/win-bots-read-rules.e2e.test.ts": "the person's Read deny rules in the Windows shells of bots, their children, a routine and another computer on a real Windows account (srt-win): Windows only, with MOSS_WIN_FENCE_E2E=1, which the standard-user job sets",
     "test/fence/win-read-rules.e2e.test.ts": "the person's Read deny rules in a coding session's Bash on a real Windows account (srt-win): Windows only, with MOSS_WIN_FENCE_E2E=1, which the standard-user job sets",

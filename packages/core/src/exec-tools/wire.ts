@@ -5,13 +5,13 @@
 //   * macOS and Linux: the agent runtime's own sandboxed run (`runtimeLocalStarter`);
 //   * Windows: MOSS's fenced spawner (`fencedLocalStarter`), the one a MOSS Code session's Bash uses there.
 import { mkdtempSync } from "node:fs";
-import { access, readdir, rm } from "node:fs/promises";
+import { readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import type { Caller } from "@waifucave/moss-protocol";
 import type { MossExecTools } from "../contracts/exec-tools";
-import { findGitBash, gitBashSourcesFor } from "../fence/git-bash";
+import { findGitBash, gitBashSourcesFor, lookAtShells } from "../fence/git-bash";
 import type { FencedSpawner } from "../fence/spawn";
 import { fencedLocalStarter, runtimeLocalStarter, type LocalStarter } from "./local";
 import { createMossExecTools } from "./moss-exec-tools";
@@ -86,9 +86,6 @@ async function gitBashInstalled(mossHome: string): Promise<boolean> {
   const setting = (() => { try { return live.setting(); } catch { return undefined; } })();
   const registry = (() => { try { return live.registry(); } catch { return []; } })();
   const sources = { setting: () => setting, registry: () => registry };
-  const asked: string[] = [];
-  findGitBash(process.env, (p) => { asked.push(p); return false; }, sources);
-  const there = new Set<string>();
-  await Promise.all(asked.map((p) => access(p).then(() => { there.add(p); }, () => {})));
-  return findGitBash(process.env, (p) => there.has(p), sources) !== null;
+  await lookAtShells(process.env, sources);
+  return findGitBash(process.env, undefined, sources) !== null;
 }

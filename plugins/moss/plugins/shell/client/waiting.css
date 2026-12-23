@@ -98,7 +98,7 @@
   width: min(100%, 480px);
   padding: 14px 16px;
   border: var(--moss-line-width) solid var(--moss-color-hairline);
-  border-radius: 14px;
+  border-radius: var(--cl-menu-radius, var(--moss-radius-large));
   background: var(--moss-color-surface);
 }
 

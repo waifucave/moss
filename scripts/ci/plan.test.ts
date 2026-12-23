@@ -223,6 +223,30 @@ describe("own: a lane's own checks", () => {
     for (const id of ["machine", "machine-windows", "gallery", "acceptance"]) expect([id, jobIds(ws).includes(id)]).toEqual([id, false]);
   });
 
+  test("own: the app's window tests run on Linux when their diff holds code too: a helper beside them, or a source", () => {
+    // Lane ctl-machine-job-hang's run 51319176294: the browser tests with their fixtures were "code", and every app step was skipped under a green run.
+    const test = "apps/desktop/test/browser.test.ts", fixture = "apps/desktop/test/browser/fixture-main.ts";
+    const t = { [test]: 'join(import.meta.dir, "browser", "fixture-main.ts")\n' };
+    for (const files of [[test, fixture], [fixture], [test, "apps/desktop/src/main/index.ts"]]) {
+      const p = own(files, t);
+      expect(p.own.mode).toBe("code");
+      expect([files.join(" "), p.own.areas.app]).toEqual([files.join(" "), true]);
+      // No Mac: it is for the app's build. Windows only for a test that a Windows step names (this one, at two display scales).
+      expect(p.jobs.find((j) => j.id === "machine")).toMatchObject({ checks: 2, macos: 0 });
+      expect([files.join(" "), jobIds(p).includes("machine-windows")]).toEqual([files.join(" "), files.includes(test)]);
+    }
+    // An import names it without its ending.
+    const fake = "apps/moss/test/fake-engine/engine.ts";
+    expect(own([fake], { "apps/moss/test/ui.test.ts": 'import { startFakeEngine } from "./fake-engine/engine";\n' }).own.areas.app).toBe(true);
+    // The app's other tests and its sources start no window test by themselves, as before.
+    expect(own(["apps/desktop/test/quit-order.test.ts", "apps/desktop/src/main/index.ts"]).own.areas.app).toBe(false);
+    // A changed build file, or the area named, takes every machine, as before.
+    for (const p of [own([fixture, "apps/desktop/electron-builder.yml"], t), own([fixture], t, { force: ["app"] })]) {
+      expect(jobIds(p)).toContain("machine-windows");
+      expect(p.jobs.find((j) => j.id === "machine")).toMatchObject({ checks: 3, macos: 1 });
+    }
+  });
+
   test("own: a darwin test starts the macOS leg", () => {
     const p = own(["packages/core/test/platform/keychain.darwin.test.ts"]);
     expect(jobIds(p)).toContain("macos");

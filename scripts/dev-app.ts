@@ -105,6 +105,9 @@ export interface DevAppSignInput {
   program?: DevAppProgram;
 }
 
+/** What macOS shows when it asks for the microphone: the packaged app's own words (apps/desktop/electron-builder.yml). */
+export const MICROPHONE_USAGE = "Writes down what you say when you use the microphone button.";
+
 /** The dev helper inside the dev app, and the names of what it holds (its frameworks, its renamed helpers). */
 export const DEV_HOST_HELPER = "MOSS Host Dev";
 
@@ -129,6 +132,7 @@ export function devAppSignSteps(input: DevAppSignInput): string[][] {
     ["plutil", "-replace", "CFBundleIdentifier", "-string", identifier, plist],
     ["plutil", "-replace", "CFBundleName", "-string", name, plist],
     ["plutil", "-replace", "CFBundleDisplayName", "-string", name, plist],
+    ["plutil", "-replace", "NSMicrophoneUsageDescription", "-string", MICROPHONE_USAGE, plist],
     looseLibraries(join(input.target, "Contents", "Frameworks"), input.identityHash, keychain),
     ...nested.map((n) => ["codesign", "--force", "--deep", "--sign", input.identityHash, "--options", "runtime", "--timestamp=none",
       ...(n.endsWith(".app") ? ["--entitlements", input.entitlements] : []), ...keychain, join(input.target, "Contents", "Frameworks", n)]),
@@ -162,11 +166,11 @@ function devHostSteps(input: DevAppSignInput, nested: readonly string[], keychai
 }
 
 /** Whether the signed copy must be made again: none yet, or made from another Electron or with another identity. */
-export function devAppStale(stamp: string | null, want: { electron: string; identity: string; host?: number; libs?: number }): boolean {
+export function devAppStale(stamp: string | null, want: { electron: string; identity: string; host?: number; libs?: number; mic?: number }): boolean {
   if (stamp === null) return true;
   try {
-    const got = JSON.parse(stamp) as { electron?: unknown; identity?: unknown; host?: unknown; libs?: unknown };
-    return got.electron !== want.electron || got.identity !== want.identity || got.host !== want.host || got.libs !== want.libs;
+    const got = JSON.parse(stamp) as { electron?: unknown; identity?: unknown; host?: unknown; libs?: unknown; mic?: unknown };
+    return got.electron !== want.electron || got.identity !== want.identity || got.host !== want.host || got.libs !== want.libs || got.mic !== want.mic;
   } catch { return true; }
 }
 
@@ -213,7 +217,8 @@ export function ensureDevSignedApp(o: { root: string; electron: string; program:
   const version = (JSON.parse(readFileSync(join(dirname(dirname(source)), "package.json"), "utf8")) as { version: string }).version;
   // `host`: the layout's version with the background host's dev helper inside (lane HS); a copy made before it is made again.
   // `libs`: the loose libraries are signed too; a copy made before that starts and ends at once, so it is made again.
-  const want = { electron: version, identity: o.identity.hash, libs: 1, ...(o.host ? { host: 1 } : {}) };
+  // `mic`: signed with the microphone entitlement and its usage line; a copy made before can't open the microphone, so it is made again.
+  const want = { electron: version, identity: o.identity.hash, libs: 1, mic: 1, ...(o.host ? { host: 1 } : {}) };
   const stamp = existsSync(stampPath) ? readFileSync(stampPath, "utf8") : null;
   const executable = join(target, DEV_APP_EXECUTABLE);
   if (!devAppStale(stamp, want) && existsSync(executable)

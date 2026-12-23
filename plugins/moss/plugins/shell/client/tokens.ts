@@ -18,6 +18,8 @@ export const CATALOG_TOKENS = [
   "color.text",
   "color.text.muted",
   "color.text.secondary",
+  "composer.background",
+  "composer.rim",
   "control.tab.height",
   "control.tab.padding",
   "control.tab.radius",

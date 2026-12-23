@@ -168,6 +168,13 @@ describe("what GitHub says of a branch", () => {
     for (const url of ["https://gitlab.com/acme/app", "https://github.com.evil.example/acme/app", "/srv/app.git", "https://github.com/acme"]) expect([url, githubRepoOf(url)]).toEqual([url, undefined]);
   });
 
+  test("how much a pull request changes, and its checks in numbers: how many there are, are over and failed", async () => {
+    const of = (contexts: unknown) => ({ ...node({ number: 5 }), additions: 14_005, deletions: 1_106, commits: { nodes: [{ commit: { statusCheckRollup: { state: "FAILURE", contexts } } }] } });
+    const gh: GhRunner = async () => answer([[of({ checkRunCountsByState: [{ state: "SUCCESS", count: 98 }, { state: "FAILURE", count: 8 }, { state: "QUEUED", count: 17 }], statusContextCountsByState: [{ state: "ERROR", count: 1 }] }), of(null)]]);
+    const r = await askGithub(gh, [ASK]);
+    expect(r.ok && r.found.get("acme/app#fix")!.map((p) => [p.added, p.removed, p.counts])).toEqual([[14_005, 1_106, { total: 124, done: 107, failed: 9 }], [14_005, 1_106, undefined]]);
+  });
+
   test("the state of each pull request and of its checks; another person's fork with a branch of that name is left out", async () => {
     const gh: GhRunner = async () => answer([[node({ number: 5, checks: "PENDING" }), node({ number: 4, isDraft: true, checks: "FAILURE" }), node({ number: 3, state: "MERGED", checks: "SUCCESS", closedAt: "2026-01-03T00:00:00Z" }), node({ number: 2, state: "CLOSED" }), node({ number: 1, owner: "stranger" })]]);
     const r = await askGithub(gh, [ASK]);

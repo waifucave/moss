@@ -53,6 +53,7 @@ function show(d: ReturnType<typeof door>, props: Partial<NewSessionPageProps> = 
 const box = () => screen.getByRole("textbox", { name: "Describe a task or ask a question" });
 const write = (text: string) => fireEvent.change(box(), { target: { value: text } });
 const send = () => screen.getByRole("button", { name: "Start the session" }) as HTMLButtonElement;
+const noSend = () => expect(screen.queryByRole("button", { name: "Start the session" })).toBeNull();
 const pill = (name: RegExp) => screen.findByRole("button", { name });
 
 describe("the new session page", () => {
@@ -63,7 +64,7 @@ describe("the new session page", () => {
     await pill(/^Where in the repository/);
     await pill(/^Agent: Claude Code/);
     await pill(/^Model:/);
-    expect(send().disabled).toBe(true);
+    noSend();
     write("Fix the login page");
     press(box(), { key: "Enter" });
     await waitFor(() => expect(started).toEqual(["s_new"]));
@@ -134,6 +135,7 @@ describe("the new session page", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Search folders and repositories" }), { target: { value: "https://github.com/acme/shop.git" } });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Clone acme/shop" }));
     expect((await screen.findByRole("status")).textContent).toContain("Cloning acme/shop");
+    write("Open the shop");
     expect(send().disabled).toBe(true);
     await screen.findByRole("button", { name: "Folder: site" }, { timeout: 3_000 });
     expect(screen.queryByRole("status")).toBeNull();
@@ -207,13 +209,14 @@ describe("the new session page", () => {
     expect(["acme/site", "https://github.com/acme/site", "github.com/acme/site.git", "git@github.com:acme/site.git", "site", "https://example.com/acme/site"].map(repositoryOf)).toEqual(["acme/site", "acme/site", "acme/site", "acme/site", undefined, undefined]);
   });
 
-  test("a microphone stands before the arrow, and its words land where the cursor is", async () => {
+  test("a microphone stands alone in the empty box, the arrow comes with the first word, and its words land where the cursor is", async () => {
     const d = door();
     let insert: ((words: string) => void) | undefined;
     show(d, { mic: (put) => { insert = put; return <button type="button">Dictate</button>; } });
     await pill(/^Folder: web-app/);
-    expect(screen.getByRole("button", { name: "Dictate" }).nextElementSibling).toBe(send());
+    expect(screen.queryByRole("button", { name: "Start the session" })).toBeNull();
     write("Fix the page.");
+    expect(screen.getByRole("button", { name: "Dictate" }).compareDocumentPosition(send()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const el = box() as HTMLTextAreaElement;
     act(() => { el.focus(); el.setSelectionRange(7, 7); insert!("login"); });
     expect(el.value).toBe("Fix the login page.");
@@ -221,5 +224,11 @@ describe("the new session page", () => {
     // Two phrases before the next drawing add up.
     act(() => { insert!("and"); insert!("start"); });
     expect(el.value).toBe("Fix the login and start page.");
+  });
+
+  test("the empty box has no arrow without a microphone either", async () => {
+    show(door());
+    await pill(/^Folder: web-app/);
+    noSend();
   });
 });

@@ -209,6 +209,7 @@ val PICTURES = listOf(
     moss("60-card-app-all", FakeLaunch.of(Screen.cards, scenario = Scenario.appAccessAll)),
     moss("60-card-invented", FakeLaunch.of(Screen.conversation, scenario = Scenario.inventedCard)),
     moss("60-card-invented-list", FakeLaunch.of(Screen.cards, scenario = Scenario.inventedCard)),
+    moss("60-card-edit-bot", FakeLaunch.of(Screen.conversation, scenario = Scenario.editBot)),
     moss("60-card-wanted", FakeLaunch.of(Screen.conversation, scenario = Scenario.wantedBy)),
     moss("29-card-scroll", FakeLaunch.of(Screen.cards, scenario = Scenario.tallCard)),
     moss("31-several-questions", FakeLaunch.of(Screen.conversation, scenario = Scenario.severalQuestions, openID = "luna")),

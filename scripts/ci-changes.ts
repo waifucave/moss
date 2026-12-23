@@ -613,6 +613,19 @@ export function testHomes(path: string, named: { mac: boolean; windows: boolean 
   return homes.length === 0 ? undefined : homes;
 }
 
+/** Whether a changed file is one of the app's window tests (a `bun test` step over the built app names it) or a helper such a test starts or imports (its text names
+ *  the helper's file). Lane ctl-machine-job-hang's own run 51319176294 was green with every app step skipped: a fixture beside its tests made the diff "code". */
+export function touchesAppTests(path: string, steps: readonly StepTests[], read: ReadFile): boolean {
+  const root = /^apps\/[^/]+\/test\//.exec(path)?.[0];
+  if (root === undefined) return false;
+  const tests = steps.filter((s) => s.os.includes("linux") && /\bAPP\b|app-build|moss-build/.test(s.cond)).flatMap((s) => s.exact);
+  if (tests.includes(path)) return true;
+  if (TEST_FILE.test(path)) return false;
+  const file = path.split("/").at(-1)!;
+  const bare = path.slice(root.length).replace(/\.[cm]?[jt]sx?$/, "");
+  return tests.some((t) => t.startsWith(root) && (read(t)?.includes(`"${file}"`) === true || read(t)?.includes(`"./${bare}"`) === true));
+}
+
 export interface OwnScope {
   areas: Record<CiArea, boolean>;
   outputs: Record<OwnOutput, boolean>;
@@ -668,6 +681,8 @@ export function ownAreasFor(changed: readonly string[] | undefined, opts: { read
   const windowsBy = files.find((p) => named.get(p)!.windows);
   const none = Object.fromEntries(CI_AREA_NAMES.map((a) => [a, false])) as Record<CiArea, boolean>;
   const areas: Record<CiArea, boolean> = { ...none };
+  // The app's window tests and their helpers in a diff of code: they run on Linux; the Mac and the Windows machine stay for the app's build.
+  let appTestsOnly = false;
   for (const a of TIP_AREAS) areas[a] = true;
   for (const o of OWN_OUTPUTS) outputs[o] = false;
   outputs.own = true;
@@ -694,12 +709,13 @@ export function ownAreasFor(changed: readonly string[] | undefined, opts: { read
     areas.workspaces = scoped.workspaces && (namesIn("workspaces", "mac") || namesIn("workspaces", "windows"));
     // Rule 4: builds, packages and the compiled gates for their own sources only (the installers' area is only that already).
     for (const a of ["daemon", "app", "packages", "verify"] as CiArea[]) areas[a] = scoped[a] && touches(OWN_SOURCES[a]!);
+    if (!areas.app && files.some((p) => touchesAppTests(p, steps, opts.read))) { areas.app = true; appTestsOnly = true; }
     for (const a of ["installers", "fenceguard", "link"] as const) areas[a] = touches(OWN_SOURCES[a]!);
     outputs.parity_rows = touches(OWN_SOURCES.parity!);
     // The macOS job: a core, CLI, link or adapters file that names macOS, the scripts' macOS tests, or the compiled gates.
     outputs.macos_legs = areas.core || areas.scriptsmac || areas.verify || ["cli", "link", "adapters"].some((a) => scoped[a as CiArea] && namesIn(a as CiArea, "mac"));
     // The Windows twins (machine-windows, link-windows, tree-windows, cli-windows): a file of theirs that names Windows; machine-windows builds too.
-    outputs.windows_legs = ["workspaces", "link", "tree", "cli"].some((a) => scoped[a as CiArea] && namesIn(a as CiArea, "windows")) || areas.daemon || areas.app;
+    outputs.windows_legs = ["workspaces", "link", "tree", "cli"].some((a) => scoped[a as CiArea] && namesIn(a as CiArea, "windows")) || areas.daemon || (areas.app && !appTestsOnly);
     // The Windows fence workflow runs the core's Windows-only tests: its own sources (the `windows` area), or a core or CLI file that names Windows.
     outputs.windows_fence = areas.windows || ((scoped.core || scoped.cli) && (namesIn("core", "windows") || namesIn("cli", "windows")));
   }
@@ -716,12 +732,13 @@ export function ownAreasFor(changed: readonly string[] | undefined, opts: { read
     // A package name requests its Linux suite. Platform-specific files still add their own legs above.
     if (a === "core") { areas.corelinux = true; continue; }
     areas[a as CiArea] = true;
+    if (a === "app") appTestsOnly = false;
     if (["scriptsmac", "verify", "link", "adapters"].includes(a)) outputs.macos_legs = true;
     if (["workspaces", "link", "tree", "daemon", "app"].includes(a)) outputs.windows_legs = true;
     if (a === "windows") outputs.windows_fence = true;
     if (a === "workspaces") outputs.workspaceslinux = true;
   }
-  if (areas.daemon || areas.app) outputs.windows_legs = true;
+  if (areas.daemon || (areas.app && !appTestsOnly)) outputs.windows_legs = true;
   // The core's Linux shards for a diff that only feeds the core's scans: one job of the test files that read the change (the core's own sources,
   // packages/core, are not in the diff, and the lane named neither core nor corelinux). A change to the core, protocol, plugin-sdk or update-feed
   // takes `scoped.core`; a changed file of packages/core (a test, a fixture) is the core's own as well.
@@ -745,7 +762,7 @@ export function ownAreasFor(changed: readonly string[] | undefined, opts: { read
   // the link's tests (two legs' work) are not in it.
   const off: MacOff[] = [];
   const workspacesMac = areas.workspaces && (force.includes("workspaces") || files.some((p) => named.get(p)!.mac && matchesAny(p, WORKSPACE_FILES)));
-  if (!workspacesMac && !areas.daemon && !areas.app) off.push("machine");
+  if (!workspacesMac && !areas.daemon && (!areas.app || appTestsOnly)) off.push("machine");
   if (!areas.daemon) off.push("sealed-core");
   if (!areas.installers) off.push("installers");
   if (!areas.mount) off.push("mount");

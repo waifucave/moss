@@ -13,6 +13,7 @@ import { type AgentMarkProps, sessionShardState, Spot, useCore, useOpenLink, use
 import { useEffect, useState } from "react";
 import { Sidebar } from "./Sidebar";
 import { S } from "./strings";
+import { LEVEL_WORDS } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { fullest } from "./AccountMenu";
 import { needsYouCount, type AgentStatus, type AppGlyph, type LinkState, type SidebarApp, type SidebarProject, type PlanUse, type SidebarProps, type SidebarSession, type OutsideRow, type SidebarRoute } from "./types";
 
@@ -134,6 +135,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   const [account, setAccount] = useState<{ name: string; detail?: string }>({ name: "" });
   const [link, setLink] = useState<LinkState | undefined>(undefined);
   const [here, setHere] = useState<string>();
+  const [levels, setLevels] = useState<ReadonlyMap<string, string>>(() => new Map());
   const [offlineComputers, setOfflineComputers] = useState<ReadonlySet<string>>(() => new Set());
   const [sessionActivity, setSessionActivity] = useState<ReadonlyMap<string, ActivityState>>(() => new Map());
   const core = useCore();
@@ -171,6 +173,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       const all = [...known.values()];
       setLink(linkOf(all));
       setHere(all.find((c) => c.link === "self")?.name);
+      setLevels(new Map(all.map((c) => [c.name, c.level])));
       setOfflineComputers(new Set(all.filter((c) => c.link !== "self" && c.state !== "online").map((c) => c.name)));
     };
     const listed = api.computers?.list?.().catch(() => [] as ComputerView[]);
@@ -249,6 +252,8 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   }, [api, core]);
 
   const rowOf = (s: SessionView, lead = false): SidebarSession => {
+    // A coding session's own level; without one it follows its computer's.
+    const level = s.level ?? levels.get(s.computer);
     const { mood } = sessionShardState({
       status: s.status,
       failure: s.failure,
@@ -269,6 +274,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       ...(s.backend ? { backend: s.backend, look: looks.get(s.backend) } : {}),
       computer: s.computer,
       ...(offlineComputers.has(s.computer) ? { offline: true } : {}),
+      ...(level !== undefined ? { level: LEVEL_WORDS[level]?.short ?? level } : {}), ...(s.computer === here && s.root !== undefined ? { here: true } : {}),
       ...(s.pinned ? { pinned: true } : {}), ...(s.archived ? { archived: true } : {}),
     };
   };
@@ -355,7 +361,8 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     ...(props.onOpenWindow !== undefined ? { onWindow: (id: string) => (windows.includes(id) ? go({ kind: "agent", agentId: id }) : props.onOpenWindow?.(id)) } : {}),
     onOpenPr: (_id: string, url: string) => void openLink(url).catch(() => false),
     onCopy: (text: string) => void globalThis.navigator?.clipboard?.writeText(text).catch(() => undefined),
-    ...(core ? { onOrganize: (id: string, edit: object) => ask("session.organize", { id, edit }), onDelete: (id: string) => ask("session.delete", { id }) } : {}),
+    ...(core ? { onOrganize: (id: string, edit: object) => ask("session.organize", { id, edit }), onDelete: (id: string) => ask("session.delete", { id }), onFolder: (id: string) => ask("session.folderOpen", { id }) } : {}),
+    onLevel: () => props.navigate({ route: "settings", params: { section: "levels" } }),
   };
   const archived = sessions.filter((x) => (x.kind === "coding" || x.kind === "agent") && x.archived === true).map((x) => rowOf(x));
 
