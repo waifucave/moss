@@ -2891,6 +2891,7 @@
               "session.act",
               "session.told",
               "session.begin",
+              "session.file",
               "projects.begin",
               "projects.get",
               "projects.states",

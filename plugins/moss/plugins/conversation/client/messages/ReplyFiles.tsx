@@ -39,7 +39,8 @@ export function ReplyFiles({ files, ctx, caption }: { files: readonly ReplyFileV
   const act = (f: ReplyFileView, action: "open" | "reveal") => {
     if (f.state === "missing" || f.state === "refused" || gone.has(f.n)) return;
     if (onReplyFile !== undefined && f.seq !== undefined) {
-      void Promise.resolve(onReplyFile(f.seq, f.n, action)).catch(() => markGone(f.n));
+      // Why it can't be opened now (the environment that has it is off) is said under the conversation; only a file that is gone greys.
+      void Promise.resolve(onReplyFile(f.seq, f.n, action)).then((r) => { if (r?.exists === false) markGone(f.n); }, () => markGone(f.n));
       return;
     }
     if (action === "open") onOpenFile?.(f.path ?? f.name);

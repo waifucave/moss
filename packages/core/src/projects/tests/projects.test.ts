@@ -35,7 +35,7 @@ function world(o: { suggest?: (words: string) => Promise<string> } = {}) {
     const host = w.host as unknown as DurableSessionHost, transport = p.net.endpoint(self);
     const over = new HandOver({ host, manager: w.manager, self: () => w.computer });
     const place: AnyPlace = new AnyPlace({
-      kept: { act: async () => ({}), told: () => ({ ok: true }), begin: (raw) => over.begin(raw) }, projects: () => projects,
+      kept: { act: async () => ({}), told: () => ({ ok: true }), begin: (raw) => over.begin(raw), file: async () => ({}) }, projects: () => projects,
       self: () => w.computer, files: new SentFiles({ mossHome: w.mossHome, userHome: w.userHome, self: () => w.computer }),
       moves: new MoveHalves({ self: () => w.computer, mossHome: w.mossHome, userHome: w.userHome, os: hostOs(), startRoot: (r) => w.manager.startRoot(r), reads: () => undefined, memory: async () => ({ projects: w.mossHome, temp: w.mossHome }), over }),
       here: new StartPlaces({ self: () => w.computer, userHome: w.userHome, startRoot: (r) => w.manager.startRoot(r) }),
