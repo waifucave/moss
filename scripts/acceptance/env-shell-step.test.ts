@@ -15,7 +15,7 @@ import { KEEP_STEPS } from "./upgrade-kept-step";
 import { SCROLL_BARS_STEP } from "./scroll-bars-step";
 import { COMPUTERS_STEPS } from "./computers-step";
 
-test("the shell rows run in the unit after the restart row and before the move and key rows, and in the table just before the move row and the kept rows; no earlier row changes its number", () => {
+test("the shell rows run in the unit after the restart row and before the move and key rows, and in the table just before the move row, the session level's and the kept rows; no earlier row changes its number", () => {
   expect([...ENV_SHELL_STEPS]).toEqual([ENV_SHELL_BASH_STEP, ENV_SHELL_PS_STEP, ENV_SHELL_PS_REFUSED_STEP, ENV_SHELL_NO_BASH_STEP]);
   const rows = units().find((u) => u.id === "computers")!.rows;
   const at = rows.indexOf(COMPUTERS_BOTH_RESTART_STEP);
@@ -27,7 +27,7 @@ test("the shell rows run in the unit after the restart row and before the move a
   expect(numbers).toEqual(ENV_SHELL_STEPS.map((s) => FULL_STEPS.indexOf(s) + 1));
   expect(numbers[0]).toBe(stepNumber(FULL_STEPS, SCROLL_BARS_STEP) + 1);
   expect(numbers.slice(1).map((n, i) => n - numbers[i]!)).toEqual([1, 1, 1]);
-  expect(FULL_STEPS.indexOf(ENV_SHELL_NO_BASH_STEP)).toBe(FULL_STEPS.indexOf(KEEP_STEPS[0]!) - MOVE_SESSION_STEPS.length - 1);
+  expect(FULL_STEPS.indexOf(ENV_SHELL_NO_BASH_STEP)).toBe(FULL_STEPS.indexOf(KEEP_STEPS[0]!) - MOVE_SESSION_STEPS.length - 2);
   for (const s of ENV_SHELL_STEPS) expect(FULL_STEPS.filter((x) => x === s)).toHaveLength(1);
 });
 

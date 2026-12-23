@@ -23,7 +23,7 @@ export interface AgentOptions {
   backend: string;
   known: boolean;
   source?: string;
-  models: readonly { id: string; name: string | { en?: string }; efforts: readonly string[]; defaultEffort?: string }[];
+  models: readonly { id: string; name: string | { en?: string }; efforts: readonly string[]; defaultEffort?: string; endsOn?: string }[];
   efforts?: readonly string[];
   default?: { model?: string; effort?: string };
 }

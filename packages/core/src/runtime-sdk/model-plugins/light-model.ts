@@ -1,7 +1,7 @@
 // The light model a provider serves for a model family (`FAMILY_LIGHT_MODELS`): pure, over the catalog the caller hands in.
 // Nothing here reads a key, a setting or the credential store; `settings.ts` decides WHICH provider, this answers WHAT the
 // provider offers.
-import type { WinterCatalog } from "@waifucave/clover-provider-catalog";
+import { modelEnded, type WinterCatalog, type WinterModelDescriptor } from "@waifucave/clover-provider-catalog";
 import { choicesOf, FAMILY_DEFAULTS, FAMILY_LIGHT_MODELS } from "./family-defaults";
 
 type CatalogView = Pick<WinterCatalog, "families" | "models">;
@@ -38,7 +38,7 @@ export function familyOfModel(catalog: CatalogView, providerId: string, modelKey
 
 /** A row this provider serves for jobs: not blocked, not deprecated (a deprecated or blocked light row counts as not served). */
 // Never a faster mode's row (its `variant` field): a background job runs the model at its standard speed and price.
-const served = (m: { providerId: string; status: string; variant?: unknown }, providerId: string): boolean => m.providerId === providerId && m.status !== "blocked" && m.status !== "deprecated" && m.variant === undefined;
+const served = (m: Pick<WinterModelDescriptor, "providerId" | "status" | "endsOn" | "variant">, providerId: string): boolean => m.providerId === providerId && m.status !== "blocked" && !modelEnded(m) && m.variant === undefined;
 
 /** The family's light model as this provider serves it (an aggregator's own row counts: it is that provider's offering): the
  *  first of the light entry and its fallbacks (`choicesOf`) with a row of that provider that isn't blocked or deprecated.

@@ -26,8 +26,9 @@ import { SESSIONS_METHODS, type AgentPlaceCall, type MoveState, type MoveThing, 
 import { ContractError } from "../contracts/common";
 import type { DeliveredInput, SessionRecord } from "../contracts/session-host";
 import type { HandedMeta, SessionHanding } from "../sessions/durable-host";
-import type { Looked, MoveHalves, Packed as PackedHalf, Piece } from "./move-halves";
+import type { Lies, Looked, MoveHalves, Packed as PackedHalf, Piece } from "./move-halves";
 import { OlderPlace } from "./places";
+import type { Moved } from "../sessions/named-files";
 import type { HandedRecord } from "./records";
 import { PACKING_LABEL, packedOf, packingWords, recordOf, together, type MoveItem, type NamedBy, type Packed } from "./move-list";
 
@@ -56,6 +57,7 @@ export interface MovesHost {
   setHanding(id: string, handing: SessionHanding | undefined): void;
   handOver(id: string, root: string): void;
   duplicate(id: string, as: string, title: string): void;
+  addMoved(id: string, moved: Moved): void;
   organize(id: string, edit: { archived: boolean; why?: string }): void;
 }
 
@@ -394,11 +396,13 @@ export class SessionMoves {
       if (m.to.toLowerCase() !== this.o.self().toLowerCase()) {
         const its = move;
         move = undefined;
-        await this.#handOver(id, m, its, heard, pack.spoke);
+        await this.#handOver(id, m, its, heard, pack.spoke, -1, movedOf(m, pack, there, host.length(id)));
         return;
       }
       // Kept here all along, its agent comes home.
+      const came = movedOf(m, pack, there, host.length(id));
       await this.o.switchTo(id, { computer: m.to, root: there.root, fresh: !pack.spoke });
+      if (came !== undefined) host.addMoved(id, came);
       const kept = move;
       move = undefined;
       m.state = { state: "done", computer: m.to, root: there.root };
@@ -426,7 +430,7 @@ export class SessionMoves {
   }
 
   /** `heard`: what its agent is told there first; without it, it is told nothing and rests as it did. */
-  async #handOver(id: string, m: Move, move: string, heard: { label: string; text: string } | undefined, spoke: boolean, sent = -1): Promise<void> {
+  async #handOver(id: string, m: Move, move: string, heard: { label: string; text: string } | undefined, spoke: boolean, sent = -1, moved?: Moved): Promise<void> {
     const { host, record } = this.o;
     const its = record.handedRecord(id);
     if (its === undefined) { await this.o.ask(m.to, "move.drop", { move }).catch(() => {}); throw refuse("The session's record can't be read."); }
@@ -434,7 +438,7 @@ export class SessionMoves {
     // (A reason a message may start it again after: if it stays, a message reopens it here.)
     const ended = host.get(id)?.status === "stopped";
     if (!ended) await host.stop(id, "stopped");
-    host.setHanding(id, { to: m.to, move, ...(ended ? { ended: true as const } : {}), ...(heard === undefined ? { quiet: true as const } : {}) });
+    host.setHanding(id, { to: m.to, move, ...(ended ? { ended: true as const } : {}), ...(heard === undefined ? { quiet: true as const } : {}), ...(moved === undefined ? {} : { moved }) });
     let why: unknown;
     try {
       await this.o.ask(m.to, "move.session", { move, handed: { from: this.o.self(), view: host.get(id), meta: host.handedMeta(id), record: its }, records: [], after: sent });
@@ -523,6 +527,21 @@ export class SessionMoves {
 
   /** Whether the agent has said or done anything: then it has a memory to take along. */
   #hasMemory(id: string): boolean { return this.o.host.history(id).some((r) => r.type === "driver" && (r.event.type === "agent_text" || r.event.type === "agent_tool_call")); }
+}
+
+/** What a move leaves in the session's record: a path from before leads to where it is now, or to the computer it stayed on. */
+function movedOf(m: { from: string; to: string }, pack: Pick<PackedHalf, "outside" | "lies">, there: { files?: string; lies?: Lies }, at: number): Moved | undefined {
+  const was = pack.lies, now = there.lies;
+  if (was === undefined || now === undefined) return undefined;
+  const sep = now.root.includes("\\") ? "\\" : "/";
+  return {
+    from: m.from, to: m.to, at, root: { was: was.root, now: now.root }, home: { was: was.home, now: now.home },
+    places: [
+      { was: was.top, now: now.top }, { was: was.beside.received, now: now.beside.received }, { was: was.beside.outputs, now: now.beside.outputs },
+      ...(was.scratch === undefined || now.scratch === undefined ? [] : [{ was: was.scratch, now: now.scratch }]),
+      ...(there.files === undefined ? [] : pack.outside.slice(0, 1_000).map((f) => ({ was: f.path, now: [there.files, ...f.rel.split("/")].join(sep) }))),
+    ],
+  };
 }
 
 /** What the agent reads first on the other side: where each thing lies now, what stayed, and its own note. */

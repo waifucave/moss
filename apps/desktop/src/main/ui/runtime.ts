@@ -24,7 +24,7 @@ import { builtClientUrl } from "./files";
 import { StringStore, stringTable } from "./strings";
 import { CORE_STRINGS } from "./core-strings";
 import { isSealedLookAllowed } from "@waifucave/moss-plugin-sdk";
-import { accessFieldPage, fieldPage, pairFieldPage, buttonPage, ownCardPage, placeholderPage, summaryFieldPage, labelOf, REVIEW_IN_MOSS_TEXT } from "../sealed-pages";
+import { accessFieldPage, fieldPage, pairFieldPage, buttonPage, ownCardPage, placeholderPage, questionFieldPage, summaryFieldPage, labelOf, REVIEW_IN_MOSS_TEXT } from "../sealed-pages";
 import { alwaysSentence, summarize as summarizeCard } from "../card-summary";
 import { homedir } from "node:os";
 import { sealHeaders } from "./documents";
@@ -1628,13 +1628,20 @@ export class UiRuntime {
     return summarizeCard(card, card.bot !== undefined ? this.botName?.(card.bot) : undefined, homedir(), card.session ? this.sessionName?.(card.session) : undefined);
   }
 
+  /** What a tool card without a line of the app's own asks (one that names no tool): the engine's sentence, else its title. */
+  private sentenceOf(card: { kind: string; say?: CardSay; fields: Readonly<Record<string, unknown>> }): string | undefined {
+    if (card.kind !== "tool" && card.kind !== "agent-permission") return undefined;
+    const title = card.fields.title as { type?: string; text?: string } | undefined;
+    return card.say?.ask ?? (title?.type === "text" ? title.text : undefined);
+  }
+
   /** The sentence for what the card's "always" would store, from the rule the broker wrote into the card. */
   private alwaysOf(card: { say?: CardSay; fields: Readonly<Record<string, unknown>>; bot?: string; options?: readonly { remember?: string }[] }): string | undefined {
     return alwaysSentence(card, card.bot !== undefined ? this.botName?.(card.bot) : undefined, homedir());
   }
 
   private hasField(card: { access?: unknown; accessRow?: unknown; kind: string; say?: CardSay; fields: Readonly<Record<string, unknown>>; bot?: string; options?: readonly { remember?: string }[] }, name: string): boolean {
-    if (name === "summary") return accessCardOf(card) !== undefined || this.summaryOf(card) !== undefined;
+    if (name === "summary") return accessCardOf(card) !== undefined || this.summaryOf(card) !== undefined || this.sentenceOf(card) !== undefined;
     if (name === "preview") return this.summaryOf(card)?.preview !== undefined;
     if (name === "always") return this.alwaysOf(card) !== undefined;
     const v = card.fields[name];
@@ -1668,6 +1675,8 @@ export class UiRuntime {
     if (access !== undefined && element === "field:summary") return accessFieldPage({ cardId: card.id, token, access, tokens, ...(icon !== undefined ? { icon } : {}) });
     if (element === "field:summary" || element === "field:preview") {
       const summary = this.summaryOf(card);
+      const sentence = summary === undefined && element === "field:summary" ? this.sentenceOf(card) : undefined;
+      if (sentence !== undefined) return questionFieldPage({ cardId: card.id, token, ask: sentence, who: card.bot !== undefined ? this.botName?.(card.bot) ?? card.bot : "", tokens });
       if (summary === undefined || (element === "field:preview" && summary.preview === undefined)) return undefined;
       return summaryFieldPage({ cardId: card.id, token, field: element === "field:summary" ? "summary" : "preview", summary, tokens });
     }

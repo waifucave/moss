@@ -62,49 +62,36 @@
   padding: calc(var(--cl-inset-top, 0px) + var(--moss-space-xl)) 36px calc(max(var(--moss-space-l), var(--cl-scroll-space, 0px)) + var(--cl-underlap, 0px));
 }
 
-/* Every waiting card, in order, is one stack pinned just below the bar: it is the first thing in the view and stays there while the
-   transcript scrolls under it, so no card is ever off the screen or under another. The stack is as tall as its cards, up to the room
-   under the bar; past that each card gives up its share by scrolling its words (its title row and its buttons stay), and a hairline
-   separates one card from the next. It paints over what scrolls under it, a later message's positioned parts (another plugin's tool
-   result, say) included.
-   Its box is the cards with a band of the content plane's colour above them (the gap to the bar shows no line of the transcript passing
-   beneath) and the same colour behind them (the cards' rounded corners and anything below a border show no text either). Below it, a
-   band of about 32px runs from that colour to nothing: a shadow in `color.surface`, as wide as the stack plus its spread so a line's
-   first letters at its side are covered too, pushed down so it shows below the box and hardly above it, never over a card or its
-   frames. The first 8px under the stack are solid, so no part of a line touches a border, then it fades; the room under the stack holds
-   the band, so the transcript starts past it. */
+/* Every waiting card, in order, is one stack at the conversation's end, after the step that waits. Read back further up it stays at the view's
+   lower edge while the transcript scrolls under it, so no card is ever off the screen or under another: a card whose buttons are out of view for
+   two seconds is drawn by the app in a window of its own. The stack is as tall as its cards, up to the room under the bar; past that each card
+   gives up its share by scrolling its words (its title row and its buttons stay), and a hairline separates one card from the next. It paints
+   over what scrolls under it, a later message's positioned parts (another plugin's tool result, say) included.
+   Its box is the cards on a ground of the content plane's colour, as wide as the text (beside a card, at its rounded corners and under it no
+   text shows). Above it a band runs from that colour to nothing: a shadow in `color.surface`, pushed up so it shows over the box only, never
+   over a card or its frames. The 8px over the first card are solid, so no part of a line touches a border, then it fades; the margin holds the
+   band, so at the end the waiting step's line stands clear of it. */
 .cl-conv__stack {
   position: sticky;
-  top: var(--cl-inset-top, 0px);
+  bottom: 0;
   z-index: 1;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: var(--moss-space-s);
-  max-width: calc(var(--cl-reading-width, 728px) + 72px);
+  max-width: 768px;
   max-height: calc(100cqh - var(--cl-inset-top, 0px) - 120px);
-  margin: var(--cl-inset-top, 0px) auto calc(var(--moss-space-xl) + var(--moss-space-xs));
-  /* Reserve the corner control's width on the right without changing the stack's
-     total horizontal inset. Multiple cards need the full height below the bar. */
-  padding: 0 44px 0 28px;
+  margin: 14px auto 0;
+  /* A card starts 16 inside the composer's box, as a bubble and a code block do (4 out from the text); a narrow view gives the card its room. */
+  padding: 0 clamp(8px, calc((100cqw - 513px) / 2), 16px) var(--moss-space-l);
   border-top: var(--moss-space-s) solid var(--moss-color-surface);
   background: var(--moss-color-surface);
-  /* The first shadow fades below the stack. The second continues the
-     card's backing behind the floating bar, so transcript lines that
-     passed behind a pinned card do not reappear above it. */
-  box-shadow: 0 var(--moss-space-l) var(--moss-space-l) var(--moss-space-l) var(--moss-color-surface), 0 calc(0px - var(--cl-inset-top, 0px)) 0 color-mix(in oklab, var(--moss-color-surface) 70%, transparent);
+  box-shadow: 0 -8px 6px 0 var(--moss-color-surface);
 }
 
-@container (max-width: 640px) {
-  /* A single card can sit below the corner to leave more room for its buttons. */
-  .cl-conv__stack[data-count="1"] {
-    padding: 32px clamp(8px, calc((100cqw - 549px) / 2), 36px) 0;
-  }
-}
-
-/* The transcript starts under the stack with the room the stack already left. */
-.cl-conv__stack + .cl-conv__column {
-  padding-top: var(--moss-space-s);
+/* The stack brings the end's room itself. */
+.cl-conv__column:has(+ .cl-conv__stack) {
+  padding-bottom: 0;
 }
 
 .cl-conv__stack > .cl-conv__unit {
@@ -112,15 +99,12 @@
   /* The later cards take the squeeze first (ten times the keeper's share of it); a folded card takes none. */
   flex: 0 10 auto;
   flex-direction: column;
-  /* A card never shrinks below its title row, two lines of words (what it asks comes first) and its buttons: 117px of card besides the
-     words with the buttons in one row, 154px in a narrow view, where they wrap and "Show everything" takes a row (measured: 152px of chrome at 394px wide). A card that cannot have that folds instead (below). */
-  min-height: calc(2lh + 117px);
-}
-
-@container (max-width: 800px) {
-  .cl-conv__stack > .cl-conv__unit {
-    min-height: calc(2lh + 154px);
-  }
+  /* A card has a width of its own, about two thirds of the text's. */
+  width: 100%;
+  max-width: 480px;
+  /* A card never shrinks below its title row, two lines of words (what it asks comes first) and its buttons: 168px of card besides the words, since
+     at this width "Show everything" takes a row over the buttons (measured: 152px of chrome at 394px wide, and the strip's 14). A card that cannot have that folds instead (below). */
+  min-height: calc(2lh + 168px);
 }
 
 /* The keeper: shrink factor 1, so a card alone (or with only folded ones) takes the whole squeeze, and with others waiting gives up the least. */
@@ -150,120 +134,67 @@
   display: inline-flex;
 }
 
-/* Whole cards need the room for each at its typical height (330px wide, 370px narrow: a long card is taller than a typical one), the 17px between them, the bar and the conversation's
-   120px floor (165px of the view's own): two cards need a view of 842px (922px in a narrow column), three 1189 (1292), four 1536 (1662), five 1883
-   (2032); six or more fold at any size. A card folded to its title and buttons is 104px (146px in a narrow column, where the buttons wrap), the
-   keeper's floor 159px (196px): when even those do not fit the room (the second line of folds, below) every card but the keeper folds to ONE line,
-   its title and the press that opens it, 60px. */
-@container (min-width: 801px) and (max-height: 841px) {
+/* Whole cards need the room for each at its typical height (384px: a long card is taller than a typical one), the 17px between them, the bar and the
+   conversation's 120px floor (165px of the view's own): two cards need a view of 936px, three 1306, four 1676, five 2046; six or more fold at any
+   size. A card folded to its question, one line of what it is about and its buttons is 196px, the keeper's floor 210px: when even those do not fit the room (the second line of folds,
+   below) every card but the keeper folds to ONE line, its title and the press that opens it, 60px. */
+@container (max-height: 935px) {
   .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) { min-height: 0; flex-shrink: 0; }
   .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body,
   .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__show-all { display: none; }
   .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__open { display: inline-flex; }
 }
 
-@container (max-width: 800px) and (max-height: 921px) {
-  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) { min-height: 0; flex-shrink: 0; }
-  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body,
-  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__show-all { display: none; }
-  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__open { display: inline-flex; }
-}
-
-@container (min-width: 801px) and (max-height: 1188px) {
+@container (max-height: 1305px) {
   .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) { min-height: 0; flex-shrink: 0; }
   .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body,
   .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__show-all { display: none; }
   .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__open { display: inline-flex; }
 }
 
-@container (max-width: 800px) and (max-height: 1291px) {
-  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) { min-height: 0; flex-shrink: 0; }
-  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body,
-  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__show-all { display: none; }
-  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__open { display: inline-flex; }
-}
-
-@container (min-width: 801px) and (max-height: 1535px) {
+@container (max-height: 1675px) {
   .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) { min-height: 0; flex-shrink: 0; }
   .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body,
   .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__show-all { display: none; }
   .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__open { display: inline-flex; }
 }
 
-@container (max-width: 800px) and (max-height: 1661px) {
-  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) { min-height: 0; flex-shrink: 0; }
-  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body,
-  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__show-all { display: none; }
-  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__open { display: inline-flex; }
-}
-
-@container (min-width: 801px) and (max-height: 1882px) {
+@container (max-height: 2045px) {
   .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) { min-height: 0; flex-shrink: 0; }
   .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body,
   .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__show-all { display: none; }
   .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__open { display: inline-flex; }
 }
 
-@container (max-width: 800px) and (max-height: 2031px) {
-  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) { min-height: 0; flex-shrink: 0; }
-  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__body,
-  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__show-all { display: none; }
-  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__open { display: inline-flex; }
-}
-
-@container (min-width: 801px) and (max-height: 443px) {
+@container (max-height: 586px) {
   .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__card { flex-direction: row; align-items: center; }
   .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__head { flex: 1 1 auto; min-width: 0; }
   .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons { flex: none; margin-top: 0; }
+  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__subject { display: none; }
   .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open) { display: none; }
 }
 
-@container (max-width: 800px) and (max-height: 522px) {
-  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__card { flex-direction: row; align-items: center; }
-  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__head { flex: 1 1 auto; min-width: 0; }
-  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons { flex: none; margin-top: 0; }
-  .cl-conv__stack[data-count="2"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open) { display: none; }
-}
-
-@container (min-width: 801px) and (max-height: 555px) {
+@container (max-height: 790px) {
   .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__card { flex-direction: row; align-items: center; }
   .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__head { flex: 1 1 auto; min-width: 0; }
   .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons { flex: none; margin-top: 0; }
+  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__subject { display: none; }
   .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open) { display: none; }
 }
 
-@container (max-width: 800px) and (max-height: 676px) {
-  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__card { flex-direction: row; align-items: center; }
-  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__head { flex: 1 1 auto; min-width: 0; }
-  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons { flex: none; margin-top: 0; }
-  .cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open) { display: none; }
-}
-
-@container (min-width: 801px) and (max-height: 667px) {
+@container (max-height: 994px) {
   .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__card { flex-direction: row; align-items: center; }
   .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__head { flex: 1 1 auto; min-width: 0; }
   .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons { flex: none; margin-top: 0; }
+  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__subject { display: none; }
   .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open) { display: none; }
 }
 
-@container (max-width: 800px) and (max-height: 830px) {
-  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__card { flex-direction: row; align-items: center; }
-  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__head { flex: 1 1 auto; min-width: 0; }
-  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons { flex: none; margin-top: 0; }
-  .cl-conv__stack[data-count="4"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open) { display: none; }
-}
-
-@container (min-width: 801px) and (max-height: 779px) {
+@container (max-height: 1198px) {
   .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__card { flex-direction: row; align-items: center; }
   .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__head { flex: 1 1 auto; min-width: 0; }
   .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons { flex: none; margin-top: 0; }
-  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open) { display: none; }
-}
-
-@container (max-width: 800px) and (max-height: 984px) {
-  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__card { flex-direction: row; align-items: center; }
-  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__head { flex: 1 1 auto; min-width: 0; }
-  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons { flex: none; margin-top: 0; }
+  .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__subject { display: none; }
   .cl-conv__stack[data-count="5"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open) { display: none; }
 }
 
@@ -271,7 +202,13 @@
 .cl-conv__stack:not([data-count="1"], [data-count="2"], [data-count="3"], [data-count="4"], [data-count="5"]) > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__card { flex-direction: row; align-items: center; }
 .cl-conv__stack:not([data-count="1"], [data-count="2"], [data-count="3"], [data-count="4"], [data-count="5"]) > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__head { flex: 1 1 auto; min-width: 0; }
 .cl-conv__stack:not([data-count="1"], [data-count="2"], [data-count="3"], [data-count="4"], [data-count="5"]) > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons { flex: none; margin-top: 0; }
+.cl-conv__stack:not([data-count="1"], [data-count="2"], [data-count="3"], [data-count="4"], [data-count="5"]) > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__subject { display: none; }
 .cl-conv__stack:not([data-count="1"], [data-count="2"], [data-count="3"], [data-count="4"], [data-count="5"]) > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open) { display: none; }
+
+/* A folded card that carries a warning offers no answer until it is opened: the warning is read first. */
+.cl-conv-approval__card:has(> .cl-conv-approval__subject):has(> .cl-conv-approval__body > [data-slot="risk"]:not(:empty)) .cl-conv-approval__answers {
+  display: none;
+}
 
 .cl-conv-approval__buttons .cl-conv-approval__open {
   display: none;
@@ -290,6 +227,10 @@
 }
 
 /* The chain from a unit down to its card lets the card shrink to its share of the room: each is a column that may be shorter than its content. */
+/* Not everything has room: what is run stands first, then the warning; the reason and the rest give way (ApprovalMessage.tsx marks it). */
+.cl-conv-approval__body[data-tight] > [data-slot="preview"] { order: -2; }
+.cl-conv-approval__body[data-tight] > [data-slot="risk"] { order: -1; }
+
 .cl-conv__stack .cl-conv-approval,
 .cl-conv__stack [data-moss-card] {
   display: flex;
@@ -379,8 +320,8 @@
 }
 
 /* The viewport and notice already carry the axis shift. Use the actual
-   input bounds. Keep the pending stack's independent clearances for its
-   title and controls. */
+   input bounds, for the waiting cards too: they stand on the text's line
+   and their ground covers the text's whole width. */
 @container style(--cl-dock-measured: yes) {
   .cl-conv__column, .cl-conv__notice > p {
     width: var(--cl-box-width);
@@ -388,6 +329,13 @@
     margin-left: calc(var(--cl-edge-left) - var(--cl-axis-shift, 0px));
     margin-right: 0;
     padding-inline: var(--cl-transcript-inset, 0px);
+  }
+
+  .cl-conv__stack {
+    width: var(--cl-box-width);
+    max-width: none;
+    margin-left: calc(var(--cl-edge-left) - var(--cl-axis-shift, 0px));
+    margin-right: 0;
   }
 }
 
@@ -2041,7 +1989,17 @@ button.cl-conv-diff:hover {
   margin-top: var(--moss-space-xs);
 }
 
-/* "Show everything this approves" sits at the start of the buttons' row, the buttons stay at its end. */
+.cl-conv-approval__answers {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--moss-space-s);
+  margin-left: auto;
+}
+
+/* "Show everything" sits at the start of the buttons' row, the buttons stay at its end; where a narrow card has no room for all, it stands
+   over them, at the same start. */
 .cl-conv-approval__show-all {
   margin-right: auto;
 }

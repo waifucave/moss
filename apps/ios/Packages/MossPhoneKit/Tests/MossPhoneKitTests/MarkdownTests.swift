@@ -242,6 +242,12 @@ final class ModelGroupTests: XCTestCase {
         // A name that already says the label isn't doubled.
         XCTAssertEqual(ModelGroup.groups([ModelChoice(id: "a", name: "A Fast", variantOf: ModelVariant(model: "gone", label: "fast"))])[0].title, "A Fast")
     }
+    func testAModelThatEndsSoonSaysTheDayInItsRow() {
+        let groups = ModelGroup.groups([ModelChoice(id: "a", name: "A", endsOn: "2027-02-18"), kimi, ModelOption(id: "b", name: "B", endsOn: "soon").choice])
+        XCTAssertTrue(groups[0].row.hasPrefix("A \u{00B7} ends ") && groups[0].row.contains("18"), groups[0].row)
+        XCTAssertEqual(groups.map(\.title), ["A", "Kimi", "B"])
+        XCTAssertEqual(groups[1...].map(\.row), ["Kimi", "B"])
+    }
     func testTheNewSessionPickerGroupsTheSameWay() {
         let options = [ModelOption(id: "gpt-5", name: "GPT-5"), ModelOption(id: "gpt-5-fast", name: "GPT-5 Fast", variantOf: ModelVariant(model: "gpt-5", label: "fast"))]
         let groups = ModelGroup.groups(options.map(\.choice))

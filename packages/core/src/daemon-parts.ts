@@ -57,6 +57,7 @@ import type { AppTabPort, BrowserEvent } from "./browser/service";
 import { mountScreen, type MountedScreen, type ScreenHelperChoice } from "./screen";
 import { createAgents, type AgentPauseGate, type AgentsOptions } from "./agents";
 import { pluginAgentDefinitions } from "./agents/rpc";
+import { activeCatalog } from "./runtime-sdk/model-plugins/catalog-source";
 import { MossApprovalBroker } from "./approvals/broker";
 import { CloudCardDesk } from "./approvals/cloud-cards";
 import type { CloudCard } from "./computers/cloud";
@@ -116,6 +117,7 @@ import { AnyPlace, StartPlaces } from "./agents/places";
 import { putThere, SentFiles } from "./agents/sent-files";
 import { HandOver, type StartThere } from "./agents/hand-over";
 import { actHere, actThere, KeptTold } from "./sessions/kept-there";
+import { answerFile, namedFilesDeps } from "./sessions/named-files";
 import type { MethodHandler } from "./rpc/handler";
 import { MoveHalves } from "./agents/move-halves";
 import { SessionMoves } from "./agents/moves";
@@ -163,6 +165,9 @@ export interface DaemonBotsInput {
   hasKeyFor?: BotSideOptions["hasKeyFor"];
   /** Whether a model can be set as a bot's (`bot.setUserLayer`; models-list.ts `modelOffer`). */
   modelOffer?: BotSideOptions["modelOffer"];
+  /** Where a model that has ended goes (`model-ended.ts`), for the bots and MOSS's coding agent. */
+  movedOn?: BotSideOptions["movedOn"];
+  endedName?: BotSideOptions["endedName"];
   /** Asks the local servers again where their answer is out of date (`LocalServers.refresh`). */
   refreshModels?: BotSideOptions["refreshModels"];
   /** The models a session may run, as `models.list {session}` lists them: with it, a phone's `session.composerOffers` is served. */
@@ -494,6 +499,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     }
     /** The person's methods on the sessions here, for what another of their computers asks of one kept here. */
     let sessionMethods: Record<string, MethodHandler> = {};
+    /** Why a session may not read a file here, by this computer's read rules. */
+    let replyRefusalOf: ((sessionId: string, realPath: string) => Promise<string | undefined>) | undefined;
     let moves: SessionMoves | undefined;
     let besides: Besides | undefined;
     let followed: DaemonParts["followed"];
@@ -812,6 +819,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
               questions: (id, inner) => side?.questions.canUseTool(id, inner),
               defaultModel: a.defaultModel, ...(a.defaultEffort ? { defaultEffort: a.defaultEffort } : {}), ...(a.fillProvider ? { fillProvider: a.fillProvider } : {}),
               ...(a.retention ? { retention: a.retention } : {}),
+              ended: { catalog: activeCatalog, history: (id: string) => d.host.history(id) },
               ...(a.local ? { local: { ...a.local, earlier: (id: string) => earlierBlock(earlierMessages(d.host.history(id))) } } : {}),
               // Its background tasks that will wake a session (§9.5 "Waiting"): the host's graph.
               ...(process.platform === "win32" ? { windowsTask: answerWindowsTask } : {}),
@@ -870,6 +878,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         ...(broker ? { approvals: broker } : {}),
         ...(b.hasKeyFor ? { hasKeyFor: b.hasKeyFor } : {}),
         ...(b.modelOffer ? { modelOffer: b.modelOffer } : {}),
+        ...(b.movedOn ? { movedOn: b.movedOn } : {}),
+        ...(b.endedName ? { endedName: b.endedName } : {}),
         ...(b.refreshModels ? { refreshModels: b.refreshModels } : {}),
         ...(b.bundledChoice ? { bundledChoice: b.bundledChoice } : {}),
         ...(b.workshop ? { workshop: b.workshop } : {}),
@@ -881,7 +891,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         homeReads: { fence, personReads, userHome: input.userHome },
         ...(replyWiring === undefined ? {} : {
           replyFiles: (meta: SessionMeta) => replyFilesDepsFor(replyWiring, replyCallerOf(meta.id, meta.kind, meta.bot), meta.bot),
-          replyRefusal: async (sessionId: string, realPath: string) => {
+          replyRefusal: replyRefusalOf = async (sessionId: string, realPath: string) => {
             const meta = side?.host.get(sessionId);
             return replyRefusal(replyWiring, replyCallerOf(sessionId, meta?.kind ?? "bot", meta?.bot), meta?.bot, realPath);
           },
@@ -1001,6 +1011,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             if (place === undefined) throw new ContractError("refused", "MOSS is still starting. Try again in a moment.");
             return place.ask(computer, "session.act", act);
           }),
+          askFile: async (computer, q) => { if (place === undefined) throw new ContractError("refused", "MOSS is still starting. Try again in a moment."); return place.ask(computer, "session.file", q); },
           fileThere: (computer, session, file) => putThere(async (p) => {
             if (place === undefined) throw new ContractError("refused", "MOSS is still starting. Try again in a moment.");
             return place.ask(computer, "file.put", p);
@@ -1206,6 +1217,10 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       const { manager, backends } = agents;
       const computers = node.registry;
       const self = () => computers.self().name;
+      const fileDoor = () => ({
+        history: (id: string) => side!.host.history(id), mossHome: input.mossHome, userHome: input.userHome, computer: self(),
+        ...(replyRefusalOf === undefined ? {} : { refusal: replyRefusalOf }),
+      });
       const arriving = new HandOver({ host: side!.host, manager, self, startable: (backend) => backends().find((b) => b.id === backend)?.userStartable !== false, deleted: (id) => refusedSessionRecords(input.mossHome, id, undefined, Number.POSITIVE_INFINITY), log: (line) => log(line) });
       place = new AnyPlace({
         self, picture: (p) => stagePictureHere({ home: input.mossHome, host: side!.host }, p), moves: new MoveHalves({ self, mossHome: input.mossHome, userHome: input.userHome, os: hostOs(), startRoot: (root) => manager.startRoot(root), reads: personReads, memory: () => agentMemoryDirs(input.mossHome), over: arriving }),
@@ -1213,6 +1228,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         kept: {
           act: (raw) => actHere({ host: side!.host, methods: sessionMethods, ...(input.bots === false || input.bots?.composerModels === undefined ? {} : { models: input.bots.composerModels }), moves: () => moves, besides: () => besides }, raw),
           told: (from, raw): unknown => told.hear(from, raw), begin: (raw) => arriving.begin(raw),
+          file: (raw) => answerFile(namedFilesDeps(fileDoor(), side!.host), raw),
         },
         here: new StartPlaces({ self, userHome: input.userHome, startRoot: (root) => manager.startRoot(root), ...(input.github === undefined ? {} : { github: input.github }) }),
         link: { transport: links.transport, registry: links.registry, level: () => computers.self().level, ...(links.main ? { isStale: (epoch: number, scope?: string) => links.main!.lease.isStale(epoch, scope) } : {}) },

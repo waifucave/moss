@@ -29,6 +29,7 @@ export const EVIDENCE_LINES: readonly EvidenceLine[] = [
   { for: "the window moved by its title area", re: /^window: moved by its title area/, example: "window: moved by its title area, from (10, 20) to (130, 80)" },
   { for: "a window shown during a headless run (must not happen)", re: /^window: shown while headless/, example: "window: shown while headless (main: MOSS Code)" },
   { for: "the test seam's own window lines", re: /^window: the test seam /, example: "window: the test seam closes the main window" },
+  { for: "main's own question before Fully automatic, answered from the harness's file", re: /^test: main asked /, example: "test: main asked Set this session to Fully automatic?" },
   { for: "a surface asking to be placed", re: /^surface: a request/, example: "surface: a request visible=true (headless)" },
   { for: "a surface put away, summoned or shown again", re: /^surface: \S+ /, example: "surface: moss/pill put away from the tray" },
   { for: "an answer to a sealed card, accepted or refused", re: /^sealed: answer (?:accepted|refused)/, example: "sealed: answer accepted for card_abc123" },

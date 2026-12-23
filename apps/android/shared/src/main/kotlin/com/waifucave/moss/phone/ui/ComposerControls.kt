@@ -203,7 +203,7 @@ private fun ModelSheet(model: ConversationModel, onDismiss: () -> Unit) {
     BottomSheet("Advanced", "model-sheet", onDismiss) {
         val sorted = groups.sortedByDescending { it.base.usual == true }
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.softButton)) {
-            if (sorted.isNotEmpty()) AdvancedChoice("Model", sorted.map { it.base.shortName ?: it.title }, sorted.indexOfFirst { it == here }) { i ->
+            if (sorted.isNotEmpty()) AdvancedChoice("Model", sorted.map { it.shortRow }, sorted.indexOfFirst { it == here }) { i ->
                 scope.launch { model.setModel(sorted[i].base) }
             }
             if (offers != null && offers.efforts.isNotEmpty()) AdvancedChoice("Effort", offers.efforts.map { ModelGroup.shown(it) },

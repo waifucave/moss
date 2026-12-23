@@ -22,6 +22,7 @@ import { putThere, SentFiles } from "../sent-files";
 import { sessionMetaPath } from "../../sessions/ids";
 import { peerSessionMethods, sessionsMethods, stagePictureHere } from "../../bots/rpc";
 import { botQuestions } from "../../bots/questions";
+import { answerFile, namedFilesDeps } from "../../sessions/named-files";
 import { actHere, actThere, KeptTold } from "../../sessions/kept-there";
 import { toMethodError } from "../../rpc/handler";
 import { WELL_BEHAVED_QUIRKS } from "../../contracts/fakes/agent-backend";
@@ -53,7 +54,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
   git(root, "commit", "-q", "-m", "first");
   put(root, { "a.txt": "changed\n", "new.txt": "new\n", ".env": "KEY=dummy", "node_modules/x.js": "x" });
   put(p.a.userHome, { "Downloads/chair.obj": "the chair", "Downloads/wood.png": "wood", "Downloads/other.txt": "other" });
-  const box: { broken?: Break | undefined; lost?: ((call: AgentPlaceCall) => boolean) | undefined; unsent?: boolean; refused?: string; unusedFor?: number; log: string[] } = { log: [] };
+  const box: { broken?: Break | undefined; lost?: ((call: AgentPlaceCall) => boolean) | undefined; unsent?: boolean; refused?: string; unusedFor?: number; log: string[]; asked: string[]; opened: [string, string, string][] } = { log: [], asked: [], opened: [] };
   const doors = new Map<string, (id: string, device: string, message: { text: string; clientMessageId: string; images?: { n: number; path: string }[]; files?: { n: number; path: string }[] }) => Promise<{ seq: number }>>();
   const memory = new Map<World, { projects: string; temp: string }>();
   const side = (w: World, self: string, peer: string) => {
@@ -80,8 +81,10 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
     const methods = sessionsMethods({
       home: w.mossHome, computer: w.computer, bots, host, clock: w.clock, localDevice: self, questions, phoneMay: () => true, composerModels: models,
       setAgentModel: (id, m, e) => w.manager.setModel(id, m, e), setAgentLevel: (id, l) => w.manager.setLevel(id, l), followedLevel: (id) => w.manager.sessionHooks().followedLevel?.(id), setAgentOption: (id, o, v) => w.manager.setOption(id, o, v),
-      actThere: actThere((c, act) => place.ask(c, "session.act", act)), fileThere: (c, id, f) => putThere((p) => place.ask(c, "file.put", p), id, f), userHome: w.userHome, settled: (id) => moves.settled(id), opened: (id) => moves.opened(id),
+      actThere: actThere((c, act) => place.ask(c, "session.act", act)), askFile: (c, q) => { box.asked.push(`${c} ${q.offset === undefined ? "look" : "read"}`); return place.ask(c, "session.file", q); }, replyRefusal: (id, real) => refusal(id, real), openPath: async (path, reveal) => { box.opened.push([w.computer, reveal ? "shown" : "opened", path]); }, fileThere: (c, id, f) => putThere((p) => place.ask(c, "file.put", p), id, f), userHome: w.userHome, settled: (id) => moves.settled(id), opened: (id) => moves.opened(id),
     });
+    /** This computer's read rules: nothing in `Diary`. */
+    const refusal = async (_id: string, real: string) => (real.includes("Diary") ? "that file is one the person's read rules keep this session from reading" : undefined);
     const told: KeptTold = new KeptTold({ host, up: () => (transport.links().some((l) => l.peer === peer && l.up) ? [named(peer).computer] : []), tell: (c, sessions) => place.ask(c, "session.told", { sessions }) });
     /** One of the person's calls from this computer's app, or from the phone linked to it: what it answers, or the sentence. */
     const press = async (method: string, params: unknown, from: "app" | "phone" = "app"): Promise<unknown> => {
@@ -89,7 +92,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
     };
     const over = new HandOver({ host, manager: w.manager, self: () => w.computer });
     const place: AnyPlace = new AnyPlace({
-      kept: { act: (raw) => actHere({ host, methods, models, moves: () => moves, besides: () => besides }, raw), told: (from, raw) => told.hear(from, raw), begin: (raw) => over.begin(raw) },
+      kept: { act: (raw) => actHere({ host, methods, models, moves: () => moves, besides: () => besides }, raw), told: (from, raw) => told.hear(from, raw), begin: (raw) => over.begin(raw), file: (raw) => answerFile(namedFilesDeps({ history: (id) => host.history(id), mossHome: w.mossHome, userHome: w.userHome, computer: w.computer, refusal }, host), raw) },
       self: () => w.computer, picture: (x) => stagePictureHere({ home: w.mossHome, host }, x), files: new SentFiles({ mossHome: w.mossHome, userHome: w.userHome, self: () => w.computer }),
       moves: new MoveHalves({ self: () => w.computer, mossHome: w.mossHome, userHome: w.userHome, os: hostOs(), startRoot: (r) => w.manager.startRoot(r), reads: () => undefined, memory: async () => dirs, over }),
       here: new StartPlaces({ self: () => w.computer, userHome: w.userHome, startRoot: (r) => w.manager.startRoot(r) }),
@@ -677,6 +680,91 @@ describe("a session on another environment", () => {
     await w.call("session.moveGo", { id, take: [] });
     expect(await state("done", "failed")).toMatchObject({ state: "done", computer: "Laptop" });
     oneKeeper(w, id, "Laptop");
+  });
+});
+
+describe("a file the conversation of a moved session names", () => {
+  /** Names a file on `host` as an agent's `send_file` there does, by the path as it is there; answers its entry. */
+  const shows = (host: DurableSessionHost, id: string, computer: string, written: string) => {
+    host.recordReplyFiles(id, [{ n: 1, written, name: written.split("/").at(-1)!, kind: "file", state: "ok" }]);
+    return { seq: host.length(id) - 1, n: 1, computer };
+  };
+  const press = (w: W, side: "Studio" | "Laptop", id: string, name: object, action = "open", from: "app" | "phone" = "app") => (side === "Studio" ? w.press : w.there.press)("session.replyFileOpen", { id, ...name, action }, from);
+  /** Moved from Studio to Laptop, with files named before and after. */
+  async function set() {
+    const w = world();
+    const id = await session(w);
+    const h = w.p.a.userHome;
+    put(h, { "Downloads/left.txt": "left on Studio", "Downloads/Diary/x.txt": "x", "Downloads/tool.sh": "\x7fELF0000" });
+    const at = (...p: string[]) => join(realpathSync(h), ...p);
+    const before = { folder: shows(w.host, id, "Studio", at("project1", "a.txt")), chair: shows(w.host, id, "Studio", at("Downloads/chair.obj")), left: shows(w.host, id, "Studio", at("Downloads/left.txt")), hidden: shows(w.host, id, "Studio", at("Downloads/Diary/x.txt")), program: shows(w.host, id, "Studio", at("Downloads/tool.sh")), ignored: shows(w.host, id, "Studio", at("project1", ".env")) };
+    const entry = ({ seq, n }: { seq: number; n: number }) => ({ seq, n });
+    w.moves.start(id, "Laptop", false);
+    const ready = await settled(w, id, "ready", "failed") as Extract<MoveState, { state: "ready" }>;
+    w.moves.go(id, ready.things.filter((t) => t.name === "chair.obj").map((t) => t.id));
+    await settled(w, id, "done", "failed", "waiting");
+    await idle(w, id, 2, w.there.host);
+    await waitFor(() => w.host.length(id) === w.there.host.length(id), "Studio's copy");
+    return { w, id, at, entry, before };
+  }
+
+  const why = async (...a: Parameters<typeof press>) => (await press(...a) as { why?: string }).why;
+
+  test("what went along opens where it is now, what stayed behind opens as if it were here, and nothing is copied before", async () => {
+    const { w, id, at, entry, before } = await set();
+    const received = join(`${w.p.b.mossHome}-received`, id);
+    // On Laptop, a file at the very path the other one has on Studio is never taken for it.
+    expect(await press(w, "Laptop", id, entry(before.folder))).toEqual({ name: "a.txt", exists: true, size: 8 });
+    expect(w.box.opened.at(-1)).toEqual(["Laptop", "opened", join(realpathSync(w.p.b.userHome), "MOSS/project1/a.txt")]);
+    expect(await press(w, "Laptop", id, entry(before.left), "stat")).toEqual({ name: "left.txt", exists: true, size: 14 });
+    expect([everything(received).filter((f) => f.includes("left")), w.box.asked]).toEqual([[], ["Studio look"]]);
+    await press(w, "Laptop", id, entry(before.left));
+    const copy = w.box.opened.at(-1)![2];
+    expect([copy.startsWith(realpathSync(received)) || copy.startsWith(received), readFileSync(copy, "utf8")]).toEqual([true, "left on Studio"]);
+    // The same again: the copy that is here; changed there: a new one.
+    w.box.asked.length = 0;
+    await press(w, "Laptop", id, entry(before.left));
+    expect([w.box.opened.at(-1)![2], w.box.asked]).toEqual([copy, ["Studio look"]]);
+    writeFileSync(at("Downloads/left.txt"), "changed on Studio");
+    await press(w, "Laptop", id, entry(before.left));
+    expect(readFileSync(w.box.opened.at(-1)![2], "utf8")).toBe("changed on Studio");
+    expect(await why(w, "Laptop", id, entry(before.left), "reveal")).toBe("left.txt is on Studio, so its folder can't be shown here. Open it to get a copy.");
+    // By its path, as a tool's row has it; and only one this conversation names.
+    // (Both computers of this row share a disk: what Studio was asked tells whose file it is.) The agent's own note of what stayed
+    // behind names it on Laptop, and doesn't make it Laptop's.
+    expect(JSON.stringify(w.there.host.history(id).filter((r) => r.type === "input" && r.input.from === "notice"))).toContain("project1/.env");
+    w.box.asked.length = 0;
+    expect(await press(w, "Laptop", id, { path: at("project1/.env") }, "stat")).toMatchObject({ exists: true });
+    expect(w.box.asked).toEqual(["Studio look"]);
+    expect(await press(w, "Laptop", id, { path: at("Downloads/other.txt") })).toBe("That file isn't named in this conversation.");
+  });
+
+  test("Studio's read rules hold, a program isn't fetched, and Studio away is said with its name", async () => {
+    const { w, id, at, entry, before } = await set();
+    expect(await why(w, "Laptop", id, entry(before.hidden))).toBe("That file can't be read on Studio (that file is one the person's read rules keep this session from reading).");
+    expect(await why(w, "Laptop", id, entry(before.program))).toBe("tool.sh is a program, so it isn't opened from Studio.");
+    expect(w.box.opened).toEqual([]);
+    // Where it lies, by its path: shown in its folder, not run.
+    await press(w, "Studio", id, { path: at("Downloads/tool.sh") });
+    expect(w.box.opened).toEqual([["Studio", "shown", at("Downloads/tool.sh")]]);
+    w.p.net.partition(STUDIO, LAPTOP);
+    await waitFor(() => !w.p.net.endpoint(LAPTOP).links().some((l) => l.up), "the link down");
+    expect(await why(w, "Laptop", id, entry(before.left))).toBe("left.txt is on Studio, which can't be reached now. Try again when it is back.");
+    // What went along needs nobody else.
+    expect(await press(w, "Laptop", id, entry(before.folder))).toMatchObject({ exists: true });
+  });
+
+  test("from Studio, and from the phone on either: what the session made on Laptop, and what stayed on Studio", async () => {
+    const { w, id, entry, before } = await set();
+    put(w.p.b.userHome, { "MOSS/project1/made.txt": "made on Laptop" });
+    const made = shows(w.there.host, id, "Laptop", join(realpathSync(w.p.b.userHome), "MOSS/project1/made.txt"));
+    await waitFor(() => w.host.length(id) === w.there.host.length(id), "Studio's copy");
+    expect(await press(w, "Studio", id, entry(made))).toEqual({ name: "made.txt", exists: true, size: 14 });
+    expect([w.box.opened.at(-1)![0], readFileSync(w.box.opened.at(-1)![2], "utf8")]).toEqual(["Studio", "made on Laptop"]);
+    await press(w, "Studio", id, entry(before.left));
+    expect(w.box.opened.at(-1)).toEqual(["Studio", "opened", realpathSync(join(w.p.a.userHome, "Downloads/left.txt"))]);
+    const phone = async (side: "Studio" | "Laptop", e: { seq: number; n: number }) => { const r = await (side === "Studio" ? w.press : w.there.press)("session.replyFile", { id, ...entry(e) }, "phone") as { dataBase64?: string; done?: boolean }; return typeof r === "string" ? r : [Buffer.from(r.dataBase64!, "base64").toString(), r.done]; };
+    expect([await phone("Studio", made), await phone("Laptop", made), await phone("Laptop", before.left)]).toEqual([["made on Laptop", true], ["made on Laptop", true], ["left on Studio", true]]);
   });
 });
 

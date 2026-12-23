@@ -55,7 +55,11 @@ export function localPathOf(deps: ReplyFileDoorDeps, entry: ReplyFile): string |
   const wp = entry.written === undefined ? undefined : writtenPlace(entry.written, deps.userHome);
   if (wp !== undefined && "path" in wp) return wp.path;
   const tree = entry.treePath ?? (wp !== undefined && "tree" in wp ? wp.tree : undefined);
-  if (tree === undefined) return undefined;
+  return tree === undefined ? undefined : treeToLocal(deps, tree);
+}
+
+/** A folder-tree path on this computer's disk; undefined when it is another computer's. */
+export function treeToLocal(deps: Pick<ReplyFileDoorDeps, "computer" | "userHome" | "mossHome">, tree: string): string | undefined {
   const computer = treeComputer(tree);
   if (computer !== undefined && computer.toLowerCase() !== deps.computer.toLowerCase()) return undefined;
   const parts = tree.split("/").filter((p) => p !== "" && p !== ".");

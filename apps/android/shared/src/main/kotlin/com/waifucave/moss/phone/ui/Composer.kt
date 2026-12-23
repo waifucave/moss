@@ -361,7 +361,7 @@ fun ComposerPicker(model: ConversationModel, open: Boolean = true, onClose: () -
                     // Each model once; a model with faster modes offers them as a choice under its row, once it is the one in use.
                     ModelGroup.groups(offers.models).forEach { group ->
                         val here = group.contains(offers.model)
-                        PickerRow(group.title, MossIcon.Chip.vector, selected = here) {
+                        PickerRow(group.row, MossIcon.Chip.vector, selected = here) {
                             if (group.hasModes) { if (!here) scope.launch { model.setModel(group.base) } }
                             else { scope.launch { model.setModel(group.base) }; onClose() }
                         }
