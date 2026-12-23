@@ -619,7 +619,7 @@
 
 /* The person's stands over their row, as wide as it; a value ends where the row ends. */
 .cl-sidebar__menu[data-row] .cl-menu__section + .cl-menu__section {
-  border-top-color: var(--moss-color-hairline-raised);
+  border-top-color: color-mix(in srgb, var(--moss-color-text) 16%, transparent);
 }
 
 .cl-sidebar__menu[data-row] .cl-menu__value + .cl-menu__end:empty {
