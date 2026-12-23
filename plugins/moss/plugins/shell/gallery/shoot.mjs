@@ -176,6 +176,8 @@ async function checkLayers(page, id) {
           return r.height > 0 && r.width > 0 && top <= r.top + 1 && bottom - top >= Math.min(r.height, 28) - 1;
         });
         if (!seen) failures.push("a waiting card offers Allow with nothing of what it is about in sight");
+        const warning = unit.querySelector('iframe[data-moss-sealed="field:risk"]');
+        if (warning && warning.getClientRects().length === 0) failures.push("a waiting card with a warning offers Allow while the warning is folded away");
       }
       // The title row stays in the card's visible box and in the view; a card whose words fit keeps its old spacing between its last
       // line and its buttons (the card's own 8 px gap, within 2 px), and one that does not has its words marked as having more.

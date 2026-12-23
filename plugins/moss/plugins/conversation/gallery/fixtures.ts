@@ -324,8 +324,7 @@ export const SEALED_CARDS: Record<string, SealedCardData> = {
     command: "rm -rf build/ .cache/old-builds/",
     always: "Always: Alpha may run exactly this command on Studio, in any folder",
     computer: "Studio",
-    risk: "Deletes 4.2 GB in the working folder",
-    reason: "The safety reviewer asks because the command deletes files and cannot be undone.",
+    reason: "The safety reviewer asks because the command deletes 4.2 GB in the working folder and cannot be undone.",
     expires: "Waits for your answer",
   },
   [AGENT_CARD]: {

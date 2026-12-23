@@ -123,7 +123,7 @@ const CARD_LONG_ITEMS: ConversationItem[] = [
 const CARDS_TWO_ITEMS: ConversationItem[] = [
   ...LONG_ITEMS,
   ...APPROVAL_PENDING,
-  approval(at(0, 16, 2), { cardId: LONG_CARD, computer: "Studio", options: LONG_OPTIONS }),
+  approval(at(0, 16, 2), { cardId: THIRD_CARD, computer: "Studio", options: LONG_OPTIONS }),
   ...AFTER_CARDS,
 ];
 const CARDS_THREE_ITEMS: ConversationItem[] = [
