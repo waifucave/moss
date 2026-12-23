@@ -12,8 +12,8 @@
 // | `run/agents/<id>.json`                                    | a stopped agent's record (what a resume reads) |
 // | `scratch/_/<stem>/`                                       | a session with no bot: its working files     |
 // | `outputs/<id>/`, `diffs/<id>/`                            | its outputs and captured diffs               |
-// | `<tmp>/<id>/` (`sessionTmpDirPath`)                       | images staged for it                         |
-// | `<home>-received/<id>/` (`receivedRootOf`)                | files a paired phone sent to a coding session (beside the home) |
+// | `<tmp>/<id>/` (`sessionTmpDirPath`)                       | pictures staged for it before they were kept |
+// | `<home>-received/<id>/` (`receivedRootOf`)                | files and pictures the person sent it (beside the home) |
 // | `runtime-state.db`                                        | its runtime rows (the runtime's own §16 deletion) |
 //
 // A bot's scratch folder and memory are the bot's, not one conversation's: they stay (deleting the bot removes them).
