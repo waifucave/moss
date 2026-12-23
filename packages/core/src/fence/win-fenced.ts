@@ -58,7 +58,7 @@ import { pathWithin } from "./fold";
 import { foldedSpelling, insideFolded, UNJUDGEABLE, type SpellingOptions } from "./spelling";
 import { randomBytes } from "node:crypto";
 import { type Stats, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { mkdir as mkdirAsync, open as openAsync, readFile as readFileAsync, rm as rmAsync, stat as statAsync } from "node:fs/promises";
+import { lstat as lstatAsync, mkdir as mkdirAsync, open as openAsync, readFile as readFileAsync, rm as rmAsync, stat as statAsync } from "node:fs/promises";
 import { dirname, join, win32 } from "node:path";
 import { CWD_UNUSABLE_LINE, explainLauncherCwd, launcherNeverStarted } from "./win-launch-errors";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
@@ -365,6 +365,8 @@ export const UNWALKED_DENY_LIMIT = 256;
 export function existingDenies(paths: readonly string[], o: WalkOptions = {}): string[] {
   return existingDeniesOf(paths, o).paths;
 }
+
+const diskAnswers = (paths: readonly string[]): Promise<unknown> => Promise.all(paths.map((p) => lstatAsync(p).catch(() => undefined)));
 
 /** Rule 8c's decision at one look (lane WS8): a new protected root ends the command; new paths its read denies match
  *  are stamped for its account (`sid`), live, or end it when its account's SID isn't known; nothing new, nothing. */
@@ -702,6 +704,8 @@ export interface WinFencedDeps {
   readonly profileHeldPollMs?: number;
   /** Rule 8c: how often a long command's fenced set is looked at again (`FencedRun.onFenceGrew`). */
   readonly fenceWatchMs?: number;
+  /** Resolves once the disk answers for these paths: what the watch of a running command waits for before each look. Absent, an `lstat` of each. */
+  readonly diskAnswers?: (paths: readonly string[]) => Promise<unknown>;
   /** Rule 8d: how the containers of the profile read grant are looked at (tests), and how long a refresh may take. */
   readonly childrenFs?: ChildrenFs;
   /** Rule 8d's guard: this user's list of MOSS homes (`registryStateWin`), its homes or why there are none to read. A test's stand-in. */
@@ -2853,6 +2857,7 @@ export function winFencedSpawner(o: {
           // such paths itself (a `git clone` makes `.git\hooks`), dealt with after it as for any command (rule 4's belt).
           // A foreground command has no watch: it lives at most its 10-minute limit, and the next one is planned anew.
           const memberSid = got.marker.members.find((m) => m.principal === lease.principal)?.principalSid ?? null;
+          let watchOver = false;
           const fenceWatch = r.onFenceGrew === undefined ? null : (() => {
             const had = blocking("win fence: running command's fence look", () => new Set(watchedReadDenies(plan.denyRead).map(fold)));
             const aboveDone = new Set(personAbove.map(fold));
@@ -2862,6 +2867,10 @@ export function winFencedSpawner(o: {
               if (busy || done) return;
               busy = true;
               void (async () => {
+                // Windows now and then writes its own records for seconds, and every file call waits meanwhile (two runs: 3 to 5 s each, the engine
+                // standing still). So the disk is waited for off the event loop; the look after it is the same as ever.
+                await during("win fence: the disk answers", () => (deps.diskAnswers ?? diskAnswers)([fence.home, fence.mossHome, r.cwd]));
+                if (done || watchOver) return;
                 const granted = grantedExcludes.get(grantKey);
                 const step = blocking("win fence: running command's fence look", () => lateFenceStep({
                   freshReads: watchedReadDenies(plan.denyRead).filter((x) => !had.has(fold(x)) && !running!.lateStamped.has(fold(x))),
@@ -2891,7 +2900,7 @@ export function winFencedSpawner(o: {
           const mountLease = memberSid === null ? null : await (deps.mountLease ?? windowsMountLease)(r.who.caller, memberSid, r.command);
           point("win fence: command spawned");
           const ran = await runCommand({ ...r, env: minimalChildEnv() }, { shell: runShell, argv })
-            .finally(async () => { point("win fence: command ended"); if (fenceWatch !== null) clearInterval(fenceWatch); await mountLease?.(); point("win fence: live folder lease let go"); });
+            .finally(async () => { point("win fence: command ended"); watchOver = true; if (fenceWatch !== null) clearInterval(fenceWatch); await mountLease?.(); point("win fence: live folder lease let go"); });
           // A command ended from outside (a stop, a time limit) had its
           // launcher killed with its job, which never takes them off: its journal stays and the account is READ (and healed only if a deny
           // for it is found) at its next lease. Why a launcher is ever refused entering its folder (`cwd_unusable`, exit 27) is NOT
