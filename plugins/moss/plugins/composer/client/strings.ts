@@ -3,6 +3,7 @@ export const S = {
   placeholder: (bot: string) => `Message ${bot}`,
   placeholderLead: (bot: string) => `Ask ${bot} a question or start a task`,
   placeholderCommands: "Type / for commands",
+  next: "What you might write next",
   label: (bot: string) => `Message to ${bot}`,
   send: "Send",
   stop: "Stop",

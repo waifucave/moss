@@ -6,6 +6,7 @@ import type { Settings } from "../settings";
 import { classifyProviderFailure, type RoleHealthRegistry, type SubscriptionQuotaSource } from "../providers/role-health";
 import type { SessionStore } from "../sessions/store";
 import type { SessionHub } from "../sessions/hub";
+import type { LightWriter } from "../sessions/next-messages";
 import { ENGINE_TITLE_MAX } from "../sessions/session-titles";
 
 export const TITLE_INSTRUCTION =
@@ -271,6 +272,18 @@ export async function writeOnce(what: string, call: Pick<InternalCall, "provider
     clearTimeout(timer);
     ac.abort();
   }
+}
+
+/** The light model that writes titles, for the messages a coding session's box suggests (`sessions/next-messages.ts`): undefined where
+ *  the titles job has none to run on, and for the model MOSS runs itself. Titles being turned off doesn't turn these off. */
+export function mossLightWriter(router: Pick<InternalRouter, "resolve">, settings: () => Settings | null | undefined, timeoutMs = 20_000): LightWriter {
+  return (model) => {
+    const s = settings();
+    const on = model ?? s?.provider?.model ?? localModel()?.model;
+    if (on !== undefined && isLocalModel(on)) return undefined;
+    const call = router.resolve("titles.model", s, model === undefined ? undefined : { lightOf: model as ModelTag });
+    return isInternalRefusal(call) ? undefined : { write: (instructions, content, max) => writeOnce("next messages", call, instructions, content, timeoutMs, max) };
+  };
 }
 
 /**

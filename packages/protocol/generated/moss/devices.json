@@ -2956,6 +2956,7 @@
             "enum": [
               "session.diff",
               "session.diffLines",
+              "session.turnChanges",
               "session.changes",
               "session.branches",
               "session.switchBranch",

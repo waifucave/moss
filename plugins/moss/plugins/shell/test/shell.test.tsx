@@ -83,11 +83,11 @@ const COMPONENTS: Record<string, EntryComponent> = {
   ChangesAsked: stub("panel:diff"),
   /** A conversation whose steps changed two files, with the box's two presses. */
   EditsConversation: ({ props }) => {
-    const open = props.onOpenChanges as ((files: string[], file?: string) => void) | undefined;
+    const open = props.onOpenChanges as ((files: string[], file?: string, made?: object[]) => void) | undefined;
     return open === undefined ? <span>no way to the changes</span> : (
       <>
         <button type="button" onClick={() => open(["src/a.ts", "src/b.ts"])}>View changes</button>
-        <button type="button" onClick={() => open(["src/a.ts", "src/b.ts"], "src/b.ts")}>b.ts</button>
+        <button type="button" onClick={() => open(["src/a.ts", "src/b.ts"], "src/b.ts", [{ call: "c1", path: "src/b.ts" }])}>b.ts</button>
       </>
     );
   },
@@ -891,7 +891,7 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     expect(stubText("panel:diff")).toContain('"openChanges":{"files":["src/a.ts","src/b.ts"],"n":1}');
     fireEvent.click(screen.getByRole("button", { name: "b.ts" }));
     await act(() => settle(20));
-    expect(stubText("panel:diff")).toContain('"openChanges":{"files":["src/a.ts","src/b.ts"],"file":"src/b.ts","n":2}');
+    expect(stubText("panel:diff")).toContain('"openChanges":{"files":["src/a.ts","src/b.ts"],"file":"src/b.ts","made":[{"call":"c1","path":"src/b.ts"}],"n":2}');
   });
 
   test("a browser tab the person opens asks for its address line's focus, once; the ask doesn't outlive the window", async () => {

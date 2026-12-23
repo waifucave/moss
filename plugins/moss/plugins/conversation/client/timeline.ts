@@ -1,8 +1,8 @@
 // Items become display units: consecutive tool calls fold into one run, a day divider opens each new
 // day, and the bot's last word in a stretch is marked so it alone carries the copy button. Pure.
 import { dayKey, dayLabel } from "./format";
-import { editedFiles } from "./edits";
-import type { BotItem, ConversationFormat, ConversationItem, FileEdit, SharedTime, ThinkingItem, ToolCall } from "./types";
+import { editedFiles, madeBy } from "./edits";
+import type { BotItem, ConversationFormat, ConversationItem, FileEdit, MadeEdit, SharedTime, ThinkingItem, ToolCall } from "./types";
 
 export type MessageItem = Exclude<ConversationItem, { kind: "tool" } | { kind: "thinking" }>;
 
@@ -14,7 +14,9 @@ export type Unit =
   /** A session of the project that was started here. */
   | { type: "session"; key: string; title: string; session?: string }
   /** The files the steps over it changed (a coding session's). */
-  | { type: "edits"; key: string; files: FileEdit[] }
+  | { type: "edits"; key: string; files: FileEdit[]; made: MadeEdit[] }
+  /** Short view: all the work of a turn on one line, and what that line stands for. */
+  | { type: "work"; key: string; at: SharedTime; calls: ToolCall[]; units: Exclude<Unit, { type: "day" | "work" }>[] }
   | { type: "message"; key: string; item: MessageItem; final?: boolean };
 
 /** What follows a bot message inside the same stretch of work, so it is not the last word. */
@@ -78,7 +80,7 @@ export function withEdits(units: readonly Unit[], running: boolean): Unit[] {
   let at = 0;
   const close = () => {
     const files = first === undefined ? [] : editedFiles(calls);
-    if (files.length > 0) out.splice(at, 0, { type: "edits", key: `edits:${first}`, files });
+    if (files.length > 0) out.splice(at, 0, { type: "edits", key: `edits:${first}`, files, made: madeBy(calls) });
     calls = [];
     first = undefined;
   };
@@ -92,6 +94,37 @@ export function withEdits(units: readonly Unit[], running: boolean): Unit[] {
     if (unit.type === "tools" || unit.type === "thinking") at = out.length;
   }
   if (!running) close();
+  return out;
+}
+
+/** Work of a turn that a short view folds into its line: steps, thoughts, changed files, and what others reported into it. */
+const FOLDS_AWAY = new Set(["agent-report", "task-notification"]);
+
+/** The timeline as the short view has it: per turn one line for its work, then the last words said (the answer; while it works, the latest),
+ *  with whatever else stands there on its own (a question, a note, files). A turn that took no steps is as it was, but for its thoughts. */
+export function shortened(units: readonly Unit[]): Unit[] {
+  const out: Unit[] = [];
+  let turn: Exclude<Unit, { type: "day" | "work" }>[] = [];
+  const close = () => {
+    const steps = turn.flatMap((u) => (u.type === "tools" ? [u] : []));
+    if (steps.length === 0) out.push(...turn.filter((u) => u.type !== "thinking"));
+    else {
+      const answer = turn.findLastIndex((u) => u.type === "message" && u.item.kind === "bot");
+      const folds = (u: Unit, i: number) => u.type !== "message" || FOLDS_AWAY.has(u.item.kind) || (u.item.kind === "bot" && i !== answer && u.item.files === undefined);
+      out.push({ type: "work", key: `work:${steps[0]!.key}`, at: steps[0]!.at, calls: steps.flatMap((u) => u.calls), units: turn.filter(folds) }, ...turn.filter((u, i) => !folds(u, i)));
+    }
+    turn = [];
+  };
+  for (const unit of units) {
+    // What begins a turn: the person, a day, or a report that didn't join one already running.
+    const begins = unit.type === "day" || (unit.type === "message" && (unit.item.kind === "user" || unit.item.kind === "routine-result" || (FOLDS_AWAY.has(unit.item.kind) && (unit.item as { folded?: boolean }).folded !== true)));
+    if (!begins && unit.type !== "work") turn.push(unit);
+    else {
+      close();
+      out.push(unit);
+    }
+  }
+  close();
   return out;
 }
 

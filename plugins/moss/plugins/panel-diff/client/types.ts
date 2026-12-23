@@ -27,6 +27,8 @@ export interface DiffFile {
   /** Too big to draw here; it opens in the editor instead. */
   tooLarge?: boolean;
   binary?: boolean;
+  /** Said beside its name when its lines aren't all here (one turn's: they weren't kept). */
+  note?: string;
   /** Changes whenever the file's changes do. */
   mark?: string;
   /** The person marked these very changes as seen. */
