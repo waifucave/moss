@@ -309,6 +309,12 @@ struct ComposerView: View {
                 .focused($focused)
                 // The bots' keyboard names its key Send; a coding session's keeps the plain return key (a new line).
                 .submitLabel(twoRow ? .return : .send)
+                // A keyboard that is attached: Return sends, Shift and Return makes a new line, as on the desktop.
+                .onKeyPress(keys: [.return], phases: .down) { press in
+                    guard !twoRow, !press.modifiers.contains(.shift) else { return .ignored }
+                    if canSend { send() }
+                    return .handled
+                }
                 .accessibilityLabel(hint)
         }
         .dynamicTypeSize(...ComposerMetrics.fieldCap)

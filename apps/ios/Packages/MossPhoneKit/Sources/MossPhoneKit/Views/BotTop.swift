@@ -37,6 +37,7 @@ struct BotTopBar: View {
     let onBrowser: (() -> Void)?
     let siteIcon: String?
     @Environment(\.drawerCoversPage) private var panelOpen
+    @Environment(\.drawerDocked) private var docked
     @Environment(\.botControls) private var controls
     static let faceSize: CGFloat = 64
     /// The face starts this far above the safe area; the round buttons beside it are level with its middle.
@@ -85,7 +86,7 @@ struct BotTopBar: View {
             }
 
             HStack(spacing: 8) {
-                if let controls {
+                if let controls, !docked {
                     RoundButton(icon: RailChevrons.icon(open: panelOpen), label: "Open the side panel", size: RailChevrons.size, action: controls.open)
                         .accessibilityIdentifier("drawer-open")
                 }

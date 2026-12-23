@@ -193,6 +193,7 @@ public struct ConversationScreen: View {
                         }
                 }
                 .padding(.horizontal, ReplyStyle.of(model.kind).sideMargin).padding(.top, 8)
+                .inReadingColumn()
                 .environment(\.replyInterface, replyInterface)
                 // MOSS Code answers run the reading width with no bubble (as on the desktop); MOSS's bots keep their bubbles.
                 .environment(\.replyStyle, ReplyStyle.of(model.kind))
@@ -346,6 +347,7 @@ public struct ConversationScreen: View {
                                 ComposerView(model: model, placeholder: topBot.map { "Message " + $0.name } ?? model.placeholder)
                             }
                         }
+                        .inReadingColumn()
                         .accessibilityElement(children: .contain)
                         // Keep VoiceOver on the actual bar after the multiline editor folds.
                         .contentShape(.accessibility, Rectangle())

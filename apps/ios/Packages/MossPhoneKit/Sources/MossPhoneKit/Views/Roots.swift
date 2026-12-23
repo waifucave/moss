@@ -308,7 +308,7 @@ public struct MossRoot: View {
     }
 
     private func botPage(_ host: PairedComputer) -> some View {
-        SideDrawer(open: $railOpen, width: HostRail.width, ground: Theme.drawer) {
+        SideDrawer(open: $railOpen, width: HostRail.width, docksFrom: 600, ground: Theme.drawer) {
             HostRail(model: bots, cards: cards, current: selectedID,
                      onPick: { select($0, on: host) },
                      onBotSettings: { railOpen = false; settingsBot = $0 },
