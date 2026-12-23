@@ -164,7 +164,7 @@
 }
 
 .cl-conv__column .cl-conv-user:not(:hover, :focus-within) .cl-conv-user__meta:not([data-always]) :is(time, .cl-conv-copy, .cl-conv-action),
-.cl-conv__column .cl-conv-bot:not(:hover, :focus-within) .cl-conv-bot__actions :is(time, .cl-conv-copy, .cl-conv-action:not([data-pin][aria-pressed="true"])) {
+.cl-conv__column .cl-conv-bot:not(:hover, :focus-within) .cl-conv-bot__actions :is(time, .cl-conv-copy, .cl-conv-action:not([data-pin][aria-pressed="true"], .cl-conv-send-on)) {
   color: transparent;
 }
 
