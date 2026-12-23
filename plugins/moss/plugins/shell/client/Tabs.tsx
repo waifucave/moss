@@ -42,6 +42,8 @@ export interface BesideProps {
   onBranch?: (seq?: number) => void;
   forkOff?: string;
   branchFrom?: "answer" | "end";
+  /** The session's level menu opens under its box: a new number is a new ask. */
+  openLevel?: number;
   sendOnTo?: string;
 }
 
@@ -74,7 +76,7 @@ export function AgentTab({ props }: Pick<EntryProps<{ route?: string; params?: {
         composer={
           <>
             {status}
-            <Spot name="composer" props={{ ...at, ...(props.onSideChat !== undefined ? { onSideChat: (question: string) => props.onSideChat!(question.trim() === "" ? {} : { question }) } : {}), ...(props.sideChatOff !== undefined ? { sideChatOff: props.sideChatOff } : {}), ...(props.onBranch !== undefined ? { onFork: () => props.onBranch!() } : {}), ...(props.forkOff !== undefined ? { forkOff: props.forkOff } : {}), ...(props.onOpenPanel !== undefined && props.terminalPanel === true ? { onOpenPanel: props.onOpenPanel } : {}), ...(session.kind === "coding" && props.navigate !== undefined ? { onOpenPlugins: (plugin?: string) => props.navigate?.({ route: "plugins", params: plugin === undefined ? {} : { id: plugin } }) } : {}) }} />
+            <Spot name="composer" props={{ ...at, ...(!inPanel && props.navigate !== undefined ? { ...(props.openLevel !== undefined ? { openLevel: props.openLevel } : {}), onOpenSession: (session: string) => props.navigate!({ route: "agent", params: { session } }), onNewSession: (at: { computer: string; folder: string }) => props.navigate!({ route: "new", params: at }) } : {}), ...(props.onSideChat !== undefined ? { onSideChat: (question: string) => props.onSideChat!(question.trim() === "" ? {} : { question }) } : {}), ...(props.sideChatOff !== undefined ? { sideChatOff: props.sideChatOff } : {}), ...(props.onBranch !== undefined ? { onFork: () => props.onBranch!() } : {}), ...(props.forkOff !== undefined ? { forkOff: props.forkOff } : {}), ...(props.onOpenPanel !== undefined && props.terminalPanel === true ? { onOpenPanel: props.onOpenPanel } : {}), ...(session.kind === "coding" && props.navigate !== undefined ? { onOpenPlugins: (plugin?: string) => props.navigate?.({ route: "plugins", params: plugin === undefined ? {} : { id: plugin } }) } : {}) }} />
           </>
         }
       />

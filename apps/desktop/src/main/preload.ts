@@ -109,6 +109,8 @@ if (isRoot && location.pathname === "/menu.html") {
     dragClaim: (mount, token) => ipcRenderer.invoke("moss:drag-claim", { mount, token }),
     appView: (mount, call, rect) => ipcRenderer.invoke("moss:app-view", { mount, session: call.session, callId: call.callId, rect }),
     sealedFrame: (mount, cardId, element, look, tokens) => ipcRenderer.invoke("moss:sealed-frame", { mount, cardId, element, ...(look !== undefined ? { look } : {}), ...(tokens !== undefined ? { tokens } : {}) }),
+    cardKey: (mount, cardId) => ipcRenderer.invoke("moss:card-key", { mount, cardId }),
+    cardNote: (mount, cardId, text) => ipcRenderer.invoke("moss:card-note", { mount, cardId, text }),
     cardPage: (mount, cardId) => ipcRenderer.invoke("moss:card-page", { mount, cardId, active: activated() }),
     onMessage: (listener) => {
       listeners.add(listener);
@@ -153,6 +155,8 @@ if (isRoot && location.pathname === "/menu.html") {
   document.addEventListener("DOMContentLoaded", () => page.apply());
   contextBridge.exposeInMainWorld("mossSealed", {
     answer: (option: string, children?: readonly string[], press?: unknown) => ipcRenderer.invoke("moss:sealed-answer", { token, option, children, press }),
+    // The key that allows a card (Command or Ctrl with Return), handed over by the main process once it saw it go down itself.
+    onKey: (press: () => void) => void ipcRenderer.on("moss:sealed-key", () => press()),
     visible: (visible: boolean, terms?: unknown) => void ipcRenderer.send("moss:sealed-visible", { token, visible, terms }),
     // The report a press asked for (a new observer made at the press): whether the button showed whole and uncovered right then, and how
     // long the report took. The answer that follows is taken only on this.

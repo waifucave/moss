@@ -149,6 +149,10 @@ describe("the panel's look", () => {
     const lines = inkLines(drawn, { x: 0, y: 0, width: 40, height: 45 }, 2);
     expect(lines.length).toBe(4);
     expect(weightProblems(lines)).toEqual([]);
+    // The same words light on the dark grid measure the same.
+    const night = inkLines(png(80, 90, (x, y) => (styles.some(([b, i], k) => line(x, y, 4 + k * 20, b, i)) ? [242, 242, 242] : [25, 25, 25])), { x: 0, y: 0, width: 40, height: 45 }, 2);
+    expect(night.length).toBe(4);
+    expect(weightProblems(night)).toEqual([]);
     const flat = png(80, 90, (x, y) => (styles.some((_, k) => line(x, y, 4 + k * 20, false, false)) ? [0, 0, 0] : [255, 255, 255]));
     const problems = weightProblems(inkLines(flat, { x: 0, y: 0, width: 40, height: 45 }, 2));
     expect(problems).toHaveLength(4);
