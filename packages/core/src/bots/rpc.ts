@@ -733,7 +733,9 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       requireUser(ctx, "read what a session's message box can do");
       const v = view(id);
       if (v.kind !== "coding") throw new ContractError("refused", "only a coding session has these");
-      return { ...(await deps.agentOffers?.(id) ?? { joins: false, compacts: false, commands: [] }), waiting: host.waitingMessages(id).slice(0, 200) };
+      const { sideChats, ...offers } = await deps.agentOffers?.(id) ?? { joins: false, compacts: false, commands: [] };
+      // None beside a side chat.
+      return { ...offers, ...(sideChats === true && v.sideOf === undefined ? { sideChats } : {}), waiting: host.waitingMessages(id).slice(0, 200) };
     }),
     ...Object.fromEntries(([[M.sessionAddFolder, true], [M.sessionRemoveFolder, false]] as const).map(([m, on]) => [m.name, acts(m, "id", async ({ id, folder }, ctx) => {
       requireUser(ctx, "change a session's folders");

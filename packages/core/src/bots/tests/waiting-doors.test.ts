@@ -22,7 +22,7 @@ async function setup() {
   const folders: unknown[] = [];
   const methods = sessionsMethods({
     home, computer: "Studio", bots: b.bots, host: b.host, clock, localDevice: "studio0000000000000",
-    agentOffers: async () => ({ joins: true, compacts: true, commands: [{ name: "review", description: "Review", kind: "command" }] }),
+    agentOffers: async () => ({ joins: true, compacts: true, sideChats: true, commands: [{ name: "review", description: "Review", kind: "command" }] }),
     setAgentFolder: async (id, folder, on) => { folders.push([id, folder, on]); },
     actThere: async (computer, act) => { there.push([computer, act]); return { joins: false, compacts: false, commands: [], waiting: [] }; },
   });
@@ -35,11 +35,25 @@ test("what the box can do, with the messages that wait; one taken back is gone, 
   const s = await setup();
   await s.send("start");
   const { seq } = await s.send("and then this", true);
-  expect(await s.call(M.sessionOffers, { id: "c_one" })).toEqual({ joins: true, compacts: true, commands: [{ name: "review", description: "Review", kind: "command" }], waiting: [{ seq, text: "and then this", images: 0, files: 0 }] });
+  expect(await s.call(M.sessionOffers, { id: "c_one" })).toEqual({ joins: true, compacts: true, sideChats: true, commands: [{ name: "review", description: "Review", kind: "command" }], waiting: [{ seq, text: "and then this", images: 0, files: 0 }] });
   expect(s.b.host.get("c_one")?.queued).toBe(1);
   expect(await s.call(M.sessionTakeBack, { id: "c_one", seq })).toEqual({ text: "and then this" });
   expect(s.b.host.get("c_one")?.queued).toBeUndefined();
   expect(s.call(M.sessionTakeBack, { id: "c_one", seq })).rejects.toThrow("isn't waiting any more");
+  await s.b.shutdown();
+});
+
+test("a paired phone reads it, and takes back or sends what waits, as the app does; a side chat has no side chat of its own", async () => {
+  const s = await setup();
+  const phone = { kind: "user", client: "ios", device: "phone00000000000000" } as Caller;
+  await s.send("start");
+  const [first, second] = [await s.send("one", true), await s.send("two", true)];
+  expect(((await s.call(M.sessionOffers, { id: "c_one" }, phone)) as { waiting: { text: string }[] }).waiting.map((w) => w.text)).toEqual(["one", "two"]);
+  expect(await s.call(M.sessionTakeBack, { id: "c_one", seq: second.seq }, phone)).toEqual({ text: "two" });
+  await s.call(M.sessionSendWaiting, { id: "c_one", seq: first.seq }, phone);
+  s.b.host.duplicate("c_one", "c_side", "Beside", { side: true });
+  s.b.host.reopenStopped("c_side", new FakeSessionDriver());
+  expect(await s.call(M.sessionOffers, { id: "c_side" }, phone)).not.toHaveProperty("sideChats");
   await s.b.shutdown();
 });
 
