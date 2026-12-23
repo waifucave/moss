@@ -990,6 +990,16 @@ export async function run(ctx: Ctx): Promise<void> {
     await cdp.send("Input.insertText", { text: "Also change the header on these two pages, so that the search field keeps its place while the list loads" }, at.session);
     await sleep(500);
     await shoot(cdp, "08", "look-composer", async () => void await run("v.scrollTop = v.scrollHeight"), ...LOOK);
+    // The notices' bell in the first row: with something new, its list, and once that was seen.
+    if ((await docWith(cdp, "[data-notices-row]")) !== undefined) {
+      await shoot(cdp, "08", "look-bell", undefined, ...LOOK);
+      await press(cdp, "the bell", "[data-notices-row]");
+      await sleep(600);
+      await shoot(cdp, "08", "look-bell-list", undefined, ...LOOK);
+      await press(cdp, "the bell again", "[data-notices-row]");
+      await sleep(300);
+      await shoot(cdp, "08", "look-bell-seen", undefined, ...LOOK);
+    }
     await press(cdp, "the model", ".cl-composer__under button[aria-label^='Model:']", undefined, 10_000);
     await sleep(400);
     await shoot(cdp, "08", "look-model-menu", undefined, ...LOOK);

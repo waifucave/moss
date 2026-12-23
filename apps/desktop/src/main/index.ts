@@ -2159,6 +2159,8 @@ function makePair(): Pair {
     if (type === "plugin_settings_changed") {
       const id = (params as { pluginId?: unknown }).pluginId;
       if (id === "moss/shell" && pair.client) void refreshMenuShard(pair.client);
+      // The window's colour may be another one now: the bell's dot wears it.
+      if (id === "moss/shell" && program === "code") for (const w of appWindows()) runtime.rootMessage(w.id, { type: "core-notices" });
       if (typeof id === "string" && runtime.surfaceEntries().some((w) => w.pluginId === id && w.setting !== undefined)) {
         surfaceSettings.delete(id);
         readSurfaceSettings(id);
