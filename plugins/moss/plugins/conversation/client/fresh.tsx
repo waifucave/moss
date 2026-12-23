@@ -102,7 +102,8 @@ export function useFresh(o: {
       k.read = Math.max(k.read, beyond);
       k.line = undefined;
     }
-    const here = document.hasFocus() && document.visibilityState !== "hidden" && el.checkVisibility?.() !== false;
+    // Looked at: the window is the one in use, and this view is drawn in it (a hidden one has no box).
+    const here = document.hasFocus() && document.visibilityState !== "hidden" && el.getClientRects().length > 0;
     if (here && following.current) k.end = k.read = k.looked = newest;
     else if (after(k.end)) k.line = k.end;
     if (here && !following.current) k.read = Math.max(k.read, readTo(el, units, f.came, k.read));
