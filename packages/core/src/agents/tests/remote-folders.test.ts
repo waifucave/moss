@@ -55,5 +55,5 @@ test("its answer styles are that environment's, and the one chosen is said to th
 test("an agent that decides itself when its conversation is made short takes no such limit, here or there", async () => {
   const s = await away();
   expect((await s.offers()).compactAt).toBeUndefined();
-  await expect(s.p.a.manager.setCompactAt(s.id, 0.5)).rejects.toThrow("decides that itself");
+  await expect(s.p.a.manager.setCompactAt(s.id, 500_000)).rejects.toThrow("decides that itself");
 });

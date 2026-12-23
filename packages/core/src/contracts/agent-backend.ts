@@ -18,6 +18,7 @@
 // * Replays (updates between a `load` or `resume` request and its response) are dropped, never shown again (S5 edit 8).
 // * When a cancel leaves tool calls open, the session closes them itself; refused calls are recorded as refused
 //   whatever the agent reports (S5 edit 5).
+import type { ContextUsage } from "@waifucave/clover-agent-sdk";
 import type { BackendMark, FileEdit, Os } from "@waifucave/moss-protocol";
 import type { AgentPermissionOption } from "./approval-broker";
 import type { Unsubscribe } from "./common";
@@ -287,7 +288,9 @@ export interface AgentSession {
   /** The agent's own commands, as it last said them. */
   commands?(): readonly AgentCommand[];
   /** Compacts the idle conversation (a backend with `compacts`). */
-  compact?(signal: AbortSignal): Promise<{ compacted: boolean }>;
+  compact?(signal: AbortSignal): Promise<{ compacted: boolean; nothing?: true }>;
+  /** What fills its context now, part by part; null where nothing is known yet. Absent: it never says. */
+  contextUsage?(): Promise<ContextUsage | null>;
   /** The person's message into the running turn (`canSteer`). */
   steer?(input: { text: string; images?: { mimeType: string; data: string }[] }): Promise<SteerOutcome>;
 }

@@ -825,6 +825,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             ...(b.shellMode === undefined ? {} : { shellMode: b.shellMode }),
             ...(b.agentStartOptions === undefined ? {} : { startOptions: b.agentStartOptions }),
             ...(b.outputStyles === undefined ? {} : { outputStyles: b.outputStyles }),
+            ...(b.contextWindowOf === undefined ? {} : { contextWindowOf: b.contextWindowOf }),
             // The book keeps the device (a name only where no device was known).
             attachedOf: (session: string) => { const at = attachments.get(session); return at === undefined ? undefined : (n.registry.byDevice(at) ?? n.registry.get(at))?.device; },
             mossCode: {
@@ -1085,6 +1086,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             modelOf: (v) => (v.backend === undefined || listedBackendOf(v.backend) === MOSS_BACKEND ? v.model : undefined),
           }) }),
           ...(b.contextWindowOf === undefined ? {} : { contextWindowOf: b.contextWindowOf }),
+          compactPlaceOf: (id) => agents?.manager.compactPlace(id), compactingOf: (id) => s.host.compactingOf(id),
           ...(b.connectorsOf === undefined ? {} : { connectorsOf: b.connectorsOf }),
           connectorsThere: (v) => (v.kind !== "coding" || !s.host.runsElsewhere(v.id) || place === undefined ? undefined : place.ask(v.computer, "session.act", { method: SESSIONS_METHODS.sessionConnectors.name, params: { id: v.id } })),
         };

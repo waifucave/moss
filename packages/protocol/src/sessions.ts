@@ -508,6 +508,24 @@ export const SessionServer = z.object({
 });
 export type SessionServer = z.infer<typeof SessionServer>;
 export const SESSION_SERVERS_MAX = 20;
+const Tokens = z.number().int().nonnegative();
+export const SessionContextItem = z.object({ name: utf16(300), tokens: Tokens, /** The MCP server a tool is of. */ server: utf16(300).optional() });
+export type SessionContextItem = z.infer<typeof SessionContextItem>;
+const ContextItems = z.array(SessionContextItem).max(1_000);
+/** What fills a coding session's context, part by part, as its agent said it. The parts together are `tokens`. */
+export const SessionContextFill = z.object({
+  window: z.number().int().positive(), tokens: Tokens,
+  /** The model's own count; false: about, as after the conversation was made short and until its next turn. */
+  measured: z.boolean(),
+  parts: z.object({ messages: Tokens, systemPrompt: Tokens, systemTools: Tokens, mcpTools: Tokens, memoryFiles: Tokens, skills: Tokens, mcpInstructions: Tokens, agents: Tokens }),
+  /** Tools loaded only when they are needed: not in `tokens`. */
+  deferred: z.object({ systemTools: Tokens, mcpTools: Tokens }),
+  items: z.object({ mcpTools: ContextItems, deferredMcpTools: ContextItems, memoryFiles: ContextItems, agents: ContextItems, skills: ContextItems }),
+});
+export type SessionContextFill = z.infer<typeof SessionContextFill>;
+/** Where a conversation is made short: at `limit - room`, with `limit` what counts as full. In tokens. */
+export const SessionCompactPlace = z.object({ limit: z.number().int().positive(), room: Tokens });
+export type SessionCompactPlace = z.infer<typeof SessionCompactPlace>;
 /** A coding session's files as they were before one message of the person's (`session.points`). */
 export const SessionPoint = z.object({ id: utf16(32, 1), at: Timestamp, /** The message's first line. */ text: utf16(200) });
 export type SessionPoint = z.infer<typeof SessionPoint>;
@@ -880,17 +898,23 @@ export const SESSIONS_METHODS = {
   }),
   sessionContext: defineMethod({
     name: "session.context", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.*",
-    params: SessionParams.extend({ /** Also what fills it, by kind: a coding session's only. */ kinds: z.literal(true).optional() }),
+    params: SessionParams.extend({ /** Also what fills it, part by part: a coding session's only, where its agent says it. */ parts: z.literal(true).optional() }),
     result: z.union([
       z.object({
         used: z.number().min(0).max(1), tokens: z.number().int().nonnegative(), window: z.number().int().positive(),
-        /** In tokens, together `tokens`; about right, by length. `rest`: the agent's instructions and its tools' descriptions, and with
-         *  `summarized` the summary of what was said before. */
-        kinds: z.object({ messages: z.number().int().nonnegative(), answers: z.number().int().nonnegative(), tools: z.number().int().nonnegative(), rest: z.number().int().nonnegative(), summarized: z.boolean() }).optional(),
+        /** Where the conversation is made short, when it isn't the window's end. */
+        place: SessionCompactPlace.optional(),
+        /** When this was read, and whether it is the model's own count (absent: it is). */
+        at: Timestamp.optional(), measured: z.boolean().optional(),
+        fill: SessionContextFill.pick({ parts: true, deferred: true, items: true }).optional(),
+        /** It is being made short now, or will be as the running turn ends. */
+        compacting: z.enum(["now", "waits"]).optional(),
+        /** When it was last made short, while no turn has run since. */
+        compactedAt: Timestamp.optional(),
       }),
       z.object({ reported: z.literal(false) }),
     ]).nullable(),
-    doc: "How full a session's context is: its last turn's measured prompt (`turn_completed.contextTokens`, for an agent the context it reported) against its model's context window; `{ reported: false }` for a coding session or an agent whose agent has reported none; null when neither is known. With `kinds`, about how much of it each kind takes: the messages, the answers, what the tools read and wrote, and the rest.",
+    doc: "How full a session's context is: its last turn's measured prompt (`turn_completed.contextTokens`, for an agent the context it reported) against its model's context window; `{ reported: false }` for a coding session or an agent whose agent has reported none; null when neither is known. `place` says where the conversation is made short; `compacting` and `compactedAt` that it is, or was. With `parts`, what fills it: the messages, the prompt, the tools, memory files, skills and agents, with their names, as the agent last said it.",
   }),
   sessionOffers: defineMethod({
     name: "session.offers", owner: "D", roles: ["app", "cli"], userOnly: true,
@@ -905,9 +929,9 @@ export const SESSIONS_METHODS = {
       folders: z.array(TreePath).max(20).optional(),
       /** The answer style it has, and those there are; absent: none can be chosen. */
       style: z.object({ now: utf16(128, 1), list: z.array(z.object({ name: utf16(128, 1), description: Text })).max(100) }).optional(),
-      /** Where its agent makes the conversation short by itself, as a part of the context's window: now, and unless one is chosen; absent: it
-       *  takes no such limit. */
-      compactAt: z.object({ now: z.number().gt(0).lt(1), usual: z.number().gt(0).lt(1) }).optional(),
+      /** The size its agent lets the conversation reach before it makes it short: the one chosen (null: its own place, `auto`) and those to
+       *  choose from, the model's whole window first; absent: it takes no such size. */
+      compactAt: z.object({ size: z.number().int().positive().nullable(), auto: SessionCompactPlace, sizes: z.array(SessionCompactPlace).max(8) }).optional(),
       /** What its agent takes after a `/`, as it last said: empty until it has run. A `skill` is one MOSS's plugins bring. */
       commands: z.array(z.object({ name: utf16(128, 1), description: Text, hint: Text.optional(), kind: z.enum(["command", "skill"]) })).max(1_000),
       /** The person's messages that wait for the next turn, in the order they go. */
@@ -936,8 +960,8 @@ export const SESSIONS_METHODS = {
   sessionSetCompactAt: defineMethod({
     name: "session.setCompactAt", owner: "D", roles: ["app", "cli"], userOnly: true,
     chat: NOT_A_SETTING.session,
-    params: z.object({ id: SessionId, /** null: where it does it unless one is chosen. */ at: z.number().min(0.3).max(0.95).nullable() }), result: Ok,
-    doc: "Where a coding session's agent makes its conversation short by itself, as a part of the context's window, from its next turn on. Only for an agent whose `session.offers` names `compactAt`.",
+    params: z.object({ id: SessionId, /** One of `session.offers`' sizes, in tokens; null: its own place. */ size: z.number().int().min(1_000).max(100_000_000).nullable() }), result: Ok,
+    doc: "The size a coding session's conversation may reach before its agent makes it short by itself, from its next turn on; with a smaller model it is that one's whole window. Only for an agent whose `session.offers` names `compactAt`.",
   }),
   sessionTakeBack: defineMethod({
     name: "session.takeBack", owner: "D", roles: ["app", "cli"], userOnly: true,

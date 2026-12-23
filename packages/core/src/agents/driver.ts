@@ -17,10 +17,11 @@
 //   session's log through the agent's own words or a tool call's input.
 import type { PromptPicture } from "./acp/session";
 import { EDIT_LINES_EVENT, EDIT_LINES_MAX } from "../diffs/edit-lines";
+import { CONTEXT_EVENT, fillOf } from "../sessions/context-kept";
 import { AGENT_STALL_MS, type AgentCommand, type AgentEvent, type AgentSession, type AgentTurnEnd, type SteerOutcome } from "../contracts/agent-backend";
 import { isContractError } from "../contracts/common";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../contracts/session-host";
-import { THINKING_TEXT_MAX_LENGTH, type FileEdit, type ToolApp, type ToolDisplay, type TurnOrigin } from "@waifucave/moss-protocol";
+import { THINKING_TEXT_MAX_LENGTH, type FileEdit, type ToolApp, type ToolDisplay, type SessionContextFill, type TurnOrigin } from "@waifucave/moss-protocol";
 import { ThinkingBlocks, sliceUnits, type ReasoningProgressFrame } from "../projector/thinking";
 
 /** The task name of the input that starts a turn for an agent's answer given after its last turn (`lateResult`). */
@@ -136,6 +137,8 @@ export type AgentLogEvent =
   | { type: "agent_tool_call_update"; id: string; parentCallId?: string; status: string; refused?: boolean; closedByMoss?: boolean; output?: string; display?: ToolDisplay; app?: ToolApp; edits?: FileEdit[] }
   /** The lines file `n` of the call changed: never in the log, kept beside it. */
   | { type: typeof EDIT_LINES_EVENT; call: string; n: number; path: string; patch?: string }
+  /** What fills the context as the turn ends: never in the log, kept beside it. */
+  | { type: typeof CONTEXT_EVENT; fill: SessionContextFill | null }
   | { type: "agent_usage"; inputTokens: number; outputTokens: number }
   /** The call `id` started a subagent of the agent's own (§9.5): the session's view lists it as a row (the host's
    *  graph); never sent to clients as an event of its own. */
@@ -149,6 +152,20 @@ export type AgentLogEvent =
 export function usageOf(end: AgentTurnEnd): { usage?: { inputTokens: number; outputTokens: number; contextTokens?: number } } {
   if (end.usage === undefined && end.contextTokens === undefined) return {};
   return { usage: { inputTokens: end.usage?.inputTokens ?? 0, outputTokens: end.usage?.outputTokens ?? 0, ...(end.contextTokens === undefined ? {} : { contextTokens: end.contextTokens }) } };
+}
+
+/** How long a turn's end waits for what fills the context. */
+const CONTEXT_MS = 3_000;
+
+/** What fills the agent's context now; null where it can't say, undefined for an agent that never does. */
+async function contextOf(session: AgentSession): Promise<SessionContextFill | null | undefined> {
+  if (session.contextUsage === undefined) return undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((r) => { timer = setTimeout(() => r(null), CONTEXT_MS); });
+  try {
+    const usage = await Promise.race([session.contextUsage(), late]);
+    return usage === null ? null : fillOf(usage);
+  } catch { return null; } finally { clearTimeout(timer); }
 }
 
 export class AgentDriver implements SessionDriver {
@@ -179,7 +196,10 @@ export class AgentDriver implements SessionDriver {
     if (opts.compacts) this.compact = async ({ signal }) => {
       this.#cancelIdle();
       const session = await this.#ensure();
-      return signal.aborted || session.compact === undefined ? { compacted: false } : session.compact(signal);
+      if (signal.aborted || session.compact === undefined) return { compacted: false };
+      const done = await session.compact(signal);
+      const fill = done.compacted ? await contextOf(session) : undefined;
+      return fill === undefined ? done : { ...done, fill };
     };
   }
 
@@ -416,6 +436,8 @@ export class AgentDriver implements SessionDriver {
       flusher.flush();
       if (this.#stalled) return await this.#failStalled();
       if (this.#stopping) return { reason: "stopped", text: end.text };
+      const fill = await contextOf(session);
+      if (fill !== undefined) this.#record(ctl, { type: CONTEXT_EVENT, fill });
       switch (end.stopReason) {
         case "cancelled":
           if (end.held === true && !ctl.signal.aborted) return { reason: "interrupted", held: true };

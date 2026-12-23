@@ -5,6 +5,7 @@
 //   (`host_input_folded`). One still waiting when the runtime's turn ends is run by the runtime as a turn of its own, so that turn's
 //   `result` is held back and the ACP turn covers both, as a bot's does (`turn-loop/driver.ts`).
 // * **Stopped** (`interrupt`): what the model has not taken is cleared first and answered `refused`, so the session host keeps it.
+import type { ContextUsage } from "@waifucave/clover-agent-sdk";
 import type { AcpQuery } from "@waifucave/clover-agent-sdk/acp";
 import type { SteerOutcome } from "../../contracts/agent-backend";
 import { clearQueuedInput, hostInputFoldedCount } from "../../runtime-sdk/fold";
@@ -13,7 +14,7 @@ interface Said { text: string; settle(outcome: SteerOutcome): void }
 type Counted = { usage?: { input_tokens?: number; output_tokens?: number } };
 
 /** The query's own controls this uses; an older runtime may have none of them. */
-type Controls = { interrupt?: () => Promise<void>; compact?: () => Promise<{ retainedCount: number }>; clearQueuedInput?: () => Promise<{ cleared: number }> };
+type Controls = { interrupt?: () => Promise<void>; compact?: () => Promise<{ retainedCount: number }>; clearQueuedInput?: () => Promise<{ cleared: number }>; contextUsage?: () => Promise<ContextUsage | null> };
 
 export class MidTurn {
   #q: (AcpQuery & Controls) | undefined;
@@ -117,7 +118,7 @@ export class MidTurn {
   }
 
   /** Compacts the idle conversation now. */
-  async compact(signal: AbortSignal): Promise<{ compacted: boolean }> {
+  async compact(signal: AbortSignal): Promise<{ compacted: boolean; nothing?: true }> {
     const q = this.#q;
     if (typeof q?.compact !== "function") return { compacted: false };
     const stop = () => { void q.interrupt?.().catch(() => {}); };
@@ -125,8 +126,14 @@ export class MidTurn {
     try {
       await q.compact();
       return { compacted: true };
+    } catch (err) {
+      if (err instanceof Error && /nothing to compact/i.test(err.message)) return { compacted: false, nothing: true };
+      throw err;
     } finally {
       signal.removeEventListener("abort", stop);
     }
   }
+
+  /** What fills the context now, as the runtime says it; null while it has laid out no request, or can't say. */
+  async contextUsage(): Promise<ContextUsage | null> { return await this.#q?.contextUsage?.() ?? null; }
 }
