@@ -27,8 +27,8 @@ final class FieldHintUITests: XCTestCase {
         let image = XCUIScreen.main.screenshot().image
         let k = image.scale, cg = try XCTUnwrap(image.cgImage)
         // The field is one line high; a hint of two stands half a line above it and half below.
-        let beyond = field.frame.height / 2
-        let box = field.frame.insetBy(dx: 0, dy: -beyond).applying(CGAffineTransform(scaleX: k, y: k)).integral
+        let line = field.frame.applying(CGAffineTransform(scaleX: k, y: k)).integral
+        let beyond = Int(line.height / 2), box = line.insetBy(dx: 0, dy: -CGFloat(beyond))
         let part = try XCTUnwrap(cg.cropping(to: box)), w = part.width, h = part.height
         var data = [UInt8](repeating: 0, count: w * h * 4)
         data.withUnsafeMutableBytes { raw in
@@ -52,9 +52,9 @@ final class FieldHintUITests: XCTestCase {
         print("IW hint \(more): '\(field.label)' contrast \(String(format: "%.2f", ink)), ink \(height) high in a field of \(field.frame.height)")
         XCTAssertGreaterThan(rows.first ?? 0, 0, "the hint is not cut at the top"); XCTAssertLessThan(rows.last ?? h, h - 1, "nor at the bottom")
         // Nor at the field's own edges: ink that reaches one goes on past it.
-        let top = Int((beyond * k).rounded()), foot = h - 1 - top
-        XCTAssertFalse((top...top + 1).contains { inked[$0] } && !(top - 3..<top - 1).contains { inked[$0] }, "the hint is not cut where the field begins")
-        XCTAssertFalse((foot - 1...foot).contains { inked[$0] } && !(foot + 2...foot + 3).contains { inked[$0] }, "nor where it ends")
+        let top = beyond, foot = h - 1 - beyond
+        XCTAssertFalse(inked[top] && !inked[top - 1] && !inked[top - 2], "the hint is not cut where the field begins")
+        XCTAssertFalse(inked[foot] && !inked[foot + 1] && !inked[foot + 2], "nor where it ends")
         return (field.label, ink, height)
     }
 
