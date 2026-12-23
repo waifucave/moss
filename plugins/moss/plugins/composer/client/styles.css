@@ -1,6 +1,6 @@
 /* The composer. Every colour, face and size is a theme token from lane B's catalog (`--moss-*`,
    listed in tokens.ts). A composer several tabs share takes each tab's tokens (spec §5.5). Sizes follow
-   the owner's references (2026-12-22 and 23, in points): a box at most 768 px wide and 46 tall for a line, at least
+   the owner's references (2026-12-22 and 23, in points): a box at most 768 px wide and 45 tall for a line, at least
    32 px from each side; + and the microphone 28 px square, the pills' middle 20 px under the box, their icons under the +.
 
    Menus open over the conversation only while no card waits, and so does the box's soft shadow: the window sets it
@@ -34,7 +34,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--moss-space-s);
-  padding: 8px 7px;
+  padding: 7.5px 8px;
   border: 1px solid var(--moss-composer-rim);
   border-radius: var(--moss-composer-radius);
   box-shadow: var(--cl-box-shadow, none);
@@ -130,11 +130,11 @@
 }
 
 /* The icons in the box and in the row under it: the text's colour, and a pen as strong as the letters beside them. */
-.cl-composer__row .cl-composer-icon path {
+.cl-composer__row [data-moss-icon] path {
   stroke-width: 1.7;
 }
 
-.cl-composer__under .cl-composer-icon path {
+.cl-composer__under [data-moss-icon] path {
   stroke-width: 1.9;
 }
 
@@ -192,7 +192,7 @@
   display: flex;
   align-items: center;
   min-height: 28px;
-  padding: 2px 6px 6px;
+  padding: 1px 7px 7px;
 }
 
 /* Keep the permission and model labels above the transcript's soft edge. */
@@ -393,6 +393,7 @@
 }
 
 .cl-composer__pill-detail {
+  margin-left: 1px;
   color: var(--moss-color-text-muted);
 }
 
@@ -691,7 +692,7 @@
   display: contents;
 }
 
-/* The microphone, the voice plugin's own button at the row's end: quiet at rest, in the person's colour while it listens, and its short line
+/* The microphone, the voice plugin's own button at the row's end: in the text's colour at rest, on the person's while it listens, and its short line
    to its left on one line, faded where the row is too narrow. */
 .cl-composer .cl-voice-talk {
   flex: 0 1 auto;
@@ -699,10 +700,6 @@
 }
 
 .cl-composer .cl-voice-talk__button {
-  color: var(--moss-color-text-muted);
-}
-
-.cl-composer .cl-voice-talk__button:hover {
   color: var(--moss-composer-text);
 }
 

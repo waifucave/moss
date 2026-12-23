@@ -1880,7 +1880,7 @@ button.cl-tab--start[data-selected] {
   min-width: 160px;
   padding: 4px;
   border: 1px solid var(--moss-color-hairline);
-  border-radius: var(--moss-radius-medium);
+  border-radius: var(--cl-menu-radius);
   background: var(--moss-color-surface);
 }
 
