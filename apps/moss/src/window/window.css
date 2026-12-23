@@ -757,18 +757,25 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .window, .window.has-panel { --bots-w: var(--list-w); --side-w: 0px; transition: grid-template-columns 0.32s cubic-bezier(0.32, 0.72, 0, 1); }
 .window { grid-template-columns: var(--bots-w) minmax(0, 1fr) var(--side-w); }
 .window.has-panel { grid-template-columns: var(--bots-w) minmax(0, 1fr) var(--panel-w) var(--side-w); }
-.window[data-side] { --bots-w: 0px; --side-w: 76px; }
+.window[data-side] { --bots-w: 0px; --side-w: 204px; }
 .window[data-side="wide"] { --side-w: min(380px, 55vw); }
 .window > .list { width: var(--list-w); justify-self: end; }
 .window[data-side] > .list { visibility: hidden; transition: visibility 0s 0.32s; }
 .middle { transition: border-radius 0.32s; }
 .window[data-side] > .middle { border-radius: 0 var(--page-radius) var(--page-radius) 0; box-shadow: 0 0 0 1px var(--page-rim), 3px 0 28px var(--page-shadow); }
 .conversation__actions { gap: 8px; }
-.side { grid-row: 1; grid-column: -2 / -1; display: grid; grid-template-columns: minmax(0, 1fr) 76px; min-width: 0; min-height: 0; overflow: clip; background: var(--list-bg); }
+.side { grid-row: 1; grid-column: -2 / -1; display: grid; grid-template-columns: minmax(0, 1fr) auto; min-width: 0; min-height: 0; overflow: clip; background: var(--list-bg); }
 .window:not([data-side]) > .side { visibility: hidden; transition: visibility 0s 0.32s; }
-.side__rail { grid-column: 2; width: 76px; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 12px 0; box-sizing: border-box; }
+.side__rail { grid-column: 2; width: 76px; display: flex; flex-direction: column; align-items: stretch; gap: 12px; padding: 12px 16px; box-sizing: border-box; transition: width 0.32s cubic-bezier(0.32, 0.72, 0, 1); }
+/* The icon keeps its place in the row while the name beside it comes and goes. */
+.side__rail .rail-button { display: flex; align-items: center; gap: 12px; flex: none; width: auto; height: 44px; padding: 0 11px; border-radius: 22px; overflow: hidden; font: inherit; font-size: 15px; white-space: nowrap; text-align: left; }
+.side__rail .rail-button > svg { flex: none; }
+.side__rail .rail-button > span { opacity: 0; transition: opacity 0.2s; }
+.window[data-side="thin"] .side__rail { width: 204px; gap: 4px; }
+.window[data-side="thin"] .side__rail .rail-button > span { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .side__rail, .side__rail .rail-button > span { transition: none; } }
 .side__rail .rail-button[aria-pressed="true"] { background: var(--mark-fill); }
-.side__last { margin-top: auto; }
+.side__rail > .side__last { margin-top: auto; }
 .side__page { grid-column: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .side__page > h2 { flex: none; margin: 0; padding: 23px 0 14px 20px; font-size: 17px; font-weight: 600; line-height: 22px; white-space: nowrap; }
 .side__page > .panel { position: static; flex: 1; width: auto; min-height: 0; padding: 0; border: 0; background: transparent; box-shadow: none; }
@@ -785,6 +792,7 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .composer__line > svg { flex: none; }
 .composer__box:has(textarea:focus) > .composer__line { display: flex; }
 .composer__box:has(> .composer__line) > textarea:focus::placeholder { color: transparent !important; }
+.composer__box > textarea::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* Send is in the bot's colour, as the person's own bubbles. */
 .conversation[data-floating] .composer__box > .send { background: var(--user-bg); color: var(--user-text); }

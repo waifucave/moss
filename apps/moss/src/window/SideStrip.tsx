@@ -1,6 +1,6 @@
 // The strip on the right: the bots' strip mirrored, with what belongs to the open bot (its screen, another computer's screen, its memory,
-// its settings). It takes the bots' place: while it stands open the bots are away. It starts as thin as theirs; an entry that shows
-// something widens it.
+// its settings). It takes the bots' place: while it stands open the bots are away. It starts wide enough for each
+// entry's name beside its icon; an entry that shows something widens it and leaves the icons.
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import * as T from "../../../../plugins/moss/plugins/shell/client/panel-tabs";
 import { ENVIRONMENT_SCREEN, SidePanel, type EnvironmentTab } from "./panel/SidePanel";
@@ -26,10 +26,10 @@ export function SideStrip(props: { open: boolean; at?: SideEntry; bot: BotRow; e
       <nav className="side__rail">
         {ENTRIES.map((e) => (
           <button key={e.id} type="button" className="rail-button" aria-label={e.name} title={e.name} aria-pressed={props.at === e.id} onClick={() => props.onAt(props.at === e.id ? undefined : e.id)}>
-            <MossIcon name={e.icon} size={22} />
+            <MossIcon name={e.icon} size={22} /><span aria-hidden="true">{e.name}</span>
           </button>
         ))}
-        <button type="button" className="rail-button side__last" aria-label={`${props.bot.name}'s settings`} title={`${props.bot.name}'s settings`} onClick={props.onSettings}><MossIcon name="controls" size={22} /></button>
+        <button type="button" className="rail-button side__last" aria-label={`${props.bot.name}'s settings`} title={`${props.bot.name}'s settings`} onClick={props.onSettings}><MossIcon name="controls" size={22} /><span aria-hidden="true">Settings</span></button>
       </nav>
     </aside>
   );

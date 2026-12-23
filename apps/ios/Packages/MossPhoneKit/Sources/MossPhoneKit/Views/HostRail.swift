@@ -390,7 +390,7 @@ struct HostRail: View {
                             .safeAreaBar(edge: .bottom, spacing: 0) {
                                 // At the panel's foot, level with the tab bar beside it.
                                 VStack(spacing: 4) {
-                                    Button(action: onSearch) { MossGlyph(.search) }
+                                    Button(action: onSearch) { MossGlyph(.search, size: 22) }
                                         .buttonStyle(.plain)
                                         .railButton("Search bots and messages", id: "bot-search")
                                     Button(action: onSettings) { ProfileMark() }
@@ -494,7 +494,7 @@ struct FirstScreenBar: ViewModifier {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(action: onPlus) { MossGlyph(.plus, size: 23) }
+                    Button(action: onPlus) { MossGlyph(.plus, size: 22) }
                         .accessibilityLabel(plusLabel)
                         .accessibilityIdentifier("new")
                 }

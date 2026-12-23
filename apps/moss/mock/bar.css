@@ -12,6 +12,6 @@
 [data-bar] :is(.conversation__actions, .place__corner) { position: fixed; top: 4px; right: 8px; z-index: 4; display: flex; gap: 2px; padding: 0; -webkit-app-region: no-drag; }
 [data-bar] :is(.conversation__actions, .place__corner) .round-button { width: 32px; height: 32px; border-radius: 9px; background: none; backdrop-filter: none; box-shadow: none; }
 [data-bar] :is(.conversation__actions, .place__corner) .round-button:is(:hover, [aria-expanded="true"]) { background: var(--hover); }
-[data-bar] :is(.conversation__actions, .place__corner) .round-button svg { width: 19px; height: 19px; }
+[data-bar] :is(.conversation__actions, .place__corner) .round-button svg { width: 22px; height: 22px; }
 [data-bar] .bell__list { top: 42px; }
 [data-bar] .conversation > .conversation__head, [data-bar] .place__title { -webkit-app-region: no-drag; }

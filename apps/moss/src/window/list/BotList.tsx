@@ -61,7 +61,7 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
     <nav className="list" data-col="list" aria-label="Bots">
       <div className="list__top">
         <button type="button" ref={plus} className="rail-button" aria-label="New bot" title="New bot" aria-haspopup="dialog" aria-expanded={open === "new"} onClick={() => setOpen((o) => (o === "new" ? undefined : "new"))}>
-          <MossIcon name="plus" size={20} /><kbd className="key-hint" aria-hidden="true">N</kbd>
+          <MossIcon name="plus" size={22} /><kbd className="key-hint" aria-hidden="true">N</kbd>
         </button>
         {open === "new" ? <NewBot opener={() => plus.current} onMade={go} onClose={() => setOpen(undefined)} /> : null}
       </div>
@@ -74,7 +74,7 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
         : view.botsLoading === true ? <p className="visually-hidden list__empty" role="status" data-bots-loading>Loading your other bots…</p> : null}
       <div className="list__bottom">
         <button type="button" ref={glass} className="rail-button" aria-label="Search bots" title="Search" aria-haspopup="dialog" aria-expanded={open === "find"} data-find-open onClick={() => setOpen((o) => (o === "find" ? undefined : "find"))}>
-          <MossIcon name="search" size={20} /><kbd className="key-hint" aria-hidden="true">K</kbd>
+          <MossIcon name="search" size={22} /><kbd className="key-hint" aria-hidden="true">K</kbd>
         </button>
         {open === "find" ? <Finder bots={bots} waiting={waiting} empty={empty} opener={() => glass.current} onOpen={go} onClose={() => setOpen(undefined)} /> : null}
         <Person view={view} {...("page" in props.page ? { page: props.page.page } : {})} onPage={(page) => props.onPage({ page })} />
