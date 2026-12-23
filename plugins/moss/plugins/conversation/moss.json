@@ -71,6 +71,17 @@
         "spot": "conversation",
         "component": "ConversationEntry",
         "declares": {
+          "composer.action": {
+            "shape": "keyed",
+            "props": {
+              "type": "object",
+              "properties": {}
+            },
+            "context": [
+              "bot"
+            ],
+            "doc": "The microphone beside the person's own answer to a question, the composer's own spot: only an entry keyed `voice` shows, with `insert`."
+          },
           "conversation.message": {
             "shape": "keyed",
             "props": {

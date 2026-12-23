@@ -31,6 +31,8 @@ import "../../../../../packages/plugin-sdk/src/ui/ultra-thin-material.css";
 import "../../../../../packages/plugin-sdk/src/ui/choice-menu/choice-menu.css";
 import "../../../../../packages/plugin-sdk/src/ui/page/page.css";
 import "../../../../../packages/plugin-sdk/src/ui/window-over/window-over.css";
+import "../../../../../packages/plugin-sdk/src/ui/answers/answers.css";
+import "../../../../../packages/plugin-sdk/src/ui/move/move.css";
 import "../client/styles.css";
 import "../client/close-guard.css";
 import "../client/panel-tabs.css";

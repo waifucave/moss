@@ -92,9 +92,9 @@ describe("the device control", () => {
     expect(screen.queryByText(/×/)).toBeNull();
   });
 
-  test("there is no control without a tab, and a closed menu takes no room", async () => {
+  test("the control stands there without a tab too, and does nothing then; a closed menu takes no room", async () => {
     await mount(fakeBrowser([]));
-    expect(screen.queryByRole("button", { name: "Device" })).toBeNull();
+    expect((screen.getByRole("button", { name: "Device" }) as HTMLButtonElement).disabled).toBe(true);
     cleanup();
     await mount(fakeBrowser([A]));
     expect(screen.queryByRole("group")).toBeNull();

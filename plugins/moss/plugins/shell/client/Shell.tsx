@@ -341,8 +341,13 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const agent = agents[key];
   const agentSession = agent ? sessions?.find((s) => s.id === agent) : undefined;
 
-  const navigate = (next: ShellRoute) => {
-    if (keptRouteOf(next) === undefined) return;
+  const [wish, setWish] = useState<{ of: string; what: "level" | "branch"; n: number } | undefined>(undefined);
+  const navigate = (asked: ShellRoute) => {
+    if (keptRouteOf(asked) === undefined) return;
+    // What a session's menu wants done once the session is on show (`wish`) is no part of the route that is kept.
+    const { wish: wished, ...params } = asked.params ?? {};
+    const next: ShellRoute = wished === undefined ? asked : { route: asked.route, params };
+    setWish((was) => (params.session !== undefined && (wished === "level" || wished === "branch") ? { of: params.session, what: wished, n: (was?.n ?? 0) + 1 } : undefined));
     // A side chat has no tab of its own: its session's, with the chat in the panel.
     const chat = next.route === "agent" ? sessions?.find((x) => x.id === next.params.session) : undefined;
     if (chat?.sideOf !== undefined) {
@@ -824,6 +829,13 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     ...(besideAgent.sideChats === true ? { onSideChat: openBeside } : { sideChatOff: S.sideChatOff(besideAgent.name) }),
     ...(besideAgent.branches !== undefined ? { onBranch: branchFrom, branchFrom: besideAgent.branches } : { forkOff: S.forkOff(besideAgent.name) }),
   };
+  // Branching off from the session's menu: the same as from its last answer, once the session and its agent are known.
+  const wishes = wish !== undefined && wish.of === session?.id ? wish : undefined;
+  useEffect(() => {
+    if (wishes?.what !== "branch" || besideAgent === undefined) return;
+    setWish(undefined);
+    if (besideAgent.branches !== undefined) branchFrom();
+  }, [wishes?.n, besideAgent]); // eslint-disable-line react-hooks/exhaustive-deps
   /** Opens or fronts a panel's tab. */
   const openPanelTab = (id: string, o: T.OpenOptions = {}) => setModel((m) => T.openTab(m, id, o));
   const openChanges = (files: readonly string[], file?: string, made?: readonly { call: string; path: string }[]) => {
@@ -949,7 +961,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     {below !== null && createPortal(<Waiting sessions={waiting} open={openedRequest} onOpen={openRequest} onSession={(id) => navigate({ route: "agent", params: { session: id } })} />, below)}
     </>
   ) : (
-    <Spot key="page" name="main" spotKey={shown.route} props={{ route: shown.route, params: shown.params, navigate, ...underBar, ...(shown.route === "agent" && kind ? { ...(found !== undefined && found.session === shown.params.session ? { found: { seq: found.seq, ask: found.ask } } : {}), actions: actionsNow, onActions: setComposerActions, onOpenPanel: (id: string) => openPanelTab(id, { person: true }), terminalPanel: filled.has("terminal"), tasksPanel: filled.has("tasks"), ...beside, ...(kind === "coding" && filled.has("diff") && session?.root !== undefined ? { onOpenChanges: openChanges } : {}) } : {}) }} fallback={<NothingHere title={S.nothingHere} />} />
+    <Spot key="page" name="main" spotKey={shown.route} props={{ route: shown.route, params: shown.params, navigate, ...underBar, ...(shown.route === "agent" && kind ? { ...(found !== undefined && found.session === shown.params.session ? { found: { seq: found.seq, ask: found.ask } } : {}), actions: actionsNow, onActions: setComposerActions, onOpenPanel: (id: string) => openPanelTab(id, { person: true }), terminalPanel: filled.has("terminal"), tasksPanel: filled.has("tasks"), ...(wishes?.what === "level" ? { openLevel: wishes.n } : {}), ...beside, ...(kind === "coding" && filled.has("diff") && session?.root !== undefined ? { onOpenChanges: openChanges } : {}) } : {}) }} fallback={<NothingHere title={S.nothingHere} />} />
   );
 
   const tokens = useTokens();

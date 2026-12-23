@@ -32,8 +32,8 @@ export interface CanvasStartProps {
   firstChoice?: { model?: string; effort?: string };
   clearFirstChoice?: () => void;
   route?: string;
-  /** `session`: the block to bring into view (the fixed canvas tab). */
-  params?: { session?: string };
+  /** `session`: the block to bring into view (the fixed canvas tab). `computer` and `folder`: where the new session page opens (a session's own menu). */
+  params?: { session?: string; computer?: string; folder?: string };
   navigate?: (route: ShellRoute) => void;
   /** The window's bar's height (the shell's, since this plugin fills `page.bar`): the page runs up under it. */
   barHeight?: number;
@@ -183,6 +183,7 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
         : {})}
       source={source} draft={draft} onDraft={setDraft} firstChoice={props.firstChoice} belowRef={props.belowRef}
       {...(compose !== undefined ? { compose: { onPage: () => { setKept(draft); props.navigate?.({ route: "new", params: {} }); } } } : {})}
+      {...(props.params?.computer !== undefined ? { at: { computer: props.params.computer, ...(props.params.folder !== undefined ? { folder: props.params.folder } : {}) } } : {})}
       onStarted={(session) => {
         if (props.firstChoice) props.clearFirstChoice?.();
         props.navigate?.({ route: "agent", params: { session } });

@@ -29,3 +29,10 @@
 .story-marks__cell {
   margin-left: 0;
 }
+
+/* The page that moves a session lies over a window; here over a plain ground of the window's size. */
+.story-move {
+  position: relative;
+  height: 100%;
+  background: var(--moss-color-surface);
+}
