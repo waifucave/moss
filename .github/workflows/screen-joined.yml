@@ -6,7 +6,7 @@ name: screen-joined
 # a press takes to show. On the integration branch it runs twice a day (nightly-lane-int.yml). Nothing is uploaded. Runner only: it captures the screen and presses on it.
 on:
   push:
-    branches: ['lane/ctl-remote-screen*']
+    branches: ['lane/ctl-remote-screen*', 'lane/ctl-screen-sound']
     paths:
       - native/screen/**
       - native/link/**
