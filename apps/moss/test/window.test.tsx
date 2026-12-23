@@ -331,6 +331,35 @@ describe("MOSS's window", () => {
     r.unmount();
   });
 
+  test("a table and a coding session's block come in like any other bubble, and the thinking bubble becomes a table that is first", async () => {
+    viewTo = []; messageTo = [];
+    const moved: Element[] = [];
+    const animate = Object.getOwnPropertyDescriptor(Element.prototype, "animate"), high = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
+    Object.defineProperty(Element.prototype, "animate", { configurable: true, value(this: Element) { moved.push(this); return { finished: new Promise(() => undefined), cancel() {}, effect: null, playState: "running" }; } });
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 40 });
+    const thinking = view({ bots: [{ id: "juniper", name: "Juniper", mood: "thinking", step: "Thinking", unread: false }] });
+    const r = await draw(thinking, { bot: "juniper", hasMore: false, messages: [{ id: "1", from: "user" as const, text: "the fares?", at: Date.now() }] });
+    const say = (m: Record<string, unknown>) => act(async () => { moved.length = 0; for (const f of messageTo) f("juniper", { from: "bot", at: Date.now(), ...m } as never); });
+    const row = () => [...r.container.querySelectorAll(".messages .bubble-row--bot")].at(-1)!;
+    // What comes moves in once the conversation is drawn.
+    await later(500);
+    const table = "| Train | Price |\n|---|---|\n| Early | 20 |\n\n", session = "```moss-bot\n{\"type\":\"session\",\"id\":\"s_1\",\"title\":\"Fares\"}\n```\n\n";
+    try {
+      await say({ id: "c", text: table, coming: true });
+      const first = row().querySelector(".bubble--table")!;
+      expect(moved.includes(first)).toBe(true);
+      expect(first.hasAttribute("data-becomes")).toBe(true);
+      await say({ id: "c", text: `${table}Take the early one.\n\n${table}`, coming: true });
+      expect(moved.includes(row().querySelectorAll(".bubble--table")[1]!)).toBe(true);
+      expect(row().querySelector(".bubble--table") === first).toBe(true);
+      await say({ id: "c", text: `${table}Take the early one.\n\n${table}${session}`, coming: true });
+      expect(moved.includes(row().querySelector("[data-part=session]")!)).toBe(true);
+    } finally {
+      r.unmount();
+      for (const [of, name, was] of [[Element.prototype, "animate", animate], [HTMLElement.prototype, "offsetHeight", high]] as const) { if (was) Object.defineProperty(of, name, was); else delete (of as unknown as Record<string, unknown>)[name]; }
+    }
+  });
+
   test("the same pinned face follows the feed in the list and header, with dots during work", async () => {
     viewTo = [];
     const moods = ["thinking", "asking", "working", "done", "asleep", "idle", "listening", "stuck"] as const;
@@ -1274,7 +1303,7 @@ describe("OpenUI Lang in MOSS's conversation (2026-12-10)", () => {
     const r = await draw(IDLE(), basic({ type: "session", title: "Review", id: "c2" }));
     const ids: string[] = [];
     window.moss!.openCodingSession = async id => { ids.push(id); return true; };
-    await realPress(r.container.querySelector(".basic-row")!);
+    await realPress(r.container.querySelector(".basic-session")!);
     expect(ids).toEqual(["c2"]);
     expect(sent).toEqual([]);
     r.unmount();

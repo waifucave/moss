@@ -365,13 +365,14 @@ fun ConversationScreen(
         linked = destination
         destination != null
     }
+    KeepSessions(model.messages, model.linkedSessions)
     linked?.let { destination ->
         androidx.compose.ui.window.Dialog(onDismissRequest = { linked = null },
             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
             ConversationScreen(destination, cards, onBack = { linked = null })
         }
     }
-    CompositionLocalProvider(LocalReplyInterface provides reply, LocalOpenSession provides openLinked) {
+    CompositionLocalProvider(LocalReplyInterface provides reply, LocalOpenSession provides openLinked, LocalLinkedSessions provides model.linkedSessions) {
     // Both headers float over the transcript.
     Box(Modifier.fillMaxSize().background(c.background).systemBarsPadding()) {
     Column(Modifier.fillMaxSize()) {
@@ -498,7 +499,7 @@ fun ConversationScreen(
                 if (!model.gone && model.question == null) ControlsOverlay(model, controlsOpen, onOpen = { controlsOpen = it }, composerHeight = composerH)
                 if (!model.gone && model.question == null) {
                     Box(Modifier.fillMaxSize()) {
-                        ComposerPicker(model, open = pickerOpen, onClose = { pickerOpen = false },
+                        ComposerPicker(model, open = pickerOpen, onClose = { pickerOpen = false }, keyboard = keyboardInsets,
                             modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 16.dp, bottom = composerH + 4.dp))
                     }
                 }
@@ -741,11 +742,12 @@ internal fun MessageRow(
                     pieces.forEachIndexed { n, piece ->
                         val moves = remember { Moves() }
                         // The first new one is the thinking bubble, where there was one.
-                        val from = remember { if (comes && n == message.stood && message.became != null) room?.thinking?.invoke()?.let { Becoming(it.size, message.became) } else null }
-                        Box(Modifier.moves(room, after + pieces.size - 1 - n, comes = comes && n >= message.stood && (from == null || !(piece is ReplyPiece.Words || piece is ReplyPiece.Part && piece.part.type == "choices")), moves = moves)) { when (piece) {
+                        val from = remember { if (comes && n == message.stood && message.became != null) room?.thinking?.invoke() else null }
+                        Box(Modifier.moves(room, after + pieces.size - 1 - n, comes = comes && n >= message.stood && (from == null || !(piece is ReplyPiece.Words || piece is ReplyPiece.Table || piece is ReplyPiece.Part && piece.part.type == "choices")), moves = moves)) { when (piece) {
                             is ReplyPiece.Words -> WordsBubble(style, wideWords(piece.blocks), message.title.takeIf { n == first }, room, from, moves) {
                                 MarkdownBlocks(piece.blocks, speaker = if (n == first) message.title ?: speaker else null)
                             }
+                            is ReplyPiece.Table -> TableBubble(piece.table, if (room != null && from != null) Modifier.becomes(room, from, moves, c.botBubble, c.secondary) else null, if (room != null && from != null) Modifier.comesIn(room, moves) else Modifier)
                             is ReplyPiece.Mixed -> ReplySurface(piece.segments, message, speaker, style, n == first, n * 1000, onOpenReplyFile, galleryFiles)
                             is ReplyPiece.Part -> if (reply != null) BasicReply(piece.part, message, reply, onOpenReplyFile, replied, if (room != null && from != null) Modifier.becomes(room, from, moves, c.botBubble, c.secondary) else null, if (room != null && from != null) Modifier.comesIn(room, moves) else Modifier)
                         } }
@@ -831,7 +833,7 @@ private fun ReplySurface(segments: List<MarkdownParser.Segment>, message: ChatMe
                 }
                 is MarkdownParser.Segment.Prose -> if (segment.text.isNotBlank()) {
                     val title = message.title.takeIf { n == titled }
-                    val said = @Composable { MarkdownText(segment.text, speaker = message.title ?: speaker) }
+                    val said = @Composable { MarkdownText(segment.text, speaker = message.title ?: speaker, tables = style == ReplyStyle.Bubbles) }
                     if (grouped) Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         title?.let { Text(it, style = MossType.small, fontWeight = FontWeight.SemiBold, color = c.secondary, modifier = Modifier.clearAndSetSemantics {}) }
                         said()

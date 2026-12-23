@@ -3,15 +3,15 @@
 // blocks of a reply share a bubble is the clients' rule (the window's `replyPieces.ts`, the phones' `Markdown.pieces` and
 // `replyPieces`), and a cut here is only ever made where theirs is:
 //
-// * every paragraph is a bubble; a heading stays with what follows it; a list, a table or code with the paragraph that
-//   introduces it; a quote is one; a component (`moss-bot`) stands alone, and a rule only parts two bubbles.
+// * every paragraph is a bubble; a heading stays with what follows it; a list or code with the paragraph that introduces it; a
+//   quote is one; a component (`moss-bot`) and a table stand alone, and a rule only parts two bubbles.
 // * so a paragraph is let go when the block after it has begun and says that it doesn't belong to it: a letter or two.
 //
 // A paragraph that runs very long is parted at a sentence's end: a paragraph break goes into the reply there, in what the
 // clients hear and in the log alike (`logged`), so the conversation reads the same later.
 const LONG = { chars: 700, ms: 8_000, least: 40, most: 20_000 } as const;
 
-type Kind = "paragraph" | "heading" | "rich" | "quote" | "component";
+type Kind = "paragraph" | "heading" | "rich" | "quote" | "component" | "table";
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})\s*([^\s`]*)[^`\n]*$/;
 const LIST = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:\s|$)/;
@@ -131,8 +131,8 @@ export class ReplyBubbles {
         : LIST.test(line) ? "rich"
         : /^ {0,3}>/.test(line) ? "quote"
         : this.#blank && /^(?: {4}|\t)/.test(line) ? "rich"
+        : /^\s*\|/.test(line) && (!inside || before === "heading" || before === "paragraph") ? this.#table(next, whole)
         : inside && before !== "heading" ? before!
-        : /^\s*\|/.test(line) ? this.#table(next, whole)
         : "paragraph";
       if (kind === "unsure") return;
       // A line goes on with the block above it unless it opens one of another kind.
@@ -155,7 +155,7 @@ export class ReplyBubbles {
     if (!whole) return "unsure";
     const nl = this.#raw.indexOf("\n", next);
     if (nl < 0 && /^[\s|:-]*$/.test(this.#raw.slice(next))) return "unsure";
-    return TABLE_RULE.test(this.#raw.slice(next, nl < 0 ? undefined : nl)) ? "rich" : "paragraph";
+    return TABLE_RULE.test(this.#raw.slice(next, nl < 0 ? undefined : nl)) ? "table" : "paragraph";
   }
 
   /** A paragraph that runs very long is let go up to its last whole sentence. */
@@ -188,7 +188,7 @@ export class ReplyBubbles {
 
 /** Whether a block stands in the bubble of the block before it. */
 function joins(before: Kind, kind: Kind): boolean {
-  if (before === "component" || kind === "component") return false;
+  if (before === "component" || kind === "component" || before === "table" || kind === "table") return false;
   return before === "heading" || kind === "rich" && (before === "paragraph" || before === "rich") || kind === "quote" && before === "quote";
 }
 

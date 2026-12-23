@@ -72,7 +72,13 @@ internal fun MessageActions(message: ChatMessage, reply: (ChatMessage) -> Unit, 
     var offset by remember(message.id) { mutableFloatStateOf(0f) }
     val startReply by rememberUpdatedState(reply)
     val plain = remember(message.text) { MessageQuote.split(message.text).second }
-    fun copy() { clipboard.setText(AnnotatedString(plain)) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    /** An answer with a table goes with its page as well: pasted where tables are, it is one; anywhere else it is its words. */
+    fun copy() {
+        val page = if (message.role == MessageRole.user) null else MarkdownTables.page(plain)
+        if (page == null) clipboard.setText(AnnotatedString(plain))
+        else context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(android.content.ClipData.newHtmlText("Message", plain, page))
+    }
     Box(Modifier.semantics {
             customActions = listOf(CustomAccessibilityAction("Reply") { startReply(message); true },
                 CustomAccessibilityAction("Copy") { copy(); true },

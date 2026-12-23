@@ -12,11 +12,12 @@ import { orderProviders } from "@waifucave/moss-protocol/provider-order";
 import { AccessIcons, pairJoinNotice } from "@waifucave/moss-protocol";
 import {
   ACTIVITY_STATES, CardPlacement, CORE_EVENT_NOTIFICATION, PICTURE_FRAME_NOTIFICATION, STREAM_EVENT_NOTIFICATION,
-  type ActivityState, type ActivityView, type BotRecordView, type BotSummary, type MessageDisposition, type MossSessionEvent, type PictureView, type RoutineView,
+  type ActivityState, type ActivityView, type AgentBackendView, type BotRecordView, type BotSummary, type MessageDisposition, type MossSessionEvent, type PictureView, type RoutineView, type SessionView,
 } from "@waifucave/moss-protocol";
 import { CLIENT_ERR, RpcCallError } from "./client";
 import { MAIN_WINDOW_ID } from "./identity";
 import { oneLine } from "@waifucave/moss-protocol/status-line";
+import { sessionMotion } from "@waifucave/moss-protocol";
 import type { SealedFrames } from "./sealed";
 import { talkCommandOf, type TalkCommand } from "./voice";
 import { type AnswerBubble, QuestionLog } from "./questions";
@@ -24,7 +25,7 @@ import type { TabEvent, TabLite } from "./take-over";
 import { asName } from "../shared/view";
 import { SETTINGS_CALLS } from "./settings-calls";
 import type {
-  Attachment, BotHomeView, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
+  Attachment, BotHomeView, CodingSessionNow, NotificationKey, NotificationSwitches, BotEdit, BotRecordRow, BotRow, BotsRunRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, ScreenGrantsRow, CliPathRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
 } from "../shared/view";
 
 /** The notifier plugin, whose own fields hold the notification switches. */
@@ -316,6 +317,13 @@ const AGENT_ENDS: Record<string, { phrase: string; tone: "ok" | "bad" | "quiet" 
   error: { phrase: "failed", tone: "bad" },
   ended: { phrase: "ended", tone: "quiet" },
 };
+
+/** What a coding session is doing, in a word (the phones' own words); undefined for one that hasn't been asked anything yet. */
+export function sessionWord(s: Pick<SessionView, "status" | "waiting" | "needsYou">): string | undefined {
+  if ((s.needsYou?.cards ?? 0) + (s.needsYou?.questions ?? 0) > 0) return "Needs you";
+  const motion = sessionMotion(s);
+  return motion === "running" ? "Running" : motion === "waiting" ? "Waiting" : s.status === "failed" ? "Failed" : s.status === "stopped" ? "Stopped" : s.status === "idle" ? "Done" : undefined;
+}
 
 /** A coding agent's name in a report: its backend's id as the engine sent it, or a plain "The coding agent". */
 function agentName(backend: unknown): string {
@@ -1807,6 +1815,31 @@ export class MossEngine {
     const m = this.questions.answered(session, callId, answers, notes, skipped);
     if (m !== undefined) for (const l of this.messageListeners) l(bot, m);
     return { ok: true };
+  }
+
+  /** Each coding agent's mark, read once on a connection (reading them looks at this computer's programs). */
+  private agentLooks: { client: EngineClient; looks: Promise<Map<string, CodingSessionNow["agent"]>> } | undefined;
+  /** Those of these coding sessions the engine lists, as they are now (`session.list`); undefined when it doesn't answer. */
+  async codingSessions(ids: readonly string[]): Promise<CodingSessionNow[] | undefined> {
+    const client = this.client;
+    if (client === undefined) return undefined;
+    try {
+      const { sessions } = await client.request<{ sessions: SessionView[] }>("session.list", { kinds: ["coding"] }, 10_000);
+      const found = sessions.filter((s) => ids.includes(s.id));
+      if (found.length > 0 && this.agentLooks?.client !== client) {
+        const looks = client.request<{ backends: AgentBackendView[] }>("agent.backends", {}, 15_000).then(({ backends }) => new Map(backends.map((b) => [b.id, {
+          id: b.id, name: textOf(b.name), ...(b.icon !== undefined ? { icon: b.icon } : {}), ...(b.iconDark !== undefined ? { iconDark: b.iconDark } : {}),
+          ...(b.color !== undefined ? { color: b.color } : {}), ...(b.color2 !== undefined ? { color2: b.color2 } : {}),
+        }])));
+        this.agentLooks = { client, looks };
+        looks.catch(() => { if (this.agentLooks?.looks === looks) this.agentLooks = undefined; });
+      }
+      const looks = await this.agentLooks?.looks.catch(() => undefined);
+      return found.map((s) => {
+        const state = sessionWord(s), agent = s.backend === undefined ? undefined : looks?.get(s.backend) ?? { id: s.backend, name: s.backend };
+        return { id: s.id, computer: s.computer, ...(s.title !== undefined ? { title: s.title } : {}), ...(state !== undefined ? { state } : {}), ...(agent !== undefined ? { agent } : {}) };
+      });
+    } catch { return undefined; }
   }
 
   async openCodingSession(session: string): Promise<boolean> {

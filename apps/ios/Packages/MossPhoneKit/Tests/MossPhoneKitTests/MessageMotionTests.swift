@@ -261,6 +261,26 @@ final class MessageMotionTests: XCTestCase {
         XCTAssertEqual(model.messages.count, 2)
     }
 
+    /// A table and a coding session's block come in like any other bubble: each is one of the message's, and only what is new moves in.
+    @MainActor func testATableAndASessionsBlockComeInLikeAnyBubble() {
+        let (model, s) = alpha()
+        let table = "| Train | Price |\n|---|---|\n| Early | 20 |\n\n", session = "```moss-bot\n{\"type\":\"session\",\"id\":\"s_1\",\"title\":\"Fares\"}\n```\n\n"
+        model.apply(.statusLine(subject: s, line: "Alpha is thinking"))
+        model.apply(.replyBubble(subject: s, text: table, first: true))
+        XCTAssertEqual(model.messages.last?.became, "Thinking", "the thinking bubble becomes the table")
+        XCTAssertEqual(model.messages.last?.stood, 0)
+        model.apply(.replyBubble(subject: s, text: "Take the early one.\n\n", first: false))
+        model.apply(.replyBubble(subject: s, text: table, first: false))
+        XCTAssertEqual(model.messages.last?.stood, 2)
+        model.apply(.replyBubble(subject: s, text: session, first: false))
+        XCTAssertEqual(model.messages.last?.stood, 3)
+        XCTAssertEqual(model.messages.last.map(MessageRow.bubbles(of:)), 4)
+        XCTAssertTrue(MessageMotion.comes(model.messages.last?.cameAt))
+        // The first bar of a table is no bubble of its own yet; its heads are.
+        func count(_ text: String) -> Int { MessageRow.bubbles(of: ChatMessage(id: "t", role: .bot, text: text, at: 1)) }
+        XCTAssertEqual(["The fares:\n\n|", "The fares:\n\n| Train | Price |", "The fares:\n\n\(table)"].map(count), [1, 2, 2])
+    }
+
     /// Opened in the middle of an answer: the bubbles there are stand at once, and only later ones come in.
     @MainActor func testBubblesThatWereThereStand() {
         let (model, s) = alpha()

@@ -148,6 +148,27 @@ class ComingAnswerTest {
         assertEquals(2, model.messages.size)
     }
 
+    @Test fun aTableAndASessionsBlockComeInLikeAnyBubble() = runTest {
+        val model = alpha()
+        val table = "| Train | Price |\n|---|---|\n| Early | 20 |\n\n"
+        val session = "```moss-bot\n{\"type\":\"session\",\"id\":\"s_1\",\"title\":\"Fares\"}\n```\n\n"
+        model.apply(EngineEvent.StatusLine(s, "Alpha is thinking"))
+        model.apply(EngineEvent.ReplyBubble(s, table, true))
+        assertEquals("the thinking bubble becomes the table", "Thinking", model.messages.last().became)
+        assertEquals(0, model.messages.last().stood)
+        model.apply(EngineEvent.ReplyBubble(s, "Take the early one.\n\n", false))
+        model.apply(EngineEvent.ReplyBubble(s, table, false))
+        assertEquals(2, model.messages.last().stood)
+        model.apply(EngineEvent.ReplyBubble(s, session, false))
+        assertEquals(3, model.messages.last().stood)
+        assertEquals(4, com.waifucave.moss.phone.ui.bubblesOf(model.messages.last()))
+        assertNotNull(model.messages.last().cameAt)
+        // The first bar of a table is no bubble of its own yet; its heads are.
+        val counts = listOf("The fares:\n\n|", "The fares:\n\n| Train | Price |", "The fares:\n\n$table")
+            .map { com.waifucave.moss.phone.ui.bubblesOf(ChatMessage("t", MessageRole.bot, it, 1)) }
+        assertEquals(listOf(1, 2, 2), counts)
+    }
+
     @Test fun bubblesThatWereThereStand() = runTest {
         val model = alpha()
         model.apply(EngineEvent.ReplyBubble(s, "One.\n\nTwo.\n\n", true))
