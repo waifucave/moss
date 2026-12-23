@@ -38,6 +38,8 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         NSLocalNetworkUsageDescription: MOSS finds your own environments on your local network.
         NSCameraUsageDescription: MOSS uses the camera to read the pairing code shown on your environment, and to take a picture you choose to send. Nothing is recorded otherwise.
+        NSMicrophoneUsageDescription: MOSS writes down what you say in the message box, only after you tap the microphone. This happens on your device, and the sound is neither kept nor sent anywhere.
+        NSSpeechRecognitionUsageDescription: MOSS writes down what you say in the message box, only after you tap the microphone. This happens on your device, and the sound is neither kept nor sent anywhere.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.waifucave.moss.ios
@@ -67,6 +69,8 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         NSLocalNetworkUsageDescription: MOSS Code finds your own environments on your local network.
         NSCameraUsageDescription: MOSS Code uses the camera to read the pairing code shown on your environment, and to take a picture you choose to send. Nothing is recorded otherwise.
+        NSMicrophoneUsageDescription: MOSS Code writes down what you say in the message box, only after you tap the microphone. This happens on your device, and the sound is neither kept nor sent anywhere.
+        NSSpeechRecognitionUsageDescription: MOSS Code writes down what you say in the message box, only after you tap the microphone. This happens on your device, and the sound is neither kept nor sent anywhere.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.waifucave.moss.code.ios

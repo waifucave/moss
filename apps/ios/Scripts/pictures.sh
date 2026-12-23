@@ -123,6 +123,41 @@ record() { # appearance, prefix (moss or code), bundle, name, seconds, args...: 
   [ -s "$f" ] && echo "@@RECORDED $pre-$name-$ap" || echo "@@FAIL record $pre-$name-$ap"
 }
 
+# How long a frame takes when a message comes into a conversation of so many, and what the time went into: the app counts its own frames
+# (`-frameTimes`) with nothing attached to it, while its main thread is sampled. Only when PICTURES_ONLY names it ("moss-message-frames").
+message_frames() { # messages, args...
+  local stacks="$DD/stacks-$1.txt" times pid
+  times="$(xcrun simctl get_app_container "$SIM" "$MOSS" data)/tmp/moss-frame-times"
+  xcrun simctl terminate "$SIM" "$MOSS" 2>/dev/null || true
+  rm -f "$times"
+  pid="$(xcrun simctl launch "$SIM" "$MOSS" -screen conversation -open alpha -scenario botStepsLong -messages "$1" -frameTimes "${@:2}" | sed -nE 's/^.*: ([0-9]+)$/\1/p')"
+  sleep 14
+  [ -n "$pid" ] && sample "$pid" 12 1 -mayDie -file "$stacks" >/dev/null 2>&1
+  sleep 14
+  echo "IW FRAMES $* messages: $(cat "$times" 2>/dev/null)"
+  xcrun simctl terminate "$SIM" "$MOSS" 2>/dev/null || true
+  [ -s "$stacks" ] || { echo "IW STACKS $1: none (pid ${pid:-unknown})"; return; }
+  python3 -I - "$stacks" "$1" <<'PY'
+import re, sys
+# The main thread's calls that took the most samples, each with how deep it stands, and the busiest leaves.
+text = open(sys.argv[1], errors="replace").read()
+graph = text.split("Call graph:")[1].split("Total number in stack")[0]
+main = re.split(r"\n    \d+ Thread_", graph)[1]
+rows = []
+for line in main.splitlines():
+    m = re.match(r"^([\s+!:|]*)(\d+) (.*?)  \(in ([^)]*)\)", line)
+    if m: rows.append((len(m[1]) // 2, int(m[2]), m[3], m[4]))
+floor = max(20, rows[0][1] // 100) if rows else 0
+for depth, n, name, lib in [r for r in rows if r[1] >= floor][:260]:
+    print(f"IW STACK {sys.argv[2]} {depth:3} {n:6} {name[:150]} [{lib}]")
+top = text.split("Sort by top of stack")[1].splitlines()[1:30]
+for line in top: print(f"IW LEAF {sys.argv[2]} {line.strip()[:170]}")
+PY
+}
+if [ -n "${PICTURES_ONLY:-}" ] && [ "$LABEL" = after ] && echo moss-message-frames | grep -Eq "$PICTURES_ONLY"; then
+  for N in 20 240 1000; do message_frames "$N"; message_frames "$N" -farRows; done
+fi
+
 picture_failure=0
 for AP in light dark; do
   picture_tests=(); picture_names=()
@@ -270,7 +305,9 @@ for AP in light dark; do
   shoot $AP moss $MOSS conversation-top -screen conversation -scrollTop
   shoot $AP moss $MOSS conversation-top-reconnecting -screen conversation -scrollTop -reconnecting
   shoot $AP moss $MOSS conversation-midturn -screen conversation -scenario midTurn
-  record $AP moss $MOSS bot-steps 13 -screen conversation -open alpha -scenario botSteps
+  record $AP moss $MOSS message-motion 14 -screen conversation -open alpha -scenario botSteps
+  record $AP moss $MOSS message-motion-step 38 -screen conversation -open alpha -scenario botStepStands
+  record $AP moss $MOSS message-motion-long 14 -screen conversation -open alpha -scenario botStepsLong
   shoot $AP moss $MOSS tool-activity -screen conversation -open alpha -scenario toolActivity
   shoot $AP moss $MOSS conversation-question -screen conversation -scenario questionSwitch
   shoot $AP moss $MOSS conversation-card-inline -screen conversation -scenario longCardChat
@@ -362,6 +399,7 @@ for AP in light dark; do
   shoot $AP code $CODE sessions -screen sessions
   shoot $AP code $CODE sessions-scrolled -screen sessions -scrollTo c3
   shoot $AP code $CODE sessions-unreachable -screen sessions -scenario unreachable
+  shoot $AP code $CODE sessions-unreachable-largest -screen sessions -scenario unreachable -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE sessions-empty -screen sessions -scenario empty
   shoot $AP code $CODE session-resting -screen session -open c3
   shoot $AP code $CODE tool-activity -screen session -open c1 -scenario toolActivity
@@ -371,6 +409,7 @@ for AP in light dark; do
   shoot $AP code $CODE session-top-reconnecting -screen session -open c2 -scenario visualReply -scrollTop -reconnecting
   shoot $AP code $CODE session-question -screen session -open c4
   shoot $AP code $CODE session-long-question -screen session -open c5
+  shoot $AP code $CODE session-long-question-largest -screen session -open c5 -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
   shoot $AP code $CODE composer-expanded -screen session -open c3 -draft "$LONG" -focus
   shoot $AP code $CODE composer-picker -screen session -open c3 -picker
   shoot $AP code $CODE needs-you -screen cards

@@ -10,34 +10,39 @@ struct CodeAttachmentMenu: View {
     let files: () -> Void
     let command: (PluginCommand) -> Void
     let choose: (ComposerMode) -> Void
+    /// The menu opened: the system says so only by drawing its rows.
+    var opened: () -> Void = {}
 
     var body: some View {
         Menu {
-            if offers.pictures {
-                if cameraAvailable { Button("Camera", moss: .camera, action: camera) }
-                Button("Photos", moss: .image, action: photos)
-            }
-            if offers.files {
-                Button(action: files) {
-                    Label("Files", moss: .paperclip)
-                    if let days = offers.fileKeptDays { Text("Kept \(days) days") }
+            Group {
+                if offers.pictures {
+                    if cameraAvailable { Button("Camera", moss: .camera, action: camera) }
+                    Button("Photos", moss: .image, action: photos)
                 }
-            }
-            if !offers.commands.isEmpty {
-                Menu("Plugins", moss: .plugin) {
-                    ForEach(offers.commands) { item in
-                        Button(item.title) { command(item) }
+                if offers.files {
+                    Button(action: files) {
+                        Label("Files", moss: .paperclip)
+                        if let days = offers.fileKeptDays { Text("Kept \(days) days") }
+                    }
+                }
+                if !offers.commands.isEmpty {
+                    Menu("Plugins", moss: .plugin) {
+                        ForEach(offers.commands) { item in
+                            Button(item.title) { command(item) }
+                        }
+                    }
+                }
+                if !offers.modes.isEmpty {
+                    Section {
+                        ForEach(offers.modes, id: \.self) { mode in
+                            // The system's own check: a menu says a drawn circle to nobody, this one it reads out.
+                            Toggle(mode.name, isOn: Binding(get: { mode.selected }, set: { _ in choose(mode) }))
+                        }
                     }
                 }
             }
-            if !offers.modes.isEmpty {
-                Section {
-                    ForEach(offers.modes, id: \.self) { mode in
-                        // The system's own check: a menu says a drawn circle to nobody, this one it reads out.
-                        Toggle(mode.name, isOn: Binding(get: { mode.selected }, set: { _ in choose(mode) }))
-                    }
-                }
-            }
+            .onAppear(perform: opened)
         } label: {
             MossGlyph(.plus, size: 23)
                 .dynamicTypeSize(...ComposerMetrics.iconCap)

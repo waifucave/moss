@@ -8,6 +8,14 @@ import com.waifucave.moss.phone.client.LevelNotOffered
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.ui.openui.ReplyBlocks
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 
 /** Said when a press of a reply's interface did not go. */
@@ -39,12 +47,23 @@ class ConversationModel(
         private set
     var turnLine by mutableStateOf<String?>(null)
         private set
-    /** What the bot is doing, as the engine says it, until the turn ends; "Thinking" until it says something. */
-    private var step by mutableStateOf<String?>(null)
-    /** The bot answered in this turn: the line is gone until a newer step. */
-    private var answered by mutableStateOf(false)
-    /** The words of the bot's line now; `null` once it answered. A coding session has none. */
-    val stepLine: String? get() = if (source !is Source.OfBot || answered) null else step ?: "Thinking"
+    /** What the bot is doing, as the engine says it, until the turn ends: the words of its thinking bubble, and when they change. */
+    private val thinking = ThinkingLine()
+    private var thinkingWords by mutableStateOf<String?>(null)
+    /** When the bubble's words are looked at again ([uptime]); the open conversation does it. */
+    var thinkAt by mutableStateOf<Long?>(null)
+        private set
+    /** A step of this turn was heard: whatever comes now comes while the person is here. */
+    private var heard = false
+    /** Nothing of a turn was heard yet since the conversation opened: a bot at work says "Thinking". */
+    private var heardAny by mutableStateOf(false)
+    /** The words of the bot's thinking bubble now; `null`: there is none (it answered, or its last message only just came). A coding session has none. */
+    val stepLine: String? get() = if (source !is Source.OfBot) null else if (heardAny) thinkingWords else "Thinking"
+    /** Counts what comes and goes here while the person is in the conversation: the bubbles make room for it. */
+    var movedRevision by mutableStateOf(0L)
+        private set
+    /** The person's messages on their way from this phone. */
+    private var sending = 0
     // History may contain unfinished calls. Only IDs observed live in this turn can animate.
     internal var runningActions by mutableStateOf<Set<String>>(emptySet())
         private set
@@ -172,7 +191,7 @@ class ConversationModel(
         try {
             val p = page(null)
             sessionID = p.session
-            messages = ChatMessage.named(foldQuestions(p.messages))
+            messages = ChatMessage.named(foldQuestions(withComing(p.messages)))
             hasEarlier = p.hasMore
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             // Kept as it is; the next sign reads it again.
@@ -255,8 +274,73 @@ class ConversationModel(
 
     suspend fun run() {
         if (ownerDriven) { prepare(); return }
-        listener.run(client, ::readFirst) { apply(it) }
+        try {
+            coroutineScope {
+                launch { while (true) { val wait = showDue(); if (wait == null) nudge.receive() else withTimeoutOrNull(wait) { nudge.receive() } } }
+                listener.run(client, ::readFirst) { hears(it) }
+            }
+        } finally {
+            // Whoever leaves finds everything that came when the conversation is opened again.
+            withContext(NonCancellable) { turn.withLock { flush() } }
+        }
     }
+
+    /** The person looks at the end of this conversation: only then a bubble waits for the one before it ([BubblePace]). */
+    var watched = false
+        set(v) { field = v; if (!v) nudge.trySend(Unit) }
+    private val pace = BubblePace<EngineEvent>()
+    private val nudge = Channel<Unit>(Channel.CONFLATED)
+    /** One event is applied after the other, whoever applies it. */
+    private val turn = Mutex()
+    private var hurry = false
+    /** The answer as far as it was heard: some of it may still wait. */
+    private var ahead = ""
+
+    /** Shows at once what still waits: the person writes. */
+    private fun showAll() { hurry = true; nudge.trySend(Unit) }
+    private suspend fun flush() { hurry = false; for (e in pace.all()) apply(e) }
+    /** Shows what is due; returned: how long until the next. */
+    private suspend fun showDue(): Long? = turn.withLock {
+        if (hurry || !watched) { flush(); return@withLock null }
+        var wait = pace.wait(uptime())
+        while (wait == 0L) { apply(pace.take(uptime())); wait = pace.wait(uptime()) }
+        wait
+    }
+
+    /** What the engine says, shown when its turn comes. What follows a bubble that waits stays after it. */
+    internal suspend fun hears(event: EngineEvent) = turn.withLock {
+        val now = uptime()
+        when {
+            event is EngineEvent.ReplyBubble && event.subject == sessionID -> {
+                // The first thing heard of a turn that ran already stands at once.
+                val begins = !event.first || heard || !pace.isEmpty
+                ahead = if (event.first) event.text else ahead + event.text
+                if (!watched || !begins) { flush(); apply(event); return@withLock }
+                BubblePace.parts(event.text, ::bubbles).forEachIndexed { i, part ->
+                    pace.come(EngineEvent.ReplyBubble(sessionID, part, event.first && i == 0), part.length, now)
+                }
+            }
+            event is EngineEvent.Message && event.subject == sessionID && source is Source.OfBot -> {
+                val m = event.message
+                val begun = ahead.trim()
+                ahead = ""
+                if (!watched || m.role == MessageRole.user || messages.any { it.id == m.id }) { flush(); apply(event); return@withLock }
+                if (m.role != MessageRole.bot || m.text.isEmpty() || !(heard || !pace.isEmpty) || !m.text.startsWith(begun)) pace.come(event, m.text.length, now)
+                else {
+                    val rest = m.text.drop(begun.length).trimStart()
+                    val parts = BubblePace.parts(rest, ::bubbles)
+                    parts.dropLast(1).forEachIndexed { i, part -> pace.come(EngineEvent.ReplyBubble(sessionID, part, begun.isEmpty() && i == 0), part.length, now) }
+                    pace.come(event, if (rest.isEmpty()) 0 else parts.last().length, now)
+                }
+            }
+            !pace.isEmpty && (event is EngineEvent.StatusLine && event.subject == sessionID || event is EngineEvent.TurnStep && event.subject == sessionID ||
+                event is EngineEvent.Delivered && event.subject == sessionID || event is EngineEvent.QuestionChanged && event.subject == sessionID) -> pace.come(event, 0, now)
+            else -> { if (event is EngineEvent.EventsMissed) flush(); apply(event); return@withLock }
+        }
+        nudge.trySend(Unit)
+        Unit
+    }
+    private fun bubbles(text: String): Int = com.waifucave.moss.phone.ui.bubblesOf(ChatMessage("", MessageRole.bot, text, 0))
 
     suspend fun apply(event: EngineEvent) {
         when (event) {
@@ -274,13 +358,11 @@ class ConversationModel(
                     // A record the computer shows as set aside, which this conversation never read: its page is read again.
                     EarlierShown.isShown(EarlierShown.seqOfMessage(m.id)) -> reread()
                     else -> {
-                        messages = ChatMessage.named(foldQuestions(messages + m))
+                        hear(m)
                         if (isRunning) m.action?.let {
                             runningActions = if (it.failed == null) runningActions + it.callId else runningActions - it.callId
                         }
                         if (m.role == MessageRole.bot || m.role == MessageRole.agent) answerRevision++
-                        // The answer has priority over the line, whatever is being written or deleted there.
-                        if (m.role == MessageRole.bot && isRunning) answered = true
                         if (m.role == MessageRole.user) sentRevision++
                     }
                 }
@@ -297,7 +379,8 @@ class ConversationModel(
             is EngineEvent.Delivered -> if (event.subject == sessionID) messages = messages.map { if (it.id == event.id) it.copy(delivery = event.mark) else it }
             is EngineEvent.StatusLine -> if (event.subject == sessionID) {
                 if (event.line == null || turnLine == null) runningActions = emptySet()
-                if (event.line == null) { step = null; answered = false }
+                if (event.line == null) { think { step(null, it) }; heard = false; comingEnded = true }
+                else if (!heard) { heard = true; think { step("Thinking", it) } }
                 turnLine = event.line
                 // A turn starting or ending is when a tab opens or closes: every other status line leaves the tabs alone.
                 if ((event.line != null) != turnRunning) {
@@ -306,9 +389,10 @@ class ConversationModel(
                 }
             }
             is EngineEvent.TurnStep -> if (event.subject == sessionID) {
-                answered = event.text == null
-                if (event.text != null) step = event.text
+                heard = true
+                think { step(event.text, it) }
             }
+            is EngineEvent.ReplyBubble -> if (event.subject == sessionID) bubble(event.text, event.first)
             // Asked or closed here or on another device: the composer's place shows what is open now.
             is EngineEvent.QuestionChanged -> if (event.subject == sessionID) refreshQuestion()
             // The computer's own answer for this session: the Mac and the phone show the same level and model.
@@ -330,6 +414,81 @@ class ConversationModel(
         }
     }
 
+    private var comings = 0
+    private var comingEnded = false
+    private fun uptime() = Uptime.now()
+
+    /** Changes the thinking bubble's words, now or when they are due. */
+    private fun think(change: ThinkingLine.(Long) -> Long?) {
+        if (source !is Source.OfBot) return
+        val now = uptime()
+        val next = thinking.change(now)
+        heardAny = true
+        if ((thinking.shown == null) != (thinkingWords == null)) movedRevision++
+        thinkingWords = thinking.shown
+        thinkAt = next?.let { now + it }
+    }
+    /** Looks at the thinking bubble's words again once they are due. */
+    suspend fun thinkAgain() {
+        val at = thinkAt ?: return
+        kotlinx.coroutines.delay((at - uptime()).coerceAtLeast(0) + 1)
+        think { look(it) }
+    }
+
+    /** A message that comes while the person is here: where its first bubbles stand already, it takes their place. */
+    private fun hear(message: ChatMessage) {
+        var m = message
+        val coming = if (m.role == MessageRole.bot && m.text.isNotEmpty()) messages.lastOrNull { it.coming } else null
+        if (source is Source.OfBot) {
+            if (m.role == MessageRole.user && m.device == null && sending > 0) { m = m.copy(sent = true); sending-- }
+            if (m.role == MessageRole.bot) m = came(m, coming) else { m = m.copy(cameAt = uptime()); movedRevision++ }
+        }
+        if (coming != null) m = m.copy(row = coming.rowId)
+        messages = ChatMessage.named(foldQuestions(if (coming == null) messages + m else messages.map { if (it === coming) m else it }))
+        // The answer never waits for the bubble's words.
+        if (m.role == MessageRole.bot && isRunning) think { step(null, it) }
+    }
+
+    /** The bubbles a message of the bot's gains now: the first of them is the thinking bubble, when there is one. */
+    private fun came(m: ChatMessage, before: ChatMessage?): ChatMessage {
+        // The answer is complete and says nothing new: what stands stays as it is.
+        if (before != null && before.text.trim() == m.text.trim()) return m.copy(cameAt = before.cameAt, stood = before.stood, became = before.became)
+        val out = m.copy(cameAt = uptime(), became = stepLine, stood = before?.let { com.waifucave.moss.phone.ui.bubblesOf(it) } ?: 0)
+        movedRevision++
+        think { said(it) }
+        return out
+    }
+
+    /** The next whole bubbles of the answer being written: one message that grows, until the answer takes its place. */
+    private fun bubble(text: String, first: Boolean) {
+        // Bubbles of a turn that ended without its answer (it runs again): the new turn's begin anew.
+        if (first && comingEnded) messages = messages.filterNot { it.coming }
+        comingEnded = false
+        val coming = messages.lastOrNull { it.coming }
+        messages = when {
+            coming != null -> {
+                val grown = coming.copy(text = if (first) text else coming.text + text)
+                val now = if (first) grown else came(grown, coming)
+                messages.map { if (it === coming) now else it }
+            }
+            first -> {
+                val m = ChatMessage("$sessionID#coming${comings++}", MessageRole.bot, text, System.currentTimeMillis(), coming = true)
+                // The first thing heard of a turn that ran already: it was there before this phone came, so it stands.
+                messages + if (heard) came(m, null) else m
+            }
+            else -> return
+        }
+        if (!first || coming == null) answerRevision++
+    }
+
+    /** The bubbles of an answer being written are in no page: they stay after it, until the page holds the answer they begin. */
+    private fun withComing(page: List<ChatMessage>): List<ChatMessage> {
+        val coming = messages.lastOrNull { it.coming } ?: return page
+        val i = page.indexOfLast { it.role == MessageRole.bot && it.text.startsWith(coming.text.trim()) && it.at >= coming.at - 600_000 }
+        if (i < 0 || page.drop(i + 1).any { it.role == MessageRole.user }) return page + coming
+        return page.mapIndexed { n, m -> if (n == i) m.copy(row = coming.rowId) else m }
+    }
+
     private fun markGone(notice: String) {
         gone = true
         turnLine = null
@@ -344,11 +503,13 @@ class ConversationModel(
         if (gone) return false
         val body = draft.trim()
         if (body.isEmpty()) return false
+        showAll()
         val sent = draft
         val sentQuote = quote
         val text = MessageQuote.compose(sentQuote, body)
         val id = failedSend?.takeIf { it.first == text }?.second ?: makeID()
         return try {
+            sending++
             client.send(sessionID, text, id, staged.map { it.path }, stagedFiles.map { it.path })
             sentRevision++
             if (draft.trim() == body) draft = ""
@@ -362,6 +523,7 @@ class ConversationModel(
         } catch (e: CancellationException) { throw e } catch (e: Exception) {
             // The words stay in the composer so nothing is lost.
             failedSend = text to id
+            sending = (sending - 1).coerceAtLeast(0)
             errorText = "Your message wasn't sent. It is still here."
             false
         }

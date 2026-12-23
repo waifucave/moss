@@ -1,5 +1,5 @@
 {
- "about": "How a bot's answer is cut into its bubbles: `parts` joined by an empty line is the answer, `bubbles` what each says (its letters and figures; a code block without its language, a list without its marks). The engine lets the parts go one by one (packages/core/src/bots/reply-bubbles.ts); the window (apps/moss replyPieces.ts), the iPhone (Markdown.pieces) and Android (replyPieces) draw the bubbles: a table stands in one of its own, below the words that come with it. `tables`: how a table in a bot's answer is read and its columns set (`start`, `center`, `end`); `writing`: what is drawn of one that isn't finished (`head` and `rows`; none: only its `words`).",
+ "about": "How a bot's answer is cut into its bubbles: `parts` joined by an empty line is the answer, `bubbles` what each says (its letters and figures; a code block without its language, a list without its marks). The engine lets the parts go one by one (packages/core/src/bots/reply-bubbles.ts); the window (apps/moss replyPieces.ts), the iPhone (Markdown.pieces) and Android (replyPieces) draw the bubbles: a table stands in one of its own, below the words that come before it (`first`: what the engine lets go of the last part before it is whole). `tables`: how a table in a bot's answer is read and its columns set (`start`, `center`, `end`); `writing`: what is drawn of one that isn't finished (`head` and `rows`; none: only its `words`).",
  "cases": [
   {
    "name": "three paragraphs",
@@ -50,7 +50,8 @@
   {
    "name": "a table under the paragraph that introduces it",
    "parts": [
-    "The fares:\n\n| Train | Price |\n|---|---|\n| Early | 20 |\n| Late | 35 |",
+    "The fares:",
+    "| Train | Price |\n|---|---|\n| Early | 20 |\n| Late | 35 |",
     "Take the early one."
    ],
    "bubbles": [
@@ -62,7 +63,9 @@
   {
    "name": "a table under a heading, and a list after it",
    "parts": [
-    "## Fares\n\n| Train | Price |\n|---|---|\n| Early | 20 |\n\n- Bring a card\n- Be there at eight",
+    "## Fares",
+    "| Train | Price |\n|---|---|\n| Early | 20 |",
+    "- Bring a card\n- Be there at eight",
     "Good trip."
    ],
    "bubbles": [
@@ -77,6 +80,7 @@
    "parts": [
     "The fares:\n| Train | Price |\n|---|---|\n| Early | 20 |"
    ],
+   "first": ["The fares:"],
    "bubbles": [
     "The fares:",
     "Train Price Early 20"

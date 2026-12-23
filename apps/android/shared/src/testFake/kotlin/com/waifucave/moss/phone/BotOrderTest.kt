@@ -211,4 +211,27 @@ class RailOrderTest {
         compose.waitForIdle()
         assertEquals(before, rows())
     }
+
+    /** Held at either edge the list goes on under the finger, down to its end and up to its start. */
+    @Config(sdk = [35], qualifiers = "w412dp-h560dp-xxhdpi")
+    @Test fun atAnEdgeTheListGoesOn() {
+        open()
+        val list = compose.onNodeWithTag("bot-rail"); val box = list.fetchSemanticsNode().boundsInRoot
+        fun holdAt(id: String, y: Float) {
+            val a = compose.onNodeWithTag("rail-$id").fetchSemanticsNode().boundsInRoot.center - box.topLeft
+            list.performTouchInput {
+                down(a); advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100)
+                for (i in 1..12) moveTo(Offset(a.x, a.y + (y - a.y) * (i / 12f)), 16)
+                advanceEventTime(3_000); up()
+            }
+            compose.waitForIdle()
+        }
+        val before = rows()
+        holdAt(before[0], box.height - 12f)
+        assertEquals("the last of all", before[0], rows().last())
+        assertFalse("the list went on", before[1] in rows())
+        holdAt(before[0], 12f)
+        assertEquals("and the first again", before[0], rows().first())
+        assertEquals("the others stand as they stood", before[1], rows()[1])
+    }
 }

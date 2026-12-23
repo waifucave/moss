@@ -33,6 +33,9 @@ class RulesTest {
         assertTrue(ComposerRules.showsMic(false, ""))
         assertFalse(ComposerRules.showsMic(true, ""))
         assertFalse(ComposerRules.showsMic(false, "a"))
+        assertTrue("beside Send while the person is at the box", ComposerRules.showsMic(false, "a", open = true))
+        assertTrue("it can always be stopped", ComposerRules.showsMic(true, "a", listening = true))
+        assertFalse("no microphone where the phone can't do it itself", ComposerRules.showsMic(false, "", here = false, open = true))
     }
 
     @Test fun composerRowsOnlyWhenOffered() {

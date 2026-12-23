@@ -478,6 +478,9 @@ pub enum ItemKind {
     /// What a bot is doing right now, in the engine's plain words, while its turn runs (`turn_step`, live only); none: it
     /// has answered, and there is no line until the next step.
     TurnStep { text: Option<String> },
+    /// The next whole bubbles of the answer a bot is writing (`reply_bubble`, live only): Markdown that follows what came before
+    /// it, or, with `first`, begins the answer. The answer itself (`Assistant`) begins with the same words and takes its place.
+    ReplyBubble { text: String, first: bool },
     Other { kind: String },
 }
 
@@ -880,6 +883,10 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
                 Some(text) => ItemKind::TurnStep { text: Some(text) },
                 None => return other_item(v, kind_name, session, seq),
             },
+        },
+        "reply_bubble" => match (msg("text").filter(|t| !t.is_empty()), boolean(v, "first")) {
+            (Some(text), Some(first)) => ItemKind::ReplyBubble { text, first },
+            _ => return other_item(v, kind_name, session, seq),
         },
         "thinking_delta" | "thinking_block" => match thinking(v, kind_name == "thinking_delta") {
             Some(k) => k,
@@ -2344,6 +2351,7 @@ impl SessionItem {
             ItemKind::AgentStartRefused { backend, reason } => backend.len() + reason.len(),
             ItemKind::Thinking { block_id, title, text, .. } => block_id.len() + opt(title) + text.len() + 16,
             ItemKind::TurnStep { text } => opt(text),
+            ItemKind::ReplyBubble { text, .. } => text.len() + 1,
             ItemKind::Other { kind } => kind.len(),
         };
         self.id.len() + self.session.len() + 32 + kind
