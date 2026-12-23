@@ -7,7 +7,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { buildBundledPlugins } from "./bundled-plugins";
-import { botCodeSourceProblems, BUILD_FILE, FETCH_STAMP, parseBuildFile, unpackFetched, fetchDeclared, tarProgram, type FetchDecl } from "./plugin-staging";
+import { botCodeSourceProblems, BUILD_FILE, FETCH_STAMP, parseBuildFile, stagePluginArtifacts, unpackFetched, fetchDeclared, tarProgram, type FetchDecl } from "./plugin-staging";
 
 const temps: string[] = [];
 afterAll(() => { for (const d of temps) rmSync(d, { recursive: true, force: true }); });
@@ -307,6 +307,24 @@ describe("the bundled build stages each plugin's declarations for its target", (
     expect([linux.staged, linux.files.filter((f) => f.includes("/runtime/") || f.includes("/helper/"))]).toEqual([[], []]);
     expect(ran.length).toBe(1);
   }, 60_000);
+
+  test("a program of the plugin's own is compiled from its Swift file for a Mac, shipped and signed with no entitlement; elsewhere there is none", async () => {
+    const root = temp("moss-stage-program-");
+    write(root, {
+      "plugins/demo/moss.json": JSON.stringify({ manifest: 1, name: "Demo", engines: { moss: "^1.0.0" } }),
+      "plugins/demo/mac/main.swift": "print(1)\n",
+      [`plugins/demo/${BUILD_FILE}`]: JSON.stringify({ build: 1, program: { "darwin-arm64": [{ source: "mac/main.swift", out: "bin/tool" }] } }),
+    });
+    const ran: string[][] = [];
+    const run = (command: readonly string[], cwd: string) => { ran.push([...command]); writeFileSync(join(cwd, "bin", "tool"), "program", { mode: 0o755 }); };
+    const made = await stagePluginArtifacts(join(root, "plugins/demo"), "darwin-arm64", { run });
+    expect(ran).toEqual([["xcrun", "swiftc", "-O", "-gnone", "-swift-version", "5", "-target", "arm64-apple-macosx26.0", "-o", "bin/tool", "mac/main.swift"]]);
+    expect(made.staged).toEqual([{ folder: "bin", kind: "build" }]);
+    expect(made.executables).toEqual([{ file: "bin/tool", entitlements: [] }]);
+    expect(await stagePluginArtifacts(join(root, "plugins/demo"), "windows-x64", { run })).toEqual({ staged: [], executables: [] });
+    const refused = (program: unknown) => () => parseBuildFile(JSON.stringify({ build: 1, program }), "f");
+    for (const bad of [{ "linux-x64": [{ source: "a.swift", out: "bin/a" }] }, { "darwin-arm64": [] }, { "darwin-arm64": [{ source: "../a.swift", out: "bin/a" }] }, { "darwin-arm64": [{ source: "a.swift", out: "a" }] }]) expect(refused(bad)).toThrow("program.");
+  });
 
   test("one entry for every OS (`all`) stages the same programs on each, still executable in the built tree, and declares none for signing", async () => {
     const bytes = flatArchive(FFMPEG);

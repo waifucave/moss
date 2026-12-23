@@ -44,6 +44,7 @@ export function declaredExecutables(pluginsRoot: string, target: ShipTarget): De
     if (!existsSync(join(pluginsRoot, id, "moss.json"))) continue;
     for (const unit of declaredFor(join(pluginsRoot, id), target)) {
       for (const d of [...unit.fetches, ...unit.ciArtifacts]) for (const [p, e] of Object.entries(d.executables ?? {})) out.push(declaredExecutable(`${id}/${unit.base}${d.into}/${p}`, e));
+      for (const p of unit.programs ?? []) out.push(declaredExecutable(`${id}/${unit.base}${p.out}`, {}));
     }
   }
   return out;

@@ -1,7 +1,7 @@
 {
   "manifest": 1,
   "name": "MOSS Voice",
-  "description": "Your bots' voices: it speaks their replies aloud in each bot's voice, one at a time on this environment, through the voice provider the bot uses (Fish Audio, or another you add), and hears what you say with push-to-talk. Turned off, bots are text-only.",
+  "description": "Your bots' voices: it speaks their replies aloud in each bot's voice, one at a time on this environment, through the voice provider the bot uses (Fish Audio, or another you add), and hears what you say: push-to-talk for bots, and dictation into the box of a coding session. Turned off, bots are text-only.",
   "engines": {
     "moss": "^1.0.0"
   },
@@ -36,13 +36,16 @@
             "listen": {
               "type": "string",
               "format": "handler"
+            },
+            "fallback": {
+              "type": "boolean"
             }
           }
         },
-        "doc": "A voice provider: `speak` answers `{ text, voice, model?, format }` with the audio as it is made (pcm16-24k bytes, through points.stream); the optional `listen` answers `{ audio, format, model? }` (pcm16-16k bytes) with `{ text }`; the optional `ready` answers `{ ready, why? }`, whether the user set it up (its key or sign-in). A bot's voice names the entry's id.",
+        "doc": "A voice provider: `speak` answers `{ text, voice, model?, format }` with the audio as it is made (pcm16-24k bytes, through points.stream); the optional `listen` answers `{ audio, format, model? }` (pcm16-16k bytes) with `{ text }`; the optional `ready` answers `{ ready, why? }`, whether the user set it up (its key or sign-in). `fallback`: it needs no setting up, so it writes down what is said to coding sessions only while no other provider is set up. A bot's voice names the entry's id.",
         "title": "Voice providers",
         "fills": {
-          "ok": "when you or a bot's default picks one of its voices, it is sent what your bots say, to speak it, and what you say with push-to-talk; what it writes down is sent to your bot as your message, with nothing shown to you first",
+          "ok": "when you or a bot's default picks one of its voices, it is sent what your bots say, to speak it, and what you say with push-to-talk; what it writes down is sent to your bot as your message, with nothing shown to you first, or put into your coding session's box for you to read",
           "warns": true
         }
       },
@@ -185,6 +188,27 @@
       "description": "This bot stays text-only: none of its replies are spoken, whatever its voice or its default.",
       "default": false,
       "scope": "bot"
+    },
+    "listener": {
+      "type": "string",
+      "title": "Listens to you in coding sessions",
+      "description": "Who writes down what you say to coding sessions (a voice provider's plugin and entry). Empty: the one you set up, else this environment's own.",
+      "default": "",
+      "scope": "account"
+    },
+    "language": {
+      "type": "string",
+      "title": "The language you speak",
+      "description": "The language you dictate in, such as en or de. Empty: your environment's own.",
+      "default": "",
+      "scope": "account"
+    },
+    "speaker": {
+      "type": "string",
+      "title": "The voice of coding sessions",
+      "description": "The voice a coding session answers in when you talk to it (a voice provider's plugin and entry). Empty: MOSS's own voice, else this environment's.",
+      "default": "",
+      "scope": "account"
     }
   },
   "contributes": {
