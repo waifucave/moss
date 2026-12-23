@@ -118,6 +118,10 @@ export interface ComposerProps {
   attachments?: ComposerAttachment[];
   onAttach?: () => void;
   onRemoveAttachment?: (id: string) => void;
+  /** Any file goes with a message here, not only pictures (a coding session): the menu says so. */
+  takesFiles?: boolean;
+  /** A message with something attached is on its way: Send waits until it has landed. */
+  sending?: boolean;
   /** Files pasted or dropped into the composer. */
   onAddFiles?: (files: File[]) => void;
   /** The bot's main conversation has a turn running: a message sent now interrupts it (spec §6.4). */

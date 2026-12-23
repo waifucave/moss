@@ -29,7 +29,7 @@ import {
 } from "react";
 import { ChoiceMenu, type MenuItem, effortName, LEVEL_WORDS, modelName, modelSections } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
-import { IconArrowUp, IconBack, IconBranch, IconCloud, IconCross, IconFile, IconFolder, IconImage, IconModel, IconMonitor, IconMoon, IconPhone, IconPlugins, IconPlus, IconServer, IconShield, IconSlash, IconStop } from "./icons";
+import { IconArrowUp, IconAttach, IconBack, IconBranch, IconCloud, IconCross, IconFile, IconFolder, IconImage, IconModel, IconMonitor, IconMoon, IconPhone, IconPlugins, IconPlus, IconServer, IconShield, IconSlash, IconStop } from "./icons";
 import { ContextCard, Meter, percent } from "./ContextCard";
 import { canSend, keyAction } from "./keys";
 import { armedFor, matchCommands, slashLine, type SlashItem } from "./slash";
@@ -70,6 +70,8 @@ export function Composer(props: ComposerProps) {
     onAttach,
     onRemoveAttachment,
     onAddFiles,
+    takesFiles = false,
+    sending = false,
     running = false,
     onStop,
     asleep,
@@ -116,7 +118,7 @@ export function Composer(props: ComposerProps) {
   const contextPill = useRef<HTMLButtonElement>(null);
   const [known, setKnown] = useState<{ name: string; remote?: boolean; elsewhere?: boolean }[]>([]);
   const tooMany = attachments.length > maxAttachments;
-  const sendable = canSend(value, attachments.length, maxAttachments, asleep !== undefined);
+  const sendable = !sending && canSend(value, attachments.length, maxAttachments, asleep !== undefined);
   const empty = value.trim().length === 0 && attachments.length === 0;
   const slashId = useId();
   const [slashDismissed, setSlashDismissed] = useState(false);
@@ -242,7 +244,7 @@ export function Composer(props: ComposerProps) {
 
   const action = (id: ComposerActionId, standard: ReactNode): ReactNode => (renderAction ? renderAction(id, standard) : standard);
 
-  // The + takes pictures. Where plugins have commands it opens a small menu of both; else it goes straight to the pictures.
+  // The + takes pictures, and any file in a coding session. Where plugins have commands it opens a small menu of both; else it goes straight to the pictures.
   const withMenu = slash !== undefined;
   const attach = onAttach
     ? action(
@@ -449,7 +451,7 @@ export function Composer(props: ComposerProps) {
   const sendButton = action(
     "send",
     empty ? null : (
-      <button key="send" type="button" className="cl-composer__send" aria-label={S.send} title={S.send} disabled={!sendable} onClick={send}>
+      <button key="send" type="button" className="cl-composer__send" aria-label={S.send} title={S.send} disabled={!sendable} aria-busy={sending || undefined} onClick={send}>
         <IconArrowUp />
       </button>
     ),
@@ -491,7 +493,7 @@ export function Composer(props: ComposerProps) {
         onClose={closeMenu}
         sections={[{
           items: [
-            { id: "pictures", label: S.addPictures, icon: <IconImage />, action: true, onPick: onAttach },
+            { id: "pictures", label: takesFiles ? S.addFiles : S.addPictures, icon: takesFiles ? <IconAttach /> : <IconImage />, action: true, onPick: onAttach },
             { id: "commands", label: S.slashMenu, icon: <IconSlash />, action: true, onPick: () => { onChange(value.trim() === "" ? "/" : value.startsWith("/") ? value : `/${value}`); requestAnimationFrame(() => field.current?.focus()); } },
             ...(plugins ? [{ id: "plugins", label: S.plugins, icon: <IconPlugins />, submenu: {
               label: S.plugins,
