@@ -340,6 +340,18 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
     gitIn("commit", "-q", "-m", "the first commit");
     writeFileSync(join(work, "notes.txt"), "first line\nSECOND LINE, changed\n");
     writeFileSync(join(work, "fresh.txt"), "a new file\n");
+    // Where a session starts: the folder as the start page asks for it, and a session in a worktree of its own, whose row says so
+    // while the folder's own work stays where it is. Before the folder's own session, which later rows take as the newest.
+    const place = await ctx.rpc.request<{ git?: { branch?: string } }>("agent.folders", { computer: computerName, root: `home/${computerName}/diff-work` });
+    if (place.git?.branch !== "main") fail(`agent.folders gave ${JSON.stringify(place).slice(0, 300)} for the diff folder`);
+    const own = (await ctx.rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer: computerName, root: `home/${computerName}/diff-work`, worktree: {} }, 60_000)).session;
+    const ownRow = async () => (await ctx.rpc.request<{ session: { root?: string; branch?: string; worktree?: boolean } }>("session.get", { id: own })).session;
+    let placed = await ownRow();
+    for (let i = 0; i < 40 && placed.branch === undefined; i++) { await new Promise((r) => setTimeout(r, 250)); placed = await ownRow(); }
+    if (!placed.root?.startsWith(`home/${computerName}/MOSS/worktrees/diff-work/`) || !placed.branch?.startsWith("moss/") || placed.worktree !== true) fail(`a session in a worktree of its own said ${JSON.stringify([placed.root, placed.branch, placed.worktree])}`);
+    if (readFileSync(join(ctx.userHome, ...placed.root!.split("/").slice(2), "notes.txt"), "utf8") !== "first line\nsecond line\n") fail("the worktree isn't the last commit's files");
+    await ctx.rpc.request("session.stop", { id: own });
+    lines.push(`start: a session in a worktree of its own (${placed.branch}), beside the folder it came from`);
     const coding = (await ctx.rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer: computerName, root: `home/${computerName}/diff-work` }, 60_000)).session;
     const diffLayer = await openLayer("moss/panel-diff");
     try {
@@ -356,18 +368,6 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
     } finally {
       diffLayer.close();
     }
-    // Where a session starts: the folder as the start page asks for it, and a session in a worktree of its own, whose row says so
-    // while the folder's own work stays where it is.
-    const place = await ctx.rpc.request<{ git?: { branch?: string } }>("agent.folders", { computer: computerName, root: `home/${computerName}/diff-work` });
-    if (place.git?.branch !== "main") fail(`agent.folders gave ${JSON.stringify(place).slice(0, 300)} for the diff folder`);
-    const own = (await ctx.rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer: computerName, root: `home/${computerName}/diff-work`, worktree: {} }, 60_000)).session;
-    const ownRow = async () => (await ctx.rpc.request<{ session: { root?: string; branch?: string; worktree?: boolean } }>("session.get", { id: own })).session;
-    let placed = await ownRow();
-    for (let i = 0; i < 40 && placed.branch === undefined; i++) { await new Promise((r) => setTimeout(r, 250)); placed = await ownRow(); }
-    if (!placed.root?.startsWith(`home/${computerName}/MOSS/worktrees/diff-work/`) || !placed.branch?.startsWith("moss/") || placed.worktree !== true) fail(`a session in a worktree of its own said ${JSON.stringify([placed.root, placed.branch, placed.worktree])}`);
-    if (readFileSync(join(ctx.userHome, ...placed.root!.split("/").slice(2), "notes.txt"), "utf8") !== "first line\nsecond line\n") fail("the worktree isn't the last commit's files");
-    await ctx.rpc.request("session.stop", { id: own });
-    lines.push(`start: a session in a worktree of its own (${placed.branch}), beside the folder it came from`);
     // The column's reads (the slim column's context and outputs, a coding session's connectors), from the column's own
     // layer: a file delivered to the coding session's outputs folder is listed by name and kind; the code session's last
     // measured turn (one turn run here) against its model's window; the coding session's plugin MCP servers counted.
