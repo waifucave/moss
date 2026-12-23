@@ -340,7 +340,7 @@ for AP in light dark; do
     shoot $AP moss $MOSS card-invented-list -screen cards -scenario inventedCard
     shoot $AP moss $MOSS card-wanted -screen conversation -scenario wantedBy
     shoot $AP code $CODE card-wanted -screen cards -scenario wantedBy
-    shoot $AP moss $MOSS card-device-away -screen cards -scenario deviceAway
+    shoot $AP code $CODE card-device-away -screen cards -scenario deviceAway
   fi
   shoot $AP moss $MOSS pair-scan -screen pairScan
   shoot $AP moss $MOSS pair-words -screen pairWords
