@@ -105,8 +105,6 @@ const BOT_ROUTES: ReadonlySet<string> = new Set(["bot", "bot-editor"]);
 /** A kept route as this window shows it: one that names a bot is no route (the window then starts where it starts). */
 export function keptRouteOf(r: ShellRoute | null | undefined): ShellRoute | undefined {
   if (r === null || r === undefined || typeof r !== "object" || typeof r.route !== "string") return undefined;
-  // The start page was the route `new` before the canvas (spec revision 20): a window that kept it shows the start page.
-  if (r.route === "new") return { ...r, route: "start" };
   return BOT_ROUTES.has(r.route) || (r.params !== null && typeof r.params === "object" && typeof r.params.bot === "string") ? undefined : r;
 }
 
@@ -400,7 +398,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     const own = barOwn !== undefined ? fieldText(barOwn.fields?.title) : undefined;
     if (own !== undefined) return own;
     if (shown.route === "agent") return session?.title?.trim() ? session.title : S.untitled;
-    if (shown.route === "start") return S.newSession;
+    if (shown.route === "start" || shown.route === "new") return S.newSession;
     if (shown.route === "plugins") return S.plugins;
     const app = appButtons.find((e) => e.fields?.opens === shown.route);
     return fieldText(app?.fields?.title) ?? (shown.params.title !== undefined ? fieldText(shown.params.title) : undefined) ?? shown.route;
@@ -502,7 +500,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       if (chord === "close" && tab !== undefined) return closeTabAsking(tab.id);
       if ((chord === "next" || chord === "prev") && model.tabs.length > 0) return setModel((m) => T.cycle(m, chord === "next" ? 1 : -1));
     }
-    if (chord === "new") navigate({ route: "start", params: {} });
+    if (chord === "new") navigate({ route: "new", params: {} });
     else if (chord === "close") { if (shownId !== undefined) closeSessionTab(shownId); }
     else cycle.current(chord === "next" ? 1 : -1);
   };
@@ -698,6 +696,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const status = statusEntries.length > 0 ? <Spot name="status" /> : undefined;
 
   const projects = sessions?.flatMap((s) => !s.archived && s.project?.id === s.id ? [s.project] : []) ?? [];
+  const ownNew = <NewSession key="new" projects={projects} initialChoice={props.firstChoice} onStarted={(id) => { props.clearFirstChoice?.(); navigate({ route: "agent", params: { session: id } }); }} />;
   const main = !shown ? (
     <NothingHere key="loading" title={S.loading} />
   ) : shown.route === "start" ? (
@@ -710,13 +709,20 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       name="main"
       spotKey="start"
       props={{ route: "start", params: shown.params, navigate, ...underBar, ...(props.firstChoice ? { firstChoice: props.firstChoice, clearFirstChoice: props.clearFirstChoice } : {}) }}
-      fallback={<NewSession key="new" projects={projects} initialChoice={props.firstChoice} onStarted={(id) => { props.clearFirstChoice?.(); navigate({ route: "agent", params: { session: id } }); }} />}
+      fallback={ownNew}
       stopped={(
         <div className="cl-start-stopped" data-start-stopped="">
           <p className="cl-start-stopped__note" role="status">{S.startStopped}</p>
-          <NewSession key="new" projects={projects} initialChoice={props.firstChoice} onStarted={(id) => { props.clearFirstChoice?.(); navigate({ route: "agent", params: { session: id } }); }} />
+          {ownNew}
         </div>
       )}
+    />
+  ) : shown.route === "new" ? (
+    // Where a session is started: a plugin's entry keyed `new`, or the shell's own page when none fills it or its entry stops.
+    <Spot
+      key="new" name="main" spotKey="new"
+      props={{ route: "new", params: shown.params, navigate, ...underBar, ...(props.firstChoice ? { firstChoice: props.firstChoice, clearFirstChoice: props.clearFirstChoice } : {}) }}
+      fallback={ownNew} stopped={ownNew}
     />
   ) : (
     <Spot key="page" name="main" spotKey={shown.route} props={{ route: shown.route, params: shown.params, navigate, ...underBar }} fallback={<NothingHere title={S.nothingHere} />} />
@@ -742,7 +748,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // Where the window is, said to the core for the plugin frames that read it (`shell.state`): data only, whenever it changes.
   const appEntries = useSpotEntries("sidebar.app").entries;
   const stateOut: ShellState = {
-    tab: { kind: !shown ? "other" : shown.route === "agent" ? "agent" : shown.route === "settings" || shown.route === "plugins" || shown.route === "archive" ? shown.route : shown.route === "start" ? "other" : "app", ...(shown?.params.session !== undefined ? { id: shown.params.session } : shown !== undefined && !["agent", "settings", "plugins", "archive"].includes(shown.route) ? { id: shown.route } : {}) },
+    tab: { kind: !shown ? "other" : shown.route === "agent" ? "agent" : shown.route === "settings" || shown.route === "plugins" || shown.route === "archive" ? shown.route : shown.route === "start" || shown.route === "new" ? "other" : "app", ...(shown?.params.session !== undefined ? { id: shown.params.session } : shown !== undefined && !["agent", "settings", "plugins", "archive"].includes(shown.route) ? { id: shown.route } : {}) },
     ...(dialog ? { dialog: "settings" as const } : {}),
     sidebar: { collapsed: sidebarCollapsed, side: "code", ...(sidebarWidth !== undefined ? { width: sidebarWidth } : {}) },
     panels: { open, available: kind ? [...VIEWS_BY_KIND[kind].filter((id) => filled.has(id)), ...own.map((o) => o.id)] : [], ...(kind && own.length > 0 ? { titles: Object.fromEntries(own.map((o) => [o.id, o.title])) } : {}) },

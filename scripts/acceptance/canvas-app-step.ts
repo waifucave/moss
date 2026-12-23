@@ -226,6 +226,14 @@ async function startRow(s: Ctx): Promise<string> {
   const canvasNote = checkMarks(s, "the canvas's + panel", canvasMarks);
   const pictures = await picture(s, canvas, "canvas-plus-panel", "moss-code-canvas-plus");
   await canvas.eval("document.querySelector('.cv-panel')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) ?? true");
+  // The sidebar's New session opens the page a session is started from, the canvas plugin's own too; the start tab leads back to the canvas.
+  const toStart = async (what: string) => { const tabs = await waitDoc(s, what, "button.cl-tab--start", 30_000); await tabs.click("button.cl-tab--start"); };
+  const list = await waitDoc(s, "the sidebar's New session", ".cl-sidebar__action", 30_000);
+  await list.click(".cl-sidebar__action", "New session");
+  await waitDoc(s, "the new session page", ".cv-start__field", 30_000);
+  if (await anyDoc(s, "section.cv") !== undefined) s.x.fail("the canvas shows beside the new session page");
+  await toStart("the start tab");
+  await waitDoc(s, "the canvas again", "section.cv", 30_000);
   // The canvas switched off (the real plugin.setEnabled) and no other plugin filling `start`: the shell's own new-session
   // page is the start page, a mark on each agent row, and a session starts from it (a last start first, for its folder).
   const computer = await computerOf(s.c);
@@ -242,11 +250,12 @@ async function startRow(s: Ctx): Promise<string> {
   const started = await s.x.until("the session the shell's page started", 60_000, async () => (await s.c.request<{ sessions: SessionView[] }>("session.list", {})).sessions.find((v) => !before.has(v.id) && v.kind === "coding"), 400);
   if (!(started.root ?? "").endsWith("/shell-work")) s.x.fail(`the shell page's session is in ${started.root}, not shell-work`);
   await waitDoc(s, "the shell page's session's tab", ".cl-agent-tab", 60_000);
-  // Back to the start page by the sidebar's New session: the shell's own page again.
+  // The sidebar's New session: with the canvas plugin off, the shell's own page again.
   const side = await waitDoc(s, "the sidebar's New session", ".cl-sidebar__action", 30_000);
   await side.click(".cl-sidebar__action", "New session");
   await waitDoc(s, "the shell's own new-session page again", ".cl-new-session__agent", 30_000);
-  // The fixture plugin installed: its entry keyed `start` is the start page (CA's rows drive it).
+  // The fixture plugin installed: its entry keyed `start` is the start page (CA's rows drive it), one press on the start tab away.
+  await toStart("the start tab, before the fixture");
   await s.x.installFixture(s.c);
   const page = await waitDoc(s, "the plugin's start page", "[data-canvas-start]", 90_000);
   if (await anyDoc(s, "section.cv") !== undefined) s.x.fail("the canvas still shows beside the installed plugin's start page");
@@ -261,7 +270,7 @@ async function startRow(s: Ctx): Promise<string> {
   // A bot's face drawn by BotFace in MOSS Code (its own drawing of the same name, as MOSS draws hers: a canvas).
   const face = await page.eval<boolean>("!!document.querySelector('[data-canvas-bot-face] canvas')");
   if (!face) s.x.fail("BotFace drew no face in MOSS Code");
-  return `a fresh home: the canvas is the start page and the shell's own page shows nowhere, its + panel ${canvasNote}; the canvas switched off: the shell's own new-session page, ${shellNote}, started ${started.id} in shell-work and the sidebar's New session came back to it; the fixture plugin's start entry installed: it is the start page, ${pluginNote}; an agent with no icon is the letter mark; BotFace drew a face${pictures.length > 0 ? `; pictures: ${pictures.length}` : ""}`;
+  return `a fresh home: the canvas is the start page and the shell's own page shows nowhere, its + panel ${canvasNote}; the sidebar's New session opened the new session page and the start tab led back to the canvas; the canvas switched off: the shell's own new-session page, ${shellNote}, started ${started.id} in shell-work and the sidebar's New session came back to it; the fixture plugin's start entry installed: it is the start page, ${pluginNote}; an agent with no icon is the letter mark; BotFace drew a face${pictures.length > 0 ? `; pictures: ${pictures.length}` : ""}`;
 }
 
 /** A render of the window in light and dark (a picture, never a check). */

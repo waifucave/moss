@@ -790,7 +790,7 @@ export async function run(ctx: Ctx): Promise<void> {
   sweeper.stop();
 
   await scene(cdp, "02", "start page with sessions", 3 * 60_000, async () => {
-    await press(cdp, "the sidebar's New session", ".cl-sidebar__action", "New session", 30_000).catch((e: unknown) => say(`02: ${why(e)}`));
+    await press(cdp, "the start tab", "button.cl-tab--start", undefined, 30_000).catch((e: unknown) => say(`02: ${why(e)}`));
     await until("the canvas", 60_000, () => docWith(cdp, "section.cv"));
     await sleep(2_500);
     if (README) {
@@ -1043,6 +1043,16 @@ export async function run(ctx: Ctx): Promise<void> {
     await rpc.request("session.interrupt", { id }).catch((e: unknown) => say(`08: the step was not stopped (${why(e)})`));
     await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }, (await rootDoc(cdp)).session);
     await sleep(600);
+  });
+  await scene(cdp, "08", "a new session", 2 * 60_000, async () => {
+    await press(cdp, "the sidebar's New session", ".cl-sidebar__action", "New session", 30_000);
+    await until("the new session page", 30_000, () => docWith(cdp, ".cv-start__field"));
+    await until("its folder", 30_000, () => docWith(cdp, "[data-start=model]"));
+    await sleep(1_000);
+    await shoot(cdp, "08", "look-new-session", undefined, ...LOOK);
+    await press(cdp, "the folder", "[data-start=folder]");
+    await shoot(cdp, "08", "look-new-session-folder", undefined, ...LOOK);
+    await escape(cdp);
   });
 
   // 3. The composer's model menu, open (and its Effort section when the model lists efforts).

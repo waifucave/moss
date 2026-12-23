@@ -1,0 +1,209 @@
+// The new session page over a pretend door: what it preselects, what a send starts, and what it says when MOSS refuses.
+import { afterEach, describe, expect, test } from "bun:test";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
+import { NewSessionPage, type NewSessionPageProps } from "../client/NewSessionPage";
+import { repositoryOf, startSource } from "../client/start";
+import { BACKENDS, FOLDERS, OPTIONS, RECENT } from "../gallery/fixtures";
+
+afterEach(() => cleanup());
+
+function press(el: Element, init: { key?: string } = {}) {
+  const e = init.key !== undefined ? new KeyboardEvent("keydown", { key: init.key, bubbles: true, cancelable: true }) : new MouseEvent("click", { bubbles: true, cancelable: true });
+  Object.defineProperty(e, "isTrusted", { value: true });
+  act(() => { el.dispatchEvent(e); });
+}
+
+const HOME = { home: true, folders: [{ token: "h1", name: "website" }, { token: "h2", name: "notes" }], recent: [{ token: "r1", name: "web-app", repository: true, branch: "main" }, { token: "r2", name: "docs-site" }], more: false };
+const OPENED: Record<string, unknown> = {
+  r1: { folder: { token: "r1b", name: "web-app", repository: true, branch: "main" }, up: "u1", folders: [], more: false, git: { repository: "web-app", branch: "main", branches: [{ name: "main" }, { name: "release" }] } },
+  h2: { folder: { token: "h2b", name: "notes" }, folders: [], more: false },
+  k1f: { folder: { token: "k1g", name: "site", repository: true }, folders: [], more: false },
+  r2: { folder: { token: "r2b", name: "docs-site" }, up: "u2", folders: [{ token: "d1", name: "pages" }], more: false },
+};
+/** The door with the calls that reach every environment; `today` leaves them out. */
+function door(over: Record<string, (p: any) => unknown> = {}, today = false) {
+  const calls: { method: string; params: any }[] = [];
+  const handlers: Record<string, (p: any) => unknown> = {
+    "computer.list": () => ({ computers: [{ name: "Studio", link: "self" }, { name: "Laptop", state: "online" }, { name: "Attic", state: "offline" }] }),
+    "agent.backends": () => ({ backends: BACKENDS }),
+    "agent.recent": () => RECENT,
+    "agent.options": (p) => OPTIONS[p.backend] ?? { backend: p.backend, known: false, models: [] },
+    "ui.pick": (p) => (p.recent ? { recent: FOLDERS } : { picked: { token: "pick-9", name: "website" } }),
+    "agent.start": () => ({ session: "s_new" }),
+    ...(today ? {} : {
+      "agent.folders": (p: { at?: string }) => (p.at === undefined ? HOME : OPENED[p.at] ?? { folder: { token: `${p.at}+`, name: "website" }, folders: [], more: false }),
+      "agent.repositories": () => ({ signedIn: true, repositories: [{ repo: "acme/site", private: true }, { repo: "acme/web-app", private: false, folder: { token: "c1", name: "web-app" } }], more: false }),
+      "agent.clone": () => ({ clone: "k1" }),
+      "agent.cloneStatus": () => ({ state: "done", folder: { token: "k1f", name: "site" } }),
+    }),
+    ...over,
+  };
+  return { calls, of: (m: string) => calls.filter((c) => c.method === m).map((c) => c.params), source: startSource(async (method, params) => { calls.push({ method, params }); const h = handlers[method]; if (h === undefined) throw new Error(`no ${method}`); return h(params); }) };
+}
+function show(d: ReturnType<typeof door>, props: Partial<NewSessionPageProps> = {}) {
+  const started: string[] = [], sent: unknown[] = [];
+  function Page() {
+    const [draft, setDraft] = useState("");
+    return <NewSessionPage source={d.source} draft={draft} onDraft={setDraft} onStarted={(s) => started.push(s)} onSend={async (session, text) => { sent.push([session, text]); }} greeting="Hello" {...props} />;
+  }
+  render(<Page />);
+  return { started, sent };
+}
+const box = () => screen.getByRole("textbox", { name: "Describe a task or ask a question" });
+const write = (text: string) => fireEvent.change(box(), { target: { value: text } });
+const send = () => screen.getByRole("button", { name: "Start the session" }) as HTMLButtonElement;
+const pill = (name: RegExp) => screen.findByRole("button", { name });
+
+describe("the new session page", () => {
+  test("comes with the last folder, agent and model chosen; Enter starts with the words and goes to the session", async () => {
+    const d = door();
+    const { started } = show(d);
+    await pill(/^Folder: web-app/);
+    await pill(/^Where in the repository/);
+    await pill(/^Agent: Claude Code/);
+    await pill(/^Model:/);
+    expect(send().disabled).toBe(true);
+    write("Fix the login page");
+    press(box(), { key: "Enter" });
+    await waitFor(() => expect(started).toEqual(["s_new"]));
+    // The folder's fresh token, the environment by name, in the folder itself.
+    expect(d.of("agent.start")).toEqual([{ backend: "claude-code", root: "r1b", computer: "Studio", model: RECENT.model, effort: RECENT.effort, prompt: "Fix the login page" }]);
+  });
+
+  test("a click a page makes itself starts nothing", async () => {
+    const d = door();
+    show(d);
+    await pill(/^Where in the repository/);
+    write("Hello");
+    await waitFor(() => expect(send().disabled).toBe(false));
+    fireEvent.click(send());
+    expect(d.of("agent.start")).toEqual([]);
+  });
+
+  test("a worktree of its own, from a branch, only in a repository", async () => {
+    const d = door();
+    show(d);
+    fireEvent.click(await pill(/^Where in the repository/));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /Own worktree/ }));
+    fireEvent.click(await pill(/^Where in the repository: Own worktree/));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Starts from/ }));
+    fireEvent.click(within(screen.getByRole("menu", { name: "Starts from" })).getByRole("menuitemradio", { name: "release" }));
+    write("Go");
+    press(send());
+    await waitFor(() => expect(d.of("agent.start")[0]?.worktree).toEqual({ base: "release" }));
+    cleanup();
+    show(door({ "agent.folders": (p: { at?: string }) => (p.at === undefined ? { ...HOME, recent: [HOME.recent[1]] } : OPENED.r2) }));
+    await pill(/^Folder: docs-site/);
+    expect(screen.queryByRole("button", { name: /^Where in the repository/ })).toBeNull();
+  });
+
+  test("another environment brings its own folders and agents; one that is off can't be chosen", async () => {
+    const d = door();
+    show(d);
+    fireEvent.click(await pill(/^Runs on Studio/));
+    const off = screen.getByRole("menuitemradio", { name: /Attic/ });
+    expect(off.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(off);
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /Laptop/ }));
+    await pill(/^Runs on Laptop/);
+    await waitFor(() => expect(d.of("agent.folders").some((p) => p.computer === "Laptop" && p.at === undefined)).toBe(true));
+    expect(d.of("agent.folders").some((p) => p.computer === "Attic")).toBe(false);
+    await waitFor(() => expect(d.of("agent.backends").at(-1)).toEqual({ computer: "Laptop" }));
+    // The app's own folder dialog is this computer's.
+    fireEvent.click(await pill(/^Folder:/));
+    expect(screen.queryByRole("menuitem", { name: "Open a folder" })).toBeNull();
+  });
+
+  test("folders open one inside the other, each chosen as it opens", async () => {
+    show(door());
+    fireEvent.click(await pill(/^Folder: web-app/));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Folders/ }));
+    fireEvent.click(within(screen.getByRole("menu", { name: "Folders" })).getByRole("menuitem", { name: "notes" }));
+    await pill(/^Folder: notes/);
+    const inside = screen.getByRole("menu", { name: "Folders" });
+    // One level below the home folder: back to the home's own list.
+    fireEvent.click(await within(inside).findByRole("menuitem", { name: "The folder above" }));
+    await waitFor(() => expect(within(inside).queryByRole("menuitem", { name: "website" })).not.toBeNull());
+  });
+
+  test("a repository is cloned first, and its folder is the one chosen", async () => {
+    const d = door();
+    show(d);
+    fireEvent.click(await pill(/^Folder: web-app/));
+    fireEvent.change(screen.getByRole("textbox", { name: "Search folders and repositories" }), { target: { value: "https://github.com/acme/shop.git" } });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Clone acme/shop" }));
+    expect((await screen.findByRole("status")).textContent).toContain("Cloning acme/shop");
+    expect(send().disabled).toBe(true);
+    await screen.findByRole("button", { name: "Folder: site" }, { timeout: 3_000 });
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(d.of("agent.clone")).toEqual([{ computer: "Studio", repo: "acme/shop" }]);
+  }, 10_000);
+
+  test("a refusal says why, marks what it is about and keeps the words; the next send uses the fresh token", async () => {
+    let n = 0;
+    const d = door({ "agent.start": () => (n++ === 0 ? { refused: { about: "worktree", why: "That branch is open elsewhere.", folder: { token: "again", name: "web-app" } } } : { session: "s2" }) });
+    const { started } = show(d);
+    await pill(/^Where in the repository/);
+    write("Go");
+    await waitFor(() => expect(send().disabled).toBe(false));
+    press(send());
+    expect((await screen.findByRole("alert")).textContent).toContain("That branch is open elsewhere.");
+    expect((await pill(/^Where in the repository/)).hasAttribute("data-refused")).toBe(true);
+    expect((box() as HTMLTextAreaElement).value).toBe("Go");
+    await waitFor(() => expect(send().disabled).toBe(false));
+    press(send());
+    await waitFor(() => expect(started).toEqual(["s2"]));
+    expect(d.of("agent.start").map((p) => p.root)).toEqual(["r1b", "again"]);
+  });
+
+  test("a session that started without its message: the words stay, and the next send goes to that session", async () => {
+    const d = door({ "agent.start": () => ({ session: "s3", unsent: "the agent wasn't ready." }) });
+    const { started, sent } = show(d);
+    await pill(/^Where in the repository/);
+    write("Go");
+    await waitFor(() => expect(send().disabled).toBe(false));
+    press(send());
+    await screen.findByRole("button", { name: "Open the session" });
+    press(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() => expect(started).toEqual(["s3"]));
+    expect(sent).toEqual([["s3", "Go"]]);
+    expect(d.of("agent.start").length).toBe(1);
+  });
+
+  test("without the calls that reach further: this computer, its recent folders and the app's own dialog, and nothing that leads nowhere", async () => {
+    const d = door({}, true);
+    const { started } = show(d);
+    await pill(new RegExp(`^Folder: ${FOLDERS[0]!.name}`));
+    expect(screen.queryByRole("button", { name: /^Runs on/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Where in/ })).toBeNull();
+    fireEvent.click(await pill(/^Folder:/));
+    expect(screen.getAllByRole("menuitem").map((e) => e.textContent)).toEqual(["Open a folder"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open a folder" }));
+    await pill(/^Folder: website/);
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(screen.getAllByRole("menuitem").map((e) => e.getAttribute("data-menu-item"))).toEqual(["project"]);
+    write("Go");
+    press(send());
+    await waitFor(() => expect(started).toEqual(["s_new"]));
+    expect(Object.keys(d.of("agent.start")[0]).sort()).toEqual(["backend", "effort", "model", "prompt", "root"]);
+  });
+
+  test("a project has a name before it starts", async () => {
+    const d = door({ "agent.backends": () => ({ backends: BACKENDS.map((b) => ({ ...b, canOrchestrate: true })) }) });
+    show(d);
+    await pill(/^Where in the repository/);
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Start as a project/ }));
+    write("Plan it");
+    expect(send().disabled).toBe(true);
+    fireEvent.change(screen.getByRole("textbox", { name: "Project name" }), { target: { value: "Storefront" } });
+    await waitFor(() => expect(send().disabled).toBe(false));
+    press(send());
+    await waitFor(() => expect(d.of("agent.start")[0]?.projectName).toBe("Storefront"));
+  });
+
+  test("a repository's name is read from what people paste", () => {
+    expect(["acme/site", "https://github.com/acme/site", "github.com/acme/site.git", "git@github.com:acme/site.git", "site", "https://example.com/acme/site"].map(repositoryOf)).toEqual(["acme/site", "acme/site", "acme/site", "acme/site", undefined, undefined]);
+  });
+});

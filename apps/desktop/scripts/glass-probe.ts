@@ -128,7 +128,8 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
       await rpc.request("ui.set", { patch: { appearance: scheme } });
       await until(`the window ${scheme}`, 15_000, async () => ((await page<boolean>(`matchMedia('(prefers-color-scheme: dark)').matches === ${scheme === "dark"}`)) ? true : undefined));
       // A white block half under the bar, words above it.
-      await page(`(() => { const v = document.querySelector('.cl-conv__viewport'); const b = document.querySelectorAll('[data-filler=picture]')[3]; const bar = document.querySelector('.cl-window__bar').getBoundingClientRect();
+      // The block is what a picture of the other scheme would be: white in the dark, near black in the light.
+      await page(`(() => { document.querySelectorAll('[data-filler=picture]').forEach((e) => { e.style.background = '${scheme === "dark" ? "#fff" : "#111"}'; }); const v = document.querySelector('.cl-conv__viewport'); const b = document.querySelectorAll('[data-filler=picture]')[3]; const bar = document.querySelector('.cl-window__bar').getBoundingClientRect();
         v.scrollTop += b.getBoundingClientRect().top - (bar.bottom - 110); return true; })()`);
       await sleep(2_500);
       const shot = join(OUT, `glass-${name}.png`);
@@ -140,7 +141,7 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
         const s = getComputedStyle(document.querySelector('.cl-window'));
         return { bar: r(document.querySelector('.cl-window__bar')), block: r(document.querySelectorAll('[data-filler=picture]')[3]), side: r(document.querySelector('.cl-window__sidebar')),
           rows: [...document.querySelectorAll('.cl-sidebar__row')].map((e) => ({ ...r(e), selected: e.getAttribute('aria-current') !== null || !!e.closest('[aria-current]') || !!e.querySelector('[aria-current]') })), screen: screen.width,
-          ink: Object.fromEntries(['text', 'text-secondary', 'text-muted'].map((k) => { const e = document.createElement('i'); e.style.color = 'var(--moss-color-' + k + ')'; document.querySelector('.cl-window').append(e); const c = getComputedStyle(e).color; e.remove(); return [k, c]; })) }; })()`);
+          ink: Object.fromEntries(['text', 'text-secondary', 'text-muted'].map((k) => { const e = document.createElement('i'); e.style.color = 'var(--moss-color-' + k + ')'; document.querySelector('.cl-window__sidebar').append(e); const x = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d'); x.fillStyle = getComputedStyle(e).color; x.fillRect(0, 0, 1, 1); e.remove(); return [k, 'rgb(' + [...x.getImageData(0, 0, 1, 1).data].slice(0, 3).join(', ') + ')']; })) }; })()`);
       const wide = (img.rows[0]!.length / img.bpp) / g.screen;
       const px = (x: number, y: number): Rgb => {
         const all: Rgb[] = [];
@@ -150,10 +151,10 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
         }
         return [0, 1, 2].map((k) => all.map((c) => c[k]!).sort((a, b) => a - b)[12]!) as Rgb;
       };
-      // The window must be what is in the photograph: the white block's middle is white, and the page beside it its own ground.
+      // The window must be what is in the photograph: the block's middle has its colour, and the page beside it its own ground.
       const middle = px(g.block.x + g.block.w / 2, g.bar.bottom + 40), pageAt = px(g.block.x + g.block.w + 150, g.bar.bottom + 40);
       const wanted = scheme === "dark" ? [24, 24, 24] : [255, 255, 255];
-      if (Math.min(...middle) < 250 || pageAt.some((v, i) => Math.abs(v - wanted[i]!) > 6)) {
+      if (middle.some((v) => Math.abs(v - (scheme === "dark" ? 255 : 17)) > 5) || pageAt.some((v, i) => Math.abs(v - wanted[i]!) > 6)) {
         problems.push(`${name}: MOSS Code's window isn't in the photograph where it says it is (the block ${middle.join(",")}, the page ${pageAt.join(",")})`);
         continue;
       }
@@ -190,8 +191,9 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
       }
       const y = g.bar.h - 6;
       const over = px(g.block.x + g.block.w / 2, y), beside = px(g.block.x + g.block.w + 150, y);
-      say(`${name}: the bar over the white block ${over.join(",")}, beside it ${beside.join(",")}`);
-      if (scheme === "dark" && (over[0] - beside[0] < 20 || over[0] - beside[0] > 48)) problems.push(`${name}: the bar over a white block is ${over[0] - beside[0]} brighter than beside it (his picture: about 32)`);
+      say(`${name}: the bar over the block ${over.join(",")}, beside it ${beside.join(",")}`);
+      const trace = Math.abs(over[0] - beside[0]);
+      if (trace < 20 || trace > 48) problems.push(`${name}: the bar over the block differs by ${trace} from the bar beside it (the reference: about 32)`);
       if (paper === "red" && scheme === "dark" && Math.max(...down.map((c) => c[0] - c[1])) < 4) problems.push(`${name}: the red desktop doesn't tint the sidebar`);
     }
   }

@@ -25,6 +25,8 @@ export interface MenuItem {
   action?: boolean;
   /** An action after which the menu stays. */
   stays?: boolean;
+  /** Listed but not to be had now; its detail says why. */
+  off?: boolean;
   /** The menu this row opens beside it. */
   submenu?: SubMenu;
 }
@@ -95,6 +97,13 @@ export function ChoiceMenu({ label, side, place = "above", sections, find, note,
     (second.current?.querySelector<HTMLElement>("input") ?? second.current?.querySelector<HTMLElement>('[aria-checked="true"]') ?? second.current?.querySelector<HTMLElement>(ITEMS))?.focus();
   }, [openId]);
 
+  // A row that stays and changes the list (a folder opened) may be gone after it: the focus goes to the list's first row, never to the page.
+  const inside = useRef<"first" | "second" | undefined>(undefined);
+  useEffect(() => {
+    if (inside.current === undefined || (document.activeElement !== null && document.activeElement !== document.body)) return;
+    (inside.current === "second" ? second : menu).current?.querySelector<HTMLElement>(ITEMS)?.focus();
+  });
+
   const flat = sections.flatMap((s) => s.items);
   const choices = flat.filter((i) => !i.action && i.submenu === undefined);
   const opened = flat.find((i) => i.id === openId && i.submenu !== undefined);
@@ -108,6 +117,7 @@ export function ChoiceMenu({ label, side, place = "above", sections, find, note,
     if (openId === item.id) second.current?.querySelector<HTMLElement>(ITEMS)?.focus();
   };
   const pick = (item: MenuItem) => {
+    if (item.off) return;
     item.onPick?.();
     if (!item.stays) close(true);
   };
@@ -163,6 +173,7 @@ export function ChoiceMenu({ label, side, place = "above", sections, find, note,
         aria-expanded={item.submenu ? openId === item.id : undefined}
         aria-keyshortcuts={key > 0 && key < 10 ? String(key) : undefined}
         data-menu-item={item.id}
+        aria-disabled={item.off || undefined}
         tabIndex={-1}
         className="cl-menu__item"
         onMouseEnter={inner ? undefined : () => setOpenId(item.submenu ? item.id : undefined)}
@@ -195,7 +206,7 @@ export function ChoiceMenu({ label, side, place = "above", sections, find, note,
   ));
 
   return (
-    <div ref={both} className="cl-menus" data-side={side} data-place={place}>
+    <div ref={both} className="cl-menus" data-side={side} data-place={place} onFocus={(e) => { inside.current = second.current?.contains(e.target) ? "second" : "first"; }}>
       <div ref={menu} className="cl-menu" role="menu" aria-label={label} onKeyDown={(e) => move(e, menu.current, false)}>
         {find && field(find, true)}
         {list(sections, false)}

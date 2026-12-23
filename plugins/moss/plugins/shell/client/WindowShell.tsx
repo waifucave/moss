@@ -38,7 +38,7 @@ export function WindowShell({ props, tokens, entry }: EntryProps<ShellProps>) {
       go({ route: { route: "settings", params: { ...(args.section !== undefined ? { section: args.section } : {}), ...(args.item !== undefined ? { item: args.item } : {}) } } });
     }
     if (m.name === "open-bot" && args.bot !== undefined) go({ route: { route: "bot", params: { bot: args.bot } } });
-    if (m.name === "open-new-session") go({ route: { route: "start", params: {} } });
+    if (m.name === "open-new-session") go({ route: { route: "new", params: {} } });
     if (m.name === "open-session" && args.session !== undefined) {
       // A bot's main conversation is its tab; any other session is an agent's or a coding session's.
       const main = /^([a-z0-9-]+):main$/.exec(args.session);

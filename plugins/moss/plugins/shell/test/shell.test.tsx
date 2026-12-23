@@ -32,6 +32,9 @@ const stub = (label: string): EntryComponent => ({ props }) => (
 const SidebarStub: EntryComponent = ({ props }) => (
   <nav data-stub="sidebar">
     {JSON.stringify(props.route)}
+    <button type="button" onClick={() => (props.navigate as (r: unknown) => void)({ route: "new", params: {} })}>
+      go start one
+    </button>
     <button type="button" onClick={() => (props.navigate as (r: unknown) => void)({ route: "agent", params: { session: "code-1" } })}>
       go code
     </button>
@@ -107,6 +110,7 @@ const COMPONENTS: Record<string, EntryComponent> = {
   },
   Notes: stub("panel:notes"),
   StartPage: stub("main:start"),
+  NewPage: stub("main:new"),
   PageBar: stub("page.bar:start"),
   // A start page that throws as it is first drawn, and one that throws later (on a press).
   StartThrows: () => { throw new Error("the start page broke"); },
@@ -584,10 +588,20 @@ describe("the start page and a session tab's corner (spec revision 20, §9.5)", 
     expect(document.querySelector(".cl-window__bar .cl-tab[data-selected] .cl-tab__title")?.textContent).toBe("The panels");
   });
 
-  test("a window that kept the route `new` (before the canvas) opens the start page", async () => {
-    expect(keptRouteOf({ route: "new", params: {} })).toEqual({ route: "start", params: {} });
-    await mount({ route: { route: "new", params: {} } }, [entry("canvas", "main", "StartPage", { key: "start", source: "installed" })]);
-    expect(stubText("main:start")).not.toBeNull();
+  test("New session has a page of its own: a plugin's under the key `new`, the shell's own with none; the start page stays the canvas", async () => {
+    const start = entry("canvas", "main", "StartPage", { id: "start", key: "start", source: "installed" });
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [start, entry("canvas", "main", "NewPage", { id: "new", key: "new", source: "installed" })]);
+    fireEvent.click(screen.getByRole("button", { name: "go start one" }));
+    await waitFor(() => expect(stubText("main:new")).toContain('"route":"new"'));
+    expect(stubText("main:start")).toBeNull();
+    expect(document.querySelector(".cl-new-session")).toBeNull();
+    // A window closed there opens there again (its words are kept).
+    expect(keptRouteOf({ route: "new", params: {} })).toEqual({ route: "new", params: {} });
+    cleanup();
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [start]);
+    fireEvent.click(screen.getByRole("button", { name: "go start one" }));
+    await waitFor(() => expect(document.querySelector(".cl-new-session")).not.toBeNull());
+    expect(stubText("main:start")).toBeNull();
   });
 
   test("a session tab has a corner for plugins' controls, given the session, its kind and navigate; a click takes the window to the start page", async () => {
@@ -1271,12 +1285,12 @@ describe("the tab keys follow the row you are in (the app takes ⌘/Ctrl+T, ⌘/
     expect(route()).toContain('"route":"agent"');
   });
 
-  test("with the focus anywhere else the same keys act on the session strip: close closes the shown session's tab, new opens the start page", async () => {
+  test("with the focus anywhere else the same keys act on the session strip: close closes the shown session's tab, new opens the page a session is started from", async () => {
     const opened = await mount(OPEN);
     expect(sessionTabs()).toEqual(["code-1"]);
     (document.activeElement as HTMLElement | null)?.blur();
     await key(opened, 1, "new");
-    expect(route()).toContain('"route":"start"');
+    expect(route()).toContain('"route":"new"');
     fireEvent.click(screen.getByRole("button", { name: "go code" }));
     await act(() => settle(20));
     await key(opened, 2, "close");

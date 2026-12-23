@@ -45,7 +45,14 @@
   background: var(--moss-plugin-moss-sidebar-solid);
 }
 
+/* Quiet words on glass stand on whatever desktop shows through: a step nearer the text's colour, so they read at 4.5:1 over a red and a bright
+   one in both schemes (measured in a real window: apps/desktop/scripts/glass-probe.ts). */
+.cl-window[data-translucent] {
+  --cl-quiet-on-glass: color-mix(in srgb, var(--moss-color-text-muted) 72%, var(--moss-color-text));
+}
+
 .cl-window[data-translucent] .cl-window__sidebar {
+  --moss-color-text-muted: var(--cl-quiet-on-glass);
   --cl-solid: var(--moss-plugin-moss-sidebar-solid);
   --cl-tint: var(--moss-plugin-moss-sidebar-tint);
   /* Glass over its whole height: the system's own material behind (vibrancy, acrylic), the sidebar's ground over it as a tint. */

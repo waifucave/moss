@@ -5,6 +5,7 @@ import type { AgentMarkProps, ShardMood } from "@waifucave/moss-plugin-sdk/ui";
 /** What `main` shows (the shell's `main` spot is keyed by these routes, spec §5.5). */
 export type SidebarRoute =
   | { kind: "new" }
+  | { kind: "start" }
   | { kind: "agent"; agentId: string }
   | { kind: "settings" }
   | { kind: "plugins" }
