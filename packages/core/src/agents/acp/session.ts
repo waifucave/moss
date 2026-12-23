@@ -29,7 +29,7 @@
 //
 // The client advertises neither `fs` nor `terminal`: agents use their own tools, inside their own sandbox (§9.3).
 // Reaching the folder tree and Bash under the fence through those doors comes with Gemini CLI, which uses them (M2).
-import type { Level } from "@waifucave/moss-protocol";
+import type { FileEdit, Level } from "@waifucave/moss-protocol";
 import type {
   AgentEvent, AgentPermissionAnswer, AgentPermissionAsk, AgentQuirks, AgentSession, AgentSessionState, AgentTurnEnd, SteerOutcome,
 } from "../../contracts/agent-backend";
@@ -40,6 +40,7 @@ import { ContractError, Listeners, type Unsubscribe } from "../../contracts/comm
 import { RPC_METHOD_NOT_FOUND, RpcError, RpcPeer, type JsonRpcMessage } from "@waifucave/clover-agent-sdk/acp";
 import { listOutside, type OutsideSession, type OutsideHistory } from "./outside";
 import { UserSelections } from "./selections";
+import { editsOfCall } from "../edits";
 import { ownedByMoss } from "../session-options";
 import { metaParentCall, metaToolName, subagentOf } from "../subagents";
 import {
@@ -76,6 +77,9 @@ export interface ToolCallRecord {
   toolName?: string;
   /** The subagent this call started, as last said (§9.5 "Subagents"). */
   subagent?: { name: string; model?: string };
+  /** The files it changed, as last said, and its output with them. */
+  edits?: FileEdit[];
+  output?: string;
 }
 
 /** The kinds of picture a prompt carries. */
@@ -122,6 +126,8 @@ export interface OpenOptions {
    *  (moss-code, in the daemon, gives a plugin tool on its own bridge, from the runtime's real tool name). */
   mcpCallOf?: (toolCallId: string, asked: { title?: string; kind?: string }) => { server: string; tool: string } | undefined;
   scripts?: import("../../projector/script-calls").ScriptCalls;
+  /** What a finished call did to files, for an agent whose updates hold no diff (MOSS's own, `EditWatch`). */
+  editsOf?: (toolCallId: string, call: { kind: string; rawInput?: unknown }) => FileEdit[] | undefined;
   /** Names each step of the start that ends (`initialize`, `session/new`, ...), for the start's timing line. */
   mark?: (step: string) => void;
 }
@@ -196,6 +202,7 @@ export class AcpAgentSession implements AgentSession {
   readonly #modeConfirmMs: number;
   readonly #mcpCallOf: OpenOptions["mcpCallOf"];
   readonly #scripts: OpenOptions["scripts"];
+  readonly #editsOf: OpenOptions["editsOf"];
   /** Waiting on the agent's `current_mode_update`. */
   readonly #modeWaiters = new Set<() => void>();
   #readOnly = false;
@@ -229,6 +236,7 @@ export class AcpAgentSession implements AgentSession {
     this.#modeConfirmMs = opts.modeConfirmMs ?? MODE_CONFIRM_MS;
     this.#mcpCallOf = opts.mcpCallOf;
     this.#scripts = opts.scripts;
+    this.#editsOf = opts.editsOf;
     const tap = opts.tap;
     this.#peer = new RpcPeer({
       write: (line) => this.#proc.write(line),
@@ -893,8 +901,19 @@ export class AcpAgentSession implements AgentSession {
         if (status && status !== before) {
           const ended = status === "completed" || status === "failed";
           const refused = r.decision === "refused" && ended;
-          const output = ended ? (toolOutputOf(r.fields["content"]) ?? rawOutputText(r.fields["rawOutput"])) : undefined;
-          this.#emit({ type: "tool_call_update", id, status, ...(refused ? { refused: true } : {}), ...(output ? { output } : {}) });
+          if (status === "completed" && !refused) r.edits = this.#editsOf === undefined ? editsOfCall(r) : this.#editsOf(id, r);
+          // A diff that was counted is not also said as its kind (`[diff]`): the call's own words are its output.
+          const content = r.edits !== undefined && Array.isArray(r.fields["content"]) ? r.fields["content"].filter((c) => obj(c)?.["type"] !== "diff") : r.fields["content"];
+          const output = ended ? (toolOutputOf(content) ?? rawOutputText(r.fields["rawOutput"])) : undefined;
+          if (output && r.edits !== undefined) r.output = output;
+          this.#emit({ type: "tool_call_update", id, status, ...(refused ? { refused: true } : {}), ...(output ? { output } : {}), ...(r.edits?.length ? { edits: r.edits } : {}) });
+        } else if (before === "completed" && r.edits !== undefined && this.#editsOf === undefined && update?.["content"] !== undefined) {
+          // What the edit did, after the call's end (Claude Code's adapter sends it on its own): until now its numbers were of what was asked.
+          const edits = editsOfCall(r) ?? [];
+          if (JSON.stringify(edits) !== JSON.stringify(r.edits)) {
+            r.edits = edits;
+            this.#emit({ type: "tool_call_update", id, status: "completed", late: true, ...(r.output === undefined ? {} : { output: r.output }), ...(edits.length > 0 ? { edits } : {}) });
+          }
         }
         return;
       }
