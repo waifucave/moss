@@ -69,7 +69,9 @@ function world(o: { listens?: boolean; heard?: { text?: string; note?: string };
   );
   /** Its host half passing on the held key binding's down or up. */
   const key = (phase: "down" | "up" | "cancel") => { for (const fn of heard.get(`talk-${phase}`) ?? []) fn({}); };
-  return { calls, turns, done, written, streams, sent, key, box };
+  /** Its host half saying whose voice sounds. */
+  const sounds = (...who: string[]) => { for (const fn of heard.get("sounding") ?? []) fn({ who }); };
+  return { calls, turns, done, written, streams, sent, key, box, sounds };
 }
 
 /** A test source: two chunks at once, then nothing until stopped. */
@@ -373,7 +375,7 @@ describe("in a coding session the same button dictates on a click and talks whil
     const mic = speaker();
     const w = world({ code: "session" });
     await act(() => settle(6));
-    expect(w.calls[0]).toEqual({ name: "listens", args: { bot: "claude", session: "s_1" } });
+    expect(w.calls.find((c) => c.name === "listens")?.args).toEqual({ bot: "claude", session: "s_1" });
     expect(button().title).toBe("Click to dictate, hold to talk");
     await click();
     expect(state()).toEqual(["listening", "dictate"]);
@@ -419,6 +421,21 @@ describe("in a coding session the same button dictates on a click and talks whil
     expect(w.sent).toEqual([{ to: { session: "s_1" }, message: { text: "hello from the clip" } }]);
     expect(w.calls.find((c) => c.name === "talked")?.args).toEqual({ session: "s_1" });
     expect(w.box).toEqual([]);
+  });
+
+  test("while the session's answer is said aloud a click stops the voice, and holding it talks over it", async () => {
+    speaker();
+    const w = world({ code: "session" });
+    await act(() => settle(6));
+    await act(async () => { w.sounds("alpha", "s_1"); await settle(2); });
+    expect([state(), button().title]).toEqual([["speaking", undefined], "Stop speaking"]);
+    await click();
+    expect(w.calls.at(-1)).toEqual({ name: "stop", args: { bot: "s_1" } });
+    expect(w.turns).toEqual([]);
+    await act(async () => { fireEvent.pointerDown(button(), { pointerId: 1, button: 0 }); await new Promise((r) => setTimeout(r, HOLD_MS + 30)); await settle(6); });
+    expect(state()).toEqual(["listening", "talk"]);
+    await act(async () => { fireEvent.pointerUp(button(), { pointerId: 1, button: 0 }); w.sounds("alpha"); await settle(12); });
+    expect([state(), button().title]).toEqual([["idle", undefined], "Click to dictate, hold to talk"]);
   });
 
   test("in the new session page there is nobody to talk to yet: a click dictates, a hold dictates while it lasts", async () => {

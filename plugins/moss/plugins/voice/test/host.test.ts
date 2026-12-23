@@ -355,6 +355,14 @@ describe("what is said to a coding session", () => {
     expect(await host.ui.listeners()).toEqual([{ id: "keyed#keyed", name: "keyed", ready: false, why: "add your key" }]);
   });
 
+  test("whose voice sounds goes from the player to the buttons, and a button that comes later can ask", async () => {
+    const f = fake({});
+    expect(await host.ui.sounding({})).toEqual({ who: [] });
+    await host.ui.sounding({ who: ["s_1", 7] });
+    expect(f.sent.at(-1)).toEqual(["sounding", { who: ["s_1"] }]);
+    expect(await host.ui.sounding({})).toEqual({ who: ["s_1"] });
+  });
+
   test("one that doesn't say whether it is set up listens once the person chose it", async () => {
     const quiet = listener("quiet", { ready: undefined });
     fake({ providers: [quiet] });

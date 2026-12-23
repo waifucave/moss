@@ -7,7 +7,9 @@ cd "$(dirname "$0")/.."
 T=$(mktemp -d)
 say() { echo "[voice] $1"; }
 say "macos=$(sw_vers -productVersion) xcode=$(xcodebuild -version | sed -n 1p)"
-mkdir -p bin && xcrun swiftc -O -gnone -swift-version 5 -target arm64-apple-macosx26.0 -o bin/moss-voice mac/main.swift || exit 1
+# Built as the release builds it: from the plugin's own build file.
+rm -rf bin
+bun -e 'const { stagePluginArtifacts } = await import("../../../../scripts/release/plugin-staging.ts"); const r = await stagePluginArtifacts(process.cwd(), "darwin-arm64"); console.log("[voice] built_by_the_release=" + JSON.stringify(r));' || exit 1
 V="$PWD/bin/moss-voice"
 say "ready_at_first=$("$V" ready --language en-US | cut -c1-600)"
 s=$(date +%s); say "install=$("$V" install --language en-US | cut -c1-600)"; say "install_seconds=$(($(date +%s) - s))"
@@ -44,5 +46,7 @@ say "speech_allowed_before_on_this_runner=$(sqlite3 "$HOME/Library/Application S
 say "asked_macos_for_speech=$(log show --last 10m --style compact --predicate 'process == "tccd" AND eventMessage CONTAINS "kTCCServiceSpeechRecognition"' 2>/dev/null | grep -c kTCCServiceSpeechRecognition)"
 say "asked_macos_for_the_microphone=$(log show --last 10m --style compact --predicate 'process == "tccd" AND eventMessage CONTAINS "kTCCServiceMicrophone"' 2>/dev/null | grep -c voiceprobe)"
 # The plugin's own host half and its program inside the fence the engine puts around them: no network, none of the person's folders.
+# Under a name of its own macOS has never met, so that the model's first fetch happens in there too, as at a person's first press.
+codesign --force -s - -i "com.waifucave.moss.voiceprobe.first$RANDOM" bin/moss-voice || exit 1
 bun test/fenced.proof.ts "$T/a.pcm" || exit 1
 say done

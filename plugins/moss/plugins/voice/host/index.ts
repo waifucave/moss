@@ -54,6 +54,8 @@ let count = 0;
 const lastReply = new Map<string, string>();
 /** What stops each bot's provider stream now. */
 const speaking = new Map<string, Set<AbortController>>();
+/** Whose voice sounds now, as the player says: a bot's id or a coding session's. */
+let sounding: readonly string[] = [];
 /** The player's state: the utterances push-to-talk holds, and each bot's stop count (only goes up). */
 const holds = new Set<string>();
 const stops: Record<string, number> = {};
@@ -84,6 +86,7 @@ export function start(given: HostPluginApi): void {
   spokenTo.clear();
   lastReply.clear();
   speaking.clear();
+  sounding = [];
   holds.clear();
   for (const k of Object.keys(stops)) delete stops[k];
   readiness.clear();
@@ -579,6 +582,15 @@ export const ui = {
     const p = args as { bot?: unknown; off?: unknown } | null;
     if (typeof p?.bot === "string" && typeof p.off === "boolean") await need().settings.set("silent", p.off ? true : null, { bot: p.bot });
     return { ok: true };
+  },
+  /** The player says whose voice sounds now (`who`), which goes on to the talk buttons; asked with nothing, it answers that. */
+  async sounding(args: unknown): Promise<{ who: readonly string[] }> {
+    const who = (args as { who?: unknown } | null)?.who;
+    if (Array.isArray(who)) {
+      sounding = who.filter((w): w is string => typeof w === "string");
+      need().ui.send("sounding", { who: sounding });
+    }
+    return { who: sounding };
   },
   /** The player, mounted: it accepts speech now; what it should hold and each bot's stop count so far. */
   async ready(): Promise<{ holds: string[]; stops: Record<string, number> }> {

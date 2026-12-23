@@ -7,6 +7,8 @@
 // while the bot's voice would hear it (`listens`, read again whenever this plugin's settings change, the voice picked in
 // Settings changes, or a provider comes or goes).
 //
+// While a session's answer is said aloud, a click stops the voice instead (`data-voice-talk="speaking"`), and holding it talks over it.
+//
 // In MOSS Code the session takes the bot's place: held, the words go to it as the person's message, and the host half is told (`talked`), so that this one
 // answer is said aloud.
 //
@@ -153,6 +155,19 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
   const [listens, setListens] = useState(false);
   const [phase, setPhase] = useState<Phase>("idle");
   const [note, setNote] = useState<string | undefined>(undefined);
+  /** This coding session's answer is being said aloud. */
+  const [speaks, setSpeaks] = useState(false);
+  useEffect(() => {
+    if (!dictates || session === undefined) return;
+    let on = true;
+    const heard = (data: unknown): void => {
+      const who = (data as { who?: unknown } | null | undefined)?.who;
+      if (on && Array.isArray(who)) setSpeaks(who.includes(session));
+    };
+    const off = api.host.on("sounding", heard);
+    void Promise.resolve(api.host.call("sounding", {})).then(heard, () => undefined);
+    return () => { on = false; off(); setSpeaks(false); };
+  }, [api, dictates, session]);
   /** The recording now. */
   const current = useRef<Rec | undefined>(undefined);
   /** Mounted: a dropped hold's state is set only then. */
@@ -341,11 +356,12 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
     pressed.current = undefined;
     if (was?.timer !== undefined || was?.click === true) {
       clearTimeout(was.timer);
+      if (speaks) return void Promise.resolve(api.host.call("stop", { bot: session })).catch(() => undefined);
       return dictate();
     }
     if (was?.dictating === true) return dictation.current?.stop();
     end();
-  }, [dictate, end]);
+  }, [api, session, speaks, dictate, end]);
   /** The press ended without the person's letting go: no click, and a hold is dropped. A dictation goes on. */
   const letGo = useCallback(() => {
     const was = pressed.current;
@@ -425,9 +441,10 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
   }, []);
 
   if (!listens) return null;
-  const label = !dictates ? S.holdToTalk : phase === "listening" && mode === "dictate" ? S.dictationStop : session === undefined ? S.dictate : S.dictateOrTalk;
+  const says = speaks && phase === "idle";
+  const label = !dictates ? S.holdToTalk : says ? S.stopSpeaking : phase === "listening" && mode === "dictate" ? S.dictationStop : session === undefined ? S.dictate : S.dictateOrTalk;
   return (
-    <span className="cl-voice-talk" data-voice-talk={phase} data-voice-mode={phase === "idle" ? undefined : mode} ref={place}>
+    <span className="cl-voice-talk" data-voice-talk={says ? "speaking" : phase} data-voice-mode={phase === "idle" ? undefined : mode} ref={place}>
       <button
         type="button"
         className="cl-voice-talk__button"

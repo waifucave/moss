@@ -91,7 +91,9 @@ export async function codeVoiceStep(ctx: ExampleCtx): Promise<string> {
     if ((await sent(session)) !== 0) fail("a dictation was sent");
     done.push(`a click dictated "${wanted}", Escape ended a second one, and nothing was sent`);
 
-    // Held: the words go to the session, and its answer sounds.
+    // Held: the words go to the session, and its answer sounds. The long tone, so that its sounding can be seen.
+    await rpc.request("plugin.settings.set", { id: "moss/voice", key: "voice", value: "long", bot: "alpha" });
+    let spoke = false;
     const before = await pieces();
     const at = await until("the microphone", 30_000, () => find(BUTTON));
     await mouse(at, "mousePressed");
@@ -102,7 +104,11 @@ export async function codeVoiceStep(ctx: ExampleCtx): Promise<string> {
       await mouse(at, "mouseReleased");
     }
     await until("the words as the person's message in the session", 40_000, async () => ((await sent(session!)) === 1 ? true : undefined), async () => `the button says "${await says(at.doc)}"; app: ${ctx.appLog().split("\n").filter((l) => /send:|voice/i.test(l)).slice(-4).join(" | ").slice(-800)}`);
-    await until("the session's answer said aloud", 120_000, async () => ((await pieces()) > before ? true : undefined), async () => `engine: ${(ctx.daemonLog?.() ?? "").split("\n").filter((l) => /voice/i.test(l)).slice(-5).join(" | ").slice(-900)}`);
+    await until("the session's answer said aloud", 120_000, async () => {
+      if ((await says(at.doc)).startsWith("speaking")) spoke = true;
+      return (await pieces()) > before ? true : undefined;
+    }, async () => `engine: ${(ctx.daemonLog?.() ?? "").split("\n").filter((l) => /voice/i.test(l)).slice(-5).join(" | ").slice(-900)}`);
+    await until("the button's offer to stop the voice, and its end", 30_000, async () => { const s = await says(at.doc); if (s.startsWith("speaking")) spoke = true; return spoke && s.startsWith("idle") ? true : undefined; }, async () => `the button says "${await says(at.doc)}"`);
     if (!(await field(at.doc, BOX)).startsWith("Before ")) fail("talking changed what stood in the box");
     done.push("held, the same words were sent to the session once and its answer was said aloud, the box untouched");
 
