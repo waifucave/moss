@@ -139,6 +139,11 @@ export const SessionPullRequest = z.object({
   url: utf16(500, 1),
   state: z.enum(["open", "draft", "merged", "closed"]),
   checks: z.enum(["running", "passed", "failed"]).optional(),
+  /** Its newest commit's checks in numbers, when GitHub gives them. */
+  counts: z.object({ total: z.number().int().nonnegative(), done: z.number().int().nonnegative(), failed: z.number().int().nonnegative() }).optional(),
+  /** The lines it adds and removes. */
+  added: z.number().int().nonnegative().optional(),
+  removed: z.number().int().nonnegative().optional(),
 });
 export type SessionPullRequest = z.infer<typeof SessionPullRequest>;
 /** How many of a session's pull requests its view carries, the newest first. */
