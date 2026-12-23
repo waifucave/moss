@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
-import type { PlanReading } from "@waifucave/moss-protocol";
-import { isAway, planNote } from "../client/plan-note";
+import { isAway, planNote, type PlanReading } from "../client/plan-note";
 
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 11, 23, 18);

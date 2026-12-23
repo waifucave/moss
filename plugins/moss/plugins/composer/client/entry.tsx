@@ -25,7 +25,6 @@
 // didn't run, shows as a row above the box, here only: it isn't added to the conversation, so neither the bot nor any
 // other plugin reads it.
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
-import type { PlanReading } from "@waifucave/moss-protocol";
 import { effortName, LEVEL_WORDS, modelName, type WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { Spot, useApprovals, useComposerHost, useKept, usePluginApi, useSpotEntries, useTokens, useUserSend, useWordsAtCursor, useCore, useOpenLink } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -35,7 +34,7 @@ import { argsFor, inScope, refusalText, resultText, type SlashCommand } from "./
 import type { SlashEntry } from "./slash-rows";
 import { ACTION_TITLES, COMMAND_TITLES, COMMAND_WORDS, keyRows, TAKES } from "./slash-words";
 import { MOSS_LEVELS } from "./levels";
-import { isAway, planNote, putAway, readAway } from "./plan-note";
+import { isAway, planNote, type PlanReading, putAway, readAway } from "./plan-note";
 import { useHint, type HintId } from "./hints";
 import { S } from "./strings";
 import type { ComposerActionId, ComposerBranches, ComposerContext, ComposerFolders, ComposerGoBack, ComposerModel, ComposerModelChoice, ComposerProps, ComposerSlash, ComposerWaiting } from "./types";

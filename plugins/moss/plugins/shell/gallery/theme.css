@@ -41,6 +41,7 @@
   --moss-color-attention-text: #8A5A00;
   --moss-color-danger: #C93C3C;
   --moss-color-success: #1E7F47;
+  --moss-color-branch: #6F52C4;
   --moss-color-diff-added: #1A7F37;
   --moss-color-diff-removed: #C2364F;
   --moss-color-focus: #7A7A7A;
@@ -220,6 +221,7 @@
   --moss-color-attention-text: #ECD575;
   --moss-color-danger: #D7706A;
   --moss-color-success: #8CC283;
+  --moss-color-branch: #B19EDE;
   --moss-color-diff-added: #8CC283;
   --moss-color-diff-removed: #DA6F80;
   --moss-color-focus: #8C8C8C;

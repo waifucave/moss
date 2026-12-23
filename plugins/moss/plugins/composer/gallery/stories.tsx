@@ -73,12 +73,13 @@ const WAITING = [
   { id: "1", text: "Then write the changelog, and keep it to the parts a person would notice", attachments: 0, onSendNow: noop, onTakeBack: noop, onEdit: noop },
   { id: "2", text: "This is how it should look", attachments: 1, onSendNow: noop, onTakeBack: noop },
 ];
-/** The composer as a coding session has it, its menu opened by these keys. */
-function Coding({ keys = [], ...props }: Partial<ComposerProps> & { initial?: string; keys?: string[] }) {
+/** The composer as a coding session has it, its menu opened by these keys, or by pressing these buttons and rows. */
+function Coding({ keys = [], press = [], ...props }: Partial<ComposerProps> & { initial?: string; keys?: string[]; press?: string[] }) {
   const at = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const field = at.current?.querySelector("textarea");
     for (const [i, key] of keys.entries()) setTimeout(() => { field?.setSelectionRange(field.value.length, field.value.length); field?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })); }, 30 * (i + 1));
+    for (const [i, name] of press.entries()) setTimeout(() => { [...(at.current?.querySelectorAll<HTMLElement>("button") ?? [])].find((b) => b.getAttribute("aria-label") === name || b.querySelector(".cl-menu__label")?.textContent === name)?.click(); }, 60 * (i + 1));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return <div ref={at}><Demo botName="Fix the tabs" place={PLACE} context={{ used: 0.34, tokens: 340_000, window: 1_000_000 }} plugins={{ list: PLUGINS, onOpen: noop, onSwitch: noop }} onAddFolder={noop} slash={coding()} {...props} /></div>;
@@ -259,6 +260,13 @@ export const stories: Story[] = [
     notes: "Over the box, each sent now, changed or taken back.",
     height: 220,
     render: () => <Bottom><Coding initial="Also run the slow tests" running whileRunning="joins" waiting={WAITING} /></Bottom>,
+  },
+  {
+    id: "composer/plugins-menu",
+    title: "The + menu's plugins",
+    notes: "A search, each with its picture and a switch for this session, and the way to all of them. One that waits for its sign-in says so.",
+    height: 520,
+    render: () => <Bottom><Coding hint="commands" mac mic={MIC} press={["Add", "Plugins"]} /></Bottom>,
   },
   {
     id: "composer/plan-note",

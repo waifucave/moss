@@ -1,6 +1,8 @@
 // Whether the plan of the agent a session runs on runs out before it resets, from what the person's own app told MOSS (`usage.plans`): one line
 // over the box. Only the plan's own whole windows: one for a single model family says nothing of this session. No figures, no line.
-import type { PlanReading } from "@waifucave/moss-protocol";
+
+/** One window of a plan, as `usage.plans` gives it. */
+export interface PlanReading { source: string; computer: string; plan: string; window: string; usedPercent: number; resetsAt?: number; readAt: number }
 
 export type PlanState = "pace" | "near" | "out";
 export interface PlanNote { state: PlanState; window: "five_hour" | "weekly"; used: number; resetsAt: number }
