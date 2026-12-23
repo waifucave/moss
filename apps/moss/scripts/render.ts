@@ -7,7 +7,7 @@ import { replyExamples, replyFence } from "../../desktop/scripts/reply-examples"
 //
 // Headless and silent: a test build of MOSS in a background-only Electron (MOSS_UI_LOCAL_ELECTRON on macOS, made by
 // scripts/background-electron.ts), its window offscreen and never shown, a temp home and user data.
-import { ANSWERS as TABLES, backends, SESSIONS, sessions } from "./bot-tables";
+import { ANSWERS as TABLES, backends, CODES, SESSIONS, sessions } from "./bot-tables";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -276,8 +276,8 @@ if (basic) {
 }
 if (tables) {
   Object.assign(engine.coding, { sessions, backends: backends(join(root, "../..")) });
-  for (const name of ["Sage", "Basil", "Clove"]) await engine.bots.create({ name }, { kind: "user" });
-  for (const { bot, asks, says } of [...Object.values(TABLES), ...Object.values(SESSIONS)]) {
+  for (const name of ["Sage", "Basil", "Clove", "Hazel", "Linden", "Rowan", "Olive"]) await engine.bots.create({ name }, { kind: "user" });
+  for (const { bot, asks, says } of [...Object.values(TABLES), ...Object.values(SESSIONS), ...Object.values(CODES)]) {
     await engine.bots.edit(bot, { face: { shape: "tile", color: "orchid", eyes: "round" } });
     engine.feed.set({ subject: { kind: "bots", id: bot }, state: "idle", name: bot[0]!.toUpperCase() + bot.slice(1), since: Date.now() });
     engine.setTalk(bot, []);

@@ -863,6 +863,8 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
       scene("bot-tables-card", "juniper", ".messages .cl-conv-ui__table td"),
       ...([["one", "sage"], ["three", "basil"]] as const).map(([name, bot]) => scene(`bot-sessions-${name}`, bot, ".basic-session [data-agent-mark]")),
       scene("bot-sessions-gone", "clove", ".basic-session[data-missing]"),
+      ...([["short", "hazel"], ["long", "linden"], ["steps", "rowan"]] as const).map(([name, bot]) => scene(`bot-code-${name}`, bot, ".bubble--code [data-code]")),
+      scene("bot-code-links", "olive", TABLE),
     ];
   }
   if (only === "openui-transcript") return [{

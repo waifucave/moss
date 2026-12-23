@@ -169,7 +169,7 @@ struct TableBubble: View {
         let limit = BotTable.top(bounds), kept = words.rows.count >= BotTable.long
         BotTable(words: words, edge: ChatRhythm.horizontal, keepsHeads: kept) { heads = $0 }
             .clipShape(RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous))
-            .modifier(ReplyBubble(style: .bubbles, wide: true, horizontal: 0, vertical: 0))
+            .modifier(ReplyBubble(style: .bubbles, wide: true, horizontal: 0, vertical: 0, rim: true))
             .modifier(CutAtTop(on: kept, limit: limit, heads: heads))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("bot-table")
@@ -184,6 +184,14 @@ private struct CutAtTop: ViewModifier {
                 RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous).visualEffect { [limit, heads] shape, place in
                     shape.offset(y: min(max(0, limit - place.frame(in: .global).minY), max(0, place.size.height - heads)))
                 }
+            }
+            // The rim goes over the ground's edge where it is now.
+            .overlay {
+                BubbleRim.line.visualEffect { [limit, heads] line, place in
+                    let down = min(max(0, limit - place.frame(in: .global).minY), max(0, place.size.height - heads))
+                    return line.offset(y: down).opacity(down > 0 ? 1 : 0)
+                }
+                .clipShape(BubbleRim.shape)
             }
         } else { content }
     }

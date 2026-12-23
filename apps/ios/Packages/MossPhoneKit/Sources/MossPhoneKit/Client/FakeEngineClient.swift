@@ -1538,6 +1538,7 @@ public actor FakeEngineClient: EngineClient {
 
     private static let wall: @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
     private var playing = false
+    private var coded = 0
     private func playSteps() async {
         if playing { return }
         playing = true
@@ -1564,6 +1565,18 @@ public actor FakeEngineClient: EngineClient {
                 for (i, words) in four.dropLast().enumerated() { say(words, first: i == 0); await wait(0.03) }
                 finishTurn(session: session, reply: four.joined(separator: "\n\n"))
                 await wait(3.5)
+                continue
+            }
+            if UserDefaults.standard.bool(forKey: "coded") {
+                // `-coded YES`: code and a table come in, below words that lead to them and then straight out of the thinking bubble.
+                let code = "```ts\nconst rows = await prices(\"Lisbon\");\nreturn rows.slice(0, 3);\n```", table = "| Pan | Minutes |\n|---|---|\n| Iron | 9 |\n| Steel | 11 |"
+                let parts = coded % 2 == 0 ? ["This gets the prices:", code, "And how long each pan takes:", table, "Iron wins."] : [code, table, "Same as before."]
+                coded += 1
+                emit(.turnStep(subject: session, text: "Thinking")); await wait(1.2)
+                emit(.turnStep(subject: session, text: "Writing the call")); await wait(1.8)
+                for (i, part) in parts.dropLast().enumerated() { say(part, first: i == 0); await wait(0.05) }
+                finishTurn(session: session, reply: parts.joined(separator: "\n\n"))
+                await wait(5)
                 continue
             }
             emit(.turnStep(subject: session, text: "Thinking")); await wait(0.9)

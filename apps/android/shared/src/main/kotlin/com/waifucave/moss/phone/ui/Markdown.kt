@@ -12,6 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -575,30 +576,41 @@ fun markdownText(runs: List<MdInline>, codeBackground: androidx.compose.ui.graph
 /** A reply's Markdown, drawn block by block. Colours come from [MossTheme]. */
 @Composable
 fun MarkdownText(text: String, modifier: Modifier = Modifier, speaker: String? = null, tables: Boolean = false) =
-    MarkdownBlocks(androidx.compose.runtime.remember(text, tables) { MarkdownParser.parse(if (tables) MarkdownTables.whole(text) else text, tables) }, modifier, speaker)
+    MarkdownBlocks(androidx.compose.runtime.remember(text, tables) { MarkdownParser.parse(if (tables) MarkdownTables.whole(text) else text, tables) }, modifier, speaker, bubble = tables)
 
 @Composable
-internal fun MarkdownBlocks(blocks: List<MdBlock>, modifier: Modifier = Modifier, speaker: String? = null) {
-    // A screen reader says the reply as it reads once drawn, not the Markdown marks.
-    val said = if (speaker == null) modifier else modifier.semantics(mergeDescendants = true) {
+internal fun MarkdownBlocks(blocks: List<MdBlock>, modifier: Modifier = Modifier, speaker: String? = null, /** In a bot's bubble: a heading is as large as the words. */ bubble: Boolean = false) {
+    // A screen reader says the reply as it reads once drawn, not the Markdown marks. Where there is a heading it is one there too, so the
+    // blocks are read one by one, the first led by who says it.
+    val headed = bubble && blocks.any { it is MdBlock.Heading }
+    val said = if (speaker == null || headed) modifier else modifier.semantics(mergeDescendants = true) {
         contentDescription = "$speaker: ${MarkdownParser.plainText(blocks)}"
     }
-    Column(said, verticalArrangement = Arrangement.spacedBy(8.dp)) { blocks.forEach { MarkdownBlockView(it) } }
+    Column(said, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        blocks.forEachIndexed { n, block ->
+            if (!headed) MarkdownBlockView(block, bubble)
+            else Box(Modifier.semantics(mergeDescendants = true) {
+                contentDescription = (if (n == 0 && speaker != null) "$speaker: " else "") + MarkdownParser.plainText(listOf(block))
+                if (block is MdBlock.Heading) heading()
+            }) { MarkdownBlockView(block, true) }
+        }
+    }
 }
 
 @Composable
-internal fun MarkdownBlockView(block: MdBlock) {
+internal fun MarkdownBlockView(block: MdBlock, bubble: Boolean = false) {
     val c = MossTheme.colors
     when (block) {
         is MdBlock.Paragraph -> Text(markdownText(block.inlines), style = MossType.body.copy(color = c.text))
-        is MdBlock.Heading -> {
+        // In a bubble a heading doesn't shout: the words' own size, bold, whatever its level.
+        is MdBlock.Heading -> if (bubble) Text(markdownText(block.inlines), style = MossType.body.copy(color = c.text, fontWeight = FontWeight.Bold)) else {
             val size = when (block.level) { 1 -> 22.sp; 2 -> 20.sp; 3 -> 18.sp; else -> 16.sp }
             Text(markdownText(block.inlines), style = MossType.body.copy(color = c.text, fontSize = size, lineHeight = size * 1.25f, fontWeight = FontWeight.SemiBold))
         }
         is MdBlock.Quote -> Row(Modifier.height(IntrinsicSize.Min)) {
             Box(Modifier.width(3.dp).fillMaxHeight().background(c.tertiary, RoundedCornerShape(2.dp)))
             Spacer(Modifier.width(10.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { block.blocks.forEach { MarkdownBlockView(it) } }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { block.blocks.forEach { MarkdownBlockView(it, bubble) } }
         }
         is MdBlock.Code -> Box(Modifier.fillMaxWidth().background(c.code, RoundedCornerShape(10.dp)).horizontalScroll(rememberScrollState()).padding(10.dp)) {
             Text(block.text, style = MossType.footnote.copy(fontFamily = FontFamily.Monospace, color = c.text, fontSize = 13.sp), softWrap = false)
@@ -608,7 +620,7 @@ internal fun MarkdownBlockView(block: MdBlock) {
                 Row {
                     val bullet = block.start?.let { "${it + n}." } ?: "\u2022"
                     Text(bullet, style = MossType.body.copy(color = c.secondary), modifier = Modifier.widthIn(min = 22.dp).padding(end = 6.dp))
-                    Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(4.dp)) { item.forEach { MarkdownBlockView(it) } }
+                    Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(4.dp)) { item.forEach { MarkdownBlockView(it, bubble) } }
                 }
             }
         }

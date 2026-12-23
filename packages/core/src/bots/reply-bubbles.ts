@@ -3,15 +3,16 @@
 // blocks of a reply share a bubble is the clients' rule (the window's `replyPieces.ts`, the phones' `Markdown.pieces` and
 // `replyPieces`), and a cut here is only ever made where theirs is:
 //
-// * every paragraph is a bubble; a heading stays with what follows it; a list or code with the paragraph that introduces it; a
-//   quote is one; a component (`moss-bot`) and a table stand alone, and a rule only parts two bubbles.
+// * every paragraph is a bubble; a heading stays with what follows it; a list with the paragraph that introduces it; a quote is
+//   one; a component (`moss-bot`), a table and code stand alone, and a rule only parts two bubbles. An interactive block
+//   (`openui-lang`) stands with the words that introduce it, and a list stays whole here with the code in its items.
 // * so a paragraph is let go when the block after it has begun and says that it doesn't belong to it: a letter or two.
 //
 // A paragraph that runs very long is parted at a sentence's end: a paragraph break goes into the reply there, in what the
 // clients hear and in the log alike (`logged`), so the conversation reads the same later.
 const LONG = { chars: 700, ms: 8_000, least: 40, most: 20_000 } as const;
 
-type Kind = "paragraph" | "heading" | "rich" | "quote" | "component" | "table";
+type Kind = "paragraph" | "heading" | "rich" | "quote" | "component" | "table" | "code";
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})\s*([^\s`]*)[^`\n]*$/;
 const LIST = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:\s|$)/;
@@ -37,7 +38,7 @@ export class ReplyBubbles {
   #line = 0;
   #kind: Kind | undefined;
   #blank = false;
-  #fence: { sign: string; component: boolean } | undefined;
+  #fence: { sign: string; alone: boolean } | undefined;
   /** Where the paragraph being written begins, and when it did. */
   #para = 0;
   #since = 0;
@@ -94,9 +95,9 @@ export class ReplyBubbles {
         if (!whole) return;
         const mark = line.trim(), sign = this.#fence.sign;
         if (mark.length >= sign.length && mark === sign[0]!.repeat(mark.length)) {
-          const component = this.#fence.component;
+          const alone = this.#fence.alone;
           this.#fence = undefined;
-          if (component) this.#go(next);
+          if (alone) this.#go(next);
         }
         this.#line = next;
         continue;
@@ -125,12 +126,12 @@ export class ReplyBubbles {
       const fence = /^ {0,3}(?:`{3}|~{3})/.test(line);
       if (fence && !whole) return;
       const opens = fence ? FENCE.exec(line) : null;
-      const kind: Kind | "unsure" = opens !== null ? opens[2]!.toLowerCase() === "moss-bot" ? "component" : "rich"
+      const kind: Kind | "unsure" = opens !== null ? fenced(opens[2]!, before === "rich" && /^ {2}/.test(line))
         : before === "rich" && this.#blank && /^(?: {2,}|\t)/.test(line) ? "rich"
         : HEADING.test(line) ? "heading"
         : LIST.test(line) ? "rich"
         : /^ {0,3}>/.test(line) ? "quote"
-        : this.#blank && /^(?: {4}|\t)/.test(line) ? "rich"
+        : (this.#blank || before === undefined) && /^(?: {4}|\t)/.test(line) ? "code"
         : /^\s*\|/.test(line) && (!inside || before === "heading" || before === "paragraph") ? this.#table(next, whole)
         : inside && before !== "heading" ? before!
         : "paragraph";
@@ -143,7 +144,7 @@ export class ReplyBubbles {
         this.#kind = kind;
       }
       this.#blank = false;
-      if (opens !== null) this.#fence = { sign: opens[1]!, component: kind === "component" };
+      if (opens !== null) this.#fence = { sign: opens[1]!, alone: kind === "component" || kind === "code" };
       // The line isn't whole: what kind of block it is in is known, and it is read again as it grows.
       if (!whole) return;
       this.#line = next;
@@ -186,8 +187,15 @@ export class ReplyBubbles {
   }
 }
 
+/** What a fence opens; `within`: in a list's item, by how far it stands in. */
+function fenced(tag: string, within: boolean): Kind {
+  return tag.toLowerCase() === "moss-bot" ? "component" : within || tag === "openui-lang" ? "rich" : "code";
+}
+
 /** Whether a block stands in the bubble of the block before it. */
 function joins(before: Kind, kind: Kind): boolean {
+  // Code by its indent goes on after an empty line; fenced code was let go at its end.
+  if (before === "code" || kind === "code") return before === kind;
   if (before === "component" || kind === "component" || before === "table" || kind === "table") return false;
   return before === "heading" || kind === "rich" && (before === "paragraph" || before === "rich") || kind === "quote" && before === "quote";
 }

@@ -187,7 +187,7 @@ internal fun Modifier.moves(room: ChatRoom?, after: Int, comes: Boolean = false,
 
 /** The bubble's ground and words on their way from the bubble there was: it stays where it stands, at the bottom of its leading edge. */
 @Composable
-internal fun Modifier.becomes(room: ChatRoom, from: Becoming, moves: Moves, ground: Color, soft: Color): Modifier {
+internal fun Modifier.becomes(room: ChatRoom, from: Becoming, moves: Moves, ground: Color, soft: Color, /** The rim of what it becomes, where that wears one. */ rim: Color? = null): Modifier {
     val measurer = rememberTextMeasurer()
     val old = remember(from) { measurer.measure(from.words, MossType.body.copy(color = soft), maxLines = 1, softWrap = false) }
     val path = remember { Path() }
@@ -203,6 +203,7 @@ internal fun Modifier.becomes(room: ChatRoom, from: Becoming, moves: Moves, grou
         clipPath(path) {
             this@drawWithContent.drawContent()
             val gone = min(1.0, t / MessageMotion.OLD_WORDS).toFloat()
+            if (rim != null) drawRim(path, rim)
             if (gone < 1) drawText(old, alpha = 1 - gone, topLeft = Offset(BubbleSize.horizontal.toPx(), size.height - BubbleSize.vertical.toPx() - old.size.height))
         }
     }
