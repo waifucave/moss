@@ -137,6 +137,7 @@ class BasicReplyTest {
     private fun pieces(text: String) = replyPieces(MarkdownParser.segments(text))?.map {
         when (it) {
             is ReplyPiece.Words -> MarkdownParser.plainText(it.blocks).replace("\n", " ")
+            is ReplyPiece.Table -> MarkdownParser.plainText(listOf(it.table)).replace("\n", " ")
             is ReplyPiece.Mixed -> "mixed"
             is ReplyPiece.Part -> "[${it.part.type}]"
         }
