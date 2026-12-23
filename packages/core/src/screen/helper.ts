@@ -39,8 +39,9 @@ export interface ScreenHelperStart {
   /** macOS: what is granted now, from a new process that says it and ends. Never a prompt. */
   grants?: () => Promise<ScreenGrants>;
   /** macOS: opens the guide, the small window that takes the person through macOS's permissions; the only place that asks macOS. It is a program of its own
-   *  (`moss-guide`), says each reading (`grants`) and each thing it does (`did`, for the log), and `ended` settles when its window is gone. */
-  guide?: (says: { grants(g: ScreenGrants): void; did(line: string): void }) => Promise<{ ended: Promise<void> }>;
+   *  (`moss-guide`), says each reading (`grants`) and each thing it does (`did`, for the log), and `ended` settles when its window is gone. `before`: an app of MOSS's that is
+   *  no longer used, which the window says can be removed. */
+  guide?: (says: { grants(g: ScreenGrants): void; did(line: string): void }, before?: string) => Promise<{ ended: Promise<void> }>;
   /** Puts something on this computer's own clipboard (what the person copied on the one he watches). */
   copy?: (clip: Clip) => Promise<void>;
   /** Linux: reads the desktop session now (the helper is started in it); `undefined` when no one is signed in to a desktop. */

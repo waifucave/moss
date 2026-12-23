@@ -64,7 +64,7 @@ export function guideBinary(binary: string): string {
 
 /** Starts the guide and reads its lines: each reading of the grants, and what it did. It is the engine's own child and not MOSS Screen, so nothing that
  *  happens to MOSS Screen while its permissions change takes the window away. */
-export async function openGuide(binary: string, says: { grants(g: ScreenGrants): void; did(line: string): void }, spawn: (exe: string, io: HelperIo) => unknown = (exe, io) => spawnProcess([exe], io)): Promise<{ ended: Promise<void> }> {
+export async function openGuide(binary: string, says: { grants(g: ScreenGrants): void; did(line: string): void }, spawn: (exe: string, io: HelperIo, args: readonly string[]) => unknown = (exe, io, args) => spawnProcess([exe, ...args], io), before?: string): Promise<{ ended: Promise<void> }> {
   let over: () => void = () => undefined;
   const ended = new Promise<void>((r) => { over = r; });
   let rest = "";
@@ -80,7 +80,7 @@ export async function openGuide(binary: string, says: { grants(g: ScreenGrants):
       else if (e.ev === "guide" && typeof e.did === "string") says.did(line.slice(0, 200));
     }
   };
-  try { spawn(guideBinary(binary), { data, exit: () => over() }); } catch { throw new Error("MOSS Screen's window couldn't be opened"); }
+  try { spawn(guideBinary(binary), { data, exit: () => over() }, before === undefined ? [] : ["--before", before]); } catch { throw new Error("MOSS Screen's window couldn't be opened"); }
   return { ended };
 }
 
@@ -179,7 +179,7 @@ export function screenHelperFor(o: ScreenHelperOptions = {}): ScreenHelperChoice
   return {
     spawn: (io) => spawnHelperProcess(binary, io, launch()),
     grants: () => grantsNow(async () => await outputOf(binary, launch(), ["--grants"])),
-    guide: (says) => openGuide(binary, says),
+    guide: (says, before) => openGuide(binary, says, undefined, before),
     copy: (clip) => copyHere(binary, clip),
   };
 }

@@ -1225,6 +1225,12 @@ export const PluginMessageEvent = sessionEvent("plugin_message", {
   app: z.object({ callId: utf16(128, 1) }).optional(),
   ...delivered,
 });
+/** What a bot is doing right now, in plain words, while its turn runs: the line a client writes out in the conversation until
+ *  the answer comes. `null`: the bot has answered, and there is no line until the next step. Live only: never in a log or a
+ *  page of one, sent to the person's own app and devices that follow a bot's conversation, with the current step when they
+ *  start to. `text` is a file's name or a site's host at most, never a path, a command or a query (`status-line.ts`). A
+ *  client that hears none (an older engine) shows its own words. */
+export const TurnStepEvent = sessionEvent("turn_step", { text: utf16(80, 1).nullable() });
 /** The fields the user's `user_message` gains (§6.4): the device it came from and its send time on the shared
  *  clock. A message stamped before output the model already produced sits after that output, showing its time. */
 export const UserMessageStamp = z.object({ device: DeviceId, sentAt: Timestamp, ...delivered });
@@ -1233,7 +1239,7 @@ export const SetupChangedEvent = coreEvent("setup_changed", { setup: SetupState 
 
 export const MossSessionEvent = z.discriminatedUnion("type", [
   BotMessageEvent, AgentMessageEvent, AgentFinishedEvent, RoutineResultEvent, RoutineNotificationEvent, NoteEvent, PluginMessageEvent, SessionMessageEvent,
-  MessageDeliveryEvent, AgentStartRefusedEvent, ReplyFilesEvent, PicturePreviewEvent,
+  MessageDeliveryEvent, AgentStartRefusedEvent, ReplyFilesEvent, PicturePreviewEvent, TurnStepEvent,
 ]);
 export type MossSessionEvent = z.infer<typeof MossSessionEvent>;
 
@@ -1349,5 +1355,10 @@ export const SESSIONS_EVENTS = {
     type: "picture_preview", owner: "D", roles: ["app", "layer"], capability: "conversation.read", scope: "session", schema: PicturePreviewEvent,
     fixture: { type: "picture_preview", seq: 22, sessionId: "s_code_1", ts: 1781270010000, threadId: "main", message: 12, n: 1, name: "cart.png", preview: "/9j/4AAQSkZJRg==" },
     doc: "A small preview of a picture the person sent with a message, or that an agent read.",
+  }),
+  turnStep: defineEvent({
+    type: "turn_step", owner: "D", roles: ["app", "remote", "web"], capability: "conversation.read", scope: "session", schema: TurnStepEvent, transient: true,
+    fixture: { type: "turn_step", seq: 22, sessionId: "s_alpha", ts: 1781270010000, text: "Listing OpenCode's models" },
+    doc: "What a bot is doing right now, in plain words, while its turn runs; null once it answered.",
   }),
 } as const;

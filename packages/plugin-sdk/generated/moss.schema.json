@@ -287,6 +287,14 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 200
+        },
+        "part": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "before": {
+          "$ref": "#/$defs/__schema1"
         }
       },
       "additionalProperties": false

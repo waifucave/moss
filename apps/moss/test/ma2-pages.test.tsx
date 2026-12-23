@@ -78,7 +78,7 @@ async function setup(opts: { longTalk?: { bot: string; messages: number }; model
   const real: MossBridge = {
     view: async () => engine.view(), onView: (fn) => engine.onView(fn), showing: () => {}, pendingShow: async () => undefined, onShow: () => () => {},
     conversation: (b, before) => engine.conversation(b, before), onMessage: none,
-    send: async () => ({ ok: true }), pickAttachments: async () => [], dropAttachments: async () => [], releaseAttachments: () => {}, createBot: (n, m, material) => engine.createBot(n, m, material), markRead: () => {},
+    send: async () => ({ ok: true }), pickAttachments: async () => [], dropAttachments: async () => [], releaseAttachments: () => {}, createBot: (n, m, material, effort, instructions) => engine.createBot(n, m, material, effort, instructions), markRead: () => {},
     routines: (b) => engine.routines(b), routineInstructions: (b, id) => engine.routineInstructions(b, id), runRoutine: (id) => engine.runRoutine(id),
     editRoutine: (b, id, p) => engine.editRoutine(b, id, p), botHome: (b, p) => engine.botHome(b, p), memory: (b) => engine.memory(b), memoryFile: (b, p) => engine.memoryFile(b, p), pictures: (b) => engine.pictures(b), openPicture: (id) => engine.openPicture(id),
     closePicture: (id) => engine.closePicture(id), onPictureFrame: (fn) => engine.onPictureFrame(fn),
@@ -1390,6 +1390,29 @@ describe("making a bot", () => {
     await click(r.container.querySelector("[data-make-bot]"));
     await until(() => callsOf(e, "bot.create").length === 1);
     expect(callsOf(e, "bot.create")[0]).toEqual({ name: "Wren", model: "anthropic/claude-haiku" });
+    r.unmount();
+  });
+
+  test("what the new bot should do is said while making it: it is optional, Enter starts a new line in it, and the words are the bot's instructions", async () => {
+    const { e, engine } = await setup();
+    const r = render(h(BotList, { view: engine.view(), page: { page: "plugins" }, onPage: () => {} }));
+    const open = async () => {
+      await click(r.container.querySelector("button[aria-label=\"New bot\"]"));
+      await until(() => r.container.querySelector("[data-new-bot-model]") !== null);
+      return r.container.querySelector("textarea[aria-label=\"What should it do?\"]") as HTMLTextAreaElement;
+    };
+    const task = await open();
+    expect(r.container.querySelector(".new-bot")!.textContent).toContain("Optional.");
+    await act(async () => { fireEvent.change(r.container.querySelector("input[aria-label=\"The new bot's name\"]")!, { target: { value: "Cook" } }); });
+    await act(async () => { fireEvent.change(task, { target: { value: "  Plan our meals.\nWe don't eat fish.\n" } }); });
+    await act(async () => { fireEvent.keyDown(task, { key: "Enter" }); });
+    expect(callsOf(e, "bot.create")).toEqual([]);
+    await click(r.container.querySelector("[data-make-bot]"));
+    await until(() => callsOf(e, "bot.create").length === 1);
+    expect(callsOf(e, "bot.create")[0]).toMatchObject({ name: "Cook", instructions: "Plan our meals.\nWe don't eat fish." });
+    // The next one starts empty.
+    await until(() => r.container.querySelector(".new-bot") === null);
+    expect((await open()).value).toBe("");
     r.unmount();
   });
 });

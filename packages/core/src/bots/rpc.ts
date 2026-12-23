@@ -30,6 +30,7 @@ import { mountUserMessageRelay } from "../links/relay";
 import type { DurableSessionHost } from "../sessions/durable-host";
 import { isShownEarlierSeq } from "../sessions/earlier-shown";
 import { conversationPage } from "../sessions/conversation-page";
+import { TurnSteps } from "./turn-steps";
 import { projectRecord, projectRecords, readsSealed, transientFor, type WireEvent } from "../sessions/wire";
 import { fetchReplyChunk, openReplyFile, type ReplyFileDoorDeps } from "../sessions/reply-file-door";
 import { botHome, type HomeReads } from "./home-files";
@@ -95,6 +96,8 @@ const STAGED_KEEP_RECORDS = 2_000;
 const HISTORY_SCAN_STEP = 200;
 /** At most how many of the log's records `session.attach` replays to a client whose last event was a shown set-aside one. */
 const SHOWN_REPLAY_MAX = 500;
+/** How far back a follow looks for the step the bot is at now. */
+const STEPS_BEHIND = 200;
 /** How many records `session.attach` reads at a time while it replays. */
 const REPLAY_PAGE = 500;
 
@@ -347,9 +350,23 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
           if (!transientFor(ctx.caller, event.type)) return;
           stream!.send({ ...event, seq: Math.max(0, host.length(id) - 1), sessionId: id, ts: deps.clock.now() });
         });
+        // What the bot is doing right now, in words, to the person's own app and devices: after the records and live events
+        // it is read from, so an answer is always sent before the step it ends.
+        if (v.kind !== "bot" || !transientFor(ctx.caller, "turn_step")) return () => { offRecords(); offTransient(); };
+        const steps = new TurnSteps({
+          session: id,
+          now: () => deps.clock.now(),
+          say: (text) => stream!.send({ type: "turn_step", text, seq: Math.max(0, host.length(id) - 1), sessionId: id, ts: deps.clock.now() }),
+        });
+        const status = host.get(id)?.status;
+        steps.begin(host.history(id, { afterSeq: Math.max(-1, host.length(id) - 1 - STEPS_BEHIND), limit: STEPS_BEHIND }), status === "prompting" || status === "cancelling");
+        const offStepRecords = host.subscribe(id, (record) => steps.record(record));
+        const offStepEvents = host.onTransient(id, (event) => steps.event(event));
         return () => {
           offRecords();
           offTransient();
+          offStepRecords();
+          offStepEvents();
         };
       };
       // A bot listed from its record while its conversation's copy is on the way: followed from the copy's first record

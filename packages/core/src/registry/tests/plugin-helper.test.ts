@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { PLUGIN_API_VERSION, treeHash, validateTree } from "@waifucave/moss-plugin-sdk";
 import type { PluginRecord, RegistryChange } from "../../contracts/plugin-registry";
 import { classifyChange, okSnapshot } from "../changes";
-import { helperKey, helperPaths, helperSocketPath, imageInApp, PluginHelpers, readHelperPid, type HelperLauncher, type HelperWorld } from "../plugin-helper";
+import { helperKey, helperPartOf, helperPaths, helperSocketPath, imageInApp, PluginHelpers, readHelperPid, type HelperApp, type HelperLauncher, type HelperWorld } from "../plugin-helper";
 import { folderReader, treeEntries } from "../tree";
 
 const temps: string[] = [];
@@ -494,5 +494,137 @@ describe("a change to the helper asks for the OK again (§5.6)", () => {
     expect(classifyChange(ok, await snap(files({ "helper/Echo.app/Contents/Info.plist": "<plist>2</plist>" })))).toBe("asks-again");
     expect(classifyChange(ok, await snap(files({}, { bin: { "darwin-arm64": "helper/Echo.app" }, permissions: ["accessibility", "screen-recording"] })))).toBe("asks-again");
     expect(classifyChange(ok, await snap(files({ "helper/Other.app/Contents/Info.plist": "<plist/>" }, { bin: { "darwin-arm64": "helper/Other.app" }, permissions: ["accessibility"] })))).toBe("asks-again");
+  });
+});
+
+describe("a helper that is a part of MOSS's own app", () => {
+  const PART = "moss/sky";
+  /** MOSS Screen: where it is, what macOS allows it, and its permission window. */
+  function screenApp() {
+    const app = join(temp("moss-screen-app-"), "MOSS Screen.app");
+    mkdirSync(join(app, "Contents", "MacOS"), { recursive: true });
+    const fns = new Set<(open: boolean) => void>();
+    const m = { ok: true, asked: [] as (string | undefined)[], window: (open: boolean) => { for (const fn of [...fns]) fn(open); } };
+    const helperApp: HelperApp = { path: () => app, allowed: async (before) => { m.asked.push(before); return m.ok; }, watch: (fn) => { fns.add(fn); return () => fns.delete(fn); } };
+    return { m, app: realpathSync(app), helperApp };
+  }
+  function sky(patch: Partial<PluginRecord> = {}): PluginRecord {
+    const r = pluginWith(PART, { helper: false, parent: "moss" });
+    return { ...r, source: "bundled", manifest: { ...r.manifest, helper: { part: "sky", before: "helper/Sky Helper.app", permissions: ["accessibility"] } }, ...patch } as PluginRecord;
+  }
+  /** A process of the same app that is not the part: the engine's own screen helper, or one of its short ones. */
+  const screenHelper = (mac: FakeMac, app: string, pid = 500) => { mac.procs.set(pid, join(app, "Contents", "MacOS", "moss-screen")); return pid; };
+
+  test("the app is opened with the part's name before the helper's own arguments, and only a plugin of MOSS's own may be one", async () => {
+    const { helperApp, app } = screenApp();
+    const { mac, home, helpers } = setup({ records: [sky()], opts: { app: helperApp } });
+    expect(await take(helpers, PART)).toBe(true);
+    const p = helperPaths(home, PART);
+    expect(mac.opens).toEqual([{ app, args: ["--part", "sky", "--socket", p.socket, "--data", p.data] }]);
+    expect(helperPartOf(sky())).toBe("sky");
+    for (const other of [{ source: "folder" as const }, { parent: "acme" }, { parent: undefined }]) expect([other, helperPartOf(sky(other as Partial<PluginRecord>))]).toEqual([other, undefined]);
+    helpers.close();
+  });
+
+  test("its processes are given the name macOS lists the app under, which MOSS Dev's has of its own", () => {
+    const named = (plist?: string) => {
+      const { helperApp, app } = screenApp();
+      if (plist !== undefined) writeFileSync(join(app, "Contents", "Info.plist"), plist);
+      const { helpers } = setup({ records: [sky()], opts: { app: helperApp } });
+      const name = helpers.access(PART)!.name;
+      helpers.close();
+      return name;
+    };
+    expect(named("<dict>\n  <key>CFBundleName</key><string>x</string>\n  <key>CFBundleDisplayName</key>\n  <string>MOSS Screen Dev</string>\n</dict>")).toBe("MOSS Screen Dev");
+    expect([named(), named("<dict/>")]).toEqual(["MOSS Screen", "MOSS Screen"]);
+    const { helpers } = setup({ records: [sky()] });
+    expect(helpers.access(PART)!.name).toBe("MOSS Screen");
+    helpers.close();
+  });
+
+  test("the part stops and the screen helper, which runs from the same app, stays", async () => {
+    const { helperApp, app } = screenApp();
+    const { mac, home, helpers } = setup({ records: [sky()], opts: { app: helperApp } });
+    screenHelper(mac, app);
+    const lease = helpers.access(PART)!.acquire();
+    expect(await lease.ready).toBe(true);
+    const pid = readHelperPid(helperPaths(home, PART).pidFile)!;
+    lease.release();
+    await Bun.sleep(60);
+    expect(mac.signals).toEqual([[pid, "SIGTERM"]]);
+    expect(mac.procs.has(500)).toBe(true);
+    helpers.close();
+    expect(mac.procs.has(500)).toBe(true);
+  });
+
+  test("a part that never came up is given up on without a signal to the screen helper", async () => {
+    const { helperApp, app } = screenApp();
+    const { mac, helpers } = setup({ records: [sky()], opts: { app: helperApp, startWaitMs: 60 } });
+    mac.mode = "silent";
+    screenHelper(mac, app);
+    expect(await take(helpers, PART)).toBe(false);
+    helpers.close();
+    expect(mac.signals).toEqual([]);
+  });
+
+  test("while macOS doesn't allow the app what it needs nothing starts; once the window has closed it starts for who still uses it", async () => {
+    const { helperApp, m } = screenApp();
+    const { mac, lines, helpers } = setup({ records: [sky()], opts: { app: helperApp } });
+    m.ok = false;
+    const lease = helpers.access(PART)!.acquire();
+    expect(await lease.ready).toBe(false);
+    expect([mac.opens.length, lines.filter((l) => l.includes("macOS doesn't allow"))].map((x) => Array.isArray(x) ? x.length : x)).toEqual([0, 1]);
+    m.window(true);
+    m.ok = true;
+    m.window(false);
+    expect(await until(() => mac.running().length === 1)).toBe(true);
+    // Opened again from Settings: the running one stops meanwhile, and that is no crash.
+    m.window(true);
+    expect(await until(() => mac.running().length === 0)).toBe(true);
+    m.window(false);
+    expect(await until(() => mac.running().length === 1)).toBe(true);
+    expect(lines.some((l) => l.includes("restarting") || l.includes("gave up"))).toBe(false);
+    lease.release();
+    helpers.close();
+  });
+
+  test("a window that closes starts nothing no process uses", async () => {
+    const { helperApp, m } = screenApp();
+    const { mac, helpers } = setup({ records: [sky()], opts: { app: helperApp } });
+    m.window(true);
+    m.window(false);
+    await Bun.sleep(30);
+    expect(mac.opens).toEqual([]);
+    helpers.close();
+  });
+
+  test("the plugin's own app from before, still running, is ended; its name goes to the window once", async () => {
+    const { helperApp, m } = screenApp();
+    const record = sky();
+    const { mac, home, helpers } = setup({ records: [record], opts: { app: helperApp } });
+    const p = helperPaths(home, PART);
+    const access = helpers.access(PART)!;
+    writeFileSync(p.pidFile, "900");
+    mac.procs.set(900, join(realpathSync(record.folder), "helper", "Sky Helper.app", "Contents", "MacOS", "sky"));
+    mac.procs.set(901, "/Applications/Sky Helper.app/Contents/MacOS/sky");
+    let lease = access.acquire();
+    expect(await lease.ready).toBe(true);
+    expect(mac.signals).toEqual([[900, "SIGTERM"]]);
+    expect(m.asked).toEqual(["Sky Helper"]);
+    lease.release();
+    lease = access.acquire();
+    expect(await lease.ready).toBe(true);
+    expect(m.asked).toEqual(["Sky Helper", undefined]);
+    lease.release();
+    helpers.close();
+  });
+
+  test("without the app beside the engine it says so once and starts nothing", async () => {
+    const { helperApp } = screenApp();
+    const { mac, lines, helpers } = setup({ records: [sky()], opts: { app: { ...helperApp, path: () => undefined } } });
+    expect(await take(helpers, PART)).toBe(false);
+    expect(await take(helpers, PART)).toBe(false);
+    expect([mac.opens.length, lines.length]).toEqual([0, 1]);
+    helpers.close();
   });
 });

@@ -6,7 +6,7 @@
 // as live interface (`openui/`), streamed as it comes. This file imports none of that, so a client that doesn't pass
 // `renderFence` (MOSS's window today) shows every block as the code it is.
 import { memo, useContext, useMemo, type ReactNode } from "react";
-import Markdown, { type Components } from "react-markdown";
+import Markdown, { type Components, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { CodeColours, coloured } from "./highlight";
 import { Formula, replyMath } from "./math";
@@ -66,6 +66,8 @@ export interface MarkdownProps {
   /** Draws a fenced block instead of its code (the conversation's `openUIFence`). Keep it stable: a new function at
    *  each render parses the message again. */
   renderFence?: FenceRenderer;
+  /** The host's own pass over the parsed reply (MOSS cuts a bot's reply into its bubbles). Keep it stable. */
+  rehypePlugins?: Options["rehypePlugins"];
   /** A press inside a block `renderFence` drew: the person's next message, as plain text. Only a real press calls it. */
   onAction?: (text: string) => void;
 }
@@ -132,9 +134,9 @@ function Coloured({ code, language, children }: { code: string; language: string
   return drawn === undefined ? <>{children}</> : <code>{drawn}</code>;
 }
 
-function MarkdownTextImpl({ text, ...rest }: MarkdownProps) {
+function MarkdownTextImpl({ text, rehypePlugins, ...rest }: MarkdownProps) {
   return (
-    <Markdown remarkPlugins={[remarkGfm, replyMath]} components={components(text, rest)}>
+    <Markdown remarkPlugins={[remarkGfm, replyMath]} rehypePlugins={rehypePlugins} components={components(text, rest)}>
       {text}
     </Markdown>
   );

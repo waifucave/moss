@@ -89,7 +89,8 @@ public protocol EngineClient: AnyObject, Sendable {
     func replyFile(session: String, seq: Int64, n: Int) async throws -> Data
     /// Making a bot from the phone: the models on offer, and the new bot (its conversation opens next).
     func newBotOptions() async throws -> NewBotOptions
-    func createBot(name: String, model: String?) async throws -> Bot
+    /// `instructions`: what the bot should do, in the person's words; nil when they left it empty.
+    func createBot(name: String, model: String?, instructions: String?) async throws -> Bot
     /// `command.run`.
     func runCommand(session: String, command: String) async throws
     /// The question waiting in a conversation, if any, and `session.answer`.
@@ -247,6 +248,7 @@ public extension EngineClient {
     func settingsList(computer: String? = nil) async throws -> [SettingsComputerList] { throw SettingsNotOffered() }
     func settingsChoices(computer: String, list: String) async throws -> [SettingChoice] { throw SettingsNotOffered() }
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry { throw SettingsNotOffered() }
+    func createBot(name: String, model: String?) async throws -> Bot { try await createBot(name: name, model: model, instructions: nil) }
     func host<A: Sendable>(_ request: HostRequest<A>) async throws -> A { throw HostSettingsNotOffered() }
     func saveSecret(name: String, purpose: String, value: String) async throws { throw NotSaved() }
     func saveProviderKey(plugin: String, index: Int, key: String) async throws -> Bool { throw NotSaved() }

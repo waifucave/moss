@@ -20,6 +20,15 @@ final class GuideTests: XCTestCase {
         XCTAssertEqual(GuideWords.at(guide(GuideFacts(screen: true), watchOnly: true, picture: true), app: "MOSS Screen", on: now).lines, ["This Mac can be watched."])
     }
 
+    func testAnAppNoLongerUsedIsSaidAtTheEndOnly() {
+        var g = guide(GuideFacts(screen: true, control: .on), picture: true)
+        XCTAssertNil(GuideWords.at(g, app: "MOSS Screen", on: now).hint)
+        g.before = "OpenSky Helper"
+        XCTAssertEqual(GuideWords.at(g, app: "MOSS Screen", on: now).hint, "MOSS doesn't use OpenSky Helper any more. You can remove it from both lists.")
+        g.pictureTaken = false
+        XCTAssertNil(GuideWords.at(g, app: "MOSS Screen", on: now).hint)
+    }
+
     func testControlForSomeAppsIsNotTakenForAllOfThem() {
         XCTAssertEqual(guide(GuideFacts(screen: true, control: .some)).step, .control)
         XCTAssertEqual(GuideWords.at(guide(GuideFacts(screen: true, control: .some)), app: "MOSS Screen", on: new).skip, "Keep it so")
