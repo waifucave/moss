@@ -24,6 +24,9 @@
 //   active voice writes it down (another plugin's `hear`, else the bot's provider's `listen`), the player held meanwhile,
 //   and the button sends the words as the user's message. Its held key binding (`push-to-talk`, Ctrl+Shift+Space) holds
 //   the button from the keyboard: its down and up are passed on to the button.
+// * A coding session has no bot, so it has no voice of a bot's: whoever writes down what the person says there is one choice for all of them (`listener`), else
+//   the first provider that is set up, else one that needs no setting up (an entry with `fallback`, such as the Mac's own). The words come back to the
+//   button: a dictation puts them into the box, unsent.
 import type { HostPluginApi, HookInput, PointEntry } from "@waifucave/moss-plugin-sdk";
 
 export const PROVIDERS = "moss.voice.providers";
@@ -160,6 +163,44 @@ async function activeMode(): Promise<{ other: false } | { other: true; mode: Poi
 export const TALK_MAX_BYTES = 60 * 16_000 * 2;
 type Hearing = { ok: true; text: string } | { ok: false; note: string };
 
+/** Whom the person speaks to: a bot, or a coding session (`code`; also before there is one, in the new session page). */
+export type Whom = { bot: string } | { code: true };
+
+/** Whom a button of this plugin's is for: a bot's own conversation, or a coding session. Undefined for anything else (a side thread, an agent's tab). */
+export async function whomOf(args: unknown): Promise<Whom | undefined> {
+  const p = args as { bot?: unknown; session?: unknown } | null;
+  const bot = named(p?.bot);
+  const session = named(p?.session);
+  if (session === undefined) return bot === undefined ? { code: true } : { bot };
+  const a = need();
+  const view = await Promise.resolve(a.conversation?.get?.(session)).catch(() => undefined);
+  if (view?.kind === "bot") return bot !== undefined ? { bot } : view.bot !== undefined ? { bot: view.bot } : undefined;
+  const code = await Promise.resolve(a.sessions?.get?.(session)).catch(() => undefined);
+  return code?.kind === "coding" ? { code: true } : undefined;
+}
+
+type Provider = PointEntry<{ name?: string; ready?: unknown; listen?: unknown; fallback?: unknown }>;
+/** How a listener is named in the `listener` setting. */
+const listenerId = (e: PointEntry): string => `${e.pluginId}#${e.entryId}`;
+
+/** The providers that could write down what is said to a coding session, each with whether it can now; the one used first. */
+export async function listeners(): Promise<{ id: string; name: string; ready: boolean; why?: string; entry: Provider }[]> {
+  const a = need();
+  const all = (await a.points.entries<Provider["value"]>(PROVIDERS).catch(() => [])).filter((e) => typeof e.value.listen === "string");
+  const read = await Promise.all(all.map(async (entry) => ({ id: listenerId(entry), name: entry.value.name ?? entry.entryId, ...(await providerReady(entry)), entry })));
+  const chosen = await a.settings.get<string>("listener").catch(() => undefined);
+  const rank = (x: (typeof read)[number]): number => (!x.ready ? 3 : x.id === chosen ? 0 : x.entry.value.fallback === true ? 2 : 1);
+  return read.map((x, i) => ({ x, i })).sort((p, q) => rank(p.x) - rank(q.x) || p.i - q.i).map((r) => r.x);
+}
+
+/** Whether what the person says to `whom` would be written down now. */
+export async function hears(whom: Whom): Promise<boolean> {
+  if ("bot" in whom) return listensFor(whom.bot);
+  const picked = await activeMode();
+  if (picked.other) return typeof picked.mode?.value.hear === "string";
+  return (await listeners())[0]?.ready === true;
+}
+
 /** Whether push-to-talk for `bot` would be heard now: the voice picked hears (another plugin's mode offers `hear`), or
  *  MOSS Voice's own: the bot has a voice (not turned off) whose provider listens, and a default's provider is set up. */
 export async function listensFor(bot: string): Promise<boolean> {
@@ -174,13 +215,20 @@ export async function listensFor(bot: string): Promise<boolean> {
 
 /** What the user said with push-to-talk, as words: the voice picked writes it down (another plugin's `hear`, or the bot's
  *  provider's `listen` for MOSS Voice's own). */
-export async function transcribe(o: { bot: string; audio: Uint8Array }): Promise<Hearing> {
+export async function transcribe(o: { bot?: string; audio: Uint8Array }): Promise<Hearing> {
   const a = need();
   if (o.audio.length === 0) return { ok: false, note: "Nothing was heard." };
   const picked = await activeMode();
   if (picked.other) {
     if (typeof picked.mode?.value.hear !== "string") return { ok: false, note: "The voice picked in Settings doesn't listen." };
-    const r = (await a.points.call(MODES, picked.mode, "hear", { bot: o.bot, audio: o.audio, format: "pcm16-16k" })) as { text?: unknown } | undefined;
+    const r = (await a.points.call(MODES, picked.mode, "hear", { ...(o.bot !== undefined ? { bot: o.bot } : {}), audio: o.audio, format: "pcm16-16k" })) as { text?: unknown } | undefined;
+    return typeof r?.text === "string" ? { ok: true, text: r.text } : { ok: false, note: "The voice heard nothing." };
+  }
+  if (o.bot === undefined) {
+    const first = (await listeners())[0];
+    if (first?.ready !== true) return { ok: false, note: "Nothing can write down what you say here. Settings, Voice says why." };
+    const language = named(await a.settings.get<string>("language").catch(() => undefined));
+    const r = (await a.points.call(PROVIDERS, first.entry, "listen", { audio: o.audio, format: "pcm16-16k", ...(language !== undefined ? { language } : {}) })) as { text?: unknown } | undefined;
     return typeof r?.text === "string" ? { ok: true, text: r.text } : { ok: false, note: "The voice heard nothing." };
   }
   if (!(await listensFor(o.bot))) return { ok: false, note: "This bot's voice doesn't listen." };
@@ -194,16 +242,16 @@ export async function transcribe(o: { bot: string; audio: Uint8Array }): Promise
  *  ended (the button asks `heard` for it). */
 const talks = new Map<string, Promise<Hearing>>();
 
-/** A recording from the talk button (`streams.accept("talk")`, meta `{ bot, utterance }`): the player holds while it
+/** A recording from the talk button (`streams.accept("talk")`, meta `{ bot?, session?, utterance }`, `whomOf`): the player holds while it
  *  lasts; its bytes, at most TALK_MAX_BYTES, are written down when it ends. */
 function acceptTalk(stream: ReadableStream<Uint8Array>, meta: Record<string, unknown>): void {
-  const bot = typeof meta.bot === "string" ? meta.bot : undefined;
   const utterance = typeof meta.utterance === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(meta.utterance) ? meta.utterance : undefined;
-  if (bot === undefined || utterance === undefined) {
-    void stream.cancel("a recording names its bot and its utterance").catch(() => undefined);
+  if (utterance === undefined) {
+    void stream.cancel("a recording names its utterance").catch(() => undefined);
     return;
   }
   hold(utterance, true);
+  const whom = whomOf(meta);
   const done = (async (): Promise<Hearing> => {
     const parts: Uint8Array[] = [];
     let size = 0;
@@ -231,7 +279,9 @@ function acceptTalk(stream: ReadableStream<Uint8Array>, meta: Record<string, unk
       at += p.length;
     }
     try {
-      return await transcribe({ bot, audio });
+      const to = await whom;
+      if (to === undefined) return { ok: false, note: "MOSS Voice doesn't listen here." };
+      return await transcribe({ ...("bot" in to ? { bot: to.bot } : {}), audio });
     } catch (err) {
       return { ok: false, note: `The voice couldn't write it down: ${reason(err)}` };
     }
@@ -384,16 +434,15 @@ export function pushToTalk(args: unknown): { ok: boolean } {
  *  parts (`voiceOf`, `forget`): a page reads and changes only its plugin's plain settings, a bot's value is the host
  *  half's. */
 export const ui = {
-  /** Whether push-to-talk for this bot would be heard now (the talk button shows only then), in its own conversation
-   *  (`session`, when given, a bot's main conversation; not a side thread or an agent's tab). */
+  /** Whether what is said with the button would be written down now (it shows only then): in a bot's own conversation, in a coding session, or in the new
+   *  session page (neither `bot` nor `session`); not in a side thread or an agent's tab. */
   async listens(args: unknown): Promise<boolean> {
-    const p = args as { bot?: unknown; session?: unknown } | null;
-    if (typeof p?.bot !== "string") return false;
-    if (typeof p.session === "string") {
-      const view = await need().conversation?.get?.(p.session).catch(() => undefined);
-      if (view === undefined || view.kind !== "bot") return false;
-    }
-    return listensFor(p.bot).catch(() => false);
+    const whom = await whomOf(args).catch(() => undefined);
+    return whom === undefined ? false : hears(whom).catch(() => false);
+  },
+  /** Who writes down what is said to coding sessions, for Settings, Voice: each provider that could, the one used first, and why another can't. */
+  async listeners(): Promise<{ id: string; name: string; ready: boolean; why?: string }[]> {
+    return (await listeners()).map(({ id, name, ready, why }) => ({ id, name, ready, ...(why !== undefined ? { why } : {}) }));
   },
   /** What a recording the talk button sent was heard as (it asks once its stream ended): `{ text }` or `{ note }`. */
   async heard(args: unknown): Promise<{ text: string } | { note: string }> {

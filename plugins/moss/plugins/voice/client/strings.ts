@@ -22,6 +22,13 @@ export const S = {
   talkStopped: "Stopped: you let go elsewhere. Hold to talk again.",
   talkTooLong: "That was longer than a minute; hold to talk for less.",
   talkCut: "The recording stopped. Hold to talk again.",
+  dictate: "Dictate",
+  dictateOrTalk: "Click to dictate, hold to talk",
+  dictationStop: "Stop dictating",
+  dictationListening: "Listening…",
+  dictationRefused: "The microphone didn't open.",
+  dictationQuiet: "Stopped: nothing was said for a minute.",
+  dictationLong: "Stopped after ten minutes. Click to go on.",
   mute: "Mute spoken replies",
   unmute: "Unmute spoken replies",
 } as const;

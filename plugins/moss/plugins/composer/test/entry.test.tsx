@@ -303,6 +303,18 @@ describe("the composer entry", () => {
     expect(screen.getByRole("button", { name: "Talk to Alpha" })).toBeTruthy();
   });
 
+  test("a plugin's button puts words where the cursor is: nothing typed is replaced, and nothing is sent", async () => {
+    const Talk: EntryComponent = ({ props }) => <button type="button" onClick={() => (props.insert as (words: string) => void)("green")}>Say it</button>;
+    await mount(session({}), { component: Talk, entries: [{ pluginId: "any-voice", id: "talk", spot: "composer.action", key: "voice", component: "Talk", source: "installed", enabledAt: 1 }] });
+    const box = screen.getByRole("textbox", { name: "Message to Alpha" }) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "Make it, please" } });
+    act(() => { box.focus(); box.setSelectionRange(7, 7); });
+    fireEvent.click(screen.getByRole("button", { name: "Say it" }));
+    await act(() => settle());
+    expect(box.value).toBe("Make it green, please");
+    expect([box.selectionStart, box.selectionEnd]).toEqual([13, 13]);
+  });
+
   test("a plugin's own button that is not a voice button keeps its place beside Send, empty box or not", async () => {
     const Suggest: EntryComponent = ({ props }) => <button type="button">{`Suggest for ${(props.bot as { name: string }).name}`}</button>;
     await mount(session({}), { component: Suggest, entries: [{ pluginId: "suggest", id: "suggest", spot: "composer.action", key: "suggest", component: "Suggest", source: "installed", enabledAt: 1 }] });
