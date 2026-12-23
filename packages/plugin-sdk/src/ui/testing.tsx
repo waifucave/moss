@@ -625,7 +625,7 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
       note("userSend", mount, [to, message]);
       const send = runtime.userSend?.(pluginOf(mount));
       if (send === undefined) throw new Error("the test gives no userSend");
-      await send(to, { text: message.text, ...(message.images !== undefined ? { images: message.images } : {}), ...(message.files !== undefined ? { files: message.files } : {}) });
+      await send(to, { text: message.text, ...(message.wait === true ? { wait: true } : {}), ...(message.images !== undefined ? { images: message.images } : {}), ...(message.files !== undefined ? { files: message.files } : {}) });
       return {};
     },
     dragOffer: async () => ({ error: "no drags in a test layer" }),

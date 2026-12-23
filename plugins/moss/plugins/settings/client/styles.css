@@ -373,6 +373,28 @@
   min-width: 0;
 }
 
+.cl-settings__take {
+  display: flex;
+  gap: var(--moss-space-s);
+  align-self: flex-start;
+  margin-top: var(--moss-space-l);
+}
+
+.cl-settings__take-note {
+  margin-top: var(--moss-space-m);
+}
+
+.cl-settings__take-not .cl-settings__subhead {
+  color: var(--moss-color-text-muted);
+}
+
+.cl-settings__tick {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--moss-color-text);
+}
+
 .cl-settings__save-failed {
   color: var(--moss-color-danger);
   font-size: var(--moss-font-size-label);

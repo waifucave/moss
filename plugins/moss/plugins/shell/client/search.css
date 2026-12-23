@@ -1,0 +1,285 @@
+/* The search window (SearchWindow.tsx), measured from the owner's reference of 2026-12-22 (130 to 135): 672 wide, its field and kinds on top, rows of
+   36, a line of keys at the foot. Its ground, rim and corner are the window's other menus'. */
+
+/* Over the window, above Settings (6). It holds no sealed frame. */
+.cl-window__search {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: max(calc(var(--moss-plugin-moss-bar-height) + var(--moss-space-s)), 13vh) var(--moss-space-l) var(--moss-space-l);
+  background: var(--moss-plugin-moss-scrim);
+  -webkit-app-region: no-drag;
+}
+
+/* While a card waits in the window nothing may lie over it: the layer is only as large as the search itself, in the part above or below
+   the card (SearchLayer says where). */
+.cl-window__search[data-room] {
+  inset: 0 auto auto 50%;
+  width: min(672px, calc(100% - 2 * var(--moss-space-l)));
+  margin-left: calc(min(672px, 100% - 2 * var(--moss-space-l)) / -2);
+  padding: 0;
+  background: none;
+}
+
+.cl-search {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: min(672px, 100%);
+  max-height: min(576px, 100%);
+  overflow: hidden;
+  border: 1px solid var(--moss-color-hairline-raised);
+  border-radius: calc(var(--moss-radius-large) + 2px);
+  background: var(--moss-composer-background);
+  box-shadow: var(--moss-shadow-raised);
+  color: var(--moss-color-text);
+  font-family: var(--moss-font-sans);
+  font-size: var(--moss-font-size-body);
+  container-type: inline-size;
+}
+
+/* The layer has no height of its own there, so a share of it would be no limit at all. */
+.cl-window__search[data-room] > .cl-search {
+  max-height: min(576px, var(--cl-search-room));
+}
+
+.cl-search__top {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--moss-space-s);
+  padding: 12px 12px 6px 24px;
+}
+
+.cl-search__field {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.cl-search__field::placeholder {
+  color: var(--moss-color-text-muted);
+}
+
+.cl-search__close {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: var(--moss-color-text-secondary);
+  cursor: pointer;
+}
+
+.cl-search__kinds {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding: 0 24px 14px 14px;
+  overflow-x: auto;
+  border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
+  scrollbar-width: none;
+}
+
+.cl-search__kind {
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.cl-search__close:hover,
+.cl-search__kind:hover {
+  background: var(--moss-color-hover);
+}
+
+.cl-search__kind[aria-pressed="true"] {
+  background: var(--moss-color-selected);
+}
+
+.cl-search__list {
+  flex: 1 1 auto;
+  min-height: 72px;
+  padding: 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* More below: the list fades into the line of keys, as the sidebar's does into the account's; at its end nothing fades. */
+  animation: cl-search-more linear both;
+  animation-timeline: scroll(self block);
+}
+
+@keyframes cl-search-more {
+  0%,
+  99.9% {
+    -webkit-mask-image: linear-gradient(to bottom, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+    mask-image: linear-gradient(to bottom, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+  }
+
+  100% {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+
+.cl-search__group + .cl-search__group {
+  margin-top: 6px;
+}
+
+.cl-search__heading {
+  padding: 10px 14px 6px;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+}
+
+.cl-search__row {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 6px 12px 6px 14px;
+  border-radius: var(--moss-radius-medium);
+  cursor: pointer;
+  /* Sixty rows at most, and only the ones in view are laid out. */
+  content-visibility: auto;
+  contain-intrinsic-height: auto 36px;
+}
+
+.cl-search__row[aria-selected="true"] {
+  background: var(--moss-color-selected);
+}
+
+.cl-search__icon {
+  display: inline-flex;
+  flex: none;
+  width: 18px;
+  justify-content: center;
+}
+
+.cl-search__words {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* One line that fades where it is cut, never dots. */
+.cl-search__line,
+.cl-search__said {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
+}
+
+.cl-search__detail,
+.cl-search__said,
+.cl-search__side {
+  color: var(--moss-color-text-muted);
+}
+
+.cl-search__said {
+  font-size: var(--moss-font-size-control);
+}
+
+.cl-search__side {
+  flex: none;
+  font-size: var(--moss-font-size-control);
+}
+
+.cl-search__side[data-waits] {
+  color: var(--moss-color-attention-text);
+}
+
+.cl-search__none {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--moss-space-m);
+  padding: 56px var(--moss-space-l);
+}
+
+.cl-search__none p {
+  margin: 0;
+}
+
+.cl-search__all {
+  height: 28px;
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: var(--moss-color-selected);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.cl-search__keys {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 18px;
+  height: 40px;
+  padding: 0 24px;
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+}
+
+.cl-search__keys > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.cl-search__still {
+  flex: 1 1 auto;
+  justify-content: center;
+}
+
+.cl-search__keys kbd {
+  box-sizing: border-box;
+  min-width: 19px;
+  padding: 1px 5px;
+  border: var(--moss-line-width) solid var(--moss-color-hairline-raised);
+  border-radius: var(--moss-radius-small);
+  font: inherit;
+  font-size: var(--moss-font-size-caption);
+  text-align: center;
+}
+
+@container (max-width: 420px) {
+  .cl-search__top {
+    padding-left: 16px;
+  }
+
+  .cl-search__kinds {
+    padding: 0 8px 10px 6px;
+  }
+
+  .cl-search__keys {
+    display: none;
+  }
+}

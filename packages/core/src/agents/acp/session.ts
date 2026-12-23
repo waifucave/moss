@@ -31,9 +31,9 @@
 // Reaching the folder tree and Bash under the fence through those doors comes with Gemini CLI, which uses them (M2).
 import type { FileEdit, Level } from "@waifucave/moss-protocol";
 import type {
-  AgentEvent, AgentPermissionAnswer, AgentPermissionAsk, AgentQuirks, AgentSession, AgentSessionState, AgentTurnEnd, AnswerPoint, SessionFork, SteerOutcome,
+  AgentCommand, AgentEvent, AgentPermissionAnswer, AgentPermissionAsk, AgentQuirks, AgentSession, AgentSessionState, AgentTurnEnd, AnswerPoint, SessionFork, SteerOutcome,
 } from "../../contracts/agent-backend";
-import { AGENT_CANCEL_WAIT_MS } from "../../contracts/agent-backend";
+import { AGENT_CANCEL_WAIT_MS, AGENT_COMMANDS_MAX } from "../../contracts/agent-backend";
 import type { AgentPermissionOption } from "../../contracts/approval-broker";
 import type { Clock } from "../../contracts/clock";
 import { ContractError, Listeners, type Unsubscribe } from "../../contracts/common";
@@ -44,7 +44,7 @@ import { editsOfCall, linesOfCall, type MadeLines } from "../edits";
 import { ownedByMoss } from "../session-options";
 import { metaParentCall, metaToolName, subagentOf } from "../subagents";
 import {
-  ACP_PROTOCOL_VERSION, type AgentCaps, type ConfigOption, type StdioMcpServer, at, isAuthRequired, obj, pathsOf, readCaps,
+  ACP_PROTOCOL_VERSION, type AgentCaps, type ConfigOption, type StdioMcpServer, arr, at, isAuthRequired, obj, pathsOf, readCaps,
   readConfigOptions, readPermissionOptions, readToolStatus, str, textOf, type Obj, type ToolStatus,
 } from "@waifucave/clover-agent-sdk/acp";
 
@@ -94,6 +94,8 @@ export interface OpenOptions {
   clock: Clock;
   process: AgentProcess;
   cwd: string;
+  /** More folders to work in, for an agent that says it takes them (`sessionCapabilities.additionalDirectories`). */
+  folders?: readonly string[];
   mcpServers: StdioMcpServer[];
   /** The bridge's essentials (S5 edit 3): the system prompt where the backend lets a client add to it, else the first
    *  prompt. */
@@ -183,7 +185,34 @@ interface Turn {
   contextTokens?: number;
 }
 
+/** What MOSS's own agent does beside ACP (`moss-code/mid-turn.ts`). */
+export interface InProcessAgent {
+  canSteer(): boolean;
+  steer(text: string): Promise<SteerOutcome>;
+  compact(signal: AbortSignal): Promise<{ compacted: boolean }>;
+}
+
+/** The request agents take a message mid-turn by; one that has it says so at `initialize`. */
+const STEERING = "_session/steering";
+
+/** An agent's own commands, held to what a menu shows: a name of one word, its sentence, what may follow it. */
+export function readCommands(raw: unknown): AgentCommand[] {
+  const out = new Map<string, AgentCommand>();
+  for (const c of arr(raw)) {
+    const o = obj(c);
+    const name = str(o?.["name"])?.replace(/^\//, "") ?? "";
+    if (out.size >= AGENT_COMMANDS_MAX || name === "" || name.length > 128 || /[\s\p{C}]/u.test(name) || out.has(name)) continue;
+    const line = (v: unknown, max: number) => (str(v) ?? "").replace(/[\s\p{C}]+/gu, " ").trim().slice(0, max);
+    const hint = line(obj(o?.["input"])?.["hint"], 200);
+    out.set(name, { name, description: line(o?.["description"], 500), ...(hint === "" ? {} : { hint }) });
+  }
+  return [...out.values()];
+}
+
 export class AcpAgentSession implements AgentSession {
+  #saysSteering = false;
+  #inProcess: InProcessAgent | undefined;
+  #commands: readonly AgentCommand[] = [];
   readonly #quirks: AgentQuirks;
   readonly #clock: Clock;
   readonly #proc: AgentProcess;
@@ -373,6 +402,7 @@ export class AcpAgentSession implements AgentSession {
     opts.mark?.("acp.initialize");
     const caps = readCaps(init);
     this.#caps = caps;
+    this.#saysSteering = obj(obj(obj(init)?.["_meta"])?.["steering"])?.["supported"] === true;
     if (caps.protocolVersion !== undefined && caps.protocolVersion !== ACP_PROTOCOL_VERSION) {
       throw new ContractError("refused", `the agent speaks ACP version ${caps.protocolVersion}; MOSS speaks ${ACP_PROTOCOL_VERSION}`);
     }
@@ -387,7 +417,8 @@ export class AcpAgentSession implements AgentSession {
     const promptMeta = this.#systemPromptMeta(opts.instructions);
     if (opts.instructions && !promptMeta) this.#preamble = opts.instructions;
     const meta = promptMeta || opts.meta ? mergeMeta(promptMeta ?? {}, opts.meta ?? {}) : undefined;
-    const base = { cwd: opts.cwd, mcpServers: opts.mcpServers, ...(meta ? { _meta: meta } : {}) };
+    const takesFolders = obj(obj(obj(init)?.["agentCapabilities"])?.["sessionCapabilities"])?.["additionalDirectories"] != null;
+    const base = { cwd: opts.cwd, ...(takesFolders && opts.folders?.length ? { additionalDirectories: [...opts.folders] } : {}), mcpServers: opts.mcpServers, ...(meta ? { _meta: meta } : {}) };
     let result: unknown;
     if (opts.reattach) {
       const q = this.#quirks.sessions;
@@ -527,8 +558,25 @@ export class AcpAgentSession implements AgentSession {
    *  error answer, or no turn running here); `unclear` when no answer came (the time ran out, the link dropped): it may
    *  have reached the agent, so it is never sent again. Never throws. */
   canSteer(): boolean {
-    return this.#quirks.turns.steering !== undefined && this.#state === "prompting" && this.#turn !== undefined && !this.#peer.closed;
+    return this.takesMidTurn() && this.#state === "prompting" && this.#turn !== undefined && !this.#peer.closed;
   }
+
+  /** Whether it takes a message while it works, running or not: the agent said so as it started (`_meta.steering.supported`), its quirks
+   *  name the way, or MOSS's own agent runs in this process. */
+  takesMidTurn(): boolean {
+    return this.#inProcess?.canSteer() ?? (this.#quirks.turns.steering !== undefined || this.#saysSteering);
+  }
+
+  /** MOSS's own agent: what the person says mid-turn and a compaction go to its runtime itself, not over ACP. */
+  serveInProcess(o: InProcessAgent): void { this.#inProcess = o; }
+
+  /** Compacts the idle conversation now (MOSS's own agent's alone). */
+  async compact(signal: AbortSignal): Promise<{ compacted: boolean }> {
+    return await this.#inProcess?.compact(signal) ?? { compacted: false };
+  }
+
+  /** The commands the agent last said it takes, written after a `/` (ACP's `available_commands_update`). */
+  commands(): readonly AgentCommand[] { return this.#commands; }
 
   /** The words, and where each picture lies for an agent that takes none in its prompt: it opens them with its own tools, as a
    *  bot does. One of a kind no prompt carries (an iPhone's HEIC) is named for any agent. */
@@ -538,8 +586,9 @@ export class AcpAgentSession implements AgentSession {
   }
 
   async steer(input: { text: string; images?: PromptPicture[] }): Promise<SteerOutcome> {
-    const method = this.#quirks.turns.steering;
-    if (method === undefined || !this.canSteer()) return "refused";
+    if (!this.canSteer()) return "refused";
+    if (this.#inProcess !== undefined) return this.#inProcess.steer(this.#withPictures(input));
+    const method = this.#quirks.turns.steering ?? STEERING;
     const blocks: Obj[] = [{ type: "text", text: this.#withPictures(input) }];
     if (this.#caps?.image) for (const img of input.images ?? []) if (IN_PROMPT.has(img.mimeType)) blocks.push({ type: "image", mimeType: img.mimeType, data: img.data });
     const gaveUp = new AbortController();
@@ -941,6 +990,7 @@ export class AcpAgentSession implements AgentSession {
           const written = Number(obj(obj(update?.["_meta"])?.["moss"])?.["written"]);
           if (Number.isInteger(written) && written > 0) this.#emit({ type: "written", tokens: written });
         }
+        if (str(update?.["sessionUpdate"]) === "available_commands_update") this.#commands = readCommands(update?.["availableCommands"]);
         if (str(update?.["sessionUpdate"]) === "config_option_update") this.#takeConfig(update?.["configOptions"]);
         if (str(update?.["sessionUpdate"]) === "current_mode_update" && this.#modes) {
           const id = str(update?.["currentModeId"]) ?? str(update?.["modeId"]);

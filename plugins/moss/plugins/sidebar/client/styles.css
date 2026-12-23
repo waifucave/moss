@@ -163,6 +163,20 @@
   color: var(--moss-color-text);
 }
 
+/* The places before and after the one shown, after the button that hides the sidebar. */
+.cl-sidebar__places {
+  display: inline-flex;
+  flex: none;
+  margin-left: 2px;
+  -webkit-app-region: no-drag;
+}
+
+.cl-sidebar__places > .cl-sidebar__icon-button:disabled {
+  background: transparent;
+  color: color-mix(in srgb, var(--moss-color-text) 26%, transparent);
+  cursor: default;
+}
+
 /* The bots, or the projects, and the apps: the part that scrolls. */
 .cl-sidebar__scroll {
   display: flex;

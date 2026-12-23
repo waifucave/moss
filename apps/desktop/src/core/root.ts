@@ -398,6 +398,7 @@ async function start(): Promise<void> {
   document.documentElement.lang = strings.lang;
   applyTokens(info.tokens);
   document.documentElement.dataset.material = info.context.material;
+  if (typeof (info.props as { session?: unknown } | undefined)?.session === "string") document.documentElement.dataset.oneSession = "";
   drawBanner();
   bridge.onMessage(onMessage);
   // A page the main process wants shown before this document was ready (the welcome guide on a first start).

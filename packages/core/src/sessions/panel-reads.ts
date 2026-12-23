@@ -8,6 +8,7 @@
 // The roles and the capability are the other session reads' (`conversation.read`); the server applies them first. A
 // plugin's own connection (a `layer`) also needs `files` for `session.diff`, since the diff carries the folder's file
 // contents: the bundled diff panel's OK lists both, a third-party layer with `conversation.read` alone is refused.
+import { ContextKindsCount, type ContextKinds } from "./context-kinds";
 import { readdirSync, statSync } from "node:fs";
 import { lstat, readdir, stat } from "node:fs/promises";
 import { extname, join } from "node:path";
@@ -28,6 +29,8 @@ export { DIFF_PLUGIN_CAPABILITY, phoneDiff } from "./work/rpc";
 /** How far back `session.context` looks for the last measured turn, in records. */
 export const CONTEXT_SCAN_RECORDS = 2_000;
 const CONTEXT_SCAN_STEP = 200;
+/** How far back the kinds are counted: what is older counts to the rest. */
+const KINDS_SCAN_RECORDS = 20_000;
 
 export interface SessionPanelDeps {
   access?: PanelAccess;
@@ -78,6 +81,15 @@ export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWo
   };
   /** Such a conversation: no view here yet, but it is coming. */
   const waiting = (id: string): boolean => deps.view(id) === undefined && deps.awaiting?.(id) === true;
+  /** What fills a coding session's context by kind, read back from its end to where its conversation was last made short. */
+  const kindsOf = (id: string, length: number): ContextKinds | undefined => {
+    const count = new ContextKindsCount();
+    for (let end = length; end > 0 && length - end < KINDS_SCAN_RECORDS; end -= CONTEXT_SCAN_STEP) {
+      const start = Math.max(0, end - CONTEXT_SCAN_STEP);
+      for (const r of [...deps.history(id, { afterSeq: start - 1, limit: end - start })].reverse()) if (!count.read(r)) return count.result();
+    }
+    return count.result();
+  };
   return {
     [M.sessionFiles.name]: handler(M.sessionFiles, async ({ id, path, offset }, ctx) => {
       const caller = requireUser(ctx, "browse a session folder");
@@ -143,7 +155,7 @@ export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWo
       return { messages: waiting(id) ? [] : await deps.nextMessages?.of(id) ?? [] };
     }),
 
-    [M.sessionContext.name]: handler(M.sessionContext, async ({ id }) => {
+    [M.sessionContext.name]: handler(M.sessionContext, async ({ id, kinds }) => {
       if (waiting(id)) return null;
       const v = viewOf(id);
       // An agent's context is what its agent reports: one that reports none is said to, whatever its model's window.
@@ -160,7 +172,10 @@ export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWo
           const e = events[i]!;
           if (e.type !== "turn_completed") continue;
           const tokens = e.contextTokens;
-          if (typeof tokens === "number" && Number.isInteger(tokens) && tokens > 0) return { used: Math.min(1, tokens / window), tokens, window };
+          if (typeof tokens === "number" && Number.isInteger(tokens) && tokens > 0) {
+            const parts = kinds && agent ? kindsOf(id, length) : undefined;
+            return { used: Math.min(1, tokens / window), tokens, window, ...(parts === undefined || parts.messages + parts.answers + parts.tools + parts.rest !== tokens ? {} : { kinds: parts }) };
+          }
         }
       }
       return unknown;

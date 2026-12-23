@@ -424,7 +424,7 @@ export interface LayerBridge {
   terminalInput(mount: string, terminalId: string, input: { kind: "key"; key: string } | { kind: "paste" }): Promise<void>;
   /** The user's own words from a `moss` surface's part, inside the key press or click that sends (`useUserSend`):
    *  the core carries them to the daemon as `user.send` only after it saw that input come to this window. */
-  userSend(mount: string, to: UserSendTarget, message: { text: string; images?: readonly { mediaType: string; data: Uint8Array }[]; files?: readonly { name: string; data: Uint8Array }[] }): Promise<{ seq?: number }>;
+  userSend(mount: string, to: UserSendTarget, message: { text: string; wait?: true; images?: readonly { mediaType: string; data: Uint8Array }[]; files?: readonly { name: string; data: Uint8Array }[] }): Promise<{ seq?: number }>;
   /** Offers data for a drag from the part `mount`: a token to put in the drag's `DRAG_GRANT_TYPE`. */
   dragOffer(mount: string, offer: DragOffer): Promise<{ token: string } | { error: string }>;
   /** Claims a dropped grant for the part `mount`. */

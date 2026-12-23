@@ -74,7 +74,7 @@ export function SessionMenu(p: SessionMenuProps) {
     { items: [
       ...item("branch", S.branchOff, p.onBranchOff, "F"),
       ...transcript,
-      ...item("level", S.permissions, p.onLevel, undefined, { leads: true, ...(p.row.level === undefined ? {} : { value: p.row.level }) }),
+      ...item("level", S.permissions, p.onLevel, undefined, { opens: true, ...(p.row.level === undefined ? {} : { value: p.row.level }) }),
       ...sub("more", S.sessionMore, [...item("copy-id", S.copyId, p.onCopyId), ...item("copy-branch", S.copyBranch, p.onCopyBranch)]),
     ] },
     { items: [...item("archive", p.row.archived ? S.putBack : S.archive, p.onArchive, "A"), ...item("delete", S.deleteSession, p.onDelete, "Backspace", { danger: true })] },

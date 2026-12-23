@@ -245,7 +245,7 @@ function NewTabButton({ types, onNew, onPick, active }: { types: readonly NewTab
   const menuNode = menu === null ? null : (
     <div
       ref={menuEl}
-      className="cl-panel-tabs__menu"
+      className="cl-panel-tabs__menu cl-menu-shadow"
       role="menu"
       aria-label={S.newTabTypes}
       data-new-tab-menu=""

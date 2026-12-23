@@ -1,12 +1,24 @@
 /* The menu of choices (ChoiceMenu.tsx) as MOSS Code's composer and its new session page draw it. The app puts this sheet in its layer beside
    the shared material, so a plugin that draws the menu brings no copy of its look. */
+/* What lies over the page: soft and wide all round, strongest below, and a thin line of it at the edge (measured on the owner's pictures of
+   2026-12-23). The one shadow of every menu, and of a card that opens like one (`cl-menu-shadow`). The window says `none` in
+   `--cl-menu-shadow` where none may fall. */
+.cl-menu,
+.cl-menu-shadow {
+  box-shadow: var(--cl-menu-shadow,
+    0 8px 20px light-dark(color-mix(in srgb, var(--moss-plugin-moss-scrim) 55%, transparent), var(--moss-plugin-moss-scrim)),
+    0 1px 4px light-dark(color-mix(in srgb, var(--moss-plugin-moss-scrim) 30%, transparent), color-mix(in srgb, var(--moss-plugin-moss-scrim) 60%, transparent)));
+}
+
 /* A menu: in the flow, above the box, lined up with its pill. A row's own menu stands beside it, both on one foot; where there is no
    room for two, above it. */
 .cl-menus {
   display: flex;
   flex-wrap: wrap-reverse;
-  align-items: flex-end;
-  gap: var(--moss-space-xs);
+  /* The foot, also where the wrap is reversed (`flex-end` is the top there). */
+  align-items: end;
+  /* A second menu stands all but at the first one's edge. */
+  gap: var(--moss-space-xs) 2px;
   max-width: 100%;
 }
 
@@ -27,11 +39,11 @@
 
 .cl-menu {
   /* A row under the pointer, one step from the menu's own ground in either scheme. */
-  --cl-menu-row: light-dark(color-mix(in srgb, var(--moss-color-text) 7%, transparent), color-mix(in srgb, var(--moss-color-text) 16%, transparent));
+  --cl-menu-row: light-dark(color-mix(in srgb, var(--moss-color-text) 11.5%, transparent), color-mix(in srgb, var(--moss-color-text) 16%, transparent));
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  width: 280px;
+  width: var(--cl-menu-width, 280px);
   max-width: 100%;
   /* The catalog is more than a thousand models: the list scrolls inside the menu instead of growing the window. */
   max-height: min(60vh, 420px, var(--cl-menu-room, 420px));
@@ -49,7 +61,7 @@
 .cl-menu__section + .cl-menu__section {
   margin-top: 5px;
   padding-top: 5px;
-  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline-raised);
 }
 
 .cl-menu__title,
@@ -137,8 +149,15 @@
   font-size: var(--moss-font-size-control);
 }
 
+/* What it is now gives way before the row's own name does. */
 .cl-menu__value {
-  flex: none;
+  flex: 0 1000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
+  white-space: nowrap;
   color: var(--moss-color-text-muted);
 }
 
@@ -181,10 +200,70 @@
   color: var(--moss-composer-placeholder);
 }
 
+/* A list over rows that stay: it goes soft at its lower end while it has more. */
+.cl-menu[data-foot] {
+  overflow: hidden;
+}
+
+.cl-menu__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.cl-menu[data-foot] > .cl-menu__scroll + .cl-menu__section {
+  flex: none;
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline-raised);
+}
+
+@supports (animation-timeline: scroll()) {
+  .cl-menu__scroll {
+    animation: cl-menu-more linear both;
+    animation-timeline: scroll(self);
+  }
+}
+
+@keyframes cl-menu-more {
+  from,
+  95% {
+    -webkit-mask-image: linear-gradient(to top, transparent, var(--moss-color-text) 24px);
+    mask-image: linear-gradient(to top, transparent, var(--moss-color-text) 24px);
+  }
+}
+
+.cl-menu__switch {
+  box-sizing: border-box;
+  display: inline-flex;
+  width: 28px;
+  height: 16px;
+  padding: 2px;
+  border-radius: var(--moss-radius-round);
+  background: color-mix(in srgb, var(--moss-color-text) 24%, transparent);
+}
+
+.cl-menu__switch[data-on] {
+  justify-content: flex-end;
+  background: var(--cl-person-line, var(--moss-color-accent-fill));
+}
+
+.cl-menu__switch > span {
+  width: 12px;
+  height: 12px;
+  border-radius: var(--moss-radius-round);
+  background: var(--moss-color-accent-contrast);
+}
+
+.cl-menu__switch[data-on] > span {
+  background: var(--cl-person-line-mark, var(--moss-color-accent-contrast));
+}
+
 .cl-menu__note {
   margin: 5px 0 0;
   padding: var(--moss-space-xs) 10px 2px;
-  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline-raised);
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-caption);
 }

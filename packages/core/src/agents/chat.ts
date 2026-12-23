@@ -9,11 +9,14 @@
 // * **Commands** (`chatSandbox`): write its folder; of every place a person keeps files they read its folder and the folders of installed
 //   programs (`PROGRAM_PLACES`), so what the person installed in their home still runs. They have no internet, as every agent's.
 //   Their home folder is the chat's: a program that keeps its settings or its cache at home keeps them there.
+// * **A folder the person adds** (`session.addFolder`; the owner, 2026-12-23): its files are read and changed by the file tools, commands only
+//   read there. What is removed there goes to the person's trash without a question; deleting for good asks, once a folder and chat
+//   (`chatDeletes`, `delete_file`: with commands that only read, the one way to remove a file there).
 // * **No card** for a command or a change in its folder, at every level but read-only (`freeInChat`). Everything else (a plugin's tool,
 //   the computer) asks as in any session.
 // * **On Windows a chat has no commands** (the owner, 2026-12-23): its sandbox can't keep them from the person's other files there yet.
 import { constants } from "node:fs";
-import { cp, lstat, mkdir, realpath } from "node:fs/promises";
+import { cp, lstat, mkdir, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
@@ -90,7 +93,14 @@ export interface ChatPlaces {
   userHome: string;
   /** What `programPlaces` found. */
   programs: readonly string[];
+  /** The folders the person added, their real paths. */
+  added?: readonly string[];
+  /** `delete_file`'s work (`chatDeletes`). */
+  remove?: (paths: readonly string[], forGood: boolean) => Promise<{ text: string; isError: boolean }>;
 }
+
+/** Where a chat's file tools may go: its own places and the folders added to it. */
+export const chatRoots = (o: Pick<ChatPlaces, "folder" | "sent" | "added">): string[] => [o.folder, ...(o.sent === undefined ? [] : [o.sent]), ...(o.added ?? [])];
 
 /** What a chat's commands may read of `personsPlaces`: `keep` alone. macOS says it as every other name (a program that asks where it
  *  really is, as Node does, looks at each folder above it, which a closed folder refuses); elsewhere a closed folder is an empty one. */
@@ -112,7 +122,7 @@ export function chatSandbox(drawn: SandboxSettingsConfig, o: ChatPlaces & { os: 
   const fs = drawn.filesystem ?? {};
   // On Linux a program of MOSS's own starts inside the sandbox in front of the command, from wherever MOSS lies: in the home, for some.
   const own = o.os === "linux" ? innerShimPlaces() : [];
-  const reads = chatReads(o.os, o.userHome, [o.folder, ...(o.sent === undefined ? [] : [o.sent]), ...(o.temp === undefined ? [] : [o.temp]), ...o.programs, ...own]);
+  const reads = chatReads(o.os, o.userHome, [...chatRoots(o), ...(o.temp === undefined ? [] : [o.temp]), ...o.programs, ...own]);
   return { ...drawn, filesystem: {
     ...fs, allowWrite: [o.folder],
     // Nothing else can be written, so of the places never to be written only a name that may lie in the folder counts.
@@ -141,7 +151,7 @@ export function chatFileRefusal(call: { tool_name?: unknown; tool_input?: unknow
   for (const { path } of filePathsOf(call, root, { relative: true })) {
     // (`~` is the chat's folder to its commands; a file tool is told the place itself.)
     if (/^~([\\/]|$)/.test(path) || windowsPathRefused(path, places) || !places.some((p) => reallyInside(path, p, root))) {
-      return `${String(call.tool_name)} was not run: ${path} is outside this chat's folder, which is all it can see of the person's files. If you need a file, ask them to send it.`;
+      return `${String(call.tool_name)} was not run: ${path} is outside this chat's folder, which is all it can see of the person's files, with any folder they add to the chat. If you need a file, ask them to send it, or to add its folder.`;
     }
   }
   return undefined;
@@ -155,20 +165,87 @@ export function chatSendFile(o: { folder: string; checks: ReplyFilesDeps; record
   } });
 }
 
-/** Whether a chat's request needs no question: a command, which its sandbox holds, or a change in its own folder. */
-export function freeInChat(effect: string, paths: readonly string[], folder: string): boolean {
+/** Whether a chat's request needs no question: a command, which its sandbox holds, or a change in its own folder or one added to it. */
+export function freeInChat(effect: string, paths: readonly string[], folder: string, added: readonly string[] = []): boolean {
   if (effect === "execute") return true;
-  return (effect === "edit" || effect === "read" || effect === "search") && paths.length > 0 && paths.every((p) => reallyInside(p, folder, folder));
+  return (effect === "edit" || effect === "read" || effect === "search") && paths.length > 0 && paths.every((p) => [folder, ...added].some((f) => reallyInside(p, f, folder)));
 }
+
+/** What `delete_file` does. `refused`: why a file of these places may not be changed after all (the person's rules). `forGood`: the person's
+ *  yes to deleting for good in one added folder, asked once and kept for the chat by the caller. */
+export async function chatDeletes(given: readonly string[], forGood: boolean, o: {
+  folder: string; added: readonly string[]; trash: (path: string) => Promise<void>;
+  refused: (path: string) => string | undefined; forGood: (added: string, paths: readonly string[]) => Promise<boolean>;
+}): Promise<{ text: string; isError: boolean }> {
+  const done: string[] = [];
+  const not: string[] = [];
+  const asks = new Map<string, { given: string; path: string }[]>();
+  const gone = async (path: string) => rm(path, { recursive: true });
+  const attempt = async (name: string, run: () => Promise<void>, else_: string) => { try { await run(); done.push(name); } catch { not.push(`${name}: ${else_}`); } };
+  for (const name of given) {
+    const path = resolve(o.folder, name);
+    const root = [o.folder, ...o.added].find((f) => reallyInside(path, f, o.folder));
+    if (root === undefined || path === root) { not.push(`${name}: ${root === undefined ? "it is outside this chat's folders" : "it is one of the chat's folders itself"}`); continue; }
+    const why = o.refused(path);
+    if (why !== undefined) { not.push(`${name}: ${why}`); continue; }
+    if (await lstat(path).catch(() => undefined) === undefined) { not.push(`${name}: it isn't there`); continue; }
+    if (!forGood) await attempt(name, () => o.trash(path), "it couldn't go to the trash, so it is still there; with for_good it is deleted instead");
+    else if (root === o.folder) await attempt(name, () => gone(path), "it couldn't be deleted");
+    else asks.set(root, [...(asks.get(root) ?? []), { given: name, path }]);
+  }
+  for (const [root, files] of asks) {
+    const yes = await o.forGood(root, files.map((f) => f.path));
+    for (const f of files) {
+      if (yes) await attempt(f.given, () => gone(f.path), "it couldn't be deleted");
+      else not.push(`${f.given}: the user didn't allow deleting for good; it is still there`);
+    }
+  }
+  const lines = [...(done.length === 0 ? [] : [`${forGood ? "Deleted" : "Moved to the trash"}: ${done.join(", ")}.`]), ...(not.length === 0 ? [] : [`Not removed: ${not.join("; ")}.`])];
+  return { text: lines.join("\n"), isError: done.length === 0 };
+}
+
+/** The most files one `delete_file` call takes. */
+const DELETES_MAX = 100;
+
+/** `delete_file`. Every chat has it from its start: a session's list of tools stays as it began, and a folder may be added later. */
+export function chatDeleteTool({ remove }: Pick<ChatPlaces, "remove">): CoreToolDef | undefined {
+  if (remove === undefined) return undefined;
+  return {
+    name: "delete_file",
+    description: "Removes files or folders from the chat's folder or a folder the user added. They go to the user's trash, where they can be put back; with for_good they are deleted instead, which asks the user first in a folder they added. Use for_good only when they asked for that.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        paths: { type: "array", items: { type: "string" }, minItems: 1, maxItems: DELETES_MAX, description: "The files or folders to remove." },
+        for_good: { type: "boolean", description: "Delete them instead of moving them to the trash." },
+      },
+      required: ["paths"],
+      additionalProperties: false,
+    },
+    async run(input) {
+      const { paths, for_good } = (input ?? {}) as { paths?: unknown; for_good?: unknown };
+      if (!Array.isArray(paths) || paths.length === 0 || paths.length > DELETES_MAX || !paths.every((p) => typeof p === "string" && p !== "")) {
+        return { text: `delete_file takes paths: a list of at least one path, at most ${DELETES_MAX}.`, isError: true };
+      }
+      return remove(paths as string[], for_good === true);
+    },
+  };
+}
+
+/** What a chat's agent is told once after the person changed the folders added to it. */
+export const chatFoldersLine = (added: readonly string[], os: Os): string => added.length === 0
+  ? "[The user took back the folders they had added to this chat: it has its own folder only.]"
+  : `[The user added these folders to this chat:\n${added.map((f) => `- ${f}`).join("\n")}\nRead and change files there with your file tools${chatHasCommands(os) ? "; commands can only read there" : ""}. To remove a file, use delete_file.]`;
 
 /** Only what a chat adds to a session's policy: its writes are its folder's. (Its reads are drawn with its temp folder: `chatSandbox`.) */
 export const chatPolicy = (policy: SandboxPolicy, folder: string): SandboxPolicy => ({ ...policy, allowWrite: [folder] });
 
 /** What the agent is told of where it is, in place of a coding session's words. */
-export function chatInstructions(o: { serverName: string; folder: string; os: Os }): string {
+export function chatInstructions(o: { serverName: string; folder: string; os: Os; added?: readonly string[] }): string {
+  const added = o.added ?? [];
   return [
     "You are talking with the user in MOSS, in a chat of its own. It need not be about code: answer the way the question asks for.",
-    `The chat has a folder, ${o.folder}, which is empty at first. What the user sends you is put there, and what you make goes there. You can't see any other file of theirs; when you need one, ask them to send it.`,
+    `The chat has a folder, ${o.folder}, which is empty at first. What the user sends you is put there, and what you make goes there.${added.length === 0 ? "" : ` They also added ${added.join(", ")}: read and change files there with your file tools${chatHasCommands(o.os) ? "; commands can only read there" : ""}.`} You can't see any other file of theirs; when you need one, ask them to send it, or to add its folder.`,
     chatHasCommands(o.os)
       ? "Commands run in that folder without asking, and have no internet: look things up with the web tools. Temporary files go in $TMPDIR."
       : "You can't run commands: chats have none on Windows yet. When something needs one, say so, and that a session in a folder of theirs can.",

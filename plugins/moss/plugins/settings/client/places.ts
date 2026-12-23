@@ -100,7 +100,7 @@ export const ACTION_PLACES: Readonly<Record<string, Record<SettingsAppName, Plac
   "reads.list": both("privacy"), "reads.deny": both("privacy"), "reads.remove": both("privacy"),
   "account.delete": both("account"), "cli.path.get": both("account"), "cli.path.set": both("account"),
   "routine.runNow": moss("app"),
-  "coding.list": code("coding", CODING), "coding.get": code("coding", CODING), "coding.set": code("coding", CODING),
+  "coding.list": code("coding", CODING), "coding.get": code("coding", CODING), "coding.set": code("coding", CODING), "others.look": code("coding", CODING), "others.take": code("coding", CODING),
   "plugin.confirmAdult": both("app"), "plugin.update": both("app"), "plugin.pin": both("app"), "plugin.restart": both("app"),
   "plugin.index.list": both("app"), "plugin.index.add": both("app"), "plugin.index.remove": both("app"),
   "plugin.grant.list": both("app"), "plugin.grant.remove": both("app"),

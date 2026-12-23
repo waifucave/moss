@@ -112,6 +112,7 @@ const notServed = (what: string, why: string): never => {
 export { forgetRemovedPlugin } from "../registry/leftovers";
 
 /** A component's install (`plugins.install`): the user's install door, the asking plugin its provenance. */
+export type PersonInstallDoor = (source: InstallSource, o: { asks: boolean }) => Promise<{ id: string; card?: string }>;
 export type ComponentInstallDoor = (pluginId: string, source: InstallSource) => Promise<{ id: string; state: string; treeHash: string; card?: string; more?: unknown[] }>;
 
 /** How long a plugin removal waits for the plugin's processes to stop. */
@@ -301,6 +302,8 @@ export function pluginRegistryMethods(o: {
   /** Hands out the install door for a component's `plugins.install` (api/install.ts): the same door, its provenance
    *  the plugin that asked. */
   componentInstalls?: (door: ComponentInstallDoor) => void;
+  /** The person's own install door, for what they take over from another agent (take-over/service.ts); `asks`: `WrapOptions.asks`. */
+  personInstalls?: (door: PersonInstallDoor) => void;
   /** The synced plugin list (`registry/synced-list.ts`): where `plugin.setComputers` keeps the user's computers, and
    *  `plugin.get` reads them. Absent, `plugin.setComputers` isn't served. */
   pluginList?: {
@@ -331,7 +334,7 @@ export function pluginRegistryMethods(o: {
     onCardYes({ ...(o.emit ? { emit: o.emit } : {}), ...(o.log ? { log: o.log } : {}) }, card, change, allowed, apply);
   /** The one install door (`plugin.install` from the user, `plugins.install` from a component): whatever the source,
    *  the folder lands found and waits behind its sealed OK card; `who` is its provenance (the card's "from" line). */
-  const installDoor = async (source: InstallSource, who: { by: "user-app" | "user-terminal" } | { by: "plugin"; plugin: string }) => {
+  const installDoor = async (source: InstallSource, who: { by: "user-app" | "user-terminal" } | { by: "plugin"; plugin: string }, asks = false) => {
       if (source.from === "npm" && o.indexes === undefined) notServed("installing from npm", "this environment has no index client");
       if (source.from === "index" && o.indexes === undefined) notServed("installing from a plugin index", "this environment has no index client");
       const by = who.by;
@@ -382,7 +385,7 @@ export function pluginRegistryMethods(o: {
         // A bare item (§5.1): the core generates a plugin around it (one per server for an MCP config), and records what
         // it was made from. Each gets its own OK card.
         const made = await installWrapped({
-          ...target, kind: source.kind, value: source.value, by: "user",
+          ...target, kind: source.kind, value: source.value, by: "user", ...(asks ? { asks } : {}),
           homes: { user: o.userHome ?? homedir(), moss: o.home, os: target.os ?? (process.platform === "win32" ? "windows" : process.platform === "linux" ? "linux" : "macos") },
           ...(o.secrets?.set !== undefined ? { secrets: { set: o.secrets.set.bind(o.secrets), delete: o.secrets.delete.bind(o.secrets) } } : {}),
         });
@@ -404,6 +407,7 @@ export function pluginRegistryMethods(o: {
       await folders.installed(id, by, asker);
       return raise(id, treeHash);
   };
+  o.personInstalls?.((source, { asks }) => installDoor(source, { by: "user-app" }, asks));
   o.componentInstalls?.((pluginId, source) => installDoor(source, { by: "plugin", plugin: pluginId }));
   const must = (id: string): PluginRecord => {
     const r = registry.get(id);

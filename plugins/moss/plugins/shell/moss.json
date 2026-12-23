@@ -12,6 +12,7 @@
       "client/close-guard.css",
       "client/panel-tabs.css",
       "client/waiting.css",
+      "client/search.css",
       "client/beside.css"
     ]
   },

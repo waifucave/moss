@@ -41,6 +41,10 @@ export interface SidebarEntryProps {
   /** The side the window is on, chats or coding, and the switch between them: the list shows that side alone. None: everything in one list. */
   side?: Side;
   onSide?: (side: Side) => void;
+  /** Opens the window's search. */
+  onSearch?: () => void;
+  /** The way to the place before and the one after; none in a window that has no such way. */
+  places?: { back?: () => void; forward?: () => void };
   /** The sessions in windows of their own (the shell's, one place at a time): their rows are marked, and a click on one brings its
    *  window forward (the shell's `navigate` does it). */
   windows?: readonly string[];
@@ -457,6 +461,8 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       {...(link ? { link } : {})}
       onNew={() => (side === "chat" ? props.navigate({ route: "new", params: { chat: "1" } }) : go({ kind: "new" }))}
       onNewSession={() => go({ kind: "new" })}
+      {...(props.onSearch !== undefined ? { onSearch: props.onSearch } : {})}
+      {...(props.places !== undefined ? { places: props.places } : {})}
       // Closing a tab drops the panels of the tab shown, so only its row has the button; another tab has nothing to drop.
       {...(props.onClose ? { canCloseAgent: (id: string) => props.route.route === "agent" && props.route.params.session === id, onCloseAgent: (id: string) => void Promise.resolve(props.onClose?.(id)).catch(() => undefined) } : {})}
       onOpenSettings={() => go({ kind: "settings" })}

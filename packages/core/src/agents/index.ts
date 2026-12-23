@@ -109,6 +109,7 @@ export interface AgentsOptions {
   botWriteRoots?: (conversation: string | undefined, bot: string, level: Level | undefined) => readonly string[];
   /** What an agent here offers to start with (`agent.options`), for a bot on another environment that means this one. */
   startOptions?: AgentManagerOptions["startOptions"];
+  outputStyles?: AgentManagerOptions["outputStyles"];
   /** The plugins' turn hooks (the bots' `pluginHooks`), read at each call: an agent's permission requests meet
    *  `tool.before` (the manager), and an in-process delegation's tool calls run them in its runtime. */
   hooks?: HookSource;
@@ -250,6 +251,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(o.pluginParts ? { pluginParts: o.pluginParts } : {}),
     ...(o.glossary ? { glossary: o.glossary } : {}),
     ...(o.startOptions ? { startOptions: o.startOptions } : {}),
+    ...(o.outputStyles ? { outputStyles: o.outputStyles } : {}),
     ...(o.hooks ? { hooks: o.hooks } : {}),
     ...(o.levelOf ? { levelOf: o.levelOf } : {}),
     ...(o.watchLevels ? { watchLevels: o.watchLevels } : {}),
