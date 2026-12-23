@@ -6,7 +6,7 @@ import { APP_ENTRY, AppMark } from "./AppMark";
 import type { ListedEnvironment, ListedSetting, SavedSecretRow, SettingInput, SettingsDoor } from "./door";
 import { IconCheck, IconSearch } from "./icons";
 import { placeOf, type SettingsAppName } from "./places";
-import { Choice, marks, Row, Saves, Subhead, Toggle } from "./rows";
+import { Choice, marks, Row, Saves, Subhead, TextBox, Toggle } from "./rows";
 import { S } from "./strings";
 import type { SettingsPlugin } from "./types";
 
@@ -172,6 +172,8 @@ export function EntryRow({ entry, computer, door, item, label }: { entry: Listed
     case "number":
       return row(<>{failed}<Field label={title} type="number" value={typeof value === "number" ? String(value) : ""} min={entry.min} max={entry.max} busy={busy} onSave={(v) => set(Number(v))} /></>);
     case "text":
+      // The one setting of more than a line.
+      if (entry.id === "coding.instructions") return row(<TextBox label={title} value={typeof entry.value === "string" ? entry.value : ""} placeholder={S.codingOwnEmpty} onSave={(text) => door.set(computer, entry.id, text)} />, true);
       return row(<>{failed}<Field label={title} type="text" value={typeof value === "string" ? value : ""} busy={busy} onSave={set} /></>);
     case "secret":
       return row(
