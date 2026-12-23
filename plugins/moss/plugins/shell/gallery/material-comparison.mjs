@@ -480,8 +480,29 @@ export async function compareMaterials(browser, page, app, theme, capture) {
         }
       });
       const picker = page.locator('.cl-composer__under button[aria-label^="Model:"]').first();
+      // Every line of the conversation in view, where it stands and what is drawn at its start; `menu`: a line under it is covered, nothing else is.
+      const lines = () => page.evaluate(() => {
+        const view = document.querySelector(".cl-conv__viewport"), box = view.getBoundingClientRect();
+        const menu = document.querySelector(".cl-menus")?.getBoundingClientRect();
+        const rows = [...view.querySelectorAll("p, li, pre, .cl-conv-tools__summary, .cl-conv-user")].map((e) => ({ e, r: e.getBoundingClientRect() })).filter(({ r }) => r.height > 0 && r.bottom > box.top && r.top < box.bottom);
+        return { view: [box.top, box.bottom, view.scrollTop], rows: rows.map(({ e, r }) => {
+          const x = r.left + 3, y = Math.min(Math.max(r.top + 8, box.top + 1), box.bottom - 1);
+          const under = menu !== undefined && x >= menu.left && x <= menu.right && y >= menu.top && y <= menu.bottom;
+          const at = document.elementFromPoint(x, y);
+          return [Math.round(r.top), Math.round(r.left), Math.round(r.height), under ? "menu" : at !== null && (e.contains(at) || at.contains(e)) ? "seen" : "covered"].join("/");
+        }) };
+      });
+      const beforeMenu = app === "code" ? await lines() : undefined;
       await picker.click();
       await page.locator(".cl-menu").first().waitFor({ state: "visible" });
+      if (beforeMenu !== undefined) {
+        const afterMenu = await lines();
+        const moved = afterMenu.rows.filter((row, i) => row !== beforeMenu.rows[i] && row !== beforeMenu.rows[i]?.replace(/[^/]+$/, "menu"));
+        if (beforeMenu.rows.length === 0 || String(beforeMenu.view) !== String(afterMenu.view) || moved.length > 0 || beforeMenu.rows.length !== afterMenu.rows.length) {
+          throw new Error(`An open menu moved or hid the conversation beside it: ${beforeMenu.view} to ${afterMenu.view}; ${moved.slice(0, 4).join(", ")}`);
+        }
+        console.log(`MATERIAL_MENU ${app} ${theme} ${beforeMenu.rows.length} lines where they were, ${afterMenu.rows.filter((r) => r.endsWith("menu")).length} under the menu`);
+      }
       await page.keyboard.press("Escape");
       await page.locator(".cl-menu").first().waitFor({ state: "hidden" });
       if (await picker.getAttribute("aria-expanded") !== "false") throw new Error("Model menu still expanded");

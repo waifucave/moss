@@ -277,7 +277,7 @@ describe("model, voice and actions", () => {
     setup({ model: { model: "m/9", models, onChange } });
     fireEvent.click(screen.getByRole("button", { name: /^Model:/ }));
     const names = () => screen.getAllByRole("menuitemradio").map((e) => e.querySelector(".cl-menu__label")!.textContent);
-    expect(names()).toEqual(["Model A", "Model B", "Model C", "Model D", "Model E", "Model J"]);
+    expect(names()).toEqual(["Model J", "Model A", "Model B", "Model C", "Model D", "Model E"]);
     fireEvent.click(screen.getByRole("menuitem", { name: /More models/ }));
     expect(names()).toHaveLength(12);
     fireEvent.change(screen.getByRole("textbox", { name: "Find a model" }), { target: { value: "model r" } });
@@ -294,6 +294,13 @@ describe("model, voice and actions", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: /More models/ }));
     const more = within(screen.getByRole("menu", { name: "More models" })).getAllByRole("menuitemradio").map((e) => e.querySelector(".cl-menu__words")!.textContent);
     expect(more).toEqual(["Claude Fable 5", "Claude Haiku 4.5a/haiku-4-5-20251001", "GPT-6 Sol"]);
+  });
+
+  test("the one in use stands first, so 1 is the model taken most; then the strongest of each maker first", () => {
+    const models = [["a/haiku-5-5", "Claude Haiku 5.5"], ["a/opus-5-5", "Claude Opus 5.5"], ["a/sonnet-5-5", "Claude Sonnet 5.5"], ["a/fable-5-2", "Claude Fable 5.2"]].map(([id, label]) => ({ id: id!, label: label!, signedIn: true }));
+    setup({ model: { model: "a/sonnet-5-5", models, onChange: () => undefined } });
+    fireEvent.click(screen.getByRole("button", { name: /^Model:/ }));
+    expect(screen.getAllByRole("menuitemradio").map((e) => e.querySelector(".cl-menu__label")!.textContent)).toEqual(["Claude Sonnet 5.5", "Claude Fable 5.2", "Claude Opus 5.5", "Claude Haiku 5.5"]);
   });
 
   test("where it works stands at the row's start, the model and the level at its end", () => {
@@ -375,6 +382,7 @@ describe("model, voice and actions", () => {
     expect(screen.getByRole("menu")).toBeTruthy();
     rerender(<Composer {...props} cardPending />);
     expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.querySelector(".cl-composer__menu-place")).toBeNull();
     expect((screen.getByRole("button", { name: /^Model:/ }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: /^Approval level on / }) as HTMLButtonElement).disabled).toBe(true);
   });

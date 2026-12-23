@@ -9,7 +9,7 @@ import { AgentMark, MossIcon, SessionShard } from "@waifucave/moss-plugin-sdk/ui
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type RefObject, type SyntheticEvent } from "react";
 import { byPerson } from "./Block";
 import { MOSS_CODE } from "./look";
-import { agentChoices, effortsFor, modelName, pickAgent, pickModel, type AgentOptions, type BackendRow, type ModelPick, type RecentStart } from "./preselect";
+import { agentChoices, effortsFor, modelName, pickAgent, pickModel, type AgentChoice, type AgentOptions, type BackendRow, type ModelPick, type RecentStart } from "./preselect";
 import { Refused, RENEW_MS, repositoryOf, type FolderBranches, type FolderList, type Refusal, type Repository, type StartEnvironment, type StartFolder, type StartImage, type StartSource } from "./start";
 import { S } from "./strings";
 
@@ -46,6 +46,9 @@ const plain = (n: unknown): string => (typeof n === "string" ? n : typeof (n as 
 const has = (text: string, word: string) => text.toLowerCase().includes(word.trim().toLowerCase());
 const PROVIDER_NAMES: Readonly<Record<string, string>> = { anthropic: "Anthropic", openai: "OpenAI", google: "Google", xai: "xAI", openrouter: "OpenRouter" };
 const maker = (id: string): string => { const p = id.split("/")[0]!; return PROVIDER_NAMES[p] ?? `${p.charAt(0).toUpperCase()}${p.slice(1)}`; };
+
+/** An agent's mark; MOSS's own agent wears the person's shard, as its sessions do. */
+const agentMark = (a: AgentChoice) => (a.id === MOSS_CODE ? <SessionShard size={16} /> : <AgentMark backend={a} size={16} />);
 
 /** The day's greeting: one a day, so it doesn't change while one looks. */
 export const greetingOf = (day: number): string => S.greetings[Math.abs(day) % S.greetings.length]!;
@@ -367,7 +370,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
       { title: S.runsOn, items: environments.map((e) => ({ id: e.name, label: e.name, icon: <MossIcon name={e.here ? "laptop" : "monitor"} size={16} />, ...(e.here ? { detail: S.thisEnvironment } : e.online ? {} : { detail: S.environmentOff, off: true }), checked: e.name === environment, onPick: () => setEnvironment(e.name) })) },
       ...(p.onAddEnvironment !== undefined ? [{ items: [{ id: "add", label: S.addEnvironment, icon: <MossIcon name="plus" size={16} />, action: true, onPick: p.onAddEnvironment }] }] : []),
     ] },
-    agent: { label: S.agent, side: "end", keys: true, sections: [{ items: (choices ?? []).map((c) => ({ id: c.id, label: c.name, icon: <AgentMark backend={c} size={16} />, checked: c.id === agent, ...(c.installed ? {} : { off: true, detail: S.notInstalledLabel }), onPick: () => setAgent(c.id) })) }] },
+    agent: { label: S.agent, side: "end", keys: true, sections: [{ items: (choices ?? []).map((c) => ({ id: c.id, label: c.name, icon: agentMark(c), checked: c.id === agent, ...(c.installed ? {} : { off: true, detail: S.notInstalledLabel }), onPick: () => setAgent(c.id) })) }] },
     model: { label: S.modelEffort, side: "end", keys: true, sections: menu !== "model" ? [] : [
       ...(opts?.source !== undefined && opts.source !== "catalog" && chosen !== undefined ? [{ items: [{ id: "own-default", label: S.ownDefault(chosen.name), checked: pick?.model === undefined, onPick: () => setPick({}) }] }] : []),
       ...modelSections({ model: pick?.model ?? "", ...(pick?.effort !== undefined ? { effort: pick.effort } : {}), models, efforts, ...(opts?.models.find((m) => m.id === pick?.model)?.defaultEffort !== undefined ? { defaultEffort: opts!.models.find((m) => m.id === pick!.model)!.defaultEffort! } : {}), onChange: setPick, find: inner, onFind: setInner, all: allModels, onAll: () => setAllModels(true) }),
@@ -434,7 +437,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
             ? pill("environment", S.environmentPill(environment ?? ""), <><MossIcon name={environment === here ? "laptop" : "monitor"} size={16} /><span className="cv-start__word">{environment}</span></>, "environment")
             : <span className="cv-start__pill" data-still="" aria-label={S.environmentPill(here ?? "")}><MossIcon name="laptop" size={16} /><span className="cv-start__word">{here}</span></span>)}
           <span className="cv-start__push" />
-          {chosen !== undefined && (choices?.length ?? 0) > 1 && pill("agent", S.agentPill(chosen.name), <AgentMark backend={chosen} size={16} />, "agent")}
+          {chosen !== undefined && (choices?.length ?? 0) > 1 && pill("agent", S.agentPill(chosen.name), agentMark(chosen), "agent")}
           {models.length > 0 && pick !== undefined && pill("model", S.modelPill(label ?? S.ownDefault(chosen?.name ?? "")), <><span className="cv-start__word">{label ?? S.defaultEffort}</span>{pick.effort !== undefined && <span className="cv-start__quiet">{effortName(pick.effort)}</span>}</>)}
         </div>
         {choices !== undefined && !choices.some((c) => c.installed) && <p className="cv-start__line" role="status">{S.noAgents}</p>}

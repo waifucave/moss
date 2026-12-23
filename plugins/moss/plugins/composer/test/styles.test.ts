@@ -26,10 +26,10 @@ describe("the composer stylesheet", () => {
     expect(frameUnsafeRules(css, [".cl-composer__box::before", ".cl-composer-icon", ".cl-composer__pill-label", ".cl-composer__pill-detail", ".cl-menu__label", ".cl-composer__slash-plugin", ".cl-composer__attachment-name"])).toEqual([]);
   });
 
-  test("nothing leaves the part: only the backdrop and drop hint sit inside the box (review item 1)", () => {
+  test("only an open menu leaves the part; the backdrop and drop hint sit inside the box (review item 1: no menu is open while a card waits, composer.test.tsx)", () => {
     const positioned = positionedRules(css);
-    expect(positioned.map((p) => p.selector)).toEqual([".cl-composer__box::before", ".cl-composer__drop"]);
-    expect(positioned.filter((p) => p.escapes)).toEqual([]);
+    expect(positioned.map((p) => p.selector)).toEqual([".cl-composer__box::before", ".cl-composer__menu-place", ".cl-composer__drop"]);
+    expect(positioned.filter((p) => p.escapes).map((p) => p.selector)).toEqual([".cl-composer__menu-place"]);
     // The box casts no shadow over the conversation above it.
     const box = parseCss(css).filter((r) => r.prelude.trim().startsWith(".cl-composer__box"));
     expect(box.flatMap((r) => r.declarations).filter((d) => d.property === "box-shadow")).toEqual([]);

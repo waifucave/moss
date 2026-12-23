@@ -136,7 +136,7 @@ export interface ComposerProps {
   /** The environment the session is attached to, when it isn't this computer: a pill in the controls row. */
   attached?: ComposerAttached;
   /** Where the session works, at the start of the row under the box: its folder, and the environment it runs on. */
-  place?: { folder?: { name: string; path: string }; computer?: { name: string; kind?: string; hasDisplay?: boolean } };
+  place?: { folder?: { name: string; path: string }; branch?: string; computer?: { name: string; kind?: string; hasDisplay?: boolean } };
   /** A sealed approval card waits in the conversation: menus close and the pills wait, so nothing of
    *  the composer's competes with the card (review item 1). */
   cardPending?: boolean;

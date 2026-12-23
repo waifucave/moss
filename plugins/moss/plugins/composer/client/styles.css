@@ -7,6 +7,7 @@
    and the box casts no shadow onto it (review item 1). */
 
 .cl-composer {
+  position: relative;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -299,6 +300,24 @@
 
 .cl-composer__pill[data-level="automatic"] .cl-composer__pill-label {
   color: var(--moss-color-attention-text);
+}
+
+/* An open menu stands on the box, over the conversation: only its own rectangle covers anything, and nothing else moves (the look reference
+   of 2026-12-22). No menu is ever open while a card waits (Composer.tsx closes it and holds the pills), so none can lie over a sealed one. */
+.cl-composer__menu-place {
+  position: absolute;
+  z-index: 1;
+  right: var(--moss-space-xxl);
+  bottom: 100%;
+  left: var(--moss-space-xxl);
+  display: flex;
+  flex-direction: column;
+  padding-bottom: var(--moss-space-xs);
+  pointer-events: none;
+}
+
+.cl-composer__menu-place > * {
+  pointer-events: auto;
 }
 
 /* The slash menu: the running plugins' commands, in the flow above the box, as wide as it. A bot's theme styles it

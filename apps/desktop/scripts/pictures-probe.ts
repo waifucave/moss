@@ -1053,6 +1053,9 @@ export async function run(ctx: Ctx): Promise<void> {
     await press(cdp, "the folder", "[data-start=folder]");
     await shoot(cdp, "08", "look-new-session-folder", undefined, ...LOOK);
     await escape(cdp);
+    // Back in a session, where the next scenes start.
+    const back = webSession ?? made[made.length - 1]?.id;
+    if (back !== undefined) await openSession(back);
   });
 
   // 3. The composer's model menu, open (and its Effort section when the model lists efforts).

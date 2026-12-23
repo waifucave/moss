@@ -9,6 +9,7 @@ export const S = {
   add: "Add",
   addPictures: "Add pictures",
   folder: (name: string) => `Folder: ${name}`,
+  branch: (name: string) => `Branch: ${name}`,
   environment: (name: string) => `Environment: ${name}`,
   remove: (name: string) => `Remove ${name}`,
   model: (label: string) => `Model: ${label}`,

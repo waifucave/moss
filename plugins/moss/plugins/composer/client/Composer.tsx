@@ -7,9 +7,9 @@
 //
 // Layout: one line at rest (+, the text, the microphone, Send or Stop). With pictures, or once the words need a second line, the text
 // takes the whole width and the buttons stand under it, until the box is empty again. Beneath the box: where the session works (its
-// folder, its environment) at the start, the model and the approval level at the end. A menu opens inside the part, in the flow
-// above the box, so it never lies over the conversation where a sealed card's buttons sit (review
-// item 1); it also closes when a card arrives.
+// folder, its environment) at the start, the model and the approval level at the end. A menu stands on the box, over
+// the conversation, and moves nothing in it. While a card waits there is none (it closes as the card arrives, and the pills wait), so none
+// ever lies over a sealed card's buttons (review item 1).
 //
 // The slash menu: a line that starts with `/` and a command name lists the running plugins' commands (the bot's own
 // plugin's first) in the flow above the box. Focus stays in the text box (a combobox: the arrows move through the list,
@@ -29,7 +29,7 @@ import {
 } from "react";
 import { ChoiceMenu, effortName, modelSections } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
-import { IconArrowUp, IconChevronDown, IconCloud, IconCross, IconFile, IconFolder, IconImage, IconMonitor, IconMoon, IconPhone, IconPlus, IconServer, IconShield, IconSlash, IconStop } from "./icons";
+import { IconArrowUp, IconBranch, IconChevronDown, IconCloud, IconCross, IconFile, IconFolder, IconImage, IconMonitor, IconMoon, IconPhone, IconPlus, IconServer, IconShield, IconSlash, IconStop } from "./icons";
 import { canSend, keyAction } from "./keys";
 import { armedFor, matchCommands, slashLine, type SlashItem } from "./slash";
 import { S } from "./strings";
@@ -271,6 +271,7 @@ export function Composer(props: ComposerProps) {
   }, [footerKey, controlsInside]);
 
   const modelLabel = model ? (model.models.find((m) => m.id === model.model)?.label ?? model.model) || S.defaultModel : "";
+  const effortShown = model?.effort ?? model?.defaultEffort;
   const modelButton = model
     ? action(
         "model",
@@ -281,12 +282,12 @@ export function Composer(props: ComposerProps) {
           className="cl-composer__pill"
           aria-haspopup="menu"
           aria-expanded={menu === "model"}
-          aria-label={S.model(model.effort ? `${modelLabel}, ${model.effort}` : modelLabel)}
+          aria-label={S.model(effortShown ? `${modelLabel}, ${effortShown}` : modelLabel)}
           disabled={cardPending}
           onClick={() => setMenu((m) => (m === "model" ? null : "model"))}
         >
-          <span className="cl-composer__pill-label" title={model.effort ? `${modelLabel}, ${effortName(model.effort)}` : modelLabel}>{modelLabel}</span>
-          {model.effort && <span className="cl-composer__pill-detail" data-drop-order="1">{effortName(model.effort)}</span>}
+          <span className="cl-composer__pill-label" title={effortShown ? `${modelLabel}, ${effortName(effortShown)}` : modelLabel}>{modelLabel}</span>
+          {effortShown && <span className="cl-composer__pill-detail" data-drop-order="1">{effortName(effortShown)}</span>}
         </button>,
       )
     : null;
@@ -395,6 +396,12 @@ export function Composer(props: ComposerProps) {
           <span className="cl-composer__pill-label" data-drop-order="2">{place.computer.name}</span>
         </span>
       )}
+      {place.branch !== undefined && (
+        <span className="cl-composer__pill cl-composer__pill--static" data-place="branch" title={place.branch} aria-label={S.branch(place.branch)}>
+          <IconBranch />
+          <span className="cl-composer__pill-label" data-drop-order="2">{place.branch}</span>
+        </span>
+      )}
     </>
   );
 
@@ -432,8 +439,9 @@ export function Composer(props: ComposerProps) {
     </div>
   ) : null;
 
+  // Never beside a waiting card, not even for the one frame in which it arrives.
   const openMenu =
-    menu === "add" && onAttach ? (
+    cardPending ? null : menu === "add" && onAttach ? (
       <ChoiceMenu
         label={S.add}
         side="start"
@@ -586,8 +594,8 @@ export function Composer(props: ComposerProps) {
         }
       }}
     >
-      {openMenu}
-      {slashList}
+      {openMenu && <div className="cl-composer__menu-place">{openMenu}</div>}
+      {slashList && <div className="cl-composer__menu-place">{slashList}</div>}
       {slashResult}
       <UltraThinMaterial surface="composer" underlay className="cl-composer__box">
         {attachments.length > 0 && (

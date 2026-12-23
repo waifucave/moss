@@ -169,6 +169,10 @@
   border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
 }
 
+.cl-menu__find:focus-visible {
+  outline: none;
+}
+
 .cl-menu__find::placeholder {
   color: var(--moss-composer-placeholder);
 }

@@ -14,7 +14,7 @@ export interface MenuItem {
   detail?: string;
   /** A short tag after the label ("Asked for"). */
   tag?: string;
-  /** The tag is about something that waits for the person, not a plain fact. */
+  /** The tag asks for a look (something waits for the person, or costs more), not a plain fact. */
   tagWaits?: boolean;
   icon?: ReactNode;
   /** The value now in force, at the row's end ("High"). */

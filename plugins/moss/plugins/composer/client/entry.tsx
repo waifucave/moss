@@ -271,6 +271,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const place = root !== undefined || where !== undefined
     ? {
         ...(root !== undefined ? { folder: { name: root.split("/").filter(Boolean).pop() ?? root, path: root } } : {}),
+        ...(session?.branch !== undefined ? { branch: session.branch } : {}),
         ...(where !== undefined ? { computer: { name: where, ...(computer?.kind !== undefined ? { kind: computer.kind } : {}), ...(computer?.hasDisplay !== undefined ? { hasDisplay: computer.hasDisplay } : {}) } } : {}),
       }
     : undefined;

@@ -34,18 +34,27 @@ export function newestOfEach(models: readonly { id: string; label: string; detai
   }
   return new Set([...best.values()].map((b) => b.id));
 }
+/** Each maker's sizes, the strongest first (the order of their own list prices): the menu lists them so, not by the alphabet. A name with none
+ *  of these words keeps its place after them, in the order the engine lists it. */
+const SIZES: readonly (readonly string[])[] = [["fable", "opus", "sonnet", "haiku"], ["astra", "sol", "terra", "luna"]];
+export function sizeOf(label: string): number {
+  const words = label.toLowerCase().split(/[^a-z0-9]+/);
+  for (const sizes of SIZES) { const at = sizes.findIndex((s) => words.includes(s)); if (at >= 0) return at; }
+  return SIZES[0]!.length;
+}
+
 /** The most matches the field of "More models" lists at once. */
 const FOUND_MODELS = 60;
 
 /** What each effort level a provider names means, in one line. */
-export const EFFORT_WORDS: Readonly<Record<string, { name: string; detail: string }>> = {
+export const EFFORT_WORDS: Readonly<Record<string, { name: string; detail: string; tag?: string }>> = {
   none: { name: "None", detail: "Answers without thinking first" },
   minimal: { name: "Minimal", detail: "Hardly any thinking, for small clear requests" },
   low: { name: "Low", detail: "Quick, for simple changes" },
   medium: { name: "Medium", detail: "Balances speed and care" },
   high: { name: "High", detail: "Thinks before each step, for harder work" },
   xhigh: { name: "Extra high", detail: "Thinks much longer, for problems with many parts" },
-  max: { name: "Max", detail: "All the thinking the model has; slow, and uses far more" },
+  max: { name: "Max", detail: "All the thinking the model has; the slowest", tag: "Uses the most" },
 };
 /** An effort level's name: ours for the ones known, the provider's own word with a capital for any other. */
 export const effortName = (effort: string): string => EFFORT_WORDS[effort]?.name ?? `${effort.charAt(0).toUpperCase()}${effort.slice(1)}`;
@@ -89,10 +98,9 @@ export function modelSections({ model, effort, models, efforts = [], defaultEffo
   const newest = newestOfEach(ready);
   const makers = new Set(baseModels.filter((m) => !known || m.signedIn === true).map((m) => m.detail));
   const twice = new Set(baseModels.filter((m, i) => baseModels.some((o, j) => j !== i && o.label === m.label && o.detail === m.detail)).map((m) => m.id));
-  // The menu lists the first few, the one in use always among them.
-  const first = ready.filter((m) => newest.has(m.id)).slice(0, MAIN_MODELS);
+  // The menu lists the first few: the one in use, then by strength.
   const inUse = ready.find((m) => m.id === currentBase);
-  if (inUse !== undefined && !first.includes(inUse)) first.splice(first.length < MAIN_MODELS ? first.length : -1, 1, inUse);
+  const first = [...(inUse !== undefined ? [inUse] : []), ...ready.filter((m) => newest.has(m.id) && m !== inUse).sort((a, b) => sizeOf(a.label) - sizeOf(b.label))].slice(0, MAIN_MODELS);
   const item = (m: MenuModel) => ({
     id: m.id,
     label: m.label,
@@ -124,7 +132,7 @@ export function modelSections({ model, effort, models, efforts = [], defaultEffo
                   id: `effort-${e}`,
                   label: effortName(e),
                   ...(EFFORT_WORDS[e] !== undefined ? { detail: EFFORT_WORDS[e]!.detail } : {}),
-                  ...(e === defaultEffort ? { tag: W.effortDefault } : {}),
+                  ...(e === defaultEffort ? { tag: W.effortDefault } : EFFORT_WORDS[e]?.tag !== undefined ? { tag: EFFORT_WORDS[e]!.tag!, tagWaits: true } : {}),
                   checked: e === effortNow,
                   onPick: () => onChange({ model, effort: e }),
                 })),
