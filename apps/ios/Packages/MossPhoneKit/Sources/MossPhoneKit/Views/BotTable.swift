@@ -69,8 +69,8 @@ struct BotTableWords: Hashable {
     /// How wide the columns are, their padding left out: as wide as what is in them where there is `room`; else the columns of words
     /// give way, never under their longest word nor so far that a cell becomes a tower of lines; and where that isn't enough the table is
     /// wider than the room, with a first column that leaves the others most of it. `natural`: each column on one line; `word`: its
-    /// longest word; `numbers`: what never wraps; `letter`: a letter's usual width.
-    static func widths(natural: [CGFloat], word: [CGFloat], numbers: [Bool], room: CGFloat, letter: CGFloat) -> [CGFloat] {
+    /// longest word; `numbers`: what never wraps; `letter`: a letter's usual width; `view`: what is seen of a table wider than its room.
+    static func widths(natural: [CGFloat], word: [CGFloat], numbers: [Bool], room: CGFloat, letter: CGFloat, view: CGFloat? = nil) -> [CGFloat] {
         let all = natural.reduce(0, +)
         if all <= room { return natural }
         func least(_ i: Int, _ letters: CGFloat) -> CGFloat {
@@ -78,7 +78,15 @@ struct BotTableWords: Hashable {
         }
         let low = natural.indices.map { least($0, 12) }, spare = room - low.reduce(0, +)
         if spare >= 0 { return low.indices.map { low[$0] + spare * (natural[$0] - low[$0]) / (all - low.reduce(0, +)) } }
-        return natural.indices.map { $0 > 0 ? least($0, 18) : min(low[0], max(room * 0.42, min(word[0], room * 0.6))) }
+        // Close to fitting, the widest give way first: a few words on two lines are read sooner than what is out of sight.
+        let two = natural.indices.map { numbers[$0] ? natural[$0] : min(low[$0], max(min(word[$0], 24 * letter), natural[$0] / 2)) }
+        if two.reduce(0, +) <= room {
+            func cut(_ at: CGFloat) -> [CGFloat] { natural.indices.map { min(natural[$0], max(two[$0], at)) } }
+            var fits: CGFloat = 0, over = natural.max() ?? 0
+            for _ in 0..<24 { let at = (fits + over) / 2; if cut(at).reduce(0, +) <= room { fits = at } else { over = at } }
+            return cut(fits)
+        }
+        return natural.indices.map { $0 > 0 ? least($0, 18) : min(low[0], max((view ?? room) * 0.42, min(word[0], room * 0.6))) }
     }
 }
 
@@ -86,22 +94,22 @@ struct BotTableWords: Hashable {
 private final class TableMeasure {
     let widths: [CGFloat]
     private final class Key: NSObject {
-        let words: BotTableWords, size: DynamicTypeSize, room: CGFloat
-        init(_ words: BotTableWords, _ size: DynamicTypeSize, _ room: CGFloat) { self.words = words; self.size = size; self.room = room }
+        let words: BotTableWords, size: DynamicTypeSize, room: CGFloat, view: CGFloat
+        init(_ words: BotTableWords, _ size: DynamicTypeSize, _ room: CGFloat, _ view: CGFloat) { self.words = words; self.size = size; self.room = room; self.view = view }
         override var hash: Int { var h = Hasher(); h.combine(words); h.combine(size); h.combine(room); return h.finalize() }
-        override func isEqual(_ other: Any?) -> Bool { (other as? Key).map { $0.words == words && $0.size == size && $0.room == room } ?? false }
+        override func isEqual(_ other: Any?) -> Bool { (other as? Key).map { $0.words == words && $0.size == size && $0.room == room && $0.view == view } ?? false }
     }
     nonisolated(unsafe) private static let kept: NSCache<Key, TableMeasure> = { let c = NSCache<Key, TableMeasure>(); c.countLimit = 64; return c }()
 
-    static func of(_ words: BotTableWords, size: DynamicTypeSize, room: CGFloat) -> TableMeasure {
-        let key = Key(words, size, room)
+    static func of(_ words: BotTableWords, size: DynamicTypeSize, room: CGFloat, view: CGFloat) -> TableMeasure {
+        let key = Key(words, size, room, view)
         if let hit = kept.object(forKey: key) { return hit }
-        let made = TableMeasure(words, size, room)
+        let made = TableMeasure(words, size, room, view)
         kept.setObject(made, forKey: key)
         return made
     }
 
-    private init(_ words: BotTableWords, _ size: DynamicTypeSize, _ room: CGFloat) {
+    private init(_ words: BotTableWords, _ size: DynamicTypeSize, _ room: CGFloat, _ view: CGFloat) {
         let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size))
         let cell = UIFont.preferredFont(forTextStyle: .subheadline, compatibleWith: traits), small = UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: traits)
         let digits = UIFont(descriptor: cell.fontDescriptor.addingAttributes([.featureSettings: [[UIFontDescriptor.FeatureKey.type: kNumberSpacingType, UIFontDescriptor.FeatureKey.selector: kMonospacedNumbersSelector]]]), size: cell.pointSize)
@@ -130,7 +138,7 @@ private final class TableMeasure {
             return words.rows.reduce(head) { $1.indices.contains(at) ? max($0, measure($1[at], digits, at == 0 ? .medium : .regular)) : $0 }
         }
         let all = 0..<words.columns
-        widths = BotTableWords.widths(natural: all.map { column($0, wide) }, word: all.map { column($0, longest) }, numbers: words.ends.map { $0 == .end }, room: room, letter: cell.pointSize * 0.54)
+        widths = BotTableWords.widths(natural: all.map { column($0, wide) }, word: all.map { column($0, longest) }, numbers: words.ends.map { $0 == .end }, room: room, letter: cell.pointSize * 0.54, view: view)
     }
 }
 
@@ -180,7 +188,7 @@ struct BotTable: View {
     @State private var moved = false
     @State private var ended = false
 
-    static let gap: CGFloat = 10, shade: CGFloat = 14, fade: CGFloat = 28
+    static let gap: CGFloat = 10, shade: CGFloat = 10, fade: CGFloat = 28
     /// From this many rows on the heads are kept in sight.
     static let long = 9
     /// Where a bot's name ends, on the page: what is kept in sight stands under it.
@@ -204,7 +212,7 @@ struct BotTable: View {
         let page = bounds.isEmpty ? 393 : bounds.width
         let room = max(120, page - 2 * ComposerMetrics.chatSide - (edge > 0 ? 0 : taken))
         let pads = (0..<words.columns).reduce(0) { $0 + before($1) + after($1) }
-        let widths = TableMeasure.of(words, size: size, room: room - pads).widths
+        let widths = TableMeasure.of(words, size: size, room: room - pads, view: room - before(0) - after(0)).widths
         let total = widths.reduce(pads, +), wider = total > room + 0.5
         return ScrollView(.horizontal, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 0) {
@@ -235,7 +243,7 @@ struct BotTable: View {
         }
         .padding(.top, 9).padding(.bottom, 7)
         .background(alignment: .leading) { Theme.botBubble }
-        .overlay(alignment: .bottom) { Color.primary.opacity(0.2).frame(height: 1).offset(y: 0.5) }
+        .overlay(alignment: .bottom) { Color.primary.opacity(0.2).frame(height: 1) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Table: " + words.head.map(BotTableWords.words).joined(separator: ", "))
         .accessibilityAddTraits(.isHeader)
@@ -253,7 +261,7 @@ struct BotTable: View {
         return line(cells, widths, bottom: false) { cell, column in
             Text(cell).font(.subheadline.weight(column == 0 ? .medium : .regular)).monospacedDigit().foregroundStyle(.primary).tint(Theme.link)
         }
-        .overlay(alignment: .bottom) { if !last { Color.primary.opacity(0.09).frame(height: 1).offset(y: 0.5) } }
+        .overlay(alignment: .bottom) { if !last { Color.primary.opacity(0.09).frame(height: 1) } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(words.said(cells))
         .accessibilityActions { ForEach(links.indices, id: \.self) { i in Button("Open " + Markdown.host(of: links[i])) { openURL(links[i]) } } }
@@ -274,7 +282,7 @@ struct BotTable: View {
                     .padding(.vertical, bottom ? 0 : 9)
                     .frame(maxHeight: .infinity, alignment: bottom ? .bottom : .top)
                 if column == 0 {
-                    shown.background(Theme.botBubble)
+                    shown.background(Theme.botBubble, in: Rectangle())
                         .overlay(alignment: .trailing) {
                             LinearGradient(colors: [Theme.botBubble, Theme.botBubble.opacity(0)], startPoint: .leading, endPoint: .trailing)
                                 .frame(width: Self.shade).offset(x: Self.shade).opacity(moved ? 1 : 0).allowsHitTesting(false)
