@@ -725,6 +725,48 @@ describe("a bot's state and its sessions", () => {
   });
 });
 
+describe("a model that has ended (model-ended.ts)", () => {
+  const OLD = "anthropic/claude-sonnet-5", NEW = "anthropic/claude-sonnet-5-5", SAID = "Claude Sonnet 5 has ended. Claude Sonnet 5.5 answers from now on.";
+  const movedOn = (model: string, effort?: string) => (model === OLD ? { model: NEW, from: OLD, text: SAID, ...(effort === undefined ? {} : { effort }) } : undefined);
+  const notes = (b: Awaited<ReturnType<typeof boot>>) => b.host.history("b_alpha").flatMap((r) => (r.type === "input" && r.input.from === "routine" ? [(r.input as { note?: string }).note] : []));
+  async function run(b: Awaited<ReturnType<typeof boot>>, effort?: string): Promise<{ model: string; effort?: string }> {
+    const done = b.bots.runSideThread("alpha", { routine: "r_x", name: "Deploy check", text: "Check the deploy.", model: OLD, ...(effort === undefined ? {} : { effort }) });
+    await flush();
+    const side = b.drivers.made.at(-1)!;
+    const { model, effort: at } = side.ctx.current();
+    side.driver.end({ text: "All deployed." });
+    await done;
+    await flush();
+    b.drivers.for("b_alpha").end({ text: "All deployed." });
+    await flush();
+    return { model, ...(at === undefined ? {} : { effort: at }) };
+  }
+
+  test("a bot set to it runs on the one that takes its place, at its effort; what the person set stays written", async () => {
+    const b = await boot({ home: tempDir(), plugins: await alphaInputs(), movedOn });
+    await b.bots.setUserLayer("alpha", { model: OLD, effort: "high" }, { kind: "user", device: "d_user" } as never);
+    expect(b.bots.effective("alpha")).toMatchObject({ model: NEW, effort: "high", movedFrom: OLD });
+    await b.bots.setUserLayer("alpha", { model: NEW }, { kind: "user", device: "d_user" } as never);
+    expect(b.bots.effective("alpha").movedFrom).toBeUndefined();
+    await b.shutdown();
+  });
+
+  test("a routine that names it runs on the one that takes its place, said once in the bot's conversation", async () => {
+    const b = await boot({ home: tempDir(), plugins: await alphaInputs(), movedOn });
+    expect([await run(b, "high"), await run(b, "high")]).toEqual([{ model: NEW, effort: "high" }, { model: NEW, effort: "high" }]);
+    expect(notes(b)).toEqual([SAID, undefined]);
+    await b.shutdown();
+  });
+
+  test("no model named in its place, or one that can't be used: the routine runs on the bot's own, and the line says that it has ended", async () => {
+    const b = await boot({ home: tempDir(), plugins: await alphaInputs(), modelOffer: (m) => (m.startsWith("anthropic/") ? "absent" : "offered"), endedName: (m) => (m === OLD ? "Claude Sonnet 5" : undefined) });
+    const own = b.bots.effective("alpha").model;
+    expect((await run(b)).model).toBe(own);
+    expect(notes(b)).toEqual([`Claude Sonnet 5 has ended, so this run used the bot's own model (${own}). Another can be picked in the routine.`]);
+    await b.shutdown();
+  });
+});
+
 describe("what a bot's agents owe it when the bot stops running here (BotService.letGo)", () => {
   type Booted = Awaited<ReturnType<typeof boot>>;
   const reports = (b: Booted, session: string) => b.host.history(session).filter((r) => r.type === "input" && r.input.from === "task-notification").length;

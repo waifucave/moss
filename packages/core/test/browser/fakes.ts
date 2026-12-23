@@ -17,7 +17,7 @@ export class FakeApp implements AppTabPort {
     if (this.fail) throw this.fail;
     const view: TabView = {
       id: args.id, computer: "Studio", owner: args.owner, partition: partitionFor(args.owner), url: args.url ?? "about:blank",
-      title: "", place: args.place, viewport: { ...AGENT_VIEWPORT }, loading: args.url !== undefined, heldByUser: false,
+      title: "", place: args.place, viewport: { ...AGENT_VIEWPORT }, loading: false, heldByUser: false,
     };
     this.tabs.set(args.id, view);
     return view;

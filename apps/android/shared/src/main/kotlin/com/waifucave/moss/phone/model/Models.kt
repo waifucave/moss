@@ -542,9 +542,11 @@ data class ModelOption(
     val id: String, val name: String, val efforts: List<String> = emptyList(), val defaultEffort: String? = null,
     /** Set when this row is a faster mode of another of the backend's models (`variantOf`). */
     val variantOf: ModelVariant? = null,
+    /** The day its provider ends it (`YYYY-MM-DD`), from a month before. */
+    val endsOn: String? = null,
 ) {
     /** The same row for the pickers' grouping. */
-    val choice: ModelChoice get() = ModelChoice(id, name, efforts, variantOf)
+    val choice: ModelChoice get() = ModelChoice(id, name, efforts, variantOf, endsOn = endsOn)
 }
 
 /** What a backend offers to start with (`AgentBackendOptions`). `known: false` means unknown until it starts. */
@@ -579,7 +581,8 @@ data class PluginCommand(val id: String, val title: String)
 
 /** A model a session lets the person switch to (`models.list {session}`, `session.setModel`). */
 data class ModelChoice(val id: String, val name: String, val efforts: List<String> = emptyList(), val variantOf: ModelVariant? = null,
-                       val shortName: String? = null, val usual: Boolean? = null)
+                       val shortName: String? = null, val usual: Boolean? = null,
+                       /** The day its provider ends it (`YYYY-MM-DD`), from a month before. */ val endsOn: String? = null)
 
 data class ComposerMode(val option: String, val id: String, val name: String, val selected: Boolean)
 
@@ -606,6 +609,18 @@ data class ModelGroup(
         get() {
             val v = base.variantOf ?: return base.name
             return if (base.name.contains(v.label, ignoreCase = true)) base.name else "${base.name} \u00B7 ${shown(v.label)}"
+        }
+
+    /** The row in a list to pick from: the title, and the day its provider ends the model when that is near. */
+    val row: String get() = title + ends
+
+    /** The same with the short name, where the list is narrow. */
+    val shortRow: String get() = (base.shortName ?: title) + ends
+
+    private val ends: String
+        get() {
+            val day = base.endsOn?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() } ?: return ""
+            return " \u00B7 ends ${day.format(java.time.format.DateTimeFormatter.ofPattern("d MMM"))}"
         }
 
     /** The model is this group's base or one of its modes. */
