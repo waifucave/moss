@@ -707,23 +707,34 @@ struct FieldHint: View {
 
     var body: some View {
         let font = UIFont.preferredFont(forTextStyle: .body, compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size)))
-        let width = (text as NSString).size(withAttributes: [.font: font]).width.rounded(.up) + 1
+        let width = Self.width(text, font).rounded(.up) + 1
         Room(width: width, line: font.lineHeight, wraps: size.isAccessibilitySize) {
             Canvas { context, bounds in
-                let words = context.resolve(Text(text).font(.body).foregroundStyle(Theme.subtle))
-                if bounds.height > font.lineHeight * 1.5 {
-                    context.draw(words, in: CGRect(origin: .zero, size: bounds))
-                } else {
-                    context.draw(words, at: CGPoint(x: 0, y: bounds.height / 2), anchor: .leading)
-                    guard width > bounds.width + 0.5 else { return }
-                    let fade = CGRect(x: bounds.width - FadingName.fadeWidth, y: 0, width: FadingName.fadeWidth, height: bounds.height)
-                    context.blendMode = .destinationOut
-                    context.fill(Path(fade), with: .linearGradient(Gradient(colors: [.black.opacity(0), .black]),
-                                                                   startPoint: CGPoint(x: fade.minX, y: 0), endPoint: CGPoint(x: fade.maxX, y: 0)))
+                let two = bounds.height > font.lineHeight * 1.5
+                let lines = two ? Self.broken(text, font: font, width: bounds.width) : [text]
+                for (i, line) in lines.enumerated() {
+                    let words = context.resolve(Text(line).font(.body).foregroundStyle(Theme.subtle))
+                    context.draw(words, at: CGPoint(x: 0, y: bounds.height * (CGFloat(i) + 0.5) / (two ? 2 : 1)), anchor: .leading)
                 }
+                guard let last = lines.last, Self.width(last, font) > bounds.width + 0.5 else { return }
+                let y = bounds.height * CGFloat(lines.count - 1) / (two ? 2 : 1)
+                let fade = CGRect(x: bounds.width - FadingName.fadeWidth, y: y, width: FadingName.fadeWidth, height: bounds.height - y)
+                context.blendMode = .destinationOut
+                context.fill(Path(fade), with: .linearGradient(Gradient(colors: [.black.opacity(0), .black]),
+                                                               startPoint: CGPoint(x: fade.minX, y: 0), endPoint: CGPoint(x: fade.maxX, y: 0)))
             }
         }
         .allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    private static func width(_ text: String, _ font: UIFont) -> CGFloat { (text as NSString).size(withAttributes: [.font: font]).width }
+
+    /// The first line takes the whole words that fit it, the second the rest.
+    static func broken(_ text: String, font: UIFont, width: CGFloat) -> [String] {
+        let words = text.split(separator: " ")
+        let fit = words.indices.last { Self.width(words[...$0].joined(separator: " "), font) <= width }
+        guard let fit, fit < words.count - 1 else { return [text] }
+        return [words[...fit].joined(separator: " "), words[(fit + 1)...].joined(separator: " ")]
     }
 
     /// As wide as the words where there is room, and a second line high where there isn't and one may be taken.
