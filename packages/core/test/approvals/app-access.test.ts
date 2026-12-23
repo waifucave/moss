@@ -25,7 +25,7 @@ const mouse = (over: Partial<AccessQuestion> = {}) => question({ kind: "foregrou
 const bot = (over: Partial<AccessAsker> = {}): AccessAsker => ({ session: "s_alpha", bot: "alpha", waits: false, ...over });
 const agent = (over: Partial<AccessAsker> = {}): AccessAsker => ({ session: "s_code", agent: "MOSS Code", waits: true, ...over });
 
-function world(o: { home?: string; standing?: string[]; wait?: number; levels?: () => Level } = {}) {
+function world(o: { home?: string; standing?: string[]; about?: (id: string) => string | undefined; wait?: number; levels?: () => Level } = {}) {
   const dir = o.home ?? home();
   const cards: Card[] = [];
   const settled: string[] = [];
@@ -37,7 +37,7 @@ function world(o: { home?: string; standing?: string[]; wait?: number; levels?: 
   broker.watch((e) => { if (e.type === "requested") cards.push(e.card); else settled.push(`${e.outcome}${e.optionId === undefined ? "" : ` ${e.optionId}`}`); });
   const access = new AppAccess({
     store: fileAccessStore(dir), icons: fileIconStore(dir), broker: () => broker, computer: () => "Studio", now: () => now++, agentWaitMs: o.wait ?? 30,
-    standing: () => o.standing ?? ["foreground", "browser-extension"], tell: (s, t) => told.push([s, t]), changed: () => { changed++; },
+    standing: () => o.standing ?? ["foreground", "browser-extension"], ...(o.about !== undefined ? { about: o.about } : {}), tell: (s, t) => told.push([s, t]), changed: () => { changed++; },
   });
   const answer = async (card: Card, option: string) => {
     expect(await broker.answer(card.id, { optionId: option, hash: card.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(card.id)!, input: "click", at: 1 } }, { role: "app" })).toBe("accepted");
@@ -261,6 +261,13 @@ describe("the list in Settings", () => {
       ["opensky:com.apple.Notes", "Notes", "ask"], ["opensky:com.apple.TextEdit", "TextEdit", "always"],
     ]);
     expect(w.changes()).toBe(2);
+  });
+
+  test("a row that doesn't work on this environment says so in one line of its own", async () => {
+    const w = world({ about: (id) => (id === "foreground" ? "Not in this session." : undefined) });
+    await w.access.ask(question(), bot());
+    await w.answer(w.cards[0]!, "always");
+    expect(w.access.settingRows().map((r) => r.help)).toEqual(["Not in this session.", undefined, undefined]);
   });
 
   test("a change counts from the next act on, for one app and for the mouse and keyboard, and answers a card still open", async () => {

@@ -27,6 +27,10 @@ export interface DiffFile {
   /** Too big to draw here; it opens in the editor instead. */
   tooLarge?: boolean;
   binary?: boolean;
+  /** Changes whenever the file's changes do. */
+  mark?: string;
+  /** The person marked these very changes as seen. */
+  seen?: boolean;
 }
 
 export type DiffLayout = "unified" | "split";
@@ -38,12 +42,19 @@ export interface DiffPanelProps {
   initialOpen?: string[];
   /** Open the file itself (in the files panel or an editor). */
   onOpenFile?: (path: string) => void;
+  /** Marks a file's changes as seen, or takes that back. */
+  onSeen?: (file: DiffFile, seen: boolean) => void;
+  /** Unchanged lines of a file, by their numbers on the new side: what unfolds between the changes. */
+  readLines?: (path: string, from: number, to: number) => Promise<{ lines: string[]; total: number }>;
   /** A line above the list, such as why large files start folded. */
   notice?: string;
 }
 
 export interface DiffTitleProps {
   base: string;
+  /** Other branches to compare with. */
+  bases?: string[];
+  onBase?: (base: string) => void;
   target: string;
   /** Other targets to compare against: the last commit, a branch. */
   targets?: string[];

@@ -3,7 +3,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, beforeEach, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { startConnection, startStill } from "@waifucave/moss-plugin-sdk/start";
+import { DRAWN_BY_PROGRAM, drawnByChip, startConnection, startStill } from "@waifucave/moss-plugin-sdk/start";
 import { startPage } from "@waifucave/moss-plugin-sdk/start/mark";
 import { poseAt, WARP_MS } from "../../../packages/plugin-sdk/src/ui/start/warp";
 
@@ -86,6 +86,30 @@ test("the page leaves once: the app has every press from the start, and nothing 
   expect(host.hasAttribute("data-leaving")).toBe(true);
   expect(host.querySelector(".start-drag")).toBeNull();
   await wait(WARP_MS + 300);
+  expect(host.isConnected).toBe(false);
+}, 10_000);
+
+test("with no graphics chip the logo fades into the app: nothing bends the window", async () => {
+  // The window's graphics are this row's own, whatever another file's row left in place.
+  const canvas = HTMLCanvasElement.prototype, before = canvas.getContext;
+  const drawnBy = (name: string | null) => {
+    canvas.getContext = (() => name === null ? null : { getExtension: (e: string) => (e === "WEBGL_debug_renderer_info" ? { UNMASKED_RENDERER_WEBGL: 1 } : null), getParameter: () => name }) as never;
+    return drawnByChip(true);
+  };
+  try {
+    expect(drawnBy("ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)")).toBe(true);
+    expect(drawnBy("ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)")).toBe(false);
+    // A computer without a chip can give no WebGL at all when a slow one is ruled out.
+    expect(drawnBy(null)).toBe(false);
+  } finally { canvas.getContext = before; }
+  for (const program of ["ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)", "llvmpipe (LLVM 19.1.1, 256 bits)", "ANGLE (Microsoft, Microsoft Basic Render Driver Direct3D11)", "Apple Software Renderer"]) expect([program, DRAWN_BY_PROGRAM.test(program)]).toEqual([program, true]);
+  for (const chip of ["ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)", "ANGLE (Intel, Mesa Intel(R) UHD Graphics 620 (KBL GT2), OpenGL 4.6)", "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11)"]) expect([chip, DRAWN_BY_PROGRAM.test(chip)]).toEqual([chip, false]);
+  const host = place();
+  const start = startConnection(host, "MOSS Code", actions);
+  await wait(240);
+  start.stop(true);
+  expect(host.querySelector(".start-bend, .start-light")).toBeNull();
+  await wait(700);
   expect(host.isConnected).toBe(false);
 }, 10_000);
 

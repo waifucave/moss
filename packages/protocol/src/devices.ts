@@ -16,7 +16,7 @@ export const AccountDeletionStep = z.enum(["hooks", "push", "handshake", "sign-i
 export type AccountDeletionStep = z.infer<typeof AccountDeletionStep>;
 import { SignedCardAnswer } from "./approvals";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
-import { CommandApprovalNote, UserMessageInput } from "./sessions";
+import { CommandApprovalNote, SESSION_WORK_CALLS, SessionWork, UserMessageInput } from "./sessions";
 
 /** The add card's sentence and rows (`device-add`, raised by the engine's `devices/rpc.ts`): the engine writes them and the app's sealed
  *  pages read them back, so the four words are drawn large and numbered on the card the engine opens and nowhere else. The words are
@@ -472,6 +472,29 @@ export const DEVICES_METHODS = {
     }),
     result: z.object({ stopped: z.boolean() }),
     doc: "Stops a session that runs on this computer, asked by the computer that holds its copy.",
+  }),
+  linkSessionWork: defineMethod({
+    /** A coding session's folder is on the computer that runs it: the person's read or press on another of their computers
+     *  is answered there. Taken only from a paired computer running moss-core whose tree name is `computer`, for a session
+     *  that runs on the receiver. */
+    name: "link.session.work", owner: "H", roles: ["peer"],
+    params: z.object({
+      id: SessionId,
+      computer: ComputerName,
+      call: z.enum(SESSION_WORK_CALLS),
+      /** The named method's own params, checked again there with its own schema. */
+      params: z.record(z.string(), z.unknown()),
+      /** The person looks from a phone: the answer is held to what a phone may read. */
+      phone: z.boolean().optional(),
+    }),
+    result: z.object({ result: z.unknown() }),
+    doc: "Answers one of a coding session's folder calls (its changes, branches, pull request, tasks) for the person on another of their computers.",
+  }),
+  linkSessionWorkChanged: defineMethod({
+    name: "link.session.workChanged", owner: "H", roles: ["peer"],
+    params: z.object({ computer: ComputerName, sessions: z.array(z.object({ id: SessionId, work: SessionWork })).max(500) }),
+    result: Ok,
+    doc: "The branch, counts and pull requests of sessions the sending computer runs, as they change: what the receiver's copies of those sessions show.",
   }),
   peerSessionDeliver: defineMethod({
     name: "peer.session.send", owner: "D", roles: ["peer"],

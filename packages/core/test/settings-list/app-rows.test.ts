@@ -8,7 +8,7 @@ import { APP_ROWS_MAX, type SettingsSources } from "../../src/settings-list/entr
 import { SettingsList } from "../../src/settings-list/service";
 
 const SELF = "a".repeat(32), BETA = "b".repeat(32);
-type Row = { row: string; name: string; answer: AppAccessAnswer; at: number };
+type Row = { row: string; name: string; answer: AppAccessAnswer; at: number; help?: string };
 
 function world(rows: Row[], o: { betaOnline?: boolean; betaFeatures?: string[] } = {}) {
   const requests: [string, unknown][] = [];
@@ -41,6 +41,11 @@ describe("the apps in the settings list", () => {
       ["opensky:foreground", "Your mouse and keyboard", "ask"], ["opensky:browser-extension", "Your own browser", "refuse"], ["opensky:com.apple.TextEdit", "TextEdit", "always"],
     ]);
     expect(shown[0]).toMatchObject({ kind: "choice", belongs: "computer", change: "yes", apps: ["moss", "moss-code"], choices: [{ value: "always", title: "Always allow" }, { value: "ask", title: "Ask" }, { value: "refuse", title: "Refuse" }] });
+  });
+
+  test("a row's own line stands behind its question mark", async () => {
+    const [mouse, browser] = await world([{ ...rows()[0]!, help: "Not in this session." }, rows()[1]!]).shown();
+    expect([mouse!.help, browser!.help]).toEqual(["Not in this session.", undefined]);
   });
 
   test("a change is kept at once and said to every open Settings, from the app, a phone and another environment", async () => {

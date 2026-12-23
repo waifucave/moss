@@ -30,9 +30,12 @@ export interface KeyOrigins {
   fromOf(item: KeyItemId): KeyFrom | undefined;
   /** Undefined for anything but a synced sign-in. */
   renewsOn(item: KeyItemId): KeyRenewsOn | undefined;
+  /** Which version of the item this is, wherever it was written, a removal included: another text once it changed. Undefined with no
+   *  record of it. From memory: never the item itself, never a read of the store. */
+  versionOf(item: KeyItemId): string | undefined;
   /** Called whenever an answer above may have changed. */
   watch(fn: () => void): Unsubscribe;
 }
 
 /** What answers before the keys stream is up: nothing came from elsewhere. */
-export const NO_KEY_ORIGINS: KeyOrigins = { fromOf: () => undefined, renewsOn: () => undefined, watch: () => () => {} };
+export const NO_KEY_ORIGINS: KeyOrigins = { fromOf: () => undefined, renewsOn: () => undefined, versionOf: () => undefined, watch: () => () => {} };

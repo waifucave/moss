@@ -130,7 +130,7 @@ describe("the bundled servers the step calls", () => {
       // No other server of the tree starts a helper app, and the ones not run are the plugins MOSS lists as not available yet.
       expect(all.filter((x) => x.key !== SKY && x.startsHelper === true)).toEqual([]);
       expect(all.find((x) => x.key === "preview/preview")?.notOffered !== undefined).toBe(platform !== "darwin-arm64");
-      // The browser-only OpenSky (Linux and Windows, no helper, no native apps) is offered exactly there.
+      // Linux's and Windows' OpenSky (no helper app) is offered exactly there.
       const skyBrowser = all.find((x) => x.key === "moss/opensky-browser/opensky");
       expect(skyBrowser?.startsHelper).toBeUndefined();
       expect(skyBrowser?.notOffered !== undefined).toBe(!(platform === "linux-x64" || platform === "linux-arm64" || platform === "windows-x64"));

@@ -259,6 +259,10 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       title: project.lead === s.id ? "Main agent" : s.title !== undefined && s.title.trim() !== "" ? s.title : S.untitled,
       status: s.status === "idle" && s.failure === undefined ? "idle" : agentStatus(s),
       mood,
+      ...(s.branch ? { branch: s.branch } : {}),
+      // Nothing changed is no number.
+      ...(s.changes ? { changes: s.changes, added: s.added ?? 0, removed: s.removed ?? 0 } : {}),
+      ...(s.prs?.length ? { prs: s.prs } : {}),
       ...(s.needsYou ? { needsYou: s.needsYou } : {}),
       ...(s.backend ? { backend: s.backend, look: looks.get(s.backend) } : {}),
       computer: s.computer,
