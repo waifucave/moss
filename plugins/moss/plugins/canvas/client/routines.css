@@ -151,7 +151,7 @@ button.cv-routine__run:hover {
 /* Our own arrow over the field's end, where a press still opens the field. */
 .cv-routine__pick > svg {
   flex: none;
-  margin-left: -24px;
+  margin: 0 10px 0 -24px;
   pointer-events: none;
 }
 
