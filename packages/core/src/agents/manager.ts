@@ -238,7 +238,9 @@ export interface AgentSessionHooks {
   setAgentModel(id: string, model: string, effort?: string): Promise<void>;
   setAgentOption(id: string, option: string, value: string): Promise<void>;
   /** `session.setLevel`: the session's own approval level; says when it applies. */
-  setAgentLevel?(id: string, level: Level): Promise<"now" | "at-turn-end">;
+  setAgentLevel?(id: string, level: Level | null): Promise<"now" | "at-turn-end">;
+  /** The level a coding session follows with none of its own: its environment's. */
+  followedLevel?(id: string): Level | undefined;
   reattach(views: SessionView[]): void | Promise<void>;
 }
 
@@ -2397,6 +2399,7 @@ export class AgentManager {
       setAgentModel: (id, model, effort) => this.setModel(id, model, effort),
       setAgentOption: (id, option, value) => this.setOption(id, option, value),
       setAgentLevel: (id, level) => this.setLevel(id, level),
+      followedLevel: (id) => { const of = this.#o.host.get(id)?.computer; return of === undefined ? undefined : this.#o.levelOf?.(of); },
       reattach: (views) => this.reattachAll(views),
     };
   }
@@ -2418,16 +2421,17 @@ export class AgentManager {
     await s.setOption(option, value);
   }
 
-  /** `session.setLevel` on an agent or coding session: the level the person chose for it, recorded at once. Lowering is in force
+  /** `session.setLevel` on an agent or coding session: the level the person chose for it, recorded at once; `null` takes its own level
+   *  away, and it follows its computer's from then on, whatever that becomes. Lowering is in force
    *  at once (`now`); raising when the running turn ends (`at-turn-end`), or at once when it is idle. A session run on another
    *  computer is told there, which judges its requests and says when it applies. */
-  async setLevel(sessionId: string, level: Level): Promise<"now" | "at-turn-end"> {
+  async setLevel(sessionId: string, level: Level | null): Promise<"now" | "at-turn-end"> {
     const r = this.#remote.get(sessionId);
     if (r) {
-      const driver = r.driver as { setLevel?(level: Level): Promise<"now" | "at-turn-end"> };
+      const driver = r.driver as { setLevel?(level: Level | null): Promise<"now" | "at-turn-end"> };
       if (driver.setLevel === undefined) throw new ContractError("refused", `the environment running ${sessionId} can't be told its level`);
       const applies = await driver.setLevel(level);
-      r.daemon.chosen = level;
+      r.daemon.chosen = level ?? undefined;
       writeAgentRecord(this.#o.home, r.daemon);
       this.#recordLevel(sessionId, level);
       return applies;
@@ -2443,12 +2447,12 @@ export class AgentManager {
     }
     if (e.bot !== undefined) throw new ContractError("refused", "a bot uses its environment's level, set in Settings");
     const before = this.#levelOf(e);
-    const raises = levelAbove(peerLevel(e.level, level), before);
+    const raises = levelAbove(peerLevel(e.level, level ?? this.#o.levelOf?.(e.computer) ?? "read-only"), before);
     if (e.peer === undefined) {
       this.#recordLevel(sessionId, level);
     } else {
-      e.chosen = level;
-      e.daemon.chosen = level;
+      e.chosen = level ?? undefined;
+      e.daemon.chosen = level ?? undefined;
       writeAgentRecord(this.#o.home, e.daemon);
     }
     if (raises && e.driver.busy()) {
@@ -2460,8 +2464,8 @@ export class AgentManager {
     return "now";
   }
 
-  /** The session's own level in its record (the host's), which its view and the other computers' copies show. */
-  #recordLevel(sessionId: string, level: Level): void {
+  /** The session's own level in its record (the host's), which its view and the other computers' copies show; `null` takes it out. */
+  #recordLevel(sessionId: string, level: Level | null): void {
     if (this.#o.host.update === undefined) throw new ContractError("refused", "this environment can't record a session's level");
     this.#o.host.update(sessionId, { level });
   }

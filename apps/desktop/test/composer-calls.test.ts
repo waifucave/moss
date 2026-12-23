@@ -114,6 +114,55 @@ describe("the composer spot's callbacks", () => {
     await expect(routeComposer(frame.r)).rejects.toThrow("isn't the entry the core mounted");
   });
 
+  describe("a session's approval level", () => {
+    const own: ComposerMount = { windowId: 1, pluginId: "moss/composer", session: "s_1", capabilities: BUNDLED_COMPOSER, own: true };
+    const at = (level: string, over: Partial<ComposerRoute> & { gestures?: number } = {}) => {
+      const asked: unknown[] = [];
+      const s = setup({ composer: own, op: "setLevel", gestures: 1, confirmFullyAutomatic: async (_w, q) => { asked.push(q); return true; }, ...over });
+      const app = s.r.asApp;
+      s.r.asApp = async (m, p) => m === "session.get" ? { session: { id: "s_1", computer: "Studio", level: "ask" } } : m === "computer.list" ? { computers: [{ name: "Studio", level, link: "self" }] } : app(m, p);
+      return { ...s, asked };
+    };
+
+    test("each level below Fully automatic goes as it is, and none of its own follows the environment: no question", async () => {
+      for (const level of ["read-only", "ask", "ask-risky", "accept-edits", null]) {
+        const s = at("ask-risky", { args: { level } });
+        await routeComposer(s.r);
+        expect(s.calls).toEqual([`app:session.setLevel:${JSON.stringify({ id: "s_1", level })}`]);
+        expect(s.asked).toEqual([]);
+      }
+    });
+
+    test("Fully automatic, and following an environment that is there, go only after a yes in MOSS's own question", async () => {
+      for (const [level, there] of [["automatic", "ask"], [null, "automatic"]] as const) {
+        const yes = at(there, { args: { level, confirmed: true } });
+        await routeComposer(yes.r);
+        expect(yes.asked).toEqual([{ environment: "Studio", self: true, choice: "Fully automatic", session: true }]);
+        expect(yes.calls).toEqual([`app:session.setLevel:${JSON.stringify({ id: "s_1", level, confirmed: true })}`]);
+        const no = at(there, { args: { level, confirmed: true }, confirmFullyAutomatic: async () => false });
+        await expect(routeComposer(no.r)).rejects.toThrow("wasn't confirmed");
+        expect(no.calls).toEqual([]);
+        const nobody = at(there, { args: { level }, confirmFullyAutomatic: undefined });
+        await expect(routeComposer(nobody.r)).rejects.toThrow("wasn't confirmed");
+        expect(nobody.calls).toEqual([]);
+      }
+    });
+
+    test("without the person's press, from another plugin's composer, or with a level that isn't one, it is refused", async () => {
+      const cases: [Partial<ComposerRoute> & { gestures?: number }, string][] = [
+        [{ args: { level: "ask" }, gestures: 0 }, "only right after the user's own key press or click"],
+        [{ args: { level: "ask" }, composer: { ...own, pluginId: "other/composer", own: false } }, "only MOSS's own composer"],
+        [{ args: { level: "bypass" } }, "not an approval level"],
+        [{ args: {} }, "not an approval level"],
+      ];
+      for (const [over, why] of cases) {
+        const s = at("ask", over);
+        await expect(routeComposer(s.r)).rejects.toThrow(why);
+        expect(s.calls).toEqual([]);
+      }
+    });
+  });
+
   describe("the slash menu's commands", () => {
     // command.list as the core answers it, and the plugins it names: running, off, waiting for its OK, a child of a
     // running plugin, the bot's own (alpha), and one whose top-level plugin stopped.
