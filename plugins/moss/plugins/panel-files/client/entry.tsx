@@ -15,6 +15,8 @@ import type { FileEntry } from "./types";
 export interface FilesEntryProps {
   session?: string;
   header?: HTMLElement | null;
+  /** A file to show, by its tree path (opened from the session's changes); `n` counts the asks. */
+  openFile?: { path: string; n: number };
 }
 
 function Header({ slot, children }: { slot: HTMLElement | null | undefined; children: ReactNode }) {
@@ -82,6 +84,19 @@ export function FilesEntry({ props }: { props: FilesEntryProps }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [files, where?.root]);
 
+  const openPath = (path: string) => {
+    if (!files || !where || !inside(where.root, path)) return;
+    // A file with a known media type goes to the `file.preview` spot (no text read); any other file is read as text.
+    const mediaType = previewTypeOf(path);
+    if (mediaType !== undefined) setOpen({ path, text: "", mediaType });
+    // A file the read refuses as not text opens only where a plugin offers to open its extension (`file.open`): its ways in show.
+    else files.readText(path).then((text) => setOpen({ path, text }), () => (openersFor(path, openers).length > 0 ? setOpen({ path, text: "", binary: true }) : undefined));
+  };
+  useEffect(() => {
+    if (where && props.openFile) openPath(props.openFile.path);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [where?.root, props.openFile?.n]);
+
   // The tab is titled with the file open in it; with none, the panel's own name.
   useTabTitle(open !== undefined ? nameOf(open.path) : undefined);
 
@@ -96,14 +111,7 @@ export function FilesEntry({ props }: { props: FilesEntryProps }) {
         openers={openers}
         listing={listing}
         onList={list}
-        onOpen={(path) => {
-          if (!files || !inside(where.root, path)) return;
-          // A file with a known media type goes to the `file.preview` spot (no text read); any other file is read as text.
-          const mediaType = previewTypeOf(path);
-          if (mediaType !== undefined) setOpen({ path, text: "", mediaType });
-          // A file the read refuses as not text opens only where a plugin offers to open its extension (`file.open`): its ways in show.
-          else files.readText(path).then((text) => setOpen({ path, text }), () => (openersFor(path, openers).length > 0 ? setOpen({ path, text: "", binary: true }) : undefined));
-        }}
+        onOpen={openPath}
         {...(open ? { open } : {})}
         onSearch={(query) =>
           void files?.grep(query, { cwd: where.root, limit: 200 }).then(

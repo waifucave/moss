@@ -172,6 +172,9 @@ jobs:
       - name: the helper through the trampoline, and the engine's host over it
         timeout-minutes: 5
         run: bun packages/core/test/screen/app-helper.row.ts "$RUNNER_TEMP/MOSS Screen.app/Contents/MacOS/moss-screen"
+      - name: MOSS Screen with the plugins' parts, each started as the engine starts it
+        timeout-minutes: 12
+        run: bun packages/core/test/screen/part-app.row.ts "$RUNNER_TEMP/parts"
 
   windows:
     name: screen probe · windows-2025
@@ -273,7 +276,7 @@ jobs:
         run: |
           # through the repo's apt helper (apt's own retries, the image's third-party sources set aside; scripts/ci/apt-retry.sh)
           bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" update -qq >/dev/null
-          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" install -y -qq xvfb ffmpeg libopenh264-7 libopenh264-dev >/dev/null
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" install -y -qq xvfb xclip ffmpeg libopenh264-7 libopenh264-dev >/dev/null
           echo "[screen] $SCREEN_RUNNER libopenh264_package=$(dpkg-query -W -f='${Package} ${Version}' libopenh264-7)"
       - name: the lock file
         timeout-minutes: 5

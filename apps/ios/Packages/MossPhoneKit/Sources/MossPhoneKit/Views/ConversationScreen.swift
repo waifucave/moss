@@ -12,6 +12,7 @@ public struct ConversationScreen: View {
     @Environment(\.conversationScrollBy) private var scrollBy
     @Environment(\.botControls) private var botControls
     @Environment(\.sessionControls) private var sessionControls
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var edges = TranscriptEdges()
     @Environment(\.colorScheme) private var scheme
     private struct Portrait: Equatable {
@@ -42,7 +43,6 @@ public struct ConversationScreen: View {
     @State private var gliding = 0.0
     @State private var rows = RowBlocks()
     @State private var sight = BlockSight()
-    @Environment(\.dynamicTypeSize) private var typeSize
     /// VoiceOver goes through every row there is: then all of them are.
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @State private var replyTurn = ReplyTurn()
@@ -56,6 +56,16 @@ public struct ConversationScreen: View {
     }
 
     public init(model: ConversationModel, cards: CardsModel) { self.model = model; self.cards = cards }
+
+    private func showWhole(_ id: String, _ proxy: ScrollViewProxy, _ animation: Animation?) {
+        // At the largest text it may be taller than the screen: it is read from its question down.
+        guard !typeSize.isAccessibilitySize else { return }
+        Task { @MainActor in
+            await FrameClock.presented()
+            guard !userScrolling else { return }
+            withAnimation(animation) { proxy.scrollTo(id, anchor: .bottom) }
+        }
+    }
 
     /// The bot, in a bot's conversation: it has its own top (its face and name), and the system bar is hidden there.
     private var topBot: Bot? {
@@ -162,7 +172,8 @@ public struct ConversationScreen: View {
                     }
                     let pending = waitingCards
                     ForEach(pending) { card in
-                        CardView(card: card, in: cards)
+                        CardView(card: card, in: cards, accent: CardPalette.customPin(topBot?.face?.color) ?? replyInterface.accent)
+                            .environment(\.cardOpened) { showWhole(card.id == pending.last?.id ? "end" : card.id, proxy, movement) }
                             .padding(.top, card.id == pending.first?.id ? ChatRhythm.extra(after: model.messages.last?.role, before: .bot) : 0)
                             .id(card.id)
                     }
@@ -229,6 +240,8 @@ public struct ConversationScreen: View {
                 .background {
                     if sessionControls?.row.codingProject != nil {
                         Color(uiColor: .systemBackground).ignoresSafeArea(edges: .top)
+                    } else if sessionControls != nil {
+                        SessionTitleGround()
                     }
                 }
             }
@@ -324,6 +337,10 @@ public struct ConversationScreen: View {
                     withAnimation(following) { proxy.scrollTo("end", anchor: .bottom) }
                 }
             }
+            // A small card (`AccessCard`) that comes in at the end stands wholly over the message field: its answers are never behind it.
+            .onChange(of: waitingCards.last.flatMap { $0.about == nil ? nil : $0.id }, initial: true) { _, small in
+                if small != nil, atEnd, !startsAtTop, scrollTarget == nil { showWhole("end", proxy, nil) }
+            }
             // A card that opens a cut list is shown from its top: the view keeps its bottom in view when content grows (iOS 27),
             // which would put the list's end on screen at once with its middle never seen. From the card's top the list is
             // read down to its end, which is what the model counts.
@@ -380,7 +397,6 @@ public struct ConversationScreen: View {
                         // Keep VoiceOver on the actual bar after the multiline editor folds.
                         .contentShape(.accessibility, Rectangle())
                         .accessibilityIdentifier("chrome-composer")
-                        .railBaseline("bottom")
                         #if DEBUG
                         .background { if KeyboardTrace.shared.enabled { KeyboardMarker(composer: true) } }
                         #endif

@@ -25,7 +25,8 @@ final class FixtureTests: XCTestCase {
         XCTAssertEqual(s.status, .prompting); XCTAssertEqual(s.motion, .running); XCTAssertEqual(s.project, "project1")
     }
     func testCardRequestedDecodesBothLabelShapes() throws {
-        let c = try decode(Card.self, from: fixture("card_requested")["card"]!)
+        let json = String(decoding: try JSONSerialization.data(withJSONObject: fixture("card_requested")["card"]!), as: UTF8.self)
+        let c = try XCTUnwrap(Card.read(json: json))
         XCTAssertEqual(c.title, "Run a command?")
         XCTAssertEqual(c.options.map(\.label).first, "Allow")
         let always = c.options[1]

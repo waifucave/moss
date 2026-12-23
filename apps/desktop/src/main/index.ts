@@ -572,6 +572,7 @@ async function ready(): Promise<void> {
   });
   runtime.sessionName = (id) => sessionNames.get(id);
   runtime.botName = (id) => botNames.get(id);
+  runtime.appIcon = async (computer, id) => (await pair?.client?.request<{ png?: unknown }>("settings.icon", { computer, id }, 5_000))?.png;
   // What came of each part's ask for a card's frames, before the first one was made (the narrow card's diagnosis).
   runtime.onSealedAsk = noteAsk;
   // One place at a time (lane RT): the island is given a card's frames only for a card the engine's router placed on it.
@@ -963,10 +964,10 @@ async function ready(): Promise<void> {
         .catch((err: unknown) => ({ state: "failed", why: err instanceof Error ? err.message.slice(0, 300) : "The review couldn't start." }));
     },
     sealedSize: (token: string, height: number) => {
-      for (const own of fallbacks.values()) {
+      for (const [cardId, own] of fallbacks.entries()) {
         if (own.token !== token || own.win === undefined || own.win.isDestroyed()) continue;
         const [width] = own.win.getContentSize();
-        own.win.setContentSize(width ?? FALLBACK_WIDTH, Math.min(FALLBACK_MAX_HEIGHT, Math.max(FALLBACK_MIN_HEIGHT, height)));
+        own.win.setContentSize(width ?? FALLBACK_WIDTH, Math.min(FALLBACK_MAX_HEIGHT, Math.max(fallbackFloor(cardId), height)));
       }
     },
     userSend: async (windowId, to, message, active, frameId) => {
@@ -1351,6 +1352,9 @@ const fallbacks = new FallbackNet<Electron.BrowserWindow>({ delayMs: FALLBACK_DE
  *  beyond that, its buttons staying in view). */
 const FALLBACK_WIDTH = 440;
 const FALLBACK_MIN_HEIGHT = 190;
+/** The small card about an app is never taller than what it says. */
+const FALLBACK_SMALL_HEIGHT = 96;
+const fallbackFloor = (cardId: string): number => (sealed.isSmall(cardId) ? FALLBACK_SMALL_HEIGHT : FALLBACK_MIN_HEIGHT);
 const FALLBACK_MAX_HEIGHT = 560;
 
 /** A card's own 2-second timer: once it runs, the app's own card page stands before the user (shown, never brought in
@@ -1658,6 +1662,7 @@ function cardArrivedNow(card: { id: string; kind: string; change?: string }, wai
   if (cardArrived.has(card.id)) return;
   sealed.fromCore(card);
   if (!sealed.isPending(card.id)) return;
+  runtime.appIcons.want(card as { accessRow?: unknown; computer?: unknown });
   restack(); // lane HS (R12): every third-party on-screen part hides at once, before any of the card's buttons can show
   cardArrived.set(card.id, { at: Date.now(), seen: new Set() });
   armFallback(card.id);
@@ -1778,8 +1783,8 @@ async function showFallbackCard(cardId: string, strip = false): Promise<void> {
   const dock = strip && !headless && !offscreenPress ? frontAppWindow() : undefined;
   const win = new BrowserWindow({
     ...(dock !== undefined ? { parent: dock } : {}),
-    width: FALLBACK_WIDTH, height: 280, useContentSize: true,
-    minWidth: FALLBACK_WIDTH, maxWidth: FALLBACK_WIDTH, minHeight: FALLBACK_MIN_HEIGHT, maxHeight: FALLBACK_MAX_HEIGHT,
+    width: FALLBACK_WIDTH, height: sealed.isSmall(cardId) ? FALLBACK_SMALL_HEIGHT : 280, useContentSize: true,
+    minWidth: FALLBACK_WIDTH, maxWidth: FALLBACK_WIDTH, minHeight: fallbackFloor(cardId), maxHeight: FALLBACK_MAX_HEIGHT,
     title: identity.productName, show: false, resizable: false, minimizable: false, maximizable: false, fullscreenable: false,
     // The card alone: no title bar, no chrome, a transparent window with the page's own rounded card in it (the island's look).
     frame: false, transparent: true, hasShadow: true,
@@ -2073,6 +2078,8 @@ function makePair(): Pair {
     if (type === "settings_changed" && program === "code") {
       const change = SettingsChangedEvent.safeParse(params);
       if (change.success) refreshSettingsPart();
+      // What the Plugins page shows and no plugin event tells it of (an index, a pin, a picked folder): it hears the plugins' own events itself.
+      if (change.success && change.data.ids.includes("neighbours")) refreshSettingsPart("moss/plugin-index");
     }
     // What Settings shows beside the list: the plugins, their tools' values and the look.
     if (program === "code" && (type === "plugin_changed" || type === "plugin_removed" || type === "tool_settings_changed" || type === "ui_settings_changed")) refreshSettingsPart();
@@ -2267,8 +2274,8 @@ async function hostStopEverything(): Promise<void> {
 }
 
 // The app hears settings_changed. Send only a refresh signal to its own Settings part, never the event or values.
-function refreshSettingsPart(): void {
-  runtime.pluginMessage(SETTINGS_PART, { type: "api-event", pluginId: SETTINGS_PART, method: CORE_EVENT_NOTIFICATION, params: { type: "moss.settings.invalidate" } });
+function refreshSettingsPart(pluginId: string = SETTINGS_PART): void {
+  runtime.pluginMessage(pluginId, { type: "api-event", pluginId, method: CORE_EVENT_NOTIFICATION, params: { type: "moss.settings.invalidate" } });
 }
 
 /** The hello's mount, once the registry is in: the parts this process runs follow it; the host then says it is up. A
@@ -2808,7 +2815,7 @@ app.on?.("before-quit", () => { for (const w of renderWindows) if (!w.isDestroye
 async function openRenderWindow(size: { width: number; height: number }, deps: CaptureDeps, early?: (destroy: () => void) => void): Promise<RenderHandle> {
   const win = new BrowserWindow({
     show: false, width: size.width, height: size.height, useContentSize: true, frame: false, focusable: false, skipTaskbar: true,
-    paintWhenInitiallyHidden: true, backgroundColor: nativeTheme.shouldUseDarkColors ? "#202020" : "#F5F5F5",
+    paintWhenInitiallyHidden: true, backgroundColor: nativeTheme.shouldUseDarkColors ? "#262626" : "#ECECEC",
     webPreferences: webPreferences({ preload: join(here, "preload.cjs"), partition: UI_PARTITION, headless: true, offscreen: true }),
   });
   renderWindows.add(win);
@@ -2868,7 +2875,7 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
     acrylic: process.platform === "win32" && windowsHasAcrylic(osRelease()),
     title: previewBanner !== undefined ? `${identity.productName} · ${previewBanner}` : devCopyTitle(identity.productName, devCopy),
     dark,
-    solid: dark ? "#202020" : "#F5F5F5",
+    solid: dark ? "#262626" : "#ECECEC",
     symbol: dark ? "#F2F2F2" : "#1F1F1F",
     wayland: session_ === "wayland",
     webPreferences: webPreferences({ preload: join(here, "preload.cjs"), partition: UI_PARTITION, headless: headless && invisible === undefined, offscreen: args.capture !== undefined }),
@@ -3008,7 +3015,7 @@ async function openSessionWindow(session: string, bounds: Rect | undefined, focu
     acrylic: process.platform === "win32" && windowsHasAcrylic(osRelease()),
     title: sessionWindowTitle(undefined, identity.productName),
     dark,
-    solid: dark ? "#202020" : "#F5F5F5",
+    solid: dark ? "#262626" : "#ECECEC",
     symbol: dark ? "#F2F2F2" : "#1F1F1F",
     wayland: session_ === "wayland",
     webPreferences: webPreferences({ preload: join(here, "preload.cjs"), partition: UI_PARTITION, headless: headless && invisible === undefined, offscreen: args.capture !== undefined }),
@@ -3586,7 +3593,11 @@ function syncSurfaces(): void {
     watchWindow(win);
     // `skipTransformProcessType`: without it Electron hides the Dock icon while the window shows, which fights
     // `syncActivation`.
-    if (process.platform === "darwin" && floats) win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+    if (process.platform === "darwin" && floats) {
+      win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+      // It belongs to the screen, not to the windows: Mission Control would lay it out among them, away from the camera.
+      win.setHiddenInMissionControl(true);
+    }
     if (floats && !wayland && w.window.alwaysOnTop === true) win.setAlwaysOnTop(true, process.platform === "darwin" ? "status" : "floating");
     const placement = w.window.placement?.[os];
     const s: Surface = {

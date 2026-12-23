@@ -137,6 +137,15 @@ export interface ToolCall {
   children?: ToolCall[];
   /** The tool's name as the model sees it: `Bash`, `Read`, `mcp__moss__WebSearch`… */
   name: string;
+  /** The known tool it is, when its name says it another way (a coding agent names a call with what it touches: "Read /a/b.ts",
+   *  or by the command itself). */
+  tool?: string;
+  /** What the agent said the call is for, in its own few words (a command's description). */
+  about?: string;
+  /** A command, whole. */
+  command?: string;
+  /** The picture it read, small (`picture_preview`). */
+  picture?: { name: string; url: string };
   /** A one-line hint: a command's first line, a path, a URL, a query. */
   detail?: string;
   /** The computer it ran on, given when the user has more than one (spec §9.1). */
@@ -182,6 +191,8 @@ export interface ApprovalOption {
   id: string;
   kind: "approve" | "deny";
   remember?: "always";
+  /** One of the answers behind "More options". */
+  more?: true;
 }
 
 export interface ApprovalItem extends ItemBase {
@@ -189,6 +200,8 @@ export interface ApprovalItem extends ItemBase {
   cardId: string;
   /** What the card asks about. Absent: a tool call. */
   cardKind?: ApprovalCardKind;
+  /** It asks whether an app, or the mouse and keyboard, may be used: the small card of its own. */
+  access?: "app" | "foreground";
   /** The card's options, in the core's order: one sealed button each. Absent: one Deny, one Approve. */
   options?: ApprovalOption[];
   /** A plugin's card (`confirm`, `plugin-ok`): whose. The sealed `source` field names it too. */
@@ -311,6 +324,8 @@ export interface ToolRunItem {
   kind: "tool";
   at: SharedTime;
   calls: ToolCall[];
+  /** When the call that runs now began. */
+  since?: SharedTime;
 }
 
 export type ConversationItem =
@@ -344,6 +359,8 @@ export interface TurnState {
   phase?: "thinking" | "working" | "waiting" | "compacting" | "retrying";
   /** A provider retry: "busy, retrying 3 of 10". */
   retry?: { attempt: number; maxRetries: number; status?: number | null };
+  /** When this turn began, by the shared clock; none when the transcript read doesn't reach its start. */
+  startedAt?: SharedTime;
 }
 
 export interface QuestionAnswer {

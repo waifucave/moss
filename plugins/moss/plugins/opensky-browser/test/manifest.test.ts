@@ -1,6 +1,5 @@
-// moss.json: a child of MOSS's own tree, on by default, with one stdio MCP server — OpenSky in
-// browser-only MOSS mode — and no helper: on Linux and Windows it drives browsers only, and native
-// apps are refused in plain words by the runtime itself.
+// moss.json: a child of MOSS's own tree, on by default, with one stdio MCP server (OpenSky in MOSS mode) and no helper: on Linux and
+// Windows OpenSky's own drivers, sources the system's Python and PowerShell run, work the apps; browsers go as on a Mac.
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -27,13 +26,14 @@ describe("moss.json", () => {
     expect(manifest.helper).toBeUndefined();
   });
 
-  test("one stdio server, run by bun, in browser-only MOSS mode, given its sockets in its data folder", () => {
+  test("one stdio server, run by bun, in MOSS mode, given its sockets in its data folder", () => {
     expect(Object.keys(manifest.contributes.mcpServers)).toEqual(["opensky"]);
     const s = manifest.contributes.mcpServers.opensky;
     expect([s.type, s.command, s.args]).toEqual(["stdio", "bun", ["${plugin}/launcher/opensky.mjs", "repl", "--host", "moss"]]);
     expect(s.env).toEqual({
       OPENSKY_HOST: "moss",
-      OPENSKY_BROWSER_ONLY: "1",
+      // No plugin fence holds this process on these systems: its scripts get no modules and no fetch.
+      OPENSKY_MODULES: "off",
       OPENSKY_BROWSER_SOCKET: "${data}/browser.sock",
       OPENSKY_BUILTIN_SOCKET: "${data}/builtin.sock",
     });
@@ -55,12 +55,12 @@ describe("moss.json", () => {
 });
 
 describe("the build file and the pin", () => {
-  test("pins the public repository's archive at one commit by its SHA-256 on both platforms, Playwright's launcher left out", () => {
+  test("pins the public repository's archive at one commit by its SHA-256 on both platforms, with both systems' drivers, Playwright's launcher left out", () => {
     const decl = runtimeFetch();
     expect(archiveCommit(decl.url).repo).toBe("waifucave/opensky");
     expect(archiveCommit(decl.url).commit).toMatch(/^[0-9a-f]{40}$/);
     expect(decl.sha256).toMatch(/^[0-9a-f]{64}$/);
-    expect([decl.into, decl.include, decl.exclude]).toEqual(["runtime", ["src", "package.json", "LICENSE", "NOTICE"], ["src/browser/playwright-launch.mjs"]]);
+    expect([decl.into, decl.include, decl.exclude]).toEqual(["runtime", ["src", "package.json", "LICENSE", "NOTICE", "drivers/linux/driver.py", "drivers/windows/driver.cs", "drivers/windows/driver.ps1"], ["src/browser/playwright-launch.mjs"]]);
     expect(manifest.botCode).toEqual(["runtime", "launcher"]);
   });
 

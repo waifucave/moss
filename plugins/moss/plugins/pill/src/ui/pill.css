@@ -841,3 +841,19 @@
 .clp-slot[data-look="label"] > iframe[data-moss-sealed] {
   padding: 0;
 }
+
+/* "More options" on a card that asks whether an app may be used: quiet, at the row's start. */
+.clp-more {
+  margin-right: auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--moss-pill-muted, #8B8B8B);
+  font: inherit;
+  font-size: var(--moss-font-size-caption, 12px);
+  cursor: pointer;
+}
+
+.clp-more:hover {
+  color: var(--moss-pill-text, #FFFFFF);
+}

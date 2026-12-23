@@ -136,11 +136,10 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
     return { text: r.result.text.replace(/\s+/g, " ").trim(), isError: r.result.isError, cards: r.cards };
   };
   const noCards = (what: string, r: { cards: string[] }) => { if (r.cards.length > 0) fail(`${what} (looking) raised ${r.cards.length} card(s): ${r.cards.join("; ")}`); };
-  // 1. Open the fixture page in the session's own built-in tab. The first js call of the session raises
-  // the js tool's own one card ("may this bot use the browser"), pressed here with Always allow for real;
-  // from then on looking calls raise none, as the Browser tool's looking verbs did.
-  const opened = await jsCall(`const browser = await cua.browsers.get("builtin");\nconst fixtureTab = await browser.tabs.new(${JSON.stringify(fixture.url)});\nnodeRepl.write("TABID:" + fixtureTab.id);\nnodeRepl.write(await fixtureTab.snapshot());`, { pressAlways: true });
-  if (opened.cards.length !== 1) fail(`open: the first js call raised ${opened.cards.length} card(s), expected exactly one (the js tool's own): ${opened.cards.join("; ") || "none"}`);
+  // 1. Open the fixture page in the session's own built-in tab. js has no card of its own: OpenSky asks app by app, and the
+  // built-in browser keeps its own rules, where looking asks nothing.
+  const opened = await jsCall(`const browser = await cua.browsers.get("builtin");\nconst fixtureTab = await browser.tabs.new(${JSON.stringify(fixture.url)});\nnodeRepl.write("TABID:" + fixtureTab.id);\nnodeRepl.write(await fixtureTab.snapshot());`);
+  noCards("open", opened);
   if (opened.isError) fail(`open: ${opened.text.slice(0, 300)}`);
   const tabId = /TABID:(\S+)/.exec(opened.text)?.[1];
   if (tabId === undefined) fail(`open gave no tab id: ${opened.text.slice(0, 300)}`);
@@ -206,9 +205,10 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
     return hit![1]!;
   };
   const ref = await buttonRef(fixture.url);
-  const first = await jsCall(`await fixtureTab.click({ element_index: ${ref} }); nodeRepl.write(await fixtureTab.snapshot());`, { always: true });
+  // Always allow is pressed on the card itself.
+  const first = await jsCall(`await fixtureTab.click({ element_index: ${ref} }); nodeRepl.write(await fixtureTab.snapshot());`, { pressAlways: true });
   if (first.isError) fail(`the first click: ${first.text.slice(0, 300)}`);
-  if (first.cards.length !== 1) fail(`the first click on a site raised ${first.cards.length} card(s), expected exactly one (the broker's per-site card; the js tool's own was answered at open): ${first.cards.join("; ") || "none"}`);
+  if (first.cards.length !== 1) fail(`the first click on a site raised ${first.cards.length} card(s), expected exactly one (the broker's per-site card): ${first.cards.join("; ") || "none"}`);
   const afterClick = await jsCall("nodeRepl.write(await fixtureTab.snapshot());");
   if (afterClick.isError || !/hello was clicked/.test(afterClick.text)) fail(`the first click did not reach the button: the page reads ${afterClick.text.slice(0, 300)}; the click said: ${first.text.slice(0, 200)}; the fixture's last requests: ${fixture.seen.slice(-6).map((r) => r.path).join(" ")}`);
   const again = await jsCall(`await fixtureTab.click({ element_index: ${ref} }); nodeRepl.write("clicked again");`);
@@ -372,6 +372,15 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
       const measured = ctxUse !== null && "used" in ctxUse && ctxUse.used > 0 && ctxUse.used <= 1 && ctxUse.tokens > 0 && ctxUse.window > 0;
       const unreported = ctxUse !== null && "reported" in ctxUse && ctxUse.reported === false && Object.keys(ctxUse).length === 1;
       if (!measured && !unreported) fail(`the column's session.context for the code session gave ${JSON.stringify(ctxUse)}`);
+      // What the session changed, its branches and its tasks; and its row says the same (`SessionView.branch` and the counts).
+      const work4 = (await column.request("session.changes", { id: coding })) as { label: string; repository: string; added: number; removed: number; files: number; prs: unknown[]; canCreatePr: boolean } | null;
+      const branches = (await column.request("session.branches", { id: coding })) as { current?: string };
+      const tasks = (await column.request("session.tasks", { id: coding })) as { running: number; finished: number };
+      const said = JSON.stringify([work4?.label, work4?.repository, work4?.added, work4?.removed, work4?.files, work4?.prs, work4?.canCreatePr, branches.current, tasks.running, tasks.finished]);
+      if (said !== JSON.stringify(["main", "diff-work", 2, 1, 2, [], false, "main", 0, 0])) fail(`the column's session.changes, session.branches and session.tasks gave ${said}`);
+      const row = (await ctx.rpc.request<{ session: { branch?: string; changes?: number; added?: number; removed?: number } }>("session.get", { id: coding })).session;
+      if (row.branch !== "main" || row.changes !== 2 || row.added !== 2 || row.removed !== 1) fail(`the coding session's row said ${JSON.stringify([row.branch, row.changes, row.added, row.removed])}`);
+      lines.push("column: the coding session's changes (+2 −1 in 2 files on main), its branches and tasks, and the same on its row");
       const conns = (await column.request("session.connectors", { id: coding })) as { total: number; needSignIn: number };
       if (!Number.isInteger(conns.total) || !Number.isInteger(conns.needSignIn) || conns.needSignIn > conns.total) fail(`the column's session.connectors gave ${JSON.stringify(conns)}`);
       lines.push(`column: session.outputs lists summary.md (a page); session.context ${ctxUse !== null && "used" in ctxUse ? `reads the code session's last turn at ${ctxUse.tokens} of ${ctxUse.window} tokens` : "says the code session's agent reported none"}; session.connectors counts ${conns.total} servers for the coding session, ${conns.needSignIn} waiting for a sign-in`);

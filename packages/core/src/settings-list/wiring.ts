@@ -4,8 +4,9 @@
 //
 // * The handlers are called as the person's app on this environment (`dispatch`), so a change goes through exactly the
 //   checks it has today; the level's raise alone goes to the registry, with the list's own proof.
-// * The list is built again when a handler's own event says its value may have changed (`heard`), when settings.json
-//   changes (`settingsChanged`), and when links come up.
+// * The list's parts are read again when a handler's own event says its value may have changed (`heard`), when settings.json
+//   changes (`settingsChanged`), and when links come up; it is built again only when something it shows did change.
+// * What another process answers (the sign-ins, the system's grants, the relay) is remembered: a look waits for it only a moment.
 import { join } from "node:path";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -77,7 +78,7 @@ export interface SettingsLinks {
   clock: { now(): number };
 }
 
-export interface SettingsListWiringOptions extends Pick<SettingsSources, "alerts" | "appearance" | "defaultModel" | "toolRows" | "toolType" | "setToolType"> {
+export interface SettingsListWiringOptions extends Pick<SettingsSources, "alerts" | "appearance" | "defaultModel" | "toolRows" | "toolType" | "setToolType" | "apps" | "setApp" | "appIcon"> {
   home: string;
   /** This environment's node (the environments' registry), once the parts are up. */
   node(): SettingsComputersNode | undefined;
@@ -105,13 +106,55 @@ export interface SettingsListWiring {
   stop(): void;
 }
 
+/** How long a look waits for an answer from outside the engine it already has one of. */
+const ASK_MS = 150;
+/** The calls another process answers. */
+const OUTSIDE = new Set(["device.relay.get", "screen.permissions", "sandbox.state"]);
+
+/** An answer remembered: the first is waited for; after it a new one too, but only a moment, then the last one stands and `late` is told
+ *  when the new one is in and differs. One question at a time. */
+export function remembered<T>(ask: () => Promise<T>, late: () => void, waitMs = ASK_MS): (() => Promise<T>) & { forget(): void } {
+  let last: { value: T; text: string } | undefined, asking: Promise<T> | undefined;
+  const read = async (): Promise<T> => {
+    const before = last;
+    let waited = false;
+    const mine = asking ??= ask().then((value) => {
+      if (asking !== mine) return value;
+      const text = JSON.stringify(value) ?? "";
+      const moved = last?.text !== text;
+      last = { value, text };
+      if (waited && moved) late();
+      return value;
+    }).finally(() => { if (asking === mine) asking = undefined; });
+    if (before === undefined) return mine;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([mine, new Promise<T>((resolve) => { timer = setTimeout(() => { waited = true; mine.catch(() => undefined); resolve(before.value); }, waitMs); })]);
+    } finally { clearTimeout(timer); }
+  };
+  // After a change made here: the next look waits for the new answer, never shows the one from before it.
+  return Object.assign(read, { forget: () => { last = undefined; asking = undefined; } });
+}
+
 export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWiring {
   let links: SettingsLinks | undefined;
   let stream: RecordStream<string> | undefined;
   let offLink: Unsubscribe | undefined;
   let starting = false;
   // The stored keys, from each plugin's own sign-ins: asked again only when a sign-in changed.
-  let keys: Promise<{ pluginId: string; index: number; name: string }[]> | undefined;
+  type Keys = { pluginId: string; index: number; name: string }[];
+  let keys: Promise<Keys> | undefined;
+  // Which plugins have settings, and which take a key: every record is copied to find out, so once until a plugin changes.
+  let facts: { settings: string[]; keyed: { id: string; name: string }[] } | undefined;
+  const pluginFacts = () => {
+    if (facts !== undefined) return facts;
+    const on = o.plugins().filter((r) => r.enabled);
+    return facts = {
+      settings: on.filter((r) => r.manifest?.settings !== undefined && Object.keys(r.manifest.settings).length > 0).map((r) => r.id),
+      keyed: on.filter((r) => (r.manifest?.auth ?? []).some((a) => a.method === "api-key")).map((r) => ({ id: r.id, name: name(r) })),
+    };
+  };
+  const outside = new Map<string, ReturnType<typeof remembered<unknown>>>();
   // A plugin's shown fields (`plugin.settings.get`, with or without a bot): read once and kept across the builds
   // a burst of answers settles into, instead of re-reading the plugin's file and re-walking its manifest on every
   // build. Cleared when a settings or plugin event says a value may have moved, and for that plugin after a set
@@ -132,6 +175,7 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
   const sources: SettingsSources = {
     ...(o.appearance ? { appearance: () => (appearanceCache ??= o.appearance!()) } : {}),
     ...(o.toolRows ? { toolRows: o.toolRows } : {}),
+    ...(o.apps && o.setApp ? { apps: o.apps, setApp: o.setApp } : {}), ...(o.appIcon ? { appIcon: o.appIcon } : {}),
     alerts: o.alerts,
     toolType: o.toolType, setToolType: o.setToolType,
     ...(o.defaultModel ? { defaultModel: o.defaultModel } : {}),
@@ -141,6 +185,11 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
     },
     mainName: () => o.node()?.registry.list().find((c) => c.isMain)?.name,
     call: (method, params) => {
+      if (OUTSIDE.has(method)) {
+        let ask = outside.get(method);
+        if (ask === undefined) outside.set(method, ask = remembered(() => o.dispatch(method, {}), () => list.heard()));
+        return ask();
+      }
       if (method === "plugin.settings.get") {
         const key = viewsKey(params);
         const hit = viewsCache.get(key);
@@ -158,30 +207,21 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
         }, () => undefined);
         return done;
       }
+      if (method === "device.relay.set" || method === "plugin.auth.signIn" || method === "plugin.auth.signOut") {
+        return o.dispatch(method, params).finally(() => {
+          if (method === "device.relay.set") outside.get("device.relay.get")?.forget();
+          else { keys = undefined; askKeys.forget(); }
+        });
+      }
       return o.dispatch(method, params);
     },
     setLevel: (level, proof) => node().registry.setLevel(node().registry.self().name, level, { via: proof }),
     attach: () => o.attach(),
     setAttach: (mode) => o.setAttach(mode),
-    pluginsWithSettings: () => o.plugins().filter((r) => r.enabled && r.manifest?.settings !== undefined && Object.keys(r.manifest.settings).length > 0).map((r) => r.id),
+    pluginsWithSettings: () => pluginFacts().settings,
     storedKeys(failed) {
-      keys ??= (async () => {
-        const out: { pluginId: string; index: number; name: string }[] = [];
-        const withKeys = o.plugins().filter((r) => r.enabled && (r.manifest?.auth ?? []).some((a) => a.method === "api-key"));
-        for (const r of withKeys) {
-          await new Promise<void>((resolve) => { setTimeout(resolve, 0); });
-          try {
-            const res = (await o.dispatch("plugin.auth.list", { id: r.id })) as { auth?: { index: number; method: string; state: string }[] };
-            for (const a of res.auth ?? []) if (a.method === "api-key" && a.state === "signed-in") out.push({ pluginId: r.id, index: a.index, name: name(r) });
-          } catch {
-            // Keep the other plugins' rows, but retry the incomplete read on the next request.
-            keys = undefined;
-            failed?.();
-          }
-        }
-        return out.sort((a, b) => a.name.localeCompare(b.name) || a.pluginId.localeCompare(b.pluginId) || a.index - b.index);
-      })();
-      return keys;
+      keysFailed = failed;
+      return askKeys();
     },
     async botsHere(): Promise<BotRecordView[]> {
       const all = o.node()?.registry.list() ?? [];
@@ -192,6 +232,23 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
       return r.bots ?? [];
     },
   };
+
+  // A key's state is asked of the system's store, one plugin after another: read once, and again only after a sign-in or a plugin changed.
+  let keysFailed: (() => void) | undefined;
+  const askKeys = remembered<Keys>(() => keys ??= (async () => {
+    const out: Keys = [];
+    for (const r of pluginFacts().keyed) {
+      try {
+        const res = (await o.dispatch("plugin.auth.list", { id: r.id })) as { auth?: { index: number; method: string; state: string }[] };
+        for (const a of res.auth ?? []) if (a.method === "api-key" && a.state === "signed-in") out.push({ pluginId: r.id, index: a.index, name: r.name });
+      } catch {
+        // Keep the other plugins' rows, but retry the incomplete read on the next request.
+        keys = undefined;
+        keysFailed?.();
+      }
+    }
+    return out.sort((a, b) => a.name.localeCompare(b.name) || a.pluginId.localeCompare(b.pluginId) || a.index - b.index);
+  })(), () => list.heard());
 
   const registryKey = (self = sources.self()) => JSON.stringify([self, sources.mainName()]);
   let lastRegistry: string | undefined;
@@ -244,12 +301,14 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
       if (type === "plugin_settings_changed" || type === "plugin_changed" || type === "plugin_removed" || type === "plugin_found") {
         viewsCache.clear();
         appearanceCache = undefined;
+        if (type !== "plugin_settings_changed") facts = undefined;
       }
       if (HEARD.has(type)) changed();
       else if (REGISTRY_EVENTS.has(type) && o.node() !== undefined && registryKey() !== lastRegistry) changed();
     },
     settingsChanged: () => {
       viewsCache.clear();
+      facts = undefined;
       appearanceCache = undefined;
       changed();
     },
@@ -282,6 +341,9 @@ export function settingsListWiring(o: SettingsListWiringOptions): SettingsListWi
     },
     linksDown() {
       keys = undefined;
+      askKeys.forget();
+      facts = undefined;
+      outside.clear();
       lastRegistry = undefined;
       list.stop();
       list.invalidate();

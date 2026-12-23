@@ -12,6 +12,14 @@ const MOSS = ["moss"];
 const toggle = (id: string, section: string, title: string, value: boolean, more: Partial<FakeEntry> = {}): FakeEntry => ({ id, section, title, apps: BOTH, kind: "toggle", value, belongs: "computer", change: "yes", ...more });
 const LEVELS = [["read-only", "Read only"], ["ask", "Ask before every action"], ["ask-risky", "Ask before risky actions"], ["accept-edits", "Ask before risky actions, edits allowed"], ["automatic", "Fully automatic"]] as const;
 
+const APP = [["always", "Always allow"], ["ask", "Ask"], ["refuse", "Refuse"]];
+const app = (id: string, title: string, value: string): FakeEntry => ({ id: `opensky:${id}`, section: "opensky", title, apps: BOTH, kind: "choice", choices: APP.map(([v, t]) => ({ value: v!, title: t! })), value, belongs: "computer", change: "yes" });
+/** Two made-up apps' icons, as `settings.icon` gives them. */
+export const FAKE_APP_ICONS: Readonly<Record<string, string>> = {
+  "opensky:com.example.notebook": "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAChklEQVR42u2bS27bMBCGcwMdRUfQtYouqiNo0zpteoqmtdOulPiV7nKIIIkjSqbfcrKZzgDKJqjBoUWLEsEBvqU5///BsJRAOjvz48ePH415fd2HSIykiETAMrLKQpnCUxaPqkXQcihjZLJ4gCQdKP4eyhzUKv/ysg+QOwQ6CmUPjixfYvkSDyih41CH4BgBiQPl30i0yu/3ZYSAY0Q6AlIHBaTM8rsQAUdR3yeU5S5GwFFijoDUYQEpR4B0WIBUCtjttuAyRgVMb//Ch4+frEIZrAmwXf4NowK22y1wOf/63Xp5yqCTmSFgA1yKIofp9BYGV3+sQLspg05mowK6iFLAZrMBl/EC1ALW4DJKAev1GrhM8EfI9lWAMuhkNiqgLfcB1gT0WnAfQBkMC1gBFyEyGE+m0B/8tgLtpgw6mZUCVqsVuIwX4AUoZrlcgssYFTAaTxr7taddrRPQ9CWvEQGLxRK49M4vmrve4y6dbIdgCFgAl9lsBqPRBH71r04K7aBdOtkOYVRAF1EKkHIBLuMFqAVIcBmlgPlcApfhcGz9r0HKoJPZqIC2/D/AmoAvDd4HHIIyGBVQFHPg8vj4BDf4Fbz8ObAC7aYMOpmNCugiXoBq8nwOLsMQUEgEHEVyBKTcA69vRrV/xemMBgWoH5ERoogR4GDqUsbdZ4CYIyDkHvi59612eTqjQQG8x+mFyFMEVNzfP0B6PYQfl/2joM/SGZxdBuA9KFkJiLIsB5egTlrPC+OHEocE6D0sXQkIkDsHylOH494ZyDKBEgQeIKCjUPZ6b408P4sASRDoGJS5Xvl3IiIk7UBxymjupan/iAiRuFokW1BYVlko0+lem/Pjx4+T8w92NWCPwmvNdwAAAABJRU5ErkJggg==",
+  "opensky:com.example.reminders": "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAABPklEQVR42u3bTQrCMBCGYW/Qo+QI3XqrHKFHCrhUShfiObIRBBFiAnFTVCb9wWZ8B76lmHnoJFm0ux1FUVRB3fq9ibExLsbHhB/H57WkNZk1G2/zH4WNJ62xXbLxJqaroPFx0pqbJZofKmz+lWEygoLm5yFU+th/HIcpG15QlrYEwCkEcCXnfFAaIwGwigHsvz7+8jHYyPV2tWuzBCBoDgAAAPC9Hvdr0BwAAAAAAAAAAAAAAOYCXM6n0B8Pm0haCwCMAAAAAAAAAABwDwCAEQAAAAAAAACAGQBe8T3ASwCcYgAnAbCKR8BKAIxiANnr9NIxqCyyFyUzQKsQoOwbgviDTlHzZS9LZ4AmZlDQfOph2jcDChCmNz9CqHEcutnNv9kYazgdXPGGVwhh8mXJSa/NK8fntVjxOU9RFJXrCSZtyd8BDeLzAAAAAElFTkSuQmCC",
+};
+
 function own(name: string, level: string): FakeEntry[] {
   return [
     { id: "links.relay", section: "devices", title: "Relay", help: "When two of your devices can't connect directly, a relay carries their traffic, end-to-end encrypted.", apps: BOTH, kind: "choice", choices: [{ value: "n0", title: "n0's public relays" }, { value: "off", title: "No relay" }], value: "n0", belongs: "computer", change: "yes" },
@@ -37,6 +45,8 @@ export class FakeSettings {
     this.here = [
       { id: "model.default", section: "models", title: "Default model", help: "What a bot or a session with no model of its own runs on.", apps: BOTH, kind: "choice", choicesFrom: "models", value: o.model, belongs: "person", change: "yes" },
       ...own("Studio", "ask-risky"),
+      app("foreground", "Your mouse and keyboard", "ask"), app("browser-extension", "Your own browser", "ask"),
+      app("com.example.notebook", "Notebook", "always"), app("com.example.reminders", "Reminders", "ask"), app("com.example.shell", "Shell", "refuse"),
       { id: "coding.toolType", section: "devices", title: "Tool type", apps: CODE, kind: "choice", choices: [{ value: "normal", title: "Normal tools" }, { value: "script", title: "Script tool" }], value: "normal", belongs: "person", change: "yes" },
       toggle("push.session.s_1", "notifications", "Phone alerts for Changelog", true, { apps: CODE }),
       toggle("plugin:moss/voice.speakReplies", "plugin:moss/voice", "Speak replies", true, { apps: CODE, belongs: "person", help: "Your bots say their replies aloud with their voices." }),

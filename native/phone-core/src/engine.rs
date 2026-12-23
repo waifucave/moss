@@ -359,7 +359,8 @@ pub struct QuestionOption {
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct Question {
-    /// The question's text; `answer_question` keys each answer by it, exactly as the engine sent it.
+    /// The question's text; `answer_question` keys each answer by it, exactly as the engine sent it, so a hidden character is
+    /// still in it: the screen draws it through its own visible-text rule.
     pub question: String,
     pub header: Option<String>,
     /// Empty: answered by typing alone; otherwise a menu, with a free-text box too.
@@ -749,9 +750,9 @@ fn ask(v: &Value, seq: u64, asked_at: i64) -> Option<AskQuestion> {
         .iter()
         .take(4)
         .filter_map(|q| {
-            // The question's own text keys its answer: kept exactly. It is prose, so tab, line feed and carriage return
-            // are its own (as the visible-text rule keeps them); any other hidden character refuses it.
-            let question = raw_str(q, "question").filter(|t| !t.is_empty() && t.len() <= 10_000 && !t.chars().any(prose_unshown))?.to_string();
+            // The question's own text keys its answer: kept exactly, whatever is in it. One left out would never be answered
+            // here, and an emoji of several people holds a joiner: the screens draw a hidden character as its escape.
+            let question = raw_str(q, "question").filter(|t| !t.is_empty() && t.len() <= 10_000)?.to_string();
             Some(Question {
                 question,
                 header: text(q, "header", 12),
@@ -777,12 +778,13 @@ pub struct QuestionAnswer {
     pub note: Option<String>,
 }
 
-/// A `question_resolved`'s answers (at most the four questions a call may ask).
+/// A `question_resolved`'s answers (at most the four questions a call may ask). A question's own words are its key, as in [`Question`]:
+/// a hidden character is still in them.
 fn answers_of(v: &Value) -> Vec<QuestionAnswer> {
     let Some(given) = get(v, "answers").and_then(Value::as_object) else { return Vec::new() };
     given
         .iter()
-        .filter(|(q, _)| !q.is_empty() && q.len() <= 10_000 && !q.chars().any(prose_unshown))
+        .filter(|(q, _)| !q.is_empty() && q.len() <= 10_000)
         .filter_map(|(q, a)| {
             let note = get(v, "notes").and_then(|n| text_of(n.get(q), 1000)).filter(|n| !n.trim().is_empty());
             Some(QuestionAnswer { question: q.clone(), answer: text_of(Some(a), 4000)?, note })

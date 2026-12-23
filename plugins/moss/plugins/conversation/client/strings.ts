@@ -27,6 +27,10 @@ export const S = {
   turnWorking: (bot: string) => `${bot} is working`,
   turnWaiting: (bot: string) => `${bot} is waiting for you`,
   turnCompacting: "Compacting the conversation",
+  /** What goes on beside a turn: its agents and commands in the background. */
+  tasksRunning: (count: number) => n(count, "1 task running", "# tasks running"),
+  agentsWorking: (count: number) => n(count, "1 agent working", "# agents working"),
+  commandsRunning: (count: number) => n(count, "1 background command running", "# background commands running"),
   turnRetrying: (attempt: number, max: number) => `Provider busy, retrying (${attempt} of ${max})`,
 
   // Messages.
@@ -41,6 +45,8 @@ export const S = {
   copied: "Copied",
   copyMessage: "Copy message",
   copyCode: "Copy code",
+  copyCommand: "Copy command",
+  copyOutput: "Copy output",
   actionFailed: "That didn't work.",
   imageLink: (alt: string) => (alt ? `Image: ${alt}` : "Image"),
 
@@ -58,6 +64,8 @@ export const S = {
   toolWaiting: "Waiting for your OK",
   toolSucceeded: "Done",
   toolFailed: "Failed",
+  /** After a run's sentence, when some of its calls failed. */
+  toolSomeFailed: (count: number) => `, ${count} failed`,
   toolInterrupted: "Interrupted",
   toolReviewing: "Safety check",
   toolOnComputer: (computer: string) => `on ${computer}`,
@@ -68,7 +76,6 @@ export const S = {
   toolMore: (count: number) => n(count, "1 more", "# more"),
   toolMoreCharacters: "The rest is too long to show here.",
   resultGap: (count: number) => n(count, "1 unchanged line", "# unchanged lines"),
-  resultEarlier: (count: number) => n(count, "… 1 earlier line", "… # earlier lines"),
   resultExit: (code: number) => (code === 0 ? "Exited cleanly" : `Exited with code ${code}`),
   resultRange: (from: number, to: number) => (from === to ? `Line ${from}` : `Lines ${from} to ${to}`),
   resultItems: (count: number) => n(count, "1 item", "# items"),
@@ -84,6 +91,7 @@ export const S = {
   // Approvals.
   approvalPending: "Needs your OK",
   approvalShowAll: "Show everything this approves",
+  approvalMoreOptions: "More options",
   /** A card folded to its title and buttons (the room is short): opens it, so what it asks can be read before pressing a button. */
   approvalOpen: "Show what it asks",
   approvalApproved: "Approved",
@@ -135,7 +143,7 @@ export const S = {
   showLess: "Show less",
 
   // Agent reports.
-  reportFrom: "From",
+  messageFrom: { agent: "Message from agent", bot: "Message from bot", plugin: "Message from plugin", session: "Message from session" } as const,
   reportAgent: (backend?: string) => (backend ? `${backend} agent` : "agent"),
   reportBot: "bot",
   reportSession: "session",

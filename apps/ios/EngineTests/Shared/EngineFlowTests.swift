@@ -204,6 +204,25 @@ class EngineFlowTests: XCTestCase {
             XCTAssertEqual(decision?["allowed"] as? Bool, true, "the engine took the phone's signed answer to \(id)")
         }
 
+        // A card of fields, shapes and an answer this phone has never heard of: drawn whole, and each answer reaches the engine as itself.
+        for id in ["book", "later", "no"] {
+            let raised = try await harness.run("raiseCard", ["title": "Book the picnic?", "invented": true].merging(app == .moss ? ["bot": bot?["id"] as? String ?? ""] : ["session": codingSession ?? ""]) { a, _ in a }) as! [String: Any]
+            let cardId = raised["cardId"] as! String
+            try await eventually("the invented card on screen") { cards.cards.contains { $0.id == cardId } }
+            let card = try XCTUnwrap(cards.cards.first { $0.id == cardId })
+            XCTAssertNil(card.broken)
+            XCTAssertEqual(card.fields["menu"], .list(["Focaccia", "Peaches"]))
+            XCTAssertEqual(card.fields["spot"], .rows([.init(label: "Name", value: "The meadow"), .init(label: "Seats › Adults", value: "4"), .init(label: "Type", value: "place")]))
+            let option = try XCTUnwrap(card.options.first { $0.id == id })
+            cards.seenOnScreen(card)
+            try await eventually("the invented card answerable") { cards.mayAnswer(card, with: option) }
+            await cards.answer(card, with: option)
+            XCTAssertNil(cards.notes[cardId])
+            let decision = try await harness.run("decision", ["cardId": cardId]) as? [String: Any]
+            XCTAssertEqual(decision?["optionId"] as? String, id, "the engine heard this answer")
+            XCTAssertEqual(decision?["allowed"] as? Bool, id == "book")
+        }
+
         // The conversation: a message out, the reply back, both through the link.
         let conversation: ConversationModel
         if app == .moss {

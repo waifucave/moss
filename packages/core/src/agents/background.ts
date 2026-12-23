@@ -3,6 +3,7 @@
 import type { CanUseTool, Options, query } from "@waifucave/clover-agent-sdk";
 import { BackgroundChildren, type BackgroundParent } from "../runtime-sdk/turn-loop/background";
 import { ContractError } from "../contracts/common";
+import type { TaskInfo } from "../sessions/work/tasks";
 
 interface Active {
   options(model: string): Promise<Options>;
@@ -30,13 +31,16 @@ export class AgentBackground {
     live(): Promise<void>;
     offered(name: string): boolean;
     model(): string | undefined;
+    /** Told of each child, for the session's list of tasks. */
+    started?(task: string, info: TaskInfo): void;
+    ended?(task: string, failed: boolean): void;
   }) {}
 
   start(request: unknown, tools: Pick<BackgroundParent, "offered" | "current" | "server" | "namedModel">, bridgeName: (name: string) => string | undefined) {
     const active = this.#runtime;
     if (!active || active.signal.aborted) throw new ContractError("closed", "The calling session ended.");
-    return this.children.start(request, {
-      ...tools, save: this.session.save, wake: this.session.wake, query: active.query,
+    const child = this.children.start(request, {
+      ...tools, save: this.session.save, query: active.query,
       options: async (chosen, signal) => {
         await this.session.live();
         signal.throwIfAborted();
@@ -53,6 +57,13 @@ export class AgentBackground {
           return active.check(mapped, input, opts);
         } };
       },
+      wake: (w) => {
+        this.session.ended?.(w.task, w.status === "failed");
+        return this.session.wake(w);
+      },
     });
+    const prompt = (request as { prompt: string }).prompt;
+    this.session.started?.(child.taskId, { kind: "agent", title: prompt.trim().slice(0, 2_000), stop: () => { this.children.stop(child.taskId); } });
+    return child;
   }
 }

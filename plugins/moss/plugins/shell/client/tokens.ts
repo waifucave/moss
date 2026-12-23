@@ -59,6 +59,7 @@ export const PART_TOKENS: readonly string[] = [
   "plugin.moss.bar.blur",
   "plugin.moss.bar.height",
   "plugin.moss.bar.tint",
+  "plugin.moss.line",
   "plugin.moss.scrim",
   "plugin.moss.sidebar.solid",
   "plugin.moss.sidebar.tint",

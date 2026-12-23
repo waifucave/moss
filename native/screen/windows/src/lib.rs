@@ -6,6 +6,7 @@
 
 pub mod awake;
 pub mod capture;
+pub mod clipboard;
 pub mod convert;
 pub mod cursor;
 pub mod display;

@@ -1,7 +1,8 @@
 import { useId, useState } from "react";
 import type { MessageContext } from "../context";
 import { formatDuration } from "../format";
-import { IconChevron, IconMoss } from "../icons";
+import { IconChevron } from "../icons";
+import { Elapsed, RunningDots } from "../Running";
 import { S } from "../strings";
 import type { ThinkingItem } from "../types";
 
@@ -32,10 +33,9 @@ export function ThinkingRow({ item, ctx, defaultOpen = false }: { item: Thinking
         disabled={!canOpen}
         onClick={() => setOpen((o) => !o)}
       >
-        <span className="cl-conv-thinking__glyph" aria-hidden="true">
-          <IconMoss />
-        </span>
+        {running && <RunningDots />}
         <span className="cl-conv-thinking__label">{thinkingLabel(item, ctx.turnLive)}</span>
+        {running && <Elapsed since={item.at} now={ctx.now} />}
         {canOpen && (
           <span className="cl-conv-chevron" aria-hidden="true">
             <IconChevron />

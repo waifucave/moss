@@ -220,6 +220,24 @@ class MossEndToEndTest {
             assertTrue("approved: $decision", decision.getBoolean("allowed"))
             Log.i(TAG, "the card was answered: $decision")
 
+            // A card of fields, shapes and an answer this phone has never heard of: read whole, and each answer reaches the engine as itself.
+            for (id in listOf("book", "later", "no")) {
+                val newId = Runner.json("/card?bot=$botId&invented=1").getString("cardId")
+                eventually("the invented card shown") { cards.cards.any { it.id == newId } }
+                val new = cards.cards.first { it.id == newId }
+                assertNull(new.broken)
+                assertEquals(SealedValue.ListOf(listOf("Focaccia", "Peaches")), new.fields["menu"])
+                assertEquals(SealedValue.Rows(listOf(SealedValue.Row("Name", "The meadow"), SealedValue.Row("Seats › Adults", "4"), SealedValue.Row("Type", "place"))), new.fields["spot"])
+                eventually("past the invented card's wait") { cards.waitLeft(new) == 0L }
+                cards.scrolled(new, overflows = false, reachedEnd = false)
+                cards.answer(new, new.options.first { it.id == id })
+                assertNull("no note: ${cards.notes[newId]}", cards.notes[newId])
+                val said = Runner.json("/decision?card=$newId").getJSONObject("decision")
+                assertEquals("the engine heard this answer: $said", id, said.getString("optionId"))
+                assertEquals(id == "book", said.getBoolean("allowed"))
+            }
+            Log.i(TAG, "a card of things this phone never heard of was answered")
+
             // A card changed on the phone (other content than the core issued) is refused, and nothing reaches the computer.
             val heldId = Runner.json("/card?bot=$botId").getString("cardId")
             eventually("the second card shown") { cards.cards.any { it.id == heldId } }

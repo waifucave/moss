@@ -5,11 +5,13 @@
 
 use crate::awake::Awake;
 use crate::capture::{Capture, Step};
+use crate::clipboard::Clipboard;
 use crate::convert::bgra_to_nv12;
 use crate::cursor::CursorImage;
 use crate::display::{self, Layout, Monitor};
 use crate::encoder::{self, EncodedFrame, H264Encoder, OpenError};
 use crate::injector::WinInput;
+use moss_screen_core::clip;
 use moss_screen_core::control::{parse_op, Op, StartOp};
 use moss_screen_core::events::*;
 use moss_screen_core::input::Injector;
@@ -145,6 +147,8 @@ struct Helper {
     refused_at: Option<Instant>,
     /// The administrator-window line has been sent in this watch.
     refused_said: bool,
+    clipboard: Clipboard,
+    clipboard_looked: Instant,
 }
 
 impl Helper {
@@ -165,6 +169,8 @@ impl Helper {
             }
             Op::Start(start) => {
                 self.refused_said = false;
+                // What is there from now on is not a change.
+                self.clipboard.changed();
                 self.start(&start)
             }
             Op::Stop => {
@@ -208,6 +214,12 @@ impl Helper {
                     }
                 }
             }
+            Op::Clipboard(clip) => {
+                if !self.clipboard.write(clip) {
+                    self.out.error("the clipboard couldn't be written");
+                }
+            }
+            Op::ClipboardRead => self.clipboard.read(),
             // Windows has no grants to ask for.
             Op::Permissions | Op::Ask => self.out.event(&Permissions::event(true, true)),
             Op::Stats => {
@@ -218,6 +230,19 @@ impl Helper {
             Op::Shutdown => return false,
         }
         true
+    }
+
+    /// What was asked of the clipboard and is there now; and, twice a second while a stream runs, whether someone changed it.
+    fn look_at_clipboard(&mut self) {
+        if let Some(read) = self.clipboard.take() {
+            self.out.event(&clip::event(read));
+        }
+        if self.stream.is_some() && self.clipboard_looked.elapsed() >= Duration::from_millis(500) {
+            self.clipboard_looked = Instant::now();
+            if self.clipboard.changed() {
+                self.out.event(&Event::ClipboardChanged);
+            }
+        }
     }
 
     fn release_inputs(&mut self) {
@@ -673,6 +698,8 @@ pub fn run(opts: Options) -> i32 {
         stream: None,
         refused_at: None,
         refused_said: false,
+        clipboard: Clipboard::default(),
+        clipboard_looked: Instant::now(),
     };
     // No `responsible`: Windows has no grants, and the engine reads a `ready` without it as "nothing to ask for".
     let video = if opts.no_h264 || !encoder::available() || encoder::list().is_empty() {
@@ -680,7 +707,7 @@ pub fn run(opts: Options) -> i32 {
     } else {
         ReadyVideo { encoder: "h264-mf".into(), vaapi_h264: false, note: None }
     };
-    h.out.event(&Event::Ready(Ready { version: moss_screen_core::PROTOCOL_VERSION, pid: std::process::id(), responsible: None, video: Some(video) }));
+    h.out.event(&Event::Ready(Ready { version: moss_screen_core::PROTOCOL_VERSION, pid: std::process::id(), responsible: None, video: Some(video), clipboard: true }));
     'run: loop {
         let first = if h.stream.is_some() {
             match rx.try_recv() {
@@ -711,6 +738,7 @@ pub fn run(opts: Options) -> i32 {
         if h.out.broken {
             break;
         }
+        h.look_at_clipboard();
         if h.stream.is_some() {
             h.pump();
         }

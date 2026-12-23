@@ -21,7 +21,7 @@ describe("the diff entry", () => {
     expect(within(header).getByLabelText("Comparing main with working tree")).toBeTruthy();
     fireEvent.change(within(header).getByRole("combobox", { name: "Compare with" }), { target: { value: "last commit" } });
     await act(() => settle());
-    expect(core.calls.map((c) => c.params)).toEqual([{ id: "code-1" }, { id: "code-1", target: "last commit" }]);
+    expect(core.calls.filter((c) => c.method === "session.diff").map((c) => c.params)).toEqual([{ id: "code-1" }, { id: "code-1", target: "last commit" }]);
     expect(within(header).getByLabelText("Comparing main with last commit")).toBeTruthy();
     fireEvent.click(within(header).getByRole("radio", { name: "Split" }));
     expect(within(header).getByRole("radio", { name: "Split" }).getAttribute("aria-checked")).toBe("true");

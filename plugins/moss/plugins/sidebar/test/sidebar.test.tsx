@@ -155,7 +155,7 @@ describe("the room for the window's controls, and ids", () => {
     expect(screen.queryByRole("button", { name: /^Close Stuck/ })).toBeNull();
   });
 
-  test("a coding session's row is its name: no shard and no agent icon, one state dot, and the agent and environment on a second line", () => {
+  test("a coding session's row is its name: no shard and no agent icon, one state dot, and the agent and environment in its tooltip", () => {
     const { container } = setup({ projects: [...PROJECTS, { id: "stuck", name: "stuck", path: "home/Studio/stuck", sessions: [{ id: "st", title: "Stuck", status: "stalled" as const }] }] });
     // No mark of any kind inside a session's row, and none beside the Sessions heading.
     expect(container.querySelector("[data-session] [data-agent-mark]")).toBeNull();
@@ -175,7 +175,7 @@ describe("the room for the window's controls, and ids", () => {
     const stalled = container.querySelector('[data-session="st"] .cl-sidebar__state')!;
     expect(stalled.getAttribute("data-status")).toBe("stalled");
 
-    // The name is always there; the second line (agent and environment) is in the row, closed by the stylesheet until hover.
+    // The name is always there; agent and environment are in the tooltip, and in the row for a screen reader.
     const row = container.querySelector('[data-session="session-panels"]')!;
     expect(row.querySelector(".cl-sidebar__names > .cl-sidebar__title")).not.toBeNull();
   });

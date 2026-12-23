@@ -80,7 +80,7 @@ struct CodeHome: View {
             HStack(spacing: 8) {
                 if compact {
                     Button { folderPicker = true } label: {
-                        MossGlyph(.plus, size: 23).frame(width: 44, height: 44)
+                        MossGlyph(.plus, size: 23).frame(width: 44, height: 44).contentShape(.rect)
                     }.accessibilityLabel("Choose a folder")
                 }
                 let hint = compact ? "Work on " + (model.environment ?? host.name) : "Message"
@@ -100,7 +100,7 @@ struct CodeHome: View {
                             await finish(id)
                         }
                     } label: {
-                        MossGlyph(.upCircle, size: 36).frame(width: 44, height: 44)
+                        MossGlyph(.upCircle, size: 36).frame(width: 44, height: 44).contentShape(.rect)
                     }
                     .accessibilityLabel("Start and send")
                     .disabled(!model.canStart || model.pendingID != nil || model.firstMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

@@ -208,8 +208,9 @@ export async function chromePictures(browser, site, out, shard) {
     const geometry = await page.evaluate(() => {
       const log = document.querySelector(".messages, .cl-conv__viewport");
       const input = document.querySelector(".composer__box, .cl-composer__box");
-      if (document.querySelector('.jump-end, .cl-conv__jump, #moss-dev-copy-line, .cl-agent-tab[data-place="main"] .cl-agent-tab__status')) {
-        throw new Error("The main conversation has a jump control, dev strip or composer status line");
+      // MOSS Code's round button to the end is back since 2026-12-22, and it shows here: the transcript is scrolled up.
+      if (document.querySelector('.jump-end, #moss-dev-copy-line, .cl-agent-tab[data-place="main"] .cl-agent-tab__status')) {
+        throw new Error("The main conversation has a dev strip or composer status line, or MOSS a jump control");
       }
       const top = document.querySelector(".conversation__head, .cl-window__bar");
       const rect = el => el.getBoundingClientRect();

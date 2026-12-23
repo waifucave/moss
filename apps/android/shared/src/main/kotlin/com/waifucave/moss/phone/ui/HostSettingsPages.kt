@@ -133,9 +133,18 @@ internal fun HostTab(id: String, model: SettingsModel, now: Long, open: (HostPag
     when (id) {
         "plugins" -> PluginsTab(model, open)
         "tools" -> ToolsTab(model, open)
+        "opensky" -> AppsLine(model)
         "privacy" -> PrivateFilesTab(model)
         "devices" -> DevicesTab(model, now, open)
     }
+}
+
+/** What OpenSky's list says over its rows, or in their place before the first answer. */
+@Composable
+private fun AppsLine(model: SettingsModel) {
+    val none = model.tabs.firstOrNull { it.id == "opensky" }?.entries.isNullOrEmpty()
+    Text(if (none) "The apps your bots ask to use show up here." else "Always allow and Refuse count for all bots and agents. Ask shows you a card.",
+        style = MossType.footnote, color = MossTheme.colors.secondary, modifier = Modifier.padding(horizontal = 32.dp, vertical = 8.dp))
 }
 
 @Composable

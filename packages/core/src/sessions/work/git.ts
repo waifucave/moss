@@ -1,0 +1,90 @@
+// How the engine runs git for a coding session's folder, two ways:
+// - `readGit`: a read. No optional locks (it never writes the index), no fsmonitor, and the person's global and system
+//   config and their attributes file out of the picture (see `diff.ts`'s header for what that leaves).
+// - `personGit`: what the person pressed (switching a branch, pushing one): their own git, with their own config and
+//   sign-ins, but never a question: no terminal, no password window. What it says goes to the caller, never to a log.
+const GIT_TIMEOUT_MS = 15_000;
+const SAID_MAX = 16_000;
+
+/** One git command in `dir`: its output, or undefined when it failed (or ran too long, or said too much). */
+export async function readGit(dir: string, args: string[], maxBytes = 4 * 1024 * 1024): Promise<{ out: string; cut: boolean } | undefined> {
+  const env: Record<string, string> = {};
+  for (const k of ["PATH", "HOME", "USER", "TMPDIR", "SYSTEMROOT"]) if (process.env[k] !== undefined) env[k] = process.env[k]!;
+  env.GIT_OPTIONAL_LOCKS = "0";
+  env.GIT_CONFIG_NOSYSTEM = "1";
+  env.GIT_CONFIG_GLOBAL = "/dev/null";
+  env.GIT_TERMINAL_PROMPT = "0";
+  env.LC_ALL = "C";
+  let proc: ReturnType<typeof Bun.spawn>;
+  try {
+    proc = Bun.spawn(["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "-c", "core.attributesFile=/dev/null", ...args], { cwd: dir, env, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+  } catch {
+    return undefined;
+  }
+  const timer = setTimeout(() => proc.kill(), GIT_TIMEOUT_MS);
+  try {
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    let cut = false;
+    const reader = (proc.stdout as ReadableStream<Uint8Array>).getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (size + value.length > maxBytes) {
+        cut = true;
+        proc.kill();
+        break;
+      }
+      chunks.push(value);
+      size += value.length;
+    }
+    const code = await proc.exited;
+    if (!cut && code !== 0) return undefined;
+    return { out: Buffer.concat(chunks).toString("utf8"), cut };
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The person's own git in `dir`, bounded: whether it worked, and what it said when it didn't. */
+export async function personGit(dir: string, args: string[], timeoutMs = 120_000): Promise<{ ok: boolean; out: string; err: string }> {
+  return run(["git", ...args], { cwd: dir, timeoutMs });
+}
+
+/** One program with the environment a person's tool needs, no terminal and no way to ask. `input` goes to its stdin. A
+ *  program that isn't there answers `missing`. */
+export async function run(argv: string[], o: { cwd?: string; timeoutMs: number; input?: string; maxBytes?: number }): Promise<{ ok: boolean; out: string; err: string; missing?: boolean }> {
+  const env: Record<string, string> = {};
+  for (const k of ["PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "SHELL", "SSH_AUTH_SOCK", "XDG_CONFIG_HOME", "GH_CONFIG_DIR", "SYSTEMROOT", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "HOMEDRIVE", "HOMEPATH", "TEMP", "TMP", "PATHEXT", "COMSPEC"]) if (process.env[k] !== undefined) env[k] = process.env[k]!;
+  Object.assign(env, { GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never", SSH_ASKPASS_REQUIRE: "never", GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1", NO_COLOR: "1", LC_ALL: "C" });
+  let proc: ReturnType<typeof Bun.spawn>;
+  try {
+    proc = Bun.spawn(argv, { ...(o.cwd === undefined ? {} : { cwd: o.cwd }), env, stdin: o.input === undefined ? "ignore" : new TextEncoder().encode(o.input), stdout: "pipe", stderr: "pipe" });
+  } catch {
+    return { ok: false, out: "", err: "", missing: true };
+  }
+  const timer = setTimeout(() => proc.kill(), o.timeoutMs);
+  const read = async (stream: ReadableStream<Uint8Array>, max: number): Promise<string> => {
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    const reader = stream.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.length;
+      // Read on to its end, so the program never waits on a full pipe; only what fits is kept.
+      if (size <= max) chunks.push(value);
+    }
+    return Buffer.concat(chunks).toString("utf8");
+  };
+  try {
+    const [out, err, code] = await Promise.all([read(proc.stdout as ReadableStream<Uint8Array>, o.maxBytes ?? 1024 * 1024), read(proc.stderr as ReadableStream<Uint8Array>, SAID_MAX), proc.exited]);
+    return { ok: code === 0, out, err };
+  } catch {
+    return { ok: false, out: "", err: "" };
+  } finally {
+    clearTimeout(timer);
+  }
+}

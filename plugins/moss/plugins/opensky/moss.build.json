@@ -4,18 +4,18 @@
   "fetch": {
     "darwin-arm64": [
       {
-        "url": "https://github.com/waifucave/opensky/archive/bcb116491f77dc95fdde9c71336ec33268ae48ce.tar.gz",
-        "sha256": "8c548a6fa53f50aead47c48095935bb4224188405aadd82b183ba0b6856e829a",
+        "url": "https://github.com/waifucave/opensky/archive/6034c7685d928a3ff2f393da0e8ed21080d71f86.tar.gz",
+        "sha256": "364853eedb6ba00d5b0e8b4895943d280c9b10e5c09ebc464917cebb31cd48e8",
         "into": "runtime",
         "include": ["src", "package.json", "LICENSE", "NOTICE", "drivers/macos/SkyDriver.swift", "scripts/build-helper.mjs"],
         "exclude": ["src/browser/playwright-launch.mjs"]
       }
     ]
   },
-  "helper": {
+  "part": {
     "darwin-arm64": {
-      "command": ["bun", "scripts/build-helper.ts"],
-      "app": "helper/OpenSky Helper.app"
+      "name": "opensky",
+      "source": "runtime/drivers/macos/SkyDriver.swift"
     }
   }
 }

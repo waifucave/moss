@@ -239,9 +239,10 @@ function execFileAsync(file: string, args: string[]): Promise<boolean> {
  * A JPEG already within both caps rides as it is (on every platform). Anything else is shrunk through macOS's own
  * `sips` when it is there (the runtime's image-prep does the same); with no `sips`, no preview. The file is only
  * read (by `sips` or here), never written; the shrink's output is a fresh temp file, removed after. `undefined`
- * when no preview could be made within the caps (the entry then draws as a card). Never throws.
+ * when no preview could be made within the caps (the entry then draws as a card). Never throws. `limits`: a smaller
+ * picture than a reply's (`picture-previews.ts`).
  */
-export async function makePreview(realPath: string): Promise<string | undefined> {
+export async function makePreview(realPath: string, limits: { side: number; maxBytes: number } = { side: 640, maxBytes: REPLY_PREVIEW_MAX_BYTES }): Promise<string | undefined> {
   try {
     const st = await stat(realPath);
     if (!st.isFile()) return undefined;
@@ -261,22 +262,22 @@ export async function makePreview(realPath: string): Promise<string | undefined>
     const tooManyPixels = dims !== undefined && dims.width * dims.height > PREVIEW_MAX_PIXELS;
     if (tooManyPixels) return undefined;
     const isJpeg = head.length >= 3 && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff;
-    if (isJpeg && st.size <= REPLY_PREVIEW_MAX_BYTES && dims !== undefined && Math.max(dims.width, dims.height) <= 640) {
+    if (isJpeg && st.size <= limits.maxBytes && dims !== undefined && Math.max(dims.width, dims.height) <= limits.side) {
       const bytes = await readFile(realPath);
-      return bytes.length <= REPLY_PREVIEW_MAX_BYTES ? bytes.toString("base64") : undefined;
+      return bytes.length <= limits.maxBytes ? bytes.toString("base64") : undefined;
     }
     if (process.platform !== "darwin") return undefined;
     const dir = await mkdtemp(join(tmpdir(), "moss-reply-preview-"));
     try {
       for (const quality of [70, 45, 25]) {
         const out = join(dir, `p${quality}.jpg`);
-        const ok = await execFileAsync("/usr/bin/sips", ["-Z", "640", "-s", "format", "jpeg", "-s", "formatOptions", String(quality), realPath, "--out", out]);
+        const ok = await execFileAsync("/usr/bin/sips", ["-Z", String(limits.side), "-s", "format", "jpeg", "-s", "formatOptions", String(quality), realPath, "--out", out]);
         if (!ok) continue;
         const bytes = await readFile(out).catch(() => undefined);
         if (bytes === undefined) continue;
         const served = headerDimensions(bytes);
-        if (served === undefined || Math.max(served.width, served.height) > 640) continue;
-        if (bytes.length <= REPLY_PREVIEW_MAX_BYTES) return bytes.toString("base64");
+        if (served === undefined || Math.max(served.width, served.height) > limits.side) continue;
+        if (bytes.length <= limits.maxBytes) return bytes.toString("base64");
       }
       return undefined;
     } finally {

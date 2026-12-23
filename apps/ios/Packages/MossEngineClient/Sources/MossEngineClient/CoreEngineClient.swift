@@ -1305,8 +1305,8 @@ public actor CoreEngineClient: EngineClient {
     }
 
     public func answer(card: Card, option: CardOption, children: [String]) async throws {
-        // A card the phone can't draw whole (an unknown field, too long) is answered on the computer.
-        guard card.drawnWhole else { throw CardAnswerError.notShownWhole }
+        // A broken card is only ever refused.
+        guard card.broken == nil || option.kind == .deny else { throw CardAnswerError.notShownWhole }
         // Only the core's own issue of exactly the card on screen is signed; nothing is fetched in between.
         guard let shown = shelf.shown(for: card), card.options.contains(option) else { throw CardNotShown() }
         // Only checkboxes the drawn card has (the core checks them against its own copy too, and signs them).
