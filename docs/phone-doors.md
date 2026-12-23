@@ -1,7 +1,7 @@
 # What a paired phone can do, and what a lost one can
 
 Owner: lane PH. Written with PH3's follow-up (2026-11-24). The facts here come from the remote role's list
-(`packages/protocol/generated/moss/allowlists.json`, pinned by `packages/protocol/test/remote-start.test.ts`: 113 calls, among them `routine.get`, `routine.edit` and `routine.runNow` (a bot's routines, from a paired phone only), `settings.list`, `settings.choices` and `settings.set` (the one settings list, below), and before them `screen.displays`, `screen.watch` and `screen.stop` (watching and driving a display of the computer over the link), `notices.list`, `notices.seen` and `notices.dismiss`, and `session.setIcon`) and from the
+(`packages/protocol/generated/moss/allowlists.json`, pinned by `packages/protocol/test/remote-start.test.ts`: 115 calls, among them `routine.get`, `routine.edit` and `routine.runNow` (a bot's routines, from a paired phone only), `settings.list`, `settings.choices` and `settings.set` (the one settings list, below), and before them `screen.displays`, `screen.watch` and `screen.stop` (watching and driving a display of the computer over the link), `notices.list`, `notices.seen` and `notices.dismiss`, and `session.setIcon`) and from the
 doors named below.
 
 A phone is the role `remote`. Every call it makes arrives as the person's own (`{ kind: "user", client: "ios" | "android", device }`, the
@@ -16,7 +16,7 @@ These are open to a paired phone today and were not changed by PH2 or PH3:
 - Answer every card (`card.answer`), including the cards a start from that same phone raises (a start in a new folder, an unsandboxed agent,
   a tool's OK). A card a phone answers is answered with that phone's own answer key, so a stolen phone holds the key that answers it.
 - Message every bot and every session on the computer (`session.send`, `session.answer`, `session.interrupt`, `session.stop`,
-  `bots.pause`, `bot.markRead`), and read every bot's conversation, every session's history, diffs, outputs and context
+  `bots.pause`, `bot.markRead`), put the bots in the person's own order (`bot.setOrder`), and read every bot's conversation, every session's history, diffs, outputs and context
   (`bot.conversation`, `session.history`, `session.diff`, `session.outputs`, `session.context`, …).
 - Run any plugin's command (`command.run`).
 - Watch the person's browser: `browser.stream` is on the phone's list, so a phone can have the computer send a browser tab to it live, as

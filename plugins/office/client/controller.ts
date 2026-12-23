@@ -10,6 +10,7 @@ import { looksLike, planSave, saveAsFormat, targetName, type Target } from "../s
 import { CHANNEL, WHO_EVENT, type OpenAnswer, type PanelState, type SaveAnswer, type ToPanel, type WriteAnswer } from "../shared/wire";
 import { glueLoaderOf, type Bundled, type EditorLike, type HeldFile } from "./editor";
 import { DIFFERENT_DOCUMENT } from "./identity";
+import { onSaveKey, savesInPage } from "../../../vendor/craft/save-key";
 
 export interface PanelView {
   /** "checking": the download's status has not answered yet (what the panel shows is the same as for a start, never the button).
@@ -117,12 +118,21 @@ export class PanelController {
     this.#activeAt = (o.now ?? Date.now)();
     this.view = { fetched: "checking", size: o.app.size, editor: o.editor.status, dirty: o.editor.dirty };
     this.#undo.push(o.editor.onChange(() => this.#fromEditor()));
-    this.#undo.push(o.editor.onHeld((f) => this.#update({ held: f, note: { text: `${o.app.title} made ${f.name}: use Save as… to keep it.` } })));
+    this.#undo.push(o.editor.onHeld((f) => {
+      // The editor's own save of the document counts it as saved; until somebody keeps the file, it isn't.
+      if (f.saveAs !== true && o.app.writes.includes(extOf(f.name))) this.#stillUnsaved(this.view.dirty);
+      this.#update({ held: f, note: { text: `${o.app.title} made ${f.name}: use Save as… to keep it.` } });
+    }));
     const doc = o.doc ?? (typeof document === "undefined" ? undefined : document);
     if (doc !== undefined) {
       const vis = () => this.#push();
       doc.addEventListener("visibilitychange", vis);
       this.#undo.push(() => doc.removeEventListener("visibilitychange", vis));
+      // The save key is the panel's Save (vendor/craft/save-key.ts).
+      this.#undo.push(onSaveKey(doc, (as) => {
+        if (!this.#front || this.view.busy !== undefined || this.view.editor !== "ready") return;
+        void (as ? this.saveAs() : this.save());
+      }));
     }
     this.#undo.push(o.api.host.on(WHO_EVENT, (data, call) => {
       const d = data as { nonce?: unknown; app?: unknown } | null;
@@ -146,6 +156,13 @@ export class PanelController {
     this.view = { ...this.view, ...patch };
     for (const fn of [...this.#listeners]) fn();
     this.#push();
+  }
+
+  /** The document is not in a file as it stands: a save that did not end in one leaves it unsaved, whatever its editor says. */
+  #stillUnsaved(wasDirty: boolean): void {
+    if (!wasDirty) return;
+    this.#unwritten = true;
+    this.#fromEditor();
   }
 
   #fromEditor(): void {
@@ -283,8 +300,13 @@ export class PanelController {
           return this.#openBytes(m.name, file, m.path !== undefined ? { kind: "path", path: m.path } : undefined, m.discard === true, { notes: m.notes, blocked: m.blocked, openId: m.openId });
         }));
       }
-      case "call":
-        return reply({ result: await e.call(m.method, m.args) });
+      case "call": {
+        const wasDirty = this.view.dirty;
+        const result = await e.call(m.method, m.args);
+        // What a bot has the editor itself save stays in the page: no file holds it.
+        if (savesInPage(m.method, m.args)) this.#stillUnsaved(wasDirty);
+        return reply({ result });
+      }
       case "save":
         return reply(await this.save(false));
       case "copy": {
@@ -505,6 +527,7 @@ export class PanelController {
       return { saved: true, name: targetName(plan.target), to };
     } catch (e) {
       if (e instanceof SaveRefused) return this.#refuse(e.refused, wasDirty);
+      this.#stillUnsaved(wasDirty);
       this.#update({ note: { text: `Not saved: ${message(e)}`, error: true } });
       return { saved: false, reason: message(e) };
     } finally {
@@ -543,9 +566,13 @@ export class PanelController {
 
   async #saveAsTo(g: FileGrant, format: string, no: (reason: string, shown?: boolean) => SaveAnswer): Promise<SaveAnswer> {
     const f = { format };
+    const wasDirty = this.view.dirty;
     try {
       this.#update({ busy: "Saving…" });
-      const r = await this.#o.editor.copy(f.format, g.name);
+      // In the document's own format it is the editor's own save that is written there: a copy leaves the editor calling the
+      // document changed, though every change is in the file.
+      const own = wasDirty && this.view.target !== undefined && extOf(this.view.name ?? "") === f.format;
+      const r = own ? await this.#o.editor.save(f.format) : await this.#o.editor.copy(f.format, g.name);
       if (!looksLike(f.format, r.bytes)) throw new Error(`the editor's file isn't a .${f.format} file, so nothing was written`);
       const target: Target = { kind: "grant", token: g.token, name: g.name, writable: true };
       await this.#write(target, r.bytes);
@@ -558,6 +585,7 @@ export class PanelController {
       this.#update({ target, name: g.name, note: { text: `Saved as ${g.name}.` } });
       return { saved: true, name: g.name, to: g.name };
     } catch (e) {
+      this.#stillUnsaved(wasDirty);
       return no(`Not saved: ${message(e)}`);
     } finally {
       this.#update({ busy: undefined });

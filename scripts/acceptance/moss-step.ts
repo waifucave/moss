@@ -20,7 +20,7 @@ import { instructionsEditRule, LEVELS, programCardAnswerSigningInput } from "../
 import { answerKeyStatement } from "../../packages/core/src/devices/registry";
 import { Cdp } from "./cdp";
 import type { MossClient } from "./client";
-import type { FakeProvider } from "./fake-anthropic";
+import type { FakeProvider, FakeRequest } from "./fake-anthropic";
 import type { Status } from "./steps";
 
 export const MOSS_LIST_STEP = "MOSS (the bots app) on a fresh home where only MOSS has run (no MOSS Code, no single answer key) and the bots are engine data: its list shows MOSS, the default bot (her record made by default, her face pinned to the coral tile with round eyes), with her face drawn from those pins and her mood in words, and only the engine's bots";
@@ -44,7 +44,7 @@ export const MOSS_ROUTINE_FAIL_STEP = "MOSS's side panel: a routine whose run fa
 export const MOSS_DROP_STEP = "MOSS's composer: a file dropped on it is named in the composer, Send carries it to the bot, and the bot's turn names its folder-tree path";
 export const MOSS_TICKS_STEP = "MOSS's plugin OK card with three boxes: the person unticks one in MOSS's window and presses Approve; the engine runs the plugin and the two ticked boxes and keeps the third off";
 export const MOSS_STATUS_STEP = "MOSS: while MOSS's turn runs her conversation shows ONE plain status line (no tool name, no argument, not a control) and her list row says the same short phrase; when the turn ends the line is gone, and no tool row or \"Used …\" line was ever drawn";
-export const MOSS_GLASS_STEP = "MOSS's glass: where the window has a material, a vivid colour painted under the page shows through the list column and not the conversation, in light and dark; with nothing painted the list is see-through and the conversation opaque; a message scrolled half under the conversation's bar passes beneath it and can't be read through it (the bar changes by at most 8 of 255 over it, light and dark); the first message and the newest keep clear of the bar; where the window has none, the list is its solid colour";
+export const MOSS_GLASS_STEP = "MOSS's glass: where the window has a material, a vivid colour painted under the page shows through neither the strip of bots nor the conversation, in light and dark, each on its own solid ground; a message scrolled half under the conversation's bar passes beneath it and can't be read through it (the bar changes by at most 8 of 255 over it, light and dark); the first message and the newest keep clear of the bar; where the window has none, the strip is the same solid colour";
 export const MOSS_BOTH_KEYS_STEP = "MOSS beside MOSS Code on one computer: with MOSS Code's own answer key registered too, MOSS still answers its card with its own key (program moss), and MOSS Code's connection can't answer a card MOSS draws, even signed with MOSS Code's own key";
 
 /** The unit's rows, in the order it runs them. */
@@ -222,6 +222,7 @@ export async function mossListsArchived(x: MossUnitCtx, at: { port: number; log:
   try {
     const w = new MossWindow(x, cdp, at.log);
     await w.main();
+    await w.click("[data-person]");
     await w.click(".list__bottom .nav-item.account");
     await w.click(`[data-section="archived"]`);
     const ids = JSON.stringify(bots.map((b) => b.id));
@@ -812,6 +813,15 @@ async function ticksRow(s: UnitState): Promise<string> {
   return `the OK card placed ${placeWords(place)} with its three boxes drawn ticked; one unticked by a click and Approve pressed in MOSS: the engine runs ${installed.id} (${states.parent}), alpha (${states.alpha}) and gamma (${states.gamma}) and keeps beta ${states.beta}`;
 }
 
+/** Whether the model may call the tool whose name ends in `tool` in this request: it has it, and not as one held back that nothing in the conversation has loaded. */
+function usableIn(r: FakeRequest, tool: string): boolean {
+  const name = r.tools.find((n) => n.endsWith(tool));
+  if (name === undefined) return false;
+  const body = r.body as { tools?: { name?: string; defer_loading?: boolean }[]; messages?: unknown } | undefined;
+  if (body?.tools?.find((t) => t.name === name)?.defer_loading !== true) return true;
+  return new RegExp(`"type":"tool_reference","(tool_)?name":${JSON.stringify(name)}`).test(JSON.stringify(body.messages ?? []));
+}
+
 async function toolsRow(s: UnitState): Promise<string> {
   const plugin = s.feedPlugin;
   if (plugin === undefined) s.x.fail("the panel row added no plugin to set a tool of");
@@ -819,14 +829,16 @@ async function toolsRow(s: UnitState): Promise<string> {
   const toolOf = async (): Promise<{ availability?: string; declared?: string } | undefined> => (await s.c.request<Perms>("tool.permissions", {})).plugins.filter((p) => p.pluginId === plugin).flatMap((p) => p.tools).find((t) => t.name === "FeedProbe");
   const was = await toolOf();
   if (was === undefined) s.x.fail("tool.permissions doesn't list the plugin's FeedProbe");
+  const feedProbe = `mcp__${(await s.c.request<Perms>("tool.permissions", {})).plugins.find((p) => p.pluginId === plugin && p.tools.some((t) => t.name === "FeedProbe"))!.server}__FeedProbe`;
   // Offered before: a turn's request carries it.
   const asked0 = s.x.fake.requests.length;
   await openBot(s, "alpha", "MOSS");
   const t0 = tag("TOOLA");
   await sendInMoss(s, "MOSS", t0);
   await botSaid(s, `ACCEPTANCE-REPLY-OK ${t0}`);
-  const offered = s.x.fake.requests.slice(asked0).some((r) => r.tools.some((n) => n.endsWith("FeedProbe")));
+  const offered = s.x.fake.requests.slice(asked0).some((r) => usableIn(r, "FeedProbe"));
   // The Plugins page: FeedProbe's "Bots get it" set to Off.
+  await s.w.click("[data-person]");
   await s.w.click(".list__bottom .nav-item", "Plugins");
   const off = `[data-plugin=${JSON.stringify(plugin)}] [data-tool="FeedProbe"] [data-setting="availability"] [data-value="off"]`;
   await s.w.waitFor("the plugin's FeedProbe row on the Plugins page", `!!document.querySelector(${JSON.stringify(off)})`, 30_000);
@@ -834,7 +846,7 @@ async function toolsRow(s: UnitState): Promise<string> {
   const now = await s.x.until("tool.permissions to say FeedProbe is off", 15_000, async () => ((await toolOf())?.availability === "off" ? "off" : undefined), 300)
     .catch(async () => s.x.fail(`after the press on Off, tool.permissions says FeedProbe is ${JSON.stringify(await toolOf())}`));
   const drawnOn = await s.w.waitFor<string>("the page showing Off chosen", `document.querySelector(${JSON.stringify(off)})?.getAttribute('aria-checked') === 'true' ? 'yes' : null`, 10_000);
-  // Her next turn isn't offered it.
+  // Her next turn can't use it: a tool held back stays in the request marked as not loaded, so what counts is that none has it loaded, and that a call to it is refused.
   await openBot(s, "alpha", "MOSS");
   const asked1 = s.x.fake.requests.length;
   const t1 = tag("TOOLB");
@@ -842,8 +854,13 @@ async function toolsRow(s: UnitState): Promise<string> {
   await botSaid(s, `ACCEPTANCE-REPLY-OK ${t1}`);
   const after = s.x.fake.requests.slice(asked1);
   if (after.length === 0) s.x.fail("her turn after the change reached no model");
-  if (after.some((r) => r.tools.some((n) => n.endsWith("FeedProbe")))) s.x.fail("her turn after the change was still offered FeedProbe");
-  return `FeedProbe was ${was!.availability ?? was!.declared ?? "?"} and ${offered ? "offered" : "not offered (deferred)"} in her turn; Off pressed on MOSS's Plugins page (drawn chosen: ${drawnOn}): tool.permissions says ${now}, and her next turn (${after.length} request(s)) wasn't offered it`;
+  if (after.some((r) => usableIn(r, "FeedProbe"))) s.x.fail("her turn after the change could still use FeedProbe");
+  const asked2 = s.x.fake.requests.length;
+  await sendInMoss(s, "MOSS", `ACCEPTANCE-FORCE ${feedProbe} {}`);
+  const refused = await s.x.until("the answer to her call of FeedProbe while it is off", 60_000, () => s.x.fake.requests.slice(asked2).find((r) => r.toolResult !== undefined)?.toolResult, 300);
+  if (!refused.isError || refused.text.includes("acceptance-feed-pong")) s.x.fail(`her call of FeedProbe while it is off wasn't refused: ${refused.text.slice(0, 200)}`);
+  await botSaid(s, "ACCEPTANCE-DONE");
+  return `FeedProbe was ${was!.availability ?? was!.declared ?? "?"} and ${offered ? "offered" : "not offered (deferred)"} in her turn; Off pressed on MOSS's Plugins page (drawn chosen: ${drawnOn}): tool.permissions says ${now}, her next turn (${after.length} request(s)) didn't have it loaded, and her call of it was refused ("${refused.text.slice(0, 80)}")`;
 }
 
 async function instructionsRow(s: UnitState): Promise<string> {
@@ -934,6 +951,7 @@ async function archiveRow(s: UnitState): Promise<string> {
   if (!archived.some((b) => b.id === id)) s.x.fail(`${id} isn't in bot.archived`);
   if ((await records(s.c)).some((b) => b.id === id)) s.x.fail(`${id} is still a record after the archive`);
   // Settings' Archived bots, then Bring back.
+  await s.w.click("[data-person]");
   await s.w.click(".list__bottom .nav-item.account");
   await s.w.click(`[data-section="archived"]`);
   const item = `[data-archived-bot=${JSON.stringify(id)}]`;
@@ -1369,19 +1387,18 @@ async function statusRow(s: UnitState): Promise<string> {
   return `her running turn showed one plain line "${phrase}" (not a control, polite status) and her list row said "${moodWords}"; after the turn the line was gone and no tool row was drawn`;
 }
 
-/** The glass the owner asked for (2026-11-22): MOSS's list column is the window's material under MOSS Code's sidebar tint, and
+/** The strip of bots is the iPhone's plain grey ground (the owner, 2026-12-23: its colours too), whatever is behind the window; and
+ *  the glass the owner asked for (2026-11-22):
  *  its top bars float over their column, frosted and backed (MOSS Code's bar, one bar in both apps): what passes beneath a bar can't be
  *  read through it and doesn't disturb its title. The material itself is the window server's, and a headless
  *  offscreen window has none: what this row proves is what MOSS's own page does with one. The test build's glass seam gives the
  *  offscreen window the clear backing and the page's word that a material is behind it (what a real macOS window gets), a colour
  *  painted under the page stands in for the desktop, and the capture's pixels say what shows through. Not shown here: the
  *  system's own blur and saturation of the real desktop (the owner's screen judges that). */
-const GLASS_MIN = 95;
 const MAIN_MAX = 8;
 /** The most what passes beneath the bar may change the bar, per channel mean (of 255): the render's bar-backing limit
  *  (apps/moss/src/main/test-runs.ts BAR_PROBE_TOLERANCE). A dark bubble read through a see-through bar changes it by far more. */
 const BAR_TRACE_MAX = 8;
-const GLASS_ALPHA_MAX = 150;
 /** Measure the same conversation twice. The old layout kept the editor below the log.
  * GPU here is the GPU process's cumulative CPU, as in MOSS's idle sample, not GPU utilisation. */
 async function scrollMaterials(w: MossWindow): Promise<void> {
@@ -1510,14 +1527,14 @@ async function glassRow(s: UnitState): Promise<string> {
       const img = await shoot(`moss-glass-unpainted-${which}`);
       if (img.bpp !== 4) { notes.push(`${which} unpainted: the capture keeps no alpha here`); } else {
         const alpha = (px: number, py: number) => img.rows[Math.round(py * g.dpr)]![Math.round(px * g.dpr) * 4 + 3]!;
-        const list = alpha(g.list.x + 3, g.list.y + g.list.h * 0.6);
+        const list = alpha(g.list.x + 8, g.list.y + g.list.h * 0.6);
         const middle = alpha(g.middle.x + 8, g.middle.y + g.middle.h * 0.5);
-        if (list > GLASS_ALPHA_MAX) x.fail(`in ${which}, with nothing painted, the list is ${list === 255 ? "opaque" : "too nearly opaque"} (alpha ${list}, at most ${GLASS_ALPHA_MAX}): something under it hides the window's material (picture: logs/moss-glass-unpainted-${which}.png)`);
+        if (list !== 255) x.fail(`in ${which}, the strip isn't opaque (alpha ${list}; picture: logs/moss-glass-unpainted-${which}.png)`);
         if (middle !== 255) x.fail(`in ${which}, the conversation column isn't opaque (alpha ${middle})`);
         notes.push(`${which} unpainted: list alpha ${list}, conversation ${middle}`);
       }
     }
-    // A vivid colour painted under the page (the desktop's stand-in): it must show through the list, never the conversation.
+    // A vivid colour painted under the page (the desktop's stand-in): it shows through neither column.
     await w.eval("(() => { document.body.style.setProperty('background', '#FF00FF', 'important'); return true; })()");
     for (const which of ["light", "dark"] as const) {
       await scheme(which);
@@ -1526,9 +1543,9 @@ async function glassRow(s: UnitState): Promise<string> {
       const px = (x0: number, y0: number) => { const row = img.rows[Math.round(y0 * g.dpr)]!; const i = Math.round(x0 * g.dpr) * img.bpp; return [row[i]!, row[i + 1]!, row[i + 2]!]; };
       const magenta = (p: readonly number[]) => ((p[0]! - p[1]!) + (p[2]! - p[1]!)) / 2;
       const median = (v: number[]) => v.sort((a, b) => a - b)[Math.floor(v.length / 2)]!;
-      const list = median(Array.from({ length: 15 }, (_, i) => magenta(px(g.list.x + 3, g.list.y + g.list.h * (0.33 + i * 0.04)))));
+      const list = median(Array.from({ length: 15 }, (_, i) => Math.abs(magenta(px(g.list.x + 8, g.list.y + g.list.h * (0.33 + i * 0.04))))));
       const middle = median(Array.from({ length: 9 }, (_, i) => Math.abs(magenta(px(g.middle.x + 8, g.middle.y + g.middle.h * (0.3 + i * 0.05))))));
-      if (list < GLASS_MIN) x.fail(`in ${which}, the list lets too little of what is behind the window through (magenta ${list.toFixed(0)}, at least ${GLASS_MIN}; picture: logs/moss-glass-${which}.png)`);
+      if (list > MAIN_MAX) x.fail(`in ${which}, what is behind the window shows through the strip (magenta ${list.toFixed(0)}; picture: logs/moss-glass-${which}.png)`);
       if (middle > MAIN_MAX) x.fail(`in ${which}, what is behind the window shows through the conversation column (magenta ${middle.toFixed(0)}; picture: logs/moss-glass-${which}.png)`);
       notes.push(`${which}: list ${list.toFixed(0)}, conversation ${middle.toFixed(0)}`);
     }
@@ -1599,7 +1616,7 @@ async function glassRow(s: UnitState): Promise<string> {
     writeFileSync(s.glassFile, "off");
     writeFileSync(s.appearanceFile, "");
   }
-  return `no material: the list was its solid colour (${notes.slice(0, 2).join("; ")}); with the material (the test seam), a magenta ground under the page showed through the list and not the conversation (${notes.slice(2, 6).join("; ")}; at least ${GLASS_MIN} and at most ${MAIN_MAX}); a message half under the bar passed beneath it unreadable (${notes.slice(6).join("; ")}; at most ${BAR_TRACE_MAX} apart); the system's own blur of a real desktop isn't drawn here`;
+  return `no material: the list was its solid colour (${notes.slice(0, 2).join("; ")}); with the material (the test seam), a magenta ground under the page showed through neither the strip nor the conversation (${notes.slice(2, 6).join("; ")}; at most ${MAIN_MAX}); a message half under the bar passed beneath it unreadable (${notes.slice(6).join("; ")}; at most ${BAR_TRACE_MAX} apart); the system's own blur of a real desktop isn't drawn here`;
 }
 
 /** The last row: MOSS Code's own answer key registered on the same computer (as MOSS Code's window registers it,

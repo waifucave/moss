@@ -253,6 +253,7 @@ export class WorkFeed {
     const work: SessionWork = state === undefined ? {} : {
       ...(state.repo.branch === undefined ? {} : { branch: state.repo.branch.slice(0, 256) }),
       repository: repositoryName(state.repo),
+      ...(state.repo.worktree === true ? { worktree: true } : {}),
       ...(state.counts === undefined ? {} : { changes: state.counts.files, added: state.counts.added, removed: state.counts.removed }),
       ...(prs.length === 0 ? {} : { prs }),
     };

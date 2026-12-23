@@ -11,6 +11,12 @@ import {
   BotId, Caller, CardId, ChangeResult, ComputerName, DeviceId, DeviceOs, Empty, FencingToken, Ok, Os, SessionId, Text, Timestamp, TreePath,
 } from "./common";
 
+/** What a computer answers another of the person's about starting a session on it (`link.agent.place`): the `agent.*`
+ *  calls by their names, the two halves of a worktree (`agent.start` makes it before the session and drops it when the
+ *  session didn't start), and a file of the person's message for a session whose agent runs there. */
+export const AGENT_PLACE_CALLS = ["agent.backends", "agent.options", "agent.folders", "agent.repositories", "agent.clone", "agent.cloneStatus", "agent.cloneStop", "worktree.make", "worktree.drop", "file.put"] as const;
+export type AgentPlaceCall = (typeof AGENT_PLACE_CALLS)[number];
+
 /** What the account's deletion still has waifucave confirm (services/accounts PROTOCOL.md, "Deleting the account"). */
 export const AccountDeletionStep = z.enum(["hooks", "push", "handshake", "sign-in"]);
 export type AccountDeletionStep = z.infer<typeof AccountDeletionStep>;
@@ -442,6 +448,9 @@ export const DEVICES_METHODS = {
         /** The engine's own word to a session that runs on the receiving computer (a message it sent wasn't delivered):
          *  never the person's; it starts a turn as the engine's notice does. */
         z.strictObject({ from: z.literal("notice"), label: utf16(120, 1), text: utf16(1_000_000), approval: CommandApprovalNote.optional() }),
+        /** The engine's own note, which starts no turn (the person took over the session's browser tab): never a plugin's or a
+         *  hook's. An older receiver refuses it, and the session hears the notice that follows. */
+        z.strictObject({ from: z.literal("note"), label: utf16(120, 1), text: utf16(1_000_000), by: z.strictObject({ kind: z.literal("core") }) }),
         z.strictObject({ from: z.literal("routine"), routine: utf16(128, 1), name: utf16(200), sideThread: SessionId, text: utf16(1_000_000), failed: z.boolean().optional() }),
         /** An agent's final report reaching its bot. */
         z.strictObject({
@@ -472,6 +481,14 @@ export const DEVICES_METHODS = {
     }),
     result: z.object({ stopped: z.boolean() }),
     doc: "Stops a session that runs on this computer, asked by the computer that holds its copy.",
+  }),
+  linkAgentPlace: defineMethod({
+    /** Choosing where a session starts, on another of the person's computers. Taken only from a paired computer running
+     *  moss-core whose tree name is `computer`; what changes something there (a clone, a worktree) not while it is read only. */
+    name: "link.agent.place", owner: "H", roles: ["peer"],
+    params: z.object({ computer: ComputerName, call: z.enum(AGENT_PLACE_CALLS), params: z.record(z.string(), z.unknown()) }),
+    result: z.object({ result: z.unknown() }),
+    doc: "Answers a question about where a session could start, or makes its clone or worktree, for the person on another of their computers.",
   }),
   linkSessionWork: defineMethod({
     /** A coding session's folder is on the computer that runs it: the person's read or press on another of their computers

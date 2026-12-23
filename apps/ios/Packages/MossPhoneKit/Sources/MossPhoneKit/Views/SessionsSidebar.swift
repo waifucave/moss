@@ -181,7 +181,7 @@ struct SessionsSidebar: View {
                     NoticesRow(model: notices, onOpen: onNotices)
                 }
                 if model.loadFailed || model.connection != .connected {
-                    UnreachableNotice(computer: computer, since: since, onRetry: { Task { await model.load() } })
+                    UnreachableNotice(computer: computer, since: since, onRetry: { Task { await model.load() } }).padding(.horizontal, 24)
                 }
                 if !model.loaded { DaybreakConnecting(loading: "Opening sessions", compact: true, retry: { await model.load() }) }
                 else if rows.isEmpty {

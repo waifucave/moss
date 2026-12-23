@@ -55,13 +55,13 @@ const CALLS: Readonly<Record<string, Reach>> = {
   "bot.setUserLayer": { not: "The composer's model pick; the bot's own settings are bot.edit." },
   "app.openSetup": { not: "Opens a page." }, "app.openIn": { not: "Opens a folder in another app." }, "setup.dismiss": { not: WINDOW }, "models.catalog": { not: "The engine serves no such call." },
   "session.answer": { not: TALK }, "session.resend": { not: TALK }, "session.interrupt": { not: TALK }, "conversation.messageAction": { not: TALK }, "bot.markRead": { not: TALK }, "session.replyFileOpen": { not: TALK }, "session.stop": { not: TALK }, "user.send": { not: TALK }, "picture.open": { not: LOOKING }, "picture.close": { not: LOOKING },
-  "session.attach": { not: SESSION }, "session.detach": { not: SESSION }, "agent.start": { not: SESSION }, "agent.adoptOutside": { not: SESSION }, "agent.listOutside": { not: SESSION }, "agent.finishProject": { not: SESSION },
-  "session.changes": { not: SESSION }, "session.createPr": { not: SESSION }, "session.switchBranch": { not: SESSION }, "session.stopTask": { not: SESSION }, "session.clearTasks": { not: SESSION }, "session.markSeen": { not: SESSION }, "session.setModel": { not: SESSION }, "session.setConfig": { not: SESSION },
+  "session.attach": { not: SESSION }, "session.detach": { not: SESSION }, "agent.start": { not: SESSION }, "agent.clone": { not: SESSION }, "agent.cloneStop": { not: SESSION }, "agent.adoptOutside": { not: SESSION }, "agent.listOutside": { not: SESSION }, "agent.finishProject": { not: SESSION },
+  "session.changes": { not: SESSION }, "session.createPr": { not: SESSION }, "session.switchBranch": { not: SESSION }, "session.stopTask": { not: SESSION }, "session.clearTasks": { not: SESSION }, "session.markSeen": { not: SESSION }, "session.export": { not: SESSION }, "session.setModel": { not: SESSION }, "session.setConfig": { not: SESSION },
   "screen.remote.watch": { not: LOOKING }, "screen.remote.stop": { not: LOOKING },
   "events.subscribe": { not: WINDOW }, "notices.seen": { not: WINDOW }, "notices.dismiss": { not: WINDOW }, "card.placement": { not: WINDOW },
 };
 /** A call that only reads. */
-const READS = /\.(list|get|status|state|catalog|search|summaries|records|recent|options|backends|logs|ui|displays|saved|mutes|settings|pluginSettings|choices|archived|conversation|history|pending|home|diff|outputs|context|connectors|read|permissions|index|icon)$/;
+const READS = /\.(list|get|status|state|catalog|search|summaries|records|recent|options|backends|logs|ui|displays|saved|mutes|settings|pluginSettings|choices|archived|conversation|history|pending|home|diff|outputs|context|connectors|read|permissions|index|icon|order)$/;
 
 const methods = new Map<string, { roles: readonly string[] }>();
 for (const group of Object.values(protocol) as unknown[]) if (group !== null && typeof group === "object") for (const m of Object.values(group) as { name?: unknown; roles?: unknown }[]) {
@@ -98,7 +98,7 @@ const BRIDGE_WINDOW: Readonly<Record<string, Reach | { setting: string }>> = {
   addPlugin: { hand: "pluginFromFile" }, // A link of an MCP server or an npm name is plugin.install's.
   accountSignIn: { hand: "accountSignIn" }, askScreenGrants: { hand: "screenPermission" }, setUpSandbox: { hand: "sandboxSetup" }, pairJoin: { hand: "pairJoin" }, pairCancel: { hand: "pairCancel" },
 };
-const BRIDGE_ENGINE = `createBot editBot archiveBot restoreBot deleteBot deleteConversation deleteAccount eraseEverything setAvailability setPermission setBotSetting setAppearance setNotification setLevel settingsCall
+const BRIDGE_ENGINE = `createBot editBot placeBot pinBot archiveBot restoreBot deleteBot deleteConversation deleteAccount eraseEverything setAvailability setPermission setBotSetting setAppearance setNotification setLevel settingsCall
   setAttachMode setBotToolType pairBegin removeDevice signIn signOut renewHere accountSignOut setDefaultModel setCliPath setRelay runRoutine editRoutine submitSecret`.split(/\s+/);
 const BRIDGE_REST = `menuDraft menuAction view onView codingSessions showing pendingShow onShow conversation onMessage onConversationReset send pickAttachments dropAttachments releaseAttachments markRead routines routineInstructions botHome
   memory memoryFile pictures openPicture closePicture onPictureFrame cardFrame onCardPaint onCardHeight onCardSaid talk plugins settings botSettings guideStep retryEngine appearance appIcon notifications botRecord botInstructions
@@ -155,7 +155,10 @@ describe("every control in Settings, against MOSS's own tools", () => {
       return readdirSync(join(folder, name, "client")).filter((f) => /^(settings|section)\.tsx$/.test(f)).flatMap((f) =>
         [...readFileSync(join(folder, name, "client", f), "utf8").matchAll(/host\.call<.*?>\("(\w+)"/g)].map((m) => `${name}: ${m[1]}`));
     });
-    expect(calls.sort()).toEqual(["character: importModel", "character: removeModel"]);
+    // The voice page asks who can listen and speak now; what the person picks there are its fields `listener`, `language` and `speaker`.
+    const asks = ["voice: listeners", "voice: speakers"];
+    expect(calls.filter((c) => asks.includes(c)).sort()).toEqual(asks);
+    expect(calls.filter((c) => !asks.includes(c)).sort()).toEqual(["character: importModel", "character: removeModel"]);
     expect(BY_HAND.avatarModel.where).toContain("Avatar");
   });
 
@@ -323,7 +326,7 @@ describe("who started the turn", () => {
   test("every action says who asks: none when it reads, the engine, or a question of ours; one the engine would make with no card of its own waits for ours", async () => {
     expect(Object.keys(ACTION_ASKS).sort()).toEqual(Object.keys(SETTINGS_ACTIONS).sort());
     const read = Object.entries(ACTION_ASKS).filter(([, asks]) => asks === "reads").map(([a]) => a);
-    expect(read.filter((a) => !/\.(list|get|records|search|permissions|mutes)$/.test(a))).toEqual([]);
+    expect(read.filter((a) => !/\.(list|get|records|order|search|permissions|mutes)$/.test(a))).toEqual([]);
     const other = (answers: Record<string, unknown>) => chat({ origin: () => "bot", started: () => ({ from: "bot", bot: "luna", session: "s_luna", text: "" }) }, (method) => answers[method] ?? { applied: true });
     const made = (t: ReturnType<typeof chat>) => t.calls.map((c) => c.method).filter((m) => m === "plugin.settings.set" || m === "plugin.index.remove");
     const url = "https://plugins.example.com/index.json";

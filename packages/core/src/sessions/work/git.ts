@@ -49,13 +49,13 @@ export async function readGit(dir: string, args: string[], maxBytes = 4 * 1024 *
 }
 
 /** The person's own git in `dir`, bounded: whether it worked, and what it said when it didn't. */
-export async function personGit(dir: string, args: string[], timeoutMs = 120_000): Promise<{ ok: boolean; out: string; err: string }> {
-  return run(["git", ...args], { cwd: dir, timeoutMs });
+export async function personGit(dir: string, args: string[], timeoutMs = 120_000, more: { signal?: AbortSignal; said?: (text: string) => void } = {}): Promise<{ ok: boolean; out: string; err: string }> {
+  return run(["git", ...args], { cwd: dir, timeoutMs, ...more });
 }
 
-/** One program with the environment a person's tool needs, no terminal and no way to ask. `input` goes to its stdin. A
- *  program that isn't there answers `missing`. */
-export async function run(argv: string[], o: { cwd?: string; timeoutMs: number; input?: string; maxBytes?: number }): Promise<{ ok: boolean; out: string; err: string; missing?: boolean }> {
+/** One program with the environment a person's tool needs, no terminal and no way to ask. `input` goes to its stdin; `said`
+ *  hears what it says on stderr as it says it (its progress); `signal` ends it. A program that isn't there answers `missing`. */
+export async function run(argv: string[], o: { cwd?: string; timeoutMs: number; input?: string; maxBytes?: number; signal?: AbortSignal; said?: (text: string) => void }): Promise<{ ok: boolean; out: string; err: string; missing?: boolean }> {
   const env: Record<string, string> = {};
   for (const k of ["PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "SHELL", "SSH_AUTH_SOCK", "XDG_CONFIG_HOME", "GH_CONFIG_DIR", "SYSTEMROOT", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "HOMEDRIVE", "HOMEPATH", "TEMP", "TMP", "PATHEXT", "COMSPEC"]) if (process.env[k] !== undefined) env[k] = process.env[k]!;
   Object.assign(env, { GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never", SSH_ASKPASS_REQUIRE: "never", GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1", NO_COLOR: "1", LC_ALL: "C" });
@@ -66,7 +66,10 @@ export async function run(argv: string[], o: { cwd?: string; timeoutMs: number; 
     return { ok: false, out: "", err: "", missing: true };
   }
   const timer = setTimeout(() => proc.kill(), o.timeoutMs);
-  const read = async (stream: ReadableStream<Uint8Array>, max: number): Promise<string> => {
+  const end = () => proc.kill();
+  if (o.signal?.aborted === true) end();
+  else o.signal?.addEventListener("abort", end, { once: true });
+  const read = async (stream: ReadableStream<Uint8Array>, max: number, said?: (text: string) => void): Promise<string> => {
     const chunks: Uint8Array[] = [];
     let size = 0;
     const reader = stream.getReader();
@@ -76,15 +79,19 @@ export async function run(argv: string[], o: { cwd?: string; timeoutMs: number; 
       size += value.length;
       // Read on to its end, so the program never waits on a full pipe; only what fits is kept.
       if (size <= max) chunks.push(value);
+      // A program that tells its progress says its last words at the end: those are the ones kept.
+      else if (said !== undefined) { chunks.push(value); while (chunks.length > 1 && chunks.reduce((n, c) => n + c.length, 0) > max) chunks.shift(); }
+      said?.(new TextDecoder().decode(value));
     }
     return Buffer.concat(chunks).toString("utf8");
   };
   try {
-    const [out, err, code] = await Promise.all([read(proc.stdout as ReadableStream<Uint8Array>, o.maxBytes ?? 1024 * 1024), read(proc.stderr as ReadableStream<Uint8Array>, SAID_MAX), proc.exited]);
+    const [out, err, code] = await Promise.all([read(proc.stdout as ReadableStream<Uint8Array>, o.maxBytes ?? 1024 * 1024), read(proc.stderr as ReadableStream<Uint8Array>, SAID_MAX, o.said), proc.exited]);
     return { ok: code === 0, out, err };
   } catch {
     return { ok: false, out: "", err: "" };
   } finally {
     clearTimeout(timer);
+    o.signal?.removeEventListener("abort", end);
   }
 }

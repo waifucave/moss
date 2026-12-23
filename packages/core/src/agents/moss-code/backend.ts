@@ -31,9 +31,9 @@ import { LOCAL_MODEL_NOTE, localModelNoteText } from "../../local-model/bot-driv
 import { caughtUp, type Meanwhile } from "../../local-model/meanwhile";
 import { fittedResult, RENEW_AT_TOKENS, SMALL_TOOL_WORDS, SMALL_TOOLS, smallPrompt } from "../../local-model/profile";
 import { randomUUID } from "node:crypto";
-import { statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { isAbsolute } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { query as sdkQuery, SDK_VERSION, type CanUseTool, type HookCallbackMatcher, type McpSdkServerConfigWithInstance, type Options } from "@waifucave/clover-agent-sdk";
 import { serveAcpAgent, type AcpAgentServer, type AcpQuery, type AcpQueryFn } from "@waifucave/clover-agent-sdk/acp";
 import type { AgentBackend, AgentDetection, AgentQuirks } from "../../contracts/agent-backend";
@@ -44,7 +44,8 @@ import { AcpAgentSession, type AgentProcess } from "../acp/session";
 import type { AcpStartSpec, AgentWire } from "../backend";
 import type { AgentPauseGate } from "../manager";
 import type { TaskInfo } from "../../sessions/work/tasks";
-import { agentPolicyOf, fileToolDenials, homeReach } from "../memory";
+import { agentPolicyOf, deniesAround, fileToolDenials } from "../memory";
+import { fileToolRefusal } from "../file-tool-fence";
 import { runtimeDenyForms } from "../../fence/runtime-deny-forms";
 import { inProcessSandboxReady, notAvailableHere } from "../sandbox/in-process";
 import { GLOSSARY } from "../bridge/tools";
@@ -242,48 +243,7 @@ const CLOSED_GATE: AgentPauseGate = { mayAct: () => false };
 /** How often a paused session whose runtime can't stop a task says so. */
 const NO_STOP_LOG_MS = 60_000;
 
-const READ_TOOLS = new Set(["Read", "Glob", "Grep", "NotebookRead"]);
-const WRITE_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
-
-/** The fixed folder an absolute glob pattern starts in (`/a/b/**` is `/a/b`), or undefined for a relative one. */
-function globRoot(pattern: string): string | undefined {
-  if (!isAbsolute(pattern)) return undefined;
-  const parts = pattern.split(/[\\/]/);
-  const fixed: string[] = [];
-  for (const part of parts) {
-    if (/[*?[{]/.test(part)) break;
-    fixed.push(part);
-  }
-  return fixed.join("/") || "/";
-}
-
-/** Why a file tool's call may not run under the fence, or undefined: a read or search reaching a read-denied folder
- *  (inside it, or a search from a folder that holds one), a write into a write-denied one, each as it really is. */
-export function fileToolRefusal(input: { tool_name?: unknown; tool_input?: unknown }, fence: { denyRead: readonly string[]; denyWrite: readonly string[] }, root: string): string | undefined {
-  const name = typeof input.tool_name === "string" ? input.tool_name : "";
-  const args = (input.tool_input ?? {}) as Record<string, unknown>;
-  if (!READ_TOOLS.has(name) && !WRITE_TOOLS.has(name)) return undefined;
-  const paths: { path: string; search: boolean }[] = [];
-  for (const key of ["file_path", "notebook_path", "path"]) {
-    if (typeof args[key] === "string" && args[key] !== "") paths.push({ path: args[key] as string, search: name === "Glob" || name === "Grep" });
-  }
-  if ((name === "Glob" || name === "Grep") && paths.length === 0) paths.push({ path: root, search: true });
-  // Glob's pattern, and Grep's `glob`, may be absolute: their fixed folder is searched (Grep's `pattern` is a regex).
-  const globs = [name === "Glob" ? args["pattern"] : undefined, name === "Grep" ? args["glob"] : undefined];
-  for (const g of globs) {
-    const at = typeof g === "string" ? globRoot(g) : undefined;
-    if (at !== undefined) paths.push({ path: at, search: true });
-  }
-  const denied = WRITE_TOOLS.has(name) ? fence.denyWrite : fence.denyRead;
-  for (const { path, search } of paths) {
-    for (const folder of denied) {
-      if (folder.includes("*")) continue; // a pattern item: its whole folder is denied by name too
-      const reach = homeReach(folder, path, root);
-      if (reach === "inside" || (search && reach === "holds")) return `${name} was not run: ${path} reaches a folder agents may not touch.`;
-    }
-  }
-  return undefined;
-}
+export { fileToolRefusal } from "../file-tool-fence";
 
 /** Why a shell call asking to run outside the sandbox may not run, or undefined: the coding agent's commands always
  *  run in the sandbox (`BOT_SANDBOX`: `allowUnsandboxedCommands: false`), so a flagged call of either shell tool is
@@ -735,7 +695,7 @@ export class MossCodeBackend implements AgentBackend {
     const hooks = mergedHooks(base.hooks, { PreToolUse: [...ownCalls, ...taskCalls, ...(routing?.hooks.handOff ?? [])], UserPromptSubmit: turnHook, PostToolUse: [...personSearchHook(deps.readRules === undefined ? undefined : () => deps.readRules?.() as PersonReadRules | undefined, deps.home!, spec.root), ...fitted, ...afterCall], PostToolUseFailure: afterCall }, { last: { PreToolUse: ownCalls } });
     // Spelled as the runtime can check them (`runtimeDenyForms`): a rule's place is also a sandbox deny inside it.
     const denyOs = process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux";
-    const denials = [...(base.permissions?.deny ?? []), ...fileToolDenials(runtimeDenyForms(fence.denyRead, { os: denyOs }), runtimeDenyForms(fence.denyWrite, { os: denyOs }))];
+    const denials = [...(base.permissions?.deny ?? []), ...fileToolDenials(runtimeDenyForms(deniesAround(fence.denyRead, fence.ownScratch), { os: denyOs }), runtimeDenyForms(deniesAround(fence.denyWrite, fence.ownScratch), { os: denyOs }))];
     // Windows (lane WS8): the core's fenced Bash and PowerShell in place of the runtime's (`windowsShell`), on the
     // session's sandbox as drawn below; served by an in-process server under their plain names.
     let sessionSandbox: NonNullable<Options["sandbox"]> | undefined;
@@ -865,13 +825,26 @@ export class MossCodeBackend implements AgentBackend {
           },
         });
       }
-      const q = run({ prompt: args.prompt, options: { ...o, ...(own !== undefined ? { sandbox: own.sandbox } : {}), ...(own?.env !== undefined ? { env: own.env as Options["env"] } : {}), mcpServers: servers as Options["mcpServers"], canUseTool } }) as unknown as AcpQuery;
+      const q = run({ prompt: args.prompt, options: { ...opened(o), ...(own !== undefined ? { sandbox: own.sandbox } : {}), ...(own?.env !== undefined ? { env: own.env as Options["env"] } : {}), mcpServers: servers as Options["mcpServers"], canUseTool } }) as unknown as AcpQuery;
       const watched = stoppingTasksWhilePaused(q, gate, abort.signal, deps.log);
       const told = onTasks === undefined ? watched : reportingTasks(watched, onTasks, deps.log);
       return onContext === undefined ? told : reportingContext(told, onContext, options.execTool === true ? scripts : undefined);
     };
     return { query, options, abort, bridgeCalls, asking: () => asked > 0, routing };
   }
+}
+
+/** A session opened ahead of a first message that never came has an id and nothing written, which the runtime can't open again
+ *  ("no session …"): it is begun under that id instead. One that was written, if only the person's words, is gone on from. */
+function opened(o: Options): Options {
+  const home = o.env?.["MOSS_HOME"];
+  if (o.resume === undefined || home === undefined) return o;
+  const projects = join(home, "projects");
+  let kept: string[] = [];
+  try { kept = readdirSync(projects); } catch { /* none written yet */ }
+  if (kept.some((key) => existsSync(join(projects, key, `${o.resume}.jsonl`)))) return o;
+  const { resume, ...fresh } = o;
+  return { ...fresh, sessionId: resume };
 }
 
 /** The query, with the agent's background tasks stopped while the pause holds (lane A's rule, #238): through the
@@ -985,11 +958,11 @@ export function noteToolFrames(m: unknown, names: Map<string, string>, log: (lin
 }
 
 /** What a `task_started` frame says the task is, for the session's list of tasks. */
-function taskInfoOf(raw: unknown, stop: (() => Promise<unknown>) | undefined): TaskInfo {
+function taskInfoOf(raw: unknown, stop: (() => Promise<unknown>) | undefined, inside = false): TaskInfo {
   const m = raw as { description?: unknown; task_type?: unknown; subagent_type?: unknown };
   const agent = (typeof m.subagent_type === "string" && m.subagent_type !== "") || (typeof m.task_type === "string" && /agent/i.test(m.task_type));
   const title = typeof m.description === "string" && m.description.trim() !== "" ? m.description.trim() : agent ? "Agent" : "Background command";
-  return { kind: agent ? "agent" : "command", title: title.slice(0, 2_000), ...(stop === undefined ? {} : { stop }) };
+  return { kind: agent ? "agent" : "command", title: title.slice(0, 2_000), ...(stop === undefined ? {} : { stop }), ...(inside && !agent ? { inside: true } : {}) };
 }
 
 /** The runtime's own answer to a call it put in the background names the task and the file its output goes to. Only its
@@ -1006,7 +979,16 @@ export function backgroundOutputOf(raw: unknown): { call: string; task: string; 
   return undefined;
 }
 
-export function reportingTasks(q: AcpQuery, tell: TaskFrames, log?: (line: string) => void): AcpQuery {
+/** The calls of a message that asked to run outside the sandbox. */
+function outsideCalls(raw: unknown): string[] {
+  const m = raw as { type?: unknown; message?: { content?: unknown } };
+  if (m?.type !== "assistant" || !Array.isArray(m.message?.content)) return [];
+  return (m.message.content as { type?: unknown; id?: unknown; input?: { dangerouslyDisableSandbox?: unknown } }[]).flatMap((b) => (b?.type === "tool_use" && typeof b.id === "string" && b.input?.dangerouslyDisableSandbox === true ? [b.id] : []));
+}
+
+/** `ownNetwork`: a sandboxed command's localhost is its session's own here (docs/local-ports.md, Linux). */
+export function reportingTasks(q: AcpQuery, tell: TaskFrames, log?: (line: string) => void, ownNetwork = process.platform === "linux"): AcpQuery {
+  const outside = new Set<string>();
   const names = new Map<string, string>();
   /** What a task that began in the foreground runs, for when a later frame sends it to the background. */
   const what = new Map<string, TaskInfo>();
@@ -1038,6 +1020,7 @@ export function reportingTasks(q: AcpQuery, tell: TaskFrames, log?: (line: strin
                 // Kinds and ids only (never a command or its output): what the runtime told, for a session that reads as not waiting.
                 say(() => log?.(`moss-code: task frame ${typeof msg.subtype === "string" ? msg.subtype : "?"} ${msg.task_id as string} backgrounded=${typeof msg.is_backgrounded === "boolean" ? String(msg.is_backgrounded) : "unset"}${typeof msg.parent_tool_use_id === "string" && msg.parent_tool_use_id !== "" ? " (a subagent's)" : ""}`));
               }
+              for (const call of outsideCalls(m)) outside.add(call);
               // The answer to the very call that started the task (either may come first).
               const file = backgroundOutputOf(m);
               if (file !== undefined) answers.set(file.call, file);
@@ -1045,7 +1028,7 @@ export function reportingTasks(q: AcpQuery, tell: TaskFrames, log?: (line: strin
               if (msg?.type === "system" && typeof msg.task_id === "string" && !(typeof msg.parent_tool_use_id === "string" && msg.parent_tool_use_id !== "")) {
                 const id = msg.task_id;
                 const patch = msg.subtype === "task_updated" ? msg.patch : undefined;
-                if (msg.subtype === "task_started") what.set(id, taskInfoOf(m, typeof stopTask === "function" ? () => stopTask.call(q, id, { by: "host" }) : undefined));
+                if (msg.subtype === "task_started") what.set(id, taskInfoOf(m, typeof stopTask === "function" ? () => stopTask.call(q, id, { by: "host" }) : undefined, ownNetwork && !outside.has(String((m as { tool_use_id?: unknown }).tool_use_id))));
                 if (msg.subtype === "task_notification" || (patch !== undefined && (patch.status === "completed" || patch.status === "failed" || patch.status === "killed"))) {
                   what.delete(id);
                   say(() => tell.ended(id, patch?.status === "failed" || (m as { status?: unknown }).status === "failed"));

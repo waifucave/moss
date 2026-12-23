@@ -69,6 +69,7 @@ import { NO_HOOKS, turnOutcomeOf, type HookSession, type TurnHooks } from "./hoo
 import { harnessPrompt, mcpChangesSince, mcpFingerprint, type PromptComputer, type PromptMcpServer } from "./prompt";
 import { toolsLoadingNote } from "./plugin-mcp";
 import { botModelNames } from "./model-tool-names";
+import { loadAgainMessage, type LoadsForgotten } from "../../approvals/tool-settings";
 import { coreToolsServer, routedMcpServer, type BotMcpServer, type CoreToolDef, type McpRunner } from "./servers";
 import { BackgroundChildren } from "./background";
 import { withBackgroundStart } from "../../plugin-host/background";
@@ -386,6 +387,8 @@ export interface BotDriverDeps {
     level?(ctx: BotSessionContext): Level | undefined; settled?(signal?: AbortSignal): Promise<void>;
     /** The plugins whose tools aren't listed yet, after a short wait (`stillAfterWait`), for `Glossary`. */
     starting?(ctx: BotSessionContext): Promise<readonly { id: string; name: string }[]>;
+    /** The tools turned off since a session loaded them (`LoadsForgotten`): the bot loads them again before it calls them. */
+    loads?: Pick<LoadsForgotten, "loaded" | "mustLoad">;
     /** The bundled plugins the first turn went ahead without, still unlisted, handed out once (`PluginMcp.takeFirstTurnLeft`). */
     takeFirstTurnLeft?(): readonly string[];
     /** MCP Apps: every tool of a server with the page it names (even an app-only one), and `resources/read` of a page on the
@@ -1034,7 +1037,7 @@ export class BotSessionDriver implements SessionDriver {
     // older build that holds a NAME is resolved by that name once.
     let attached: string | undefined;
     let attachedDevice: string | undefined;
-    // A phone the session was attached to (its device recorded): it starts there again, with the Browser only.
+    // A phone the session was attached to (its device recorded): it starts there again, with the built-in browser only.
     let phone: { device: string; name: string } | undefined;
     if (deps.tree !== undefined && shell === "attached") {
       const recorded = ctx.attachedComputer ?? (ctx.parentSession === undefined ? undefined : deps.tree.attachments?.get(ctx.parentSession));
@@ -1062,7 +1065,7 @@ export class BotSessionDriver implements SessionDriver {
       pluginFolders: () => deps.registry?.list().map((r) => r.folder) ?? [],
     };
     this.#router = deps.tree === undefined ? undefined : new TreeRouter({ ...deps.tree, here: (p: string) => deps.tree!.here?.(p) === true || insideEnginePlace(p, places) }, ctx.caller, { ...(shell === undefined ? {} : { shell }), ...(attached === undefined ? {} : { attached }), ...(attachedDevice === undefined ? {} : { attachedDevice }), ...(phone === undefined ? {} : { phone }), ...(ctx.attachedVisited === undefined ? {} : { visited: ctx.attachedVisited }) });
-    // The book says where the session is from its start (the Browser opens its tabs there), not only after its first attach.
+    // The book says where the session is from its start (the built-in browser opens its tabs there), not only after its first attach.
     const startsOn = phone?.device ?? attachedDevice ?? attached;
     if (startsOn !== undefined) deps.tree?.attachments?.set(ctx.sessionId, startsOn);
     this.#door = deps.tree === undefined || this.#router === undefined ? undefined : new TreeDoor({
@@ -1769,6 +1772,12 @@ export class BotSessionDriver implements SessionDriver {
     }
   }
 
+  /** An on-demand plugin tool the person turned off since this conversation loaded it. */
+  #mustLoad(name: string): boolean {
+    if (this.#d.mcp?.loads?.mustLoad(this.#ctx.sessionId, name) !== true) return false;
+    return mergedServers(this.#mcpServers(), undefined, this.#reservedNames()).some((s) => s.tools.some((t) => t.load !== "preload" && `mcp__${s.server}__${t.name}` === name));
+  }
+
   /** What a call dropped before its hook answered leaves: none of it. */
   async #abandonCall(callId: string): Promise<void> {
     this.#bashTurnDone(callId);
@@ -1867,6 +1876,7 @@ export class BotSessionDriver implements SessionDriver {
     this.#dropsBefore(name, callId);
     const stop = await this.#gate(signal);
     if (stop !== undefined) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: stop } };
+    if (this.#mustLoad(name)) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: loadAgainMessage(name) } };
     // `run_tool`: the plugins' hooks meet the INNER tool and its arguments; a rewrite of them goes back into the call.
     const wrapped = isRunTool(name) ? innerOfRunTool(input.tool_input) : undefined;
     let r = wrapped === undefined
@@ -2238,6 +2248,7 @@ export class BotSessionDriver implements SessionDriver {
       // What each plugin offers (its servers' tools and instructions), and its builder's own stopped plugins.
       servers: () => mergedServers(this.#mcpServers(), undefined, this.#reservedNames()),
       told: (change) => this.#textsTold(change),
+      loaded: (tools) => this.#d.mcp?.loads?.loaded(ctx.sessionId, tools.map((n) => names.host(n))),
       ...(this.#d.mcp?.starting === undefined ? {} : { starting: () => this.#d.mcp!.starting!(ctx) }),
       gone: { ...GONE_TWINS, ...GONE_BOT_TOOLS },
       bot: bot.id,

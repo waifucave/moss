@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./provider-order": "./src/provider-order.ts",
+    "./bot-order": "./src/bot-order.ts",
     "./rendezvous": "./src/rendezvous.ts",
     "./status-line": "./src/status-line.ts"
   },

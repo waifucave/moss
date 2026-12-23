@@ -9,6 +9,7 @@
 //
 // Pure apart from the client it is given: the tests drive it under Bun.
 import { orderProviders } from "@waifucave/moss-protocol/provider-order";
+import { arrangeBots, pinBot, placeBot, type OrderedBot, type OrderOfBots } from "@waifucave/moss-protocol/bot-order";
 import { AccessIcons, pairJoinNotice } from "@waifucave/moss-protocol";
 import {
   ACTIVITY_STATES, CardPlacement, CORE_EVENT_NOTIFICATION, PICTURE_FRAME_NOTIFICATION, STREAM_EVENT_NOTIFICATION,
@@ -409,6 +410,11 @@ export class MossEngine {
   private readonly pieces: Partial<Record<Piece, PieceState>> = {};
   private records = new Map<string, BotRecordView>();
   private summaries = new Map<string, BotSummary>();
+  /** The person's own order of their bots (`bot.order`), and whether this connection heard it change (then newer than an answer). */
+  private order: OrderOfBots = { pinned: [] };
+  private heardOrder = false;
+  /** Our own changes on their way: until the last one is kept, what the engine says of an earlier one is old. */
+  private orderSends = 0;
   private activity = new Map<string, ActivityView>();
   /** The pending cards MOSS knows (ids, bots, kinds), and where the router put each. */
   private cards = new Map<string, { id: string; bot?: string; kind: string; change?: string; origin?: string; small?: true }>();
@@ -435,6 +441,8 @@ export class MossEngine {
   private frameListeners = new Set<(f: PictureFrameView) => void>();
   /** What the open bot is doing, in the engine's words (`turn_step`), until its turn ends. */
   private steps = new Map<string, string | null>();
+  /** The whole bubbles of the answer the open bot is writing (`reply_bubble`), until the answer is there or its turn ends. */
+  private coming = new Map<string, Message>();
   /** Which bot's main session is which, for the conversation's live events. */
   private sessionBot = new Map<string, string>();
   /** What later events said about each session's messages already shown (delivery marks). */
@@ -548,8 +556,9 @@ export class MossEngine {
         ...(r.madeBy.kind === "default" ? { default: true as const } : {}),
       };
     });
-    // Newest activity first, as a list of conversations is.
-    bots.sort((x, y) => (y.last?.at ?? 0) - (x.last?.at ?? 0) || x.name.localeCompare(y.name));
+    // The pinned ones on top; the others newest activity first, as a list of conversations is, until the person moves one.
+    const byId = new Map(bots.map((b) => [b.id, b] as const)), { pinned, others } = arrangeBots(this.ordered(), this.order);
+    bots.splice(0, bots.length, ...pinned.map((b) => ({ ...byId.get(b.id)!, pinned: true })), ...others.map((b) => byId.get(b.id)!));
     const cards: CardRow[] = [];
     for (const c of this.cards.values()) {
       if (!this.sealed.isPending(c.id)) continue;
@@ -777,6 +786,7 @@ export class MossEngine {
     this.hostEvent = false;
     this.leaseEvent = false;
     this.heardBots.clear();
+    this.heardOrder = false;
     this.heardSummaries.clear();
     this.heardActivity.clear();
     this.reading.clear();
@@ -950,6 +960,7 @@ export class MossEngine {
       const next = new Map<string, BotRecordView>();
       for (const b of r.bots) if (!this.removedBots.has(b.id)) next.set(b.id, this.heardBots.has(b.id) ? this.records.get(b.id) ?? b : b);
       for (const id of this.heardBots) { const h = this.records.get(id); if (h !== undefined && !next.has(id) && !this.removedBots.has(id)) next.set(id, h); }
+      await this.loadOrder();
       this.records = next;
       this.sessionBot = new Map([...next.values()].map((b) => [b.mainSession, b.id]));
       this.listed.bots = true;
@@ -1047,6 +1058,9 @@ export class MossEngine {
       }
       case "bot_record_removed":
         if (typeof e.id === "string") { this.records.delete(e.id); this.summaries.delete(e.id); this.activity.delete(e.id); this.heardBots.delete(e.id); this.heardSummaries.delete(e.id); this.heardActivity.delete(e.id); MossEngine.remember(this.removedBots, e.id); }
+        break;
+      case "bot_order_changed":
+        if (this.orderSends === 0 && Array.isArray((e.order as OrderOfBots | undefined)?.pinned)) { this.order = e.order as OrderOfBots; this.heardOrder = true; }
         break;
       case "bot_summary_changed": {
         const s = e.summary as BotSummary;
@@ -1193,7 +1207,23 @@ export class MossEngine {
       this.changed();
       return;
     }
-    if ((e.type === "turn_started" || e.type === "turn_completed") && this.steps.delete(bot)) this.changed();
+    if (e.type === "reply_bubble") {
+      if (typeof e.text !== "string") return;
+      const was = this.coming.get(bot);
+      if (e.first !== true && was === undefined) return;
+      // The first thing heard of a turn that ran already: what there was before this window followed it.
+      const stood = e.first === true && was === undefined && !this.steps.has(bot);
+      const m: Message = was === undefined
+        ? { id: `${String(e.sessionId)}:coming:${typeof e.seq === "number" ? e.seq : 0}`, from: "bot", at: typeof e.ts === "number" ? e.ts : 0, text: e.text, coming: true, ...(stood ? { stood } : {}) }
+        : { ...was, text: e.first === true ? e.text : was.text + e.text };
+      this.coming.set(bot, m);
+      for (const l of this.messageListeners) l(bot, m);
+      return;
+    }
+    if (e.type === "turn_started" || e.type === "turn_completed") {
+      this.coming.delete(bot);
+      if (this.steps.delete(bot)) this.changed();
+    }
     // A bot's question, and how it ended (answered here or elsewhere, no answer in time, its turn stopped): the same message again.
     for (const q of this.questions.live(e)) for (const l of this.messageListeners) l(bot, q);
     const log = this.deliveryOf(e.sessionId as string);
@@ -1201,7 +1231,8 @@ export class MossEngine {
     for (const changed of log.change(e)) for (const l of this.messageListeners) l(bot, changed);
     const first = messageOf(e, (x) => this.questions.bubbleOf(x), (id) => { const n = this.records.get(id)?.name; return n === undefined ? undefined : textOf(n); }, this.ownerName(bot));
     if (first === undefined) return;
-    const m = log.apply(first);
+    const came = e.type === "assistant_message" && (e.threadId === undefined || e.threadId === "main") && this.coming.delete(bot);
+    const m: Message = { ...log.apply(first), ...(came ? { came } : {}) };
     if (this.rebaseOf(e.sessionId as string).heard(m)) {
       // The log was set back here: the window reads the whole conversation again rather than show this beside the old.
       this.rebaseOf(e.sessionId as string).clear();
@@ -1254,6 +1285,7 @@ export class MossEngine {
       if (this.attached !== undefined && this.attached !== r.session) void this.client?.request("session.detach", { id: this.attached }, 5_000).catch(() => undefined);
       // A conversation followed anew is told its step again.
       this.steps.clear();
+      this.coming.clear();
       this.attached = r.session;
       this.attachedSeq = typeof lastOwn?.seq === "number" ? lastOwn.seq : undefined;
       void this.client?.request("session.attach", { id: r.session, ...(last !== undefined ? { since: last.seq as number } : {}) }, 10_000).catch(() => undefined);
@@ -1290,6 +1322,39 @@ export class MossEngine {
     } catch (err) {
       return { ok: false, why: notServed(err) ? "Making bots isn't served by this engine yet." : "The engine didn't make the bot." };
     }
+  }
+
+  /** The bots as `bot-order.ts` takes them. */
+  private ordered(): OrderedBot[] {
+    return [...this.records.values()].map((r) => { const at = this.summaries.get(r.id)?.last?.at; return { id: r.id, name: textOf(r.name), ...(at === undefined ? {} : { lastAt: at }) }; });
+  }
+
+  placeBot(bot: string, to: { pinned: boolean; index: number }): void {
+    if (this.records.has(bot)) this.setOrder(placeBot(this.ordered(), this.order, bot, to));
+  }
+
+  pinBot(bot: string, pinned: boolean): void {
+    if (this.records.has(bot)) this.setOrder(pinBot(this.ordered(), this.order, bot, pinned));
+  }
+
+  private setOrder(order: OrderOfBots): void {
+    this.order = order;
+    this.changed();
+    const client = this.client;
+    if (client === undefined) return;
+    this.orderSends++;
+    void client.request("bot.setOrder", { order }, 5_000).then(() => { this.orderSends--; }, async () => {
+      this.orderSends--;
+      // Not kept: the list goes back to what the engine has.
+      this.heardOrder = false;
+      await this.loadOrder();
+      this.changed();
+    });
+  }
+
+  private async loadOrder(): Promise<void> {
+    const r = await this.ask<{ order: OrderOfBots }>("bot.order");
+    if (Array.isArray(r?.order?.pinned) && !this.heardOrder) this.order = r.order;
   }
 
   markRead(bot: string, at: number): void {

@@ -31,7 +31,7 @@ import { glossaryIndex } from "../../runtime-sdk/turn-loop/glossary";
 import { partsServe } from "../../runtime-sdk/turn-loop/only-backends";
 import { PluginMcp, localMcpRunner } from "../../runtime-sdk/turn-loop/plugin-mcp";
 import { CLAUDE_PLUGIN_FOLDER, placeInClaudeCode } from "../claude-code/placement";
-import { toolOffMessage } from "../../approvals/tool-settings";
+import { LoadsForgotten, loadAgainMessage, toolOffMessage } from "../../approvals/tool-settings";
 import { exposureOf } from "../exposure";
 import { MOSS_CODE_QUIRKS } from "../moss-code/backend";
 import { agentBackendOf, agentGlossary, bridgeNamesOf, agentPluginParts, agentPluginTools, agentToolJudge, BRIDGE_TOOL_NAME_MAX, bridgeShortName, bridgeToolsOf, type AgentPluginReachDeps } from "../plugin-reach";
@@ -458,6 +458,28 @@ describe("a tool that has gone is refused at the call, whatever the agent still 
     await waitFor(async () => { await p.mcp.refresh(); return !(await names(tools)).includes(TOOL); }, "the tool to leave the fake agent's list", 15_000);
     expect(await callOf(tools)).toEqual(goneText(TOOL));
     expect(await names(tools, { backend: "claude-code" })).not.toContain("never-there");
+  });
+
+  test("turned off and back on demand, MOSS's own agent loads it again before it calls it; always on needs no load", async () => {
+    const { p } = await setup();
+    const loads = new LoadsForgotten();
+    const deps = { ...p.deps, loads };
+    const tools = agentPluginTools(deps);
+    const [server, tool] = TOOL.split("__") as [string, string];
+    const set = (availability: "off" | "on-demand" | "always") => loads.set({ server, tool, availability });
+    const own = { exposure: "host-search" as const };
+    expect((await callOf(tools, TOOL, own)).isError).toBe(false);
+    set("off");
+    set("on-demand");
+    const refused = await callOf(tools, TOOL, own);
+    expect([refused.isError, (refused.content[0] as { text: string }).text]).toEqual([true, loadAgainMessage(TOOL)]);
+    // An agent that holds nothing back has nothing to load.
+    expect((await callOf(tools, TOOL, { exposure: "up-front" })).isError).toBe(false);
+    await agentGlossary(deps)("s_code", { load: TOOL }, facts(own));
+    expect((await callOf(tools, TOOL, own)).isError).toBe(false);
+    set("off");
+    set("always");
+    expect((await callOf(tools, TOOL, own)).isError).toBe(false);
   });
 
   test("set off in Settings' Tools: refused with the words that say the user did it, and back on it runs", async () => {

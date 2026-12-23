@@ -138,6 +138,7 @@ class BasicReplyTest {
         when (it) {
             is ReplyPiece.Words -> MarkdownParser.plainText(it.blocks).replace("\n", " ")
             is ReplyPiece.Table -> MarkdownParser.plainText(listOf(it.table)).replace("\n", " ")
+            is ReplyPiece.Code -> it.code.text.replace("\n", " ")
             is ReplyPiece.Mixed -> "mixed"
             is ReplyPiece.Part -> "[${it.part.type}]"
         }
@@ -170,7 +171,7 @@ class BasicReplyTest {
             val text = strings(case, "parts").joinToString("\n\n")
             val drawn = replyPieces(MarkdownParser.segments(text)) ?: listOf(ReplyPiece.Words(MarkdownParser.parse(text)))
             assertEquals(case.getString("name"), strings(case, "bubbles").map(::letters),
-                drawn.map { when (it) { is ReplyPiece.Words -> letters(MarkdownParser.plainText(it.blocks)); is ReplyPiece.Table -> letters(MarkdownParser.plainText(listOf(it.table))); else -> "choices" } })
+                drawn.map { when (it) { is ReplyPiece.Words -> letters(MarkdownParser.plainText(it.blocks)); is ReplyPiece.Table -> letters(MarkdownParser.plainText(listOf(it.table))); is ReplyPiece.Code -> letters(it.code.text); else -> "choices" } })
         }
     }
 

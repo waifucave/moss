@@ -518,6 +518,12 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "agent.listOutside": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
   "agent.adoptOutside": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
   "agent.finishProject": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
+  "agent.folders": { needs: ["sessions.start"], gesture: false },
+  "session.export": { needs: ["sessions.read"], gesture: true },
+  "agent.repositories": { needs: ["sessions.start"], gesture: false },
+  "agent.clone": { needs: ["sessions.start"], gesture: true },
+  "agent.cloneStatus": { needs: ["sessions.start"], gesture: false },
+  "agent.cloneStop": { needs: ["sessions.start"], gesture: true },
   "app.openIn": { needs: ["shell.control"], gesture: true },
   "app.openSetup": { needs: ["app.settings"], gesture: true },
   "agent.options": { needs: ["sessions.start"], gesture: false },
@@ -631,6 +637,12 @@ const WORST: Record<string, Worst> = {
   "cli.path.set": "user's permission press", // adds or removes MOSS's one line in the person's shell startup file (Windows: their Path): the person's own press in Settings
   "agent.backends": "read", // the coding agents plugins bring and which computers have them
   "agent.listOutside": "user's permission press",
+  "agent.folders": "read", // folder names of one of the person's environments, as tokens; MOSS's own parts only
+  "agent.repositories": "read", // the names of their GitHub repositories
+  "session.export": "main-owned dialog", // main's own save dialog says where; the file holds what a reader of the session sees
+  "agent.clone": "harmless change", // a new folder in the person's MOSS folder; never over one that is there
+  "agent.cloneStatus": "read",
+  "agent.cloneStop": "harmless change",
   "agent.adoptOutside": "user's permission press",
   "agent.finishProject": "user's permission press", // ends idle coordination, keeping every session
   "agent.start": "starts a model turn", // a coding session in a folder the person picked in main's dialog; a first message too with user.send
@@ -708,6 +720,7 @@ function paramsFor(method: string, part: string, tokens: PickTokens, cap = ""): 
       return { session: "s_code" };
     case "agent.start":
       return { backend: "moss-code", root: tokens.issue(part, join(homedir(), "projects", "new"), "agent.start") };
+    case "session.export":
     case "session.diff":
     case "session.outputs":
     case "session.context":
@@ -837,9 +850,14 @@ describe("the door, table by table: what each entry needs, with what press", () 
         for (const gesture of [true, false]) {
           const tokens = new PickTokens();
           const calls: string[] = [];
-          const { r } = route({ tree: { windowId: 1, pluginId: THIRD }, caps: [...(cap === "" ? [] : [cap]), ...(want.all ?? [])], method, params: paramsFor(method, THIRD, tokens, cap), gesture, tokens, pick: async () => "/picked/folder", openKey: async () => true, openGuide: async () => undefined, openLink: () => undefined, entries: () => PIN_ENTRY, request: async (m, p) => { calls.push(m); return appConnection(m, p); } });
+          const { r } = route({ tree: { windowId: 1, pluginId: THIRD }, caps: [...(cap === "" ? [] : [cap]), ...(want.all ?? [])], method, params: paramsFor(method, THIRD, tokens, cap), gesture, tokens, pick: async () => "/picked/folder", openKey: async () => true, openGuide: async () => undefined, openLink: () => undefined, saveAs: async () => undefined, entries: () => PIN_ENTRY, request: async (m, p) => { calls.push(m); return appConnection(m, p); } });
           const ok = gesture || !want.gesture;
           const got = await routeCall(r).then(() => "ok", (e: Error) => e.message);
+          // Another environment's folders and the person's repositories are MOSS's own page's, whatever an installed part holds.
+          if (["agent.folders", "agent.repositories", "agent.clone", "agent.cloneStatus", "agent.cloneStop"].includes(method)) {
+            expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, ok ? "Choosing an environment's folders is MOSS Code's own new session page's." : expect.stringContaining("only right after the user's own"), []]);
+            continue;
+          }
           if (method === "agent.listOutside" || method === "agent.adoptOutside") {
             expect([got, calls]).toEqual(["Saved agent sessions are available in MOSS Code's own session picker.", []]);
             const own = route({ tree: { windowId: 1, pluginId: "moss/sidebar" }, method, params: paramsFor(method, THIRD, tokens), gesture, request: async () => "ok" });

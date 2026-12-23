@@ -241,6 +241,8 @@ export interface AgentSession {
   setConfig(option: "model" | "effort", value: string): Promise<void>;
   /** The config options the agent reported (ACP `configOptions`): its models and efforts, for a picker. Not every session has them. */
   configOptions?(): readonly { id: string; category?: string; currentValue?: string; values: readonly string[] }[];
+  /** The model a new session came up on before MOSS set any: the agent's own default. Absent: not known (a session taken up again). */
+  ownModel?(): string | undefined;
   /** The agent's own names for those options and their values, where it gives them. */
   optionLabels?(): ReadonlyMap<string, { name?: string; values: ReadonlyMap<string, string> }>;
   /** The person's pick of one of those options (not the model, the effort or the approval level's mode, which have their

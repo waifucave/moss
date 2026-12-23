@@ -190,6 +190,21 @@ pub struct BotSummary {
     pub unread: bool,
 }
 
+/// The person's own order of their bots (`bot.order`, `bot_order_changed`), one for the whole environment. `others` is there from
+/// the first time they moved a bot; before that the others stand by their last message.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct BotOrder {
+    pub pinned: Vec<String>,
+    pub others: Option<Vec<String>>,
+}
+
+const BOTS_MAX: usize = 1024;
+
+pub fn bot_order(v: &Value) -> Option<BotOrder> {
+    let ids = |k: &str| get(v, k).and_then(Value::as_array).map(|a| a.iter().take(BOTS_MAX).filter_map(Value::as_str).filter(|i| is_bot_id(i)).map(str::to_string).collect::<Vec<_>>());
+    Some(BotOrder { pinned: ids("pinned")?, others: ids("others") })
+}
+
 pub fn summary(v: &Value) -> Option<BotSummary> {
     let id = raw_str(v, "id").filter(|i| is_bot_id(i))?.to_string();
     let last = get(v, "last").and_then(|l| {
@@ -463,6 +478,9 @@ pub enum ItemKind {
     /// What a bot is doing right now, in the engine's plain words, while its turn runs (`turn_step`, live only); none: it
     /// has answered, and there is no line until the next step.
     TurnStep { text: Option<String> },
+    /// The next whole bubbles of the answer a bot is writing (`reply_bubble`, live only): Markdown that follows what came before
+    /// it, or, with `first`, begins the answer. The answer itself (`Assistant`) begins with the same words and takes its place.
+    ReplyBubble { text: String, first: bool },
     Other { kind: String },
 }
 
@@ -865,6 +883,10 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
                 Some(text) => ItemKind::TurnStep { text: Some(text) },
                 None => return other_item(v, kind_name, session, seq),
             },
+        },
+        "reply_bubble" => match (msg("text").filter(|t| !t.is_empty()), boolean(v, "first")) {
+            (Some(text), Some(first)) => ItemKind::ReplyBubble { text, first },
+            _ => return other_item(v, kind_name, session, seq),
         },
         "thinking_delta" | "thinking_block" => match thinking(v, kind_name == "thinking_delta") {
             Some(k) => k,
@@ -1323,6 +1345,31 @@ pub async fn bot_summaries(c: &impl Caller) -> Result<Vec<BotSummary>, CoreError
     let r = c.call_json("bot.summaries", json!({})).await?;
     answer_of(&r, "bot.summaries")?;
     Ok(arr(&r, "summaries").iter().filter_map(summary).collect())
+}
+
+/// `None`: an engine without the method. The phone then keeps the order itself.
+pub async fn read_bot_order(c: &impl Caller) -> Result<Option<BotOrder>, CoreError> {
+    kept_order(c.call_json("bot.order", json!({})).await)
+}
+
+/// Keeps the person's order, whole; what is kept comes back, or `None` as [`read_bot_order`].
+pub async fn set_bot_order(c: &impl Caller, order: BotOrder) -> Result<Option<BotOrder>, CoreError> {
+    let mut kept = json!({ "pinned": order.pinned });
+    if let Some(others) = order.others {
+        kept["others"] = json!(others);
+    }
+    kept_order(c.call_json("bot.setOrder", json!({ "order": kept })).await)
+}
+
+fn kept_order(r: Result<Value, CoreError>) -> Result<Option<BotOrder>, CoreError> {
+    match r {
+        Ok(v) => {
+            answer_of(&v, "bot.order")?;
+            Ok(get(&v, "order").and_then(bot_order))
+        }
+        Err(CoreError::Rpc { code: -32601 | -32010, .. }) => Ok(None),
+        Err(e) => Err(e),
+    }
 }
 
 pub async fn conversation(c: &impl Caller, bot_id: &str, before: Option<i64>, n: u32) -> Result<MessagePage, CoreError> {
@@ -2232,6 +2279,12 @@ impl Bot {
     }
 }
 
+impl BotOrder {
+    pub fn size(&self) -> usize {
+        self.pinned.iter().chain(self.others.iter().flatten()).map(|i| i.len() + FIELD).sum::<usize>() + FIELD
+    }
+}
+
 impl BotSummary {
     pub fn size(&self) -> usize {
         self.id.len() + self.last.as_ref().map_or(0, |l| l.text.len() + l.from.size() + FIELD) + FIELD
@@ -2298,6 +2351,7 @@ impl SessionItem {
             ItemKind::AgentStartRefused { backend, reason } => backend.len() + reason.len(),
             ItemKind::Thinking { block_id, title, text, .. } => block_id.len() + opt(title) + text.len() + 16,
             ItemKind::TurnStep { text } => opt(text),
+            ItemKind::ReplyBubble { text, .. } => text.len() + 1,
             ItemKind::Other { kind } => kind.len(),
         };
         self.id.len() + self.session.len() + 32 + kind

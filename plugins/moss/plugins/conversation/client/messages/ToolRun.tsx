@@ -10,7 +10,7 @@ import { Link } from "../Link";
 import { safeAsset } from "../links";
 import { S } from "../strings";
 import { ToolResult, shortPath, writeVerb } from "../result";
-import { callWords, isOwnTool, runStatus, scriptAction, sharedComputer, shortenPaths, splitPluginTool, titleFor, toolSentence, toolWords } from "../tool-phrases";
+import { callWords, isOwnTool, runStatus, runSteps, scriptAction, sharedComputer, shortenPaths, splitPluginTool, titleFor, toolSentence, toolWords } from "../tool-phrases";
 import type { ToolCall, ToolRunItem } from "../types";
 
 /** Bounds on what one output block DRAWS (the core already capped what it stores). */
@@ -227,19 +227,21 @@ function CallRow({ call, start, opens, where, body, under, aside, children }: { 
 }
 
 export function ToolRun({ item, ctx, expanded, onToggle, renderResult }: ToolRunProps) {
-  const calls = item.calls;
+  // What the run is counted, named and opened by; a load under way still shows as work going on.
+  const calls = runSteps(item.calls);
+  const loading = item.calls.some((c) => c.loads === true && (c.status === "running" || c.status === "waiting"));
   const bodyId = useId();
-  const status = runStatus(calls);
+  const status = runStatus(loading ? item.calls : calls);
   const computer = sharedComputer(calls);
   // "on <computer>" drops whole before the run's sentence is cut.
   const summary = useRef<HTMLButtonElement>(null);
-  const reviewing = calls.some((c) => c.reviewing);
+  const reviewing = item.calls.some((c) => c.reviewing);
   const failed = calls.filter((c) => c.status === "failed").length;
   const own = calls.filter((c) => isOwnTool(c.name, ctx.botId));
   const others = calls.filter((c) => !isOwnTool(c.name, ctx.botId));
   const apps = calls.filter((c) => c.app);
   const seen = calls.flatMap((c) => { const url = safeAsset(c.picture?.url); return url === undefined ? [] : [{ id: c.callId, url }]; });
-  const kind = runIcon(calls);
+  const kind = runIcon(loading ? item.calls : calls);
   const single = others.length === 1 && own.length === 0 ? others[0] : undefined;
   const detail = single && !single.children ? (titleFor(single, ctx.botId) ?? single.detail) : undefined;
   const meta = single ? resultMeta(single) : undefined;

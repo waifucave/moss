@@ -29,6 +29,8 @@ export interface BotRow {
   step?: string | null;
   last?: { text: string; from: "user" | "bot" | "note"; at: number };
   unread: boolean;
+  /** One of the pinned, which stand on top. */
+  pinned?: boolean;
   /** The default bot (her record says the engine made her by default): the one the window opens on by itself. */
   default?: true;
 }
@@ -275,6 +277,12 @@ export interface Message {
   /** How the message stands while it is not simply with the model: `queued` waits for the next turn, `not_delivered` was dropped
    *  (with the engine's reason when it gave one). Absent: nothing to say. The same id again is the same message, changed. */
   delivery?: MessageDelivery;
+  /** The whole bubbles there are of an answer the bot is still writing; there is one at most, and each comes with all of them. */
+  coming?: true;
+  /** The answer those bubbles begin: it takes their place. */
+  came?: true;
+  /** It was there before this window followed the conversation: it stands, without coming in. */
+  stood?: true;
 }
 
 export type MessageDelivery = { state: "queued" } | { state: "not_delivered"; why?: string };
@@ -492,6 +500,9 @@ export interface MossBridge {
   /** Makes a bot with the model the person chose in the + flow (one of `models`), so its first turn has a credential. */
   createBot(name: string, model?: string, face?: BotFace, effort?: string, /** What it should do, in the person's words; its instructions. */ instructions?: string): Promise<{ ok: true; id: string } | { ok: false; why: string }>;
   markRead(bot: string): void;
+  /** Puts a bot at `index` of the pinned or of the others, counted without it (`bot.setOrder`). */
+  placeBot(bot: string, to: { pinned: boolean; index: number }): void;
+  pinBot(bot: string, pinned: boolean): void;
   routines(bot: string): Promise<RoutineRow[] | { waiting: true }>;
   /** A routine's instructions as its file has them now (`routine.get`), for the edit form. */
   routineInstructions(bot: string, id: string): Promise<{ text: string } | { ok: false; why: string }>;

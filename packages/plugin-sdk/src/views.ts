@@ -39,6 +39,7 @@ export type SessionView = {
   root?: string;
   branch?: string;
   repository?: string;
+  worktree?: boolean;
   changes?: number;
   added?: number;
   removed?: number;
