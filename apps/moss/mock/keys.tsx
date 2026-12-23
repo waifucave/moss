@@ -11,14 +11,15 @@ const SHORTCUTS: { title: string; rows: [keys: string, what: string][] }[] = [
 ];
 const ROWS = ["qwertyuiop", "asdfghjkl", "zxcvbnm"];
 
-let on = true;
+/** What the page round this one said last: it may say it before this part is drawn. */
+let said: Setup | undefined;
 const press = (selector: string): void => document.querySelector<HTMLElement>(selector)?.click();
 
 export function startKeys(does: { settings: () => void }): void {
-  window.addEventListener("mock:setup", (e) => { on = (e as CustomEvent<Setup>).detail.keyboard; });
+  window.addEventListener("mock:setup", (e) => { said = (e as CustomEvent<Setup>).detail; });
   window.addEventListener("keydown", (e) => {
     // A browser keeps some of Command's keys for itself, so Control does the same here.
-    if (!on || e.altKey || !(e.metaKey || e.ctrlKey)) return;
+    if (said?.keyboard === false || e.altKey || !(e.metaKey || e.ctrlKey)) return;
     const n = Number(e.key);
     if (e.key === "n") press('[aria-label="New bot"]');
     else if (e.key === "f") press("[data-find-open]");
@@ -32,12 +33,12 @@ export function startKeys(does: { settings: () => void }): void {
 const takesWords = (e: Element | null): boolean => e !== null && e.matches("textarea, input:not([type=checkbox], [type=radio], [type=range], [type=button], [type=submit])");
 
 export function Keys() {
-  const [setup, setSetup] = useState<Setup | undefined>(undefined);
+  const [setup, setSetup] = useState<Setup | undefined>(said);
   const [held, setHeld] = useState(false);
   const [typing, setTyping] = useState(false);
   useEffect(() => {
     let hold: ReturnType<typeof setTimeout> | undefined;
-    const take = (e: Event): void => setSetup((e as CustomEvent<Setup>).detail);
+    const take = (): void => setSetup(said);
     const down = (e: KeyboardEvent): void => { clearTimeout(hold); if (e.key === "Meta") hold = setTimeout(() => setHeld(true), HOLD_MS); else setHeld(false); };
     const up = (): void => { clearTimeout(hold); setHeld(false); };
     const focus = (): void => { setTimeout(() => setTyping(takesWords(document.activeElement)), 0); };
@@ -48,6 +49,7 @@ export function Keys() {
     document.addEventListener("focusin", focus);
     document.addEventListener("focusout", focus);
     focus();
+    take();
     return () => {
       clearTimeout(hold);
       window.removeEventListener("mock:setup", take);
