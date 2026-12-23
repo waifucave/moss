@@ -793,7 +793,7 @@ test("phone and desktop share notification preferences and see the setup state",
   const rows = async (caller: SettingsCaller) => (await w.list.list(caller, "Studio"))[0]!.entries;
   expect((await rows(phone)).find(e => e.id === "push.setup")?.title).toBe("Notifications need a set-up step");
   expect((await rows(app)).find(e => e.id === "push.enabled")?.help).toBe("Notifications need a set-up step");
-  for (const id of ["push.enabled", "push.message", "push.attention", "push.agent-finished", "push.routine-result", "push.bot.pip", "push.session.s_one"]) {
+  for (const id of ["push.enabled", "push.message", "push.attention", "push.approvals", "push.agent-finished", "push.routine-result", "push.bot.pip", "push.session.s_one"]) {
     await w.list.set(phone, { computer: "Studio", id, value: false });
     expect((await rows(app)).find(e => e.id === id)?.value).toBe(false);
     await w.list.set(app, { computer: "Studio", id, value: true });

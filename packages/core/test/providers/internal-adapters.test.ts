@@ -52,7 +52,7 @@ describe("the single-provider deferral", () => {
     const family = loadCatalog().providers.filter((p) => p.adapterId === "winter.openai-responses").map((p) => p.id).sort();
     expect(family).toEqual(["openai", "xai"]);
     expect(catalogApiEndpointFor("openai")).toBe(OPENAI_API_BASE_URL);
-    expect(catalogApiEndpointFor("xai")).toBe("https://api.x.ai/v1");
+    expect(catalogApiEndpointFor("xai")).toBe("https://api.grok.com/v1");
   });
 
   // THE TRIPWIRE. Today the SDK constant and the catalog row agree byte-for-byte, which is the only

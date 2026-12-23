@@ -186,6 +186,7 @@
  "MOSSUITests/KeyboardMotionUITests/testMessageAndComposerMoveTogether": 37,
  "MOSSUITests/LongConversationUITests/testAFarMessageIsFoundWhenItIsScrolledTo": 13,
  "MOSSUITests/LongConversationUITests/testAMessageCostsTheSameOver1000Messages": 256,
+ "MOSSUITests/LongConversationUITests/testEarlierMessagesComeInAboveWhatIsRead": 80,
  "MOSSUITests/LongConversationUITests/testAMessageCostsTheSameOver240Messages": 213,
  "MOSSUITests/LongConversationUITests/testNoEmptySpaceIsSeenWhileItScrollsBack": 106,
  "MOSSUITests/LongConversationUITests/testNothingJumpsWhileTheConversationIsReadFurtherUp": 99,
