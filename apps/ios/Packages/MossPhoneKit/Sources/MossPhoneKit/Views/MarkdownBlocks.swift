@@ -91,7 +91,7 @@ enum Markdown {
             guard var b = current else { return }
             current = nil
             b.text = trimmed(b.text)
-            b.row?.cells = b.row?.cells.map(trimmed) ?? []
+            if let cells = b.row?.cells { b.row?.cells = cells.map(trimmed) }
             if b.style == .rule || !b.text.characters.isEmpty { out.append(b) }
         }
 
@@ -140,7 +140,7 @@ enum Markdown {
         for i in out.indices { out[i] = MarkdownBlock(id: i, style: out[i].style, text: out[i].text, quoteDepth: out[i].quoteDepth, listDepth: out[i].listDepth, marker: out[i].marker, row: out[i].row) }
         return out.map { b in
             var b = cleaned(b)
-            b.row?.cells = b.row?.cells.map { cleaned(MarkdownBlock(id: 0, style: .paragraph, text: $0)).text } ?? []
+            if let cells = b.row?.cells { b.row?.cells = cells.map { cleaned(MarkdownBlock(id: 0, style: .paragraph, text: $0)).text } }
             return b
         }
     }
