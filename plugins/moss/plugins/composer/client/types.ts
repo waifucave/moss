@@ -147,6 +147,9 @@ export interface ComposerGoBack {
   total: number;
   /** How many of them were changed after one of the agent's turns. */
   after: number;
+  /** The first of the files too large to be kept that changed since, and how many: they stay as they are. */
+  large: readonly string[];
+  largeTotal: number;
   busy: boolean;
   onGo: () => void;
   onLeave: () => void;

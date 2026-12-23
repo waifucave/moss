@@ -8,10 +8,14 @@
 // * The files are read again as each turn ends (`settle`): what differs between that and the next message was changed after
 //   the agent's turn: by the person, most likely, but a command still running may have written it too. What going back would undo of that is
 //   marked (`after`), and nobody is named.
+// * What they take stays bounded, and nobody has to think of it. Only what the person's repository doesn't hold already is written, and of that no
+//   file over `LARGE` and no more than `AT_ONCE` in one reading: the others are named with the point (`left`), stay as they are when the files go
+//   back, and the look says which. What no kept point needs is cleared away once the session has been quiet (`QUIET_MS`), at the latest every
+//   `TURNS`th turn, and past `TOTAL` for the session its oldest points go.
 // * What would change is read first (`look`) and named by the state it was read from: going back to it does nothing once a file has changed
 //   since (`now`).
 import { constants } from "node:fs";
-import { copyFile, mkdir, readFile, rm, rmdir } from "node:fs/promises";
+import { copyFile, lstat, mkdir, readdir, readFile, rm, rmdir } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import type { SessionPoint, SessionPointLook } from "@waifucave/moss-protocol";
 import { ContractError } from "../../contracts/common";
@@ -24,9 +28,22 @@ const FILES_MAX = 500;
 /** The person's message waits this long at most for its point; a folder too large for it has none for that message. */
 const KEEP_MS = 15_000;
 const LOOK_MS = 60_000;
+const MB = 1024 * 1024;
+/** The room a session's points take, as the notes above say it. */
+export interface PointsRoom { large: number; atOnce: number; total: number }
+export const POINTS_ROOM: PointsRoom = { large: 20 * MB, atOnce: 100 * MB, total: 500 * MB };
+/** With more files than this left out, a point would say little: none is kept for that message. */
+const LEFT_MAX = 1_000;
+const QUIET_MS = 30_000;
+const TURNS = 10;
+/** The large files a look names. */
+const LARGE_SHOWN = 20;
 
-interface Kept { id: string; at: number; text: string; tree: string; top: string; /** The files as the turn it began left them. */ end?: string }
-interface Place { top: string; dir: string; env: Record<string, string> }
+/** A file too large to be kept, as it was then. */
+interface Left { path: string; size: number; at: number }
+interface Read { tree: string; left: Left[] }
+interface Kept { id: string; at: number; text: string; tree: string; top: string; /** The files as the turn it began left them. */ end?: string; left?: Left[] }
+interface Place { top: string; dir: string; /** The person's own index, only ever read. */ own: string; env: Record<string, string> }
 
 const refuse = (why: string) => new ContractError("refused", why);
 const SAFE = ["-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "-c", "core.hooksPath=/dev/null", "-c", "advice.addEmbeddedRepo=false"];
@@ -36,7 +53,7 @@ export function pointsDir(home: string, session: string): string {
   return join(home, "run", "points", session);
 }
 
-export interface FolderPointsDeps { home: string; userHome: string; now(): number; /** The files of a session went back. */ wentBack?(session: string): void; /** Tests shorten it. */ keepMs?: number; log?(line: string): void }
+export interface FolderPointsDeps { home: string; userHome: string; now(): number; /** The files of a session went back. */ wentBack?(session: string): void; /** Tests shorten these. */ keepMs?: number; quietMs?: number; room?: PointsRoom; log?(line: string): void }
 
 export class FolderPoints {
   /** One reading or writing of a session's points at a time. */
@@ -44,21 +61,27 @@ export class FolderPoints {
   /** Sessions whose folder took too long to read once: no message waits for it again. */
   readonly #slow = new Set<string>();
 
-  readonly #keepMs: number;
+  /** The clearing that waits for a session to be quiet, and the turns since its last. */
+  readonly #quiet = new Map<string, ReturnType<typeof setTimeout>>();
+  readonly #turns = new Map<string, number>();
 
-  constructor(readonly deps: FolderPointsDeps) { this.#keepMs = deps.keepMs ?? KEEP_MS; }
+  readonly #keepMs: number;
+  readonly #room: PointsRoom;
+
+  constructor(readonly deps: FolderPointsDeps) { this.#keepMs = deps.keepMs ?? KEEP_MS; this.#room = deps.room ?? POINTS_ROOM; }
 
   /** The files as they are now, before the message `text` is worked on. Never keeps a message from going: without a point where it can't. */
   async keep(session: string, folder: string, text: string): Promise<void> {
+    clearTimeout(this.#quiet.get(session));
     if (this.#slow.has(session)) return;
     await this.#inTurn(session, async () => {
       const place = await this.#place(session, folder);
       if (place === undefined) return;
       const began = performance.now();
       const late = () => performance.now() - began >= this.#keepMs;
-      const tree = await this.#tree(place, this.#keepMs).catch((err: unknown) => { if (late()) this.#slow.add(session); throw err; });
+      const read = await this.#files(place, this.#keepMs).catch((err: unknown) => { if (late()) this.#slow.add(session); throw err; });
       if (late()) { this.#slow.add(session); throw new Error("the folder took too long to read"); }
-      await this.#add(session, { text, tree, top: place.top });
+      await this.#add(session, { text, top: place.top, ...stay(read) });
     }).catch((err: unknown) => this.deps.log?.(`points: ${session}: none kept: ${err instanceof Error ? err.message : "unknown"}`));
   }
 
@@ -68,9 +91,56 @@ export class FolderPoints {
       const last = (await this.#read(session)).at(-1);
       const place = last === undefined ? undefined : await this.#place(session, folder);
       if (last === undefined || place === undefined || last.top !== place.top) return;
-      const end = await this.#tree(place, LOOK_MS);
+      const end = (await this.#files(place, LOOK_MS)).tree;
       this.#write(session, (await this.#read(session)).map((p) => (p.id === last.id ? { ...p, end } : p)));
     }).catch((err: unknown) => this.deps.log?.(`points: ${session}: a turn's end wasn't read: ${err instanceof Error ? err.message : "unknown"}`));
+    const turns = (this.#turns.get(session) ?? 0) + 1;
+    this.#turns.set(session, turns);
+    if (turns >= TURNS) return this.tidy(session, folder);
+    clearTimeout(this.#quiet.get(session));
+    const timer = setTimeout(() => void this.tidy(session, folder), this.deps.quietMs ?? QUIET_MS);
+    timer.unref?.();
+    this.#quiet.set(session, timer);
+  }
+
+  /** Clears away what no kept point needs, and the oldest points while the rest takes too much. */
+  async tidy(session: string, folder: string): Promise<void> {
+    clearTimeout(this.#quiet.get(session));
+    this.#quiet.delete(session);
+    this.#turns.delete(session);
+    await this.#inTurn(session, async () => {
+      const place = await this.#place(session, folder);
+      if (place === undefined) return;
+      const all = await this.#read(session);
+      let keep = all.filter((p) => p.top === place.top);
+      for (;;) {
+        if (keep.length !== all.length) this.#write(session, keep);
+        const took = await this.#sweep(place, keep);
+        if (took <= this.#room.total || keep.length <= 1) return;
+        keep = keep.slice(Math.ceil(keep.length / 4));
+      }
+    }).catch((err: unknown) => this.deps.log?.(`points: ${session}: nothing cleared: ${err instanceof Error ? err.message : "unknown"}`));
+  }
+
+  /** Removes the objects neither these points nor the index need, from MOSS's own place alone; the bytes that stay. */
+  async #sweep(place: Place, points: readonly Kept[]): Promise<number> {
+    const need = new Set<string>();
+    const names = (out: string, at: number) => { for (const l of out.split("\n")) { const id = l.split(" ")[at]; if (id !== undefined && /^[0-9a-f]{40,64}$/.test(id)) need.add(id); } };
+    const trees = [...new Set(points.flatMap((p) => [p.tree, ...(p.end === undefined ? [] : [p.end])]))];
+    // Every name read, or nothing is removed.
+    if (trees.length > 0) names(await this.#git(place, ["rev-list", "--objects", "--missing=allow-any", "--stdin"], LOOK_MS, { input: `${trees.join("\n")}\n`, whole: true }), 0);
+    names(await this.#git(place, ["ls-files", "-s"], LOOK_MS, { whole: true }), 1);
+    const root = join(place.dir, "objects");
+    let took = 0;
+    for (const d of await readdir(root)) {
+      if (!/^[0-9a-f]{2}$/.test(d)) continue;
+      for (const f of await readdir(join(root, d))) {
+        const at = join(root, d, f);
+        if (need.has(d + f)) took += (await lstat(at)).size;
+        else await rm(at, { force: true });
+      }
+    }
+    return took;
   }
 
   /** The points of a session, the newest first; undefined for a folder without git. */
@@ -84,10 +154,12 @@ export class FolderPoints {
   async look(session: string, folder: string, point: string): Promise<SessionPointLook> {
     return this.#inTurn(session, async () => {
       const { place, kept } = await this.#find(session, folder, point);
-      const now = await this.#tree(place, LOOK_MS);
+      const read = await this.#files(place, LOOK_MS);
+      const now = read.tree;
       const after = await this.#afterTurns(place, session, kept, now);
-      const all = (await this.#between(place, now, kept.tree)).map((f) => (after.has(f.path) ? { ...f, after: true as const } : f));
-      return { now, after: all.filter((f) => "after" in f).length, files: all.slice(0, FILES_MAX), total: all.length };
+      const all = (await this.#between(place, read, kept)).map((f) => (after.has(f.path) ? { ...f, after: true as const } : f));
+      const large = await changedLeft(place.top, kept.left ?? [], read.left);
+      return { now, after: all.filter((f) => "after" in f).length, files: all.slice(0, FILES_MAX), total: all.length, large: large.slice(0, LARGE_SHOWN), largeTotal: large.length };
     });
   }
 
@@ -95,10 +167,14 @@ export class FolderPoints {
   async back(session: string, folder: string, point: string, now: string): Promise<{ files: number }> {
     return this.#inTurn(session, async () => {
       const { place, kept } = await this.#find(session, folder, point);
-      if (await this.#tree(place, LOOK_MS) !== now) throw refuse("The files changed since you looked. Nothing was done: look again.");
-      const all = await this.#between(place, now, kept.tree);
+      const read = await this.#files(place, LOOK_MS);
+      if (read.tree !== now) throw refuse("The files changed since you looked. Nothing was done: look again.");
+      const all = await this.#between(place, read, kept);
       if (all.length === 0) return { files: 0 };
-      await this.#add(session, { text: BEFORE, tree: now, top: place.top });
+      // Where a file comes back a folder may stand now: with something in it that no point has, it stays.
+      const goes = new Set(all.filter((f) => f.what === "goes").map((f) => f.path));
+      for (const f of all) if (f.what !== "goes") await onlyThese(place.top, f.path, goes);
+      await this.#add(session, { text: BEFORE, top: place.top, ...stay(read) });
       const env = { ...place.env, GIT_INDEX_FILE: join(place.dir, "index-back") };
       await this.#git(place, ["read-tree", kept.tree], LOOK_MS, { env });
       // Away first: a folder may stand now where a file comes back.
@@ -141,24 +217,38 @@ export class FolderPoints {
     const index = join(dir, "index");
     // The person's own index knows which files are as they were: with a copy of it only the others are read.
     await copyFile(join(repo.gitDir, "index"), index, constants.COPYFILE_EXCL).catch(() => { /* there already, or a repository with nothing in it yet */ });
-    return { top: repo.top, dir, env: { GIT_DIR: repo.gitDir, GIT_WORK_TREE: repo.top, GIT_INDEX_FILE: index, GIT_OBJECT_DIRECTORY: join(dir, "objects"), GIT_ALTERNATE_OBJECT_DIRECTORIES: join(common.out.trim(), "objects") } };
+    return { top: repo.top, dir, own: join(repo.gitDir, "index"), env: { GIT_DIR: repo.gitDir, GIT_WORK_TREE: repo.top, GIT_INDEX_FILE: index, GIT_OBJECT_DIRECTORY: join(dir, "objects"), GIT_ALTERNATE_OBJECT_DIRECTORIES: join(common.out.trim(), "objects") } };
   }
 
-  async #git(place: Place, args: string[], ms: number, more: { env?: Record<string, string>; input?: string } = {}): Promise<string> {
-    const r = await personGit(place.top, [...SAFE, ...args], ms, { env: place.env, maxBytes: 64 * 1024 * 1024, ...more });
+  async #git(place: Place, args: string[], ms: number, more: { env?: Record<string, string>; input?: string; /** All it says is needed: refused where it says more than is read. */ whole?: true } = {}): Promise<string> {
+    const { whole, ...rest } = more, maxBytes = (whole ? 256 : 64) * MB;
+    const r = await personGit(place.top, [...SAFE, ...args], ms, { env: place.env, maxBytes, ...rest });
+    if (whole && r.ok && r.out.length > maxBytes - 4 * MB) throw refuse("The folder has too many files.");
     if (!r.ok) throw refuse(/no space left/i.test(r.err) ? "The disk is full." : "The folder's files couldn't be read. Nothing was done.");
     return r.out;
   }
 
-  async #tree(place: Place, ms: number): Promise<string> {
+  /** The files as they are now, but for the ones too large to keep. */
+  async #files(place: Place, ms: number): Promise<Read> {
+    const by = performance.now() + ms;
+    const rest = () => Math.max(1, by - performance.now());
     // One of a reading that was stopped: this index is MOSS's own, and read one at a time.
     await rm(join(place.dir, "index.lock"), { force: true });
-    await this.#git(place, ["add", "-A", "--", "."], ms);
-    return (await this.#git(place, ["write-tree"], ms)).trim();
+    const changed = async (env: Record<string, string>) => [...new Set((await this.#git(place, ["ls-files", "-o", "-m", "--exclude-standard", "-z"], rest(), { env, whole: true })).split("\0"))].filter((p) => p !== "");
+    const now = await changed(place.env);
+    let left: Left[] = [];
+    if (now.length > 0) {
+      left = await tooLarge(place.top, now, this.#room, async () => new Set(await changed({ ...place.env, GIT_INDEX_FILE: place.own })));
+      if (left.length > LEFT_MAX) throw refuse("Too much in the folder is new to be kept.");
+      await this.#git(place, ["add", "-A", ...(left.length === 0 ? ["--", "."] : ["--pathspec-from-file=-", "--pathspec-file-nul"])], rest(), left.length === 0 ? {} : { input: [".", ...left.map((f) => `:(exclude,literal)${f.path}`)].join("\0") });
+    }
+    return { tree: (await this.#git(place, ["write-tree"], rest())).trim(), left };
   }
 
-  /** What going from one tree to another does, file by file. A repository inside the folder is its own, and left alone. */
-  async #between(place: Place, from: string, to: string): Promise<SessionPointLook["files"]> {
+  /** What going from the files as they are to a point does, file by file. A repository inside the folder is its own, and left alone; so is
+   *  a file that was too large to keep at either. */
+  async #between(place: Place, { tree: from, left }: Read, { tree: to, left: then }: Kept): Promise<SessionPointLook["files"]> {
+    const large = new Set([...left, ...(then ?? [])].map((f) => f.path));
     const raw = (await this.#git(place, ["diff-tree", "-r", "-z", "--no-renames", "--raw", from, to], LOOK_MS)).split("\0");
     const counts = new Map<string, { added: number; removed: number }>();
     for (const l of (await this.#git(place, ["diff-tree", "-r", "-z", "--no-renames", "--numstat", from, to], LOOK_MS)).split("\0")) {
@@ -169,7 +259,7 @@ export class FolderPoints {
     for (let i = 0; i + 1 < raw.length; i += 2) {
       const m = /^:(\d+) (\d+) \S+ \S+ ([A-Z])/.exec(raw[i]!);
       const path = raw[i + 1]!;
-      if (m === null || m[1] === "160000" || m[2] === "160000") continue;
+      if (m === null || m[1] === "160000" || m[2] === "160000" || large.has(path)) continue;
       out.push({ path, what: m[3] === "A" ? "comes-back" : m[3] === "D" ? "goes" : "changes", ...(counts.get(path) ?? {}) });
     }
     return out;
@@ -217,3 +307,46 @@ export class FolderPoints {
 export const BEFORE = "Before you went back";
 
 const firstLine = (text: string): string => (text.split("\n").find((l) => l.trim() !== "") ?? "").trim().slice(0, 200);
+
+const stay = ({ tree, left }: Read): Pick<Kept, "tree" | "left"> => ({ tree, ...(left.length === 0 ? {} : { left }) });
+
+const statOf = (top: string, path: string) => lstat(join(top, path)).then((s) => (s.isFile() ? { path, size: s.size, at: Math.trunc(s.mtimeMs) } : undefined), () => undefined);
+
+/** The files of `changed` that would take too much room: each over the bound, and the largest while all of them are too many for one reading.
+ *  `dirty`: what the person's repository doesn't hold as it is; the rest costs nothing. Asked only when there is much. */
+async function tooLarge(top: string, changed: readonly string[], room: PointsRoom, dirty: () => Promise<ReadonlySet<string>>): Promise<Left[]> {
+  const files: Left[] = [];
+  for (let i = 0; i < changed.length; i += 256) for (const f of await Promise.all(changed.slice(i, i + 256).map((p) => statOf(top, p)))) if (f !== undefined) files.push(f);
+  let sum = files.reduce((n, f) => n + f.size, 0);
+  if (sum <= room.atOnce && files.every((f) => f.size <= room.large)) return [];
+  const costs = await dirty();
+  const own = files.filter((f) => costs.has(f.path)).sort((a, b) => b.size - a.size);
+  sum = own.reduce((n, f) => n + f.size, 0);
+  const left: Left[] = [];
+  for (const f of own) {
+    if (f.size <= room.large && sum <= room.atOnce) break;
+    left.push(f);
+    sum -= f.size;
+  }
+  return left;
+}
+
+/** The large files that aren't now as they were at the point: going back leaves them as they are. */
+async function changedLeft(top: string, then: readonly Left[], now: readonly Left[]): Promise<string[]> {
+  const out = new Set(now.filter((f) => !then.some((t) => t.path === f.path)).map((f) => f.path));
+  for (const t of then) {
+    const f = await statOf(top, t.path);
+    if (f === undefined || f.size !== t.size || f.at !== t.at) out.add(t.path);
+  }
+  return [...out].sort();
+}
+
+/** Refuses where `path` is a folder now that holds more than files going away. */
+async function onlyThese(top: string, path: string, goes: ReadonlySet<string>): Promise<void> {
+  if ((await lstat(join(top, path)).catch(() => undefined))?.isDirectory() !== true) return;
+  for (const e of await readdir(join(top, path), { withFileTypes: true })) {
+    const inner = `${path}/${e.name}`;
+    if (e.isDirectory()) await onlyThese(top, inner, goes);
+    else if (!goes.has(inner)) throw refuse(`${path} is a folder now, with ${inner} in it, which isn't kept. Move that away first. Nothing was done.`);
+  }
+}

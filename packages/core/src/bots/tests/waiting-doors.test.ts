@@ -4,6 +4,7 @@ import { afterEach, expect, test } from "bun:test";
 import { SESSIONS_METHODS as M, type Caller, type MethodSpec } from "@waifucave/moss-protocol";
 import { FakeClock } from "../../contracts/fakes/clock";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
+import { KEPT_ACTS } from "../../sessions/kept-there";
 import { sessionsMethods } from "../rpc";
 import { ALPHA_FOLDER, boot, pluginFromFolder, removeTemps, tempDir } from "./fixtures";
 
@@ -55,6 +56,11 @@ test("a session another environment keeps is asked there", async () => {
   s.b.host.ingest({ id, kind: "coding", computer: "Laptop", status: "idle", startedAt: 1, updatedAt: 1, needsYou: { cards: 0, questions: 0 } } as never, [{ type: "status", status: "idle", seq: 0, sessionId: id, ts: 1, epoch: 0 }] as never, { from: "laptop", late: false });
   expect(await s.call(M.sessionOffers, { id })).toMatchObject({ joins: false });
   expect(s.there).toEqual([["Laptop", { method: "session.offers", params: { id } }]]);
+  // Its folders and its answer style too, and the environment that keeps it takes each of these.
+  s.there.length = 0;
+  for (const [spec, more] of [[M.sessionAddFolder, { folder: "home/Laptop/site" }], [M.sessionRemoveFolder, { folder: "home/Laptop/site" }], [M.sessionSetStyle, { style: "default" }]] as const) await s.call(spec, { id, ...more }).catch(() => undefined);
+  expect(s.there.map((x) => (x as [string, { method: string }])[1].method)).toEqual(["session.addFolder", "session.removeFolder", "session.setStyle"]);
+  for (const name of ["session.offers", "session.addFolder", "session.removeFolder", "session.setStyle", "session.takeBack", "session.sendWaiting"]) expect(KEPT_ACTS[name]).toBe("id");
   await s.b.shutdown();
 });
 

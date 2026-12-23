@@ -729,7 +729,7 @@ describe("the composer entry", () => {
       const did: unknown[] = [];
       const back = {
         "session.points": () => ({ git: true, points: [{ id: "p2", at: 1, text: "And the tests" }, { id: "p1", at: 1, text: "Rename it" }] }),
-        "session.pointLook": (p: unknown) => { did.push(["look", p]); return { now: "abc", total: 2, after: 1, files: [{ path: "a.ts", what: "changes", added: 1, removed: 4 }, { path: "b.ts", what: "goes", added: 0, removed: 9, after: true }] }; },
+        "session.pointLook": (p: unknown) => { did.push(["look", p]); return { now: "abc", total: 2, after: 1, large: ["film.mov"], largeTotal: 1, files: [{ path: "a.ts", what: "changes", added: 1, removed: 4 }, { path: "b.ts", what: "goes", added: 0, removed: 9, after: true }] }; },
         "session.goBack": (p: unknown) => { did.push(["back", p]); return { files: 2 }; },
       };
       await mount(CODING, { commands: [], calls: calls({}, back) });
@@ -737,8 +737,8 @@ describe("the composer entry", () => {
       expect(screen.getAllByRole("option").map((o) => o.querySelector(".cl-menu__label")!.textContent)).toEqual(["And the tests", "Rename it"]);
       await tick(() => { fireEvent.click(screen.getAllByRole("option")[1]!); });
       const asked = () => screen.getByRole("region", { name: /before “Rename it”/ });
-      expect([...asked().querySelectorAll("li")].map((l) => l.textContent)).toEqual(["a.ts+1 −4", "b.tsChanged after the agent's turnRemoved again"]);
-      expect(asked().textContent).toContain("These 2 files go back to how they were then; what was written in them since is undone. One of them was changed after the agent's turn, perhaps by you.");
+      expect([...asked().querySelectorAll("li")].map((l) => l.textContent)).toEqual(["a.ts+1 −4", "b.tsChanged after the agent's turnRemoved again", "film.movStays as it is"]);
+      expect(asked().textContent).toContain("These 2 files go back to how they were then; what was written in them since is undone. One of them was changed after the agent's turn, perhaps by you. One file is too large to be kept and stays as it is now.");
       await tick(() => { fireEvent.click(screen.getByRole("button", { name: "Leave as it is" })); });
       expect(did).toEqual([["look", { id: "code-1", point: "p1" }]]);
       await type("/rewind ");

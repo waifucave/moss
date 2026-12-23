@@ -6,7 +6,7 @@ import { S } from "./strings";
 import type { ComposerGoBack } from "./types";
 
 /** `keyed`: nothing waits in the message box, so its key may answer here. */
-export function GoBack({ to, files, total, after, busy, onGo, onLeave, keyed }: ComposerGoBack & { keyed: boolean }) {
+export function GoBack({ to, files, total, after, large, largeTotal, busy, onGo, onLeave, keyed }: ComposerGoBack & { keyed: boolean }) {
   const leave = useRef<HTMLButtonElement>(null);
   useEffect(() => { leave.current?.focus(); }, []);
   const none = files !== undefined && total === 0;
@@ -14,8 +14,9 @@ export function GoBack({ to, files, total, after, busy, onGo, onLeave, keyed }: 
     <section className="cl-go-back" aria-label={S.goBackTitle(to)} onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onLeave(); } }}>
       <p className="cl-go-back__title">{S.goBackTitle(to)}</p>
       <p className="cl-go-back__about">
-        {files === undefined ? S.goBackReading : none ? S.goBackNone : S.goBackAbout(total)}
+        {files === undefined ? S.goBackReading : none ? (largeTotal > 0 ? S.goBackLarge(largeTotal) : S.goBackNone) : S.goBackAbout(total)}
         {after > 0 && <span className="cl-go-back__later"> {S.goBackAfter(after, total)}</span>}
+        {!none && largeTotal > 0 && <span className="cl-go-back__later"> {S.goBackLarge(largeTotal)}</span>}
       </p>
       {files !== undefined && !none && (
         <ul className="cl-go-back__files" tabIndex={0} aria-label={S.goBackFiles}>
@@ -25,7 +26,13 @@ export function GoBack({ to, files, total, after, busy, onGo, onLeave, keyed }: 
               <span className="cl-go-back__what">{f.what === "goes" ? S.goBackGoes : f.what === "comes-back" ? S.goBackComes : f.added === undefined ? S.goBackChanges : `+${f.added} \u2212${f.removed ?? 0}`}</span>
             </li>
           ))}
-          {total > files.length && <li className="cl-go-back__file">{S.goBackMore(total - files.length)}</li>}
+          {large.map((path) => (
+            <li key={path} className="cl-go-back__file">
+              <span className="cl-go-back__path" title={path}>{path}</span>
+              <span className="cl-go-back__what">{S.goBackStays}</span>
+            </li>
+          ))}
+          {total + largeTotal > files.length + large.length && <li className="cl-go-back__file">{S.goBackMore(total + largeTotal - files.length - large.length)}</li>}
         </ul>
       )}
       {files !== undefined && !none && <p className="cl-go-back__about">{S.goBackKept}</p>}

@@ -290,7 +290,7 @@ export const stories: Story[] = [
     title: "Before the files go back: what that does to each",
     notes: "Asked over the box after a message is picked under /rewind, in the permission card's shape. Nothing changes before the yes.",
     height: 560,
-    render: () => <Bottom><Coding slash={coding({ goBack: { to: "Rename the panel's tabs", busy: false, total: 4, after: 1, onGo: noop, onLeave: noop, files: [
+    render: () => <Bottom><Coding slash={coding({ goBack: { to: "Rename the panel's tabs", busy: false, total: 4, after: 1, large: ["assets/intro.mov"], largeTotal: 1, onGo: noop, onLeave: noop, files: [
       { path: "src/panel/Tabs.tsx", what: "changes", added: 12, removed: 48 }, { path: "src/panel/tab-names.ts", what: "goes", added: 0, removed: 31 },
       { path: "src/panel/titles.ts", what: "comes-back", added: 22, removed: 0 }, { path: "docs/panel.md", what: "changes", added: 3, removed: 5, after: true },
     ] } })} /></Bottom>,

@@ -483,16 +483,16 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   };
   // The files before an earlier message: which there are is read as a turn begins and ends and as the menu opens, what one does before the person says yes.
   const points = useLoad<{ git: boolean; points: { id: string; at: number; text: string }[] }>(() => (kind === "coding" ? core?.call("session.points", { id: props.session }) as Promise<never> | undefined : undefined), [core, props.session, kind, session?.status, slashAsked]);
-  const [goingBack, setGoingBack] = useState<{ point: string; to: string; now?: string; files?: ComposerGoBack["files"]; total: number; after: number; busy: boolean } | undefined>(undefined);
+  const [goingBack, setGoingBack] = useState<{ point: string; to: string; now?: string; files?: ComposerGoBack["files"]; total: number; after: number; large: readonly string[]; largeTotal: number; busy: boolean } | undefined>(undefined);
   useEffect(() => { setGoingBack(undefined); }, [props.session]);
   const notBack = (err: unknown): void => { setGoingBack(undefined); said("rewind", refusalText(err), true); };
   const lookBack = (point: string, to: string): void => {
     setSlashResult(undefined);
-    setGoingBack({ point, to, total: 0, after: 0, busy: false });
-    core?.call("session.pointLook", { id: props.session, point }).then((l: { now: string; files: ComposerGoBack["files"]; total: number; after: number }) => setGoingBack((g) => (g?.point === point ? { ...g, ...l } : g)), notBack);
+    setGoingBack({ point, to, total: 0, after: 0, large: [], largeTotal: 0, busy: false });
+    core?.call("session.pointLook", { id: props.session, point }).then((l: { now: string; files: ComposerGoBack["files"]; total: number; after: number; large: readonly string[]; largeTotal: number }) => setGoingBack((g) => (g?.point === point ? { ...g, ...l } : g)), notBack);
   };
   const goBack: ComposerGoBack | undefined = goingBack && {
-    to: goingBack.to, files: goingBack.files, total: goingBack.total, after: goingBack.after, busy: goingBack.busy,
+    to: goingBack.to, files: goingBack.files, total: goingBack.total, after: goingBack.after, large: goingBack.large, largeTotal: goingBack.largeTotal, busy: goingBack.busy,
     onLeave: () => { setGoingBack(undefined); requestAnimationFrame(() => field.current?.focus()); },
     onGo: () => {
       setGoingBack({ ...goingBack, busy: true });

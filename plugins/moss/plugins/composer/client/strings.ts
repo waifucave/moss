@@ -105,6 +105,8 @@ export const S = {
   goBackAbout: (n: number) => `${n === 1 ? "This file goes back to how it was then; what was written in it" : `These ${n} files go back to how they were then; what was written in them`} since is undone.`,
   goBackAfter: (n: number, of: number) => `${n === of ? (n === 1 ? "It was" : "All of them were") : `${n === 1 ? "One of them was" : `${n} of them were`}`} changed after the agent's turn, perhaps by you.`,
   goBackLater: "Changed after the agent's turn",
+  goBackLarge: (n: number) => `${n === 1 ? "One file is" : `${n} files are`} too large to be kept and ${n === 1 ? "stays" : "stay"} as ${n === 1 ? "it is" : "they are"} now.`,
+  goBackStays: "Stays as it is",
   goBackKept: "Your conversation and commits stay, and /rewind can bring back the files as they are now.",
   goBackFiles: "Files that change",
   goBackGoes: "Removed again",

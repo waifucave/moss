@@ -2,10 +2,11 @@
 // first, and going back can itself be undone. Throwaway repositories only.
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BEFORE, FolderPoints } from "../work/points";
+import { BEFORE, FolderPoints, type PointsRoom } from "../work/points";
 
 setDefaultTimeout(60_000);
 
@@ -13,7 +14,7 @@ const temps: string[] = [];
 afterEach(() => { for (const t of temps.splice(0)) rmSync(t, { recursive: true, force: true }); });
 const git = (dir: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@localhost", "-c", "commit.gpgSign=false", ...args], { cwd: dir, encoding: "utf8" }).trim();
 
-function setup(repo = true, keepMs?: number) {
+function setup(repo = true, keepMs?: number, room?: PointsRoom) {
   const at = realpathSync(mkdtempSync(join(tmpdir(), "moss-points-")));
   temps.push(at);
   const [home, userHome] = [join(at, "moss"), join(at, "user")];
@@ -27,8 +28,11 @@ function setup(repo = true, keepMs?: number) {
   if (repo) { git(dir, "init", "-q", "-b", "main"); git(dir, "add", "-A"); git(dir, "commit", "-q", "-m", "first"); }
   let now = 1_000;
   const back: string[] = [];
-  const points = new FolderPoints({ home, userHome, now: () => ++now, ...(keepMs === undefined ? {} : { keepMs }), wentBack: (s) => back.push(s) });
-  return { dir, write, read, points, back, userHome };
+  const points = new FolderPoints({ home, userHome, now: () => ++now, ...(keepMs === undefined ? {} : { keepMs }), ...(room === undefined ? {} : { room }), wentBack: (s) => back.push(s) });
+  const objects = join(home, "run", "points", "s_1", "objects");
+  /** What the session's points take, and in how many objects. */
+  const takes = () => { const all = readdirSync(objects, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()); return { files: all.length, bytes: all.reduce((n, e) => n + statSync(join(e.parentPath, e.name)).size, 0) }; };
+  return { dir, write, read, points, back, userHome, takes };
 }
 
 test("the files go back to before a message: changed ones, new ones and removed ones; what git ignores and git's own state stay", async () => {
@@ -136,4 +140,107 @@ test("a lock left by a reading that was stopped is no obstacle", async () => {
   writeFileSync(join(s.dir, "..", "..", "moss", "run", "points", "s_1", "index.lock"), "");
   await s.points.keep("s_1", s.dir, "Again");
   expect((await s.points.list("s_1", s.dir))!.map((p) => p.text)).toEqual(["Again", "Hello"]);
+});
+
+/** Words that don't shrink. */
+const noise = (kb: number) => randomBytes(kb * 512).toString("hex");
+const ROOM: PointsRoom = { large: 200 * 1024, atOnce: 400 * 1024, total: 1024 * 1024 };
+
+test("a file over the bound isn't kept: it stays as it is when the files go back, and the look names it once it changed", async () => {
+  const s = setup(true, undefined, ROOM);
+  s.write("movie.bin", noise(300));
+  await s.points.keep("s_1", s.dir, "Cut it");
+  expect(s.takes().bytes).toBeLessThan(20 * 1024);
+  const point = (await s.points.list("s_1", s.dir))![0]!.id;
+  s.write("a.txt", "changed\n");
+  expect(await s.points.look("s_1", s.dir, point)).toMatchObject({ large: [], largeTotal: 0, total: 1 });
+  // Shorter now, so it would be kept: still never taken for one made since.
+  s.write("movie.bin", "short");
+  s.write("other.bin", noise(300));
+  const look = await s.points.look("s_1", s.dir, point);
+  expect(look).toMatchObject({ large: ["movie.bin", "other.bin"], largeTotal: 2, files: [{ path: "a.txt" }], total: 1 });
+  await s.points.back("s_1", s.dir, point, look.now);
+  expect([s.read("a.txt"), s.read("movie.bin"), s.read("other.bin")?.length]).toEqual(["one\ntwo\n", "short", 300 * 1024]);
+});
+
+test("a large file the repository holds already costs nothing and goes back as any other", async () => {
+  const s = setup(true, undefined, ROOM);
+  const [one, two] = [noise(300), noise(300)];
+  s.write("art.bin", one);
+  git(s.dir, "add", "-A"); git(s.dir, "commit", "-qm", "art");
+  await s.points.keep("s_1", s.dir, "Another picture");
+  s.write("art.bin", two);
+  git(s.dir, "commit", "-qam", "two");
+  const point = (await s.points.list("s_1", s.dir))![0]!.id;
+  const look = await s.points.look("s_1", s.dir, point);
+  expect(look).toMatchObject({ large: [], files: [{ path: "art.bin", what: "changes" }] });
+  await s.points.back("s_1", s.dir, point, look.now);
+  expect(s.read("art.bin") === one).toBe(true);
+  expect(s.takes().bytes).toBeLessThan(20 * 1024);
+});
+
+test("more than one reading takes: the largest wait, the rest is kept", async () => {
+  const s = setup(true, undefined, ROOM);
+  for (const [n, kb] of [["a.bin", 190], ["b.bin", 180], ["c.bin", 150]] as const) s.write(n, noise(kb));
+  await s.points.keep("s_1", s.dir, "Look at them");
+  const point = (await s.points.list("s_1", s.dir))![0]!.id;
+  for (const n of ["a.bin", "b.bin", "c.bin"]) rmSync(join(s.dir, n));
+  expect(await s.points.look("s_1", s.dir, point)).toMatchObject({ large: ["a.bin"], files: [{ path: "b.bin", what: "comes-back" }, { path: "c.bin", what: "comes-back" }] });
+});
+
+test("a file that changes at every message: what the points take stays under the total, the oldest go, and those that stay still go back", async () => {
+  const s = setup(true, undefined, ROOM);
+  for (let i = 0; i < 24; i++) {
+    s.write("build.out", `${i} ${noise(190)}`);
+    await s.points.keep("s_1", s.dir, `Message ${i}`);
+    await s.points.settle("s_1", s.dir);
+  }
+  await s.points.tidy("s_1", s.dir);
+  expect(s.takes().bytes).toBeLessThanOrEqual(ROOM.total);
+  const list = (await s.points.list("s_1", s.dir))!;
+  expect(list.length).toBeGreaterThan(2);
+  expect(list[0]!.text).toBe("Message 23");
+  const oldest = list.at(-1)!;
+  await s.points.back("s_1", s.dir, oldest.id, (await s.points.look("s_1", s.dir, oldest.id)).now);
+  expect(s.read("build.out")!.split(" ")[0]).toBe(oldest.text.split(" ")[1]);
+  // Nothing of the repository's own was touched.
+  expect(git(s.dir, "fsck", "--full")).toBe("");
+  expect(git(s.dir, "log", "--format=%s")).toBe("first");
+});
+
+test("what no point needs is cleared away once the session is quiet", async () => {
+  const s = setup();
+  await s.points.keep("s_1", s.dir, "Hello");
+  const before = s.takes().files;
+  s.write("a.txt", "looked at, and gone again\n");
+  await s.points.look("s_1", s.dir, "p1");
+  expect(s.takes().files).toBeGreaterThan(before);
+  s.write("a.txt", "one\ntwo\n");
+  await s.points.look("s_1", s.dir, "p1");
+  await s.points.tidy("s_1", s.dir);
+  expect(s.takes().files).toBeLessThanOrEqual(before);
+});
+
+test("where a file comes back a folder stands with something git ignores: said, and nothing is done", async () => {
+  const s = setup();
+  await s.points.keep("s_1", s.dir, "Make it a folder");
+  rmSync(join(s.dir, "a.txt"));
+  s.write("a.txt/new.txt", "x");
+  s.write("a.txt/kept/log", "x");
+  const look = await s.points.look("s_1", s.dir, "p1");
+  await expect(s.points.back("s_1", s.dir, "p1", look.now)).rejects.toThrow("Move that away first");
+  expect([s.read("a.txt/new.txt"), s.read("a.txt/kept/log")]).toEqual(["x", "x"]);
+});
+
+test("MOSS's own checkout: how long a message waits for its point, the first and a later one", async () => {
+  const top = git(import.meta.dir, "rev-parse", "--show-toplevel");
+  const at = realpathSync(mkdtempSync(join(tmpdir(), "moss-points-")));
+  temps.push(at);
+  const points = new FolderPoints({ home: at, userHome: join(at, "nobody"), now: () => 1 });
+  const took: number[] = [];
+  for (const text of ["first", "second", "third"]) { const began = performance.now(); await points.keep("s_1", top, text); took.push(Math.round(performance.now() - began)); }
+  const began = performance.now();
+  await points.tidy("s_1", top);
+  console.log(`[points] ${process.platform}: ${git(top, "ls-files").split("\n").length} files: a message waits ${took[0]} ms, then ${took[1]} and ${took[2]} ms; clearing away takes ${Math.round(performance.now() - began)} ms`);
+  expect((await points.list("s_1", top))!.length).toBe(3);
 });

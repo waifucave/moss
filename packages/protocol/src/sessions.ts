@@ -489,6 +489,8 @@ export const SessionPointLook = z.object({
   now: utf16(64, 1),
   files: z.array(z.object({ path: utf16(4_096, 1), what: z.enum(["changes", "goes", "comes-back"]), added: z.number().int().nonnegative().optional(), removed: z.number().int().nonnegative().optional(), /** Changed after one of the agent's turns since, while none ran: by the person, or by a command still running. */ after: z.literal(true).optional() })).max(500),
   total: z.number().int().nonnegative(),
+  /** Files too large to be kept that aren't now as they were then: going back leaves them as they are. The first of them, and how many. */
+  large: z.array(utf16(4_096, 1)).max(50), largeTotal: z.number().int().nonnegative(),
   /** How many of all of them have such changes. */
   after: z.number().int().nonnegative(),
 });
