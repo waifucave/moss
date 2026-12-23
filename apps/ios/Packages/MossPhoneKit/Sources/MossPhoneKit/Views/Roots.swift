@@ -52,6 +52,7 @@ public struct AppLaunch {
             case "hugeCardChat": l.scenario = .hugeCardChat
             case "providerConsent": l.scenario = .providerConsent
             case "noInternet": l.scenario = .noInternet
+            case "modelRefused": l.scenario = .modelRefused
             case "botLimit": l.scenario = .botLimit
             case "questionSwitch": l.scenario = .questionSwitch
             case "pluginOK": l.scenario = .pluginOK
@@ -66,6 +67,7 @@ public struct AppLaunch {
             case "projects": l.scenario = .projects
             case "longNames": l.scenario = .longNames
             case "composerControls": l.scenario = .composerControls
+            case "newModels": l.scenario = .newModels
             case "tabBarMany": l.scenario = .tabBarMany
             case "thinking": l.scenario = .thinking
             case "multiHost": l.scenario = .multiHost

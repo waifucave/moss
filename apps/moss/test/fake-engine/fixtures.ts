@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { noInternetCard } from "../../../../packages/core/src/local-model/card";
+import { retentionCard } from "../../../../packages/core/src/model-retention";
 import { MOSS_LOCAL_MODEL } from "../../../../packages/core/src/local-model/model";
 import { cardHashInput, type ActivityState, type BotFace, type Card, type RoutineView } from "@waifucave/moss-protocol";
 
@@ -86,6 +87,12 @@ export function sealedCard(c: Omit<Card, "hash">): Card {
 export function noInternetCardAt(now: number): Card {
   const { kind, change, fields, options } = noInternetCard("bot:juniper", "juniper", MOSS_LOCAL_MODEL.displayName);
   return sealedCard({ id: "card_no_internet", kind, ...(change === undefined ? {} : { change, subject: change }), computer: null, session: "bot:juniper", bot: "juniper", origin: "user", issuedAt: now, expiresAt: null, fields, options: options! });
+}
+
+/** Claude Opus 5.6 refused for want of data retention, as the engine makes the card, in Juniper's conversation. */
+export function retentionCardAt(now: number): Card {
+  const { kind, change, fields, options } = retentionCard("bot:juniper", "juniper", "Claude Opus 5.6", "Claude Opus 5.5");
+  return sealedCard({ id: "card_retention", kind, ...(change === undefined ? {} : { change, subject: change }), computer: null, session: "bot:juniper", bot: "juniper", origin: "user", issuedAt: now, expiresAt: null, fields, options: options! });
 }
 
 /** The app-access scenes' cards: whether a bot may use an app (one with its icon, one that can run commands), and the mouse and keyboard. */

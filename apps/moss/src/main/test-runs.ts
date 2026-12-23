@@ -664,6 +664,8 @@ export const SCENES: readonly Scene[] = [
   { name: "long-scrolled", go: { bot: "maple", panel: false, strip: false }, run: `(() => { const m = document.querySelector(".messages"); m.scrollTop = Math.round(m.scrollHeight * 0.4); })()` },
   // No internet: the one card, in the chat that asked, under the line that says his message waits (MOSS_RENDER_SCENES=no-internet).
   { name: "no-internet", cards: "offline", go: { bot: "juniper", panel: false, strip: false }, run: `new Promise((r) => setTimeout(r, 1500))` },
+  // Claude Opus 5.6 refused for want of data retention: one card offers Opus 5.5 (MOSS_RENDER_SCENES=model-refused).
+  { name: "model-refused", cards: "retention", go: { bot: "juniper", panel: false, strip: false }, run: `new Promise((r) => setTimeout(r, 1500))` },
   { name: "no-internet-settings", go: { page: "settings", section: "models", strip: false } },
   { name: "no-internet-settings-help", go: { page: "settings", section: "models", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); const m = document.querySelector("[data-item='model.local'] [data-help-mark] button"); if (!m) throw new Error("no question mark on the Local model row"); m.click(); })()` },
   { name: "no-internet-routine", go: { bot: "juniper", panel: true, strip: false }, run: `document.querySelector("[data-panel-tab=routines] [role=tab]").click(); document.querySelector("[data-routine-edit]").click()` },

@@ -39,6 +39,8 @@ public actor FakeEngineClient: EngineClient {
         case providerConsent
         /// Paired; the one card waiting is the engine's with no internet.
         case noInternet
+        /// Paired; Claude Opus 5.6 was refused for want of data retention: the card in the bot's chat offers Opus 5.5.
+        case modelRefused
         /// Paired; Alpha asks to start a coding agent on another environment, the card at the foot of its conversation: from an older
         /// engine (`startAgentOld`).
         case startAgentOld
@@ -87,6 +89,8 @@ public actor FakeEngineClient: EngineClient {
         case tabBar
         /// Paired; the coding session c2 runs 6.3 Astra (six effort levels) at High, on the "ask before risky actions" level.
         case composerControls
+        /// Paired; the coding session c2 runs Claude Opus 5.6 at Medium and offers the models of today, in the engine's own order.
+        case newModels
         /// Paired; two bots and three sessions whose names are longer than their rows (the names fade out at their ends).
         case projects
         case longNames
@@ -323,6 +327,9 @@ public actor FakeEngineClient: EngineClient {
         case .noInternet:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.noInternetCard]
+        case .modelRefused:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [SampleData.modelRefusedCard]
         case .startAgentOld:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.startAgentOldCard]
@@ -397,6 +404,11 @@ public actor FakeEngineClient: EngineClient {
             cardList = []
             if let i = sessionList.firstIndex(where: { $0.id == "c2" }) { sessionList[i].model = "astra-6-3"; sessionList[i].needsYou = nil }
             efforts["c2"] = "high"
+        case .newModels:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            if let i = sessionList.firstIndex(where: { $0.id == "c2" }) { sessionList[i].model = "anthropic/claude-opus-5-6"; sessionList[i].needsYou = nil }
+            efforts["c2"] = "medium"
         case .projects:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             sessionList = SampleData.projectSessions
@@ -831,7 +843,7 @@ public actor FakeEngineClient: EngineClient {
             let backend = row?.backend ?? "claude-code"
             let options = SampleData.options(for: backend)
             let grouped = scenario == .composerControls && session == "c2"
-            let choices = options.models.map { item in
+            let choices = scenario == .newModels ? SampleData.currentModels : options.models.map { item in
                 let usual = item.id == "astra-6-3"
                 return ModelChoice(id: item.id, name: grouped && usual ? "Series " + item.name : item.name,
                                    efforts: item.efforts, variantOf: item.variantOf,

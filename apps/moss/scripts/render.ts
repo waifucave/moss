@@ -123,6 +123,7 @@ const cardSetWatch = setInterval(() => {
   if (set !== undefined && set !== cardSet) {
     cardSet = set;
     engine.setCardSet(set);
+    if (set === "retention") engine.say("juniper", { type: "user_message", text: "Is seat 14A by the window?", disposition: "queued", clientMessageId: "retention-1" });
     if (set === "offline" && !offlineSaid) {
       offlineSaid = true;
       engine.say("juniper", { type: "user_message", text: "Is seat 14A by the window?", disposition: "queued", clientMessageId: "offline-1" });

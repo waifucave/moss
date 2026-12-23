@@ -165,4 +165,18 @@ final class CodeLayoutPictures: XCTestCase {
         app.buttons["Add to message"].tap()
         try capture("composer-plus", when: item("Photos"))
     }
+
+    /// The model menu with the models of today: each family's current ones, and the older ones under Other models.
+    func testModelMenu() throws {
+        try launch("session", session: "c2", scenario: "newModels")
+        try focus()
+        app.buttons["composer-model"].tap()
+        try ready(identified("composer-effort-title"))
+        identified("composer-effort-title").tap()
+        try ready(identified("composer-model-sheet"))
+        identified("composer-sheet-model").tap()
+        try capture("model-menu", when: item("Claude Sonnet 5.6"))
+        item("Other models").tap()
+        try capture("model-menu-other", when: item("Claude Sonnet 5.5"))
+    }
 }

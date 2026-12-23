@@ -78,6 +78,7 @@ shoot() { # appearance, prefix, bundle, name, args...
       layout-files) test=testFiles ;;
       composer-picker) test=testCompactPicker ;;
       composer-plus) test=testExpandedPicker ;;
+      model-menu|model-menu-other) test=testModelMenu ;;
       screen-watch-*) test=testScreen ;;
     esac
     if [ -n "$test" ]; then
@@ -224,6 +225,8 @@ for AP in light dark; do
     shoot $AP code $CODE layout-plus
     shoot $AP code $CODE layout-effort
     shoot $AP code $CODE layout-advanced
+    shoot $AP code $CODE model-menu
+    shoot $AP code $CODE model-menu-other
     shoot $AP code $CODE layout-session-menu
     shoot $AP code $CODE layout-list-menu
     # A comparison checkout can predate the two session panels.
@@ -280,6 +283,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS needs-you-states -screen cards -scenario cardStates
   shoot $AP moss $MOSS needs-you-provider -screen cards -scenario providerConsent
   shoot $AP moss $MOSS no-internet -screen conversation -open alpha -scenario noInternet
+  shoot $AP moss $MOSS model-refused -screen conversation -open alpha -scenario modelRefused
   shoot $AP moss $MOSS card-start-old -screen conversation -scenario startAgentOld
   if [ "$LABEL" = after ]; then
     shoot $AP moss $MOSS card-start -screen conversation -scenario startAgent
