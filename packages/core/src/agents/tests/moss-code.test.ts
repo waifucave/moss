@@ -6,7 +6,7 @@ import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { query as sdkQuery, type CanUseTool, type Options, type SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
+import { forkSession, query as sdkQuery, type CanUseTool, type Options, type SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
 import { buildCoreBrand } from "../../runtime-sdk/brand";
 import { BOT_SANDBOX } from "../../runtime-sdk/turn-loop/driver";
 import { testProviderNameFor } from "../../runtime-sdk/provider-selection";
@@ -22,6 +22,7 @@ import { startBackground } from "../../plugin-host/background";
 import { agentMemoryDirs, keysOf, memoryOf, memoryPlace } from "../agent-memory";
 import { embeddedSessionOptions } from "../../runtime-sdk/turn-loop/embedded-session";
 import { readAgentRecord } from "../records";
+import type { DurableSessionHost } from "../../sessions/durable-host";
 import { waitFor, World, type WorldOptions } from "./world";
 
 setDefaultTimeout(60_000);
@@ -177,6 +178,26 @@ describeWithEmbeddedRuntime("MOSS's coding agent over ACP", (spawn) => {
     const now = (await memoryOf(dirs, sid)).files.find((f) => f.rel === `store/${sid}.jsonl`)!;
     const said = readFileSync(now.path, "utf8");
     expect([now.path.includes(keys.transcriptProjectKey), said.includes("quince"), said.indexOf("Go on.") > said.indexOf("quince"), said.trimEnd().split("\n").at(-1)!.includes(root)]).toEqual([true, true, true, true]);
+  });
+
+  test("a copy of a session goes on from a saved conversation of its own; the first one's stays as it was", async () => {
+    const resumed: string[] = [];
+    const w = make(spawn, { durableHost: true, namedHost: true, query: (p) => { resumed.push(String((p.options as { resume?: string } | undefined)?.resume ?? "new")); return sdkQuery(p); } });
+    const host = w.host as unknown as DurableSessionHost;
+    const { sessionId } = await w.manager.start({ caller: { kind: "user", device: "d_user", clientMessageId: crypto.randomUUID() }, backend: MOSS_CODE_ID, root: "home/Studio/project1", model: MODEL, prompt: "Remember the word quince." });
+    const ends = (id: string) => host.history(id).filter((r) => r.type === "turn_ended").length;
+    await waitFor(() => ends(sessionId) === 1 && host.get(sessionId)?.status === "idle", "the first turn");
+    const sid = w.manager.movable(sessionId)!.agentSession!;
+    await host.stop(sessionId, "stopped");
+    // As the engine does it (`SessionMoves.copy`), on this suite's store.
+    const { sessionId: own } = await forkSession(sid, { winterHome: w.mossHome, brand: buildCoreBrand(undefined, w.mossHome) });
+    const as = w.manager.newSessionId();
+    w.manager.copyRecord(sessionId, as, own);
+    host.duplicate(sessionId, as, "The copy");
+    await host.sendUser(as, { text: "Go on.", device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
+    await waitFor(() => ends(as) === 2, "the copy's turn");
+    const said = (id: string) => [...new Bun.Glob(`projects/*/${id}.jsonl`).scanSync(w.mossHome)].map((f) => readFileSync(join(w.mossHome, f), "utf8")).join("");
+    expect([resumed, said(own).includes("quince"), said(own).includes("Go on."), said(sid).includes("Go on.")]).toEqual([["new", own], true, true, false]);
   });
 
   test("a session opened and stopped before anything was said starts afresh at the message that opens it again", async () => {

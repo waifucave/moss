@@ -6,10 +6,11 @@
 //   session.moveStatus { id }            polled about once a second; null when none was begun
 //   session.moveGo { id, take: ids }     the person's press
 //   session.moveStop { id }              the person's press
+//   session.moveCopy { id }              the person's press, while the state is `waiting`; answers the new session's { id }
 import { createHash } from "node:crypto";
 import { neutralised, obj, type TreeRoute } from "./tree-calls";
 
-export const MOVE_CALLS: ReadonlySet<string> = new Set(["session.move", "session.moveStatus", "session.moveGo", "session.moveStop"]);
+export const MOVE_CALLS: ReadonlySet<string> = new Set(["session.move", "session.moveStatus", "session.moveGo", "session.moveStop", "session.moveCopy"]);
 
 const idOf = (path: unknown): string => createHash("sha256").update(String(path)).digest("hex").slice(0, 24);
 const things = (state: Record<string, unknown>): Record<string, unknown>[] => (Array.isArray(state.things) ? state.things : []).map(obj);
@@ -24,6 +25,7 @@ export async function moveCall(r: TreeRoute): Promise<unknown> {
       if (typeof p.computer !== "string" || p.computer === "" || p.computer.length > 64) throw r.refuse("which environment?");
       return r.request("session.move", { id: p.id, computer: p.computer, ask: p.ask !== false });
     case "session.moveStop": return r.request("session.moveStop", { id: p.id });
+    case "session.moveCopy": return r.request("session.moveCopy", { id: p.id });
     case "session.moveStatus": {
       const got = await r.request("session.moveStatus", { id: p.id });
       if (got === null) return null;

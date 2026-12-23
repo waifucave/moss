@@ -255,6 +255,8 @@ export interface SessionMeta {
   titleBy?: TitleSource;
   pinned?: boolean;
   archived?: boolean;
+  /** Why MOSS put it in the archive itself, for the person. */
+  archivedWhy?: string;
   /** This computer's records set aside when its copy forked from the computer running the session (`setAside`). */
   earlier?: EarlierLog[];
   /** Set when the session ends, so a start needn't read its log. */
@@ -1954,7 +1956,7 @@ export class DurableSessionHost implements SessionHost {
   }
 
   /** List changes never stop a driver or discard a conversation. Publish only after the write succeeds. */
-  organize(id: string, edit: { title: string } | { pinned: boolean } | { archived: boolean }): void {
+  organize(id: string, edit: { title: string } | { pinned: boolean } | { archived: boolean; why?: string }): void {
     const s = this.#sessions.get(id);
     if (!s) throw new ContractError("not_found", "No such session");
     if (s.meta.kind !== "coding" && s.meta.kind !== "agent") throw new ContractError("refused", "Choose a coding session");
@@ -1965,7 +1967,11 @@ export class DurableSessionHost implements SessionHost {
       next.title = title;
       next.titleBy = "user";
     } else if ("pinned" in edit) next.pinned = edit.pinned;
-    else next.archived = edit.archived;
+    else {
+      next.archived = edit.archived;
+      delete next.archivedWhy;
+      if (edit.archived && edit.why !== undefined) next.archivedWhy = edit.why.slice(0, 300);
+    }
     writeJsonAtomic(sessionMetaPath(this.#home, next.bot, id), next);
     s.meta = next;
     s.view = viewOfMeta(next, s.view.status, s.view.updatedAt, s.view.failure);
@@ -3787,6 +3793,7 @@ function viewOfMeta(meta: SessionMeta, status: SessionStatus, updatedAt: number,
     ...(meta.title === undefined ? {} : { title: meta.title }),
     ...(meta.pinned === undefined ? {} : { pinned: meta.pinned }),
     ...(meta.archived === undefined ? {} : { archived: meta.archived }),
+    ...(meta.archivedWhy === undefined ? {} : { archivedWhy: meta.archivedWhy }),
     ...(meta.backend === undefined ? {} : { backend: meta.backend }),
     ...(meta.model === undefined ? {} : { model: meta.model }),
     ...(meta.effort === undefined ? {} : { effort: meta.effort }),

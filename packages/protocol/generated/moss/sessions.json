@@ -734,6 +734,11 @@
                 "archived": {
                   "type": "boolean"
                 },
+                "archivedWhy": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                },
                 "pinned": {
                   "type": "boolean"
                 },
@@ -1449,6 +1454,11 @@
               },
               "archived": {
                 "type": "boolean"
+              },
+              "archivedWhy": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
               },
               "pinned": {
                 "type": "boolean"
@@ -4128,6 +4138,32 @@
                 "properties": {
                   "state": {
                     "type": "string",
+                    "const": "waiting"
+                  },
+                  "computer": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 63,
+                    "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                  },
+                  "copy": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9._:-]+$"
+                  }
+                },
+                "required": [
+                  "state",
+                  "computer"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "state": {
+                    "type": "string",
                     "const": "done"
                   },
                   "computer": {
@@ -4288,6 +4324,47 @@
         },
         "required": [
           "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "session.moveCopy": {
+      "doc": "While a moved session waits for an environment that can't be reached (`moveStatus` says `waiting`): a session of its own here, from everything this environment holds of it. The other one may have gone on with it.",
+      "owner": "K",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          }
+        },
+        "required": [
+          "id"
         ],
         "additionalProperties": false
       }
@@ -8096,6 +8173,11 @@
               },
               "archived": {
                 "type": "boolean"
+              },
+              "archivedWhy": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
               },
               "pinned": {
                 "type": "boolean"

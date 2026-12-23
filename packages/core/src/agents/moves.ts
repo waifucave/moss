@@ -43,7 +43,7 @@ export interface MovesHost {
   setHanding(id: string, handing: SessionHanding | undefined): void;
   handOver(id: string, root: string): void;
   duplicate(id: string, as: string, title: string): void;
-  organize(id: string, edit: { archived: boolean }): void;
+  organize(id: string, edit: { archived: boolean; why?: string }): void;
 }
 
 export interface MovesOptions {
@@ -317,7 +317,7 @@ export class SessionMoves {
     // Kept here again. The person may have gone on with a copy: then that is the one, and this is put away.
     const copy = host.handing(id)?.copy;
     host.setHanding(id, undefined);
-    if (copy !== undefined) { host.organize(id, { archived: true }); this.#moves.delete(id); }
+    if (copy !== undefined) { host.organize(id, { archived: true, why: `${h.to} never took it, and you went on with its copy.` }); this.#moves.delete(id); }
     else {
       // (While it is still being moved, the move itself says why.)
       if (m !== undefined && m.state.state !== "moving") m.state = { state: "failed", computer: h.to, why: `${h.to} doesn't have it. The session wasn't moved; it goes on on ${this.o.self()}.` };

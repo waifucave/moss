@@ -168,6 +168,7 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.moveStatus": read(SESSIONS_READ),
   "session.moveGo": press(SESSIONS_WORK),
   "session.moveStop": press(SESSIONS_WORK),
+  "session.moveCopy": press(SESSIONS_WORK),
   "archive.history": ARCHIVE_READ,
   "archive.list": ARCHIVE_READ,
   // The account MOSS is signed in with: its name and email.

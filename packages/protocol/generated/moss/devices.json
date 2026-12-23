@@ -2843,7 +2843,10 @@
               "move.write",
               "move.place",
               "move.keep",
-              "move.drop"
+              "move.drop",
+              "move.session",
+              "move.take",
+              "move.settle"
             ]
           },
           "params": {
