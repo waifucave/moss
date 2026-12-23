@@ -183,6 +183,19 @@ export const S = {
   /** A bot's agent start MOSS refused: "Codex wasn't started: <the refusal>". */
   agentNotStarted: (backend: string, reason: string) => `${backend} wasn't started: ${reason}`,
 
+  // The files a coding session's steps changed.
+  editTitle: {
+    edited: (n: number) => (n === 1 ? "Edited 1 file" : `Edited ${n} files`),
+    created: (n: number) => (n === 1 ? "Created 1 file" : `Created ${n} files`),
+    deleted: (n: number) => (n === 1 ? "Deleted 1 file" : `Deleted ${n} files`),
+    renamed: (n: number) => (n === 1 ? "Renamed 1 file" : `Renamed ${n} files`),
+  } as const,
+  editView: "View changes",
+  editMore: (n: number) => `Show ${n} more`,
+  editChange: { added: "New", deleted: "Deleted", renamed: "Renamed" } as const,
+  editUncounted: "Not counted",
+  editLines: (added: number, removed: number) => `${added === 1 ? "1 line" : `${added} lines`} added, ${removed} removed`,
+
   // Sealed cards with no UI runtime under them.
   sealedUnavailable: "This approval card can only show in MOSS's own window.",
 };

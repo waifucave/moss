@@ -1,5 +1,6 @@
 // What a run of tool calls says in one line: "Ran 3 commands, read 2 files", "Running a command".
 // Pure, so the sentence a run reads as is tested apart from any view.
+import { editVerb, editedFiles } from "./edits";
 import type { ToolCall, ToolStatus } from "./types";
 
 /** A tool's phrase: its verb in three forms and its object, one or many (`#` is the count). */
@@ -46,6 +47,8 @@ const PHRASES: Record<string, Phrase> = {
 /** The tool a call's name says: itself when it is one of ours, or its first word when an agent put what it touches after it. */
 export function knownTool(name: string): string | undefined {
   if (Object.hasOwn(PHRASES, name)) return name;
+  // Codex's own word for an edit, of one file or many.
+  if (name === "Editing files") return "Edit";
   const word = /^([A-Za-z]+)\s/.exec(name)?.[1];
   return word !== undefined && Object.hasOwn(PHRASES, word) ? word : undefined;
 }
@@ -129,6 +132,12 @@ export function goingOn(about: string): string {
 export function callWords(call: ToolCall): { words: string; file?: string } | undefined {
   const form = formOf(call.status);
   if (form !== "done" && form !== "doing") return undefined;
+  // What it did is known: the one file by its name; several are counted (`toolSentence`).
+  if (form === "done" && call.edits !== undefined && call.children === undefined) {
+    if (call.edits.length !== 1) return undefined;
+    const verb = editVerb(call.edits);
+    return { words: verb.charAt(0).toUpperCase() + verb.slice(1), file: call.edits[0]!.path.split(/[\\/]/).filter(Boolean).pop() ?? call.edits[0]!.path };
+  }
   if (call.about) {
     const words = form === "doing" ? goingOn(call.about) : call.about;
     return { words: words.charAt(0).toUpperCase() + words.slice(1) };
@@ -147,12 +156,22 @@ export function toolFragment(name: string, count: number, form: PhraseForm = "do
   return `${phrase.past} ${object}`;
 }
 
+/** The kind of every finished call that changed files. */
+const EDITED = "\u0000edited";
+
+/** The calls that changed files, by the files: "edited 4 files". */
+function editsFragment(calls: readonly ToolCall[]): string {
+  const files = editedFiles(calls);
+  return `${editVerb(files)} ${files.length === 1 ? "a file" : `${files.length} files`}`;
+}
+
 /** The calls of a run by tool and form, each kind once, in the order it first came: a run says how much of each it did. */
 export function stretches(calls: readonly ToolCall[]): { name: string; form: PhraseForm; calls: ToolCall[] }[] {
   const out: { name: string; form: PhraseForm; calls: ToolCall[] }[] = [];
   for (const call of calls) {
     const form = formOf(call.status);
-    const name = call.tool ?? call.name;
+    // Whatever tool it was, a call that changed files is one kind of step.
+    const name = form === "done" && call.edits !== undefined ? EDITED : call.tool ?? call.name;
     const kind = out.find((s) => s.name === name && s.form === form);
     if (kind) kind.calls.push(call);
     else out.push({ name, form, calls: [call] });
@@ -166,8 +185,8 @@ export const SUMMARY_FRAGMENTS = 3;
 const scriptNames = new Map(Object.keys(PHRASES).map((name) => [name.toLowerCase(), name]));
 
 /** A bot uses host spellings ("read"), a coding session runtime spellings ("Read"). */
-export function scriptAction({ name, status, callId }: ToolCall): ToolCall {
-  return { name: scriptNames.get(name.toLowerCase()) ?? name, status, callId };
+export function scriptAction({ name, status, callId, edits }: ToolCall): ToolCall {
+  return { name: scriptNames.get(name.toLowerCase()) ?? name, status, callId, ...(edits !== undefined ? { edits } : {}) };
 }
 
 /** The whole run as one summary line, first letter capitalized: "Ran a command, edited 2 files, and
@@ -183,7 +202,7 @@ export function toolSentence(calls: readonly ToolCall[], full = false): string {
   if (alone) return alone.file === undefined ? alone.words : `${alone.words} ${alone.file}`;
   const all = stretches(calls);
   const named = all.length > SUMMARY_FRAGMENTS ? all.slice(0, SUMMARY_FRAGMENTS - 1) : all;
-  const parts = named.map((s) => toolFragment(s.name, s.calls.length, s.form, full));
+  const parts = named.map((s) => s.name === EDITED ? editsFragment(s.calls) : toolFragment(s.name, s.calls.length, s.form, full));
   const rest = all.slice(named.length).reduce((n, s) => n + s.calls.length, 0);
   if (rest > 0) parts.push(rest === 1 ? "1 more" : `${rest} more`);
   const sentence =

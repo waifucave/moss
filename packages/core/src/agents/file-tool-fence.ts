@@ -2,7 +2,7 @@
 // rules match a path as written, so a link from the root into a denied folder would pass them. Shared by MOSS's coding agent
 // (`moss-code/backend.ts`) and the in-process one (`runtime-sdk/turn-loop/subagent-backend.ts`).
 import { isAbsolute } from "node:path";
-import { homeReach, reachesInside, reallyInside } from "./memory";
+import { holdsMemory, homeReach, reachesInside, reallyInside } from "./memory";
 
 const READ_TOOLS = new Set(["Read", "Glob", "Grep", "NotebookRead"]);
 const WRITE_TOOLS = new Set(["Edit", "Write", "MultiEdit", "NotebookEdit"]);
@@ -20,8 +20,9 @@ function globRoot(pattern: string): string | undefined {
 }
 
 /** Why a file tool's call may not run under the fence, or undefined: a read or search reaching a read-denied folder
- *  (inside it, or a search from a folder that holds one), a write into a write-denied one, each as it really is. */
-export function fileToolRefusal(input: { tool_name?: unknown; tool_input?: unknown }, fence: { denyRead: readonly string[]; denyWrite: readonly string[]; ownScratch?: string }, root: string): string | undefined {
+ *  (inside it, or a search from a folder that holds one), a write into a write-denied one, each as it really is.
+ *  `memory`: the session's own memory folder in the MOSS home, open to it. */
+export function fileToolRefusal(input: { tool_name?: unknown; tool_input?: unknown }, fence: { denyRead: readonly string[]; denyWrite: readonly string[]; ownScratch?: string }, root: string, memory?: string): string | undefined {
   const name = typeof input.tool_name === "string" ? input.tool_name : "";
   const args = (input.tool_input ?? {}) as Record<string, unknown>;
   if (!READ_TOOLS.has(name) && !WRITE_TOOLS.has(name)) return undefined;
@@ -42,6 +43,7 @@ export function fileToolRefusal(input: { tool_name?: unknown; tool_input?: unkno
       if (folder.includes("*")) continue; // a pattern item: its whole folder is denied by name too
       // The bot's own work folder, as the session's root: carved out of the denial that holds it (`withHomeDenied`).
       if (fence.ownScratch !== undefined && reachesInside(fence.ownScratch, folder) && reallyInside(path, fence.ownScratch, root)) continue;
+      if (memory !== undefined && holdsMemory(folder, memory) && reallyInside(path, memory, root)) continue;
       const reach = homeReach(folder, path, root);
       if (reach === "inside" || (search && reach === "holds")) return `${name} was not run: ${path} reaches a folder agents may not touch.`;
     }
