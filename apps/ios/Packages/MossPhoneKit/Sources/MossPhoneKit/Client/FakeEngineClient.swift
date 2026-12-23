@@ -807,7 +807,16 @@ public actor FakeEngineClient: EngineClient {
 
     // MARK: Sending
 
+    /// A test holds the next message on its way: `sendIsOnItsWay` returns once it left the app, `letSendGo` lets it arrive.
+    private var holdsSend = false
+    private var held: CheckedContinuation<Void, Never>?
+    private var awaited: CheckedContinuation<Void, Never>?
+    public func holdSend() { holdsSend = true }
+    public func sendIsOnItsWay() async { if held == nil { await withCheckedContinuation { awaited = $0 } } }
+    public func letSendGo() { holdsSend = false; held?.resume(); held = nil }
+
     public func send(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws {
+        if holdsSend { await withCheckedContinuation { held = $0; awaited?.resume(); awaited = nil } }
         try await maybeFail()
         if scenario == .sendFails { throw Failure("send failed") }
         // A resend with the same client id is not a second message.
