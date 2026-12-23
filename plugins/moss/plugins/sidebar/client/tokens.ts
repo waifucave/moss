@@ -42,6 +42,7 @@ export const CATALOG_TOKENS = [
 export const PART_TOKENS: readonly string[] = [
   "plugin.moss.bar.height",
   "plugin.moss.branch",
+  "plugin.moss.scrim",
   "plugin.moss.sidebar.solid",
   "plugin.moss.unread",
 ];
