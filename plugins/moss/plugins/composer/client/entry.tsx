@@ -38,6 +38,8 @@ export interface ComposerEntryProps {
   bot: { id: string; name: string };
   session: string;
   sessionKind?: SessionKind;
+  /** Opens the plugins' page, at one of them when it is named (the shell's). */
+  onOpenPlugins?: (id?: string) => void;
   /** Opens a panel beside the conversation (the shell's). */
   onOpenPanel?: (id: string) => void;
 }
@@ -361,6 +363,9 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     onCopy: (branch) => void globalThis.navigator?.clipboard?.writeText(branch).catch(() => undefined),
   } : undefined;
 
+  const connectors = useLoad(() => (kind === "coding" && props.onOpenPlugins !== undefined ? core?.call("session.connectors", { id: props.session }) : undefined), [core, props.session, kind]);
+  const plugins: ComposerProps["plugins"] = kind === "coding" && props.onOpenPlugins !== undefined ? { list: (connectors?.items ?? []).map((c: { plugin: string; name: string; needSignIn: boolean }) => ({ id: c.plugin, name: c.name, needSignIn: c.needSignIn })), onOpen: props.onOpenPlugins } : undefined;
+
   // The folder's menu: on this computer it opens in the file manager; its repository is what the session's changes name.
   const openLink = useOpenLink();
   const here = computer?.link === "self";
@@ -440,6 +445,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       {...(full && "used" in full ? { context: full } : {})}
       {...(branches ? { branches } : {})}
       {...(folder ? { folder } : {})}
+      {...(plugins ? { plugins } : {})}
       {...(slash ? { placeholder: S.placeholderCommands } : {})}
       renderAction={(id: ComposerActionId, standard: ReactNode) => (
         <Spot name="composer.action" spotKey={id} props={{ bot: props.bot, session: props.session }} fallback={standard} />

@@ -63,7 +63,7 @@ export function AgentTab({ props }: Pick<EntryProps<{ route?: string; params?: {
         composer={
           <>
             {status}
-            <Spot name="composer" props={{ ...at, ...(props.onOpenPanel !== undefined ? { onOpenPanel: props.onOpenPanel } : {}) }} />
+            <Spot name="composer" props={{ ...at, ...(props.onOpenPanel !== undefined ? { onOpenPanel: props.onOpenPanel } : {}), ...(session.kind === "coding" && props.navigate !== undefined ? { onOpenPlugins: (plugin?: string) => props.navigate?.({ route: "plugins", params: plugin === undefined ? {} : { id: plugin } }) } : {}) }} />
           </>
         }
       />

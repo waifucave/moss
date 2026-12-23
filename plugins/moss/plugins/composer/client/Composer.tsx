@@ -27,9 +27,9 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { ChoiceMenu, effortName, modelSections } from "@waifucave/moss-plugin-sdk/choice-menu";
+import { ChoiceMenu, type MenuItem, effortName, modelSections } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
-import { IconArrowUp, IconBranch, IconChevronDown, IconCloud, IconCross, IconFile, IconFolder, IconImage, IconMonitor, IconMoon, IconPhone, IconPlus, IconServer, IconShield, IconSlash, IconStop } from "./icons";
+import { IconArrowUp, IconBranch, IconChevronDown, IconCloud, IconCross, IconFile, IconFolder, IconImage, IconMonitor, IconMoon, IconPhone, IconPlugins, IconPlus, IconServer, IconShield, IconSlash, IconStop } from "./icons";
 import { ContextCard, Meter, percent } from "./ContextCard";
 import { canSend, keyAction } from "./keys";
 import { armedFor, matchCommands, slashLine, type SlashItem } from "./slash";
@@ -90,6 +90,7 @@ export function Composer(props: ComposerProps) {
     context,
     branches,
     folder,
+    plugins,
   } = props;
   const field = useRef<HTMLTextAreaElement>(null);
   const modelPill = useRef<HTMLButtonElement>(null);
@@ -486,6 +487,17 @@ export function Composer(props: ComposerProps) {
   const word = find.trim();
   const found = known.filter((b) => b.name !== place?.branch && b.name.toLowerCase().includes(word.toLowerCase())).slice(0, SHOWN_BRANCHES);
   const fresh = word !== "" && !/\s/.test(word) && !known.some((b) => b.name === word);
+  const levelRows: MenuItem[] = level === undefined ? [] : level.levels.map((l) => ({
+    id: l.id,
+    label: l.label,
+    detail: l.detail,
+    ...(l.id === level.requested && l.id !== level.level ? { tag: S.levelAskedTag, tagWaits: true } : {}),
+    checked: l.id === level.level,
+    // A pick only asks: the level stays until the card is answered.
+    onPick: () => {
+      if (l.id !== level.level) level.onRequest?.(l.id);
+    },
+  }));
   // Never beside a waiting card, not even for the one frame in which it arrives.
   const openMenu =
     cardPending ? null : menu === "add" && onAttach ? (
@@ -498,6 +510,14 @@ export function Composer(props: ComposerProps) {
           items: [
             { id: "pictures", label: S.addPictures, icon: <IconImage />, action: true, onPick: onAttach },
             { id: "commands", label: S.slashMenu, icon: <IconSlash />, action: true, onPick: () => { onChange(value.trim() === "" ? "/" : value.startsWith("/") ? value : `/${value}`); requestAnimationFrame(() => field.current?.focus()); } },
+            ...(plugins ? [{ id: "plugins", label: S.plugins, icon: <IconPlugins />, submenu: {
+              label: S.plugins,
+              sections: [
+                ...(plugins.list.length > 0 ? [{ items: plugins.list.map((p) => ({ id: `p:${p.id}`, label: p.name, action: true, ...(p.needSignIn ? { tag: S.signIn, tagWaits: true } : {}), onPick: () => plugins.onOpen(p.id) })) }] : []),
+                { items: [{ id: "manage", label: S.managePlugins, action: true, onPick: () => plugins.onOpen() }] },
+              ],
+            } }] : []),
+            ...(level?.onRequest !== undefined ? [{ id: "level", label: S.levelRow, icon: <IconShield />, value: levelLabel, submenu: { label: S.levelMenu(level.computer), intro: S.levelNote, sections: [{ items: levelRows }] } }] : []),
           ],
         }]}
       />
@@ -574,17 +594,7 @@ export function Composer(props: ComposerProps) {
         sections={[
           {
             title: S.levelMenu(level.computer),
-            items: level.levels.map((l) => ({
-              id: l.id,
-              label: l.label,
-              detail: l.detail,
-              ...(l.id === level.requested && l.id !== level.level ? { tag: S.levelAskedTag, tagWaits: true } : {}),
-              checked: l.id === level.level,
-              // A pick only asks: the level stays until the card is answered.
-              onPick: () => {
-                if (l.id !== level.level) level.onRequest?.(l.id);
-              },
-            })),
+            items: levelRows,
           },
         ]}
       />
