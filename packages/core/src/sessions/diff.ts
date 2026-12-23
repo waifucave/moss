@@ -10,6 +10,7 @@
 // runs when git compares a changed file with HEAD. The fence keeps an agent from writing `.git/config`; a folder the user
 // cloned with such a filter runs it here as it would in their own `git diff`.
 import { closeSync, constants, fstatSync, lstatSync, openSync, readlinkSync, readSync } from "node:fs";
+import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 import { DIFF_LINES_MAX, type SessionDiff, type SessionDiffFile } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
@@ -146,10 +147,10 @@ function untrackedFile(dir: string, path: string): { file: SessionDiffFile; byte
 
 /** What says these are the changes the person looked at: another edit of the file makes another mark. A file listed without
  *  its lines goes by its counts and, as it lies in the folder, its size and time. */
-function markOf(dir: string, file: SessionDiffFile): string {
+async function markOf(dir: string, file: SessionDiffFile): Promise<string> {
   let extra = "";
   if (file.hunks === undefined) {
-    try { const st = lstatSync(join(dir, file.path)); extra = `${st.size}:${st.mtimeMs}`; } catch { /* deleted: its counts say it */ }
+    try { const st = await lstat(join(dir, file.path)); extra = `${st.size}:${st.mtimeMs}`; } catch { /* deleted: its counts say it */ }
   }
   return Bun.hash(JSON.stringify([file.status, file.from, file.added, file.removed, file.hunks?.map((h) => [h.header, h.lines.map((l) => [l.kind, l.text])]), extra])).toString(36);
 }
@@ -265,6 +266,6 @@ export async function folderDiff(dir: string, allowed?: (path: string) => Promis
   if (pastFile > 0) cuts.push(`${pastFile} ${pastFile === 1 ? "file is" : "files are"} too big to show here (over ${DIFF_FILE_MAX_LINES} lines or ${DIFF_FILE_MAX_BYTES / 1024} KB)`);
   if (pastTotal > 0) cuts.push(`${pastTotal} more ${pastTotal === 1 ? "file is" : "files are"} listed without lines (the changes shown reached ${DIFF_TOTAL_MAX_BYTES / (1024 * 1024)} MB)`);
   const notice = cuts.length === 0 ? undefined : `${cuts.join("; ")}.`.replace(/^./, (c) => c.toUpperCase());
-  for (const file of files) file.mark = markOf(dir, file);
+  for (const file of files) file.mark = await markOf(dir, file);
   return { base: label, bases: c.bases, target: c.target, targets: repo.head === undefined ? [WORKING_TREE] : [...TARGETS], files, ...(notice === undefined ? {} : { notice }) };
 }

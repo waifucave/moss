@@ -2,7 +2,8 @@
 // inside itself, as the backend tells them (what each runs, when it began and ended, how to stop it, where its output is),
 // kept in memory by the computer that runs the session: they end with the engine. The sessions it started and an outside
 // agent's own subagents are the host's to add (`rpc.ts`); the graph keeps only the count a view shows.
-import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
+import { constants } from "node:fs";
+import { open, type FileHandle } from "node:fs/promises";
 import { ContractError } from "../../contracts/common";
 
 export const FINISHED_MAX = 200;
@@ -82,7 +83,7 @@ export class SessionTasks {
     return true;
   }
 
-  read(session: string, id: string): { text: string; cut: boolean } {
+  async read(session: string, id: string): Promise<{ text: string; cut: boolean }> {
     const t = this.#sessions.get(session)?.get(id);
     if (t === undefined) throw new ContractError("not_found", "That task isn't in the list any more.");
     const said = t.read?.();
@@ -92,19 +93,19 @@ export class SessionTasks {
 }
 
 /** The end of a file the runtime writes, as text; empty when it isn't there. */
-function tailOf(path: string): { text: string; cut: boolean } {
-  let fd: number | undefined;
+async function tailOf(path: string): Promise<{ text: string; cut: boolean }> {
+  let file: FileHandle | undefined;
   try {
-    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-    const st = fstatSync(fd);
+    file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const st = await file.stat();
     if (!st.isFile()) return { text: "", cut: false };
     const from = Math.max(0, st.size - OUTPUT_MAX);
     const buf = Buffer.alloc(st.size - from);
     let read = 0;
     while (read < buf.length) {
-      const n = readSync(fd, buf, read, buf.length - read, from + read);
-      if (n <= 0) break;
-      read += n;
+      const { bytesRead } = await file.read(buf, read, buf.length - read, from + read);
+      if (bytesRead <= 0) break;
+      read += bytesRead;
     }
     // A character cut at the start is dropped with the line it is in.
     const text = buf.subarray(0, read).toString("utf8");
@@ -112,6 +113,6 @@ function tailOf(path: string): { text: string; cut: boolean } {
   } catch {
     return { text: "", cut: false };
   } finally {
-    if (fd !== undefined) closeSync(fd);
+    await file?.close().catch(() => {});
   }
 }
