@@ -725,10 +725,11 @@ async function pageMiddle(ctx: ExampleCtx): Promise<{ x: number; y: number }> {
     said = (await tool(ctx, "CreativeRequest", { app: "pdf", method: "ui.state" })).text;
     const rect = (of: RegExp) => of.exec(said)?.[1]?.split(",").map(Number);
     const [page, view] = [rect(/"pages_on_screen":\s*\[\s*\{[^}]*?"rect":\s*\[([^\]]+)\]/), rect(/"viewport":\s*\[([^\]]+)\]/)];
-    if (page?.length !== 4 || view?.length !== 4) return undefined;
-    const [x0, y0, x1, y1] = [Math.max(page[0]!, view[0]!), Math.max(page[1]!, view[1]!), Math.min(page[2]!, view[2]!), Math.min(page[3]!, view[3]!)];
-    out(`stroke page in sight ${[x0, y0, x1, y1].map(Math.round).join(",")}`);
-    if (x1 - x0 > STROKE.dx + 60 && y1 - y0 > STROKE.dy + 160) return { x: (x0 + x1) / 2, y: (y0 + y1) / 2 };
+    out(`stroke page=${page?.map(Math.round).join(",") ?? "not in sight"} view=${view?.map(Math.round).join(",") ?? "none"}`);
+    if (page?.length === 4 && view?.length === 4) {
+      const [x0, y0, x1, y1] = [Math.max(page[0]!, view[0]!), Math.max(page[1]!, view[1]!), Math.min(page[2]!, view[2]!), Math.min(page[3]!, view[3]!)];
+      if (x1 - x0 > STROKE.dx + 60 && y1 - y0 > STROKE.dy + 160) return { x: (x0 + x1) / 2, y: (y0 + y1) / 2 };
+    }
     if (!away) await tool(ctx, "CreativeExecute", { app: "pdf", command: "view.toggle_interface" });
     away = true;
     return undefined;
@@ -759,14 +760,14 @@ async function strokeWithPause(ctx: ExampleCtx, p: PanelSel, middle?: { x: numbe
   await mouse("mouseReleased", 1, 0);
 }
 
-/** The paths an SVG draws, each as points along it, by the browser's own reading. */
+/** The lines an SVG draws (a straight stroke may be written as any of the three), each as points along it, by the browser's own reading. */
 async function pathsOf(ctx: ExampleCtx, svg: string): Promise<{ d: string; points: [number, number][] }[]> {
   const said = await inLayer<string>(ctx, `(() => {
     const s = document.importNode(new DOMParser().parseFromString(${JSON.stringify(svg)}, "image/svg+xml").documentElement, true);
     s.style.cssText = "position:absolute;left:-9999px;top:0";
     document.body.append(s);
     try {
-      return JSON.stringify([...s.querySelectorAll("path")].map((p) => ({ d: p.getAttribute("d") || "", points: Array.from({ length: 81 }, (_, i) => { const q = p.getPointAtLength(p.getTotalLength() * i / 80); return [q.x, q.y]; }) })));
+      return JSON.stringify([...s.querySelectorAll("path, line, polyline")].map((p) => ({ d: ["d", "points", "x1", "y1", "x2", "y2"].map((n) => p.getAttribute(n) || "").join(" "), points: Array.from({ length: 81 }, (_, i) => { const q = p.getPointAtLength(p.getTotalLength() * i / 80); return [q.x, q.y]; }) })));
     } finally { s.remove(); }
   })()`);
   return JSON.parse(said?.value ?? "[]") as { d: string; points: [number, number][] }[];
@@ -814,7 +815,7 @@ export async function creativeStrokeStep(ctx: ExampleCtx): Promise<string> {
     await until("the unsaved dot after the stroke", 20_000, async () => ((await dirtyDot(ctx, VECTOR)) ? true : undefined));
     await fillWindow(ctx, false);
     const drawn = (await pathsOf(ctx, await copy("Stroke-after.svg"))).filter((q) => !before.has(q.d));
-    if (drawn.length !== 1) fail(`Vector: one stroke was drawn and the file has ${drawn.length} new paths`);
+    if (drawn.length !== 1) fail(`Vector: one stroke was drawn and the file has ${drawn.length} new lines`);
     judge(VECTOR, drawn[0]!.points);
     return `creative ${osName()}: a stroke with a 5 s pause in it is in the file as it was drawn: PDF (${ink.length} points) and Vector (one path)`;
   })();
