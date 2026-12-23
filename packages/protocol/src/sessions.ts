@@ -160,6 +160,8 @@ export const SessionWork = z.object({
   prs: z.array(SessionPullRequest).max(SESSION_PRS_MAX).optional(),
 });
 export type SessionWork = z.infer<typeof SessionWork>;
+/** The branches of a session's work the engine keeps with it. */
+export const SESSION_WORK_BRANCHES_MAX = 10;
 
 export const SessionView = z.object({
   /** A coding project's id is its lead session's id. Members are independent coding sessions. */

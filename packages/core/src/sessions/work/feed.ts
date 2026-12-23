@@ -9,7 +9,7 @@
 // or of the branch the folder is on now while it has none. One that was over before the session began is an older branch's
 // of the same name.
 import { watch as watchFiles, type FSWatcher } from "node:fs";
-import { SESSION_PRS_MAX, type SessionPullRequest, type SessionView, type SessionWork } from "@waifucave/moss-protocol";
+import { SESSION_PRS_MAX, SESSION_WORK_BRANCHES_MAX, type SessionPullRequest, type SessionView, type SessionWork } from "@waifucave/moss-protocol";
 import { Listeners, type Unsubscribe } from "../../contracts/common";
 import type { SessionRecord } from "../../contracts/session-host";
 import { folderCounts } from "../diff";
@@ -22,7 +22,7 @@ const FIRST_LOOK_MS = 3_000;
 const SETTLE_MS = 500;
 const GAP_MIN_MS = 3_000;
 const FOLDERS_MAX = 64;
-const BRANCHES_MAX = 10;
+const BRANCHES_MAX = SESSION_WORK_BRANCHES_MAX;
 
 export interface WorkHost {
   list(): SessionView[];
