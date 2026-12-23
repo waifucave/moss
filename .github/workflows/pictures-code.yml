@@ -134,6 +134,11 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/pc-logs" "$RUNNER_TEMP/pc-out"
           export PROBE_LOGS="$RUNNER_TEMP/pc-logs" PICTURES_OUT="$RUNNER_TEMP/pc-out" PROBE_REAL_WINDOW=1
+          # The runner comes with "Reduce transparency" on; a person's Mac has it off.
+          defaults write com.apple.universalaccess reduceTransparency -bool false || echo "Reduce transparency can't be turned off here"
+          defaults read com.apple.universalaccess reduceTransparency || true
+          export DESKTOP_PICTURE="$RUNNER_TEMP/desktop-picture"
+          swiftc apps/desktop/scripts/desktop-picture.swift -o "$DESKTOP_PICTURE"
           export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)/probe-tmp"
           mkdir -p "$TMPDIR"
           bun scripts/acceptance/ui-probe.ts apps/desktop/scripts/glass-probe.ts

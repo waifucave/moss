@@ -57,15 +57,13 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
   const { cdp, rpc } = ctx;
   mkdirSync(OUT, { recursive: true });
   const problems: string[] = [];
-  const swift = join(ctx.root, "desktop.swift");
-  writeFileSync(swift, `import AppKit
-for s in NSScreen.screens { try NSWorkspace.shared.setDesktopImageURL(URL(fileURLWithPath: CommandLine.arguments[1]), for: s, options: [:]) }
-print("reduce transparency \\(NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency), contrast raised \\(NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast), screen \\(NSScreen.main!.frame.size) x\\(NSScreen.main!.backingScaleFactor)")
-`);
-  const setDesktop = (file: string): void => {
-    const r = spawnSync("swift", [swift, file], { encoding: "utf8", timeout: 180_000 });
-    say(`desktop ${file.split("/").pop()}: ${(r.stdout + r.stderr).trim().slice(0, 300)}`);
-    if (r.status !== 0) throw new Error("the desktop picture couldn't be set");
+  // Built by the workflow before the app starts (apps/desktop/scripts/desktop-picture.swift).
+  const setter = process.env.DESKTOP_PICTURE ?? "";
+  const setDesktop = async (file: string): Promise<void> => {
+    const p = Bun.spawn([setter, file], { stdout: "pipe", stderr: "pipe" });
+    const [out, err, code] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
+    say(`desktop ${file.split("/").pop()}: ${(out + err).trim().slice(0, 300)}`);
+    if (code !== 0) throw new Error("the desktop picture couldn't be set");
   };
   const papers = { red: join(OUT, "desktop-red.png"), bright: join(OUT, "desktop-bright.png") };
   await wallpaper(papers.red, [60, 8, 16], [{ x: 0.12, y: 0.05, r: 0.45, colour: [235, 60, 70] }, { x: 0.75, y: 0.8, r: 0.5, colour: [150, 20, 40] }]);
@@ -121,8 +119,10 @@ print("reduce transparency \\(NSWorkspace.shared.accessibilityDisplayShouldReduc
   const place = await page<{ x: number; y: number; w: number; h: number }>("({ x: window.screenX, y: window.screenY, w: innerWidth, h: innerHeight })");
   say(`window ${JSON.stringify(place)}`);
   say(`page: ${await page<string>("['prefers-reduced-transparency: reduce','prefers-contrast: more'].map((q) => q + ' ' + matchMedia('(' + q + ')').matches).join(', ') + '; translucent ' + !!document.querySelector('.cl-window[data-translucent]')")}`);
+  // With "Reduce transparency" on in the system every surface is solid and there is no glass to photograph.
+  if (await page<boolean>("matchMedia('(prefers-reduced-transparency: reduce)').matches")) problems.push("this Mac has Reduce transparency on: the glass can't be shown here");
   for (const [paper, file] of Object.entries(papers)) {
-    setDesktop(file);
+    await setDesktop(file);
     for (const scheme of ["dark", "light"] as const) {
       const name = `${paper}-${scheme}`;
       await rpc.request("ui.set", { patch: { appearance: scheme } });
