@@ -450,7 +450,7 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
       kind: "state", value: "Open the paired app and check notification access.", belongs: "computer", rule: "no" });
   }
   alertToggle("enabled", "Phone notifications");
-  alertToggle("message", "Bot replies on your phone");
+  alertToggle("message", "Messages from bots and agents on your phone");
   alertToggle("agent-finished", "Agent finishes on your phone");
   alertToggle("attention", "Questions and approvals on your phone");
   alertToggle("approvals", "Answer approvals on your phone", undefined, "Off: an approval waits until you answer it on a computer. Questions still reach your phone.");

@@ -56,7 +56,8 @@ These are open to a paired phone today and were not changed by PH2 or PH3:
   Before, only a count was on the session (`needsYou.questions`), so a phone had to scan the newest events of the log, and a busy session
   hid its question. Text is bounded (a question 2,000 UTF-16 units, an option's label 200, its description 1,000, its preview 4,000; cut
   with an ellipsis), at most the newest 4 open questions are given, and a question whose call id `session.answer` can't take is left out.
-  It changes nothing, is the phone's alone (role `remote`), and reads the conversation the phone could already read with `session.history`.
+  `canSkip` says that this engine takes a skip of the question (`session.answer`'s `skipped`): the phone shows Skip for an agent's question
+  only then, so with an older engine it shows none. It changes nothing, is the phone's alone (role `remote`), and reads the conversation the phone could already read with `session.history`.
   `session.answer` keys each answer by the question's text, and a phone only has the text it was given, so for each of the call's questions
   `session.answer` accepts its exact text or the exact cut form this read gives for it (one function, `cutQuestion`, makes both) and
   gives the model its own text; if two questions of one call are cut to the same text, that key is refused (`invalid`, "more than one

@@ -1,5 +1,5 @@
 // The Photo library panel: checking first (never a flash of "Get the editor"), the card with its credit, the once-only sentence, the
-// header's buttons, and "Open in Photo library" as a way in.
+// strip's menus, and "Open in Photo library" as a way in.
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { acceptChannels, type DownloadStatus } from "@waifucave/moss-plugin-sdk";
@@ -70,16 +70,18 @@ describe("the Photo library panel", () => {
     expect(container.querySelector("[data-creative-panel]")?.getAttribute("data-creative-state")).toBe("download-unbundled");
   });
 
-  test("a download that is there starts the editor with no press; the header offers Add photos…, Export…, Back up… and Restore…", async () => {
+  test("a download that is there starts the editor with no press; the strip's menus hold what goes in and out of the library", async () => {
     const light = new FakeLight({ created: false });
     const a = api({ state: "ready", size: LIBRARY.size, base: `/_x/creative/${LIBRARY.id}/` }, new BackupStore(tmpDir()));
     bundledManifest();
     const { container } = render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><LibraryPanel editor={light} /></TestLayer>);
     await act(async () => { await new Promise((r) => setTimeout(r, 200)); await settle(); });
     expect(screen.queryByRole("button", { name: "Get the editor" })).toBeNull();
-    for (const b of ["Add photos…", "Export…", "Back up…", "Restore…"]) expect(screen.getByRole("button", { name: b })).toBeTruthy();
-    expect([...document.querySelectorAll(".creative__actions [data-moss-icon]")].map(el => el.getAttribute("data-moss-icon")))
-      .toEqual(["photo-add", "export-file", "photo-backup", "restore"]);
+    const strip = container.querySelector("[data-creative-toolbar]")!;
+    expect([...strip.querySelectorAll("button")].map((x) => x.getAttribute("aria-label") ?? x.textContent)).toEqual(["Library", "Photo library", "Undo", "All options", "Share"]);
+    const open = async (what: Element) => { await act(async () => { fireEvent.click(what); await settle(); }); return screen.getAllByRole("menuitem").map((x) => x.textContent); };
+    expect(await open(strip.querySelector("[data-quiet-file]")!)).toEqual(["Add photos…", "Back up…", "Restore…", "Slideshow"]);
+    expect(await open(screen.getByRole("button", { name: "Share" }))).toEqual(["Export this photo…", "Export with options…", "Contact sheet…", "Print…"]);
     expect(container.querySelector("[data-creative-panel]")?.getAttribute("data-creative-state")).toBe("ready");
     expect(container.querySelector("[data-creative-panel]")?.getAttribute("data-library-photos")).toBe("24");
   });

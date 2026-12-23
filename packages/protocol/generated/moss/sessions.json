@@ -3119,6 +3119,96 @@
         "additionalProperties": false
       }
     },
+    "session.servers": {
+      "doc": "The web servers of a coding session on the computer that runs it, looked for now: what its running commands said they serve, and the programs that work in its folder, listen on a port and answer as a web server does.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli",
+        "layer"
+      ],
+      "capability": "conversation.*",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "servers": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "url": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                },
+                "computer": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 63,
+                  "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 300
+                },
+                "inside": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "url",
+                "computer",
+                "title"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "notice": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "en": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "en"
+                ],
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            ]
+          }
+        },
+        "required": [
+          "servers"
+        ],
+        "additionalProperties": false
+      }
+    },
     "session.stopTask": {
       "doc": "Stops one of the things `session.tasks` lists with `canStop`, or, with no `task`, all of them; the session goes on.",
       "owner": "D",
@@ -5996,6 +6086,10 @@
                     ],
                     "additionalProperties": false
                   }
+                },
+                "canSkip": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [

@@ -733,16 +733,18 @@ public struct AskQuestion: Identifiable, Hashable, Sendable {
     }
     public var callId: String
     public var questions: [Part]
+    /// The environment takes a skip of an agent's question: the agent goes on without an answer. An older one doesn't say so.
+    public var canSkip = false
     public var id: String { callId }
     /// The first question's text: what a caption or a log line names the call by.
     public var text: String { questions.first?.text ?? "" }
     /// Whether there is anything to answer. Each answer is keyed by its question's text; two questions with one text share one entry,
     /// which then holds both answers, each under its question's name (`QuestionDraft.answers`).
     public var answerableHere: Bool { !questions.isEmpty }
-    public init(callId: String, questions: [Part]) { self.callId = callId; self.questions = questions }
+    public init(callId: String, questions: [Part], canSkip: Bool = false) { self.callId = callId; self.questions = questions; self.canSkip = canSkip }
     /// A call asking one question.
-    public init(callId: String, header: String? = nil, text: String, options: [Option], multiSelect: Bool = false) {
-        self.init(callId: callId, questions: [Part(header: header, text: text, options: options, multiSelect: multiSelect)])
+    public init(callId: String, header: String? = nil, text: String, options: [Option], multiSelect: Bool = false, canSkip: Bool = false) {
+        self.init(callId: callId, questions: [Part(header: header, text: text, options: options, multiSelect: multiSelect)], canSkip: canSkip)
     }
 }
 

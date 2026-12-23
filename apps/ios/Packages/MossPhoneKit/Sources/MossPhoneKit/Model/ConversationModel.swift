@@ -645,11 +645,14 @@ public final class ConversationModel {
         do { try await client.answerQuestion(session: sessionID, question: q, answers: answers); if question?.callId == q.callId { question = nil }; return true }
         catch { await failedOn(q); return false }
     }
-    /// Skips `asked`, the question the person saw: the bot is told it was skipped, and the composer is back. Refused, like
+    /// Whether the open question can be skipped: a bot's always (it holds nobody), an agent's where its environment takes a skip.
+    var canSkipQuestion: Bool { kind == .bot || question?.canSkip == true }
+    /// Skips `asked`, the question the person saw: whoever asked is told it was skipped, and the composer is back. Refused, like
     /// an answer, when another question has taken its place.
     @discardableResult
     public func skipQuestion(_ asked: AskQuestion) async -> Bool {
         guard let q = question, q.callId == asked.callId else { return replaced() }
+        guard canSkipQuestion else { return false }
         do { try await client.skipQuestion(session: sessionID, question: q); if question?.callId == q.callId { question = nil }; return true }
         catch { await failedOn(q); return false }
     }
