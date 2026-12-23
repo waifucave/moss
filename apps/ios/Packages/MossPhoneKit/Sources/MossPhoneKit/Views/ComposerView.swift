@@ -83,6 +83,8 @@ struct ComposerView: View {
     @FocusState private var focused: Bool
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.composerPreset) private var preset
+    @Environment(\.cardsCovered) private var covered
+    @Environment(\.stepBot) private var stepBot
     /// Drives the widen choreography off the keyboard's own notifications too: focus alone proved unreliable inside the
     /// keyboard-tracking safe-area bar.
     @State private var keyboardUp = false
@@ -104,6 +106,8 @@ struct ComposerView: View {
         let group = ModelGroup.group(of: offers.model, in: ModelGroup.groups(offers.models))
         return group?.base.shortName ?? group?.title
     }
+    /// A bot's message box with a keyboard attached has the cursor as long as nothing lies over it.
+    private var ready: Bool { AttachedKeyboard.shared.here && !twoRow && !covered && scenePhase == .active }
     private var isStreaming: Bool { model.isRunning }
     private var offers: ComposerOffers { model.offers ?? ComposerOffers() }
     private var cameraAvailable: Bool { UIImagePickerController.isSourceTypeAvailable(.camera) }
@@ -125,6 +129,11 @@ struct ComposerView: View {
             }
             if !model.staged.isEmpty || !model.stagedFiles.isEmpty { stagedStrip }
             composerBody
+        }
+        .task(id: ready) {
+            // Once the page stands: a bot just opened, or a sheet just gone.
+            guard ready, (try? await Task.sleep(for: .milliseconds(250))) != nil else { return }
+            focused = true
         }
         .onChange(of: model.reply?.token, initial: true) { _, token in
             if token != nil { focused = true }
@@ -208,7 +217,7 @@ struct ComposerView: View {
         })
         // A tap on the conversation closes the open composer, as the downward swipe does.
         .onReceive(NotificationCenter.default.publisher(for: ComposerView.closeRequest)) { _ in
-            guard wide || focused || keyboardUp else { return }
+            guard !ready, wide || focused || keyboardUp else { return }
             isPickerPresented = false
             sliderOpen = false
             refocusAfterSheet = false
@@ -223,7 +232,7 @@ struct ComposerView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             keyboardUp = false
-            if !hasOpenPanel { focused = false }
+            if !hasOpenPanel, !ready { focused = false }
         }
         .onChange(of: scenePhase) { _, phase in if phase != .active { isPickerPresented = false; sliderOpen = false } }
         .onChange(of: isPickerPresented) { _, open in if !open { page = .rows } }
@@ -313,6 +322,12 @@ struct ComposerView: View {
                 .onKeyPress(keys: [.return], phases: .down) { press in
                     guard !twoRow, !press.modifiers.contains(.shift) else { return .ignored }
                     if canSend { send() }
+                    return .handled
+                }
+                // In words these go by a paragraph; an empty box has none.
+                .onKeyPress(keys: [.upArrow, .downArrow], phases: .down) { press in
+                    guard let stepBot, model.draft.isEmpty, press.modifiers == .option else { return .ignored }
+                    stepBot(press.key == .upArrow ? -1 : 1)
                     return .handled
                 }
                 .accessibilityLabel(hint)
@@ -464,15 +479,16 @@ struct ComposerView: View {
 
     private var trailingControls: some View {
         HStack(spacing: 4) {
+            if AttachedKeyboard.shared.here, !twoRow, focused, !text.isEmpty, canSend { ReturnSign() }
             if text.isEmpty && !isStreaming { microphone(slot: ComposerMetrics.iconSlot) }
             primarySlot
         }
     }
 
-    /// Stop and Send share the same 44 pt target.
+    /// Stop and Send share the same 44 pt target. A bot that is answering can be written to: with words in the box it is Send.
     @ViewBuilder
     private var primarySlot: some View {
-        if isStreaming {
+        if isStreaming, twoRow || text.isEmpty {
             Button { Task { await model.stop() } } label: {
                 darkCircle {
                     if model.isInterrupting { ProgressView().tint(Color(uiColor: .systemBackground)) }
@@ -482,6 +498,7 @@ struct ComposerView: View {
                 .frame(width: ComposerMetrics.primarySlot, height: ComposerMetrics.primarySlot).contentShape(.circle)
             }
             .buttonStyle(.plain)
+            .hoverEffect(.lift)
             .accessibilityLabel("Stop")
         } else if !text.isEmpty || (twoRow && hasContent) {
             Button(action: send) {
@@ -490,6 +507,7 @@ struct ComposerView: View {
                     .frame(width: ComposerMetrics.primarySlot, height: ComposerMetrics.primarySlot).contentShape(.circle)
             }
             .buttonStyle(.plain)
+            .hoverEffect(.lift)
             .disabled(!canSend).opacity(canSend ? 1 : 0.5)
             .accessibilityLabel("Send")
         } else {

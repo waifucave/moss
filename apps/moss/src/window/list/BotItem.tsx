@@ -5,7 +5,7 @@ import { MoodWords } from "../faces/Face";
 import { RailFace } from "./RailFace";
 import type { BotRow } from "../../shared/view";
 
-export function BotItem(props: { bot: BotRow; /** Its number among the first nine: Cmd with it opens the bot. */ digit?: number; selected: boolean; waiting: boolean; /** The one bot the Tab key stops at. */ stop: boolean; describedBy?: string; onOpen: () => void; onMenu: (x: number, y: number) => void; /** Alt and an arrow key: a place up or down. */ onMove: (by: -1 | 1) => void }) {
+export function BotItem(props: { bot: BotRow; selected: boolean; waiting: boolean; /** The one bot the Tab key stops at. */ stop: boolean; describedBy?: string; onOpen: () => void; onMenu: (x: number, y: number) => void; /** Alt and an arrow key: a place up or down. */ onMove: (by: -1 | 1) => void }) {
   const b = props.bot;
   return (
     <button type="button" className={`row${props.selected ? " is-on" : ""}${b.unread ? " is-unread" : ""}`} data-bot-row={b.id} onClick={props.onOpen}
@@ -20,7 +20,6 @@ export function BotItem(props: { bot: BotRow; /** Its number among the first nin
         if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) { e.preventDefault(); props.onMove(e.key === "ArrowUp" ? -1 : 1); }
       }}>
       <RailFace bot={b} waiting={props.waiting} />
-      {props.digit !== undefined ? <kbd className="key-hint" aria-hidden="true">{props.digit}</kbd> : null}
       <span className="visually-hidden">
         <span className="row__name">{b.name}</span>{", "}
         <Doing bot={b} waiting={props.waiting} />

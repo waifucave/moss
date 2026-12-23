@@ -784,7 +784,8 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; compact
           if (pastedText.length === 0) e.preventDefault();
           void bridge().dropAttachments(pasted).then(take);
         }} aria-label={`Message ${props.bot.name}`} />
-        {turnLive ? (
+        {/* One of the two: with something to send it is Send, and Escape still stops. */}
+        {turnLive && (props.compact || (text.trim() === "" && images.length === 0 && files.length === 0)) ? (
           <button type="button" className="icon-button stop" aria-label="Stop" title={`Stop ${props.bot.name}'s turn`} data-stop onClick={() => void stop()}>
             <MossIcon name="stop" size={props.compact ? 17 : 21} selected />
           </button>

@@ -69,9 +69,21 @@ struct ProfileMark: View {
 extension View {
     func railButton(_ label: String, id: String, selected: Bool = false) -> some View {
         self.frame(width: 44, height: 44).contentShape(Rectangle())
+            .contentShape(.hoverEffect, .circle).hoverEffect(.highlight)
             .accessibilityLabel(label)
             .accessibilityIdentifier(id)
             .accessibilityAddTraits(selected ? [.isSelected] : [])
+    }
+}
+
+/// Under a pointer a face grows a little, as on the desktop.
+private struct GrowsUnderPointer: ViewModifier {
+    @State private var over = false
+    @Environment(\.accessibilityReduceMotion) private var still
+    func body(content: Content) -> some View {
+        content.scaleEffect(over && !still ? 1.1 : 1)
+            .animation(.spring(duration: 0.22, bounce: 0.3), value: over)
+            .onHover { over = $0 }
     }
 }
 
@@ -187,6 +199,7 @@ struct HostRail: View {
             BotFaceView(name: row.bot.name, face: row.bot.face, mood: key.mood, size: 40, inPanel: true)
                 .prepared(portraits[key])
                 .frame(width: 56, height: 56)
+                .modifier(GrowsUnderPointer())
                 .overlay {
                     if waiting {
                         Circle().fill(Theme.waiting).frame(width: 11, height: 11).overlay(Circle().stroke(Theme.drawer, lineWidth: 2))

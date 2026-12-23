@@ -779,10 +779,8 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .place__corner { position: absolute; top: 12px; right: 12px; z-index: 2; }
 .side__page :is(.panel, .cl-panel, .cl-panel__body) { background: transparent !important; }
 
-/* The keys, in small signs: on the strip while Cmd (Ctrl) is held, and Return beside Send while the box has the keyboard. */
+/* The keys, in small signs: on the strip's buttons while Cmd (Ctrl) is held, and Return beside Send while the box has the keyboard. */
 .key-hint { position: absolute; right: -6px; bottom: -1px; box-sizing: border-box; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 6px; background: var(--primary); color: var(--on-primary); box-shadow: 0 0 0 2px var(--list-bg); font: 600 11px/18px var(--font, inherit); font-family: inherit; text-align: center; pointer-events: none; opacity: 0; scale: 0.8; }
-.row { position: relative; }
-.row > .key-hint { right: 10px; bottom: 4px; }
 .window[data-keys] .key-hint { opacity: 1; scale: 1; }
 .composer__return { display: none; flex: none; place-items: center; align-self: flex-end; width: 22px; height: 46px; color: var(--muted); }
 .composer__box:has(textarea:focus) > .composer__return { display: grid; }

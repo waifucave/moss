@@ -14,6 +14,7 @@ struct RoundButton: View {
                 .foregroundStyle(.primary)
                 .frame(width: 44, height: 44)
                 .glassEffect(.regular.interactive(), in: .circle)
+                .contentShape(.hoverEffect, .circle).hoverEffect(.highlight)
                 .overlay(alignment: .topTrailing) {
                     if badge > 0 {
                         // One picture, including the count, so its label is announced only once by the button.

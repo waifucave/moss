@@ -1,6 +1,6 @@
 // The window's own keys, the same set as on an iPad with a keyboard: Cmd (Ctrl on Windows and Linux) with 1 to 9 opens the bot at that
 // place, Alt with the arrows the one before or after, N makes a bot, K searches, the comma opens Settings, and Escape closes what is open. Holding
-// Cmd shows the numbers on the faces. Typing with the focus nowhere goes to the message box. Quit and close stay main's (main/app-menu.ts).
+// Cmd shows the letters on the strip's own buttons. Typing with the focus nowhere goes to the message box. Quit and close stay main's (main/app-menu.ts).
 import { useEffect, useRef, useState } from "react";
 
 export interface WindowKeys {
@@ -13,7 +13,7 @@ export interface WindowKeys {
   onClose: (() => void) | undefined;
 }
 
-/** How long Cmd is held before the numbers show, so a quick chord doesn't flash them. */
+/** How long Cmd is held before the letters show, so a quick chord doesn't flash them. */
 export const HOLD_MS = 350;
 const MAC = navigator.platform.startsWith("Mac");
 /** What closes by itself on Escape, before the strip does. */

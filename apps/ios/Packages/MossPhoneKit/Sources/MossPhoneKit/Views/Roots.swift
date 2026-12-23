@@ -310,6 +310,36 @@ public struct MossRoot: View {
         if real { UserDefaults.standard.set(bot.id, forKey: DefaultsPinStore.lastBotKey(host.id)) }
     }
 
+    private var sheetUp: Bool {
+        settingsBot != nil || showSearch || showSettings || showCards || showNewBot || showNotices || environmentScreen != nil
+    }
+
+    private func step(_ by: Int, on host: PairedComputer) {
+        let rows = bots.pinned + bots.others
+        guard let at = rows.firstIndex(where: { $0.id == selectedID }), rows.indices.contains(at + by) else { return }
+        select(rows[at + by].bot, on: host)
+    }
+
+    /// What an attached keyboard's keys do here: over a sheet, only closing it.
+    private func keys(_ host: PairedComputer) -> PhoneKeys {
+        var keys = PhoneKeys()
+        keys.bots = (bots.pinned + bots.others).map { .init(id: $0.id, name: $0.bot.name) }
+        if sheetUp {
+            keys.close = {
+                settingsBot = nil; environmentScreen = nil
+                showSearch = false; showSettings = false; showCards = false; showNewBot = false; showNotices = false
+            }
+            return keys
+        }
+        keys.open = { id in if let row = bots.rows.first(where: { $0.id == id }) { select(row.bot, on: host) } }
+        keys.step = { step($0, on: host) }
+        keys.new = { railOpen = false; showNewBot = true }
+        keys.search = { railOpen = false; showSearch = true }
+        keys.settings = { railOpen = false; showSettings = true }
+        if sideOpen { keys.close = { sideOpen = false } } else if railOpen { keys.close = { railOpen = false } }
+        return keys
+    }
+
     private var sideStrip: DockedSide? {
         guard let bot = bots.rows.first(where: { $0.id == selectedID })?.bot else { return nil }
         return DockedSide(open: sideOpen, width: BotSideStrip.width(sideEntry), view: AnyView(BotSideStrip(bot: bot, entry: $sideEntry, onSettings: { settingsBot = bot })))
@@ -404,6 +434,8 @@ public struct MossRoot: View {
                         showSearch = false
                     }
                 }
+                .focusedSceneValue(\.phoneKeys, keys(paired))
+                .environment(\.stepBot, { step($0, on: paired) })
                 // A sheet over the stack covers its cards (the Needs You sheet's own cards are not under it).
                 .environment(\.cardsCovered, railOpen || botTab != .chat || settingsBot != nil || showSearch || showSettings || showCards || showNewBot || showNotices || environmentScreen != nil)
                 .sheet(item: $environmentScreen) { EnvironmentScreenSheet(model: $0, appName: "MOSS", app: .moss, simulatedCamera: !real) }
