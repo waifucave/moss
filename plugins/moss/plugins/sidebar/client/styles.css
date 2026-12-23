@@ -94,7 +94,7 @@
   background: radial-gradient(circle at 26px 8px, var(--moss-color-attention) 2.5px, transparent 3px);
 }
 
-.cl-sidebar__view-all {
+.cl-sidebar__row.cl-sidebar__view-all:not(:hover) {
   color: var(--moss-color-text-muted);
 }
 
