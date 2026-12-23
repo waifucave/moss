@@ -797,8 +797,8 @@ const projectSessions = ["Storefront", "Checkout", "Inventory", "Design"].map((t
   ...(i ? { startedBy: { kind: "session", session: project.id } } : {}),
 }));
 /** A project's own page, and the Projects page (the canvas plugin's, over sample data: ../../canvas/gallery/projects.tsx). */
-const inProject = (panels: string[], more: Partial<NonNullable<ScreenConfig["world"]>> = {}): ScreenConfig => ({
-  start: { route: { route: "agent", params: { session: project.id } }, panels },
+const inProject = (panels: string[] | undefined, more: Partial<NonNullable<ScreenConfig["world"]>> = {}): ScreenConfig => ({
+  start: { route: { route: "agent", params: { session: project.id } }, ...(panels === undefined ? {} : { panels }) },
   world: { extraSessions: projectSessions, projects: SAMPLE_PROJECTS, transcripts: {
     store: { items: [user(at(0, 15, 2), "Prepare the new checkout and check inventory sync."),
       ...projectSessions.slice(1).map((s) => tool(at(0, 15, 2), { name: "ProjectCreate", started: { title: s.title!, session: s.id } })), bot(at(0, 15, 3), "Design finished the order summary. Checkout is updating the form. Inventory needs your approval to run the sync check.")] },
@@ -821,9 +821,9 @@ const routineRuns = ([["r_packages1", 0, true], ["r_packages1", 1, false], ["r_p
   startedAt: NOW - ago * 86_400_000 - 100 * 60_000, updatedAt: NOW, status: waits ? "prompting" : "stopped", ...(waits ? { needsYou: { cards: 1, questions: 0 } } : {}),
 }));
 const PROJECT: { id: string; title: string; notes: string; subject: string[]; config: ScreenConfig }[] = [
-  { id: "project", title: "Inside a project", notes: "The project in the bar with its menu and tools; in the main conversation the sessions where they were started; beside it all of them with search and filter.", subject: [".cl-project-tools", ".cl-members__row", ".cl-conv-started__row"], config: inProject(["members", "project", "members"]) },
+  { id: "project", title: "Inside a project", notes: "The project in the bar with its menu and tools; in the main conversation the sessions where they were started; beside it all of them with search and filter.", subject: [".cl-project-tools", ".cl-members__row", ".cl-conv-started__row"], config: inProject(undefined) },
   { id: "project-context", title: "What the person said about it", notes: "The goal, the folders with their environments, and the instructions.", subject: [".cl-members--about"], config: inProject(["members", "project"]) },
-  { id: "project-begin", title: "A project just made", notes: "Nothing said yet: the welcome, and what it could hand over first.", subject: [".cl-opening__card", ".cl-members__none"], config: inProject(["members", "project", "members"], {
+  { id: "project-begin", title: "A project just made", notes: "Nothing said yet: the welcome, and what it could hand over first.", subject: [".cl-opening__card", ".cl-members__none"], config: inProject(undefined, {
     extraSessions: projectSessions.slice(0, 1), transcripts: { store: { items: [] } }, suggestions: [
       { title: "Look at the checkout", text: "Have a session read the checkout and list the steps a buyer takes on a phone, with what makes each one slow." },
       { title: "Write the missing tests", text: "Hand the payment form to a session that writes tests for what it does today, before anything changes." },

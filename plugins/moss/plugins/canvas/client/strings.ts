@@ -120,7 +120,7 @@ export const S = {
   exampleGo: "Fix it, please, and add a test for it.",
   exampleOn: "I started a session for that.",
   exampleSession: "Faster search",
-  exampleDoing: "Running the tests",
+  exampleDoing: "Testing",
   findProjects: "Search projects",
   sortBy: { recent: "Latest first", name: "By name" } as const,
   sort: "Order",

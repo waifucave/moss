@@ -1785,6 +1785,8 @@ test("a project's main conversation: its mark and name on the tab, its menu and 
   expect(tab.querySelector("[data-project-mark]")!.getAttribute("data-project-mark")).toBe("teal");
   expect(tab.querySelector(".cl-tab__dot")!.getAttribute("data-status")).toBe("needs-you");
   expect(document.querySelector(".cl-window")!.getAttribute("data-split")).toBe("conversation");
+  expect([...document.querySelectorAll('[data-panel-tab] [role="tab"]')].map((t) => t.closest("[data-panel-tab]")!.getAttribute("data-panel-tab"))).toEqual(["members", "project"]);
+  expect(document.querySelector('[data-panel-tab="members"] [role="tab"]')!.getAttribute("aria-selected")).toBe("true");
   expect(document.querySelector(".cl-project")).toBeNull();
   const pick = (name: string) => { fireEvent.click(screen.getByRole("button", { name: "More for Storefront" })); fireEvent.click(screen.getByRole("menuitem", { name })); };
   pick("Pin project");

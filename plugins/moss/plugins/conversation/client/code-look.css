@@ -1143,6 +1143,7 @@ button.cl-conv-edits__file:hover {
   display: grid;
   gap: 4px;
   justify-items: start;
+  padding-inline: var(--cl-text-inset);
 }
 
 .cl-conv-started p {
