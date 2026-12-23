@@ -526,7 +526,7 @@
 }
 
 /* What is set stands on its name's own line. */
-.cl-slash__row {
+.cl-menu__item.cl-slash__row {
   box-sizing: border-box;
   align-items: baseline;
 }
