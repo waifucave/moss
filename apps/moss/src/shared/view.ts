@@ -78,7 +78,7 @@ export interface MossView {
   bots: BotRow[];
   cards: CardRow[];
   /** Whether the microphone can run the voice plugin's talk command now, and why not when it can't. */
-  talk?: { ready: true; speaking?: boolean; /** What became of the last hold, for its bot's conversation; `words`: said and not sent, for its message box (once for each `n`); `settings`: the system's own page of the microphone can be opened. */ said?: { bot: string; why: string; words?: string; settings?: true; n: number } } | { ready: false; why: string };
+  talk?: { ready: true; speaking?: boolean; /** What became of the last hold, for its bot's conversation; `words`: said and not sent, for its message box (once for each `n`); `settings`: where he can change it, the system's own page of the microphone or Settings' Voice page. */ said?: { bot: string; why: string; words?: string; settings?: "microphone" | "voice"; n: number } } | { ready: false; why: string };
   /** The engine's release, when connected. */
   engine?: string;
   /** One plain notice for the person (the background host the engine gave up starting), or none. */

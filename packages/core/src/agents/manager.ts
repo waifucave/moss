@@ -33,7 +33,7 @@
 // the user's own can share it. The bridge's methods land here too: `SendMessage` from an agent folds into its bot's
 // conversation (§9.3), and only into another session of the same bot.
 import { stageSessionImage, type StageImageMediaType } from "../agent/stage-image";
-import { sentRootOf } from "../bots/staged-files";
+import { chatFolderOf, sentRootOf } from "../bots/staged-files";
 import type { PromptPicture } from "./acp/session";
 import type { DurableSessionHost } from "../sessions/durable-host";
 import { HarnessGroup } from "./bridge/group";
@@ -52,7 +52,7 @@ import { AgentBackground } from "./background";
 import { botChildSandboxSettings } from "./bot-child";
 import { extname, isAbsolute, join, relative, sep } from "node:path";
 import { BRIDGE_TOOLS_CHANGED_NOTIFICATION, LEVELS, levelAbove, type AgentBackendOptions, type Level, type Os, type SealedValue, type SessionView, type TurnOrigin } from "@waifucave/moss-protocol";
-import type { AgentBackend, AgentDetection, AgentPermissionAnswer, AgentPermissionAsk, AgentSession } from "../contracts/agent-backend";
+import type { AgentBackend, AgentDetection, AgentPermissionAnswer, AgentPermissionAsk, AgentSession, SessionFork } from "../contracts/agent-backend";
 import { type ActionEffect, type ApprovalBroker, type ApprovalRequest, acpOutcomeFor } from "../contracts/approval-broker";
 import type { Clock } from "../contracts/clock";
 import { isNotDeliveredOff } from "../links/outbox";
@@ -81,7 +81,7 @@ import { EXCHANGE_DEPTH_LIMIT, EngineSessionMessenger, deliveryOutcome, sendSlot
 import type { ExchangeDepths } from "../sessions/exchange-depth";
 import { formatSessionMessage, PAGE_MESSAGE_FRAME } from "../runtime-sdk/turn-loop/input";
 import { agentPaths, namesUnlistedPaths } from "./paths";
-import { chatInstructions, chatPolicy, freeInChat, makeChatFolder, programPlaces, type ChatPlaces } from "./chat";
+import { chatCopyWords, chatInstructions, chatPolicy, copyChatFolder, freeInChat, makeChatFolder, programPlaces, type ChatPlaces } from "./chat";
 import { agentPolicyOf, allInMemory, homeReach, reachesInside, withHomeDenied, withSecretsDenied } from "./memory";
 import { inWorkFolder, treeRootOf, workFolderOf } from "./work-folder";
 import type { StartLook, StartPlace } from "./start-check";
@@ -630,7 +630,9 @@ export class AgentManager {
 
   async #chatPlaces(e: Entry): Promise<ChatPlaces> {
     const userHome = await realpath(this.#o.userHome ?? homedir());
-    return { folder: e.rootPath, userHome, programs: await programPlaces(userHome) };
+    // A side chat reads the folder of the chat it stands beside, and what it is sent itself.
+    const sent = await realpath(chatFolderOf(this.#o.home, e.id)).catch(() => undefined);
+    return { folder: e.rootPath, userHome, programs: await programPlaces(userHome), ...(sent === undefined || sent === e.rootPath ? {} : { sent }) };
   }
 
   /** The memory folder of a session of MOSS's coding agent the person opened, made when it isn't there; undefined for any other session
@@ -883,6 +885,25 @@ export class AgentManager {
       return await this.#start({ ...req, backend: MOSS_CODE_ID, computer: this.#o.computer, root, chat: true }, undefined, id);
     } catch (err) {
       if (this.#o.host.get(id) === undefined) await rm(folder, { recursive: true, force: true }).catch(() => {});
+      throw err;
+    }
+  }
+
+  /** The folder of a session made beside a chat (beside.ts), `root` the chat's: a branch works in a copy of it, and what a side chat is sent
+   *  lies in one of its own. */
+  async chatBeside(root: string, as: string, side: boolean): Promise<{ root?: string; first?: string; drop(): Promise<void> }> {
+    const userHome = this.#o.userHome ?? homedir();
+    const was = await this.startRoot(root);
+    const folder = await makeChatFolder({ mossHome: this.#o.home, userHome }, as);
+    const drop = () => rm(folder, { recursive: true, force: true });
+    if (side) return { drop };
+    try {
+      await copyChatFolder(was, folder);
+      const now = homeTreePath({ userHome: await realpath(userHome), computer: this.#o.computer, dir: folder });
+      if (now === undefined) throw new ContractError("refused", "This environment has no place for a chat's folder.");
+      return { root: now, first: chatCopyWords(was, folder), drop };
+    } catch (err) {
+      await drop().catch(() => {});
       throw err;
     }
   }
@@ -1217,11 +1238,12 @@ export class AgentManager {
   }
 
   /** The record of a session's copy (`DurableSessionHost.duplicate`), its agent going on from `agentSessionId`. */
-  copyRecord(id: string, as: string, agentSessionId: string | undefined): void {
+  copyRecord(id: string, as: string, agentSessionId: string | undefined, o: { fork?: SessionFork; root?: string; first?: string } = {}): void {
     const read = readAgentRecordFully(this.#o.home, id, this.#o.readRecord);
     if (read.kind !== "ok") throw new ContractError("refused", "The session's record can't be read.");
-    const { agentSessionId: _was, ...rest } = read.record;
-    writeAgentRecord(this.#o.home, { ...rest, sessionId: as, ...(agentSessionId === undefined ? {} : { agentSessionId }) });
+    // (Its bridge keeps its name, which the conversation it goes on from names its tools by.)
+    const { agentSessionId: _was, fork: _fork, first: _first, ...rest } = read.record;
+    writeAgentRecord(this.#o.home, { ...rest, sessionId: as, ...(agentSessionId === undefined ? {} : { agentSessionId }), ...o });
   }
 
   newSessionId(): string { return `agent_${randomBytes(9).toString("base64url")}`; }
@@ -1602,7 +1624,10 @@ export class AgentManager {
       ownCallNote: (call) => this.#ownCallNote(entry, call),
       started: (s) => this.#o.modelsReported?.(backend, s),
       // A turn another computer sent carries the prompt it built there (its images read there).
-      promptOf: async (input) => picturesHere(this.#o.home, id, this.#peerPrompt(input)) ?? promptOf(input, (id) => this.#o.host.get(id)?.title, (path) => this.#hostPathOf(path), deviceLineOf(this.#o, id, input)),
+      promptOf: async (input) => {
+        const p = picturesHere(this.#o.home, id, this.#peerPrompt(input)) ?? await promptOf(input, (id) => this.#o.host.get(id)?.title, (path) => this.#hostPathOf(path), deviceLineOf(this.#o, id, input));
+        return entry.daemon.first === undefined ? p : { ...p, text: `${entry.daemon.first}\n\n${p.text}` };
+      },
       redact: (v) => transcript.redacted(v),
       // A paused agent is sent no new prompt until the switch is back.
       beforeTurn: async (session) => {
@@ -2032,6 +2057,8 @@ export class AgentManager {
 
   async #startAgentTimed(e: Entry, reattach: { agentSessionId: string } | undefined, t: StepTimer, warm: boolean): Promise<AgentSession> {
     const { admitted, detected } = await this.#admit(e, t, warm);
+    // It begins as a copy of another session (beside.ts), until it has one of its own.
+    const fork = reattach === undefined ? e.daemon.fork : undefined;
     const parts = (await this.#o.pluginParts?.parts(e.id, this.#facts(e)).catch(() => NO_PARTS)) ?? NO_PARTS;
     t.mark("plugin-parts");
     // A plugin's command hook runs only under its own plugin's fence (#415, `pluginHookSpawner`, through the daemon's
@@ -2082,7 +2109,7 @@ export class AgentManager {
       // An agent a bot started writes with its commands no more than its bot does: not the user's home (a bot's own
       // commands write its working folder and temp), only temp; its file tools ask at the bot's level, as the bot's do.
       fence: this.#fenceOf(e),
-      ...(reattach ? { reattach } : {}),
+      ...(reattach ? { reattach } : fork ? { fork } : {}),
       ...(e.importHistory ? { importHistory: e.importHistory } : {}),
       ...(this.#levelOf(e) === "read-only" ? { readOnly: true } : {}),
       level: this.#levelOf(e),
@@ -2102,15 +2129,23 @@ export class AgentManager {
     e.session = session;
     const pid = (session as { pid?: number }).pid;
     if (pid) this.#o.tokens.bind(e.id, pid);
-    e.daemon = { ...e.daemon, agentSessionId: session.agentSessionId, bridge: e.serverName };
+    const { fork: _begun, ...daemon } = e.daemon;
+    e.daemon = { ...daemon, agentSessionId: session.agentSessionId, bridge: e.serverName };
     // The computer that keeps the session keeps the record of an agent run for it.
     if (!e.peer) writeAgentRecord(this.#o.home, e.daemon);
     e.record = { ...e.record, agentSessionId: session.agentSessionId };
     e.transcript.writeRecord(e.record);
     session.onPermission((ask, childSignal?: AbortSignal) => this.#permission(e, ask, e.background ? childSignal : undefined));
     // A fresh session has no history until the agent says something; a reattached one has kept the one it had.
-    e.heard = reattach !== undefined;
-    session.onEvent((ev) => { if (ev.type === "text" || ev.type === "thought" || ev.type === "tool_call" || ev.type === "usage") e.heard = true; });
+    e.heard = reattach !== undefined || fork !== undefined;
+    session.onEvent((ev) => {
+      if (ev.type !== "text" && ev.type !== "thought" && ev.type !== "tool_call" && ev.type !== "usage") return;
+      e.heard = true;
+      if (e.daemon.first === undefined || !e.driver.busy()) return;
+      const { first: _said, ...told } = e.daemon;
+      e.daemon = told;
+      if (!e.peer) writeAgentRecord(this.#o.home, told);
+    });
     // An agent that acts without asking can't be held at a call it never asks about: paused, its turn is cancelled at
     // its next tool call instead, and the next turn waits for the switch.
     if (e.backend.quirks.marks.includes("unasked-actions")) {

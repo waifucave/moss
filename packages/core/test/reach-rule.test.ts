@@ -116,7 +116,14 @@ describe("the third dimension: a bot that has messaged the sender first", () => 
 
   test("the rule's lines are the owner's, with his words behind each", () => {
     expect(REACH_RULE_LINES.filter((l) => l.ruled === "owner").length).toBe(4);
-    expect(REACH_RULE_LINES.length).toBe(6);
+    expect(REACH_RULE_LINES.length).toBe(7);
+  });
+
+  test("a side chat messages no session, its own main one included, and no session messages it", () => {
+    const side = { id: "agent_side", kind: "coding", startedBy: { kind: "user" }, sideOf: PERSON_CREATED.id } as const;
+    for (const row of TABLE) expect(reachRefusal(side, row.to, () => true)).toContain("This is a side chat");
+    expect(reachRefusal(side, { ...PERSON_CREATED, startedBy: { kind: "user" } })).toContain("This is a side chat");
+    for (const from of [BOT_CONVERSATION, BOT_CREATED, PERSON_CREATED]) expect(reachRefusal(from, side, () => true)).toContain("only the user writes to");
   });
 });
 

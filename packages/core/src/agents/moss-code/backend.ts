@@ -656,7 +656,7 @@ export class MossCodeBackend implements AgentBackend {
     // Each file tool's path as it really is: the deny rules match a path as written, so a link from the root into a
     // denied folder (the MOSS home) would pass them. A chat's may lead to its own places alone.
     const refusalOf = (call: { tool_name?: unknown; tool_input?: unknown }): string | undefined => fileToolRefusal(call, fence, spec.root, spec.memory)
-      ?? (chat === undefined ? undefined : chatFileRefusal(call, [chat.folder, ...(chatTemp === undefined ? [] : [chatTemp])], spec.root));
+      ?? (chat === undefined ? undefined : chatFileRefusal(call, [chat.folder, ...(chat.sent === undefined ? [] : [chat.sent]), ...(chatTemp === undefined ? [] : [chatTemp])], spec.root));
     const fenceHook: HookCallbackMatcher[] = [{
       failClosed: true,
       hooks: [async (input) => {

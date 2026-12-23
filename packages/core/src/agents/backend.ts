@@ -511,6 +511,7 @@ export class AcpAgentBackend implements AgentBackend, AdapterBackend {
       ...(spec.instructions === undefined ? {} : { instructions: spec.instructions }),
       ...(meta ? { meta } : {}),
       ...(spec.reattach === undefined ? {} : { reattach: spec.reattach }),
+      ...(spec.fork === undefined ? {} : { fork: spec.fork }),
       ...(spec.model === undefined ? {} : { model: spec.model }),
       ...(spec.effort === undefined ? {} : { effort: spec.effort }),
       ...(wire.tap ? { tap: wire.tap } : {}),

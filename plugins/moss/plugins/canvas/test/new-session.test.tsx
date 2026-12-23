@@ -92,6 +92,24 @@ describe("the new session page", () => {
     expect("root" in asked).toBe(false);
   });
 
+  test("a picture and any other file go with the first words, as the bytes they are; an empty one is refused in a line", async () => {
+    const d = door();
+    const { started } = show(d);
+    await pill(/^Where in the repository/);
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(screen.getByRole("menuitem", { name: "Add files or pictures" })).toBeTruthy();
+    const paste = (...files: File[]) => fireEvent.paste(box(), { clipboardData: { files, getData: () => "" } });
+    paste(new File([], "nothing.txt"));
+    await screen.findByText(/nothing\.txt is empty or couldn't be read/);
+    paste(new File([new Uint8Array([137, 80])], "shot.png", { type: "image/png" }), new File(["notes"], "notes.txt", { type: "text/plain" }));
+    await screen.findByRole("button", { name: "Remove shot.png" });
+    await screen.findByRole("button", { name: "Remove notes.txt" });
+    write("Read these");
+    press(send());
+    await waitFor(() => expect(started).toEqual(["s_new"]));
+    expect(d.of("agent.start")[0]).toMatchObject({ prompt: "Read these", images: [{ mediaType: "image/png", data: new Uint8Array([137, 80]) }], files: [{ name: "notes.txt", data: new TextEncoder().encode("notes") }] });
+  });
+
   test("a click a page makes itself starts nothing", async () => {
     const d = door();
     show(d);

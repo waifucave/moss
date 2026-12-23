@@ -19,6 +19,7 @@ import { agentTaskText, type AgentDefinitionView } from "./tools";
 import type { BackendLook } from "./backend-look";
 import type { AgentStartOptions } from "../contracts/agent-start";
 import type { AnyPlace, Worktree } from "./places";
+import { besideCall, besideOf, type Beside, type Besides } from "./beside";
 import { moveCall, type SessionMoves } from "./moves";
 import type { StartThere } from "./hand-over";
 import { actThere } from "../sessions/kept-there";
@@ -49,6 +50,10 @@ export interface AgentMethodsOptions {
   place?: () => AnyPlace | undefined;
   /** Moving a session to another environment (`moves.ts`). */
   moves?: () => SessionMoves | undefined;
+  /** Side chats, and going on from an answer in a new session (`beside.ts`). */
+  besides?: () => Besides | undefined;
+  /** The copy here of a session another computer just made (`HandOver.followed`). */
+  followed?: (made: unknown, computer: string) => string;
   /** A session this computer keeps (`session.putFile`). */
   session?: (id: string) => SessionView | undefined;
   /** The other computer that keeps a coding session, when one does. */
@@ -133,6 +138,7 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
           placement: b.quirks.placement,
           userStartable: b.userStartable !== false,
           canOrchestrate: canOrchestrate(b),
+          ...besideOf(b),
           ...(b.quirks.sessions.list && b.quirks.sessions.load.supported && b.quirks.placement === "local" ? { outsideSessions: true } : {}),
           ...(looks?.get(b.id)?.icon === undefined ? {} : { icon: looks.get(b.id)!.icon! }),
           ...(looks?.get(b.id)?.iconDark === undefined ? {} : { iconDark: looks.get(b.id)!.iconDark! }),
@@ -196,6 +202,21 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
       const by = spec === SESSIONS_METHODS.sessionMoveStatus ? movedBy.get(id) ?? (mine.status(id) === null ? keeper : undefined) : keeper;
       if (by === undefined) return moveCall(mine, spec.name, raw);
       return actThere((computer, act) => place().ask(computer, "session.act", act))(by, { method: spec.name, params: raw as Record<string, unknown> }).catch((err: unknown) => { if (keeper === undefined) return null; throw err; });
+    }])),
+    ...Object.fromEntries([SESSIONS_METHODS.sessionSideChat, SESSIONS_METHODS.sessionBranch].map((spec): [string, AgentMethod] => [spec.name, async (raw, ctx) => {
+      const { id } = parse(spec, raw);
+      if (ctx.caller.kind !== "user" || isPhoneCaller(ctx.caller)) throw new ContractError("refused", "only the person does this, at one of their computers");
+      const at = o.besides?.();
+      if (at === undefined) throw new ContractError("refused", "MOSS isn't ready for this yet. Try again in a moment.");
+      await o.moves?.()?.settled(id);
+      const keeper = o.keeper?.(id);
+      if (keeper === undefined) return { id: (await besideCall(at, spec.name, raw)).id };
+      const made = await actThere((computer, act) => place().ask(computer, "session.act", act))(keeper, { method: spec.name, params: raw as Record<string, unknown> }).catch((err: unknown) => {
+        // An older MOSS there knows neither call.
+        if (err instanceof ContractError && err.code === "invalid") throw new ContractError("refused", `MOSS on ${keeper} is too old for this. Update it, then try again.`);
+        throw err;
+      });
+      return { id: o.followed?.(made, keeper) ?? (made as Beside).id };
     }])),
     [SESSIONS_METHODS.sessionPutFile.name]: async (raw, ctx) => {
       const p = parse(SESSIONS_METHODS.sessionPutFile, raw);
@@ -348,15 +369,15 @@ export function pluginAgentDefinitions(registry: Pick<PluginRegistry, "entries">
  *  getter, and is refused while none run. A thrown `ContractError` becomes its JSON-RPC code (`toMethodError`). */
 export function lateAgentMethods(
   agents: () => RunningAgents | undefined,
-  o: Pick<AgentMethodsOptions, "localDevice" | "definitions" | "definition" | "looks" | "startOptions" | "now" | "phoneMayStart" | "place" | "session" | "moves" | "keeper" | "startThere" | "sendThere">,
+  o: Pick<AgentMethodsOptions, "localDevice" | "definitions" | "definition" | "looks" | "startOptions" | "now" | "phoneMayStart" | "place" | "session" | "moves" | "besides" | "followed" | "keeper" | "startThere" | "sendThere">,
 ): Record<string, AgentMethod> {
   const made = new WeakMap<RunningAgents, Record<string, AgentMethod>>();
   const methodsOf = (a: RunningAgents): Record<string, AgentMethod> => {
     let m = made.get(a);
-    if (!m) made.set(a, (m = agentMethods({ manager: a.manager, backends: a.backends, computer: a.computer, localDevice: o.localDevice, ...(o.definitions ? { definitions: o.definitions } : {}), ...(o.definition ? { definition: o.definition } : {}), ...(o.looks ? { looks: o.looks } : {}), ...(o.startOptions ? { startOptions: o.startOptions } : {}), ...(o.now ? { now: o.now } : {}), ...(o.phoneMayStart ? { phoneMayStart: o.phoneMayStart } : {}), ...(o.place ? { place: o.place } : {}), ...(o.moves ? { moves: o.moves } : {}), ...(o.keeper ? { keeper: o.keeper } : {}), ...(o.startThere ? { startThere: o.startThere } : {}), ...(o.sendThere ? { sendThere: o.sendThere } : {}), ...(o.session ? { session: o.session } : {}) })));
+    if (!m) made.set(a, (m = agentMethods({ manager: a.manager, backends: a.backends, computer: a.computer, localDevice: o.localDevice, ...(o.definitions ? { definitions: o.definitions } : {}), ...(o.definition ? { definition: o.definition } : {}), ...(o.looks ? { looks: o.looks } : {}), ...(o.startOptions ? { startOptions: o.startOptions } : {}), ...(o.now ? { now: o.now } : {}), ...(o.phoneMayStart ? { phoneMayStart: o.phoneMayStart } : {}), ...(o.place ? { place: o.place } : {}), ...(o.moves ? { moves: o.moves } : {}), ...(o.besides ? { besides: o.besides } : {}), ...(o.followed ? { followed: o.followed } : {}), ...(o.keeper ? { keeper: o.keeper } : {}), ...(o.startThere ? { startThere: o.startThere } : {}), ...(o.sendThere ? { sendThere: o.sendThere } : {}), ...(o.session ? { session: o.session } : {}) })));
     return m;
   };
-  const names = [AGENTS_METHODS.agentListOutside.name, AGENTS_METHODS.agentAdoptOutside.name, AGENTS_METHODS.agentBackends.name, AGENTS_METHODS.agentDefinitions.name, AGENTS_METHODS.agentStart.name, AGENTS_METHODS.agentFinishProject.name, ...(o.place ? [AGENTS_METHODS.agentFolders.name, AGENTS_METHODS.agentRepositories.name, AGENTS_METHODS.agentClone.name, AGENTS_METHODS.agentCloneStatus.name, AGENTS_METHODS.agentCloneStop.name, SESSIONS_METHODS.sessionPutFile.name] : []), ...(o.moves ? [SESSIONS_METHODS.sessionMove.name, SESSIONS_METHODS.sessionMoveStatus.name, SESSIONS_METHODS.sessionMoveGo.name, SESSIONS_METHODS.sessionMoveStop.name] : []), ...(o.startOptions ? [AGENTS_METHODS.agentOptions.name, AGENTS_METHODS.agentRecent.name] : [])];
+  const names = [AGENTS_METHODS.agentListOutside.name, AGENTS_METHODS.agentAdoptOutside.name, AGENTS_METHODS.agentBackends.name, AGENTS_METHODS.agentDefinitions.name, AGENTS_METHODS.agentStart.name, AGENTS_METHODS.agentFinishProject.name, ...(o.place ? [AGENTS_METHODS.agentFolders.name, AGENTS_METHODS.agentRepositories.name, AGENTS_METHODS.agentClone.name, AGENTS_METHODS.agentCloneStatus.name, AGENTS_METHODS.agentCloneStop.name, SESSIONS_METHODS.sessionPutFile.name] : []), ...(o.moves ? [SESSIONS_METHODS.sessionMove.name, SESSIONS_METHODS.sessionMoveStatus.name, SESSIONS_METHODS.sessionMoveGo.name, SESSIONS_METHODS.sessionMoveStop.name] : []), ...(o.besides ? [SESSIONS_METHODS.sessionSideChat.name, SESSIONS_METHODS.sessionBranch.name] : []), ...(o.startOptions ? [AGENTS_METHODS.agentOptions.name, AGENTS_METHODS.agentRecent.name] : [])];
   return Object.fromEntries(names.map((name) => [name, async (params: unknown, ctx: { caller: Caller }) => {
     const a = agents();
     if (!a) throw new MethodError(ERR.RETRY, "MOSS's agents aren't running on this environment yet: try again in a moment");

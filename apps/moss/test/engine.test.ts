@@ -161,8 +161,10 @@ describe("a bot's own choices", () => {
     const { engine } = await setup();
     const rows = await engine.botSettings("juniper");
     if ("waiting" in rows) throw new Error("waiting");
-    expect(rows.map((r) => `${r.pluginId}/${r.key}:${r.type}`)).toEqual(["moss/voice/voice:enum", "moss/voice/silent:boolean"]);
-    expect(rows[0]?.options?.[0]).toEqual({ value: "fish:river", title: "River (Fish Audio)" });
+    expect(rows.map((r) => `${r.pluginId}/${r.key}:${r.type}`)).toEqual(["moss/voice/provider:enum", "moss/voice/voice:enum", "moss/voice/silent:boolean"]);
+    // A field whose choices its plugin names is a choice of those names.
+    expect(rows[0]?.options).toEqual([{ value: "system", title: "This Mac" }, { value: "fish-audio", title: "Fish Audio" }]);
+    expect(rows[1]?.options?.[0]).toEqual({ value: "fish:river", title: "River (Fish Audio)" });
   });
 });
 

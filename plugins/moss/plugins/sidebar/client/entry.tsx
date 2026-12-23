@@ -10,7 +10,7 @@ type ActivityState = ActivityView["state"];
 import { endOfSession } from "@waifucave/moss-plugin-sdk/session-words";
 import { fieldText } from "./local";
 import { type AgentMarkProps, sessionShardState, Spot, useCore, useOpenLink, useSpotEntries, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CHATS, Sidebar } from "./Sidebar";
 import { S } from "./strings";
 import { LEVEL_WORDS } from "@waifucave/moss-plugin-sdk/choice-menu";
@@ -123,7 +123,9 @@ export const LISTING = { tries: 5, delayMs: (attempt: number): number => 1_000 *
 
 export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   const api = usePluginApi();
-  const [sessions, setSessions] = useState<SessionView[]>([]);
+  const [every, setSessions] = useState<SessionView[]>([]);
+  // A side chat is its session's: no row, no count and no mark of its own.
+  const sessions = useMemo(() => every.filter((s) => s.sideOf === undefined), [every]);
   // The shell may hold the state (its own sidebar button toggles it); on its own it is local.
   const [ownCollapsed, setOwnCollapsed] = useState(false);
   const collapsed = props.collapsed ?? ownCollapsed;

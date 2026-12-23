@@ -12,7 +12,8 @@
 // * **No card** for a command or a change in its folder, at every level but read-only (`freeInChat`). Everything else (a plugin's tool,
 //   the computer) asks as in any session.
 // * **On Windows a chat has no commands** (the owner, 2026-12-23): its sandbox can't keep them from the person's other files there yet.
-import { lstat, mkdir, realpath } from "node:fs/promises";
+import { constants } from "node:fs";
+import { cp, lstat, mkdir, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
@@ -39,6 +40,12 @@ export async function makeChatFolder(o: { mossHome: string; userHome: string }, 
   await mkdir(folder, { mode: 0o700 });
   return realpath(folder);
 }
+
+/** A chat's folder into another's, which is empty: as it is, a link staying a link. */
+export const copyChatFolder = (from: string, to: string): Promise<void> => cp(from, to, { recursive: true, verbatimSymlinks: true, preserveTimestamps: true, mode: constants.COPYFILE_FICLONE });
+
+/** What the agent of a chat gone on from another is told first. */
+export const chatCopyWords = (was: string, now: string): string => `[The user goes on from here in a new chat, with a folder of its own: ${now}, a copy of the first chat's folder as it is now. ${was} is the first chat's, which goes on there; you can't see it any more.]`;
 
 /** Whether a chat runs commands here. */
 export const chatHasCommands = (os: Os): boolean => os !== "windows";
@@ -77,6 +84,8 @@ const xcrunCache = (shared: string): string | undefined => {
 export interface ChatPlaces {
   /** The chat's folder, its real path. */
   folder: string;
+  /** A side chat's own folder, for what it is sent: `folder` is the chat's it stands beside. Read only. */
+  sent?: string;
   /** The person's home folder, its real path. */
   userHome: string;
   /** What `programPlaces` found. */
@@ -103,7 +112,7 @@ export function chatSandbox(drawn: SandboxSettingsConfig, o: ChatPlaces & { os: 
   const fs = drawn.filesystem ?? {};
   // On Linux a program of MOSS's own starts inside the sandbox in front of the command, from wherever MOSS lies: in the home, for some.
   const own = o.os === "linux" ? innerShimPlaces() : [];
-  const reads = chatReads(o.os, o.userHome, [o.folder, ...(o.temp === undefined ? [] : [o.temp]), ...o.programs, ...own]);
+  const reads = chatReads(o.os, o.userHome, [o.folder, ...(o.sent === undefined ? [] : [o.sent]), ...(o.temp === undefined ? [] : [o.temp]), ...o.programs, ...own]);
   return { ...drawn, filesystem: {
     ...fs, allowWrite: [o.folder],
     // Nothing else can be written, so of the places never to be written only a name that may lie in the folder counts.

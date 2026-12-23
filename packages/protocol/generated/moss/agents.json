@@ -149,6 +149,16 @@
                 "outsideSessions": {
                   "type": "boolean"
                 },
+                "branches": {
+                  "type": "string",
+                  "enum": [
+                    "answer",
+                    "end"
+                  ]
+                },
+                "sideChats": {
+                  "type": "boolean"
+                },
                 "computers": {
                   "maxItems": 256,
                   "type": "array",
@@ -1682,6 +1692,12 @@
                       "additionalProperties": false
                     }
                   ]
+                },
+                "sideOf": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128,
+                  "pattern": "^[A-Za-z0-9._:-]+$"
                 }
               },
               "required": [

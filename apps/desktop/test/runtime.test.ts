@@ -442,6 +442,8 @@ describe("lane B's #179 hooks in the runtime", () => {
 
   test("only a part whose plugin holds user.send sends the user's words (no plugin's id decides it), and the door names each part by its plugin and capabilities", () => {
     const s = setup(composerFixture());
+    // The shell holds it for a side chat's first question; here it is taken from its manifest.
+    s.rt.setRegistry(s.rt.registry.map((p) => (p.id !== "moss/shell" ? p : { ...p, capabilities: new Set([...p.capabilities].filter((c) => c !== "user.send")) })));
     const shell = mountShell(s);
     expect(s.rt.partCaller(shell.shellFrame, shell.info.mount)).toMatchObject({ pluginId: "moss/shell" });
     // The bundled shell without the capability sends nothing: the tree's name is no key.
@@ -471,7 +473,8 @@ describe("a held key binding's documents (§5.4 `hold`)", () => {
     const id = (f: FrameRef) => `${f.processId}:${f.routingId}`;
     const open = (granted: string[]) => {
       const s = setup(composerFixture());
-      s.rt.setRegistry(s.rt.registry.map((p) => (!granted.includes(p.id) ? p : { ...p, capabilities: new Set([...p.capabilities, "user.send"]) })));
+      // Only the ones named hold it, whatever their manifests say.
+      s.rt.setRegistry(s.rt.registry.map((p) => ({ ...p, capabilities: new Set([...[...p.capabilities].filter((c) => c !== "user.send"), ...(granted.includes(p.id) ? ["user.send"] : [])]) })));
       const shell = mountShell(s);
       const tab = s.rt.resolve(shell.shellFrame, shell.info.mount, "main", "agent").items[0]!;
       const composer = s.rt.resolve(shell.shellFrame, tab.mount, "composer").items[0] as { url: string; mount: string };

@@ -61,7 +61,9 @@ export class Refused extends Error {
   constructor(readonly refusal: Refusal) { super(refusal.why); }
 }
 
-export interface StartImage { mediaType: string; data: string }
+/** What goes along with the first message, as the app takes it: the bytes themselves. */
+export interface StartImage { mediaType: string; data: Uint8Array }
+export interface StartFile { name: string; data: Uint8Array }
 
 export interface StartRequest {
   agent: string;
@@ -74,6 +76,7 @@ export interface StartRequest {
   effort?: string;
   prompt?: string;
   images?: readonly StartImage[];
+  files?: readonly StartFile[];
   projectName?: string;
 }
 
@@ -148,7 +151,7 @@ export function startSource(call: Call): StartSource {
     start: async (r) => {
       const got = await asked<{ session?: string; unsent?: string }>("agent.start", {
         backend: r.agent, ...(r.chat ? { chat: true } : r.folder !== undefined ? { root: r.folder.token } : {}),
-        ...(wide && r.computer !== undefined ? { computer: r.computer, ...(r.worktree !== undefined ? { worktree: r.worktree } : {}), ...(r.images?.length ? { images: r.images } : {}) } : {}),
+        ...(wide && r.computer !== undefined ? { computer: r.computer, ...(r.worktree !== undefined ? { worktree: r.worktree } : {}), ...(r.images?.length ? { images: r.images } : {}), ...(r.files?.length ? { files: r.files } : {}) } : {}),
         ...(r.model !== undefined ? { model: r.model } : {}), ...(r.effort !== undefined ? { effort: r.effort } : {}),
         ...(r.prompt !== undefined && r.prompt !== "" ? { prompt: r.prompt } : {}), ...(r.projectName !== undefined ? { projectName: r.projectName } : {}),
       });

@@ -18,6 +18,11 @@
 //     exist, and no other plugin shares the process that holds the secret.
 // Their `host/` folders are hand-written; the generator writes and checks only `moss.json` and `catalog.json`.
 //
+// WHAT A PLUGIN ADDS ITSELF (`moss.own.json`): a folder may hold a hand-written file with more than the catalog knows: its `description`, `engines`, a `host`,
+// more `capabilities`, and entries for other points beside its `models` (OpenAI's, Google's, xAI's and OpenRouter's fill another plugin's point with the key
+// their models use). The generator merges it into `moss.json` and knows nothing of what it says. The models of an endpoint provider go on running on the
+// core's generic adapter whatever it adds, and stay when the other point isn't there (an entry whose point is missing waits alone).
+//
 // SIGN-INS stay in the core (§3.3). An API key is an `api-key` entry whose placement is the header its protocol's
 // generic adapter sends; Codex's ChatGPT sign-in is `oauth-pkce` with Codex's public client; the sign-ins the core
 // runs by flows of its own (xAI's device grant) are a `custom` entry until lane B has a method for a core-run flow.

@@ -25,7 +25,7 @@ afterEach(() => {
   for (const c of cleanups.splice(0).reverse()) c();
 });
 
-function world() {
+function world(o: { computer?: string } = {}) {
   const home = mkdtempSync(join(tmpdir(), "moss-session-del-"));
   const tmp = mkdtempSync(join(tmpdir(), "moss-session-tmp-"));
   const before = process.env.MOSS_TMPDIR;
@@ -33,7 +33,7 @@ function world() {
   const outside = mkdtempSync(join(tmpdir(), "moss-outside-"));
   writeFileSync(join(outside, "keep.txt"), "the person's file");
   const clock = new FakeClock({ start: 1_800_000_000_000 });
-  const host = new DurableSessionHost({ home, clock, approvals: new FakeApprovalBroker({ clock }), warn: () => {} });
+  const host = new DurableSessionHost({ home, clock, approvals: new FakeApprovalBroker({ clock }), warn: () => {}, ...o });
   cleanups.push(() => {
     if (before === undefined) delete process.env.MOSS_TMPDIR;
     else process.env.MOSS_TMPDIR = before;
@@ -227,7 +227,7 @@ describe("session.delete: who may ask", () => {
   });
 
   test("an app gets the engine's card; a no deletes nothing", async () => {
-    const w = world();
+    const w = world({ computer: "Studio" });
     w.host.open({ id: "c_ffff11112222", kind: "coding", computer: "Studio", title: "Plans" }, new FakeSessionDriver());
     let asked: { change?: string; fields?: { detail?: { rows: { value: string }[] } } } | undefined;
     const openCard: CardOpener = async (req) => {
@@ -242,7 +242,13 @@ describe("session.delete: who may ask", () => {
     // The id beside the title (a title is anyone's to write), and what the other computers keep.
     expect(asked?.fields?.detail?.rows[1]?.value).toBe("c_ffff11112222");
     expect(asked?.fields?.detail?.rows.some((r) => r.value.includes("other environments keep their copies"))).toBe(true);
+    expect(asked?.fields?.detail?.rows.some((r) => r.value.includes("Which wood"))).toBe(false);
     await Bun.sleep(10);
     expect(w.host.get("c_ffff11112222")).toBeDefined();
+    // The side chats beside it go with it: the card names them.
+    w.host.duplicate("c_ffff11112222", "c_side11112222", "Which wood", { side: true });
+    w.host.duplicate("c_ffff11112222", "c_side22221111", undefined, { side: true });
+    await m["session.delete"]!({ id: "c_ffff11112222", confirm: true }, { caller: { kind: "user", client: "app" } } as MethodContext);
+    expect(asked?.fields?.detail?.rows).toContainEqual({ label: "Its 2 side chats", value: "Which wood, Side chat" } as never);
   });
 });

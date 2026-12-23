@@ -1,7 +1,17 @@
 {
   "manifest": 1,
   "name": "xAI (Grok)",
-  "description": "xAI (Grok)'s models, on its openai-responses endpoint. Generated from the SDK's catalog.",
+  "description": "xAI (Grok)'s models, on its openai-responses endpoint, and a listener for MOSS Voice. Generated from the SDK's catalog; its host module is hand-written.",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "host": {
+    "entry": "host/index.ts",
+    "runtime": "bun"
+  },
+  "capabilities": [
+    "network:api.grok.com"
+  ],
   "contributes": {
     "models": [
       {
@@ -19,6 +29,16 @@
           "protocol": "openai-responses",
           "baseUrl": "https://api.x.ai/v1"
         }
+      }
+    ],
+    "moss.voice.providers": [
+      {
+        "id": "xai",
+        "name": "xAI",
+        "ready": "ready",
+        "listen": "listen",
+        "price": "$0.10 an hour",
+        "about": "It costs $0.10 an hour on your own xAI account, and what you say goes to xAI."
       }
     ]
   }

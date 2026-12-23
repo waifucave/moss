@@ -115,6 +115,9 @@
       },
       "replayKeepsToolCallIds": true,
       "listFiltersHonestly": false,
+      "fork": {
+        "point": "air"
+      },
       "close": false
     },
     "permissions": {

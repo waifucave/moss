@@ -14,9 +14,12 @@ import { DurableSessionHost } from "../../sessions/durable-host";
 import { chatFileRefusal, chatReads, chatSendFile, freeInChat } from "../chat";
 import { MossFence } from "../../fence/fence";
 import { AgentManager } from "../manager";
-import { chatTools, MOSS_CODE_ID, MossCodeBackend, type MossCodeDeps } from "../moss-code/backend";
+import { chatTools, MOSS_CODE_ID, MOSS_CODE_QUIRKS, MossCodeBackend, type MossCodeDeps } from "../moss-code/backend";
 import { SessionMoves } from "../moves";
 import { agentMethods } from "../rpc";
+import { Besides } from "../beside";
+import { forkSaved } from "../saved-fork";
+import { deleteSession } from "../../deletion/session-rpc";
 import { SentFiles } from "../sent-files";
 import { bridgeCommand } from "../bridge/main";
 import { BridgeTokens } from "../bridge/tokens";
@@ -39,7 +42,8 @@ function anthropic(): { url: string; asked: Asked[] } {
     async fetch(req) {
       const body = (await req.json()) as { model: string; system?: unknown; tools?: { name: string }[]; messages: Asked["messages"] };
       asked.push({ system: JSON.stringify(body.system), tools: (body.tools ?? []).map((t) => t.name), messages: body.messages });
-      const { content } = body.messages.at(-1)!;
+      // (At read-only a note of the runtime's own follows the person's words.)
+      const { content } = body.messages.findLast((m) => m.role === "user")!;
       const blocks = Array.isArray(content) ? content as { type?: string; text?: string }[] : [{ type: "text", text: String(content) }];
       const calls = blocks.some((b) => b.type === "tool_result") ? []
         : [...blocks.map((b) => b.text ?? "").join("\n").matchAll(/^CALL (\w+) (\{.*\})$/gm)].map((m) => ({ name: m[1]!, input: m[2]! }));
@@ -100,7 +104,8 @@ const turn = async (host: DurableSessionHost, w: World, id: string, before: numb
   await host.sendUser(id, { text, device: "d_user", clientMessageId: crypto.randomUUID(), sentAt: w.clock.now() });
   await waitFor(() => ended() === before + 1, "the turn");
 };
-const back = (api: { asked: Asked[] }) => JSON.stringify(api.asked.at(-1)!.messages.at(-1));
+/** What the last calls answered. */
+const back = (api: { asked: Asked[] }) => JSON.stringify(api.asked.at(-1)!.messages.findLast((m) => JSON.stringify(m.content).includes('"tool_result"')));
 
 describeWithEmbeddedRuntime("a chat with MOSS's coding agent", (spawn) => {
   test("has a new folder of its own and its own words, and none of a coding session's memory", async () => {
@@ -181,13 +186,41 @@ describeWithEmbeddedRuntime("a chat with MOSS's coding agent", (spawn) => {
     expect(w.approvals.cards()).toEqual([]);
   }, 60_000);
 
+  test("beside it: a side chat reads its folder and what the side chat is sent, and changes nothing; a new one from its last answer goes on in a copy of the folder, which outlives it", async () => {
+    const api = anthropic();
+    const w = make(spawn, api.url, { namedHost: true });
+    const host = w.host as unknown as DurableSessionHost;
+    const { id, folder } = await start(w, "hello");
+    await say(w, id, call("Write", { file_path: join(folder, "plan.md"), content: "a plan" }));
+    const besides = new Besides({
+      host, manager: w.manager, self: () => "Studio", backend: () => ({ quirks: MOSS_CODE_QUIRKS, inProcess: true }), fork: (from, at) => forkSaved(w.mossHome, from, at, join(w.mossHome, "sdk", "projects")),
+      folder: (r) => w.manager.startRoot(r), chatFolder: (root, as, aside) => w.manager.chatBeside(root, as, aside), worktree: { make: async () => { throw new Error("no worktree"); }, drop: async () => {} },
+    });
+    const side = (await besides.sideChat(id)).id;
+    const files = new SentFiles({ mossHome: w.mossHome, userHome: w.userHome, self: () => "Studio" });
+    const { path } = await files.put({ id: side, name: "notes.txt", dataBase64: Buffer.from("what-was-sent").toString("base64"), last: true });
+    await say(w, side, [call("Read", { file_path: join(folder, "plan.md") }), call("Read", { file_path: join(w.userHome, ...path!.split("/").slice(2)) }), call("Write", { file_path: join(folder, "side.md"), content: "x" })].join("\n"));
+    expect([back(api).includes("a plan"), back(api).includes("what-was-sent"), existsSync(join(folder, "side.md"))]).toEqual([true, true, false]);
+
+    expect(await besides.branch(id, { place: "worktree" }).then(() => "", (e: Error) => e.message)).toContain("can't go on in a worktree");
+    const next = (await besides.branch(id, { place: "folder" })).id;
+    const copy = chatFolderOf(w.mossHome, next);
+    expect(host.get(next)).toMatchObject({ chat: {}, root: `home/Studio/.moss-chats/${next}` });
+    await say(w, next, [call("Read", { file_path: join(copy, "plan.md") }), call("Write", { file_path: join(copy, "more.md"), content: "more" }), call("Read", { file_path: join(folder, "plan.md") })].join("\n"));
+    expect([back(api).includes("a plan"), back(api).includes("outside this chat's folder"), existsSync(join(copy, "more.md")), existsSync(join(folder, "more.md"))]).toEqual([true, true, true, false]);
+    await deleteSession({ home: w.mossHome, host, openCard: (() => { throw new Error("not asked"); }) as never }, id);
+    expect([existsSync(folder), existsSync(chatFolderOf(w.mossHome, side)), existsSync(join(copy, "plan.md"))]).toEqual([false, false, true]);
+  }, 60_000);
+
   test("at read-only it changes nothing", async () => {
     const api = anthropic();
     const w = make(spawn, api.url);
     w.level = "read-only";
     const { id, folder } = await start(w, "hello");
     await say(w, id, call("Write", { file_path: join(folder, "plan.md"), content: "a plan" }));
-    expect(existsSync(join(folder, "plan.md"))).toBe(false);
+    // It tried, and was refused.
+    const tried = w.host.history(id).some((r) => r.type === "driver" && r.event.type.startsWith("agent_tool"));
+    expect([tried, existsSync(join(folder, "plan.md"))]).toEqual([true, false]);
   }, 60_000);
 
   commandTest("a command runs in its folder with no card at ask; it reads no other file of the person's, and a program installed in their home runs", async () => {
