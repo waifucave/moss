@@ -10,12 +10,13 @@ import type { ApprovalItem, ApprovalOption } from "../types";
 const GAP = 6;
 const EDGE = 6;
 
-/** Whether what is typed belongs to another place: the message box with words in it, or any field but this card's own note. */
+/** Whether what is typed belongs to another place: the message box with words, files or pictures in it, or any field but this card's own note. */
 function typedElsewhere(at: Element | null, note: Element | null): boolean {
   if (!(at instanceof HTMLElement) || at === note) return false;
   if (at.isContentEditable || at instanceof HTMLInputElement || at instanceof HTMLSelectElement) return true;
   if (!(at instanceof HTMLTextAreaElement)) return at instanceof HTMLIFrameElement;
-  return at.closest(".cl-composer") === null || at.value !== "";
+  const box = at.closest(".cl-composer");
+  return box === null || at.value !== "" || box.querySelector(".cl-composer__attachments") !== null;
 }
 
 /** Whether the conversation this card stands in is the one in front: the only one with a card the key answers, or the one the person is in. */

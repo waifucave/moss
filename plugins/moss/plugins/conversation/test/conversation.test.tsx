@@ -822,7 +822,7 @@ describe("approvals", () => {
     expect(framesOf(container, "button")).toEqual(["deny", "approve"]);
   });
 
-  test("the key asks the app to press the first card's button, never while words stand in the message box; a note goes to the app as it is written", async () => {
+  test("the key asks the app to press the first card's button, never while words or files stand in the message box; a note goes to the app as it is written", async () => {
     const { container } = await renderSettled({ items: APPROVAL_PENDING });
     const card = sealedCardIn(container, APPROVAL_PENDING_CARD)!;
     expect(card.querySelector("[data-card-key]")).not.toBeNull();
@@ -838,6 +838,10 @@ describe("approvals", () => {
     press(box);
     expect(bridgeCalls("cardKey")).toHaveLength(1);
     box.value = "";
+    press(box);
+    expect(bridgeCalls("cardKey")).toHaveLength(2);
+    // A file or a picture alone is a message to send too: the key is the box's.
+    composer.appendChild(Object.assign(document.createElement("ul"), { className: "cl-composer__attachments" }));
     press(box);
     expect(bridgeCalls("cardKey")).toHaveLength(2);
     composer.remove();
