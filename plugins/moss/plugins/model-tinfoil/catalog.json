@@ -97,16 +97,93 @@
       },
       "pricing": {
         "value": {
-          "inputPerMTokUsd": 0.65,
+          "inputPerMTokUsd": 0.6,
           "outputPerMTokUsd": 1.45,
-          "cacheReadPerMTokUsd": 0.13
+          "cacheReadPerMTokUsd": 0.01
         },
         "source": "official-doc",
-        "sourceRef": "https://inference.tinfoil.sh/v1/models (read 2026-09-27): model `deepseek-v4-1-flash`: \"pricing\": {\"cachedInputTokenPricePer1M\": 0.13, \"inputTokenPricePer1M\": 0.65, \"outputTokenPricePer1M\": 1.45, \"requestPrice\": 0} (USD per 1M tokens)",
+        "sourceRef": "https://inference.tinfoil.sh/v1/models (read 2026-12-23): entry `deepseek-v4-1-flash`, input $0.6 / output $1.45 / cached input $0.01 per 1M tokens.",
         "confidence": "declared",
-        "observedAt": "2026-09-27T00:00:00Z"
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "deepseek-v4-1-flash",
+      "modelFamily": "deepseek",
+      "strength": "medium"
+    },
+    {
+      "key": "tinfoil/deepseek-v4-1-flash-1214",
+      "providerId": "tinfoil",
+      "upstreamId": "deepseek-v4-1-flash-1214",
+      "displayName": "DeepSeek V4.1 Flash 1214",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://inference.tinfoil.sh/v1/models — Tinfoil's own public model list, entry `deepseek-v4-1-flash-1214` (read 2026-12-23): context 1048576",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://inference.tinfoil.sh/v1/models — Tinfoil's own public model list, entry `deepseek-v4-1-flash-1214` (read 2026-12-23): multimodal True",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://inference.tinfoil.sh/v1/models — Tinfoil's own public model list, entry `deepseek-v4-1-flash-1214` (read 2026-12-23): tool_calling true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://inference.tinfoil.sh/v1/models — Tinfoil's own public model list, entry `deepseek-v4-1-flash-1214` (read 2026-12-23): tool_calling true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://inference.tinfoil.sh/v1/models — Tinfoil's own public model list, entry `deepseek-v4-1-flash-1214` (read 2026-12-23): reasoning true — it rides chat_template_kwargs, which the Chat Completions adapter does not send, so no levels are claimed",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.6,
+          "outputPerMTokUsd": 1.45,
+          "cacheReadPerMTokUsd": 0.01
+        },
+        "source": "official-doc",
+        "sourceRef": "https://inference.tinfoil.sh/v1/models — Tinfoil's own public model list, entry `deepseek-v4-1-flash-1214` (read 2026-12-23): pricing {\"cachedInputTokenPricePer1M\": 0.01, \"inputTokenPricePer1M\": 0.6, \"outputTokenPricePer1M\": 1.45, \"requestPrice\": 0}",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "deepseek-v4.1-flash-1214",
       "modelFamily": "deepseek",
       "strength": "medium"
     },
@@ -312,7 +389,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "reasoning": {
         "supported": {
           "value": true,
@@ -419,6 +496,83 @@
       "strength": "medium"
     },
     {
+      "key": "tinfoil/inkling-2-small",
+      "providerId": "tinfoil",
+      "upstreamId": "inkling-2-small",
+      "displayName": "Inkling 2 Small",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 524288,
+        "source": "official-doc",
+        "sourceRef": "https://inference.tinfoil.sh/v1/models — Tinfoil's own public model list, entry `inkling-2-small` (read 2026-12-23): context 524288",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://inference.tinfoil.sh/v1/models — Tinfoil's own public model list, entry `inkling-2-small` (read 2026-12-23): multimodal True",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://inference.tinfoil.sh/v1/models — Tinfoil's own public model list, entry `inkling-2-small` (read 2026-12-23): tool_calling true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://inference.tinfoil.sh/v1/models — Tinfoil's own public model list, entry `inkling-2-small` (read 2026-12-23): tool_calling true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://inference.tinfoil.sh/v1/models — Tinfoil's own public model list, entry `inkling-2-small` (read 2026-12-23): reasoning true — it rides chat_template_kwargs, which the Chat Completions adapter does not send, so no levels are claimed",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.3,
+          "outputPerMTokUsd": 1,
+          "cacheReadPerMTokUsd": 0.03
+        },
+        "source": "official-doc",
+        "sourceRef": "https://inference.tinfoil.sh/v1/models — Tinfoil's own public model list, entry `inkling-2-small` (read 2026-12-23): pricing {\"cachedInputTokenPricePer1M\": 0.03, \"inputTokenPricePer1M\": 0.3, \"outputTokenPricePer1M\": 1, \"requestPrice\": 0}",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "thinkingmachines/inkling-2-small",
+      "modelFamily": "other",
+      "strength": "medium"
+    },
+    {
       "key": "tinfoil/kimi-k3",
       "providerId": "tinfoil",
       "upstreamId": "kimi-k3",
@@ -468,7 +622,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "reasoning": {
         "supported": {
           "value": true,
@@ -492,6 +646,83 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "canonicalModelId": "kimi-k3",
+      "modelFamily": "kimi",
+      "strength": "strong"
+    },
+    {
+      "key": "tinfoil/kimi-k3-1-pro",
+      "providerId": "tinfoil",
+      "upstreamId": "kimi-k3-1-pro",
+      "displayName": "Kimi K3.1 Pro",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://inference.tinfoil.sh/v1/models — Tinfoil's own public model list, entry `kimi-k3-1-pro` (read 2026-12-23): context 1048576",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://inference.tinfoil.sh/v1/models — Tinfoil's own public model list, entry `kimi-k3-1-pro` (read 2026-12-23): multimodal True",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://inference.tinfoil.sh/v1/models — Tinfoil's own public model list, entry `kimi-k3-1-pro` (read 2026-12-23): tool_calling true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://inference.tinfoil.sh/v1/models — Tinfoil's own public model list, entry `kimi-k3-1-pro` (read 2026-12-23): tool_calling true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://inference.tinfoil.sh/v1/models — Tinfoil's own public model list, entry `kimi-k3-1-pro` (read 2026-12-23): reasoning true — it rides chat_template_kwargs, which the Chat Completions adapter does not send, so no levels are claimed",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 4,
+          "outputPerMTokUsd": 20,
+          "cacheReadPerMTokUsd": 0.4
+        },
+        "source": "official-doc",
+        "sourceRef": "https://inference.tinfoil.sh/v1/models — Tinfoil's own public model list, entry `kimi-k3-1-pro` (read 2026-12-23): pricing {\"cachedInputTokenPricePer1M\": 0.4, \"inputTokenPricePer1M\": 4, \"outputTokenPricePer1M\": 20, \"requestPrice\": 0}",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "kimi-k3.1-pro",
       "modelFamily": "kimi",
       "strength": "strong"
     },

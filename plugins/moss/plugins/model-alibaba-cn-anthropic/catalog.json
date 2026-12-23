@@ -1296,6 +1296,218 @@
       "canonicalModelId": "qwen3.8-max",
       "modelFamily": "qwen",
       "strength": "strong"
+    },
+    {
+      "key": "alibaba-cn-anthropic/qwen4-35b-a3b",
+      "providerId": "alibaba-cn-anthropic",
+      "upstreamId": "qwen4-35b-a3b",
+      "displayName": "Qwen4 35B A3B (Anthropic dialect)",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/qwen4-35b-a3b (read 2026-12-23) — context window 1,000,000 tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image",
+          "video"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/qwen4-35b-a3b (read 2026-12-23) — input modality text, image, video; output text.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://docs.qwencloud.com/models/qwen4-35b-a3b (read 2026-12-23): text output.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://docs.qwencloud.com/models/qwen4-35b-a3b (read 2026-12-23): Function calling supported.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.qwencloud.com/models/qwen4-35b-a3b (read 2026-12-23): Function calling supported.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.qwencloud.com/models/qwen4-35b-a3b (read 2026-12-23): Structured output supported.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.qwencloud.com/models/qwen4-35b-a3b (read 2026-12-23): explicit and implicit caching supported.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/anthropic-api-messages (read 2026-12-23) — `qwen4-35b-a3b` is on the list of supported models and thinks by default; the thinking object turns it on and off.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.057,
+          "outputPerMTokUsd": 0.339,
+          "cacheReadPerMTokUsd": 0.003,
+          "cacheWritePerMTokUsd": 0.071
+        },
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/qwen4-35b-a3b and https://www.alibabacloud.com/help/en/model-studio/model-pricing (read 2026-12-23) — `qwen4-35b-a3b`, China (Beijing): input $0.057, output $0.339, cache hit $0.003, 5-minute explicit cache creation $0.071 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "maxOutputTokens": {
+        "value": 128000,
+        "source": "official-doc",
+        "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/qwen4-35b-a3b (read 2026-12-23) — max output 128K without thinking, 256K with; the row records the lower.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "qwen4-35b-a3b",
+      "modelFamily": "qwen",
+      "strength": "weak"
+    },
+    {
+      "key": "alibaba-cn-anthropic/qwen4-max",
+      "providerId": "alibaba-cn-anthropic",
+      "upstreamId": "qwen4-max",
+      "displayName": "Qwen4 Max (Anthropic dialect)",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://docs.qwencloud.com/developer-guides/getting-started/latest-model (read 2026-12-23): Context length 1,000,000 tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image",
+          "video"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://docs.qwencloud.com/developer-guides/getting-started/latest-model (read 2026-12-23): text, image and video input.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://docs.qwencloud.com/developer-guides/getting-started/latest-model (read 2026-12-23): text output.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://docs.qwencloud.com/developer-guides/getting-started/latest-model (read 2026-12-23): Function calling supported.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.qwencloud.com/developer-guides/getting-started/latest-model (read 2026-12-23): Function calling supported.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.qwencloud.com/developer-guides/getting-started/latest-model (read 2026-12-23): Structured output supported.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.qwencloud.com/developer-guides/getting-started/latest-model (read 2026-12-23): explicit and implicit caching supported.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://www.alibabacloud.com/help/en/model-studio/anthropic-api-messages (read 2026-12-23) — `qwen4-max` is on the list of supported models and thinks by default; the thinking object turns it on and off.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 1.413,
+          "outputPerMTokUsd": 4.24,
+          "cacheReadPerMTokUsd": 0.071,
+          "cacheWritePerMTokUsd": 1.767
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.qwencloud.com/developer-guides/getting-started/pricing (read 2026-12-23), Qwen4-Max prices, Beijing (China): input $1.413, output $4.24, explicit / implicit cache read $0.071, cache write (5m) $1.767. The 1h write is dearer and has no field.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "maxOutputTokens": {
+        "value": 131072,
+        "source": "official-doc",
+        "sourceRef": "https://docs.qwencloud.com/developer-guides/getting-started/latest-model (read 2026-12-23): Maximum output (non-thinking) 131,072 tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "qwen4-max",
+      "modelFamily": "qwen",
+      "strength": "strong"
     }
   ]
 }

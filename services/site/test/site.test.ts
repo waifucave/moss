@@ -111,14 +111,14 @@ describe("the built site", () => {
     for (const path of ["/privacy/", "/terms/"]) expect(read(r, path)).toContain("coming with the first release");
   }, 60_000);
 
-  test("today's facts are said plainly: searches go to Exa, updates can't be turned off, no model comes with it, 13 and older", async () => {
+  test("today's facts are said plainly: searches go to Exa, updates can't be turned off, a small model comes with it, 13 and older", async () => {
     const r = await build("unreleased", { state: "unreleased" });
     const text = (path: string) => read(r, path).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
     const home = text("/");
     expect(home).toContain("Web searches go to Exa");
     expect(home).toContain("every 4 hours");
     expect(home).toContain("There is no switch to turn this off.");
-    expect(home).toContain("MOSS doesn't come with a model");
+    expect(home).toContain("MOSS comes with a small model of its own");
     expect(home).toContain("13 and older");
     expect(text("/docs/").length).toBeGreaterThan(0);
     expect(text("/docs/install/")).toContain("13 and older");

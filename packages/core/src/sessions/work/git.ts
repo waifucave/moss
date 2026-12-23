@@ -1,10 +1,40 @@
 // How the engine runs git for a coding session's folder, two ways:
 // - `readGit`: a read. No optional locks (it never writes the index), no fsmonitor, and the person's global and system
-//   config and their attributes file out of the picture (see `diff.ts`'s header for what that leaves).
+//   config and their attributes file out of the picture (see `diff.ts`'s header for what that leaves), but for how they have
+//   line ends (`lineEnds`): without it every file of a Windows checkout reads as changed, each of its lines.
 // - `personGit`: what the person pressed (switching a branch, pushing one): their own git, with their own config and
 //   sign-ins, but never a question: no terminal, no password window. What it says goes to the caller, never to a log.
 const GIT_TIMEOUT_MS = 15_000;
 const SAID_MAX = 16_000;
+
+const LINE_ENDS_MS = 30_000;
+const ends = new Map<string, { at: number; args: Promise<string[]> }>();
+
+/** The person's line-end settings as their own git has them in `dir` (`core.autocrlf` and `core.eol`, the repository's before their
+ *  own before the system's), as arguments. Git for Windows sets `autocrlf`, so a checkout there has other bytes than its commits.
+ *  Asked again after half a minute. */
+export function lineEnds(dir: string): Promise<string[]> {
+  const now = Date.now();
+  const had = ends.get(dir);
+  if (had !== undefined && now - had.at < LINE_ENDS_MS) return had.args;
+  for (const [d, e] of ends) if (now - e.at >= LINE_ENDS_MS) ends.delete(d);
+  const args = personGit(dir, ["config", "--get-regexp", "^core\\.(autocrlf|eol)$"], GIT_TIMEOUT_MS).then((r) => {
+    const set = new Map<string, string>();
+    for (const l of r.ok ? r.out.split(/\r?\n/) : []) {
+      const m = /^core\.(autocrlf|eol)(?: (true|false|yes|no|on|off|1|0|input|lf|crlf|native))?$/i.exec(l.trim());
+      // Named with no value is git's way to say true. The last one said is the one in force.
+      if (m) set.set(m[1]!.toLowerCase(), (m[2] ?? "true").toLowerCase());
+    }
+    return [...set].flatMap(([k, v]) => ["-c", `core.${k}=${v}`]);
+  });
+  ends.set(dir, { at: now, args });
+  return args;
+}
+
+/** Whether git writes this folder's text files with other line ends than it keeps them. */
+export async function convertsLineEnds(dir: string): Promise<boolean> {
+  return (await lineEnds(dir)).some((a) => /^core\.autocrlf=(true|yes|on|1|input)$/.test(a));
+}
 
 /** One git command in `dir`: its output, or undefined when it failed (or ran too long, or said too much). */
 export async function readGit(dir: string, args: string[], maxBytes = 4 * 1024 * 1024): Promise<{ out: string; cut: boolean } | undefined> {
@@ -15,9 +45,10 @@ export async function readGit(dir: string, args: string[], maxBytes = 4 * 1024 *
   env.GIT_CONFIG_GLOBAL = "/dev/null";
   env.GIT_TERMINAL_PROMPT = "0";
   env.LC_ALL = "C";
+  const own = await lineEnds(dir);
   let proc: ReturnType<typeof Bun.spawn>;
   try {
-    proc = Bun.spawn(["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "-c", "core.attributesFile=/dev/null", ...args], { cwd: dir, env, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
+    proc = Bun.spawn(["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false", "-c", "core.attributesFile=/dev/null", ...own, ...args], { cwd: dir, env, stdin: "ignore", stdout: "pipe", stderr: "ignore" });
   } catch {
     return undefined;
   }

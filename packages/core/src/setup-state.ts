@@ -79,6 +79,9 @@ export interface SetupDeps {
   clearModel(): void;
   /** The model MOSS runs itself, where this computer has it: what answers with nothing set up. */
   localModel?(): { model: string; name: string } | undefined;
+  /** Exception (iv): what the named default moves to, and whether this home was looked at for it (once, for good). */
+  movedDefault?(): { looked: boolean; to?: Recommendation };
+  writeLooked?(): void;
   dismissed(): boolean;
   writeDismissed(dismissed: boolean): void;
   /** Whether a model is one a picker offers (`models.list`'s rows), for `models.setDefault`; `not-running`: a local
@@ -216,7 +219,10 @@ export class SetupService {
   /** Writes what `settledDefault` says after a complete read, then says what changed. */
   settle(): void {
     const action = settledDefault(this.deps.storedModel(), this.#read, (p) => this.deps.recommend(p), this.#removed);
-    if (this.#read.complete) this.#removed.clear();
+    if (this.#read.complete) {
+      this.#removed.clear();
+      this.#moveOnce();
+    }
     if (action !== undefined) {
       try {
         if (action.kind === "write") {
@@ -231,6 +237,21 @@ export class SetupService {
       }
     }
     this.#announce();
+  }
+
+  /** A family's new default takes the older one's place, once per home; from then on the named default is the person's again. */
+  #moveOnce(): void {
+    const move = this.deps.movedDefault?.();
+    if (move === undefined || move.looked) return;
+    try {
+      if (move.to !== undefined) {
+        this.deps.writeModel(move.to.model, move.to.effort);
+        this.deps.log(`[setup] the default model is now ${move.to.model}${move.to.effort !== undefined ? ` at ${move.to.effort}` : ""}: its family's new default`);
+      }
+      this.deps.writeLooked?.();
+    } catch (err) {
+      this.deps.log(`[setup] the default model wasn't moved (${err instanceof Error ? err.name : typeof err})`);
+    }
   }
 
   #announce(): void {
@@ -250,6 +271,8 @@ export class SetupService {
     if (!offered && !model.startsWith("winter-test/")) throw new ContractError("invalid", `${model} isn't a model MOSS offers: pick another`);
     if (!isLocalModel(model) && !hasProviderOf(model, this.#present)) throw new ContractError("invalid", `add ${model.slice(0, model.indexOf("/"))} first (a key or a sign-in), then pick its model`);
     this.deps.writeModel(model, this.deps.effortFor(model));
+    // His own choice: no family's new default takes its place later.
+    if (this.deps.movedDefault?.().looked === false) this.deps.writeLooked?.();
     this.#announce();
     return this.state();
   }

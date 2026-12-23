@@ -38,6 +38,89 @@
   },
   "rows": [
     {
+      "key": "ollama-cloud/beam",
+      "providerId": "ollama-cloud",
+      "upstreamId": "beam",
+      "displayName": "Beam",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `beam` context_length 1048576; https://ollama.com/library/beam.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/library/beam (read 2026-12-23) — \"Text\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `beam` capabilities include `tools`.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `beam` capabilities include `tools`.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://ollama.com/api/show (read 2026-12-23, the public model metadata; https://docs.ollama.com/capabilities/thinking says to read the levels there) — `beam`: thinking.values [\"low\", \"medium\", \"high\", \"xhigh\", \"max\"], default \"max\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "continuation": "none",
+        "defaultEffort": "max"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.125,
+          "outputPerMTokUsd": 0.4,
+          "cacheReadPerMTokUsd": 0.015
+        },
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/pricing (read 2026-12-23) — `beam`: input $0.125, cached input $0.015, output $0.4 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "reflection/beam-1.0-501b-a23b",
+      "modelFamily": "other",
+      "strength": "weak"
+    },
+    {
       "key": "ollama-cloud/deepseek-v4-flash",
       "providerId": "ollama-cloud",
       "upstreamId": "deepseek-v4-flash",
@@ -145,19 +228,19 @@
       "reasoning": {
         "supported": {
           "value": true,
-          "source": "upstream-static",
-          "sourceRef": "open-sse/config/providers/registry/ollama-cloud/index.ts#deepseek-v4-pro",
-          "observedAt": "2026-09-05T00:00:00Z",
-          "confidence": "inferred"
+          "source": "official-doc",
+          "sourceRef": "https://ollama.com/api/show (read 2026-12-23, the public model metadata; https://docs.ollama.com/capabilities/thinking says to read the levels there) — `deepseek-v4-pro`: thinking.values [false, \"low\", \"high\", \"max\"], default \"low\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
         },
         "efforts": [
           "none",
           "low",
-          "medium",
           "high",
           "max"
         ],
-        "continuation": "none"
+        "continuation": "none",
+        "defaultEffort": "low"
       },
       "unsupportedParameters": [],
       "status": "candidate",
@@ -182,6 +265,165 @@
       "canonicalModelId": "deepseek-v4-pro",
       "modelFamily": "deepseek",
       "strength": "strong"
+    },
+    {
+      "key": "ollama-cloud/deepseek-v4.1-flash",
+      "providerId": "ollama-cloud",
+      "upstreamId": "deepseek-v4.1-flash",
+      "displayName": "DeepSeek V4.1 Flash",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `deepseek-v4.1-flash` context_length 1048576; https://ollama.com/library/deepseek-v4.1-flash.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/library/deepseek-v4.1-flash (read 2026-12-23) — \"Text, Image\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `deepseek-v4.1-flash` capabilities include `tools`.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `deepseek-v4.1-flash` capabilities include `tools`.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://ollama.com/api/show (read 2026-12-23, the public model metadata; https://docs.ollama.com/capabilities/thinking says to read the levels there) — `deepseek-v4.1-flash`: thinking.values [false, \"low\", \"high\", \"max\"], default \"high\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "none",
+          "low",
+          "high",
+          "max"
+        ],
+        "continuation": "none",
+        "defaultEffort": "high"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.3,
+          "outputPerMTokUsd": 1.2,
+          "cacheReadPerMTokUsd": 0.006
+        },
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/pricing (read 2026-12-23) — `deepseek-v4.1-flash`: input $0.3, cached input $0.006, output $1.2 per 1M tokens; the peak rate, off-peak is half.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "deepseek-v4.1-flash",
+      "modelFamily": "deepseek",
+      "strength": "medium"
+    },
+    {
+      "key": "ollama-cloud/ergo",
+      "providerId": "ollama-cloud",
+      "upstreamId": "ergo",
+      "displayName": "Amazon Ergo",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `ergo` context_length 1048576; https://ollama.com/library/ergo.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/library/ergo (read 2026-12-23) — \"Text\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `ergo` capabilities include `tools`.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `ergo` capabilities include `tools`.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `ergo` capabilities include `thinking`; no levels are listed.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 1.1,
+          "outputPerMTokUsd": 3.3,
+          "cacheReadPerMTokUsd": 0.033
+        },
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/pricing (read 2026-12-23) — `ergo`: input $1.1, cached input $0.033, output $3.3 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "amazon/ergo-1.0",
+      "modelFamily": "other",
+      "strength": "medium"
     },
     {
       "key": "ollama-cloud/gemma4:31b",
@@ -373,19 +615,18 @@
       "reasoning": {
         "supported": {
           "value": true,
-          "source": "upstream-static",
-          "sourceRef": "open-sse/config/providers/registry/ollama-cloud/index.ts#glm-5.2",
-          "observedAt": "2026-09-05T00:00:00Z",
-          "confidence": "inferred"
+          "source": "official-doc",
+          "sourceRef": "https://ollama.com/api/show (read 2026-12-23, the public model metadata; https://docs.ollama.com/capabilities/thinking says to read the levels there) — `glm-5.2`: thinking.values [false, \"high\", \"max\"], default \"high\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
         },
         "efforts": [
           "none",
-          "low",
-          "medium",
           "high",
           "max"
         ],
-        "continuation": "none"
+        "continuation": "none",
+        "defaultEffort": "high"
       },
       "unsupportedParameters": [],
       "status": "candidate",
@@ -408,6 +649,251 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "canonicalModelId": "glm-5.2",
+      "modelFamily": "glm",
+      "strength": "strong"
+    },
+    {
+      "key": "ollama-cloud/glm-5.3",
+      "providerId": "ollama-cloud",
+      "upstreamId": "glm-5.3",
+      "displayName": "GLM 5.3",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `glm-5.3` context_length 1048576; https://ollama.com/library/glm-5.3.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/library/glm-5.3 (read 2026-12-23) — \"Text\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `glm-5.3` capabilities include `tools`.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `glm-5.3` capabilities include `tools`.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://ollama.com/api/show (read 2026-12-23, the public model metadata; https://docs.ollama.com/capabilities/thinking says to read the levels there) — `glm-5.3`: thinking.values [\"low\", \"high\", \"max\"], default \"max\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "high",
+          "max"
+        ],
+        "continuation": "none",
+        "defaultEffort": "max"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 1.4,
+          "outputPerMTokUsd": 4.4,
+          "cacheReadPerMTokUsd": 0.26
+        },
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/pricing (read 2026-12-23) — `glm-5.3`: input $1.4, cached input $0.26, output $4.4 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "glm-5.3",
+      "modelFamily": "glm",
+      "strength": "strong"
+    },
+    {
+      "key": "ollama-cloud/glm-5.3-flash",
+      "providerId": "ollama-cloud",
+      "upstreamId": "glm-5.3-flash",
+      "displayName": "GLM 5.3 Flash",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `glm-5.3-flash` context_length 1048576; https://ollama.com/library/glm-5.3-flash.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/library/glm-5.3-flash (read 2026-12-23) — \"Text, Image\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `glm-5.3-flash` capabilities include `tools`.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `glm-5.3-flash` capabilities include `tools`.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://ollama.com/api/show (read 2026-12-23, the public model metadata; https://docs.ollama.com/capabilities/thinking says to read the levels there) — `glm-5.3-flash`: thinking.values [\"low\", \"high\", \"max\"], default \"max\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "high",
+          "max"
+        ],
+        "continuation": "none",
+        "defaultEffort": "max"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.15,
+          "outputPerMTokUsd": 0.5,
+          "cacheReadPerMTokUsd": 0.03
+        },
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/pricing (read 2026-12-23) — `glm-5.3-flash`: input $0.15, cached input $0.03, output $0.5 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "glm-5.3-flash",
+      "modelFamily": "glm",
+      "strength": "medium"
+    },
+    {
+      "key": "ollama-cloud/glm-5.4",
+      "providerId": "ollama-cloud",
+      "upstreamId": "glm-5.4",
+      "displayName": "GLM 5.4",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `glm-5.4` context_length 1048576; https://ollama.com/library/glm-5.4.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/library/glm-5.4 (read 2026-12-23) — \"Text, Image\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `glm-5.4` capabilities include `tools`.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `glm-5.4` capabilities include `tools`.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://ollama.com/api/show (read 2026-12-23, the public model metadata; https://docs.ollama.com/capabilities/thinking says to read the levels there) — `glm-5.4`: thinking.values [\"low\", \"high\", \"max\"], default \"max\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "high",
+          "max"
+        ],
+        "continuation": "none",
+        "defaultEffort": "max"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 1.4,
+          "outputPerMTokUsd": 4.4,
+          "cacheReadPerMTokUsd": 0.26
+        },
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/pricing (read 2026-12-23) — `glm-5.4`: input $1.4, cached input $0.26, output $4.4 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "glm-5.4",
       "modelFamily": "glm",
       "strength": "strong"
     },
@@ -570,6 +1056,167 @@
       "canonicalModelId": "gpt-oss-20b",
       "modelFamily": "gpt-oss",
       "strength": "weak"
+    },
+    {
+      "key": "ollama-cloud/hy4",
+      "providerId": "ollama-cloud",
+      "upstreamId": "hy4",
+      "displayName": "Hy4",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `hy4` context_length 1048576; https://ollama.com/library/hy4.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/library/hy4 (read 2026-12-23) — \"Text, Image\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `hy4` capabilities include `tools`.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `hy4` capabilities include `tools`.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://ollama.com/api/show (read 2026-12-23, the public model metadata; https://docs.ollama.com/capabilities/thinking says to read the levels there) — `hy4`: thinking.values [false, true], default true.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.834,
+          "outputPerMTokUsd": 2.501,
+          "cacheReadPerMTokUsd": 0.042
+        },
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/pricing (read 2026-12-23) — `hy4`: input $0.834, cached input $0.042, output $2.501 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "hy4",
+      "modelFamily": "hunyuan",
+      "strength": "medium"
+    },
+    {
+      "key": "ollama-cloud/inkling-2-small",
+      "providerId": "ollama-cloud",
+      "upstreamId": "inkling-2-small",
+      "displayName": "Inkling 2 Small",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `inkling-2-small` context_length 1048576; https://ollama.com/library/inkling-2-small.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/library/inkling-2-small (read 2026-12-23) — \"Text, Image\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `inkling-2-small` capabilities include `tools`.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `inkling-2-small` capabilities include `tools`.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://ollama.com/api/show (read 2026-12-23, the public model metadata; https://docs.ollama.com/capabilities/thinking says to read the levels there) — `inkling-2-small`: thinking.values [false, \"low\", \"medium\", \"high\", \"max\"], default \"high\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "none",
+          "low",
+          "medium",
+          "high",
+          "max"
+        ],
+        "continuation": "none",
+        "defaultEffort": "high"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.3,
+          "outputPerMTokUsd": 1,
+          "cacheReadPerMTokUsd": 0.03
+        },
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/pricing (read 2026-12-23) — `inkling-2-small`: input $0.3, cached input $0.03, output $1 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "thinkingmachines/inkling-2-small",
+      "modelFamily": "other",
+      "strength": "medium"
     },
     {
       "key": "ollama-cloud/kimi-k2.6",
@@ -778,12 +1425,18 @@
         "supported": {
           "value": true,
           "source": "official-doc",
-          "sourceRef": "https://ollama.com/library/kimi-k3 (read 2026-09-27): \"thinking (capability badge)\"",
+          "sourceRef": "https://ollama.com/api/show (read 2026-12-23, the public model metadata; https://docs.ollama.com/capabilities/thinking says to read the levels there) — `kimi-k3`: thinking.values [false, \"low\", \"high\", \"max\"], default \"max\".",
           "confidence": "declared",
-          "observedAt": "2026-09-27T00:00:00Z"
+          "observedAt": "2026-12-23T00:00:00Z"
         },
-        "efforts": [],
-        "continuation": "none"
+        "efforts": [
+          "none",
+          "low",
+          "high",
+          "max"
+        ],
+        "continuation": "none",
+        "defaultEffort": "max"
       },
       "pricing": {
         "value": {
@@ -799,6 +1452,244 @@
       "canonicalModelId": "kimi-k3",
       "modelFamily": "kimi",
       "strength": "strong"
+    },
+    {
+      "key": "ollama-cloud/kimi-k3.1-pro",
+      "providerId": "ollama-cloud",
+      "upstreamId": "kimi-k3.1-pro",
+      "displayName": "Kimi K3.1 Pro",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `kimi-k3.1-pro` context_length 1048576; https://ollama.com/library/kimi-k3.1-pro.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/library/kimi-k3.1-pro (read 2026-12-23) — \"Text, Image\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `kimi-k3.1-pro` capabilities include `tools`.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `kimi-k3.1-pro` capabilities include `tools`.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://ollama.com/api/show (read 2026-12-23, the public model metadata; https://docs.ollama.com/capabilities/thinking says to read the levels there) — `kimi-k3.1-pro`: thinking.values [false, \"low\", \"medium\", \"high\", \"max\"], default \"max\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "none",
+          "low",
+          "medium",
+          "high",
+          "max"
+        ],
+        "continuation": "none",
+        "defaultEffort": "max"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 2,
+          "outputPerMTokUsd": 10,
+          "cacheReadPerMTokUsd": 0.2
+        },
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/pricing (read 2026-12-23) — `kimi-k3.1-pro`: input $2, cached input $0.2, output $10 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "kimi-k3.1-pro",
+      "modelFamily": "kimi",
+      "strength": "strong"
+    },
+    {
+      "key": "ollama-cloud/mimo-v2.6-flash",
+      "providerId": "ollama-cloud",
+      "upstreamId": "mimo-v2.6-flash",
+      "displayName": "MiMo V2.6 Flash",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `mimo-v2.6-flash` context_length 1048576; https://ollama.com/library/mimo-v2.6-flash.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/library/mimo-v2.6-flash (read 2026-12-23) — \"Text, Image\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `mimo-v2.6-flash` capabilities include `tools`.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `mimo-v2.6-flash` capabilities include `tools`.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://ollama.com/api/show (read 2026-12-23, the public model metadata; https://docs.ollama.com/capabilities/thinking says to read the levels there) — `mimo-v2.6-flash`: thinking.values [false, true], default true.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.14,
+          "outputPerMTokUsd": 0.28,
+          "cacheReadPerMTokUsd": 0.0028
+        },
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/pricing (read 2026-12-23) — `mimo-v2.6-flash`: input $0.14, cached input $0.0028, output $0.28 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "mimo-v2.6-flash",
+      "modelFamily": "mimo",
+      "strength": "weak"
+    },
+    {
+      "key": "ollama-cloud/mimo-v2.6-pro",
+      "providerId": "ollama-cloud",
+      "upstreamId": "mimo-v2.6-pro",
+      "displayName": "MiMo V2.6 Pro",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `mimo-v2.6-pro` context_length 1048576; https://ollama.com/library/mimo-v2.6-pro.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/library/mimo-v2.6-pro (read 2026-12-23) — \"Text, Image\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `mimo-v2.6-pro` capabilities include `tools`.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `mimo-v2.6-pro` capabilities include `tools`.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://ollama.com/api/show (read 2026-12-23, the public model metadata; https://docs.ollama.com/capabilities/thinking says to read the levels there) — `mimo-v2.6-pro`: thinking.values [false, true], default true.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.435,
+          "outputPerMTokUsd": 0.87,
+          "cacheReadPerMTokUsd": 0.0036
+        },
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/pricing (read 2026-12-23) — `mimo-v2.6-pro`: input $0.435, cached input $0.0036, output $0.87 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "mimo-v2.6-pro",
+      "modelFamily": "mimo",
+      "strength": "medium"
     },
     {
       "key": "ollama-cloud/minimax-m2.7",
@@ -859,7 +1750,7 @@
         "continuation": "none"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "contextWindow": {
         "value": 200000,
         "source": "official-doc",
@@ -964,6 +1855,251 @@
       "canonicalModelId": "minimax-m3",
       "modelFamily": "minimax",
       "strength": "medium"
+    },
+    {
+      "key": "ollama-cloud/minimax-m3.1-flash",
+      "providerId": "ollama-cloud",
+      "upstreamId": "minimax-m3.1-flash",
+      "displayName": "MiniMax M3.1 Flash",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `minimax-m3.1-flash` context_length 1000000; https://ollama.com/library/minimax-m3.1-flash.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/library/minimax-m3.1-flash (read 2026-12-23) — \"Text, Image\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `minimax-m3.1-flash` capabilities include `tools`.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `minimax-m3.1-flash` capabilities include `tools`.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://ollama.com/api/show (read 2026-12-23, the public model metadata; https://docs.ollama.com/capabilities/thinking says to read the levels there) — `minimax-m3.1-flash`: thinking.values [false, true, \"low\", \"medium\", \"high\", \"xhigh\", \"max\"], default true.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "none",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.15,
+          "outputPerMTokUsd": 0.6,
+          "cacheReadPerMTokUsd": 0.015
+        },
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/pricing (read 2026-12-23) — `minimax-m3.1-flash`: input $0.15, cached input $0.015, output $0.6 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "minimax-m3.1-flash",
+      "modelFamily": "minimax",
+      "strength": "weak"
+    },
+    {
+      "key": "ollama-cloud/mistral-large-4",
+      "providerId": "ollama-cloud",
+      "upstreamId": "mistral-large-4",
+      "displayName": "Mistral Large 4",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `mistral-large-4` context_length 1048576; https://ollama.com/library/mistral-large-4.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/library/mistral-large-4 (read 2026-12-23) — \"Text, Image\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `mistral-large-4` capabilities include `tools`.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `mistral-large-4` capabilities include `tools`.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `mistral-large-4` capabilities include `thinking`; no levels are listed.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.7,
+          "outputPerMTokUsd": 2.1,
+          "cacheReadPerMTokUsd": 0.07
+        },
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/pricing (read 2026-12-23) — `mistral-large-4`: input $0.7, cached input $0.07, output $2.1 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "mistral-large-4",
+      "modelFamily": "mistral",
+      "strength": "strong"
+    },
+    {
+      "key": "ollama-cloud/muse-spark-open",
+      "providerId": "ollama-cloud",
+      "upstreamId": "muse-spark-open",
+      "displayName": "Muse Spark Open",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `muse-spark-open` context_length 1048576; https://ollama.com/library/muse-spark-open.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/library/muse-spark-open (read 2026-12-23) — \"Text, Image\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `muse-spark-open` capabilities include `tools`.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/api/show (read 2026-12-23) — `muse-spark-open` capabilities include `tools`.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://ollama.com/api/show (read 2026-12-23, the public model metadata; https://docs.ollama.com/capabilities/thinking says to read the levels there) — `muse-spark-open`: thinking.values [false, \"low\", \"medium\", \"high\", \"xhigh\"], default \"xhigh\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "none",
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ],
+        "continuation": "none",
+        "defaultEffort": "xhigh"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 1.25,
+          "outputPerMTokUsd": 4.25,
+          "cacheReadPerMTokUsd": 0.15
+        },
+        "source": "official-doc",
+        "sourceRef": "https://ollama.com/pricing (read 2026-12-23) — `muse-spark-open`: input $1.25, cached input $0.15, output $4.25 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "muse-spark-open",
+      "modelFamily": "muse",
+      "strength": "weak"
     },
     {
       "key": "ollama-cloud/nemotron-3-super",
@@ -1182,7 +2318,7 @@
         "continuation": "none"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "canonicalModelId": "qwen3.5-397b",
       "modelFamily": "qwen",
       "strength": "medium"
