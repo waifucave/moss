@@ -289,8 +289,40 @@ const TITLE_SCRIPT = `addEventListener("DOMContentLoaded", () => {
   fit();
 });`;
 
+/** For a frame a part gives less room than its words need (`lines`): the page says so itself, inside the frame, where nothing lies over it. One line
+ *  (a question, or the start of a command with its line ends as marks) runs out at its end; more lines of a reason run out at their last one. The
+ *  page goes on telling its whole height, so more room brings every word back. */
+export const CUT_LOOK = `<style>
+[data-cut], [data-cut] body { overflow: hidden }
+[data-cut="one"] :is(.ask, .text) { white-space: nowrap; overflow: hidden }
+[data-cut="one"] :is(.ask .note.also, .label-line, .more) { display: none }
+[data-cut="one"] :is(.codeblock, .diff, .plainblock, .rowsblock) { white-space: nowrap; overflow: hidden }
+[data-cut="one"] :is(.line, .row, .line .text, .row .v) { display: inline; white-space: pre; background: none }
+[data-cut="one"] :is(.line + .line, .row + .row)::before { content: " \\21B5 "; color: var(--seal-muted) }
+[data-cut="one"][data-over] :is(.ask, .codeblock, .diff, .plainblock, .rowsblock) { mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent) }
+.seal-reason[data-cut] :is(.text, .code) { box-sizing: border-box; height: 100vh; overflow: hidden; white-space: normal; mask-image: linear-gradient(to bottom, #000 calc(100% - 1.5em), transparent) }
+</style>
+<script>addEventListener("DOMContentLoaded", () => {
+  const root = document.documentElement, body = document.body;
+  const block = document.querySelector(".codeblock, .diff, .plainblock, .rowsblock"), words = block || document.querySelector(".ask, .text, .code");
+  if (words === null) return;
+  const fit = () => {
+    delete root.dataset.cut; delete root.dataset.over; body.style.height = "";
+    const whole = body.getBoundingClientRect().height;
+    if (!(innerHeight > 0) || innerHeight >= whole - 1) return;
+    const line = parseFloat(getComputedStyle(words).lineHeight) || 19;
+    root.dataset.cut = innerHeight < (block ? 3 : 2) * line ? "one" : "some";
+    body.style.height = whole + "px";
+    if (words.scrollWidth > words.clientWidth + 1) root.dataset.over = "";
+  };
+  addEventListener("resize", fit);
+  fit();
+});</script>
+`;
+
 /** For a card that asks with its title (the no-internet card), in front of a field's words: the title is read first, and the sentence under it is a
  *  step quieter. */
+export const QUESTION_STYLE = "<style>.ask, .ask .by, .ask .note { font-weight: 500 } .ask .target { font-weight: 600 }</style>\n";
 export const TITLED_STYLE = "<style>.seal-title body { font-size: 1em; color: var(--moss-card-text, var(--seal-text)) } .seal-what .text { font-size: 0.9em; color: var(--moss-card-muted, var(--seal-muted)) }</style>\n";
 
 /** A sealed page. With `bars` (its OS draws classic scroll bars: `thinBarsOn(process.platform)`), its root carries the thin bars' mark and the

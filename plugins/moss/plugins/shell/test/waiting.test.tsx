@@ -58,7 +58,7 @@ describe("the line", () => {
     expect(button.getAttribute("aria-expanded")).toBe("true");
     expect(document.querySelector("[data-moss-card]")!.getAttribute("data-moss-card")).toBe("c1");
     expect(sealed().filter((n) => n!.startsWith("button:"))).toEqual(["button:no", "button:always", "button:once"]);
-    expect(sealedTextOf(document.querySelector('[data-moss-sealed="field:title"]')!)).toBe("c1 field:title");
+    expect(sealedTextOf(document.querySelector('[data-moss-sealed="field:summary"]')!)).toBe("c1 field:summary");
     fireEvent.click(screen.getByRole("button", { name: "Open session" }));
     expect(went).toEqual(["s1"]);
   });

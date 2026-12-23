@@ -248,7 +248,7 @@ describe("the window's title bar over the view", () => {
     // A hairline between one card and the next.
     expect(decl(".cl-conv__stack > .cl-conv__unit + .cl-conv__unit", "border-top")).toBe("1px solid var(--moss-color-hairline)");
   });
-  test("when the room cannot hold every card at its floor the later ones fold to their title and buttons, with a press that opens them; the oldest (or the opened) one keeps its words", () => {
+  test("when the room cannot hold every card at its floor the later ones fold to their question, one line of what it is about and their buttons, with a press that opens them; the oldest (or the opened) one keeps its words", () => {
     const rules = parseCss(css);
     // Whole cards need 936px (two), 1306, 1676, 2046: the room for each at a card's one width, the bar and the conversation's 120px floor.
     for (const [count, room] of [[2, 935], [3, 1305], [4, 1675], [5, 2045]] as const) {
@@ -257,7 +257,7 @@ describe("the window's title bar over the view", () => {
     }
     // When even a folded card and the keeper's floor do not fit, every card but the keeper is one line: its title and the press that opens it.
     const oneLine = rules.filter((r) => r.prelude.includes('.cl-conv__stack[data-count="3"] > .cl-conv__unit:not([data-keeps]) .cl-conv-approval__buttons > :not(.cl-conv-approval__open)'));
-    expect(oneLine.some((r) => r.context.join(" ").includes("(max-height: 690px)") && r.declarations.some((d) => d.property === "display" && d.value === "none"))).toBe(true);
+    expect(oneLine.some((r) => r.context.join(" ").includes("(max-height: 790px)") && r.declarations.some((d) => d.property === "display" && d.value === "none"))).toBe(true);
     const body = rules.find((r) => r.prelude.includes('.cl-conv__stack:not([data-count="1"]') && r.prelude.includes(".cl-conv-approval__body"));
     expect(body?.declarations.find((d) => d.property === "display")?.value).toBe("none");
     // Six or more fold at any size; the press that opens one is drawn only while it is folded.
@@ -265,6 +265,12 @@ describe("the window's title bar over the view", () => {
     expect(rules.some((r) => r.prelude.includes(".cl-conv-approval__open") && r.prelude.includes(":not([data-keeps])") && r.declarations.some((d) => d.property === "display" && d.value === "inline-flex"))).toBe(true);
     // The press is the button's own, never a card's frame: the stack reads it by `data-open-card`.
     expect(readFileSync(join(import.meta.dir, "../client/messages/ApprovalMessage.tsx"), "utf8")).toContain("data-open-card");
+  });
+  test("where not everything has room the command stands first and then the warning; a folded card that warns offers no answer until it is opened", () => {
+    expect(decl('.cl-conv-approval__body[data-tight] > [data-slot="preview"]', "order")).toBe("-2");
+    expect(decl('.cl-conv-approval__body[data-tight] > [data-slot="risk"]', "order")).toBe("-1");
+    const warned = parseCss(css).find((r) => r.prelude.includes('[data-slot="risk"]:not(:empty)') && r.prelude.includes(".cl-conv-approval__answers"));
+    expect(warned?.declarations.find((d) => d.property === "display")?.value).toBe("none");
   });
   test("the stack's edge over it is a shadow in the surface token (a band over the box, from solid to nothing); an edge of a card's scrolling words that has more behind it is a hairline (only while marked)", () => {
     expect(decl(".cl-conv__stack", "box-shadow")).toBe("0 -8px 6px 0 var(--moss-color-surface)");
