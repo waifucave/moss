@@ -34,7 +34,7 @@ import type { SlashEntry } from "./slash-rows";
 import { ACTION_TITLES, COMMAND_TITLES, COMMAND_WORDS, keyRows, TAKES } from "./slash-words";
 import { MOSS_LEVELS } from "./levels";
 import { S } from "./strings";
-import type { ComposerActionId, ComposerBranches, ComposerModel, ComposerModelChoice, ComposerProps, ComposerSlash, ComposerWaiting } from "./types";
+import type { ComposerActionId, ComposerBranches, ComposerGoBack, ComposerModel, ComposerModelChoice, ComposerProps, ComposerSlash, ComposerWaiting } from "./types";
 
 type SessionKind = "bot" | "side-thread" | "agent" | "coding";
 
@@ -195,6 +195,12 @@ export function lastAnswer(events: readonly Record<string, unknown>[]): string |
   }
   return undefined;
 }
+
+/** When a message was said, short: the time today, else the day. */
+const shortTime = (at: number): string => {
+  const d = new Date(at);
+  return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : d.toLocaleDateString([], { day: "numeric", month: "short" });
+};
 
 /** Why a send didn't go, for the person: the engine's own sentence when the app marked one (a computer that is off, an older MOSS…), else
  *  the composer's line for the app's reason. */
@@ -419,6 +425,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     };
   });
   const [commands, setCommands] = useState<SlashCommand[] | undefined>(undefined);
+  const [slashAsked, setSlashAsked] = useState(0);
   const [slashResult, setSlashResult] = useState<ComposerSlash["result"]>(undefined);
 
   // A composer whose command list the app refuses (its plugin holds no `commands.run`) has no slash menu: a `/` line is
@@ -438,6 +445,25 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     core?.call("session.addFolder", { id: props.session }).then((got: { name?: string } | undefined) => { if (got?.name !== undefined) said("add-dir", S.folderAdded(got.name)); }, (err: unknown) => said("add-dir", refusalText(err), true)).finally(again);
   };
   const folders = computers?.find((c) => c.name === session?.computer)?.link === "self" ? offers?.folders : undefined;
+  // The files before an earlier message: which there are is read as the menu opens, what one does before the person says yes.
+  const points = useLoad<{ git: boolean; points: { id: string; at: number; text: string }[] }>(() => (slashAsked > 0 && kind === "coding" ? core?.call("session.points", { id: props.session }) as Promise<never> | undefined : undefined), [core, props.session, kind, slashAsked]);
+  const [goingBack, setGoingBack] = useState<{ point: string; to: string; now?: string; files?: ComposerGoBack["files"]; total: number; busy: boolean } | undefined>(undefined);
+  useEffect(() => { setGoingBack(undefined); }, [props.session]);
+  const notBack = (err: unknown): void => { setGoingBack(undefined); said("rewind", refusalText(err), true); };
+  const lookBack = (point: string, to: string): void => {
+    setSlashResult(undefined);
+    setGoingBack({ point, to, total: 0, busy: false });
+    core?.call("session.pointLook", { id: props.session, point }).then((l: { now: string; files: ComposerGoBack["files"]; total: number }) => setGoingBack((g) => (g?.point === point ? { ...g, ...l } : g)), notBack);
+  };
+  const goBack: ComposerGoBack | undefined = goingBack && {
+    to: goingBack.to, files: goingBack.files, total: goingBack.total, busy: goingBack.busy,
+    onLeave: () => { setGoingBack(undefined); requestAnimationFrame(() => field.current?.focus()); },
+    onGo: () => {
+      setGoingBack({ ...goingBack, busy: true });
+      core?.call("session.goBack", { id: props.session, point: goingBack.point, now: goingBack.now! }).then(() => { setGoingBack(undefined); said("rewind", S.wentBack); }, notBack);
+    },
+  };
+  const whyNoBack = points === undefined ? undefined : !points.git ? S.goBackNoGit : points.points.length === 0 ? S.goBackEmpty : running ? S.goBackWorking : undefined;
   const entries: SlashEntry[] = kind !== "coding" || core === undefined ? [] : [
     ...(offers?.compacts || own ? [{ id: "compact", name: "compact", title: COMMAND_TITLES.compact, about: COMMAND_WORDS.compact, setting: true, words: ["summarize"], run: (rest: string) => {
       if (!offers?.compacts) return say(rest === "" ? "/compact" : `/compact ${rest}`, true);
@@ -448,6 +474,9 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     ...(windowDoes.flatMap((a) => (a.name === "tasks" ? [{ id: "agents", name: "agents", about: COMMAND_WORDS.agents, words: ["subagents"], run: () => a.run() }] : []))),
     ...(props.onSideChat !== undefined || props.sideChatOff !== undefined ? [{ id: "btw", name: "btw", about: COMMAND_WORDS.btw, words: ["side chat"], takes: TAKES.btw, ...(props.onSideChat === undefined ? { unavailable: props.sideChatOff } : { run: (rest: string) => props.onSideChat!(rest) }) }] : []),
     ...(props.onFork !== undefined || props.forkOff !== undefined ? [{ id: "fork", name: "fork", about: COMMAND_WORDS.fork, words: ["branch off"], ...(props.onFork === undefined ? { unavailable: props.forkOff } : { run: () => props.onFork!() }) }] : []),
+    ...(points !== undefined ? [{ id: "rewind", name: "rewind", about: COMMAND_WORDS.rewind, words: ["undo", "checkpoint"], ...(whyNoBack !== undefined ? { unavailable: whyNoBack } : {
+      choices: () => [{ rows: points.points.map((p) => ({ key: p.id, label: p.text === "" ? S.goBackPicture : p.text, value: shortTime(p.at), pick: () => lookBack(p.id, p.text) })) }],
+    }) }] : []),
     ...(folders !== undefined ? [{ id: "add-dir", name: "add-dir", about: COMMAND_WORDS["add-dir"], words: ["folder", "directory"], ...(folders.length === 0 ? { run: addFolder } : {
       choices: () => [
         { rows: [{ key: "add", label: S.addFolder, pick: addFolder }] },
@@ -484,8 +513,10 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
           commands,
           entries,
           recent,
+          ...(goBack !== undefined ? { goBack } : {}),
           onOpen: () => {
             again();
+            setSlashAsked((n) => n + 1);
             setCommands(undefined);
             host.commands!().then(
               (r) => setCommands((Array.isArray(r?.commands) ? r.commands : []).filter((c) => inScope(c, kind))),

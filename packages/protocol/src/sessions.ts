@@ -473,10 +473,22 @@ export const SessionTaskStep = z.object({
 });
 export type SessionTaskStep = z.infer<typeof SessionTaskStep>;
 export const SESSION_TASKS_MAX = 200;
+/** A coding session's files as they were before one message of the person's (`session.points`). */
+export const SessionPoint = z.object({ id: utf16(32, 1), at: Timestamp, /** The message's first line. */ text: utf16(200) });
+export type SessionPoint = z.infer<typeof SessionPoint>;
+/** What going back to one does, file by file (`session.pointLook`): `goes`, one made since and removed again; `comes-back`, one removed since. */
+export const SessionPointLook = z.object({
+  /** The files as they were read for this: `session.goBack` takes it, and does nothing once one of them has changed. */
+  now: utf16(64, 1),
+  files: z.array(z.object({ path: utf16(4_096, 1), what: z.enum(["changes", "goes", "comes-back"]), added: z.number().int().nonnegative().optional(), removed: z.number().int().nonnegative().optional() })).max(500),
+  total: z.number().int().nonnegative(),
+});
+export type SessionPointLook = z.infer<typeof SessionPointLook>;
 /** The calls about a session's folder and its tasks that the computer running it answers (`link.session.work`). */
 export const SESSION_WORK_CALLS = [
   "session.diff", "session.diffLines", "session.changes", "session.branches", "session.switchBranch", "session.createPr",
   "session.markSeen", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks",
+  "session.points", "session.pointLook", "session.goBack",
 ] as const;
 export type SessionWorkCall = (typeof SESSION_WORK_CALLS)[number];
 /** The most lines one `session.diffLines` call reads. */
@@ -713,6 +725,25 @@ export const SESSIONS_METHODS = {
     params: z.object({ id: SessionId, branch: utf16(256, 1), create: z.boolean().optional() }),
     result: z.object({ branch: utf16(256, 1) }),
     doc: "Switches a coding session's folder to another branch (`create`: to a new one, from here), on the computer that runs it. What isn't committed comes along; where git can't carry it, nothing changes and the refusal says why. Refused while an agent works in that folder.",
+  }),
+  sessionPoints: defineMethod({
+    name: "session.points", owner: "D", roles: ["app", "cli"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: SessionParams,
+    result: z.object({ /** Its folder is under git: only then are any kept. */ git: z.boolean(), points: z.array(SessionPoint).max(50) }),
+    doc: "The messages of a coding session whose files can be gone back to, the newest first: before each message of the person's the files in the folder are kept (what git ignores is not). Changes nothing.",
+  }),
+  sessionPointLook: defineMethod({
+    name: "session.pointLook", owner: "D", roles: ["app", "cli"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: z.object({ id: SessionId, point: utf16(32, 1) }), result: SessionPointLook,
+    doc: "What going back to a point of `session.points` would do to the files as they are now, so the person sees what they would lose. Changes nothing.",
+  }),
+  sessionGoBack: defineMethod({
+    name: "session.goBack", owner: "D", roles: ["app", "cli"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: z.object({ id: SessionId, point: utf16(32, 1), now: utf16(64, 1) }), result: z.object({ files: z.number().int().nonnegative() }),
+    doc: "The files of a coding session's folder as they were before one message (`now`: what `session.pointLook` answered; refused once a file has changed since). The conversation, the branch, the commits and what git ignores stay. The files as they are now are kept as a point first. Refused while an agent works in the folder.",
   }),
   sessionCreatePr: defineMethod({
     name: "session.createPr", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,

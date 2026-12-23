@@ -682,6 +682,42 @@ describe("the composer entry", () => {
       expect(screen.queryAllByRole("option")).toEqual([]);
     });
 
+    test("rewind lists the messages, says what going back does to the files, and does it only on the yes", async () => {
+      const did: unknown[] = [];
+      const back = {
+        "session.points": () => ({ git: true, points: [{ id: "p2", at: 1, text: "And the tests" }, { id: "p1", at: 1, text: "Rename it" }] }),
+        "session.pointLook": (p: unknown) => { did.push(["look", p]); return { now: "abc", total: 2, files: [{ path: "a.ts", what: "changes", added: 1, removed: 4 }, { path: "b.ts", what: "goes", added: 0, removed: 9 }] }; },
+        "session.goBack": (p: unknown) => { did.push(["back", p]); return { files: 2 }; },
+      };
+      await mount(CODING, { commands: [], calls: calls({}, back) });
+      await type("/rewind ");
+      expect(screen.getAllByRole("option").map((o) => o.querySelector(".cl-menu__label")!.textContent)).toEqual(["And the tests", "Rename it"]);
+      await tick(() => { fireEvent.click(screen.getAllByRole("option")[1]!); });
+      const asked = () => screen.getByRole("group", { name: /before “Rename it”/ });
+      expect([...asked().querySelectorAll("li")].map((l) => l.textContent)).toEqual(["a.ts+1 −4", "b.tsRemoved again"]);
+      await tick(() => { fireEvent.click(screen.getByRole("button", { name: "Leave as it is" })); });
+      expect(did).toEqual([["look", { id: "code-1", point: "p1" }]]);
+      await type("/rewind ");
+      await tick(() => { fireEvent.click(screen.getAllByRole("option")[1]!); });
+      await tick(() => { fireEvent.click(screen.getByRole("button", { name: "Take back" })); });
+      expect(did.at(-1)).toEqual(["back", { id: "code-1", point: "p1", now: "abc" }]);
+      expect(screen.getByRole("status").textContent).toContain("The files are as they were");
+    });
+
+    test("rewind says why it can't: no git, nothing yet, an agent at work", async () => {
+      const why = async (points: unknown, status = "idle") => {
+        await mount({ ...CODING, status } as SessionView, { commands: [], calls: calls({}, { "session.points": () => points }) });
+        await type("/rewind");
+        const row = screen.getByRole("option");
+        const said = [row.getAttribute("aria-disabled"), (document.querySelector(".cl-slash__note") ?? document.querySelector(".cl-slash__foot"))?.textContent];
+        cleanup();
+        return said;
+      };
+      expect(await why({ git: false, points: [] })).toEqual(["true", "Only for a folder under git"]);
+      expect(await why({ git: true, points: [] })).toEqual(["true", "No earlier message to go back to yet"]);
+      expect(await why({ git: true, points: [{ id: "p1", at: 1, text: "x" }] }, "prompting")).toEqual(["true", "Once the agent is done, or stopped"]);
+    });
+
     test("an agent that can't be compacted has no such row", async () => {
       await mount(CODING, { commands: [], calls: calls({}) });
       await type("/compact");

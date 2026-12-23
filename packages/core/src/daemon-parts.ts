@@ -1029,6 +1029,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           ...(input.github === undefined ? {} : { github: input.github }),
           more: {
             awaiting: (id) => s.bots.awaitingConversation(id),
+            points: () => agents?.manager.points,
             ...(treeOf && replyWiring ? { access: {
               tree: treeOf, self: runner.self,
               refused: (v, path) => replyRefusal(replyWiring, replyCallerOf(v.id, v.kind, v.bot), v.bot, path),

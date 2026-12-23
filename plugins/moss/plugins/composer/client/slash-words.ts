@@ -14,6 +14,7 @@ export const COMMAND_WORDS = {
   agents: "The agents this session started",
   terminal: "A terminal in the session's folder",
   clear: "Start fresh in the same folder; this session stays as it is",
+  rewind: "Take the files back to how they were before one of your messages",
   "add-dir": "Give this session another folder to work in",
   copy: "Copy the last answer",
   export: "Save this conversation as a file",

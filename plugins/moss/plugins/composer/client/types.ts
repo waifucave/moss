@@ -110,6 +110,19 @@ export interface ComposerSlash {
   /** The last command's result or refusal, a row above the box until dismissed. */
   result?: { name: string; text: string; refused: boolean };
   onDismissResult: () => void;
+  goBack?: ComposerGoBack;
+}
+
+/** Going back to the files of an earlier message, asked first (`/rewind`). */
+export interface ComposerGoBack {
+  /** That message's first line. */
+  to: string;
+  /** What it does to each file; undefined while that is being read. */
+  files: readonly { path: string; what: "changes" | "goes" | "comes-back"; added?: number; removed?: number }[] | undefined;
+  total: number;
+  busy: boolean;
+  onGo: () => void;
+  onLeave: () => void;
 }
 
 /** A message of the person's that waits for the running turn's end: a row over the box. */

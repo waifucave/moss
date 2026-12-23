@@ -55,6 +55,8 @@ const ENTRIES: SlashEntry[] = [
   { id: "terminal", name: "terminal", about: "A terminal in the session's folder", run: noop },
   { id: "btw", name: "btw", about: "Ask something on the side; the conversation doesn't see it", takes: "your question", run: noop },
   { id: "fork", name: "fork", about: "Go on from here in a session of its own", run: noop },
+  { id: "rewind", name: "rewind", about: "Take the files back to how they were before one of your messages", choices: () => [{ rows: [] }] },
+  { id: "add-dir", name: "add-dir", about: "Give this session another folder to work in", run: noop },
   { id: "copy", name: "copy", about: "Copy the last answer", run: noop },
   { id: "export", name: "export", about: "Save this conversation as a file", run: noop },
   { id: "rename", name: "rename", about: "Give this session another name", takes: "the new name", run: noop },
@@ -262,6 +264,16 @@ export const stories: Story[] = [
     id: "composer/waits-only",
     title: "An agent that takes nothing while it works",
     render: () => <Bottom><Coding initial="Also run the slow tests" running whileRunning="waits" agentName="Claude Code" /></Bottom>,
+  },
+  {
+    id: "composer/slash-rewind",
+    title: "Before the files go back: what that does to each",
+    notes: "Asked over the box after a message is picked under /rewind. Nothing changes before the yes.",
+    height: 340,
+    render: () => <Bottom><Coding slash={coding({ goBack: { to: "Rename the panel's tabs", busy: false, total: 4, onGo: noop, onLeave: noop, files: [
+      { path: "src/panel/Tabs.tsx", what: "changes", added: 12, removed: 48 }, { path: "src/panel/tab-names.ts", what: "goes", added: 0, removed: 31 },
+      { path: "src/panel/titles.ts", what: "comes-back", added: 22, removed: 0 }, { path: "docs/panel.md", what: "changes", added: 3, removed: 5 },
+    ] } })} /></Bottom>,
   },
   {
     id: "composer/slash-result",

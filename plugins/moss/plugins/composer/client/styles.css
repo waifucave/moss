@@ -521,8 +521,8 @@
   overflow-y: auto;
 }
 
-.cl-slash .cl-menu__section {
-  border-color: var(--moss-color-hairline-raised);
+.cl-slash .cl-menu__section + .cl-menu__section {
+  border-color: light-dark(var(--moss-color-hairline), var(--cl-menu-row));
 }
 
 /* What is set stands on its name's own line. */
@@ -671,6 +671,83 @@
 .cl-composer__waits-do:hover {
   background: var(--moss-color-hover);
   color: var(--moss-color-text);
+}
+
+/* What going back to earlier files does, asked over the box. */
+.cl-go-back {
+  display: flex;
+  flex-direction: column;
+  gap: var(--moss-space-s);
+  padding: 12px;
+  border: 1px solid var(--moss-color-hairline-raised);
+  border-radius: var(--moss-radius-large);
+  background: var(--moss-composer-background);
+  color: var(--moss-color-text);
+  font-size: var(--moss-font-size-body);
+}
+
+.cl-go-back__title,
+.cl-go-back__about {
+  margin: 0;
+}
+
+.cl-go-back__about {
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+}
+
+.cl-go-back__files {
+  max-height: 168px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.cl-go-back__file {
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+  padding: 3px 0;
+  font-size: var(--moss-font-size-control);
+}
+
+.cl-go-back__path {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cl-go-back__what {
+  flex: none;
+  color: var(--moss-color-text-muted);
+}
+
+.cl-go-back__ends {
+  display: flex;
+  gap: var(--moss-space-s);
+  justify-content: flex-end;
+}
+
+.cl-go-back__button {
+  min-height: 28px;
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: var(--moss-color-control);
+  color: var(--moss-color-text);
+  font-size: var(--moss-font-size-control);
+  cursor: pointer;
+}
+
+.cl-go-back__button[data-main] {
+  background: var(--moss-color-text);
+  color: var(--moss-composer-background);
+}
+
+.cl-go-back__button:disabled {
+  background: var(--moss-color-control);
+  color: var(--moss-color-text-muted);
+  cursor: default;
 }
 
 /* A command's result, or why it didn't run: one small row above the box, until dismissed. */

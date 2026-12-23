@@ -161,6 +161,9 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.tasks": SESSION_READ,
   "session.taskSteps": SESSION_READ,
   "session.taskOutput": SESSION_READ,
+  // The messages its files can go back to, and what one does to each file, before the person says yes.
+  "session.points": SESSION_READ,
+  "session.pointLook": SESSION_READ,
   // What the person does with them, each their own press: another branch, a pull request with their own GitHub sign-in, a task
   // stopped or cleared (`sessions.work`). A file marked as seen is only the person's place: a reader of the session may.
   "session.switchBranch": press(SESSIONS_WORK),
@@ -172,6 +175,8 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.sendWaiting": press(SESSIONS_WORK),
   // Another folder for the session to work in, picked in main's own dialog (`addFolder`); and one of those taken back.
   "session.addFolder": press(SESSIONS_WORK),
+  // The folder's files back to before one of their messages, after the box showed what that does.
+  "session.goBack": press(SESSIONS_WORK),
   "session.removeFolder": press(SESSIONS_WORK),
   "session.clearTasks": press(SESSIONS_WORK),
   // The person's own list: a session renamed, pinned, archived or taken back.

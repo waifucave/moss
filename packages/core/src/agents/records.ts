@@ -29,6 +29,8 @@ export interface DaemonAgentRecord {
   folders?: string[];
   /** They changed since the agent was last told of them: its next prompt says which they are now. */
   foldersUntold?: true;
+  /** The person took the folder's files back since the agent last heard from them (`session.goBack`): its next prompt says so. */
+  wentBack?: true;
   /** A routine's raised level the delegation runs at (§7). */
   level?: Level;
   /** The approval level the person chose for a session run here for another computer (`session.setLevel`), which keeps the

@@ -2956,7 +2956,10 @@
               "session.taskSteps",
               "session.taskOutput",
               "session.stopTask",
-              "session.clearTasks"
+              "session.clearTasks",
+              "session.points",
+              "session.pointLook",
+              "session.goBack"
             ]
           },
           "params": {

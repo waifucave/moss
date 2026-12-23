@@ -33,6 +33,7 @@ import { IconArrowUp, IconAttach, IconBack, IconBranch, IconCloud, IconCross, Ic
 import { ContextCard, Meter, percent } from "./ContextCard";
 import { canSend, keyAction } from "./keys";
 import { slashLine } from "./slash";
+import { GoBack } from "./GoBack";
 import { slashGroups, type SlashEntry, type SlashGroup } from "./slash-rows";
 import { COMMAND_TITLES, COMMAND_WORDS } from "./slash-words";
 import { useSlashMenu } from "./SlashMenu";
@@ -644,6 +645,7 @@ export function Composer(props: ComposerProps) {
     >
       {openMenu && <div className="cl-composer__menu-place">{openMenu}</div>}
       {slashMenu.node}
+      {slash?.goBack && <GoBack {...slash.goBack} />}
       {slashResult}
       {waiting.length > 0 && <Waiting messages={waiting} joins={whileRunning === "joins"} />}
       <UltraThinMaterial surface="composer" underlay className="cl-composer__box">

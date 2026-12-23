@@ -494,8 +494,8 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "device.relay.set": { needs: ["devices.relay"], gesture: true },
   // The deletion lane: each a press that asks; the engine's sealed card decides.
   "session.delete": { needs: ["sessions.delete"], gesture: true },
-  ...Object.fromEntries(["session.changes", "session.diffLines", "session.branches", "session.tasks", "session.taskSteps", "session.taskOutput"].map((m) => [m, { needs: ["sessions.read", "conversation.read"], gesture: false }])),
-  ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.stopTask", "session.clearTasks", "session.compact", "session.takeBack", "session.sendWaiting", "session.startOver", "session.addFolder", "session.removeFolder", "session.outputOpen", "session.replyFileOpen", "session.folderOpen", "session.organize"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
+  ...Object.fromEntries(["session.changes", "session.diffLines", "session.branches", "session.tasks", "session.taskSteps", "session.taskOutput", "session.points", "session.pointLook"].map((m) => [m, { needs: ["sessions.read", "conversation.read"], gesture: false }])),
+  ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.stopTask", "session.clearTasks", "session.compact", "session.takeBack", "session.sendWaiting", "session.startOver", "session.addFolder", "session.removeFolder", "session.goBack", "session.outputOpen", "session.replyFileOpen", "session.folderOpen", "session.organize"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
   "session.markSeen": { needs: ["sessions.read"], gesture: true },
   "account.delete": { needs: ["data.delete"], gesture: true },
   "account.signIn": { needs: ["data.delete"], gesture: true },
@@ -593,6 +593,9 @@ const WORST: Record<string, Worst> = {
   "session.startOver": "harmless change", // a new coding session where this one works, with no prompt: as agent.start, in a folder the person already chose
   "session.addFolder": "harmless change", // another folder for a session of the person's, picked in main's own dialog; what may change in it goes by the session's level, as before
   "session.removeFolder": "harmless change", // that folder taken back from the session; the folder itself stays as it is
+  "session.points": "read", // the first lines of the person's own messages in that session, and when they were
+  "session.pointLook": "read", // the names of files in the session's folder, and how many of their lines differ
+  "session.goBack": "harmless change", // files of the session's folder as they were before a message; how they are now is kept first, so it can be taken back
   "session.takeBack": "harmless change", // a message of the person's that never ran: its words come back to them
   "session.sendWaiting": "starts a model turn", // the person's own waiting message, a turn earlier
   "session.changes": "read", // counts of what a session changed, its repository's name and its pull requests
@@ -769,6 +772,8 @@ function paramsFor(method: string, part: string, tokens: PickTokens, cap = ""): 
     case "session.offers":
     case "session.startOver":
     case "session.addFolder":
+    case "session.points":
+    case "session.pointLook":
     case "session.changes":
     case "session.diffLines":
     case "session.branches":

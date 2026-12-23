@@ -26,11 +26,12 @@ import { GuestSessions, type KeptSession } from "./guests";
 import type { GhRunner } from "./github";
 import { PullRequests } from "./pulls";
 import { branchesOf, repoOf, repositoryName } from "./repo";
+import type { FolderPoints } from "./points";
 import type { SeenChanges } from "./seen";
 import { StepReader, type StepLog } from "./steps";
 import type { SessionTasks } from "./tasks";
 
-const ACTS: ReadonlySet<SessionWorkCall> = new Set(["session.switchBranch", "session.createPr", "session.markSeen", "session.stopTask", "session.clearTasks"]);
+const ACTS: ReadonlySet<SessionWorkCall> = new Set(["session.switchBranch", "session.createPr", "session.markSeen", "session.stopTask", "session.clearTasks", "session.points", "session.pointLook", "session.goBack"]);
 /** The calls that carry the folder's file contents: a plugin's own connection needs `files` for them. */
 const FILE_READS: ReadonlySet<SessionWorkCall> = new Set(["session.diff", "session.diffLines"]);
 export const DIFF_PLUGIN_CAPABILITY = "files";
@@ -91,6 +92,8 @@ export interface SessionWorkDeps {
   gh?: GhRunner;
   host?: TasksHost;
   seen?: SeenChanges;
+  /** The folder's files before each message; undefined while no agent runs here. */
+  points?(): FolderPoints | undefined;
 }
 
 /** Whom an answer is for: a phone's reads go through the session's own rules (`sessionFolder`). */
@@ -135,6 +138,14 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
     const at = folderOf(v);
     if ("reason" in at) throw new ContractError("refused", at.reason);
     return at.path;
+  };
+  /** Files would change under an agent's hands: every session that works in this folder counts, not only this one. */
+  const busyIn = (v: SessionView): boolean =>
+    [v, ...(deps.host?.list() ?? [])].some((o) => codes(o) && RUNS.has(o.status) && o.root !== undefined && (o.id === v.id || o.root === v.root));
+  const pointsHere = (): FolderPoints => {
+    const points = deps.points?.();
+    if (points === undefined) throw new ContractError("refused", "Earlier files aren't kept here now.");
+    return points;
   };
   const phoneFolder = async (v: SessionView, who: For) => {
     if (who.phone === undefined) return undefined;
@@ -225,11 +236,26 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
       const repo = !codes(v) || "reason" in at ? undefined : await repoOf(at.path);
       return repo === undefined ? { branches: [] } : { ...(repo.branch === undefined ? {} : { current: repo.branch }), branches: branchesOf(repo) };
     },
+    async "session.points"(v) {
+      const at = folderOf(v);
+      const points = !codes(v) || "reason" in at ? undefined : await deps.points?.()?.list(v.id, at.path);
+      return { git: points !== undefined, points: points ?? [] };
+    },
+    async "session.pointLook"(v, p: { point: string }) {
+      return pointsHere().look(v.id, pressFolder(v), p.point);
+    },
+    async "session.goBack"(v, p: { point: string; now: string }) {
+      const dir = pressFolder(v);
+      if (busyIn(v)) throw new ContractError("refused", "An agent is working in this folder. Go back when it has finished, or stop it first.");
+      try {
+        return await pointsHere().back(v.id, dir, p.point, p.now);
+      } finally {
+        await deps.feed?.look(v.id);
+      }
+    },
     async "session.switchBranch"(v, p: { branch: string; create?: boolean }) {
       const dir = pressFolder(v);
-      // The branch would change under an agent's hands: every session that works in this folder counts, not only this one.
-      const busy = [v, ...(deps.host?.list() ?? [])].some((o) => codes(o) && RUNS.has(o.status) && o.root !== undefined && (o.id === v.id || o.root === v.root));
-      if (busy) throw new ContractError("refused", "An agent is working in this folder. Switch when it has finished, or stop it first.");
+      if (busyIn(v)) throw new ContractError("refused", "An agent is working in this folder. Switch when it has finished, or stop it first.");
       try {
         return await switchBranch(dir, p.branch, p.create);
       } finally {
@@ -294,6 +320,7 @@ export function sessionWork(deps: SessionWorkDeps): SessionWorkService {
       case "session.tasks": return { tasks: [], running: 0, finished: 0 };
       case "session.taskSteps": return { steps: [], more: 0 };
       case "session.taskOutput": return { text: "", cut: false };
+      case "session.points": return { git: false, points: [] };
       default: throw new ContractError(older ? "refused" : "computer_offline", older ? `${computer}'s MOSS is older and can't do this from here. Update MOSS there.` : `${computer} can't be reached now. Nothing changed.`);
     }
   };
@@ -423,7 +450,7 @@ export function mountSessionWork(o: {
     }
     if (v === undefined || (v.kind !== "coding" && v.kind !== "agent")) throw new ContractError("not_found", `${NO_SESSION} ${id} here`);
     if (!same(v.computer, o.self())) throw new ContractError("refused", `${id} runs on ${v.computer}, not ${o.self()}`);
-    if ((call === "session.switchBranch" || call === "session.createPr") && o.level() === "read-only") throw new ContractError("refused", `${o.self()} is set to read only, so nothing is changed there from another environment.`);
+    if ((call === "session.switchBranch" || call === "session.createPr" || call === "session.goBack") && o.level() === "read-only") throw new ContractError("refused", `${o.self()} is set to read only, so nothing is changed there from another environment.`);
     const result = await o.service.serve(id, call, params, phone === true ? { phone: { client: "ios", device: from } } : {});
     const keeper = o.guests?.sessions.keeper(id);
     return { result, ...(keeper === undefined ? {} : { branches: [...keeper.branches] }) };

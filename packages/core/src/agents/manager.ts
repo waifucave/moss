@@ -87,6 +87,7 @@ import type { StartLook, StartPlace } from "./start-check";
 import { withPersonLiterals } from "../fence/person-fence";
 import { personReadDenied, type PersonReadRules } from "../fence/person-reads";
 import { OutsideHistory, type OutsideSession } from "./acp/outside";
+import { FolderPoints } from "../sessions/work/points";
 import { agentRecordPath, type DaemonAgentRecord, readAgentRecordFully, removeAgentRecord, writeAgentRecord, markMoving, settleMoving, unmarkMoving, type HandedRecord } from "./records";
 import { redactDeep, AgentTranscript, type AgentRecordFile } from "./transcript";
 import { peerLevel, peerPromptOf, type AgentPeers, type PeerOpen } from "./remote";
@@ -424,6 +425,8 @@ const MAX_CARD_CODE = 60_000;
 
 export class AgentManager {
   readonly #o: AgentManagerOptions;
+  /** The files of the person's own sessions before each of their messages; none without a user's home. */
+  readonly points: FolderPoints | undefined;
   readonly #entries = new Map<string, Entry>();
   /** What each backend's last running session said it takes, for one that hasn't run yet. */
   readonly #offered = new Map<string, { joins: boolean; commands: readonly AgentCommand[] }>();
@@ -448,6 +451,7 @@ export class AgentManager {
 
   constructor(opts: AgentManagerOptions) {
     this.#o = opts;
+    this.points = opts.userHome === undefined ? undefined : new FolderPoints({ home: opts.home, userHome: opts.userHome, now: () => opts.clock.now(), wentBack: (id) => this.#wentBack(id), ...(opts.log ? { log: opts.log } : {}) });
     this.#oks = opts.oks ?? new MemoryAgentOks();
     this.#messenger = new EngineSessionMessenger({
       sessions: () => opts.host.list(),
@@ -1565,10 +1569,13 @@ export class AgentManager {
       started: (s) => this.#o.modelsReported?.(backend, s),
       // A turn another computer sent carries the prompt it built there (its images read there).
       promptOf: async (input) => {
+        // The files as they are before the person's message is worked on: what they can go back to (`session.points`).
+        const root = this.#rootOfPoints(entry, input);
+        if (root !== undefined) await this.points?.keep(id, root, this.#peerPrompt(input)?.text ?? input.text);
         const there = picturesHere(this.#o.home, id, this.#peerPrompt(input));
         if (there !== undefined) return there;
         const prompt = await promptOf(input, (id) => this.#o.host.get(id)?.title, (path) => this.#hostPathOf(path), this.#isCommand(entry, input) ? undefined : deviceLineOf(this.#o, id, input));
-        const more = [this.#skillLine(entry, input), this.#foldersLine(entry, input)].filter((l) => l !== undefined);
+        const more = [this.#skillLine(entry, input), this.#foldersLine(entry, input), this.#backLine(entry, input)].filter((l) => l !== undefined);
         return more.length === 0 ? prompt : { ...prompt, text: [prompt.text, ...more].join("\n\n") };
       },
       redact: (v) => transcript.redacted(v),
@@ -2501,6 +2508,24 @@ export class AgentManager {
     e.daemon = { ...rest, ...(next.length === 0 ? {} : { folders: next }), foldersUntold: true };
     writeAgentRecord(this.#o.home, e.daemon);
     if (e.session !== undefined) e.toolsRestart = true;
+  }
+
+  #rootOfPoints(e: Entry, input: TurnInput): string | undefined { return e.bot === undefined && (input.from === "user" || peerPromptOf(input) !== undefined) ? e.rootPath : undefined; }
+
+  /** The person took the files back: what the agent knows of them is no longer so. */
+  #wentBack(id: string): void {
+    const e = this.#entries.get(id);
+    if (e === undefined) return;
+    e.daemon = { ...e.daemon, wentBack: true };
+    writeAgentRecord(this.#o.home, e.daemon);
+  }
+
+  #backLine(e: Entry, input: TurnInput): string | undefined {
+    if (e.daemon.wentBack !== true || this.#isCommand(e, input)) return undefined;
+    const { wentBack: _told, ...rest } = e.daemon;
+    e.daemon = rest;
+    writeAgentRecord(this.#o.home, rest);
+    return "[The person took the files in this folder back to how they were before an earlier message. What you changed since may be gone: read a file again before you change it.]";
   }
 
   /** Said once to the agent after the person changed the session's further folders, whether or not it takes a list of them. Never beside

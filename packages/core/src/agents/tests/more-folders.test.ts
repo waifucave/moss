@@ -1,7 +1,9 @@
-// The folders the person gives a coding session beside its own (`session.addFolder`): the agent is told of them once, one that takes a
+// What the person does to a coding session's folders, and what its agent hears of it. The folder's files are kept before each message and can go
+// back (`session.goBack`). The folders given beside its own (`session.addFolder`): the agent is told of them once, one that takes a
 // list of folders is opened again with it, and a folder is held to what the session's own is.
 import { afterEach, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DurableSessionHost } from "../../sessions/durable-host";
 import { waitFor, World, type WorldOptions } from "./world";
@@ -15,7 +17,7 @@ afterEach(async () => {
 });
 
 async function coding(o: WorldOptions = {}) {
-  const w = (world = new World({ durableHost: true, script: [[{ say: "One." }], [{ say: "Two." }], [{ say: "Three." }]], ...o }));
+  const w = (world = new World({ durableHost: true, script: [[{ say: "One." }], [{ say: "Two." }], [{ say: "Three." }], [{ say: "Four." }]], ...o }));
   const host = w.host as unknown as DurableSessionHost;
   const { sessionId: id } = await w.manager.start({ caller: { kind: "user", device: "d".repeat(16), clientMessageId: "m1", sentAt: w.clock.now() }, backend: "fake", prompt: "Begin.", root: "home/Studio/project1" });
   const idle = () => waitFor(() => (host.get(id)?.status === "idle" ? true : undefined), "idle");
@@ -76,4 +78,20 @@ test("a bot's agent takes none", async () => {
   const { sessionId } = await w.delegate();
   expect((await w.manager.offers(sessionId)).folders).toBeUndefined();
   await expect(w.manager.setFolder(sessionId, "home/Studio/project1", true)).rejects.toThrow("your own sessions");
+});
+
+test("the files are kept before each message of the person's, and the agent is told once that they went back", async () => {
+  const { w, id, say, real } = await coding();
+  const dir = real("project1");
+  execFileSync("git", ["init", "-q"], { cwd: dir });
+  await say("change it");
+  writeFileSync(join(dir, "made.txt"), "x");
+  await say("and more");
+  const points = w.manager.points!;
+  expect((await points.list(id, dir))!.map((p) => p.text)).toEqual(["and more", "change it"]);
+  const first = (await points.list(id, dir))!.at(-1)!.id;
+  await points.back(id, dir, first, (await points.look(id, dir, first)).now);
+  expect(existsSync(join(dir, "made.txt"))).toBe(false);
+  expect(await say("go on")).toContain("back to how they were");
+  expect(await say("and on")).not.toContain("back to how they were");
 });
