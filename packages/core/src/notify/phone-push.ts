@@ -219,7 +219,7 @@ export class PhoneAlerts {
   async notify(notice: Notice, preview = ""): Promise<void> {
     const prefs = this.o.preferences?.() ?? {};
     const kind = notice.kind === "card" || notice.kind === "question" ? "attention" : notice.kind;
-    if (prefs.enabled === false || prefs[kind] === false || (notice.bot && prefs["bot." + notice.bot] === false) || (notice.session && prefs["session." + notice.session] === false)) return;
+    if (prefs.enabled === false || prefs[kind] === false || (notice.kind === "card" && prefs.approvals === false) || (notice.bot && prefs["bot." + notice.bot] === false) || (notice.session && prefs["session." + notice.session] === false)) return;
     const app = appForPush(notice);
     if (!app || this.inFront(app)) return;
     // A quick switch away and back should not wake the phone. Recheck

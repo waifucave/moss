@@ -226,6 +226,8 @@ export const REDUCE: [RegExp, string | ((m: RegExpExecArray) => string)][] = [
   [/^keys: \S+ (down|up|repeat) failed\b.*/, "keys: a command's key ($1) failed"],
   [/^keys: reading the commands' keys failed\b.*/, "keys: reading the commands' keys failed"],
   [/^keys: \S+ failed\b.*/, "keys: a command failed"],
+  [/^keys: a new session didn't open\b.*/, "keys: a new session didn't open"],
+  [/^keys: the engine wasn't told about the key\b.*/, "keys: the engine wasn't told about the key"],
   [/^overlap: no window list\b.*/, "overlap: no window list; the in-page check stands alone"],
   [/^overlap: the OS window list couldn't be read for a press\b.*/, "overlap: the OS window list couldn't be read for a press; the in-page check stands alone"],
   [/^prefs: not saved\b.*/, "prefs: not saved"],

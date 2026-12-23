@@ -49,6 +49,8 @@ public protocol EngineClient: AnyObject, Sendable {
     func changes(session: String) async throws -> SessionChanges
     func files(session: String, path: String, offset: Int) async throws -> SessionFilePage
     func organize(session: String, edit: SessionEdit) async throws
+    func options(session: String) async throws -> SessionOptions
+    func setOption(session: String, _ change: SessionOption) async throws
     func sessions() async throws -> [SessionRow]
     /// Preview only. Listing members must never follow or mark their conversations read.
     func memberActivity(session: String) async throws -> String?
@@ -193,6 +195,24 @@ public enum SessionEdit: Sendable, Encodable {
     }
 }
 
+/// One session's own switches: its environment stays awake for it, and which connectors it may use.
+public struct SessionOptions: Equatable, Sendable {
+    public struct Connector: Equatable, Identifiable, Sendable {
+        public let id: String
+        public let name: String
+        public var on: Bool
+        public init(id: String, name: String, on: Bool) { self.id = id; self.name = name; self.on = on }
+    }
+    public var awake: Bool
+    public var connectors: [Connector]
+    public init(awake: Bool, connectors: [Connector]) { self.awake = awake; self.connectors = connectors }
+}
+
+/// `session.keepAwake` or `session.setPlugin`.
+public enum SessionOption: Equatable, Sendable {
+    case awake(Bool), connector(String, Bool)
+}
+
 public struct RoutineListUnavailable: Error, Sendable { public init() {} }
 
 /// A computer whose MOSS does not let a phone set the approval level yet (an older engine refuses the call).
@@ -218,6 +238,8 @@ public extension EngineClient {
     func changes(session: String) async throws -> SessionChanges { throw SessionPanelUnavailable() }
     func files(session: String, path: String, offset: Int) async throws -> SessionFilePage { throw SessionPanelUnavailable() }
     func organize(session: String, edit: SessionEdit) async throws { throw SessionEditUnavailable() }
+    func options(session: String) async throws -> SessionOptions { throw SessionEditUnavailable() }
+    func setOption(session: String, _ change: SessionOption) async throws { throw SessionEditUnavailable() }
     func routines(bot: String) async throws -> [PhoneRoutine] { throw RoutineListUnavailable() }
     func searchPage(bot: String, cursor: Int64?) async throws -> (messages: [ChatMessage], next: Int64?) {
         let page = try await conversation(bot: bot, before: cursor, limit: 60)

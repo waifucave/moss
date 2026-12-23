@@ -22,6 +22,17 @@ final class CodeSessionOrderTests: XCTestCase {
         XCTAssertEqual(changes.files.first?.hunks?.first?.lines.first?.text, "hello")
     }
 
+    @MainActor func testASessionKeepsItsEnvironmentAwakeAndTurnsAConnectorOff() async throws {
+        let model = SessionsListModel(client: FakeEngineClient())
+        try await model.setOption(session: "c2", .awake(true))
+        try await model.setOption(session: "c2", .connector("issues", false))
+        let now = try await model.options(session: "c2")
+        XCTAssertTrue(now.awake)
+        XCTAssertEqual(now.connectors.map { [$0.id, "\($0.on)"] }, [["calendar", "true"], ["issues", "false"]])
+        let other = try await model.options(session: "c1")
+        XCTAssertFalse(other.awake)
+    }
+
     func testPriorityUsesLiveCardsBeforeActivityAndRespectsTimeDirection() {
         let rows = Array(SampleData.sessions.prefix(3))
         XCTAssertEqual(CodeSessionOrder.priority.ordered(rows, waiting: ["c3"], newestFirst: true).map(\.id),

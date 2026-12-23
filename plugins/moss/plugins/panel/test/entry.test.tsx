@@ -180,6 +180,25 @@ describe("the session column", () => {
     expect(screen.getByRole("alert").textContent).toBe("notes.md isn't there any more.");
   });
 
+  test("a connector is turned off for this session, and its environment is kept awake for it", async () => {
+    const off = new Set<string>();
+    const { of, say } = mount(() => <SessionColumn props={{ session: "code-1", sessionKind: "coding" }} />, SESSIONS, {
+      "session.connectors": () => ({ total: 2 - off.size, needSignIn: 0, items: ["Calendar", "Issues"].map((name) => ({ plugin: `acme/${name}`, name, needSignIn: false, ...(off.has(`acme/${name}`) ? { off: true } : {}) })) }),
+      "session.setPlugin": ({ plugin, on }) => { if (on) off.delete(plugin); else off.add(plugin); return { ok: true }; },
+      "session.keepAwake": () => ({ ok: true }),
+    });
+    await act(() => settle());
+    const on = (name: string) => screen.getByRole("switch", { name }).getAttribute("aria-checked");
+    for (const name of ["Use Calendar in this session", "Use Issues in this session"]) { fireEvent.click(screen.getByRole("switch", { name })); await act(() => settle()); }
+    expect(of("session.setPlugin")).toEqual([{ id: "code-1", plugin: "acme/Calendar", on: false }, { id: "code-1", plugin: "acme/Issues", on: false }]);
+    // All of them off: they stay in the list, to be turned on again.
+    expect([on("Use Calendar in this session"), on("Use Issues in this session"), on("Keep awake")]).toEqual(["false", "false", "false"]);
+    fireEvent.click(screen.getByRole("switch", { name: "Keep awake" }));
+    expect(of("session.keepAwake")).toEqual([{ id: "code-1", on: true }]);
+    await say({ ...SESSIONS[0]!, awake: true });
+    expect(on("Keep awake")).toBe("true");
+  });
+
   const now = Date.now();
   // The clock stands still, so "1m 15s" is that on a slow machine too.
   beforeEach(() => { setSystemTime(now); });

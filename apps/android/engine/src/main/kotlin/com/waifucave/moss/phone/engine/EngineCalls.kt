@@ -130,6 +130,24 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
         check(call("session.organize", payload)["ok"].bool() == true)
     }
 
+    suspend fun sessionOptions(id: String): SessionOptions {
+        val shown = call("session.get", p("id" to id))["session"]
+        val items = call("session.connectors", p("id" to id))["items"].arr().mapNotNull { item ->
+            val plugin = item["plugin"].str() ?: return@mapNotNull null
+            SessionConnector(plugin, clean(item["name"].str() ?: plugin), item["off"].bool() != true)
+        }
+        return SessionOptions(shown["awake"].bool() == true, items)
+    }
+
+    suspend fun setSessionOption(id: String, change: SessionOption) {
+        val fields = when (change) {
+            is SessionOption.Awake -> mapOf("on" to JsonPrimitive(change.on))
+            is SessionOption.Connector -> mapOf("plugin" to JsonPrimitive(change.id), "on" to JsonPrimitive(change.on))
+        }
+        val method = if (change is SessionOption.Awake) "session.keepAwake" else "session.setPlugin"
+        check(call(method, JsonObject(mapOf("id" to JsonPrimitive(id)) + fields))["ok"].bool() == true)
+    }
+
     suspend fun sessionChanges(id: String): SessionChanges {
         val result = call("session.diff", p("id" to id))
         require(result["files"] is JsonArray)
