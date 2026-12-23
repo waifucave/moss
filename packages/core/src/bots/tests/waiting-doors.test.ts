@@ -18,14 +18,16 @@ async function setup() {
   const driver = Object.assign(new FakeSessionDriver(), { canFold: false });
   b.host.open({ id: "c_one", kind: "coding", computer: "Studio" }, driver);
   const there: unknown[] = [];
+  const folders: unknown[] = [];
   const methods = sessionsMethods({
     home, computer: "Studio", bots: b.bots, host: b.host, clock, localDevice: "studio0000000000000",
     agentOffers: async () => ({ joins: true, compacts: true, commands: [{ name: "review", description: "Review", kind: "command" }] }),
+    setAgentFolder: async (id, folder, on) => { folders.push([id, folder, on]); },
     actThere: async (computer, act) => { there.push([computer, act]); return { joins: false, compacts: false, commands: [], waiting: [] }; },
   });
   const call = async (spec: MethodSpec, params: unknown, caller = theApp) => spec.result.parse(await methods[spec.name]!(params, { caller }));
   const send = (text: string, wait?: true) => call(M.sessionSend, { id: "c_one", message: { text, clientMessageId: `m-${text}`, ...(wait ? { wait } : {}) } }) as Promise<{ seq: number }>;
-  return { b, call, send, there };
+  return { b, call, send, there, folders };
 }
 
 test("what the box can do, with the messages that wait; one taken back is gone, and its words come back", async () => {
@@ -53,5 +55,16 @@ test("a session another environment keeps is asked there", async () => {
   s.b.host.ingest({ id, kind: "coding", computer: "Laptop", status: "idle", startedAt: 1, updatedAt: 1, needsYou: { cards: 0, questions: 0 } } as never, [{ type: "status", status: "idle", seq: 0, sessionId: id, ts: 1, epoch: 0 }] as never, { from: "laptop", late: false });
   expect(await s.call(M.sessionOffers, { id })).toMatchObject({ joins: false });
   expect(s.there).toEqual([["Laptop", { method: "session.offers", params: { id } }]]);
+  await s.b.shutdown();
+});
+
+test("another folder for a coding session, and one taken back: the person's alone, never a bot's conversation", async () => {
+  const s = await setup();
+  const folder = "home/Studio/site";
+  await s.call(M.sessionAddFolder, { id: "c_one", folder });
+  await s.call(M.sessionRemoveFolder, { id: "c_one", folder });
+  expect(s.folders).toEqual([["c_one", folder, true], ["c_one", folder, false]]);
+  expect(s.call(M.sessionAddFolder, { id: s.b.bots.mainSession("alpha"), folder })).rejects.toThrow("only a coding session");
+  expect(s.call(M.sessionAddFolder, { id: "c_one", folder }, { kind: "plugin", pluginId: "weather" } as Caller)).rejects.toThrow();
   await s.b.shutdown();
 });

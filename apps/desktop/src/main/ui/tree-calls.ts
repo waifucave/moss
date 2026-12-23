@@ -100,7 +100,7 @@ export function uiSetShape(params: unknown): "lists" | "look" {
 }
 
 /** The pick uses each capability gives. */
-export type PickUse = "plugin.install" | "plugin.dev.add" | "agent.start";
+export type PickUse = "plugin.install" | "plugin.dev.add" | "agent.start" | "session.addFolder";
 const PICK_USES: Readonly<Record<string, readonly PickUse[]>> = {
   [PLUGINS_MANAGE]: ["plugin.install", "plugin.dev.add"],
   // A new session's folder (spec §9.4): the person picks it in main's own dialog; the page holds only the token.
@@ -170,6 +170,9 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.compact": press(SESSIONS_WORK),
   "session.takeBack": press(SESSIONS_WORK),
   "session.sendWaiting": press(SESSIONS_WORK),
+  // Another folder for the session to work in, picked in main's own dialog (`addFolder`); and one of those taken back.
+  "session.addFolder": press(SESSIONS_WORK),
+  "session.removeFolder": press(SESSIONS_WORK),
   "session.clearTasks": press(SESSIONS_WORK),
   // The person's own list: a session renamed, pinned, archived or taken back.
   "session.organize": press(SESSIONS_WORK),
@@ -756,6 +759,7 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
   }
   if (r.method === "session.export") return sessionExport(r, c.windowId);
   if (r.method === "session.startOver") return startOver(r, c.windowId);
+  if (r.method === "session.addFolder") return addFolder(r, c.windowId);
   if (r.method === "agent.recent") return agentRecent(r);
   if (r.method === "app.openIn") return openIn(r, part, has);
   if (r.method === "app.openSetup") {
@@ -1070,6 +1074,29 @@ export async function startParams(r: TreeRoute, c: TreeCaller, raw: Record<strin
   };
 }
 
+/** `session.addFolder` from a part names its session alone: the folder is the person's pick in main's own dialog, asked for here inside the
+ *  one press, and only its name goes back. It is a folder of this environment's home, as a new session's is; the engine refuses it for a
+ *  session another environment runs. */
+async function addFolder(r: TreeRoute, windowId: number): Promise<{ name: string } | { cancelled: true }> {
+  const p = obj(r.params);
+  if (typeof p.id !== "string" || p.id === "" || Object.keys(p).length !== 1) throw r.refuse("adding a folder names its session only: the person picks the folder");
+  if (r.pick === undefined) throw r.refuse("this app has no picker for a part");
+  const path = await r.pick(windowId, "folder", undefined, "session.addFolder");
+  if (path === undefined) return { cancelled: true };
+  await r.request("session.addFolder", { id: p.id, folder: await folderHere(r, path) });
+  return { name: pickedName(path) };
+}
+
+/** A picked folder as this environment's tree path. */
+async function folderHere(r: TreeRoute, path: string): Promise<string> {
+  const listed = obj(await r.request("computer.list", {}));
+  const self = (Array.isArray(listed.computers) ? listed.computers : []).map(obj).find((c) => c.link === "self");
+  if (typeof self?.name !== "string") throw r.refuse("this environment isn't known yet");
+  const root = homeTreePathOf(path, self.name);
+  if (root === undefined) throw r.refuse("a session works in a folder of this environment's home: pick one inside it");
+  return root;
+}
+
 /** `agent.start` from a part: a backend and a folder pick, optionally with a model, effort, prompt or project name.
  *  The token is the one `ui.pick` issued this part for this use, spent here; the folder is the person's pick in
  *  main's dialog, inside their home, never a path from the page; the computer is this one (main's own listing). The
@@ -1081,12 +1108,8 @@ async function agentStart(r: TreeRoute, part: string, c: TreeCaller): Promise<{ 
   const params = await startParams(r, c, raw);
   const path = (r.tokens ?? new PickTokens()).redeem(raw.root, part, "agent.start");
   if (path === undefined) throw r.refuse("pick the session's folder first");
-  const listed = obj(await r.request("computer.list", {}));
-  const self = (Array.isArray(listed.computers) ? listed.computers : []).map(obj).find((c) => c.link === "self");
-  if (typeof self?.name !== "string") throw r.refuse("this environment isn't known yet");
-  const root = homeTreePathOf(path, self.name);
-  if (root === undefined) throw r.refuse("a session works in a folder of this environment's home: pick one inside it");
-  const got = obj(await r.request("agent.start", { ...params, computer: self.name, root }));
+  const root = await folderHere(r, path);
+  const got = obj(await r.request("agent.start", { ...params, computer: root.split("/")[1], root }));
   if (typeof got.session !== "string") throw r.refuse("the session didn't start");
   r.openSession?.(c.windowId, got.session);
   return { session: got.session };

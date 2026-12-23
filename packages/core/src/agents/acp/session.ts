@@ -90,6 +90,8 @@ export interface OpenOptions {
   clock: Clock;
   process: AgentProcess;
   cwd: string;
+  /** More folders to work in, for an agent that says it takes them (`sessionCapabilities.additionalDirectories`). */
+  folders?: readonly string[];
   mcpServers: StdioMcpServer[];
   /** The bridge's essentials (S5 edit 3): the system prompt where the backend lets a client add to it, else the first
    *  prompt. */
@@ -399,7 +401,8 @@ export class AcpAgentSession implements AgentSession {
     const promptMeta = this.#systemPromptMeta(opts.instructions);
     if (opts.instructions && !promptMeta) this.#preamble = opts.instructions;
     const meta = promptMeta || opts.meta ? mergeMeta(promptMeta ?? {}, opts.meta ?? {}) : undefined;
-    const base = { cwd: opts.cwd, mcpServers: opts.mcpServers, ...(meta ? { _meta: meta } : {}) };
+    const takesFolders = obj(obj(obj(init)?.["agentCapabilities"])?.["sessionCapabilities"])?.["additionalDirectories"] != null;
+    const base = { cwd: opts.cwd, ...(takesFolders && opts.folders?.length ? { additionalDirectories: [...opts.folders] } : {}), mcpServers: opts.mcpServers, ...(meta ? { _meta: meta } : {}) };
     let result: unknown;
     if (opts.reattach) {
       const q = this.#quirks.sessions;

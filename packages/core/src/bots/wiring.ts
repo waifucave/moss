@@ -82,6 +82,8 @@ export interface AgentHooks {
   /** `session.setConfig` on an agent or coding session. */
   setAgentOption?(id: string, option: string, value: string): Promise<void>;
   agentOffers?(id: string): Promise<AgentOffers>;
+  /** `session.addFolder` and `session.removeFolder`. */
+  setAgentFolder?(id: string, folder: string, on: boolean): Promise<void>;
   /** `session.setLevel` on an agent or coding session: says when the new level applies. */
   setAgentLevel?(id: string, level: Level | null): Promise<"now" | "at-turn-end">;
   /** The level a coding session follows with none of its own: its environment's. */
@@ -598,7 +600,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
         ...(deps.composer ? { composerModels: deps.composer.models } : {}),
         home: o.home, computer: o.computer, bots, host, clock: deps.clock ?? o.clock, localDevice: deps.localDevice,
         ...(updates === undefined ? {} : { updateGate: updates }),
-        ...(hooks === undefined ? {} : { setAgentModel: (id: string, model: string, effort?: string) => hooks.setAgentModel(id, model, effort), ...(hooks.agentOffers === undefined ? {} : { agentOffers: (id: string) => hooks.agentOffers!(id) }), ...(hooks.setAgentOption === undefined ? {} : { setAgentOption: (id: string, option: string, value: string) => hooks.setAgentOption!(id, option, value) }), ...(hooks.setAgentLevel === undefined ? {} : { setAgentLevel: (id: string, level: Level | null) => hooks.setAgentLevel!(id, level) }), ...(hooks.followedLevel === undefined ? {} : { followedLevel: (id: string) => hooks.followedLevel!(id) }) }),
+        ...(hooks === undefined ? {} : { setAgentModel: (id: string, model: string, effort?: string) => hooks.setAgentModel(id, model, effort), ...(hooks.agentOffers === undefined ? {} : { agentOffers: (id: string) => hooks.agentOffers!(id) }), ...(hooks.setAgentFolder === undefined ? {} : { setAgentFolder: (id: string, folder: string, on: boolean) => hooks.setAgentFolder!(id, folder, on) }), ...(hooks.setAgentOption === undefined ? {} : { setAgentOption: (id: string, option: string, value: string) => hooks.setAgentOption!(id, option, value) }), ...(hooks.setAgentLevel === undefined ? {} : { setAgentLevel: (id: string, level: Level | null) => hooks.setAgentLevel!(id, level) }), ...(hooks.followedLevel === undefined ? {} : { followedLevel: (id: string) => hooks.followedLevel!(id) }) }),
         questions,
         capabilitiesOf: (pluginId: string) => grantsInForce(o.registry.get(pluginId)),
         ...(deps.phoneMay === undefined ? {} : { phoneMay: deps.phoneMay }),

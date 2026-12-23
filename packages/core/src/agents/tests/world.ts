@@ -117,7 +117,7 @@ export interface WorldOptions {
   /** How the scripted agent answers a steer (`FakeAcpConfig.steer`). */
   steer?: "injected" | "startedNewTurn" | "failed" | "hang";
   /** What the scripted agent says of itself (`FakeAcpConfig.saysSteering`, `commands`). */
-  says?: { steering?: true; commands?: { name: string; description: string; input?: { hint: string } | null }[] };
+  says?: { steering?: true; folders?: true; commands?: { name: string; description: string; input?: { hint: string } | null }[] };
   noPictures?: true;
   selections?: UserSelections;
   pause?: AgentPauseGate;
@@ -210,7 +210,7 @@ export class World {
     const quirks = fakeLaunch(o.quirks ?? WELL_BEHAVED_QUIRKS);
     this.agent = writeFakeAgent(join(this.root, "agent"), {
       quirks, script: o.script ?? [], ...(o.history ? { history: o.history } : {}), version: "fake-agent 1.0.0",
-      ...(o.modes ? { modes: o.modes } : {}), ...(o.extraOption ? { extraOption: o.extraOption } : {}), ...(o.askDuringReplay ? { askDuringReplay: true } : {}), ...(o.steer ? { steer: o.steer } : {}), ...(o.says?.steering ? { saysSteering: true as const } : {}), ...(o.says?.commands ? { commands: o.says.commands } : {}), ...(o.noPictures ? { noPictures: true as const } : {}),
+      ...(o.modes ? { modes: o.modes } : {}), ...(o.extraOption ? { extraOption: o.extraOption } : {}), ...(o.askDuringReplay ? { askDuringReplay: true } : {}), ...(o.steer ? { steer: o.steer } : {}), ...(o.says?.steering ? { saysSteering: true as const } : {}), ...(o.says?.folders ? { takesFolders: true as const } : {}), ...(o.says?.commands ? { commands: o.says.commands } : {}), ...(o.noPictures ? { noPictures: true as const } : {}),
       ...(o.acpModes ? { acpModes: o.acpModes } : {}), ...(o.silentSetMode ? { silentSetMode: true } : {}), ...(o.editsFollowMode ? { editsFollowMode: true } : {}),
     });
     const sock = socketPath(this.root);

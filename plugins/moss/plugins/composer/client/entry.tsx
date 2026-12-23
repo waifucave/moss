@@ -178,6 +178,8 @@ export const writtenPath = (root: string): string => (root.startsWith("home/") ?
 interface Offers {
   joins: boolean;
   compacts: boolean;
+  /** Its folders beside its own; absent where it can't be given any. */
+  folders?: string[];
   commands: { name: string; description: string; hint?: string; kind: "command" | "skill" }[];
   waiting: { seq: number; text: string; images: number; files: number }[];
 }
@@ -430,6 +432,12 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const mod = /mac/i.test(globalThis.navigator?.platform ?? "") ? "\u2318" : "Ctrl+";
   const own = offers?.commands.find((c) => c.name === "compact" && c.kind === "command");
   const windowDoes = props.actions?.() ?? [];
+  // Another folder, chosen in the app's own dialog, so only for a session of this computer; the ones it has are taken back in the same menu.
+  const addFolder = () => {
+    setSlashResult(undefined);
+    core?.call("session.addFolder", { id: props.session }).then((got: { name?: string } | undefined) => { if (got?.name !== undefined) said("add-dir", S.folderAdded(got.name)); }, (err: unknown) => said("add-dir", refusalText(err), true)).finally(again);
+  };
+  const folders = computers?.find((c) => c.name === session?.computer)?.link === "self" ? offers?.folders : undefined;
   const entries: SlashEntry[] = kind !== "coding" || core === undefined ? [] : [
     ...(offers?.compacts || own ? [{ id: "compact", name: "compact", title: COMMAND_TITLES.compact, about: COMMAND_WORDS.compact, setting: true, words: ["summarize"], run: (rest: string) => {
       if (!offers?.compacts) return say(rest === "" ? "/compact" : `/compact ${rest}`, true);
@@ -440,6 +448,12 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     ...(windowDoes.flatMap((a) => (a.name === "tasks" ? [{ id: "agents", name: "agents", about: COMMAND_WORDS.agents, words: ["subagents"], run: () => a.run() }] : []))),
     ...(props.onSideChat !== undefined || props.sideChatOff !== undefined ? [{ id: "btw", name: "btw", about: COMMAND_WORDS.btw, words: ["side chat"], takes: TAKES.btw, ...(props.onSideChat === undefined ? { unavailable: props.sideChatOff } : { run: (rest: string) => props.onSideChat!(rest) }) }] : []),
     ...(props.onFork !== undefined || props.forkOff !== undefined ? [{ id: "fork", name: "fork", about: COMMAND_WORDS.fork, words: ["branch off"], ...(props.onFork === undefined ? { unavailable: props.forkOff } : { run: () => props.onFork!() }) }] : []),
+    ...(folders !== undefined ? [{ id: "add-dir", name: "add-dir", about: COMMAND_WORDS["add-dir"], words: ["folder", "directory"], ...(folders.length === 0 ? { run: addFolder } : {
+      choices: () => [
+        { rows: [{ key: "add", label: S.addFolder, pick: addFolder }] },
+        { title: S.moreFolders, rows: folders.map((f) => ({ key: f, label: writtenPath(f), value: S.takeFolder, pick: () => { does("add-dir", () => core.call("session.removeFolder", { id: props.session, folder: f }).finally(again), S.folderTaken(f.slice(f.lastIndexOf("/") + 1))); } })) },
+      ],
+    }) }] : []),
     { id: "clear", name: "clear", about: COMMAND_WORDS.clear, words: ["new", "reset"], run: () => does("clear", () => core.call("session.startOver", { id: props.session })) },
     { id: "copy", name: "copy", about: COMMAND_WORDS.copy, run: () => does("copy", async () => {
       const page = await api.sessions?.history?.(props.session, { limit: 200 });

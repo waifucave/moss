@@ -800,12 +800,26 @@ export const SESSIONS_METHODS = {
       joins: z.boolean(),
       /** `session.compact` works on it. */
       compacts: z.boolean(),
+      /** The folders it works in beside its own, as tree paths; absent: it can't be given any. */
+      folders: z.array(TreePath).max(20).optional(),
       /** What its agent takes after a `/`, as it last said: empty until it has run. A `skill` is one MOSS's plugins bring. */
       commands: z.array(z.object({ name: utf16(128, 1), description: Text, hint: Text.optional(), kind: z.enum(["command", "skill"]) })).max(1_000),
       /** The person's messages that wait for the next turn, in the order they go. */
       waiting: z.array(z.object({ seq: z.number().int().nonnegative(), text: utf16(1_000_000), images: z.number().int().nonnegative(), files: z.number().int().nonnegative() })).max(200),
     }),
     doc: "What a coding session's message box can do now: whether a message joins the running turn, whether the conversation can be compacted, the agent's own commands and the plugins' skills, and the person's messages still waiting. Changes nothing.",
+  }),
+  sessionAddFolder: defineMethod({
+    name: "session.addFolder", owner: "D", roles: ["app", "cli"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: z.object({ id: SessionId, folder: TreePath }), result: Ok,
+    doc: "Gives a coding session another folder of its environment's home to work in beside its own (`home/<Environment>/…`), from its next turn on.",
+  }),
+  sessionRemoveFolder: defineMethod({
+    name: "session.removeFolder", owner: "D", roles: ["app", "cli"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: z.object({ id: SessionId, folder: TreePath }), result: Ok,
+    doc: "Takes back a folder `session.addFolder` gave a coding session, from its next turn on. The folder itself is left as it is.",
   }),
   sessionTakeBack: defineMethod({
     name: "session.takeBack", owner: "D", roles: ["app", "cli"], userOnly: true,

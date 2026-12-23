@@ -25,6 +25,10 @@ export interface DaemonAgentRecord {
   computer: string;
   /** The root's tree path. */
   root: string;
+  /** The folders the person gave the session beside it (`session.addFolder`), as tree paths. */
+  folders?: string[];
+  /** They changed since the agent was last told of them: its next prompt says which they are now. */
+  foldersUntold?: true;
   /** A routine's raised level the delegation runs at (§7). */
   level?: Level;
   /** The approval level the person chose for a session run here for another computer (`session.setLevel`), which keeps the

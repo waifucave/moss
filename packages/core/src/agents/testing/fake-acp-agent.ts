@@ -84,6 +84,8 @@ export interface FakeAcpConfig {
   steer?: "injected" | "startedNewTurn" | "failed" | "hang";
   /** It says at `initialize` that it takes a message mid-turn (`_meta.steering.supported`), as Claude Code's adapter and OpenCode do. */
   saysSteering?: true;
+  /** It takes more folders to work in at `session/new`, `load` and `resume` (`sessionCapabilities.additionalDirectories`), as Antigravity does. */
+  takesFolders?: true;
   /** The commands it says it takes, once its session is there (`available_commands_update`). */
   commands?: { name: string; description: string; input?: { hint: string } | null }[];
   /** It takes no pictures in a prompt, as MOSS's own agent doesn't. */
@@ -212,6 +214,7 @@ function caps(): Record<string, unknown> {
   if (q.sessions.load.supported) sessionCaps["load"] = {};
   if (q.sessions.resume.supported) sessionCaps["resume"] = {};
   if (q.sessions.close) sessionCaps["close"] = {};
+  if (cfg.takesFolders) sessionCaps["additionalDirectories"] = {};
   const c: Record<string, unknown> = {
     loadSession: q.sessions.load.supported,
     promptCapabilities: { image: cfg.noPictures !== true, audio: false, embeddedContext: false },
@@ -238,7 +241,7 @@ async function handle(method: string, params: Record<string, unknown>): Promise<
     case "session/new": {
       if (cfg.signedIn === false) throw new RpcError(q.auth.requiredError.code ?? -32603, "Authentication required. Run 'cursor-agent login' first.");
       sessionId = `fake-session-${++sessionSeq}`;
-      report({ type: "session", how: "new", sessionId, meta: params["_meta"] ?? null, servers: names(params["mcpServers"]), cwd: params["cwd"] ?? null });
+      report({ type: "session", how: "new", sessionId, meta: params["_meta"] ?? null, servers: names(params["mcpServers"]), cwd: params["cwd"] ?? null, ...(params["additionalDirectories"] === undefined ? {} : { folders: params["additionalDirectories"] }) });
       startMcpServers(params["mcpServers"]);
       if (cfg.commands !== undefined) setTimeout(() => peer.notify("session/update", { sessionId, update: { sessionUpdate: "available_commands_update", availableCommands: cfg.commands } }), 0);
       return { sessionId, configOptions: configOptions(), ...(cfg.acpModes?.length ? { modes: { currentModeId: acpMode, availableModes: cfg.acpModes.map((id) => ({ id, name: id })) } } : {}) };
@@ -271,7 +274,7 @@ async function handle(method: string, params: Record<string, unknown>): Promise<
         const res = (await ask("session/request_permission", { sessionId, toolCall: { toolCallId: "replay-ask", title: "edit", kind: "edit", status: "pending" }, options: [{ optionId: "allow_once", name: "allow", kind: "allow_once" }, { optionId: "reject_once", name: "reject", kind: "reject_once" }] })) as { outcome?: unknown };
         report({ type: "replay-answer", answer: res.outcome ?? null });
       }
-      report({ type: "session", how: method === "session/load" ? "load" : "resume", sessionId, replayed, servers: names(params["mcpServers"]), cwd: params["cwd"] ?? null });
+      report({ type: "session", how: method === "session/load" ? "load" : "resume", sessionId, replayed, servers: names(params["mcpServers"]), cwd: params["cwd"] ?? null, ...(params["additionalDirectories"] === undefined ? {} : { folders: params["additionalDirectories"] }) });
       startMcpServers(params["mcpServers"]);
       return { configOptions: configOptions() };
     }

@@ -712,6 +712,7 @@ export class MossCodeBackend implements AgentBackend {
     const script = !small && spec.served !== true && deps.execTool?.(spec.bot) === true;
     const options: Options = {
       ...base,
+      ...(spec.folders?.length ? { additionalDirectories: [...spec.folders] } : {}),
       tools: small ? SMALL_TOOLS.filter((t) => nativeTools.includes(t)) : [...(shellTools === undefined ? nativeTools : nativeTools.filter((t) => t !== "Bash" && t !== "PowerShell")), ...(questions === undefined ? [] : [ASK_USER_QUESTION_TOOL]), ...(script ? ["exec"] : [])],
       // Every MCP tool the bridge doesn't flag starts deferred (a plugin tool set "on demand"), and the bridge's `Glossary` loads
       // it in the turn (the runtime's load key in its result), as a bot's does; the flagged ones (always on, `anthropic/alwaysLoad`) are up front.

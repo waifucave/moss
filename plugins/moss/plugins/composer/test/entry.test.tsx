@@ -662,6 +662,26 @@ describe("the composer entry", () => {
       expect(sends.map((x) => x.message)).toEqual([{ text: "/compact", wait: true }]);
     });
 
+    test("add-dir gives the session another folder, and lists those it has to take one back; none where the session runs elsewhere", async () => {
+      const did: unknown[] = [];
+      let folders: string[] = [];
+      const more = { "session.addFolder": (p: unknown) => { did.push(p); folders = ["home/Studio/site"]; return { name: "site" }; }, "session.removeFolder": (p: unknown) => { did.push(p); folders = []; return { ok: true }; } };
+      const live = { ...calls({}, more), "session.offers": () => ({ joins: true, compacts: false, commands: [], waiting: [], folders }) } as Parameters<typeof fakeCore>[0];
+      await mount(CODING, { commands: [], calls: live });
+      await type("/add-dir");
+      await enter();
+      expect(did).toEqual([{ id: "code-1" }]);
+      expect(screen.getByRole("status").textContent).toContain("site is part of this session");
+      await type("/add-dir ");
+      expect(screen.getAllByRole("option").map((o) => o.getAttribute("aria-label"))).toEqual(["Choose a folder…", "~/site, Take back"]);
+      await tick(() => { fireEvent.click(screen.getAllByRole("option")[1]!); });
+      expect(did[1]).toEqual({ id: "code-1", folder: "home/Studio/site" });
+      cleanup();
+      await mount({ ...CODING, computer: "Laptop" }, { commands: [], calls: live, computers: [STUDIO, computerView("Laptop", { device: "d2", level: "ask-risky", link: "direct" })] });
+      await type("/add-dir");
+      expect(screen.queryAllByRole("option")).toEqual([]);
+    });
+
     test("an agent that can't be compacted has no such row", async () => {
       await mount(CODING, { commands: [], calls: calls({}) });
       await type("/compact");

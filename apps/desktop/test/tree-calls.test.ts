@@ -126,6 +126,21 @@ describe("the door for parts: by capability, never by id (F2)", () => {
     }
   });
 
+  test("another folder for a session: main asks for it in its own dialog; the page names the session and hears the folder's name", async () => {
+    const sent: [string, unknown][] = [];
+    const go = (params: unknown, picked: string | undefined) => {
+      const { r } = route({ tree: { windowId: 1, pluginId: THIRD }, caps: ["sessions.work"], method: "session.addFolder", params, gesture: true, pick: async () => picked, request: async (m, p) => { sent.push([m, p]); return m === "computer.list" ? { computers: [{ name: "Studio", link: "self" }] } : { ok: true }; } });
+      return routeCall(r).catch((e: Error) => e.message);
+    };
+    expect(await go({ id: "s_1" }, join(homedir(), "site"))).toEqual({ name: "site" });
+    expect(sent.at(-1)).toEqual(["session.addFolder", { id: "s_1", folder: "home/Studio/site" }]);
+    const before = sent.length;
+    expect(await go({ id: "s_1" }, undefined)).toEqual({ cancelled: true });
+    expect(await go({ id: "s_1", folder: "home/Studio/site" }, join(homedir(), "site"))).toContain("the person picks the folder");
+    expect(sent).toHaveLength(before);
+    expect(await go({ id: "s_1" }, "/opt/elsewhere")).toContain("pick one inside it");
+  });
+
   test("a new session (spec §9.4): agent.start takes only the part's own pick token for a folder in this environment's home, never a path", async () => {
     const tokens = new PickTokens();
     const sent: unknown[] = [];
@@ -480,7 +495,7 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   // The deletion lane: each a press that asks; the engine's sealed card decides.
   "session.delete": { needs: ["sessions.delete"], gesture: true },
   ...Object.fromEntries(["session.changes", "session.diffLines", "session.branches", "session.tasks", "session.taskSteps", "session.taskOutput"].map((m) => [m, { needs: ["sessions.read", "conversation.read"], gesture: false }])),
-  ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.stopTask", "session.clearTasks", "session.compact", "session.takeBack", "session.sendWaiting", "session.startOver", "session.outputOpen", "session.replyFileOpen", "session.folderOpen", "session.organize"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
+  ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.stopTask", "session.clearTasks", "session.compact", "session.takeBack", "session.sendWaiting", "session.startOver", "session.addFolder", "session.removeFolder", "session.outputOpen", "session.replyFileOpen", "session.folderOpen", "session.organize"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
   "session.markSeen": { needs: ["sessions.read"], gesture: true },
   "account.delete": { needs: ["data.delete"], gesture: true },
   "account.signIn": { needs: ["data.delete"], gesture: true },
@@ -576,6 +591,8 @@ const WORST: Record<string, Worst> = {
   "session.offers": "read", // the names of an agent's commands, and the person's own messages still waiting in that conversation
   "session.compact": "starts a model turn", // the conversation becomes a summary, as it does by itself when it is full
   "session.startOver": "harmless change", // a new coding session where this one works, with no prompt: as agent.start, in a folder the person already chose
+  "session.addFolder": "harmless change", // another folder for a session of the person's, picked in main's own dialog; what may change in it goes by the session's level, as before
+  "session.removeFolder": "harmless change", // that folder taken back from the session; the folder itself stays as it is
   "session.takeBack": "harmless change", // a message of the person's that never ran: its words come back to them
   "session.sendWaiting": "starts a model turn", // the person's own waiting message, a turn earlier
   "session.changes": "read", // counts of what a session changed, its repository's name and its pull requests
@@ -751,6 +768,7 @@ function paramsFor(method: string, part: string, tokens: PickTokens, cap = ""): 
     case "session.connectors":
     case "session.offers":
     case "session.startOver":
+    case "session.addFolder":
     case "session.changes":
     case "session.diffLines":
     case "session.branches":
@@ -876,7 +894,7 @@ describe("the door, table by table: what each entry needs, with what press", () 
         for (const gesture of [true, false]) {
           const tokens = new PickTokens();
           const calls: string[] = [];
-          const { r } = route({ tree: { windowId: 1, pluginId: THIRD }, caps: [...(cap === "" ? [] : [cap]), ...(want.all ?? [])], method, params: paramsFor(method, THIRD, tokens, cap), gesture, tokens, pick: async () => "/picked/folder", openKey: async () => true, openGuide: async () => undefined, openLink: () => undefined, saveAs: async () => undefined, entries: () => PIN_ENTRY, request: async (m, p) => { calls.push(m); return appConnection(m, p); } });
+          const { r } = route({ tree: { windowId: 1, pluginId: THIRD }, caps: [...(cap === "" ? [] : [cap]), ...(want.all ?? [])], method, params: paramsFor(method, THIRD, tokens, cap), gesture, tokens, pick: async () => join(homedir(), "picked", "folder"), openKey: async () => true, openGuide: async () => undefined, openLink: () => undefined, saveAs: async () => undefined, entries: () => PIN_ENTRY, request: async (m, p) => { calls.push(m); return appConnection(m, p); } });
           const ok = gesture || !want.gesture;
           const got = await routeCall(r).then(() => "ok", (e: Error) => e.message);
           // Another environment's folders and the person's repositories are MOSS's own page's, whatever an installed part holds.

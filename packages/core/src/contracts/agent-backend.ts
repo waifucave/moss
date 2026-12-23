@@ -175,6 +175,8 @@ export interface AgentStartSpec {
   bot?: string;
   /** The root folder's real path on this computer; `Agent` already refused one holding the MOSS home. */
   root: string;
+  /** The folders the person gave the session beside its root, their real paths: where the agent takes such a list, it gets them. */
+  folders?: readonly string[];
   model?: string;
   effort?: string;
   /** The bridge's essentials, for `systemPromptChannel` or the first prompt (S5 edit 3). */

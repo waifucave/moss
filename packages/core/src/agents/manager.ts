@@ -228,8 +228,11 @@ export const OWN_CALL_NOTE = "ran on this environment";
 /** A bridge token this close to its expiry is renewed at the next turn. */
 const TOKEN_RENEW_MARGIN_MS = 60 * 60_000;
 
+/** How many folders a session takes beside its own. */
+const FOLDERS_MAX = 20;
+
 /** What an agent takes from the person, as `session.offers` tells it. */
-export interface AgentOffers { joins: boolean; compacts: boolean; commands: { name: string; description: string; hint?: string; kind: "command" | "skill" }[] }
+export interface AgentOffers { joins: boolean; compacts: boolean; folders?: string[]; commands: { name: string; description: string; hint?: string; kind: "command" | "skill" }[] }
 
 /** How often a held agent looks at the switch when the gate can't say it moved. */
 const PAUSE_POLL_MS = 1_000;
@@ -242,6 +245,8 @@ export interface AgentSessionHooks {
   setAgentOption(id: string, option: string, value: string): Promise<void>;
   /** What its agent takes: for `session.offers`. */
   agentOffers(id: string): Promise<AgentOffers>;
+  /** `session.addFolder` and `session.removeFolder`. */
+  setAgentFolder(id: string, folder: string, on: boolean): Promise<void>;
   /** `session.setLevel`: the session's own approval level; says when it applies. */
   setAgentLevel?(id: string, level: Level | null): Promise<"now" | "at-turn-end">;
   /** The level a coding session follows with none of its own: its environment's. */
@@ -1563,8 +1568,8 @@ export class AgentManager {
         const there = picturesHere(this.#o.home, id, this.#peerPrompt(input));
         if (there !== undefined) return there;
         const prompt = await promptOf(input, (id) => this.#o.host.get(id)?.title, (path) => this.#hostPathOf(path), this.#isCommand(entry, input) ? undefined : deviceLineOf(this.#o, id, input));
-        const skill = this.#skillLine(entry, input);
-        return skill === undefined ? prompt : { ...prompt, text: `${prompt.text}\n\n${skill}` };
+        const more = [this.#skillLine(entry, input), this.#foldersLine(entry, input)].filter((l) => l !== undefined);
+        return more.length === 0 ? prompt : { ...prompt, text: [prompt.text, ...more].join("\n\n") };
       },
       redact: (v) => transcript.redacted(v),
       // A paused agent is sent no new prompt until the switch is back.
@@ -2021,6 +2026,7 @@ export class AgentManager {
       sessionId: e.id,
       ...(e.bot === undefined ? {} : { bot: e.bot }),
       root: e.rootPath,
+      ...(e.daemon.folders === undefined ? {} : { folders: this.#foldersOf(e) }),
       ...(e.model === undefined ? {} : { model: e.model }),
       ...(e.effort === undefined ? {} : { effort: e.effort }),
       // The essentials, and for a session the person opened in a graphical client the visual answers section after them: the
@@ -2423,6 +2429,7 @@ export class AgentManager {
       setAgentModel: (id, model, effort) => this.setModel(id, model, effort),
       setAgentOption: (id, option, value) => this.setOption(id, option, value),
       agentOffers: (id) => this.offers(id),
+      setAgentFolder: (id, folder, on) => this.setFolder(id, folder, on),
       setAgentLevel: (id, level) => this.setLevel(id, level),
       followedLevel: (id) => { const of = this.#o.host.get(id)?.computer; return of === undefined ? undefined : this.#o.levelOf?.(of); },
       reattach: (views) => this.reattachAll(views),
@@ -2461,7 +2468,51 @@ export class AgentManager {
     const isSkill = (name: string) => placed.has(name.slice(name.lastIndexOf(":") + 1));
     const reported = said.commands.map((c) => ({ ...c, kind: isSkill(c.name) ? "skill" as const : "command" as const }));
     const skills = reported.some((c) => c.kind === "skill") ? [] : (await this.#skillsOf(e)).map((s) => ({ name: s.name, description: s.description.replace(/\s+/g, " ").trim().slice(0, 500), kind: "skill" as const }));
-    return { joins: said.joins, compacts: e.backend.compacts === true, commands: [...skills, ...reported].slice(0, 1_000) };
+    return { joins: said.joins, compacts: e.backend.compacts === true, ...(this.#takesFolders(e) ? { folders: [...(e.daemon.folders ?? [])] } : {}), commands: [...skills, ...reported].slice(0, 1_000) };
+  }
+
+  /** The person's own session, kept and run here: the one kind that is given more folders. */
+  #takesFolders(e: Entry): boolean { return e.bot === undefined && e.peer === undefined; }
+
+  /** The session's further folders as they really are now; one that is gone, or that it may not have any more, is left out. */
+  #foldersOf(e: Entry): string[] {
+    return (e.daemon.folders ?? []).flatMap((f) => { try { return [this.#rootPath(f)]; } catch { return []; } });
+  }
+
+  /** `session.addFolder` and `session.removeFolder`: a folder of this environment's home the session works in beside its own, held to
+   *  what its own folder is. In force from its next turn: the agent is opened again with the list, and told of it. */
+  async setFolder(sessionId: string, folder: string, on: boolean): Promise<void> {
+    const e = this.#entries.get(sessionId);
+    if (!e) throw new ContractError(this.#remote.has(sessionId) ? "refused" : "not_found", this.#remote.has(sessionId) ? "A session that runs on another environment can't take more folders yet." : `no session ${sessionId} runs on this environment`);
+    if (!this.#takesFolders(e)) throw new ContractError("refused", "Only your own sessions take more folders.");
+    const now = e.daemon.folders ?? [];
+    let next: string[];
+    if (on) {
+      const real = await this.#rootPathAsync(folder);
+      if (!(await stat(real)).isDirectory()) throw new ContractError("invalid", "That is a file. Choose the folder it is in.");
+      if ([e.rootPath, ...this.#foldersOf(e)].some((f) => reachesInside(real, f))) throw new ContractError("refused", "The session works in that folder already.");
+      if (now.length >= FOLDERS_MAX) throw new ContractError("refused", `A session takes ${FOLDERS_MAX} more folders at most.`);
+      next = [...now, folder];
+    } else {
+      next = now.filter((f) => f !== folder);
+      if (next.length === now.length) throw new ContractError("not_found", "The session doesn't have that folder.");
+    }
+    const { folders: _was, ...rest } = e.daemon;
+    e.daemon = { ...rest, ...(next.length === 0 ? {} : { folders: next }), foldersUntold: true };
+    writeAgentRecord(this.#o.home, e.daemon);
+    if (e.session !== undefined) e.toolsRestart = true;
+  }
+
+  /** Said once to the agent after the person changed the session's further folders, whether or not it takes a list of them. Never beside
+   *  one of its own commands, which would take it for its words. */
+  #foldersLine(e: Entry, input: TurnInput): string | undefined {
+    if (e.daemon.foldersUntold !== true || this.#isCommand(e, input)) return undefined;
+    const { foldersUntold: _told, ...rest } = e.daemon;
+    e.daemon = rest;
+    writeAgentRecord(this.#o.home, rest);
+    const folders = this.#foldersOf(e);
+    return folders.length === 0 ? "[The person took back the folders this session had beside its own: work in its own folder only.]"
+      : `[The person gave this session these folders to work in beside its own:\n${folders.map((f) => `- ${f}`).join("\n")}]`;
   }
 
   async #skillsOf(e: Entry): Promise<readonly { name: string; description: string }[]> {
