@@ -2032,7 +2032,9 @@ button.cl-tab--start[data-selected] {
 /* What a new project could hand over first: a box as wide as the composer it stands on. */
 .cl-hand-over {
   box-sizing: border-box;
-  margin-bottom: 8px;
+  width: calc(100% - 2 * var(--moss-space-xxl));
+  max-width: var(--cl-input-width, 768px);
+  margin: 0 auto 8px;
   padding: 6px;
   border: 1px solid var(--moss-color-hairline);
   border-radius: 12px;

@@ -1,0 +1,147 @@
+/* The Routines page and its dialog: the Projects page's column and boxes (projects.css), one routine a row, its runs folded under it. */
+.cv-projects__cards[data-one] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cv-routine {
+  flex-direction: column;
+  align-items: stretch;
+  padding-right: 0;
+}
+
+.cv-routine__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding-right: 8px;
+}
+
+.cv-routine__mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--moss-color-control);
+}
+
+.cv-routine[data-off] .cv-routine__mark {
+  color: var(--moss-color-text-muted);
+}
+
+.cv-projects__state > [data-bad],
+.cv-routine__word[data-outcome="failed"] {
+  color: var(--moss-color-danger);
+}
+
+.cv-routine__leave {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px 10px 60px;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+}
+
+.cv-routine__leave > span {
+  flex: 1 1 auto;
+}
+
+.cv-project__button[data-bad] {
+  color: var(--moss-color-danger);
+}
+
+.cv-routine__runs {
+  margin: 0;
+  padding: 4px 8px 8px 52px;
+  border-top: 1px solid var(--moss-color-hairline);
+  list-style: none;
+}
+
+.cv-routine__none {
+  margin: 0;
+  padding: 8px 12px 12px 60px;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+}
+
+.cv-routine__run {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-sizing: border-box;
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: var(--moss-color-text);
+  font: inherit;
+  font-size: var(--moss-font-size-control);
+  text-align: start;
+}
+
+button.cv-routine__run {
+  cursor: pointer;
+}
+
+button.cv-routine__run:hover {
+  background: var(--moss-color-control);
+}
+
+.cv-routine__word {
+  flex: none;
+  width: 68px;
+}
+
+.cv-routine__said {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--moss-color-text-muted);
+  white-space: nowrap;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
+}
+
+.cv-routine__at {
+  flex: none;
+  color: var(--moss-color-text-muted);
+}
+
+.cv-project__name[data-plain] {
+  padding-left: 10px;
+}
+
+.cv-routine__when {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.cv-routine__when > :is(select, input) {
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: var(--moss-color-text);
+  color-scheme: inherit;
+  font: inherit;
+  font-size: var(--moss-font-size-body);
+}
+
+.cv-routine__when > input[type="text"] {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+:is(.cv-routine__when > :is(select, input), .cv-routine__run):focus-visible {
+  outline: var(--cl-ring-width, 2px) solid var(--cl-ring-color, var(--moss-color-text-secondary));
+  outline-offset: 1px;
+}

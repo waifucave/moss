@@ -313,5 +313,6 @@ export interface SessionHost {
   watch(fn: (view: SessionView) => void): Unsubscribe;
 }
 
-/** The stop reasons after which a message starts the agent again: a stop by the person or a bot, or its outside client's going. */
-export const RESUMABLE_STOP_REASONS: ReadonlySet<string> = new Set(["stopped", "stopped by the user"]);
+/** The stop reasons after which a message starts the agent again: a stop by the person or a bot, its outside client's going, or the end of a
+ *  coding routine's run. */
+export const RESUMABLE_STOP_REASONS: ReadonlySet<string> = new Set(["stopped", "stopped by the user", "the run ended"]);

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { cssVariable, TOKENS } from "../client/tokens";
 import { COLOR_LITERAL, frameUnsafeRules, parseCss, positionedRules } from "./css";
 
-const css = ["styles.css", "new-session.css", "projects.css"].map((f) => readFileSync(join(import.meta.dir, "../client", f), "utf8")).join("\n");
+const css = ["styles.css", "new-session.css", "projects.css", "routines.css"].map((f) => readFileSync(join(import.meta.dir, "../client", f), "utf8")).join("\n");
 const rules = parseCss(css);
 
 /** What may move, fade, blur or transform. The canvas holds no sealed frame anywhere (no card, no `Card*` element:
@@ -25,6 +25,7 @@ const LEAVES = [
   ".cv-port", // a point showing as the cursor comes near
   ".cv-send", // disabled
   ".cv-start__word", // a choice's name on the new session page (the fade)
+  ".cv-routine__said", // what a run said at its end, on its row
   ".cv-projects__name", ".cv-projects__goal", // a project's name and goal on its card (the fade)
   ".cv-chip", // an agent this computer lacks
   ".cv-create", // disabled

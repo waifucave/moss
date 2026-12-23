@@ -308,7 +308,7 @@ export function cloneRefusal(said: string, repo: string, signedIn: boolean): str
 
 const PLACE = DEVICES_METHODS.linkAgentPlace;
 /** What changes something on the computer asked. */
-const CHANGES: ReadonlySet<AgentPlaceCall> = new Set(["agent.clone", "worktree.make", "worktree.drop", "file.put", "picture.put", "move.begin", "move.write", "move.place", "move.session", "move.take"]);
+const CHANGES: ReadonlySet<AgentPlaceCall> = new Set(["agent.clone", "worktree.make", "worktree.drop", "file.put", "picture.put", "move.begin", "move.write", "move.place", "move.session", "move.take", "coderoutines.do"]);
 
 /** A large repository's worktree takes a while to write: longer than git is given there (`personGit`), so the answer comes
  *  before the wait ends and a refused start's `worktree.drop` never meets one still being written. */
@@ -322,6 +322,7 @@ export interface AnyPlaceOptions {
   /** A session this computer keeps, from another that has its copy (sessions/kept-there.ts): the person's act on it, and what is told. */
   kept?: { act(raw: unknown): Promise<unknown>; told(from: string, raw: unknown): unknown; /** A session the person starts here from there. */ begin(raw: unknown): Promise<unknown> };
   /** The projects whose main agent runs here, asked about by another of the person's computers (projects/service.ts). */
+  codeRoutines?(): { answer(call: string, params: unknown): Promise<unknown> } | undefined;
   projects?(): { answer(call: string, params: unknown): Promise<unknown> } | undefined;
   here: StartPlaces;
   self(): string;
@@ -419,6 +420,13 @@ export class AnyPlace {
         const projects = this.o.projects?.();
         if (projects === undefined) throw new ContractError("refused", "This environment isn't ready yet. Try again in a moment.");
         return projects.answer(call, params);
+      }
+      case "coderoutines.list":
+      case "coderoutines.get":
+      case "coderoutines.do": {
+        const routines = this.o.codeRoutines?.();
+        if (routines === undefined) throw new ContractError("refused", "This environment isn't ready yet. Try again in a moment.");
+        return routines.answer(call, params);
       }
       case "projects.begin":
       case "session.begin":

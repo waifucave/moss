@@ -11,4 +11,6 @@ export const EVENT_AREAS: Readonly<Record<string, string>> = {
   session_link: "sessions",
   // A coding project made, changed or finished, or one of its sessions standing differently.
   projects_changed: "agents",
+  // A coding routine made, changed or removed, or a run of one standing differently.
+  code_routines_changed: "agents",
 };

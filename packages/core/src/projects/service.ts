@@ -128,13 +128,17 @@ export class Projects {
   /** Makes a project's session readable here. */
   openSession(project: string, session: string): Promise<void> {
     if (this.o.host.get(session) !== undefined) return Promise.resolve();
-    const { computer } = this.#record(project);
+    return this.follow(this.#record(project).computer, session);
+  }
+
+  /** The same for a session of that environment's which a routine there started (`code-routines/`). */
+  follow(computer: string, session: string): Promise<void> {
     let going = this.#opening.get(session);
-    if (going === undefined) this.#opening.set(session, (going = this.#follow(computer, session).finally(() => this.#opening.delete(session))));
+    if (going === undefined) this.#opening.set(session, (going = this.#copy(computer, session).finally(() => this.#opening.delete(session))));
     return going;
   }
 
-  async #follow(computer: string, session: string): Promise<void> {
+  async #copy(computer: string, session: string): Promise<void> {
     const { host } = this.o;
     for (let after = -1; ;) {
       const page = Page.parse(await this.#ask(computer, "projects.follow", { session, after }));
@@ -163,7 +167,7 @@ export class Projects {
   #hand({ session, after }: z.infer<typeof Follow>): z.infer<typeof Page> {
     const { host } = this.o;
     const v = host.get(session);
-    if (v?.kind !== "coding" || (v.project === undefined && host.projects.get(session) === undefined) || !host.keptHere(session)) throw new ContractError("not_found", "That session isn't here.");
+    if (v?.kind !== "coding" || (v.project === undefined && host.projects.get(session) === undefined && v.startedBy?.kind !== "routine") || !host.keptHere(session)) throw new ContractError("not_found", "That session isn't here.");
     if (v.computer.toLowerCase() !== this.o.self().toLowerCase()) throw new ContractError("refused", `This session's agent works on ${v.computer} for ${this.o.self()}. Open it on ${this.o.self()}.`);
     if (host.handed(session) === undefined) host.keepHere(session, randomBytes(12).toString("hex"));
     const records: SessionRecord[] = [];

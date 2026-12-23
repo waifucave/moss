@@ -29,6 +29,7 @@ import { startCall, START_CALLS } from "./start-calls";
 import { sessionExport } from "./session-export";
 import { MOVE_CALLS, moveCall } from "./move-calls";
 import { PROJECT_CALLS, projectCall } from "./project-calls";
+import { ROUTINE_CALLS, routineCall } from "./routine-calls";
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, relative, resolve as resolvePath, sep } from "node:path";
@@ -207,6 +208,14 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "projects.openSession": read(SESSIONS_READ),
   "projects.create": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
   "projects.edit": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
+  // Their coding routines (`routine-calls.ts`), the same way.
+  "coderoutines.list": read(SESSIONS_READ),
+  "coderoutines.get": read(SESSIONS_READ),
+  "coderoutines.openRun": read(SESSIONS_READ),
+  "coderoutines.create": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
+  "coderoutines.edit": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
+  "coderoutines.delete": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
+  "coderoutines.runNow": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
   // What a start page offers before a session exists (spec revision 20, §9.5): the models and efforts of an agent, and what
   // the person started last (the folders never reach the page: `ui.pick {recent}` gives them as tokens).
   // "Open in MOSS" (spec revision 20, §9.5): the person's press opens a place in the other program (this app is MOSS Code; the
@@ -749,6 +758,10 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
   if (PROJECT_CALLS.has(r.method)) {
     if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Projects are MOSS Code's own.");
     return projectCall(r, part, c);
+  }
+  if (ROUTINE_CALLS.has(r.method)) {
+    if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Coding routines are MOSS Code's own.");
+    return routineCall(r, part, c);
   }
   if (MOVE_CALLS.has(r.method)) {
     if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Moving a session is MOSS Code's own.");

@@ -99,7 +99,7 @@ test("a change sends only what changed; an emptied field is taken out, and a fol
   fireEvent.click(within(dialog).getByRole("button", { name: "Leave out photos" }));
   fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
   await waitFor(() => expect(h.of("projects.edit")).toEqual([{ id: "store", patch: { goal: null, folders: [] } }]));
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(screen.queryAllByRole("dialog").length).toBe(0));
   expect(h.opened).toEqual([]);
 });
 

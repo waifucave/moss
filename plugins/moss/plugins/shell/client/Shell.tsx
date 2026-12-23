@@ -423,6 +423,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     if (shown.route === "agent") return session?.title?.trim() ? session.title : S.untitled;
     if (shown.route === "start" || shown.route === "new") return S.newSession;
     if (shown.route === "plugins") return S.plugins;
+    if (shown.route === "projects") return S.projects;
+    if (shown.route === "routines") return S.routines;
     const app = appButtons.find((e) => e.fields?.opens === shown.route);
     return fieldText(app?.fields?.title) ?? (shown.params.title !== undefined ? fieldText(shown.params.title) : undefined) ?? shown.route;
   })();

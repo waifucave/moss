@@ -1,8 +1,8 @@
 // A coding project as MOSS Code's parts draw it: its mark (the icon the person chose, or the one its id gives, in the project's colour),
 // how it stands in a few words, and the live list of them (`projects.list`).
 import type { ProjectColour, ProjectOpened, ProjectState, ProjectSuggestion, ProjectView } from "@waifucave/moss-protocol";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { useCore } from "./index";
+import type { CSSProperties } from "react";
+import { useLiveList } from "./live-list";
 import drawn from "./session-icons/session-icons.json";
 
 export type { ProjectColour, ProjectOpened, ProjectState, ProjectSuggestion, ProjectView };
@@ -62,29 +62,8 @@ export function projectStateWords(p: Pick<ProjectView, "state" | "offline" | "fi
   ].filter((w) => w !== "").join(" · ");
 }
 
-/** How often the projects of other environments are asked about again while someone looks. */
-const LOOK_MS = 15_000;
-
 /** The person's projects, live; undefined until the first answer, and an empty list where MOSS doesn't know projects. `looking`: a page that
  *  shows how those of other environments stand, which are asked again while it is seen. */
 export function useProjects(looking = false): readonly ProjectView[] | undefined {
-  const core = useCore();
-  const [list, setList] = useState<readonly ProjectView[] | undefined>();
-  const asking = useRef(false);
-  const again = useRef(false);
-  useEffect(() => {
-    if (!core) return;
-    let live = true;
-    const read = () => {
-      if (asking.current) { again.current = true; return; }
-      asking.current = true;
-      void (core.call("projects.list", {}) as Promise<{ projects?: ProjectView[] } | undefined>).then((r) => { if (live) setList(Array.isArray(r?.projects) ? r.projects : []); }, () => { if (live) setList((was) => was ?? []); })
-        .finally(() => { asking.current = false; if (live && again.current) { again.current = false; read(); } });
-    };
-    read();
-    const off = core.on?.("projects_changed", read);
-    const t = looking ? setInterval(() => { if (document.visibilityState !== "hidden") read(); }, LOOK_MS) : undefined;
-    return () => { live = false; off?.(); clearInterval(t); };
-  }, [core, looking]);
-  return list;
+  return useLiveList<ProjectView>("projects.list", "projects", "projects_changed", looking);
 }

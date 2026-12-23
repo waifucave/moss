@@ -116,6 +116,8 @@ export interface SidebarProject {
   /** The project's own icon and colour. */
   mark?: { icon?: string; colour?: ProjectColour };
   pinned?: boolean;
+  /** The runs of one routine, the newest first: folded until the person looks, but for one that needs them. */
+  routine?: true;
   id: string;
   name: string;
   /** Its tree path (`home/<Computer>/…`). */
@@ -163,7 +165,7 @@ export interface SidebarProps {
   /** Plugins and themes. */
   onPlugins?: () => void;
   onMore?: () => void;
-  /** Offers the Projects page. */
+  /** Offers the Projects and the Routines page. */
   projectsPage?: boolean;
   /** A new session in one project. */
   onNewSession?: (projectId: string) => void;

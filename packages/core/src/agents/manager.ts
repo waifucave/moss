@@ -248,7 +248,9 @@ export interface AgentSessionHooks {
 export type AgentCaller =
   | { kind: "project"; session: string }
   | { kind: "bot"; bot: string; session: string; origin: TurnOrigin; level?: Level }
-  | { kind: "user"; device: string; sentAt?: number; clientMessageId: string };
+  | { kind: "user"; device: string; sentAt?: number; clientMessageId: string }
+  /** A run of the person's own coding routine (`code-routines/`): the folder is the one the person chose. */
+  | { kind: "routine"; routine: string; name: string };
 
 /** Whether a bot's new agent came up. `theirs`: it didn't by the person's own act (stopped, a download they declined). */
 export type AgentCameUp = { up: true } | { up: false; why: string; theirs: boolean };
@@ -866,7 +868,7 @@ export class AgentManager {
       throw new ContractError("refused", "The agent or its folder changed.");
     }
     // A root a bot names (model text) holds to `botRootRefusal`: a folder of the user's own, never their whole home.
-    if (req.caller.kind !== "user") await this.#checkNamedRoot(req.root, rootPath, req.caller.kind, req.caller.kind === "bot" ? req.caller.bot : undefined);
+    if (req.caller.kind === "bot" || req.caller.kind === "project") await this.#checkNamedRoot(req.root, rootPath, req.caller.kind, req.caller.kind === "bot" ? req.caller.bot : undefined);
 
     const id = this.newSessionId();
     const project = req.projectName === undefined ? lead?.project : { id, name: req.projectName };
@@ -904,6 +906,7 @@ export class AgentManager {
       id, kind: bot === undefined ? "coding" : "agent", computer, backend: backend.id, root: req.root,
       ...(project ? { project } : {}),
       ...(lead ? { startedBy: { kind: "session" as const, session: lead.id } } : {}),
+      ...(req.caller.kind === "routine" ? { startedBy: { kind: "routine" as const, routine: req.caller.routine } } : {}),
       ...(bot === undefined ? {} : { bot }), ...(parent === undefined ? {} : { parent }),
       ...(req.title === undefined ? {} : { title: req.title }),
       ...(req.model === undefined ? {} : { model: req.model }), ...(req.effort === undefined ? {} : { effort: req.effort }), ...definition,
@@ -938,6 +941,7 @@ export class AgentManager {
       // A coding session the user opens with no prompt waits for their first message; the agent starts with it.
       if (req.caller.kind === "bot") await this.#o.host.deliver(id, { from: "bot", bot: req.caller.bot, session: req.caller.session, text: req.prompt, depth: this.#spawnDepth(req.caller.session) });
       else if (req.caller.kind === "project") await this.#o.host.deliver(id, { from: "session", session: req.caller.session, text: req.prompt, depth: this.#spawnDepth(req.caller.session) });
+      else if (req.caller.kind === "routine") await this.#o.host.deliver(id, { from: "routine", routine: req.caller.routine, name: req.caller.name, sideThread: id, text: req.prompt });
       else if (req.prompt.length > 0) await this.#o.host.sendUser(id, { text: req.prompt, device: req.caller.device, clientMessageId: req.caller.clientMessageId, sentAt: req.caller.sentAt ?? this.#o.clock.now() });
       // The person opened a coding session and has typed nothing: the agent starts now, while they write, so the first
       // message doesn't pay for it. Only where no card is needed (a start that would ask waits for the message, as ever),
@@ -958,6 +962,8 @@ export class AgentManager {
     if (req.caller.kind === "project" && (!projectLead(lead) || lead.computer !== this.#o.computer)) {
       throw new ContractError("refused", "Start members from this project's main session.");
     }
+    // A routine is run by the environment its folder is on.
+    if (req.caller.kind === "routine") throw new ContractError("refused", `This routine's folder is on ${computer}.`);
     const peers = this.#peers;
     if (!peers) throw new ContractError("refused", `this environment has no link to ${computer} yet, so the agent can't run there`);
     const loc = this.#o.tree.resolve(req.root);

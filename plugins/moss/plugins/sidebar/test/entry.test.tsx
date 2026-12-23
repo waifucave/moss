@@ -480,6 +480,23 @@ test("a project wears its own mark, a pinned one stands first with its sessions,
   expect(routes.at(-1)!.route).toBe("projects");
 });
 
+test("the runs of a routine stand under it, folded, the newest first; one that needs the person comes forward", async () => {
+  const run = (id: string, startedAt: number, more: Partial<SessionView> = {}) => s(id, { kind: "coding", title: "Check the shop", startedAt, startedBy: { kind: "routine", routine: "r_shop0001" }, ...more });
+  const at = (h: number) => new Date(2026, 5, 1, h).getTime();
+  const { routes } = await mount(undefined, { list: async () => [...SESSIONS, run("one", at(8)), run("two", at(10)), run("three", at(9), { needsYou: { cards: 1, questions: 0 } })],
+    calls: { "coderoutines.list": () => ({ routines: [{ id: "r_shop0001", name: "Shop, every morning", computer: "Studio" }] }) } });
+  await act(() => settle());
+  const group = () => screen.getByText("Shop, every morning").closest("li")!;
+  const rows = () => [...group().querySelectorAll("[data-session]")].map((e) => e.getAttribute("data-session"));
+  expect(group().previousElementSibling).toBeNull();
+  expect(rows().filter((id, i, all) => all.indexOf(id) === i)).toEqual(["three"]);
+  fireEvent.click(screen.getByRole("button", { name: /Shop, every morning/ }));
+  expect(rows().filter((id, i, all) => all.indexOf(id) === i)).toEqual(["two", "three", "one"]);
+  expect(group().textContent).toContain("Check the shop · Jun 1 at 10:00 AM");
+  fireEvent.click(screen.getByRole("button", { name: "Routines" }));
+  expect(routes.at(-1)!.route).toBe("routines");
+});
+
 test("a press discovers sessions grouped by local folder and another opens the selected session", async () => {
   const { core, routes } = await mount(undefined, { outside: true });
   expect(core.calls.some(c => c.method === "agent.listOutside")).toBe(false);

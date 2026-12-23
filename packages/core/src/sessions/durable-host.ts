@@ -2426,6 +2426,8 @@ export class DurableSessionHost implements SessionHost {
       };
       for (const k of ["backend", "model", "effort", "root", "routine", "definition", "shellMode", "attachedComputer"] as const) if (view[k] !== undefined) meta[k] = view[k];
       if (view.kind === "coding" && view.level !== undefined) meta.level = view.level;
+      // A run of a routine there stands under its routine here too.
+      if (view.kind === "coding" && view.startedBy?.kind === "routine") meta.startedBy = { ...view.startedBy };
       // Another computer's title is words it sent: one plain line, or none, as every title here.
       const title = view.title === undefined ? "" : titleText(view.title, 200);
       if (title !== "") meta.title = title;

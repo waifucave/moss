@@ -114,6 +114,7 @@
 .cv-projects__words {
   display: grid;
   flex: 1 1 auto;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
   min-width: 0;
   line-height: 18px;

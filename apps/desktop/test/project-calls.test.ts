@@ -41,6 +41,21 @@ test("a change needs the person's own press, and the page needs none to read; an
   await expect(page({}, { part: "acme/other" }).call("projects.list", {})).rejects.toThrow("MOSS Code's own");
 });
 
+test("a coding routine is made in a picked folder with an agent that environment offers, and changed by its press; a path is no pick", async () => {
+  const routine = { id: "r_shop0001", backend: "moss-code" };
+  const p = page({ "agent.options": () => ({ known: true, models: [{ id: "opus", efforts: ["high"] }], efforts: [] }), "coderoutines.get": () => ({ routine }), "coderoutines.create": () => ({ routine }), "coderoutines.edit": () => ({ routine }), "coderoutines.delete": () => ({ ok: true }) });
+  const said = { computer: "Laptop", name: " Links ", schedule: "0 9 * * *", instructions: "Check every link.", backend: "moss-code", model: "opus", effort: "high" };
+  await p.call("coderoutines.create", { ...said, root: p.folder("home/Laptop/docs") });
+  expect(p.of("coderoutines.create")).toEqual([{ ...said, name: "Links", root: "home/Laptop/docs" }]);
+  expect(await p.call("coderoutines.create", { ...said, root: "home/Laptop/docs" })).toEqual({ refused: { about: "folder", why: "Choose the folder again." } });
+  const at = { computer: "Laptop", id: routine.id };
+  await p.call("coderoutines.edit", { ...at, patch: { paused: true, effort: null, root: p.folder("home/Laptop/site") } });
+  expect(p.of("coderoutines.edit")).toEqual([{ ...at, patch: { paused: true, effort: null, root: "home/Laptop/site" } }]);
+  await expect(p.call("coderoutines.edit", { ...at, patch: { level: "automatic" } })).rejects.toThrow("that isn't a change of a routine");
+  await expect(p.call("coderoutines.edit", { ...at, patch: { model: "other" } })).resolves.toMatchObject({ refused: { about: "agent" } });
+  await expect(page({}, { gesture: false }).call("coderoutines.delete", at)).rejects.toThrow("key press or click");
+});
+
 test("an environment that is away is said in the engine's sentence", async () => {
   const p = page({ "projects.openSession": () => { throw new RpcCallError(-32600, "Studio can't be reached now.", { code: "computer_offline", about: "environment" }); } });
   expect(await p.call("projects.openSession", { project: ID, session: ID })).toEqual({ refused: { about: "environment", why: "Studio can't be reached now." } });

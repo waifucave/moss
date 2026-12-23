@@ -117,6 +117,7 @@ import { AnyPlace, StartPlaces } from "./agents/places";
 import { putThere, SentFiles } from "./agents/sent-files";
 import { HandOver, type StartThere } from "./agents/hand-over";
 import { Projects } from "./projects/service";
+import { CodeRoutines } from "./code-routines/service";
 import { actHere, actThere, KeptTold } from "./sessions/kept-there";
 import type { MethodHandler } from "./rpc/handler";
 import { MoveHalves } from "./agents/move-halves";
@@ -341,6 +342,8 @@ export interface DaemonParts {
   startThere?: StartThere;
   /** The person's coding projects (`projects/service.ts`). */
   projects?: Projects;
+  /** The person's coding routines (`code-routines/service.ts`). */
+  codeRoutines?: CodeRoutines;
   /** Moving a session to another of the person's environments (agents/moves.ts). */
   moves?: SessionMoves;
   /** The agent presets the bots' plugins contribute (`agents` point), for `agent.definitions`. */
@@ -1208,6 +1211,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     let place: AnyPlace | undefined;
     let startThere: StartThere | undefined;
     let projects: Projects | undefined;
+    let codeRoutines: CodeRoutines | undefined;
     if (agents && side) {
       const { manager } = agents, bots = input.bots === false ? undefined : input.bots, name = node?.registry;
       const made = projects = new Projects({
@@ -1228,7 +1232,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       const arriving = new HandOver({ host: side!.host, manager, self, startable: (backend) => backends().find((b) => b.id === backend)?.userStartable !== false, deleted: (id) => refusedSessionRecords(input.mossHome, id, undefined, Number.POSITIVE_INFINITY), log: (line) => log(line) });
       place = new AnyPlace({
         self, picture: (p) => stagePictureHere({ home: input.mossHome, host: side!.host }, p), moves: new MoveHalves({ self, mossHome: input.mossHome, userHome: input.userHome, os: hostOs(), startRoot: (root) => manager.startRoot(root), reads: personReads, memory: () => agentMemoryDirs(input.mossHome), over: arriving }),
-        projects: () => projects,
+        projects: () => projects, codeRoutines: () => codeRoutines,
         files: new SentFiles({ mossHome: input.mossHome, userHome: input.userHome, self }),
         kept: {
           act: (raw) => actHere({ host: side!.host, methods: sessionMethods, ...(input.bots === false || input.bots?.composerModels === undefined ? {} : { models: input.bots.composerModels }), moves: () => moves }, raw),
@@ -1258,7 +1262,22 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       arriving.tellAll();
       closers.push(() => { offLinks(); told.close(); moving.close(); off(); p.close(); });
     }
-    return { ...(place ? { place } : {}), ...(moves ? { moves } : {}), ...(startThere ? { startThere } : {}), ...(projects ? { projects } : {}), ...(node ? { node } : {}), ...(browser ? { browser } : {}), ...(mountedScreen ? { screen: mountedScreen } : {}), ...(side ? { bots: side } : {}), ...(agents ? { agents } : {}), ...(agents && registry ? { agentDefinitions: () => pluginAgentDefinitions(registry) } : {}), ...(broker ? { broker } : {}), ...(main ? { main } : {}), ...(usageLedger ? { usage: usageLedger } : {}), close };
+    if (agents && side && projects) {
+      const { manager, backends } = agents, bots = input.bots === false ? undefined : input.bots, computers = node?.registry, clock = links?.clock ?? input.clock, own = projects;
+      const self = () => computers?.self().name ?? computer ?? "this-computer";
+      const made = codeRoutines = new CodeRoutines({
+        home: input.mossHome, self, host: side.host, manager, level: () => computers?.self().level ?? "ask-risky", clock, log: (line) => log(line),
+        startable: (backend) => backends().find((b) => b.id === backend)?.userStartable !== false,
+        others: () => (links ? links.registry.list().flatMap((d) => (d.runsCore && d.computer !== undefined ? [d.computer] : [])) : []),
+        ask: (computer, call, params) => (place === undefined ? Promise.reject(new ContractError("computer_offline", `${computer} can't be reached now.`)) : place.ask(computer, call, params)),
+        follow: (computer, session) => own.follow(computer, session), watchSleep: (onWake) => watchSleep(() => onWake()),
+        ...(bots?.routines?.userTimeZone === undefined ? {} : { userTimeZone: bots.routines.userTimeZone }),
+      });
+      if (input.coreEvent) { const send = input.coreEvent; closers.push(made.watch(() => send({ type: "code_routines_changed", ts: Date.now() }))); }
+      closers.push(() => made.close());
+      void made.start().catch((err: unknown) => log(`code routines: not started: ${err instanceof Error ? err.message : String(err)}`));
+    }
+    return { ...(place ? { place } : {}), ...(moves ? { moves } : {}), ...(startThere ? { startThere } : {}), ...(projects ? { projects } : {}), ...(codeRoutines ? { codeRoutines } : {}), ...(node ? { node } : {}), ...(browser ? { browser } : {}), ...(mountedScreen ? { screen: mountedScreen } : {}), ...(side ? { bots: side } : {}), ...(agents ? { agents } : {}), ...(agents && registry ? { agentDefinitions: () => pluginAgentDefinitions(registry) } : {}), ...(broker ? { broker } : {}), ...(main ? { main } : {}), ...(usageLedger ? { usage: usageLedger } : {}), close };
   } catch (err) {
     await close();
     throw err;

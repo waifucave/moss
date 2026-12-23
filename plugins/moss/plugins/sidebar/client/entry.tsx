@@ -9,7 +9,7 @@ import type { ActivityView, ComputerView, SessionView } from "@waifucave/moss-pl
 type ActivityState = ActivityView["state"];
 import { endOfSession } from "@waifucave/moss-plugin-sdk/session-words";
 import { fieldText } from "./local";
-import { type AgentMarkProps, sessionShardState, Spot, useCore, useOpenLink, useProjects, useSpotEntries, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { type AgentMarkProps, sessionShardState, Spot, useCore, useOpenLink, runTitle, useCodeRoutines, useProjects, useSpotEntries, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useState } from "react";
 import { Sidebar } from "./Sidebar";
 import { S } from "./strings";
@@ -140,6 +140,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   const [sessionActivity, setSessionActivity] = useState<ReadonlyMap<string, ActivityState>>(() => new Map());
   const core = useCore();
   const known = useProjects();
+  const routines = useCodeRoutines();
   // What is used of the plans, as the person's own apps told MOSS: read as the window opens and every five minutes.
   const [plan, setPlan] = useState<PlanUse | undefined>(undefined);
   useEffect(() => {
@@ -285,6 +286,17 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   for (const s of sessions.filter((x) => (x.kind === "coding" || x.kind === "agent") && !leftTheList(x))) {
     const path = s.root ?? `home/${s.computer}`;
     // A project stays together: pinned, it is its whole group that stands first.
+    // The runs of a coding routine stand under it.
+    const run = s.kind === "coding" && s.startedBy?.kind === "routine" && !s.project && !s.pinned ? s.startedBy.routine : undefined;
+    if (run !== undefined) {
+      const name = routines?.find((r) => r.id === run)?.name ?? s.title ?? S.untitled;
+      let of = projects.find((p) => p.id === `routine:${run}`);
+      if (of === undefined) projects.push((of = { id: `routine:${run}`, path: name, name, routine: true, sessions: [] }));
+      // Each by its time; a name of its own (the person's, or the routine's from before it was renamed) stands before it.
+      const at = runTitle(s.startedAt, Date.now());
+      of.sessions.push({ ...rowOf(s), title: s.title === undefined || s.title === name ? at : `${s.title} · ${at}` });
+      continue;
+    }
     const id = s.project ? `project:${s.project.id}` : s.pinned ? "moss:pinned" : path;
     const about = s.project === undefined ? undefined : known?.find((p) => p.id === s.project!.id);
     let project = projects.find((p) => p.id === id);
@@ -303,7 +315,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   // A session another one in the list started stands under it, one step in. The project's main agent leads its sessions as it is.
   const startedBy = new Map(sessions.flatMap((s) => (s.parent !== undefined ? [[s.id, s.parent] as const] : [])));
   for (const project of projects) {
-    if (project.lead !== undefined) continue;
+    if (project.lead !== undefined || project.routine) continue;
     const here = new Set(project.sessions.map((r) => r.id));
     const under = (id: string) => { const parent = startedBy.get(id); return parent !== undefined && parent !== id && here.has(parent) ? parent : undefined; };
     if (!project.sessions.some((r) => under(r.id) !== undefined)) continue;
@@ -328,7 +340,9 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     }
     (folder.outside ??= []).push(row);
   }
-  const rank = (p: SidebarProject) => (p.id === "moss:pinned" ? 0 : p.pinned ? 1 : p.lead !== undefined ? 2 : 3);
+  const rank = (p: SidebarProject) => (p.id === "moss:pinned" ? 0 : p.pinned ? 1 : p.lead !== undefined ? 2 : !p.routine ? 3 : p.sessions.some((x) => needsYouCount(x.needsYou) > 0) ? 0.5 : 4);
+  const begun = new Map(sessions.map((s) => [s.id, s.startedAt]));
+  for (const p of projects) if (p.routine) p.sessions.sort((a, b) => begun.get(b.id)! - begun.get(a.id)!);
   projects.sort((a, b) => rank(a) - rank(b));
 
   // What a hidden sidebar still has to tell: a session that needs an answer (the one shown has its own card in view) and the link being down.

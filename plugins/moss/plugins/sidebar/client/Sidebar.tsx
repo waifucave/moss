@@ -219,10 +219,14 @@ function SessionRow({ session, props }: { session: SidebarSession; props: Sideba
 
 /** The Projects page's route. */
 const PROJECTS_PAGE: SidebarRoute = { kind: "app", appId: "projects" };
+/** The Routines page's. */
+const ROUTINES_PAGE: SidebarRoute = { kind: "app", appId: "routines" };
+const waits = (s: SidebarSession) => needsYouCount(s.needsYou) > 0 || s.status === "needs-you";
 
 function ProjectGroup({ project, folded, onFold, props }: { project: SidebarProject; folded: boolean; onFold: () => void; props: SidebarProps }) {
   // An id from React, never from the project's own id: a space or a quote in it would break `aria-controls`.
   const listId = useId();
+  const sessions = folded && project.routine ? project.sessions.filter(waits) : project.sessions;
   return (
     <li className="cl-sidebar__project" data-folded={folded || undefined}>
       <div className="cl-sidebar__project-head">
@@ -230,26 +234,27 @@ function ProjectGroup({ project, folded, onFold, props }: { project: SidebarProj
           type="button"
           className="cl-sidebar__project-toggle"
           aria-expanded={!folded}
-          aria-controls={folded ? undefined : listId}
+          aria-controls={folded && sessions.length === 0 ? undefined : listId}
           aria-label={folded ? S.unfold(project.name) : S.fold(project.name)}
           title={project.path}
           onClick={onFold}
         >
           {project.lead !== undefined && <ProjectMark id={project.lead} icon={project.mark?.icon} colour={project.mark?.colour} size={16} />}
+          {project.routine && <MossIcon name="routine" size={16} />}
           <Fade className="cl-sidebar__project-name">{project.name}</Fade>
           {project.elsewhere !== undefined && <span className="cl-sidebar__elsewhere" role="img" aria-label={S.onEnvironment(project.elsewhere)} title={S.onEnvironment(project.elsewhere)}><IconElsewhere /></span>}
           {folded ? <IconChevronRight /> : <IconChevronDown />}
         </button>
-        {props.onNewSession && project.lead === undefined && project.id !== "moss:pinned" && project.id !== ARCHIVED && (
+        {props.onNewSession && project.lead === undefined && !project.routine && project.id !== "moss:pinned" && project.id !== ARCHIVED && (
           <button type="button" className="cl-sidebar__icon-button" aria-label={S.newSessionIn(project.name)} title={S.newSessionIn(project.name)} onClick={() => props.onNewSession?.(project.id)}>
             <IconPlusSmall />
           </button>
         )}
       </div>
-      {!folded &&
+      {(!folded || (project.routine && sessions.length > 0)) &&
         (project.sessions.length > 0 || project.outside?.length ? (
           <ul className="cl-sidebar__sessions" id={listId}>
-            {project.sessions.map((session) => (
+            {sessions.map((session) => (
               <SessionRow key={session.id} session={session} props={props} />
             ))}
             {project.outside?.length ? <li className="cl-sidebar__outside-label">Started outside MOSS</li> : null}
@@ -356,7 +361,7 @@ export function Sidebar(props: SidebarProps) {
   const action = (key: string, icon: ReactNode, label: string, onClick: (() => void) | undefined) =>
     onClick ? (
       <li key={key}>
-        <button type="button" className="cl-sidebar__row cl-sidebar__action" aria-current={(key === "new" && props.route.kind === "new") || (key === "projects" && sameRoute(props.route, PROJECTS_PAGE)) ? "page" : undefined} onClick={onClick}>
+        <button type="button" className="cl-sidebar__row cl-sidebar__action" aria-current={(key === "new" && props.route.kind === "new") || (key === "projects" && sameRoute(props.route, PROJECTS_PAGE)) || (key === "routines" && sameRoute(props.route, ROUTINES_PAGE)) ? "page" : undefined} onClick={onClick}>
           {icon}
           <Fade className="cl-sidebar__title">{label}</Fade>
         </button>
@@ -390,7 +395,8 @@ export function Sidebar(props: SidebarProps) {
       <ul className="cl-sidebar__actions">
         {action("new", <IconPlus />, S.newSession, props.onNew)}
         {action("search", <IconSearch />, S.search, props.onSearch)}
-        {action("projects", <MossIcon name="project" size={16} />, S.projectsPage, props.projectsPage ? () => props.onNavigate(PROJECTS_PAGE) : undefined)}
+        {action("projects", <MossIcon name="project" size={18} />, S.projectsPage, props.projectsPage ? () => props.onNavigate(PROJECTS_PAGE) : undefined)}
+        {action("routines", <MossIcon name="routine" size={18} />, S.routinesPage, props.projectsPage ? () => props.onNavigate(ROUTINES_PAGE) : undefined)}
         {action("outputs", <IconOutputs />, S.outputs, props.onOutputs)}
         {action("plugins", <IconPlugins />, S.plugins, props.onPlugins)}
         {action("more", <IconMore />, S.more, props.onMore)}
@@ -400,7 +406,7 @@ export function Sidebar(props: SidebarProps) {
         <section className="cl-sidebar__section" aria-label={S.projects}>
           <ul className="cl-sidebar__list cl-sidebar__projects">
             {(props.projects ?? []).map((project) => (
-              <ProjectGroup key={project.id} project={project} folded={folded.has(project.id)} onFold={() => fold(project.id)} props={props} />
+              <ProjectGroup key={project.id} project={project} folded={folded.has(project.id) !== (project.routine === true)} onFold={() => fold(project.id)} props={props} />
             ))}
             {/* What the person put away: folded until they look, so the fold is kept the other way round. */}
             {(props.archived?.length ?? 0) > 0 && (

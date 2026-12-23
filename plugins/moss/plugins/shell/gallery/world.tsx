@@ -8,7 +8,7 @@
 import { NOW } from "./clock";
 import { type TestEntry as UiEntry, type TestRuntime as UiRuntime, card, catalogSpot, computerView, deviceView, fakeApi, pluginDetail, pluginSummary, runtimeWith } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { ActivityView, BotView, CardMeta, ComputerView, DeviceView, PluginApi, PluginSummary, PointEntry, SessionView } from "@waifucave/moss-plugin-sdk";
-import type { CoreClient, ProjectView } from "@waifucave/moss-plugin-sdk/ui";
+import type { CodeRoutineView, CoreClient, ProjectView } from "@waifucave/moss-plugin-sdk/ui";
 import type { EntryComponent } from "../client/local";
 
 /** A running plugin's UI as `plugin.ui` lists it: its themes and string tables, the rest left plain. */
@@ -310,6 +310,8 @@ export interface WorldOptions {
   /** Plugins beyond MOSS's own: their entries and components. */
   /** The projects the core lists, and what one of them could hand over first. */
   projects?: readonly ProjectView[];
+  /** The coding routines the core lists. */
+  routines?: readonly CodeRoutineView[];
   suggestions?: readonly { title: string; text: string }[];
   extra?: { pluginId: string; entries: Omit<UiEntry, "pluginId" | "source" | "enabledAt">[]; components: Record<string, EntryComponent>; capabilities?: string[] }[];
 }
@@ -412,6 +414,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
   const sessions = [...SESSIONS, ...(options.extraSessions ?? [])].map((s) => (transcripts[s.id]?.running ? { ...s, status: "prompting" as const } : s)).map((s) => (waitingCards(s.id) > 0 ? { ...s, needsYou: { cards: waitingCards(s.id), questions: 0 } } : s));
 
   const answers: Handlers = {
+    "coderoutines.list": () => ({ routines: options.routines ?? [] }),
     "projects.list": () => ({ projects: options.projects ?? [] }),
     "projects.get": ({ id }) => ({ project: options.projects?.find((p) => p.id === id), sessions: sessions.filter((s) => s.project?.id === id && s.id !== id), suggestions: options.suggestions ?? [] }),
   };

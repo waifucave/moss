@@ -16,6 +16,7 @@ import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { LIST_SESSIONS_MAX, ReachableSession } from "./reach";
 import { SessionBranch, SessionIcon } from "./sessions";
 import { ProjectDetails, ProjectName, ProjectOpened, ProjectPatch, ProjectView } from "./projects";
+import { CodeRoutineDetails, CodeRoutineId, CodeRoutineOpened, CodeRoutinePatch, CodeRoutineView } from "./code-routines";
 
 /** Facts Settings marks on a backend (S5 edit 4, edit 6; §9.3 "Settings marks it"). */
 export const BackendMark = z.enum([
@@ -352,6 +353,48 @@ export const AGENTS_METHODS = {
     params: z.object({ project: SessionId, session: SessionId }), result: Ok,
     doc: "Makes a project's session readable here: one another environment keeps gets its copy here, which follows from then on. Refused in a sentence while that one is away.",
   }),
+  codeRoutineList: defineMethod({
+    name: "coderoutines.list", owner: "K", roles: ["app"], userOnly: true,
+    chat: "reads",
+    params: Empty, result: z.object({ routines: z.array(CodeRoutineView).max(4_096) }),
+    doc: "The person's coding routines on every environment. One that is away is said so, with its routines as it last told them.",
+  }),
+  codeRoutineGet: defineMethod({
+    name: "coderoutines.get", owner: "K", roles: ["app"], userOnly: true,
+    chat: "reads",
+    params: z.object({ computer: ComputerName, id: CodeRoutineId }), result: CodeRoutineOpened,
+    doc: "One coding routine with its instructions and its latest runs, from the environment that runs it. Refused in a sentence while that one is away.",
+  }),
+  codeRoutineCreate: defineMethod({
+    name: "coderoutines.create", owner: "K", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.routine,
+    params: CodeRoutineDetails.extend({ computer: ComputerName }).strict(), result: z.object({ routine: CodeRoutineView }),
+    doc: "Makes a coding routine on the environment whose folder it works in. Each run starts a coding session there, at that environment's own approval level.",
+  }),
+  codeRoutineEdit: defineMethod({
+    name: "coderoutines.edit", owner: "K", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.routine,
+    params: z.object({ computer: ComputerName, id: CodeRoutineId, patch: CodeRoutinePatch }), result: z.object({ routine: CodeRoutineView }),
+    doc: "Changes, pauses or resumes a coding routine; a run that is going on stays as it was started.",
+  }),
+  codeRoutineDelete: defineMethod({
+    name: "coderoutines.delete", owner: "K", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.routine,
+    params: z.object({ computer: ComputerName, id: CodeRoutineId }), result: Ok,
+    doc: "Removes a coding routine. The sessions of its runs stay, and a run that is going on ends by itself.",
+  }),
+  codeRoutineRunNow: defineMethod({
+    name: "coderoutines.runNow", owner: "K", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.routine,
+    params: z.object({ computer: ComputerName, id: CodeRoutineId }), result: z.object({ session: SessionId }),
+    doc: "Runs a coding routine now, its schedule unchanged. Refused while its last run is still going.",
+  }),
+  codeRoutineOpenRun: defineMethod({
+    name: "coderoutines.openRun", owner: "K", roles: ["app"], userOnly: true,
+    chat: "reads",
+    params: z.object({ computer: ComputerName, session: SessionId }), result: Ok,
+    doc: "Makes the session of a routine's run readable here: one another environment keeps gets its copy here, which follows from then on.",
+  }),
   agentOptions: defineMethod({
     name: "agent.options", owner: "CA", roles: ["app", "cli", "remote"],
     params: z.object({ backend: utf16(128, 1), computer: ComputerName.optional() }),
@@ -417,6 +460,7 @@ export const AGENTS_METHODS = {
 
 export const AgentBackendsChangedEvent = coreEvent("agent_backends_changed", {});
 export const ProjectsChangedEvent = coreEvent("projects_changed", {});
+export const CodeRoutinesChangedEvent = coreEvent("code_routines_changed", {});
 
 export const AGENTS_EVENTS = {
   agentBackendsChanged: defineEvent({
@@ -428,5 +472,10 @@ export const AGENTS_EVENTS = {
     type: "projects_changed", owner: "K", roles: ["app", "layer"], capability: "sessions.read", schema: ProjectsChangedEvent,
     fixture: { type: "projects_changed", ts: 1781270000000 },
     doc: "A coding project was made, changed, finished or removed, or one of its sessions changed how it stands; clients re-read `projects.list`.",
+  }),
+  codeRoutinesChanged: defineEvent({
+    type: "code_routines_changed", owner: "K", roles: ["app", "layer"], capability: "sessions.read", schema: CodeRoutinesChangedEvent,
+    fixture: { type: "code_routines_changed", ts: 1781270000000 },
+    doc: "A coding routine was made, changed or removed, or a run of one began, waits for the person or ended; clients re-read `coderoutines.list`.",
   }),
 } as const;

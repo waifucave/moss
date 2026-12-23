@@ -114,6 +114,8 @@ export const S = {
   startSession: "Start",
   settings: "Settings",
   plugins: "Plugins",
+  projects: "Projects",
+  routines: "Routines",
   nothingHere: "Nothing here yet",
   nothingHereDetail: "No plugin fills this page. Find one that does, and it opens here.",
   loading: "Loading…",

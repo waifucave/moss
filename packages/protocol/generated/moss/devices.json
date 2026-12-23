@@ -2895,7 +2895,10 @@
               "projects.get",
               "projects.states",
               "projects.follow",
-              "projects.finish"
+              "projects.finish",
+              "coderoutines.list",
+              "coderoutines.get",
+              "coderoutines.do"
             ]
           },
           "params": {

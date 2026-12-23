@@ -7,7 +7,7 @@
 // * + asks for the last start and the recent folders (`agent.recent`, `ui.pick` with `recent`), the agent's models and
 //   efforts (`agent.options`), the folder dialog (`ui.pick`) and starts the session (`agent.start`), then opens its tab.
 // Until lanes CA and CG serve them, the calls that aren't served yet fail soft: the agent's own default, the dialog.
-import { MossIcon, SessionShard, Spot, useProjects, useKept, usePluginApi, useCore, useSpotEntries, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, SessionShard, Spot, useCodeRoutines, useProjects, useKept, usePluginApi, useCore, useSpotEntries, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
 import { barLink, useBar, type BarLink } from "./bar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, type CanvasProps, type View } from "./Canvas";
@@ -16,7 +16,9 @@ import { NewSessionPage } from "./NewSessionPage";
 import { ProjectDialog } from "./ProjectDialog";
 import { projectSource } from "./project-source";
 import { ProjectsPage, type ProjectsPageProps } from "./ProjectsPage";
-import { startSource } from "./start";
+import { routineSource } from "./routine-source";
+import { RoutinesPage } from "./RoutinesPage";
+import { startSource, type StartSource } from "./start";
 import type { FolderToken } from "./preselect";
 import { decodePlaces, encodePlaces, readLastLine, useSessionGraph } from "./source";
 import { coalesced, type CoalescedSetting } from "./writes";
@@ -208,6 +210,15 @@ export interface ProjectsStartProps {
   initial?: ProjectsPageProps["initial"];
 }
 
+/** This environment's name, and the time, which goes on while a page is open ("5m"). */
+function useHereAndNow(source: StartSource): { here: string | undefined; clock: number } {
+  const [here, setHere] = useState<string | undefined>();
+  useEffect(() => { let live = true; void source.environments().then((l) => { if (live) setHere(l.find((e) => e.here)?.name); }, () => undefined); return () => { live = false; }; }, [source]);
+  const [clock, setClock] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => { if (document.visibilityState !== "hidden") setClock(Date.now()); }, 60_000); return () => clearInterval(t); }, []);
+  return { here, clock };
+}
+
 /** The Projects page (`main` keyed `projects`). */
 export function ProjectsStart({ props }: { props: ProjectsStartProps }) {
   const core = useCore();
@@ -216,11 +227,7 @@ export function ProjectsStart({ props }: { props: ProjectsStartProps }) {
   const source = useMemo(() => startSource(coreCall(coreRef)), []);
   const calls = useMemo(() => projectSource(coreCall(coreRef)), []);
   const projects = useProjects(true);
-  const [here, setHere] = useState<string | undefined>();
-  useEffect(() => { let live = true; void source.environments().then((l) => { if (live) setHere(l.find((e) => e.here)?.name); }, () => undefined); return () => { live = false; }; }, [source]);
-  // "5m" goes on while the page is open.
-  const [clock, setClock] = useState(() => Date.now());
-  useEffect(() => { const t = setInterval(() => { if (document.visibilityState !== "hidden") setClock(Date.now()); }, 60_000); return () => clearInterval(t); }, []);
+  const { here, clock } = useHereAndNow(source);
   const go = (params: Record<string, string>) => props.navigate?.({ route: "projects", params });
   return (
     <ProjectsPage
@@ -230,6 +237,18 @@ export function ProjectsStart({ props }: { props: ProjectsStartProps }) {
       onOpen={(session) => props.navigate?.({ route: "agent", params: { session } })}
     />
   );
+}
+
+/** The Routines page (`main` keyed `routines`). */
+export function RoutinesStart({ props }: { props: { navigate?: ProjectsStartProps["navigate"]; now?: number } }) {
+  const core = useCore();
+  const coreRef = useRef(core);
+  coreRef.current = core;
+  const source = useMemo(() => startSource(coreCall(coreRef)), []);
+  const calls = useMemo(() => routineSource(coreCall(coreRef)), []);
+  const routines = useCodeRoutines(true);
+  const { here, clock } = useHereAndNow(source);
+  return <RoutinesPage routines={routines} source={source} calls={calls} now={props.now ?? clock} here={here} onOpen={(session) => props.navigate?.({ route: "agent", params: { session } })} />;
 }
 
 export interface CanvasBarProps {

@@ -41,7 +41,7 @@ describe("the panel stylesheet", () => {
   test("positions only its listed elements out of the flow, and none reaches outside the part", () => {
     const positioned = positionedRules(css);
     expect(positioned.map((p) => p.selector).sort()).toEqual([...POSITIONED].sort());
-    expect(positioned.filter((p) => p.escapes).map((p) => p.selector)).toEqual([...POSITIONED]);
+    expect(positioned.filter((p) => p.escapes).map((p) => p.selector)).toEqual([".cl-session__create-menu", ".cl-members__menu"]);
   });
 
   test("animations stop for reduced motion", () => {

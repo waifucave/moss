@@ -7,7 +7,7 @@ import { END_LABEL, endOfSession } from "@waifucave/moss-plugin-sdk/session-word
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { SessionShard, type ShardAttention, type ShardMood } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState, type WheelEvent } from "react";
-import { IconArchive, IconOwnPanel, IconPlugin, IconStart } from "./icons";
+import { IconArchive, IconProject, IconRoutine, IconOwnPanel, IconPlugin, IconStart } from "./icons";
 import { Name, TabPill } from "./TabPill";
 import { S } from "./strings";
 
@@ -79,6 +79,8 @@ function pageMark(route: string | undefined) {
   if (route === "new") return <SessionShard size={16} className="cl-tab__shard" />;
   if (route === "plugins") return <IconPlugin />;
   if (route === "archive") return <IconArchive />;
+  if (route === "projects") return <IconProject />;
+  if (route === "routines") return <IconRoutine />;
   return <IconOwnPanel />;
 }
 

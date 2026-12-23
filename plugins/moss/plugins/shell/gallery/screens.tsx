@@ -28,9 +28,11 @@ import browserManifest from "../../browser-view/moss.json";
 import { BrowserPanel } from "../../browser-view/client/BrowserPanel";
 import "../../browser-view/client/styles.css";
 import { NewSessionSample } from "../../canvas/gallery/new-session";
+import { RoutinesSample, SAMPLE_ROUTINES, type RoutinesAt } from "../../canvas/gallery/routines";
 import { ProjectsSample, SAMPLE_PROJECTS, type ProjectsAt } from "../../canvas/gallery/projects";
 import "../../canvas/client/new-session.css";
 import "../../canvas/client/projects.css";
+import "../../canvas/client/routines.css";
 import type { Story } from "./story";
 import { TestLayer, computerView } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { NOW, waitingCard, world, type WorldOptions } from "./world";
@@ -699,8 +701,17 @@ const projectsPage = (is: ProjectsAt): ScreenConfig => ({
   start: { route: { route: "projects", params: {} }, tabs: ["session-panels", "session-docs"] },
   world: { projects: SAMPLE_PROJECTS, extra: [{ pluginId: `canvas-projects-${is}`, entries: [{ id: "projects", spot: "main", key: "projects", component: "ProjectsStart" }], components: { ProjectsStart: () => <ProjectsSample at={is} /> } }] },
 });
+const routinesPage = (is: RoutinesAt): ScreenConfig => ({
+  start: { route: { route: "routines", params: {} }, tabs: ["session-panels", "session-docs"] },
+  world: { routines: SAMPLE_ROUTINES, extraSessions: routineRuns, extra: [{ pluginId: `canvas-routines-${is}`, entries: [{ id: "routines", spot: "main", key: "routines", component: "RoutinesStart" }], components: { RoutinesStart: () => <RoutinesSample at={is} /> } }] },
+});
+/** The runs of two routines, as sessions: only the one that waits comes forward in the sidebar. */
+const routineRuns = ([["r_packages1", 0, true], ["r_packages1", 1, false], ["r_packages1", 2, false], ["r_flaky0001", 0, false], ["r_flaky0001", 1, false]] as const).map(([routine, ago, waits]): SessionView => ({
+  id: waits ? "agent_now" : `run-${routine}-${ago}`, kind: "coding", backend: "Codex", computer: "Studio", root: "home/Studio/code/web-app", title: SAMPLE_ROUTINES.find((r) => r.id === routine)!.name, startedBy: { kind: "routine", routine },
+  startedAt: NOW - ago * 86_400_000, updatedAt: NOW, status: waits ? "prompting" : "idle", ...(waits ? { needsYou: { cards: 1, questions: 0 } } : {}),
+}));
 const PROJECT: { id: string; title: string; notes: string; subject: string[]; config: ScreenConfig }[] = [
-  { id: "project", title: "Inside a project", notes: "The main conversation under the project's own line, and beside it its sessions with search and filter.", subject: [".cl-project", ".cl-members__row"], config: inProject(["members", "project"]) },
+  { id: "project", title: "Inside a project", notes: "The main conversation under the project's own line, and beside it its sessions with search and filter.", subject: [".cl-project", ".cl-members__row"], config: inProject(["project", "members"]) },
   { id: "project-context", title: "What the person said about it", notes: "The goal, the folders with their environments, and the instructions.", subject: [".cl-members--about"], config: inProject(["project"]) },
   { id: "project-begin", title: "A project just made", notes: "Nothing said yet: what it could hand over first stands on the composer.", subject: [".cl-hand-over", ".cl-members__none"], config: inProject(["members"], {
     extraSessions: projectSessions.slice(0, 1), transcripts: { store: { items: [] } }, suggestions: [
@@ -712,6 +723,12 @@ const PROJECT: { id: string; title: string; notes: string; subject: string[]; co
   { id: "projects-menu", title: "A project's menu", notes: "Edit and pin.", subject: [".cv-start__menu"], config: projectsPage("menu") },
   { id: "projects-none", title: "No project yet", notes: "What a project is, and the button that makes one.", subject: [".cv-projects__none"], config: projectsPage("none") },
   { id: "projects-new", title: "A new project", notes: "Its name with icon and colour, its goal, its folders on any environment, its instructions, and the main agent.", subject: [".cv-project"], config: projectsPage("new") },
+  { id: "routines", title: "The Routines page", notes: "The person's coding routines on every environment, with what comes next and how the last run went. In the sidebar the runs are folded under their routine, and the one that waits comes forward.", subject: [".cv-routine[data-needs-you]", ".cv-routine[data-off]"], config: routinesPage("page") },
+  { id: "routines-runs", title: "A routine's runs", notes: "The newest first; each opens its session.", subject: [".cv-routine__run"], config: routinesPage("runs") },
+  { id: "routines-menu", title: "A routine's menu", notes: "Run now, pause, edit and delete.", subject: [".cv-start__menu"], config: routinesPage("menu") },
+  { id: "routines-none", title: "No routine yet", notes: "What a routine is, and the button that makes one.", subject: [".cv-projects__none"], config: routinesPage("none") },
+  { id: "routines-new", title: "A new routine", notes: "Its name, what it should do, when, the folder on any environment, and the agent.", subject: [".cv-project"], config: routinesPage("new") },
+  { id: "routines-edit", title: "A routine changed", notes: "The same; it stays on its environment.", subject: [".cv-routine__when"], config: routinesPage("edit") },
   { id: "projects-edit", title: "A project changed", notes: "The same, with the icons and colours open. The main folder and agent stay as they were.", subject: [".cv-project__looks"], config: projectsPage("edit") },
 ];
 export const screenStories: Story[] = [

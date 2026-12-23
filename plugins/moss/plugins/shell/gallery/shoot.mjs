@@ -1044,8 +1044,8 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
       }
     }
     // Keep the measured sheets in the job log even if another story fails before artifact upload.
-    if (id.startsWith("materials/") || id.startsWith("screen/project")) {
-      const label = id.startsWith("screen/project") ? "projects" : "bot-materials";
+    if (id.startsWith("materials/") || /^screen\/(project|routines)/.test(id)) {
+      const label = id.startsWith("screen/") ? "projects" : "bot-materials";
       const name = `${theme}_${id.replaceAll("/", "--")}.png`;
       console.log(`@@BEGIN ${label} ${name} ${shot.length} ${createHash("sha256").update(shot).digest("hex")}`);
       const data = shot.toString("base64");

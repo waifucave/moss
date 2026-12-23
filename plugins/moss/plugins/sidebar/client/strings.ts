@@ -38,6 +38,7 @@ export const S = {
   search: "Search",
   outputs: "Outputs",
   projectsPage: "Projects",
+  routinesPage: "Routines",
   plugins: "Plugins",
   more: "More",
   projects: "Sessions",
