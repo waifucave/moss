@@ -2636,6 +2636,11 @@ export class DurableSessionHost implements SessionHost {
     return this.#sessions.get(id)?.running?.origin;
   }
 
+  /** What started the turn it runs now, or undefined between turns. */
+  turnInput(id: string): TurnInput | undefined {
+    return this.#sessions.get(id)?.running?.start.input;
+  }
+
   /** How many inputs wait for the session's next turn (held by the pause, the lease, the update gate, or a turn). */
   waiting(id: string): number {
     return this.#sessions.get(id)?.queue.length ?? 0;

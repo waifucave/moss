@@ -83,12 +83,12 @@ final class BlockSight {
     struct Measured: Equatable { let look: Look; let height: CGFloat }
     /// Everything a block's height hangs on: what its rows say, the marks under them, and the day its times are told by.
     struct Look: Equatable { let version: Int; var seen: String?; var last: String?; var day = 0 }
-    /// Off until it is proven on long conversations; a Debug build launched with `-farRows` has it.
+    /// A Debug build launched with `-allRows` keeps every row live, to compare with.
     static let isOn: Bool = {
         #if DEBUG
-        ProcessInfo.processInfo.arguments.contains("-farRows")
+        !ProcessInfo.processInfo.arguments.contains("-allRows")
         #else
-        false
+        true
         #endif
     }()
 
@@ -130,6 +130,19 @@ final class BlockSight {
         return m.height
     }
 
+    #if DEBUG
+    /// How much of the screen shows the empty space of a far block, in points, with the content's end `above` its bottom.
+    func empty(above: CGFloat, height: CGFloat) -> CGFloat {
+        var y: CGFloat = 0, empty: CGFloat = 0
+        for id in order.reversed() {
+            guard let h = heights[id]?.height else { break }
+            if far.contains(id) { empty += max(0, min(y + h, above + height) - max(y, above)) }
+            y += h + ChatRhythm.sameSpeaker
+        }
+        return empty
+    }
+    #endif
+
     private func settle() {
         var out: Set<String> = []
         if let shown {
@@ -154,18 +167,20 @@ final class BlockSight {
     }
 }
 
-/// One block's place: its rows, or while it is far from the screen the space they take.
-struct BlockPlace<Rows: View>: View {
+/// One block's place: its rows, or while it is far from the screen the space they take. It is asked anew only when something of it
+/// changed, so a message that comes asks its own block and not every one there is.
+struct BlockPlace<Rows: View & Equatable>: View, Equatable {
     let id: String
     let look: BlockSight.Look
     let sight: BlockSight?
-    @ViewBuilder let rows: Rows
+    let rows: Rows
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.id == b.id && a.look == b.look && a.sight === b.sight && a.rows == b.rows }
     var body: some View {
         if let space = sight?.space(for: id, look) {
             Color.clear.frame(height: space)
         } else {
             let least = sight?.least(for: id, look)
-            rows.onGeometryChange(for: BlockSight.Measured.self) { .init(look: look, height: $0.size.height) } action: { sight?.measured(id, $0) }
+            rows.equatable().onGeometryChange(for: BlockSight.Measured.self) { .init(look: look, height: $0.size.height) } action: { sight?.measured(id, $0) }
                 .frame(minHeight: least, alignment: .top)
                 // What it holds is there now: from here on it is as high as it is.
                 .onGeometryChange(for: BlockSight.Measured?.self) { least == nil ? .init(look: look, height: $0.size.height) : nil } action: { if let now = $0 { sight?.measured(id, now) } }

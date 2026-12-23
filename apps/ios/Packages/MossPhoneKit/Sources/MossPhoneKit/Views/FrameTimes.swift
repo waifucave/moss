@@ -40,6 +40,45 @@ final class FrameTimes: NSObject {
     }
 }
 
+/// Reads back through the open conversation by itself, `-readBack` with the points a second, for four seconds after it has settled: how
+/// long the frames took, and whether a far block's empty space was ever in sight.
+struct ReadsBack: ViewModifier {
+    let sight: BlockSight
+    @State private var position = ScrollPosition()
+    @State private var said = ""
+    @State private var place = Place()
+    private struct Shape: Equatable { var y: CGFloat, content: CGFloat, height: CGFloat }
+    @MainActor private final class Place { var shape = Shape(y: 0, content: 0, height: 0) }
+    private static let speed = UserDefaults.standard.double(forKey: "readBack")
+    func body(content: Content) -> some View {
+        if Self.speed > 0 {
+            content
+                .scrollPosition($position)
+                .onScrollGeometryChange(for: Shape.self) { .init(y: $0.contentOffset.y, content: $0.contentSize.height, height: $0.containerSize.height) } action: { _, now in place.shape = now }
+                .overlay(alignment: .top) { Text("Read back: " + said).font(.caption2.monospaced()).background(.background).allowsHitTesting(false).accessibilityIdentifier("read-back") }
+                .task { await read() }
+        } else { content }
+    }
+    private func read() async {
+        try? await Task.sleep(for: .seconds(8))
+        let from = place.shape.y, start = ProcessInfo.processInfo.systemUptime
+        var before = start, took: [Double] = [], empties = 0, most: CGFloat = 0
+        while before - start < 4, place.shape.y > 1 {
+            position.scrollTo(y: max(0, from - CGFloat((before - start) * Self.speed)))
+            await FrameClock.presented()
+            let now = ProcessInfo.processInfo.systemUptime, s = place.shape
+            took.append(now - before)
+            before = now
+            let empty = sight.empty(above: s.content - s.y - s.height, height: s.height)
+            if empty > 1 { empties += 1; most = max(most, empty) }
+        }
+        let sorted = took.sorted()
+        func ms(_ s: Double) -> Int { Int(s * 1000) }
+        said = "went \(Int(from - place.shape.y)) of \(Int(from)) in \(took.count) steps; ms middle \(ms(sorted.isEmpty ? 0 : sorted[sorted.count / 2])) most \(ms(sorted.last ?? 0)) over 50: \(took.filter { $0 > 0.05 }.count); empty in sight \(empties) times, most \(Int(most)) points"
+        print("IW read back at \(Int(Self.speed)): \(said)")
+    }
+}
+
 struct FrameTimesReport: View {
     private let times = FrameTimes.shared
     var body: some View {

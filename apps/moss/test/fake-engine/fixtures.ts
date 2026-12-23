@@ -151,6 +151,12 @@ export function wantedCard(now: number, which: "wanted" | "wanted-plugin"): Card
   return sealedCard({ ...card, id: `card_${which}`, issuedAt: now - 30_000, ...(which === "wanted" ? { session: "bot:juniper", bot: "juniper", ownedBy: undefined } : {}) } as Omit<Card, "hash">);
 }
 
+/** Another bot changed in one call, its look and its instructions, as the engine's own card asks it in Juniper's conversation. */
+export function editBotCard(now: number): Card {
+  const { hash: _, ...card } = madeByEngine().engine.map((e) => e.card).find((c) => c.fields.title?.type === "text" && c.fields.title.text === "Change another bot?")!;
+  return sealedCard({ ...card, id: "card_edit_bot", issuedAt: now - 30_000, session: "bot:juniper", bot: "juniper", ownedBy: undefined, fields: { ...card.fields, source: { type: "code", code: "juniper" } } } as Omit<Card, "hash">);
+}
+
 const START_TASK = "Write a short, fun file called hello_kitchen.md in the current folder containing a 5-line poem about cooking pasta, then reply with one sentence confirming it's done and which model you are.";
 /** Juniper's one card in the pictures of cards (`CardSet`): starting a coding agent, in the engine's words (`start`) and as an engine from
  *  before the words sent it (`start-old`), and a card of things no build has heard of (`invented`). */

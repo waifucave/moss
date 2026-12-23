@@ -185,6 +185,8 @@ export interface DaemonBotsInput {
   pluginHost?: BotPluginHost;
   /** Lane BT: the plugins' bot-scoped settings for the records (`bot.pluginSettings`), over the plugin host's own. */
   pluginSettings?: BotSideOptions["pluginSettings"];
+  /** The one settings list, for `EditBot`. */
+  settingsList?: BotSideOptions["settingsList"];
   /** The session panels' reads (`session.context`, `session.connectors`): a model's context window from the catalog, and
    *  the plugin MCP servers a session gets with their plugins' sign-ins (sessions/panel-reads.ts). */
   contextWindowOf?: SessionPanelDeps["contextWindowOf"];
@@ -863,6 +865,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         ...(b.appScreenshot ? { appScreenshot: b.appScreenshot } : {}),
         ...(b.pillTargets ? { pillTargets: b.pillTargets } : {}),
         ...(b.pluginSettings ? { pluginSettings: b.pluginSettings } : {}),
+        ...(b.settingsList ? { settingsList: b.settingsList } : {}),
         userHome: input.userHome,
         homeReads: { fence, personReads, userHome: input.userHome },
         ...(replyWiring === undefined ? {} : {
