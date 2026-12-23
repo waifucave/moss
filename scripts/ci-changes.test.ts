@@ -863,7 +863,7 @@ describe("the shape of the full run", () => {
     const body = text("nightly-lane-int.yml");
     expect(body).toContain('bun scripts/ci/full-run.ts --repo "$REPO" --event "$EVENT" $FORCE');
     expect(TARGETS.filter((t) => t.file === "ci.yml")).toEqual([{ file: "ci.yml", title: "CI · all · all", inputs: { only: "all", scope: "all" } }, { file: "ci.yml", title: "CI · acceptance-windows · all", inputs: { only: "acceptance-windows" } }]);
-    const left = ["ios.yml", "ios-engine.yml", "phone-core.yml", "wm-win-mount-rows.yml", "android.yml", "android-engine.yml", "deb-mount.yml", "fedora-mount.yml", "local-ports-apparmor.yml", "services-dry-run.yml"];
+    const left = ["ios.yml", "ios-engine.yml", "phone-core.yml", "wm-win-mount-rows.yml", "android.yml", "android-engine.yml", "deb-mount.yml", "fedora-mount.yml", "local-ports-apparmor.yml", "services-dry-run.yml", "screen-joined.yml"];
     expect(TARGETS.map((t) => t.file).filter((f) => f !== "ci.yml")).toEqual(left);
     for (const f of left) {
       expect([f, TARGETS.find((t) => t.file === f)!.inputs]).toEqual([f, undefined]);

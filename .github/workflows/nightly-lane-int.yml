@@ -4,7 +4,7 @@ name: full run of lane-int (twice a day)
 # lane-int/moss: the full run of ci.yml (every area, every acceptance unit), the Windows acceptance (25 units, about half an hour each on a
 # Windows runner), and the workflows that run on a phone's or a Windows computer's runners and no longer start on a push (iOS apps, iOS engine,
 # phone core, the Windows mount rows) and the path-filtered Linux ones that no longer start on a push to it either (Android apps and engine,
-# deb and Fedora mount, the local-ports AppArmor check, the services dry run): scripts/ci/full-run.ts TARGETS.
+# deb and Fedora mount, the local-ports AppArmor check, the services dry run), and the joined screen run: scripts/ci/full-run.ts TARGETS.
 #
 # A push to lane-int/moss starts each of them whose last run began more than 11 hours ago; the schedule asks the same, for days without a push. (GitHub
 # starts a schedule hours late, up to 20 in this repository.) A run that is going is never ended by this, a cancelled one does not count, one started
