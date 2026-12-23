@@ -693,11 +693,11 @@ const project = { id: "store", name: "Storefront" };
 // The search window (lane ctl-code-search): over the coding session, with sessions here and on an environment that is off, words said in two of
 // them, settings, and actions.
 const FOUND_ANSWERS: NonNullable<WorldOptions["answers"]> = {
-  "session.search": () => ({
+  "session.search": ({ query }: { query: string }) => ({
     hits: [
       { session: "session-icons", at: NOW - 86_400_000, by: "person", text: "the panel cuts the icons off when the window is small" },
       { session: "session-docs", at: NOW - 3 * 86_400_000, by: "agent", text: "The README now has a paragraph on adding a panel of your own" },
-    ],
+    ].filter((hit) => hit.text.toLowerCase().includes(query.toLowerCase())),
     old: [], reading: false, cut: false,
   }),
   "settings.list": () => ({ computers: [{ computer: "Studio", self: true, entries: [
@@ -722,8 +722,8 @@ const SEARCH: { id: string; title: string; notes: string; width?: number; height
   { id: "search-found", title: "Search: panel", notes: "Sessions by their titles and by what was said in them, an archived one, settings, actions: one list, the kind with the best find first.", config: { ...searchOver({}), find: "panel" } },
   { id: "search-off", title: "Search: sessions of an environment that is off", notes: "They are found like the others, and their rows say it.", config: { ...searchOver({ search: "session" }, { computers: LAPTOP_OFF }), find: "laptop" } },
   { id: "search-none", title: "Search: nothing in one kind", notes: "One press searches everything.", config: { ...searchOver({ search: "project" }), find: "panel" } },
-  { id: "search-card", title: "Search while a card waits", notes: "The search lies over no part of the card, which stays as clear as it was and can be answered; the session's row says it needs you.", config: searchOver({}, { transcripts: { "session-panels": { items: APPROVAL_PENDING.map((i) => (i.kind === "approval" ? { ...i, cardId: SEARCH_CARD } : i)), running: true } }, cards: [waitingCard(SEARCH_CARD, "session-panels")] }) },
-  { id: "search-narrow", title: "Search in a narrow window", notes: "The line of keys goes, the words fade at their row's end.", width: 480, height: 700, config: { ...searchOver({ sidebarHidden: true }), find: "panel" } },
+  { id: "search-card", title: "Search while a card waits", notes: "The search stands in the free part above or below the card and lies over none of it, which stays as clear as it was and can be answered; the session's row says it needs you.", config: searchOver({}, { transcripts: { "session-panels": { items: APPROVAL_PENDING.map((i) => (i.kind === "approval" ? { ...i, cardId: SEARCH_CARD } : i)), running: true } }, cards: [waitingCard(SEARCH_CARD, "session-panels")] }) },
+  { id: "search-narrow", title: "Search in a narrow window", notes: "The window's width less a margin; the words fade at their row's end.", width: 480, height: 700, config: { ...searchOver({ sidebarHidden: true }), find: "panel" } },
   { id: "places-hidden", title: "Back and forward with the sidebar hidden", notes: "The two buttons stand in the bar, after the one that shows the sidebar.", width: 900, height: 600, config: { ...searchOver({ sidebarHidden: true }), start: { route: CODE_TAB, panels: [], sidebarHidden: true, places: [{ route: "start", params: {} }, CODE_TAB] } } },
 ];
 const projectSessions = ["Storefront", "Checkout", "Inventory", "Design"].map((title, i): SessionView => ({

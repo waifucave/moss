@@ -49,7 +49,7 @@ export function SearchLayer({ cards, onClose, children }: { cards: boolean; onCl
   // Without the scrim a press beside the search closes it too; one on the card is the card's.
   useLayoutEffect(() => {
     if (room === undefined) return;
-    const away = (e: PointerEvent) => { if (e.target instanceof Node && layer.current?.contains(e.target) !== true) onClose(); };
+    const away = (e: PointerEvent) => { const root = layer.current?.closest(".cl-window"); if (e.target instanceof Node && root?.contains(e.target) === true && layer.current?.contains(e.target) !== true) onClose(); };
     document.addEventListener("pointerdown", away);
     return () => document.removeEventListener("pointerdown", away);
   }, [room === undefined, onClose]); // eslint-disable-line react-hooks/exhaustive-deps
