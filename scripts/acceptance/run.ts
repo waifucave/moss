@@ -176,6 +176,7 @@ import { MOCHI_MAKER_STEP, mochiMakerStep } from "./mochi-maker-step";
 import { OUTSIDE_SERVERS_STEP, outsideServersStep } from "./outside-servers-step";
 import { OUTSIDE_SPAWNS_STEP, outsideSpawnsStep } from "./outside-spawns-step";
 import { CODE_VOICE_STEP, codeVoiceStep } from "./code-voice-step";
+import { SESSION_FILES_STEP, sessionFilesStep } from "./session-files-step";
 import { SESSION_LEVEL_STEP, sessionLevelStep, UNIT_QUESTION_FILE } from "./session-level-step";
 import { CONVERSATION_COPY_STEP, conversationCopyStep } from "./conversation-copy-step";
 import { STAGE_COPY_STEP, stageCopyStep } from "./stage-copy-step";
@@ -7230,6 +7231,8 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [CODE_VOICE_STEP, () => codeVoiceStep(ctx)],
     // A coding session's own approval level, under its box.
     [SESSION_LEVEL_STEP, () => sessionLevelStep(ctx)],
+    // A file and a picture with a message, from a session's box and from the new session page.
+    [SESSION_FILES_STEP, () => sessionFilesStep(ctx)],
   ] as const;
 }
 

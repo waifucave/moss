@@ -10,12 +10,14 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Clipboa
 import { byPerson } from "./Block";
 import { MOSS_CODE } from "./look";
 import { agentChoices, effortsFor, modelName, pickAgent, pickModel, type AgentChoice, type AgentOptions, type BackendRow, type ModelPick, type RecentStart } from "./preselect";
-import { Refused, RENEW_MS, repositoryOf, type FolderBranches, type FolderList, type Refusal, type Repository, type StartEnvironment, type StartFolder, type StartImage, type StartSource } from "./start";
+import { Refused, RENEW_MS, repositoryOf, type FolderBranches, type FolderList, type Refusal, type Repository, type StartEnvironment, type StartFile, type StartFolder, type StartImage, type StartSource } from "./start";
 import { S } from "./strings";
 
 /** What a message can carry, as the engine takes it. */
 const MAX_PICTURES = 4;
 const MAX_PICTURE_BYTES = 5.8 * 1024 * 1024;
+const MAX_FILES = 8;
+const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const PICTURE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 const MAX_FIELD_HEIGHT = 240;
 /** The most rows a searched list shows at once. */
@@ -36,7 +38,7 @@ export interface NewSessionPageProps {
   firstChoice?: { model?: string; effort?: string } | undefined;
   onStarted: (session: string) => void;
   /** Sends the box to a session that started without its first message. Inside the press. */
-  onSend: (session: string, text: string, images: readonly StartImage[]) => Promise<unknown>;
+  onSend: (session: string, text: string, images: readonly StartImage[], files: readonly StartFile[]) => Promise<unknown>;
   /** Where another environment is added. */
   onAddEnvironment?: (() => void) | undefined;
   greeting?: string;
@@ -46,7 +48,8 @@ export interface NewSessionPageProps {
   initialMenu?: StartMenu;
 }
 
-interface Picture extends StartImage { id: string; name: string }
+/** A picture (it has a media type and is drawn as itself) or any other file (by its name). */
+interface Attached { id: string; name: string; data: Uint8Array; mediaType?: string; preview?: string }
 
 const plain = (n: unknown): string => (typeof n === "string" ? n : typeof (n as { en?: unknown } | undefined)?.en === "string" ? (n as { en: string }).en : "");
 const has = (text: string, word: string) => text.toLowerCase().includes(word.trim().toLowerCase());
@@ -75,7 +78,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
   const [repositories, setRepositories] = useState<{ signedIn: boolean; repositories: readonly Repository[] } | undefined>();
   const [cloning, setCloning] = useState<{ id: string; repo: string; environment: string; step?: string; percent?: number } | undefined>();
   const [project, setProject] = useState<string | undefined>();
-  const [pictures, setPictures] = useState<readonly Picture[]>([]);
+  const [attached, setAttached] = useState<readonly Attached[]>([]);
   const [refusal, setRefusal] = useState<{ about?: Refusal["about"]; why: string } | undefined>();
   const [unsent, setUnsent] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
@@ -206,16 +209,17 @@ export function NewSessionPage(p: NewSessionPageProps) {
     el.style.height = `${Math.min(el.scrollHeight, MAX_FIELD_HEIGHT)}px`;
   }, [draft]);
 
-  const something = draft.trim() !== "" || pictures.length > 0;
+  const something = draft.trim() !== "" || attached.length > 0;
   const ready = something && folder !== undefined && agentOk && pick !== undefined && !busy && cloning === undefined && (project === undefined || project.trim() !== "");
   const send = (e: SyntheticEvent) => {
     if (!byPerson(e) || busy) return;
-    const images = pictures.map(({ mediaType, data }) => ({ mediaType, data }));
-    const done = (session: string) => { onDraft(""); setPictures([]); p.onStarted(session); };
+    const images = attached.flatMap(({ mediaType, data }) => (mediaType === undefined ? [] : [{ mediaType, data }]));
+    const files = attached.flatMap(({ mediaType, name, data }) => (mediaType === undefined ? [{ name, data }] : []));
+    const done = (session: string) => { onDraft(""); setAttached([]); p.onStarted(session); };
     if (unsent !== undefined) {
       if (!something) return;
       setBusy(true);
-      void p.onSend(unsent, draft, images).then(() => done(unsent), refuse).finally(() => setBusy(false));
+      void p.onSend(unsent, draft, images, files).then(() => done(unsent), refuse).finally(() => setBusy(false));
       return;
     }
     if (something && folder === undefined && cloning === undefined) return setMenu("folder");
@@ -223,7 +227,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
     setBusy(true);
     setRefusal(undefined);
     void source.start({
-      agent: agent!, folder: folder!, prompt: draft, images,
+      agent: agent!, folder: folder!, prompt: draft, images, files,
       ...(on !== undefined ? { computer: on } : {}), ...(worktree !== undefined && git !== undefined ? { worktree } : {}),
       ...(pick!.model !== undefined ? { model: pick!.model } : {}), ...(pick!.effort !== undefined ? { effort: pick!.effort } : {}),
       ...(project !== undefined ? { projectName: project.trim() } : {}),
@@ -244,17 +248,18 @@ export function NewSessionPage(p: NewSessionPageProps) {
   };
   const addFiles = (list: readonly File[]) => {
     setRefusal(undefined);
-    let room = MAX_PICTURES - pictures.length;
+    const no = (why: string) => setRefusal({ about: "message", why });
+    const held = attached.filter((a) => a.mediaType !== undefined).length;
+    let pictures = MAX_PICTURES - held;
+    let others = MAX_FILES - (attached.length - held);
     for (const f of list) {
-      if (!PICTURE_TYPES.has(f.type)) { setRefusal({ about: "message", why: S.picturesOnly }); continue; }
-      if (f.size > MAX_PICTURE_BYTES) { setRefusal({ about: "message", why: S.pictureTooBig }); continue; }
-      if (room-- <= 0) { setRefusal({ about: "message", why: S.tooManyPictures }); break; }
-      const reader = new FileReader();
-      reader.onload = () => {
-        const data = String(reader.result).split(",")[1] ?? "";
-        setPictures((was) => (was.length >= MAX_PICTURES ? was : [...was, { id: `${Date.now()}-${was.length}-${f.name}`, name: f.name, mediaType: f.type, data }]));
-      };
-      reader.readAsDataURL(f);
+      const picture = PICTURE_TYPES.has(f.type);
+      if (f.size === 0) { no(S.unread(f.name)); continue; }
+      if (f.size > (picture ? MAX_PICTURE_BYTES : MAX_FILE_BYTES)) { no(picture ? S.pictureTooBig : S.fileTooBig); continue; }
+      if ((picture ? pictures-- : others--) <= 0) { no(picture ? S.tooManyPictures : S.tooManyFiles); continue; }
+      f.arrayBuffer().then((b) => {
+        setAttached((was) => [...was, { id: `${Date.now()}-${was.length}-${f.name}`, name: f.name, data: new Uint8Array(b), ...(picture ? { mediaType: f.type, preview: URL.createObjectURL(f) } : {}) }]);
+      }).catch(() => no(S.unread(f.name))); // a dropped folder looks like a file until it is read
     }
   };
   const onPaste = (e: ClipboardEvent) => {
@@ -357,7 +362,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
 
   const drawn: Record<StartMenu, { label: string; side: "start" | "end"; sections: MenuSection[]; keys?: boolean; find?: boolean }> = {
     add: { label: S.add, side: "start", sections: [{ items: [
-      ...(wide ? [{ id: "pictures", label: S.addPictures, icon: <MossIcon name="image" size={16} />, action: true, onPick: () => files.current?.click() }] : []),
+      ...(wide ? [{ id: "files", label: S.addFiles, icon: <MossIcon name="paperclip" size={16} />, action: true, onPick: () => files.current?.click() }] : []),
       { id: "project", label: project === undefined ? S.asProject : S.noProject, ...(project === undefined ? { detail: S.asProjectDetail } : {}), icon: <MossIcon name="project" size={16} />, action: true, onPick: () => setProject(project === undefined ? "" : undefined) },
     ] }] },
     folder: { label: S.folderMenu, side: "start", sections: menu === "folder" ? folderSections() : [], find: true },
@@ -418,12 +423,12 @@ export function NewSessionPage(p: NewSessionPageProps) {
               <button type="button" className="cv-start__icon" aria-label={S.noProject} title={S.noProject} onClick={() => setProject(undefined)}><MossIcon name="close" size={12} /></button>
             </label>
           )}
-          {pictures.length > 0 && (
+          {attached.length > 0 && (
             <ul className="cv-start__pictures">
-              {pictures.map((x) => (
-                <li key={x.id} className="cv-start__picture">
-                  <img src={`data:${x.mediaType};base64,${x.data}`} alt={x.name} />
-                  <button type="button" className="cv-start__remove" aria-label={S.removePicture(x.name)} onClick={() => setPictures((was) => was.filter((y) => y.id !== x.id))}><MossIcon name="close" size={12} /></button>
+              {attached.map((x) => (
+                <li key={x.id} className={x.preview === undefined ? "cv-start__file" : "cv-start__picture"} title={x.name}>
+                  {x.preview === undefined ? <><MossIcon name="file" size={16} /><span className="cv-start__word">{x.name}</span></> : <img src={x.preview} alt={x.name} />}
+                  <button type="button" className="cv-start__remove" aria-label={S.removeAttached(x.name)} onClick={() => setAttached((was) => was.filter((y) => y.id !== x.id))}><MossIcon name="close" size={12} /></button>
                 </li>
               ))}
             </ul>
@@ -434,7 +439,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
               <button ref={pills.add} type="button" className="cv-start__icon" aria-label={S.add} title={S.add} aria-haspopup="menu" aria-expanded={menu === "add"} disabled={busy} onClick={toggle("add")}><MossIcon name="plus" size={18} /></button>
               {menuAt("add")}
             </span>
-            <input ref={files} type="file" hidden multiple accept="image/png,image/jpeg,image/webp" onChange={(e) => { addFiles([...(e.target.files ?? [])]); e.target.value = ""; }} />
+            <input ref={files} type="file" hidden multiple onChange={(e) => { addFiles([...(e.target.files ?? [])]); e.target.value = ""; }} />
             {p.mic !== undefined && <span className="cv-start__mic">{p.mic(insert)}</span>}
             {something && <button type="button" className="cv-start__send" aria-label={unsent !== undefined ? S.sendMessage : S.startSession} title={unsent !== undefined ? S.sendMessage : S.startSession} disabled={unsent !== undefined ? !something || busy : !ready} onClick={send}><MossIcon name="arrow-up" size={16} /></button>}
           </div>

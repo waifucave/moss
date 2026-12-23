@@ -11,6 +11,8 @@ import { journalSessionDeletion, removeSessionFiles, unjournalSessions, type Ses
 export interface SessionDeletionMethodsDeps {
   home: string;
   host: {
+    /** The side chats beside a session, which go with it. */
+    sideChats?(id: string): SessionView[];
     get(id: string): SessionView | undefined;
     remove(id: string): Promise<{ id: string; bot?: string; kind: string }[]>;
     /** Whether it is the copy of a session another environment keeps. */
@@ -131,7 +133,8 @@ export function sessionDeletionMethods(deps: SessionDeletionMethodsDeps): Record
             { label: main ? "The conversation" : "The session", value: name },
             // A title is anyone's to write (a bot's too): the id beside it is the engine's own.
             { label: "Its id", value: p.id },
-            { label: "Deleted", value: "its messages, the files staged for it or sent to it, its outputs, the side threads and agents it started with their transcripts, and its runtime state and logs" },
+            ...((n) => (n.length === 0 ? [] : [{ label: n.length === 1 ? "Its side chat" : `Its ${n.length} side chats`, value: n.slice(0, 20).map((s) => (s.title ?? "").trim() || "Side chat").join(", ") }]))(deps.host.sideChats?.(p.id) ?? []),
+            { label: "Deleted", value: "its messages, the files staged for it or sent to it, its outputs, its side chats, the side threads and agents it started with their transcripts, and its runtime state and logs" },
             { label: "Stays", value: main ? "the bot, its memory and its files; the conversation starts again, empty" : "files it wrote in your folders, and the bot it belongs to" },
             { label: "Your other environments", value: ONLY_HERE },
           ],

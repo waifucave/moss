@@ -83,6 +83,8 @@ export interface SessionsMethodsDeps {
   /** `session.setLevel` for an agent or a coding session (`AgentManager.setLevel`): records the level (`null`: none of its own, it follows its
    *  environment's again) and says when it applies. Without it the level can't be changed. */
   setAgentLevel?(id: string, level: Level | null): Promise<"now" | "at-turn-end">;
+  /** A session's own plugins changed: its agent's tools and skills follow. */
+  pluginsSwitched?(id: string): Promise<void>;
   /** The level a coding session follows when it has none of its own: its environment's now, as far as it is known here. */
   followedLevel?(id: string): Level | undefined;
   /** `session.setConfig` on an agent or coding session (`AgentManager.setOption`). */
@@ -376,8 +378,9 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
 
     [M.botSetUserLayer.name]: handler(M.botSetUserLayer, async ({ id, patch }, ctx): Promise<ChangeResult> => bots.setUserLayer(id, patch, ctx.caller)),
 
-    [M.sessionList.name]: handler(M.sessionList, async ({ kinds, bot }) => ({
-      sessions: host.list(bot === undefined ? {} : { bot }).filter((s) => kinds === undefined || kinds.includes(s.kind)),
+    [M.sessionList.name]: handler(M.sessionList, async ({ kinds, bot }, ctx) => ({
+      // A phone has no place for a side chat yet, so it isn't told of one (`session_changed` neither, ipc/core-events.ts).
+      sessions: host.list(bot === undefined ? {} : { bot }).filter((s) => (kinds === undefined || kinds.includes(s.kind)) && (s.sideOf === undefined || !isPhoneCaller(ctx.caller))),
     })),
 
     [M.sessionGet.name]: handler(M.sessionGet, async ({ id }) => ({
@@ -626,6 +629,26 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       return { ok: true as const };
     }),
 
+    [M.sessionRead.name]: handler(M.sessionRead, async ({ id }, ctx) => {
+      requireUser(ctx, "read a session");
+      if (host.get(id)?.unread === true) host.setOwn(id, { unread: false });
+      return { ok: true as const };
+    }),
+
+    [M.sessionKeepAwake.name]: acts(M.sessionKeepAwake, "id", async ({ id, on }, ctx) => {
+      requireUser(ctx, "keep the environment awake");
+      host.setOwn(id, { awake: on });
+      return { ok: true as const };
+    }),
+
+    [M.sessionSetPlugin.name]: acts(M.sessionSetPlugin, "id", async ({ id, plugin, on }, ctx) => {
+      requireUser(ctx, "choose a session's plugins");
+      if (view(id).kind !== "coding") throw new ContractError("refused", "Choose a coding session");
+      host.setOwn(id, { plugin: { id: plugin, on } });
+      await deps.pluginsSwitched?.(id);
+      return { ok: true as const };
+    }),
+
     [M.sessionOrganize.name]: handler(M.sessionOrganize, async ({ id, edit }, ctx) => {
       requireUser(ctx, "organize a session");
       host.organize(id, edit);
@@ -656,6 +679,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       const v = view(id);
       // A bot, its side threads and its background agents use their computer's level; only a coding session has its own.
       if (v.kind !== "coding") throw new ContractError("refused", "a bot uses its environment's level, set in Settings");
+      if (v.sideOf !== undefined) throw new ContractError("refused", "A side chat only reads. The session it stands beside has the level you choose.");
       if (v.status === "stopped" || v.status === "failed") throw new ContractError("closed", `session ${id} has ended`);
       // Fully automatic is the one level that asks first: the person's press in the composer, then this confirmation, from any client.
       // Following an environment that is there, or whose level isn't known here, is the same step.

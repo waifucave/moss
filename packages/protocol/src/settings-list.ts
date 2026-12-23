@@ -17,7 +17,7 @@
 //   `computer` (the `computer` parameter, the `computers` area).
 import { z } from "zod";
 import { utf16 } from "./strings";
-import { BotId, ComputerName, DeviceId, Timestamp } from "./common";
+import { AnyPluginId, BotId, ComputerName, DeviceId, Timestamp } from "./common";
 import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 
@@ -60,6 +60,15 @@ export const SettingChoice = z.object({
   value: z.union([utf16(256, 1), z.number().finite(), z.boolean()]),
   title: utf16(200, 1),
   confirm: z.literal(true).optional(),
+  /** A few words beside the title, such as a price; and a sentence about it, shown when asked for. */
+  detail: utf16(200, 1).optional(),
+  help: utf16(500, 1).optional(),
+  /** Why it can't be chosen now ("add your key in Settings first"): `settings.set` refuses it with this. */
+  off: utf16(300, 1).optional(),
+  /** With `off`: all it waits for is the person's key for this plugin (`plugin.auth.signIn`), so what shows it can take the key there. */
+  needsKey: AnyPluginId.optional(),
+  /** What holds while nothing is chosen. */
+  now: z.literal(true).optional(),
 });
 export type SettingChoice = z.infer<typeof SettingChoice>;
 
@@ -89,8 +98,8 @@ const entryFields = {
   apps: z.array(SettingsApp).min(1).max(2),
   kind: utf16(32, 1),
   choices: z.array(SettingChoice).max(64).optional(),
-  /** A long list of choices kept out of the record (the models of every provider): the client asks for it with
-   *  `settings.choices`. `value` still names the chosen one. */
+  /** A list of choices kept out of the record (the models of every provider; a plugin's own field, `plugin:<id>.<key>`, whose
+   *  choices the plugin names when asked): the client asks for it with `settings.choices`. `value` still names the chosen one. */
   choicesFrom: utf16(64, 1).optional(),
   min: z.number().finite().optional(),
   max: z.number().finite().optional(),
@@ -125,7 +134,7 @@ export const SettingsComputerList = z.object({
 });
 export type SettingsComputerList = z.infer<typeof SettingsComputerList>;
 
-/** The long choice lists `choicesFrom` names. */
+/** The long choice lists `choicesFrom` names, beside the plugins' own (`plugin:<id>.<key>`). */
 export const SETTINGS_CHOICE_LISTS = ["models"] as const;
 
 export const SettingsChangedEvent = coreEvent("settings_changed", { computer: ComputerName, ids: z.array(utf16(300, 1)).max(512) });
@@ -235,6 +244,16 @@ export const SETTINGS_LIST_METHODS = {
     /** A small PNG, base64; null when the system gives none (or that environment is off or its MOSS is older). */
     result: z.object({ png: utf16(65_536, 1).regex(/^[A-Za-z0-9+/]+={0,2}$/).nullable() }),
     doc: "The icon of the app an `opensky:<app id>` entry is about, from the environment that owns the entry. Kept out of the list and out of the cards; a client keeps what it read.",
+  }),
+  uiKeyTaken: defineMethod({
+    name: "ui.keyTaken", owner: "J", roles: ["app"], userOnly: true, chat: NOT_A_SETTING.noControl,
+    params: z.strictObject({ taken: z.boolean() }), result: z.object({ ok: z.literal(true) }),
+    doc: "MOSS Code, or its host, says whether another program on this environment has the key for a new session, so that Settings can.",
+  }),
+  settingsOpenFile: defineMethod({
+    name: "settings.openFile", owner: "J", roles: ["app"], userOnly: true, windowOnly: true, chat: NOT_A_SETTING.opens,
+    params: z.strictObject({}), result: z.object({ ok: z.literal(true) }),
+    doc: "Opens this environment's settings file in the person's usual editor. A change they save there counts at once.",
   }),
   settingsSet: defineMethod({
     name: "settings.set", owner: "J", roles: ["app", "cli", "remote"], userOnly: true,

@@ -27,6 +27,7 @@ import { resend } from "./resend";
 import { messageAction } from "./message-action";
 import { startCall, START_CALLS } from "./start-calls";
 import { sessionExport } from "./session-export";
+import { BESIDE_CALLS, besideCall } from "./beside-calls";
 import { MOVE_CALLS, moveCall } from "./move-calls";
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -38,7 +39,7 @@ const MOSS_TREE = "moss";
  *  (the level, keys, tools, the relay), so the list is the app's own Settings page's alone. */
 export const SETTINGS_PART = "moss/settings";
 /** The one settings list's calls (G1): served to the settings part only. */
-export const SETTINGS_LIST_CALLS: ReadonlySet<string> = new Set(["settings.list", "settings.choices", "settings.icon", "settings.set", "reads.list", "reads.deny", "reads.remove"]);
+export const SETTINGS_LIST_CALLS: ReadonlySet<string> = new Set(["settings.list", "settings.choices", "settings.icon", "settings.set", "settings.openFile", "reads.list", "reads.deny", "reads.remove", "coding.list", "coding.get", "coding.set"]);
 
 export type Disposition = "read" | "gesture" | "card" | "unserved";
 
@@ -164,6 +165,11 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.clearTasks": press(SESSIONS_WORK),
   // The person's own list: a session renamed, pinned, archived or taken back.
   "session.organize": press(SESSIONS_WORK),
+  // The session the person has open is read; it changes nothing but its mark in the list, and comes without a press.
+  "session.read": read(SESSIONS_READ),
+  // One session's own switches: its environment stays awake for it, a plugin off for it.
+  "session.keepAwake": press(SESSIONS_WORK),
+  "session.setPlugin": press(SESSIONS_WORK),
   "session.markSeen": press(SESSIONS_READ),
   // A file the session delivered, opened in its usual app or shown in its folder: the person's own press.
   "session.outputOpen": press(SESSIONS_WORK),
@@ -178,6 +184,7 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "library.own": { ...read(SESSIONS_READ), chat: NOT_A_SETTING.session },
   "library.place": { ...read(SESSIONS_WORK), needsAll: ["files"], chat: NOT_A_SETTING.session },
   "library.open": { ...press(SESSIONS_WORK), chat: NOT_A_SETTING.session },
+  "session.programs": read(SESSIONS_WORK),
   // The session as a file, where the person puts it in main's own save dialog (`session-export.ts`): what a reader of it sees.
   "session.export": { ...press(SESSIONS_READ), chat: NOT_A_SETTING.session },
   // A session moved to another of the person's environments (`move-calls.ts`): begun, chosen for and given up by the person's own
@@ -187,6 +194,9 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.moveGo": press(SESSIONS_WORK),
   "session.moveStop": press(SESSIONS_WORK),
   "session.moveCopy": press(SESSIONS_WORK),
+  // A side chat beside a session, and a new session that goes on from one of its answers (`beside-calls.ts`): each the person's press.
+  "session.sideChat": press(SESSIONS_WORK),
+  "session.branch": press(SESSIONS_WORK),
   "archive.history": ARCHIVE_READ,
   "archive.list": ARCHIVE_READ,
   // The account MOSS is signed in with: its name and email.
@@ -294,6 +304,12 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "reads.list": read(APP_SETTINGS),
   "reads.deny": press(APP_SETTINGS),
   "reads.remove": press(APP_SETTINGS),
+  // The settings file in the person's own editor (Settings, Account): their press.
+  "settings.openFile": press(APP_SETTINGS),
+  // What MOSS's coding agent is told of each project, and what it noted (Settings, Coding): the settings part's alone too.
+  "coding.list": read(APP_SETTINGS),
+  "coding.get": read(APP_SETTINGS),
+  "coding.set": press(APP_SETTINGS),
   // "Use moss in the terminal" (protocol/src/sessions.ts; the set is role app, userOnly and windowOnly): the state is a read of a few files,
   // and the switch, which writes a line in the person's shell startup file (Windows: their Path), is the person's own press in Settings.
   "cli.path.get": read(APP_SETTINGS),
@@ -747,6 +763,10 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
   if (START_CALLS.has(r.method) && obj(r.params).computer !== undefined && part.startsWith(MOSS_TREE + "/")) return startCall(r, part, c, has);
   if (START_CALLS.has(r.method) && !["agent.start", "agent.backends", "agent.options"].includes(r.method)) throw r.refuse(part.startsWith(MOSS_TREE + "/") ? "which environment?" : "Choosing an environment's folders is MOSS Code's own new session page's.");
   if (r.method === "agent.start") return agentStart(r, part, c);
+  if (BESIDE_CALLS.has(r.method)) {
+    if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Side chats and branches are MOSS Code's own.");
+    return besideCall(r, has);
+  }
   if (MOVE_CALLS.has(r.method)) {
     if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Moving a session is MOSS Code's own.");
     return moveCall(r);

@@ -128,6 +128,24 @@ const LONG_ITEMS: ConversationItem[] = [
   ...CODE_ITEMS,
 ];
 
+/** A side chat beside that session: asked about its answer, while its agent goes on. */
+const SIDE_ITEMS: ConversationItem[] = [
+  user(at(0, 15, 8), "\u201cThe session column stays beside the conversation, apart from the two.\u201d\n\nWhy isn't it a panel like the others?"),
+  tool(at(0, 15, 8), { name: "Read", detail: "plugins/moss/shell/client/Window.tsx", computer: "Studio" }),
+  bot(at(0, 15, 9), "Because it is about the session, not about its files. It says where the session runs and what it changed, so it is of use whichever panel is open.\n\nAs a panel it would have to give way to the terminal."),
+  user(at(0, 15, 10), "And if I want it away?"),
+  bot(at(0, 15, 10), "Its button in the bar hides it. The panels keep their places."),
+];
+const sideChat = (id: string, title: string, ago: number): SessionView => ({ id, kind: "coding", computer: "Studio", backend: "Codex", root: "home/Studio/projects/moss", title, model: "openai/gpt-6", effort: "high", level: "read-only", sideOf: "session-panels", status: "idle", startedAt: NOW - ago, updatedAt: NOW - ago });
+const beside = (start: Partial<ShellStart>, more: Partial<ScreenConfig> = {}): ScreenConfig => ({
+  start: { route: CODE_TAB, ...start },
+  world: {
+    transcripts: { "session-panels": { items: CODE_ITEMS }, "side-column": { items: SIDE_ITEMS } }, beside: { branches: "answer", sideChats: true },
+    extraSessions: [sideChat("side-column", "Why the column stays apart", 60_000), sideChat("side-names", "What the spots are called", 900_000), sideChat("side-tests", "Which tests cover two panels, one above the other", 1_800_000)],
+  },
+  ...more,
+});
+
 /** The coding agent's own transcript: Alpha's ask, its run, its answer. */
 const AGENT_ITEMS: ConversationItem[] = [
   user(at(0, 10, 1), "Dates in the CSV export come out a day early for anyone east of UTC. Find out why and fix it in ~/projects/garden-planner."),
@@ -254,7 +272,7 @@ interface ScreenConfig {
   /** What the pointer (or the keyboard) does just before the picture is taken (shoot.mjs, a real mouse): rest on something, press it, or press and drag it.
    *  `target` is a selector inside the story; `y` is where on it, as a share of its height (a divider is the window's height); `dx` drags that far.
    *  Named on the holder as `data-act`. */
-  act?: { kind: "hover" | "press" | "drag" | "focus" | "tab"; target: string; y?: number; dx?: number };
+  act?: { kind: "hover" | "press" | "drag" | "focus" | "tab" | "mark"; target: string; y?: number; dx?: number };
   /** A session window (`app.root`'s `session`): the window shows this one session. */
   windowSession?: string;
   /** The sessions in windows of their own, as the app tells the main window's shell. */
@@ -361,7 +379,7 @@ const SUBJECTS: Record<string, string | readonly string[]> = {
   code: ".cl-session__section:first-child", "agent-ends": ".cl-session__section:last-child", tasks: ".cl-tasks", "session-menu": ".cl-sidebar__scroll", terminal: ".cl-term", diff: ".cl-diff", browser: ".cl-browser-panel", files: ".cl-files", "two-panels": ".cl-window__panel .cl-panel-tabs",
   settings: ".cl-settings", "settings-pending-card": ".cl-conv__unit[data-pending]", languages: ".cl-languages",
   "approval-answered": ".cl-conv__viewport", approval: ".cl-conv__unit[data-pending]", "cards-two": ".cl-conv__unit[data-pending]", "cards-three": ".cl-conv__unit[data-pending]", "card-long": ".cl-conv__unit[data-pending]",
-  "owner-session": ".cl-session", "owner-files": ".cl-files", "look-tabs": ".cl-window__panel .cl-panel-tabs", "look-answer": ".cl-conv-bot", "look-edits": ".cl-conv-edits", "look-edits-many": ".cl-conv-edits", "look-edits-panel": ".cl-conv-edits", "look-ring": ".cl-tab[data-selected]", "look-level": ".cl-composer__level[data-own]", "look-shard-own": ".cl-composer__box", "look-shard-gold": ".cl-composer__box", "card-under-bar": ".cl-conv__unit[data-pending]",
+  "owner-session": ".cl-session", "owner-files": ".cl-files", "look-tabs": ".cl-window__panel .cl-panel-tabs", "look-answer": ".cl-conv-bot", "look-edits": ".cl-conv-edits", "look-edits-many": ".cl-conv-edits", "look-edits-panel": ".cl-conv-edits", "look-ring": ".cl-tab[data-selected]", "look-level": ".cl-composer__level[data-own]", "side-chat": ".cl-side .cl-conv-send-on", "side-chat-marked": ".cl-side .cl-conv-md", "side-chat-new": ".cl-conv__viewport", "side-chat-answer": ".cl-conv-bot", "side-chat-options": "[data-panel-option=side-chat]", "branch-place": ".cl-conv-bot", "look-shard-own": ".cl-composer__box", "look-shard-gold": ".cl-composer__box", "card-under-bar": ".cl-conv__unit[data-pending]",
   "settings-plugins": ".cl-settings", "settings-keys": ".cl-settings", "settings-levels": ".cl-settings", "settings-devices": ".cl-settings", "settings-screen": ".cl-settings", "settings-device-item": ".cl-settings",
   "plugins-installed": ".cl-plugin-index", "plugins-detail": ".cl-plugin-index", "plugin-index": ".cl-plugin-index", "plugin-index-for-panel": ".cl-plugin-index",
   library: ".cl-library__files", "library-file": ".cl-library__text", archive: ".cl-archive", "archive-session": ".cl-conv__viewport", "agent-tab": ".cl-conv__viewport",
@@ -469,6 +487,12 @@ const OWNER: { id: string; title: string; notes: string; config: ScreenConfig }[
   { id: "look-edits-panel", title: "The changes, opened from the box", notes: "1512 × 950. View changes was pressed: the panel stands at the files these steps changed, says in its head that it shows the session's changes, with the first of them in sight. Beside it the conversation is narrow.", config: { start: { route: CODE_TAB, panels: [] }, world: { transcripts: { "session-panels": { items: MANY_EDIT_ITEMS } }, changes: EDIT_CHANGES }, act: { kind: "press", target: ".cl-conv-edits__view" } } },
   { id: "look-ring", title: "Moving with the keyboard", notes: "1512 × 950. After a Tab: a thin ring in the person's colour on the control the keyboard is on. A press of the mouse shows none.", config: { start: { route: CODE_TAB, tabs: ["session-panels", "session-docs"] }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } }, act: { kind: "tab", target: ".cl-tab--start" } } },
   { id: "look-level", title: "A session with a level of its own", notes: "1512 × 950. Its environment is at Ask before risky actions, the session at Edits allowed: the words stand in a box in the warning colour, with the cross that follows the environment again.", config: { start: { route: { route: "agent", params: { session: "session-own" } }, tabs: ["session-own"] }, world: { transcripts: { "session-own": { items: CODE_ITEMS } }, extraSessions: [{ id: "session-own", kind: "coding", computer: "Studio", backend: "Codex", title: "Orders page", status: "idle", startedAt: NOW - 60_000, updatedAt: NOW - 30_000, root: "home/Studio/projects/shop", branch: "main", model: "anthropic/claude-opus-5-5", effort: "medium", level: "accept-edits" }] } } },
+  { id: "side-chat", title: "A side chat beside a session", notes: "1512 × 950. In a tab of the side panel, under its name and the way back to all of them: what was asked beside the session and the answers. Under each answer stands the one way to the main conversation, which only a press takes.", config: beside({ chat: "side-column" }) },
+  { id: "side-chat-marked", title: "Words marked in a side chat", notes: "1512 × 950. Under the mark: send just these to the main conversation.", config: beside({ chat: "side-column" }, { act: { kind: "mark", target: ".cl-side .cl-conv-bot p" } }) },
+  { id: "side-chat-new", title: "A side chat about an answer", notes: "1512 × 950. The side chat's button under the answer was pressed: a new tab with the answer quoted over the question, and the session's earlier side chats, closed ones too.", config: beside({}, { act: { kind: "press", target: '[data-beside="side"]' } }) },
+  { id: "side-chat-answer", title: "What stands under an answer", notes: "1512 × 950. The pointer rests on the answer: copy, go on from here in a new session, read aloud, ask in a side chat, the time.", config: beside({}, { act: { kind: "hover", target: ".cl-conv-bot:has(.cl-conv-bot__actions) .cl-conv-bot__actions" } }) },
+  { id: "side-chat-options", title: "The panel's list with the side chat", notes: "1512 × 950. The tab types with their keys, the side chat among them.", config: beside({ panels: [], options: true }) },
+  { id: "branch-place", title: "Going on from an answer in a new session", notes: "1512 × 950. Where the new session works: in the same folder, or in a worktree of its own from the last commit.", config: beside({}, { act: { kind: "press", target: '[data-beside="branch"]' } }) },
   {
     id: "card-under-bar",
     title: "A waiting card, the transcript read back to its start",

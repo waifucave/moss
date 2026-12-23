@@ -321,7 +321,9 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .nav-item svg { width: 17px; height: 17px; color: var(--muted); }
 /* The engine's notices: one quiet row above Plugins in the person's menu; a count (neutral, no colour) while some are unseen; a short list opens above it. */
 .notices { position: relative; display: grid; }
-.notices__count { margin-left: auto; min-width: 18px; padding: 0 6px; border-radius: 9px; background: var(--primary); color: var(--on-primary); font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; }
+.notices__bell { position: relative; display: grid; }
+.notices__bell[data-new] svg { mask-image: radial-gradient(circle at 14.6px 2.8px, transparent 4.25px, CanvasText 4.75px); }
+.notices__bell[data-new]::after { content: ""; position: absolute; left: 11.6px; top: -0.2px; width: 6px; height: 6px; border-radius: 50%; background: var(--unread); }
 .notices__list { max-height: 50vh; overflow-y: auto; margin-bottom: 4px; padding: 4px; border-bottom: 1px solid var(--line); }
 .notices__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 4px 8px; }
 .notices__head h2 { margin: 0; font-size: 13px; font-weight: 600; }
@@ -489,7 +491,7 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .composer__box textarea::placeholder { color: var(--faint); }
 .mic { width: 34px; height: 34px; border-radius: 50%; background: var(--primary); color: var(--on-primary); }
 .mic:hover { background: var(--primary); color: var(--on-primary); opacity: 0.85; }
-.mic:disabled { opacity: 0.3; cursor: default; }
+.mic[data-talk="none"] { opacity: 0.3; }
 .mic.is-on { background: var(--live); color: var(--on-live); opacity: 1; }
 .send { display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 50%; background: var(--primary); color: var(--on-primary); flex: none; }
 .send:disabled { opacity: 0.25; cursor: default; }

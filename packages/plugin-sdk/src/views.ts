@@ -72,6 +72,8 @@ export type SessionView = {
   archivedWhy?: string;
   pinned?: boolean;
   label?: string;
+  unread?: true;
+  awake?: true;
   startedBy?: {
     kind: "user";
   } | {
@@ -99,6 +101,7 @@ export type SessionView = {
     endedAt?: number;
   }[];
   icon?: string;
+  sideOf?: string;
 };
 
 export type ArchivedSessionView = {
@@ -439,6 +442,9 @@ export type UiSettings = {
   };
   language?: string;
   appearance?: "light" | "dark" | "system";
+  codeTheme?: "theme" | "warm" | "cool" | "strong" | "plain";
+  codeFont?: string;
+  newSessionKey?: "off" | string;
   textSize?: "small" | "default" | "large";
   packs?: {
     [key: string]: string;

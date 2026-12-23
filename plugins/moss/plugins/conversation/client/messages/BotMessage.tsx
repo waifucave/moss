@@ -7,6 +7,8 @@ import { ReplyPictures } from "../openui/block-context";
 import { useVisualPress } from "../openui/press";
 import { CopyButton } from "../parts";
 import { actionsFor, MessageActions, useMessageNote } from "./actions";
+import { canBranch, SendOn } from "./beside";
+import { IconBranch, IconSideChat } from "../icons";
 import { ReplyFiles } from "./ReplyFiles";
 import { S } from "../strings";
 import type { BotItem } from "../types";
@@ -22,6 +24,7 @@ export function BotMessage({ item, ctx, final, extra }: { item: BotItem; ctx: Me
   const plugged = item.seq !== undefined ? actionsFor(ctx, "assistant") : [];
   // A fenced `openui-lang` block draws as live interface; a press in it is the person's next message (the view's).
   const press = useVisualPress();
+  const { onBranch, onSideChat, onSendOn } = ctx.actions;
   return (
     <article
       className="cl-conv-bot"
@@ -49,9 +52,16 @@ export function BotMessage({ item, ctx, final, extra }: { item: BotItem; ctx: Me
       )}
       {final && !streaming && (
         <div className="cl-conv-bot__actions">
+          {onSendOn !== undefined && item.text.trim() !== "" && <SendOn text={() => item.text} send={onSendOn} onNote={setNote} />}
           <CopyButton text={item.text} label={S.copyMessage} onCopy={ctx.actions.onCopy} />
+          {onBranch !== undefined && canBranch(ctx.branchable, item.seq) && (
+            <button type="button" className="cl-conv-action" data-beside="branch" aria-label={S.branch} title={S.branch} onClick={() => onBranch(item.seq!)}><IconBranch /></button>
+          )}
           {plugged.length > 0 && <MessageActions actions={plugged} seq={item.seq!} ctx={ctx} onNote={setNote} />}
           {extra !== undefined && <div className="cl-conv__extra" data-inline="">{extra}</div>}
+          {onSideChat !== undefined && item.text.trim() !== "" && (
+            <button type="button" className="cl-conv-action" data-beside="side" aria-label={S.askBeside} title={S.askBeside} onClick={() => onSideChat(item.text)}><IconSideChat /></button>
+          )}
           <time className="cl-conv-bot__time" dateTime={new Date(item.at).toISOString()}>{formatTime(item.at, ctx.format)}</time>
         </div>
       )}

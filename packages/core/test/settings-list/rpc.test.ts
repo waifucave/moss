@@ -31,6 +31,14 @@ describe("settings.list, settings.choices, settings.icon and settings.set", () =
     }
   });
 
+  test("the settings file opens in the person's editor; with nothing set yet, it says so", async () => {
+    const opened: string[] = [];
+    const press = (path: string) => settingsListMethods(() => fake, { path, open: async (p) => void opened.push(p) })["settings.openFile"]!({}, { caller: { kind: "user", client: "app" } });
+    expect(await press(import.meta.path)).toEqual({ ok: true });
+    expect(opened).toEqual([import.meta.path]);
+    await expect(press("/no/such/settings.json")).rejects.toThrow("Nothing is set on this environment yet");
+  });
+
   test("are refused to a bot's session, a plugin, the core, the web companion and another environment's peer.call", async () => {
     const refused: Caller[] = [
       { kind: "session", sessionId: "s1", sessionKind: "bot", bot: "alpha" },

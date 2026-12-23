@@ -33,16 +33,17 @@ interface Loaded {
   changes?: Changes;
   outputs?: { items: { id: string; name: string; kind: "page" | "file" | "image" }[]; more: number; /** The environment that has them, off now. */ away?: string };
   context?: { used: number; tokens?: number; window?: number } | { reported: false } | null;
-  connectors?: { total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean }[] };
+  connectors?: { total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean; off?: boolean }[] };
 }
 
 /** What of the session's row tells that its changes moved. */
 const workKey = (v: Session) => JSON.stringify([v.branch, v.changes, v.added, v.removed, v.prs]);
 
-function useColumn(api: PluginApi, core: CoreClient | undefined, id: string | undefined, withChanges: boolean): [Loaded, () => Promise<void>, (limit: number) => void] {
+function useColumn(api: PluginApi, core: CoreClient | undefined, id: string | undefined, withChanges: boolean): [Loaded, () => Promise<void>, (limit: number) => void, () => Promise<void>] {
   const [loaded, setLoaded] = useState<Loaded>({ computers: [] });
   const reader = useRef<() => Promise<void>>(async () => {});
   const outputs = useRef<(limit: number) => void>(() => {});
+  const connected = useRef<() => Promise<void>>(async () => {});
   useEffect(() => {
     if (!id) return;
     let live = true;
@@ -51,6 +52,7 @@ function useColumn(api: PluginApi, core: CoreClient | undefined, id: string | un
     const changes = async () => { if (withChanges) put({ changes: (await quiet(core?.call("session.changes", { id }))) ?? undefined }); };
     reader.current = changes;
     outputs.current = (limit) => { void quiet(core?.call("session.outputs", { id, limit })).then((o) => { if (o) put({ outputs: o }); }); };
+    connected.current = async () => { const c = await quiet(core?.call("session.connectors", { id })); if (c) put({ connectors: c }); };
     void Promise.all([
       quiet(api.sessions?.get?.(id)),
       quiet(api.computers?.list?.()),
@@ -81,7 +83,8 @@ function useColumn(api: PluginApi, core: CoreClient | undefined, id: string | un
   }, [api, core, id, withChanges]);
   const again = useCallback(() => reader.current(), []);
   const more = useCallback((limit: number) => outputs.current(limit), []);
-  return [loaded, again, more];
+  const reconnect = useCallback(() => connected.current(), []);
+  return [loaded, again, more, reconnect];
 }
 
 const contextOf = (c: Loaded["context"]): SessionViewProps["context"] =>
@@ -110,7 +113,7 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
   const core = useCore();
   const nameOf = useBackendNames();
   const kind = props.sessionKind ?? "coding";
-  const [data, again, moreOutputs] = useColumn(api, core, props.session, kind === "coding");
+  const [data, again, moreOutputs, reconnect] = useColumn(api, core, props.session, kind === "coding");
   const beside = useTasks(api, core, props.session, kind === "coding");
   const openLink = useOpenLink();
   const [creating, setCreating] = useState(false);
@@ -128,6 +131,7 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
     ...(computer
       ? { level: { label: LEVEL_WORDS[s.level ?? computer.level]?.label ?? s.level ?? computer.level, short: LEVEL_WORDS[s.level ?? computer.level]?.short, ...(props.navigate ? { onChange: () => props.navigate!({ route: "settings", params: { section: "levels" } }) } : {}) } }
       : {}),
+    ...(core && kind === "coding" ? { awake: { on: s.awake === true, onSwitch: (on: boolean) => void core.call("session.keepAwake", { id: s.id, on }).catch(() => undefined) } } : {}),
     folders: s.root ? [folder(s.root)] : [],
     ...(s.repository ? { repository: s.repository } : {}),
     ...(s.branch ? { branch: s.branch } : {}),
@@ -160,7 +164,7 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
       {...(props.onOpenAgent ? { onOpenAgent: props.onOpenAgent } : {})}
       environment={environment}
       {...(data.context ? { context: contextOf(data.context)! } : {})}
-      {...(data.connectors ? { connectors: { ...data.connectors, ...(props.navigate ? { onOpen: (id?: string) => props.navigate!({ route: "plugins", params: id === undefined ? {} : { id } }) } : {}) } } : {})}
+      {...(data.connectors ? { connectors: { ...data.connectors, ...(core && kind === "coding" ? { onSwitch: (plugin: string, on: boolean) => void core.call("session.setPlugin", { id: s.id, plugin, on }).catch(() => undefined).then(reconnect) } : {}), ...(props.navigate ? { onOpen: (id?: string) => props.navigate!({ route: "plugins", params: id === undefined ? {} : { id } }) } : {}) } } : {})}
       {...(data.outputs && data.outputs.items.length > 0 ? {
         outputs: {
           items: data.outputs.items,

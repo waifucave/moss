@@ -2,6 +2,7 @@
 // answers at once from memory and says when it is still looking (`asking`), so the page asks again until it isn't.
 import { AppView, Spot, useCore, useKept, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { fieldText } from "./local";
 import { Library } from "./Library";
 import { L } from "./strings";
 import type { LibraryFilter, LibraryItem, LibraryKind, LibraryLook, LibraryPreview, LibraryShown } from "./types";
@@ -177,11 +178,11 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
       items={mine?.items ?? []} loading={mine === undefined || (mine.items.length === 0 && mine.asking)} more={mine?.more ?? false} onMore={onMore}
       query={query} onQuery={setQuery} filter={filter} onFilter={setFilter} look={look} onLook={setLook} preview={preview}
       {...(beside === undefined ? {} : { selected: beside })} {...(shown !== undefined && draft === undefined && shown.id === now?.id ? { shown: shown.is } : {})}
-      news={editors.flatMap((e) => (typeof e.fields.makes === "string" && typeof e.fields.title === "string" ? [{ id: e.ref, title: e.fields.title }] : []))}
+      news={editors.flatMap((e) => { const title = fieldText(e.fields.title); return typeof e.fields.makes === "string" && title !== undefined ? [{ id: e.ref, title }] : []; })}
       onNew={(entry) => leave(() => {
         const e = editors.find((x) => x.ref === entry), ext = String(e?.fields.makes ?? "");
         setSelected(undefined); setProblem(undefined);
-        setDraft({ key: `new-${Date.now()}`, entry, extension: ext, name: "", item: { id: "new", name: L.untitledFile(String(e?.fields.title ?? "file")), kind: MADE_KIND[ext] ?? "file", at: props.now ?? Date.now(), computer: "", own: { folder: "" } } });
+        setDraft({ key: `new-${Date.now()}`, entry, extension: ext, name: "", item: { id: "new", name: L.untitledFile(fieldText(e?.fields.title) ?? "file"), kind: MADE_KIND[ext] ?? "file", at: props.now ?? Date.now(), computer: "", own: { folder: "" } } });
       })}
       {...(edited === undefined ? {} : { editing: { ...(draft === undefined || draft.placed === true ? {} : { name: draft.name }), onName: (name: string) => setDraft((d) => (d === undefined ? d : { ...d, name })) } })}
       {...(leaving === undefined ? {} : { leaving: { onStay: () => setLeaving(undefined), onLeave: leaving } })}
