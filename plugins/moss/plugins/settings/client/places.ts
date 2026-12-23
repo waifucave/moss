@@ -75,7 +75,7 @@ export const PLACES: Readonly<Record<string, Record<SettingsAppName, Place>>> = 
  *  where its rows are. */
 export const ACTION_PLACES: Readonly<Record<string, Record<SettingsAppName, Place>>> = {
   "bot.records": moss("app"), "bot.create": moss("app"), "bot.edit": moss("bot"), "bot.remove": moss("bot"),
-  "bot.restore": moss("archived"), "bot.delete": moss("bot"),
+  "bot.order": moss("app"), "bot.setOrder": moss("app"), "bot.restore": moss("archived"), "bot.delete": moss("bot"),
   "session.delete": both("app"),
   "home.erase": both("account"), "account.signOut": both("account"),
   "routine.list": moss("app"), "routine.get": moss("app"), "routine.edit": moss("app"),

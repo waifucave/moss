@@ -95,4 +95,19 @@ final class RailOrderUITests: XCTestCase {
         XCTAssertEqual(after.first, name)
         XCTAssertEqual(Array(after.dropFirst().prefix(3)), Array(before.prefix(3)), "the others stand as they stood")
     }
+
+    func testABotDraggedDownTakesTheListToItsEnd() {
+        let app = launch()
+        let before = names(app), first = rows(app)[0]
+        // Just above the search button, where the panel's last whole row stands, until the list is at its end.
+        first.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            .press(forDuration: 0.7, thenDragTo: app.buttons["bot-search"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: -40)),
+                   withVelocity: .slow, thenHoldForDuration: 3)
+        Thread.sleep(forTimeInterval: 0.8)
+        let after = names(app)
+        print("IW ORDER \(before) dragged down \(after)")
+        XCTAssertEqual(after.last, before[0])
+        XCTAssertFalse(after.contains(before[1]), "the list went on: its start is out of sight")
+        XCTAssertFalse(pinned(app).contains(before[0]), "over the line it is let go")
+    }
 }
