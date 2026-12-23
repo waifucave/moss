@@ -29,7 +29,7 @@ export interface SessionView {
 }
 
 /** The viewer's callbacks (what draws and what is told) the component gives; the transport ones are made here. */
-export type SessionHooks = Pick<ViewerOptions, "draw" | "onState" | "onCursor" | "onNumbers" | "decoders" | "moveEveryMs" | "now">;
+export type SessionHooks = Pick<ViewerOptions, "draw" | "onState" | "onCursor" | "onNumbers" | "decoders" | "player" | "moveEveryMs" | "now">;
 
 export type Started = { ok: true; view: SessionView; display: Display; away?: string[] } | { ok: false; why: string };
 /** No display was named and the computer has none or several: nothing is watched. */

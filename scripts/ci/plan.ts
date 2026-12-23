@@ -21,6 +21,7 @@ import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { acceptanceUnits, alsoDispatchFor, areasFor, CI_AREA_NAMES, OWN_OUTPUTS, ownAreasFor, ownScopeOf, type CiArea, type OwnScope, type ReadFile } from "../ci-changes";
 import { ON_GITHUB } from "./acceptance-units";
+import type { Texts } from "./mac-jobs";
 
 export type PlanEvent = "pull_request" | "merge_group" | "workflow_dispatch" | "push";
 
@@ -57,17 +58,20 @@ export function readWorkflow(file = "ci.yml", root = ROOT): { jobs: Record<strin
 
 /** Evaluate one job `if` over the few forms ci.yml uses; an atom it does not know throws, so a new form fails a test instead of
  *  silently running or skipping a job. */
-export function evaluate(cond: string | undefined, ctx: { event: PlanEvent; only: string; areas: Record<string, boolean | string>; units?: readonly string[] }): boolean {
+export function evaluate(cond: string | undefined, ctx: { event: PlanEvent; only: string; areas: Record<string, boolean | string>; units?: readonly string[]; mac?: MacPart }): boolean {
   if (cond === undefined) return true;
   const text = cond.trim().replace(/^\$\{\{\s*/, "").replace(/\s*\}\}$/, "");
-  const tokens = text.match(/contains\(fromJSON\(needs\.changes\.outputs\.acceptance_units\),\s*'[^']*'\)|!cancelled\(\)|\(|\)|&&|\|\||always\(\)|[A-Za-z_.]+\s*(?:==|!=)\s*'[^']*'/g) ?? [];
+  const tokens = text.match(/contains\(fromJSON\(needs\.changes\.outputs\.(?:mac_units \|\| needs\.changes\.outputs\.)?acceptance_units\),\s*'[^']*'\)|!contains\(needs\.changes\.outputs\.mac_off,\s*'[^']*'\)|!cancelled\(\)|\(|\)|&&|\|\||always\(\)|[A-Za-z_.]+\s*(?:==|!=)\s*'[^']*'/g) ?? [];
   if (tokens.join("").replace(/\s/g, "") !== text.replace(/\s/g, "")) throw new Error(`plan: cannot read the condition ${JSON.stringify(cond)}`);
   let at = 0;
   const atom = (t: string): boolean => {
     if (t === "always()") return true;
     // A job of one acceptance unit (the computers unit's packaged form): it runs when the run's units name it.
-    const unit = /^contains\(fromJSON\(needs\.changes\.outputs\.acceptance_units\),\s*'([^']*)'\)$/.exec(t);
-    if (unit !== null) return (ctx.units ?? []).includes(unit[1]!);
+    const unit = /^contains\(fromJSON\(needs\.changes\.outputs\.(mac_units \|\| needs\.changes\.outputs\.)?acceptance_units\),\s*'([^']*)'\)$/.exec(t);
+    if (unit !== null) return (unit[1] !== undefined ? ctx.mac?.units ?? ctx.units ?? [] : ctx.units ?? []).includes(unit[2]!);
+    // A Mac job an own run left out (scripts/ci/mac-jobs.ts); no other run prints the list.
+    const off = /^!contains\(needs\.changes\.outputs\.mac_off,\s*'([^']*)'\)$/.exec(t);
+    if (off !== null) return !(ctx.mac?.off ?? []).includes(off[1]!);
     // The Mac jobs ask `!cancelled()` (so a skipped typecheck does not skip them) and `needs.typecheck.result != 'failure'`: a plan models a run in which every job passed.
     if (t === "!cancelled()") return true;
     const m = /^([A-Za-z_.]+)\s*(==|!=)\s*'([^']*)'$/.exec(t)!;
@@ -76,6 +80,7 @@ export function evaluate(cond: string | undefined, ctx: { event: PlanEvent; only
     if (left === "github.event_name") value = ctx.event;
     else if (left === "github.event.inputs.only") value = ctx.event === "workflow_dispatch" ? ctx.only : "";
     else if (/^needs\.[a-z-]+\.result$/.test(left)) value = "success";
+    else if (left === "needs.changes.outputs.mac_units") value = ctx.mac === undefined ? "" : JSON.stringify(ctx.mac.units);
     else if (left.startsWith("needs.changes.outputs.")) value = String(ctx.areas[left.slice("needs.changes.outputs.".length)] ?? "");
     else throw new Error(`plan: cannot read ${left} in ${JSON.stringify(cond)}`);
     return m[2] === "==" ? value === m[3] : value !== m[3];
@@ -90,6 +95,21 @@ export function evaluate(cond: string | undefined, ctx: { event: PlanEvent; only
   return or();
 }
 
+/** What an own run takes on Macs (ci-changes.ts OwnScope.mac). */
+export interface MacPart { off: readonly string[]; units: readonly string[] }
+
+/** A matrix's include: the list, or one expression over two lists, the first for an own run that leaves the job's Mac leg out (or takes the macOS job in
+ *  one leg). Any other form throws. */
+function includeOf(include: unknown, mac: MacPart | undefined): Array<Record<string, unknown>> {
+  if (typeof include !== "string") return Array.isArray(include) ? (include as Array<Record<string, unknown>>) : [];
+  const m = /^\$\{\{\s*fromJSON\(contains\(needs\.changes\.outputs\.mac_off, '([a-z-]+)'\) && '(\[[^']*\])' \|\| '(\[[^']*\])'\)\s*\}\}$/.exec(include.trim());
+  if (m === null) throw new Error(`plan: cannot read the matrix include ${JSON.stringify(include)}`);
+  return JSON.parse((mac?.off ?? []).includes(m[1]!) ? m[2]! : m[3]!) as Array<Record<string, unknown>>;
+}
+
+/** Every leg of a matrix's include in the runs that leave none out (for the tests that read a job's machines). */
+export const fullInclude = (include: unknown): Array<Record<string, unknown>> => includeOf(include, undefined);
+
 /** An axis written `${{ fromJSON(needs.changes.outputs.X == 'true' && '[..]' || '[..]') }}` (core-linux's shards): the list for these outputs. Any other form throws. */
 function fromJson(text: string, areas: Record<string, boolean | string>): unknown[] {
   const m = /^\$\{\{\s*fromJSON\(needs\.changes\.outputs\.([a-z_]+) == 'true' && '(\[[^']*\])' \|\| '(\[[^']*\])'\)\s*\}\}$/.exec(text.trim());
@@ -98,13 +118,13 @@ function fromJson(text: string, areas: Record<string, boolean | string>): unknow
 }
 
 /** The legs of a job's matrix, each as its runner (the leg's `runner`, or the job's own `runs-on`). */
-function legs(job: Job, units: readonly string[], areas: Record<string, boolean | string> = {}): string[] {
+function legs(job: Job, units: readonly string[], areas: Record<string, boolean | string> = {}, mac?: MacPart): string[] {
   const runsOn = typeof job["runs-on"] === "string" && !job["runs-on"].includes("${{") ? job["runs-on"] : "";
   const matrix = job.strategy?.matrix;
   if (matrix === undefined) return [runsOn];
-  const include = Array.isArray(matrix.include) ? (matrix.include as Array<Record<string, unknown>>) : [];
+  const include = includeOf(matrix.include, mac);
   const axes = Object.entries(matrix).filter(([k]) => k !== "include" && k !== "exclude");
-  const values = axes.map(([k, v]) => (typeof v === "string" ? (k === "unit" ? [...units] : fromJson(v, areas)) : (v as unknown[])));
+  const values = axes.map(([k, v]) => (typeof v === "string" ? (k === "unit" ? [...(v.includes("mac_units") ? mac?.units ?? units : units)] : fromJson(v, areas)) : (v as unknown[])));
   if (axes.length === 0) return include.map((l) => String(l.runner ?? runsOn));
   const runnerAxis = axes.findIndex(([k]) => k === "runner");
   const count = values.reduce((n, v) => n * v.length, 1);
@@ -114,9 +134,9 @@ function legs(job: Job, units: readonly string[], areas: Record<string, boolean 
 }
 
 /** What the run starts for `areas` (and the acceptance `units`), on `event`. */
-export function planFor(areas: Record<CiArea, boolean> & Partial<Record<string, boolean>>, units: readonly string[], event: PlanEvent, only = "all", root = ROOT): Plan {
+export function planFor(areas: Record<CiArea, boolean> & Partial<Record<string, boolean>>, units: readonly string[], event: PlanEvent, only = "all", root = ROOT, mac?: MacPart): Plan {
   const wf = readWorkflow("ci.yml", root);
-  const ctx = { event, only, areas: { ...areas } as Record<string, boolean | string>, units };
+  const ctx = { event, only, areas: { ...areas } as Record<string, boolean | string>, units, ...(mac !== undefined ? { mac } : {}) };
   for (const [k, v] of Object.entries(ctx.areas)) ctx.areas[k] = String(v);
   const jobs: PlannedJob[] = [];
   const skipped: string[] = [];
@@ -132,7 +152,7 @@ export function planFor(areas: Record<CiArea, boolean> & Partial<Record<string, 
       jobs.push({ id, checks: n, macos: 0, windows: win || Object.values(called.jobs).filter((j) => (j["runs-on"] ?? "").startsWith("windows")).length });
       continue;
     }
-    const runners = legs(job, units, ctx.areas);
+    const runners = legs(job, units, ctx.areas, mac);
     jobs.push({ id, checks: runners.length, macos: runners.filter((r) => r.startsWith("macos")).length, windows: runners.filter((r) => r.startsWith("windows")).length });
   }
   const sum = (f: (j: PlannedJob) => number) => jobs.reduce((n, j) => n + f(j), 0);
@@ -141,12 +161,12 @@ export function planFor(areas: Record<CiArea, boolean> & Partial<Record<string, 
 
 /** The plan of a lane's OWN run for the files changed (ci-changes.ts ownAreasFor; `read` gives a changed file's text, by default the
  *  working tree's), with the areas and units the lane names. */
-export function planForOwn(changed: readonly string[] | undefined, opts: { read?: ReadFile; force?: readonly string[]; units?: readonly string[]; parked?: readonly string[] | "all"; root?: string } = {}): Plan & { areas: CiArea[]; units: string[]; own: OwnScope } {
+export function planForOwn(changed: readonly string[] | undefined, opts: { read?: ReadFile; force?: readonly string[]; units?: readonly string[]; parked?: readonly string[] | "all"; root?: string; texts?: Texts } = {}): Plan & { areas: CiArea[]; units: string[]; own: OwnScope } {
   const root = opts.root ?? ROOT;
   const read: ReadFile = opts.read ?? ((p) => { try { return readFileSync(join(root, p), "utf8"); } catch { return undefined; } });
-  const own = ownAreasFor(changed, { read, root, ...(opts.force !== undefined ? { force: opts.force } : {}), ...(opts.units !== undefined ? { units: opts.units } : {}), ...(opts.parked !== undefined ? { parked: opts.parked } : {}) });
+  const own = ownAreasFor(changed, { read, root, ...(opts.force !== undefined ? { force: opts.force } : {}), ...(opts.units !== undefined ? { units: opts.units } : {}), ...(opts.parked !== undefined ? { parked: opts.parked } : {}), ...(opts.texts !== undefined ? { texts: opts.texts } : {}) });
   const outputs = Object.fromEntries(OWN_OUTPUTS.map((o) => [o, own.outputs[o]]));
-  return { ...planFor({ ...own.areas, ...outputs }, own.units, "workflow_dispatch", "all", root), areas: CI_AREA_NAMES.filter((a) => own.areas[a]), units: own.units, own };
+  return { ...planFor({ ...own.areas, ...outputs }, own.units, "workflow_dispatch", "all", root, own.mac), areas: CI_AREA_NAMES.filter((a) => own.areas[a]), units: own.units, own };
 }
 
 /** A test file a change reaches, why, the job that runs it and that job's systems. */
@@ -267,7 +287,8 @@ if (import.meta.main) {
   if (argv.includes("--own")) {
     let own: ReturnType<typeof planForOwn>;
     try {
-      own = planForOwn(changed, { force: list("--areas"), units: list("--units"), ...(parked !== undefined ? { parked } : {}) });
+      const show = (rev: string, p: string) => { try { return execFileSync("git", ["show", `${rev}:${p}`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 28 }); } catch { return undefined; } };
+      own = planForOwn(changed, { ...(base !== undefined ? { texts: { base: (p: string) => show(base, p), head: (p: string) => show("HEAD", p) } } : {}), force: list("--areas"), units: list("--units"), ...(parked !== undefined ? { parked } : {}) });
     } catch (e) { console.error((e as Error).message); process.exit(2); }
     p = own;
     console.log(ownScopeOf({ changed, own: own.own, why: "plan.ts", ...(base !== undefined && changed !== undefined ? { base: base.slice(0, 9) } : {}) }).scope);

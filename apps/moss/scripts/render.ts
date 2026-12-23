@@ -13,6 +13,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { WAITING_TEXT } from "../../../packages/core/src/local-model/offline";
 import { startFakeEngine } from "../test/fake-engine/engine";
 import { README_QUESTION } from "../test/fake-engine/fixtures";
 import { pagePng } from "../test/picture";
@@ -89,6 +90,7 @@ if (process.env.MOSS_RENDER_SCENES === "face-capsule") {
 }
 // A scene with its own set of waiting cards writes the marker (test-runs.ts); the engine raises and resolves cards to match.
 let cardSet: CardSet = "default";
+let offlineSaid = false;
 let turnMarker = "";
 let leaseMarker = "";
 const cardSetWatch = setInterval(() => {
@@ -116,7 +118,15 @@ const cardSetWatch = setInterval(() => {
   let want = "default";
   try { want = readFileSync(join(resolve(out), CARD_SET_FILE), "utf8").trim() || "default"; } catch { /* none written: the default */ }
   const set = CARD_SETS.find((x) => x === want);
-  if (set !== undefined && set !== cardSet) { cardSet = set; engine.setCardSet(set); }
+  if (set !== undefined && set !== cardSet) {
+    cardSet = set;
+    engine.setCardSet(set);
+    if (set === "offline" && !offlineSaid) {
+      offlineSaid = true;
+      engine.say("juniper", { type: "user_message", text: "Is seat 14A by the window?", disposition: "queued", clientMessageId: "offline-1" });
+      engine.say("juniper", { type: "continuity_warning", warning: "waiting_for_internet", text: WAITING_TEXT });
+    }
+  }
 }, 100);
 if (readme) {
   // Maple's open question: a small card, the status line still running under it.

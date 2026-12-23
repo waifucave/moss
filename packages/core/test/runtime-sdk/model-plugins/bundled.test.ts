@@ -9,7 +9,9 @@ import { pluginFromFolder } from "../../../src/bots/tests/fixtures";
 import { BUNDLED_CHILDREN_DIR, CODE_PLUGINS, modelPluginFolder } from "../../../src/runtime-sdk/model-plugins/bundled";
 import { checkModelPlugins, generateModelPlugins } from "../../../src/runtime-sdk/model-plugins/generate";
 
-const sdk = loadCatalog();
+const whole = loadCatalog();
+// The model MOSS runs itself (`local-model/`, in the catalog of a runtime that has the engine) is the core's own, no plugin.
+const sdk = { ...whole, providers: whole.providers.filter((p) => p.id !== "local") };
 
 describe("the bundled model plugins", () => {
   test("the committed folders match what the SDK's catalog generates (run generate.ts --write if not)", () => {
