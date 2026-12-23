@@ -179,7 +179,7 @@
 .question .cl-conv-question, .conversation .attachment { border-color: var(--card-rim); }
 /* Its question open, the card is a choice's bubble (below): a tile for each option, the question over them. */
 .ask {
-  --inset: 6px; --x: 14px;
+  --inset: 6px; --x: 14px; --edge: calc(16px - 1px - var(--inset)); /* where a message's words begin */
   position: relative; display: grid; box-sizing: border-box; width: min(100%, 440px); padding: var(--inset); border: 1px solid var(--card-rim); border-radius: 24px;
   background: var(--bot-bg); color: var(--bot-text); font-size: var(--moss-font-size-body, 15px); line-height: 1.4;
 }
@@ -187,7 +187,7 @@
 .ask__page { grid-area: 1 / 1; display: flex; flex-direction: column; gap: var(--inset); min-width: 0; opacity: 0; visibility: hidden; }
 .ask__page[data-shown] { opacity: 1; visibility: visible; }
 @media (prefers-reduced-motion: no-preference) { .ask__page[data-shown] { transition: opacity 0.16s; } }
-.ask__question { margin: 0; padding: 7px var(--x) 5px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ask__question { margin: 0; padding: calc(13px - 1px - var(--inset)) var(--edge) 5px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ask[data-several] .ask__question { padding-right: 96px; }
 .ask__option {
   position: relative; display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: 100%; min-height: 42px; padding: 10px var(--x); border: 0; border-radius: 18px;
@@ -204,7 +204,7 @@
 .ask__own input::placeholder { color: var(--muted); opacity: 1; }
 .ask__go { flex: none; display: grid; place-items: center; width: 28px; height: 28px; margin: -4px -6px -4px 0; padding: 0; border: 0; border-radius: 50%; background: var(--text); color: var(--bg); }
 .ask__foot { display: flex; align-items: center; justify-content: space-between; min-height: 32px; margin-top: auto; }
-.ask__skip { height: 32px; padding: 0 var(--x); border: 0; border-radius: 16px; background: none; color: inherit; font: inherit; }
+.ask__skip { height: 32px; padding: 0 var(--edge); border: 0; border-radius: 16px; background: none; color: inherit; font: inherit; }
 .ask__skip:enabled:hover, .ask__turn button:enabled:hover { background: var(--hover); }
 .ask__send { height: 32px; padding: 0 16px; border: 0; border-radius: 16px; background: var(--text); color: var(--bg); font: inherit; font-weight: 600; }
 .ask__send:disabled { background: color-mix(in srgb, var(--bot-text) 8%, transparent); color: var(--muted); }

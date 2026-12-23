@@ -15,8 +15,10 @@ struct BotQuestionView: View {
         _run = State(initialValue: QuestionRun(question, onSubmit: onSubmit, onSkip: onSkip))
     }
 
-    /// A tile's words stand this far in from the card's edge; the question and Skip stand under and over them.
+    /// A tile's words stand this far in from its edge, as a choice's do.
     private static let words: CGFloat = 14
+    /// The question and Skip begin where a message's words do.
+    private static let edge = ChatRhythm.horizontal - ChoiceStyle.inset
 
     var body: some View {
         // The questions that don't show only keep their room, so the card is as tall as its tallest one and the arrows stay under the finger.
@@ -36,7 +38,7 @@ struct BotQuestionView: View {
         let q = run.question.questions[p]
         return VStack(alignment: .leading, spacing: 6) {
             Text(verbatim: Sealed.visible(q.text)).font(.body).fixedSize(horizontal: false, vertical: true)
-                .padding(.leading, Self.words).padding(.trailing, run.all > 1 ? 112 : Self.words).padding(.top, 9).padding(.bottom, 5)
+                .padding(.leading, Self.edge).padding(.trailing, run.all > 1 ? 112 : Self.edge).padding(.top, ChatRhythm.vertical - ChoiceStyle.inset).padding(.bottom, 5)
                 .accessibilityAddTraits(.isHeader)
             ForEach(q.options.indices, id: \.self) { i in
                 let o = q.options[i], on = run.draft.isPicked(i, in: p)
@@ -57,7 +59,7 @@ struct BotQuestionView: View {
             own(p, q, live: live)
             Spacer(minLength: 0)
             HStack {
-                Button(action: run.skip) { Text("Skip").font(.body).foregroundStyle(.primary).padding(.horizontal, Self.words).frame(minHeight: 44).contentShape(.rect) }
+                Button(action: run.skip) { Text("Skip").font(.body).foregroundStyle(.primary).padding(.horizontal, Self.edge).frame(minHeight: 44).contentShape(.rect) }
                     .buttonStyle(.plain).disabled(run.sending)
                     .accessibilityHint("Tells the bot you skipped it")
                 Spacer(minLength: 0)

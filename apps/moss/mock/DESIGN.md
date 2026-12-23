@@ -33,7 +33,7 @@ It stands in the conversation, after the bot's words, up to 440 wide, and looks 
 | What | Value |
 |---|---|
 | Ground, corner | the bot's bubble; 24; 6 round the tiles; the rim |
-| The question | over the tiles, in the messages' own size and weight, never bold; 14 from the tiles' edge. The question's short name isn't shown |
+| The question | over the tiles, in the messages' own size and weight, never bold; it begins where a message's words do (16 from the bubble's edge, 13 from its top), and so does Skip. The question's short name isn't shown |
 | Arrows | only with several questions, at the top right, on the question's first line: back, `1/2`, on. One with nowhere to go is faint |
 | Options | tiles 6 apart, corner 18, 8 % of the text's colour; under the pointer 12 %, pressed or chosen 18 % with a check at the end |
 | Own answer | the last tile, "Something else"; with words in it a round send button stands at its end |
