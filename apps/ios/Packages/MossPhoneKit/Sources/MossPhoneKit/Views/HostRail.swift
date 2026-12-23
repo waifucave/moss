@@ -209,7 +209,6 @@ struct HostRail: View {
         .accessibilityIdentifier("rail-bot-" + row.id)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .background { MenuDoor(open: menu == row.id, items: choices(row)) { if menu == row.id { menu = nil } } }
-        .gesture(HoldToMove(began: { lift(row.id, at: $0.y) }, moved: { follow($0.y) }, ended: { drop(cancelled: $0) }))
         .accessibilityActions {
             ForEach(choices(row), id: \.id) { item in Button(item.title, action: item.act) }
             if model.canStep(row.id, by: -1) { Button("Move up") { model.step(row.id, by: -1) } }
@@ -227,11 +226,12 @@ struct HostRail: View {
 
     private var quiet: Bool { reduceMotion || Motion.stillForTests }
 
-    private func lift(_ id: String, at finger: CGFloat) {
+    private func lift(at finger: CGFloat) {
         let ids = (model.pinned + model.others).map(\.id)
-        guard held == nil, let from = ids.firstIndex(of: id) else { return }
         let places = RailPlaces(count: ids.count, pinned: model.pinned.count)
-        let middle = listTop + places.middle(from, pinned: places.pinned)
+        guard held == nil, menu == nil, finger > view.top, finger < view.bottom,
+              let from = ids.indices.first(where: { abs(listTop + places.middle($0, pinned: places.pinned) - finger) <= RailPlaces.row / 2 }) else { return }
+        let id = ids[from], middle = listTop + places.middle(from, pinned: places.pinned)
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         withAnimation(quiet ? nil : .snappy(duration: 0.18)) {
             held = Held(id: id, from: from, places: places, ids: ids, grip: middle - finger, finger: finger, start: finger,
@@ -351,6 +351,8 @@ struct HostRail: View {
                                          top: g.contentInsets.top, bottom: g.containerSize.height - g.contentInsets.bottom)
                             } action: { view = $1 }
                             .overlay(alignment: .topLeading) { inHand }
+                            // The list's, not a row's: a row on its way to another place may be drawn anew, and the hold goes on.
+                            .gesture(HoldToMove(began: { lift(at: $0.y) }, moved: { follow($0.y) }, ended: { drop(cancelled: $0) }))
                             .coordinateSpace(.named(Self.space))
                             .scrollIndicators(.hidden)
                             .scrollEdgeEffectStyle(.soft, for: .vertical)
