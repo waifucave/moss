@@ -20,7 +20,6 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import com.waifucave.moss.phone.client.SampleData
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.ui.CARD_FIELDS
 import com.waifucave.moss.phone.ui.CARD_FIELD_LABELS
@@ -104,7 +103,7 @@ class CardFieldsTest {
 
     @Test fun theNoInternetCardIsItsTitleOneSentenceAndTwoAnswers() {
         val c = SampleData.noInternetCard
-        assertTrue(c.drawable())
+        assertNull(c.broken)
         assertTrue(c.cutFields().isEmpty())
         compose.setContent { MossTheme(false) { CardView(c, busy = false, note = null, onAnswer = {}, onSettle = {}) } }
         for (words in listOf("No internet. Use the local model instead?", "LFM3-VL 2B answers until the connection is back.")) {
