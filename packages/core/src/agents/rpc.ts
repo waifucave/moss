@@ -265,7 +265,10 @@ export function agentMethods(o: AgentMethodsOptions): Record<string, AgentMethod
         if (id !== undefined) {
           remember();
           if (prompt !== "") await o.sendThere(p.computer, id, { text: prompt, device: ctx.caller.device ?? o.localDevice(), clientMessageId: randomUUID() })
-            .catch(() => { throw new ContractError("computer_offline", `Your message didn't reach ${p.computer}. The session is there, without it.`, { about: "environment" }); });
+            .catch((err: unknown) => {
+              const lost = !(err instanceof ContractError) || ["offline", "computer_offline", "timeout", "closed"].includes(err.code);
+              throw new ContractError(lost ? "computer_offline" : err.code, `${lost ? `Your message didn't reach ${p.computer}.` : err.message} The session is there, without your message.`, { about: "environment" });
+            });
           return { session: id };
         }
       }

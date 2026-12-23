@@ -51,7 +51,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
   git(root, "commit", "-q", "-m", "first");
   put(root, { "a.txt": "changed\n", "new.txt": "new\n", ".env": "KEY=dummy", "node_modules/x.js": "x" });
   put(p.a.userHome, { "Downloads/chair.obj": "the chair", "Downloads/wood.png": "wood", "Downloads/other.txt": "other" });
-  const box: { broken?: Break | undefined; lost?: ((call: AgentPlaceCall) => boolean) | undefined; unsent?: boolean } = {};
+  const box: { broken?: Break | undefined; lost?: ((call: AgentPlaceCall) => boolean) | undefined; unsent?: boolean; refused?: string } = {};
   const doors = new Map<string, (id: string, device: string, message: { text: string; clientMessageId: string; images?: { n: number; path: string }[] }) => Promise<{ seq: number }>>();
   const memory = new Map<World, { projects: string; temp: string }>();
   const side = (w: World, self: string, peer: string) => {
@@ -69,6 +69,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
     /** The person's message over the link (`peer.session.send`), to the session on `c`. */
     const sendThere = async (c: string, id: string, device: string, message: { text: string; clientMessageId: string }) => {
       if (box.unsent === true || !transport.links().some((l) => l.peer === peer && l.up)) throw new ContractError("computer_offline", `Not delivered: ${c} is off`);
+      if (box.refused !== undefined) throw new ContractError("refused", box.refused);
       return doors.get(c)!(id, device, message);
     };
     const peerDoor = peerSessionMethods({ home: w.mossHome, bots: { has: () => false } as never, host, clock: w.clock })["peer.session.send"]!;
@@ -440,9 +441,12 @@ describe("a session on another environment", () => {
   test("the first message doesn't get there: said so, and the session is there without it", async () => {
     const w = world();
     w.box.unsent = true;
-    await expect(w.call("agent.start", { ...LAPTOPS, prompt: "Begin" })).rejects.toThrow("Your message didn't reach Laptop. The session is there, without it.");
+    await expect(w.call("agent.start", { ...LAPTOPS, prompt: "Begin" })).rejects.toThrow("Your message didn't reach Laptop. The session is there, without your message.");
     const id = w.there.host.list().find((v) => v.kind === "coding")!.id;
     delete w.box.unsent;
+    w.box.refused = "MOSS is being updated there.";
+    await expect(w.call("agent.start", { ...LAPTOPS, prompt: "Begin" })).rejects.toThrow("MOSS is being updated there. The session is there, without your message.");
+    delete w.box.refused;
     await send(w, id, "Begin");
     await idle(w, id, 1, w.there.host);
     oneKeeper(w, id, "Laptop");
