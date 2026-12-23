@@ -58,6 +58,9 @@ struct CodeHome: View {
             if model.backends.isEmpty { await model.load() }
             if !compact { environments = (try? await client.environmentStates()) ?? [] }
         }
+        .onChange(of: sessions.connection) { _, now in
+            if now == .connected, model.loadFailed { Task { await model.load() } }
+        }
         .modifier(Dictates(dictation: $dictation, text: model.firstMessage, covered: folderPicker || confirm))
         .onChange(of: model.firstMessage.isEmpty && !listens) { _, empty in if empty { spoken = false } }
         .sheet(isPresented: $folderPicker) { folders }
@@ -69,7 +72,14 @@ struct CodeHome: View {
     private var composer: some View {
         VStack(spacing: 10) {
             if model.loading { Text("Opening Home").foregroundStyle(Theme.subtle) }
-            else if model.loadFailed { UnreachableNotice(onRetry: { Task { await model.load() } }) }
+            else if model.loadFailed {
+                if !compact { UnreachableNotice(onRetry: { Task { await model.load() } }) }
+                // Under a list that says it can't reach the environment nothing is said twice; only when the list is fine.
+                else if sessions.connection == .connected {
+                    Button("Couldn’t load the agents. Try again.") { Task { await model.load() } }
+                        .font(.footnote).foregroundStyle(Theme.subtle).frame(minHeight: 44)
+                }
+            }
             else {
                 if let error = model.errorText { Text(error).font(.footnote).foregroundStyle(Theme.subtle) }
                 if let id = model.pendingID {

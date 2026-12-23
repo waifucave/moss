@@ -632,6 +632,7 @@ struct QuestionComposerView: View {
     @State private var draft: QuestionDraft
     @State private var questionHeight: CGFloat?
     @State private var submitting = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     init(question: AskQuestion, onSubmit: @escaping (AskQuestion, [String: String]) async -> Bool, onSkip: ((AskQuestion) async -> Bool)? = nil) {
         self.question = question; self.onSubmit = onSubmit; self.onSkip = onSkip
@@ -644,10 +645,23 @@ struct QuestionComposerView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     ForEach(question.questions.indices, id: \.self) { p in part(p) }
+                    // At the largest text sizes Submit comes after the options: pinned under them it took the room they go on in.
+                    if typeSize.isAccessibilitySize { foot }
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { questionHeight = $0 }
             }
-            .frame(maxHeight: min(questionHeight ?? 520, question.questions.count > 1 ? 420 : 520)).scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: min(questionHeight ?? 520, typeSize.isAccessibilitySize ? 640 : question.questions.count > 1 ? 420 : 520)).scrollBounceBehavior(.basedOnSize)
+            if !typeSize.isAccessibilitySize { foot }
+        }
+        .padding(16)
+        // The computer's words read on a solid ground, whatever the conversation behind the glass shows.
+        .background(Color(uiColor: .systemBackground).opacity(0.92), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .modifier(ComposerChrome(horizontal: 12, bottom: 12, radius: 28))
+    }
+
+    /// What is still to answer, Skip and Submit.
+    private var foot: some View {
+        VStack(alignment: .leading, spacing: 12) {
             if question.questions.count > 1, draft.unanswered > 0 {
                 Text(draft.unanswered == 1 ? "1 question still needs an answer." : "\(draft.unanswered) questions still need an answer.")
                     .font(.footnote).foregroundStyle(Theme.subtle)
@@ -674,7 +688,7 @@ struct QuestionComposerView: View {
                     let ready = draft.answers != nil
                     Text("Submit").font(.body.weight(.semibold))
                         .foregroundStyle(ready ? Color(uiColor: .systemBackground) : Theme.subtle)
-                        .padding(.horizontal, 20).frame(height: 44)
+                        .padding(.horizontal, 20).padding(.vertical, 8).frame(minHeight: 44)
                         .background(ready ? Color.primary : Color.primary.opacity(0.08), in: Capsule())
                 }
                 // Still disabled (VoiceOver says dimmed), but drawn in its own colours: the plain style would fade the
@@ -682,10 +696,6 @@ struct QuestionComposerView: View {
                 .buttonStyle(UndimmedButtonStyle()).disabled(draft.answers == nil || submitting)
             }
         }
-        .padding(16)
-        // The computer's words read on a solid ground, whatever the conversation behind the glass shows.
-        .background(Color(uiColor: .systemBackground).opacity(0.92), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-        .modifier(ComposerChrome(horizontal: 12, bottom: 12, radius: 28))
     }
 
     /// One question of the call: its header, its text in its own box (never read as markup), its options, and its own
@@ -696,7 +706,8 @@ struct QuestionComposerView: View {
             if let h = q.header { Text(verbatim: h).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle) }
             // A tall question scrolls in its box, so it can never push its options away or pass itself off as one.
             ScrollView { Text(verbatim: Sealed.visible(q.text)).font(.body).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true) }
-                .frame(maxHeight: 140).scrollBounceBehavior(.basedOnSize)
+                // Six lines at the usual size; at the largest ones room for four, where the same height held two.
+                .frame(maxHeight: typeSize.isAccessibilitySize ? 260 : 140).scrollBounceBehavior(.basedOnSize)
                 // The box is the element, its label the whole question: VoiceOver reads every line, and the element's
                 // frame is the box (a tall text's own frame ran on under the options, where the audit read it).
                 .accessibilityElement(children: .ignore)
