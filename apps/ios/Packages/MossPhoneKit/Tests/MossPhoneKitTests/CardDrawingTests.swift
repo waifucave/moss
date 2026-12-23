@@ -21,14 +21,6 @@ final class CardDrawingTests: XCTestCase {
     }
 
     @MainActor
-    func testTheCardForRemovingAnEnvironmentThatIsOffSaysWhatHappensInItsOwnLine() {
-        let card = SampleData.awayCard
-        XCTAssertEqual(card.heading, "Revoke this device?")
-        XCTAssertEqual(card.lines, [card.what].compactMap { $0 })
-        XCTAssertEqual(card.lines.first?.hasPrefix("It is off now: it loses access at once"), true)
-        XCTAssertEqual(card.bodyFields, ["detail"])
-    }
-
     func testEveryCardIsDrawnWholeAndAnswered() async throws {
         let engine = try entries("engine"), invented = try entries("invented")
         XCTAssertGreaterThan(engine.count, 40); XCTAssertGreaterThan(invented.count, 6)
@@ -145,5 +137,13 @@ final class CardDrawingTests: XCTestCase {
         await other.apply(.cardRequested(noAnswers))
         XCTAssertFalse(other.cards.contains(noAnswers))
         XCTAssertNil(Card.read(json: "[1]")); XCTAssertNil(Card.read(json: "{}"))
+    }
+
+    func testTheCardForRemovingAnEnvironmentThatIsOffSaysWhatHappensInItsOwnLine() {
+        let card = SampleData.awayCard
+        XCTAssertEqual(card.heading, "Revoke this device?")
+        XCTAssertEqual(card.lines, [card.what].compactMap { $0 })
+        XCTAssertEqual(card.lines.first?.hasPrefix("It is off now: it loses access at once"), true)
+        XCTAssertEqual(card.bodyFields, ["detail"])
     }
 }
