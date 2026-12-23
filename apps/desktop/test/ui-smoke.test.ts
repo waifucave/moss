@@ -557,6 +557,8 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
       expect(end!.signal, howItEnded({ ...end!, pid: app.pid!, began, home: h, all: output })).toBeNull();
       expect(end!.status, output.slice(-4000)).toBe(0);
       await until(() => events().includes("daemon-quit"), 10_000, "the daemon stopped");
+      // The next start draws as before: the drawing process that ended with the app is no sign of a broken one.
+      expect(output).not.toContain("the next start draws in software");
     } finally {
       try { process.kill(-app.pid!, "SIGKILL"); } catch { /* already gone */ }
       try { process.kill(Number(readFileSync(join(h, "fake", "daemon.pid"), "utf8")), "SIGKILL"); } catch { /* already gone */ }
