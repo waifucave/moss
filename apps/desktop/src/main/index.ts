@@ -1413,7 +1413,8 @@ const botNames = new Map<string, string>();
 /** Coding sessions may have no title yet when their first command needs approval. */
 const sessionNames = new Map<string, string>();
 /** The sessions that wait for the person: the first rows of the bell's list in MOSS Code's windows, which read it again as they change. */
-const waiting = new WaitingSessions();
+/** Who waits, once for all of this app: the bell's rows, and the small window's mark (`waits`, told when a session's answer to that turns). */
+const waiting = new WaitingSessions((id) => floatNow?.sessionChanged(id));
 function tellBell(): void {
   if (program !== "code") return;
   for (const w of appWindows()) runtime.rootMessage(w.id, { type: "core-notices" });
@@ -2039,7 +2040,7 @@ function makePair(): Pair {
       void client.request<{ sessions: SessionView[] }>("session.list", { kinds: ["coding", "agent"] })
         .then(({ sessions }) => {
           if (pair.client !== client) return;
-          for (const row of sessions) { if (!sessionNames.has(row.id)) rememberSession(row); sessionWaits(row); }
+          for (const row of sessions) if (!sessionNames.has(row.id)) rememberSession(row);
           if (waiting.list(sessions)) tellBell();
         }).catch(() => undefined);
       // The session windows kept from the last run open again (once; a list that can't be read yet is tried on the next connection).
@@ -2254,15 +2255,16 @@ function makePair(): Pair {
       const row = (params as { session?: SessionView }).session;
       if (row) {
         rememberSession(row);
-        sessionWaits(row);
         if (waiting.hear(row)) tellBell();
       }
     }
     if (type === "session_removed") {
       const id = (params as { id?: unknown }).id;
-      if (typeof id === "string") { waitingSessions.delete(id); floatNow?.sessionRemoved(id); }
+      if (typeof id === "string") {
+        if (waiting.gone(id)) tellBell();
+        floatNow?.sessionRemoved(id);
+      }
     }
-    if (type === "session_removed" && waiting.gone(String((params as { id?: unknown }).id))) tellBell();
     if (type === "card_requested") {
       const parsed = CardRequestedEvent.safeParse(params);
       if (parsed.success) cardArrivedNow(parsed.data.card);
@@ -2466,14 +2468,6 @@ function remoteViews(): RemoteViews {
 }
 
 // What the side panel shows live, in a small window above the other apps (float/): one at a time, asked for by a window's shell.
-/** The sessions with a card or a question that waits for the person, as the engine last said. */
-const waitingSessions = new Set<string>();
-function sessionWaits(row: { id?: unknown; needsYou?: { cards?: unknown; questions?: unknown } }): void {
-  if (typeof row.id !== "string") return;
-  const was = waitingSessions.has(row.id), waits = Number(row.needsYou?.cards ?? 0) + Number(row.needsYou?.questions ?? 0) > 0;
-  if (waits) waitingSessions.add(row.id); else waitingSessions.delete(row.id);
-  if (was !== waits) floatNow?.sessionChanged(row.id);
-}
 let floatNow: FloatingPicture | undefined;
 let floatScreensNow: RemoteScreens | undefined;
 /** The screen the person just brought back from the small window: that press is the panel's to watch it again, once. */
@@ -2486,7 +2480,7 @@ function floating(): FloatingPicture {
   const live = floatNow = new FloatingPicture({
     request: ask, screens, log,
     tab: (id) => remoteViews().tab(id),
-    waits: (session) => waitingSessions.has(session),
+    waits: (session) => waiting.waits(session),
     makeWindow: (f, name, hooks) => electronFloatWindow(f, name, hooks, {
       webPreferences: webPreferences({ preload: join(here, "preload.cjs"), partition: UI_PARTITION, headless: false, offscreen: false }),
       watch: (win) => { floatWindows.add(win); win.on("closed", () => floatWindows.delete(win)); watchWindow(win); },
