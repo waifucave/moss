@@ -976,7 +976,7 @@ interface Ui {
   * **When the main returns:** it catches up from the synced log and takes back over between turns, never in the middle of one: **[P]** each bot at that bot's next idle moment. **[D]** Work already running (side threads, background agents) finishes where it started and posts its result.
   * **[D] A new cloud computer becomes main only after the user confirms** (§9.2).
 * **[P] Why one main computer:** credentials, plugins and memory writes stay in one place, there is no race over who answers, and memory sync stays simple (§6.5). The network adds little to a turn (§8.2).
-* **[P] Sleep:** a computer running bots stays awake while a turn, an agent or a routine runs, and wakes for its next routine. A laptop main hands its bots over before it sleeps, when another computer is on to take them.
+* **[P] Sleep:** a computer running bots stays awake while a turn, an agent or a routine runs, and wakes for its next routine. A laptop main hands its bots over before it sleeps, when another computer is on to take them. The person may also keep an environment awake for one coding session, until it is archived or the switch is off (`session.keepAwake`); a closed laptop sleeps all the same.
 
 ### 6.5 Persistent memory
 
