@@ -158,7 +158,7 @@ export async function codeVoiceStep(ctx: ExampleCtx): Promise<string> {
     await until("the new session page's box empty again", 10_000, async () => ((await field(start, START_BOX)) === "" ? true : undefined));
     done.push("on the page a session is started from too, and no session began");
 
-    // Settings, Voice: one a line with its price, its own sentence behind a question mark, the used one marked; those with no key can't be picked, and one line says why.
+    // Settings, Voice: one a line with its price, its own sentence behind a question mark, the used one marked; the rest can't be picked, and a line says why. The run points Google and OpenAI at fakes of its own (`providers.<id>.baseUrl`); the other three have no key.
     await openSettingsSection(ctx, "Voice");
     const page = async () => {
       for (const d of await treeDocs(cdp)) {
@@ -167,14 +167,14 @@ export async function codeVoiceStep(ctx: ExampleCtx): Promise<string> {
       }
       return undefined;
     };
-    const keyless = ["Fish Audio", "Google", "OpenAI", "OpenRouter", "xAI"];
-    const list = await until("Settings, Voice with who writes it down", 60_000, async () => { const p = await page(); return p !== undefined && keyless.every((k) => p.row.includes(k)) ? p : undefined; }, async () => JSON.stringify(await page()));
+    const waiting = ["Fish Audio", "Google", "OpenAI", "OpenRouter", "xAI"];
+    const list = await until("Settings, Voice with who writes it down", 60_000, async () => { const p = await page(); return p !== undefined && waiting.every((k) => p.row.includes(k)) ? p : undefined; }, async () => JSON.stringify(await page()));
     await picture(ctx, "listeners");
     if (!list.choices.some(([name, on, off, , more]) => name === "Acceptance live voice" && on === "true" && !off && more === "More about Acceptance live voice")) fail(`the picked one isn't marked, with its sentence behind a question mark: ${JSON.stringify(list.choices)}`);
-    if (!keyless.every((k) => list.choices.some(([name, on, off, price, more]) => name === k && on === "false" && off && price.includes("an hour") && more === `More about ${k}`))) fail(`a provider with no key isn't shown with its price, or can be picked: ${JSON.stringify(list.choices)}`);
-    if (!/Fish Audio, Google, OpenAI, OpenRouter and xAI: add your key in Settings first\./.test(list.row)) fail(`a provider with no key isn't said to need one: ${JSON.stringify(list)}`);
+    if (!waiting.every((k) => list.choices.some(([name, on, off, price, more]) => name === k && on === "false" && off && price.includes("an hour") && more === `More about ${k}`))) fail(`a provider that can't yet isn't shown with its price, or can be picked: ${JSON.stringify(list.choices)}`);
+    for (const why of ["Fish Audio, OpenRouter and xAI: add your key in Settings first.", "Google and OpenAI: set to an address of your own, which MOSS doesn't use for speech."]) if (!list.row.includes(why)) fail(`it doesn't say "${why}": ${JSON.stringify(list)}`);
     await escape(cdp);
-    done.push(`Settings, Voice lists ${list.choices.map(([name]) => name).join(", ")}, the picked one marked, and says in one line that ${keyless.length} providers need a key`);
+    done.push(`Settings, Voice lists ${list.choices.map(([name]) => name).join(", ")}, the picked one marked, and says which providers need a key and which stand at an address of his own`);
 
     return done.join("; ");
   } catch (err) {
