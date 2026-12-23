@@ -52,6 +52,7 @@ export function BotMessage({ item, ctx, final, extra }: { item: BotItem; ctx: Me
       )}
       {final && !streaming && (
         <div className="cl-conv-bot__actions">
+          {onSendOn !== undefined && item.text.trim() !== "" && <SendOn text={() => item.text} send={onSendOn} onNote={setNote} />}
           <CopyButton text={item.text} label={S.copyMessage} onCopy={ctx.actions.onCopy} />
           {onBranch !== undefined && canBranch(ctx.branchable, item.seq) && (
             <button type="button" className="cl-conv-action" data-beside="branch" aria-label={S.branch} title={S.branch} onClick={() => onBranch(item.seq!)}><IconBranch /></button>
@@ -61,7 +62,6 @@ export function BotMessage({ item, ctx, final, extra }: { item: BotItem; ctx: Me
           {onSideChat !== undefined && item.text.trim() !== "" && (
             <button type="button" className="cl-conv-action" data-beside="side" aria-label={S.askBeside} title={S.askBeside} onClick={() => onSideChat(item.text)}><IconSideChat /></button>
           )}
-          {onSendOn !== undefined && item.text.trim() !== "" && <SendOn text={() => item.text} send={onSendOn} onNote={setNote} />}
           <time className="cl-conv-bot__time" dateTime={new Date(item.at).toISOString()}>{formatTime(item.at, ctx.format)}</time>
         </div>
       )}
