@@ -9,6 +9,7 @@ import CryptoKit
 /// over the keyboard's top rows (PlusMenuKeyboardUITests has that menu's own rows).
 /// Frames are printed with the prefix `IW ` (the one the workflow's log filter keeps), and the three menus open are printed as small
 /// pictures in the picture flow's format (`IW @@BEGIN`, `IW @@D`, `IW @@END`), since a menu can only be opened by a touch.
+@MainActor
 final class ComposerShapeUITests: XCTestCase {
     private var running: XCUIApplication?
     override func setUp() { continueAfterFailure = false }
