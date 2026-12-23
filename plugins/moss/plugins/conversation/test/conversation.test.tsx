@@ -645,6 +645,14 @@ describe("tool runs", () => {
     for (const row of container.querySelectorAll(".cl-conv-call__toggle")) fireEvent.click(row);
     expect(container.querySelector(".cl-conv-call__body .cl-conv-call__detail")?.textContent).toBe("/a/b/shop/src/cart.ts");
     expect(container.querySelector(".cl-conv-shell__status")?.textContent).toBe("Exited with code 1");
+    // One that failed with no code of its own says so once, in its line.
+    rerenderWith({ items: project([
+      ev({ type: "tool_call", callId: "d", name: "bun test", argsJson: JSON.stringify({ command: "bun test", description: "Run them again" }) }),
+      ev({ type: "tool_result", callId: "d", output: "no such script", isError: true }),
+    ]).items });
+    if (container.querySelector(".cl-conv-shell") === null) fireEvent.click(summary());
+    expect(container.querySelector(".cl-conv-shell__stream")?.textContent).toBe("no such script");
+    expect(container.textContent!.match(/Failed/g)).toHaveLength(1);
   });
 
   test("a picture shows once its preview is there, whichever came first: the person's in their message, an agent's at its step", () => {

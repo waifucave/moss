@@ -168,6 +168,13 @@
   color: transparent;
 }
 
+/* At rest a pinned answer's pin stands alone, so it stands where the words start; the others' room is after it. */
+@media (hover: hover) {
+  .cl-conv__column .cl-conv-bot:not(:hover, :focus-within) .cl-conv-action[data-pin][aria-pressed="true"] {
+    order: -1;
+  }
+}
+
 .cl-conv__column .cl-conv-user:not(:hover, :focus-within) .cl-conv-action__icon,
 .cl-conv__column .cl-conv-bot:not(:hover, :focus-within) .cl-conv-action__icon {
   visibility: hidden;

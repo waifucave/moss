@@ -157,7 +157,9 @@ describe("the conversation stylesheet", () => {
   test("small buttons under a message have no colour at rest but stay in reach of the keyboard: never taken out of the page", () => {
     const rest = parseCss(look).filter((r) => /:not\(:hover, :focus-within\)/.test(r.prelude) && /cl-conv-copy|cl-conv-action\b/.test(r.prelude));
     expect(rest.length).toBeGreaterThan(0);
-    for (const r of rest) for (const d of r.declarations) if (!/__icon/.test(r.prelude)) expect(d.property).toBe("color");
+    // A pinned answer's pin, the one that shows at rest, only changes its place in the row.
+    const pin = (prelude: string) => /\.cl-conv-action\[data-pin\]\[aria-pressed="true"\]$/.test(prelude.trim());
+    for (const r of rest) for (const d of r.declarations) if (!/__icon/.test(r.prelude)) expect(d.property).toBe(pin(r.prelude) ? "order" : "color");
   });
 
   test("animations stop for reduced motion", () => {

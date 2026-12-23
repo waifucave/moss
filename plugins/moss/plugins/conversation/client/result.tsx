@@ -167,7 +167,8 @@ function Command({ text }: { text: string }) {
 
 function BashView({ call }: { call: ToolCall }) {
   const r = splitBash(call.output ?? "");
-  const failed = call.status === "failed" || (r.exit !== undefined && r.exit !== 0);
+  const badExit = r.exit !== undefined && r.exit !== 0;
+  const failed = call.status === "failed" || badExit;
   // That it ran in its sandbox is how a command runs here, no news; any other note is.
   const notes = r.notes.filter((n) => n !== "sandbox: sandboxed");
   const said = [r.stdout, r.stderr].filter((t) => t !== "").join("\n");
@@ -189,9 +190,10 @@ function BashView({ call }: { call: ToolCall }) {
           )}
         </div>
       )}
-      {(failed || notes.length > 0) && call.output !== undefined && (
-        <div className="cl-conv-shell__status" data-state={failed ? "failed" : "ok"}>
-          {failed && (r.exit === undefined || r.exit === 0 ? S.toolFailed : S.resultExit(r.exit))}
+      {/* Its line says that it failed: here only what that doesn't, the code it ended with. */}
+      {(badExit || notes.length > 0) && call.output !== undefined && (
+        <div className="cl-conv-shell__status" data-state={badExit && call.status !== "failed" ? "failed" : "ok"}>
+          {badExit && S.resultExit(r.exit!)}
           {notes.map((n) => <span key={n} className="cl-conv-result__note">{n}</span>)}
         </div>
       )}
