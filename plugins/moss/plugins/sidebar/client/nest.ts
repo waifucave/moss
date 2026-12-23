@@ -1,0 +1,67 @@
+// Whose session is whose: a session stands under the one it came from, wherever its own folder is, each a step further in, and a label the
+// person gave stands in its folder's list with the sessions that have it. Pure.
+import type { SessionView } from "@waifucave/moss-plugin-sdk";
+import type { SidebarSession } from "./types";
+
+/** The session it came from: the one it goes on from, or whose agent started it. */
+export const cameFrom = (s: SessionView): string | undefined =>
+  s.branchOf ?? s.parent ?? (s.startedBy?.kind === "session" ? s.startedBy.session : undefined);
+
+/** For each session of a list, the one it stands under there. A pinned one stands by itself, and a project keeps to its own. */
+export function parentsIn(sessions: readonly SessionView[]): ReadonlyMap<string, string> {
+  const by = new Map(sessions.map((s) => [s.id, s]));
+  const out = new Map<string, string>();
+  for (const s of sessions) {
+    const from = by.get(cameFrom(s) ?? "");
+    if (from === undefined || from === s || s.pinned || from.project?.id !== s.project?.id) continue;
+    // Never round in a circle, whatever the records say.
+    let up: string | undefined = from.id;
+    while (up !== undefined && up !== s.id) up = out.get(up);
+    if (up === undefined) out.set(s.id, from.id);
+  }
+  return out;
+}
+
+/** The one at the top of those a session stands under: its place in the list is where that one's folder is. */
+export function topOf(id: string, parents: ReadonlyMap<string, string>): string {
+  let at = id;
+  for (let up = parents.get(at); up !== undefined; up = parents.get(at)) at = up;
+  return at;
+}
+
+/** A folder's rows with each one's own under it, in the order they came. */
+export function nested(rows: readonly SidebarSession[], parents: ReadonlyMap<string, string>): SidebarSession[] {
+  const here = new Set(rows.map((r) => r.id));
+  const over = (id: string) => { const up = parents.get(id); return up !== undefined && here.has(up) ? up : undefined; };
+  const out: SidebarSession[] = [];
+  const place = (row: SidebarSession, depth: number) => {
+    out.push(depth > 0 ? { ...row, depth } : row);
+    for (const r of rows) if (over(r.id) === row.id) place(r, depth + 1);
+  };
+  for (const r of rows) if (over(r.id) === undefined) place(r, 0);
+  return out;
+}
+
+/** The sessions that have a label, under a heading of that name before the others, by the headings' names; what stands under one goes with it. */
+export function underLabels(rows: readonly SidebarSession[], of: string, labelOf: (id: string) => string | undefined): SidebarSession[] {
+  const groups = new Map<string, { name: string; rows: SidebarSession[] }>();
+  const rest: SidebarSession[] = [];
+  let into = rest;
+  for (const row of rows) {
+    if ((row.depth ?? 0) === 0) {
+      const name = labelOf(row.id);
+      if (name === undefined) into = rest;
+      else {
+        const key = name.toLowerCase();
+        const group = groups.get(key) ?? { name, rows: [] };
+        groups.set(key, group);
+        into = group.rows;
+      }
+    }
+    into.push(into === rest ? row : { ...row, depth: (row.depth ?? 0) + 1 });
+  }
+  return [
+    ...[...groups].sort((a, b) => a[1].name.localeCompare(b[1].name)).flatMap(([key, g]) => [{ id: `label:${of}:${key}`, title: g.name, status: "idle" as const, heading: true as const }, ...g.rows]),
+    ...rest,
+  ];
+}

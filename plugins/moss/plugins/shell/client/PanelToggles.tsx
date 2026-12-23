@@ -12,7 +12,8 @@ import type { PanelTogglesProps, PanelView, PanelViewId, SessionKind } from "./p
 
 /** The views each kind of tab offers, in the order their toggles show. */
 export const VIEWS_BY_KIND: Readonly<Record<SessionKind, readonly PanelViewId[]>> = {
-  coding: ["session", "members", "project", "terminal", "diff", "browser", "files", "side-chat", "tasks"],
+  // In the order the panel's start page and its + list them (the owner's pictures 108 and 109).
+  coding: ["session", "members", "project", "diff", "browser", "files", "terminal", "side-chat", "tasks"],
   bot: ["session", "browser"],
   agent: ["session", "browser"],
   "side-thread": ["browser"],

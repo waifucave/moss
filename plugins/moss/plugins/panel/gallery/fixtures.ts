@@ -16,15 +16,16 @@ export const SESSION: SessionViewProps = {
   environment: {
     computer: "Studio",
     here: true,
-    level: { label: "Ask before risky", onChange: noop },
     folders: [
       { name: "moss", at: "~/projects", path: "/Users/sam/projects/moss" },
       { name: "garden-planner", path: "/Users/sam/projects/garden-planner" },
     ],
     branch: "lane/f-m1",
+    repositories: ["acme/moss", "acme/site"],
+    onInstructions: noop,
+    onMemory: noop,
     awake: { on: true, onSwitch: noop },
   },
-  context: { used: 0.14, detail: "28,000 of 200,000 tokens. Older turns are summarized near the limit." },
   connectors: { total: 7, needSignIn: 1, onOpen: noop, items: ["Calendar", "Design files", "Issues", "Weather", "Whiteboard"].map((name) => ({ plugin: `acme/${name}`, name, needSignIn: name === "Issues", ...(name === "Design files" ? { off: true } : {}) })), onSwitch: noop },
   outputs: {
     items: [
@@ -39,6 +40,7 @@ export const SESSION: SessionViewProps = {
   },
   changes: {
     label: "lane/f-m1",
+    name: "moss",
     added: 2844,
     removed: 365,
     files: 41,
@@ -50,6 +52,7 @@ export const SESSION: SessionViewProps = {
       { id: "pr152", title: "C0: rename to MOSS", repo: "moss", number: 152, state: "merged", added: 812, removed: 790 },
     ],
     onOpenPr: noop,
+    onCopyPr: noop,
   },
 };
 
@@ -74,7 +77,7 @@ export const TASK_INSIDE: TaskInside = {
   tasks: [{ id: "w", title: "Watch the build", backend: "", command: true, status: "running", startedAt: ago(1.3), canStop: true }],
 };
 
-/** A bot's slim column: its coding agents and tasks, its context and its outputs. */
+/** A bot's slim column: its coding agents and tasks and its outputs. */
 export const BOT_COLUMN: SessionViewProps = {
   kind: "bot",
   agents: [
@@ -82,7 +85,6 @@ export const BOT_COLUMN: SessionViewProps = {
     { id: "task-digest", title: "Weekly notes digest", backend: "Task", status: "completed" },
   ],
   onOpenAgent: noop,
-  context: { used: 0.31, detail: "62,000 of 200,000 tokens. Older turns are summarized near the limit." },
   outputs: {
     items: [
       { id: "b1", name: "This week in the moss repo", kind: "page" },
