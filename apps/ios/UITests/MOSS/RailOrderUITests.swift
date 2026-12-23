@@ -55,6 +55,26 @@ final class RailOrderUITests: XCTestCase {
         XCTAssertTrue(app.buttons["rail-settings"].waitForNonExistence(timeout: 10))
     }
 
+    /// What `Scripts/pictures.sh` films (`rail-order`): the panel opens, its bots live, one is moved, one is held.
+    func testFilm() throws {
+        let flag = FileManager.default.temporaryDirectory.appendingPathComponent("moss-rail-order")
+        let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
+        app.launchArguments = ["-screen", "home"]
+        app.launch()
+        XCTAssertTrue(app.buttons["drawer-open"].waitForExistence(timeout: 30))
+        try Data().write(to: flag)
+        defer { try? FileManager.default.removeItem(at: flag) }
+        Thread.sleep(forTimeInterval: 2.5)
+        app.buttons["drawer-open"].tap()
+        XCTAssertTrue(app.buttons["rail-settings"].waitForExistence(timeout: 10))
+        Thread.sleep(forTimeInterval: 4)
+        let list = rows(app)
+        drag(list[list.count - 2], to: list[0], past: 10)
+        Thread.sleep(forTimeInterval: 2)
+        rows(app)[2].press(forDuration: 1)
+        Thread.sleep(forTimeInterval: 2)
+    }
+
     func testTheListGoesOnAtItsEdgeAndAPlainSwipeOnlyScrolls() {
         let app = launch()
         let before = names(app)
