@@ -2392,7 +2392,7 @@ new file mode 100644
 index 0000000..cdb2512
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet_tests.rs
-@@ -0,0 +1,314 @@
+@@ -0,0 +1,315 @@
 +//! MOSS: PDF in the Quiet style ([`crate::quiet`]).
 +#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 +
@@ -2699,6 +2699,7 @@ index 0000000..cdb2512
 +    }
 +    p.run("ocr.recognize");
 +    assert!(p.h.query_all_by_label_contains("Document language").next().is_some(), "the dialog does not ask for the language");
++    assert!(p.h.query_all_by_label_contains("Current page (1)").next().is_some(), "the dialog names another page than the current one");
 +    for name in ["Engine", "Combine engines", "Output folder", "Skip files that already have text"] {
 +        assert!(p.h.query_all_by_label_contains(name).next().is_none(), "the dialog asks for {name}");
 +    }
@@ -2933,7 +2934,7 @@ index 112fae8..0dcb81a 100644
          self.notify_fmt("This document hides the toolbars and panels. Press {key} to show them.", &[("key", &key)]);
      }
 diff --git a/crates/ui-egui/src/workflows/ocr_ui.rs b/crates/ui-egui/src/workflows/ocr_ui.rs
-index 3b43427..bdd5559 100644
+index 3b43427..88b0251 100644
 --- a/crates/ui-egui/src/workflows/ocr_ui.rs
 +++ b/crates/ui-egui/src/workflows/ocr_ui.rs
 @@ -87,12 +87,28 @@ impl Default for OcrDraft {
@@ -2993,7 +2994,14 @@ index 3b43427..bdd5559 100644
          d.language = l.to_string();
      }
      if let Some(e) = fields.text("engine") {
-@@ -353,7 +369,12 @@ fn recognize_dialog(fields: &mut DialogFields, count: usize, current: usize) ->
+@@ -347,13 +363,18 @@ fn draft_from(d: &mut OcrDraft, fields: &DialogFields, count: usize) {
+ }
+ 
+ /// The Recognize Text dialog over `fields`, in a document of `count` pages whose current page is
+-/// `current` (1-based): the pages, the settings, the skip options and the output folder, with the
++/// `current` (from 0): the pages, the settings, the skip options and the output folder, with the
+ /// engine notice under them and OK off while the chosen engine cannot run.
+ fn recognize_dialog(fields: &mut DialogFields, count: usize, current: usize) -> ParamDialog<'_> {
      let engine = EngineChoice::parse(fields.text("engine").unwrap_or_default());
      let reason = engine_unavailable_text(engine);
  
@@ -3028,7 +3036,17 @@ index 3b43427..bdd5559 100644
      // The web build has no model files: it downloads the models the first time they're needed.
      #[cfg(target_arch = "wasm32")]
      let download_notice =
-@@ -569,6 +595,10 @@ impl PdfCraftApp {
+@@ -496,7 +522,8 @@ impl PdfCraftApp {
+             return;
+         }
+         let count = self.session.get(id).map_or(1, |d| d.info.pages.len().max(1));
+-        let current = self.views[vi].current() + 1;
++        // MOSS: from 0, as the page choice counts (it named the page after the current one).
++        let current = self.views[vi].current();
+         let fields = fields_from(&self.ocr_draft, count);
+         let dialog = HostedParamDialog::new(ctx, "ocr.recognize", fields, move |f| recognize_dialog(f, count, current)).held_ok();
+         // PLAN: assumed `crate::dialogs::host::open(app: &mut PdfCraftApp, dialog: HostedParamDialog)` from pdf-dialogs-w4.
+@@ -569,6 +596,10 @@ impl PdfCraftApp {
      /// is one undoable step, "Recognize text", and is not run again for that page after Undo.
      /// Without an engine the page waits for one (see [`Self::await_ocr_models`]).
      pub(crate) fn auto_ocr_scanned_page(&mut self, ctx: &egui::Context) {
@@ -3039,7 +3057,7 @@ index 3b43427..bdd5559 100644
          let Some(scan) = self.scan_to_read() else { return };
          // the engine this run will use, not always the built-in one
          let mut settings = self.ocr_draft.settings();
-@@ -904,6 +934,7 @@ impl PdfCraftApp {
+@@ -904,6 +935,7 @@ impl PdfCraftApp {
      /// The web build: advance the pages being read in Web Workers.
      #[cfg(target_arch = "wasm32")]
      fn pump_web_ocr(&mut self, ctx: &egui::Context) {
@@ -3047,7 +3065,7 @@ index 3b43427..bdd5559 100644
          self.start_waiting_web_batch();
          if self.views.iter().any(|v| !v.auto_ocr_awaiting_models.is_empty())
              && pdfcraft_engine::ocr::engine_unavailable_reason(EngineChoice::Ocrs).is_none()
-@@ -993,10 +1024,15 @@ impl PdfCraftApp {
+@@ -993,10 +1025,15 @@ impl PdfCraftApp {
          let finished = self.ocr_runs.try_recv().map(|f| f.result);
          let Some(result) = finished else {
              if !automatic && let Some((done, total)) = count.take_change() {
@@ -3064,7 +3082,7 @@ index 3b43427..bdd5559 100644
                  notices::set_progress(self, ProgressKey::Ocr, ProgressNotice { label, fraction: ocr_fraction(done, total), cancellable: true });
              }
              return;
-@@ -1004,6 +1040,7 @@ impl PdfCraftApp {
+@@ -1004,6 +1041,7 @@ impl PdfCraftApp {
          if !automatic {
              notices::end_progress(self, ProgressKey::Ocr);
          }

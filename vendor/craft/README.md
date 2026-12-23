@@ -65,6 +65,10 @@ the room the panel names, above its bar.
 `libs/patches/0010-page-grid.patch` (PDF only), in `crates/ui-widgets/src/tile_grid/tile.rs`: the ring of the current page
 stands off its picture, a page being organized has the ordinary check box, and the first plus mark is whole (`grid.rs`).
 
+`libs/patches/0011-progress-card.patch` (PDF only), in `crates/ui-widgets/src/notices/toasts.rs`: a message with progress stands on the
+ordinary card. On the inverse one the bar, its percentage and Cancel had the ordinary surfaces' colours: an empty bar looked full and
+Cancel could not be read.
+
 ### FigCraft
 
 `figcraft/patches/0001-page-palette.patch` adds `crates/ui-egui/src/moss.rs`. It keeps the host's modifier,
