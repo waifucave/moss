@@ -103,6 +103,21 @@ describe("the new session page", () => {
     expect(d.of("agent.start")[0]).toMatchObject({ prompt: "Read these", images: [{ mediaType: "image/png", data: new Uint8Array([137, 80]) }], files: [{ name: "notes.txt", data: new TextEncoder().encode("notes") }] });
   });
 
+  test("a file pasted before the folders are read is kept, and goes with the first words", async () => {
+    let answer!: (v: unknown) => void;
+    const d = door({ "agent.folders": (p: { at?: string }) => (p.at === undefined ? new Promise((ok) => { answer = ok; }) : OPENED[p.at]) });
+    const { started } = show(d);
+    await waitFor(() => expect(answer).toBeDefined());
+    fireEvent.paste(box(), { clipboardData: { files: [new File(["notes"], "notes.txt", { type: "text/plain" })], getData: () => "" } });
+    await screen.findByRole("button", { name: "Remove notes.txt" });
+    await act(async () => { answer(HOME); });
+    await pill(/^Where in the repository/);
+    write("Read this");
+    press(send());
+    await waitFor(() => expect(started).toEqual(["s_new"]));
+    expect(d.of("agent.start")[0]).toMatchObject({ prompt: "Read this", files: [{ name: "notes.txt" }] });
+  });
+
   test("a click a page makes itself starts nothing", async () => {
     const d = door();
     show(d);

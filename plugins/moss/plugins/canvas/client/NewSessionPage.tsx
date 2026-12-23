@@ -273,15 +273,16 @@ export function NewSessionPage(p: NewSessionPageProps) {
       }).catch(() => no(S.unread(f.name))); // a dropped folder looks like a file until it is read
     }
   };
+  // Taken from the page's first moment on, before its first folders are read: what was pasted then used to be lost.
   const onPaste = (e: ClipboardEvent) => {
     const list = [...(e.clipboardData?.files ?? [])];
-    if (!wide || list.length === 0) return;
+    if (source.narrow() || list.length === 0) return;
     if ((e.clipboardData.getData("text/plain") ?? "") === "") e.preventDefault();
     addFiles(list);
   };
   const onDrop = (e: DragEvent) => {
     const list = [...(e.dataTransfer?.files ?? [])];
-    if (!wide || list.length === 0) return;
+    if (source.narrow() || list.length === 0) return;
     e.preventDefault();
     addFiles(list);
   };
@@ -420,7 +421,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
   );
 
   return (
-    <section className="cv-start" aria-label={S.newSession} onDragOver={(e) => { if (wide) e.preventDefault(); }} onDrop={onDrop}>
+    <section className="cv-start" aria-label={S.newSession} onDragOver={(e) => { if (!source.narrow()) e.preventDefault(); }} onDrop={onDrop}>
       <div className="cv-start__page">
         <div className="cv-start__head">
           <h1 className="cv-start__title">{p.greeting ?? greetingOf(new Date().getDate())}</h1>
