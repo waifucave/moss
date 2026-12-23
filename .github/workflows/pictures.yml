@@ -399,6 +399,9 @@ jobs:
       matrix:
         shard: [1]
         os: [ubuntu-24.04, macos-26]
+        against: [will-change, blur]
+        exclude:
+          - { os: macos-26, against: blur }
     steps:
       - name: Start the leg's clock
         run: echo "LEG_START=$(date +%s)" >> "$GITHUB_ENV"
@@ -424,6 +427,7 @@ jobs:
         continue-on-error: true
         env:
           MOSS_GALLERY_OUT: ${{ runner.temp }}/gallery
+          CAUSE_AGAINST: ${{ matrix.against }}
           MOSS_GALLERY_SHARD: ${{ matrix.shard }}/6
         run: bun scripts/workspaces.ts run gallery
 

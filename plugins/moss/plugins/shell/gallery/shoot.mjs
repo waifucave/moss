@@ -1337,13 +1337,17 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
 await browser.close();
 
 // PROBE, not for joining: the window put away and shown, photographed at once; which part of it, turned off, ends the fault.
-const cause = async (label, args) => {
+const cause = async (label, args, only) => {
   const browser2 = await chromium.launch({ args });
   const page = await openGallery(undefined, "windows", browser2);
   await page.addStyleTag({ content: "body[data-one-window] [data-story]:not([data-shown]) { display: none !important; } .cl-window__bar * { visibility: hidden !important; }" });
   await page.setViewportSize({ width: 1600, height: 360 });
-  await page.emulateMedia({ colorScheme: "light" });
+  // A runner's Mac asks for less transparency, and the bar is then solid by design: here it is frosted, as on a person's.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }, { name: "prefers-reduced-transparency", value: "no-preference" }, { name: "prefers-contrast", value: "no-preference" }] });
   await page.evaluate(() => { document.documentElement.dataset.theme = "light"; });
+  const frosting = await page.evaluate(() => [matchMedia("(prefers-reduced-transparency: reduce)").matches, matchMedia("(prefers-contrast: more)").matches, matchMedia("(forced-colors: active)").matches]);
+  console.log(`CAUSE ${label} asks for less transparency, more contrast, forced colours: ${frosting}`);
   console.log(`CAUSE ${label} drawn by ${await page.evaluate(() => { const g = document.createElement("canvas").getContext("webgl"), x = g?.getExtension("WEBGL_debug_renderer_info"); return x ? g.getParameter(x.UNMASKED_RENDERER_WEBGL) : "no graphics"; })}`);
   let story;
   for (const i of ids.filter((i) => /^screen\/polish-panel-open-1440$|^screen\/panel-.*-1440$/.test(i))) if ((await page.locator(`[data-story="${i}"] .cl-window__bar`).count()) > 0) { story = i; break; }
@@ -1357,6 +1361,9 @@ const cause = async (label, args) => {
     "bar blurred by 8": ".cl-window__bar { backdrop-filter: blur(8px) !important; }",
     "no panel": ".cl-window__panel { display: none !important; }",
   };
+  for (const name of Object.keys(variants)) if (only !== undefined && !only.includes(name)) delete variants[name];
+  const bare = await page.locator(`[data-story="${story}"] .cl-window__bar`).first().evaluate((e) => getComputedStyle(e).backdropFilter);
+  if (!/blur/.test(bare)) { problems.push(`CAUSE ${label}: the bar isn't frosted here (${bare}), so nothing was tried`); await browser2.close(); return; }
   const sheet = await page.addStyleTag({ content: "/* a variant */" });
   const put = (css) => sheet.evaluate((e, css) => { e.textContent = css; }, css);
   const place = async () => { const b = await page.locator(`[data-story="${story}"] .cl-window__bar`).first().boundingBox(); return { x: b.x, y: b.y, width: b.width, height: b.height }; };
@@ -1377,7 +1384,7 @@ const cause = async (label, args) => {
     for (let i = 0; i < x.data.length; i += 4) { const by = Math.abs(x.data[i] - y.data[i]); if (by > 4) n++; if (by > most) { most = by; at = `${(i / 4) % x.width},${Math.floor(i / 4 / x.width)}`; } }
     return { most, at, n };
   }, [a.toString("base64"), b.toString("base64")]);
-  const until = Date.now() + Number(process.env.CAUSE_MINUTES ?? 4) * 60_000;
+  const until = Date.now() + 11 * 60_000;
   let round = 0;
   while (Date.now() < until) {
     round++;
@@ -1393,19 +1400,15 @@ const cause = async (label, args) => {
       if (s.kinds[kind] === undefined) printPicture(`${label}_${name.replaceAll(/[ ']+/g, "-")}_${Object.keys(s.kinds).length}.png`, shot);
       s.kinds[kind] = (s.kinds[kind] ?? 0) + 1;
     }
-    if (round % 20 === 0) console.log(`CAUSE ${label} after ${round} rounds ${JSON.stringify(seen)}`);
+    if (round % 100 === 0) console.log(`CAUSE ${label} after ${round} rounds ${JSON.stringify(seen)}`);
   }
   console.log(`CAUSE-SUM ${label} ${story} ${JSON.stringify(seen)}`);
   await browser2.close();
 };
-const whole = ["--run-all-compositor-stages-before-draw", "--disable-checker-imaging", "--ui-disable-partial-swap"];
-if (process.platform === "darwin") {
-  await cause("mac graphics", ["--use-angle=metal", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"]);
-  await cause("mac graphics, whole frames", [...whole, "--use-angle=metal", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"]);
-} else {
+if (process.platform === "darwin") await cause("mac graphics", ["--use-angle=metal", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"], ["as it is"]);
+else {
   const software = ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"];
-  await cause("software", software);
-  await cause("software, whole frames", [...whole, ...software]);
+  await cause("software", software, process.env.CAUSE_AGAINST === "will-change" ? ["as it is", "bar without will-change"] : ["as it is", "bar blurred by 8"]);
 }
 const expected = 0; // PROBE
 if (shotCount !== expected) problems.push(`The gallery shot ${shotCount} pairs, expected ${expected}`);
