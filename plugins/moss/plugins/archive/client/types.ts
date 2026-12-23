@@ -26,6 +26,8 @@ export interface ArchiveProps {
   onSearch: (query: string) => void;
   selected?: string;
   onSelect: (id: string) => void;
+  /** From the picked session to the list. */
+  onBack: () => void;
   /** The selected session's transcript. */
   transcript?: ReactNode;
   now: number;
