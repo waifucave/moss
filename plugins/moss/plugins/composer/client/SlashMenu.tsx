@@ -173,18 +173,22 @@ export function useSlashMenu({ line, groups, armed, empty, open, field, onLine, 
   };
 }
 
-/** The second menu stands beside the row that opened it: its first row level with that one, moved up only as far as it must to end where the first
- *  menu does, above the box. */
+/** A menu's least distance to the window's end, as in the owner's pictures (2026-12-23). */
+const EDGE = 7;
+
+/** The second menu stands beside the row that opened it: its first row level with that one, moved up only until it fits in the window (or in what
+ *  clips it there). A long one may cover the box. */
 function standBeside(box: HTMLElement): void {
-  const first = box.querySelector(".cl-slash__first");
   const second = box.querySelector<HTMLElement>(".cl-slash__second");
-  const from = first?.querySelector('[aria-expanded="true"]')?.getBoundingClientRect();
+  const from = box.querySelector('.cl-slash__first [aria-expanded="true"]')?.getBoundingClientRect();
   const row = second?.querySelector('[role="option"]')?.getBoundingClientRect();
-  if (!first || !second || !from || !row) return;
+  if (!second || !from || !row) return;
   const s = second.getBoundingClientRect();
   // How far its first row stands under its top, wherever its list is scrolled to.
   const inset = row.top - s.top + (second.querySelector(".cl-slash__list")?.scrollTop ?? 0);
-  const foot = Math.min(from.top - inset + s.height, first.getBoundingClientRect().bottom);
+  let end = document.documentElement.clientHeight || Infinity;
+  for (let p = box.parentElement; p !== null; p = p.parentElement) if (/auto|scroll|hidden|clip/.test(getComputedStyle(p).overflowY)) { end = Math.min(end, p.getBoundingClientRect().bottom); break; }
+  const foot = Math.min(from.top - inset + s.height, end - EDGE);
   second.style.bottom = `${box.getBoundingClientRect().bottom - foot}px`;
 }
 
