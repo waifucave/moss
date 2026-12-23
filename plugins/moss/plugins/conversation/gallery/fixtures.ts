@@ -748,9 +748,10 @@ notes = FormControl("Notes", TextArea("notes", "Any special requests?"), "Option
 export const WAITING_CARDS: Record<string, SealedCardData> = {
   [WAITING_CARD]: {
     title: "Run a command on Studio",
-    summary: "The coding agent wants to run a command on Studio",
+    summary: "Allow this coding session to run this on Studio?",
+    step: "Add a checker for the project's Markdown",
+    command: "bun add --dev markdown-lint",
     preview: "bun add --dev markdown-lint",
     always: "Always: this session may run exactly this command on Studio, in any folder",
-    risk: "Adds a package to the project",
   },
 };
