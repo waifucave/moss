@@ -310,7 +310,7 @@ final class MessageMotionTests: XCTestCase {
         model.apply(.turnStep(subject: s, text: "Starting OpenCode"))
         model.apply(.turnStep(subject: "another", text: "Reading a page"))
         XCTAssertEqual(model.stepLine, "Thinking", "a step stands long enough to be read")
-        try await Task.sleep(for: .milliseconds(ThinkingLine.Timing.reads + 100))
+        try await Task.sleep(for: .milliseconds(WrittenStep.takes(from: 0, to: 8) + ThinkingLine.Timing.reads + 100))
         XCTAssertEqual(model.stepLine, "Starting OpenCode")
         model.apply(.message(subject: s, ChatMessage(id: "a1", role: .bot, text: "It is running.", at: 5)))
         XCTAssertNil(model.stepLine)
