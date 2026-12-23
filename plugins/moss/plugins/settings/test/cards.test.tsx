@@ -32,6 +32,15 @@ describe("the cards Settings places", () => {
     expect(section).toBeTruthy();
     expect(section.querySelectorAll("[data-moss-card]")).toHaveLength(1);
     const frames = [...section.querySelectorAll("iframe")].map((f) => f.getAttribute("data-moss-sealed"));
-    expect(frames).toEqual(["field:title", "field:what", "button:approve", "button:deny"]);
+    expect(frames).toEqual(["field:title", "field:what", "button:deny", "button:approve"]);
+  });
+
+  test("a removal says which one before what happens; what leaves everything as it is stands before the button that does it", async () => {
+    const { approvals, view } = await mount();
+    act(() => approvals.set([card("card-remove", { subject: "device-revoke" }), card("card-plugin", { subject: "plugin-remove" })]));
+    await act(() => settle(10));
+    const frames = (subject: string) => [...view.container.querySelectorAll(`[data-subject="${subject}"] iframe`)].map((f) => f.getAttribute("data-moss-sealed"));
+    expect(frames("device-revoke")).toEqual(["field:title", "field:detail", "field:what", "field:reason", "button:deny", "button:approve"]);
+    expect(frames("plugin-remove")).toEqual(["field:title", "field:source", "field:what", "field:detail", "field:reason", "button:deny", "button:approve"]);
   });
 });

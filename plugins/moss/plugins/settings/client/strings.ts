@@ -8,6 +8,12 @@ export const S = {
   groups: { account: "Account", app: "App", privacy: "Data & privacy", integrations: "Integrations", coding: "Coding", extensions: "Plugin settings" },
   search: "Find a setting",
   sections: "Sections",
+  // The settings as rows of the window's search.
+  on: "On",
+  off: "Off",
+  switchToDark: "Switch to dark",
+  switchToLight: "Switch to light",
+  switchLook: "Changes how MOSS looks, at once.",
   section: {
     account: "Account",
     keys: "Keys and sign-ins",
@@ -300,7 +306,7 @@ export const S = {
   levelFor: (computer: string) => `${computer}'s level`,
   levelAsked: (label: string) => `Asked for: ${label}`,
   // The language chooser.
-  chooseLanguage: "Language",
+  chooseLanguage: "Choose your language",
   searchLanguages: "Find a language",
   closeLanguages: "Close the language list",
   noLanguage: "No language matches",
