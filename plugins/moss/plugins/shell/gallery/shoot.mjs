@@ -426,25 +426,34 @@ async function checkBarBacking(page, id, keep) {
   const box = await bar.boundingBox();
   if (!box) return { has: false };
   const clip = { x: box.x, y: box.y, width: box.width, height: box.height };
-  const without = await page.screenshot({ clip, caret: "hide" });
-  await page.evaluate((id) => {
+  // Both photographs are taken alike: the same strip lies there, first in the page's own colour, then in the text's, and each is read once two
+  // pictures in a row are the same (the bar is drawn anew in pieces, and a shard that was just stopped settles). So they differ by the line alone.
+  const settled = async (not) => {
+    let last = await page.screenshot({ clip, caret: "hide" });
+    for (let i = 0; i < 20; i++) {
+      await page.waitForTimeout(100);
+      const next = await page.screenshot({ clip, caret: "hide" });
+      const still = next.equals(last) && !(not && next.equals(not));
+      last = next;
+      if (still) break;
+    }
+    return last;
+  };
+  const lay = (colour) => page.evaluate(([id, colour]) => {
     const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
-    const bar = story.querySelector(".cl-window__bar");
-    const main = bar.parentElement;
-    const line = document.createElement("div");
-    line.setAttribute("data-bar-probe", "");
-    line.style.cssText = `position:absolute;z-index:0;pointer-events:none;left:45%;width:25%;top:6px;height:14px;background:var(--moss-color-text)`;
-    main.append(line);
-  }, id);
-  // The bar is drawn anew in pieces: read it once two pictures in a row are the same (and no longer the one without the line).
-  let withLine = await page.screenshot({ clip, caret: "hide" });
-  for (let i = 0; i < 20; i++) {
-    await page.waitForTimeout(100);
-    const next = await page.screenshot({ clip, caret: "hide" });
-    const still = next.equals(withLine) && !next.equals(without);
-    withLine = next;
-    if (still) break;
-  }
+    const main = story.querySelector(".cl-window__bar").parentElement;
+    let line = main.querySelector("[data-bar-probe]");
+    if (!line) {
+      line = document.createElement("div");
+      line.setAttribute("data-bar-probe", "");
+      main.append(line);
+    }
+    line.style.cssText = `position:absolute;z-index:0;pointer-events:none;left:45%;width:25%;top:6px;height:14px;background:${colour}`;
+  }, [id, colour]);
+  await lay("var(--moss-color-surface)");
+  const without = await settled();
+  await lay("var(--moss-color-text)");
+  const withLine = await settled(without);
   await page.evaluate(() => document.querySelectorAll("[data-bar-probe]").forEach((e) => e.remove()));
   const frost = await bar.evaluate((e) => getComputedStyle(e).backdropFilter);
   const { worst, most, step, at, ground, x: atX, y: atY, w: pxWide } = await page.evaluate(async ([a, b]) => {
@@ -481,7 +490,7 @@ async function checkBarBacking(page, id, keep) {
     }
     return { worst: max, most, step, at, ground, x: where % width, y: Math.floor(where / width), w: width };
   }, [without.toString("base64"), withLine.toString("base64")]);
-  if (step <= BAR_STEP) return { has: true, worst, most, step, at, frost, ground };
+  if (step <= BAR_STEP && worst <= BAR_TRACE) return { has: true, worst, most, step, at, frost, ground };
   // What stands at the edge, and both photographs, so the cause can be read off the run.
   keep?.("without", without);
   keep?.("with", withLine);
