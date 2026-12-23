@@ -439,7 +439,8 @@ fun ConversationScreen(
                     verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.Top),
                 ) {
                     if (model.hasEarlier) item("earlier") {
-                        TextButton(onClick = { scope.launch { model.loadEarlier { keep.at(list) } } }, modifier = Modifier.fillMaxWidth()) {
+                        // Whoever asks for them reads further up, also where the button was in sight from the start: the end isn't followed then.
+                        TextButton(onClick = { following = false; readsUp = true; scope.launch { model.loadEarlier { keep.at(list) } } }, modifier = Modifier.fillMaxWidth()) {
                             Text("Show earlier messages", style = MossType.footnote, color = c.text)
                         }
                     }
