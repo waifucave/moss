@@ -8,6 +8,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileS
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SessionView, SessionWork, SessionWorkCall } from "@waifucave/moss-protocol";
+import { ContractError } from "../../contracts/common";
 import type { SessionRecord } from "../../contracts/session-host";
 import { backgroundOutputOf, reportingTasks } from "../../agents/moss-code/backend";
 import { metaParentCall } from "../../agents/subagents";
@@ -653,6 +654,14 @@ describe("a copy of a session another computer keeps and runs", () => {
     await heard({ computer: "Studio", sessions: [{ id: "s_here", work: { branch: "theirs" } }] }, "studio");
     expect(p.laptop.work.get("s_here")).toBeUndefined();
     expect(() => heard({ computer: "Laptop", sessions: [] }, "studio")).toThrow("names another environment");
+  });
+
+  test("an environment whose MOSS doesn't know a call yet says so in a sentence, not as a failure", async () => {
+    const { dir } = clone();
+    const p = pair(dir);
+    p.doors.get("studio")!.set("link.session.work", () => { throw new ContractError("invalid", "not a call about a session's folder"); });
+    expect(await p.call("session.servers")).toEqual({ servers: [], notice: "Studio's MOSS is older and can't show this here. Update MOSS there." });
+    await expect(p.call("session.stopTask", { task: "x" })).rejects.toThrow("Studio's MOSS is older and can't do this from here. Update MOSS there.");
   });
 
   test("while it can't be reached the reads are empty, the changes panel says why, and a press is refused", async () => {
