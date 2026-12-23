@@ -139,6 +139,9 @@ interface Tab {
   viewport: Viewport;
   closed: boolean;
   closing: boolean;
+  /** Why the page it was sent to didn't load (`TabView.failed`), and which navigation the tab is at. */
+  failed?: string;
+  round?: number;
   stream?: Stream;
 }
 
@@ -524,7 +527,14 @@ export class HeadlessBrowser implements AppTabPort {
     // Not awaited to the load's end, as in the app: a slow page shouldn't hold the call.
     tab.loading = true;
     tab.url = url;
-    void tab.profile.conn.send("Page.navigate", { url }, tab.sessionId, 60_000).catch(() => undefined);
+    tab.failed = undefined;
+    const round = (tab.round = (tab.round ?? 0) + 1);
+    void tab.profile.conn.send<{ errorText?: string }>("Page.navigate", { url }, tab.sessionId, 60_000).then((r) => {
+      // Why it didn't load, as the app says it (without DevTools' "net::"). An aborted load leaves the page that was there.
+      if (tab.round !== round || !r?.errorText || r.errorText === "net::ERR_ABORTED") return;
+      tab.failed = r.errorText.replace(/^net::/, "").slice(0, 200);
+      this.changed(tab);
+    }).catch(() => undefined);
     this.changed(tab);
   }
 
@@ -711,6 +721,15 @@ export class HeadlessBrowser implements AppTabPort {
           this.refreshInfo(tab);
         }
         break;
+      case "Page.frameNavigated": {
+        // A page came (a link, a reload): the failure before it is over.
+        const frame = p.frame as { parentId?: string; unreachableUrl?: string } | undefined;
+        if (tab.failed !== undefined && frame !== undefined && frame.parentId === undefined && !frame.unreachableUrl) {
+          tab.failed = undefined;
+          this.changed(tab);
+        }
+        break;
+      }
       case "Page.domContentEventFired":
       case "Page.loadEventFired":
       case "Page.navigatedWithinDocument":
@@ -826,6 +845,7 @@ export class HeadlessBrowser implements AppTabPort {
       viewport: { ...tab.viewport },
       loading: tab.loading,
       heldByUser: false,
+      ...(tab.failed !== undefined ? { failed: tab.failed } : {}),
     };
   }
 

@@ -1479,10 +1479,14 @@ async function glassRow(s: UnitState): Promise<string> {
   const scrollUnderGlass = async () => {
     await w.waitFor("her conversation's messages", "document.querySelectorAll('.messages .bubble').length || null", 30_000);
     // A conversation long enough to scroll: stand-in rows (copies of her own bubbles, in the page only) so a message can pass under the bar.
+    // The one that is looked at under the bar is the row's own: one line of the person's in the middle of them, so neither the length of what was said nor how much of it
+    // there is decides whether it fits under the bar, or whether enough stands below it to scroll it there.
     await w.eval(`(() => {
       const m = document.querySelector('.messages'); const end = m.lastElementChild;
       const rows = [...m.querySelectorAll('.bubble-row')];
-      for (let i = 0; i < 40; i++) { const c = rows[i % rows.length].cloneNode(true); c.setAttribute('data-glass-filler', ''); c.querySelector('.bubble').style.minHeight = '56px'; m.insertBefore(c, end); }
+      for (let i = 0; i < 40; i++) { const c = rows[i % rows.length].cloneNode(true); c.setAttribute('data-glass-filler', ''); c.querySelector('.bubble').style.minHeight = '56px'; m.insertBefore(c, end); if (i === 19) {
+        const own = m.querySelector('.bubble-row--user').cloneNode(true); const b = own.querySelector('.bubble'); b.textContent = 'one line of mine'; b.style.minHeight = '56px'; own.replaceChildren(b);
+        own.setAttribute('data-glass-filler', ''); own.setAttribute('data-glass-under', ''); m.insertBefore(own, end); } }
       return true; })()`);
     // Put actual messages under both glass surfaces. At the end of the
     // transcript the composer has only blank padding behind it.
@@ -1554,16 +1558,15 @@ async function glassRow(s: UnitState): Promise<string> {
     // clear of it.
     const tops = await w.eval<{ first: number; bar: number }>(`(() => { const m = document.querySelector('.messages'); m.scrollTop = 0; return { first: m.firstElementChild.getBoundingClientRect().top, bar: document.querySelector('.conversation__head').getBoundingClientRect().bottom }; })()`);
     if (tops.first < tops.bar - 0.5) x.fail(`the conversation's first line (top ${tops.first}) is born under the bar (its bottom ${tops.bar})`);
-    // The shortest of the person's: half of one taller than two bars can't be under the bar.
-    await w.eval(`(() => { const m = document.querySelector('.messages'); const bar = document.querySelector('.conversation__head').getBoundingClientRect(); const fillers = [...m.querySelectorAll('.bubble-row--user')].filter((e) => e.hasAttribute('data-glass-filler')); const b = fillers.reduce((a, e) => (e.getBoundingClientRect().height < a.getBoundingClientRect().height ? e : a)); const r = b.getBoundingClientRect(); m.scrollTop += (r.top + r.height / 2) - bar.bottom; b.setAttribute('data-glass-under', ''); return true; })()`);
+    await w.eval(`(() => { const m = document.querySelector('.messages'); const bar = document.querySelector('.conversation__head').getBoundingClientRect(); const r = document.querySelector('[data-glass-under]').getBoundingClientRect(); m.scrollTop += (r.top + r.height / 2) - bar.bottom; return true; })()`);
     await sleep(400);
     for (const which of ["light", "dark"] as const) {
       await scheme(which);
-      const u = await w.eval<{ over: number; stack: string; frost: string; tint: string; box: { x: number; w: number; top: number; bottom: number }; bar: { top: number; bottom: number }; dpr: number }>(`(() => {
+      const u = await w.eval<{ over: number; stack: string; frost: string; tint: string; box: { x: number; w: number; top: number; bottom: number }; bar: { left: number; top: number; bottom: number }; dpr: number }>(`(() => {
         const bar = document.querySelector('.conversation__head'); const br = bar.getBoundingClientRect(); const b = document.querySelector('[data-glass-under]'); const r = b.getBoundingClientRect();
         const at = document.elementsFromPoint(r.left + r.width / 2, br.bottom - 6);
         const cs = getComputedStyle(bar);
-        return { over: Math.round((Math.min(r.bottom, br.bottom) - Math.max(r.top, br.top)) / r.height * 100), stack: at.map((e) => e.closest('.conversation__head') ? 'bar' : e.closest('[data-glass-under]') ? 'bubble' : '').filter(Boolean).join(','), frost: cs.backdropFilter, tint: cs.backgroundColor, box: { x: r.left, w: r.width, top: r.top, bottom: r.bottom }, bar: { top: br.top, bottom: br.bottom }, dpr: devicePixelRatio }; })()`);
+        return { over: Math.round((Math.min(r.bottom, br.bottom) - Math.max(r.top, br.top)) / r.height * 100), stack: at.map((e) => e.closest('.conversation__head') ? 'bar' : e.closest('[data-glass-under]') ? 'bubble' : '').filter(Boolean).join(','), frost: cs.backdropFilter, tint: cs.backgroundColor, box: { x: r.left, w: r.width, top: r.top, bottom: r.bottom }, bar: { left: br.left, top: br.top, bottom: br.bottom }, dpr: devicePixelRatio }; })()`);
       if (u.over < 30 || u.over > 70) x.fail(`the message couldn't be scrolled half under the bar (${u.over}% of it is under)`);
       if (!u.stack.startsWith("bar,") || !u.stack.includes("bubble")) x.fail(`the message isn't beneath the bar where they meet (what is there, top first: ${u.stack})`);
       if (!/blur/.test(u.frost)) x.fail(`the bar over the message isn't frosted (backdrop-filter: ${u.frost})`);
@@ -1572,7 +1575,8 @@ async function glassRow(s: UnitState): Promise<string> {
       const lum = (x0: number, y0: number) => { const row = img.rows[Math.round(y0 * u.dpr)]!; const i = Math.round(x0 * u.dpr) * img.bpp; return (row[i]! + row[i + 1]! + row[i + 2]!) / 3; };
       const y = u.bar.bottom - 6;
       const over = lum(u.box.x + u.box.w / 2, y);
-      const empty = lum(u.box.x - 40 < 4 ? u.box.x + u.box.w + 40 : u.box.x - 40, y);
+      // At the bar's own left end, clear of the conversation's column: beside the message the bot's face may stand, as wide as the message's words leave it.
+      const empty = lum(u.bar.left + 40, y);
       if (Math.abs(over - empty) > BAR_TRACE_MAX) x.fail(`in ${which}, the message beneath the bar can be read through it (the bar over the message ${over.toFixed(0)}, over nothing ${empty.toFixed(0)}: more than ${BAR_TRACE_MAX} of 255 apart; picture: logs/moss-glass-bar-${which}.png)`);
       notes.push(`${which}: the message ${u.over}% under the bar (${u.frost}, ${u.tint}), the bar ${over.toFixed(0)} over it and ${empty.toFixed(0)} beside it`);
     }
