@@ -191,7 +191,7 @@ import { pagesOwner } from "./host/tab-frames";
 import { browserCallerOf } from "./browser/service";
 import { noteCheckedHost } from "./browser/checked-hosts";
 import { hearsTabsOf } from "./browser/rpc-handlers";
-import { readDesktopSession, RemoteHubPorts, screenStreamOffer } from "./screen";
+import { readDesktopSession, RemoteHubPorts, screenPartApp, screenStreamOffer } from "./screen";
 import { streamWindowHandlers } from "./streams/window-door";
 import { lateAgentDoors, lateApprovalBroker, pluginOkTicks, refuseUntilApprovals, startDaemonParts, type DaemonAgents, type DaemonAgentsInput, type DaemonBotsInput, type DaemonParts, type DaemonPartsInput } from "./daemon-parts";
 import { DeviceKey } from "./identity/device-key";
@@ -211,6 +211,7 @@ import { filePluginSettings } from "./plugin-host/api/settings";
 import { startSettingsSync, type SettingsSync } from "./sync/settings";
 import { startIconSync, type IconSync } from "./sync/icons";
 import { SessionIcons, sessionIconsPath } from "./sessions/session-icons";
+import { personGh } from "./sessions/work/github";
 import { startBotSync, type BotSync } from "./sync/bots";
 import { PluginReviews } from "./registry/plugin-review";
 import { pluginDataFolder } from "./plugin-host/paths";
@@ -416,7 +417,7 @@ import type { Caller, Level, NewSessionEvent, PluginProvenance, TurnOrigin } fro
 import type { TurnInput } from "./contracts/session-host";
 import { AppRenderResult, BUNDLED_ROOT_PLUGIN, topPluginIdOf, dataKindOfSession } from "@waifucave/moss-protocol";
 import { CORE_VERSION } from "./version";
-import { applyLoginShellPath, describeLoginShellPath, profileDigest, profileStamps, startLoginShellRefresh, type LoginShellPathDeps } from "./login-shell-path";
+import { applyLoginShellPath, describeLoginShellPath, loginShellPathDisabled, profileDigest, profileStamps, startLoginShellRefresh, type LoginShellPathDeps } from "./login-shell-path";
 import { zshenvZdotdir } from "./fence/run-later";
 import { describeDeadLegacyFiles, findDeadLegacyFiles } from "./migration/dead-legacy-files";
 import { installUnhandledRejectionGuard } from "./unhandled-rejections";
@@ -5043,6 +5044,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // A plugin's own question (`confirm`, `confirmCard`): a sealed card through the same broker. Without it every
       // host half's confirm answered "not served on this computer" (the acceptance's add-ons row, 2026-11-13).
       approvals: pluginsBroker,
+      // MOSS Screen, for a plugin of MOSS's own whose helper is a part of it: macOS's permissions are that app's, and so is the window that asks for them.
+      helperApp: screenPartApp(() => daemonParts?.screen?.host),
       ...(bundled !== undefined ? { bundledDigests: bundled.digests, bundledStagedDir: bundled.dir, bundledInPlace: bundled.inPlace } : {}),
       activity: activityFeed, pictures: livePictures, pictureSessions,
       log: (line) => console.error(line), emit: (event) => void mossServer?.coreEvent(event),
@@ -6605,6 +6608,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       const treeRoot = opts.secrets === undefined && isDefaultMossHome(home, profile) ? (() => { try { return defaultTreeRoot(); } catch { return undefined; } })() : undefined;
       daemonParts = await startDaemonParts({
         mossHome, userHome: p.userHome ?? homedir(), clock: partsClock, links, handlers: mossLaneHandlers, notices: engineNotices, personReads,
+        // The person's own GitHub sign-in, by their GitHub CLI: never where the person's tools are left alone (every test's daemon).
+        ...(loginShellPathDisabled(process.env) ? {} : { github: personGh }),
         // A card from another computer needs an answer a device signs (lane XC): this computer's apps' keys (MOSS Code's
         // single key, MOSS's, the host's), or a paired phone's or desktop's.
         // A file's id on this computer's holder (tree 1.2, the mount link): keyed by a device item, so it stays the same

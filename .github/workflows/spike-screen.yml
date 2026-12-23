@@ -172,6 +172,9 @@ jobs:
       - name: the helper through the trampoline, and the engine's host over it
         timeout-minutes: 5
         run: bun packages/core/test/screen/app-helper.row.ts "$RUNNER_TEMP/MOSS Screen.app/Contents/MacOS/moss-screen"
+      - name: MOSS Screen with the plugins' parts, each started as the engine starts it
+        timeout-minutes: 12
+        run: bun packages/core/test/screen/part-app.row.ts "$RUNNER_TEMP/parts"
 
   windows:
     name: screen probe · windows-2025

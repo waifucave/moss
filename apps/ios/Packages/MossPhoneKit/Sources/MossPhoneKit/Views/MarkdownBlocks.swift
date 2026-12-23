@@ -205,7 +205,57 @@ enum MarkdownSegment {
     case visual(code: String, block: MarkdownBlock)
 }
 
+/// A bot's reply as it stands in its conversation: words, a bubble for each paragraph, and components, each on its own between them.
+enum ReplyPiece {
+    case words([MarkdownBlock])
+    case part(BasicPart)
+}
+
 extension Markdown {
+    private enum Kind { case paragraph, heading, list, table, code, quote }
+    private static func kind(_ b: MarkdownBlock) -> Kind {
+        if b.quoteDepth > 0 { return .quote }
+        if b.listDepth > 0 { return .list }
+        switch b.style {
+        case .heading: return .heading
+        case .code: return .code
+        case .tableRow: return .table
+        case .paragraph, .rule: return .paragraph
+        }
+    }
+    /// Whether a block stands in the bubble of the block before it.
+    private static func joins(_ before: Kind, _ kind: Kind) -> Bool {
+        if before == .heading { return true }
+        switch kind {
+        case .list, .table, .code: return before != .quote
+        case .quote: return before == .quote
+        case .paragraph, .heading: return false
+        }
+    }
+
+    /// The reply's pieces in the order it was written: it reads like someone texting. Every paragraph is a piece of its own; a
+    /// heading stays with what follows it, a list, a table or code with the paragraph that introduces it, and a quote whole. A
+    /// rule between bubbles isn't drawn: the gap is one. A malformed component is words. The desktop's `replyPieces` and
+    /// Android's hold the same rules.
+    static func pieces(_ blocks: [MarkdownBlock]) -> [ReplyPiece] {
+        var out: [ReplyPiece] = [], run: [MarkdownBlock] = []
+        var before: Kind?
+        func flush() { if !run.isEmpty { out.append(.words(run)) }; run = []; before = nil }
+        for b in blocks {
+            let top = b.quoteDepth == 0 && b.listDepth == 0
+            if top, b.style == .rule { flush(); continue }
+            if top, b.style == .code(language: "moss-bot"), let part = BasicPart.parse(String(b.text.characters)) {
+                flush(); out.append(.part(part)); continue
+            }
+            let kind = kind(b)
+            if let before, joins(before, kind) {} else { flush() }
+            run.append(b)
+            before = kind
+        }
+        flush()
+        return out
+    }
+
     /// Whether a block is an `openui-lang` fence (exactly that tag).
     static func isVisualFence(_ b: MarkdownBlock) -> Bool { b.style == .code(language: VisualLibrary.fenceTag) }
 

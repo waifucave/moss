@@ -209,12 +209,16 @@ final class BotTopUITests: XCTestCase {
         XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout: 10) || app.buttons["Copy"].exists)
     }
 
-    func testThinkingDotsShowWithSpokenStatus() {
-        let app = launch(["-scenario", "midTurn"])
+    /// The line of a turn that runs is spoken whole, never as letters; while a card waits it isn't there (the card is).
+    func testTheTurnsLineIsSpokenWhole() {
+        XCTAssertFalse(element(launch(["-scenario", "midTurn"]), "bot-turn-dots").waitForExistence(timeout: 10))
+        let app = launch(["-scenario", "toolActivity"])
         let face = element(app, "bot-turn-dots")
         XCTAssertTrue(face.waitForExistence(timeout: 30))
-        XCTAssertEqual(face.label, "Alpha is working")
-        XCTAssertFalse(app.staticTexts["Alpha is working"].exists)
+        XCTAssertEqual(face.label, "Alpha: Thinking")
+        // Its words are no element of their own in the conversation (the side panel's list says a bot's state in words of its own).
+        let own = app.scrollViews["conversation-transcript"].staticTexts["Thinking"].firstMatch
+        XCTAssertFalse(own.exists, own.exists ? "said twice, at \(own.frame), id '\(own.identifier)'" : "")
     }
 
     /// Opened at its top, the conversation's first row (the time divider) and its first message sit wholly below the

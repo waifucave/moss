@@ -46,6 +46,7 @@ import { DIST_BUILD_DEFINE } from "../packages/core/src/build-kind";
 import { BUNDLED_MANIFEST_FILE, parseBundledManifest } from "../packages/core/src/bundled-plugins-dir";
 import { HOST_BUNDLE_FILES } from "../packages/core/src/plugin-host/bundles";
 import { bunPinProblem, thisBunFirst } from "./bun-pin";
+import { screenParts } from "./screen-parts";
 import { bundledFiles, buildHolder, buildScreenApp, HOLDER_FILE, SCREEN_APP_FILE, screenBuildArgs, stagePluginBun } from "./bundled-binaries";
 import { GATE_SKIPPED, gateMayRun, internalEntriesLine } from "./internal-entries";
 import { sealFile } from "./seal-bun-doors";
@@ -457,8 +458,14 @@ async function buildTargets(args: BuildDaemonArgs, root: string, cliDir: string,
       if (target === "darwin-arm64") {
         const appOut = join(dirname(output), SCREEN_APP_FILE);
         rmSync(appOut, { recursive: true, force: true }); // never a stale one beside a new core
+        // Its parts' sources are the plugins' pinned fetches: a release is never built without them, a plain build goes on and says so.
+        const parts = process.platform !== "darwin" ? [] : await screenParts(root, { log: (l) => console.log(`build:daemon: ${l}`) }).catch((err: unknown) => {
+          if (args.requireScreen === true) throw err;
+          console.log(`build:daemon: ${target}: ${SCREEN_APP_FILE} is built without its parts (${(err as Error).message})`);
+          return [];
+        });
         const screen = process.platform === "darwin"
-          ? buildScreenApp({ root, out: appOut, version, kind: args.profile ?? "dist" })
+          ? buildScreenApp({ root, out: appOut, version, kind: args.profile ?? "dist", parts })
           : { ok: false as const, reason: `${SCREEN_APP_FILE} builds on macOS only` };
         if (screen.ok) {
           console.log(`build:daemon: ${target}: beside it ${SCREEN_APP_FILE} (${args.profile ?? "dist"}); its executable holds the checkout's or the account's path: ${screen.holdsBuilderPath}`);

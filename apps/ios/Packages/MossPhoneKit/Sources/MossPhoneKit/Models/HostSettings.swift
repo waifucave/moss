@@ -169,7 +169,10 @@ public struct ReadRule: Identifiable, Hashable, Sendable {
 }
 
 /// The paired environment runs a MOSS that keeps these pages to itself.
-public struct HostSettingsNotOffered: Error, Equatable, Sendable { public init() {} }
+public struct HostSettingsNotOffered: Error, Equatable, Sendable {
+    public static let line = "Update MOSS on this environment to change this here."
+    public init() {}
+}
 /// A typed value wasn't confirmed as kept. It carries nothing of what was sent, nor of what the environment said.
 public struct NotSaved: Error, Equatable, Sendable { public init() {} }
 
@@ -215,6 +218,7 @@ private enum Wire {
     struct SecretList: Decodable { let secrets: Lossy<SecretRow> }
     struct DeviceRow: Decodable { let id: String; let name: String; let kind: String; let app: String?; let apps: [String]?; let runsCore: Bool?; let isThis: Bool; let isMain: Bool; let online: Bool; let lastSeenAt: Double? }
     struct DeviceList: Decodable { let devices: Lossy<DeviceRow> }
+    struct Instructions: Decodable { let text: String }
 }
 
 private struct Changed: Decodable { let applied: Bool?; let card: String?; let ok: Bool? }
@@ -264,6 +268,15 @@ public extension HostRequest where Answer == HostOutcome {
     static func renameDevice(_ id: String, name: String) -> Self { change("device.rename", ["id": id, "name": name]) }
     static func makeMain(_ id: String) -> Self { change("main.set", ["device": id]) }
     static func removeDevice(_ id: String) -> Self { change("device.revoke", ["id": id]) }
+    /// What a bot should do, saved whole.
+    static func setInstructions(_ bot: String, _ text: String) -> Self { change("bot.instructions.set", ["id": bot, "text": text]) }
+}
+
+public extension HostRequest where Answer == String {
+    /// A bot's instructions exactly as they are: the person edits this text, and what they save replaces it.
+    static func instructions(_ bot: String) -> Self {
+        make("bot.instructions.get", ["id": bot]) { data, _ in try JSONDecoder().decode(Wire.Instructions.self, from: data).text }
+    }
 }
 
 public extension HostRequest where Answer == Data? {

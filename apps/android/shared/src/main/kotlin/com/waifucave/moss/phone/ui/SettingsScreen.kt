@@ -38,6 +38,7 @@ import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.CardsModel
 import com.waifucave.moss.phone.vm.PairingModel
 import com.waifucave.moss.phone.vm.SettingsModel
+import com.waifucave.moss.phone.vm.SettingsSectionGroup
 import kotlinx.coroutines.launch
 
 /**
@@ -135,7 +136,11 @@ fun SettingsScreen(
         }
     }
 
-    val sections = if (bot == null) model.tabs else model.botTabs(bot.id)
+    // What the bot should do has a tab of its own, beside the settings list's.
+    val sections = if (bot == null) model.tabs else model.botTabs(bot.id).toMutableList().apply {
+        add(indexOfFirst { it.id.startsWith("plugin:") }.let { if (it < 0) size else it }, SettingsSectionGroup("instructions", "Instructions", emptyList()))
+    }
+    var asking by remember(model) { mutableStateOf(false) }
     val current = sections.firstOrNull { it.id == page }
     val preview = if (bot != null && page == "look") current?.entries.orEmpty().fold(bot) { value, entry ->
         value.withLook(entry, if (entry.knownKind == SettingKind.text) model.draft(entry) else entry.value?.editableText)
@@ -143,10 +148,14 @@ fun SettingsScreen(
     // A page of the environment goes when the environment changes or its pages aren't offered any more.
     val top = opened.lastOrNull()?.takeIf { model.hostHere }
     val openPage: (HostPage) -> Unit = { opened = opened + it }
-    val back: () -> Unit = { if (top != null) opened = opened.dropLast(1) else if (bot != null || page == null) onBack() else { page = null; focus = null; opened = emptyList() } }
+    val back: () -> Unit = { if (model.instructions?.changed == true) asking = true else if (top != null) opened = opened.dropLast(1) else if (bot != null || page == null) onBack() else { page = null; focus = null; opened = emptyList() } }
     BackHandler(enabled = page != null, onBack = back)
     val scroll = key(page, query, top) { rememberScrollState() }
 
+    model.instructions?.let { words ->
+        if (asking) AskToSave(bot?.name ?: "it", save = { asking = false; scope.launch { if (words.save()) onBack() else page = "instructions" } },
+            leave = { asking = false; onBack() }) { asking = false }
+    }
     Scaffold(
         containerColor = c.background,
         topBar = {
@@ -183,7 +192,8 @@ fun SettingsScreen(
                 if (preview != null) Box(Modifier.fillMaxWidth().padding(top = 24.dp), contentAlignment = Alignment.Center) {
                     BotFace(preview.name, preview.face, size = 96.dp, modifier = Modifier.testTag("look-preview"))
                 }
-                if (current?.entries.isNullOrEmpty() && model.loadedSettings) Text(
+                if (page == "instructions") model.instructions?.let { BotInstructions(bot.name, it) }
+                else if (current?.entries.isNullOrEmpty() && model.loadedSettings) Text(
                     "No settings available here.", color = c.secondary, modifier = Modifier.padding(24.dp))
             }
             if (page == null && bot == null) {

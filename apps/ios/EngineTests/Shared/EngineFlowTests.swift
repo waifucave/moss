@@ -434,9 +434,16 @@ class EngineFlowTests: XCTestCase {
             }
 
             // A bot made from the phone (the engine's `bot.create` door): it is listed next.
-            let made = try await client.createBot(name: "Gamma", model: nil)
+            let made = try await client.createBot(name: "Gamma", model: nil, instructions: "Plan our meals.")
             let listed = try await client.bots()
             XCTAssertTrue(listed.contains { $0.id == made.id })
+            // What it should do is its instructions, read and changed from the phone.
+            let told = try await client.host(HostRequest.instructions(made.id))
+            XCTAssertEqual(told, "Plan our meals.")
+            let changed = try await client.host(HostRequest.setInstructions(made.id, "Plan our meals. No fish."))
+            XCTAssertEqual(changed, .applied)
+            let now = try await client.host(HostRequest.instructions(made.id))
+            XCTAssertEqual(now, "Plan our meals. No fish.")
         }
 
         // The tab the bot (or the coding session) has open on the computer: the Browser button is there for it, its stream

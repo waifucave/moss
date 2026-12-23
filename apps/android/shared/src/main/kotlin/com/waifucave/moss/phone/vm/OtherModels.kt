@@ -322,6 +322,8 @@ class SettingsModel(
     var hostError by mutableStateOf<String?>(null)
         private set
 
+    /** What the bot should do, for the Instructions tab of its settings. */
+    val instructions = editingBot?.let { BotInstructionsModel(it.id, client) }
     private val listener = Listener()
     /** The paired environment's own pages beside the list; [hostRevision] moves when they are to be read again. */
     val host = HostSettingsModel(client, app)
@@ -807,9 +809,11 @@ class SettingsModel(
     }
 }
 
-/** The new-bot sheet: a name, and a model with the computer's default preselected. */
+/** The new-bot sheet: a name, what the bot should do if the person says it, and a model with the computer's default preselected. */
 class NewBotModel(private val client: EngineClient) {
     var name by mutableStateOf("")
+    /** What the bot should do, in the person's words: its instructions, changed later in its settings. */
+    var task by mutableStateOf("")
     var model by mutableStateOf<String?>(null)
     var options by mutableStateOf<NewBotOptions?>(null)
         private set
@@ -837,7 +841,7 @@ class NewBotModel(private val client: EngineClient) {
     suspend fun create(): Bot? {
         if (!canCreate) return null
         creating = true
-        return try { client.createBot(name.trim(), model).also { errorText = null } }
+        return try { client.createBot(name.trim(), model, task.trim().ifEmpty { null }).also { errorText = null; name = ""; task = "" } }
         catch (e: EngineRefusal) { errorText = e.message; null }
         catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = "The bot wasn't made. Check that your environment is on and try again."; null }
         finally { creating = false }

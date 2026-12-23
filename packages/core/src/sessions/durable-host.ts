@@ -68,7 +68,8 @@ import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
   clampSentAt, pluginIdToSegment, SessionView as SessionViewSchema, STOPPED_BEFORE_RUN_WHY, TRANSIENT_EVENT_TYPES,
-  type Caller, type ReplyFile, type SessionFailure, type SessionKind, type SessionLinkKind, type SessionStarter, type SessionStatus, type SessionView, type TurnOrigin,
+  PICTURE_PREVIEW_B64_MAX_LENGTH,
+  type Caller, type ReplyFile, type SessionFailure, type SessionKind, type SessionLinkKind, type SessionStarter, type SessionStatus, type SessionView, type SessionWork, type TurnOrigin,
 } from "@waifucave/moss-protocol";
 import type { TitleSource } from "../contracts/session-titles";
 import type { ApprovalBroker } from "../contracts/approval-broker";
@@ -84,11 +85,13 @@ import {
 import { blocking } from "../loop-watch";
 import { readJson, writeJsonAtomic } from "./atomic-file";
 import { MAX_RECORD_BYTES, RecordTooLargeError, SessionLogFile, shrinkRecord } from "./event-log";
-import { finalReplyText, hasLocalFileTargets, replyFilesOf, type ReplyFilesDeps } from "./reply-files";
+import { fileNameOf, pictureReadBy, smallPreview } from "./picture-previews";
+import { finalReplyText, hasLocalFileTargets, isPictureName, replyFilesOf, type ReplyFilesDeps } from "./reply-files";
 import { mainSessionIdFor, mintSessionId, SESSION_ID_PREFIX, sessionLogPath, sessionMetaPath, transcriptsDir } from "./ids";
 import { ExchangeDepths } from "./exchange-depth";
 import { EngineSessionGraph, derivedStarter } from "./session-graph";
 import { SessionIcons, sessionIconsPath } from "./session-icons";
+import { SessionTasks, type TaskInfo } from "./work/tasks";
 import { EngineSessionTitles, titleText, type TitleStore, type Titler } from "./session-titles";
 import { isNotDeliveredOff, wireDeliveryId } from "../links/outbox";
 
@@ -231,6 +234,10 @@ export interface SessionMeta {
    *  known), so after a restart the tool search still finds the tools only those environments have (`tree/run-tool.ts`). This
    *  computer's own: never in the view, never copied. At most `ATTACHED_VISITED_MAX`. */
   attachedVisited?: string[];
+  /** The branches its folder was on as its turns ended, the latest last: whose pull requests are its own (work/feed.ts). */
+  workBranches?: string[];
+  /** When the person last cleared its finished tasks (`session.clearTasks`): what ended before isn't listed. */
+  tasksClearedAt?: number;
   /** `SessionView.level`: an agent's or coding session's own approval level, written when the person picks it. A plain string, kept
    *  as it is when the meta is saved again (a value a later release wrote stays). Absent: it follows its computer's level. */
   level?: string;
@@ -409,6 +416,8 @@ interface Running {
   folds: FoldChannel;
   /** The turn's tool calls with no result yet, by call id: a release ends them interrupted before it ends the turn. */
   openCalls: Map<string, string>;
+  /** The picture each open call reads, by call id: its preview is made when the call ends well. */
+  pictures?: Map<string, string>;
   /** The input that started the turn. */
   start: QueueItem;
   /** Its driver says what its model took (`SessionDriver.acksInputs`). */
@@ -952,6 +961,8 @@ function readMeta(path: string): SessionMeta | undefined {
   if (meta.shellMode !== undefined && (typeof meta.shellMode !== "string" || meta.shellMode.length === 0 || meta.shellMode.length > 32)) delete meta.shellMode;
   if (meta.attachedComputer !== undefined && (typeof meta.attachedComputer !== "string" || meta.attachedComputer.length === 0 || meta.attachedComputer.length > 200)) delete meta.attachedComputer;
   if (meta.level !== undefined && (typeof meta.level !== "string" || meta.level.length === 0 || meta.level.length > 32)) delete meta.level;
+  if (meta.workBranches !== undefined && !(Array.isArray(meta.workBranches) && meta.workBranches.length <= 50 && meta.workBranches.every((b) => typeof b === "string" && b.length > 0 && b.length <= 256))) delete meta.workBranches;
+  if (meta.tasksClearedAt !== undefined && !Number.isFinite(meta.tasksClearedAt)) delete meta.tasksClearedAt;
   if (meta.attachedVisited !== undefined) {
     const visited = attachedVisitedList(meta.attachedVisited);
     if (visited.length === 0) delete meta.attachedVisited;
@@ -995,6 +1006,9 @@ export class DurableSessionHost implements SessionHost {
   readonly icons: SessionIcons;
   /** How the sessions hang together (§9.5): who started each, what each waits on, its agent's subagents, the links. */
   readonly graph: EngineSessionGraph;
+  /** What runs beside each session's conversation: its background commands and its agent's own agents. */
+  readonly tasks: SessionTasks;
+  readonly #work = new Map<string, SessionWork>();
   /** How far each session's exchange with other sessions has gone without the person (the loop brake): fed here as each turn of
    *  any session starts, read by both `SendMessage` tools (agents/bridge/messenger.ts, bots/tools.ts). */
   readonly depths = new ExchangeDepths();
@@ -1027,6 +1041,7 @@ export class DurableSessionHost implements SessionHost {
       const s = this.#sessions.get(c.session);
       if (s !== undefined) this.#emitView(s);
     });
+    this.tasks = new SessionTasks(() => this.#clock.now());
     this.icons = opts.icons ?? new SessionIcons(sessionIconsPath(this.#home));
     // An icon set here or taken from another computer is a change of that session's view, when this host holds it.
     this.#offIcons = this.icons.watch((id) => {
@@ -1230,10 +1245,12 @@ export class DurableSessionHost implements SessionHost {
     // To an agent that takes a message mid-turn (Codex's steering), it joins the running turn.
     if (s.running && (s.meta.kind === "coding" || s.meta.kind === "agent") && s.driver?.steer !== undefined && s.driver.canSteer?.() === true) {
       const steered = this.#steer(s, s.driver, full);
+      this.#previewSent(s, full, steered.seq);
       this.#link(undefined, id, "message");
       return steered;
     }
     const accepted = this.#accept(s, full);
+    this.#previewSent(s, full, accepted.seq);
     this.#link(undefined, id, "message");
     return accepted;
   }
@@ -1429,18 +1446,62 @@ export class DurableSessionHost implements SessionHost {
     return this.graph.has(to) ? this.graph.deliveryKind(from, to) : "message";
   }
 
-  /** One of the session's background tasks that will wake it began (a backend's task frames, §9.5 "Waiting"). */
-  taskStarted(id: string, task: string): void {
-    if (this.graph.has(id)) this.graph.taskStarted(id, task);
+  /** One of the session's background tasks that will wake it began (a backend's task frames, §9.5 "Waiting"); `info`: what it
+   *  runs and how to stop it, for the session's list of tasks. */
+  taskStarted(id: string, task: string, info?: TaskInfo): void {
+    if (!this.graph.has(id)) return;
+    this.tasks.started(id, task, info);
+    this.graph.taskStarted(id, task);
   }
 
-  taskEnded(id: string, task: string): void {
+  taskEnded(id: string, task: string, failed = false): void {
+    this.tasks.ended(id, task, failed);
     if (this.graph.has(id)) this.graph.taskEnded(id, task);
   }
 
   /** The session's agent went away with its tasks (its process ended): none of them will wake it. */
   tasksGone(id: string): void {
+    this.tasks.gone(id);
     this.graph.tasksGone(id);
+  }
+
+  /** What the session's folder says of its work, for its view: read here for a session that runs here (work/feed.ts), told by
+   *  the computer that runs it for a copy. Never on disk: it is read again. */
+  setWork(id: string, work: SessionWork | undefined): void {
+    const s = this.#sessions.get(id);
+    const text = work === undefined ? undefined : JSON.stringify(work);
+    if (s === undefined || JSON.stringify(this.#work.get(id)) === text) return;
+    if (work === undefined) this.#work.delete(id);
+    else this.#work.set(id, structuredClone(work));
+    this.#emitView(s);
+  }
+
+  workBranches(id: string): readonly string[] {
+    return this.#sessions.get(id)?.meta.workBranches ?? [];
+  }
+
+  setWorkBranches(id: string, branches: readonly string[]): void {
+    const s = this.#sessions.get(id);
+    if (s === undefined) return;
+    this.#keepMeta(s, { ...s.meta, workBranches: branches.map((b) => b.slice(0, 256)) });
+  }
+
+  tasksClearedAt(id: string): number {
+    return this.#sessions.get(id)?.meta.tasksClearedAt ?? 0;
+  }
+
+  /** The person cleared the session's finished tasks: those of its own go, and the ended sessions it started aren't listed. */
+  clearTasks(id: string): void {
+    const s = this.#sessions.get(id);
+    if (s === undefined) return;
+    this.tasks.clear(id);
+    this.#keepMeta(s, { ...s.meta, tasksClearedAt: this.#clock.now() });
+    this.#emitView(s);
+  }
+
+  #keepMeta(s: Hosted, next: SessionMeta): void {
+    writeJsonAtomic(sessionMetaPath(this.#home, next.bot, next.id), next);
+    s.meta = next;
   }
 
   /** Interrupts the session's current step. `by: "user"`: the person's Stop (`session.interrupt`), which nothing they sent
@@ -1763,6 +1824,8 @@ export class DurableSessionHost implements SessionHost {
     this.#sessions.delete(id);
     if (s.meta.project?.id === id) for (const m of this.#sessions.values()) if (m.meta.project?.id === id) this.#detachMember(m);
     this.graph.forget(id);
+    this.tasks.forget(id);
+    this.#work.delete(id);
     this.depths.ended(id);
   }
 
@@ -3342,9 +3405,48 @@ export class DurableSessionHost implements SessionHost {
     else {
       this.#tryRecord(s, { type: "driver", event: structuredClone(event) });
       trackCall(running.openCalls, event);
+      this.#previewRead(s, running, event);
       this.#trackSubagent(s, event, this.#clock.now());
       if (s.running === running) this.#trackTurnCompaction(s, event);
     }
+  }
+
+  /** The small previews of the pictures a person's message to a code session carries, each recorded once it is made
+   *  (`picture-previews.ts`). They are the person's own, checked when the message was sent. */
+  #previewSent(s: Hosted, input: UserInput, seq: number): void {
+    for (const image of input.images ?? []) this.#preview(s, image.path, { message: seq, n: image.n });
+  }
+
+  /** The small preview of a picture a code session's agent read, once its call ended well. */
+  #previewRead(s: Hosted, running: Running, event: { type: string; [key: string]: unknown }): void {
+    const callId = callIdOf(event);
+    if (callId === undefined) return;
+    const read = pictureReadBy(event);
+    if (read !== undefined) {
+      (running.pictures ??= new Map()).set(callId, read);
+      return;
+    }
+    const path = running.pictures?.get(callId);
+    if (path === undefined || running.openCalls.has(callId)) return;
+    running.pictures!.delete(callId);
+    if (event["isError"] === true || event["status"] === "failed") return;
+    this.#preview(s, path, { callId, n: 1 }, true);
+  }
+
+  /** Makes one preview off the main loop and records it. `asSession`: the file is read as this session's own Read would (its read
+   *  rules asked again), for a path that came from the agent. With no seam (a test host, a phone's engine) none are made. */
+  #preview(s: Hosted, path: string, of: { message?: number; callId?: string; n: number }, asSession = false): void {
+    if (s.meta.kind !== "coding" && s.meta.kind !== "agent") return;
+    const deps = this.#replyFiles?.(s.meta);
+    if (deps === undefined || !isPictureName(fileNameOf(path))) return;
+    void (async () => {
+      if (asSession && (await deps.refusal(path)) !== undefined) return;
+      const preview = await (deps.preview ?? smallPreview)(path);
+      if (preview === undefined || preview === "" || preview.length > PICTURE_PREVIEW_B64_MAX_LENGTH) return;
+      // The session may have been deleted, or have moved to another computer, meanwhile.
+      if (this.#sessions.get(s.meta.id) !== s || this.#elsewhere(s)) return;
+      this.#tryRecord(s, { type: "driver", event: { type: "picture_preview", threadId: "main", ...of, name: fileNameOf(path), preview } });
+    })().catch(() => undefined);
   }
 
   /** Records the files one `send_file` call showed, at the call's place in the conversation (`reply_files`), durable
@@ -3506,7 +3608,7 @@ export class DurableSessionHost implements SessionHost {
     // The icon is the store's, never what a copied view carried: the one place every list, get and `session_changed` is built.
     const { icon: _copied, ...view } = structuredClone(s.view);
     const icon = this.icons.get(s.meta.id);
-    return { ...view, needsYou: { cards: s.cards, questions: s.questions.size }, ...graph, ...(icon === undefined ? {} : { icon }) };
+    return { ...view, ...structuredClone(this.#work.get(s.meta.id)), needsYou: { cards: s.cards, questions: s.questions.size }, ...graph, ...(icon === undefined ? {} : { icon }) };
   }
 
   #emitView(s: Hosted): void {

@@ -1,0 +1,149 @@
+{
+ "about": "How a bot's answer is cut into its bubbles: `parts` joined by an empty line is the answer, `bubbles` what each says (its letters and figures; a code block without its language, a list without its marks). The engine lets the parts go one by one (packages/core/src/bots/reply-bubbles.ts); the window (apps/moss replyPieces.ts), the iPhone (Markdown.pieces) and Android (replyPieces) draw the bubbles.",
+ "cases": [
+  {
+   "name": "three paragraphs",
+   "parts": [
+    "Egg fried rice. It takes ten minutes and one pan.",
+    "Beat two eggs and take them out.",
+    "Want a shopping list?"
+   ],
+   "bubbles": [
+    "Egg fried rice. It takes ten minutes and one pan.",
+    "Beat two eggs and take them out.",
+    "Want a shopping list?"
+   ]
+  },
+  {
+   "name": "one paragraph over two lines",
+   "parts": [
+    "One line\nand its next."
+   ],
+   "bubbles": [
+    "One line and its next."
+   ]
+  },
+  {
+   "name": "a list with the paragraph that introduces it",
+   "parts": [
+    "Here is a plan.",
+    "You need:\n\n- Rice\n- Two eggs\n\n- Soy sauce",
+    "Shall I order it?"
+   ],
+   "bubbles": [
+    "Here is a plan.",
+    "You need: Rice Two eggs Soy sauce",
+    "Shall I order it?"
+   ]
+  },
+  {
+   "name": "a numbered list whose items have their own lines",
+   "parts": [
+    "Do this:\n\n1. Beat the eggs.\n\n   Not too long.\n2. Fry the rice.",
+    "Done."
+   ],
+   "bubbles": [
+    "Do this: Beat the eggs. Not too long. Fry the rice.",
+    "Done."
+   ]
+  },
+  {
+   "name": "a table with the paragraph that introduces it",
+   "parts": [
+    "The fares:\n\n| Train | Price |\n|---|---|\n| Early | 20 |\n| Late | 35 |",
+    "Take the early one."
+   ],
+   "bubbles": [
+    "The fares: Train Price Early 20 Late 35",
+    "Take the early one."
+   ]
+  },
+  {
+   "name": "code with the paragraph that introduces it",
+   "parts": [
+    "Run this:\n\n```sh\nnpm test\n\nnpm start\n```",
+    "Then look."
+   ],
+   "bubbles": [
+    "Run this: npm test npm start",
+    "Then look."
+   ]
+  },
+  {
+   "name": "a heading with what follows it",
+   "parts": [
+    "## Tonight\n\nSoup it is.",
+    "And bread.",
+    "## Tomorrow\n- Rice\n- Eggs"
+   ],
+   "bubbles": [
+    "Tonight Soup it is.",
+    "And bread.",
+    "Tomorrow Rice Eggs"
+   ]
+  },
+  {
+   "name": "a quote",
+   "parts": [
+    "She said:",
+    "> Come at eight.\n>\n> Bring bread.",
+    "So be there."
+   ],
+   "bubbles": [
+    "She said:",
+    "Come at eight. Bring bread.",
+    "So be there."
+   ]
+  },
+  {
+   "name": "a component on its own",
+   "parts": [
+    "I can help.",
+    "What are you in the mood for?",
+    "```moss-bot\n{\"type\":\"choices\",\"items\":[\"Soup\",\"Rice\"]}\n```",
+    "Or tell me."
+   ],
+   "bubbles": [
+    "I can help.",
+    "What are you in the mood for?",
+    "[choices]",
+    "Or tell me."
+   ]
+  },
+  {
+   "name": "a component alone",
+   "parts": [
+    "```moss-bot\n{\"type\":\"choices\",\"items\":[\"Soup\",\"Rice\"]}\n```"
+   ],
+   "bubbles": [
+    "[choices]"
+   ]
+  },
+  {
+   "name": "a rule parts two bubbles and isn't drawn",
+   "parts": [
+    "One.",
+    "---\n\nTwo."
+   ],
+   "bubbles": [
+    "One.",
+    "Two."
+   ]
+  },
+  {
+   "name": "bold words, a year and a number that begin a paragraph",
+   "parts": [
+    "**Soup** is quick.",
+    "2026 was dry.",
+    "*Rice* keeps.",
+    "`npm test` runs it."
+   ],
+   "bubbles": [
+    "Soup is quick.",
+    "2026 was dry.",
+    "Rice keeps.",
+    "npm test runs it."
+   ]
+  }
+ ]
+}

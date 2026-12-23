@@ -162,6 +162,36 @@
   color: var(--moss-color-text);
 }
 
+/* A file the person has seen: its mark is lit and its name steps back. */
+.cl-diff-file__seen {
+  margin-right: 0;
+}
+
+.cl-diff-file__seen[aria-pressed="true"] {
+  color: var(--moss-color-text);
+}
+
+.cl-diff-file[data-seen] .cl-diff-file__name {
+  color: var(--moss-color-text-muted);
+}
+
+/* The unchanged lines a diff leaves out, unfolded by a press. */
+.cl-diff-unfold {
+  display: block;
+  width: 100%;
+  padding: 4px var(--moss-space-m);
+  border: none;
+  background: var(--moss-color-raised);
+  color: var(--moss-color-text-muted);
+  text-align: left;
+  cursor: pointer;
+}
+
+.cl-diff-unfold:hover {
+  background: var(--moss-color-hover);
+  color: var(--moss-color-text);
+}
+
 .cl-diff-file__body {
   padding-bottom: var(--moss-space-s);
   overflow-x: auto;

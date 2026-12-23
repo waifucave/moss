@@ -75,9 +75,8 @@ struct BotRoutines: View {
                 }
             }
             .labelStyle(.iconOnly)
-            .buttonStyle(.bordered)
-            .buttonBorderShape(.circle)
-            .controlSize(.large)
+            .buttonStyle(.plain)
+            .frame(width: 44, height: 44).contentShape(.rect)
             .disabled(model.busy != nil)
             .accessibilityLabel("Options for \(Sealed.visible(r.name))")
         }

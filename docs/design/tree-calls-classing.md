@@ -35,6 +35,9 @@ SendGate), and keeps that rule for every holder.
 | `conversation.messageAction` | moss/conversation | **none**: the caller must declare the spot `conversation.message.action` (main finds the entry among the spots the calling part declares) | yes → yes | The handler runs in the plugin that chose to contribute the action, with `{session, seq}` only. |
 | `session.diff` | moss/panel-diff | `conversation.read` (existing) | no → no | A session's changes. |
 | `session.outputs`, `session.context`, `session.connectors` | moss/panel | `conversation.read` (existing) | no → no | |
+| `session.changes`, `session.branches`, `session.tasks`, `session.taskSteps`, `session.taskOutput`, `session.diffLines` | moss/panel, moss/panel-diff | `conversation.read` (existing) | no → no | Read by the computer that runs the session. |
+| `session.markSeen` | moss/panel-diff | `sessions.read` (existing) | yes → yes | A note of the person's own; nothing of the session's changes. |
+| `session.switchBranch`, `session.createPr`, `session.stopTask`, `session.clearTasks` | moss/panel | NEW `sessions.work` | yes → yes | The person's press only: never a bot's or an agent's. |
 | `account.status` | any tree part (shell, sidebar, settings) | NEW `account.read` | no → no | Returns signed in or not, provider, the user's id, email and name. `shell.account` is different: it is what the shell reports, a name and a detail. |
 | `archive.list`, `archive.history` | any tree part (archive, conversation) | `conversation.read` (existing) | no → no | Archived conversations. |
 | `plugin.list`, `plugin.get`, `plugin.ui` | any tree part (bot-editor, character, plugin-index, settings) | NEW `plugins.read` | no → no | Every plugin's record and manifest. `plugins.watch` stays events-only ("it can call nothing"). |
@@ -59,7 +62,7 @@ SendGate), and keeps that rule for every holder.
 | `plugin.grant.remove`, `plugin.setScope`, `plugin.setComputers`, `plugin.confirmAdult` | moss/plugin-index | NEW `plugins.manage` | yes → yes | `setScope` and `setComputers` have no bundled caller today (backlog). |
 | `notify.setMuted` | moss/plugin-index | NEW `plugins.manage` | yes → yes | MOSS's own notices are never muted (kept). |
 | `computer.setLevel`, `device.revoke`, `main.set` | nobody (`card`) | unchanged: never on this route, for every holder | — | |
-| `models.catalog`, `session.changes`, `session.createPr`, `session.setModel`, `session.interrupt`, `session.stop` | nobody (`unserved`) | unchanged | — | |
+| `models.catalog`, `session.setModel`, `session.interrupt`, `session.stop` | nobody (`unserved`) | unchanged | — | |
 | `card.answer`, `card.confirm` (`NEVER`), `session.send` (`SEND_ONLY`) | nobody | unchanged | — | |
 
 ## 2. Other doors in the app's main process that decide a call by id

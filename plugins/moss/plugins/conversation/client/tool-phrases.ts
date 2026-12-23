@@ -43,6 +43,13 @@ const PHRASES: Record<string, Phrase> = {
   mcp__moss__Browser: p("used", "using", "use", "the browser", "the browser # times"),
 };
 
+/** The tool a call's name says: itself when it is one of ours, or its first word when an agent put what it touches after it. */
+export function knownTool(name: string): string | undefined {
+  if (Object.hasOwn(PHRASES, name)) return name;
+  const word = /^([A-Za-z]+)\s/.exec(name)?.[1];
+  return word !== undefined && Object.hasOwn(PHRASES, word) ? word : undefined;
+}
+
 /** `mcp__<namespace>__<Tool>` split, or null for any other name. */
 export function splitPluginTool(name: string): { namespace: string; tool: string } | null {
   const m = /^mcp__([a-z0-9-]+)__(.+)$/.exec(name);
@@ -100,6 +107,24 @@ export function formOf(status: ToolStatus): PhraseForm {
   return "done";
 }
 
+/** The verbs of a call on one file, whose row names the file. */
+const FILE_VERBS: Record<string, { done: string; doing: string }> = {
+  Read: { done: "Read", doing: "Reading" },
+  Edit: { done: "Edited", doing: "Editing" },
+  Write: { done: "Wrote", doing: "Writing" },
+};
+
+/** One call in words, when it says enough of itself: what the agent said it is for, or a file tool's verb and its file.
+ *  Undefined while it waits or after it was stopped (the general sentence says that), and for any other call. */
+export function callWords(call: ToolCall): { words: string; file?: string } | undefined {
+  const form = formOf(call.status);
+  if (form !== "done" && form !== "doing") return undefined;
+  if (call.about) return { words: call.about.charAt(0).toUpperCase() + call.about.slice(1) };
+  const verbs = FILE_VERBS[call.tool ?? call.name];
+  const file = call.detail?.split(/[\\/]/).filter(Boolean).pop();
+  return verbs !== undefined && file !== undefined ? { words: verbs[form], file } : undefined;
+}
+
 /** One stretch of same-named calls in one form, as a lowercase fragment. */
 export function toolFragment(name: string, count: number, form: PhraseForm = "done", full = false): string {
   const phrase = phraseFor(name, full);
@@ -110,14 +135,15 @@ export function toolFragment(name: string, count: number, form: PhraseForm = "do
   return `${phrase.past} ${object}`;
 }
 
-/** Consecutive calls of the same tool in the same form, in order. */
+/** The calls of a run by tool and form, each kind once, in the order it first came: a run says how much of each it did. */
 export function stretches(calls: readonly ToolCall[]): { name: string; form: PhraseForm; calls: ToolCall[] }[] {
   const out: { name: string; form: PhraseForm; calls: ToolCall[] }[] = [];
   for (const call of calls) {
     const form = formOf(call.status);
-    const last = out[out.length - 1];
-    if (last && last.name === call.name && last.form === form) last.calls.push(call);
-    else out.push({ name: call.name, form, calls: [call] });
+    const name = call.tool ?? call.name;
+    const kind = out.find((s) => s.name === name && s.form === form);
+    if (kind) kind.calls.push(call);
+    else out.push({ name, form, calls: [call] });
   }
   return out;
 }
@@ -133,7 +159,7 @@ export function scriptAction({ name, status, callId }: ToolCall): ToolCall {
 }
 
 /** The whole run as one summary line, first letter capitalized: "Ran a command, edited 2 files, and
- *  read a file"; past three stretches, the rest count as calls ("…, and 3 more"). */
+ *  read a file"; past three kinds, the rest count as calls ("…, and 3 more"). */
 export function toolSentence(calls: readonly ToolCall[], full = false): string {
   const children = calls.length === 1 ? calls[0]?.children : undefined;
   if (children?.length) {
@@ -141,6 +167,8 @@ export function toolSentence(calls: readonly ToolCall[], full = false): string {
     // names describe the same actions. Never use script text as a heading.
     return `Script · ${toolSentence(children.map(scriptAction), full)}`;
   }
+  const alone = calls.length === 1 ? callWords(calls[0]!) : undefined;
+  if (alone) return alone.file === undefined ? alone.words : `${alone.words} ${alone.file}`;
   const all = stretches(calls);
   const named = all.length > SUMMARY_FRAGMENTS ? all.slice(0, SUMMARY_FRAGMENTS - 1) : all;
   const parts = named.map((s) => toolFragment(s.name, s.calls.length, s.form, full));

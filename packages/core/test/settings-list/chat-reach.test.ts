@@ -51,11 +51,12 @@ const CALLS: Readonly<Record<string, Reach>> = {
   "account.signIn": { hand: "accountSignIn" }, "screen.ask": { hand: "screenPermission" }, "sandbox.setup": { hand: "sandboxSetup" },
   "device.pair.join": { hand: "pairJoin" }, "device.pair.cancel": { hand: "pairCancel" }, "plugin.dev.add": { hand: "devFolder" }, "ui.pick": { hand: "pluginFromFile" },
   "plugin.setScope": { not: "No page has a control for it." }, "plugin.setComputers": { not: "No page has a control for it." },
+  "bot.instructions.set": { tool: "EditBotInstructions" },
   "bot.setUserLayer": { not: "The composer's model pick; the bot's own settings are bot.edit." },
   "app.openSetup": { not: "Opens a page." }, "app.openIn": { not: "Opens a folder in another app." }, "setup.dismiss": { not: WINDOW }, "models.catalog": { not: "The engine serves no such call." },
   "session.answer": { not: TALK }, "session.resend": { not: TALK }, "session.interrupt": { not: TALK }, "conversation.messageAction": { not: TALK }, "bot.markRead": { not: TALK }, "session.replyFileOpen": { not: TALK }, "session.stop": { not: TALK }, "user.send": { not: TALK }, "picture.open": { not: LOOKING }, "picture.close": { not: LOOKING },
   "session.attach": { not: SESSION }, "session.detach": { not: SESSION }, "agent.start": { not: SESSION }, "agent.adoptOutside": { not: SESSION }, "agent.listOutside": { not: SESSION }, "agent.finishProject": { not: SESSION },
-  "session.changes": { not: SESSION }, "session.createPr": { not: SESSION }, "session.setModel": { not: SESSION }, "session.setConfig": { not: SESSION },
+  "session.changes": { not: SESSION }, "session.createPr": { not: SESSION }, "session.switchBranch": { not: SESSION }, "session.stopTask": { not: SESSION }, "session.clearTasks": { not: SESSION }, "session.markSeen": { not: SESSION }, "session.setModel": { not: SESSION }, "session.setConfig": { not: SESSION },
   "screen.remote.watch": { not: LOOKING }, "screen.remote.stop": { not: LOOKING },
   "events.subscribe": { not: WINDOW }, "notices.seen": { not: WINDOW }, "notices.dismiss": { not: WINDOW }, "card.placement": { not: WINDOW },
 };
@@ -131,7 +132,7 @@ describe("every control in Settings, against MOSS's own tools", () => {
     expect([unknown(ios), unknown(android)]).toEqual([[], []]);
     // What a phone keeps itself is its own page, "This phone".
     const page = /listOf\(("Hosts"[^)]*)\)/.exec(read("apps/android/shared/src/main/kotlin/com/waifucave/moss/phone/ui/SettingsScreen.kt"))![1]!;
-    expect([...page.matchAll(/"([^"]+)"/g)].map((m) => m[1])).toEqual(["Hosts", "Add a host", "Environment", "This phone", "Status", "Screen", "Unpair", "About", "Version"]);
+    expect([...page.matchAll(/"([^"]+)"/g)].map((m) => m[1])).toEqual(["Hosts", "Add a host", "Environment", "This phone", "Status", "Screen", "Unpair", "About", "Version", "Built"]);
     expect(BY_HAND.phone.where).toContain("On the phone");
   });
 

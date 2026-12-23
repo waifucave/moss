@@ -658,7 +658,7 @@ export function pluginStdioPrepare(o: {
     const entry = c.value as StdioEntry;
     if (typeof entry.command !== "string") throw new ContractError("invalid", `${pluginId}'s MCP server ${server} has no command`);
     // The helper it may use (§5.2: its plugin's own, or the one whose owner lists its plugin). Its paths fill the server's
-    // `${helperSocket}` and `${helperData}` and its fence gets them (`guardedMcpServer`), but nothing starts it here: the
+    // `${helperSocket}`, `${helperData}` and `${helperName}`, and its fence gets them (`guardedMcpServer`), but nothing starts it here: the
     // lease is taken at the server's FIRST `tools/call` (`beforeCall`, waited for a bounded time, so the helper listens
     // when that call reaches the server), so listing the server's tools never starts the helper, nor do the macOS
     // prompts it brings come before a bot uses it. Held while the server runs, given back on every stop path (`release`).
@@ -688,7 +688,7 @@ export function pluginStdioPrepare(o: {
       const dataDir = o.dataDir(pluginId);
       const { config, release } = resolvedPluginStdioMcpServer(entry, folder, o.guard, {
         pluginId, server, dataDir, secretFiles: o.secretFiles,
-        ...(helper !== undefined ? { helper: { socket: helper.socket, data: helper.data } } : {}),
+        ...(helper !== undefined ? { helper: { socket: helper.socket, data: helper.data, name: helper.name } } : {}),
         setting: (k) => {
           const v = Object.prototype.hasOwnProperty.call(settings.device, k) ? settings.device[k] : Object.prototype.hasOwnProperty.call(settings.account, k) ? settings.account[k] : undefined;
           return v === undefined || v === null ? undefined : String(v);

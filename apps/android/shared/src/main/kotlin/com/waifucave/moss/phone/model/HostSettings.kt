@@ -183,4 +183,8 @@ object HostCalls {
     fun renameDevice(id: String, name: String) = change("device.rename", of("id" to id, "name" to name))
     fun makeMain(id: String) = change("main.set", of("device" to id))
     fun removeDevice(id: String) = change("device.revoke", of("id" to id))
+
+    /** A bot's instructions exactly as they are: the person edits this text, and what they save replaces it. */
+    fun instructions(bot: String) = HostRequest("bot.instructions.get", of("id" to bot)) { o, _ -> o.getString("text") }
+    fun setInstructions(bot: String, text: String) = change("bot.instructions.set", of("id" to bot, "text" to text))
 }

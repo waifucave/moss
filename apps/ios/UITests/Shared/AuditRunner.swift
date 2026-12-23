@@ -18,6 +18,7 @@ enum AuditRunner {
             ("startAgent", ["-screen", "conversation", "-scenario", "startAgent", "-draft", "A short note"]), ("inventedCard", ["-screen", "conversation", "-scenario", "inventedCard", "-draft", "A short note"]),
             ("appAccess", ["-screen", "conversation", "-scenario", "appAccess", "-moreOptions", "-draft", "A short note"]), ("settingsApps", ["-screen", "settings", "-settingsTab", "opensky"]), ("routines", ["-screen", "conversation", "-open", "alpha", "-settingsTab", "routines"]),
             ("visualReply", ["-screen", "conversation", "-scenario", "visualReply"]),
+            ("choices", ["-screen", "conversation", "-scenario", "quiet", "-open", "alpha", "-settingsTab", "basic-choices-long"]),
         ],
         "com.waifucave.moss.code.ios": [
             ("sessions", ["-screen", "sessions"]), ("composer", ["-screen", "session", "-draft", "A short note"]), ("session", ["-screen", "session"]), ("cards", ["-screen", "cards"]),

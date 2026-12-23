@@ -188,8 +188,12 @@ class MossEndToEndTest {
             val newBot = NewBotModel(client)
             newBot.load()
             newBot.name = "Hazel"
+            newBot.task = "Water the plants."
             val hazel = newBot.create() ?: throw AssertionError("no bot made: ${newBot.errorText}")
             eventually("the new bot in the list") { list.load(); list.rows.any { it.id == hazel.id } }
+            assertEquals("Water the plants.", client.host(HostCalls.instructions(hazel.id)))
+            client.host(HostCalls.setInstructions(hazel.id, "Water the plants on Monday."))
+            assertEquals("Water the plants on Monday.", client.host(HostCalls.instructions(hazel.id)))
             Log.i(TAG, "made a bot")
 
             // A bot made while the computer answers only after the call's timeout: the phone reads the bots back, finds

@@ -19,7 +19,7 @@ import { appendFileSync, mkdirSync, realpathSync, renameSync, statSync } from "n
 import { topPluginIdOf } from "@waifucave/moss-protocol";
 import { fencedCommand, fencedSpawn, pluginFenceAvailable, toolCacheEnv, type PluginFenceInput } from "../registry/plugin-fence";
 import { stagedBundledDir } from "../registry/bundled-stage";
-import { PluginHelpers, type HelperLauncher, type HelperWorld, type PluginHelperAccess } from "../registry/plugin-helper";
+import { PluginHelpers, type HelperApp, type HelperLauncher, type HelperWorld, type PluginHelperAccess } from "../registry/plugin-helper";
 import { API_CALLS, reachesPublicNetwork, type ApiCallPath } from "@waifucave/moss-plugin-sdk";
 import { hostAllowed, hostRules, startPluginProxy, type PluginProxy } from "./net-proxy";
 import { dirname, join, sep } from "node:path";
@@ -273,6 +273,8 @@ export interface StartPluginHostOptions {
   /** Test seams: how a plugin's helper is started (default: Launch Services) and how its process is looked at. */
   helperLauncher?: HelperLauncher;
   helperWorld?: HelperWorld;
+  /** MOSS's own app that a helper may be a part of (`helper.part`). */
+  helperApp?: HelperApp;
   env?: Readonly<Record<string, string | undefined>>;
 }
 
@@ -506,6 +508,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     home: o.home, registry: o.registry, log,
     ...(o.helperLauncher !== undefined ? { launcher: o.helperLauncher } : {}),
     ...(o.helperWorld !== undefined ? { world: o.helperWorld } : {}),
+    ...(o.helperApp !== undefined ? { app: o.helperApp } : {}),
   });
   // The fence for one process (2f): its plugin tree's folder (for `moss`, the verified copy of the bundled plugins),
   // its data folder and its own temp folder, with what every host process reads; and for a process of one plugin's own,

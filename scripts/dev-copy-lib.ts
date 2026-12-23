@@ -86,7 +86,7 @@ export const STEP_INPUTS: Readonly<Record<DevCopyStep, readonly string[]>> = {
   // The build steps themselves too: a change to one of them alone rebuilds the engine.
   engine: ["packages", "bun.lock", ".bun-version", "VERSION", "scripts/seal-bun-doors.ts", "scripts/moss-core.entitlements", "scripts/bundled-binaries.ts", "scripts/build-daemon.ts", "scripts/dev-engine.ts", "scripts/dev-daemon-lib.ts", "scripts/dev-copy-lib.ts", "scripts/bun-pin.ts"],
   link: ["native/link", "scripts/build-packages.ts", "scripts/dev-engine.ts", "scripts/dev-daemon-lib.ts"],
-  screen: ["native/screen", "VERSION", "scripts/bundled-binaries.ts", "scripts/dev-engine.ts"],
+  screen: ["native/screen", "VERSION", "scripts/bundled-binaries.ts", "scripts/dev-engine.ts", "scripts/screen-parts.ts", "plugins/moss/plugins/opensky/moss.build.json"],
   plugins: ["plugins", "packages", "bun.lock", "scripts/dev-engine.ts", "scripts/dev-plugin-stage.ts", "scripts/release/plugin-staging.ts"],
   // The apps' builds also read the bundled plugins' styles, the native input helpers and the build marks (apps/*/scripts/build.ts).
   desktop: ["apps/desktop", "packages", "bun.lock", "plugins", "native/input", "scripts/test-build.ts"],

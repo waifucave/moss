@@ -38,7 +38,18 @@ export type SessionView = {
   effort?: string;
   root?: string;
   branch?: string;
+  repository?: string;
   changes?: number;
+  added?: number;
+  removed?: number;
+  prs?: {
+    number: number;
+    repo: string;
+    title: string;
+    url: string;
+    state: "open" | "draft" | "merged" | "closed";
+    checks?: "running" | "passed" | "failed";
+  }[];
   routine?: string;
   shellMode?: string;
   attachedComputer?: string;
