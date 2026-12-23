@@ -42,6 +42,8 @@ const netLog = (line: string): void => { if (netLogs.length < 200) netLogs.push(
 
 async function step(name: string, f: () => Promise<{ ok: boolean; detail?: unknown }>): Promise<void> {
   const t0 = Date.now();
+  // Said as it starts: a run that gets stuck shows where.
+  console.log(`step: ${name}`);
   try {
     const r = await Promise.race([f(), new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timed out after 45 s")), 45_000))]);
     steps.push({ name, ok: r.ok, detail: r.detail ?? null, ms: Date.now() - t0 });
