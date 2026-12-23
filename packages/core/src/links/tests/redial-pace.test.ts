@@ -35,12 +35,12 @@ afterEach(async () => { for (const c of closers.splice(0)) await c(); });
 describe("the transport on short timings (step 100 ms, full-dial ladder scaled)", () => {
   /** A cluster whose studio dials laptop through a directory that DOES answer, with an address and a relay (the real setup), and notes when each full
    *  dial asks for its target and when each knock asks for the kept addresses. `knocks: false`: a directory with no kept addresses to knock on. */
-  async function world(knocks: boolean, ladder: readonly number[] = [0, 50, 700, 700], windowMs = 1_500) {
+  async function world(knocks: boolean, ladder: readonly number[] = [0, 50, 700, 700], windowMs = 1_500, clock = new SystemClock()) {
     const full: number[] = [];
     const knock: number[] = [];
     let holder: Awaited<ReturnType<typeof makeLinkCluster>> | undefined;
     const c = await makeLinkCluster(["studio", "laptop"], {
-      clock: new SystemClock(),
+      clock,
       transport: { failFastMs: 10, dialTimeoutMs: 200, redialBackoffMs: ladder, fastRedialWindowMs: windowMs, fastRedialStepMs: 100 },
       perDevice: {
         studio: {
@@ -90,6 +90,18 @@ describe("the transport on short timings (step 100 ms, full-dial ladder scaled)"
     w.studio.transport.networkChanged();
     await until("knocks after a network change", () => w.knock.length - mark >= 5);
   }, 60_000);
+
+  test("a wait for the full dial that ends a moment early is still the full dial: no knock is made outside the window", async () => {
+    // A timer counts whole milliseconds, so it may fire a fraction before its time; here every one is 5 ms early.
+    class Early extends SystemClock {
+      override setTimeout(fn: () => void, ms: number) { return super.setTimeout(fn, ms - 5); }
+    }
+    const w = await world(true, [0, 50, 50, 50], 0, new Early());
+    w.c.net.partition(w.laptop.key.publicKey);
+    await w.studio.transport.connect(w.laptop.id).catch(() => undefined);
+    await until("full dials after the window", () => w.full.length >= 6);
+    expect(w.knock).toHaveLength(0);
+  }, 30_000);
 
   test("with no kept addresses to knock on, the same outage keeps the ladder and no knock is made", async () => {
     const w = await world(false);
