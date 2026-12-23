@@ -19,7 +19,7 @@ const look = () => {
   requestAnimationFrame(look);
 };
 // What stands at the page's top, each on its own piece of glass: where it is, and its icon or words as a picture when they change.
-const TOPS = [[1, ".conversation:not([hidden]) .bell > .round-button"], [2, ".conversation:not([hidden]) .conversation__actions > .round-button, .place__corner > .round-button"], [3, ".conversation:not([hidden]):not(:has(.card)) .conversation__capsule"]];
+const TOPS = [[1, ".conversation:not([hidden]) .bell > .round-button"], [2, ".conversation:not([hidden]) .conversation__actions > .round-button, .place__corner > .round-button"], [3, ".conversation:not([hidden]):not(:has(.card)) .conversation__capsule"], [4, ".conversation:not([hidden]) .jump:not([data-gone])"]];
 const ROOM = 10, said = {}, drawn = {};
 const tops = () => {
   // In the top bar the two buttons are plain: nothing passes under them.
@@ -29,7 +29,7 @@ const tops = () => {
     const on = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2), // The name lets presses through, so what is found there is what lies under it, or over it.
       away = on === null || (id === 3 ? on.closest("[role=dialog], .finder-layer, .side, [role=menu], dialog, .bell__list, .setup-holder") !== null : !el.contains(on));
     el.toggleAttribute("data-on-glass", !away);
-    const ink = getComputedStyle(el).color, look = [el.textContent, ink, r.width, el.querySelector("svg")?.outerHTML].join("|");
+    const ink = getComputedStyle(el).color, look = [el.textContent, ink, r.width, el.querySelector("svg")?.outerHTML, el.querySelector("i") ? Math.floor(performance.now() / 80) : ""].join("|");
     const now = { id, x: r.x, y: r.y, w: r.width, h: r.height, away }, text = JSON.stringify(now);
     if (look !== drawn[id]) { drawn[id] = look; void picture(el, r, ink).then((png) => { if (drawn[id] === look) ipcRenderer.send("top", { ...now, png }); }); }
     else if (text !== said[id]) ipcRenderer.send("top", now);
@@ -53,6 +53,8 @@ const picture = async (el, r, ink) => {
     await image.decode();
     g.drawImage(image, b.x, b.y, b.width, b.height);
   }
+  for (const dot of el.querySelectorAll("i")) { const b = dot.getBoundingClientRect(); g.globalAlpha = Number(getComputedStyle(dot).opacity); g.fillStyle = ink; g.beginPath(); g.arc(b.x + b.width / 2, b.y + b.height / 2, b.width / 2, 0, 7); g.fill(); g.globalAlpha = 1; }
+  if (el.matches(".jump") && el.querySelector("span")) words(el.querySelector("span"), r.y + r.height / 2);
   const count = el.querySelector(".bell__count"), name = el.querySelector("h1") ?? (el.matches(".conversation__capsule") ? el : null);
   if (count) { const b = count.getBoundingClientRect(); g.fillStyle = getComputedStyle(count).backgroundColor; g.beginPath(); g.arc(b.x + b.width / 2, b.y + b.height / 2, b.width / 2, 0, 7); g.fill(); words(count, b.y + b.height / 2); }
   if (name) words(name, r.y + r.height / 2);

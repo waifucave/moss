@@ -62,6 +62,14 @@ Skipping a coding agent's question: the engine takes it as an empty answer and d
 
 Not looked at: a very long question, the card over the keys on the screen, a small iPad window.
 
+## Tables (the owner's word, 2026-12-23)
+
+A table scrolls away whole. Only a long one, nine rows and more, keeps its heads under the bot's name while its rows pass; on the Mac, the iPad and the iPhone.
+
+## The button to the end (Mac, the owner's word, 2026-12-23)
+
+As on the iPad: a glass circle of 44 in the middle, 10 over the message box, once the reader is more than 24 from the end. An arrow down; three dots while the bot thinks, each rising a little in turn (0.77 s); "Answer" and the arrow once an answer came meanwhile. It grows in and shrinks away (0.9 to 1, 0.18 s), its width follows what it says (0.2 s), a press swells it (1.08) and glides to the end; the keyboard stays in the message box. With reduced motion none of it moves. It was taken out on 2026-12-20 and asked for again.
+
 ## Links (the owner's word, 2026-12-23)
 
 A link shows its words alone, underlined, on every surface; no address follows it. On the Mac the address shows under the pointer. The same holds for a card's rows and buttons that open a page. Two things still name the site, as it is their content: a card that is a list of links, and a coding reply's "Source" link.

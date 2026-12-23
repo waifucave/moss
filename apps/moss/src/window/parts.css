@@ -155,20 +155,20 @@
   animation: moss-table-under linear both; animation-timeline: scroll(nearest inline); animation-range: 0 14px;
 }
 @keyframes moss-table-under { from { opacity: 0; } to { opacity: 1; } }
-/* A long one that is scrolled past keeps its heads under the bot's name, and its bubble's top edge with them. */
-.bubble--bot.bubble--table {
+/* A long one (nine rows and more, replyTables.ts) that is scrolled past keeps its heads under the bot's name, and its bubble's top edge with them. */
+.bubble--bot.bubble--long {
   view-timeline: --moss-table block; view-timeline-inset: var(--under, 0px) 0px;
   animation: moss-table-top linear both; animation-timeline: --moss-table; animation-range: exit-crossing 0% exit-crossing calc(100% - var(--heads, 0px));
 }
-.bubble--table thead {
+.bubble--long thead {
   position: relative; z-index: 2; background: var(--bot-bg); box-shadow: 0 -2px 0 var(--bot-bg);
   animation: moss-table-heads linear both; animation-timeline: --moss-table; animation-range: exit-crossing 0% exit-crossing calc(100% - var(--heads, 0px));
 }
 @keyframes moss-table-top {
-  from { clip-path: inset(0 0 0 0 round 18px 18px 18px 6px); }
-  to { clip-path: inset(calc(var(--table, 0px) - var(--heads, 0px)) 0 0 0 round 18px 18px 18px 6px); }
+  from { clip-path: inset(0 0 0 0 round 24px); }
+  to { clip-path: inset(calc(var(--table, 0px) - var(--heads, 0px)) 0 0 0 round 24px); }
 }
-.bubble--table .bubble__rim { animation: moss-table-rim linear both; animation-timeline: --moss-table; animation-range: exit-crossing 0% exit-crossing calc(100% - var(--heads, 0px)); }
+.bubble--long .bubble__rim { animation: moss-table-rim linear both; animation-timeline: --moss-table; animation-range: exit-crossing 0% exit-crossing calc(100% - var(--heads, 0px)); }
 @keyframes moss-table-rim { from { top: 0; } to { top: calc(var(--table, 0px) - var(--heads, 0px)); } }
 @keyframes moss-table-heads { from { transform: translateY(0); } to { transform: translateY(calc(var(--table, 0px) - var(--heads, 0px))); } }
 

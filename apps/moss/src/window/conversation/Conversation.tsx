@@ -26,6 +26,7 @@ import { faceAccent, type ReplyAccent } from "../../../../../plugins/moss/plugin
 import { ReturnSign } from "../ReturnSign";
 import { FilePreview } from "../SideStrip";
 import { bubbleFill } from "./bubble";
+import { calm, JumpToEnd } from "./JumpToEnd";
 import { conversationChrome, ConversationEdge, MossIcon, UltraThinMaterial, useConversationDock } from "@waifucave/moss-plugin-sdk/ui";
 import { makeBot } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { DeliveryMark } from "../../../../../plugins/moss/plugins/conversation/client/messages/DeliveryMark";
@@ -52,6 +53,8 @@ const OLDER_AT = 600;
 const EMPTY_PAGES_MAX = 20;
 /** A stretch of messages begins with its time after this long a pause, as on the iPhone and the iPad. */
 const PAUSE = 30 * 60_000;
+/** This far from the end the button to it shows. */
+const JUMP_AT = 24;
 
 /** A message as this window shows it. `key`: the row it keeps when the answer takes the place of its first bubbles; `live`: it came
  *  while the person was here, so it moves in (motion.ts), and only then; `sent`: out of this window's text field. */
@@ -92,11 +95,26 @@ export function Conversation(props: { /** What stands at the top right: the bell
       el.scrollTop = el.scrollHeight;
       lastTop.current = el.scrollTop;
     }
-    if (el) updateGlass(el);
+    if (el) { updateGlass(el); look.current(el); }
   }, []);
+  /** The person reads further up: the button that brings them to the end stands over the message box; whether an answer came meanwhile. */
+  const [far, setFar] = useState(false);
+  const [unseen, setUnseen] = useState(false);
+  const look = useRef((el: HTMLElement): void => {
+    const away = el.clientHeight > 0 && el.scrollHeight - el.clientHeight - el.scrollTop > JUMP_AT;
+    setFar(away);
+    if (!away) setUnseen(false);
+  });
+  const toEnd = (): void => {
+    const el = scroller.current;
+    if (el === null) return;
+    setUnseen(false);
+    el.scrollTo({ top: el.scrollHeight, behavior: calm() ? "instant" : "smooth" });
+  };
   const dock = useConversationDock(!props.compact, followEnd);
   useLayoutEffect(() => {
     following.current = true;
+    setUnseen(false);
     const el = scroller.current;
     if (!el || typeof ResizeObserver !== "function") return;
     const observer = new ResizeObserver(followEnd);
@@ -183,6 +201,7 @@ export function Conversation(props: { /** What stands at the top right: the bell
           following.current = true;
         }
       }
+      if ((m.from === "bot" || m.from === "report") && !following.current) setUnseen(true);
       if (m.from === "bot" && m.stood !== true) { moved.current = true; think.current((line, now) => line.said(now)); }
       const sent = m.from === "user" && m.answers === undefined && leaving.current > 0;
       if (sent) leaving.current--;
@@ -259,6 +278,7 @@ export function Conversation(props: { /** What stands at the top right: the bell
     const el = scroller.current;
     if (!el) return;
     updateGlass(el);
+    look.current(el);
     // A card can grow between a programmatic scroll and its event. Only an
     // actual move up leaves the end, not content growing under a stationary reader.
     const bottom = el.scrollHeight - el.clientHeight - el.scrollTop <= 12;
@@ -430,7 +450,8 @@ export function Conversation(props: { /** What stands at the top right: the bell
         <div />
       </div>
       {!props.compact && <><SoftEdge at="top" /><SoftEdge at="foot" /><ConversationEdge /></>}
-      {/* No jump-to-latest button (the owner, 2026-12-20: "remove the scrolling indicator"). */}
+      {/* As on the iPad and the iPhone (the owner, 2026-12-23; it was gone since 2026-12-20). */}
+      {!props.compact && <JumpToEnd key={`jump-${id}`} shown={far && !quiet && state === "ready"} kind={phrase !== undefined ? "thinking" : unseen ? "answer" : "arrow"} onPress={toEnd} />}
       <Composer dock={dock} leaving={leaving} compact={props.compact} bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} {...(props.onVoiceSettings !== undefined ? { onVoiceSettings: props.onVoiceSettings } : {})} {...(props.onListening !== undefined ? { onListening: props.onListening } : {})} />
     </main>
   );
