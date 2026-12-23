@@ -232,7 +232,7 @@ const Badge: EntryComponent = () => null;
 // The real Browser panel (browser-view) over a stand-in browser that holds one empty tab: the screen shows what a person sees with the plugin on.
 const REAL_BROWSER_PLUGIN: NonNullable<WorldOptions["extra"]>[number] = {
   pluginId: "browser-view",
-  capabilities: ["browser"],
+  capabilities: ["browser", "sessions.read", "computers.read"],
   components: { BrowserPanel: BrowserPanel as EntryComponent },
   entries: [{ id: "panel-browser", key: "browser", spot: "panel", component: "BrowserPanel", pluginName: browserManifest.name, order: 100, fields: { title: "Browser" } }],
 };
@@ -351,6 +351,7 @@ function Screen({ config, backdrop }: { config: ScreenConfig; backdrop?: boolean
  *  nothing; a screen listed nowhere here fails the gallery's build, so every screen names one. */
 const SUBJECTS: Record<string, string | readonly string[]> = {
   "browser-did-not-load": ".cl-browser__placeholder",
+  "browser-servers": ".cl-browser__placeholder",
   "polish-panel-closed": ".cl-window__toggles",
   "polish-panel-open": ".cl-window__panel .cl-panel-tabs",
   "polish-panel-full": ".cl-window__panel .cl-panel-tabs",
@@ -436,6 +437,12 @@ const SCREENS: { id: string; title: string; notes: string; config: ScreenConfig 
   { id: "terminal", title: "The terminal panel open", notes: "panel-terminal fills the panel spot keyed terminal; its tabs sit in the panel's header.", config: code(["terminal"]) },
   { id: "diff", title: "The changes panel open", notes: "panel-diff: main → working tree, the first file open, unified.", config: code(["diff"]) },
   { id: "browser", title: "The browser panel", notes: "The Browser plugin's panel open beside the conversation: its tab row, address line and the frame the live view fills (a placeholder here: no browser runs in the gallery).", config: { ...code(["browser"]), world: { ...code(["browser"]).world, extra: [REAL_BROWSER_PLUGIN] } } },
+  {
+    id: "browser-servers",
+    title: "The browser panel, the session's dev servers",
+    notes: "Detect dev server was pressed on the empty page: what the session serves here opens with a press; one on another environment says where it runs.",
+    config: { ...code(["browser"]), world: { ...code(["browser"]).world, extra: [REAL_BROWSER_PLUGIN] }, act: { kind: "press", target: ".cl-browser__detect-button" } },
+  },
   {
     id: "browser-did-not-load",
     title: "The browser panel, a page that didn't load",
