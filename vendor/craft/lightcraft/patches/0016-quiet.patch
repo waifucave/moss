@@ -1499,6 +1499,23 @@ index d888021..96bc418 100644
      // an export that can't start (e.g. no folder) says why instead of doing nothing
      if let Err(e) = app.run(f, json!({}))
          && matches!(f, "app.export" | "app.exportPrevious")
+diff --git a/crates/ui-egui/src/theme.rs b/crates/ui-egui/src/theme.rs
+index d3fc53f..fd6d227 100644
+--- a/crates/ui-egui/src/theme.rs
++++ b/crates/ui-egui/src/theme.rs
+@@ -470,6 +470,12 @@ pub fn apply_kind(ctx: &egui::Context, kind: ThemeKind) {
+     v.menu_corner_radius = CornerRadius::same(crate::moss::radius().map_or(6, |r| r[1]));
+     v.selection.bg_fill = t.accent.gamma_multiply(0.6);
+     v.selection.stroke = Stroke::new(1.0, t.accent);
++    // MOSS: a chosen row or tab is a quiet step, and its words stay as they are.
++    if crate::moss_quiet::hosted() {
++        let p = crate::moss_quiet::palette();
++        v.selection.bg_fill = p.selected;
++        v.selection.stroke = Stroke::new(1.0, p.text);
++    }
+     v.override_text_color = Some(t.text_label);
+     let (popup, window) = if dark { (140, 160) } else { (50, 60) };
+     v.popup_shadow = egui::epaint::Shadow { offset: [0, 4], blur: 16, spread: 0, color: Color32::from_black_alpha(popup) };
 diff --git a/crates/ui-egui/src/thumb.rs b/crates/ui-egui/src/thumb.rs
 index 34d1ca6..6a1d784 100644
 --- a/crates/ui-egui/src/thumb.rs

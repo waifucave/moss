@@ -2013,7 +2013,7 @@ index 2b25e65..3a4f8e6 100644
  
  #[cfg(test)]
 diff --git a/crates/ui-egui/src/theme.rs b/crates/ui-egui/src/theme.rs
-index 25f10b1..018e9dd 100644
+index 25f10b1..a4f3b29 100644
 --- a/crates/ui-egui/src/theme.rs
 +++ b/crates/ui-egui/src/theme.rs
 @@ -117,13 +117,53 @@ impl Tokens {
@@ -2070,7 +2070,20 @@ index 25f10b1..018e9dd 100644
          if ctx.global_style().visuals.dark_mode { Self::dark() } else { Self::light() }
      }
  }
-@@ -158,8 +198,7 @@ pub fn apply(ctx: &egui::Context, t: &Tokens) {
+@@ -141,6 +181,12 @@ pub fn apply(ctx: &egui::Context, t: &Tokens) {
+     v.menu_corner_radius = CornerRadius::same(8);
+     v.selection.bg_fill = t.accent.gamma_multiply(0.85);
+     v.selection.stroke = Stroke::new(1.0, t.accent_text);
++    // MOSS: a chosen row or tab is a quiet step, and its words stay as they are.
++    if crate::moss_quiet::hosted() {
++        let p = crate::moss_quiet::palette();
++        v.selection.bg_fill = p.selected;
++        v.selection.stroke = Stroke::new(1.0, p.text);
++    }
+     v.hyperlink_color = t.accent;
+     v.override_text_color = Some(t.text);
+     for w in [&mut v.widgets.noninteractive, &mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
+@@ -158,8 +204,7 @@ pub fn apply(ctx: &egui::Context, t: &Tokens) {
      v.widgets.open.weak_bg_fill = t.pressed;
      v.window_shadow = egui::epaint::Shadow { offset: [0, 4], blur: 18, spread: 0, color: t.shadow };
      v.popup_shadow = egui::epaint::Shadow { offset: [0, 3], blur: 12, spread: 0, color: t.shadow };
@@ -2080,7 +2093,7 @@ index 25f10b1..018e9dd 100644
          s.spacing.item_spacing = egui::vec2(6.0, 4.0);
          s.spacing.button_padding = egui::vec2(6.0, 3.0);
          s.spacing.interact_size.y = 22.0;
-@@ -167,7 +206,21 @@ pub fn apply(ctx: &egui::Context, t: &Tokens) {
+@@ -167,7 +212,21 @@ pub fn apply(ctx: &egui::Context, t: &Tokens) {
          s.text_styles.insert(egui::TextStyle::Button, egui::FontId::proportional(13.0));
          s.text_styles.insert(egui::TextStyle::Small, egui::FontId::proportional(11.0));
          s.text_styles.insert(egui::TextStyle::Heading, egui::FontId::proportional(18.0));
@@ -2103,7 +2116,7 @@ index 25f10b1..018e9dd 100644
  }
  
  /// UI fonts: Inter (from craft-fonts) when embedded, a Japanese UI face for CJK, then egui's.
-@@ -258,10 +311,23 @@ pub fn add_fallback_faces(defs: &mut FontDefinitions, faces: &[std::sync::Arc<de
+@@ -258,10 +317,23 @@ pub fn add_fallback_faces(defs: &mut FontDefinitions, faces: &[std::sync::Arc<de
  }
  
  pub fn bold(size: f32) -> egui::FontId {
