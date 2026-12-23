@@ -3,6 +3,10 @@
 // (`browserApiHandlers`) open a tab on it, read it, click it; an asleep phone says so; a tab the person holds on the
 // phone refuses the bot; the phone's tab events reach the service. No network, no browser.
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { createServer, type Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Caller, LinkView } from "@waifucave/moss-protocol";
 import { PHONE_BROWSER_ASLEEP, PHONE_BROWSER_FRAME_BYTES, PHONE_BROWSER_LABEL, PHONE_BROWSER_LIMITS } from "@waifucave/moss-protocol";
 import type { Link, LinkPriority, LinkStream, LinkTransport } from "../../src/contracts/link-transport";
@@ -10,6 +14,9 @@ import { BrowserService, PhoneBrowsers, phonePlaceName, type PhoneSink } from ".
 import type { AppTabCommand, TabView } from "../../src/browser/contract";
 import { browserApiHandlers } from "../../src/browser/api-handlers";
 import type { ApiCallContext, ApiHandler } from "../../src/plugin-host/api/router";
+import { startBrowserAttach } from "../../src/browser/attach";
+import { ownerTold, tabGivenBackText, tabHandback, tabTakenText } from "../../src/browser/handback";
+import type { DeliveredInput } from "../../src/contracts/session-host";
 import { FakeApp } from "./fakes";
 
 const enc = new TextEncoder();
@@ -101,6 +108,8 @@ class FakePhone {
         if (command.kind === "navigate") this.tabs.set(id, { ...tab, url: command.url });
         if (command.kind === "close") this.tabs.delete(id);
         if (command.kind === "screenshot") return ok({ format: "jpeg", data: this.bigScreenshot ? "A".repeat(700_000) : "AAAA", width: 390, height: 844, takenAt: 1 });
+        if (command.kind === "cdp" && command.method === "Page.getFrameTree") return ok({ frameTree: { frame: { id: "f1", loaderId: "l1" } } });
+        if (command.kind === "cdp" && command.method === "Page.createIsolatedWorld") return ok({ executionContextId: 7 });
         if (command.kind === "cdp" && command.method === "Runtime.evaluate") return ok({ result: { type: "string", value: this.pageText } });
         return ok(null);
       }
@@ -189,7 +198,7 @@ function setup(opts: { readyMs?: number; askMs?: number } = {}) {
     places.set((caller as { sessionId: string }).sessionId, place);
     return call("browser.open", caller, args);
   };
-  return { app, wire, phone: wire.phone, service, call, openOn, events, paired, revoke };
+  return { app, wire, phone: wire.phone, service, call, openOn, events, paired, revoke, places };
 }
 
 const PLACE = "Sam-s-iPhone";
@@ -358,6 +367,23 @@ describe("the person's phone as a place for the Browser tool", () => {
     expect(events.filter((e) => e.type === "tab_changed").at(-1)!.tab).toMatchObject({ heldByUser: false });
   });
 
+  test("the bot is told when the person takes its tab on the phone and when they give it back", async () => {
+    const s = setup();
+    const told: [string, string][] = [];
+    const tell = async (_id: string, input: DeliveredInput) => { told.push([input.from, (input as { text: string }).text]); };
+    const handback = tabHandback({
+      computer: "Studio", onPhone: (place) => s.service.phonePlaces().some((p) => p.name === place),
+      deliver: ownerTold({ bots: { has: () => true, deliverTo: tell }, host: { get: () => undefined, deliver: tell }, keeperOf: () => undefined, away: () => undefined }),
+    });
+    s.service.onEvent((e) => handback.tabEvent(e));
+    const tab = await s.openOn(PLACE, alpha, { url: "https://shop.example/" });
+    s.phone.say({ ev: "tab.held", id: tab.id, held: true });
+    s.phone.say({ ev: "tab.held", id: tab.id, held: false });
+    await flush();
+    await handback.settled();
+    expect(told).toEqual([["note", tabTakenText({ title: "", url: "https://shop.example/" })], ["notice", tabGivenBackText({ title: "", url: "https://shop.example/" })]]);
+  });
+
   test("the phone's tab events reach the service: a change, a stall, a close; another device's word about the tab counts for nothing", async () => {
     const { call, openOn, phone, service, events } = setup();
     const tab = await openOn(PLACE, alpha);
@@ -411,7 +437,7 @@ describe("a tab follows the session's attach (the owner's ruling of 12-18)", () 
     expect(app.tabs.has(onPhone.id)).toBe(false);
     expect((await call("browser.tabs", alpha)).map((t: TabView) => `${t.id}@${t.computer}`).sort()).toEqual([`${onPhone.id}@${PLACE}`, `${here.id}@Studio`].sort());
     // A call that names a place other than the attached one is refused in one line.
-    await expect(call("browser.open", alpha, { computer: PLACE })).rejects.toThrow(/the Browser tool opens a tab where the session is attached \(Studio\)[^\n]*$/);
+    await expect(call("browser.open", alpha, { computer: PLACE })).rejects.toThrow(/a tool opens a tab where the session is attached \(Studio\)[^\n]*$/);
   });
 
   test("a phone is an environment, online only while its link is up", () => {
@@ -507,4 +533,59 @@ describe("what the phone may send, and what the engine does with each wrong thin
     r.phone.say({ ev: "tab.held", id: "tab_1", held: true });
     expect(log).toEqual(["held tab_1 true"]);
   });
+});
+
+/** OpenSky's end of the built-in browser's attach (`browser/attach.ts`), over the real socket. */
+async function skyOver(service: BrowserService) {
+  const dir = mkdtempSync(join(tmpdir(), "moss-phone-attach-"));
+  const sock = join(dir, "builtin.sock");
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(sock, () => resolve()));
+  const joined = new Promise<Socket>((resolve) => server.once("connection", resolve));
+  const broker = startBrowserAttach({ service: () => service, botOf: (session) => (session === "s-alpha" ? "alpha" : undefined), socketPaths: [sock], retryMs: 50 });
+  const conn = await joined;
+  conn.setEncoding("utf8");
+  const waiting = new Map<string, (v: any) => void>();
+  let buffer = "";
+  conn.on("data", (chunk: string) => {
+    buffer += chunk;
+    for (let at = buffer.indexOf("\n"); at >= 0; at = buffer.indexOf("\n")) {
+      const m = JSON.parse(buffer.slice(0, at));
+      buffer = buffer.slice(at + 1);
+      waiting.get(m.id)?.(m);
+    }
+  });
+  let n = 0;
+  return {
+    send: (req: Record<string, unknown>) => new Promise<any>((resolve) => { const id = `t${++n}`; waiting.set(id, resolve); conn.write(`${JSON.stringify({ id, session: "s-alpha", ...req })}\n`); }),
+    close: async () => { await broker.close(); conn.destroy(); await new Promise<void>((r) => server.close(() => r())); rmSync(dir, { recursive: true, force: true }); },
+  };
+}
+
+test("OpenSky's built-in browser, for a session attached to the phone: the tab opens on the phone, is read, clicked and moved there, and stays usable after the session attached back", async () => {
+  const s = setup();
+  const sky = await skyOver(s.service);
+  try {
+    s.places.set("s-alpha", PLACE);
+    const made = await sky.send({ method: "create", url: "https://example.com/" });
+    expect(made).toMatchObject({ ok: true, result: { url: "https://example.com/" } });
+    const tab = made.result.tab as string;
+    expect(s.phone.opened).toEqual([tab]);
+    expect(s.app.tabs.size).toBe(0);
+    expect((await sky.send({ method: "eval", tab, expression: "document.body.innerText" })).result.value).toBe("Hello from the phone's page");
+    expect((await sky.send({ method: "cdp", tab, cdpMethod: "Input.dispatchMouseEvent", params: { type: "mousePressed", x: 1, y: 2, button: "left", clickCount: 1 }, act: 1 })).ok).toBe(true);
+    expect((await sky.send({ method: "navigate", tab, url: "https://example.org/" })).ok).toBe(true);
+    expect(s.phone.tabs.get(tab)!.url).toBe("https://example.org/");
+    s.places.set("s-alpha", "Studio");
+    expect((await sky.send({ method: "list" })).result.tabs.map((t: { id: string }) => t.id)).toEqual([tab]);
+    expect((await sky.send({ method: "create", url: "https://example.net/" })).ok).toBe(true);
+    expect([s.phone.opened.length, s.app.tabs.size]).toEqual([1, 1]);
+    // Asleep: said plainly, and nothing opens here in its place.
+    s.places.set("s-alpha", PLACE);
+    s.wire.down(PHONE);
+    expect((await sky.send({ method: "create" })).error.message).toBe(PHONE_BROWSER_ASLEEP);
+    expect(s.app.tabs.size).toBe(1);
+  } finally {
+    await sky.close();
+  }
 });

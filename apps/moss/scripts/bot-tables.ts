@@ -1,5 +1,6 @@
 // What the pictures `bot-tables-*` and `bot-sessions-*` show (MOSS_RENDER_SCENES=bot-tables): a bot's answers with a table of 2, 4
-// and 7 columns, long words, 30 rows, one still being written and a card's own; and the block that points to coding sessions.
+// and 7 columns, long words, 30 rows, one still being written and a card's own; the block that points to coding sessions; and code with short
+// and with long lines, in a list's steps, and a heading with links.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -25,10 +26,17 @@ export const SESSIONS: Record<string, { bot: string; asks: string; says: string 
   three: { bot: "basil", asks: "What are the agents doing?", says: `Three are open for you.\n\n${block({ type: "session", id: "agent_2", title: "Settings page", more: [{ id: "agent_3", title: "Site copy" }, { id: "agent_4", title: "Dashboard" }] })}\n\nThe settings one needs an answer from you.` },
   gone: { bot: "clove", asks: "Open last week's session", says: `It was this one:\n\n${block({ type: "session", id: "agent_9", title: "Release notes for October" })}` },
 };
+const fence = (language: string, ...lines: string[]): string => ["```" + language, ...lines, "```"].join("\n");
+export const CODES: Record<string, { bot: string; asks: string; says: string }> = {
+  short: { bot: "hazel", asks: "What's the JSON you used for that?", says: `It's this one:\n\n${fence("json", "{", '  "question": "Which theme?",', '  "many": false,', '  "options": [', '    "Plain",', '    "Soft pastel",', '    "Classic"', "  ]", "}")}\n\nSame picker as before.` },
+  long: { bot: "linden", asks: "How do I call it from the site?", says: `Put this in \`prices.ts\`:\n\n${fence("ts", "// The prices of one city, newest first.", 'import { client } from "./client";', "", "export async function prices(city: string, days = 7) {", "  const rows = await client.get<Price[]>(`/v1/cities/${encodeURIComponent(city)}/prices?days=${days}&order=newest`);", '  if (rows.length === 0) throw new Error("No prices for " + city);', "  return rows.sort((a, b) => b.at - a.at);", "}")}\n\nIt throws when a city has none, so catch that on the page.` },
+  steps: { bot: "rowan", asks: "How do I start the site here?", says: `Three steps:\n\n1. Get the packages:\n\n   \`\`\`sh\n   bun install\n   \`\`\`\n\n2. Start it:\n\n   \`\`\`sh\n   PORT=4000 bun run dev --open\n   \`\`\`\n\n3. Open the page it names.` },
+  links: { bot: "olive", asks: "What does the extra usage cost?", says: `## Extra paid usage\n\n- Default: 50 credits a minute\n- Fastest: 500 credits a minute\n\nBoth are on [their price page](https://example.org/prices), which I read today.\n\n${table(["Plan", "A week", "Read more"], ["Pro", "5 h", "[Pro plan](https://example.org/pro)"], ["Business", "10 h", "[Business plan](https://example.org/business)"])}` },
+};
 
 const NOW = Date.now();
 export const sessions = [
-  ["agent_1", "OpenCode pasta poem", "opencode", "idle", "Beta"], ["agent_2", "Move the settings page", "claude-code", "prompting", "Studio", { cards: 0, questions: 1 }],
+  ["agent_1", "OpenCode pasta poem", "opencode", "idle", "Beta"], ["agent_2", "Move the settings page to the new form and take its old address along", "claude-code", "prompting", "Studio", { cards: 0, questions: 1 }],
   ["agent_3", "Site copy, second round", "codex", "prompting", "Studio"], ["agent_4", "Dashboard", "moss-code", "idle", "Beta"],
 ].map(([id, title, backend, status, computer, needsYou]) => ({ id, kind: "coding", title, backend, status, computer, startedAt: NOW, updatedAt: NOW, ...(needsYou ? { needsYou } : {}) }));
 

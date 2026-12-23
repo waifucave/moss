@@ -18,6 +18,7 @@ import { thisPlatform } from "../../packages/core/src/registry/core";
 import { entryData, listEntries } from "../../packages/core/src/browser/headless/unzip";
 import { callTurn, checkEditorTab, closeOwnPanel, fail, layerDocs, openOwnPanel, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, toCodingSession } from "./ui-steps";
+import { savedByKey } from "./save-key";
 
 export const OFFICE_FETCH_STEP = "office: the Sheets panel starts MOSS's own GridCraft build from the plugin's folder with no \"Get the editor\" and no download, the editor starts in the panel, and the coding session's OfficeScreenshot answers a picture of it";
 export const OFFICE_SAVE_STEP = "office: with Sheets closed, the Files panel's preview \"Open in Sheets\" opens the panel and the .xlsx in it; the coding session's bot edits a cell with OfficeExecute and saves with OfficeSave through MOSS's files: on disk it is still a .xlsx and its cell holds the bot's value";
@@ -31,11 +32,12 @@ export const OFFICE_REOPEN_EARLY_STEP = "office: a panel that was closed opens a
 export const OFFICE_REOPEN_STEP = "office: a panel that was closed opens again and its editor starts (Slides, Sheets, Documents): each panel is closed, opened again from the bar or the Other panels menu, and its frame answers ready";
 export const OFFICE_GUARD_STEP = "office: a file whose content the editor can't keep (a Strict .xlsx, a .pptx with an equation, a .docx with a 3D model, an .xlsx with a slicer) is never written over: the bot's OfficeSave says the line and what is missing, the panel's Save shows the line with a Save as… offer, and the file on disk is byte-identical";
 export const OFFICE_SAVE_AS_STEP = "office: Save as writes the new file and leaves the original untouched: a Strict .xlsx refused in place is written by the panel's Save as… offer and by the bot's OfficeSave with a path, and the original on disk is byte-identical";
+export const OFFICE_KEY_STEP = "office: the person's own save key (Cmd+S on macOS, Ctrl+S elsewhere, real key presses) in Documents, Sheets and Slides writes the change: closed, opened again, and the change is in the file; the same with Shift, which asks for a place and leaves the first file as it was";
 export const OFFICE_HEADLESS_NO_STEP = "office: with the Documents panel closed, a bot's OfficeOpen of a .docx asks the person (a card naming WordCraft's command-line program and its size); answered no, the bot is told plainly and nothing is downloaded";
 export const OFFICE_HEADLESS_SHEETS_STEP = "office: with the Sheets panel closed, a bot's OfficeOpen asks for GridCraft's command-line program (answered yes, the engine downloads it), then OfficeExecute and OfficeSave on an .xlsx are done by that program: the cell holds the bot's value on disk, and no GridCraft application process is running";
 export const OFFICE_HEADLESS_DOCS_DECK_STEP = "office: with their panels closed, the command-line programs do a .docx (text added, saved, and exported to a .pdf by OfficeSave with a path) and a .pptx (a slide added, saved): both on disk, the .pdf a PDF, no editor application running";
 export const OFFICE_UPDATE_STEP = "office: an edit the person has not saved in the Sheets panel shows the unsaved mark, Quit asks first and Keep open keeps it, and closing that panel asks first (what came of the cell, on disk and on reopening, is printed as evidence)";
-export const OFFICE_STEPS = [OFFICE_FETCH_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_SAVE_STEP, OFFICE_EXPORT_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_DOCS_STEP, OFFICE_BIG_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_OPEN_SAVE_STEP, OFFICE_REOPEN_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP, OFFICE_UPDATE_STEP] as const;
+export const OFFICE_STEPS = [OFFICE_FETCH_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_SAVE_STEP, OFFICE_EXPORT_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_DOCS_STEP, OFFICE_BIG_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_OPEN_SAVE_STEP, OFFICE_REOPEN_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, OFFICE_KEY_STEP, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP, OFFICE_UPDATE_STEP] as const;
 
 export const PLUGIN_ID = "office";
 export const SKIPPED_OFF_GITHUB = "office: runs on GitHub's runners only (the engine downloads the editor)";
@@ -1446,6 +1448,43 @@ export async function officeSaveAsStep(ctx: ExampleCtx): Promise<string> {
 // ---- the tools without a panel: the apps' command-line programs (plugins/office/host/headless.ts) ----
 
 /** Every process on this computer by name, to see that no editor application runs (the programs are `<app>-cli`). */
+/** The person's save key in the three editors. */
+export async function officeKeyStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  if (run.folder === undefined) fail(`needs the first row (${run.failed ?? "not run"})`);
+  const folder = run.folder!;
+  const marks = ["KEY-ONE", "KEY-TWO"];
+  const editors: { p: PanelSel; app: string; ext: string; bytes: Uint8Array; edit(mark: string): { command: string; params: Record<string, unknown> }; has(bytes: Uint8Array, mark: string): boolean }[] = [
+    { p: DOCS, app: "documents", ext: "docx", bytes: docxOf("KEY-BASE"), edit: (mark) => ({ command: "text.insert", params: { text: ` ${mark}` } }), has: (b, mark) => zipFacts(b, mark, "word/document.xml", DOC_PARTS).has },
+    { p: SHEETS, app: "sheets", ext: "xlsx", bytes: xlsxOf("KEY-BASE"), edit: (mark) => ({ command: "cell.set", params: { cell: mark === "KEY-ONE" ? "A2" : "A3", input: mark } }), has: (b, mark) => xlsxFacts(b, mark).has },
+    { p: DECKS, app: "slides", ext: "pptx", bytes: pptxWithPicture(noisePng(40, 40, 2)), edit: (mark) => ({ command: "shape.insert", params: { preset: "roundRect", rect: [100, mark === "KEY-ONE" ? 60 : 220, 240, 120], text: mark } }), has: (b, mark) => zipFacts(b, mark, "ppt/slides/slide1.xml", ["ppt/slides/slide1.xml"]).has },
+  ];
+  const lines: string[] = [];
+  for (const e of editors) {
+    for (const other of [DOCS, SHEETS, DECKS]) if (other !== e.p) await closePanel(ctx, other, { dirty: true });
+    const file = join(folder, `Key-${e.app}.${e.ext}`);
+    writeFileSync(file, e.bytes);
+    const dirty = async () => (await inLayer<boolean>(ctx, `!!document.querySelector('${e.p.root} [data-office-dirty]')`))?.value === true;
+    lines.push(await savedByKey(ctx, {
+      label: e.app, plugin: PLUGIN_ID, canvas: `${e.p.root} canvas`, file, as: join(folder, `Key-${e.app}-as.${e.ext}`), out, picks: join(ctx.root, UNIT_FILE_PICKS), dirty,
+      open: async (name) => {
+        await editorUp(ctx, e.p);
+        const opened = await tool(ctx, "OfficeOpen", { path: await treePath(ctx, name), app: e.app, discard: true });
+        if (!opened.text.startsWith("Opened")) fail(`OfficeOpen ${name}: ${opened.text.slice(0, 200)}`);
+        await until(`${name} in the ${e.p.title} panel`, 60_000, async () => ((await inLayer<boolean>(ctx, `(document.querySelector('${e.p.root} .office__name') || {}).textContent === ${JSON.stringify(name)}`))?.value === true ? true : undefined));
+      },
+      edit: async (mark) => {
+        await tool(ctx, "OfficeExecute", { app: e.app, ...e.edit(mark) });
+        await until(`the unsaved dot after ${mark}`, 20_000, async () => ((await dirty()) ? true : undefined));
+      },
+      close: () => closePanel(ctx, e.p),
+      note: () => noteOf(ctx, e.p),
+      holds: async (path) => `marks=${marks.filter((mark) => e.has(new Uint8Array(readFileSync(path)), mark)).join("+") || "none"}`,
+    }));
+  }
+  return `office ${osName()}: ${lines.join("; ")}`;
+}
+
 function processNames(): string[] {
   const r = process.platform === "win32" ? spawnSync("tasklist", ["/FO", "CSV", "/NH"], { encoding: "utf8" }) : spawnSync("ps", ["-A", "-o", "comm="], { encoding: "utf8" });
   const lines = (r.stdout ?? "").split("\n").map((l) => l.trim()).filter((l) => l !== "");

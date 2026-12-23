@@ -164,6 +164,8 @@ export interface BotSideOptions {
   bundledChoice?: BotServiceOptions["bundledChoice"];
   assetUrl?: BotServiceOptions["assetUrl"];
   warn?: (message: string) => void;
+  /** A line for the engine's log that warns of nothing: a bot's turn in numbers. */
+  log?: (message: string) => void;
 }
 
 /** What the daemon gives the composer's offers beyond the bot side's own: the model list of a session and the plugins' commands. */
@@ -376,6 +378,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
     ...(o.titles === undefined ? {} : { titles: o.titles }),
     ...(o.replyFiles === undefined ? {} : { replyFiles: o.replyFiles }),
     ...(o.icons === undefined ? {} : { icons: o.icons }),
+    ...(o.log === undefined ? {} : { log: o.log }),
     // An update's restart holds every turn (lane M's gate); what waits starts on its reopen, below.
     // No internet: what waits for the connection isn't started again before it is back, or the local model may answer.
     mayStart: (view) => gate.mayStart(view) && turnMayStart(updates) && o.offline?.mayStart(view.id) !== false,

@@ -85,6 +85,8 @@ import {
 import { blocking } from "../loop-watch";
 import { readJson, writeJsonAtomic } from "./atomic-file";
 import { MAX_RECORD_BYTES, RecordTooLargeError, SessionLogFile, shrinkRecord } from "./event-log";
+import { ReplyBubbles } from "../bots/reply-bubbles";
+import { TurnTimes } from "../bots/turn-times";
 import { fileNameOf, pictureReadBy, smallPreview } from "./picture-previews";
 import { finalReplyText, hasLocalFileTargets, isPictureName, replyFilesOf, type ReplyFilesDeps } from "./reply-files";
 import { mainSessionIdFor, mintSessionId, SESSION_ID_PREFIX, sessionLogPath, sessionMetaPath, transcriptsDir } from "./ids";
@@ -328,6 +330,8 @@ export interface DurableSessionHostOptions {
    *  Left out, a bot whose conversation is held here with no driver counts as let go. */
   botLetGo?: (bot: string) => boolean;
   warn?: (message: string) => void;
+  /** A line for the engine's log that warns of nothing. */
+  log?: (message: string) => void;
   /** The person's session icons (the daemon makes one store and shares it with the settings sync); a host made without one keeps its own, in `<home>/settings/session-icons.json`. */
   icons?: SessionIcons;
   /** Titles a code session after a turn of it ends (§9.5 "Titles"): the titler, on a model tag, and the light model of a
@@ -444,6 +448,8 @@ interface Running {
   /** The person pressed Stop on it (`interrupt(id, { by: "user" })`): at its end none of their own messages go back in
    *  line, and another session's wait for the next turn instead of starting one. */
   stoppedByUser?: true;
+  /** When a bot said something in it, for the log. */
+  times?: TurnTimes;
 }
 
 // ProjectList reads a projection of notifications already delivered to this lead. Maintain it
@@ -462,6 +468,10 @@ interface Hosted {
   driver?: SessionDriver;
   subscribers: Listeners<SessionRecord>;
   transient: Listeners<{ type: string; [key: string]: unknown }>;
+  /** How many clients that are shown an answer as it is written follow it now. */
+  followers: number;
+  /** A bot's answer while it is written, let go bubble by bubble (`reply-bubbles.ts`). */
+  reply?: ReplyBubbles;
   /** Inputs waiting for a turn of their own, in the order they will run. */
   queue: QueueItem[];
   /** Notes and posted routine results that arrived while no turn ran: folded into the next turn as it starts. */
@@ -1021,6 +1031,7 @@ export class DurableSessionHost implements SessionHost {
   readonly #forwardStop: DurableSessionHostOptions["forwardStop"];
   readonly #botLetGoOf: DurableSessionHostOptions["botLetGo"];
   readonly #warn: (message: string) => void;
+  readonly #log: (message: string) => void;
   readonly #sessions = new Map<string, Hosted>();
   #projectEnds: Promise<void> = Promise.resolve();
   /** `close` ran: nothing owed is delivered after it. */
@@ -1057,6 +1068,7 @@ export class DurableSessionHost implements SessionHost {
     this.#forwardStop = opts.forwardStop;
     this.#botLetGoOf = opts.botLetGo;
     this.#warn = opts.warn ?? (() => {});
+    this.#log = opts.log ?? (() => {});
     this.#replyFiles = opts.replyFiles;
     // Its record of links between sessions beside the transcripts, so a restart keeps it (§9.5).
     const linksFile = join(transcriptsDir(this.#home), SESSION_LINKS_FILE);
@@ -1923,6 +1935,18 @@ export class DurableSessionHost implements SessionHost {
     if (!s) throw new ContractError("not_found", `no session ${id}`);
     return s.transient.add(fn);
   }
+
+  /** A client that is shown an answer as it is written follows the session, until the returned is called. */
+  follows(id: string): Unsubscribe {
+    const s = this.#sessions.get(id);
+    if (s === undefined) return () => undefined;
+    s.followers++;
+    let on = true;
+    return () => { if (on) { on = false; s.followers--; } };
+  }
+
+  /** The whole bubbles of the answer a bot is writing now; empty when there are none. */
+  replySoFar(id: string): string { return this.#sessions.get(id)?.reply?.shown ?? ""; }
 
   /** Imported speech is history, never queued input or authority to run a tool.
    *  Folded input outside a turn remains out of the queue on restart too. */
@@ -2821,7 +2845,7 @@ export class DurableSessionHost implements SessionHost {
     delete s.lastEnded;
     s.turnCompaction = false;
     s.interruptAfterCompaction = false;
-    const running: Running = { origin, abort: new AbortController(), folds: new FoldChannel(), openCalls: new Map(), start: { ...first }, acks, taken: 0, startedSeq };
+    const running: Running = { origin, abort: new AbortController(), folds: new FoldChannel(), openCalls: new Map(), start: { ...first }, acks, taken: 0, startedSeq, ...(s.reply !== undefined ? { times: new TurnTimes(() => this.#clock.now()) } : {}) };
     s.running = running;
     const pending = driver.canFold ? s.pending : [];
     // A driver that can't fold is never handed the notes that waited: dropped, recorded so (clients show them not delivered),
@@ -3031,6 +3055,14 @@ export class DurableSessionHost implements SessionHost {
     if (end.held !== true && reportsTurns(s.meta) && (!s.stopping || finishedFirst) && !isEnded(s.view.status)) {
       this.#owe(s, this.#report(s, stopReasonOf(end), { ...end, text: this.#reportText(s, end) }, `${ENGINE_DELIVERY_PREFIX}report:${s.meta.id}:${running.startedSeq}`));
     }
+    // An answer cut off (the person's Stop or next message, a failure): the bubbles there were stay in the conversation. Where
+    // the engine goes away instead, the turn may run again and answer anew.
+    if (s.reply !== undefined) {
+      const said = s.reply.shown.trim();
+      s.reply.reset();
+      if (said !== "" && !s.releasing) this.#tryRecord(s, { type: "driver", event: { type: "assistant_message", threadId: "main", text: said } });
+    }
+    if (running.times !== undefined) this.#log(`session ${s.meta.id}: ${running.times.line(s.followers)}`);
     // If the disk refuses it, the turn has still ended, and a restart records it interrupted.
     this.#tryRecord(s, { type: "turn_ended", end });
     delete s.running;
@@ -3346,6 +3378,8 @@ export class DurableSessionHost implements SessionHost {
       log,
       subscribers: new Listeners(),
       transient: new Listeners(),
+      followers: 0,
+      ...(meta.kind === "bot" ? { reply: new ReplyBubbles({ now: () => this.#clock.now() }) } : {}),
       queue: [],
       pending: [],
       stopping: false,
@@ -3550,6 +3584,22 @@ export class DurableSessionHost implements SessionHost {
     if (callId !== undefined && s.closedCalls.has(callId)) {
       this.#warn(`session ${s.meta.id}: its driver's ${event.type} for call ${callId}, which MOSS had closed as interrupted, was dropped`);
       return;
+    }
+    // A bot's own words, not a helper's of its.
+    if (s.reply !== undefined && (event.threadId === undefined || event.threadId === "main" || event.threadId === s.meta.id)) {
+      if (event.type === "tool_result") running.times?.toolDone();
+      if (event.type === "assistant_message" && typeof event.text === "string") {
+        running.times?.answered();
+        event = { ...event, text: s.reply.logged(event.text) };
+      } else if (event.type === "assistant_delta" && typeof event.delta === "string") {
+        const first = s.reply.shown === "";
+        const text = s.reply.push(event.delta);
+        running.times?.wrote(event.delta.length);
+        if (text !== undefined) running.times?.bubble(s.followers);
+        s.transient.emit(structuredClone(event));
+        if (text !== undefined) s.transient.emit({ type: "reply_bubble", text, first });
+        return;
+      }
     }
     if (TRANSIENT_EVENT_TYPES.has(event.type as never)) s.transient.emit(structuredClone(event));
     else if (CORE_ONLY_EVENT_TYPES.has(event.type)) this.#warn(`session ${s.meta.id}: its driver's ${event.type} event was dropped; only the core records those`);

@@ -17,6 +17,7 @@
 // a script tool. Code identifiers, wire names, settings keys and tree paths keep the word computer.
 //
 // Everything here reads memory only (the directory's view of each computer); nothing waits on a disk, a link or a process.
+import { PHONE_BROWSER_CLICKS } from "@waifucave/moss-protocol";
 import type { CoreToolDef, CoreToolResult } from "../runtime-sdk/turn-loop/servers";
 import { ATTACH_BUILTINS_CLAUSE, DETACH_BUILTINS_CLAUSE } from "../agents/bridge/attached";
 import { phoneOnlyLine, type PhoneEnvironment, type TreeRouter } from "./route";
@@ -67,6 +68,12 @@ export class AttachmentBook {
   }
 }
 
+/** The name of the phone a session is attached to now, or undefined: the book holds a phone by its device id, as a computer. */
+export function attachedPhoneName(book: Pick<AttachmentBook, "get">, phones: readonly Pick<PhoneEnvironment, "device" | "name">[], session: string): string | undefined {
+  const at = book.get(session);
+  return at === undefined ? undefined : phones.find((p) => p.device === at || p.name === at)?.name;
+}
+
 /** What the runtime's script tool needs of the session's environments to key its lock (one per environment): the NAMES, lowercased.
  *  `localName` is the environment the session runs in, `attachedComputer` the one it acts in now (the same name when it is not
  *  attached elsewhere). A call's own per-call value is its `environment_id` as the model wrote it: an environment id or a name.
@@ -102,7 +109,7 @@ export function computerField(names: readonly string[]): Record<string, unknown>
 /** How many characters of the device id an environment_id is. */
 export const ENVIRONMENT_ID_LENGTH = 8;
 
-/** `phone`: a paired phone that serves its browser (`browser/phone.ts`): an environment with the Browser only, no shell and no
+/** `phone`: a paired phone that serves its browser (`browser/phone.ts`): an environment with the built-in browser only, no shell and no
  *  files. It is online only while its app is open and connected. */
 export type EnvironmentKind = "desktop" | "headless" | "phone" | "unknown";
 export type EnvironmentOs = "macos" | "linux" | "windows" | "ios" | "android" | "unknown";
@@ -170,7 +177,7 @@ export function environmentsOf(d: { directory: Pick<TreeDirectory, "self" | "get
     return {
       entry: {
         environment_id: environmentIdOf({ name: p.name, device: p.device }), name: p.name,
-        description: [p.name, osName(os === "unknown" ? undefined : os), "phone: the Browser only, while its app is open"].filter((x): x is string => x !== undefined).join(" · "),
+        description: [p.name, osName(os === "unknown" ? undefined : os), "phone: MOSS's built-in browser only, while its app is open"].filter((x): x is string => x !== undefined).join(" · "),
         kind: "phone", os, list_index: computers.length + i, status, selected_for_turn: selected, session_start: false,
       },
       device: p.device.toLowerCase(),
@@ -249,8 +256,11 @@ const answer = (fields: Record<string, unknown>, isError: boolean, more?: string
 });
 
 const PERSISTS = "The attach lasts across turns until attach_environment is called again, also to come back to this one.";
-/** The standing sentence on where the Browser's tabs open (the attach answers, the tools' descriptions). */
-export const BROWSER_FOLLOWS_ATTACH = "The Browser tool opens a new tab on the environment you are attached to; a tab stays where it was opened, and later calls on it still go there.";
+/** The standing sentence on where the built-in browser's tabs open (the attach answers, the tools' descriptions, the bots' own text).
+ *  It names the browser, never the tool that drives it: a bot and an agent have that tool under different names. */
+export const BROWSER_FOLLOWS_ATTACH = "MOSS's built-in browser opens a new tab on the environment you are attached to, and the tab stays there: to use it again later, attach to that environment again.";
+/** What a phone is, where the environments are explained. */
+export const PHONE_ENVIRONMENT = "A phone (kind phone) has the built-in browser only, while its MOSS app is open: attached to one, your shell, your file tools and apps don't work until you attach back.";
 
 export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
   const self = () => d.directory.self();
@@ -271,7 +281,7 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
   return [
     {
       name: "list_environments",
-      description: "Lists the environments you can work in: for each, its environment_id, name, kind (desktop, headless, phone), OS, whether it is online, which one your shell, file tools and new Browser tabs act on now (selected_for_turn) and which one this session runs on (session_start). A phone has the Browser only, and is online only while its MOSS app is open.",
+      description: "Lists the environments you can work in: for each, its environment_id, name, kind (desktop, headless, phone), OS, whether it is online, which one your shell, your file tools and the built-in browser's new tabs act on now (selected_for_turn) and which one this session runs on (session_start). A phone has MOSS's built-in browser only, and is online only while its MOSS app is open; an Android phone has no browser to work in and isn't listed.",
       inputSchema: { type: "object", properties: {}, additionalProperties: false },
       readOnly: true,
       async run() {
@@ -279,7 +289,7 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
         if (environments.length === 0) return { text: "No environments are known.", isError: false, fields: { environments } };
         const blocks = environments.map((e) => `- ${fieldsText({ ...e }, "  ").trimStart()}`);
         return {
-          text: `environments:\n${blocks.join("\n")}\nYour shell and file tools act on the one selected_for_turn until attach_environment moves them; an attach lasts across turns. ${BROWSER_FOLLOWS_ATTACH} A phone has the Browser only.`,
+          text: `environments:\n${blocks.join("\n")}\nYour shell and file tools act on the one selected_for_turn until attach_environment moves them; an attach lasts across turns. ${BROWSER_FOLLOWS_ATTACH} A phone has the built-in browser only.`,
           isError: false,
           fields: { environments },
         };
@@ -287,7 +297,7 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
     },
     {
       name: "attach_environment",
-      description: `Attaches to an environment: from now on your shell commands and file tools act there, across turns, until you call attach_environment again (also to come back), and a path you give (/…, ~, C:\\… or a relative one) is that environment's. The files of the one this session runs on stay at home/<Name>/…, and the places MOSS named to you there (your scratch folder, memory, saved tool output, what the person sent) still open there. A relative path starts in the folder you attach to (its home folder unless you name one). ${BROWSER_FOLLOWS_ATTACH} A phone (kind phone) has the Browser only: attached to one, your shell and file tools don't run until you attach back. An offline environment can't be attached.`,
+      description: `Attaches to an environment: from now on your shell commands and file tools act there, across turns, until you call attach_environment again (also to come back), and a path you give (/…, ~, C:\\… or a relative one) is that environment's. The files of the one this session runs on stay at home/<Name>/…, and the places MOSS named to you there (your scratch folder, memory, saved tool output, what the person sent) still open there. A relative path starts in the folder you attach to (its home folder unless you name one). ${BROWSER_FOLLOWS_ATTACH} ${PHONE_ENVIRONMENT} An offline environment can't be attached.`,
       inputSchema: {
         type: "object",
         properties: {
@@ -328,7 +338,7 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
           await d.attached?.(phone.name);
           const system = osName(phone.os);
           return answer({ environment_id: id, status: "attached", persists_across_turns: true }, false,
-            `Attached to ${phone.name} (a phone${system === undefined ? "" : `, ${system}`}). It has the Browser only: new Browser tabs open on it, while its MOSS app is open; a tab you opened elsewhere stays where it is. ${d.builtIns === true ? "exec_command, apply_patch and view_image don't run on a phone" : "Your shell and file tools don't run on a phone"}: call attach_environment with ${selfId()} (${self()}, where this session runs) to use them again. ${PERSISTS}`);
+            `Attached to ${phone.name} (a phone${system === undefined ? "" : `, ${system}`}). It has MOSS's built-in browser only: a new tab opens on the phone, while its MOSS app is open; a tab you opened elsewhere stays where it is. ${PHONE_BROWSER_CLICKS} ${d.builtIns === true ? "exec_command, apply_patch and view_image don't run on a phone" : "Your shell and file tools don't run on a phone"}, and apps and the person's own browser can't be used from one: call attach_environment with ${selfId()} (${self()}, where this session runs) to use them again. ${PERSISTS}`);
         }
         const c = d.directory.get(e.entry.name);
         if (c === undefined) return notFound(`${e.entry.name} is no longer one of the environments. ${still()}`);
@@ -352,7 +362,7 @@ export function computerTools(d: ComputerToolsDeps): CoreToolDef[] {
         const system = osName(c.os);
         if (c.name === self()) {
           const homeNote = folderIn ? " Your shell stays in its current folder. Use the requested path in your command to work there, subject to this session's permissions." : "";
-          const was = before === c.name ? "" : fromPhone ? ` New Browser tabs open here again; a tab on ${before} stays there.` : ` ${before}'s files are home/${before}/…, and a path you give is no longer ${before}'s.`;
+          const was = before === c.name ? "" : fromPhone ? ` New tabs of the built-in browser open here again; a tab on ${before} stays there.` : ` ${before}'s files are home/${before}/…, and a path you give is no longer ${before}'s.`;
           const back = { environment_id: id, status: "attached", workspace_roots: [`home/${c.name}`], persists_across_turns: true };
           if (d.builtIns === true) {
             return answer(back, false, `Attached to ${c.name} (where this session runs${system === undefined ? "" : `, ${system}`}). exec_command, apply_patch and view_image act here again, and a path you give them (/…, ~ or a relative one) is this environment's.${c.os === "windows" ? ` ${WINDOWS_SHELL_ATTACHED}` : ""}${homeNote}${was} ${DETACH_BUILTINS_CLAUSE} ${PERSISTS}`);

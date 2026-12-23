@@ -44,7 +44,6 @@ export function chatSystemPrompt(opts: { exaKeyPresent?: boolean } = {}): string
     "",
     "# Looking things up",
     ...lookingThingsUp(opts.exaKeyPresent !== false),
-    "To look at a live page the way a person would, load the Browser tool with ToolSearch (`select:Browser`) — it can read pages but not act on them.",
     "",
     "# Asking",
     "When a choice is genuinely the user's to make, use AskUserQuestion rather than assuming.",
