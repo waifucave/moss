@@ -89,8 +89,9 @@ struct CodeSessionHeader: View {
         .sheet(item: $side) { item in
             if let cards = session.cards { SideChatsSheet(session: row.id, cards: cards, chat: item.chat).environment(sessions) }
         }
-        .onChange(of: sessions.openingSideChat, initial: true) { _, chat in
-            guard let chat, sessions.beside.session(of: chat) == row.id else { return }
+        // Once the list that names it is there, too.
+        .onChange(of: sessions.openingSideChat.flatMap { sessions.beside.session(of: $0) == row.id ? $0 : nil }, initial: true) { _, chat in
+            guard let chat else { return }
             sessions.openingSideChat = nil
             side = Side(chat: chat)
         }

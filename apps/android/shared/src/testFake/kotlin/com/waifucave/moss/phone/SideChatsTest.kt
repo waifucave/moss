@@ -52,6 +52,15 @@ class SideChatsTest {
 class SideChatScreensTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
+    /** Waits for it; a wait in vain says what is on the screen. */
+    private fun shows(what: SemanticsMatcher) {
+        try { compose.waitUntil(10_000) { compose.onAllNodes(what).fetchSemanticsNodes().isNotEmpty() } }
+        catch (e: ComposeTimeoutException) {
+            val roots = compose.onAllNodes(isRoot())
+            throw AssertionError("not shown: ${what.description}\n" + roots.fetchSemanticsNodes().indices.joinToString("\n") { roots[it].printToString() }, e)
+        }
+    }
+
     @Test fun theOneThatAsksIsOpenedFromItsSessionAndTheRestFromTheMenu() {
         val launch = FakeLaunch.of(AppLaunch.Screen.session, FakeEngineClient.Scenario.sideChats, openID = "c1").still()
         val client = launch.client()
@@ -60,10 +69,10 @@ class SideChatScreensTest {
         }
         compose.waitForIdle()
         compose.onNodeWithTag("side-chat-waits").assertIsDisplayed().performClick()
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("Which runs do you mean?").fetchSemanticsNodes().isNotEmpty() }
+        shows(hasText("Which runs do you mean?"))
         compose.onNodeWithContentDescription("All side chats").performClick()
         compose.onNodeWithTag("side-chat-side2").assertIsDisplayed().performClick()
-        compose.waitUntil(10_000) { compose.onAllNodesWithText("Why does the test wait at all?").fetchSemanticsNodes().isNotEmpty() }
+        shows(hasContentDescription("You: Why does the test wait at all?"))
         compose.onNodeWithContentDescription("All side chats").performClick()
         compose.onNodeWithText("Done").performClick()
         compose.onNodeWithContentDescription("Session actions").performClick()

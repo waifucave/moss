@@ -114,6 +114,7 @@ val PICTURES = listOf(
     code("side-chats-list", FakeLaunch.of(Screen.search, Scenario.sideChats)),
     code("side-chats-session", FakeLaunch.of(Screen.session, Scenario.sideChats, openID = "c1")),
     Picture("code-side-chats-panel", true, FakeLaunch.of(Screen.session, Scenario.sideChats, openID = "c1").still(), press = "side-chats"),
+    Picture("code-side-chats-open", true, FakeLaunch.of(Screen.session, Scenario.sideChats, openID = "c1").still(), press = "side-chats", path = listOf("side-chat-side2")),
     code("project-list", FakeLaunch.of(Screen.search, Scenario.projects)),
     code("project-lead", FakeLaunch.of(Screen.session, Scenario.projects, openID = "c5")),
     code("project-approval", FakeLaunch.of(Screen.session, Scenario.projects, openID = "c2")),

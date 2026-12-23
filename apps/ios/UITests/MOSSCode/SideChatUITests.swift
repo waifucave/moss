@@ -14,7 +14,7 @@ final class SideChatUITests: XCTestCase {
         let other = app.buttons["side-chat-side2"]
         XCTAssertTrue(other.waitForExistence(timeout: 10))
         other.tap()
-        XCTAssertTrue(app.staticTexts["Why does the test wait at all?"].firstMatch.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.descendants(matching: .any)["You: Why does the test wait at all?"].firstMatch.waitForExistence(timeout: 15))
         app.buttons["Done"].firstMatch.tap()
         // The session's menu lists them too.
         app.buttons["session-more"].tap()

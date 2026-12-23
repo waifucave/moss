@@ -64,7 +64,7 @@ test("a phone reads a side chat, follows it and writes in it as in any session",
 test("a side chat's composer offers no mode: it only reads", async () => {
   const { b } = await setup();
   const offers = composerOffersMethods({
-    view: (id) => b.host.get(id), heldHere: () => true, filesOpen: false, phoneMay: () => true, commands: () => [], botModel: () => undefined,
+    view: (id: string) => b.host.get(id), heldHere: () => true, filesOpen: false, phoneMay: () => true, commands: () => [], botModel: () => undefined,
     models: async () => ({ models: [], options: [{ id: "mode", name: "Mode", current: "plan", values: [{ value: "plan" }, { value: "agent" }] }] }),
   } as unknown as Parameters<typeof composerOffersMethods>[0]);
   const modes = async (id: string) => ((await offers[M.sessionComposerOffers.name]!({ id }, { caller: thePhone })) as { modes?: unknown[] }).modes?.length ?? 0;

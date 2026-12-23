@@ -10,6 +10,8 @@ public struct AppLaunch {
     public init(screen: Screen = .home, scenario: FakeEngineClient.Scenario = .idle) { self.screen = screen; self.scenario = scenario }
     var sharedPhone = false
     var unpaired: Bool { scenario == .unpaired }
+    /// Pictures: the side chat to show over its session.
+    var sideChat: String?
     #else
     // A Release build has no fake and no scenario: it runs on the engine it was given.
     public init(screen: Screen = .home) { self.screen = screen }
@@ -69,7 +71,7 @@ public struct AppLaunch {
             case "tabBar": l.scenario = .tabBar
             case "projects": l.scenario = .projects
             case "deviceAway": l.scenario = .deviceAway
-            case "sideChats": l.scenario = .sideChats
+            case "sideChats", "sideChatOpen": l.scenario = .sideChats; l.sideChat = args[i + 1] == "sideChatOpen" ? "side2" : nil
             case "longNames": l.scenario = .longNames
             case "composerControls": l.scenario = .composerControls
             case "newModels": l.scenario = .newModels
@@ -969,6 +971,7 @@ public struct MossCodeRoot: View {
             }
             #endif
             #if DEBUG
+            if let chat = launch.sideChat { sessions.openingSideChat = chat }
             if launch.startNew {
                 await newSession.load()
                 if let id = await newSession.start() { await sessions.load(); if let row = sessions.sessions.first(where: { $0.id == id }) { path = [row] } }

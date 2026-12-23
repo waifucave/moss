@@ -283,6 +283,7 @@ for AP in light dark; do
   shoot $AP code $CODE project-canvas -screen canvas -scenario projects
   shoot $AP code $CODE side-chats-list -screen sessions -scenario sideChats
   shoot $AP code $CODE side-chats-session -screen session -open c1 -scenario sideChats
+  shoot $AP code $CODE side-chats-open -screen session -open c1 -scenario sideChatOpen
   shoot $AP code $CODE chat-canvas -screen canvas -scenario tabBar
   shoot $AP code $CODE chat-environments -screen environments
   # An environment's screen: its row, one this phone isn't paired with, and which one when several are there.

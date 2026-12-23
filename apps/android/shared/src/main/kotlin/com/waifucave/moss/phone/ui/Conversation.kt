@@ -368,9 +368,9 @@ fun ConversationScreen(
     val beside = if (row?.sideOf == null) sessions?.beside else null
     val sideWaits = row?.let { beside?.waiting(it.id)?.firstOrNull() }
     var sideChats by remember(model) { mutableStateOf<SideChatsAt?>(null) }
-    val opening = sessions?.openingSideChat
-    LaunchedEffect(opening, row?.id) {
-        if (opening != null && row != null && beside?.sessionOf(opening) == row.id) { sessions.openingSideChat = null; sideChats = SideChatsAt(opening) }
+    val opening = sessions?.openingSideChat?.takeIf { row != null && beside?.sessionOf(it) == row.id }
+    LaunchedEffect(opening) {
+        if (opening != null) { sessions?.openingSideChat = null; sideChats = SideChatsAt(opening) }
     }
     val headerHeight = if (bot != null) BOT_TOP_HEIGHT else sessionHeaderHeight() +
         (if (showProject) projectBarHeight(row?.isProjectLead == true) else 0.dp) + (if (sideWaits != null) sideChatWaitsHeight() else 0.dp)
