@@ -62,10 +62,11 @@ export async function buildCopy(root: string): Promise<string> {
 
 const RETRY = ".cl-conv-note[data-tone=error] button.cl-conv-note__retry";
 
-/** The copy's document text, all of its documents. */
+/** The copy's document text, all of its documents, and each of its rows' own: in a frame of another origin a row scrolled out of sight is left out of the page's
+ *  text (`content-visibility`), and in a short tab the line "New" over a reply is enough to move the question before it up there. */
 async function copyText(ctx: ExampleCtx): Promise<string> {
   let out = "";
-  for (const d of await layerDocs(ctx.cdp, COPY_ID)) out += String(await ctx.cdp.evaluate(d.session, "document.body ? document.body.innerText : ''").catch(() => ""));
+  for (const d of await layerDocs(ctx.cdp, COPY_ID)) out += String(await ctx.cdp.evaluate(d.session, "document.body ? [document.body.innerText, ...[...document.querySelectorAll('[data-unit]')].map((e) => e.textContent)].join('\\n') : ''").catch(() => ""));
   return out;
 }
 
