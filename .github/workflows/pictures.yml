@@ -68,7 +68,7 @@ env:
       i=$((i+1))
       src="$dir/$f"
       if [ "${PRINT_AS:-jpg}" != png ] && command -v sips >/dev/null 2>&1 && sips -s format jpeg -s formatOptions 85 "$src" --out "$work/$i.jpg" >/dev/null 2>&1; then out="$work/$i.jpg"; ext=jpg; else out="$src"; ext=png; fi
-      sum="$(shasum -a 256 "$out" | cut -d' ' -f1)"
+      sum="$({ sha256sum 2>/dev/null || shasum -a 256; } < "$out" | cut -d' ' -f1)"
       bytes="$(wc -c < "$out" | tr -d ' ')"
       name="$(printf '%s' "${f%.png}" | tr '/ ' '__').$ext"
       echo "@@BEGIN $label $name $bytes $sum"

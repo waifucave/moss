@@ -246,6 +246,7 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
   :root { --list-bg: Canvas; --ink: CanvasText; }
   .rail-dot, .rows__pick, .mood--asking::before, .mood--stuck::before { forced-color-adjust: none; }
   .middle, .bot-tabs[data-full] { border-left: 1px solid var(--line); }
+  .person__mark { border: 1px solid; }
 }
 
 /* What opens beside the strip: a card at its button's height, and the small one beside a face. */
