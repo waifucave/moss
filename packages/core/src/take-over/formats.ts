@@ -87,7 +87,7 @@ export function claudeConnectors(text: string): Parts | undefined {
 
 // ---- Claude Code's rules ------------------------------------------------------------------------------------------------
 
-const NO_COMMAND_RULES = "MOSS has no rules for single commands or tools here. It asks by its level.";
+const NO_COMMAND_RULES = "MOSS has no such rule.";
 /** `~/x` and `//x` name one place wherever they are read; any other form depends on where Claude Code runs. */
 const PLACED = /^Read\((?:~\/|\/\/)[^)]*\)$/;
 

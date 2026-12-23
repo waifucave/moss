@@ -9,8 +9,8 @@ import { S } from "./strings";
 const NAMES: Readonly<Record<OtherAgentFoundRow["agent"], string>> = { "claude-code": "Claude Code", codex: "Codex", opencode: "OpenCode" };
 const PLACES: Readonly<Record<OtherAgentFoundRow["agent"], string>> = {
   "claude-code": "~/.claude/settings.json, CLAUDE.md, skills \u00b7 ~/.claude.json",
-  codex: "~/.codex/config.toml, AGENTS.md, rules \u00b7 ~/.agents/skills",
-  opencode: "~/.config/opencode/opencode.json, AGENTS.md, skills",
+  codex: "~/.codex/config.toml, AGENTS.md, AGENTS.override.md, rules \u00b7 ~/.agents/skills",
+  opencode: "~/.config/opencode/opencode.json, opencode.jsonc, AGENTS.md, skills",
 };
 const AGENTS = Object.keys(NAMES) as OtherAgentFoundRow["agent"][];
 
@@ -40,10 +40,10 @@ export function TakeOverPage({ door, onBack }: { door: SettingsDoor; onBack: () 
   };
   return (
     <SubPage title={S.takeOver} onBack={onBack}>
-      <p className="cl-settings__note">{S.takeOverNote}</p>
+      {found === undefined && <p className="cl-settings__note cl-settings__take-note">{S.takeOverNote}</p>}
       {found === undefined && AGENTS.map((a) => <Row key={a} label={NAMES[a]} detail={PLACES[a]}>{null}</Row>)}
-      {found === undefined && <button type="button" className="cl-settings__button cl-settings__take" disabled={busy} onClick={() => void look()}>{S.takeLook}</button>}
-      {found?.length === 0 && <p className="cl-settings__note" role="status">{S.takeNothing}</p>}
+      {found === undefined && <div className="cl-settings__take"><button type="button" className="cl-settings__button" disabled={busy} onClick={() => void look()}>{S.takeLook}</button></div>}
+      {found?.length === 0 && <p className="cl-settings__note cl-settings__take-note" role="status">{S.takeNothing}</p>}
       {found?.map((f) => {
         const near = levels?.find((l) => l.value === f.mode?.near)?.title;
         return (
@@ -60,19 +60,19 @@ export function TakeOverPage({ door, onBack }: { door: SettingsDoor; onBack: () 
             })}
             {f.not.length > 0 && (
               <>
-                <h4 className="cl-settings__label">{S.takeNot}</h4>
+                <div className="cl-settings__take-not"><Subhead title={S.takeNot} {...(f.not.some((n) => n.kind !== "other") ? { help: S.takeNotHelp } : {})} /></div>
                 {f.not.map((n, k) => <Row key={k} label={n.kind === "other" ? n.what : S.takeRule[n.kind](n.what)} detail={n.why}>{null}</Row>)}
               </>
             )}
-            {f.agent === "claude-code" && <p className="cl-settings__note">{S.takeProjects}</p>}
-            {f.mode && <p className="cl-settings__note">{S.takeMode(NAMES[f.agent], f.mode.was, near)}</p>}
+            {f.agent === "claude-code" && <p className="cl-settings__note cl-settings__take-note">{S.takeProjects}</p>}
+            {f.mode && <p className="cl-settings__note cl-settings__take-note">{S.takeMode(NAMES[f.agent], f.mode.was, near)}</p>}
           </section>
         );
       })}
       {failed && <p className="cl-settings__note" role="alert">{S.takeError}</p>}
       {found !== undefined && (
         <div className="cl-settings__take">
-          <button type="button" className="cl-settings__button" disabled={busy || ticked.size === 0} onClick={() => void take()}>{S.takeTicked(ticked.size)}</button>
+          {found.some((f) => f.items.length > 0) && <button type="button" className="cl-settings__button" disabled={busy || ticked.size === 0} onClick={() => void take()}>{S.takeTicked(ticked.size)}</button>}
           <button type="button" className="cl-settings__button" disabled={busy} onClick={() => void look()}>{S.takeAgain}</button>
         </div>
       )}

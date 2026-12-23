@@ -70,11 +70,11 @@ const OTHERS = [
     { id: "3", kind: "connector", name: "issues", about: "https://mcp.example.com/mcp", asksForKey: true }, { id: "4", kind: "connector", name: "files", about: "npx -y files-server ~/notes" },
     { id: "5", kind: "skill", name: "release-notes", about: "Writes the notes for a release", here: true },
   ], not: [
-    { kind: "deny", what: "Bash(git push *)", why: "MOSS has no rules for single commands or tools here. It asks by its level." }, { kind: "ask", what: "Bash(npm publish *)", why: "MOSS has no rules for single commands or tools here. It asks by its level." },
+    { kind: "deny", what: "Bash(git push *)", why: "MOSS has no such rule." }, { kind: "ask", what: "Bash(npm publish *)", why: "MOSS has no such rule." },
     { kind: "other", what: "calendar", why: "Its command or address holds a key. Add it by hand." },
   ], mode: { was: "Accept edits", near: "accept-edits" } },
   { agent: "codex", items: [{ id: "6", kind: "instructions", name: "Instructions, 6 lines", about: "Use tabs." }, { id: "7", kind: "connector", name: "docs", about: "https://docs.example.com/mcp", asksForKey: true }],
-    not: [{ kind: "deny", what: "git push", why: "MOSS has no rules for single commands or tools here. It asks by its level." }, { kind: "other", what: "3 rules that allow", why: "MOSS has no rules for single commands or tools here. It asks by its level." }], mode: { was: "Write in the project", near: "accept-edits" } },
+    not: [{ kind: "deny", what: "git push", why: "MOSS has no such rule." }, { kind: "other", what: "3 rules that allow", why: "MOSS has no such rule." }], mode: { was: "Write in the project", near: "accept-edits" } },
   { agent: "opencode", items: [{ id: "8", kind: "connector", name: "notes", about: "npx notes-server" }], not: [] },
 ];
 
@@ -146,7 +146,7 @@ export const settingsStories: Story[] = [
   { id: "settings/coding", title: "Settings: Coding agent", notes: "What MOSS's coding agent is told for every project, its memory, what new branches start with, and the projects.", width: 1060, height: 820, render: () => <CodingDemo /> },
   { id: "settings/coding-project", title: "Settings: one project", notes: "The project's own instruction file and the notes the agent kept.", width: 1060, height: 820, render: () => <CodingDemo open /> },
   { id: "settings/take-over", title: "Settings: From other agents, before the press", notes: "It says which files it looks in; nothing is read yet.", width: 1060, height: 820, render: () => <CodingDemo press={["Open: From other agents"]} /> },
-  { id: "settings/take-over-found", title: "Settings: From other agents, what was found", notes: "Each thing with a box of its own; what refuses stands first under what isn't taken over.", width: 1060, height: 1900, render: () => <CodingDemo whole press={["Open: From other agents", "Look for them", "Instructions, 14 lines", "issues"]} /> },
+  { id: "settings/take-over-found", title: "Settings: From other agents, what was found", notes: "Each thing with a box of its own; what refuses stands first under what isn't taken over.", width: 1060, height: 1500, render: () => <CodingDemo whole press={["Open: From other agents", "Look for them", "Instructions, 14 lines", "issues"]} /> },
   { id: "settings/take-over-none", title: "Settings: From other agents, nothing found", notes: "None of the three has anything set up here.", width: 1060, height: 820, render: () => <CodingDemo press={["Open: From other agents", "Look for them"]} others={[]} /> },
   { id: "settings/tools", title: "Settings: Tools", notes: "What each plugin tool may do, and whether bots are offered it (two short lines above the rows).", width: 1060, height: 820, render: () => <SettingsDemo start="tools" tools={TOOLS} /> },
   { id: "settings/devices", title: "Settings: Devices", notes: "The paired devices; removing one asks on a card first. At the foot, how agents reach your other environments: Attached, or By folder (Beta 1), from the one settings list.", width: 1060, height: 820, render: () => <SettingsDemo start="devices" /> },

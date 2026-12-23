@@ -56,6 +56,7 @@ export const S = {
   takeFailed: "Not taken over",
   takeError: "That didn't work. Try again.",
   takeNot: "Not taken over",
+  takeNotHelp: "A rule that refuses or asks there doesn't hold here. What agents may do in MOSS goes by your approval level.",
   takeRule: { deny: (what: string) => `Refuses: ${what}`, ask: (what: string) => `Asks first: ${what}` },
   takeProjects: "Connectors of single projects stay with Claude Code.",
   takeMode: (agent: string, was: string, near?: string) => `${agent} runs at \u201c${was}\u201d.${near === undefined ? "" : ` The nearest here is \u201c${near}\u201d; you set it under Approval level.`}`,
