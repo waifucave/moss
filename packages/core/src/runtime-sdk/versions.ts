@@ -5,7 +5,7 @@ declare const __MOSS_TEST_BUILD__: boolean | string | undefined;
 
 /** The exact peer versions this daemon was written against (P8b-3). The ^ ranges in package.json
  *  are what INSTALLS; these are what the tests PROVE installed. Bump together with the pins. */
-export const REQUIRED_WINTER_AGENT_SDK = "0.0.125";
+export const REQUIRED_WINTER_AGENT_SDK = "0.0.126";
 /** The first agent runtime whose Linux sandbox CAN run a session's commands in one network namespace the host holds (`launcher.networkNamespace: "joined"`,
  *  0.0.104). The real-sandbox rows that drive the feature need only this: they build the session's namespace themselves, so they run on the pin. */
 export const NETWORK_NAMESPACE_RUNTIME_MIN = "0.0.104";
@@ -47,7 +47,9 @@ export function runtimeAtLeast(version: string, min: string): boolean {
  * builds its own.
  */
 export const CODING_AGENT_BINARY_VERSION = "0.0.55";
-/** Bumped to 0.0.125 (2026-12-22): a stop of the local engine that comes while another is under way is over when the engine has ended, as the first is.
+/** Bumped to 0.0.126 (2026-12-23): the models of the last weeks (Claude Opus and Sonnet 5.6, GPT-6.3 Astra, Gemini Helium, GLM-5.4, MiniMax M4 and others), 148 rows marked
+ *  deprecated, 83 prices corrected; `opus`, `sonnet`, `astra` and GLM `strong` name the new models, Muse `contributor` is `ember`, MiniMax `m2.7` is `flash`. No new API.
+ *  Before that, 0.0.125 (2026-12-22): a stop of the local engine that comes while another is under way is over when the engine has ended, as the first is.
  *  Before that, 0.0.124 (2026-12-22): the runtime runs a language model itself. The provider runtime carries a local engine (llama.cpp's server, pinned by address and
  *  SHA-256, for the model its host hands over: `createLocalEngine`, `openLocalEngineDoor`, `stageLocalEngine`, `localModelCatalog`; the runtime names no model of its
  *  own), which keeps what it has read of a chat when the engine is let go; the catalog has the provider `local`, with no row; and a host may word the runtime's tools

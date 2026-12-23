@@ -339,6 +339,89 @@
       "strength": "strong"
     },
     {
+      "key": "cloudflare-workers-ai/@cf/deepseek-ai/deepseek-v4.1-flash-1214",
+      "providerId": "cloudflare-workers-ai",
+      "upstreamId": "@cf/deepseek-ai/deepseek-v4.1-flash-1214",
+      "displayName": "DeepSeek V4.1 Flash 1214",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://developers.cloudflare.com/workers-ai/models/deepseek-v4.1-flash-1214/ (read 2026-12-23): Context Window 1,048,576 tokens",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://developers.cloudflare.com/workers-ai/models/deepseek-v4.1-flash-1214/ (read 2026-12-23): Vision Yes",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://developers.cloudflare.com/workers-ai/models/deepseek-v4.1-flash-1214/ (read 2026-12-23): Function calling Yes",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://developers.cloudflare.com/workers-ai/models/deepseek-v4.1-flash-1214/ (read 2026-12-23): Function calling Yes",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://developers.cloudflare.com/workers-ai/models/deepseek-v4.1-flash-1214/ (read 2026-12-23): Reasoning none low high (default) max",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "none",
+          "low",
+          "high",
+          "max"
+        ],
+        "defaultEffort": "high",
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.3,
+          "outputPerMTokUsd": 1.2,
+          "cacheReadPerMTokUsd": 0.006
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.cloudflare.com/workers-ai/models/deepseek-v4.1-flash-1214/ (read 2026-12-23): Unit Pricing $0.3 per M input, $1.2 per M output, $0.006 per M cached input tokens",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "deepseek-v4.1-flash-1214",
+      "modelFamily": "deepseek",
+      "strength": "medium"
+    },
+    {
       "key": "cloudflare-workers-ai/@cf/google/gemma-4-26b-a4b-it",
       "providerId": "cloudflare-workers-ai",
       "upstreamId": "@cf/google/gemma-4-26b-a4b-it",
@@ -1606,6 +1689,91 @@
       "canonicalModelId": "@cf/qwen/qwq-32b",
       "modelFamily": "other",
       "strength": "weak"
+    },
+    {
+      "key": "cloudflare-workers-ai/@cf/thinkingmachines/inkling-2-small",
+      "providerId": "cloudflare-workers-ai",
+      "upstreamId": "@cf/thinkingmachines/inkling-2-small",
+      "displayName": "Inkling 2 Small",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://developers.cloudflare.com/workers-ai/models/inkling-2-small/ (read 2026-12-23): Context Window 1,048,576 tokens",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://developers.cloudflare.com/workers-ai/models/inkling-2-small/ (read 2026-12-23): Vision Yes",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://developers.cloudflare.com/workers-ai/models/inkling-2-small/ (read 2026-12-23): Function calling Yes",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://developers.cloudflare.com/workers-ai/models/inkling-2-small/ (read 2026-12-23): Function calling Yes",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://developers.cloudflare.com/workers-ai/models/inkling-2-small/ (read 2026-12-23): Reasoning none minimal low medium high (default) max",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "none",
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "max"
+        ],
+        "defaultEffort": "high",
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.3,
+          "outputPerMTokUsd": 1,
+          "cacheReadPerMTokUsd": 0.1
+        },
+        "source": "official-doc",
+        "sourceRef": "https://developers.cloudflare.com/workers-ai/models/inkling-2-small/ (read 2026-12-23): Unit Pricing $0.3 per M input, $1 per M output, $0.1 per M cached input tokens",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "thinkingmachines/inkling-2-small",
+      "modelFamily": "other",
+      "strength": "medium"
     },
     {
       "key": "cloudflare-workers-ai/@cf/zai-org/glm-4.7-flash",
