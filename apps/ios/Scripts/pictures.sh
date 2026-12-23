@@ -125,18 +125,17 @@ record() { # appearance, prefix (moss or code), bundle, name, seconds, args...: 
 # How long a frame takes when a message comes into a conversation of so many, and what the time went into: the app counts its own frames
 # (`-frameTimes`) with nothing attached to it, while its main thread is sampled. Only when PICTURES_ONLY names it ("moss-message-frames").
 message_frames() { # messages
-  local out="$DD/frames-$1.txt" stacks="$DD/stacks-$1.txt" app pid
+  local stacks="$DD/stacks-$1.txt" times pid
+  times="$(xcrun simctl get_app_container "$SIM" "$MOSS" data)/tmp/moss-frame-times"
   xcrun simctl terminate "$SIM" "$MOSS" 2>/dev/null || true
-  xcrun simctl launch --console "$SIM" "$MOSS" -screen conversation -open alpha -scenario botStepsLong -messages "$1" -frameTimes > "$out" 2>&1 &
-  app=$!
+  rm -f "$times"
+  pid="$(xcrun simctl launch "$SIM" "$MOSS" -screen conversation -open alpha -scenario botStepsLong -messages "$1" -frameTimes | sed -nE 's/^.*: ([0-9]+)$/\1/p')"
   sleep 14
-  pid="$(sed -nE "s/^$MOSS: ([0-9]+)$/\\1/p" "$out" | head -1)"
   [ -n "$pid" ] && sample "$pid" 12 1 -mayDie -file "$stacks" >/dev/null 2>&1
   sleep 14
-  echo "IW FRAMES $1 messages: $(sed -nE 's/.*longest frame of arrival [0-9]+: ([0-9]+) ms.*/\1/p' "$out" | tr '\n' ' ')"
+  echo "IW FRAMES $1 messages: $(cat "$times" 2>/dev/null)"
   xcrun simctl terminate "$SIM" "$MOSS" 2>/dev/null || true
-  kill "$app" 2>/dev/null; wait "$app" 2>/dev/null
-  [ -s "$stacks" ] || { echo "IW STACKS $1: none (pid ${pid:-unknown})"; head -5 "$out"; return; }
+  [ -s "$stacks" ] || { echo "IW STACKS $1: none (pid ${pid:-unknown})"; return; }
   python3 -I - "$stacks" "$1" <<'PY'
 import re, sys
 # The main thread's calls that took the most samples, each with how deep it stands, and the busiest leaves.
