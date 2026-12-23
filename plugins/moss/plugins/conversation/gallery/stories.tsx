@@ -12,7 +12,7 @@ import { QuestionMessage } from "../client/messages/QuestionMessage";
 import { openUIFence } from "../client/openui/Block";
 import { AccentContext } from "../client/openui/block-context";
 import { ThinkingRow } from "../client/messages/ThinkingRow";
-import type { BotItem, ConversationItem, ToolCall } from "../client/types";
+import type { BotItem, ConversationItem, QuestionItem, ToolCall } from "../client/types";
 import {
   APPROVAL_PENDING,
   APPROVAL_STATES,
