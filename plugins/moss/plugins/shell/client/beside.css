@@ -79,6 +79,12 @@
   mask-image: linear-gradient(to left, transparent, #000 24px);
 }
 
+.cl-side__row > small {
+  flex: none;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+}
+
 .cl-side__ask {
   flex: none;
   padding: 0 12px 12px;

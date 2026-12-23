@@ -666,7 +666,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
               title: tab.chat !== undefined ? sideTitle(sideChats.find((c) => c.id === tab.chat)) : S.views["side-chat"]!,
               content: tabSession === undefined ? undefined : (
                 <SideChat
-                  main={tabSession} chats={sideChats} ask={sideAsks[`${key} ${id}`]} navigate={navigate}
+                  main={tabSession} computer={session?.computer} chats={sideChats} ask={sideAsks[`${key} ${id}`]} navigate={navigate}
                   {...(tab.chat !== undefined ? { chat: tab.chat } : {})}
                   {...(besideAgent !== undefined && besideAgent.sideChats !== true ? { off: S.sideChatOff(besideAgent.name) } : {})}
                   onAsk={(question, about) => askBeside(id, question, about)}

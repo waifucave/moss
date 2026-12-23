@@ -14,6 +14,8 @@ import { AgentTab } from "./Tabs";
 export interface SideChatProps {
   /** The session it stands beside. */
   main: string;
+  /** Where the session runs now: a side chat begun before a move stays where it was. */
+  computer?: string;
   /** The chat this tab shows; none yet: the page to begin one. */
   chat?: string;
   /** The session's side chats, the one last used first. */
@@ -27,11 +29,14 @@ export interface SideChatProps {
   navigate: (to: ShellRoute) => void;
 }
 
+/** Whether a chat is on another environment than its session: the session moved after it began. */
+const stayed = (chat: SessionView | undefined, computer: string | undefined): boolean => chat !== undefined && computer !== undefined && chat.computer.toLowerCase() !== computer.toLowerCase();
+
 export function SideChat(p: SideChatProps) {
   return p.chat === undefined ? <Begin {...p} /> : <Chat key={p.chat} {...p} chat={p.chat} />;
 }
 
-function Begin({ chats: known, ask, off, onAsk, onOpen }: SideChatProps) {
+function Begin({ chats: known, computer, ask, off, onAsk, onOpen }: SideChatProps) {
   // The window hears of new and changed sessions, never of a deleted one: the list is read again as it shows.
   const api = usePluginApi();
   const ids = known.map((c) => c.id).join(" ");
@@ -66,7 +71,7 @@ function Begin({ chats: known, ask, off, onAsk, onOpen }: SideChatProps) {
             <h2 className="cl-side__label">{S.sideEarlier}</h2>
             <ul>
               {chats.map((c) => (
-                <li key={c.id}><button type="button" className="cl-side__row" data-side-row={c.id} onClick={() => onOpen(c.id)}><IconSideChat /><span>{sideTitle(c)}</span></button></li>
+                <li key={c.id}><button type="button" className="cl-side__row" data-side-row={c.id} onClick={() => onOpen(c.id)}><IconSideChat /><span>{sideTitle(c)}</span>{stayed(c, computer) && <small>{S.sideOn(c.computer)}</small>}</button></li>
               ))}
             </ul>
           </>
@@ -93,7 +98,7 @@ function Begin({ chats: known, ask, off, onAsk, onOpen }: SideChatProps) {
   );
 }
 
-function Chat({ main, chat, chats, ask, onOpen, navigate }: SideChatProps & { chat: string }) {
+function Chat({ main, computer, chat, chats, ask, onOpen, navigate }: SideChatProps & { chat: string }) {
   const core = useCore();
   const api = usePluginApi();
   const menu = useMenu();
@@ -142,6 +147,7 @@ function Chat({ main, chat, chats, ask, onOpen, navigate }: SideChatProps & { ch
         )}
         <button type="button" className="cl-tasks-one__back" aria-label={S.sideMore} title={S.sideMore} aria-haspopup="menu" onClick={(e) => more(e.currentTarget)}><IconMore /></button>
       </div>
+      {stayed(view, computer) && <p className="cl-side__note" data-side-stayed="">{S.sideStayed(view!.computer)}</p>}
       {said !== undefined && <p className="cl-side__note" role="status">{said}</p>}
       <AgentTab props={{ app: "agent", session: chat, navigate, sendOnTo: main }} />
     </div>

@@ -46,7 +46,7 @@ type Break = (call: AgentPlaceCall, computer: string, params: Record<string, unk
 
 /** Studio keeps the session and runs it; Laptop is where it goes. Each has its own moves, and the sessions' real sync runs between them. */
 function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldOptions, "noPictures" | "extraOption" | "quirks"> = {}) {
-  const p = make({ a: { durableHost: true, namedHost: true, script: (scripts.a ?? [[{ say: "Done." }]]) as never }, b: { durableHost: true, namedHost: true, ...more, script: (scripts.b ?? [[{ say: "All here." }]]) as never } });
+  const p = make({ a: { durableHost: true, namedHost: true, ...(more.quirks === undefined ? {} : { quirks: more.quirks }), script: (scripts.a ?? [[{ say: "Done." }]]) as never }, b: { durableHost: true, namedHost: true, ...more, script: (scripts.b ?? [[{ say: "All here." }]]) as never } });
   const root = p.a.project;
   git(root, "init", "-q", "-b", "main");
   put(root, { "a.txt": "one\n", ".gitignore": ".env\nnode_modules/\n" });
@@ -203,6 +203,21 @@ describe("beside a session another environment keeps", () => {
       expect(await w.starts[method]!({ id, ...more }, { caller } as never).then(() => "done", (e: Error) => e.message)).toContain("only the person does this");
     }
     expect(w.host.list().length).toBe(before);
+  });
+});
+
+describe("a session with a side chat, moved", () => {
+  test("the side chat stays where it was and still answers there, and its session's list has it on both", async () => {
+    const w = world({}, { quirks: { ...WELL_BEHAVED_QUIRKS, sessions: { ...WELL_BEHAVED_QUIRKS.sessions, fork: { point: "air" } } } });
+    const id = await session(w);
+    const { id: side } = await w.call("session.sideChat", { id });
+    w.moves.start(id, "Laptop", false);
+    await settled(w, id, "ready", "failed");
+    w.moves.go(id, []);
+    expect((await settled(w, id, "done", "failed", "waiting")).state).toBe("done");
+    expect([w.host.get(id)!.computer, w.host.get(side)!.computer, w.host.keptHere(side), w.host.sideChats(id).map((s) => s.id)]).toEqual(["Laptop", "Studio", true, [side]]);
+    await say(w, side, "Still there?");
+    await idle(w, side, 1);
   });
 });
 

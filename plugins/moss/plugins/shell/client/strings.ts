@@ -93,6 +93,9 @@ export const S = {
   sideAbout: "What you ask about",
   sideAboutOff: "Don't quote this",
   sideMore: "Side chat: options",
+  /** One begun before its session moved to another environment. */
+  sideStayed: (computer: string) => `This side chat stayed on ${computer} when the session moved.`,
+  sideOn: (computer: string) => `on ${computer}`,
   sideName: "The side chat's name",
   sideRename: "Rename",
   sideDelete: "Delete",

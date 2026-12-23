@@ -120,6 +120,17 @@ describe("a side chat in the panel", () => {
     expect([field() !== null, document.querySelector("[data-side-row]")]).toEqual([true, null]);
   });
 
+  test("one begun before its session moved says where it stayed, in the list and in its tab; one beside its session says nothing", async () => {
+    await mount({ sessions: [{ ...MAIN, computer: "Laptop" }, WOOD, s("oil", { title: "Which oil", sideOf: "main", computer: "Laptop" })] });
+    await click("btw alone");
+    expect([...document.querySelectorAll("[data-side-row]")].map((r) => r.textContent)).toEqual(["Which woodon Studio", "Which oil"]);
+    await click(/^Which wood/);
+    expect(document.querySelector("[data-side-stayed]")?.textContent).toBe("This side chat stayed on Studio when the session moved.");
+    await click("All side chats of this session");
+    await click("Which oil");
+    expect(document.querySelector("[data-side-stayed]")).toBeNull();
+  });
+
   test("it is renamed in its head", async () => {
     const w = await mount({ picks: "rename" });
     await click("btw alone");
