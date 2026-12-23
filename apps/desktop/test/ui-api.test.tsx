@@ -238,7 +238,7 @@ describe("the UI API in a layer", () => {
       hooks.claim = () => drag.claim("g1");
       return h("nav", { "data-route": props.route, "data-plugin": entry.pluginId, "data-accent": String(tokens["color.accent"]) }, h("div", { ref: viewRef, "data-live-view": "" }));
     };
-    ui.configureLayer({ bridge: fake.bridge, modules: { "moss/shell": { Window: Shell }, "moss/sidebar": { Sidebar }, vn: { VnPage }, "ret-cards": { RetryPart }, "ret-late": { RetryPart }, "ret-watch": { RetryPart }, "ret-stops": { RetryPart }, "ret-gone": { RetryPart }, "ret-open": { RetryPart }, "ret-kinds": { RetryPart }, "ret-refused": { RetryPart }, "ret-flood": { RetryPart }, "ret-unread": { RetryPart }, "ret-slow": { RetryPart }, "ret-mounts": { RetryPart }, "test/fill": { Columns, NarrowProbe } }, sleepAfterMs: 30 });
+    ui.configureLayer({ bridge: fake.bridge, modules: { "moss/shell": { Window: Shell }, "moss/sidebar": { Sidebar }, vn: { VnPage }, "ret-cards": { RetryPart }, "ret-late": { RetryPart }, "ret-watch": { RetryPart }, "ret-stops": { RetryPart }, "ret-gone": { RetryPart }, "ret-open": { RetryPart }, "ret-kinds": { RetryPart }, "ret-refused": { RetryPart }, "ret-flood": { RetryPart }, "ret-unread": { RetryPart }, "ret-slow": { RetryPart }, "ret-mounts": { RetryPart }, "ret-tabs": { RetryPart }, "test/fill": { Columns, NarrowProbe } }, sleepAfterMs: 30 });
   });
 
   test("the document's entry renders with its props and tokens; an inline part from the same layer with its own", async () => {
@@ -865,6 +865,27 @@ describe("the UI API in a layer", () => {
       second.unmount();
     } finally {
       t.restore();
+      delete apiOverride["events.subscribe"];
+    }
+  });
+
+  test("each part asks for the browser's events itself: one that stays hears them once another that asked first is gone", async () => {
+    const via: string[] = [];
+    apiOverride["events.subscribe"] = (params, mount) => { if ((params as { areas: string[] }).areas[0] === "browser") via.push(mount); return { ok: true }; };
+    try {
+      const watcher = render(h(ui.LayerRoot, { info: retryInfo("ret-tabs", "m-watcher") }));
+      await tick();
+      held.api!.browser!.watch(() => undefined);
+      await tick();
+      const panel = render(h(ui.LayerRoot, { info: retryInfo("ret-tabs", "m-panel") }));
+      await tick();
+      held.api!.browser!.watch(() => undefined);
+      held.api!.browser!.watch(() => undefined);
+      await tick();
+      expect(via).toEqual(["m-watcher", "m-panel"]);
+      watcher.unmount();
+      panel.unmount();
+    } finally {
       delete apiOverride["events.subscribe"];
     }
   });

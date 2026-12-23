@@ -36,6 +36,10 @@ export function electronRemoteViewport(assets: ViewportAssets, o: { log?: (line:
   const ready = wc.loadFile(assets.html).then(() => { if (!wc.isDestroyed()) wc.send(`${VIEWPORT_CHANNEL}:control`, true); }, () => undefined);
   const onInput = (e: IpcMainEvent, ev: ViewportInput): void => { if (e.sender === wc) listener?.(ev, wc.isFocused()); };
   ipcMain.on(`${VIEWPORT_CHANNEL}:input`, onInput);
+  // The page's own size, where it lays its picture out: a window out of sight can hold a new place before its page has it.
+  let laidOut: { w: number; h: number } | undefined;
+  const onSize = (e: IpcMainEvent, s: { w: number; h: number }): void => { if (e.sender === wc) laidOut = s; };
+  ipcMain.on(`${VIEWPORT_CHANNEL}:size`, onSize);
   return {
     real,
     place(target: RemoteTarget) {
@@ -66,8 +70,9 @@ export function electronRemoteViewport(assets: ViewportAssets, o: { log?: (line:
     ...(o.testPress === true ? {
       press(x: number, y: number, typed?: string) {
         if (wc.isDestroyed() || picture === undefined) return;
-        // The fixture supplies page coordinates. The actual click lands in the containing view.
-        const bounds = view.getBounds();
+        // The fixture supplies page coordinates. The actual click lands in the containing view, where its page drew them.
+        const placed = view.getBounds(), bounds = { width: laidOut?.w ?? placed.width, height: laidOut?.h ?? placed.height };
+        if (bounds.height !== Math.round(placed.height)) o.log?.(`browser: the panel's page is ${bounds.width}x${bounds.height}, its place ${placed.width}x${placed.height}`);
         if (whole !== undefined) {
           const at = pictureFit({ w: bounds.width, h: bounds.height }, whole);
           x = at.left + (x * at.w) / whole.w;
@@ -88,6 +93,7 @@ export function electronRemoteViewport(assets: ViewportAssets, o: { log?: (line:
     } : {}),
     destroy() {
       ipcMain.removeListener(`${VIEWPORT_CHANNEL}:input`, onInput);
+      ipcMain.removeListener(`${VIEWPORT_CHANNEL}:size`, onSize);
       if (parent !== undefined && !parent.isDestroyed()) parent.contentView.removeChildView(view);
       parent = undefined;
       if (!wc.isDestroyed()) wc.close();
