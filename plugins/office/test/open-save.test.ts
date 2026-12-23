@@ -113,7 +113,11 @@ class FakeCraft {
         if (!this.quiet) this.canvas.dispatchEvent(new CustomEvent(`${this.app.id}:dirty`, { detail: { dirty: false } }));
         return;
       }
-      if (command === "file.saveAs") return void this.#emit(String(params.path), this.shown, true);
+      if (command === "file.saveAs") {
+        // WordCraft's own refusal, by the file name alone.
+        if (a === "wordcraft" && params.copy === true && String(params.path) === this.shown.title) throw new Error("a copy can't have the same name as the open document: choose another name");
+        return void this.#emit(String(params.path), this.shown, true);
+      }
       if (command === "file.saveBytes") return void this.#emit(`copy.${String(params.format)}`, this.shown, false);
       if (command === "file.new") {
         this.add("Document2", "blank");
@@ -597,6 +601,21 @@ for (const appId of ["wordcraft", "gridcraft", "deckcraft"] as const) {
       expect(again.text).toContain("wasn't opened");
       w.craft.mode = "shown";
       expect((await w.tool("OfficeOpen", { path: A, app: appId })).error).toBe(false);
+    });
+
+    test("a new document saved under the very name the editor gives it is written, again and again", async () => {
+      const w = await world(appId, {});
+      const name = `Document1.${ext}`;
+      w.craft.shown.title = name;
+      w.craft.edit("+first");
+      const to = `grant:${name}`;
+      w.picks.save = { grants: [{ token: to, name, kind: "file", access: "write" }] };
+      expect(await w.ctl.saveAs()).toMatchObject({ saved: true });
+      w.craft.edit("+second");
+      expect(await w.ctl.save(true)).toMatchObject({ saved: true });
+      expect(textOf(w.fs.store.get(to))).toBe("blank+first+second");
+      expect(w.ctl.view.note?.error).toBeUndefined();
+      expect(w.ctl.view.dirty).toBe(false);
     });
 
     test("a new document's Save as… binds the shown document: its Save then writes there, never over another file", async () => {

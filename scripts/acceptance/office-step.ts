@@ -1471,7 +1471,9 @@ export async function officeKeyStep(ctx: ExampleCtx): Promise<string> {
         await sleep(5000);
         // Documents makes its blank document behind its start page: a press in the middle would pick a template there, and the save be of that one.
         if (e.p === DOCS) await tool(ctx, "OfficeExecute", { app: e.app, command: "ui.backstage", params: { value: false } });
-      }, to: join(folder, `Key-${e.app}-new.${e.ext}`), one: "marks=KEY-ONE", both: "marks=KEY-ONE+KEY-TWO",
+      },
+        // Documents names a new document after its first words: saved under that very name, it is still written each time.
+        to: join(folder, e.p === DOCS ? "KEY-ONE.docx" : `Key-${e.app}-new.${e.ext}`), one: "marks=KEY-ONE", both: "marks=KEY-ONE+KEY-TWO",
         // The press before the save key may land beside the text, where Documents selects the line, and the next text would replace it.
         ...(e.p === DOCS ? { between: async () => void (await tool(ctx, "OfficeExecute", { app: e.app, command: "caret.set", params: { pos: { story: "body", path: [0], off: " KEY-ONE".length } } })) } : {}) }, ...(e.p === SHEETS ? {} : { inside: `window.${e.p.app}.execute("file.save", {})` }), plugin: PLUGIN_ID, canvas: `${e.p.root} canvas`, file, as: join(folder, `Key-${e.app}-as.${e.ext}`), out, picks: join(ctx.root, UNIT_FILE_PICKS), dirty,
       open: async (name) => {
