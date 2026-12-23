@@ -716,9 +716,11 @@ async function fillWindow(ctx: ExampleCtx, on: boolean): Promise<void> {
   await until(`the panel ${on ? "over the whole window" : "beside the conversation"}`, 10_000, async () => ((await inTreeHas(ctx, "[data-panel-full]")) === on ? true : undefined));
 }
 
-/** Where a stroke has room in the PDF editor: the middle of the part of the page in sight, in the canvas's own points. */
+/** Where a stroke has room in the PDF editor: the middle of the part of the page in sight, in the canvas's own points. An editor whose
+ *  own panels leave the page no room puts them away first. */
 async function pageMiddle(ctx: ExampleCtx): Promise<{ x: number; y: number }> {
   let said = "";
+  let away = false;
   return until("a page in sight with room for the stroke", 30_000, async () => {
     said = (await tool(ctx, "CreativeRequest", { app: "pdf", method: "ui.state" })).text;
     const rect = (of: RegExp) => of.exec(said)?.[1]?.split(",").map(Number);
@@ -726,7 +728,10 @@ async function pageMiddle(ctx: ExampleCtx): Promise<{ x: number; y: number }> {
     if (page?.length !== 4 || view?.length !== 4) return undefined;
     const [x0, y0, x1, y1] = [Math.max(page[0]!, view[0]!), Math.max(page[1]!, view[1]!), Math.min(page[2]!, view[2]!), Math.min(page[3]!, view[3]!)];
     out(`stroke page in sight ${[x0, y0, x1, y1].map(Math.round).join(",")}`);
-    return x1 - x0 > STROKE.dx + 60 && y1 - y0 > STROKE.dy + 160 ? { x: (x0 + x1) / 2, y: (y0 + y1) / 2 } : undefined;
+    if (x1 - x0 > STROKE.dx + 60 && y1 - y0 > STROKE.dy + 160) return { x: (x0 + x1) / 2, y: (y0 + y1) / 2 };
+    if (!away) await tool(ctx, "CreativeExecute", { app: "pdf", command: "view.toggle_interface" });
+    away = true;
+    return undefined;
   }, async () => `the editor said ${said.slice(0, 600)}`);
 }
 
@@ -788,10 +793,8 @@ export async function creativeStrokeStep(ctx: ExampleCtx): Promise<string> {
     writeFileSync(sheet, new TextEncoder().encode(new TextDecoder().decode(onePagePdf("STROKE")).replace("[0 0 220 160]", "[0 0 600 800]")));
     await openIn(PDF, "pdf", "Stroke.pdf");
     await tool(ctx, "CreativeExecute", { app: "pdf", command: "comment.ink" });
-    await fillWindow(ctx, true);
     await strokeWithPause(ctx, PDF, await pageMiddle(ctx));
     await until("the unsaved dot after the stroke", 20_000, async () => ((await dirtyDot(ctx, PDF)) ? true : undefined));
-    await fillWindow(ctx, false);
     const kept = await tool(ctx, "CreativeSave", { app: "pdf" });
     if (!kept.text.startsWith("Saved")) fail(`CreativeSave of the PDF: ${kept.text.slice(0, 200)}`);
     const ink = inkOf(bytesOf(sheet));
