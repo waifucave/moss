@@ -95,6 +95,72 @@ internal fun faceFrameIntervalNanos(mood: FaceMood): Long = 1_000_000_000L / whe
     else -> 60
 }
 
+/** In the side panel, where many stand together and small, fewer pictures do. */
+internal fun panelFrameIntervalNanos(mood: FaceMood): Long = 1_000_000_000L / when (mood) {
+    FaceMood.idle -> 15
+    FaceMood.asleep -> 10
+    else -> 30
+}
+
+/** One bot's moving face, worked out once however many places draw it: the top of its chat and the side panel show the same pose
+ *  and the same blink at the same moment. Each place that moves takes a seat with the mood it knows; nobody seated, nothing moves. */
+internal class LivingFace(val bot: LivingBots.Bot, mood: FaceMood) {
+    val life = LivingBots.wake(bot, mood.name)
+    /** Read where the face is drawn: a new number, a new picture. */
+    var frame by mutableLongStateOf(0L)
+        private set
+    private class Seat(val mood: FaceMood, var interval: Long)
+    private val seats = LinkedHashMap<Any, Seat>()
+    private var last = 0L
+    private var clock = FaceClock(0L)
+    /** How many times it was worked out (the rows count them). */
+    var steps = 0L
+        private set
+    val seated: Int get() = seats.size
+
+    fun sit(seat: Any, mood: FaceMood) {
+        if (seats.isEmpty()) { last = 0L; clock = FaceClock(0L) }
+        seats[seat] = Seat(mood, Long.MAX_VALUE)
+        show()
+    }
+    fun leave(seat: Any) { seats.remove(seat); if (seats.isNotEmpty()) show() }
+    private fun show() = LivingBots.setMood(life, shownMood(seats.values.map { it.mood }).name)
+
+    /** The display is at `now`, and this seat wants a picture every `interval`: the quickest seat sets the pace, and whoever asks
+     *  first at a tick moves the face on for all. */
+    fun advance(seat: Any, now: Long, interval: Long) {
+        (seats[seat] ?: return).interval = interval
+        if (!clock.advance(now, seats.values.minOf { it.interval })) return
+        var elapsed = if (last == 0L) 0.0 else min(.15, (now - last) / 1e9)
+        while (elapsed > 0) {
+            val dt = min(elapsed, .025)
+            LivingBots.step(bot, life, dt)
+            elapsed -= dt
+        }
+        last = now
+        steps++
+        frame = now
+    }
+}
+
+/** The mood shown when two places know a different one: what the bot does comes before what it is. */
+internal fun shownMood(moods: Collection<FaceMood>): FaceMood =
+    listOf(FaceMood.asking, FaceMood.stuck, FaceMood.working, FaceMood.thinking, FaceMood.listening, FaceMood.done, FaceMood.asleep, FaceMood.idle)
+        .firstOrNull { it in moods } ?: FaceMood.idle
+
+/** The living faces by bot. One nobody sits at keeps its pose for the next time; the oldest go beyond [KEPT]. */
+internal object LivingFaces {
+    private const val KEPT = 32
+    private val faces = LinkedHashMap<Pair<String, BotFaceSpec?>, LivingFace>()
+    fun of(name: String, face: BotFaceSpec?, mood: FaceMood): LivingFace {
+        val key = name to face
+        val living = faces.remove(key) ?: LivingFace(FaceLooks.get(name, face), mood)
+        faces[key] = living
+        if (faces.size > KEPT) faces.entries.firstOrNull { it.value.seated == 0 && it.key != key }?.let { faces.remove(it.key) }
+        return living
+    }
+}
+
 internal class FaceClock(start: Long) {
     private var due = start
     fun advance(now: Long, interval: Long): Boolean {
@@ -133,43 +199,39 @@ fun BotFace(name: String, face: BotFaceSpec?, mood: FaceMood = FaceMood.idle, si
     }
     val paint = remember(outline, face?.material) { FaceGlow.forMaterial(face?.material, outline.getBounds()) }
     val eyePath = remember { Path() }
-    val life = remember(bot) { LivingBots.wake(bot, mood.name) }
-    val fit = remember(bot) { FaceFit() }
-    var frame by remember { mutableLongStateOf(0L) }
     val still = LocalStill.current || LocalInspectionMode.current || animationsOff()
+    // Where it holds still it is a picture of its own; where it moves, every place draws the same face.
+    val living = remember(name, face, still) { if (still) LivingFace(bot, mood) else LivingFaces.of(name, face, mood) }
+    val life = living.life
+    val fit = remember(bot) { FaceFit() }
+    var stood by remember { mutableLongStateOf(0L) }
     val front = inFront()
     val dark = MossTheme.colors.dark
     val px = size.value.toDouble()
 
     val sampleSteps = LocalFaceSampleSteps.current
     LaunchedEffect(life, mood, sampleSteps) {
-        LivingBots.setMood(life, mood.name)
         if (still) {
+            LivingBots.setMood(life, mood.name)
             if (sampleSteps > 0) repeat(sampleSteps) { LivingBots.step(bot, life, 1.0 / 30) }
             else repeat(12) { LivingBots.step(bot, life, .025, calm = true) }
-            frame++
+            stood++
         }
     }
     var visible by remember { mutableStateOf(false) }
     var reaction by remember(life) { mutableLongStateOf(0L) }
     if (visible && !faceFramesPaused(still, front)) {
         LaunchedEffect(life, mood, reaction) {
-            var last = withFrameNanos { it }
-            val clock = FaceClock(last)
-            while (coroutineContext.isActive) {
-                val now = withFrameNanos { it }
-                val reacting = reaction != 0L && android.os.SystemClock.uptimeMillis() - reaction < 1400
-                val interval = faceFrameIntervalNanos(if (reacting) FaceMood.working else mood)
-                if (!clock.advance(now, interval)) continue
-                var elapsed = min(.15, (now - last) / 1e9)
-                while (elapsed > 0) {
-                    val dt = min(elapsed, .025)
-                    LivingBots.step(bot, life, dt)
-                    elapsed -= dt
+            val seat = Any()
+            living.sit(seat, mood)
+            try {
+                while (coroutineContext.isActive) {
+                    val now = withFrameNanos { it }
+                    val reacting = reaction != 0L && android.os.SystemClock.uptimeMillis() - reaction < 1400
+                    val shown = if (reacting) FaceMood.working else mood
+                    living.advance(seat, now, if (onRail) panelFrameIntervalNanos(shown) else faceFrameIntervalNanos(shown))
                 }
-                last = now
-                frame = now
-            }
+            } finally { living.leave(seat) }
         }
     }
 
@@ -183,8 +245,8 @@ fun BotFace(name: String, face: BotFaceSpec?, mood: FaceMood = FaceMood.idle, si
         }
     }, contentAlignment = Alignment.Center) {
         Canvas(Modifier.requiredSize(size * CANVAS_SCALE).clearAndSetSemantics {}) {
-            if (frame < 0L) return@Canvas
-            val bodyColor = if (face?.material == "glow" && bot.colorName == "gold") "#F6A217" else bot.color
+            if (living.frame < 0L || stood < 0L) return@Canvas
+            val bodyColor = if (face?.material == "glow" && bot.colorName == "gold") "#F6A217" else null
             val pose = LivingBots.poseOf(bot, life, px, dark, bodyColor = bodyColor)
             if (!fit.made) {
                 fit.made = true
@@ -209,6 +271,7 @@ fun BotFace(name: String, face: BotFaceSpec?, mood: FaceMood = FaceMood.idle, si
                 if (onRail && !dark && fillColor(pose.fill).luminance() > .65f) {
                     drawPath(outline, Color.Black.copy(alpha = .3f), style = androidx.compose.ui.graphics.drawscope.Stroke(.75.dp.toPx() / factor))
                 }
+                val eyeColor = hex(pose.eye)
                 for (eye in pose.eyes) {
                     eyePath.reset()
                     var i = 0
@@ -218,7 +281,7 @@ fun BotFace(name: String, face: BotFaceSpec?, mood: FaceMood = FaceMood.idle, si
                         i += 2
                     }
                     eyePath.close()
-                    drawPath(eyePath, Ink)
+                    drawPath(eyePath, eyeColor)
                 }
             }
         }

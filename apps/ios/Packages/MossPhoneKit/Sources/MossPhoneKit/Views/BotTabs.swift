@@ -36,7 +36,7 @@ struct BotTabs: View {
             Tab(value: BotTab.files) {
                 NavigationStack {
                     BotFiles(model: model, client: client, botID: bot.id)
-                        .toolbar { ToolbarItem(placement: .topBarLeading) { SidebarButton { controls?.open() } } }
+                        .toolbar { ToolbarItem(placement: .topBarLeading) { SidebarButton(rail: true) { controls?.open() } } }
                 }
                 .toolbarVisibility(.hidden, for: .tabBar)
             } label: { MossGlyph(.folder, size: 22).accessibilityLabel("Files") }
@@ -94,6 +94,7 @@ private struct BotFiles: View {
     var body: some View {
         let replies = self.replies
         PhoneList {
+            EnvironmentScreenRow()
             ForEach(replies) { message in
                 ReplyFilesRow(message: message) { file in
                     guard !fetching else { return }
@@ -117,6 +118,7 @@ private struct BotFiles: View {
             else if fetching || paging { ProgressView() }
             else if replies.isEmpty && cursor == nil && (scanned || !model.hasEarlier) {
                 ContentUnavailableView { Label(model.errorText ?? "No files", moss: .folder, size: 48) }
+                    .allowsHitTesting(false)
             }
         }
         .task(id: model.loaded) {

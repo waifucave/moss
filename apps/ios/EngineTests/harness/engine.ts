@@ -12,15 +12,25 @@
 //
 // Run with `--preload packages/core/test/preload.ts` (temp roots, the throwaway keychain service). `--memory` uses an
 // in-memory wire instead of the sidecar (to try the engine side on a machine with no moss-link; no phone can dial it).
-import { mkdirSync, mkdtempSync, realpathSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 const repo = resolve(import.meta.dir, "../../../..");
 const core = join(repo, "packages/core");
 const { startDaemon } = await import(join(core, "src/daemon"));
 const { FileSecretStore } = await import(join(core, "src/auth/secret-store"));
+const { routineFilePath } = await import(join(core, "src/routines/engine"));
 const { FakePluginRegistry } = await import(join(core, "src/contracts/fakes/plugin-registry"));
+
+/**
+ * Stands in for a NEWER engine: one whose protocol has kinds of field, shapes and answers today's phone was never told about. Today's
+ * engine only sends what its own protocol describes, so for the invented card alone (its `menu` field, a bare list) the card's
+ * description is widened in this process; every other card is held to it as ever.
+ */
+const { Card: CardShape } = await import(Bun.resolveSync("@waifucave/moss-protocol", core));
+const knownCard = CardShape._zod.run;
+CardShape._zod.run = (payload: { value?: { fields?: { menu?: unknown } } }, ctx: unknown) => (Array.isArray(payload.value?.fields?.menu) ? payload : knownCard(payload, ctx));
 const { FakeAgentBackend } = await import(join(core, "src/contracts/fakes/agent-backend"));
 const { SystemClock } = await import(join(core, "src/clock/system-clock"));
 const { MemoryNetwork } = await import(join(core, "src/links/memory-wire"));
@@ -231,6 +241,16 @@ async function run(cmd: Record<string, unknown>): Promise<unknown> {
       const made = await ok<{ bot: { id: string; name: string; mainSession: string } }>("bot.create", { name: cmd.name });
       return made.bot;
     }
+    case "makeRoutine": {
+      // A routine of the bot, as the bot writes one: its file; the engine reads it.
+      const file = routineFilePath(home, cmd.bot as string, "brief");
+      mkdirSync(dirname(file), { recursive: true });
+      writeFileSync(file, '---\nid: r_phone001\nname: Brief\nlevel: ask\ntriggers:\n  - schedule: "0 9 * * 1-5"\n---\nWrite five lines.\n');
+      await until("the routine in the list", async () => (await ok<{ routines: { id: string }[] }>("routine.list", { bot: cmd.bot })).routines.some((r) => r.id === "r_phone001"), 70_000);
+      return true;
+    }
+    case "routineFile":
+      return readFileSync(routineFilePath(home, cmd.bot as string, "brief"), "utf8");
     case "startCoding": {
       // A coding session on the fake agent, in a folder of this computer's home, as the desktop's start makes one.
       const r = await ok<{ session: string }>("agent.start", { backend: "fake-agent", computer: "Studio", root: (cmd.root as string) ?? "home/Studio/project1" });
@@ -284,8 +304,11 @@ async function run(cmd: Record<string, unknown>): Promise<unknown> {
               paths: { type: "list", items: ["notes/a.md", "notes/b.md", "notes/c.md", "notes/d.md", "notes/e.md", "notes/f.md", "notes/g.md", "notes/h.md", "~/.ssh/authorized_keys"] },
               detail: { type: "rows", rows: [{ label: "Files", value: "9" }, { label: "Size", value: "12 KB" }] },
             } : {}),
+            // Fields and shapes no phone has heard of (`invented`), with an answer of a kind of its own.
+            ...(cmd.invented === true ? { spot: { type: "place", name: "The meadow", seats: { adults: 4 } }, menu: ["Focaccia", "Peaches"], rain: false } : {}),
           },
-        },
+          ...(cmd.invented === true ? { options: [{ id: "book", kind: "approve", label: "Book it" }, { id: "later", kind: "postpone", label: "Ask me on Friday" }, { id: "no", kind: "deny", label: "Not now" }] } : {}),
+        } as never,
         { onCard: (c: string) => shown(c) },
       );
       const cardId = await id;

@@ -9,7 +9,8 @@ import { FakeClock } from "../../src/contracts/fakes/clock";
 import { engineSidecars, SCREEN_APP_FILE, SCREEN_IDENTIFIER, type SidecarSpec } from "../../src/bundled-identities";
 import { screenBinaryName } from "../../src/screen/binary";
 import { WINFSP_PIN } from "../../src/mount/winfsp-pin";
-import { compareBuilds, engineBinaryPath, engineVersionEnv, engineSidecarPaths, installedSetProblem, isNewerCopy, isSameCopy, locateEngineIn, placeEngine, placeEngineAsync, readEngineMarker, sidecarCopyRequirement, verifyBundleEngine, verifyStagedEngine, verifyStagedSidecar, type CopyPolicy } from "../../src/update/engine-copy";
+import { compareBuilds, engineBinaryPath, engineVersionEnv, engineSidecarPaths, installedSetProblem, isNewerCopy, isSameCopy, locateEngineIn, placeEngine, placeEngineAsync, readEngineMarker, sidecarCopyRequirement, verifyBundleEngine, verifyStagedEngine, verifyStagedSidecar, type CopyPolicy, type EngineFs } from "../../src/update/engine-copy";
+import { FileHeld, HELD_BUDGET_MS } from "../../src/platform/rename-retry";
 import { EngineReleaseHome } from "../../src/update/release-home";
 import { SCREEN, SCREEN_NAME, SCREEN_OPTIONAL, writeFolderEntry } from "./fixtures/folder-entry";
 import { writeSidecars } from "./fixtures/sidecars";
@@ -252,6 +253,98 @@ describe("a copy that can't be placed whole leaves the old set running", () => {
     expect(existsSync(engineBinaryPath(home))).toBe(false);
     expect(readEngineMarker(home)).toBeUndefined();
     expect(ls(join(home, "bin", "daemon"))).toEqual([]);
+  });
+});
+
+describe("a file another program holds (Windows: a virus scanner reading a new file, or the image of a program that just ran)", () => {
+  const held = (code: string, path: string) => Object.assign(new Error(`${code}: resource busy or locked, '${path}'`), { code });
+  /** The real steps, but `refuse` says which are refused and how often; the waits are counted, not slept. */
+  function busyFs(refuse: (step: "rename" | "remove", path: string) => string | undefined): EngineFs & { waited: number } {
+    const fs = {
+      waited: 0,
+      rename(from: string, to: string) { const c = refuse("rename", from); if (c !== undefined) throw held(c, from); renameSync(from, to); },
+      remove(p: string) { const c = refuse("remove", p); if (c !== undefined) throw held(c, p); rmSync(p, { recursive: true, force: true }); },
+      sleep(ms: number) { fs.waited += ms; },
+    };
+    return fs;
+  }
+  const placeWith = (home: string, dir: string, copy: { release: string; build?: string }, platform: NodeJS.Platform, fs: EngineFs, verify?: (s: string) => void) => {
+    const src = locateEngineIn(dir, platform)!;
+    placeEngine(home, { ...src, root: dir }, { ...copy, from: dir }, platform, verify, undefined, fs);
+  };
+
+  test("the new engine held for a moment is waited for, and the set is placed whole", () => {
+    const home = homeOf();
+    place(home, bundle("1.0.0", "old", "win32"), { release: "1.0.0" }, "win32");
+    let refused = 0;
+    const fs = busyFs((step, p) => (step === "rename" && p.endsWith("moss-core.exe.new") && refused < 4 ? (refused++, refused % 2 === 0 ? "EPERM" : "EBUSY") : undefined));
+    placeWith(home, bundle("1.1.0", "new", "win32"), { release: "1.1.0" }, "win32", fs);
+    expect(refused).toBe(4);
+    expect(new Set(tagsOf(home, "win32"))).toEqual(new Set(["new"]));
+    expect(readEngineMarker(home)?.release).toBe("1.1.0");
+    expect(leftovers(home)).toEqual([]);
+  });
+
+  test("an engine that stays held is given up after the one bounded wait, in a plain sentence; the old set is whole again", () => {
+    const home = homeOf();
+    place(home, bundle("1.0.0", "old", "win32"), { release: "1.0.0" }, "win32");
+    const fs = busyFs((_step, p) => (p.endsWith("moss-core.exe.new") && existsSync(p) ? "EBUSY" : undefined));
+    let err: unknown;
+    try { placeWith(home, bundle("1.1.0", "new", "win32"), { release: "1.1.0" }, "win32", fs); } catch (e) { err = e; }
+    expect(err).toBeInstanceOf(FileHeld);
+    expect((err as Error).message).toBe("moss-core.exe can't be changed: another program still holds it after 6 s (often a virus scanner checking a new file), or MOSS may not write there. Try again in a minute (EBUSY)");
+    expect(new Set(tagsOf(home, "win32"))).toEqual(new Set(["old"]));
+    expect(readEngineMarker(home)?.release).toBe("1.0.0");
+    // The swap's wait, and the clearing's own: each at most the budget.
+    expect(fs.waited).toBe(2 * HELD_BUDGET_MS);
+    // What stayed goes at the next install, which places the set.
+    place(home, bundle("1.1.0", "new", "win32"), { release: "1.1.0" }, "win32");
+    expect(new Set(tagsOf(home, "win32"))).toEqual(new Set(["new"]));
+    expect(leftovers(home)).toEqual([]);
+  });
+
+  test("the engine placing its own next copy waits with its main thread free: other work runs between the tries, nothing blocks, and the end is the same", async () => {
+    const home = homeOf();
+    place(home, bundle("1.0.0", "old", "win32"), { release: "1.0.0" }, "win32");
+    const dir = bundle("1.1.0", "new", "win32");
+    const src = { ...locateEngineIn(dir, "win32")!, root: dir };
+    let refused = 0, other = 0, paused = 0;
+    const free = (fs: EngineFs): EngineFs => ({ ...fs, sleep: () => { throw new Error("the main thread was held"); }, pause: async (ms) => { paused += ms; await Bun.sleep(1); } });
+    const timer = setInterval(() => { other++; }, 1);
+    try {
+      const moment = busyFs((step, p) => (step === "rename" && p.endsWith("moss-core.exe.new") && refused < 6 ? (refused++, "EBUSY") : undefined));
+      let verified = 0;
+      await placeEngineAsync(home, src, { release: "1.1.0", from: dir }, "win32", () => { if (verified++ === 0) throw held("EBUSY", "moss-core.exe.new"); }, undefined, undefined, free(moment));
+      expect([refused, verified]).toEqual([6, 2]);
+      expect(other).toBeGreaterThan(0);
+      expect(new Set(tagsOf(home, "win32"))).toEqual(new Set(["new"]));
+      // held to the end: the sentence, and the set in use is whole
+      paused = 0;
+      const stays = busyFs((step, p) => (step === "rename" && p.endsWith("moss-core.exe.new") ? "EBUSY" : undefined));
+      await expect(placeEngineAsync(home, src, { release: "1.2.0", from: dir }, "win32", undefined, undefined, undefined, free(stays))).rejects.toThrow("another program still holds it after 6 s");
+      expect(paused).toBe(HELD_BUDGET_MS);
+      expect(readEngineMarker(home)?.release).toBe("1.1.0");
+      expect(existsSync(engineBinaryPath(home, "win32"))).toBe(true);
+    } finally {
+      clearInterval(timer);
+    }
+  });
+
+  test("a copy that is refused says why, also when its staged file can't be cleared", () => {
+    const home = homeOf();
+    const fs = busyFs((_step, p) => (p.endsWith("moss-core.exe.new") && existsSync(p) ? "EBUSY" : undefined));
+    expect(() => placeWith(home, bundle("1.0.0", "a", "win32"), { release: "1.0.0" }, "win32", fs, () => { throw new Error("the engine copy says nothing, not release 1.0.0"); })).toThrow("the engine copy says nothing, not release 1.0.0");
+    expect(existsSync(engineBinaryPath(home, "win32"))).toBe(false);
+  });
+
+  test("an error that is not a held file stands at once, and elsewhere than on Windows a refusal does too", () => {
+    for (const [platform, code] of [["win32", "ENOSPC"], ["linux", "EPERM"], ["darwin", "EACCES"]] as const) {
+      const home = homeOf();
+      const fs = busyFs((step, p) => (step === "rename" && /moss-core(\.exe)?\.new$/.test(p) ? code : undefined));
+      expect(() => placeWith(home, bundle("1.0.0", "a", platform), { release: "1.0.0" }, platform, fs)).toThrow(code);
+      expect(fs.waited).toBe(0);
+      expect(leftovers(home)).toEqual([]);
+    }
   });
 });
 

@@ -71,7 +71,12 @@ describe("daemon log file (tee of stdout/stderr into <home>/logs/daemon.log)", (
     const path = daemonLogPathFor(h);
     const handle = installDaemonLogFile(h, { later: true, maxBytes: 200 });
     try {
-      for (let i = 0; i < 10; i++) { process.stderr.write(`line ${i} ${"x".repeat(40)}\n`); await new Promise((r) => setTimeout(r, 5)); }
+      const kept = (line: string): boolean => [path, `${path}.1`].some((p) => existsSync(p) && readFileSync(p, "utf8").includes(line));
+      for (let i = 0; i < 10; i++) {
+        process.stderr.write(`line ${i} ${"x".repeat(40)}\n`);
+        // Each line once the disk has the one before: two of them are all that may wait at this size, and more would be dropped (the test below).
+        for (let n = 0; n < 1_000 && !kept(`line ${i} `); n++) await new Promise((r) => setTimeout(r, 5));
+      }
     } finally { handle.close(); }
     expect(existsSync(`${path}.1`)).toBe(true);
     expect(statSync(path).size).toBeLessThanOrEqual(200);

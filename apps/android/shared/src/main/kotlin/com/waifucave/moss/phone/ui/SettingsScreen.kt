@@ -38,6 +38,7 @@ import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.CardsModel
 import com.waifucave.moss.phone.vm.PairingModel
 import com.waifucave.moss.phone.vm.SettingsModel
+import com.waifucave.moss.phone.vm.SettingsSectionGroup
 import kotlinx.coroutines.launch
 
 /**
@@ -135,7 +136,11 @@ fun SettingsScreen(
         }
     }
 
-    val sections = if (bot == null) model.tabs else model.botTabs(bot.id)
+    // What the bot should do has a tab of its own, beside the settings list's.
+    val sections = if (bot == null) model.tabs else model.botTabs(bot.id).toMutableList().apply {
+        add(indexOfFirst { it.id.startsWith("plugin:") }.let { if (it < 0) size else it }, SettingsSectionGroup("instructions", "Instructions", emptyList()))
+    }
+    var asking by remember(model) { mutableStateOf(false) }
     val current = sections.firstOrNull { it.id == page }
     val preview = if (bot != null && page == "look") current?.entries.orEmpty().fold(bot) { value, entry ->
         value.withLook(entry, if (entry.knownKind == SettingKind.text) model.draft(entry) else entry.value?.editableText)
@@ -143,10 +148,14 @@ fun SettingsScreen(
     // A page of the environment goes when the environment changes or its pages aren't offered any more.
     val top = opened.lastOrNull()?.takeIf { model.hostHere }
     val openPage: (HostPage) -> Unit = { opened = opened + it }
-    val back: () -> Unit = { if (top != null) opened = opened.dropLast(1) else if (bot != null || page == null) onBack() else { page = null; focus = null; opened = emptyList() } }
+    val back: () -> Unit = { if (model.instructions?.changed == true) asking = true else if (top != null) opened = opened.dropLast(1) else if (bot != null || page == null) onBack() else { page = null; focus = null; opened = emptyList() } }
     BackHandler(enabled = page != null, onBack = back)
     val scroll = key(page, query, top) { rememberScrollState() }
 
+    model.instructions?.let { words ->
+        if (asking) AskToSave(bot?.name ?: "it", save = { asking = false; scope.launch { if (words.save()) onBack() else page = "instructions" } },
+            leave = { asking = false; onBack() }) { asking = false }
+    }
     Scaffold(
         containerColor = c.background,
         topBar = {
@@ -183,7 +192,8 @@ fun SettingsScreen(
                 if (preview != null) Box(Modifier.fillMaxWidth().padding(top = 24.dp), contentAlignment = Alignment.Center) {
                     BotFace(preview.name, preview.face, size = 96.dp, modifier = Modifier.testTag("look-preview"))
                 }
-                if (current?.entries.isNullOrEmpty() && model.loadedSettings) Text(
+                if (page == "instructions") model.instructions?.let { BotInstructions(bot.name, it) }
+                else if (current?.entries.isNullOrEmpty() && model.loadedSettings) Text(
                     "No settings available here.", color = c.secondary, modifier = Modifier.padding(24.dp))
             }
             if (page == null && bot == null) {
@@ -192,7 +202,7 @@ fun SettingsScreen(
                 if (q.isEmpty()) SettingsGroup {
                     TabLink("", "This phone", model.computer?.name ?: "Not paired") { page = "" }
                 } else SettingsGroup {
-                    listOf("Hosts", "Add a host", "Environment", "This phone", "Status", "Screen", "Unpair", "About", "Version")
+                    listOf("Hosts", "Add a host", "Environment", "This phone", "Status", "Screen", "Unpair", "About", "Version", "Built")
                         .filter { it.contains(q, true) || "This phone".contains(q, true) }
                         .forEach { label -> TabLink("", label, "This phone") { page = ""; focus = label } }
                 }
@@ -364,7 +374,16 @@ fun SettingsScreen(
                             if (idx > 0) Spacer(Modifier.height(2.dp))
                             val request = remember { BringIntoViewRequester() }
                             Box(Modifier.bringIntoViewRequester(request)) {
-                                SettingEntryRow(model, entry.copy(title = entry.tabName()), preview,
+                                // An app in OpenSky's list wears its own icon.
+                                if (entry.id.startsWith("opensky:")) {
+                                    val on = model.selectedList?.computer
+                                    val mark = appMarkOf(entry.id)
+                                    LaunchedEffect(entry.id) { if (mark == AppMarkKind.App) model.icons.want(on, entry.id) }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(Modifier.padding(start = 16.dp)) { AppMark(model.icons.icon(on, entry.id), mark, appLetterOf(entry.title), 32.dp) }
+                                        Box(Modifier.weight(1f)) { SettingEntryRow(model, entry, preview, onHelp = { helpEntry = entry }, onOpenChoices = { choicePickerEntry = entry }) }
+                                    }
+                                } else SettingEntryRow(model, entry.copy(title = entry.tabName()), preview,
                                     onHelp = { helpEntry = entry }, onOpenChoices = { choicePickerEntry = entry })
                             }
                             LaunchedEffect(focus) {
@@ -435,6 +454,10 @@ fun SettingsScreen(
                 SettingsGroup {
                     PhoneTarget(focus, "Version")
                     FadingDetailRow("Version", model.version)
+                    model.built?.let {
+                        PhoneTarget(focus, "Built")
+                        Box(Modifier.testTag("settings-built")) { FadingDetailRow("Built", it) }
+                    }
                 }
             }
         }
@@ -1270,6 +1293,7 @@ private fun TabLink(id: String, title: String, detail: String, open: () -> Unit)
             else -> MossIcon.Plugin.vector
         }
         "tools" -> MossIcon.Tools.vector
+        "opensky" -> MossIcon.ComputerUse.vector
         "levels" -> MossIcon.Shield.vector
         "bot" -> MossIcon.Smile.vector
         else -> MossIcon.Gear.vector

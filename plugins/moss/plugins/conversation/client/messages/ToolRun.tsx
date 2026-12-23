@@ -1,22 +1,23 @@
 import { AppView, ToolIcon, hasToolMotion, toolIcon, type ToolIconName } from "@waifucave/moss-plugin-sdk/ui";
-import { useId, useRef, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { useDropWhole } from "../drop-whole";
 import type { MessageContext, MessageSpotProps } from "../context";
-import { clip, firstLine, hostOf } from "../format";
+import { hostOf } from "../format";
 import { IconChevron } from "../icons";
 import { StatusGlyph } from "../parts";
+import { Elapsed, RunningDots } from "../Running";
 import { Link } from "../Link";
 import { safeAsset } from "../links";
 import { S } from "../strings";
 import { ToolResult, shortPath, writeVerb } from "../result";
-import { isOwnTool, runStatus, scriptAction, sharedComputer, shortenPaths, splitPluginTool, titleFor, toolSentence, toolWords } from "../tool-phrases";
+import { callWords, isOwnTool, runStatus, scriptAction, sharedComputer, shortenPaths, splitPluginTool, titleFor, toolSentence, toolWords } from "../tool-phrases";
 import type { ToolCall, ToolRunItem } from "../types";
 
 /** Bounds on what one output block DRAWS (the core already capped what it stores). */
 export const MAX_OUTPUT_LINES = 16;
 export const MAX_OUTPUT_CHARACTERS = 4000;
-/** The longest failure line a collapsed run shows. */
-export const MAX_FAILURE_SUMMARY = 140;
+/** The most pictures a folded run's row shows, the newest. */
+export const MAX_ROW_PICTURES = 5;
 
 const FILE_TOOLS = new Set(["Read", "Write", "Edit"]);
 
@@ -47,7 +48,7 @@ export function toolKind(name: string): string {
 }
 function runKind(calls: readonly ToolCall[]): string {
   // Edits of files read as one kind: a Write and an Edit in a run are file work.
-  const kinds = new Set(calls.map((c) => { const k = toolKind(c.name); return k === "edit" || k === "multiedit" || k === "notebookedit" ? "write" : k; }));
+  const kinds = new Set(calls.map((c) => { const k = toolKind(c.tool ?? c.name); return k === "edit" || k === "multiedit" || k === "notebookedit" ? "write" : k; }));
   return kinds.size === 1 ? [...kinds][0]! : "mixed";
 }
 
@@ -56,9 +57,9 @@ function runIcon(calls: readonly ToolCall[]): ToolIconName {
   const active = calls.find(c => c.status === "running");
   if (active) {
     const child = active.children?.find(c => c.status === "running");
-    return toolIcon(child?.name ?? active.name);
+    return toolIcon(child?.tool ?? child?.name ?? active.tool ?? active.name);
   }
-  const names = new Set(calls.map(c => toolIcon(c.name)));
+  const names = new Set(calls.map(c => toolIcon(c.tool ?? c.name)));
   // Looking up a command and then using it is one operation in the collapsed
   // transcript. Keep the lookup's own drawing in its expanded row.
   const actions = [...names].filter(name => name !== "glossary" && name !== "tool-search");
@@ -106,20 +107,13 @@ function chipText(call: ToolCall): string {
   return toolWords(call.name);
 }
 
-function failureSummary(calls: readonly ToolCall[]): string | undefined {
-  const failed = calls.find((c) => c.status === "failed");
-  if (!failed) return undefined;
-  const line = firstLine(failed.output ?? "");
-  return line ? clip(line, MAX_FAILURE_SUMMARY) : undefined;
-}
-
+/** A changed file's counts, at the end of its row: one press opens the diff, without opening the row. */
 function DiffChip({ call, ctx }: { call: ToolCall; ctx: MessageContext }) {
   const diff = call.diff;
   if (!diff) return null;
   const body = (
     <>
       <span className="cl-conv-diff__verb">{writeVerb(call.output) === "created" ? S.resultCreated : S.resultEdited}</span>
-      <span className="cl-conv-diff__path">{shortPath(diff.path)}</span>
       <span className="cl-conv-diff__removed">-{diff.removed}</span>
       <span className="cl-conv-diff__added">+{diff.added}</span>
     </>
@@ -165,20 +159,71 @@ function Output({ call }: { call: ToolCall }) {
   );
 }
 
-function CallDetail({ call, ctx }: { call: ToolCall; ctx: MessageContext }) {
+/** What a call touched: a file tool's path (a press opens it), any other hint as it is. `whole`: the full path, in an opened row whose
+ *  words name only the file. */
+function CallDetail({ call, ctx, whole = false }: { call: ToolCall; ctx: MessageContext; whole?: boolean }) {
   const detail = call.detail;
   const open = ctx.actions.onOpenFile;
   // A file tool's header shows the path the way the result's path line does (`…/auth/session.ts`), the whole path in the tooltip.
-  const file = detail !== undefined && FILE_TOOLS.has(call.name);
+  const file = detail !== undefined && FILE_TOOLS.has(call.tool ?? call.name);
   if (detail && open && file) {
     return (
       <button type="button" className="cl-conv-call__path" onClick={() => open(detail)} title={detail} aria-label={detail}>
-        <bdi>{shortPath(detail)}</bdi>
+        <bdi>{whole ? detail : shortPath(detail)}</bdi>
       </button>
     );
   }
   if (detail === undefined) return null;
-  return file ? <span className="cl-conv-call__detail" title={detail}><bdi>{shortPath(detail)}</bdi></span> : <span className="cl-conv-call__detail"><bdi>{detail}</bdi></span>;
+  return file ? <span className="cl-conv-call__detail" title={detail}><bdi>{whole ? detail : shortPath(detail)}</bdi></span> : <span className="cl-conv-call__detail"><bdi>{detail}</bdi></span>;
+}
+
+/** What a call's row says: what it is for in the agent's own words, or a file tool's verb and its file; else the tool's name with its
+ *  title or hint. A run's only call has said that in the row above: its frame is headed by the tool's name. */
+function CallWords({ call, ctx, nested, alone }: { call: ToolCall; ctx: MessageContext; nested: boolean; alone: boolean }) {
+  const said = alone ? undefined : callWords(call);
+  const title = titleFor(call, ctx.botId);
+  const failed = call.status === "failed" && !alone && <span className="cl-conv-call__failed">{S.toolFailed}</span>;
+  if (said !== undefined) {
+    return (
+      <>
+        <span className="cl-conv-call__name" title={call.detail}>{said.words}</span>
+        {said.file !== undefined && <span className="cl-conv-call__file" title={call.detail}><bdi>{said.file}</bdi></span>}
+        {failed}
+      </>
+    );
+  }
+  // A coding agent's name for a call can hold the whole path or command: its tool's own name heads it, the rest is its hint.
+  const name = call.tool !== undefined ? call.tool : callName(call, ctx.botId);
+  return (
+    <>
+      <span className="cl-conv-call__name" title={callName(call, ctx.botId)}>{nested ? toolSentence([scriptAction(call)]) : shortenPaths(name)}</span>
+      {title ? <span className="cl-conv-call__detail"><bdi>{title}</bdi></span> : null}
+      {failed}
+    </>
+  );
+}
+
+/** One call in an opened run: its words, and its result once the row is opened. A run's only call has nothing to choose from: its tool's
+ *  name heads the frame, and its result shows at once. */
+function CallRow({ call, start, opens, where, body, under, aside, children }: { call: ToolCall; start: boolean; opens: boolean; where: ReactNode; body: ReactNode; under: ReactNode; aside: ReactNode; children: ReactNode }) {
+  const [picked, setPicked] = useState(false);
+  const id = useId();
+  const open = opens && (start || picked);
+  return (
+    <li className="cl-conv-call" data-tool={toolKind(call.tool ?? call.name)} data-status={call.status} data-open={open || undefined} data-alone={start || undefined}>
+      <div className="cl-conv-call__head">
+        {opens && !start ? (
+          <button type="button" className="cl-conv-call__toggle" aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setPicked(!open)}>
+            {children}
+            <span className="cl-conv-chevron" aria-hidden="true"><IconChevron /></span>
+          </button>
+        ) : <span className="cl-conv-call__toggle">{children}</span>}
+        {aside}
+      </div>
+      {open && <div className="cl-conv-call__body" id={id}>{where}{body}</div>}
+      {under}
+    </li>
+  );
 }
 
 export function ToolRun({ item, ctx, expanded, onToggle, renderResult }: ToolRunProps) {
@@ -189,39 +234,44 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult }: ToolRun
   // "on <computer>" drops whole before the run's sentence is cut.
   const summary = useRef<HTMLButtonElement>(null);
   const reviewing = calls.some((c) => c.reviewing);
-  const failure = status === "failed" ? failureSummary(calls) : undefined;
+  const failed = calls.filter((c) => c.status === "failed").length;
   const own = calls.filter((c) => isOwnTool(c.name, ctx.botId));
   const others = calls.filter((c) => !isOwnTool(c.name, ctx.botId));
-  const diffs = calls.filter((c) => c.diff);
   const apps = calls.filter((c) => c.app);
+  const seen = calls.flatMap((c) => { const url = safeAsset(c.picture?.url); return url === undefined ? [] : [{ id: c.callId, url }]; });
   const kind = runIcon(calls);
   const single = others.length === 1 && own.length === 0 ? others[0] : undefined;
   const detail = single && !single.children ? (titleFor(single, ctx.botId) ?? single.detail) : undefined;
   const meta = single ? resultMeta(single) : undefined;
   useDropWhole(summary, ".cl-conv-tools__sentence, .cl-conv-tools__detail", `${toolSentence(others)}|${detail ?? ""}|${computer ?? ""}`);
+  // A run of one call has nothing to choose from: opened, it shows the call's result at once.
+  const alone = calls.length === 1;
   function action(call: ToolCall, nested = false): ReactNode {
     const drawn = ToolResult({ call, agents: ctx.agents });
+    const picture = safeAsset(call.picture?.url);
     const standard = (
       <>
-        {drawn ?? <Output call={call} />}
-        <DiffChip call={call} ctx={ctx} />
-        {!(drawn && toolKind(call.name) === "websearch") && <Sites call={call} ctx={ctx} />}
+        {picture !== undefined ? <img className="cl-conv-call__picture" src={picture} alt={call.picture!.name} decoding="async" /> : drawn ?? <Output call={call} />}
+        {!(drawn && toolKind(call.tool ?? call.name) === "websearch") && <Sites call={call} ctx={ctx} />}
       </>
     );
     const custom = renderResult?.(call, standard);
     return (
-      <li key={call.callId} className="cl-conv-call" data-tool={toolKind(call.name)} data-status={call.status}>
-        <div className="cl-conv-call__head">
-          <RunMark name={toolIcon(call.name)} status={call.status} row />
-          <span className="cl-conv-call__name" title={callName(call, ctx.botId)}>{nested ? toolSentence([scriptAction(call)]) : shortenPaths(callName(call, ctx.botId))}</span>
-          {titleFor(call, ctx.botId) ? <span className="cl-conv-call__detail"><bdi>{titleFor(call, ctx.botId)}</bdi></span> : null}
-          <CallDetail call={call} ctx={ctx} />
+      <CallRow key={call.callId} call={call} start={!nested && alone} opens={custom !== undefined || picture !== undefined || drawn != null || call.output !== undefined || (call.sites?.length ?? 0) > 0}
+        where={(nested || !alone) && FILE_TOOLS.has(call.tool ?? call.name) && callWords(call) !== undefined ? <CallDetail call={call} ctx={ctx} whole /> : null}
+        body={custom === undefined ? standard : <div className="cl-conv-call__custom">{custom}</div>}
+        under={call.children && <ol className="cl-conv-tools__calls cl-conv-call__children">{call.children.map((c) => action(c, true))}</ol>}
+        aside={<>
+          {/* A command shows whole in its own frame, and a file by its name in the row: the hint is for the others, and for the way to the file. */}
+          {call.command === undefined && ((!nested && alone) || callWords(call) === undefined) && <CallDetail call={call} ctx={ctx} />}
+          <DiffChip call={call} ctx={ctx} />
           {call.computer && !computer && <span className="cl-conv-call__computer">{S.toolOnComputer(call.computer)}</span>}
           {call.reviewing && <span className="cl-conv-tools__reviewing">{S.toolReviewing}</span>}
-        </div>
-        {custom === undefined ? standard : <div className="cl-conv-call__custom">{custom}</div>}
-        {call.children && <ol className="cl-conv-tools__calls cl-conv-call__children">{call.children.map((c) => action(c, true))}</ol>}
-      </li>
+        </>}
+      >
+          <RunMark name={toolIcon(call.tool ?? call.name)} status={call.status} row />
+          <CallWords call={call} ctx={ctx} nested={nested} alone={!nested && alone} />
+      </CallRow>
     );
   }
   return (
@@ -235,8 +285,9 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult }: ToolRun
         title={expanded ? S.toolHideDetails : S.toolShowDetails}
         onClick={onToggle}
       >
+        {status === "running" && <RunningDots />}
         <RunMark name={kind} status={status} />
-        {others.length > 0 && <span className="cl-conv-tools__sentence" title={toolSentence(others, true)}>{toolSentence(others)}</span>}
+        {others.length > 0 && <span className="cl-conv-tools__sentence" title={toolSentence(others, true)}>{toolSentence(others)}{failed > 0 && calls.length > 1 && S.toolSomeFailed(failed)}</span>}
         {detail !== undefined && detail !== "" && <span className="cl-conv-tools__detail"><bdi>{detail}</bdi></span>}
         {meta !== undefined && <span className="cl-conv-tools__meta"><bdi>{meta}</bdi></span>}
         {own.length > 0 && (
@@ -252,17 +303,16 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult }: ToolRun
         )}
         {computer && <span className="cl-conv-tools__computer" data-drop-order="1" title={S.toolOnComputer(computer)}>{S.toolOnComputer(computer)}</span>}
         {reviewing && <span className="cl-conv-tools__reviewing">{S.toolReviewing}</span>}
+        {status === "running" && item.since !== undefined && <Elapsed key={item.since} since={item.since} now={ctx.now} />}
         <span className="cl-conv-chevron" aria-hidden="true">
           <IconChevron />
         </span>
       </button>
-      {!expanded && failure && <div className="cl-conv-tools__failure">{failure}</div>}
-      {!expanded && diffs.length > 0 && (
-        <div className="cl-conv-tools__diffs">
-          {diffs.map((c) => (
-            <DiffChip key={c.callId} call={c} ctx={ctx} />
-          ))}
-        </div>
+      {/* What the run looked at, small, at the row's end: the opened run has each with its path. A press opens it, as the words do. */}
+      {!expanded && seen.length > 0 && (
+        <span className="cl-conv-tools__pictures" aria-hidden="true" onClick={onToggle}>
+          {seen.slice(-MAX_ROW_PICTURES).map((p) => <img key={p.id} src={p.url} alt="" decoding="async" />)}
+        </span>
       )}
       {expanded && (
         <ol className="cl-conv-tools__calls" id={bodyId}>

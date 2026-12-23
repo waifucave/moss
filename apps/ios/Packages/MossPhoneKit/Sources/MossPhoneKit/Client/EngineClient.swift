@@ -89,7 +89,8 @@ public protocol EngineClient: AnyObject, Sendable {
     func replyFile(session: String, seq: Int64, n: Int) async throws -> Data
     /// Making a bot from the phone: the models on offer, and the new bot (its conversation opens next).
     func newBotOptions() async throws -> NewBotOptions
-    func createBot(name: String, model: String?) async throws -> Bot
+    /// `instructions`: what the bot should do, in the person's words; nil when they left it empty.
+    func createBot(name: String, model: String?, instructions: String?) async throws -> Bot
     /// `command.run`.
     func runCommand(session: String, command: String) async throws
     /// The question waiting in a conversation, if any, and `session.answer`.
@@ -194,13 +195,13 @@ public struct RoutineListUnavailable: Error, Sendable { public init() {} }
 /// A computer whose MOSS does not let a phone set the approval level yet (an older engine refuses the call).
 public struct LevelNotOffered: Error, LocalizedError, Equatable, Sendable {
     public init() {}
-    public var errorDescription: String? { "Update MOSS on the computer to change this here." }
+    public var errorDescription: String? { "Update MOSS on the environment to change this here." }
 }
 
 /// A computer whose MOSS does not keep session icons yet.
 public struct IconsNotKept: Error, LocalizedError, Equatable, Sendable {
     public init() {}
-    public var errorDescription: String? { "This computer's MOSS can't keep icons yet." }
+    public var errorDescription: String? { "This environment's MOSS can't keep icons yet." }
 }
 
 public extension EngineClient {
@@ -247,6 +248,7 @@ public extension EngineClient {
     func settingsList(computer: String? = nil) async throws -> [SettingsComputerList] { throw SettingsNotOffered() }
     func settingsChoices(computer: String, list: String) async throws -> [SettingChoice] { throw SettingsNotOffered() }
     func settingsSet(computer: String, id: String, value: SettingValue, confirmed: Bool) async throws -> SettingsEntry { throw SettingsNotOffered() }
+    func createBot(name: String, model: String?) async throws -> Bot { try await createBot(name: name, model: model, instructions: nil) }
     func host<A: Sendable>(_ request: HostRequest<A>) async throws -> A { throw HostSettingsNotOffered() }
     func saveSecret(name: String, purpose: String, value: String) async throws { throw NotSaved() }
     func saveProviderKey(plugin: String, index: Int, key: String) async throws -> Bool { throw NotSaved() }

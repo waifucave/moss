@@ -91,12 +91,12 @@ export class PanelController {
       doc.addEventListener("visibilitychange", vis);
       this.#undo.push(() => doc.removeEventListener("visibilitychange", vis));
       // PDF and Vector have no save of the person's own that MOSS hears: their save key is the panel's Save (vendor/craft/save-key.ts).
-      if (person === undefined) {
-        this.#undo.push(onSaveKey(doc, (as) => {
-          if (!this.#front || this.view.busy !== undefined || this.view.sheet !== undefined || this.view.editor !== "ready") return;
-          void (as ? this.saveAs() : this.save());
-        }));
-      }
+      // Design's own save is heard; its Save as may come under the document's own name, which reads as a plain Save, so with Shift
+      // the key is the panel's there too: a Save as always asks for the place.
+      this.#undo.push(onSaveKey(doc, (as) => {
+        if (!this.#front || this.view.busy !== undefined || this.view.sheet !== undefined || this.view.editor !== "ready") return;
+        void (as ? this.saveAs() : this.save());
+      }, person === undefined ? undefined : "as"));
     }
     this.#undo.push(o.api.host.on(WHO_EVENT, (data, call) => {
       const d = data as { nonce?: unknown; app?: unknown } | null;

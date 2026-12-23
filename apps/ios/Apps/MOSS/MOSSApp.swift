@@ -9,11 +9,15 @@ struct MOSSApp: App {
     #if MOSS_PHONE_PUSH
     @UIApplicationDelegateAdaptor(PhonePushDelegate.self) private var pushDelegate
     @Environment(\.scenePhase) private var phase
+    #else
+    @UIApplicationDelegateAdaptor(PhoneAppDelegate.self) private var appDelegate
     #endif
     // The computer's bots may open tabs on this phone: the host serves them, and its sheet opens over the app.
     private let phoneBrowser: PhoneBrowserHost
     private let engine: (any EngineClient)?
     init() {
+        // Before any keyboard shows: its window announces itself the first time (the composer's menu stands over the keys).
+        KeyboardOverlay.start()
         let host = PhoneBrowserHost()
         phoneBrowser = host
         #if MOSS_REAL_ENGINE

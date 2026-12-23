@@ -208,12 +208,14 @@ export type AgentPermissionAnswer = { outcome: "selected"; optionId: string } | 
 export type AgentEvent =
   | { type: "text"; text: string }
   | { type: "thought"; text: string }
-  | { type: "tool_call"; id: string; parentCallId?: string; kind: string; title: string; status: "pending" | "in_progress" | "completed" | "failed"; rawInput?: unknown }
+  | { type: "tool_call"; id: string; parentCallId?: string; /** The call that started the subagent this one is a step of. */ subagent?: string; kind: string; title: string; status: "pending" | "in_progress" | "completed" | "failed"; rawInput?: unknown }
   | { type: "tool_call_update"; id: string; parentCallId?: string; status: "pending" | "in_progress" | "completed" | "failed"; refused?: boolean; closedByMoss?: boolean; /** The call's text output, once it has ended (its `content`'s text, cut at `AGENT_TOOL_OUTPUT_MAX`). */ output?: string }
   | { type: "usage"; inputTokens: number; outputTokens: number }
   /** The call `id` started a subagent of the agent's own (its `subagents` quirk); said again when its name or model
    *  becomes known. Its end is the call's end. */
   | { type: "subagent"; id: string; name: string; model?: string }
+  /** MOSS's own word on this turn: the model MOSS runs itself answers it (`local-model/`). */
+  | { type: "notice"; warning: "local_model" | "waiting_for_internet"; text: string }
   | { type: "progress" };
 
 export interface AgentTurnEnd {
@@ -224,12 +226,15 @@ export interface AgentTurnEnd {
   /** How much of its context window the agent says it uses after the turn, in tokens (ACP's `usage_update` `used`, its
    *  last in the turn): what the session's context reads. Absent when the agent reports none. */
   contextTokens?: number;
+  /** With `cancelled`: nothing was sent, for want of a connection; the message waits in line (`TurnEnd.held`). */
+  held?: true;
 }
 
 export interface AgentSession {
   readonly agentSessionId: string;
   state(): AgentSessionState;
-  prompt(input: { text: string; images?: { mimeType: string; data: string }[] }): Promise<AgentTurnEnd>;
+  /** `byUser`: the person's own message in this session, not an agent's or a bot's. */
+  prompt(input: { text: string; images?: { mimeType: string; data: string }[]; byUser?: boolean }): Promise<AgentTurnEnd>;
   /** ACP's `session/cancel`: waits up to 5 seconds for the turn to end `cancelled`. */
   cancel(): Promise<void>;
   setConfig(option: "model" | "effort", value: string): Promise<void>;

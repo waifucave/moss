@@ -1048,6 +1048,45 @@ async fn the_open_question_comes_from_its_door_or_from_the_log_on_an_older_engin
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_long_open_question_the_engine_cut_is_read_whole_from_the_log() {
+    if !on_github() {
+        return;
+    }
+    let whole = "Which of these? ".repeat(400);
+    let cut = format!("{}…", &whole[..1_999]);
+    let ask = |text: &str| json!([{ "question": text, "options": [], "multiSelect": false }, { "question": "And why?", "options": [], "multiSelect": false }]);
+    let (short, full) = (ask(&cut), ask(&whole));
+    let (short2, before) = (short.clone(), Arc::new(Mutex::new(Vec::new())));
+    let seen = before.clone();
+    let f = Fake::link(Behaviour {
+        rpc: Arc::new(move |m, p| match m {
+            "session.openQuestions" => Reply::Result(json!({ "open": [{ "callId": "c1", "seq": 41, "askedAt": 5, "questions": short2.clone() }, { "callId": "c2", "seq": 90, "askedAt": 6, "questions": short2.clone() }] })),
+            "session.history" => {
+                seen.lock().unwrap().push(p["before"].clone());
+                if p["before"] == json!(42) {
+                    Reply::Result(json!({ "events": [{ "type": "question_asked", "seq": 41, "sessionId": "s_alpha", "ts": 5, "callId": "c1", "questions": full.clone() }], "hasMore": true }))
+                } else {
+                    Reply::Error(-32603, "the log can't be read")
+                }
+            }
+            _ => honest(m, p),
+        }),
+        after_hello: vec![],
+        lane_after_hello: None,
+    })
+    .await;
+    let (core, _) = phone_for(&[&f]).await;
+    let c = core.clone().connect(f.id.clone(), opts()).await.unwrap();
+    until(&c, "up", |e| matches!(e, ConnEvent::Up)).await;
+    let open = c.open_questions("s_alpha".into()).await.unwrap();
+    let texts = |i: usize| open[i].questions.iter().map(|q| q.question.as_str()).collect::<Vec<_>>();
+    assert_eq!(texts(0), [whole.as_str(), "And why?"]);
+    assert_eq!(texts(1), [cut.as_str(), "And why?"], "where the log doesn't answer, the cut question is still there to answer");
+    assert_eq!(*before.lock().unwrap(), [json!(42), json!(91)]);
+    c.disconnect();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_card_answered_while_its_event_waits_leaves_the_queue_whole() {
     if !on_github() {
         return;

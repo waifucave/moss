@@ -65,6 +65,12 @@ extraResources:
       - "!**/.env"
       - "!**/.env.*"
       - "!**/.DS_Store"
+  # The model MOSS runs itself (scripts/local-model.ts): its engine, weights and licence texts, beside the daemon and the plugins
+  # (packages/core/src/local-model/where.ts finds it there). A plain `bun run dist` stages none, and packages the app without it.
+  - from: ../desktop/out/local-model
+    to: local-model
+    filter:
+      - "**/*"
 # The background host's helper, MOSS Code's own (apps/moss/scripts/host-helper.mjs): put in before MOSS is signed, so it is
 # sealed with MOSS; the engine starts the host from it when MOSS is the newest app that carries one (or the only one).
 afterPack: scripts/host-helper.mjs
@@ -94,6 +100,7 @@ mac:
   signIgnore:
     - Contents/Resources/daemon/
     - Contents/Resources/plugins/
+    - Contents/Resources/local-model/
   # Unlike MOSS Code, MOSS keeps its Dock icon while it runs (no LSUIElement): it has no menu-bar icon of its own (the host owns
   # the one, spec item 112), and macOS keeps MOSS running when its window closes (quit.ts), so without the Dock icon and its
   # menu a MOSS whose window was closed could be neither reopened nor quit when no host runs. It adds nothing to the Dock and
@@ -137,6 +144,9 @@ deb:
   # for bubblewrap appears (a release upgrade brings Ubuntu's own), so two never attach to one path.
   fpm:
     - --deb-interest-noawait=/etc/apparmor.d
+    # zstd, not electron-builder's xz: the local model's weights are packed already (xz spends minutes on them, and a person's
+    # computer more than one again to unpack them). dpkg reads it from Debian 12 and Ubuntu 22.04. The level: packaging/linux/zstd-for-deb.
+    - --deb-compression=zst
   artifactName: moss_${version}_${arch}.${ext}
   desktop:
     entry:
@@ -163,6 +173,12 @@ deb:
   recommends:
     - libappindicator3-1
     - gnome-keyring
+    # What OpenSky's computer use works Linux's apps with (plugins/moss/plugins/opensky-browser).
+    - python3-gi
+    - gir1.2-atspi-2.0
+    - gir1.2-gtk-3.0
+    - xdotool
+    - xclip
 rpm:
   packageName: moss
   description: *bwrap-note
@@ -170,6 +186,11 @@ rpm:
   # both rpms are installed; no links, no conflict.
   fpm:
     - --rpm-rpmbuild-define=_build_id_links none
+    # zstd, as the deb (fpm has no name for it, so the spec's own line is set again after fpm's): level 12, on every processor.
+    - --rpm-tag=%define _binary_payload w12T0.zstdio
+    - "--rpm-tag=Recommends: python3-gobject"
+    - "--rpm-tag=Recommends: xdotool"
+    - "--rpm-tag=Recommends: xclip"
   artifactName: moss-${version}.${arch}.${ext}
   desktop:
     entry:
@@ -199,6 +220,8 @@ appImage:
 dmg:
   # The mounted volume still takes a single icns.
   icon: build/icon.icns
+  # LZFSE, not zlib's highest level: packed on every processor and opened faster, on any macOS since 10.11.
+  format: ULFO
   artifactName: MOSS-${version}.${ext}
 nsis:
   artifactName: MOSS-Setup-${version}.${ext}

@@ -78,6 +78,7 @@ shoot() { # appearance, prefix, bundle, name, args...
       layout-files) test=testFiles ;;
       composer-picker) test=testCompactPicker ;;
       composer-plus) test=testExpandedPicker ;;
+      screen-watch-*) test=testScreen ;;
     esac
     if [ -n "$test" ]; then
       picture_names+=("$name")
@@ -149,9 +150,22 @@ for AP in light dark; do
     record $AP moss $MOSS daybreak-connect-film 13 -screen home -scenario quiet -settingsTab daybreak-connect
     record $AP code $CODE daybreak-connect-film 13 -screen home -scenario quiet -settingsTab daybreak-connect
   fi
-  for part in choices links session photos map; do
+  for part in choices choices-long answers links session photos map; do
     shoot "$AP" moss "$MOSS" "basic-$part" -screen conversation -scenario quiet -open alpha -settingsTab "basic-$part"
   done
+  for part in two five taken held; do
+    shoot "$AP" moss "$MOSS" "basic-options-$part" -screen conversation -scenario quiet -open alpha -settingsTab "basic-options-$part"
+  done
+  for part in choices all paragraphs list table; do
+    shoot "$AP" moss "$MOSS" "basic-words-$part" -screen conversation -scenario quiet -open alpha -settingsTab "basic-words-$part"
+  done
+  for part in table-two table-four table-seven table-seven-end table-words table-words-end table-writing table-card sessions-one sessions-three sessions-gone; do
+    shoot "$AP" moss "$MOSS" "basic-$part" -screen conversation -scenario quiet -open alpha -settingsTab "basic-$part"
+  done
+  shoot "$AP" moss "$MOSS" basic-table-thirty -screen conversation -scenario quiet -open alpha -settingsTab basic-table-thirty -scrollTop
+  shoot "$AP" moss "$MOSS" basic-table-thirty-middle -screen conversation -scenario quiet -open alpha -settingsTab basic-table-thirty -scrollBy -120
+  shoot "$AP" moss "$MOSS" basic-table-largest -screen conversation -scenario quiet -open alpha -settingsTab basic-table-four -scrollBy -1060 -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot "$AP" moss "$MOSS" basic-words-all-top -screen conversation -scenario quiet -open alpha -settingsTab basic-words-all -scrollTop
   if [ "$LABEL" = after ]; then
     for part in controls progress calculator discovery draft mail study functions physics flow breakdown scatter markets time weather tracking places offers media reservation routes table compare gallery; do
       shoot "$AP" code "$CODE" "widgets-$part" -screen session -scenario quiet -open c2 -settingsTab "widgets-$part"
@@ -166,6 +180,11 @@ for AP in light dark; do
       shoot "$AP" moss "$MOSS" "reply-$pin-$part" -screen home -scenario quiet -settingsTab "reply-$pin-$part"
     done
   done
+  # The neutral bot (black in light mode, white in dark): a card in its colour, and over its own conversation.
+  if [ "$LABEL" = after ]; then
+    for part in report choices; do shoot "$AP" moss "$MOSS" "reply-ink-$part" -screen home -scenario quiet -settingsTab "reply-ink-$part"; done
+    shoot "$AP" moss "$MOSS" ink-chat -screen conversation -scenario paleRail -open juniper
+  fi
   # MOSS
   # Fake metadata only. No value is entered and the secure field stays unfocused.
   shoot $AP moss $MOSS private-entry -screen conversation -scenario privateEntry -open alpha
@@ -223,6 +242,12 @@ for AP in light dark; do
   shoot $AP code $CODE project-canvas -screen canvas -scenario projects
   shoot $AP code $CODE chat-canvas -screen canvas -scenario tabBar
   shoot $AP code $CODE chat-environments -screen environments
+  # An environment's screen: its row, one this phone isn't paired with, and which one when several are there.
+  shoot $AP code $CODE environment-screen-row -screen environments -scenario codeLayout -open Studio
+  for n in upright zoomed keys side side-keys; do shoot $AP code $CODE screen-watch-$n; done
+  shoot $AP code $CODE environment-screen-unpaired -screen environments -scenario codeLayout -environmentScreen Notebook
+  shoot $AP moss $MOSS environment-screen-row -screen conversation -scenario quiet -open alpha -settingsTab files
+  shoot $AP moss $MOSS environment-screen-which -screen conversation -scenario multiHost -open alpha -settingsTab files -environmentScreen '?'
   shoot $AP code $CODE chat-busy -screen session -open c1 -scenario midTurn
   record $AP moss $MOSS face-motion 8 -screen conversation
   record $AP code $CODE shard-motion 8 -screen session -open c1 -scenario tabBar
@@ -245,6 +270,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS conversation-top -screen conversation -scrollTop
   shoot $AP moss $MOSS conversation-top-reconnecting -screen conversation -scrollTop -reconnecting
   shoot $AP moss $MOSS conversation-midturn -screen conversation -scenario midTurn
+  record $AP moss $MOSS bot-steps 13 -screen conversation -open alpha -scenario botSteps
   shoot $AP moss $MOSS tool-activity -screen conversation -open alpha -scenario toolActivity
   shoot $AP moss $MOSS conversation-question -screen conversation -scenario questionSwitch
   shoot $AP moss $MOSS conversation-card-inline -screen conversation -scenario longCardChat
@@ -253,6 +279,19 @@ for AP in light dark; do
   shoot $AP moss $MOSS needs-you -screen cards
   shoot $AP moss $MOSS needs-you-states -screen cards -scenario cardStates
   shoot $AP moss $MOSS needs-you-provider -screen cards -scenario providerConsent
+  shoot $AP moss $MOSS no-internet -screen conversation -open alpha -scenario noInternet
+  shoot $AP moss $MOSS card-start-old -screen conversation -scenario startAgentOld
+  if [ "$LABEL" = after ]; then
+    shoot $AP moss $MOSS card-start -screen conversation -scenario startAgent
+    shoot $AP moss $MOSS card-app -screen conversation -scenario appAccess
+    shoot $AP moss $MOSS card-app-more -screen conversation -scenario appAccess -moreOptions
+    shoot $AP moss $MOSS card-app-all -screen cards -scenario appAccessAll
+    shoot $AP moss $MOSS settings-opensky -screen settings -settingsTab opensky
+    shoot $AP moss $MOSS card-invented -screen conversation -scenario inventedCard
+    shoot $AP moss $MOSS card-invented-list -screen cards -scenario inventedCard
+    shoot $AP moss $MOSS card-wanted -screen conversation -scenario wantedBy
+    shoot $AP code $CODE card-wanted -screen cards -scenario wantedBy
+  fi
   shoot $AP moss $MOSS pair-scan -screen pairScan
   shoot $AP moss $MOSS pair-words -screen pairWords
   # The app opened by the phone's own Camera link (the same call as the system's open): the screen that asks first, then the other app's link.
@@ -260,6 +299,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS pair-link-other -screen pairWords -pairLinkOther
   shoot $AP moss $MOSS settings -screen settings
   shoot $AP moss $MOSS settings-switch -screen settings -scenario threeHosts
+  shoot $AP moss $MOSS settings-version -screen settings -scenario quiet -settingsTab phone
   shoot $AP moss $MOSS settings-hosts -screen settings -scenario multiHost -settingsTab phone
   # Settings as a first page of tabs, and two tabs' pages.
   shoot $AP moss $MOSS icon-appearance -screen settings -settingsTab appearance
@@ -279,12 +319,15 @@ for AP in light dark; do
   shoot $AP moss $MOSS host-device -screen settings -scenario quiet -settingsTab 'devices|laptop0000000002'
   shoot $AP moss $MOSS host-voice -screen settings -scenario quiet -settingsTab 'plugin:moss/voice'
   shoot $AP moss $MOSS settings-tab-alpha -screen conversation -open alpha -settingsTab bot
-  for sample in idle-a idle-b thinking-a thinking-b asleep-a asleep-b; do
+  for sample in idle-a idle-b thinking-a thinking-b asleep-a asleep-b idle-ink asleep-ink done-ink; do
     shoot $AP moss $MOSS "materials-$sample" -screen conversation -open alpha -settingsTab bot -materialSheet "$sample"
   done
   shoot $AP moss $MOSS settings-look-glow -screen conversation -open alpha -settingsTab bot-glow
   shoot $AP moss $MOSS bot-routines -screen conversation -open alpha -settingsTab routines
+  shoot $AP moss $MOSS bot-routine-edit -screen conversation -open alpha -settingsTab routine-edit
   shoot $AP moss $MOSS new-bot -screen home -newBot
+  shoot $AP moss $MOSS new-bot-task -screen home -newBot -newBotTask "Plan our meals for the week and write the shopping list. We don't eat fish."
+  shoot $AP moss $MOSS bot-instructions -screen conversation -open alpha -settingsTab bot -botTab instructions
   shoot $AP moss $MOSS new-bot-try -screen home -newBotTry
   # Replies with interface (openui-lang blocks): the phone's own choice (also at the largest text size), the desktop
   # gallery's table and chart, form, calculator, and a block that can't be drawn (shown as its code).
@@ -335,6 +378,7 @@ for AP in light dark; do
   shoot $AP code $CODE pair-link -screen pairWords -pairLink
   shoot $AP code $CODE pair-link-other -screen pairWords -pairLinkOther
   shoot $AP code $CODE settings -screen settings
+  shoot $AP code $CODE settings-version -screen settings -scenario quiet -settingsTab phone
   shoot $AP code $CODE settings-hosts -screen settings -scenario multiHost -settingsTab phone
   shoot $AP code $CODE settings-tab-appearance -screen settings -settingsTab appearance
   shoot $AP code $CODE settings-tab-levels -screen settings -settingsTab levels
@@ -353,6 +397,7 @@ for AP in light dark; do
   shoot $AP code $CODE host-voice -screen settings -scenario quiet -settingsTab 'plugin:moss/voice'
   shoot $AP code $CODE new-session -screen newSession
   shoot $AP code $CODE visual-reply -screen session -scenario visualReply
+  if [ "$AP" = light ]; then shoot $AP code $CODE visual-reply-largest -screen session -scenario visualReply -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL; fi
   shoot $AP code $CODE visual-trip -screen session -scenario visualReply -scrollTo v2
   shoot $AP code $CODE under-composer-half -screen session -scenario visualReply -scrollTo v5 -scrollBy -600
   shoot $AP code $CODE colours-lines-picked -screen session -scenario cardColours -open c2 -scrollTo l2

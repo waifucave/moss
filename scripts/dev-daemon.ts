@@ -95,7 +95,7 @@ async function main(): Promise<void> {
     if (plan.build !== undefined) {
       buildDevEngine(ctx, plan.build, binary);
       stageLinkSidecar(ctx, binary, plan.build.sign, true);
-      stageScreenApp(ctx, dirname(binary), plan.build.sign);
+      await stageScreenApp(ctx, dirname(binary), plan.build.sign);
       stageHolder(ctx, dirname(binary), plan.build.sign);
     }
     if (!existsSync(binary)) die(`${binary} does not exist — run without --no-build`);

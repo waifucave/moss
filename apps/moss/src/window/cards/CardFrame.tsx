@@ -8,12 +8,17 @@ import type { CardRow } from "../../shared/view";
 
 /** A card's frame before it reports anything: the height it is drawn at (the engine reports only a growth past it, so a card that never grows never reports). */
 export const CARD_DEFAULT_HEIGHT = 220;
+/** The same for a card that is a title and one sentence (`CardRow.short`): under what it needs, so its page grows it to its own height. */
+export const CARD_SHORT_HEIGHT = 120;
+/** The same for the small card about an app: under its shortest page, so it is never taller than what it says. */
+export const CARD_SMALL_HEIGHT = 96;
+export const startHeight = (card: { small?: true; short?: true }): number => (card.small === true ? CARD_SMALL_HEIGHT : card.short === true ? CARD_SHORT_HEIGHT : CARD_DEFAULT_HEIGHT);
 
 export function CardFrame(props: { card: CardRow; room?: number; /** The frame's last known height: a card opened again draws at it (the engine reports a height only when it grows). */ height?: number }) {
   const [src, setSrc] = useState<string | undefined>(undefined);
   const [painted, setPainted] = useState(false);
   const [measured, setMeasured] = useState(false);
-  const [height, setHeight] = useState(props.height ?? CARD_DEFAULT_HEIGHT);
+  const [height, setHeight] = useState(props.height ?? startHeight(props.card));
   const [said, setSaid] = useState<string | undefined>(undefined);
   useEffect(() => {
     let live = true;
@@ -73,13 +78,13 @@ export function measureRoom(strip: HTMLElement): number | undefined {
 
 /** Which cards are whole: the keeper first, then the others in order, each while its real frame height (reported by the frame itself) still fits what is left
  *  of the strip's room. A card whose frame has not reported is counted at the height it is drawn at (CARD_DEFAULT_HEIGHT). The keeper is always whole. */
-export function wholeCards(cards: readonly { id: string }[], keeper: string, heights: Readonly<Record<string, number>>, room: number): Set<string> {
+export function wholeCards(cards: readonly { id: string; small?: true }[], keeper: string, heights: Readonly<Record<string, number>>, room: number): Set<string> {
   const whole = new Set<string>();
   let used = 0;
   let full = false;
   const order = [...cards.filter((c) => c.id === keeper), ...cards.filter((c) => c.id !== keeper)];
   for (const c of order) {
-    const h = heights[c.id] ?? CARD_DEFAULT_HEIGHT;
+    const h = heights[c.id] ?? startHeight(c);
     // The cards after the keeper are taken in order and stop at the first that does not fit: a later card never stays whole beside a folded earlier one.
     if (c.id === keeper || (!full && used + h + ITEM_EXTRA <= room)) {
       whole.add(c.id);
@@ -128,7 +133,7 @@ export function Strip(props: { cards: CardRow[]; botName: (id: string) => string
         const name = c.bot !== undefined ? props.botName(c.bot) : undefined;
         const folded = !whole.has(c.id);
         return (
-          <div key={c.id} className="strip__item" data-folded={folded ? "" : undefined} data-size={heights[c.id] ?? CARD_DEFAULT_HEIGHT}>
+          <div key={c.id} className="strip__item" data-folded={folded ? "" : undefined} data-size={heights[c.id] ?? startHeight(c)}>
             {c.own === true && !folded ? null : (
               <p className="strip__who">
                 {c.own === true ? null : name !== undefined ? <><strong>{name}</strong> needs you</> : "MOSS needs you"}

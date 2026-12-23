@@ -16,9 +16,9 @@ struct CardShelf {
     /// The cards held, in the order they were issued.
     var cards: [Card] { order.compactMap { held[$0]?.card } }
 
-    /// A card the core issued now: held (replacing an earlier issue of the same id) and returned to draw. One the phone
-    /// can't read at all (an unknown sealed field or option kind) is held as a stand-in that says "answer this one on
-    /// your computer": it replaces any earlier text of that id on screen, and it has no answer.
+    /// A card the core issued now: held (replacing an earlier issue of the same id) and returned to draw. Whatever it holds is
+    /// drawn (`Card.read`); only one that is no card at all is held as a stand-in that says so and can be put away: it
+    /// replaces any earlier text of that id on screen, and it has no answer.
     mutating func issue(_ s: ShownCard) -> Card {
         let card: Card
         if let c = decode(s), c.id == s.id, c.hash == s.hash { card = c } else { card = Self.standIn(s) }
@@ -27,11 +27,12 @@ struct CardShelf {
         return card
     }
 
-    /// The card drawn for an issue the phone can't read: its owner (which app shows it), no options, and a field the
-    /// phone doesn't draw, so `drawnWhole` is false and no button is offered.
+    /// The card drawn for an issue that is no card: its owner (which app shows it), no options, and what is wrong.
     static func standIn(_ s: ShownCard) -> Card {
-        Card(id: s.id, kind: "unreadable", session: s.session, bot: s.bot, issuedAt: 0, expiresAt: Int64.max, hash: s.hash,
-             fields: ["title": .text("A card this phone can't show"), "unreadable": .text("")], options: [])
+        var c = Card(id: s.id, kind: "unreadable", session: s.session, bot: s.bot, issuedAt: 0, expiresAt: Int64.max, hash: s.hash,
+                     fields: ["title": .text("A request that arrived damaged")], options: [])
+        c.unreadable = "What it asks didn’t come through."
+        return c
     }
 
     /// The cards pending as a connection came up: what is held becomes exactly this list. Returns the cards drawn
@@ -55,10 +56,10 @@ struct CardShelf {
         return drop(id)
     }
 
-    /// The core's issue for the card the screen drew, only when the screen's card is the one decoded from it and the
-    /// phone draws it whole.
+    /// The core's issue for the card the screen drew, only when the screen's card is the one decoded from it. (What may be
+    /// answered on it is the client's to check: a broken card is only ever refused.)
     func shown(for card: Card) -> ShownCard? {
-        guard let h = held[card.id], h.card == card, card.drawnWhole else { return nil }
+        guard let h = held[card.id], h.card == card, h.shown.card != nil else { return nil }
         return h.shown
     }
 

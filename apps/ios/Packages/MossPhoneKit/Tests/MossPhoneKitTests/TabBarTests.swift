@@ -247,7 +247,7 @@ final class TabBarTests: XCTestCase {
         let all = bar.pickerSections(query: "")
         XCTAssertEqual(all.reduce(0) { $0 + $1.rows.count }, 296)
         XCTAssertEqual(all.map(\.computer), ["Mac mini", "Studio", "Laptop"], "computers with a running session first, then by name")
-        XCTAssertEqual(all[1].rows.prefix(2).map(\.id), ["p0", "p297"], "inside a computer: running first, then newest first")
+        XCTAssertEqual(all[1].rows.prefix(2).map(\.id), ["p0", "p297"], "inside an environment: running first, then newest first")
         XCTAssertEqual(all[0].rows.prefix(2).map(\.id), ["p50", "p299"])
         XCTAssertTrue(all.flatMap(\.rows).allSatisfy { !bar.isOnBar($0.id) }, "what is on the bar is not offered")
         let byTitle = bar.pickerSections(query: "NEEDLE")
@@ -297,7 +297,7 @@ final class TabBarTests: XCTestCase {
         let list = SessionsListModel(client: NoEngineClient())
         let bar = TabBarModel(client: NoEngineClient(), sessions: list, store: MemoryBarStore(), computer: "Studio")
         await bar.setIcon("c1", to: "star")
-        XCTAssertEqual(bar.errorLine, "This computer's MOSS can't keep icons yet.")
+        XCTAssertEqual(bar.errorLine, "This environment's MOSS can't keep icons yet.")
         XCTAssertNil(bar.iconOverride["c1"])
     }
 

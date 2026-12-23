@@ -184,6 +184,8 @@ export class FilmEditor implements EditorLike {
   #bound?: string;
   /** The revision taken as the clean one (what the panel itself loaded). */
   #clean?: number;
+  /** The revision the last copy was made of: once that copy is the project's file, this revision is saved, whatever the editor says. */
+  #copied?: number;
   #reported = false;
   #asked?: Asked;
   #busy = 0;
@@ -595,6 +597,7 @@ export class FilmEditor implements EditorLike {
       const bytes = await this.#produce([file], () => this.execute("file.saveCopy", { path: at }, SAVE_EVENT_MS), (a) => ((a as { path?: unknown } | null)?.path as string | undefined) ?? at);
       if (this.#bound !== undefined) await this.#assertBound();
       if (!looksLike("fcproj", bytes)) throw new Error("the editor's file isn't a .fcproj project, so nothing was written");
+      this.#copied = await this.#project().then((p) => p.revision, () => undefined);
       return { name, bytes };
     });
   }
@@ -629,7 +632,8 @@ export class FilmEditor implements EditorLike {
 
   async saved(name: string): Promise<void> {
     this.name = name;
-    this.#clean = undefined;
+    this.#clean = this.#copied;
+    this.#copied = undefined;
     await this.#readDirty();
     this.#tell();
   }

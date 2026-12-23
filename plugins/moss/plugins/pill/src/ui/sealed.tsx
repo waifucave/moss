@@ -19,6 +19,8 @@ import { PILL } from "../model/metrics";
 export type SealedField =
   /** The card's heading. */
   | "title"
+  /** What the app says of the card in a line, drawn sealed: on a card about an app, its icon, the question and its note. */
+  | "summary"
   /** What it asks, in a sentence. */
   | "what"
   /** The command, the edit or the call's input, as code. */

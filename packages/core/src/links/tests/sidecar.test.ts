@@ -811,7 +811,7 @@ describe("the sidecar's stdin", () => {
 });
 
 describe("the link sidecar's restart (S6.1), against a fake process", () => {
-  test("restarts with backoff under the same seed, allow list and lookup, ends what it carried offline, and holds dials until it is back", async () => {
+  test("restarts with backoff under the same seed, allow list and lookup, ends the connections and streams it carried offline, and holds dials until it is back, the one under way when it went among them", async () => {
     const store = new MemorySecretStore();
     const key = await DeviceKey.loadOrCreate(store);
     const seedHex = toHex(fromBase64(key.seed().reveal())!);
@@ -847,7 +847,7 @@ describe("the link sidecar's restart (S6.1), against a fake process", () => {
     await waitFor(() => streams.length === 1);
     const resets: number[] = [];
     streams[0]!.onReset((c) => resets.push(c));
-    const inFlight = wire.dial({ key: peer, direct: ["127.0.0.1:9"] }, { alpn: "clover/link/1", timeoutMs: 5000 }).catch((e: unknown) => e);
+    const inFlight = wire.dial({ key: peer, direct: ["127.0.0.1:9"] }, { alpn: "clover/link/1", timeoutMs: 5000 });
     await waitFor(() => procs[0]!.ops.some((o) => o.op === "dial"));
     let restarts = 0;
     wire.onRestart(() => restarts++);
@@ -855,7 +855,6 @@ describe("the link sidecar's restart (S6.1), against a fake process", () => {
     const t0 = Date.now();
     procs[0]!.kill();
     expect(await conns[0]!.closed).toMatchObject({ code: CLOSE_LOST, local: false });
-    expect(await inFlight).toBeInstanceOf(WireOffline);
     expect(resets).toEqual([RESET_CONN_LOST]);
     expect(await streams[0]!.write(new Uint8Array(1)).catch((e: unknown) => e)).toBeInstanceOf(WireOffline);
     // A dial made while it restarts waits for the new process.
@@ -865,11 +864,12 @@ describe("the link sidecar's restart (S6.1), against a fake process", () => {
     expect(procs.length).toBe(2);
     // The same seed, over stdin again, with the last allow list and the lookup as it is now.
     expect(procs[1]!.ops[0]).toMatchObject({ op: "init", seed: seedHex, allow: [toHex(peer)], revoked: [], n0Lookup: true });
-    await waitFor(() => procs[1]!.ops.some((o) => o.op === "dial"));
-    const d = procs[1]!.ops.find((o) => o.op === "dial")!;
-    procs[1]!.emit({ ev: "dialed", id: d.id, conn: 1, path: { kind: "lan" } });
-    const again = await waiting;
-    expect(again.id).not.toBe(conns[0]!.id);
+    // Both dials are asked of it: the one made while it restarted, and the one the dead process took with it (the peer never answered that one).
+    const dials = () => procs[1]!.ops.filter((o) => o.op === "dial");
+    await waitFor(() => dials().length === 2);
+    dials().forEach((d, i) => procs[1]!.emit({ ev: "dialed", id: d.id, conn: i + 1, path: { kind: "lan" } }));
+    const [again, first] = await Promise.all([waiting, inFlight]);
+    expect(new Set([again.id, first.id, conns[0]!.id]).size).toBe(3);
     // What belonged to the dead process stays dead: no stream of the old connection reaches the new one.
     const late = conns[0]!.openStream(3);
     expect(await late.write(new Uint8Array(1)).catch((e: unknown) => e)).toBeInstanceOf(WireOffline);

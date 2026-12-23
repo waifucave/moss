@@ -35,7 +35,7 @@ export const LEVELS: readonly { value: Level; label: string }[] = [
 ];
 
 /** The sections MOSS shows, in MOSS Code's order. */
-export const MOSS_SECTIONS = ["account", "keys", "models", "devices", "appearance", "notifications", "plugins", "tools", "privacy", "levels"] as const;
+export const MOSS_SECTIONS = ["account", "keys", "models", "devices", "appearance", "notifications", "plugins", "tools", "opensky", "privacy", "levels"] as const;
 
 /** Where an old link into MOSS's Settings lands now (its section and the row to mark): the old one-page ids (`data-settings`), MOSS
  *  Code's section ids, and a bot's old page, which is its panel. */
@@ -46,7 +46,7 @@ export function settingsPlace(where: string | undefined): { section: string; ite
   const cut = where.indexOf("/");
   const id = cut < 0 ? where : where.slice(0, cut);
   const item = cut < 0 ? undefined : where.slice(cut + 1);
-  const section = ({ "menu-bar": "menu-bar", general: "account", account: "account", setup: "account", erase: "account", sandbox: "account", "open-source": "account", keys: "keys", "sign-ins": "keys", providers: "keys", level: "levels", levels: "levels", appearance: "appearance", theme: "appearance", notifications: "notifications", devices: "devices", relay: "devices", screen: "devices", pairing: "devices", archived: "archived", models: "models", model: "models", plugins: "plugins", tools: "tools", privacy: "privacy", voice: "voice" } as Record<string, string>)[id] ?? "account";
+  const section = ({ "menu-bar": "menu-bar", general: "account", account: "account", setup: "account", erase: "account", sandbox: "account", "open-source": "account", keys: "keys", "sign-ins": "keys", providers: "keys", level: "levels", levels: "levels", appearance: "appearance", theme: "appearance", notifications: "notifications", devices: "devices", relay: "devices", screen: "devices", pairing: "devices", archived: "archived", models: "models", model: "models", plugins: "plugins", tools: "tools", opensky: "opensky", privacy: "privacy", voice: "voice" } as Record<string, string>)[id] ?? "account";
   return { section, ...(item !== undefined && item !== "" ? { item } : {}) };
 }
 
@@ -146,6 +146,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
   const sandboxCall = useMemo(() => (m: string): Promise<unknown> => (m === "sandbox.setup" ? bridge().setUpSandbox() : bridge().sandbox()).then(fail), []);
   // "Use moss in the terminal": MOSS's own call (main lets the switch through only right after the person's press).
   const terminalCall = useMemo(() => (m: string, p: unknown): Promise<unknown> => (m === "cli.path.set" ? bridge().setCliPath((p as { on: boolean }).on) : bridge().cliPath()).then(fail), []);
+  const versionCall = useMemo(() => (): Promise<unknown> => Promise.resolve(bridge().version?.()), []);
   // The look: the person's pick, shown at once, kept by the engine (MOSS Code's Settings sets the same one), put back if not.
   const [theme, setTheme] = useState<Theme | undefined>(undefined);
   // The initial read can land after the person's first pick. Never undo that newer choice.
@@ -165,7 +166,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
   };
   // The app icon: main keeps the choice (automatic, or one face) and wears it; a failed save puts the pick back.
   const [appIcon, setAppIcon] = useState<string>("auto");
-  useEffect(() => { void bridge().appIcon?.().then((v) => { if (typeof v === "string") setAppIcon(v); }, () => undefined); }, []);
+  useEffect(() => { void bridge().appIcon?.().then((v) => { if (typeof v === "string") setAppIcon(v); }, () => undefined); }, [props.settingsRev]);
   const pickAppIcon = (next: string): void => {
     const was = appIcon;
     setAppIcon(next);
@@ -201,7 +202,7 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
     phoneAlerts,
   };
   const [menu, setMenu] = useState<MenuPreferences>();
-  useEffect(() => { void bridge().menuPreferences?.().then(setMenu); }, []);
+  useEffect(() => { void bridge().menuPreferences?.().then(setMenu); }, [props.settingsRev]);
   const extraSections: ExtraSection[] = [
     ...(menu ? [{ id: "menu-bar", title: "Menu bar", index: ["Shortcut"], render: () => <MenuSettings initial={menu} onChange={setMenu} /> }] : []),
     { id: "voice", title: "Voice", render: () => <Voice listed={listed} onSwitch={(on) => switchPlugin(VOICE_PATH, VOICE, on)} /> },
@@ -264,6 +265,8 @@ function Settings(props: SettingsPageProps & { onClose: () => void }) {
       {...(props.onWatchScreen !== undefined ? { onWatchScreen: props.onWatchScreen } : {})}
       sandboxCall={sandboxCall}
       terminalCall={terminalCall}
+      versionCall={versionCall}
+      changes={props.settingsRev ?? 0}
       keys={keys}
       onKeySave={async (id, key) => {
         const r = byId(id);

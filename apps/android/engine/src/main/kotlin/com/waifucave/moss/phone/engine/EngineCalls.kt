@@ -15,7 +15,7 @@ import kotlinx.serialization.json.longOrNull
  * THE ONE FILE that reads engine JSON on Android. The engine's payloads are decoded once, in the Rust core, as typed calls
  * (the controller's ruling of 2026-11-24; `Typed` maps those records). What is left here is what the core doesn't type yet,
  * each a small function to swap for the core's typed call:
- *   - [Decode.card]: a card's JSON as the screens draw it (the core hands `CardView.card_json`, checked, and says to draw it);
+ *   - [Decode.card] (with [CardReadable]): a card's JSON as the screens draw it (the core hands `CardView.card_json`, checked, and says to draw it);
  *   - [EngineCalls.sessionAttach] / [EngineCalls.sessionDetach]: following a session live (`session.attach`, `session.detach`);
  *   - [EngineCalls.devices]: `device.list`, for other devices' names and which phone app each paired phone is;
  *   - [EngineCalls.selfComputerName]: `computer.list`'s `self` entry, the linked computer's folder-tree name.
@@ -47,59 +47,49 @@ object Decode {
         return BotActivity(id, mood, item["since"].long() ?: return null)
     }
 
-    private fun sealed(e: JsonElement?, clean: (String) -> String): SealedValue? {
-        val o = e.obj() ?: return null
-        return when (o["type"].str()) {
-            "text" -> o["text"].str()?.let { SealedValue.Text(clean(it)) }
-            "code" -> o["code"].str()?.let { SealedValue.Code(clean(it), o["language"].str()?.let(clean)) }
-            "list" -> SealedValue.ListOf(o["items"].arr().mapNotNull { it.str()?.let(clean) })
-            "rows" -> SealedValue.Rows(o["rows"].arr().mapNotNull { r -> r["label"].str()?.let { l -> r["value"].str()?.let { SealedValue.Row(clean(l), clean(it)) } } })
-            else -> SealedValue.Unsupported
-        }
-    }
-
     /**
      * A `Card` as the screens draw it, read from a card's JSON exactly as the core checked it (`CardView.card_json`), every
-     * string through `clean`. A field of a kind this phone can't draw is kept as `Unsupported`, and a field the protocol
-     * doesn't name is kept as it is: the screen then shows the card with no buttons ("answer this one on your computer",
-     * `Card.drawable`), and the client refuses to answer it. An option this phone can't read drops the card (`null`).
+     * string through `clean`. Nothing is a reason to send the person elsewhere: a field of any shape is read into something
+     * the phone draws ([CardReadable]), an answer of any kind keeps its label and its id. What can't be read at all is said
+     * (`Card.unreadable`), and the card is then only ever refused. Null only for something that is no card (no JSON object, no id).
      * `expiresAt: null` (a card the user's own turn raised never expires) reads as never.
      */
     fun card(cardJson: String, hash: String, clean: (String) -> String = { it }): Card? {
         val o = parse(cardJson).obj() ?: return null
         val id = o["id"].str() ?: return null
-        val kind = o["kind"].str() ?: return null
         val fields = linkedMapOf<String, SealedValue>()
-        for ((name, v) in o["fields"].obj() ?: JsonObject(emptyMap())) fields[name] = sealed(v, clean) ?: SealedValue.Unsupported
-        val options = o["options"].arr().map { op ->
-            val oid = op["id"].str() ?: return null
-            val k = when (op["kind"].str()) { "approve" -> CardOption.Kind.approve; "deny" -> CardOption.Kind.deny; else -> return null }
-            CardOption(oid, k, clean(text(op["label"]) ?: return null), op["remember"].str() == "always")
+        for ((name, v) in o["fields"].obj() ?: JsonObject(emptyMap())) fields[name] = CardReadable.value(v, clean)
+        for ((name, v) in CardReadable.extras(o)) fields[if (name in fields) "$name 2" else name] = CardReadable.value(v, clean)
+        var unreadable: String? = null
+        val options = o["options"].arr().mapNotNull { op ->
+            val oid = op["id"].str()?.ifEmpty { null } ?: run { unreadable = "One of its answers came without a name."; return@mapNotNull null }
+            val k = when (op["kind"].str()) { "approve" -> CardOption.Kind.approve; "deny" -> CardOption.Kind.deny; else -> CardOption.Kind.other }
+            CardOption(oid, k, clean(text(op["label"])?.ifBlank { null } ?: humanLabel(oid)), op["remember"].str() == "always", (op["more"] as? JsonPrimitive)?.booleanOrNull == true)
         }
-        if (options.isEmpty()) return null
-        // A plugin OK's checkboxes: each with its id, its label (a string, or one per language) and the engine's tick. One
-        // that can't be read drops the card (an unreadable card, answered on the computer): never fewer boxes than it has.
-        val children = o["children"].arr().map { ch ->
-            val cid = ch["id"].str() ?: return null
-            val label = text(ch["label"]) ?: return null
-            val checked = (ch["checked"] as? JsonPrimitive)?.booleanOrNull ?: return null
-            CardChild(cid, clean(label), checked)
+        val children = o["children"].arr().mapNotNull { ch ->
+            val cid = ch["id"].str()?.ifEmpty { null } ?: run { unreadable = "One of its boxes came without a name."; return@mapNotNull null }
+            CardChild(cid, clean(text(ch["label"]) ?: ""), (ch["checked"] as? JsonPrimitive)?.booleanOrNull == true)
+        }
+        val say = o["say"].obj()?.let { s ->
+            text(s["ask"])?.ifBlank { null }?.let { ask ->
+                CardSay(clean(ask), (s["labels"].obj() ?: JsonObject(emptyMap())).mapNotNull { (k, v) -> text(v)?.ifBlank { null }?.let { k to clean(it) } }.toMap(),
+                    text(s["always"])?.ifBlank { null }?.let(clean), s["said"].arr().mapNotNull { it.str() }.toSet())
+            }
         }
         return Card(
-            id = id, kind = kind, computer = o["computer"].str()?.let(clean), session = o["session"].str(), bot = o["bot"].str(), origin = o["origin"].str(),
+            id = id, kind = o["kind"].str() ?: "", computer = o["computer"].str()?.let(clean), session = o["session"].str(), bot = o["bot"].str(), origin = o["origin"].str(),
             issuedAt = o["issuedAt"].long() ?: 0, expiresAt = o["expiresAt"].long() ?: Long.MAX_VALUE, hash = hash, fields = fields, options = options,
-            children = children,
+            children = children, say = say, unreadable = unreadable, access = o["access"].str(), accessRow = o["accessRow"].str(),
         )
     }
 
     /**
-     * A card the core issued that this phone can't read at all (`card` gave null): shown, never hidden, as one to answer on
-     * the computer: no option, one field of a kind this build can't draw, so it has no buttons and the client refuses it.
-     * It replaces an earlier card of the same id, so stale text never keeps live buttons.
+     * An issue of the core's that is no card at all (`card` gave null): shown, never hidden, as one that arrived damaged. It
+     * replaces an earlier card of the same id, so stale text never keeps live buttons.
      */
     fun unreadable(id: String, hash: String, bot: String?, session: String?): Card = Card(
         id = id, kind = "unreadable", session = session, bot = bot, issuedAt = 0, expiresAt = Long.MAX_VALUE, hash = hash,
-        fields = mapOf("title" to SealedValue.Text("A request this phone can't show"), "detail" to SealedValue.Unsupported), options = emptyList(),
+        fields = mapOf("title" to SealedValue.Text("A request that arrived damaged")), options = emptyList(), unreadable = "What it asks didn't come through.",
     )
 
     data class Device(val id: String, val name: String, val phone: Boolean, val app: PhoneApp?)
@@ -204,7 +194,8 @@ class EngineCalls(private val call: suspend (method: String, params: JsonObject)
                 clean(item["name"].str() ?: return@mapNotNull null),
                 clean(item["state"].str() ?: return@mapNotNull null),
                 item["triggers"].arr().mapNotNull { it["summary"].str()?.let(clean) },
-                item["nextRunAt"].long(), item["pausedWhy"].str()?.let(clean), item["lastRunAt"].long())
+                item["nextRunAt"].long(), item["pausedWhy"].str()?.let(clean), item["lastRunAt"].long(),
+                item["triggers"].arr().firstOrNull { it["type"].str() == "schedule" }?.get("summary").str()?.let(clean), item["model"].str(), item["effort"].str())
         }
     }
 

@@ -24,10 +24,17 @@ import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.ui.CARD_FIELDS
 import com.waifucave.moss.phone.ui.CARD_FIELD_LABELS
 import com.waifucave.moss.phone.ui.CardView
-import com.waifucave.moss.phone.ui.MAX_CHILD_LABEL
+import com.waifucave.moss.phone.client.SampleData
+import com.waifucave.moss.phone.ui.alwaysLine
+import com.waifucave.moss.phone.ui.bodyNames
+import com.waifucave.moss.phone.ui.childLines
+import com.waifucave.moss.phone.ui.heading
+import com.waifucave.moss.phone.ui.textPieces
 import com.waifucave.moss.phone.ui.MossTheme
 import com.waifucave.moss.phone.vm.CardNote
-import com.waifucave.moss.phone.ui.drawable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.waifucave.moss.phone.ui.cutFields
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -36,6 +43,8 @@ import androidx.compose.ui.Modifier
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -45,8 +54,8 @@ import org.robolectric.annotation.Config
 
 /**
  * A card is drawn whole: every field the protocol names (read from `approvals.ts` itself, so a new field fails here until it
- * is drawn), each under the desktop's label; a card holding anything this build can't draw has no buttons; the button
- * pressed is the one drawn.
+ * is named here), each under the desktop's label; anything this build has never heard of is drawn under its name; the button
+ * pressed is the one drawn. (Every card the engine raises: `CardDrawingTest`.)
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w412dp-h4000dp-xxhdpi")
@@ -76,7 +85,7 @@ class CardFieldsTest {
         // Every field, as code (so none is taken as the heading or the footer): each must be drawn with its label.
         val fields = protocolFields().associateWith { SealedValue.Code("value-of-$it") as SealedValue }
         val c = card(fields)
-        assertTrue(c.drawable())
+        assertNull(c.broken)
         var pressed: CardOption? = null
         compose.setContent { MossTheme(false) { Column(Modifier.verticalScroll(rememberScrollState())) { CardView(c, busy = false, note = null, onAnswer = { pressed = it }, onSettle = {}) } } }
         for (name in protocolFields()) {
@@ -90,6 +99,17 @@ class CardFieldsTest {
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Yes").performScrollTo().performClick()
         assertEquals(c.options[1], pressed)
+    }
+
+    @Test fun theNoInternetCardIsItsTitleOneSentenceAndTwoAnswers() {
+        val c = SampleData.noInternetCard
+        assertNull(c.broken)
+        assertTrue(c.cutFields().isEmpty())
+        compose.setContent { MossTheme(false) { CardView(c, busy = false, note = null, onAnswer = {}, onSettle = {}) } }
+        for (words in listOf("No internet. Use the local model instead?", "LFM3-VL 2B answers until the connection is back.")) {
+            assertTrue(words, compose.onAllNodes(hasText(words)).fetchSemanticsNodes().isNotEmpty())
+        }
+        for (label in CARD_FIELD_LABELS.values) assertTrue(label, compose.onAllNodes(hasText(label)).fetchSemanticsNodes().isEmpty())
     }
 
     @Test fun theProvidersSiteIsShown() {
@@ -123,18 +143,36 @@ class CardFieldsTest {
         assertTrue(compose.onAllNodes(hasText("Expires in", substring = true)).fetchSemanticsNodes().isEmpty())
     }
 
-    @Test fun aCardHoldingWhatThisBuildCantDrawHasNoButtons() {
-        for (c in listOf(
-            card(mapOf("title" to SealedValue.Text("T"), "newfield" to SealedValue.Text("x"))),
-            card(mapOf("title" to SealedValue.Text("T"), "detail" to SealedValue.Unsupported)),
-        )) {
-            assertFalse(c.drawable())
-        }
-        val c = card(mapOf("title" to SealedValue.Text("T"), "newfield" to SealedValue.Text("x")))
-        compose.setContent { MossTheme(false) { CardView(c, busy = false, note = null, onAnswer = { error("no button may answer it") }, onSettle = {}) } }
-        assertTrue(compose.onAllNodes(hasContentDescription("Answer this one on your environment")).fetchSemanticsNodes().isNotEmpty())
+    @Test fun aFieldThisBuildHasNeverHeardOfIsDrawnAndTheCardIsAnsweredHere() {
+        val c = card(mapOf("title" to SealedValue.Text("T"), "newField" to SealedValue.Text("x")))
+        assertNull(c.broken)
+        var pressed: CardOption? = null
+        compose.setContent { MossTheme(false) { CardView(c, busy = false, note = null, onAnswer = { pressed = it }, onSettle = {}) } }
+        assertTrue(compose.onAllNodes(hasText("New field")).fetchSemanticsNodes().isNotEmpty())
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Yes").assertIsEnabled().performClick()
+        assertEquals(c.options[1], pressed)
+    }
+
+    /** Broken data: what is wrong is said, nothing approves it, and there is still a no. */
+    @Test fun aBrokenCardSaysWhatIsWrongAndCanBeRefusedOrPutAway() {
+        val c = card(mapOf("title" to SealedValue.Text("T"))).copy(children = listOf(CardChild("a", "Calendar", true), CardChild("a", "Mail", false)))
+        assertEquals("Two of its boxes are one and the same.", c.broken)
+        var pressed: CardOption? = null
+        var settled = false
+        var drawn by mutableStateOf(c)
+        compose.setContent { MossTheme(false) { CardView(drawn, busy = false, note = null, onAnswer = { pressed = it }, onSettle = { settled = true }) } }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodes(hasText("This card can't be approved. Two of its boxes are one and the same.")).fetchSemanticsNodes().isNotEmpty())
         assertTrue(compose.onAllNodes(hasContentDescription("Yes")).fetchSemanticsNodes().isEmpty())
-        assertTrue(compose.onAllNodes(hasContentDescription("No")).fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithContentDescription("No").assertIsEnabled().performClick()
+        assertEquals(c.options[0], pressed)
+        drawn = c.copy(options = emptyList(), children = emptyList())
+        compose.waitForIdle()
+        compose.onNodeWithText("Not now").performClick()
+        assertTrue(settled)
     }
 
     /** A value's line breaks can't fake one of the app's labels: the value sits in its own box, and no node is the label. */
@@ -179,28 +217,47 @@ class CardFieldsTest {
         assertEquals(c.options[1], pressed)
     }
 
-    /**
-     * A card too large to read goes to the computer, and so does one whose checkboxes can't be told apart (two labels that
-     * read the same on one line, or two with one id); distinct checkboxes are drawn here.
-     */
-    @Test fun repeatedCheckboxesOrTooMuchMeansTheComputer() {
+    /** Any amount of text is drawn, and checkboxes that read the same are told apart by their ids; only two boxes under one id are broken. */
+    @Test fun repeatedCheckboxesAreToldApartAndNothingIsTooLong() {
         val plain = card(mapOf("title" to SealedValue.Text("T")))
-        assertFalse(card(mapOf("title" to SealedValue.Text("T"), "detail" to SealedValue.Code("x".repeat(70_000)))).drawable())
-        assertTrue(plain.drawable())
-        assertTrue(plain.copy(children = listOf(CardChild("a", "Calendar", true), CardChild("b", "Mail", false))).drawable())
-        assertFalse(plain.copy(children = listOf(CardChild("a", "Calendar", true), CardChild("b", "Calendar", false))).drawable())
-        // A line break reads as ⏎ on one line: "Mail\nSend" and "Mail⏎Send" are told apart only if they differ there.
-        assertFalse(plain.copy(children = listOf(CardChild("a", "Mail\nSend", true), CardChild("b", "Mail Send", false))).drawable())
-        assertFalse(plain.copy(children = listOf(CardChild("a", "Calendar", true), CardChild("a", "Mail", false))).drawable())
-        assertFalse(plain.copy(children = listOf(CardChild("a", "  ", true))).drawable())
-        // Labels are trimmed before the repeat check: " Calendar" and "Calendar " read the same.
-        assertFalse(plain.copy(children = listOf(CardChild("a", " Calendar", true), CardChild("b", "Calendar ", false))).drawable())
-        // Runs of spaces inside a label fold too: "Send  email" and "Send email" read the same.
-        assertFalse(plain.copy(children = listOf(CardChild("a", "Send  email", true), CardChild("b", "Send\temail", false))).drawable())
-        assertTrue(plain.copy(children = listOf(CardChild("a", "Send email", true), CardChild("b", "Send mail", false))).drawable())
-        // A label too long to ever be wholly on screen sends the card to the computer.
-        assertFalse(plain.copy(children = listOf(CardChild("a", "x".repeat(MAX_CHILD_LABEL + 1), true))).drawable())
-        assertTrue(plain.copy(children = listOf(CardChild("a", "x".repeat(MAX_CHILD_LABEL), true))).drawable())
+        assertNull(card(mapOf("title" to SealedValue.Text("T"), "detail" to SealedValue.Code("x".repeat(70_000)))).broken)
+        fun lines(a: String, b: String) = plain.copy(children = listOf(CardChild("a", a, true), CardChild("b", b, false))).also { assertNull(it.broken) }.childLines()
+        assertEquals(mapOf("a" to "Calendar", "b" to "Mail"), lines("Calendar", "Mail"))
+        assertEquals(mapOf("a" to "Calendar (a)", "b" to "Calendar (b)"), lines("Calendar", "Calendar"))
+        // Read on one line, with spaces folded: a line break or a second space tells nothing apart.
+        for ((a, b) in listOf("Mail\nSend" to "Mail Send", " Calendar" to "Calendar ", "Send  email" to "Send\temail"))
+            assertTrue("$a / $b", lines(a, b).let { it.getValue("a").endsWith("(a)") && it.getValue("b").endsWith("(b)") })
+        assertEquals(mapOf("a" to "Send email", "b" to "Send mail"), lines("Send email", "Send mail"))
+        assertEquals("a box with no name goes by its id", "a", lines("  ", "Mail")["a"])
+        assertNotNull(plain.copy(children = listOf(CardChild("a", "Calendar", true), CardChild("a", "Mail", false))).broken)
+    }
+
+    /** All of a long text, in pieces a text layout can hold. */
+    @Test fun theLongestTextIsLaidOutWhole() {
+        val lines = (1..1_600).joinToString("\n") { "line $it " + "x".repeat(30) }
+        assertTrue(lines.length > 60_000)
+        assertEquals(lines, textPieces(lines).joinToString("\n"))
+        val unbroken = "y".repeat(5_000)
+        assertEquals(unbroken, textPieces(unbroken).joinToString(""))
+    }
+
+    /** "Alpha wants to start OpenCode on Beta": the sentence, what it is asked to do, and what Always keeps under its button. */
+    @Test fun startingAnAgentInWords() {
+        val c = SampleData.startAgentCard
+        assertEquals("Alpha wants to start OpenCode on Beta", c.heading())
+        assertEquals(listOf("detail"), c.bodyNames())
+        assertEquals("Always: Alpha may start OpenCode on Beta", c.alwaysLine())
+        val old = SampleData.startAgentOldCard
+        assertNull(old.broken)
+        assertEquals("Always: Alpha may start opencode on Beta", old.alwaysLine())
+        assertFalse("rule" in old.bodyNames())
+        assertTrue("what it asks is on the card, though it came as code", "what" in old.bodyNames())
+        compose.setContent { MossTheme(false) { CardView(c, busy = false, note = null, onAnswer = {}, onSettle = {}, accent = "coral") } }
+        assertTrue(compose.onAllNodes(hasText("Always: Alpha may start OpenCode on Beta")).fetchSemanticsNodes().isNotEmpty())
+        assertTrue("no table", compose.onAllNodes(hasText("What Always keeps")).fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithText("Show everything").performClick()
+        compose.waitForIdle()
+        assertTrue("and the whole of it one press away", compose.onAllNodes(hasText("What Always keeps")).fetchSemanticsNodes().isNotEmpty())
     }
 
     /** A checkbox label is one line of its own: a line break shows as ⏎, so it can't draw what looks like a second box. */

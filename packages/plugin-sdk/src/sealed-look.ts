@@ -6,6 +6,8 @@ import type { TokenValue } from "./catalogs/tokens";
 import { THIN_BARS_ATTRIBUTE, THIN_BARS_VALUE, THIN_BAR_INKS, thinBarsCss } from "./scroll-bars";
 // A device's add card draws the four words the same way in both apps' own card pages and in the gallery's picture of it.
 export { pairWordsHtml, PAIR_WORDS_CSS, sealedEscape } from "@waifucave/moss-protocol";
+// So does a card that asks whether an app may be used: its icon, the question and its note.
+export { ACCESS_CARD_CSS, accessCardHtml, accessCardOf } from "@waifucave/moss-protocol";
 
 /** The card's own tokens as the page's custom properties: `card.*` alone (§5.5 "sealed frames take only these"), and
  *  only values of the kinds the catalog lets a card take. Anything else — tags, `/*` comments, `url(`/`var(`, values
@@ -266,6 +268,10 @@ const TITLE_SCRIPT = `addEventListener("DOMContentLoaded", () => {
   addEventListener("resize", fit);
   fit();
 });`;
+
+/** For a card that asks with its title (the no-internet card), in front of a field's words: the title is read first, and the sentence under it is a
+ *  step quieter. */
+export const TITLED_STYLE = "<style>.seal-title body { font-size: 1em; color: var(--moss-card-text, var(--seal-text)) } .seal-what .text { font-size: 0.9em; color: var(--moss-card-muted, var(--seal-muted)) }</style>\n";
 
 /** A sealed page. With `bars` (its OS draws classic scroll bars: `thinBarsOn(process.platform)`), its root carries the thin bars' mark and the
  *  page their rule, mixed from the card's own text colour (scroll-bars.ts); without it the page is what it always was. */

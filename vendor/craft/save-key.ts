@@ -3,11 +3,12 @@
 // Shift, its Save as) runs: the one that writes through MOSS and says when it could not.
 import { commandKey } from "./host-theme";
 
-/** Runs `save` for Cmd+S on a Mac and Ctrl+S elsewhere, `as` with Shift. Returns what ends it. */
-export function onSaveKey(doc: Pick<Document, "addEventListener" | "removeEventListener">, save: (as: boolean) => void): () => void {
+/** Runs `save` for Cmd+S on a Mac and Ctrl+S elsewhere, `as` with Shift. With `only` "as", the key without Shift stays the
+ *  editor's. Returns what ends it. */
+export function onSaveKey(doc: Pick<Document, "addEventListener" | "removeEventListener">, save: (as: boolean) => void, only?: "as"): () => void {
   const key = (e: KeyboardEvent) => {
     const command = commandKey() === "Cmd" ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
-    if (!command || e.altKey || e.key.toLowerCase() !== "s") return;
+    if (!command || e.altKey || e.key.toLowerCase() !== "s" || (only === "as" && !e.shiftKey)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     if (!e.repeat) save(e.shiftKey);

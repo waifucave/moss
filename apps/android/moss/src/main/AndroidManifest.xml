@@ -22,10 +22,14 @@
         android:supportsRtl="true"
         android:allowBackup="false"
         android:theme="@style/Theme.Moss">
+        <!-- What this build is, for Settings (the build's own stamp; a word first, so neither is read as a number). -->
+        <meta-data android:name="moss.built" android:value="at ${mossBuiltAt}" />
+        <meta-data android:name="moss.commit" android:value="commit ${mossCommit}" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

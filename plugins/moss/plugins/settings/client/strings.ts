@@ -17,6 +17,7 @@ export const S = {
     notifications: "Notifications",
     plugins: "Plugins",
     tools: "Tools",
+    opensky: "OpenSky",
     privacy: "Private files",
     levels: "Approval level",
   } satisfies Record<SettingsSection, string>,
@@ -32,8 +33,9 @@ export const S = {
   screen: "Screen viewing",
   screenDetail: "Lets your phone and your other environments watch and control this environment's screen. macOS asks for two permissions, both for MOSS Screen.",
   screenAllowed: "Allowed",
-  screenRecordingOff: "Screen Recording is off",
-  screenAccessibilityOff: "Accessibility is off: viewing works, control doesn't",
+  screenRecordingOff: "Not allowed yet",
+  screenAccessibilityOff: "Watching is allowed, control isn't",
+  screenLimited: "Watching is allowed. Control may be limited to some apps.",
   screenUnavailable: (reason: string | undefined) => (reason === undefined || reason === "" ? "Not available on this environment yet" : `Not available on this environment yet: ${reason}`),
   // Windows and Linux have no macOS grants (provisional words; the final ones are L3's).
   screenDetailPlain: "Lets your phone and your other environments watch and control this environment's screen.",
@@ -43,12 +45,17 @@ export const S = {
   screenWaylandAllowed: "Allowed: this desktop kept your choice.",
   screenWaylandWatchOnly: "Watching is allowed. Control isn't offered on this desktop.",
   screenAllow: "Allow…",
+  // After a press: MOSS Screen's own small window says what to do.
+  screenFollow: "Follow the small MOSS Screen window.",
   screenAskFailed: "The engine didn't answer. Try again in a moment.",
   sandbox: "Bash for bots",
   sandboxDetail: "Bots run their commands inside a protected area of this computer.",
   // `moss` in a new terminal window (the engine's line says where it stands).
   terminal: "Use moss in the terminal",
   terminalFailed: "The engine didn't make the change. Try again in a moment.",
+  // Which MOSS this is.
+  version: "Version",
+  builtAt: (when: string) => `Built ${when}`,
   setupGuideOpen: "Open the setup guide",
   setupGuideFailed: "The setup guide didn't open. Try again.",
   // The waifucave account's sign-in and sign-out (the same words as MOSS's Account card).
@@ -261,6 +268,9 @@ export const S = {
   toolRule: (bot: string, computers: string[]) => `Always allowed for ${bot}${computers.length > 0 ? `, on ${computers.join(", ")} only` : ""}`,
   toolTakeBack: "Take back",
   toolTakeBackFor: (bot: string, tool: string) => `Take back ${bot}'s Always allow for ${tool}`,
+  // OpenSky: the apps on this environment.
+  appsNone: "The apps your bots ask to use show up here.",
+  appsHelp: "What bots and coding agents may use on this environment. Always allow and Refuse count for all of them; Ask shows you a card.",
   levels: "Approval level",
   levelsDetail: "What its bots may do without asking you first. A change raises a card for you to answer.",
   /** MOSS Code: a change applies at once, and Fully automatic asks once more. */

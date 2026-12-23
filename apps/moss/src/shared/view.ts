@@ -2,6 +2,7 @@
 // states and names, never a sealed card's text and never markup. The window draws it with React text nodes only. Types
 // alone, shared by the main process and the window (no Node, no DOM).
 import type { ActivityState, BotFace, ToolAvailability } from "@waifucave/moss-protocol";
+import type { AgentMarkProps } from "@waifucave/moss-plugin-sdk/ui";
 import type { RemoteScreenPort } from "./remote-screen";
 import type { TabTakeOver } from "./take-over";
 
@@ -24,10 +25,8 @@ export interface BotRow {
   mood: ActivityState;
   /** The tool's wire name while `working`, never its arguments. */
   tool?: string;
-  /** While `working`: the running call's file base name or site host, and a plugin tool's own title, when this window
-   *  has the call (the open bot's session); the status line's only inputs besides `mood` and `tool`. */
-  detail?: string;
-  title?: string;
+  /** What the open bot is doing right now, in the engine's words (`turn_step`), while its turn runs; `null`: it answered. */
+  step?: string | null;
   last?: { text: string; from: "user" | "bot" | "note"; at: number };
   unread: boolean;
   /** The default bot (her record says the engine made her by default): the one the window opens on by itself. */
@@ -41,6 +40,10 @@ export interface CardRow {
   kind: string;
   /** A change the person made themselves (a device added, a level changed): confirmed where they made it, so the strip draws it without "needs you". */
   own?: true;
+  /** A title and one sentence (the no-internet card): its frame starts small and grows to what the page says it needs. */
+  short?: true;
+  /** It asks whether an app may be used: its page is a small card, so its frame starts low. */
+  small?: true;
   /** In the conversation of the bot it belongs to, or in the window's own strip. */
   place: "conversation" | "strip";
 }
@@ -91,6 +94,8 @@ export interface MossView {
   devicesRev?: number;
   /** Moves when a setting changed (here, on another device, or by a bot): an open Settings and bot panel read theirs again. */
   settingsRev?: number;
+  /** Moves when a routine changed (its file, or MOSS asked in a chat): an open Routines tab reads them again. */
+  routinesRev?: number;
   /** The engine's notices for the person, newest first, and how many are unseen. Absent while there are none (or while the engine
    *  has none to give). The window shows a small count and a short list; the island shows the newest one when no window is in front. */
   notices?: { unseen: number; items: NoticeRow[] };
@@ -164,6 +169,8 @@ export interface ScreenGrantsRow {
   os?: "windows" | "linux";
   /** Linux: X11 (nothing to allow) or Wayland. */
   session?: "x11" | "wayland";
+  /** A Mac from macOS 27.3 on, when control may be given for chosen apps only. */
+  limited?: boolean;
 }
 
 export interface SetupRow {
@@ -180,6 +187,8 @@ export interface SetupRow {
   recommended?: Record<string, { model: string; effort?: string }>;
   /** The local servers that answered, each one the person has, with how many models it lists (0: none pulled yet). */
   local?: Record<string, number>;
+  /** The model MOSS runs itself, where this environment has it: it answers while nothing is set up. */
+  localModel?: { model: string; name: string };
   dismissed: boolean;
 }
 
@@ -249,7 +258,9 @@ export interface Message {
   files?: Attachment[];
   /** The one short line a `send_file` call gave over its files, drawn over the chips. */
   replyCaption?: string;
-  /** The question this bubble answers or skips (the person's answer to a bot's question), drawn small under the words. */
+  /** The person's answer to a bot's question: each question with what they answered, or "Skipped". */
+  answered?: { question: string; answer: string }[];
+  /** The question this bubble answers or skips, named small above it. */
   quoted?: string;
   /** The call id of the question this bubble answers or skips: that question's settled card is not drawn beside it. */
   answers?: string;
@@ -292,11 +303,15 @@ export interface RoutineRow {
   /** The model its file names for its runs, and its effort; absent: its bot's own model runs it. */
   model?: string;
   effort?: string;
+  /** What a run does with no internet; absent: as Settings says. */
+  offline?: "wait" | "local" | "skip";
+  /** A run of it waits for the internet now. */
+  waitsForInternet?: true;
   nextRunAt?: number;
 }
 
 /** What the person changes on a routine (`routine.edit`): its file is rewritten by the engine. `model`/`effort`:
- *  a string sets it, null takes it out (the bot's own model runs it then). */
+ *  a string sets it, null takes it out (the bot's own model runs it then); `offline: null`: as Settings says. */
 export interface RoutineEdit {
   name?: string;
   schedule?: string;
@@ -304,6 +319,7 @@ export interface RoutineEdit {
   paused?: boolean;
   model?: string | null;
   effort?: string | null;
+  offline?: "wait" | "local" | "skip" | null;
 }
 
 /** One file of a bot's memory, as the engine serves it to MOSS (`memory.list`): read only here. */
@@ -383,7 +399,6 @@ export interface BotRecordRow {
   name: string;
   model?: string;
   effort?: string;
-  manageSettings?: boolean;
   isDefault?: boolean;
   /** The "visual answers" switch: absent reads as on. */
   visualAnswers?: boolean;
@@ -397,7 +412,6 @@ export interface BotEdit {
   instructions?: string;
   model?: string | null;
   effort?: string | null;
-  manageSettings?: boolean | null;
   /** `null` is on again (the switch's default). */
   visualAnswers?: boolean | null;
   face?: BotFace | null;
@@ -435,6 +449,17 @@ export type NotificationSwitches = Record<NotificationKey, boolean>;
 /** The window's look: light, dark, or the system's. */
 export type Theme = "light" | "dark" | "system";
 
+/** A coding session a bot points to, as it is now. */
+export interface CodingSessionNow {
+  id: string;
+  title?: string;
+  /** The environment it runs in, and what it is doing in a word; none when there is nothing to say. */
+  computer: string;
+  state?: string;
+  /** The coding agent it runs on, as its mark is drawn. */
+  agent?: AgentMarkProps["backend"];
+}
+
 export interface MossBridge {
   menuDraft?(bot: string): Promise<string>;
   menuPreferences?(change?: { enabled: boolean; shortcut: string }): Promise<MenuPreferences | undefined>;
@@ -465,7 +490,7 @@ export interface MossBridge {
   /** The person removed a chip, or its composer went away (they switched bots): main lets go of what it kept for these ids. */
   releaseAttachments(ids: readonly string[]): void;
   /** Makes a bot with the model the person chose in the + flow (one of `models`), so its first turn has a credential. */
-  createBot(name: string, model?: string, face?: BotFace, effort?: string): Promise<{ ok: true; id: string } | { ok: false; why: string }>;
+  createBot(name: string, model?: string, face?: BotFace, effort?: string, /** What it should do, in the person's words; its instructions. */ instructions?: string): Promise<{ ok: true; id: string } | { ok: false; why: string }>;
   markRead(bot: string): void;
   routines(bot: string): Promise<RoutineRow[] | { waiting: true }>;
   /** A routine's instructions as its file has them now (`routine.get`), for the edit form. */
@@ -577,6 +602,8 @@ export interface MossBridge {
   /** Opens a link of a bot's reply in the person's browser: http, https or mailto, after the person's own click. */
   openLink(url: string): Promise<boolean>;
   openCodingSession?(id: string): Promise<boolean>;
+  /** Those of these coding sessions the engine knows, as they are now; undefined when it doesn't answer. */
+  codingSessions?(ids: readonly string[]): Promise<CodingSessionNow[] | undefined>;
   showPlaces?(places: { title: string; lat: number; lon: number }[]): Promise<boolean>;
   streetTiles?(z: number, x: number, y: number): Promise<Record<string, string>>;
   /** A file a reply listed, by its entry (`seq` + `n` in this bot's conversation): open it, show it in its folder
@@ -607,6 +634,8 @@ export interface MossBridge {
   /** "Use moss in the terminal" (a Settings row): where it stands, and the person's press on the switch (the engine adds or removes its one line). */
   cliPath(): Promise<CliPathRow | { waiting: true }>;
   setCliPath(on: boolean): Promise<CliPathRow | { waiting: true }>;
+  /** Which MOSS this is (Settings' version line): the engine's `release.status`. */
+  version?(): Promise<unknown>;
   /** The guide's relay page (spec §8.3): which relay this computer's links use, and the person's choice of another (their own
    *  press); the engine's why on a refusal. */
   relay(): Promise<RelayRow | { waiting: true }>;

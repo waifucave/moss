@@ -185,6 +185,9 @@ export interface TurnEnd {
    *  turn's requests: how full the context is (agent SDK 0.0.65's `result.context_tokens`); compaction arms on it. */
   usage?: { inputTokens: number; outputTokens: number; contextTokens?: number };
   failure?: SessionFailure;
+  /** With `interrupted`: the turn never ran, for want of a connection (`local-model/offline.ts`). Everything it was given goes back in line, in any
+   *  kind of session, and waits for the start gate; nobody is told it was cut off. */
+  held?: true;
 }
 
 export interface TurnControl {

@@ -807,7 +807,18 @@ const palette = (() => {
 describe("the card palette", () => {
   test("its ten names are the bots' face colours, in the faces kit's order", () => {
     expect<string[]>([...COLOUR_NAMES]).toEqual(PALETTE.map(([name]) => name));
-    expect([...palette.keys()]).toEqual([...COLOUR_NAMES]);
+    // The neutral bot's (`ink`) has a place in the stylesheet, not among the names a card may ask for.
+    expect([...palette.keys()]).toEqual([...COLOUR_NAMES, "ink"]);
+    expect(colourName("ink")).toBeUndefined();
+    expect(faceAccent({ colorName: "ink", color: "light-dark(#141414, #FAFAFA)" })).toBe("ink");
+  });
+
+  test("the neutral bot's accent is black in light and white in dark, and its words flip with it", () => {
+    const t = palette.get("ink")!;
+    expect(t).toEqual({ light: "#141414", dark: "#FAFAFA", inkLight: "#FFFFFF", inkDark: "#000000" });
+    for (const s of SURFACES.light) expect(contrast(t.light, s)).toBeGreaterThanOrEqual(7);
+    for (const s of SURFACES.dark) expect(contrast(t.dark, s)).toBeGreaterThanOrEqual(7);
+    expect(seriesColours("ink", [undefined, undefined])).toEqual(["ink", "gold"]);
   });
 
   test("each name holds 3:1 on the card in both themes (and on the window's own surface in MOSS), keeps its hue, and its ink is the better of black and white", () => {
@@ -1026,6 +1037,7 @@ describe("the whole visual reply", () => {
       expect(contrast(paint.fill, paint.ink)).toBeGreaterThanOrEqual(4.5);
       for (const theme of ["light", "dark"] as const) {
         for (const surface of SURFACES[theme]) expect(contrast(paint[theme], surface)).toBeGreaterThanOrEqual(4.5);
+        for (const surface of SURFACES[theme]) expect(contrast(paint[theme === "light" ? "rimLight" : "rimDark"], surface)).toBeGreaterThanOrEqual(3);
       }
     }
     expect(faceAccentPaint("invalid")).toBeUndefined();

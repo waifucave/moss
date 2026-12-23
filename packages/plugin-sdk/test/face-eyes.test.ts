@@ -1,12 +1,14 @@
 import { expect, test } from "bun:test";
-import { eyeOf, makeBot, poseOf, SHAPES, wake } from "../src/ui/faces/living-bots.js";
+import { COLORS, eyeOf, makeBot, poseOf, SHAPES, wake } from "../src/ui/faces/living-bots.js";
 
 test("names and their saved seeds still draw the pre-capsule poses", () => {
   // Captured at 52f7544d40, rounded to a thousandth of a drawing unit.
   for (const [name, expected] of [["MOSS", 1684606157], ["Nova", 1119609388], ["Scout", 4223019575], ["Bot0", 1314653655]] as const) {
     const bot = makeBot(name);
     for (const b of [bot, makeBot("Renamed", { seed: bot.hash })]) {
-      const drawing = JSON.stringify(poseOf(b, wake(b)), (_, v) => typeof v === "number" ? Math.round(v * 1000) : v);
+      const { eye, ...pose } = poseOf(b, wake(b));
+      expect(eye).toBe(COLORS.ink);
+      const drawing = JSON.stringify(pose, (_, v) => typeof v === "number" ? Math.round(v * 1000) : v);
       expect(Bun.hash.crc32(drawing)).toBe(expected);
     }
   }

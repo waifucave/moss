@@ -26,6 +26,8 @@ struct BotLookEditor: View {
     let onHelp: (SettingsEntry) -> Void
     let onDone: () -> Void
     @State private var tab = "look"
+    @State private var instructions: BotInstructionsModel?
+    @State private var asking = false
     @State private var draft = ""
     @State private var pending: (key: String, value: String)?
     @State private var failure: String?
@@ -57,9 +59,10 @@ struct BotLookEditor: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if builtIns.count > 1 {
+            if model.loadedSettings {
                 Picker("Bot settings", selection: $tab) {
                     ForEach(builtIns) { item in Text(item.title).tag(item.id) }
+                    Text("Instructions").tag("instructions")
                     if tab.hasPrefix("plugin:") { Text("Plugins").tag(tab) }
                 }
                 .pickerStyle(.segmented)
@@ -91,6 +94,7 @@ struct BotLookEditor: View {
                 look
                 #endif
             }
+            else if tab == "instructions", let instructions { BotInstructionsForm(name: name, model: instructions) }
             else if let group = tabs.first(where: { $0.id == tab }) {
                 Form {
                     ForEach(group.entries) { entry in
@@ -105,12 +109,22 @@ struct BotLookEditor: View {
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Done") {
-                    if changedName { saveName(close: true) } else { onDone() }
-                }.disabled(saving)
+                    if instructions?.changed == true { asking = true } else { finish() }
+                }.disabled(saving || instructions?.saving == true)
+                .confirmationDialog("Save what \(name) should do?", isPresented: $asking, titleVisibility: .visible) {
+                    Button("Save") { Task { if await instructions?.save() == true { finish() } else { tab = "instructions" } } }
+                    Button("Don’t save", role: .destructive) { finish() }
+                }
             }
         }
-        .interactiveDismissDisabled(saving || changedName)
-        .onAppear { draft = name }
+        .interactiveDismissDisabled(saving || changedName || instructions?.changed == true)
+        .onAppear {
+            draft = name
+            if instructions == nil { instructions = model.instructions(of: bot.id) }
+            #if DEBUG
+            if let page = UserDefaults.standard.string(forKey: "botTab") { tab = page }
+            #endif
+        }
         .onChange(of: name) { old, new in if draft == old && !naming { draft = new } }
         .onChange(of: model.environments.map(\.computer), initial: true) { _, names in
             if let computer = bot.computer, names.contains(computer) { model.selectedEnvironment = computer }
@@ -141,7 +155,7 @@ struct BotLookEditor: View {
                 }.padding(.vertical, 8)
             }
             if field("shape") == nil {
-                Text("Update MOSS on the computer to edit all face traits.").foregroundStyle(Theme.subtle)
+                Text("Update MOSS on the environment to edit all face traits.").foregroundStyle(Theme.subtle)
             }
             ForEach(BotLook.traits, id: \.self) { key in
                 if let entry = field(key), let choices = entry.choices {
@@ -171,13 +185,15 @@ struct BotLookEditor: View {
 
     private func swatch(_ key: String, option: SettingChoice) -> some View {
         let choice = option.value.editableText
-        let selected = value(key) == choice
+        let selected = value(key) == choice || (key == "color" && CardPalette.customPin(value(key)) == choice)
         return Button {
             save(key, choice)
         } label: {
             ZStack {
                 if key == "color" {
-                    Circle().fill(Color(uiColor: CardPalette.uiColor(choice).resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark))))
+                    // The ten faces are one colour in both appearances, the palette's dark value; the neutral one follows.
+                    let paint = CardPalette.uiColor(choice)
+                    Circle().fill(Color(uiColor: choice == CardPalette.neutral ? paint : paint.resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark))))
                         .frame(width: 31, height: 31)
                 } else {
                     BotFaceView(name: name, face: BotLook.updated(face, key: key, value: choice), size: 32)
@@ -193,6 +209,8 @@ struct BotLookEditor: View {
         .accessibilityIdentifier("look-" + key + "-" + choice)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
+
+    private func finish() { if changedName { saveName(close: true) } else { onDone() } }
 
     private func saveName(close: Bool) {
         naming = false
@@ -225,24 +243,55 @@ struct BotLookEditor: View {
     }
 }
 
+/// The Instructions tab: what the bot should do, as the environment holds it now, edited in place.
+private struct BotInstructionsForm: View {
+    let name: String
+    @Bindable var model: BotInstructionsModel
+
+    var body: some View {
+        Form {
+            Section {
+                if model.saved != nil {
+                    TextField("What should \(name) do?", text: $model.draft, axis: .vertical).lineLimit(6...20)
+                        .accessibilityLabel("What should \(name) do?").accessibilityIdentifier("bot-instructions")
+                        .disabled(model.saving)
+                } else if model.note == nil {
+                    DaybreakConnecting(loading: "Reading the instructions", compact: true, retry: { await model.load() })
+                }
+                if model.saved != nil {
+                    Button("Save instructions") { Task { await model.save() } }.disabled(!model.changed || model.saving)
+                }
+            } footer: {
+                if let note = model.note { Text(note).accessibilityIdentifier("bot-instructions-note") }
+                else if model.saved != nil { Text("\(name) follows this from the next message.") }
+            }
+        }
+        .contentMargins(.top, 8, for: .scrollContent)
+        .task { await model.load() }
+    }
+}
+
 #if DEBUG
 /// Two bodies per phone-width page. Use the same settled instant as the desktop gallery.
 private struct MaterialSheet: View {
     let sample: String
     let choices: [SettingChoice]
+    /// The neutral bot between two others (`idle-ink`), else two of the four.
+    private var neutral: Bool { sample.hasSuffix("-ink") }
     private var mood: String { String(sample.prefix { $0 != "-" }) }
-    private var shapes: [String] { sample.hasSuffix("-a") ? ["tile", "drop"] : ["dome", "loaf"] }
+    private var shapes: [String] { neutral ? ["tile", "dome", "drop"] : sample.hasSuffix("-a") ? ["tile", "drop"] : ["dome", "loaf"] }
+    private var size: CGFloat { neutral ? 84 : 120 }
 
     var body: some View {
         VStack(spacing: 6) {
-            Text("Living bots · \(mood) · 120 + 24").font(.headline)
+            Text("Living bots · \(mood) · \(Int(size)) + 24").font(.headline)
             ForEach(choices) { choice in
                 HStack(spacing: 6) {
                     Text(choice.title).font(.caption).frame(width: 40, alignment: .leading)
                     ForEach(shapes, id: \.self) { shape in
-                        let color = ["tile": "coral", "drop": "gold", "dome": "mint", "loaf": "orchid"][shape]
+                        let color = neutral ? ["tile": "coral", "dome": "ink", "drop": "sky"][shape] : ["tile": "coral", "drop": "gold", "dome": "mint", "loaf": "orchid"][shape]
                         let face = BotFaceSpec(shape: shape, color: color, eyes: "round", temper: "steady", material: choice.value.editableText)
-                        MaterialSample(name: shape, face: face, mood: mood, size: 120)
+                        MaterialSample(name: shape, face: face, mood: mood, size: size)
                         MaterialSample(name: shape, face: face, mood: mood, size: 24)
                     }
                 }

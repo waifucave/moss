@@ -11,7 +11,7 @@ When a bot wants to do something its level doesn't let it do on its own, it stop
 
 {{picture moss-card "A card in MOSS: Juniper wants to click Book on example-air.test. Under it: Submit the booking form? and the environment's name, Studio. Then what the press does: Press Book, 8:05 nonstop to Lisbon, seat 14A, $312.40. A link, Show everything this approves, and two buttons, Not now and Book it." "A card, as MOSS draws it."}}
 
-A card says who wants to do what, on which environment, and what exactly you're approving. **Show everything this approves** opens the full details. Its buttons say what they do: *Book it* or *Not now*, *Allow* or *Deny*. Many cards also offer **Always allow**, which keeps that permission for the bot that asked, never for every bot.
+A card says who wants to do what, on which environment, and what exactly you're approving. **Show everything this approves** opens the full details. Its buttons say what they do: *Book it* or *Not now*, *Allow* or *Deny*. Many cards also offer **Always allow**, which keeps that permission for the bot that asked, never for every bot. The card about [using an app](#using-your-apps) is the exception, and says so.
 
 **Only a real press answers a card.** A bot can't answer its own card, and neither can a command it runs. MOSS draws the cards itself, apart from the rest of the window, so a plugin's code in the window can neither read a card's words nor press its buttons. (On Windows and Linux, a plugin's other code runs as you, and the card that installs such a plugin says it could answer cards.) If another window is covering the button when you press, MOSS doesn't count the press and tells you to bring MOSS to the front.
 
@@ -65,6 +65,19 @@ At **Ask before risky actions**, a bot works on its own for whatever its sandbox
 - Changing a folder on your `PATH`, where a program runs the next time you type its name.
 
 **At every level, fully automatic included,** changes to MOSS's own settings, levels, permissions, plugins and trusted folders come to you on a card.
+
+## Using your apps
+
+The first time a bot or a coding agent wants to use one of your apps, a small card asks: *"Allow Juniper to use Notebook?"* The same card asks before it uses your mouse and keyboard, and before it uses your own browser. It shows at every level, fully automatic included, until you choose **Always allow**. At **Read only** a bot can look at an app and do nothing in it.
+
+- **Always allow** counts for all bots and agents on that environment.
+- Under **More options**: **Allow once**, for this turn; **Allow this session**, until a coding session ends; and **Refuse**, for all of them, until you change it. A bot's conversation has no end, so its card says **Allow until MOSS restarts** instead.
+
+An app that can run commands, such as a terminal, says so on its card. MOSS's own windows, and the system's own windows for passwords and permissions, are never used by a bot.
+
+When a bot works on another of your environments, the question comes up where its conversation is and names the environment. The answer is kept on the environment that has the app.
+
+**Settings** → **OpenSky** lists the apps you answered for, each with **Always allow**, **Ask** and **Refuse**. A change there counts at once.
 
 ## The sandbox around commands
 

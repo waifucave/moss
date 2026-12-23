@@ -18,6 +18,7 @@ import com.waifucave.moss.phone.ui.LocalStill
 import com.waifucave.moss.phone.ui.MossTheme
 import com.waifucave.moss.phone.ui.StartCover
 import com.waifucave.moss.phone.ui.StartLink
+import com.waifucave.moss.phone.ui.StepWords
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -32,6 +33,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -39,6 +41,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.swipeLeft
@@ -81,6 +84,7 @@ val PICTURES = listOf(
     host("tools", "tab-tools"),
     host("tools-plugin", "tab-tools", "tools-web"),
     host("tool", "tab-tools", "tools-web", "tool-WebFetch"),
+    host("opensky", "tab-opensky"),
     host("privacy", "tab-privacy"),
     host("keys", "tab-keys"),
     host("add-provider", "tab-keys", "add-provider"),
@@ -129,11 +133,16 @@ val PICTURES = listOf(
     Picture("code-56-canvas", true, FakeLaunch.of(scenario = Scenario.quiet).still(), press = "Canvas"),
     Picture("code-57-environments", true, FakeLaunch.of(scenario = Scenario.longNames).still(), press = "Environments"),
     moss("75-files", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "Files"),
+    // An environment's screen: its row, one this phone isn't paired with, and which one when several are there.
+    Picture("code-90-environment-screen-row", true, FakeLaunch.of(scenario = Scenario.longNames).still(), press = "Environments", path = listOf("environment-Studio")),
+    Picture("code-91-environment-screen-unpaired", true, FakeLaunch.of(scenario = Scenario.longNames).still(), press = "Environments", path = listOf("environment-Mac mini", "environment-screen")),
+    Picture("moss-90-environment-screen-which", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.multiHost).still(), press = "Files", path = listOf("environment-screen")),
     moss("76-chat-tabs", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet)),
     moss("68-quoted", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet)),
     moss("69-reply", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true), press = "swipe-message"),
     moss("70-message-menu", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true), press = "hold-message"),
     moss("65-routines", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "bot-top-face"),
+    Picture("moss-65-routine-edit", false, FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet).still(), press = "bot-top-face", path = listOf("routine-morning")),
     moss("66-bot-settings", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet), press = "hold-face"),
     moss("71-jump-arrow", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true)),
     moss("72-jump-thinking", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, scrollTop = true)),
@@ -173,6 +182,8 @@ val PICTURES = listOf(
     moss("12-send-failed", FakeLaunch.of(Screen.conversation, scenario = Scenario.sendFails)),
     moss("59-settings-account", FakeLaunch.of(Screen.settings), press = "Account"),
     moss("13-settings", FakeLaunch.of(Screen.settings)),
+    // Which app this is: the version, the build, when it was built and from which commit.
+    moss("61-settings-version", FakeLaunch.of(Screen.settings), press = "This phone").copy(path = listOf("settings-built")),
     moss("14-unpair-confirm", FakeLaunch.of(Screen.settings, confirmUnpair = true)),
     moss("15-new-bot", FakeLaunch.of(Screen.newBot, scenario = Scenario.quiet, newBotName = "Hazel")),
     moss("16-pair-scan", FakeLaunch.of(Screen.pairScan)),
@@ -189,6 +200,15 @@ val PICTURES = listOf(
     moss("30-pair-link", FakeLaunch.of(Screen.pairLink)),
     moss("31-pair-link-other", FakeLaunch.of(Screen.pairLinkOther)),
     moss("28-provider-consent", FakeLaunch.of(Screen.cards, scenario = Scenario.providerConsent)),
+    moss("48-no-internet", FakeLaunch.of(Screen.conversation, scenario = Scenario.noInternet, openID = "alpha")),
+    moss("60-card-start-old", FakeLaunch.of(Screen.conversation, scenario = Scenario.startAgentOld)),
+    moss("60-card-start", FakeLaunch.of(Screen.conversation, scenario = Scenario.startAgent)),
+    moss("60-card-app", FakeLaunch.of(Screen.conversation, scenario = Scenario.appAccess)),
+    moss("60-card-app-more", FakeLaunch.of(Screen.conversation, scenario = Scenario.appAccess), press = "More options"),
+    moss("60-card-app-all", FakeLaunch.of(Screen.cards, scenario = Scenario.appAccessAll)),
+    moss("60-card-invented", FakeLaunch.of(Screen.conversation, scenario = Scenario.inventedCard)),
+    moss("60-card-invented-list", FakeLaunch.of(Screen.cards, scenario = Scenario.inventedCard)),
+    moss("60-card-wanted", FakeLaunch.of(Screen.conversation, scenario = Scenario.wantedBy)),
     moss("29-card-scroll", FakeLaunch.of(Screen.cards, scenario = Scenario.tallCard)),
     moss("31-several-questions", FakeLaunch.of(Screen.conversation, scenario = Scenario.severalQuestions, openID = "luna")),
     moss("30-question-ends", FakeLaunch.of(Screen.conversation, scenario = Scenario.questionEnds, openID = "luna", scrollTop = true)),
@@ -268,6 +288,7 @@ val PICTURES = listOf(
     code("24-notices", FakeLaunch.of(Screen.notices, scenario = Scenario.notices), waitFor = "Dismiss all"),
     code("25-pair-link", FakeLaunch.of(Screen.pairLink)),
     code("26-pair-link-other", FakeLaunch.of(Screen.pairLinkOther)),
+    code("60-card-wanted", FakeLaunch.of(Screen.cards, scenario = Scenario.wantedBy)),
     code("19-plugin-ok-checkboxes", FakeLaunch.of(Screen.cards, scenario = Scenario.pluginOk)),
     // MOSS Code's tab bar: four running sessions; seven on a bar the person made (the last one shown, so the bar is scrolled to it);
     // the icon picker; Edit bar with a search; and the session list with the bar under it.
@@ -302,14 +323,27 @@ val PICTURES = listOf(
     // Settings with multiple hosts (Hosts section at top, one settings list below), light and dark.
     moss("57-settings-hosts", FakeLaunch.of(Screen.settings, scenario = Scenario.multiHost), press = "This phone"),
     code("46-settings-hosts", FakeLaunch.of(Screen.settings, scenario = Scenario.multiHost)),
-) + basicSamples.keys.map { page ->
-    moss("basic-$page", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha"))
+) + (basicSamples.keys + chatPages.keys + "top").map { page ->
+    moss("basic-$page", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha", scrollTop = page == "top"), press = if (page == "held") "hold-option" else null)
+} + tablePages.keys.map { page ->
+    val top = page == "thirty" || page == "largest"
+    moss("tables-$page", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha", scrollTop = top, scrollTo = if (page == "thirtymiddle") "s_alpha#2" else null,
+        scrollBy = if (page == "thirtymiddle") 560 else 0), fontScale = if (page == "largest") 2f else 1f, press = if (page.endsWith("end")) "table-end" else null)
 } + codeReplyPages.keys.map { page ->
     code("widgets-$page", FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2"))
 } + replyPrograms.keys.flatMap { page ->
     listOf(moss("catalogue-$page", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha")),
         code("catalogue-$page", FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2")))
-} + listOf("coral", "custom").flatMap { pin ->
+} + listOf("idle", "asleep", "done").map { mood ->
+    // The neutral bot (black in light mode, white in dark) between two others, in every material.
+    moss("materials-$mood-ink", FakeLaunch.of(scenario = Scenario.quiet))
+} + listOf(
+    moss("new-bot-task", FakeLaunch.of(Screen.newBot, scenario = Scenario.quiet, newBotName = "Cook")),
+    moss("bot-instructions", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha"), press = "hold-face"),
+    moss("bot-steps", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha")),
+    moss("ink-rail", FakeLaunch.of(scenario = Scenario.multiHost), press = "Open the side panel"),
+    moss("ink-chat", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "juniper")),
+) + listOf("coral", "custom", "ink").flatMap { pin ->
     replyPrograms.keys.map { page -> moss("reply-$pin-$page", FakeLaunch.of(scenario = Scenario.quiet)) }
 } + listOf(Daybreak.Reaching, Daybreak.Waiting, Daybreak.Offline, Daybreak.Unavailable).flatMap { phase ->
     val launch = FakeLaunch.of(scenario = Scenario.multiHost)
@@ -349,6 +383,13 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
         val materials = if (picture.name.startsWith("moss-materials-")) kotlinx.coroutines.runBlocking {
             sampleClient.settingsList(null).flatMap { it.entries }.first { it.id == "bot:alpha.material" }.choices.orEmpty()
         } else null
+        if (picture.name == "moss-61-settings-version") {
+            // The stamp an app's own build carries (its manifest); this test's host app has none.
+            org.robolectric.Shadows.shadowOf(compose.activity.packageManager).getInternalMutablePackageInfo(compose.activity.packageName).apply {
+                versionName = "0.124.0"; longVersionCode = 512_694
+                applicationInfo!!.metaData = android.os.Bundle().apply { putString("moss.built", "at 1797987249"); putString("moss.commit", "commit 83e38dfb") }
+            }
+        }
         compose.setContent {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) {
                 Themed(dark, picture.fontScale) {
@@ -383,11 +424,25 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                         MossTheme(dark) { CompositionLocalProvider(LocalStill provides true) { ReplyGallery(picture.name) } }
                         return@Themed
                     }
+                    // A bot's steps as a strip: the line as it stood at moments of one turn, then the answer.
+                    if (picture.name == "moss-bot-steps") {
+                        MossTheme(dark) {
+                            CompositionLocalProvider(LocalStill provides true) {
+                                Column(Modifier.fillMaxSize().background(MossTheme.colors.background).padding(horizontal = 22.dp, vertical = 60.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                    val shown = playSteps(cookSteps, 9000.0)
+                                    for (at in listOf(130.0, 900.0, 1740.0, 2100.0, 4000.0, 5150.0, 7000.0)) StepWords(shown.last { it.first <= at }.second, "orchid")
+                                    Text("OpenCode is running on Beta with Muse Ember 1.1. I'll tell you when it's done.", Modifier.widthIn(max = 280.dp)
+                                        .background(MossTheme.colors.botBubble, androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).padding(horizontal = 15.dp, vertical = 11.dp), color = MossTheme.colors.text)
+                                }
+                            }
+                        }
+                        return@Themed
+                    }
                     if (materials != null) {
                         val mood = BotMood.valueOf(picture.name.removePrefix("moss-materials-").substringBefore("-"))
                         MossTheme(dark) {
                             CompositionLocalProvider(LocalStill provides true, LocalFaceSampleSteps provides 82) {
-                                MaterialSheet(materials, mood, picture.name.endsWith("-a"))
+                                MaterialSheet(materials, mood, picture.name.substringAfterLast("-"))
                             }
                         }
                         return@Themed
@@ -412,8 +467,16 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     }
                     val client = remember {
                         sampleClient.also { fake ->
-                            if (picture.name.startsWith("moss-basic-") && picture.name.substringAfterLast('-') in basicSamples)
-                                fake.setConversation("s_alpha", basicMessages(picture.name.substringAfterLast('-')))
+                            if (picture.name.startsWith("moss-ink-")) fake.setFace("juniper", BotFaceSpec(shape = "tile", color = "ink", eyes = "round"))
+                            if (picture.name == "moss-ink-chat") {
+                                val now = com.waifucave.moss.phone.client.SampleData.now
+                                fake.setConversation("s_juniper", listOf(
+                                    ChatMessage("s_juniper#1", MessageRole.user, "Help me plan a morning walk before work.", now - 90000),
+                                    ChatMessage("s_juniper#2", MessageRole.bot, "I can fit a loop along the river into your morning.", now - 60000)))
+                            }
+                            if (picture.name.startsWith("moss-basic-") && picture.name.substringAfterLast('-') in basicSamples.keys + chatPages.keys + "top")
+                                fake.setConversation("s_alpha", basicMessages(picture.name.substringAfterLast('-').let { if (it == "top") "forms" else it }))
+                            if (picture.name.startsWith("moss-tables-")) fake.setConversation("s_alpha", tablePages.getValue(picture.name.substringAfterLast('-')))
                             if (picture.name.startsWith("code-widgets-")) {
                                 val page = picture.name.substringAfterLast('-')
                                 val (question, program) = codeReplyPages.getValue(page)
@@ -516,15 +579,27 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     compose.onNodeWithTag("shard-shape-egg").performClick()
                     compose.onNodeWithTag("shard-creator").performTouchInput { swipeUp() }
                 }
+                "table-end" -> repeat(4) { compose.onNodeWithTag("table", useUnmergedTree = true).performTouchInput { swipeLeft() }; compose.waitForIdle() }
                 "swipe-message" -> compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?").performTouchInput { swipeLeft() }
                 "hold-message" -> compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?").performTouchInput { longClick() }
                 "bot-top-face" -> compose.onNodeWithTag(it, useUnmergedTree = true).performClick()
+                "hold-option" -> {
+                    compose.mainClock.autoAdvance = false
+                    compose.onNodeWithText("Start with the default model").performTouchInput { down(center) }
+                    compose.mainClock.advanceTimeBy(300)
+                }
                 "hold-face" -> compose.onNodeWithTag("bot-top-face", useUnmergedTree = true).performTouchInput { longClick() }
-                "New project", "Session actions", "Session list actions", "Open the side panel", "Files", "Canvas", "Environments" -> compose.onNodeWithContentDescription(it).performClick()
+                "New project", "Session actions", "Session list actions", "Open the side panel", "Files", "Canvas", "Environments" -> {
+                    // The page is there once the environment has answered, which idle doesn't wait for.
+                    compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription(it).fetchSemanticsNodes().isNotEmpty() }
+                    compose.onNodeWithContentDescription(it).performClick()
+                }
                 else -> compose.onNodeWithText(it).performClick()
             }
             compose.waitForIdle()
         }
+        if (picture.name == "moss-new-bot-task") compose.onNodeWithTag("new-bot-task").performTextInput("Plan our meals for the week and write the shopping list. We don't eat fish.")
+        if (picture.name == "moss-bot-instructions") { compose.onNodeWithText("Instructions").performClick(); compose.waitForIdle() }
         picture.path.forEach { tag -> compose.onNodeWithTag(tag).performScrollTo().performClick(); compose.waitForIdle() }
         picture.scroll?.let { tag -> compose.onNodeWithTag(tag).performTouchInput { swipeUp(startY = bottom * 0.8f, endY = bottom * 0.55f, durationMillis = 800) }; compose.waitForIdle() }
         compose.mainClock.advanceTimeBy(1_000)
@@ -553,17 +628,22 @@ internal fun Themed(dark: Boolean, fontScale: Float, content: @Composable () -> 
 }
 
 @Composable
-private fun MaterialSheet(choices: List<SettingChoice>, mood: BotMood, first: Boolean) {
-    val bodies = if (first) listOf("tile" to "coral", "drop" to "gold") else listOf("dome" to "mint", "loaf" to "orchid")
+private fun MaterialSheet(choices: List<SettingChoice>, mood: BotMood, sheet: String) {
+    val bodies = when (sheet) {
+        "a" -> listOf("tile" to "coral", "drop" to "gold")
+        "ink" -> listOf("tile" to "coral", "dome" to "ink", "drop" to "sky")
+        else -> listOf("dome" to "mint", "loaf" to "orchid")
+    }
+    val size = if (sheet == "ink") 78 else 120
     Column(Modifier.fillMaxSize().background(MossTheme.colors.background),
         horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceEvenly) {
-        Text("Living bots · ${mood.name} · 120 + 24", color = MossTheme.colors.text)
+        Text("Living bots · ${mood.name} · $size + 24", color = MossTheme.colors.text)
         choices.forEach { choice ->
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(choice.title, Modifier.width(54.dp), color = MossTheme.colors.text)
                 bodies.forEach { (shape, color) ->
                     val face = BotFaceSpec(shape, color, "round", "steady", material = choice.value.editableText)
-                    BotFace(shape, face, mood, 120.dp)
+                    BotFace(shape, face, mood, size.dp)
                     BotFace(shape, face, mood, 24.dp)
                 }
             }

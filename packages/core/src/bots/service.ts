@@ -340,6 +340,14 @@ function summaryLine(text: string): string {
   return (one.length <= 200 ? one : `${one.slice(0, 199)}…`).toWellFormed();
 }
 
+/** The person's answer to a bot's question as one line: what they answered, or that they skipped it, from the question's own record. The
+ *  message itself is written for the bot. */
+function answerLine(before: readonly unknown[], callId: string): string {
+  const e = before.findLast((x) => (x as { type?: unknown }).type === "question_resolved" && (x as { callId?: unknown }).callId === callId) as { answers?: Record<string, string>; skipped?: boolean } | undefined;
+  if (e?.skipped === true) return "Skipped a question";
+  return Object.values(e?.answers ?? {}).join(" · ") || "Answered a question";
+}
+
 /** How many times a turn checks its bot's provider again when the plugin changes it while the user is asked. */
 const SETTLE_ROUNDS = 5;
 /** How long the person's message to a record bot waits for the runner's copy of its conversation (`awaitConversation`),
@@ -785,6 +793,8 @@ export class BotService {
     run.onSession?.(session);
     const ended = new Promise<TurnEnd>((resolve) => {
       const off = host.subscribe(session, (r) => {
+        // Lost its connection and waits for it (`local-model/offline.ts`): the run isn't over, it goes on when the connection is back.
+        if (r.type === "turn_ended" && r.end.held === true) return;
         if (r.type === "turn_ended") {
           off();
           resolve(r.end);
@@ -1352,7 +1362,8 @@ export class BotService {
         const e = events[i] as { type: string; text?: unknown; ts?: unknown };
         const from = SUMMARY_FROM[e.type];
         if (from === undefined || typeof e.text !== "string" || e.text.trim() === "") continue;
-        last = { text: summaryLine(e.text), from, at: typeof e.ts === "number" ? e.ts : 0 };
+        const answers = (e as { answersQuestion?: unknown }).answersQuestion;
+        last = { text: summaryLine(typeof answers === "string" ? answerLine(events.slice(0, i), answers) : e.text), from, at: typeof e.ts === "number" ? e.ts : 0 };
       }
     }
     const read = (readJsonFile(readMarkFile(this.#o.home, live.id)) as { at?: unknown } | undefined)?.at;
@@ -1751,12 +1762,12 @@ export class BotService {
   }
 
   /** A record bot's conversation (never a side thread, a plugin bot or a coding session) with its "visual answers" switch
-   *  on: its instructions carry the catalogue section. Read at each turn start, so the switch reaches the next turn. */
+   *  on: its instructions carry the catalogue section; switched off, only how it works and writes. Read at each turn start, so the switch reaches the next turn. */
   #withVisualAnswers(live: Live, kind: "bot" | "side-thread", bot: EffectiveBot): EffectiveBot {
     if (kind !== "bot" || live.plugin !== undefined) return bot;
     const rec = this.#records?.record(live.id);
-    if (rec === undefined || !visualAnswersOn(rec)) return bot;
-    return { ...bot, instructions: withBotReplies(bot.instructions) };
+    if (rec === undefined) return bot;
+    return { ...bot, instructions: withBotReplies(bot.instructions, visualAnswersOn(rec)) };
   }
 
   /** The mode a session made now records: the person's setting (an unknown value reads as by-folder), else the default. */

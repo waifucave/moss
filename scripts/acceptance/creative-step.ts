@@ -891,7 +891,28 @@ export async function creativeDesignKeyStep(ctx: ExampleCtx): Promise<string> {
     out("dirty_after_key_save=false");
     const head = new TextDecoder("latin1").decode(bytesOf(file).subarray(0, 2));
     if (head !== "PK") fail("the file the key press saved isn't a ZIP archive");
-    return `creative ${osName()}: ${key} pressed as a real key in the Design editor (the page saw ${String(seen).slice(0, 80)}): the managed save wrote ${DESIGN_FIGCRAFT} through MOSS (${sha(before)} → ${sha(bytesOf(file))}) and the panel shows no unsaved dot`;
+    // With Shift it asks for the place, though the document has a name: the picker cancelled writes nothing, a place picked is written.
+    await addBox(ctx, "Shifted box");
+    await until("the unsaved dot after the second edit", 30_000, async () => ((await dirtyDot(ctx, DESIGN)) ? true : undefined));
+    const kept = bytesOf(file);
+    const answers = join(ctx.root, UNIT_FILE_PICKS);
+    writeFileSync(answers, "");
+    const shifted = await pressSaveKey(ctx, PLUGIN_ID, "#figcraft_canvas", true);
+    await sleep(5000);
+    if (!same(kept, bytesOf(file))) fail(`${shifted} wrote over ${DESIGN_FIGCRAFT} without asking for a place`);
+    if (!(await dirtyDot(ctx, DESIGN))) fail(`${shifted} was cancelled, and the document reads as saved`);
+    const as = join(folder, "Design-key-as.figcraft");
+    writeFileSync(answers, `save=${as}\n`);
+    try {
+      await pressSaveKey(ctx, PLUGIN_ID, "#figcraft_canvas", true);
+      await until("the .figcraft at the place picked", 60_000, async () => (existsSync(as) && bytesOf(as).length > 4 ? true : undefined));
+    } finally {
+      writeFileSync(answers, "");
+    }
+    await until("the unsaved dot gone after the Save as", 45_000, async () => ((await dirtyDot(ctx, DESIGN)) ? undefined : true));
+    if (!same(kept, bytesOf(file))) fail(`${shifted} changed ${DESIGN_FIGCRAFT}, which it was to leave as it was`);
+    out(`shift_save_as asked=true written=${sha(bytesOf(as))} original=${sha(kept)}`);
+    return `creative ${osName()}: ${key} pressed as a real key in the Design editor (the page saw ${String(seen).slice(0, 80)}): the managed save wrote ${DESIGN_FIGCRAFT} through MOSS (${sha(before)} → ${sha(bytesOf(file))}) and the panel shows no unsaved dot; ${shifted} asked for a place each time (cancelled, it wrote nothing) and left the first file as it was`;
   })();
 }
 

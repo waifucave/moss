@@ -3,17 +3,21 @@
 //! One thread runs it all (a second only reads stdin), so the capture's waits are short and the control messages are taken in
 //! between.
 
+use crate::awake::Awake;
 use crate::capture::{Capture, Step};
+use crate::clipboard::Clipboard;
 use crate::convert::bgra_to_nv12;
 use crate::cursor::CursorImage;
 use crate::display::{self, Layout, Monitor};
 use crate::encoder::{self, EncodedFrame, H264Encoder, OpenError};
 use crate::injector::WinInput;
+use moss_screen_core::clip;
 use moss_screen_core::control::{parse_op, Op, StartOp};
 use moss_screen_core::events::*;
 use moss_screen_core::input::Injector;
 use moss_screen_core::pacer::{Pacer, PacerAction, StreamCounters};
 use moss_screen_core::pictures::{self, Image, PixelFormat};
+use moss_screen_core::refiner::Refiner;
 use moss_screen_core::scaling;
 use moss_screen_core::stills::{StillsPlan, DEFAULT_MAX_FPS, TICK_MS};
 use moss_screen_core::wire::{self, EndReason, StreamCodec, StreamFrame, WireReader, TYPE_CONTROL};
@@ -94,9 +98,11 @@ enum Mode {
 }
 
 struct Stream {
+    _awake: Awake,
     cap: Capture,
     mode: Mode,
     pacer: Pacer,
+    refiner: Refiner,
     counters: StreamCounters,
     started: Instant,
     scale: Option<f64>,
@@ -141,6 +147,8 @@ struct Helper {
     refused_at: Option<Instant>,
     /// The administrator-window line has been sent in this watch.
     refused_said: bool,
+    clipboard: Clipboard,
+    clipboard_looked: Instant,
 }
 
 impl Helper {
@@ -161,6 +169,8 @@ impl Helper {
             }
             Op::Start(start) => {
                 self.refused_said = false;
+                // What is there from now on is not a change.
+                self.clipboard.changed();
                 self.start(&start)
             }
             Op::Stop => {
@@ -204,6 +214,12 @@ impl Helper {
                     }
                 }
             }
+            Op::Clipboard(clip) => {
+                if !self.clipboard.write(clip) {
+                    self.out.error("the clipboard couldn't be written");
+                }
+            }
+            Op::ClipboardRead => self.clipboard.read(),
             // Windows has no grants to ask for.
             Op::Permissions | Op::Ask => self.out.event(&Permissions::event(true, true)),
             Op::Stats => {
@@ -214,6 +230,19 @@ impl Helper {
             Op::Shutdown => return false,
         }
         true
+    }
+
+    /// What was asked of the clipboard and is there now; and, twice a second while a stream runs, whether someone changed it.
+    fn look_at_clipboard(&mut self) {
+        if let Some(read) = self.clipboard.take() {
+            self.out.event(&clip::event(read));
+        }
+        if self.stream.is_some() && self.clipboard_looked.elapsed() >= Duration::from_millis(500) {
+            self.clipboard_looked = Instant::now();
+            if self.clipboard.changed() {
+                self.out.event(&Event::ClipboardChanged);
+            }
+        }
     }
 
     fn release_inputs(&mut self) {
@@ -241,6 +270,7 @@ impl Helper {
         };
         let want_video = op.codec == StreamCodec::H264;
         let fps = if want_video { op.video_fps() } else { 30 };
+        let awake = Awake::hold();
         let mut cap = Capture::open(&monitor, fps, self.opts.force_gdi);
         let (src_w, src_h) = cap.size();
         let out_size = scaling::fit(src_w, src_h, op.scale, op.max_width);
@@ -273,9 +303,11 @@ impl Helper {
         let _ = cap.take_pointer();
         let diag = std::env::var_os("MOSS_SCREEN_DIAG").is_some();
         let stream = Stream {
+            _awake: awake,
             cap,
             mode,
             pacer: Pacer::new(i64::from(op.window), op.max_kbps, now),
+            refiner: Refiner::new(out_size.0, out_size.1),
             counters: StreamCounters::default(),
             started: Instant::now(),
             scale: op.scale,
@@ -426,6 +458,7 @@ impl Stream {
             return;
         }
         self.out_size = want;
+        self.refiner = Refiner::new(self.out_size.0, self.out_size.1);
         self.config_sent = false;
         self.first = true;
         let mut fall_back = false;
@@ -452,7 +485,7 @@ impl Stream {
         }
         if let Some(shape) = up.shape {
             let id = format!("s{}", self.cap.shape_serial());
-            if let Some(ev) = shape_event(&id, &shape) {
+            if let Some(ev) = shape_event(&id, &shape, self.cap.monitor().scale) {
                 out.event(&Event::CursorShape(ev));
                 self.shape_id = id;
             }
@@ -482,8 +515,24 @@ impl Stream {
 
     fn encode_if_due(&mut self, out: &mut Out, now_ms: f64) -> Result<(), String> {
         let real = self.dirty || self.want_key || self.first;
-        if !(real || self.owes_output()) || now_ms < self.next_encode_ms || !self.cap.has_picture() {
+        if now_ms < self.next_encode_ms || !self.cap.has_picture() {
             return Ok(());
+        }
+        if !real && !self.owes_output() {
+            // The screen stands still: its last picture is made sharper.
+            let (again, bitrate) = self.refiner.tick(self.pacer.outstanding() == 0, self.pacer.kbps(), now_ms);
+            self.encoder_bitrate(bitrate);
+            if !again {
+                return Ok(());
+            }
+        }
+        // With as many pictures out as the link takes, this one is not encoded yet: the newest is, once an ack made room.
+        if real && !self.first && !self.want_key {
+            let a = self.pacer.gate(0, now_ms);
+            self.apply(a);
+            if !a.send {
+                return Ok(());
+            }
         }
         let force = self.first || self.want_key;
         let (w, h) = self.out_size;
@@ -496,6 +545,9 @@ impl Stream {
             if !ok {
                 self.counters.busy += 1;
                 return Ok(());
+            }
+            if self.refiner.on_picture(now_ms) {
+                self.encoder_bitrate(Some(self.pacer.kbps()));
             }
         } else if self.nv12.is_empty() {
             return Ok(());
@@ -524,6 +576,7 @@ impl Stream {
     }
 
     fn emit(&mut self, out: &mut Out, f: EncodedFrame, now_ms: f64) {
+        self.pacer.on_bytes(f.data.len(), now_ms);
         let a = self.pacer.on_frame(f.ts_us, f.key, now_ms);
         self.apply(a);
         if !a.send {
@@ -549,7 +602,12 @@ impl Stream {
         if let Some(frame) = StreamFrame::frame(f.ts_us, f.key, &f.data) {
             out.video(&frame);
             self.counters.record_sent(f.data.len(), f.key);
+            self.refiner.on_sent(f.data.len(), self.pacer.kbps(), now_ms);
         }
+    }
+
+    fn encoder_bitrate(&mut self, kbps: Option<u32>) {
+        self.apply(PacerAction { new_kbps: kbps, ..Default::default() });
     }
 
     fn stills_tick(&mut self, out: &mut Out, now_ms: f64) {
@@ -589,9 +647,10 @@ impl Stream {
     }
 }
 
-fn shape_event(id: &str, shape: &CursorImage) -> Option<CursorShape> {
+/// Windows gives the pointer in pixels, already as large as the display's scale and the person's own setting make it.
+fn shape_event(id: &str, shape: &CursorImage, scale: f64) -> Option<CursorShape> {
     let img = Image::tight(shape.width, shape.height, PixelFormat::Bgra, &shape.bgra);
-    pictures::cursor_shape(id, &img, f64::from(shape.hot_x), f64::from(shape.hot_y)).ok()
+    pictures::cursor_shape(id, &img, f64::from(shape.hot_x), f64::from(shape.hot_y), scale).ok()
 }
 
 fn spawn_reader(tx: Sender<Msg>) {
@@ -639,6 +698,8 @@ pub fn run(opts: Options) -> i32 {
         stream: None,
         refused_at: None,
         refused_said: false,
+        clipboard: Clipboard::default(),
+        clipboard_looked: Instant::now(),
     };
     // No `responsible`: Windows has no grants, and the engine reads a `ready` without it as "nothing to ask for".
     let video = if opts.no_h264 || !encoder::available() || encoder::list().is_empty() {
@@ -646,7 +707,7 @@ pub fn run(opts: Options) -> i32 {
     } else {
         ReadyVideo { encoder: "h264-mf".into(), vaapi_h264: false, note: None }
     };
-    h.out.event(&Event::Ready(Ready { version: moss_screen_core::PROTOCOL_VERSION, pid: std::process::id(), responsible: None, video: Some(video) }));
+    h.out.event(&Event::Ready(Ready { version: moss_screen_core::PROTOCOL_VERSION, pid: std::process::id(), responsible: None, video: Some(video), clipboard: true }));
     'run: loop {
         let first = if h.stream.is_some() {
             match rx.try_recv() {
@@ -677,6 +738,7 @@ pub fn run(opts: Options) -> i32 {
         if h.out.broken {
             break;
         }
+        h.look_at_clipboard();
         if h.stream.is_some() {
             h.pump();
         }

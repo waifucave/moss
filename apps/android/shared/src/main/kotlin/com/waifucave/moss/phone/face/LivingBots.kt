@@ -31,6 +31,18 @@ object LivingBots {
     val TEMPERS = listOf("steady", "restless", "slow", "bright")
     const val INK = "#1B1D2B"
 
+    /** The one colour that is not fixed: black with light eyes on a light surface, white with the usual dark eyes on a dark one. */
+    const val NEUTRAL = "ink"
+    class Tone(val color: String, val eye: String)
+    private val ON_LIGHT = Tone("#141414", "#F6F4EE")
+    private val ON_DARK = Tone("#FAFAFA", INK)
+
+    /** Next to white or black: lost on one of the two surfaces, so drawn as the neutral colour. */
+    fun neutralHex(hex: String) = rgbOf(hex).let { c -> c.all { it >= 0xE0 } || c.all { it <= 0x33 } }
+
+    /** The body and eye colours on a light or a dark surface. Only the neutral bot has two answers. */
+    fun toneOf(B: Bot, dark: Boolean) = if (B.colorName != NEUTRAL) Tone(B.color, INK) else if (dark) ON_DARK else ON_LIGHT
+
     private const val TAU = PI * 2
     private const val YAW = 1.06
     private const val PITCH = 0.6
@@ -166,6 +178,7 @@ object LivingBots {
         val asked = color?.trim() ?: ""
         val named = PALETTE.firstOrNull { it.first == asked.lowercase() }
         if (named != null) tone = named
+        else if (asked.lowercase() == NEUTRAL || (HEX.matches(asked) && neutralHex(asked))) tone = NEUTRAL to ON_LIGHT.color
         else if (HEX.matches(asked)) tone = "custom" to asked.uppercase()
         val spec = BODIES.getValue(shapeName)(from("/$shapeName"))
 
@@ -482,9 +495,9 @@ object LivingBots {
         "rgb(" + from.indices.joinToString(",") { i -> floor(from[i] + (to[i] - from[i]) * t + 0.5).toInt().toString() } + ")"
 
     // Match the kit's sleep fade, including the floor for dark custom bodies.
-    private fun sleepFill(color: String, surface: List<Int>, dim: Double, dark: Boolean): String {
+    private fun sleepFill(color: String, surface: List<Int>, dim: Double, dark: Boolean, lightEyes: Boolean): String {
         val rgb = rgbOf(color)
-        if (!dark) return toward(rgb, surface.map { it.toDouble() }, dim * 0.4)
+        if (!dark) return toward(rgb, surface.map { it.toDouble() }, dim * (if (lightEyes) 0.1 else 0.4))
         val target = rgb.mapIndexed { i, v -> v + (surface[i] - v) * 0.12 }
         val luma = 0.2126 * target[0] + 0.7152 * target[1] + 0.0722 * target[2]
         if (luma >= 120) return toward(rgb, target, dim)
@@ -493,21 +506,22 @@ object LivingBots {
     }
 
     /** One frame of a bot as plain numbers in a 1000 by 1000 square (the kit's `poseOf`). */
-    class Pose(val fill: String, val outline: List<DoubleArray>, val foot: Double, val x: Double, val y: Double, val roll: Double,
+    class Pose(val fill: String, val eye: String, val outline: List<DoubleArray>, val foot: Double, val x: Double, val y: Double, val roll: Double,
                val sx: Double, val sy: Double, val eyes: List<DoubleArray>)
 
-    fun poseOf(B: Bot, S: Life, px: Double = 96.0, dark: Boolean = false, surface: String? = null, bodyColor: String = B.color): Pose {
+    fun poseOf(B: Bot, S: Life, px: Double = 96.0, dark: Boolean = false, surface: String? = null, bodyColor: String? = null): Pose {
+        val tone = toneOf(B, dark); val body = bodyColor ?: tone.color
         val Y = S.yaw + S.spin; val slow = S.dim > 0.5
         val breath = (if (slow) 0.024 else 0.012) * sin((S.t * TAU) / (B.breathSeconds * (if (slow) 1.6 else 1.0)))
         val sq = S.squash - 0.07 * S.slump + 0.035 * S.perk
         val surf = rgbOf(if (surface != null && HEX.matches(surface)) surface else if (dark) "#20254A" else "#FFFFFF")
-        val fill = if (S.dim > 0.01) sleepFill(bodyColor, surf, S.dim, dark) else bodyColor
+        val fill = if (S.dim > 0.01) sleepFill(body, surf, S.dim, dark, tone.eye != INK) else body
         val eyes = ArrayList<DoubleArray>()
         if (px >= 12) for (side in intArrayOf(-1, 1)) {
             val p = eyeNow(B, S, side, boostFor(px)) ?: continue
             eyes.add(eyeOutline(p.hx, p.h, p.bar, p.bend, p.x, p.y, B.eye.kind == "capsule"))
         }
-        return Pose(fill, B.outline, B.foot, 500 + B.ax * 0.05 * sin(S.yaw), B.foot - S.hop * HOP, S.roll,
+        return Pose(fill, tone.eye, B.outline, B.foot, 500 + B.ax * 0.05 * sin(S.yaw), B.foot - S.hop * HOP, S.roll,
             (1 - sq * 0.72) * (1 - 0.05 * abs(sin(Y))), (1 + sq) * (1 + breath), eyes)
     }
 }

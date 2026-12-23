@@ -21,6 +21,7 @@ const same = (a: KeyItemId, b: KeyItemId) => JSON.stringify(a) === JSON.stringif
 const originsFor = (o: { from?: [KeyItemId, { computer: string; at: number }]; renews?: [KeyItemId, { computer: string; self: boolean; waiting?: "off" }] }): KeyOrigins => ({
   fromOf: (i) => (o.from !== undefined && same(i, o.from[0]) ? o.from[1] : undefined),
   renewsOn: (i) => (o.renews !== undefined && same(i, o.renews[0]) ? o.renews[1] : undefined),
+  versionOf: () => undefined,
   watch: () => () => {},
 });
 
@@ -74,25 +75,56 @@ describe("plugin.auth.list entries", () => {
 });
 
 describe("announcing a moved origin to the rows", () => {
-  test("a burst of origin changes is one plugin_auth_changed per sign-in, after a quiet moment; stopped, none", async () => {
+  test("a burst of news is one plugin_auth_changed per sign-in that moved, a moment later; news that moved nothing reads and tells nothing; stopped, none", async () => {
     const records = [THIRD, CODEX];
+    // The key sync's records as they are now: which version of each item, and who renews the sign-in.
+    const versions = new Map<string, string>();
+    let renewsHere = true;
+    let reads = 0;
+    const secrets = new Store();
+    const pluginSecrets = new MemorySecretStore();
+    const [get, getRef] = [secrets.get.bind(secrets), pluginSecrets.get.bind(pluginSecrets)];
+    secrets.get = (name) => { reads++; return get(name); };
+    pluginSecrets.get = (ref) => { reads++; return getRef(ref); };
+    const fns = new Set<() => void>();
+    const origins: KeyOrigins = {
+      fromOf: () => undefined,
+      renewsOn: () => ({ computer: "Studio", self: renewsHere }),
+      versionOf: (i) => versions.get(i.store === "plugin" ? i.pluginId : i.name),
+      watch: (fn) => { fns.add(fn); return () => void fns.delete(fn); },
+    };
     const auth = createPluginAuth({
       registry: { get: (id) => records.find((r) => r.id === id) }, host: { invoke: async () => undefined as never },
-      secrets: new Store(), pluginSecrets: new MemorySecretStore(), changed: () => {}, credentialChanged: () => {},
+      secrets, pluginSecrets, changed: () => {}, credentialChanged: () => {}, origins,
       modelProviders: () => [{ provider: "acme", pluginId: THIRD.id }, { provider: "codex-oauth", pluginId: CODEX.id }],
     });
-    const fns = new Set<() => void>();
-    const origins = { watch: (fn: () => void) => { fns.add(fn); return () => void fns.delete(fn); } };
+    const news = async () => { for (let i = 0; i < 300; i++) for (const f of [...fns]) f(); await Bun.sleep(80); };
     const heard: string[] = [];
     const stop = announceAuthOnOrigins({ origins, registry: { list: () => records }, auth, emit: (id, v) => heard.push(`${id}#${v.index}`), quietMs: 20 });
-    for (let i = 0; i < 300; i++) for (const f of [...fns]) f();
+    // A renewed lease, a link's news: nothing of a sign-in moved.
+    await news();
+    expect([heard, reads]).toEqual([[], 0]);
+    // A key written on another computer, then who renews the sign-in: each told alone.
+    versions.set(THIRD.id, "studio 1");
+    const first = news();
     expect(heard).toEqual([]);
-    await Bun.sleep(80);
-    expect(heard.sort()).toEqual(["acme/models#0", "moss/model-codex-oauth#0"]);
+    await first;
+    expect(heard).toEqual(["acme/models#0"]);
+    renewsHere = false;
+    await news();
+    expect(heard).toEqual(["acme/models#0", "moss/model-codex-oauth#0"]);
+    // The key removed there.
+    versions.set(THIRD.id, "studio 2 removed");
+    await news();
+    expect(heard).toEqual(["acme/models#0", "moss/model-codex-oauth#0", "acme/models#0"]);
+    // News that never pauses doesn't put a real change off.
+    versions.set(THIRD.id, "studio 3");
+    for (let i = 0; i < 12; i++) { for (const f of [...fns]) f(); await Bun.sleep(5); }
+    expect(heard).toHaveLength(4);
     stop();
     expect(fns.size).toBe(0);
     for (const f of [...fns]) f();
     await Bun.sleep(60);
-    expect(heard.length).toBe(2);
+    expect(heard).toHaveLength(4);
   });
 });

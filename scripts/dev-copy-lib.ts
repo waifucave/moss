@@ -86,7 +86,7 @@ export const STEP_INPUTS: Readonly<Record<DevCopyStep, readonly string[]>> = {
   // The build steps themselves too: a change to one of them alone rebuilds the engine.
   engine: ["packages", "bun.lock", ".bun-version", "VERSION", "scripts/seal-bun-doors.ts", "scripts/moss-core.entitlements", "scripts/bundled-binaries.ts", "scripts/build-daemon.ts", "scripts/dev-engine.ts", "scripts/dev-daemon-lib.ts", "scripts/dev-copy-lib.ts", "scripts/bun-pin.ts"],
   link: ["native/link", "scripts/build-packages.ts", "scripts/dev-engine.ts", "scripts/dev-daemon-lib.ts"],
-  screen: ["native/screen", "VERSION", "scripts/bundled-binaries.ts", "scripts/dev-engine.ts"],
+  screen: ["native/screen", "VERSION", "scripts/bundled-binaries.ts", "scripts/dev-engine.ts", "scripts/screen-parts.ts", "plugins/moss/plugins/opensky/moss.build.json"],
   plugins: ["plugins", "packages", "bun.lock", "scripts/dev-engine.ts", "scripts/dev-plugin-stage.ts", "scripts/release/plugin-staging.ts"],
   // The apps' builds also read the bundled plugins' styles, the native input helpers and the build marks (apps/*/scripts/build.ts).
   desktop: ["apps/desktop", "packages", "bun.lock", "plugins", "native/input", "scripts/test-build.ts"],
@@ -170,17 +170,18 @@ export function pidsToStop(records: readonly PidRecord[], ps: (pid: number) => P
  *  user data or a token elsewhere, or point the Keychain at another service. */
 export const STRIPPED_ENV = ["MOSS_DAEMON_BIN", "MOSS_HOST_COMMAND", "MOSS_USER_DATA", "MOSS_APP_TOKEN", "MOSS_KEYCHAIN_SERVICE", "MOSS_TEST_KEYCHAIN", "ELECTRON_RUN_AS_NODE", DEV_COPY_GATE_ENV] as const;
 
-/** The engine's environment: the caller's, less `STRIPPED_ENV`, on the dev home and profile, as the dev copy (no island). */
-export function devCopyEngineEnv(base: Record<string, string | undefined>, home: string): Record<string, string | undefined> {
+/** The engine's environment: the caller's, less `STRIPPED_ENV`, on the dev home and profile, as the dev copy (no island), with
+ *  the mark it says in Settings. */
+export function devCopyEngineEnv(base: Record<string, string | undefined>, home: string, mark: string): Record<string, string | undefined> {
   const env: Record<string, string | undefined> = { ...base };
   for (const k of STRIPPED_ENV) delete env[k];
-  return { ...env, MOSS_HOME: home, MOSS_PROFILE: "dev", [DEV_COPY_ENV]: "1" };
+  return { ...env, MOSS_HOME: home, MOSS_PROFILE: "dev", [DEV_COPY_ENV]: "1", [DEV_COPY_MARK_ENV]: mark };
 }
 
-/** An app's environment: the same, with the window mark. No `MOSS_DAEMON_BIN`: an app that has no engine to start registers no
+/** An app's environment: the same (its mark is the window's). No `MOSS_DAEMON_BIN`: an app that has no engine to start registers no
  *  login item and starts none through the OS (`locateDaemonBinary`); the command starts the engine itself. */
 export function devCopyAppEnv(base: Record<string, string | undefined>, home: string, mark: string): Record<string, string | undefined> {
-  return { ...devCopyEngineEnv(base, home), [DEV_COPY_MARK_ENV]: mark };
+  return devCopyEngineEnv(base, home, mark);
 }
 
 /** The one line the command stops with when the dev Keychain items still belong to bun: the transition is the owner's to run. */

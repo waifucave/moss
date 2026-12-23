@@ -20,6 +20,8 @@ struct MarkdownBlock: Identifiable, Equatable, Sendable {
     var listDepth: Int = 0
     /// The bullet or number, on the first block of a list item only.
     var marker: String?
+    /// A table row's cells, each in its column (`text` has them one after the other).
+    var row: TableRow? = nil
 }
 
 enum Markdown {
@@ -89,6 +91,7 @@ enum Markdown {
             guard var b = current else { return }
             current = nil
             b.text = trimmed(b.text)
+            if let cells = b.row?.cells { b.row?.cells = cells.map(trimmed) }
             if b.style == .rule || !b.text.characters.isEmpty { out.append(b) }
         }
 
@@ -96,8 +99,8 @@ enum Markdown {
             let comps = run.presentationIntent?.components ?? []
             let leafID = comps.first?.identity ?? -1
             var key = leafID
-            var isCell = false
-            if let first = comps.first, case .tableCell = first.kind, comps.count > 1 { key = comps[1].identity; isCell = true }
+            var isCell = false, column = 0
+            if let first = comps.first, case .tableCell(let at) = first.kind, comps.count > 1 { key = comps[1].identity; isCell = true; column = at }
             if key != (isCell ? rowKey : leaf) || current == nil {
                 flush()
                 var style: MarkdownBlock.Style = .paragraph
@@ -123,18 +126,23 @@ enum Markdown {
                     // The innermost list is the first one met walking outwards: `ordered` was filled innermost first.
                     marker = (ordered.first ?? false) ? "\(item.ordinal)." : (lists > 1 ? "\u{25E6}" : "\u{2022}")
                 }
-                current = MarkdownBlock(id: out.count, style: style, text: AttributedString(), quoteDepth: quote, listDepth: lists, marker: marker)
+                current = MarkdownBlock(id: out.count, style: style, text: AttributedString(), quoteDepth: quote, listDepth: lists, marker: marker, row: isCell ? TableRow(comps) : nil)
                 if isCell { rowKey = key; leaf = nil } else { leaf = key; rowKey = nil }
                 lastLeaf = nil
             }
             if isCell, let l = lastLeaf, l != leafID { current?.text.append(AttributedString("  |  ")) }
             lastLeaf = leafID
             current?.text.append(AttributedString(parsed[run.range]))
+            if let cells = current?.row?.cells, cells.indices.contains(column) { current?.row?.cells[column].append(AttributedString(parsed[run.range])) }
         }
         flush()
         // Ids follow the final order.
-        for i in out.indices { out[i] = MarkdownBlock(id: i, style: out[i].style, text: out[i].text, quoteDepth: out[i].quoteDepth, listDepth: out[i].listDepth, marker: out[i].marker) }
-        return out.map(cleaned)
+        for i in out.indices { out[i] = MarkdownBlock(id: i, style: out[i].style, text: out[i].text, quoteDepth: out[i].quoteDepth, listDepth: out[i].listDepth, marker: out[i].marker, row: out[i].row) }
+        return out.map { b in
+            var b = cleaned(b)
+            if let cells = b.row?.cells { b.row?.cells = cells.map { cleaned(MarkdownBlock(id: 0, style: .paragraph, text: $0)).text } }
+            return b
+        }
     }
 
     /// Links only to the web and mail (the rest are plain words), bare web addresses linked too, and, beside a link whose
@@ -205,7 +213,62 @@ enum MarkdownSegment {
     case visual(code: String, block: MarkdownBlock)
 }
 
+/// A bot's reply as it stands in its conversation: words, a bubble for each paragraph, and components, each on its own between them.
+enum ReplyPiece {
+    case words([MarkdownBlock])
+    case part(BasicPart)
+}
+
 extension Markdown {
+    private enum Kind { case paragraph, heading, list, table, code, quote }
+    private static func kind(_ b: MarkdownBlock) -> Kind {
+        if b.quoteDepth > 0 { return .quote }
+        if b.listDepth > 0 { return .list }
+        switch b.style {
+        case .heading: return .heading
+        case .code: return .code
+        case .tableRow: return .table
+        case .paragraph, .rule: return .paragraph
+        }
+    }
+    /// Whether a block stands in the bubble of the block before it.
+    private static func joins(_ before: Kind, _ kind: Kind) -> Bool {
+        if before == .heading { return true }
+        switch kind {
+        case .list, .code: return before != .quote && before != .table
+        case .quote: return before == .quote
+        case .paragraph, .heading, .table: return false
+        }
+    }
+
+    /// The reply's pieces in the order it was written: it reads like someone texting. Every paragraph is a piece of its own; a
+    /// heading stays with what follows it, a list or code with the paragraph that introduces it, and a quote whole; a table stands
+    /// on its own, below the words that lead to it. A
+    /// rule between bubbles isn't drawn: the gap is one. A malformed component is words. The desktop's `replyPieces` and
+    /// Android's hold the same rules.
+    static func pieces(_ blocks: [MarkdownBlock]) -> [ReplyPiece] {
+        var out: [ReplyPiece] = [], run: [MarkdownBlock] = []
+        var before: Kind?
+        func flush() { if !run.isEmpty { out.append(.words(run)) }; run = []; before = nil }
+        for b in blocks {
+            let top = b.quoteDepth == 0 && b.listDepth == 0
+            if top, b.style == .rule { flush(); continue }
+            if top, b.style == .code(language: "moss-bot"), let part = BasicPart.parse(String(b.text.characters)) {
+                flush(); out.append(.part(part)); continue
+            }
+            if top, let row = b.row {
+                if row.header || before != .table { flush() }
+                run.append(b); before = .table; continue
+            }
+            let kind = kind(b)
+            if let before, joins(before, kind) {} else { flush() }
+            run.append(b)
+            before = kind
+        }
+        flush()
+        return out
+    }
+
     /// Whether a block is an `openui-lang` fence (exactly that tag).
     static func isVisualFence(_ b: MarkdownBlock) -> Bool { b.style == .code(language: VisualLibrary.fenceTag) }
 

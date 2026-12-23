@@ -1,67 +1,207 @@
 package com.waifucave.moss.phone.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.client.EngineClient
-import com.waifucave.moss.phone.model.Bot
-import com.waifucave.moss.phone.model.PhoneRoutine
-import kotlinx.coroutines.CancellationException
+import com.waifucave.moss.phone.model.*
+import com.waifucave.moss.phone.vm.RoutineEditModel
+import com.waifucave.moss.phone.vm.RoutinesModel
+import kotlinx.coroutines.launch
 import java.text.DateFormat
+import java.text.DateFormatSymbols
+import java.util.Calendar
 import java.util.Date
 
+/** A bot's routines: when each runs and how it stands, and what the person does with it. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun BotRoutines(bot: Bot, client: EngineClient, openPanel: () -> Unit) {
-    var rows by remember(bot.id) { mutableStateOf<List<PhoneRoutine>?>(null) }
-    var failed by remember { mutableStateOf(false) }
-    var revision by remember { mutableIntStateOf(0) }
+internal fun BotRoutines(bot: Bot, client: EngineClient, openPanel: () -> Unit, onChat: () -> Unit = {}) {
+    val model = remember(bot.id, client) { RoutinesModel(bot, client) }
+    var editing by remember(bot.id) { mutableStateOf<RoutineEditModel?>(null) }
+    val scope = rememberCoroutineScope()
     val c = MossTheme.colors
-    LaunchedEffect(bot.id, revision) {
-        failed = false
-        try { rows = client.routines(bot.id).filter { it.bot == bot.id } }
-        catch (e: CancellationException) { throw e } catch (_: Exception) { failed = true }
-    }
+    LaunchedEffect(model) { model.load() }
     Scaffold(containerColor = c.grouped, topBar = {
         TopAppBar(title = { NameText("Routines", MossType.title, c.text) },
-            navigationIcon = { PanelButton(openPanel) },
-            actions = { IconButton(onClick = { revision++ }) { Icon(MossIcon.Refresh.vector, "Refresh") } })
+            navigationIcon = { PanelButton(openPanel, rail = true) },
+            actions = { IconButton(onClick = { scope.launch { model.load() } }) { Icon(MossIcon.Refresh.vector, "Refresh") } })
     }) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, top = 20.dp, end = 20.dp, bottom = 20.dp + LocalTabSpace.current),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
             item { NameText(bot.name, MossType.title, c.text) }
+            val rows = model.routines
             when {
-                failed -> item { TextButton(onClick = { revision++ }) { Text("Couldn’t load routines. Try again") } }
-                rows == null -> item { Loading { revision++ } }
-                rows.isNullOrEmpty() -> item { Text("No routines", color = c.secondary) }
-                else -> {
-                    items(rows.orEmpty(), key = { it.id }) { routine ->
-                        Column(Modifier.fillMaxWidth().cardSurface(c).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            FadingText(routine.name, MossType.name, c.text, maxLines = 2)
-                            Text(when (routine.state) {
-                                "waiting-for-ok" -> "Waiting for approval"
-                                "bot-removed" -> "Bot removed"
-                                else -> routine.state.replaceFirstChar { it.uppercase() }
-                            }, color = c.secondary)
-                            routine.schedules.forEach { Text(it, color = c.text) }
-                            routine.lastRunAt?.let {
-                                Text("Last run " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it)),
-                                    color = c.secondary, style = MossType.footnote)
-                            }
-                            if (routine.state == "active") routine.nextRunAt?.let {
-                                Text("Next run " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(it)),
-                                    color = c.secondary, style = MossType.footnote)
-                            }
-                            routine.pausedWhy?.let { Text(it, color = c.secondary) }
-                        }
-                    }
-                    item { Text("Run, pause, resume or edit routines on your environment.", color = c.secondary, style = MossType.footnote) }
+                model.failed -> item { TextButton(onClick = { scope.launch { model.load() } }) { Text("Couldn’t load routines. Try again") } }
+                rows == null -> item { Loading { model.load() } }
+                rows.isEmpty() -> item { Text("No routines. Ask ${bot.name} to make one.", color = c.secondary) }
+                else -> items(rows, key = { it.id }) { r -> RoutineRow(r, model, { editing = RoutineEditModel(r, model) }, onChat) }
+            }
+        }
+    }
+    editing?.let { e -> RoutineEditor(e, bot) { editing = null } }
+}
+
+@Composable
+private fun RoutineRow(r: PhoneRoutine, model: RoutinesModel, onEdit: () -> Unit, onChat: () -> Unit) {
+    val c = MossTheme.colors
+    val scope = rememberCoroutineScope()
+    var menu by remember { mutableStateOf(false) }
+    val edits = r.editable && !model.asks
+    Row(Modifier.fillMaxWidth().testTag("routine-${r.id}").cardSurface(c).then(if (edits) Modifier.clickable(role = Role.Button, onClickLabel = "Edit", onClick = onEdit) else Modifier).padding(start = 16.dp, top = 16.dp, bottom = 16.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            FadingText(r.name, MossType.name, c.text, maxLines = 2)
+            Text(when (r.state) {
+                "active" -> "On"
+                "waiting-for-ok" -> "Waiting for approval"
+                "bot-removed" -> "Bot removed"
+                "duplicate" -> "A copy of another routine"
+                else -> r.state.replaceFirstChar { it.uppercase() }
+            }, color = c.secondary)
+            r.whens.forEach { Text(it, color = c.text) }
+            r.lastRunAt?.let { Text("Last run " + moment(it), color = c.secondary, style = MossType.footnote) }
+            if (r.state == "active") r.nextRunAt?.let { Text("Next run " + moment(it), color = c.secondary, style = MossType.footnote) }
+            r.pausedWhy?.let { Text(it, color = c.secondary) }
+            model.notes[r.id]?.let { Text(it, color = c.secondary, style = MossType.footnote, modifier = Modifier.testTag("routine-note-${r.id}")) }
+        }
+        Box {
+            IconButton(onClick = { menu = true }, enabled = model.busy == null) { Icon(MossIcon.More.vector, "Options for ${r.name}", tint = c.text) }
+            DropdownMenu(menu, { menu = false }) {
+                @Composable fun choice(title: String, act: suspend () -> Unit) = DropdownMenuItem({ Text(title) }, onClick = { menu = false; scope.launch { act() } })
+                if (model.asks) {
+                    choice("Ask ${model.bot.name} to run it now") { if (model.ask(r, "run")) onChat() }
+                    if (r.state == "active") choice("Ask ${model.bot.name} to pause it") { if (model.ask(r, "pause")) onChat() }
+                    if (r.state == "paused") choice("Ask ${model.bot.name} to resume it") { if (model.ask(r, "resume")) onChat() }
+                } else {
+                    if (r.state == "active") choice("Run now") { model.run(r) }
+                    if (r.state == "active" || r.state == "waiting-for-ok") choice("Pause") { model.pause(r, true) }
+                    if (r.state == "paused") choice("Resume") { model.pause(r, false) }
+                    if (r.editable) choice("Edit") { onEdit() } else choice("Ask ${model.bot.name} about it") { onChat() }
                 }
             }
         }
+    }
+}
+
+private fun effortLabel(level: String) = if (level == "xhigh") "Extra high" else level.replaceFirstChar { it.uppercase() }
+
+private fun moment(at: Long) = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(at))
+
+/** A routine's name, when it runs, what it does and the model it runs on. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+internal fun RoutineEditor(model: RoutineEditModel, bot: Bot, onDone: () -> Unit) {
+    val c = MossTheme.colors
+    val scope = rememberCoroutineScope()
+    val fields = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.text, unfocusedBorderColor = c.stroke, cursorColor = c.text, focusedLabelColor = c.text)
+    LaunchedEffect(model) { model.load() }
+    ModalBottomSheet(onDismissRequest = onDone, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card) {
+        Column(Modifier.fillMaxWidth().imePadding().testTag("routine-editor")) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onDone) { Text("Cancel", color = c.text) }
+                Text("Edit routine", style = MossType.title, color = c.text, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.weight(1f).semantics { heading() })
+                TextButton(onClick = { scope.launch { if (model.save()) onDone() } }, enabled = model.canSave) {
+                    Text("Save", color = if (model.canSave) c.text else c.secondary, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            Column(Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (model.loaded == null) {
+                    model.why?.let { Text(it, color = c.secondary); TextButton(onClick = { scope.launch { model.load() } }) { Text("Try again", color = c.text) } } ?: Loading { model.load() }
+                    return@Column
+                }
+                OutlinedTextField(model.name, { model.name = it.take(200) }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth().testTag("routine-name"), colors = fields)
+                if (model.routine.schedule != null) Schedule(model, fields)
+                else model.routine.whens.forEach { Text(it, color = c.text) }
+                OutlinedTextField(model.instructions, { model.instructions = it }, label = { Text("What it does") }, minLines = 4, modifier = Modifier.fillMaxWidth().testTag("routine-instructions"), colors = fields)
+                val groups = ModelGroup.groups(model.models)
+                val group = ModelGroup.groupOf(model.model, groups)
+                Picker("Model", group?.title ?: model.model?.let(Sealed::visible) ?: "${bot.name}'s own", fields,
+                    listOf<Pair<String, () -> Unit>>("${bot.name}'s own" to { model.model = null }) + groups.map { g -> g.title to { model.model = g.base.id } })
+                if (group != null && group.hasModes) Picker("Speed", group.speedOf(model.model) ?: "Standard", fields, group.speeds.map { sp -> sp.label to { model.model = sp.choice.id } })
+                if (model.efforts.isNotEmpty()) Picker("Effort", model.effort?.takeIf { it in model.efforts }?.let(::effortLabel) ?: "Default", fields,
+                    listOf<Pair<String, () -> Unit>>("Default" to { model.effort = null }) + model.efforts.map { e -> effortLabel(e) to { model.effort = e } })
+                model.why?.let { Text(it, style = MossType.footnote, color = c.secondary, modifier = Modifier.testTag("routine-why")) }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Picker(label: String, value: String, fields: TextFieldColors, choices: List<Pair<String, () -> Unit>>) {
+    var open by remember { mutableStateOf(false) }
+    ExposedDropdownMenuBox(open, { open = it }) {
+        OutlinedTextField(value, {}, readOnly = true, label = { Text(label) }, singleLine = true, trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(open) },
+            modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable), colors = fields)
+        ExposedDropdownMenu(open, { open = false }) { choices.forEach { (title, pick) -> DropdownMenuItem({ Text(title) }, onClick = { open = false; pick() }) } }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Schedule(model: RoutineEditModel, fields: TextFieldColors) {
+    val c = MossTheme.colors
+    var clock by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("When", style = MossType.footnote, color = c.secondary, modifier = Modifier.semantics { heading() })
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            RoutineEditModel.Form.entries.forEachIndexed { i, f ->
+                SegmentedButton(selected = model.form == f, onClick = { model.form = f }, shape = SegmentedButtonDefaults.itemShape(i, RoutineEditModel.Form.entries.size), icon = {},
+                    colors = SegmentedButtonDefaults.colors(activeContainerColor = c.text.copy(alpha = 0.1f), activeContentColor = c.text, inactiveContainerColor = c.card, inactiveContentColor = c.text)) { Text(f.title) }
+            }
+        }
+        when (model.form) {
+            RoutineEditModel.Form.at -> {
+                OutlinedButton(onClick = { clock = true }, modifier = Modifier.testTag("routine-time")) { Text(RoutineSchedule.clock(model.hour, model.minute), color = c.text) }
+                val first = Calendar.getInstance().firstDayOfWeek - 1
+                val names = DateFormatSymbols.getInstance()
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (i in 0..6) {
+                        val d = (first + i) % 7
+                        val on = d in model.days
+                        Box(Modifier.weight(1f).heightIn(min = 48.dp).clip(CircleShape).background(if (on) c.inverse else c.softButton)
+                            .clickable(role = Role.Checkbox) { model.days = if (on) model.days - d else model.days + d }
+                            .semantics { contentDescription = names.weekdays[d + 1]; selected = on }, contentAlignment = Alignment.Center) {
+                            Text(names.shortWeekdays[d + 1].take(1), color = if (on) c.onInverse else c.text, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                }
+            }
+            RoutineEditModel.Form.every -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(if (model.count > 0) model.count.toString() else "", { t -> model.count = t.filter(Char::isDigit).take(3).toIntOrNull() ?: 0 }, label = { Text("Every") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.width(96.dp).testTag("routine-count"), colors = fields)
+                Box(Modifier.weight(1f)) { Picker("Unit", model.unit.name.replaceFirstChar { it.uppercase() }, fields, RoutineSchedule.Unit.entries.map { u -> u.name.replaceFirstChar { it.uppercase() } to { model.unit = u } }) }
+            }
+            RoutineEditModel.Form.written -> OutlinedTextField(model.line, { model.line = it.take(200) }, placeholder = { Text("every 6h, or 0 8 * * 1-5") }, singleLine = true,
+                modifier = Modifier.fillMaxWidth().testTag("routine-line"), colors = fields)
+        }
+        if (model.form != RoutineEditModel.Form.written && model.schedule.complete) Text(model.schedule.words(), style = MossType.footnote, color = c.secondary)
+    }
+    if (clock) {
+        val time = rememberTimePickerState(model.hour, model.minute)
+        AlertDialog(onDismissRequest = { clock = false }, containerColor = c.card, text = { TimePicker(time) },
+            confirmButton = { TextButton(onClick = { model.hour = time.hour; model.minute = time.minute; clock = false }) { Text("Done", color = c.text) } },
+            dismissButton = { TextButton(onClick = { clock = false }) { Text("Cancel", color = c.text) } })
     }
 }

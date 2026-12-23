@@ -16,6 +16,10 @@ export const S = {
   inOwnWindow: "In its own window",
   openInWindow: "Open in its own window",
   showWindow: "Show its window",
+  menu: "Session menu",
+  offlineOn: (name: string | undefined) => (name === undefined ? "Offline" : `${name} is offline`),
+  onEnvironment: (name: string) => `On ${name}`,
+  outside: "Sessions started outside MOSS",
   search: "Search",
   outputs: "Outputs",
   plugins: "Plugins",
@@ -29,8 +33,9 @@ export const S = {
   unfold: (name: string) => `Unfold ${name}`,
   close: (title: string) => `Close ${title}`,
   needsYou: (count: number) => n(count, "1 thing needs you", "# things need you"),
-  branch: (branch: string, changes: number | undefined) =>
-    changes === undefined ? `On ${branch}` : `On ${branch}, ${n(changes, "1 file changed", "# files changed")}`,
+  branch: (branch: string, changes: number | undefined, added = 0, removed = 0) =>
+    changes === undefined ? `On ${branch}` : `On ${branch}, ${n(changes, "1 file changed", "# files changed")}${added + removed > 0 ? `, +${added} −${removed}` : ""}`,
+  prs: (count: number, state: string, checks: string | undefined) => `${n(count, "1 pull request", "# pull requests")}, ${state}${checks === undefined ? "" : `, checks ${checks}`}`,
   noSessions: "No sessions here yet",
   agentStatus: {
     running: "Running",

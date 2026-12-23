@@ -54,6 +54,9 @@ class ScreenDisplaysModel(private val client: EngineClient) {
     /** The display with this id, once the list is loaded. */
     fun display(id: Long): ComputerDisplay? = (state as? State.Loaded)?.displays?.firstOrNull { it.id == id }
 
+    /** The displays once they are known, the main one first. */
+    val displays: List<ComputerDisplay> get() = (state as? State.Loaded)?.displays.orEmpty()
+
     /** The live view of one display. */
     fun watchModel(display: ComputerDisplay): ScreenWatchModel = ScreenWatchModel(display, client)
 
@@ -101,8 +104,11 @@ class ScreenWatchModel(
         private set
     var showsVideo by mutableStateOf(false)
         private set
-    /** The link goes through a slow relay: still pictures, no video ([relayWords] is shown). */
+    /** The link goes through a slow relay: a smaller video ([relayWords] is shown). */
     var relayed by mutableStateOf(false)
+        private set
+    /** This phone can't decode the video: whole pictures were asked for instead ([TabWatchModel.picturesWords] is shown). */
+    var pictures by mutableStateOf(false)
         private set
     var framesShown by mutableIntStateOf(0)
         private set
@@ -206,6 +212,10 @@ class ScreenWatchModel(
     /** Text from the software keyboard: return and tab are keys, the rest is typed text. */
     fun type(text: String) {
         if (text.isEmpty()) return
+        if (heldForNext.isNotEmpty() && text.length == 1) ScreenKeys.key(text[0])?.let { (code, shift) ->
+            press(code, if (shift) listOf(ScreenModifier.shift) else emptyList())
+            return
+        }
         if (text == "\n" || text == "\r") { press(ScreenKeys.RETURN); return }
         if (text == "\t") { press(ScreenKeys.TAB); return }
         // At most 1024 UTF-16 units a line (a paste may be longer), never cut inside a pair.
@@ -226,9 +236,19 @@ class ScreenWatchModel(
     /** One of the keys the software keyboard lacks (escape, tab, the arrows). */
     fun press(key: ScreenKeys.Soft) = press(key.code)
 
-    /** A key pressed and let go. */
+    /** The modifiers the person pressed over the keyboard: they are held for the next key, and then let go. */
+    var heldForNext by mutableStateOf<Set<ScreenModifier>>(emptySet())
+        private set
+
+    /** A modifier over the keyboard: held for the next key, or no longer. */
+    fun toggle(modifier: ScreenModifier) { heldForNext = if (modifier in heldForNext) heldForNext - modifier else heldForNext + modifier }
+
+    /** A key pressed and let go, with the modifiers held for it: their own keys go down first and up last, as on a keyboard. */
     fun press(code: Int, flags: List<ScreenModifier> = emptyList()) {
-        send(listOf(ScreenInput.KeyDown(code, flags), ScreenInput.KeyUp(code, flags)))
+        val all = ScreenModifier.entries.filter { it in flags || it in heldForNext }
+        val keys = if (heldForNext.isEmpty()) emptyList() else ScreenKeys.modifiers(display.os).filter { it.modifier in all }
+        heldForNext = emptySet()
+        send(keys.map { ScreenInput.KeyDown(it.code, listOf(it.modifier)) } + ScreenInput.KeyDown(code, all) + ScreenInput.KeyUp(code, all) + keys.reversed().map { ScreenInput.KeyUp(it.code) })
     }
 
     /**
@@ -271,10 +291,10 @@ class ScreenWatchModel(
     // The cursor
 
     /** Where the cursor's picture goes on a surface of this size, when the computer said where the pointer is and sent its shape. */
-    fun cursorFrame(surface: Dim): Place? {
+    fun cursorFrame(surface: Dim, least: Double = 0.0): Place? {
         val c = cursor ?: return null
         val s = cursorShape ?: return null
-        return ScreenGeometry.cursorFrame(c, s.hotspot, s.size, surface, display.size)
+        return ScreenGeometry.cursorFrame(c, s.hotspot, s.size, surface, display.size, least)
     }
 
     private suspend fun applyCursor(e: ScreenCursorEvent) {
@@ -302,7 +322,7 @@ class ScreenWatchModel(
     // The stream
 
     private suspend fun run(g: Int) {
-        val w = try { client.watchScreen(display.id) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+        val w = try { if (pictures) client.watchScreenPictures(display.id) else client.watchScreen(display.id) } catch (e: CancellationException) { throw e } catch (e: Exception) {
             if (g == generation) {
                 state = State.Failed(failureWords(e))
                 job = null
@@ -342,7 +362,12 @@ class ScreenWatchModel(
                     // Shown or dropped, it is answered: the computer sends no more than a few frames ahead of these.
                     w.ack(piece.timestamp)
                     if (unsupported) {
-                        failed(w, noVideoWords)
+                        if (pictures) { failed(w, noVideoWords); return }
+                        // The same screen once more, as pictures.
+                        w.stop(); watch = null
+                        controllable = false; cursorJob?.cancel(); cursorJob = null
+                        showsVideo = false; pictures = true
+                        run(g)
                         return
                     }
                 }
@@ -412,7 +437,7 @@ class ScreenWatchModel(
         private const val SHAPES_MAX = 64
 
         /** Said above the picture while the link is a slow relay (`SCREEN_RELAY_NOTICE`). */
-        const val relayWords = "Connected through a slow relay: video is not available"
+        const val relayWords = "Less detail: the connection goes through a relay"
         const val notWatchableWords = "This screen can't be watched right now."
 
         /** Why a watch didn't start: the computer's own sentence when it gave one, else a plain one. */
@@ -423,7 +448,7 @@ class ScreenWatchModel(
         }
         const val watchOnlyWords = "You can watch this screen, but not control it from here right now."
         const val notReachedWords = "That didn't reach your environment."
-        const val noVideoWords = "This phone can't show the video your environment sends."
+        const val noVideoWords = "This phone can't show the video your environment sends. Try again, or update MOSS on the environment."
 
         /** Why a watch ended, in plain words; the computer's own sentence follows when it gave one for a failure. */
         fun words(reason: TabEndReason, message: String?): String {

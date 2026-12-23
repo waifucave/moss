@@ -25,6 +25,9 @@ export const PLACES: Readonly<Record<string, Record<SettingsAppName, Place>>> = 
   "sandbox.bash": both("account"),
   "key:*": both("keys"),
   "model.default": both("models"),
+  "model.local": both("models"),
+  "model.offline": both("models"),
+  "model.routinesOffline": moss("models"),
   "links.relay": both("devices"),
   "screen.permissions": both("devices"),
   "computers.mode": both("devices"),
@@ -41,6 +44,7 @@ export const PLACES: Readonly<Record<string, Record<SettingsAppName, Place>>> = 
   "push.session.*": code("notifications", CODING),
   "push.bot.*": moss("notifications"),
   "tools:*": both("tools"),
+  "opensky:*": both("opensky"),
   "computer.level": both("levels"),
   "plugin:*": both("plugins"),
   "plugin:moss/settings.appearance.textSize": code("appearance", LOOK),
@@ -82,6 +86,15 @@ export const ACTION_PLACES: Readonly<Record<string, Record<SettingsAppName, Plac
   "tool.permissions": both("tools"), "tool.setPermission": both("tools"), "tool.setAvailability": both("tools"), "tool.takeBackRule": both("tools"),
   "notify.mutes": both("plugins"), "notify.setMuted": both("plugins"),
   "reads.list": both("privacy"), "reads.deny": both("privacy"), "reads.remove": both("privacy"),
+  "account.delete": both("account"), "cli.path.get": both("account"), "cli.path.set": both("account"),
+  "routine.runNow": moss("app"),
+  "plugin.confirmAdult": both("app"), "plugin.update": both("app"), "plugin.pin": both("app"), "plugin.restart": both("app"),
+  "plugin.index.list": both("app"), "plugin.index.add": both("app"), "plugin.index.remove": both("app"),
+  "plugin.grant.list": both("app"), "plugin.grant.remove": both("app"),
+  "plugin.dev.list": both("app"), "plugin.dev.renew": both("app"), "plugin.dev.remove": both("app"),
+  "point.active.list": both("plugins"), "point.active.set": both("plugins"),
+  "signins.renewHere": both("keys"),
+  "device.relay.get": both("devices"), "device.relay.set": both("devices"),
   "secret.list": moss("keys"), "secret.request": moss("keys"), "secret.remove": moss("keys"),
 };
 
@@ -90,7 +103,7 @@ export function placeKey(id: string): string {
   if (Object.hasOwn(PLACES, id)) return id;
   const bot = /^bot:[^.]+\.(.+)$/.exec(id);
   if (bot !== null) return bot[1]!.startsWith("plugin:") ? "bot:*.plugin:*" : `bot:*.${bot[1]}`;
-  for (const head of ["push.session.", "push.bot.", "key:", "tools:", "plugin:"]) if (id.startsWith(head)) return `${head}*`;
+  for (const head of ["push.session.", "push.bot.", "key:", "tools:", "opensky:", "plugin:"]) if (id.startsWith(head)) return `${head}*`;
   return id;
 }
 

@@ -113,7 +113,7 @@ fun VisualBlock(
     CompositionLocalProvider(
         LocalContentColor provides (if (coding) MossTheme.colors.text else LocalContentColor.current),
         LocalCodeFiles provides files, LocalOpenCodeFile provides onOpenFile, LocalGalleryFiles provides onGallery,
-        LocalVisualBlock provides api, LocalCardAccent provides botAccent, LocalNeutralReply provides neutralReply(),
+        LocalCodingReply provides coding, LocalVisualBlock provides api, LocalCardAccent provides botAccent, LocalNeutralReply provides neutralReply(),
     ) {
         val drawn: @Composable () -> Unit = {
             Box(Modifier.fillMaxWidth().semantics { contentDescription = if (coding) "Interactive reply" else VisualStrings.REGION; isTraversalGroup = true }) {

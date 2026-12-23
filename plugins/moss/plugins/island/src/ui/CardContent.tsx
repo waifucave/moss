@@ -10,9 +10,11 @@
 import { useEffect, useState, type ReactElement } from "react";
 import { FaceCanvas } from "@waifucave/moss-plugin-sdk/ui";
 import {
+  accessButtons,
   answerLabels,
   questionAnswered,
   sealedButtons,
+  sourceLabel,
   questionHeader,
   questionPosition,
   type ApprovalCard,
@@ -33,11 +35,13 @@ export interface SealedCardContentProps {
   withCommand?: boolean;
   /** Draw a button as if under the pointer (gallery). */
   hover?: "accept" | "refuse";
+  /** Draw "More options" as if pressed (gallery). */
+  open?: boolean;
   /** Whether the card's frames are all in place (always, for a kit that draws at once). */
   onReady?: (ready: boolean) => void;
 }
 
-export function SealedCardContent({ card, lines = 4, withCommand = false, hover, onReady }: SealedCardContentProps): ReactElement {
+export function SealedCardContent({ card, lines = 4, withCommand = false, hover, open = false, onReady }: SealedCardContentProps): ReactElement {
   const kit = useSealedKit();
   const gated = kit.holdsUntilWhole === true;
   useEffect(() => {
@@ -45,11 +49,12 @@ export function SealedCardContent({ card, lines = 4, withCommand = false, hover,
   }, [gated]); // eslint-disable-line react-hooks/exhaustive-deps
   // The frames take the island's own tokens, resolved where this card sits.
   const { ref, tokens } = useCardTokens(ISLAND_CARD_SOURCES);
-  const [all, setAll] = useState(false);
+  const [all, setAll] = useState(open);
   const tool = card.kind === "approval" && card.tool === true;
+  const titled = card.kind === "approval" && card.titled === true;
   const plan = sealedButtons(card);
   // More than one plain approve (the card's order rule): each sits on a row of its own width (a long label wraps in its frame), never past the card.
-  const multi = (card.options ?? []).filter((o) => o.kind === "approve" && o.remember !== "always").length > 1 ? "" : undefined;
+  const multi = (card.options ?? []).filter((o) => o.kind === "approve" && o.remember !== "always").length > 1 || titled ? "" : undefined;
   const buttons = plan.map((button) => (
     <SealedSlot
       key={button.option ?? (button.approve ? "approve" : "deny")}
@@ -59,6 +64,27 @@ export function SealedCardContent({ card, lines = 4, withCommand = false, hover,
       hover={button.look !== "label" && hover === (button.approve ? "accept" : "refuse")}
     />
   ));
+  // Whether an app may be used: the icon, the question and its note in one sealed frame, "Always allow", and the other answers one press away.
+  if (card.kind === "approval" && card.access !== undefined) {
+    const answers = accessButtons(card);
+    const slot = (b: (typeof answers.shown)[number]): ReactElement => <SealedSlot key={b.option} approve={b.approve} option={b.option} look={b.look} />;
+    return (
+      <div ref={ref} className="clv-card-frame">
+        <kit.Card id={card.id} tokens={tokens} className="clv-card-parts" onReady={gated ? onReady : undefined}>
+          <kit.Field name="summary" className="clv-summary" />
+          <div className="clv-tool-actions" data-multi="">
+            {answers.more.length > 0 ? (
+              <button type="button" className="clv-show-all" aria-expanded={all} onClick={() => setAll((v) => !v)}>
+                {t("moss.island.moreOptions")}
+              </button>
+            ) : null}
+            {answers.shown.map(slot)}
+          </div>
+          {all ? <div className="clv-tool-actions" data-multi="">{answers.more.map(slot)}</div> : null}
+        </kit.Card>
+      </div>
+    );
+  }
   return (
     <div ref={ref} className="clv-card-frame">
       <kit.Card id={card.id} tokens={tokens} className="clv-card-parts" onReady={gated ? onReady : undefined}>
@@ -69,7 +95,7 @@ export function SealedCardContent({ card, lines = 4, withCommand = false, hover,
             </span>
           ) : null}
           <Glyph name={kindGlyph(card.kind)} />
-          <span className="clv-card-header-line">{tool ? <kit.Field name="title" lines={1} /> : <kit.Field name="source" lines={1} />}</span>
+          <span className="clv-card-header-line">{tool ? <kit.Field name="title" lines={1} /> : titled ? sourceLabel(card) : <kit.Field name="source" lines={1} />}</span>
           {card.computer ? <span className="clv-card-header-trailing">{card.computer}</span> : null}
         </div>
         {tool ? (
@@ -98,7 +124,8 @@ export function SealedCardContent({ card, lines = 4, withCommand = false, hover,
           <>
             <div className="clv-answer-line" data-multi={multi}>
               <div className="clv-answer-words">
-                <kit.Field name="what" lines={lines} />
+                {titled ? <kit.Field name="title" lines={lines} /> : null}
+                <kit.Field name="what" lines={lines} {...(titled ? { className: "clv-card-sentence" } : {})} />
                 {card.kind === "link" ? (
                   <span className="clv-host-line">
                     <Glyph name="lock" />
@@ -109,6 +136,7 @@ export function SealedCardContent({ card, lines = 4, withCommand = false, hover,
               {buttons}
             </div>
             {card.kind === "approval" ? <kit.Field name="risk" lines={2} className="clv-risk" /> : null}
+            {card.kind === "approval" ? <kit.Field name="reason" lines={2} className="clv-reason" /> : null}
             <kit.Field name="always" className="clv-always" />
             {withCommand && card.kind === "approval" ? <kit.Field name="command" className="clv-command" lines={6} /> : null}
           </>

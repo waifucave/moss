@@ -45,11 +45,7 @@ class FakeCraft {
   constructor(readonly app: OfficeApp, readonly canvas: HTMLCanvasElement) {
     this.add("Untitled", "blank");
     canvas.addEventListener(`${app.id}:open`, (e) => this.#opened((e as CustomEvent).detail as { name: string; bytes: Uint8Array }));
-    // `<app>:saved`: the file was stored under this name: the shown document is now that file.
-    canvas.addEventListener(`${app.id}:saved`, (e) => {
-      Object.assign(this.shown, { title: String((e as CustomEvent).detail.name), dirty: false });
-      if (!this.quiet) this.canvas.dispatchEvent(new CustomEvent(`${this.app.id}:dirty`, { detail: { dirty: false } }));
-    });
+    // `<app>:saved` (the file was stored under this name) is not heard by the real editors: a document is clean by its own Save alone.
     (globalThis as Record<string, unknown>)[app.id] = this.api();
   }
   add(title: string, content: string): Doc {
@@ -111,7 +107,12 @@ class FakeCraft {
       // DeckCraft's close shows no prompt (it closes the shown document, edited or not); GridCraft's window close refuses unsaved work unless forced.
       if (command === "file.close" && a === "deckcraft") return void this.close(this.active, true);
       if (command === "window.close" && a === "gridcraft") return void this.close(Number(params.window), params.force === true);
-      if (command === "file.save") return void this.#emit(this.shown.title, this.shown, false);
+      if (command === "file.save") {
+        this.#emit(this.shown.title, this.shown, false);
+        this.shown.dirty = false;
+        if (!this.quiet) this.canvas.dispatchEvent(new CustomEvent(`${this.app.id}:dirty`, { detail: { dirty: false } }));
+        return;
+      }
       if (command === "file.saveAs") return void this.#emit(String(params.path), this.shown, true);
       if (command === "file.saveBytes") return void this.#emit(`copy.${String(params.format)}`, this.shown, false);
       if (command === "file.new") {
@@ -263,6 +264,23 @@ for (const appId of ["wordcraft", "gridcraft", "deckcraft"] as const) {
       expect(textOf(w.fs.store.get(A))).toBe("A-original+key");
       expect(w.ctl.view.dirty).toBe(false);
       expect(w.ctl.view.held).toBeUndefined();
+    });
+
+    test("a Save as writes the change there and reads as saved, also once the editor is asked again; the next edit is unsaved", async () => {
+      const w = await world(appId, { [A]: a0 });
+      await w.tool("OfficeOpen", { path: A, app: appId });
+      w.craft.edit("+as");
+      w.picks.save = { grants: [{ token: "grant:Other", name: `Other.${ext}`, kind: "file", access: "write" }] };
+      expect(await w.ctl.saveAs()).toMatchObject({ saved: true, name: `Other.${ext}` });
+      await w.editor.bindActive(`Other.${ext}`);
+      expect(textOf(w.fs.store.get("grant:Other"))).toBe("A-original+as");
+      expect(w.fs.store.get(A)).toEqual(a0);
+      expect(w.ctl.view.dirty).toBe(false);
+      w.craft.edit("+next");
+      expect(w.ctl.view.dirty).toBe(true);
+      expect((await w.ctl.save()).saved).toBe(true);
+      expect(textOf(w.fs.store.get("grant:Other"))).toBe("A-original+as+next");
+      expect(w.fs.store.get(A)).toEqual(a0);
     });
 
     test("a document whose file could not be written, or that only the editor saved, stays unsaved and says why", async () => {

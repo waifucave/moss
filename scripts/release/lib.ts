@@ -21,13 +21,13 @@
 // tree that target's core embeds the manifest of, packed from the built app's resources/plugins).
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, lstatSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, lstatSync, openSync, readdirSync, readFileSync, readSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   coreBinaryFile, coreFeedFile, formatCoreFeed, packTarball, parseCoreFeed, parsePluginBunFeed, parsePluginsFeed, pluginBunBinaryFile, pluginBunFeedFile, pluginsFeedFile,
   pluginsTarballFile, type CoreTarget, type TarballFile,
 } from "../../packages/update-feed/src/index";
-import { PLUGIN_BUN, RESTRICTED_SIGN_OPTIONS, SCREEN_APP_FILE, SCREEN_IDENTIFIER } from "../bundled-binaries";
+import { GUIDE_FILE, GUIDE_IDENTIFIER, PLUGIN_BUN, RESTRICTED_SIGN_OPTIONS, SCREEN_APP_FILE, SCREEN_IDENTIFIER } from "../bundled-binaries";
 import { carriesTestBuild, TEST_BUILD_LABEL, TEST_BUILD_SENTINEL } from "../test-build";
 import { CHANNELS, CORE_TARGET, channelsServed, feedFile, installersOf, type Channel, type ReleaseOs } from "./artifacts";
 
@@ -286,15 +286,42 @@ export function refreshEntry(info: UpdateInfo, url: string, bytes: Uint8Array): 
   return { ...info, files, ...(info.path === url ? { sha512 } : {}) };
 }
 
-/** What's wrong with an update file against the files it names (`read` gives a file's bytes, or undefined). */
-export function checkUpdateInfo(info: UpdateInfo, version: string, read: (name: string) => Uint8Array | undefined): string[] {
+/** What an update file says of a file: its size and its SHA-512. */
+export interface FileMeasure { size: number; sha512: string }
+
+/** Measures the files of `dir` by name, each read once and a piece at a time however many update files name it: an installer is over
+ *  a gigabyte, more than a small runner should hold in memory. Undefined for a file that isn't there. For files that no longer change. */
+export function measuresIn(dir: string): (name: string) => FileMeasure | undefined {
+  const known = new Map<string, FileMeasure | undefined>();
+  return (name) => {
+    if (!known.has(name)) known.set(name, existsSync(join(dir, name)) ? measureFile(join(dir, name)) : undefined);
+    return known.get(name);
+  };
+}
+
+function measureFile(path: string): FileMeasure {
+  const hash = createHash("sha512");
+  const piece = new Uint8Array(8 * 1024 * 1024);
+  const fd = openSync(path, "r");
+  try {
+    let size = 0;
+    for (let n = readSync(fd, piece); n > 0; n = readSync(fd, piece)) { hash.update(piece.subarray(0, n)); size += n; }
+    return { size, sha512: hash.digest("base64") };
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** What's wrong with an update file against the files it names (`read` gives a file's bytes or its measure, or undefined). */
+export function checkUpdateInfo(info: UpdateInfo, version: string, read: (name: string) => Uint8Array | FileMeasure | undefined): string[] {
   const problems: string[] = [];
   if (info.version !== version) problems.push(`it is for ${info.version}, not ${version}`);
   for (const f of info.files) {
-    const bytes = read(f.url);
-    if (bytes === undefined) { problems.push(`${f.url} is missing`); continue; }
-    if (sha512Base64(bytes) !== f.sha512) problems.push(`${f.url}'s sha512 doesn't match`);
-    if (f.size !== undefined && f.size !== bytes.length) problems.push(`${f.url}'s size is ${bytes.length}, not ${f.size}`);
+    const found = read(f.url);
+    if (found === undefined) { problems.push(`${f.url} is missing`); continue; }
+    const { size, sha512 } = found instanceof Uint8Array ? { size: found.length, sha512: sha512Base64(found) } : found;
+    if (sha512 !== f.sha512) problems.push(`${f.url}'s sha512 doesn't match`);
+    if (f.size !== undefined && f.size !== size) problems.push(`${f.url}'s size is ${size}, not ${f.size}`);
   }
   if (info.path !== undefined && !info.files.some((f) => f.url === info.path)) problems.push(`its path ${info.path} is not among its files`);
   return problems;
@@ -337,6 +364,8 @@ export const RESOURCE_BINARIES = [
   // user's other processes and makes dyld ignore DYLD_* (the security review of 12-02), so restrict adds nothing here.
   // scripts/try/verify.sh holds the signed helper to having no get-task-allow; its CI job runs it signed so.
   { file: "moss-mount", identifier: "com.waifucave.moss.core.mount", entitlements: undefined, restrict: false },
+  // The permission window inside the screen helper's app, signed before the app around it: it holds no permission and needs no entitlement.
+  { file: `${SCREEN_APP_FILE}/${GUIDE_FILE}`, identifier: GUIDE_IDENTIFIER.dist, entitlements: undefined, restrict: false },
   // The screen helper's app (native/screen/macos), a FOLDER: codesign on its path signs the whole bundle, the executable inside under this
   // identifier. It holds the two macOS screen grants and nothing else: the hardened runtime and no entitlements at all (so no get-task-allow),
   // never the core's identity. Signed after the files beside it; the packed app lists it as `MOSS Screen.app/**/*` (the filter's name form).

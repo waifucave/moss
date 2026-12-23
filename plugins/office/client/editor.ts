@@ -6,7 +6,7 @@
 // person's Save as… and never written over the open file.
 import type { DownloadsApi } from "@waifucave/moss-plugin-sdk";
 import { routeSaveEvent, type SaveEvent } from "../shared/save";
-import { nameKey, withExt, type OfficeApp } from "../shared/apps";
+import { extOf, nameKey, withExt, type OfficeApp } from "../shared/apps";
 import { bind, closeCalls, DIFFERENT_DOCUMENT, describeSnapshot, isBound, isGone, judgeOpen, readSnapshot, switchCall, type Bound, type DocRef, type Snapshot } from "./identity";
 import { sendTheme, type EditorTheme } from "./craft-theme";
 
@@ -128,6 +128,8 @@ export class Editor implements EditorLike {
   #asked: { format: string; copy: boolean; names?: ReadonlySet<string>; take(e: SaveEvent & { bytes: Uint8Array }): void; other(): void } | undefined;
   /** The document Office opened (or saved as): what the editor must show for a Save to write its file. */
   #bound?: Bound;
+  /** The format of the file the shown document was opened from (none: a new document). */
+  #file?: string;
   #binding?: Promise<void>;
   /** One Save or copy at a time: the next waits for the one before. */
   #line: Promise<unknown> = Promise.resolve();
@@ -379,6 +381,7 @@ export class Editor implements EditorLike {
           this.#bound = bind(j.confirmed, name);
           this.#binding = undefined;
           this.name = name;
+          this.#file = extOf(name);
           this.#tell();
           // GridCraft shows a second workbook in a window of its own and keeps the first: the replaced one is closed now, by
           // its own window, the shown one staying as it is.
@@ -510,7 +513,9 @@ export class Editor implements EditorLike {
       // The one document Office opened must be the one shown, and the file the editor hands over must be named for it:
       // a mismatch stops the Save here (it never falls through to a copy of whatever the editor shows).
       await this.#assertBound();
-      const own = this.name !== undefined && this.name.toLowerCase().endsWith(`.${format}`);
+      // A document the editor opened from a file of this format is handed over by the editor's own Save, and counts as saved there.
+      // A new one, or one opened in another format, the editor would hand over under a name of its own: a copy is written.
+      const own = this.#file === format && this.name !== undefined && this.name.toLowerCase().endsWith(`.${format}`);
       if (own) {
         const names = new Set([...(this.#bound?.names ?? []), nameKey(this.name!)]);
         const r = await this.#handed(format, false, () => this.call("execute", ["file.save", {}]), names);

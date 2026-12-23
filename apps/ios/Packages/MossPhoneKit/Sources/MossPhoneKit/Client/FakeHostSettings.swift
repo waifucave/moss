@@ -15,6 +15,25 @@ struct FakeHostSettings {
     var muted: [String] = []
     var rules: [String] = []
     var secrets: [(name: String, purpose: String, lastUsed: Int64?)] = []
+    struct Routine {
+        var id: String, name: String, state: String, schedule: String, text: String
+        var model: String?
+        var effort: String?
+        var view: PhoneRoutine { PhoneRoutine(id: id, bot: "alpha", name: name, state: state, triggers: [.init(summary: schedule)], model: model, effort: effort) }
+        var wire: [String: Any] {
+            var o: [String: Any] = ["id": id, "bot": "alpha", "name": name, "state": state, "triggers": [["type": "schedule", "summary": schedule]]]
+            o["model"] = model; o["effort"] = effort
+            return o
+        }
+    }
+    var routines = [
+        Routine(id: "morning", name: "Morning summary", state: "active", schedule: "0 9 * * 1-5", text: "Read my calendar and the unread mail.\nWrite five lines: what is due today and what can wait."),
+        Routine(id: "weekly", name: "Weekly review", state: "paused", schedule: "0 16 * * 5", text: "Look over the week's notes and list what is still open."),
+    ]
+    /// Each bot's instructions, by its id.
+    var instructions: [String: String] = ["alpha": "Plan our meals for the week and write the shopping list. We don't eat fish."]
+    /// An older MOSS that shows them to a phone and keeps changing them to itself.
+    var keepsInstructions = false
 
     static func sample(_ name: String, now: Int64) -> FakeHostSettings {
         FakeHostSettings(
@@ -95,6 +114,23 @@ struct FakeHostSettings {
                 if let bot = p["bot"] as? String { tools[g].tools[t].rules.removeAll { $0.bot == bot } }
             }
             return .json(ok)
+        case "routine.runNow":
+            guard routines.contains(where: { $0.id == id && $0.state == "active" }) else { throw Refused(words: "the routine is paused") }
+            return .json(json(["session": "s_side_1"]))
+        case "routine.get", "routine.edit":
+            guard let i = routines.firstIndex(where: { $0.id == id }), p["bot"] as? String == "alpha" else { throw Refused(words: "no routine \(id) of this bot on this environment") }
+            if let patch = p["patch"] as? [String: Any] {
+                if let s = patch["schedule"] as? String, case .written = RoutineSchedule(s) { throw Refused(words: "the schedule \u{201C}\(s)\u{201D} doesn't read") }
+                if let v = patch["name"] as? String { routines[i].name = v }
+                if let v = patch["schedule"] as? String { routines[i].schedule = v }
+                if let v = patch["instructions"] as? String { routines[i].text = v }
+                if let v = patch["paused"] as? Bool { routines[i].state = v ? "paused" : "active" }
+                if patch["model"] != nil { routines[i].model = patch["model"] as? String }
+                if patch["effort"] != nil { routines[i].effort = patch["effort"] as? String }
+                return .json(json(["routine": routines[i].wire]))
+            }
+            return .json(json(["routine": routines[i].wire, "instructions": routines[i].text + "\n"]))
+        case "settings.icon": return .json(json(["png": id == "opensky:com.example.notebook" ? SampleData.appIconPNG as Any : NSNull()]))
         case "reads.list": return .json(ruleList)
         case "reads.deny":
             let typed = p["rule"] as? String ?? ""
@@ -105,6 +141,11 @@ struct FakeHostSettings {
             rules.removeAll { $0 == p["rule"] as? String }
             return .json(ruleList)
         case "secret.saved": return .json(secretList)
+        case "bot.instructions.get": return .json(json(["text": instructions[id] ?? ""]))
+        case "bot.instructions.set":
+            if keepsInstructions { throw HostSettingsNotOffered() }
+            instructions[id] = p["text"] as? String ?? ""
+            return .json(done)
         case "secret.remove":
             secrets.removeAll { $0.name == p["name"] as? String }
             return .json(secretList)

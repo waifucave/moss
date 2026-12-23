@@ -12,13 +12,8 @@ private func cardJSON(_ id: String, hash: String = "h", fields: String = #"{"tit
                       bot: String? = nil, expires: String = "null") -> String {
     #"{"id":"\#(id)","kind":"change","computer":null,"origin":"user","issuedAt":1,"expiresAt":\#(expires),"hash":"\#(hash)","fields":\#(fields),"options":\#(options)\#(bot.map { #","bot":"\#($0)""# } ?? "")}"#
 }
-/// The test's stand-in for the core's typing of a card: its JSON decoded (no expiry: it waits), nil when unreadable.
-func testCard(_ json: String) -> Card? {
-    guard var o = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] else { return nil }
-    if o["expiresAt"] == nil || o["expiresAt"] is NSNull { o["expiresAt"] = Int64.max }
-    guard let data = try? JSONSerialization.data(withJSONObject: o) else { return nil }
-    return try? JSONDecoder().decode(Card.self, from: data)
-}
+/// What the binding makes of a card's JSON (`Records.card`): the kit's own reading of it.
+func testCard(_ json: String) -> Card? { Card.read(json: json) }
 private func shown(_ id: String, hash: String = "h", json: String? = nil) -> ShownCard {
     ShownCard(id: id, hash: hash, card: testCard(json ?? cardJSON(id, hash: hash)), handle: NSObject())
 }
@@ -37,31 +32,33 @@ final class CardShelfTests: XCTestCase {
         XCTAssertNil(shelf.shown(for: card), "a resolved card isn't answered from here")
     }
 
-    func testACardThePhoneCantDrawWholeIsShownAsAnswerOnTheComputer() {
+    func testACardOfThingsThisPhoneHasNeverHeardOfIsDrawnAndAnswered() {
         var shelf = CardShelf()
-        // A card first drawn whole, then re-issued with content the phone can't read: the stand-in replaces it on screen.
         let first = shelf.issue(shown("card_bbbbbb"))
-        XCTAssertTrue(first.drawnWhole)
-        let reissued = shelf.issue(shown("card_bbbbbb", json: cardJSON("card_bbbbbb", fields: #"{"title":{"type":"chart","x":1}}"#)))
-        XCTAssertFalse(reissued.drawnWhole)
-        XCTAssertTrue(reissued.options.isEmpty)
+        let s = shown("card_bbbbbb", json: cardJSON("card_bbbbbb", fields: #"{"title":{"type":"chart","x":1},"new":[1,2]}"#, options: #"[{"id":"x","kind":"maybe","label":"Perhaps"}]"#))
+        let reissued = shelf.issue(s)
+        XCTAssertNil(reissued.broken)
+        XCTAssertEqual(reissued.fields["new"], .list(["1", "2"]))
+        XCTAssertEqual(reissued.options.map(\.kind), [.other("maybe")])
+        XCTAssertTrue(shelf.shown(for: reissued) === s, "it is answered as the issue it is")
+        XCTAssertNil(shelf.shown(for: first), "the old text is answered nowhere")
         XCTAssertEqual(shelf.cards.map(\.id), ["card_bbbbbb"])
-        XCTAssertNil(shelf.shown(for: reissued)); XCTAssertNil(shelf.shown(for: first), "the old text is answered nowhere")
-        let c = shelf.issue(shown("card_cccccc", json: cardJSON("card_cccccc", options: #"[{"id":"x","kind":"maybe","label":"?"}]"#)))
-        XCTAssertFalse(c.drawnWhole)
+    }
+
+    func testOnlyBrokenDataIsNotApproved() {
+        var shelf = CardShelf()
+        // Another hash than the issue's: no card of this issue, so a stand-in that says so and has no answer.
         let d = shelf.issue(shown("card_dddddd", hash: "other", json: cardJSON("card_dddddd", hash: "h")))
-        XCTAssertFalse(d.drawnWhole, "the issue's hash and the drawn one agree, or nothing is answerable")
+        XCTAssertNotNil(d.broken); XCTAssertTrue(d.options.isEmpty)
         // A plugin OK's checkboxes are drawn on the phone and answered there; a label may come by language.
-        let ok = shelf.issue(shown("card_eeeee1", json: cardJSON("card_eeeee1").replacingOccurrences(of: #""kind":"change""#, with: #""kind":"change","children":[{"id":"pack-a","label":"A","checked":true},{"id":"pack-b","label":{"fr":"B fr","en":"B"},"checked":false}]"#)))
-        XCTAssertTrue(ok.drawnWhole)
+        func boxes(_ id: String, _ children: String) -> Card { shelf.issue(shown(id, json: cardJSON(id).replacingOccurrences(of: #""kind":"change""#, with: #""kind":"change","children":\#(children)"#))) }
+        let ok = boxes("card_eeeee1", #"[{"id":"pack-a","label":"A","checked":true},{"id":"pack-b","label":{"fr":"B fr","en":"B"},"checked":false}]"#)
+        XCTAssertNil(ok.broken)
         XCTAssertEqual(ok.children?.map(\.label), ["A", "B"])
         XCTAssertEqual(ok.checkedByDefault, ["pack-a"])
         XCTAssertNotNil(shelf.shown(for: ok))
-        // A checkbox with no label, or two with one id, can't be drawn whole: answered on the computer.
-        let blank = shelf.issue(shown("card_eeeee2", json: cardJSON("card_eeeee2").replacingOccurrences(of: #""kind":"change""#, with: #""kind":"change","children":[{"id":"pack-a","label":" ","checked":true}]"#)))
-        XCTAssertFalse(blank.drawnWhole)
-        let twice = shelf.issue(shown("card_eeeee3", json: cardJSON("card_eeeee3").replacingOccurrences(of: #""kind":"change""#, with: #""kind":"change","children":[{"id":"pack-a","label":"A","checked":true},{"id":"pack-a","label":"A2","checked":false}]"#)))
-        XCTAssertFalse(twice.drawnWhole)
+        XCTAssertNil(boxes("card_eeeee2", #"[{"id":"pack-a","label":" ","checked":true}]"#).broken, "a box with no name goes by its id")
+        XCTAssertNotNil(boxes("card_eeeee3", #"[{"id":"pack-a","label":"A","checked":true},{"id":"pack-a","label":"A2","checked":false}]"#).broken, "two boxes under one id")
     }
 
     func testAResolveKeepsANewerIssueOfTheSameCard() {
@@ -74,11 +71,9 @@ final class CardShelfTests: XCTestCase {
         XCTAssertTrue(shelf.shown(for: card) === new)
     }
 
-    func testAnUnknownFieldOfTheCardIsIgnored() throws {
-        // (The core types the card for the client; this checks the screens' `Card` keeps decoding a card that carries
-        // more than it knows, as the tests' stand-in for the core does.)
+    func testAPartOfTheCardItselfThisPhoneDoesntKnowIsShown() throws {
         let json = cardJSON("card_eeeeee").replacingOccurrences(of: #""kind":"change""#, with: #""kind":"change","newThing":{"a":[1,2]},"children":[]"#)
-        XCTAssertNotNil(testCard(json))
+        XCTAssertEqual(try XCTUnwrap(testCard(json)).fields["newThing"], .rows([.init(label: "A", value: "1\n2")]))
     }
 
     /// Generated sequences of issues, re-lists and resolutions: the shelf answers for a card exactly when the last thing
@@ -217,8 +212,12 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     func notices() async throws -> [EngineNotice] { noticeList }
     func noticesSeen(id: String?) async throws { lock.withLock { noticeCalls.append("seen:\(id ?? "all")") } }
     func noticesDismiss(id: String?) async throws { lock.withLock { noticeCalls.append("dismiss:\(id ?? "all")") } }
-    func createBot(name: String, model: String?) async throws -> Bot {
+    var instructionsSent: [String?] = []
+    var makes = false
+    func createBot(name: String, model: String?, instructions: String?) async throws -> Bot {
         creates += 1
+        instructionsSent.append(instructions)
+        if makes { return Bot(id: "cook", name: name, mainSession: "b_cook") }
         if createTimesOut { throw LinkError.timeout("no answer") }
         throw notOffered()
     }
@@ -526,6 +525,28 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(conn.pagesRead, [nil, 9, nil], "known now: nothing read back again")
     }
 
+    /// The message the bot gets is written for the bot: the person sees what they answered, each answer under its question, and a skip as a skip.
+    func testAnAnswerShowsWhatThePersonGaveNotTheWordsWrittenForTheBot() async throws {
+        let conn = FakeConnection()
+        conn.botList = [Bot(id: "alpha", name: "Alpha", mainSession: "s1")]
+        let raw = "My answers to your questions:\n- \"Which folder?\" (options: \"Work\"): chose \"Work\"\n- \"What should it do?\": their own words: Anything"
+        func asked(_ id: String, _ seq: Int, _ texts: [String]) -> (UInt64, LinkItem) {
+            (UInt64(seq), .message(ChatMessage(id: "s1#\(seq)", role: .question, text: texts[0], at: 1, question: AskedQuestion(callId: id, parts: texts.map { .init(text: $0, options: []) }))))
+        }
+        func said(_ id: String, _ seq: Int) -> (UInt64, LinkItem) { (UInt64(seq), .message(ChatMessage(id: "s1#\(seq)", role: .user, text: raw, at: 5, answersQuestion: id))) }
+        conn.pages = [nil: LinkPage(session: "s1", items: [
+            asked("two", 1, ["Which folder?", "What should it do?"]),
+            (2, .questionResolved(callId: "two", state: .answered, answers: [.init(question: "What should it do?", answer: "Anything"), .init(question: "Which folder?", answer: "Work")])), said("two", 3),
+            asked("one", 4, ["Which folder?"]), (5, .questionResolved(callId: "one", state: .answered, answers: [.init(question: "Which folder?", answer: "Work")])), said("one", 6),
+            asked("skip", 7, ["Which folder?"]), (8, .questionResolved(callId: "skip", state: .skipped, answers: [])), said("skip", 9),
+        ], hasMore: false)]
+        let (c, _) = client(conn)
+        let page = try await c.conversation(bot: "alpha", before: nil, limit: 60)
+        let mine = page.messages.filter { $0.role == .user }
+        XCTAssertEqual(mine[0].answers, [.init(question: "Which folder?", answer: "Work"), .init(question: "What should it do?", answer: "Anything")])
+        XCTAssertEqual(mine.map(\.text), ["Which folder?\nWork\n\nWhat should it do?\nAnything", "Work", "Skipped"])
+    }
+
     func testSearchingDoesNotFollowOrAdvanceAConversation() async throws {
         let conn = FakeConnection()
         conn.botList = [Bot(id: "alpha", name: "Alpha", mainSession: "s1")]
@@ -737,7 +758,7 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(CoreEngineClient.answerError("the card was already answered, or its time ran out", expired: false), .answeredElsewhere)
         XCTAssertEqual(CoreEngineClient.answerError("the card was already answered, or its time ran out", expired: true), .expired)
         XCTAssertEqual(CoreEngineClient.answerError("the card changed since it was shown", expired: false), .changed)
-        XCTAssertEqual(CoreEngineClient.answerError("the answer's time is too far from this computer's", expired: false), .refused("the answer's time is too far from this computer's"))
+        XCTAssertEqual(CoreEngineClient.answerError("the answer's time is too far from this environment's", expired: false), .refused("the answer's time is too far from this environment's"))
     }
 
     func testATimedOutAnswerCountsOnlyWithTheOptionSent() async throws {
@@ -767,6 +788,28 @@ final class ClientTests: XCTestCase {
         let b = try await c.createBot(name: "Gamma", model: nil)
         XCTAssertEqual(b.id, "gamma")
         XCTAssertEqual(conn.creates, 1, "one make only")
+    }
+
+    func testWhatANewBotShouldDoGoesWithItsMake() async throws {
+        let conn = FakeConnection()
+        conn.makes = true
+        let (c, _) = client(conn)
+        _ = try await c.createBot(name: "Cook", model: nil, instructions: "Plan our meals.")
+        _ = try await c.createBot(name: "Cook", model: nil)
+        XCTAssertEqual(conn.instructionsSent, ["Plan our meals.", nil])
+    }
+
+    func testABotFoundAfterATimedOutMakeGetsTheWordsOfTheSecondTry() async throws {
+        let conn = FakeConnection()
+        conn.createTimesOut = true
+        conn.answers["bot.instructions.set"] = #"{"applied":true}"#
+        let (c, _) = client(conn)
+        do { _ = try await c.createBot(name: "Gamma", model: nil, instructions: "One"); XCTFail("no answer, nothing listed") } catch is MayHaveReached {}
+        conn.botList = [Bot(id: "gamma", name: "Gamma", mainSession: "b_gamma")]
+        _ = try await c.createBot(name: "Gamma", model: nil, instructions: "Two")
+        let set = conn.calls.last { $0.0 == "bot.instructions.set" }
+        XCTAssertEqual(set?.1, #"{"id":"gamma","text":"Two"}"#)
+        XCTAssertEqual(conn.creates, 1)
     }
 
     func testASendNamesItsAttachmentsInTheText() async throws {
@@ -1160,7 +1203,7 @@ final class ClientTests: XCTestCase {
 
     func testAnEnvironmentThatTurnsTheCodeAwayIsNotCalledUnreachable() async throws {
         let shelf = Shelf()
-        shelf.refuses = .refused("the computer isn't showing this pairing")
+        shelf.refuses = .refused("the environment isn't showing this pairing")
         let c = CoreEngineClient(factory: shelf.factory(codeOf: nil), app: .moss)
         do { _ = try await c.beginPairing(code: Self.code); XCTFail("refused") }
         catch let e as PairingError { XCTAssertEqual(e, .expired) }

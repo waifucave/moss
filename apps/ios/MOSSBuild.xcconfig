@@ -1,3 +1,7 @@
-// Increment once per MOSS iPhone update, then regenerate the project.
-// The app and its notification extension share this build number.
-CURRENT_PROJECT_VERSION = 2
+// Which of the six home-screen icons MOSS wears: increment once per MOSS iPhone update, then regenerate the project.
+MOSS_UPDATE = 2
+
+// What the apps and their notification extensions say they are, written by Scripts/stamp.py as the project is generated. Without it:
+MARKETING_VERSION = 0
+CURRENT_PROJECT_VERSION = 1
+#include? "MOSSStamp.xcconfig"

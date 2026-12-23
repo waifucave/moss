@@ -1,7 +1,7 @@
 # What a paired phone can do, and what a lost one can
 
 Owner: lane PH. Written with PH3's follow-up (2026-11-24). The facts here come from the remote role's list
-(`packages/protocol/generated/moss/allowlists.json`, pinned by `packages/protocol/test/remote-start.test.ts`: 97 calls, among them `settings.list`, `settings.choices` and `settings.set` (the one settings list, below), and before them `screen.displays`, `screen.watch` and `screen.stop` (watching and driving a display of the computer over the link), `notices.list`, `notices.seen` and `notices.dismiss`, and `session.setIcon`) and from the
+(`packages/protocol/generated/moss/allowlists.json`, pinned by `packages/protocol/test/remote-start.test.ts`: 113 calls, among them `routine.get`, `routine.edit` and `routine.runNow` (a bot's routines, from a paired phone only), `settings.list`, `settings.choices` and `settings.set` (the one settings list, below), and before them `screen.displays`, `screen.watch` and `screen.stop` (watching and driving a display of the computer over the link), `notices.list`, `notices.seen` and `notices.dismiss`, and `session.setIcon`) and from the
 doors named below.
 
 A phone is the role `remote`. Every call it makes arrives as the person's own (`{ kind: "user", client: "ios" | "android", device }`, the
@@ -39,10 +39,11 @@ These are open to a paired phone today and were not changed by PH2 or PH3:
 
 - Start a coding session in any folder under this computer's home, with any installed backend (`agent.start`, and the three reads of the
   start sheet). The start raises the same cards the desktop's does, answered on the phone.
-- Make a bot (`bot.create`): a name and a model only. A call that also carries instructions, an effort or a face is refused (not
+- Make a bot (`bot.create`): a name, a model and what it should do (its instructions, optional). A call that also carries an effort or a face is refused (not
   dropped), so the app learns. At most 5 bots per device in any 24 hours (`PHONE_BOT_CREATES_PER_DAY`): a person makes a few bots a day at
   most, and five leaves room for a bad afternoon of trying names while bounding what a lost phone can fill the list with. The count is kept
   in `transcripts/.phone-bot-creates.json`, so a restart does not forget it. The desktop's own create has no cap.
+- Change what a bot should do afterwards (`bot.instructions.set`): the bot's instructions, whole, and nothing else of the bot.
 - Send a file (`session.stageFile`) or a picture (`session.stagePicture`) to a bot's conversation or a coding session on this computer, in
   chunks of 512 KiB (the phone link ends a stream at 1 MiB a frame). One file is at most 50 MiB and 10 go in a message; one picture at most
   5.8 MiB (the desktop's own cap). A device has at most 4 uploads open, 100 MiB or 40 files staged and unsent, and sends at most 500 MiB and
@@ -130,6 +131,8 @@ environment (the macOS grants of MOSS Screen, the Windows sandbox) is refused fr
 environment's level to Fully automatic needs `confirmed: true`, which the phone's Settings sends after its own confirmation; lowering it
 needs nothing. A change for another environment goes to that environment over the link, live, and is refused at once when it is offline.
 The phone reaches nothing else of Settings through these three; what Settings does beside the list is the next section.
+A fourth call only shows: `settings.icon` gives the own icon (a PNG of at most 48 KB) of an app that stands in the list under OpenSky, or whose
+card is open. It takes that entry's id and nothing else, so a phone learns of no other app.
 
 ## Settings' own pages
 
@@ -149,9 +152,15 @@ The forms that are shorter from a phone are the methods' `roleParams.remote`. `d
 before and are unchanged. A key or a secret travels once, over the link, and is never repeated: the phone core sends it on the live link only,
 with no retry, and gives the app a fixed sentence when it fails.
 
+## A bot's routines
+
+A paired phone reads, runs, pauses, resumes and edits a routine as the bot's own window does: `routine.get` (its words as its file has them now),
+`routine.edit` (its name, schedule, instructions, model, effort and whether it is paused) and `routine.runNow`. The phone has an answer key and
+isn't revoked. No plugin, bot, web page or other environment reads or edits one this way, and the terminal only runs one. A webhook's key is never told to a phone.
+
 ## What a phone still cannot do
 
-Edit, remove, restore or move a bot (its name, model and visual answers are entries of the settings list, above); set a bot's user layer;
+Remove, restore or move a bot, or edit more of it than its instructions and its entries of the settings list (above: name, model, visual answers); set a bot's user layer;
 install a plugin; sign a provider in through a browser; pair a device; read or write the folder tree. (It can read any bot's instructions, `bot.instructions.get`; that is one of the older 47.)
 The remote role's list is the whole of it, and a test fails if a call is added to or taken from it.
 

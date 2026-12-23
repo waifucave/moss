@@ -44,10 +44,10 @@ export const BOT_MOVE_JOURNAL = "user-layers/moved/bots.json";
 export const PHONE_BOT_CREATES_PER_DAY = 5;
 
 /** The living-bots kit's traits (§6.9; the controller's ruling of 2026-11-17): a name makes them all, and the person may
- *  pin each of the four. The allowed values mirror the kit's own lists (`apps/moss`'s `SHAPES`, `PALETTE`'s names,
+ *  pin each of the four. The allowed values mirror the kit's own lists (`apps/moss`'s `SHAPES`, the names of `PALETTE` and `NEUTRAL`,
  *  `EYES`, `TEMPERS`) as plain strings, so the engine never imports the app; a test on the app's side keeps them equal. */
 export const BOT_FACE_SHAPES = ["ball", "drop", "dome", "bowl", "pill", "loaf", "tile", "peak", "gem", "cup"] as const;
-export const BOT_FACE_COLORS = ["gold", "coral", "sky", "mint", "violet", "lagoon", "lime", "orchid", "ember", "iris"] as const;
+export const BOT_FACE_COLORS = ["gold", "coral", "sky", "mint", "violet", "lagoon", "lime", "orchid", "ember", "iris", "ink"] as const;
 export const BOT_FACE_EYES = ["round", "tall", "dot", "calm", "capsule"] as const;
 export const BOT_FACE_MATERIALS = ["flat", "glow", "clay", "glass", "fold"] as const;
 export const BOT_FACE_TEMPERS = ["steady", "restless", "slow", "bright"] as const;
@@ -55,7 +55,7 @@ export const BOT_FACE_TEMPERS = ["steady", "restless", "slow", "bright"] as cons
 export const BOT_FACE_SEED_MAX = 4_294_967_295;
 const botFaceShape = {
   shape: z.enum(BOT_FACE_SHAPES).optional(),
-  /** One of the kit's ten colour names, or any `#rrggbb`. */
+  /** One of the kit's colour names (`ink` is black in light mode and white in dark), or any `#rrggbb`. */
   color: z.union([z.enum(BOT_FACE_COLORS), z.string().regex(/^#[0-9a-f]{6}$/i)]).optional(),
   eyes: z.enum(BOT_FACE_EYES).optional(),
   material: z.enum(BOT_FACE_MATERIALS).optional(),
@@ -92,7 +92,6 @@ export const BotRecord = z.looseObject({
   /** A qualified catalog id; unset: the user's default model (§6.1). */
   model: utf16(200).optional(),
   effort: utf16(32).optional(),
-  manageSettings: z.boolean().optional(),
   /** The "visual answers" switch: the bot's instructions carry the catalogue of buttons, charts and forms it may draw in
    *  a reply. Absent reads as on; only an explicit `false` turns it off. */
   visualAnswers: z.boolean().optional(),
@@ -118,7 +117,6 @@ export const BotPatch = z.object({
   instructions: utf16(200_000).optional(),
   model: utf16(200).nullable().optional(),
   effort: utf16(32).nullable().optional(),
-  manageSettings: z.boolean().nullable().optional(),
   /** `null` clears it back to on. */
   visualAnswers: z.boolean().nullable().optional(),
   greeting: utf16(20_000).nullable().optional(),
@@ -202,13 +200,13 @@ export const BOTS_METHODS = {
   }),
   botCreate: defineMethod({
     /** The user's, in MOSS's window or the CLI, and from a paired phone (the owner's decision of 2026-11-24, as `agent.start`): a
-     *  phone with an answer key the registry still holds, checked at each call, naming a name and a model only (`instructions`,
-     *  `effort` and `face` from a phone are refused, not dropped), at most `PHONE_BOT_CREATES_PER_DAY` a day per device. A bot
+     *  phone with an answer key the registry still holds, checked at each call, giving a name, a model and what the bot should do (its
+     *  `instructions`, the owner, 2026-12-22; `effort` and `face` from a phone are refused, not dropped), at most `PHONE_BOT_CREATES_PER_DAY` a day per device. A bot
      *  making a bot is an open point (the lane map's undefined points). */
     name: "bot.create", owner: "BT", roles: ["app", "cli", "remote"], userOnly: true,
     params: z.object({ name: Text, instructions: utf16(200_000).optional(), model: utf16(200).optional(), effort: utf16(32).optional(), face: BotFaceInput.optional() }),
     result: z.object({ bot: BotRecordView }),
-    doc: "Makes a bot: a folder under the home's bots/ with its record and instructions file; its id comes from its name. From a paired phone it is the same call with the same name and model checks, and takes the name and the model only: a call that also carries instructions, an effort or a face is refused, so the app learns (the phone sets those on the desktop). It works only while the phone is paired with an answer key, and each device makes at most " + PHONE_BOT_CREATES_PER_DAY + " bots in any 24 hours (the desktop's own create has no such cap). The phone changes, archives, restores or removes no bot and sets no user layer.",
+    doc: "Makes a bot: a folder under the home's bots/ with its record and instructions file; its id comes from its name. From a paired phone it is the same call with the same checks, and takes the name, the model and the instructions: a call that also carries an effort or a face is refused, so the app learns. It works only while the phone is paired with an answer key, and each device makes at most " + PHONE_BOT_CREATES_PER_DAY + " bots in any 24 hours (the desktop's own create has no such cap). The phone archives, restores or removes no bot and sets no user layer.",
   }),
   botEdit: defineMethod({
     /** The app's and the user's terminal; a plugin's door to it (`bots.edit`, through the app's door for parts) is lane
@@ -252,6 +250,15 @@ export const BOTS_METHODS = {
     params: z.object({ id: BotId }),
     result: z.object({ text: utf16(200_000) }),
     doc: "A bot's instructions file as it is now, for the person editing it.",
+  }),
+  botInstructionsSet: defineMethod({
+    /** The phone's half of `bot.edit` (the owner, 2026-12-22: what a bot should do is said when it is made on the phone, and
+     *  changed there too): the instructions and nothing else, the person's own act from a device still paired with an answer
+     *  key. The desktop edits with `bot.edit`. */
+    name: "bot.instructions.set", owner: "BT", roles: ["remote"], userOnly: true,
+    params: z.strictObject({ id: BotId, text: utf16(200_000) }),
+    result: ChangeResult,
+    doc: "Saves a bot's instructions from a paired phone, whole; the next turn uses them.",
   }),
   botPluginSettings: defineMethod({
     /** Every plugin's bot-scoped settings (§5.9 `Setting.scope: "bot"`) with their values for one bot, for MOSS's window to

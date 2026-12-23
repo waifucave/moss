@@ -45,7 +45,22 @@ export const S = {
   diffStatLabel: (files: number, added: number, removed: number) =>
     `${n(files, "1 file", "# files")}, ${added} added, ${removed} removed`,
   createPr: "Create PR",
-  prState: { open: "Open", draft: "Draft", merged: "Merged" } as const,
+  creatingPr: "Creating",
+  prState: { open: "Open", draft: "Draft", merged: "Merged", closed: "Closed" } as const,
+  prChecks: { running: "checks running", passed: "checks passed", failed: "checks failed" } as const,
+  // The branch's menu.
+  branch: (name: string) => `Branch ${name}`,
+  copyBranch: "Copy branch name",
+  copied: "Copied",
+  findBranch: "Find or name a branch",
+  newBranch: (name: string) => `New branch ${name}`,
+  branchElsewhere: "Open in another folder",
+  branchRemote: "On the remote",
+  // Tasks.
+  stopTask: (title: string) => `Stop ${title}`,
+  stopTasks: "Stop all",
+  clearTasks: "Clear finished",
+  failedSteps: (count: number) => n(count, "1 failed", "# failed"),
   pr: (repo: string, number: number) => `${repo} #${number}`,
   agentStatus: {
     running: "Running",

@@ -66,7 +66,7 @@ public final class SessionsListModel {
     public func load() async {
         connection = await client.connectionState()
         do { sessions = try await client.sessions(); errorText = nil }
-        catch { errorText = "Can't reach your computer." }
+        catch { errorText = "Can't reach your environment." }
         loaded = true
     }
     public func start() {

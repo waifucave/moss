@@ -139,6 +139,14 @@ public struct DisplayInfo {
          "pixelHeight": pixelHeight, "scale": scale, "main": main]
     }
 
+    /// The display's own pixels. `CGDisplayPixelsWide` answers a Retina display's points, so the mode is asked.
+    static func pixels(_ id: CGDirectDisplayID) -> (width: Int, height: Int) {
+        guard let mode = CGDisplayCopyDisplayMode(id), mode.pixelWidth > 0, mode.pixelHeight > 0 else { return (CGDisplayPixelsWide(id), CGDisplayPixelsHigh(id)) }
+        // A turned display's mode is the panel's own; the picture is as it stands.
+        let b = CGDisplayBounds(id)
+        return (b.width < b.height) == (mode.pixelWidth < mode.pixelHeight) ? (mode.pixelWidth, mode.pixelHeight) : (mode.pixelHeight, mode.pixelWidth)
+    }
+
     public static func list() -> [DisplayInfo] {
         var n: UInt32 = 0
         CGGetActiveDisplayList(0, nil, &n)
@@ -146,7 +154,7 @@ public struct DisplayInfo {
         CGGetActiveDisplayList(n, &ids, &n)
         return ids.prefix(Int(n)).map { id in
             let b = CGDisplayBounds(id)
-            let pw = CGDisplayPixelsWide(id), ph = CGDisplayPixelsHigh(id)
+            let (pw, ph) = pixels(id)
             return DisplayInfo(id: id, x: Double(b.minX), y: Double(b.minY), width: Double(b.width), height: Double(b.height),
                                pixelWidth: pw, pixelHeight: ph, scale: b.width > 0 ? Double(pw) / Double(b.width) : 1,
                                main: id == CGMainDisplayID())
@@ -154,18 +162,67 @@ public struct DisplayInfo {
     }
 }
 
-/// Reports the cursor's position when it moves and its shape once, as it is first seen.
+/// A pointer as it is drawn on this Mac: its picture at its own size, one pixel a point, and a sharp one with two.
+public struct CursorPicture {
+    /// The size and the hot spot in points, the person's larger pointer (Accessibility, Display) included.
+    public let width: Int, height: Int
+    public let hotspotX: Double, hotspotY: Double
+    public let png: [UInt8]
+    public let sharp: [UInt8]
+    public static let sharpScale = 2
+
+    /// A cursor's image holds several versions of itself, up to ten times its size; the size in points is the image's own.
+    public init?(image: NSImage, hotSpot: NSPoint, larger: Double = 1) {
+        let k = max(1, min(4, larger.isFinite ? larger : 1))
+        let w = Int((image.size.width * k).rounded()), h = Int((image.size.height * k).rounded())
+        guard w > 0, h > 0, w <= 512, h <= 512, let one = CursorPicture.png(image, w, h), let two = CursorPicture.png(image, w * 2, h * 2) else { return nil }
+        width = w; height = h
+        hotspotX = hotSpot.x * k; hotspotY = hotSpot.y * k
+        png = one; sharp = two
+    }
+
+    /// The version that has at least that many pixels, or the largest, drawn at exactly that size.
+    private static func png(_ image: NSImage, _ w: Int, _ h: Int) -> [UInt8]? {
+        let versions = image.representations.sorted { $0.pixelsWide < $1.pixelsWide }
+        guard let v = versions.first(where: { $0.pixelsWide >= w }) ?? versions.last,
+              let out = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0), let c = NSGraphicsContext(bitmapImageRep: out) else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = c
+        c.imageInterpolation = .high
+        v.draw(in: NSRect(x: 0, y: 0, width: w, height: h))
+        NSGraphicsContext.restoreGraphicsState()
+        return out.representation(using: .png, properties: [:]).map { [UInt8]($0) }
+    }
+
+    /// A name for the shape by what it looks like: several of macOS's shapes have one size and one hot spot (the open and the closed hand).
+    public static func id(image: NSImage, hotSpot: NSPoint, larger: Double) -> String {
+        var hash: UInt64 = 0xcbf29ce484222325
+        if let small = image.representations.min(by: { $0.pixelsWide < $1.pixelsWide }) as? NSBitmapImageRep, let p = small.bitmapData {
+            for i in 0..<min(small.bytesPerPlane, 1 << 16) { hash = (hash ^ UInt64(p[i])) &* 0x100000001b3 }
+        }
+        return "c\(Int(image.size.width))x\(Int(image.size.height))h\(Int(hotSpot.x)),\(Int(hotSpot.y))k\(Int((larger * 100).rounded()))-\(String(hash, radix: 16))"
+    }
+
+    /// How much larger the person has their pointer, 1 to 4; macOS draws it so, and gives the plain size to a program that asks.
+    public static func larger() -> Double {
+        let v = CFPreferencesCopyAppValue("mouseDriverCursorSize" as CFString, "com.apple.universalaccess" as CFString) as? Double ?? 1
+        return max(1, min(4, v))
+    }
+}
+
+/// Reads the real cursor (position and shape) at the caller's pace. A shape's picture is offered once per shape.
 public final class CursorTracker {
     public struct Shape {
         public let id: String
-        public let png: [UInt8]
-        public let hotspotX: Double
-        public let hotspotY: Double
+        public let picture: CursorPicture
     }
     private var lastX = Double.nan
     private var lastY = Double.nan
     private var lastShape = ""
     private var seen = Set<String>()
+    private var larger = 1.0
+    private var polls = 0
 
     public init() {}
 
@@ -174,18 +231,18 @@ public final class CursorTracker {
         let loc = CGEvent(source: nil)?.location ?? .zero
         var id = "unknown"
         var shape: Shape? = nil
+        // The person's own setting, looked at every two seconds or so.
+        if polls % 60 == 0 { larger = CursorPicture.larger() }
+        polls += 1
         if let c = NSCursor.currentSystem {
-            let known: [(String, NSCursor)] = [("arrow", .arrow), ("iBeam", .iBeam), ("pointingHand", .pointingHand),
-                                               ("crosshair", .crosshair), ("openHand", .openHand), ("closedHand", .closedHand),
-                                               ("resizeLeftRight", .resizeLeftRight), ("resizeUpDown", .resizeUpDown)]
-            id = known.first(where: { $0.1 == c })?.0
-                ?? "c\(Int(c.image.size.width))x\(Int(c.image.size.height))h\(Int(c.hotSpot.x)),\(Int(c.hotSpot.y))"
+            let image = c.image, hot = c.hotSpot
+            id = CursorPicture.id(image: image, hotSpot: hot, larger: larger)
             if !seen.contains(id) {
-                seen.insert(id)
-                var png: [UInt8] = []
-                if let tiff = c.image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
-                   let d = rep.representation(using: .png, properties: [:]) { png = [UInt8](d) }
-                shape = Shape(id: id, png: png, hotspotX: Double(c.hotSpot.x), hotspotY: Double(c.hotSpot.y))
+                // One that gave no picture is tried again with the next look.
+                if let p = CursorPicture(image: image, hotSpot: hot, larger: larger) {
+                    seen.insert(id)
+                    shape = Shape(id: id, picture: p)
+                }
             }
         }
         let x = Double(loc.x), y = Double(loc.y)

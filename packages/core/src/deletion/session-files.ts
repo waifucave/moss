@@ -5,6 +5,8 @@
 // | :-------------------------------------------------------- | :------------------------------------------- |
 // | `transcripts/<bot or _>/<stem>.ndjson`, `.meta.json`      | the log and meta (the host deletes these)    |
 // | `sessions-runtime/<id>.json`, `.stderr.log`, `.stderr.log.1` | a bot session's driver state, its runtime's stderr |
+// | `sessions-runtime/<id>.local.json`                        | what the local model answered while the bot's own was out of reach |
+// | `sessions-runtime/local-model/*/<id>.kv`                  | what the local model has read of it, kept while its engine is let go |
 // | the runtime's own transcript, `sdk/projects/…`            | by the backend id the driver state names     |
 // | `agents/<id>/` or `bots/<bot>/agents/<id>/`               | an agent session's ACP transcript            |
 // | `run/agents/<id>.json`                                    | a stopped agent's record (what a resume reads) |
@@ -22,6 +24,8 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, renameSync, rmSync, wri
 import { join } from "node:path";
 import { BotId, SessionId } from "@waifucave/moss-protocol";
 import { sessionScratchDir } from "../bots/paths";
+import { meanwhilePath } from "../local-model/meanwhile";
+import { forgetReading, readingPaths } from "../local-model/reading";
 import { transcriptPaths } from "../agents/transcript";
 import { agentRecordPath } from "../agents/records";
 import { sessionTmpDirPath } from "../agent/session-tmp";
@@ -91,7 +95,7 @@ function removePath(path: string): void {
 
 /** Every path kept beside one session, besides its log and meta. */
 export function sessionSidePaths(home: string, s: DeletedSession): string[] {
-  const paths = [join(home, "sessions-runtime", `${driverStem(s.id)}.json`), runtimeStderrPath(home, s.id), `${runtimeStderrPath(home, s.id)}.1`];
+  const paths = [join(home, "sessions-runtime", `${driverStem(s.id)}.json`), runtimeStderrPath(home, s.id), `${runtimeStderrPath(home, s.id)}.1`, meanwhilePath(home, s.id), ...readingPaths(home, s.id)];
   // Each of these refuses an id it could never have made a folder for: then there is nothing of it to remove.
   const tryAdd = (make: () => string) => {
     try {
@@ -115,6 +119,7 @@ export function sessionSidePaths(home: string, s: DeletedSession): string[] {
 /** Removes what is kept beside each deleted session, then takes it off the journal. */
 export async function removeSessionFiles(deps: SessionFileDeps, sessions: DeletedSession[]): Promise<void> {
   for (const s of sessions) {
+    forgetReading(s.id);
     // The runtime's own transcript, by the backend id the driver kept: read before its state file goes.
     try {
       const raw = JSON.parse(readFileSync(join(deps.home, "sessions-runtime", `${driverStem(s.id)}.json`), "utf8")) as { backendSessionId?: unknown };

@@ -76,6 +76,8 @@ public enum StreamFrame {
     public static let kindFrame: UInt8 = 2
     public static let kindEnded: UInt8 = 3
     public static let kindAck: UInt8 = 4
+    /// One Opus packet of the sound, 20 ms; never acknowledged (5 and 6 are the app view's own).
+    public static let kindSound: UInt8 = 7
 
     public static func encode(kind: UInt8, key: Bool = false, timestampUs: Int64 = 0, payload: [UInt8]) -> [UInt8] {
         var out: [UInt8] = [version, kind, key ? 1 : 0, 0]
@@ -93,6 +95,10 @@ public enum StreamFrame {
 
     public static func frame(timestampUs: Int64, key: Bool, annexB: [UInt8]) -> [UInt8] {
         encode(kind: kindFrame, key: key, timestampUs: timestampUs, payload: annexB)
+    }
+
+    public static func sound(timestampUs: Int64, opus: [UInt8]) -> [UInt8] {
+        encode(kind: kindSound, timestampUs: timestampUs, payload: opus)
     }
 
     public static func ended(reason: String, message: String? = nil) -> [UInt8] {
@@ -120,15 +126,17 @@ public enum StreamFrame {
 }
 
 public enum Blocking {
-    /// Runs an async body to its end from a plain thread.
-    public static func run<T>(_ body: @escaping @Sendable () async throws -> T) throws -> T {
+    public struct TookTooLong: Error, LocalizedError { public var errorDescription: String? { "macOS didn't answer in time" } }
+
+    /// Runs an async body to its end from a plain thread. With `seconds`, a body that takes longer is left to itself and `TookTooLong` thrown.
+    public static func run<T>(seconds: Double? = nil, _ body: @escaping @Sendable () async throws -> T) throws -> T {
         let box = ResultBox<T>()
         let sem = DispatchSemaphore(value: 0)
         Task.detached {
             do { box.r = .success(try await body()) } catch { box.r = .failure(error) }
             sem.signal()
         }
-        sem.wait()
+        if let s = seconds { guard sem.wait(timeout: .now() + s) == .success else { throw TookTooLong() } } else { sem.wait() }
         return try box.r!.get()
     }
 }

@@ -29,6 +29,7 @@ import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -129,6 +130,9 @@ class MossEndToEndTest {
             duplicate.unpair()
             other.unpair()
 
+            // The app says when it was built and from which commit.
+            assertNotNull(com.waifucave.moss.phone.ui.appBuilt(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext))
+
             // Settings' own pages of this environment, read and changed through the engine's phone doors.
             val hostPages = com.waifucave.moss.phone.vm.HostSettingsModel(client, PhoneApp.moss)
             hostPages.refresh()
@@ -184,8 +188,12 @@ class MossEndToEndTest {
             val newBot = NewBotModel(client)
             newBot.load()
             newBot.name = "Hazel"
+            newBot.task = "Water the plants."
             val hazel = newBot.create() ?: throw AssertionError("no bot made: ${newBot.errorText}")
             eventually("the new bot in the list") { list.load(); list.rows.any { it.id == hazel.id } }
+            assertEquals("Water the plants.", client.host(HostCalls.instructions(hazel.id)))
+            client.host(HostCalls.setInstructions(hazel.id, "Water the plants on Monday."))
+            assertEquals("Water the plants on Monday.", client.host(HostCalls.instructions(hazel.id)))
             Log.i(TAG, "made a bot")
 
             // A bot made while the computer answers only after the call's timeout: the phone reads the bots back, finds
@@ -215,6 +223,24 @@ class MossEndToEndTest {
             val decision = Runner.json("/decision?card=$cardId").getJSONObject("decision")
             assertTrue("approved: $decision", decision.getBoolean("allowed"))
             Log.i(TAG, "the card was answered: $decision")
+
+            // A card of fields, shapes and an answer this phone has never heard of: read whole, and each answer reaches the engine as itself.
+            for (id in listOf("book", "later", "no")) {
+                val newId = Runner.json("/card?bot=$botId&invented=1").getString("cardId")
+                eventually("the invented card shown") { cards.cards.any { it.id == newId } }
+                val new = cards.cards.first { it.id == newId }
+                assertNull(new.broken)
+                assertEquals(SealedValue.ListOf(listOf("Focaccia", "Peaches")), new.fields["menu"])
+                assertEquals(SealedValue.Rows(listOf(SealedValue.Row("Name", "The meadow"), SealedValue.Row("Seats › Adults", "4"), SealedValue.Row("Type", "place"))), new.fields["spot"])
+                eventually("past the invented card's wait") { cards.waitLeft(new) == 0L }
+                cards.scrolled(new, overflows = false, reachedEnd = false)
+                cards.answer(new, new.options.first { it.id == id })
+                assertNull("no note: ${cards.notes[newId]}", cards.notes[newId])
+                val said = Runner.json("/decision?card=$newId").getJSONObject("decision")
+                assertEquals("the engine heard this answer: $said", id, said.getString("optionId"))
+                assertEquals(id == "book", said.getBoolean("allowed"))
+            }
+            Log.i(TAG, "a card of things this phone never heard of was answered")
 
             // A card changed on the phone (other content than the core issued) is refused, and nothing reaches the computer.
             val heldId = Runner.json("/card?bot=$botId").getString("cardId")

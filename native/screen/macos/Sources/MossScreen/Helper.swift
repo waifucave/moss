@@ -13,6 +13,7 @@ final class Helper: @unchecked Sendable {
     private let work = DispatchQueue(label: "moss-screen.work", autoreleaseFrequency: .workItem)
     private let injector = InputInjector()
     private let cursors = CursorTracker()
+    private let awake = Awake()
     private var cursorTimer: DispatchSourceTimer?
     private var statsTimer: DispatchSourceTimer?
 
@@ -33,9 +34,16 @@ final class Helper: @unchecked Sendable {
     private var stillsTimer: DispatchSourceTimer?
     private var lastPB: CVPixelBuffer?
     private var lastPBNs: UInt64 = 0
+    /// The last picture has not been encoded: as many are out as the link takes. It, or a newer one, goes when an ack makes room.
+    private var waiting = false
+    /// What the capture was started with, to start it again.
+    private var captureFps = 60
+    private var captureDisplay = CGMainDisplayID()
     private var configSent = false
     private var width = 0, height = 0
     private var sent = 0, bytesSent = 0, keyframes = 0, busy = 0
+    /// Since the last `stats`: pictures encoded, and the milliseconds from the screen's change to the encoded picture, summed.
+    private var encodedCount = 0, encodedMs = 0.0
 
     // MARK: wire
 
@@ -43,7 +51,7 @@ final class Helper: @unchecked Sendable {
         // `responsible`: whether this process is its own TCC-responsible process, which is what makes the grants it holds its own
         // (the engine starts it through the spawn trampoline, which disclaims the engine's responsibility). The engine takes
         // a `ready` with this field to be a helper that answers `permissions` and `ask`.
-        send(event: ["ev": "ready", "version": 1, "pid": Int(ProcessInfo.processInfo.processIdentifier), "responsible": Responsibility.isOwn()])
+        send(event: ["ev": "ready", "version": 1, "pid": Int(ProcessInfo.processInfo.processIdentifier), "responsible": Responsibility.isOwn(), "clipboard": true, "sound": true])
         startCursorTimer()
         Thread.detachNewThread { [self] in
             var buf = [UInt8](repeating: 0, count: 65536)
@@ -85,6 +93,8 @@ final class Helper: @unchecked Sendable {
         }
         switch op {
         case "displays":
+            // A Mac whose only display sleeps may list none: it is woken for the list.
+            if DisplayInfo.list().isEmpty { awake.ensureAwake() }
             send(event: ["ev": "displays", "displays": DisplayInfo.list().map { $0.json }])
         case "encoders":
             let list = H264Encoder.list().filter { $0.codec == "avc1" }
@@ -93,10 +103,6 @@ final class Helper: @unchecked Sendable {
         case "permissions":
             // What is granted now; never a prompt.
             send(event: Permissions.event(Permissions.current()))
-        case "ask":
-            // The one op that may raise macOS's prompts: the engine sends it only for the person's own press. Off the control
-            // thread, so a prompt waiting for the person never holds the wire.
-            ctrl.async { [self] in send(event: Permissions.event(Permissions.ask())) }
         case "start":
             ctrl.async { [self] in start(m) }
         case "stop":
@@ -111,6 +117,21 @@ final class Helper: @unchecked Sendable {
                 let a = pacer?.onAck(timestampUs: Int64(ts), needKeyframe: (m["needKeyframe"] as? Bool) ?? false, nowMs: nowMs())
                 lock.unlock()
                 if let a = a { apply(a) }
+                pump()
+            }
+        case "clipboard":
+            // Here and not on another queue: the paste keys are the next input.
+            guard let d = (m["data"] as? String).flatMap({ Data(base64Encoded: $0) }), let c = Clipboard.content(type: m["type"] as? String, data: d), clipboard.write(c) else {
+                send(event: ["ev": "error", "message": "nothing to put on the clipboard"])
+                return
+            }
+        case "sound":
+            let on = m["on"] as? Bool == true, kbps = max(16, min(192, Int(JSONWire.number(m["kbps"]) ?? 96)))
+            ctrl.async { [self] in setSound(on ? kbps : nil) }
+        case "clipboardRead":
+            // macOS may ask the person first, and the call waits for the answer.
+            DispatchQueue.global(qos: .userInitiated).async { [self] in
+                if let c = clipboard.readOnce(slow: { [self] in send(event: Clipboard.event(.none("asking"))) }) { send(event: Clipboard.event(c)) }
             }
         case "input":
             if let err = injector.handle(m) { send(event: ["ev": "error", "message": err]) }
@@ -150,7 +171,7 @@ final class Helper: @unchecked Sendable {
         let pb = lastPB
         let stale = Clock.nowNs() &- lastPBNs > 100_000_000
         lock.unlock()
-        if let pb = pb, stale { submit(pb, arrivedNs: Clock.nowNs()) }
+        if let pb = pb, stale { lock.lock(); waiting = false; lock.unlock(); submit(pb, arrivedNs: Clock.nowNs()) }
     }
 
     // MARK: stream
@@ -163,9 +184,16 @@ final class Helper: @unchecked Sendable {
             send(event: ["ev": "stopped", "reason": "permission"])
             return
         }
+        // The display wakes for the person watching and stays on while they do.
+        displaySlept = !Awake.displayAwake()
+        sinceWake = nil
+        recaptured = 0
+        awake.ensureAwake()
+        awake.hold()
         let infos = DisplayInfo.list()
         let wantedID = UInt32(JSONWire.number(m["display"]) ?? Double(CGMainDisplayID()))
         guard let d = infos.first(where: { $0.id == wantedID }) else {
+            awake.release()
             send(event: ["ev": "error", "message": "no display \(wantedID)"])
             return
         }
@@ -177,14 +205,16 @@ final class Helper: @unchecked Sendable {
         let window = Int(JSONWire.number(m["window"]) ?? 2)
         // A narrow link asks for a smaller picture (`scale` 0.25 to 1, `maxWidth` in pixels).
         let (w, h) = OutputSize.fit(pixelWidth: d.pixelWidth, pixelHeight: d.pixelHeight, scale: JSONWire.number(m["scale"]), maxWidth: JSONWire.number(m["maxWidth"]).map { Int($0) })
+        let startKbps = min(maxKbps, Pacer.startKbps)
         var enc: H264Encoder?
         if !isStills {
             let hardwareId = H264Encoder.list().first(where: { $0.codec == "avc1" && $0.hardware })?.id
             let wantedEncoder = (m["encoderId"] as? String) ?? hardwareId
             do {
-                do { enc = try H264Encoder(width: w, height: h, bitrate: maxKbps * 1000, fps: fps, encoderID: wantedEncoder) }
-                catch { enc = try H264Encoder(width: w, height: h, bitrate: maxKbps * 1000, fps: fps) }
+                do { enc = try H264Encoder(width: w, height: h, bitrate: startKbps * 1000, fps: fps, encoderID: wantedEncoder) }
+                catch { enc = try H264Encoder(width: w, height: h, bitrate: startKbps * 1000, fps: fps) }
             } catch {
+                awake.release()
                 send(event: ["ev": "error", "message": "the encoder could not start: \(error)"])
                 send(event: ["ev": "stopped", "reason": "failed"])
                 return
@@ -194,46 +224,153 @@ final class Helper: @unchecked Sendable {
         lock.lock()
         encoder = enc
         capture = cap
-        pacer = Pacer(window: window, maxKbps: maxKbps, nowMs: nowMs())
+        pacer = Pacer(window: window, maxKbps: maxKbps, startKbps: Pacer.startKbps, nowMs: nowMs())
         stills = isStills
         stillsPlan = isStills ? StillsPlan(fps: rawFps, nowMs: nowMs()) : nil
         stillsQuality = max(0.05, min(1.0, JSONWire.number(m["quality"]) ?? 0.6))
-        nextIndex = 0; tsByIndex = [:]; wantKey = false; lastPB = nil; configSent = false
+        nextIndex = 0; tsByIndex = [:]; wantKey = false; lastPB = nil; waiting = false; configSent = false
         width = w; height = h; sent = 0; bytesSent = 0; keyframes = 0; busy = 0
         startNs = Clock.nowNs()
+        refiner = Refiner(pixels: w * h)
         running = true
         lock.unlock()
         enc?.onFrame = { [weak self] f in self?.encoded(f) }
         enc?.onDropped = { [weak self] index in
             guard let self = self else { return }
-            self.lock.lock(); self.tsByIndex[index] = nil; self.lock.unlock()
+            self.lock.lock(); self.tsByIndex[index] = nil; self.refiner.onLeftOut(); self.lock.unlock()
         }
-        // The system ends the capture by itself (a display unplugged, a sleep, an error): the stream stops with `ended` and
-        // `stopped`, so no viewer waits on frames that will never come. A stream already replaced is left alone.
-        // A declined or still pending permission (macOS asks again about once a month) is its own reason, `permission`.
-        cap.onFailure = { [weak self, weak cap] error in
-            guard let self = self, let cap = cap else { return }
-            let reason = Permissions.isPermissionError(error) ? "permission" : "failed"
-            self.ctrl.async {
-                self.lock.lock(); let same = self.capture === cap; self.lock.unlock()
-                if same { self.stopStream(reason: reason) }
-            }
-        }
+        captureFps = isStills ? 2 : fps
+        captureDisplay = d.id
+        followFailure(of: cap)
         do {
-            _ = try Blocking.run { try await cap.start(displayID: d.id, fps: isStills ? 2 : fps, queueDepth: isStills ? 3 : 4, size: (w, h)) { [weak self] pb, arrived in
-                self?.captured(pb, arrivedNs: arrived)
-            } }
+            try begin(cap)
         } catch {
             let permission = Permissions.isPermissionError(error)
             if !permission { send(event: ["ev": "error", "message": "capture could not start: \(error.localizedDescription)"]) }
             stopStream(reason: permission ? "permission" : "failed")
             return
         }
+        if displaySlept { nudge() }
         send(event: ["ev": "started", "display": Int(d.id), "width": w, "height": h, "scale": d.scale, "fps": isStills ? (rawFps ?? StillsPlan.defaultFps) : Double(fps),
                      "maxKbps": maxKbps, "window": window, "encoder": enc?.encoderID ?? "jpeg", "hardware": enc?.hardware ?? false,
                      "codec": isStills ? "jpeg" : "h264", "outputScale": Double(w) / Double(max(1, d.pixelWidth))])
-        if isStills { startStillsTimer() }
+        if isStills { startStillsTimer() } else { startRefineTimer() }
         startStatsTimer()
+    }
+
+    private func begin(_ cap: ScreenCapture) throws {
+        let (display, fps, size, few) = (captureDisplay, captureFps, (width, height), stills)
+        do { _ = try Blocking.run(seconds: 8) { try await cap.start(displayID: display, fps: fps, queueDepth: few ? 3 : 4, size: size) { [weak self] pb, arrived in
+            self?.captured(pb, arrivedNs: arrived)
+        } } } catch {
+            if error is Blocking.TookTooLong { cap.leave() }
+            throw error
+        }
+    }
+
+    /// macOS was seen, once, not to come back from a call about a capture whose screen was just locked: it isn't waited for without end.
+    private func end(_ cap: ScreenCapture) {
+        do { try Blocking.run(seconds: 3) { await cap.stop() } } catch { cap.leave() }
+    }
+
+    /// The system ends the capture by itself (a display unplugged, a sleep, an error): it is started again for a while, in the same stream, so a
+    /// display that slept or a screen that was being locked goes on for its viewers. When that fails the stream stops with `ended` and
+    /// `stopped`, so no viewer waits on frames that will never come. A stream already replaced is left alone.
+    /// A declined or still pending permission (macOS asks again about once a month) is its own reason, `permission`, and is not tried again.
+    private var sound: (capture: SoundCapture, kbps: Int)?
+
+    /// What this Mac plays goes with the pictures while a viewer wants it (`kbps`; nil: no more). It lasts as long as the stream; a sound macOS doesn't give is
+    /// said, and the pictures go on.
+    private func setSound(_ kbps: Int?) {
+        if let s = sound {
+            if s.kbps == kbps { return }
+            s.capture.stop()
+            sound = nil
+        }
+        lock.lock(); let on = running, began = startNs; lock.unlock()
+        guard let k = kbps, on else { return }
+        guard let s = SoundCapture(kbps: k, handler: { [weak self] packet, at in
+            guard let self = self else { return }
+            self.lock.lock(); let same = self.running && self.startNs == began; self.lock.unlock()
+            if same { self.emit(Wire.video(StreamFrame.sound(timestampUs: Int64(bitPattern: at &- began) / 1000, opus: packet))) }
+        }) else { send(event: ["ev": "error", "message": "the sound's encoder could not start"]); return }
+        s.onEnd = { [weak self, weak s] in self?.ctrl.async { if let self = self, let s = s, self.sound?.capture === s { self.sound = nil } } }
+        sound = (s, k)
+        let display = captureDisplay
+        Task.detached { [weak self] in
+            do { try await s.start(displayID: display) } catch { self?.send(event: ["ev": "error", "message": "the sound could not start: \(error.localizedDescription)"]) }
+        }
+    }
+
+    private func followFailure(of cap: ScreenCapture) {
+        cap.onFailure = { [weak self, weak cap] error in
+            guard let self = self, let cap = cap else { return }
+            self.ctrl.async { self.again(after: error, of: cap, tries: 0) }
+        }
+    }
+
+    private static let captureTries = 10
+
+    /// A display that woke without anyone at it may stay undrawn: macOS then hands a capture nothing at all, not even that nothing changed, and a new
+    /// capture gets as little, until the pointer moves (measured: 12 s and three new captures without a picture, then pictures with the first move; a move
+    /// to the same place doesn't count). So the pointer is moved by one point and back, at the start and each second until pictures come. The capture is
+    /// begun anew a few times as well, should it be the capture that hangs.
+    private var displaySlept = false
+    /// Seconds since the display woke, while its pictures are waited for.
+    private var sinceWake: Int?
+    /// How often the capture was begun anew in this stream.
+    private var recaptured = 0
+    private static let recaptureAt: Set<Int> = [2, 5, 10, 18]
+    private static let wakeWait = 30
+    private var deliveredBefore = 0
+
+    private func afterWake() {
+        guard Awake.displayAwake() else { displaySlept = true; return }
+        lock.lock(); let cap = running ? capture : nil; lock.unlock()
+        guard let cap = cap else { return }
+        if displaySlept { displaySlept = false; sinceWake = 0; deliveredBefore = cap.delivered; nudge(); return }
+        guard let waited = sinceWake.map({ $0 + 1 }) else { return }
+        guard waited <= Helper.wakeWait, cap.delivered - deliveredBefore < 3 else { sinceWake = nil; return }
+        sinceWake = waited
+        awake.wake()
+        nudge()
+        guard Helper.recaptureAt.contains(waited) else { return }
+        deliveredBefore = 0
+        recaptured += 1
+        cap.onFailure = nil
+        end(cap)
+        let next = ScreenCapture()
+        followFailure(of: next)
+        lock.lock(); capture = next; wantKey = true; lock.unlock()
+        do { try begin(next) } catch { again(after: error, of: next, tries: 0) }
+    }
+
+    /// The pointer moved by one point and back, as someone at a dark screen does.
+    private func nudge() {
+        guard Permissions.current().accessibility, let at = CGEvent(source: nil)?.location else { return }
+        for x in [at.x >= 1 ? at.x - 1 : at.x + 1, at.x] {
+            CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: x, y: at.y), mouseButton: .left)?.post(tap: .cghidEventTap)
+            usleep(20_000)
+        }
+    }
+
+    private func again(after error: Error, of cap: ScreenCapture, tries: Int) {
+        lock.lock(); let same = running && capture === cap; lock.unlock()
+        guard same else { return }
+        if Permissions.isPermissionError(error) { stopStream(reason: "permission"); return }
+        guard tries < Helper.captureTries else {
+            send(event: ["ev": "error", "message": "the capture ended: \(error.localizedDescription)"])
+            stopStream(reason: "failed")
+            return
+        }
+        awake.ensureAwake(seconds: 1)
+        let next = ScreenCapture()
+        followFailure(of: next)
+        lock.lock(); capture = next; wantKey = true; lock.unlock()
+        do { try begin(next) } catch {
+            // Off this queue meanwhile, so a stop is taken between two tries.
+            ctrl.asyncAfter(deadline: .now() + 1) { [self] in again(after: error, of: next, tries: tries + 1) }
+        }
     }
 
     private func stopStream(reason: String) {
@@ -243,10 +380,13 @@ final class Helper: @unchecked Sendable {
         let cap = capture, enc = encoder
         capture = nil; encoder = nil; pacer = nil; lastPB = nil; stills = false; stillsPlan = nil
         lock.unlock()
+        sound?.capture.stop(); sound = nil
         statsTimer?.cancel(); statsTimer = nil
         stillsTimer?.cancel(); stillsTimer = nil
+        refineTimer?.cancel(); refineTimer = nil
+        if reason != "restarted" { awake.release() }
         guard was else { return }
-        if let cap = cap { _ = try? Blocking.run { await cap.stop() } }
+        if let cap = cap { end(cap) }
         enc?.finish()
         // A stream the system ended for want of permission says so first, with no `ended` frame after it: the engine ends its
         // viewers with the words for it, and a frame of ours behind that would find them gone.
@@ -264,8 +404,50 @@ final class Helper: @unchecked Sendable {
         lastPB = pb
         lastPBNs = arrivedNs
         if stills { stillsPlan?.markChanged(); lock.unlock(); return }
+        waiting = true
+        let back = refiner.onPicture(nowMs: nowMs()) ? pacer?.kbps : nil
         lock.unlock()
-        submit(pb, arrivedNs: arrivedNs)
+        if let k = back { apply(PacerAction(send: false, requestKeyframe: false, newKbps: k)) }
+        pump()
+    }
+
+    // MARK: a screen that stands still
+
+    private var refiner = Refiner(pixels: 0)
+    private var refineTimer: DispatchSourceTimer?
+
+    private func startRefineTimer() {
+        let t = DispatchSource.makeTimerSource(queue: work)
+        t.schedule(deadline: .now() + .milliseconds(100), repeating: .milliseconds(50), leeway: .milliseconds(10))
+        t.setEventHandler { [weak self] in self?.refine() }
+        refineTimer = t
+        t.resume()
+    }
+
+    private func refine() {
+        lock.lock()
+        guard running, !stills, !waiting, let pb = lastPB, let p = pacer, let enc = encoder else { lock.unlock(); return }
+        let was = refiner.on
+        let due = refiner.due(idle: tsByIndex.isEmpty && p.outstanding == 0, kbps: p.kbps, nowMs: nowMs())
+        let over = !due && refiner.finished()
+        let own = p.kbps
+        lock.unlock()
+        if due, !was, own < Refiner.kbps { enc.setBitrate(kbps: Refiner.kbps) }
+        if over { enc.setBitrate(kbps: own) }
+        if due { submit(pb, arrivedNs: Clock.nowNs()) }
+    }
+
+    /// Encodes the newest picture when one waits and the link takes another; asked when a picture comes, when one leaves the encoder, at each
+    /// ack, and once a second (acks that stopped).
+    private func pump() {
+        lock.lock()
+        guard running, !stills, waiting, let pb = lastPB, let act = pacer?.gate(inEncoder: tsByIndex.count, nowMs: nowMs()) else { lock.unlock(); return }
+        if act.requestKeyframe { wantKey = true }
+        if act.send { waiting = false }
+        let arrived = lastPBNs
+        lock.unlock()
+        if let k = act.newKbps { apply(PacerAction(send: false, requestKeyframe: false, newKbps: k)) }
+        if act.send { submit(pb, arrivedNs: arrived) }
     }
 
     private func submit(_ pb: CVPixelBuffer, arrivedNs: UInt64) {
@@ -277,7 +459,7 @@ final class Helper: @unchecked Sendable {
         let force = idx == 0 || wantKey
         wantKey = false
         lock.unlock()
-        if !enc.encode(pb, index: Int64(idx), forceKey: force) {
+        if !enc.encode(pb, index: Int64(idx), timestampUs: Int64((arrivedNs &- startNs) / 1000), forceKey: force) {
             lock.lock()
             busy += 1
             tsByIndex[Int64(idx)] = nil
@@ -290,6 +472,9 @@ final class Helper: @unchecked Sendable {
         lock.lock()
         guard running, let p = pacer else { lock.unlock(); return }
         let ts = tsByIndex.removeValue(forKey: f.index) ?? 0
+        encodedCount += 1
+        encodedMs += Double(Int64((Clock.nowNs() &- startNs) / 1000) - ts) / 1000
+        p.onBytes(f.bytes.count, nowMs: nowMs())
         let act = p.onFrame(timestampUs: ts, key: f.keyframe, nowMs: nowMs())
         var out: [UInt8] = []
         if act.send {
@@ -300,11 +485,13 @@ final class Helper: @unchecked Sendable {
             out += Wire.video(StreamFrame.frame(timestampUs: ts, key: f.keyframe, annexB: f.bytes))
             sent += 1
             bytesSent += f.bytes.count
+            refiner.onSent(bytes: f.bytes.count, kbps: p.kbps, nowMs: nowMs())
             if f.keyframe { keyframes += 1 }
         }
         lock.unlock()
         apply(act)
         if !out.isEmpty { emit(out) }
+        pump()
     }
 
     // MARK: stills
@@ -359,20 +546,37 @@ final class Helper: @unchecked Sendable {
     private func startStatsTimer() {
         let t = DispatchSource.makeTimerSource(queue: ctrl)
         t.schedule(deadline: .now() + 1, repeating: 1)
-        t.setEventHandler { [weak self] in self?.sendStats() }
+        t.setEventHandler { [weak self] in self?.sendStats(); self?.afterWake() }
         statsTimer = t
         t.resume()
     }
 
     private func sendStats() {
+        pump()
         lock.lock()
         guard let p = pacer, let c = capture else { lock.unlock(); return }
-        let e: [String: Any] = ["ev": "stats", "kbps": p.kbps, "maxKbps": p.maxKbps, "sent": sent, "bytes": bytesSent,
+        var e: [String: Any] = ["ev": "stats", "kbps": p.kbps, "maxKbps": p.maxKbps, "sent": sent, "bytes": bytesSent,
                                 "keyframes": keyframes, "dropped": p.dropped, "lowered": p.lowered, "raised": p.raised,
                                 "rttMs": p.rttMs, "outstanding": p.outstanding, "busy": busy,
-                                "captured": c.delivered, "skippedEmpty": c.skippedEmpty, "dirty": c.lastDirty, "statuses": c.statusCounts]
+                                "captured": c.delivered, "skippedEmpty": c.skippedEmpty, "dirty": c.lastDirty, "statuses": c.statusCounts, "recaptured": recaptured]
+        // What a viewer sees may be the lock screen, or nothing of this session while another user's is on the screen.
+        let session = LoginSession.current()
+        if session.locked { e["locked"] = true }
+        if !session.onScreen { e["away"] = true }
+        if encodedCount > 0 { e["encodeMs"] = (encodedMs / Double(encodedCount) * 10).rounded() / 10 }
+        encodedCount = 0; encodedMs = 0
         lock.unlock()
         send(event: e)
+    }
+
+    private let clipboard = Clipboard()
+    private var ticks = 0
+
+    /// Whether a stream runs. Without one the clipboard's changes are nobody's here.
+    private func watched() -> Bool {
+        lock.lock(); let on = running; lock.unlock()
+        if !on { clipboard.look() }
+        return on
     }
 
     private func startCursorTimer() {
@@ -384,9 +588,12 @@ final class Helper: @unchecked Sendable {
             autoreleasepool {
                 let r = self.cursors.poll()
                 if let s = r.newShape {
-                    self.send(event: ["ev": "cursorShape", "shapeId": s.id, "png": Data(s.png).base64EncodedString(),
-                                      "hotspot": ["x": s.hotspotX, "y": s.hotspotY]])
+                    self.send(event: ["ev": "cursorShape", "shapeId": s.id, "png": Data(s.picture.png).base64EncodedString(),
+                                      "hotspot": ["x": s.picture.hotspotX, "y": s.picture.hotspotY],
+                                      "sharp": ["png": Data(s.picture.sharp).base64EncodedString(), "scale": CursorPicture.sharpScale] as [String: Any]])
                 }
+                self.ticks += 1
+                if self.ticks % 5 == 0, self.watched(), self.clipboard.changed() { self.send(event: ["ev": "clipboardChanged"]) }
                 if let m = r.move { self.send(event: ["ev": "cursor", "x": m.x, "y": m.y, "shapeId": m.shapeId]) }
             }
         }

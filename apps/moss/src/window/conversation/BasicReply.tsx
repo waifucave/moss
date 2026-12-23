@@ -7,6 +7,7 @@ import { AccentContext } from "../../../../../plugins/moss/plugins/conversation/
 import { deltaX, fitZoom, parseBasicReply, project, type Photo, type Place } from "../../shared/basic-reply";
 import type { Message } from "../../shared/view";
 import { bridge } from "../bridge";
+import { SessionBlock } from "./SessionBlock";
 
 function Places({ places }: { places: Place[] }) {
   const [picked, pick] = useState(0);
@@ -107,20 +108,19 @@ function Photos({ photos, message, bot }: { photos: Photo[]; message: Message; b
   </div>;
 }
 
-export function BasicReply({ fence, message, bot }: { fence: FenceBlock; message: Message; bot: string }) {
+/** `replied`: what the person said next; the option of a choice they took stays marked. */
+export function BasicReply({ fence, message, bot, replied }: { fence: FenceBlock; message: Message; bot: string; replied?: string }) {
   const accent = useContext(AccentContext);
   const paint = accent && faceAccentPaint(accent);
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState(false);
   if (!fence.closed && fence.streaming) return null;
   const block = parseBasicReply(fence.code);
   if (!block) return <>{fence.fallback}</>;
-  const live = fence.streaming || busy;
+  const live = fence.streaming;
   return <section className="cl-conv-ui basic-reply" data-part={block.type} data-accent={accent}
     data-ink={paint?.ink} data-light={paint?.light} data-dark={paint?.dark}>
     {block.type === "choices" && <div className="cl-conv-ui__buttons">{block.items.map((text,i) =>
-      <button type="button" className="cl-conv-ui__button" data-variant="secondary" key={i} disabled={live || !fence.onAction}
-        onClick={e => { if (e.nativeEvent.isTrusted) fence.onAction?.(text); }}>{text}</button>)}</div>}
+      <button type="button" className="cl-conv-ui__button" key={i} disabled={live || !fence.onAction} aria-pressed={i === block.items.indexOf(replied ?? "") || undefined}
+        onClick={e => { if (e.nativeEvent.isTrusted) fence.onAction?.(text); }}><span>{text}</span>{i === block.items.indexOf(replied ?? "") && <MossIcon name="check" size={16} />}</button>)}</div>}
     {block.type === "links" && block.items.map(({title,caption,url},i) => {
       const href = safeLink(url);
       return <button type="button" className="basic-row" key={i} title={href} disabled={live || !href}
@@ -128,13 +128,7 @@ export function BasicReply({ fence, message, bot }: { fence: FenceBlock; message
         <span>{title}{caption && <small>{caption}</small>}<small dir="ltr">{href && targetOf(href)}</small></span><MossIcon name="open" size={16} />
       </button>;
     })}
-    {block.type === "session" && <button type="button" className="basic-row" disabled={live} onClick={async e => {
-      if (!e.nativeEvent.isTrusted) return;
-      setBusy(true); setFailure(false);
-      const ok = await bridge().openCodingSession?.(block.id).catch(() => false);
-      setFailure(!ok); setBusy(false);
-    }}><span>{block.title}<small>{busy ? "Opening MOSS Code" : "Open in MOSS Code"} · <bdi>{block.id}</bdi></small></span><MossIcon name="chevron-right" size={16} /></button>}
-    {failure && <small role="alert">Couldn’t open this session.</small>}
+    {block.type === "session" && block.items.map((s) => <SessionBlock key={s.id} session={s} />)}
     {block.type === "photos" && <Photos photos={block.items} message={message} bot={bot} />}
     {block.type === "map" && <Places places={block.items} />}
   </section>;

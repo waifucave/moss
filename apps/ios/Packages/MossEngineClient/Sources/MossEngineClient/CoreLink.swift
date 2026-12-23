@@ -21,9 +21,9 @@ public struct LinkComputer: Sendable, Hashable {
 /// The link's state (`LinkState`).
 public enum LinkState: Sendable, Equatable { case connecting, up, down, unpaired, revoked, closed }
 
-/// A card the core issued for display (`CardView`, an object only the core makes). `card` is what the screen draws, as
-/// the core typed it (every string through its visible-text rule), or nil when the core couldn't read all of it (the
-/// screen then draws "answer this one on your computer"); `handle` is the core's own object, handed back unchanged to
+/// A card the core issued for display (`CardView`, an object only the core makes). `card` is what the screen draws, read from
+/// the very JSON the core checked against its hash (`Card.read`, every string through the core's visible-text rule), or nil
+/// when that is no card at all; `handle` is the core's own object, handed back unchanged to
 /// answer it: the client never builds one.
 public final class ShownCard: @unchecked Sendable {
     public let id: String
@@ -54,12 +54,15 @@ public enum LinkItem: Sendable, Equatable {
     /// A turn started; `messages` are the seqs of the messages it starts with (no longer queued).
     case turnStarted(messages: [UInt64])
     case turnEnded
+    /// What a bot is doing right now, in the engine's words (`turn_step`); `nil`: it has answered.
+    case turnStep(String?)
     /// A turn ended by the person's Stop (`stopReason` `aborted`): its "Interrupted" note.
     case turnAborted(ChatMessage)
     /// Messages already shown changed how they stand (`message_delivery`).
     case delivery(messages: [UInt64], change: DeliveryChange, why: String?)
     /// A question closed, and how (`question_resolved`).
-    case questionResolved(callId: String, state: AskedQuestion.State)
+    /// `answers`: what the person gave, when the answer went to the bot as their message.
+    case questionResolved(callId: String, state: AskedQuestion.State, answers: [QuestionAnswer]? = nil)
     case other
 }
 
@@ -166,7 +169,7 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func botSummaries() async throws -> [BotSummary]
     func conversation(bot: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage
     func markRead(bot: String, at: Int64) async throws
-    func createBot(name: String, model: String?) async throws -> Bot
+    func createBot(name: String, model: String?, instructions: String?) async throws -> Bot
     func sessionConnections() async throws -> [SessionConnection]
     func environmentStates() async throws -> [CodeEnvironment]
     func changes(session: String) async throws -> SessionChanges

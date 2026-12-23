@@ -24,6 +24,13 @@ describe("project", () => {
     expect(lines([ev("turn_started"), ev("hook_notice", { text: "careful", level: "warning" }), ev("turn_completed", { stopReason: "error" })])).toEqual(["The turn ended with an error."]);
   });
 
+  test("a turn the local model answered for want of a connection says so; the runtime's other notices make no line", () => {
+    const notes = (warning: string) => project([ev("user_message", { text: "go" }), ev("turn_started"), ev("continuity_warning", { warning, text: "No connection: answered by Small." })]).items.filter((i) => i.kind === "note");
+    expect(notes("local_model")).toMatchObject([{ text: "No connection: answered by Small.", tone: "info" }]);
+    expect(notes("waiting_for_internet")).toMatchObject([{ tone: "info" }]);
+    expect(notes("compacted")).toEqual([]);
+  });
+
   test("a call the core cut off (a stop, a restart) reads as interrupted, not failed, and nothing runs after the turn's end", () => {
     const p = project([
       ev("user_message", { text: "Use the tool", device: "dev_studio" }),
@@ -71,7 +78,7 @@ describe("project", () => {
     const waiting = project(pending);
     expect((waiting.items[0] as ToolItem).call).toMatchObject({ status: "waiting", detail: "git push" });
     expect(waiting.items[1]).toMatchObject({ kind: "approval", cardId: "card-1", state: "pending", computer: "Studio", cardKind: "tool" });
-    expect(waiting.turn).toEqual({ running: true, phase: "waiting" });
+    expect(waiting.turn).toEqual({ running: true, phase: "waiting", startedAt: pending[0]!.ts as number });
     const approved = project([...pending, ev("card_resolved", { id: "card-1", outcome: "approved", device: "dev_iphone" })], { name: () => "iPhone" });
     expect((approved.items[0] as ToolItem).call.status).toBe("running");
     expect(approved.items[1] as ApprovalItem).toMatchObject({ state: "approved", answeredOn: "iPhone" });

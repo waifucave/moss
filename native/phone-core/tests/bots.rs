@@ -1,0 +1,30 @@
+//! Making a bot from the phone (`bot.create`): the engine's own method and params.
+
+use std::future::Future;
+use std::sync::Mutex;
+
+use moss_phone_core::engine::{self, Caller};
+use moss_phone_core::CoreError;
+use serde_json::{json, Value};
+
+struct Mock(Mutex<Vec<(String, Value)>>);
+
+impl Caller for Mock {
+    fn call_json(&self, method: &'static str, params: Value) -> impl Future<Output = Result<Value, CoreError>> + Send {
+        self.0.lock().unwrap().push((method.to_string(), params));
+        async move { Ok(json!({ "bot": { "id": "cook", "name": "Cook", "madeBy": { "kind": "user" }, "createdAt": 1, "mainSession": "b_cook", "instructionsBytes": 0 } })) }
+    }
+}
+
+#[tokio::test]
+async fn what_the_bot_should_do_goes_with_its_make_and_blank_words_are_not_sent() {
+    let m = Mock(Mutex::new(Vec::new()));
+    engine::create_bot(&m, "Cook", None, Some("Plan our meals.".into())).await.unwrap();
+    engine::create_bot(&m, "Cook", Some("acme/large".into()), Some(" \n".into())).await.unwrap();
+    engine::create_bot(&m, "Cook", None, None).await.unwrap();
+    assert_eq!(*m.0.lock().unwrap(), vec![
+        ("bot.create".to_string(), json!({ "name": "Cook", "instructions": "Plan our meals." })),
+        ("bot.create".to_string(), json!({ "name": "Cook", "model": "acme/large" })),
+        ("bot.create".to_string(), json!({ "name": "Cook" })),
+    ]);
+}

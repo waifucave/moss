@@ -109,18 +109,34 @@ struct CodeSessionHeader: View {
     }
 }
 
+/// Behind a session's title: the system's soft edge alone lets a dark message through right behind the small second line.
+/// The page's own colour, whole behind the words (as in a project's sessions: even a faint message behind them makes two
+/// grounds of one line), and gone just below the header, inside the system's own soft edge.
+struct SessionTitleGround: View {
+    var body: some View {
+        let page = Color(uiColor: .systemBackground)
+        VStack(spacing: 0) {
+            page
+            LinearGradient(colors: [page, page.opacity(0)], startPoint: .top, endPoint: .bottom).frame(height: 14)
+        }
+        .padding(.bottom, -8)
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
 struct CodeAnswerActions: View {
     let message: ChatMessage
 
     var body: some View {
         // 16 pt symbols on the same baseline as the 12 pt time. Keep the
-        // targets 44 pt high even though the visible symbols are much smaller.
+        // targets 44 pt high even though the visible symbols are much smaller:
+        // the shape makes the whole square take the touch, not the thin drawing.
         HStack(spacing: 0) {
             Button { UIPasteboard.general.string = message.text } label: {
-                MossGlyph(.copy, size: 21).frame(width: 44, height: 44)
+                MossGlyph(.copy, size: 21).frame(width: 44, height: 44).contentShape(.rect)
             }.accessibilityLabel("Copy answer")
             ShareLink(item: message.text) {
-                MossGlyph(.share, size: 21).frame(width: 44, height: 44)
+                MossGlyph(.share, size: 21).frame(width: 44, height: 44).contentShape(.rect)
             }.accessibilityLabel("Share answer")
             Text(Date(timeIntervalSince1970: Double(message.at) / 1000),
                  format: .dateTime.weekday(.wide).hour().minute())
