@@ -16,6 +16,8 @@ export const IconMore = iconComponent("more", 18, "cl-panel-icon");
 export const IconClose = iconComponent("close", 18, "cl-panel-icon");
 export const IconExpand = iconComponent("expand", 16, "cl-panel-icon");
 export const IconCollapse = iconComponent("collapse", 16, "cl-panel-icon");
+/** What the panel shows live, in a small window above the other apps. */
+export const IconFloat = iconComponent("float", 16, "cl-panel-icon");
 export const IconPlugin = iconComponent("plugin", 18, "cl-panel-icon");
 /** The glyph of a panel a plugin adds when it names no icon the shell can draw. */
 export const IconOwnPanel = iconComponent("window", 18, "cl-panel-icon");

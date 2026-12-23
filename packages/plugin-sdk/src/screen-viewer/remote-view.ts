@@ -1,9 +1,9 @@
-// A remote screen in MOSS's side panel, the window's half without React (so a test drives it with a fake port): it starts a session
-// through the bridge's remote-screen port and hands the shared viewer (`@waifucave/moss-plugin-sdk/screen-viewer`) the session's bytes,
+// A remote screen in a window of the app's own (MOSS's side panel, MOSS Code's floating picture), the window's half without React (so a test drives it with a fake port): it starts a session
+// through the bridge's remote-screen port and hands the shared viewer (`viewer.ts`) the session's bytes,
 // acknowledges what the viewer consumed back to main, and gives the viewer's acks and inputs to the uplink. Closing the view ends the
 // session on both computers; a session that ends on its own is told to the viewer, which shows why.
-import { ScreenViewer, type ViewerOptions } from "@waifucave/moss-plugin-sdk/screen-viewer";
-import type { RemoteDisplay, RemoteDisplays, RemoteScreenPort } from "../../shared/remote-screen";
+import type { RemoteDisplay, RemoteDisplays, RemoteScreenPort } from "./port";
+import { ScreenViewer, type ViewerOptions } from "./viewer";
 
 /** The port the bridge serves, if main serves one. */
 export function remoteScreenPort(bridge: object): RemoteScreenPort | undefined {
@@ -21,16 +21,16 @@ export interface RemoteView {
 /** The viewer's callbacks (what draws and what is told) the view's page gives; the transport ones are made here. */
 export type RemoteViewHooks = Pick<ViewerOptions, "draw" | "onState" | "onCursor" | "onNumbers" | "decoders" | "moveEveryMs" | "now">;
 
-export type Started = { ok: true; view: RemoteView; display: RemoteDisplay; away?: string[] } | { ok: false; why: string };
+export type RemoteStarted = { ok: true; view: RemoteView; display: RemoteDisplay; away?: string[] } | { ok: false; why: string };
 
 /** The most bytes kept for sessions this window has no viewer for yet (the engine writes as soon as a session attaches, before `watch` has answered). */
 const EARLY_BYTES = 4 * 1024 * 1024;
 
 /** Starts a session on the display asked for, or the only one, of `computer` and makes its viewer; several and none asked for are the answer. The port is listened to BEFORE the session is asked for: main forwards the
  *  downlink as soon as the engine writes, which can be before `watch` answers, and a viewer that missed the config would parse from the middle. */
-export async function startRemoteView(port: RemoteScreenPort, computer: string, asked: RemoteDisplay, hooks: RemoteViewHooks): Promise<Started>;
-export async function startRemoteView(port: RemoteScreenPort, computer: string, asked: RemoteDisplay | undefined, hooks: RemoteViewHooks): Promise<Started | RemoteDisplays>;
-export async function startRemoteView(port: RemoteScreenPort, computer: string, asked: RemoteDisplay | undefined, hooks: RemoteViewHooks): Promise<Started | RemoteDisplays> {
+export async function startRemoteView(port: RemoteScreenPort, computer: string, asked: RemoteDisplay, hooks: RemoteViewHooks): Promise<RemoteStarted>;
+export async function startRemoteView(port: RemoteScreenPort, computer: string, asked: RemoteDisplay | undefined, hooks: RemoteViewHooks): Promise<RemoteStarted | RemoteDisplays>;
+export async function startRemoteView(port: RemoteScreenPort, computer: string, asked: RemoteDisplay | undefined, hooks: RemoteViewHooks): Promise<RemoteStarted | RemoteDisplays> {
   let viewer: ScreenViewer | undefined;
   let session: string | undefined;
   const early = new Map<string, Uint8Array[]>();

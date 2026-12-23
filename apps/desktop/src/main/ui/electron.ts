@@ -488,6 +488,8 @@ export interface IpcHooks {
   /** One key press or click of the user's the main process saw land IN THE CALLER'S OWN FRAME (`frameId`), spent (the
    *  SendGate's `takeIn`, F2): a press in another frame of the window is not the caller's, and is left unspent. */
   takeGesture(windowId: number, frameId: string, arrived?: number): boolean;
+  /** Whether this watch of a screen is the one the person's press in the floating picture just brought back (float/): once, and no other screen. */
+  watchAgain?(params: unknown): boolean;
   /** Waits (briefly) until the window's latest press knows which frame it landed in (a click asks the frames under the
    *  pointer a moment after it), so `takeGesture` can tell. */
   settleGesture?(windowId: number): Promise<void>;
@@ -881,7 +883,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
       ...(hooks.openLink ? { openLink: (url: string) => hooks.openLink!(pluginId, url) } : {}),
       // The key press or click must have come to THIS frame: its own transient activation (read in the preload) AND a press the
       // main process saw land in this frame (F2); a refused call spends nobody's gesture.
-      takeGesture: press,
+      takeGesture: (w: number) => press(w) || (method === "screen.remote.watch" && hooks.watchAgain?.(a.params) === true),
       request: hooks.treeRequest,
       // A session a part started (the person's own press) is shown: the window takes the session's tab (spec revision 20, §9.5).
       openSession: (windowId: number, session: string) => runtime.rootPartMessage(windowId, { type: "shell-act", act: { kind: "go", target: { session } } }),

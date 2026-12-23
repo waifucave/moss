@@ -3,7 +3,7 @@
 // piece at a time, and a session that ends on its own or is stopped.
 import { describe, expect, test } from "bun:test";
 import { STREAM_EVENT_NOTIFICATION } from "@waifucave/moss-protocol";
-import { RemoteScreens, UPLINK_MAX } from "../src/main/remote-screen";
+import { RemoteScreens, UPLINK_MAX } from "@waifucave/moss-app-release/remote-screen";
 
 const DISPLAY = { id: 1, x: 0, y: 0, width: 1440, height: 900, pixelWidth: 2880, pixelHeight: 1800, scale: 2, main: true };
 

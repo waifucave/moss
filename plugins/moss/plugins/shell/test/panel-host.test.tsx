@@ -71,7 +71,8 @@ describe("the bar", () => {
   test("with the panel open the shortcuts are not drawn, and the panel button is pressed", () => {
     render(<PanelToggles kind="coding" shortcuts={["terminal"]} shown onShortcut={none} onPanel={none} />);
     expect(screen.queryByRole("button", { name: "Terminal" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Panel" }).getAttribute("aria-pressed")).toBe("true");
+    // Its own sign stands in the panel's row then.
+    expect(screen.queryByRole("button", { name: "Panel" })).toBeNull();
   });
 
   test("a bot's tab never offers the terminal, the changes or the files, even when the host asks", () => {
@@ -132,7 +133,7 @@ describe("the row, the options page and the host", () => {
     const { container, rerender } = render(row({ onFull, full: false }));
     const tabs = container.querySelector(".cl-panel-tabs")!;
     const button = screen.getByRole("button", { name: "Fill the window with the panel" });
-    expect(tabs.lastElementChild).toBe(button);
+    expect([...tabs.querySelectorAll("button")].at(-1) === button).toBe(true);
     expect(button.getAttribute("aria-pressed")).toBe("false");
     const fillIcon = button.querySelector("svg")?.getAttribute("data-moss-icon");
     expect(fillIcon).toBe("expand");

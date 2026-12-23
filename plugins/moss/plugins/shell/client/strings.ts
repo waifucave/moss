@@ -48,6 +48,9 @@ export const S = {
   close: (title: string) => `Close ${title}`,
   /** The panel's full-area button: what a press does. */
   panelFill: "Fill the window with the panel",
+  float: "Show in a small window above other apps",
+  unfloat: "Close the small window",
+  floatNothing: "Nothing here to show in a small window",
   panelSplit: "Back to the conversation and the panel",
   /** While an approval or a question waits, the conversation stays in view. */
   panelFillBlocked: "A question is waiting in the conversation",

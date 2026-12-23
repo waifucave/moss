@@ -8,7 +8,7 @@ import { cursorTransform, displayPoint, IN_CONTROL, limitLine, numbersLine, past
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import type { Listed, SessionHooks, SessionView, Started } from "./session";
-import type { Display, Environment } from "./types";
+import type { Display, Environment, ScreenEntryProps } from "./types";
 
 /** The app's way to the person's other computers. Keep one object for the view's life: a new one reads the lists again. */
 export interface ScreenSources {
@@ -24,7 +24,11 @@ export interface ScreenViewProps {
   /** The panel's header row, where the view draws its title; without one it has a row of its own. */
   header?: HTMLElement | null;
   /** A computer picked elsewhere (Settings' Watch); `n` changes with each press. */
-  pick?: { computer: string; n: number };
+  pick?: { computer: string; display?: Pick<Display, "id" | "width" | "height" | "os">; n: number };
+  /** Hears which screen is shown, and none once it isn't. */
+  onShown?: NonNullable<ScreenEntryProps["props"]>["onShown"];
+  /** The screen floats in a small window of its own: this view ends its own watching. */
+  floating?: boolean;
   /** The view is drawn but out of sight (another tab in front): it lets go of what is held and stops decoding. */
   hidden?: boolean;
   hooks?: Partial<SessionHooks>;
@@ -39,7 +43,7 @@ const MUTED = "moss/screen-view.muted";
 const wantsSound = (): boolean => { try { return localStorage.getItem(MUTED) === null; } catch { return true; } };
 const keepSound = (on: boolean): void => { try { if (on) localStorage.removeItem(MUTED); else localStorage.setItem(MUTED, "1"); } catch { /* not kept */ } };
 
-export function ScreenView({ sources, header = null, pick, hidden = false, hooks }: ScreenViewProps) {
+export function ScreenView({ sources, header = null, pick, onShown, floating = false, hidden = false, hooks }: ScreenViewProps) {
   const [computers, setComputers] = useState<Environment[] | undefined>(undefined);
   const [computer, setComputer] = useState<string | undefined>(undefined);
   /** The displays of the computer pressed, when it has several. */
@@ -135,8 +139,18 @@ export function ScreenView({ sources, header = null, pick, hidden = false, hooks
   useEffect(() => {
     if (pick === undefined || shown?.computer === pick.computer) return;
     void stop();
-    void watch(pick.computer);
+    void watch(pick.computer, pick.display as Display | undefined);
   }, [pick?.n]);
+
+  // The panel's sign floats what is shown here; once it floats, that window watches it and this view doesn't.
+  const showing = shown !== undefined && state?.phase !== "ended" ? shown : undefined;
+  const tell = useRef(onShown);
+  tell.current = onShown;
+  useEffect(() => {
+    tell.current?.(showing === undefined ? undefined : { computer: showing.computer, display: { id: showing.display.id, width: showing.display.width, height: showing.display.height, ...(showing.display.os !== undefined ? { os: showing.display.os } : {}) } });
+  }, [showing]);
+  useEffect(() => () => tell.current?.(undefined), []);
+  useEffect(() => { if (floating) void stop(); }, [floating]);
 
   const pointOf = (e: { clientX: number; clientY: number }) => {
     const el = box.current;
@@ -168,7 +182,8 @@ export function ScreenView({ sources, header = null, pick, hidden = false, hooks
     <div className="cl-screen-panel" data-screen-panel>
       {header ? createPortal(<div className="cl-panel__head-own cl-screen-panel__head-own">{title}</div>, header) : <div className="cl-screen-panel__head">{title}</div>}
       {sources === undefined ? <p className="cl-screen__note" data-screen-note>Remote screens aren't available here.</p> : null}
-      {shown === undefined && sources !== undefined ? (
+      {floating ? <p className="cl-screen__note" role="status" data-screen-floating>It is in the small window now.</p> : null}
+      {shown === undefined && sources !== undefined && !floating ? (
         <div className="cl-screen__picker" data-screen-picker>
           {computers === undefined ? <p className="cl-screen__note">Reading your environments…</p> : computers.length === 0 ? <p className="cl-screen__note" data-screen-none>You have no other environment to watch.</p> : (
             <ul className="cl-screen__list" aria-label="Your environments">

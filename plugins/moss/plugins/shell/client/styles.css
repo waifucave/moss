@@ -1183,7 +1183,7 @@ button.cl-tab--start[data-selected] {
   flex: none;
 }
 
-/* The panel host and its toggles: two views at most, one above the other, each with its header (as tall as the title
+/* The panel host and its toggles: one view at a time, with its header (as tall as the title
    bar), and the host's placeholder for a panel no plugin fills. */
 .cl-panel-toggles {
   display: flex;
@@ -1215,7 +1215,7 @@ button.cl-tab--start[data-selected] {
   color: var(--moss-color-text);
 }
 
-/* The host: one view, or two one above the other. */
+/* The host: the view of the tab in front. */
 .cl-panel {
   display: flex;
   flex: 1 1 auto;
