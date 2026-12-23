@@ -82,6 +82,8 @@ export interface FakeAcpConfig {
   /** How a steer into a running turn is answered, where the quirks name a way (`turns.steering`): `injected` by default,
    *  `failed`, or `hang` (never answered). With no turn running it answers `promptRequired`, as asked. */
   steer?: "injected" | "startedNewTurn" | "failed" | "hang";
+  /** It takes no pictures in a prompt, as MOSS's own agent doesn't. */
+  noPictures?: true;
   /** Variables every MCP server it starts gets, whatever its quirks pass on. A run on a test-marked core gives the
    *  test's keychain file's variable here: that core refuses to start (as the bridge too) without it, and an agent's
    *  own environment never carries a MOSS_ variable (buildAgentEnv). */
@@ -208,7 +210,7 @@ function caps(): Record<string, unknown> {
   if (q.sessions.close) sessionCaps["close"] = {};
   const c: Record<string, unknown> = {
     loadSession: q.sessions.load.supported,
-    promptCapabilities: { image: true, audio: false, embeddedContext: false },
+    promptCapabilities: { image: cfg.noPictures !== true, audio: false, embeddedContext: false },
     sessionCapabilities: sessionCaps,
   };
   if (!q.capabilities.httpMcpUnadvertised) c["mcpCapabilities"] = { http: q.mcp.transports.includes("http"), sse: q.mcp.transports.includes("sse") };
@@ -321,9 +323,10 @@ function sandboxDenies(path: string): boolean {
 }
 
 async function runTurn(params: Record<string, unknown>): Promise<unknown> {
-  const prompt = (params["prompt"] as { type: string; text?: string }[] | undefined) ?? [];
+  const prompt = (params["prompt"] as { type: string; text?: string; data?: string }[] | undefined) ?? [];
   const promptText = prompt.map((b) => b.text ?? "").join("");
-  report({ type: "prompt", text: promptText });
+  const pictures = prompt.filter((b) => b.type === "image").map((b) => b.data ?? "");
+  report({ type: "prompt", text: promptText, ...(pictures.length === 0 ? {} : { pictures }) });
   const steps = script.shift() ?? [];
   const t: TurnState = { cancelled: false };
   turn = t;

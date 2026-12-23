@@ -2,7 +2,9 @@
 // schema, results that parse with its result schema, callers checked again where it matters, and the error codes a
 // client branches on.
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { sessionTmpDirPath } from "../../agent/session-tmp";
+import { stageSessionImage } from "../../agent/stage-image";
 import { join } from "node:path";
 import { MOSS_ERR, ERR, SENT_AT_WINDOW_MS, SESSIONS_METHODS as M, TurnStepEvent, type Caller, type MethodSpec } from "@waifucave/moss-protocol";
 import type { z } from "zod";
@@ -372,8 +374,33 @@ describe("the sessions area's methods", () => {
     expect((await fails(M.sessionStageImage, { ...stage, id: "s_nosuch" }, thePhone)).code).toBe(ERR.NOT_FOUND);
     b.host.open({ id: "s_box", kind: "agent", bot: "alpha", parent: "b_alpha", computer: "Box", backend: "codex" }, new FakeSessionDriver({ canFold: false }));
     const here = sessionsMethods({ home: tempDir(), computer: "Studio", bots: b.bots, host: b.host, clock: new FakeClock(), localDevice: "studio0000000000000" });
-    const elsewhere = await here[M.sessionStageImage.name]!({ ...stage, id: "s_box" }, { caller: thePhone }).catch((e: unknown) => e);
+    // One this computer keeps while its agent runs on another takes its pictures here (they go there with the message); a copy of
+    // one that other computer keeps doesn't.
+    expect(((await here[M.sessionStageImage.name]!({ ...stage, id: "s_box" }, { caller: thePhone })) as { path: string }).path).toMatch(/\/images\/image_\d+\.png$/);
+    const box = await boot({ home: tempDir(), clock: new FakeClock(), computer: "Box", plugins: (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs });
+    box.host.open({ id: "c_box1", kind: "coding", computer: "Box" }, new FakeSessionDriver());
+    b.host.ingest(box.host.get("c_box1")!, box.host.history("c_box1"), { from: "devbox00000000000000", late: false });
+    const elsewhere = await here[M.sessionStageImage.name]!({ ...stage, id: "c_box1" }, { caller: thePhone }).catch((e: unknown) => e);
     expect(elsewhere instanceof MethodError && elsewhere.message).toContain("runs on Box");
+    await box.shutdown();
+    await b.shutdown();
+  });
+
+  test("a staged picture is kept with its session, not in the system's temp folder: after a restart that cleared it the message still names it; one staged there before still goes", async () => {
+    const { b, home } = await setup();
+    const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+    const app: Caller = { kind: "user", client: "app" };
+    const methods = () => sessionsMethods({ home, computer: "Studio", bots: b.bots, host: b.host, clock: new FakeClock(), localDevice: "studio0000000000000" });
+    const { path } = (await methods()[M.sessionStageImage.name]!({ id: "b_alpha", mediaType: "image/png", dataBase64: png }, { caller: app })) as { path: string };
+    expect(path).toBe(join(realpathSync(`${home}-received`), "b_alpha", "images", "image_1.png"));
+    // What a restart does to the temp folder.
+    rmSync(sessionTmpDirPath("b_alpha"), { recursive: true, force: true });
+    const send = (p: string, id: string) => methods()[M.sessionSend.name]!({ id: "b_alpha", message: { text: "look [Image #1]", clientMessageId: id, images: [{ n: 1, path: p }] } }, { caller: app });
+    await send(path, "k1");
+    const before = stageSessionImage({ sessionId: "b_alpha", mediaType: "image/png", dataBase64: png });
+    expect(before.startsWith(`${home}-received`)).toBe(false);
+    await send(before, "k2");
+    expect(b.host.history("b_alpha").flatMap((r) => (r.type === "input" && r.input.from === "user" ? r.input.images ?? [] : [])).map((i) => i.path)).toEqual([path, before]);
     await b.shutdown();
   });
 

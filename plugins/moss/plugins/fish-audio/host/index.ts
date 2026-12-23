@@ -5,13 +5,13 @@
 //   calls it through `points.stream` with the text and the bot's voice, and it answers with the audio as Fish sends it,
 //   raw bytes in the format asked (pcm16-24k by default), so the first words play while the rest arrives.
 // * `listen` is the same entry's, for push-to-talk: MOSS Voice calls it (`points.call`) with the whole recording
-//   (`args.audio`, 16 kHz PCM, or Ogg Opus), and it answers with what Fish's `transcribe-1` heard.
+//   (`args.audio`, 16 kHz PCM, or Ogg Opus), and it answers with what Fish's `transcribe-2-pro` heard.
 //
 // The plugin never holds the user's key. Every request goes through the core's keyed fetch with this plugin's `auth`
 // entry, `fish-api-key`: the core adds the key, reaches only `api.fish.audio`, and fails at once when the user has no
 // key, in which case the bot stays text-only (§6.6).
 import type { HostPluginApi } from "@waifucave/moss-plugin-sdk";
-import { ASR_MODELS, FishAudioClient, FishError, FREE_TTS_MODEL, TTS_MODELS, type AsrModel, type Latency, type TtsModel } from "../src/fish";
+import { ASR_MODELS, DEFAULT_ASR_MODEL, FishAudioClient, FishError, FREE_TTS_MODEL, TTS_MODELS, type AsrModel, type Latency, type TtsModel } from "../src/fish";
 
 /** The `auth` entry whose key the core adds to this plugin's requests. */
 export const FISH_SECRET = "fish-api-key";
@@ -125,10 +125,18 @@ export async function ready(_args: unknown, ctx: VoiceContext): Promise<{ ready:
   }
 }
 
+/** Why Fish wouldn't write it down, as the person can act on it; anything else is said as it came. */
+function whyNot(err: unknown): unknown {
+  if (!(err instanceof FishError)) return err;
+  if (err.code === "payment_required") return new Error("your Fish Audio account has no credit left. Add some on fish.audio");
+  if (err.code === "forbidden" || err.code === "not_found") return new Error("Fish Audio doesn't let your account write down speech yet. Your account on fish.audio says what it needs");
+  return err;
+}
+
 /** The `moss.voice.providers` entry's `listen` (a `points.call` handler): what the user said with push-to-talk,
  *  `{ audio, format }` (16 kHz PCM bytes, or Ogg Opus), written down. */
 export async function listen(args: ListenArgs, ctx: VoiceContext): Promise<ListenResult> {
-  const model = (args.model ?? "transcribe-1") as AsrModel;
+  const model = (args.model ?? DEFAULT_ASR_MODEL) as AsrModel;
   if (!(ASR_MODELS as readonly string[]).includes(model)) throw new Error(`"${String(args.model)}" isn't a Fish Audio listening model`);
   if (!(args.audio instanceof Uint8Array)) throw new Error("listen needs the recording, as its audio");
   if (args.audio.length > LISTEN_MAX_BYTES) throw new Error(`a recording holds at most ${LISTEN_MAX_BYTES} bytes`);
@@ -136,6 +144,6 @@ export async function listen(args: ListenArgs, ctx: VoiceContext): Promise<Liste
     audio: args.audio, format: args.format === "opus" ? "ogg" : "pcm16-16k", model,
     ...(args.language === undefined ? {} : { language: args.language }),
     signal: ctx.signal,
-  });
+  }).catch((err: unknown) => { throw whyNot(err); });
   return { text: heard.text, duration: heard.duration, ...(heard.languageCode === undefined ? {} : { languageCode: heard.languageCode }) };
 }

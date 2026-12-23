@@ -390,6 +390,13 @@ object SampleData {
         fields = startAgentOldCard.fields + mapOf("what" to SealedValue.Text("A coding agent works outside MOSS's sandbox."), "detail" to SealedValue.Code(START_AGENT_TASK, "text")),
         say = CardSay("Alpha wants to start OpenCode on Beta", mapOf("title" to "Request", "what" to "Good to know", "computer" to "Environment", "detail" to "What it is asked to do", "rule" to "What Always keeps"),
             "Always: Alpha may start OpenCode on Beta", setOf("computer", "rule", "title")))
+    /** A start on a model with no plain name and with a saved key, as the engine words it (`engine-cards.json`). */
+    val startAgentModelCard = startAgentCard.copy(id = "card_start0003", hash = "9".repeat(64),
+        fields = startAgentCard.fields + mapOf("source" to SealedValue.Rows(listOf(SealedValue.Row("Agent", "moss-code"))), "command" to SealedValue.Code("acme/nova-ember-2"),
+            "rule" to SealedValue.Rows(listOf(SealedValue.Row("kind", "tool"), SealedValue.Row("target", "Start moss-code"), SealedValue.Row("bot", "alpha"), SealedValue.Row("computers", "Beta")))),
+        say = CardSay("Alpha wants to start a coding agent with nova-ember-2 of Acme, with a key of yours, on Beta",
+            mapOf("title" to "Request", "what" to "Good to know", "computer" to "Environment", "detail" to "What it is asked to do", "source" to "From", "command" to "Model", "rule" to "What Always keeps"),
+            "Always: Alpha may start moss-code on Beta", setOf("command", "computer", "rule", "title")))
     /** A card of things no build has heard of, as the client reads it from a newer engine: a kind, fields, shapes and an answer of its own. */
     val inventedCard = Card("card_newkind01", "moon-landing", computer = "Beta", session = "s_alpha", bot = "alpha", origin = "user",
         issuedAt = ago(20), expiresAt = Long.MAX_VALUE, hash = "6".repeat(64),

@@ -241,6 +241,19 @@ class CardFieldsTest {
         assertEquals(unbroken, textPieces(unbroken).joinToString(""))
     }
 
+    /** A start on a model with no plain name: which model of which provider, and the key, are read at first look; the whole id one press away. */
+    @Test fun startingAnAgentOnAModelById() {
+        val c = SampleData.startAgentModelCard
+        assertEquals("Alpha wants to start a coding agent with nova-ember-2 of Acme, with a key of yours, on Beta", c.heading())
+        assertFalse("command" in c.bodyNames())
+        compose.setContent { MossTheme(false) { CardView(c, busy = false, note = null, onAnswer = {}, onSettle = {}, accent = "coral") } }
+        assertTrue(compose.onAllNodes(hasText(c.heading())).fetchSemanticsNodes().isNotEmpty())
+        assertTrue(compose.onAllNodes(hasText("acme/nova-ember-2")).fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithText("Show everything").performClick()
+        compose.waitForIdle()
+        assertTrue(compose.onAllNodes(hasText("acme/nova-ember-2")).fetchSemanticsNodes().isNotEmpty())
+    }
+
     /** "Alpha wants to start OpenCode on Beta": the sentence, what it is asked to do, and what Always keeps under its button. */
     @Test fun startingAnAgentInWords() {
         val c = SampleData.startAgentCard
