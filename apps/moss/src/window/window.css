@@ -166,7 +166,8 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
    under the columns: each brings its own ground. */
 :root[data-translucent] body { background: transparent; }
 
-.window { position: relative; display: grid; grid-template-columns: var(--list-w) minmax(0, 1fr); height: 100%; }
+/* The strip's ground goes on behind the page's round corners. */
+.window { background: var(--list-bg); position: relative; display: grid; grid-template-columns: var(--list-w) minmax(0, 1fr); height: 100%; }
 .window.has-panel { grid-template-columns: var(--list-w) minmax(0, 1fr) var(--panel-w); }
 .window[data-resizing] { cursor: col-resize; user-select: none; }
 

@@ -84,6 +84,9 @@ describe("the strip", () => {
     expect(css).toMatch(/\.rows \{[^}]*gap: 10px;[^}]*padding: 8px 0 44px;/);
     expect(css).toMatch(/\.row \{[^}]*height: 56px;/);
     expect(css).toMatch(/\.rows__pick \{[^}]*width: 4px; height: 30px;/);
+    // One ground, also outside the page's round corners (a real Mac window showed its material there).
+    expect(css).toMatch(/\.list \{[^}]*background: var\(--list-bg\);/);
+    expect(css).toMatch(/\.window \{[^}]*background: var\(--list-bg\);/);
     expect(phone).toContain(".frame(width: 4, height: 30)");
   });
 
