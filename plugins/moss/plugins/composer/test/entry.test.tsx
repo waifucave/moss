@@ -436,6 +436,8 @@ describe("the composer entry", () => {
     expect([screen.queryByRole("dialog"), document.activeElement]).toEqual([null, meter]);
     cleanup();
     await mount(CODING, { calls: { "session.context": () => ({ reported: false }) } });
+    // Its room is kept from the start, so the row's other buttons stay where they are when it comes.
+    expect(document.querySelector(".cl-composer__under")!.lastElementChild!.className).toBe("cl-composer__meter-room");
     expect(screen.queryByRole("button", { name: /^Context/ })).toBeNull();
   });
 

@@ -90,6 +90,7 @@ export function Composer(props: ComposerProps) {
     controlsInside = false,
     place,
     context,
+    contextLater = false,
     branches,
     folder,
     plugins,
@@ -746,7 +747,7 @@ export function Composer(props: ComposerProps) {
           {modelButton}
           {optionButtons}
           {levelButton}
-          {contextButton}
+          {contextButton ?? (contextLater && <span className="cl-composer__meter-room" aria-hidden="true" />)}
         </div>
       )}
       {note}

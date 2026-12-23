@@ -219,6 +219,12 @@
   cursor: pointer;
 }
 
+/* Its room before the first answer: the meter's own width. */
+.cl-composer__meter-room {
+  flex: none;
+  width: 32px;
+}
+
 .cl-composer__meter:hover,
 .cl-composer__meter[aria-expanded="true"] {
   background: var(--moss-color-hover);
