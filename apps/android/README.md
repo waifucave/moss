@@ -36,6 +36,9 @@ for once, when the pairing screen shows its scanner and after a line saying what
 (CameraX and ZXing's own reader; no Google Play services). Nothing is recorded or kept. If it is refused, or the phone has no
 camera, the pairing code can be pasted into the field that is always under the scanner. The composer's Camera row (a picture
 for a message) asks for the same permission the first time it is used.
+The microphone in the message box writes down what the person says (`ui/SystemEar.kt`, `vm/Dictation.kt`), at the cursor and never
+sent by itself. It is shown only on a phone whose Android has a recogniser that runs on the phone (`SpeechRecognizer`'s on-device
+one, Android 12 and newer); `android.permission.RECORD_AUDIO` is asked for once, at the first tap on it.
 MOSS Code also declares the foreground-service permissions and the notification permission of its tab bar's keep-current service
 (below).
 

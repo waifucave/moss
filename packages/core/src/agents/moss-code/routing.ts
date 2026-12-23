@@ -127,7 +127,7 @@ export function agentRouting(d: AgentRoutingDeps): AgentRoutingFactory {
     let attached: string | undefined;
     let attachedDevice: string | undefined;
     let lost = false;
-    // A phone the session was attached to (its device recorded): it starts there again, with the Browser only.
+    // A phone the session was attached to (its device recorded): it starts there again, with the built-in browser only.
     const onPhone = s.attachedComputer === undefined ? undefined : tree.phones?.().find((p) => p.device === s.attachedComputer);
     const phone = onPhone === undefined ? undefined : { device: onPhone.device, name: onPhone.name };
     if (phone === undefined && s.attachedComputer !== undefined && tree.nameOfDevice !== undefined) {
@@ -144,7 +144,7 @@ export function agentRouting(d: AgentRoutingDeps): AgentRoutingFactory {
     }
     const caller = { kind: "session" as const, sessionId: s.sessionId, sessionKind: s.kind, ...(s.bot === undefined ? {} : { bot: s.bot }) };
     const router = new TreeRouter(tree, caller, { shell: "attached", ...(attached === undefined ? {} : { attached }), ...(attachedDevice === undefined ? {} : { attachedDevice }), ...(phone === undefined ? {} : { phone }), ...(s.attachedVisited === undefined ? {} : { visited: s.attachedVisited }) });
-    // The book says where the session is from its start (the Browser opens its tabs there), not only after its first attach, and
+    // The book says where the session is from its start (the built-in browser opens its tabs there), not only after its first attach, and
     // every environment its record says it was attached to before (a restart keeps what its tool search finds).
     for (const v of router.visitedRecord) tree.attachments?.saw(s.sessionId, v);
     const startsOn = phone?.device ?? attachedDevice ?? attached;
