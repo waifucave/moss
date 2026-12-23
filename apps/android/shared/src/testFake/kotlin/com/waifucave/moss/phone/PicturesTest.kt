@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -533,7 +534,11 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                 "hold-message" -> compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?").performTouchInput { longClick() }
                 "bot-top-face" -> compose.onNodeWithTag(it, useUnmergedTree = true).performClick()
                 "hold-face" -> compose.onNodeWithTag("bot-top-face", useUnmergedTree = true).performTouchInput { longClick() }
-                "New project", "Session actions", "Session list actions", "Open the side panel", "Files", "Canvas", "Environments" -> compose.onNodeWithContentDescription(it).performClick()
+                "New project", "Session actions", "Session list actions", "Open the side panel", "Files", "Canvas", "Environments" -> {
+                    // The page is there once the environment has answered, which idle doesn't wait for.
+                    compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription(it).fetchSemanticsNodes().isNotEmpty() }
+                    compose.onNodeWithContentDescription(it).performClick()
+                }
                 else -> compose.onNodeWithText(it).performClick()
             }
             compose.waitForIdle()
