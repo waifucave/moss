@@ -242,12 +242,10 @@ describe("the gallery", () => {
       if (PAGES.includes(story.id)) {
         expect([story.id, kind]).toEqual([story.id, undefined]);
       } else if (kind === "agent") {
-        expect([story.id, toggles(frame)]).toEqual([story.id, ["Session", "Panel"]]);
+        expect([story.id, toggles(frame)]).toEqual([story.id, ["Session", "Browser", "Panel"]]);
       } else {
         const open = frame.querySelector(".cl-window__panel .cl-panel") !== null;
-        // The polish screens have the browser plugin too (its Browser shortcut joins the bar's).
-        const browser = story.id.startsWith("screen/polish-") || story.id.startsWith("screen/browser-") ? ["Browser"] : [];
-        expect([story.id, kind, toggles(frame)]).toEqual([story.id, "coding", open ? ["Session", "Panel"] : ["Session", "Terminal", "Changes", "Files", ...browser, "Panel"]]);
+        expect([story.id, kind, toggles(frame)]).toEqual([story.id, "coding", open ? ["Session", "Panel"] : ["Session", "Terminal", "Changes", "Files", "Browser", "Panel"]]);
         // The shortcuts are the bar's while the panel is closed; the panel's row draws none.
         if (open) expect([story.id, frame.querySelectorAll(".cl-panel-tabs [data-shortcut]").length]).toEqual([story.id, 0]);
         if (OPEN_PANEL.includes(story.id)) expect([story.id, open]).toEqual([story.id, true]);

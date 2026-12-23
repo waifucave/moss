@@ -33,7 +33,7 @@ const POSITIONED: string[] = [
   // A divider's handle (the panel's and the sidebar's edges): a strip inside the area it resizes, its highlight and its circle.
   ".cl-divider", ".cl-divider::before", ".cl-divider__knob",
   // The line between two tab pills, at the pill's own left edge; and a hovered pill's copy over its neighbours (placed by the pill, inside the window).
-  ".cl-tab + .cl-tab::before", ".cl-tab-float",
+  ".cl-tab-float",
 ];
 // (`.cl-skin-paint` and its layers are empty paint under the bar, which holds no card: the bot's shell skin.)
 
@@ -153,9 +153,9 @@ describe("the session tabs in the title bar keep their place", () => {
     // The strip is as tall as the bar's room above its line and centres its tabs in it: equal gaps above and below a tab's shaded shape.
     expect(decl(".cl-tabs", "align-self")).toBe("stretch");
     expect(decl(".cl-tabs", "align-items")).toBe("center");
-    expect(decl(".cl-tab", "flex")).toBe("0 1 180px");
+    expect(decl(".cl-tab", "flex")).toBe("0 1 auto");
     expect(decl(".cl-tab", "min-width")).toBe("120px");
-    expect(decl(".cl-tab", "max-width")).toBe("180px");
+    expect(decl(".cl-tab", "max-width")).toBe("220px");
     expect(decl(".cl-tabs__scroll", "overflow-x")).toBe("auto");
     expect(decl(".cl-tabs__scroll", "min-width")).toBe("0");
   });
@@ -246,13 +246,16 @@ describe("the line and the handle (docs/brand.md)", () => {
   });
   const LINE = "var(--moss-line-width) solid var(--moss-color-hairline)";
 
-  test("every separator is one colour token at one width token: sidebar | conversation, conversation | panel, the bar's rule, the panel row's rule, between tabs", () => {
+  test("every separator is one colour token at one width token: sidebar | conversation, conversation | panel, the bar's rule, the panel row's rule; between tabs there is none", () => {
     expect(decl(rules, ".cl-window__sidebar", "border-right")).toBe(LINE);
     expect(decl(rules, ".cl-window__panel", "border-left")).toBe(LINE);
     expect(decl(rules, ".cl-window__bar", "border-bottom")).toBe(LINE);
     expect(decl(tabsCss, ".cl-panel-tabs", "border-bottom")).toBe(LINE);
-    expect(decl(rules, ".cl-tab + .cl-tab::before", "width")).toBe("var(--moss-line-width)");
-    expect(decl(rules, ".cl-tab + .cl-tab::before", "background")).toBe("var(--moss-color-hairline)");
+    expect(rules.filter((r) => /\.cl-tab \+ \.cl-tab/.test(r.prelude)).map((r) => r.prelude)).toEqual([]);
+    // The open tab alone has a ground, a rim of the line's width and its close mark.
+    expect([decl(rules, ".cl-tab[data-selected]", "background"), decl(rules, ".cl-tab", "background")]).toEqual(["var(--moss-color-control)", undefined]);
+    expect(decl(rules, ".cl-tab[data-selected]", "box-shadow")).toContain("inset 0 0 0 var(--moss-line-width)");
+    expect(rules.filter((r) => r.declarations.some((d) => d.property === "visibility" && d.value === "visible") && r.prelude.includes("cl-tab__close")).flatMap((r) => r.prelude.split(",").map((x) => x.trim())).sort()).toEqual([".cl-tab-float[data-on] .cl-tab__close", ".cl-tab[data-active] .cl-tab__close", ".cl-tab[data-selected] .cl-tab__close"]);
   });
 
   test("a divider's handle is never part of the window's drag area, and its highlight and circle share one colour", () => {

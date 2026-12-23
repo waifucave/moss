@@ -455,7 +455,7 @@
 }
 
 .cl-sidebar__dot[data-status="running"] {
-  background: var(--moss-color-accent);
+  background: var(--cl-person-line, var(--moss-color-accent));
 }
 
 .cl-sidebar__dot[data-status="needs-you"] {
@@ -759,7 +759,7 @@
 }
 
 .cl-sidebar__plan .cl-sidebar__plan-part {
-  stroke: var(--moss-color-text-secondary);
+  stroke: var(--cl-person-line, var(--moss-color-text-secondary));
 }
 
 .cl-sidebar__plan[data-full] .cl-sidebar__plan-part {

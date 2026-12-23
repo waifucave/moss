@@ -174,7 +174,7 @@ button.cl-session__row[aria-current="true"] {
 .cl-session__bar-fill {
   display: block;
   height: 100%;
-  background: var(--moss-color-accent);
+  background: var(--cl-person-line, var(--moss-color-accent));
 }
 
 .cl-session__note {
@@ -418,7 +418,7 @@ button.cl-session__row[aria-current="true"] {
 }
 
 .cl-tasks__card {
-  border-radius: 10px;
+  border-radius: var(--moss-radius-large);
   background: color-mix(in srgb, var(--moss-color-text) 3%, var(--moss-color-surface));
 }
 
@@ -427,7 +427,7 @@ button.cl-session__row[aria-current="true"] {
   align-items: center;
   min-height: 42px;
   padding-right: 6px;
-  border-radius: 10px;
+  border-radius: var(--moss-radius-large);
 }
 
 .cl-tasks__card[data-open] > .cl-tasks__row {
@@ -447,7 +447,7 @@ button.cl-session__row[aria-current="true"] {
   min-height: 42px;
   padding: 4px 6px 4px 12px;
   border: none;
-  border-radius: 10px;
+  border-radius: var(--moss-radius-large);
   background: transparent;
   color: inherit;
   text-align: left;

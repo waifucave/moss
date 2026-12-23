@@ -267,7 +267,7 @@
   flex: none;
   gap: 2px;
   margin-right: 7px;
-  color: var(--cl-person, var(--moss-color-text));
+  color: var(--cl-person-line, var(--moss-color-text));
 }
 
 .cl-conv-dots__dot {
@@ -275,15 +275,17 @@
   height: 5px;
   border-radius: var(--moss-radius-round);
   background: currentColor;
-  animation: cl-conv-dot 1.2s ease-in-out infinite;
+  /* Eleven steps a second, the three on one beat: the bar's blur is drawn anew with each, so more would cost more and show nothing. */
+  animation: cl-conv-dot 1.08s infinite;
 }
 
-.cl-conv-dots__dot:nth-child(2) { animation-delay: 0.15s; }
-.cl-conv-dots__dot:nth-child(3) { animation-delay: 0.3s; }
+.cl-conv-dots__dot:nth-child(2) { animation-delay: 0.18s; }
+.cl-conv-dots__dot:nth-child(3) { animation-delay: 0.36s; }
 
 @keyframes cl-conv-dot {
-  0%, 60%, 100% { opacity: 0.4; transform: none; }
-  30% { opacity: 1; transform: translateY(-2px); }
+  0% { opacity: 0.4; transform: none; animation-timing-function: steps(4, end); }
+  33.33% { opacity: 1; transform: translateY(-2px); animation-timing-function: steps(4, end); }
+  66.67%, 100% { opacity: 0.4; transform: none; }
 }
 
 .cl-conv-elapsed {
@@ -720,7 +722,7 @@ button.cl-conv-working__beside:hover {
   max-width: 480px;
   padding: 12px 6px 10px;
   border: 1px solid var(--moss-color-hairline-raised);
-  border-radius: 14px;
+  border-radius: var(--moss-radius-large);
   background: var(--moss-composer-background);
 }
 
@@ -744,7 +746,7 @@ button.cl-conv-working__beside:hover {
   min-height: 44px;
   padding: 8px 10px;
   border: none;
-  border-radius: 9px;
+  border-radius: var(--moss-radius-medium);
   background: transparent;
   color: var(--moss-color-text);
   font: inherit;
@@ -767,7 +769,7 @@ button.cl-conv-working__beside:hover {
   justify-content: center;
   width: 28px;
   height: 28px;
-  border-radius: 7px;
+  border-radius: var(--moss-radius-small);
   background: light-dark(color-mix(in srgb, var(--moss-color-text) 7%, transparent), color-mix(in srgb, var(--moss-color-text) 9%, transparent));
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-control);
@@ -947,7 +949,7 @@ button.cl-conv-working__beside:hover {
    same height change here (the strip is as tall as the title and the gap over it were), so every measure of the stack
    (styles.css: what folds, when, and how tall) holds. A card folded to one line has no strip. */
 .cl-conv-approval[data-state="pending"]:not([data-access]) .cl-conv-approval__card {
-  border-radius: 14px;
+  border-radius: var(--moss-radius-large);
   border-color: var(--moss-color-hairline);
   background: var(--moss-color-surface);
 }
@@ -959,6 +961,6 @@ button.cl-conv-working__beside:hover {
 .cl-conv__unit:is([data-keeps], :only-child) .cl-conv-approval[data-state="pending"]:not([data-access]) .cl-conv-approval__head {
   margin: -14px -16px 0;
   padding: 7px 16px;
-  border-radius: 13px 13px 0 0;
+  border-radius: calc(var(--moss-radius-large) - 1px) calc(var(--moss-radius-large) - 1px) 0 0;
   background: var(--moss-color-raised);
 }

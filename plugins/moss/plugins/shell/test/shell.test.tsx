@@ -1264,6 +1264,19 @@ describe("the session tabs in the top bar", () => {
     expect(seeds()).toEqual(["Garden", "Garden"]);
   });
 
+  test("the window wears the shard's colour, and changes with it at once", async () => {
+    const { api, changedShard } = await mount({ route: { route: "agent", params: { session: "code-1" } }, tabs: ["code-1"] });
+    const colour = () => document.querySelector<HTMLElement>(".cl-window")!.style.getPropertyValue("--cl-person");
+    const before = colour();
+    expect(before).toMatch(/^#[0-9A-F]{6}$/i);
+    await act(async () => {
+      await api.settings.set("appearance.shard", JSON.stringify({ seed: "Garden", seam: "#1AAAAB" }));
+      changedShard();
+      await settle();
+    });
+    expect([colour(), before === colour()]).toEqual(["#1AAAAB", false]);
+  });
+
   test("a turn blocked on a card shows needs-you on the tab's mark, though the engine keeps it at prompting; after the answer the mark clears", async () => {
     const working = [s("code-1", { kind: "coding", root: "home/Studio/projects/moss", title: "The panels", backend: "Codex", startedAt: 5, status: "prompting" })];
     const { approvals } = await mount({ route: { route: "agent", params: { session: "code-1" } } }, [], working);

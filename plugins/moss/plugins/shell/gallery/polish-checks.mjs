@@ -51,10 +51,8 @@ export async function readStill(page, id) {
       side(win.querySelector(".cl-window__bar"), "Bottom", "the bar's rule");
       side(win.querySelector(".cl-window__panel"), "Left", "conversation | panel");
       side(win.querySelector(".cl-panel-tabs"), "Bottom", "the panel row's rule");
-      for (const [sel, name] of [[".cl-tabs__scroll .cl-tab + .cl-tab", "between session tabs"], [".cl-panel-tabs .cl-tab + .cl-tab", "between panel tabs"]]) {
-        const el = win.querySelector(sel);
-        if (el) { const cs = getComputedStyle(el, "::before"); lines.push({ name, color: cs.backgroundColor, width: cs.width }); }
-      }
+      // Between two tabs there is no line: the open one's rim tells them apart.
+      for (const el of win.querySelectorAll(".cl-tab + .cl-tab")) if (getComputedStyle(el, "::before").content !== "none") { out.problems.push("a line is drawn between two tabs"); break; }
       const first = lines[0];
       // The line is drawn: its width is the theme's line.width (a missing token draws nothing, which would match itself), in color.hairline.
       const probe = document.createElement("div");
