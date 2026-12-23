@@ -49,16 +49,16 @@ export async function readGit(dir: string, args: string[], maxBytes = 4 * 1024 *
 }
 
 /** The person's own git in `dir`, bounded: whether it worked, and what it said when it didn't. */
-export async function personGit(dir: string, args: string[], timeoutMs = 120_000, more: { signal?: AbortSignal; said?: (text: string) => void } = {}): Promise<{ ok: boolean; out: string; err: string }> {
+export async function personGit(dir: string, args: string[], timeoutMs = 120_000, more: { signal?: AbortSignal; said?: (text: string) => void; env?: Record<string, string>; input?: string; maxBytes?: number } = {}): Promise<{ ok: boolean; out: string; err: string }> {
   return run(["git", ...args], { cwd: dir, timeoutMs, ...more });
 }
 
 /** One program with the environment a person's tool needs, no terminal and no way to ask. `input` goes to its stdin; `said`
  *  hears what it says on stderr as it says it (its progress); `signal` ends it. A program that isn't there answers `missing`. */
-export async function run(argv: string[], o: { cwd?: string; timeoutMs: number; input?: string; maxBytes?: number; signal?: AbortSignal; said?: (text: string) => void }): Promise<{ ok: boolean; out: string; err: string; missing?: boolean }> {
+export async function run(argv: string[], o: { cwd?: string; timeoutMs: number; input?: string; maxBytes?: number; signal?: AbortSignal; said?: (text: string) => void; /** More of its environment, over the usual. */ env?: Record<string, string> }): Promise<{ ok: boolean; out: string; err: string; missing?: boolean }> {
   const env: Record<string, string> = {};
   for (const k of ["PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "SHELL", "SSH_AUTH_SOCK", "XDG_CONFIG_HOME", "GH_CONFIG_DIR", "SYSTEMROOT", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "HOMEDRIVE", "HOMEPATH", "TEMP", "TMP", "PATHEXT", "COMSPEC"]) if (process.env[k] !== undefined) env[k] = process.env[k]!;
-  Object.assign(env, { GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never", SSH_ASKPASS_REQUIRE: "never", GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1", NO_COLOR: "1", LC_ALL: "C" });
+  Object.assign(env, { GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never", SSH_ASKPASS_REQUIRE: "never", GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1", NO_COLOR: "1", LC_ALL: "C", ...o.env });
   let proc: ReturnType<typeof Bun.spawn>;
   try {
     proc = Bun.spawn(argv, { ...(o.cwd === undefined ? {} : { cwd: o.cwd }), env, stdin: o.input === undefined ? "ignore" : new TextEncoder().encode(o.input), stdout: "pipe", stderr: "pipe" });
