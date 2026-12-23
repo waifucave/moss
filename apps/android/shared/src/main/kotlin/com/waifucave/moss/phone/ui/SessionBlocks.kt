@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -53,7 +54,7 @@ internal fun SessionBlocks(items: List<BasicItem>) {
 }
 
 /** One session: the bubble's grey and corners with a thin rim, the agent's mark, its name, and where it runs and what it is doing as far
- *  as that is known. Both are one line, so every block is as high as the next; at the largest text sizes each has the room of two. The whole block opens it; its id is never shown. */
+ *  as that is known. Both are one line, so every block is as high as the next; at the largest text sizes every name has the room of two. The whole block opens it; its id is never shown. */
 @Composable
 private fun SessionBlock(item: BasicItem, known: SessionsListModel?) {
     val c = MossTheme.colors
@@ -71,7 +72,7 @@ private fun SessionBlock(item: BasicItem, known: SessionsListModel?) {
     }
     val quiet = c.text.copy(alpha = SESSION_LINE)
     val large = largeText()
-    val word = row?.word.takeIf { !failed && !large }
+    val word = row?.word.takeIf { !failed }
     Row(Modifier.widthIn(max = 420.dp).fillMaxWidth().testTag("session-block").clip(BUBBLE_SHAPE).background(c.botBubble).bubbleRim()
         .clickable(enabled = !opening, role = Role.Button) {
             opening = true
@@ -83,11 +84,12 @@ private fun SessionBlock(item: BasicItem, known: SessionsListModel?) {
         if (row != null) AgentMark(row.backend, 26.dp)
         else Box(Modifier.size(26.dp), contentAlignment = Alignment.Center) { if (missing) Icon(MossIcon.Terminal.vector, null, Modifier.size(22.dp), tint = quiet) }
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            val lines = if (large) 2 else 1
-            FadingText(row?.title ?: item.title, MossType.body.copy(fontWeight = FontWeight.Medium), if (missing) quiet else c.text, maxLines = lines, minLines = lines)
+            FadingText(row?.title ?: item.title, MossType.body.copy(fontWeight = FontWeight.Medium), if (missing) quiet else c.text,
+                // A little more than its lines, so that nothing is ever rounded away.
+                if (large) Modifier.height(with(LocalDensity.current) { (MossType.body.lineHeight * 2).toDp() } + 2.dp) else Modifier, maxLines = if (large) 2 else 1)
             // Its place is kept while nothing is known yet. What the session is doing is always read whole: a long environment's name gives way.
             Row(if (line.isEmpty()) Modifier.clearAndSetSemantics { } else if (failed || missing) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier) {
-                FadingText(if (word != null) row!!.computer else line.ifEmpty { " " }, MossType.footnote, quiet, Modifier.weight(1f, fill = false), maxLines = lines, minLines = lines)
+                FadingText(if (word != null) row!!.computer else line.ifEmpty { " " }, MossType.footnote, quiet, Modifier.weight(1f, fill = false))
                 if (word != null) Text((if (row!!.computer.isEmpty()) "" else " · ") + word, style = MossType.footnote, color = quiet, maxLines = 1, softWrap = false)
             }
         }
