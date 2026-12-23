@@ -133,7 +133,7 @@ enum BasicReplySamples {
         case "sessions-one":
             return said("Where is the agent with the settings?", ["Here it is:", block(#"{"type":"session","id":"c2","title":"Settings page"}"#)])
         case "sessions-three":
-            return said("What are the agents doing?", ["Three are open for you.", block(#"{"type":"session","id":"c1","title":"Pairing test","more":[{"id":"c2","title":"Settings page"},{"id":"c4","title":"Tag colour"}]}"#), "The last one needs an answer from you."])
+            return said("What are the agents doing?", ["Three are open for you.", block(#"{"type":"session","id":"c1","title":"Pairing test","more":[{"id":"c3","title":"The other one"},{"id":"c2","title":"Settings page"}]}"#), "The last one needs an answer from you."])
         case "sessions-gone":
             return said("Open last week's session", ["It was this one:", block(#"{"type":"session","id":"c99","title":"Release notes for October"}"#)])
         default: return nil

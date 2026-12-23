@@ -66,7 +66,7 @@ internal val tablePages: Map<String, List<ChatMessage>> = run {
         "writing" to said(trains, "All of these run on Friday.", SEVEN.substringBefore("| 15:48")),
         "card" to said("Show the prices in a card", "Here they are.", "```openui-lang\nroot = Card([title, prices])\ntitle = CardHeader(\"Rooms\", \"Two nights\")\nprices = Table([\"Room\", \"Nights\", \"Total\"], [[\"Garden\", 2, 320], [\"Sea view\", 2, 380], [\"Attic\", 2, 95.5]])\n```"),
         "session" to said("Where is the agent with the settings?", "Here it is:", block("""{"type":"session","id":"c2","title":"Settings page"}""")),
-        "sessions" to said("What are the agents doing?", "Three are open for you.", block("""{"type":"session","id":"c1","title":"Pairing test","more":[{"id":"c2","title":"Settings page"},{"id":"c4","title":"Tag colour"}]}"""), "The last one needs an answer from you."),
+        "sessions" to said("What are the agents doing?", "Three are open for you.", block("""{"type":"session","id":"c1","title":"Pairing test","more":[{"id":"c3","title":"The other one"},{"id":"c2","title":"Settings page"}]}"""), "The last one needs an answer from you."),
         "sessiongone" to said("Open last week's session", "It was this one:", block("""{"type":"session","id":"c99","title":"Release notes for October"}""")),
     )
 }
@@ -230,8 +230,8 @@ class BotTableTest {
         assertEquals("all of one width", 1, blocks.map { it.size.width }.toSet().size)
         val words = blocks.map { it.config.getOrNull(SemanticsProperties.Text).orEmpty().map { t -> t.text } }
         val rows = SampleData.sessions.associateBy { it.id }
-        assertEquals(listOf("c1", "c2", "c4").map { rows.getValue(it).title }, words.map { it.first() })
-        for ((id, said) in listOf("c1", "c2", "c4").zip(words)) assertEquals(listOfNotNull(rows.getValue(id).computer, rows.getValue(id).word).joinToString(" · "), said[1])
+        assertEquals(listOf("c1", "c3", "c2").map { rows.getValue(it).title }, words.map { it.first() })
+        for ((id, said) in listOf("c1", "c3", "c2").zip(words)) assertEquals(listOfNotNull(rows.getValue(id).computer, rows.getValue(id).word).joinToString(" · "), said[1])
         compose.onNodeWithText(rows.getValue("c2").title!!).performClick()
         compose.waitForIdle()
         assertEquals(listOf("c2"), opened)

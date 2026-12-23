@@ -139,8 +139,14 @@ final class BotTableTests: XCTestCase {
         let known = try XCTUnwrap(model.linkedSessions)
         XCTAssertNil(SessionBlock.line(nil, known: known, failed: false), "nothing before it is known")
         await known.load()
+        for (id, word) in [("c1", "Running"), ("c2", "Needs you"), ("c3", "Waiting")] {
+            let row = try XCTUnwrap(known.sessions.first { $0.id == id })
+            XCTAssertEqual(SessionBlock.line(row, known: known, failed: false), row.computer + " · " + word)
+        }
+        var over = try XCTUnwrap(known.sessions.first { $0.id == "c3" })
+        over.waiting = nil
+        XCTAssertEqual(SessionBlock.line(over, known: known, failed: false), over.computer + " · Done")
         let row = try XCTUnwrap(known.sessions.first { $0.id == "c2" })
-        XCTAssertEqual(SessionBlock.line(row, known: known, failed: false), row.computer + " · Done")
         XCTAssertEqual(SessionBlock.line(nil, known: known, failed: false), "This session can’t be found.")
         XCTAssertEqual(SessionBlock.line(row, known: known, failed: true), "Couldn’t open it. Try again.")
         let away = SessionsListModel(client: FakeEngineClient(scenario: .unreachable))
