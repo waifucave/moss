@@ -529,21 +529,22 @@ button.cl-tab--start[data-selected] {
   padding-top: var(--moss-plugin-moss-bar-height);
 }
 
-/* The session column scrolls under the bar too: its cards start 12 px below it. */
+/* The session column scrolls under the bar too: it starts 4 px below it. */
 .cl-window__side {
   box-sizing: border-box;
   flex: none;
-  width: 293px;
+  width: 320px;
   min-height: 0;
-  padding: calc(var(--moss-plugin-moss-bar-height) + var(--moss-space-m)) var(--moss-space-s) var(--moss-space-m);
+  padding: calc(var(--moss-plugin-moss-bar-height) + 4px) 14px var(--moss-space-m) 9px;
+  border-left: var(--moss-line-width) solid var(--moss-color-hairline);
   overflow-y: auto;
 }
 
 /* With the session column showing, the bot tab's reading column and composer move right, toward the main
    column's middle (where they sit without it), but only as far as keeps the 768 px composer 24 px clear
-   of the column: the shift is the room left over, 0 to the column's 293 px (100cqi is the main column). */
+   of the column: the shift is the room left over, 0 to the column's 320 px (100cqi is the main column). */
 .cl-window[data-side="open"] .cl-window__content {
-  --cl-axis-shift: clamp(0px, 100cqi - 293px - 768px - 2 * var(--moss-space-xl), 293px);
+  --cl-axis-shift: clamp(0px, 100cqi - 320px - 768px - 2 * var(--moss-space-xl), 320px);
 }
 
 /* A narrow window keeps the conversation readable: the session column gives way first, and the shift
@@ -913,6 +914,58 @@ button.cl-tab--start[data-selected] {
   flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
+}
+
+/* The background tasks' tab: its list, or one task's transcript under a line with the way back. */
+.cl-tasks-list:not([hidden]) {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.cl-tasks-one {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.cl-tasks-one__head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 8px;
+  border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
+  font-size: var(--moss-font-size-body);
+}
+
+.cl-tasks-one__back {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.cl-tasks-one__back:hover {
+  background: var(--moss-color-hover);
+}
+
+.cl-tasks-one__title {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: clip;
+  white-space: nowrap;
 }
 
 /* The tab's top corner (the `session.corner` spot): small controls plugins add, under the bar at the right. */

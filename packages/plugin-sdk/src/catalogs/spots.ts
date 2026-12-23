@@ -157,7 +157,7 @@ export const BOTS_OFFER: ReadonlyMap<string, true | readonly string[]> = new Map
 
 /** The stock right panels, each a `panel` entry's key (the session column included): a `panel` entry with one of these
  *  keys replaces that panel; with any other key it adds a panel of its own (§5.5). */
-export const STOCK_PANEL_KEYS: readonly string[] = ["session", "terminal", "diff", "browser", "files", "agent"];
+export const STOCK_PANEL_KEYS: readonly string[] = ["session", "terminal", "diff", "browser", "files", "tasks", "agent"];
 
 /** What an added panel's key looks like: lower-case words and digits with hyphens, as an id in the shell's state. */
 export const OWN_PANEL_KEY_RE = /^[a-z][a-z0-9-]{0,31}$/;

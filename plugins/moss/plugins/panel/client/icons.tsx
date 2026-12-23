@@ -24,5 +24,8 @@ export const IconPullRequest = iconComponent("pull-request", 16, "cl-panel-icon"
 export const IconRepository = iconComponent("repository", 16, "cl-panel-icon");
 export const IconCommand = iconComponent("terminal", 16, "cl-panel-icon");
 export const IconCopy = iconComponent("copy", 16, "cl-panel-icon");
-export const IconStop = iconComponent("stop", 14, "cl-panel-icon");
+export const IconStop = () => <span className="cl-tasks__square" aria-hidden="true" />;
+export const IconTrash = iconComponent("trash", 16, "cl-panel-icon");
+export const IconArrowRight = iconComponent("arrow-right", 14, "cl-panel-icon");
+export const IconTasks = iconComponent("layers", 16, "cl-panel-icon");
 export const IconAgent = iconComponent("agent", 16, "cl-panel-icon");

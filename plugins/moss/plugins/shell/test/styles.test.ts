@@ -133,8 +133,8 @@ describe("the frame's material and its bar", () => {
   });
 
   test("with the session column showing, the bot tab's column and composer move toward main's middle, as far as it leaves room", () => {
-    expect(decl('.cl-window[data-side="open"] .cl-window__content', "--cl-axis-shift")).toBe("clamp(0px, 100cqi - 293px - 768px - 2 * var(--moss-space-xl), 293px)");
-    expect(decl(".cl-window__side", "width")).toBe("293px");
+    expect(decl('.cl-window[data-side="open"] .cl-window__content', "--cl-axis-shift")).toBe("clamp(0px, 100cqi - 320px - 768px - 2 * var(--moss-space-xl), 320px)");
+    expect(decl(".cl-window__side", "width")).toBe("320px");
     expect(decl(".cl-bot-tab__composer", "padding-left")).toBe("var(--cl-axis-shift, 0px)");
     // Where the column gives way, so does the shift.
     const narrow = parseCss(css).find((r) => r.prelude === '.cl-window[data-side="open"] .cl-window__content' && r.context.some((c) => c.includes("max-width: 720px")));

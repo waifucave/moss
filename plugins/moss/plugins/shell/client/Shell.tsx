@@ -38,6 +38,7 @@ import { PANEL_WIDTH_KEY, keptWidthOf } from "./PanelResize";
 import { SIDEBAR_WIDTH_KEY, keptSidebarWidthOf } from "./SidebarResize";
 import { Window, shapeOf } from "./Window";
 import { NewSession } from "./NewSession";
+import { TasksView } from "./TasksView";
 import { Waiting, waitingSessions } from "./Waiting";
 import { SessionTabs, markOf, type OpenTab } from "./SessionTabs";
 import { useCloseGuard } from "./close-guard";
@@ -46,7 +47,7 @@ import { useCloseGuard } from "./close-guard";
 const entryRef = (e: { pluginId: string; id: string }) => `${e.pluginId}#${e.id}`;
 
 /** The panel keys besides the session column, each a `panel` entry's key. */
-const PANEL_KEYS = ["terminal", "diff", "browser", "files", "agent"] as const;
+const PANEL_KEYS = ["terminal", "diff", "browser", "files", "tasks", "agent"] as const;
 
 /** What `main` shows: B's `main` props (`route`, `params`). */
 export interface ShellRoute {
@@ -372,7 +373,10 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // Any card this window will draw: one in a session it shows (the tab's, the agent's in the panel), or one raised
   // from a dialog (a level change, removing a device), which has no session.
   const { cards } = useApprovals();
-  const showing = new Set([tabSession, agent].filter((s): s is string => s !== undefined));
+  // The background tasks' tab may show the transcript of one of them, in place of its list.
+  const [inTasks, setInTasks] = useState<{ of: string; session: string; title: string } | undefined>();
+  const taskShown = inTasks !== undefined && inTasks.of === tabSession && model.shown && T.frontTab(model)?.kind === "tasks" ? inTasks.session : undefined;
+  const showing = new Set([tabSession, agent, taskShown].filter((s): s is string => s !== undefined));
   // A change the person made themselves (a device added, a level changed: a `change` card of origin `user` with its subject) is placed by Settings
   // itself, over its body, or by the window's strip when Settings is shut: it never holds a dialog shut, and it never closes one.
   const ownChange = (c: (typeof cards)[number]) => c.kind === "change" && c.origin === "user" && c.subject !== undefined;
@@ -611,7 +615,14 @@ export function Shell({ props }: EntryProps<ShellProps>) {
             id,
             title: (browser ? undefined : tabTitles.titleOf(id)) ?? nameOf(mine[0]!, base),
             ...(browser ? { covers: mine.map((t) => t.id), onlyFront: true } : {}),
-            content: (header: HTMLElement | null, usedLast: boolean) => (
+            content: (header: HTMLElement | null, usedLast: boolean) => tabKind === "tasks" ? (
+              <TasksView
+                {...(inTasks !== undefined && inTasks.of === tabSession ? { open: inTasks } : {})} onBack={() => setInTasks(undefined)}
+                navigate={(to) => (to.route === "agent" && to.params.session !== undefined ? setInTasks({ of: tabSession!, session: to.params.session, title: sessions?.find((x) => x.id === to.params.session)?.title?.trim() || S.untitled }) : navigate(to))}
+              >
+                <Spot name="panel" spotKey="tasks" props={{ ...panelProps(tabKind), setTitle: tabTitles.setterFor(id), onTranscript: (of: string, title: string) => setInTasks({ of: tabSession!, session: of, title }) }} fallback={empty} />
+              </TasksView>
+            ) : (
               <Spot name="panel" spotKey={tabKind} props={{ ...panelProps(tabKind), ...panelLinks(tabKind), header, usedLast, ...(browser ? { pages: pages.hostFor(usedLast) } : { setTitle: tabTitles.setterFor(id) }), ...(terminal ? { single: { control: termControl(id) } } : {}) }} fallback={empty} />
             ),
           };
@@ -651,7 +662,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   };
 
   const side: ReactNode = kind && column
-    ? <div data-side-panel="" style={{ display: "contents" }}><Spot name="panel" spotKey="session" props={{ app: "session", session: tabSession, sessionKind: kind, navigate, onOpenAgent: (id: string) => navigate({ route: "agent", params: { session: id } }), ...(filled.has("diff") ? { onOpenPanel: (id: string) => openPanelTab(id, { person: true }) } : {}) }} /></div>
+    ? <div data-side-panel="" style={{ display: "contents" }}><Spot name="panel" spotKey="session" props={{ app: "session", session: tabSession, sessionKind: kind, navigate, onOpenAgent: (id: string) => navigate({ route: "agent", params: { session: id } }), ...(filled.has("diff") || filled.has("tasks") ? { onOpenPanel: (id: string) => openPanelTab(id, { person: true }) } : {}) }} /></div>
     : undefined;
 
   // What the options page lists: every panel this session can open, the stock ones and each plugin's, with their pictures.

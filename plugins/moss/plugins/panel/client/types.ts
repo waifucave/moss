@@ -21,6 +21,33 @@ export interface SessionTaskRow {
   canStop?: boolean;
   /** It has a transcript of its own to open. */
   opens?: boolean;
+  /** The session that is it, its id among the session's tasks where that differs, and what can be read of it. */
+  session?: string;
+  task?: string;
+  steps?: boolean;
+  output?: boolean;
+}
+
+/** One step of a task, and all that one holds. */
+export interface TaskStep { id: string; title: string; state: "running" | "done" | "failed"; startedAt: number; endedAt?: number }
+export interface TaskInside { steps: TaskStep[]; /** Earlier steps than these. */ more: number; tasks: SessionTaskRow[]; output?: { text: string; cut: boolean } }
+
+export interface TasksPanelProps {
+  tasks: SessionTaskRow[];
+  /** The counts of all of them, where the list holds fewer. */
+  running?: number;
+  finished?: number;
+  read: (task: SessionTaskRow) => Promise<TaskInside>;
+  /** Moves each time the list was read: an unfolded row reads again too. */
+  turn?: number;
+  /** Stops one: the session's own, or one that a task's session started. */
+  onStop?: (task: SessionTaskRow, session?: string) => void;
+  onStopAll?: () => void;
+  /** Takes the finished ones out of the list. */
+  onClear?: () => void;
+  onTranscript?: (session: string, title: string) => void;
+  /** The gallery's pictures only. */
+  initiallyOpen?: string;
 }
 
 export interface SessionPr {
@@ -41,11 +68,9 @@ export interface SessionViewProps {
   kind?: SessionKind;
   /** Its agents and tasks: the coding agents (ACP) it runs, and its background tasks. */
   agents?: SessionTaskRow[];
-  /** Stops one of them, or all that run. */
-  onStopTask?: (id: string) => void;
-  onStopTasks?: () => void;
-  /** Takes the finished ones out of the list. */
-  onClearTasks?: () => void;
+  /** How many ran and are over, and the way to the panel that lists them all (a coding session's). */
+  finishedTasks?: number;
+  onOpenTasks?: () => void;
   /** Opens one in the panel: its transcript, with a composer of its own. */
   onOpenAgent?: (id: string) => void;
   /** The agent open in the panel now. */
@@ -59,7 +84,7 @@ export interface SessionViewProps {
      *  card (§5.5), so a pick shows as asked for until the card is answered. */
     level?: { label: string; requested?: string; onChange?: () => void };
     /** The folders it works in, as paths on that computer. */
-    folders: { name: string; path: string }[];
+    folders: { name: string; path: string; /** Where it sits, shortened. */ at?: string }[];
     repository?: string;
     branch?: string;
     /** The branch's menu: what it could be switched to, read as it opens. None: the name alone. */
@@ -68,7 +93,8 @@ export interface SessionViewProps {
   /** How much of the model's context the session uses, 0 to 1. */
   /** How full its context is; `notReported`: its agent says nothing of it (shown as such, with no meter). */
   context?: { used: number; detail?: string } | { notReported: true };
-  connectors?: { total: number; needSignIn: number; onOpen?: () => void };
+  /** Their plugins by name where the engine gives them; else the counts alone. */
+  connectors?: { total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean }[]; onOpen?: (plugin?: string) => void };
   outputs?: {
     /** A page (HTML or Markdown the bot made to be read), a file, or an image. */
     items: { id: string; name: string; kind: "page" | "file" | "image" }[];
@@ -76,6 +102,8 @@ export interface SessionViewProps {
     /** More than these. */
     more?: number;
     onShowMore?: () => void;
+    /** Why one couldn't be opened. */
+    problem?: string;
   };
   /** Its changes (lane D's), and the pull requests they became. A code session's only. */
   changes?: {

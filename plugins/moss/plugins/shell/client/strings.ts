@@ -27,6 +27,7 @@ export const S = {
     diff: "Changes",
     browser: "Browser",
     files: "Files",
+    tasks: "Background tasks",
     agent: "Agent",
   } as Record<string, string>,
   /** A bot's tab's slim column. */
@@ -80,6 +81,7 @@ export const S = {
   defaultEffort: "Default",
   agentsOwnDefault: (agent: string) => `${agent}'s own default`,
   folder: "Folder",
+  backToTasks: "Back to the background tasks",
   // What other sessions wait for, under the page that starts one.
   waitingSessions: "Sessions that wait for you",
   waiting: "Waiting",

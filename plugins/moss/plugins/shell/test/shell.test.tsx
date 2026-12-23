@@ -1061,6 +1061,30 @@ describe("the shell", () => {
     expect(document.querySelector(".cl-waiting")).toBeNull();
   });
 
+  test("the background tasks' tab: a task's transcript opens in it with its own composer, and the way back finds the list as it was", async () => {
+    const Tasks: EntryComponent = ({ props }) => {
+      const [n, set] = useState(0);
+      return <div data-stub="tasks"><button type="button" onClick={() => set(n + 1)}>{`unfolded ${n}`}</button><button type="button" onClick={() => (props.onTranscript as (s: string, t: string) => void)("code-0", "Lint")}>transcript</button></div>;
+    };
+    COMPONENTS.TasksStub = Tasks;
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [entry("panel", "panel", "TasksStub", { id: "tasks", key: "tasks" })]);
+    fireEvent.click(screen.getByRole("button", { name: "Panel" }));
+    await act(() => settle());
+    fireEvent.click(document.querySelector<HTMLElement>('[data-panel-option="tasks"]')!);
+    await act(() => settle());
+    fireEvent.click(screen.getByRole("button", { name: "unfolded 0" }));
+    fireEvent.click(screen.getByRole("button", { name: "transcript" }));
+    await act(() => settle());
+    const one = document.querySelector(".cl-tasks-one")!;
+    expect(one.querySelector(".cl-tasks-one__title")!.textContent).toBe("Lint");
+    expect(one.textContent).toContain('"session":"code-0"');
+    expect(document.querySelector<HTMLElement>(".cl-tasks-list")!.hidden).toBe(true);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Back to the background tasks" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to the background tasks" }));
+    expect(document.querySelector(".cl-tasks-one")).toBeNull();
+    expect(screen.getByRole("button", { name: "unfolded 1" })).toBeTruthy();
+  });
+
   test("a card in a session this window doesn't show holds nothing", async () => {
     const { approvals } = await mount({ route: { route: "settings", params: {} }, under: { route: "agent", params: { session: "code-1" } } });
     act(() => approvals.set([card("c-other", { session: "code-0" })]));
