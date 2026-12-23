@@ -16,6 +16,7 @@ export function measureIcons(sheet) {
   // Things with a shape of their own keep it: a phone is tall, a cloud is wide (the owner, 2026-12-22: "stuff like
   // microphone, cloud etc look weird forcing a squared shape"). Everything else fills the grid about equally both ways.
   const shaped = new Set([
+    "bell", // the drawing the owner picked on 2026-12-23: a tilted dome, taller than wide
     "book", "bookmark", "chevron-down", "chevron-left", "chevron-right", "chevron-up", "cloud", "cloud-off",
     "code", "database", "eye", "eye-off", "file", "file-add", "file-audio", "file-check", "file-code",
     "file-config", "file-data", "file-diff", "file-font", "file-image", "file-license", "file-link",

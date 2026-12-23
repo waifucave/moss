@@ -5,7 +5,7 @@ import { bridge } from "../bridge";
 import { Face } from "../faces/Face";
 import { MaterialPicker, type Material } from "../faces/MaterialPicker";
 import { Beside } from "./Beside";
-import type { ModelRow } from "../../shared/view";
+import { modelRowText, type ModelRow } from "../../shared/view";
 
 export function NewBot(props: { opener: () => HTMLElement | null; onMade: (id: string) => void; onClose: () => void }) {
   const [material, setMaterial] = useState<Material>("flat");
@@ -47,7 +47,7 @@ export function NewBot(props: { opener: () => HTMLElement | null; onMade: (id: s
         <p className="new-bot__why" id="new-bot-task-help">Optional. You can change it later in its settings.</p>
         {Array.isArray(models) && models.length > 0 ? (
           <select className="new-bot__model" value={model} onChange={(e) => setModel(e.target.value)} aria-label="The new bot's model" data-new-bot-model>
-            {models.map((m) => <option key={m.id} value={m.id}>{m.title} · {m.provider}</option>)}
+            {models.map((m) => <option key={m.id} value={m.id}>{modelRowText(m)}</option>)}
           </select>
         ) : null}
         <MaterialPicker name={name.trim() || "bot"} face={{ material }} onPick={setMaterial} />

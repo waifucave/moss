@@ -212,6 +212,7 @@
       "session.putFile",
       "session.replyFileOpen",
       "session.resend",
+      "session.search",
       "session.send",
       "session.sendWaiting",
       "session.setConfig",

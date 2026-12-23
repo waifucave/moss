@@ -93,11 +93,14 @@ export function CloseConfirm({ title, leave = false, onKeep, onClose }: { title:
 export function useCloseGuard(): {
   holds(el: Element | null | undefined): boolean;
   request(title: string, el: Element | null | undefined, proceed: () => void, opts?: { leave?: boolean }): void;
+  /** The question stands over the window now. */
+  asking: boolean;
   dialog: ReactNode;
 } {
   const frames = useHeldFrames();
   const [asking, setAsking] = useState<{ title: string; leave: boolean; proceed: () => void } | undefined>(undefined);
   return {
+    asking: asking !== undefined,
     holds: frames.holdsUnder,
     request(title, el, proceed, opts) {
       if (frames.holdsUnder(el)) setAsking({ title, leave: opts?.leave === true, proceed });

@@ -506,6 +506,8 @@ export const ModelListing = z.object({
    *  model's id and `label` the provider's own word for the mode ("fast", "ultrafast"). A picker shows the base model
    *  once and offers its modes as choices; picking one sets the model to this id. */
   variantOf: z.object({ model: utf16(200, 1), label: utf16(32, 1) }).optional(),
+  /** The day its provider ends it (`YYYY-MM-DD`), from a month before: a picker says it in the model's row. */
+  endsOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 export type ModelListing = z.infer<typeof ModelListing>;
 
@@ -641,6 +643,21 @@ export const SESSIONS_METHODS = {
     name: "session.get", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.*",
     params: SessionParams, result: z.object({ session: SessionView }),
     doc: "One session, with its state.",
+  }),
+  sessionSearch: defineMethod({
+    name: "session.search", owner: "D", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: z.object({ query: utf16(200, 1), limit: z.number().int().min(1).max(100).optional() }),
+    result: z.object({
+      hits: z.array(z.object({ session: SessionId, at: Timestamp, by: z.enum(["person", "agent"]), text: utf16(400) })).max(100),
+      /** The coding sessions of the previous app (`archive.list`) whose title, first message or folder holds the words. */
+      old: z.array(z.object({ id: utf16(128, 1), title: utf16(500).optional(), at: Timestamp })).max(20),
+      /** Not every session was read yet: the same question asked again finds more. */
+      reading: z.boolean(),
+      /** There are more words than are held at once: the least lately used sessions were not searched. */
+      cut: z.boolean(),
+    }),
+    doc: "Finds the person's coding sessions by words said in them: the newest message of each that holds every word, the lately used sessions first. What a step printed and an agent's thinking are not searched. Nothing is kept on the disk.",
   }),
   sessionAttach: defineMethod({
     name: "session.attach", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.*",

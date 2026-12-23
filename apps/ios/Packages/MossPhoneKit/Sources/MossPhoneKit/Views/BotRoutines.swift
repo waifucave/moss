@@ -186,7 +186,7 @@ struct RoutineEditor: View {
             Picker("Model", selection: Binding(get: { group?.base.id ?? model.model ?? "" }, set: { model.model = $0.isEmpty ? nil : $0 })) {
                 Text("\(bot.name)'s own").tag("")
                 if let id = model.model, group == nil { Text(Sealed.visible(id)).tag(id) }
-                ForEach(groups) { Text($0.title).tag($0.base.id) }
+                ForEach(groups) { Text($0.row).tag($0.base.id) }
             }
             if let group, group.hasModes {
                 Picker("Speed", selection: Binding(get: { model.model ?? "" }, set: { model.model = $0 })) { ForEach(group.speeds) { Text($0.label).tag($0.choice.id) } }

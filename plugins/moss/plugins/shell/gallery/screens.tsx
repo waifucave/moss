@@ -188,6 +188,8 @@ interface ScreenConfig {
    *  button acts only on the person's own input, which the page itself can't make): the screen then shows what the real conversation
    *  does with the refusal the world gives. Named on the screen's holder as `data-press-choice`. */
   pressChoice?: string;
+  /** Words typed into the search window. */
+  find?: string;
   /** After the screen has drawn, the tab strip is scrolled to its middle (the picture-taker can't scroll it itself). */
   scrollTabs?: "middle";
   /** The panel's edge (its drag handle) has the keyboard focus when the picture is taken (shoot.mjs focuses it just before the shot; one focus at a
@@ -262,6 +264,17 @@ function Screen({ config, backdrop }: { config: ScreenConfig; backdrop?: boolean
     attempt(50);
     return () => { if (timer !== undefined) clearTimeout(timer); if (press !== undefined) clearTimeout(press); };
   }, [words, send]);
+  useEffect(() => {
+    if (config.find === undefined) return;
+    const timer = setInterval(() => {
+      const field = holder.current?.querySelector<HTMLInputElement>(".cl-search__field");
+      if (!field) return;
+      clearInterval(timer);
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, config.find);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    }, 200);
+    return () => clearInterval(timer);
+  }, [config.find]);
   return (
     <div ref={holder} style={{ display: "contents" }} {...(config.pressChoice !== undefined ? { "data-press-choice": config.pressChoice } : {})} {...(config.focusEdge ? { "data-focus-edge": "" } : {})} {...(config.act !== undefined ? { "data-act": JSON.stringify(config.act) } : {})}>
       <TestLayer runtime={runtime}>
@@ -677,6 +690,42 @@ const TAB_TITLES: { id: string; title: string; notes: string; width: number; hei
 }));
 
 const project = { id: "store", name: "Storefront" };
+// The search window (lane ctl-code-search): over the coding session, with sessions here and on an environment that is off, words said in two of
+// them, settings, and actions.
+const FOUND_ANSWERS: NonNullable<WorldOptions["answers"]> = {
+  "session.search": () => ({
+    hits: [
+      { session: "session-icons", at: NOW - 86_400_000, by: "person", text: "the panel cuts the icons off when the window is small" },
+      { session: "session-docs", at: NOW - 3 * 86_400_000, by: "agent", text: "The README now has a paragraph on adding a panel of your own" },
+    ],
+    old: [], reading: false, cut: false,
+  }),
+  "settings.list": () => ({ computers: [{ computer: "Studio", self: true, entries: [
+    { id: "coding.toolType", title: "Tool type", change: "yes", value: "normal", choices: [{ value: "normal", title: "Normal" }] },
+    { id: "computer.level", title: "Studio's level", change: "confirm", value: "ask-risky", choices: [{ value: "ask-risky", title: "Ask before risky actions" }] },
+  ] }] }),
+};
+const FOUND_SESSIONS: SessionView[] = ["Panel tabs in one row", "Lantern colours", "Old panel notes"].map((title, i): SessionView => ({
+  id: `found-${i}`, kind: "coding", computer: "Studio", backend: "Codex", root: "home/Studio/code/lantern", title, status: "idle", startedAt: NOW - (i + 2) * 86_400_000, updatedAt: NOW - (i * 4 + 1) * 86_400_000,
+  ...(i === 2 ? { archived: true } : {}),
+}));
+const searchOver = (start: Partial<ShellStart>, world: WorldOptions = {}): ScreenConfig => ({
+  start: { route: CODE_TAB, panels: [], places: [{ route: "start", params: {} }, CODE_TAB], search: true, ...start },
+  world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, extraSessions: FOUND_SESSIONS, answers: FOUND_ANSWERS, ...world },
+});
+const LAPTOP_OFF = [
+  computerView("Studio", { device: "dev_studio", level: "ask-risky", link: "self", isMain: true, agents: ["codex"] }),
+  computerView("Laptop", { device: "dev_laptop", level: "ask", link: "lan", state: "offline", agents: ["opencode"] } as never),
+];
+const SEARCH: { id: string; title: string; notes: string; width?: number; height?: number; config: ScreenConfig }[] = [
+  { id: "search", title: "Search, nothing typed", notes: "The latest sessions and what is done most. Back and forward stand after the sidebar's button; forward is grey, there is nowhere to go.", config: searchOver({}) },
+  { id: "search-found", title: "Search: panel", notes: "Sessions by their titles and by what was said in them, an archived one, settings, actions: one list, the kind with the best find first.", config: { ...searchOver({}), find: "panel" } },
+  { id: "search-off", title: "Search: sessions of an environment that is off", notes: "They are found like the others, and their rows say it.", config: { ...searchOver({ search: "session" }, { computers: LAPTOP_OFF }), find: "laptop" } },
+  { id: "search-none", title: "Search: nothing in one kind", notes: "One press searches everything.", config: { ...searchOver({ search: "project" }), find: "panel" } },
+  { id: "search-card", title: "Search while a card waits", notes: "The search lies over no part of the card, which stays as clear as it was and can be answered; the session's row says it needs you.", config: searchOver({}, { transcripts: { "session-panels": { items: APPROVAL_PENDING, running: true } }, cards: [waitingCard(APPROVAL_PENDING_CARD, "session-panels")] }) },
+  { id: "search-narrow", title: "Search in a narrow window", notes: "The line of keys goes, the words fade at their row's end.", width: 480, height: 700, config: { ...searchOver({ sidebarHidden: true }), find: "panel" } },
+  { id: "places-hidden", title: "Back and forward with the sidebar hidden", notes: "The two buttons stand in the bar, after the one that shows the sidebar.", width: 900, height: 600, config: { ...searchOver({ sidebarHidden: true }), start: { route: CODE_TAB, panels: [], sidebarHidden: true, places: [{ route: "start", params: {} }, CODE_TAB] } } },
+];
 const projectSessions = ["Storefront", "Checkout", "Inventory", "Design"].map((title, i): SessionView => ({
   id: i ? `store-${i}` : project.id, project, title, kind: "coding", backend: i === 1 ? "Claude Code" : "Codex",
   computer: "Studio", root: "home/Studio/code/store", startedAt: NOW - 60000 + i, updatedAt: NOW,
@@ -736,6 +785,7 @@ export const screenStories: Story[] = [
   ...PANEL_BAR.map((s) => ({ id: `screen/${s.id}`, title: `${s.title} (${s.width} × ${s.height})`, notes: s.notes, width: s.width, height: s.height, desktop: true, subject: s.id.startsWith("own-panels") ? subjectOf(s.id) : s.id.startsWith("panel-options") ? ".cl-window__panel [data-panel-options] [data-panel-option]" : s.id.startsWith("files-long") ? ".cl-window__panel .cl-files-title" : ".cl-window__panel .cl-panel-tabs [role=tab]", render: () => <Screen config={s.config} /> })),
   ...NEW_SESSION.map((s) => ({ id: `screen/${s.id}-1440`, title: s.title, notes: s.notes, width: 1440, height: 900, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> })),
   ...TAB_SCREENS.flatMap((s) => TAB_SIZES.map((size) => ({ id: `screen/${s.id}-${size.tag}`, title: `${s.title} (${size.width} × ${size.height})`, notes: s.notes, width: size.width, height: size.height, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> }))),
+  ...SEARCH.map((s) => ({ id: `screen/${s.id}`, title: s.title, notes: s.notes, width: s.width ?? 1280, height: s.height ?? 800, desktop: true, subject: s.id === "places-hidden" ? ".cl-window__places" : s.id === "search-none" ? ".cl-search__none" : ".cl-search__row", render: () => <Screen config={s.config} /> })),
   ...M2.map((s) => ({ id: `screen/${s.id}-1440`, title: `${s.title} (1440 × 900)`, notes: s.notes, width: 1440, height: 900, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> })),
 ];
 

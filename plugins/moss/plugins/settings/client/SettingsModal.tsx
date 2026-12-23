@@ -30,7 +30,7 @@ const sectionGroup: Record<SettingsSection, string> = {
 };
 
 /** The settings each page holds, for the search box. */
-const INDEX: Record<SettingsSection, string[]> = {
+export const INDEX: Record<SettingsSection, string[]> = {
   account: [S.main, S.setupGuide, S.sandbox, S.deleteAccount, S.eraseEverything],
   keys: [S.keysAdd, S.keysFind, "key", "sign in", S.secrets],
   models: ["Default model"],
