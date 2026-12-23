@@ -242,13 +242,14 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
       core?.call("archive.history", { id: props.session, limit: HISTORY_PAGE }).then(
         (page) => {
           if (!live) return;
+          // Read before it is drawn: the drawing asks for the next page at once when this one doesn't fill the view, and asks only once.
+          read.loading = false;
           setEvents(page.events as CoreEvent[]);
           setHasEarlier(false);
           setLater(page.cursor);
         },
-        () => undefined,
+        () => { read.loading = false; },
       ).finally(() => {
-        read.loading = false;
         if (live) setLoadedFor(props.session);
       });
       return () => {
@@ -349,13 +350,12 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     core.call("archive.history", { id: session, cursor: later, limit: HISTORY_PAGE }).then(
       (page) => {
         if (reading.current !== read) return;
+        read.loading = false;
         setEvents((list) => [...list, ...(page.events as CoreEvent[])]);
         setLater(page.cursor);
       },
-      () => undefined,
-    ).finally(() => {
-      read.loading = false;
-    });
+      () => { read.loading = false; },
+    );
   }, [archived, core, later, props.session]);
 
   // The answers the person pinned here (`session.pins`), read again when the session's view says they changed, in whichever window or environment. A

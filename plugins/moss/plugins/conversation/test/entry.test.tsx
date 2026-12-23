@@ -558,6 +558,21 @@ describe("the conversation entry", () => {
     expect(screen.queryByRole("button", { name: "Show later messages" })).toBeNull();
   });
 
+  test("archived: however soon a page is drawn after it came, the next one is asked for", async () => {
+    // The drawing falls a step later each time: before, between and after what the entry does with the page.
+    for (let steps = 0; steps < 24; steps++) {
+      let came = () => {};
+      const { core } = mount({ archived: true, history: (p) => (p.cursor === undefined ? new Promise((ok) => (came = () => ok(paged(p)))) : paged(p)) as never });
+      await act(async () => {
+        came();
+        for (let i = 0; i < steps; i++) await undefined;
+      });
+      await act(() => settle());
+      expect([steps, ...cursors(core)]).toEqual([steps, "start", "p2", "p3"]);
+      cleanup();
+    }
+  });
+
   test("archived: a long session opens at its start and reads the next page as the reader nears the end", async () => {
     // A tall transcript in a short view, growing by a page's height with each page read: nothing more is read until
     // the reader scrolls down.
