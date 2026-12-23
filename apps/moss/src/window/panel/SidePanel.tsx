@@ -15,7 +15,7 @@ import { IconFolder, IconGlobe, IconScreen, IconClock, IconMemory, documentIcon 
 import { Memory } from "../bots/BotPanel";
 import type { Attachment, BotHomeView } from "../../shared/view";
 import { bridge, shortTime } from "../bridge";
-import type { BotRow, ModelRow, PictureRow, RoutineEdit, RoutineRow } from "../../shared/view";
+import { modelRowText, type BotRow, type ModelRow, type PictureRow, type RoutineEdit, type RoutineRow } from "../../shared/view";
 import { TakeOverScreen } from "./TakeOverScreen";
 import { HostSlot } from "./EnvironmentScreen";
 import { takeOverPort, type TakeOverTab } from "./takeover";
@@ -407,7 +407,7 @@ function RoutineForm(props: { bot: string; routine: RoutineRow; onDone: (saved?:
           <option value="">The bot's own model</option>
           {model !== "" && !listed.some((m) => m.id === model) ? <option value={model}>{model}</option> : null}
           {listed.filter((m) => m.variantOf === undefined).map((m) => (
-            <option key={m.id} value={m.id}>{`${m.title} · ${m.provider}${m.ready ? "" : " (not signed in)"}`}</option>
+            <option key={m.id} value={m.id}>{modelRowText(m)}</option>
           ))}
         </select>
       </label>

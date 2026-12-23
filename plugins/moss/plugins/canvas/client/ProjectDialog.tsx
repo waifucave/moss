@@ -2,6 +2,7 @@
 // what that agent is told on every start. Everything but the name and the folder may be left empty. A change keeps the folder and the agent
 // it was started with. The press on Create or Save is the person's own.
 import { ChoiceMenu, effortName, modelSections, type MenuModel } from "@waifucave/moss-plugin-sdk/choice-menu";
+import { projectLeadHint } from "@waifucave/moss-plugin-sdk/session-words";
 import { AgentMark, HelpMark, MossIcon, PROJECT_COLOUR_WORDS, ProjectMark, SESSION_ICONS, SessionShard, type ProjectColour, type ProjectView } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { FolderPick } from "./FolderPick";
@@ -136,7 +137,7 @@ export function ProjectDialog({ source, projects, project, onDone, onClose, ...p
   const where = (environment: string) => (environments.length > 1 && environment !== "" ? <span className="cv-project__where">{environment}</span> : null);
   const taken = new Set([...more.map((x) => x.folder.name), root?.folder.name, ...kept.map((k) => placeOf(k).name), ...(project === undefined ? [] : [placeOf(project.root).name])]);
   const offered = recents.filter((r) => !taken.has(r.folder.name)).slice(0, 3);
-  const models: MenuModel[] = (opts?.known ? opts.models : []).map((m) => ({ id: m.id, label: modelName(opts, m.id) ?? m.id, ...(agent === MOSS_CODE ? { detail: maker(m.id) } : {}) }));
+  const models: MenuModel[] = (opts?.known ? opts.models : []).map((m) => ({ id: m.id, label: modelName(opts, m.id) ?? m.id, ...(agent === MOSS_CODE ? { detail: maker(m.id) } : {}), ...(m.endsOn !== undefined ? { endsOn: m.endsOn } : {}) }));
   const setPick = (to: { model?: string; effort?: string }) => {
     const m = opts?.models.find((x) => x.id === to.model);
     const effort = to.effort !== undefined && effortsFor(opts, to.model).includes(to.effort) ? to.effort : m?.defaultEffort;
@@ -201,7 +202,7 @@ export function ProjectDialog({ source, projects, project, onDone, onClose, ...p
               <button ref={pills.agent} type="button" className="cv-start__pill" aria-haspopup="menu" aria-expanded={menu === "agent"} aria-label={S.agentPill(chosen.name)} title={S.agentPill(chosen.name)} disabled={busy} onClick={() => setMenu(menu === "agent" ? undefined : "agent")}>
                 {chosen.id === MOSS_CODE ? <SessionShard size={16} /> : <AgentMark backend={chosen} size={16} />}<MossIcon name="chevron-down" size={14} />
               </button>
-              {menu === "agent" && <div className="cv-start__menu"><ChoiceMenu label={S.agent} side="start" place="below" keys opener={pills.agent} onClose={() => setMenu(undefined)} sections={[{ items: choices!.map((c) => ({ id: c.id, label: c.name, icon: c.id === MOSS_CODE ? <SessionShard size={16} /> : <AgentMark backend={c} size={16} />, checked: c.id === agent, ...(c.installed ? {} : { off: true, detail: S.notInstalledLabel }), onPick: () => setAgent(c.id) })) }]} /></div>}
+              {menu === "agent" && <div className="cv-start__menu"><ChoiceMenu label={S.agent} side="start" place="below" keys opener={pills.agent} onClose={() => setMenu(undefined)} sections={[{ items: choices!.map((c) => ({ id: c.id, label: c.name, icon: c.id === MOSS_CODE ? <SessionShard size={16} /> : <AgentMark backend={c} size={16} />, checked: c.id === agent, ...(c.installed ? { detail: projectLeadHint(c.id) } : { off: true, detail: S.notInstalledLabel }), onPick: () => setAgent(c.id) })) }]} /></div>}
             </span>
           )}
           {project === undefined && models.length > 0 && pick !== undefined && (
