@@ -147,7 +147,7 @@ function CodingRows() {
   if (listeners === undefined) return null;
   // The app's own key dialog opens over this page, for that provider's key.
   const giveKey = (l: Listener) => {
-    void Promise.resolve(api.host.call("pickWithKey", { id: l.id })).then(() => open({ kind: "settings", section: "key", item: `${l.id.slice(0, l.id.indexOf("#"))} ${Date.now()}` })).then(() => setGiving((n) => n + 1), () => undefined);
+    void Promise.resolve(api.host.call<{ ok: boolean }>("pickWithKey", { id: l.id })).then(() => open({ kind: "settings", section: "key", item: `${l.id.slice(0, l.id.indexOf("#"))} ${Date.now()}` })).then(() => setGiving((n) => n + 1), () => undefined);
   };
   const set = (key: string, value: string) => void Promise.resolve(api.settings.set(key, value)).then(load, load);
   const used = listeners.find((l) => l.used === true);

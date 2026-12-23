@@ -86,7 +86,7 @@ describe("a provider's plugin as a listener", () => {
       expect(entry!.about.match(/\./g)!.length).toBe(2);
       // It never speaks and never stands in unasked.
       expect(Object.keys(entry!).sort()).toEqual(["about", "id", "listen", "name", "price", "ready"]);
-      expect(entry!.price).toBe(`${estimated === true ? "about " : ""}$${price} an hour`);
+      expect(entry!.price).toBe(`${estimated === true ? "About " : ""}$${price} an hour`);
     });
   }
 
