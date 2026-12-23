@@ -144,7 +144,7 @@ function SessionRow({ session, props }: { session: SidebarSession; props: Sideba
   const named = useRef(false);
   useLayoutEffect(() => {
     if (!naming && named.current) dots.current?.focus();
-    named.current = naming;
+    named.current = naming !== false;
   }, [naming]);
   const pr = session.prs?.find((x) => x.state === "open" || x.state === "draft") ?? session.prs?.[0];
   return (
