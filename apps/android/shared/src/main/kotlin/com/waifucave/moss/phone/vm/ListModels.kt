@@ -310,6 +310,8 @@ class SessionsListModel(private val client: EngineClient) {
     }
 
     suspend fun changes(id: String) = client.sessionChanges(id)
+    suspend fun options(id: String) = client.sessionOptions(id)
+    suspend fun setOption(id: String, change: SessionOption) = client.setSessionOption(id, change)
     suspend fun folder(id: String, path: String, offset: Long) = client.sessionFiles(id, path, offset)
     suspend fun file(id: String, path: String) = client.readSessionFile(id, path)
 

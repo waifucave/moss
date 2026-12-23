@@ -5,7 +5,7 @@
 // SDK's, and what reaches the bridge is what would reach the app. Any plugin's tests and galleries may use it; it names
 // no plugin. Rendering is the test's own (`@testing-library/react` or a gallery's root).
 import { useEffect, useMemo, type ReactNode } from "react";
-import { foldSessionEvents, type SessionSceneStep } from "@waifucave/moss-protocol";
+import { foldSessionEvents, isSecondaryApprove, type SessionSceneStep } from "@waifucave/moss-protocol";
 // The protocol's sample session scene and its fold, for a plugin's tests and gallery (no copy of them in a plugin).
 export { SAMPLE_SESSION_SCENE, foldSessionEvents, sceneAt } from "@waifucave/moss-protocol";
 export type { SessionSceneStep, SessionGraphState } from "@waifucave/moss-protocol";
@@ -661,9 +661,10 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
       if (element.startsWith("field:")) return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `${element === "field:reason" ? CUT_LOOK : ""}${runtime.titledCards?.includes(cardId) === true ? TITLED_STYLE : ""}<p class="text">${esc(text)}</p>`, `seal-${element.slice(6)}`, true, SIZE_SCRIPT))}`;
       // A button: the approve or deny shape of the card's own option (the app's `buttonPage` says its size to the frame as below).
       const option = element.slice(7);
-      const offered = runtime.approvals?.cards().find((c) => c.id === cardId)?.options.find((o) => o.id === option);
+      const options = runtime.approvals?.cards().find((c) => c.id === cardId)?.options ?? [];
+      const offered = options.find((o) => o.id === option);
       const kind = offered?.kind === "deny" ? "deny" : "approve";
-      const quiet = offered?.remember === "always" || (offered?.more === true && kind === "approve");
+      const quiet = offered?.remember === "always" || (offered?.more === true && kind === "approve") || isSecondaryApprove(options, option);
       const button = `<button type="button" class="seal-button${quiet ? " quiet" : ""}" data-option="${esc(option)}" data-kind="${kind}" aria-label="${esc(text)}"><span class="label">${esc(text)}</span></button>\n<p class="state" data-state="waiting" role="status"></p>`;
       const size = `(() => { const send = () => { const r = document.querySelector(".seal-button"); if (r === null) return; const q = r.getBoundingClientRect(); if (q.width <= 0 || q.height <= 0) return; try { parent.postMessage({ mossSealedSize: { width: Math.ceil(q.width), height: Math.ceil(q.height) } }, "*"); } catch (e) { /* no parent */ } }; addEventListener("DOMContentLoaded", () => { const r = document.querySelector(".seal-button"); if (r !== null) new ResizeObserver(send).observe(r); send(); }); })();`;
       return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, button, `seal-${kind}`, true, size))}`;

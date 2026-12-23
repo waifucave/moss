@@ -27,7 +27,7 @@ import conversationManifest from "../../conversation/moss.json";
 import * as conversationClient from "../../conversation/client/index";
 import type { CoreEvent } from "../../conversation/client/project";
 import type { ConversationItem } from "../../conversation/client/types";
-import { SEALED_CARDS, WAITING_CARDS } from "../../conversation/gallery/fixtures";
+import { ACCESS_CARDS, SEALED_CARDS, WAITING_CARDS } from "../../conversation/gallery/fixtures";
 import { mockRuntime } from "../../conversation/gallery/mock-runtime";
 import panelDiffManifest from "../../panel-diff/moss.json";
 import * as panelDiffClient from "../../panel-diff/client/index";
@@ -247,13 +247,13 @@ export function toEvents(items: readonly ConversationItem[], running = false): C
         break;
       case "tool": {
         const c = it.call;
-        push("tool_call", it.at, { callId: c.callId, name: c.name, ...(c.detail ? { argsJson: JSON.stringify({ [c.edits !== undefined ? "file_path" : "command"]: c.detail, ...(c.about ? { description: c.about } : {}) }) } : {}), ...(c.computer ? { computer: c.computer } : {}) });
+        push("tool_call", it.at, { callId: c.callId, name: c.name, ...(c.detail ? { argsJson: JSON.stringify({ [c.edits !== undefined ? "file_path" : c.name === "mcp__opensky__js" ? "title" : "command"]: c.detail, ...(c.about ? { description: c.about } : {}) }) } : {}), ...(c.computer ? { computer: c.computer } : {}) });
         if (c.status === "succeeded" || c.status === "failed") push("tool_result", it.at, { callId: c.callId, output: c.output ?? "", isError: c.status === "failed", ...(c.diff ? { fileDiff: c.diff } : {}), ...(c.edits ? { edits: c.edits } : {}), ...(c.sites ? { siteIcons: c.sites } : {}) });
         if (c.picture) push("picture_preview", it.at, { callId: c.callId, name: c.picture.name, preview: c.picture.url.slice(c.picture.url.indexOf(",") + 1) });
         break;
       }
       case "approval":
-        push("card_pending", it.at, { card: { id: it.cardId, kind: it.cardKind ?? "tool", computer: it.computer ?? null, options: it.options ?? [], issuedAt: it.at } });
+        push("card_pending", it.at, { card: { id: it.cardId, kind: it.cardKind ?? "tool", ...(it.access ? { access: it.access } : {}), computer: it.computer ?? null, options: it.options ?? [], issuedAt: it.at } });
         if (it.state !== "pending") push("card_resolved", it.at, { id: it.cardId, outcome: it.state });
         break;
       case "note":
@@ -557,7 +557,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
   };
 
   // What the cards' sealed frames say (the mock core's words).
-  const sealedText = mockRuntime({ cards: { ...SEALED_CARDS, ...WAITING_CARDS } }).sealedText!;
+  const { sealedText, sealedIcon } = mockRuntime({ cards: { ...SEALED_CARDS, ...WAITING_CARDS }, access: ACCESS_CARDS });
   const approvals = {
     cards: () => cards,
     subscribe: (l: () => void) => {
@@ -578,7 +578,8 @@ export function world(options: WorldOptions = {}): UiRuntime {
     composerHost: () => ({ models: async () => ({ models: MODELS.models.map((m) => ({ id: m.id, label: m.label, efforts: MODELS.efforts ?? [] })) }) }),
     tokens: () => TOKENS,
     approvals,
-    sealedText,
+    sealedText: sealedText!,
+    sealedIcon: sealedIcon!,
     ...(options.sendRefusedBecause !== undefined
       ? { userSend: () => async () => { throw new Error(`Error invoking remote method 'moss:user-send': LayerError: the engine said: ${options.sendRefusedBecause}`); } }
       : {}),

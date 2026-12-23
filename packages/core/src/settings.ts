@@ -667,6 +667,8 @@ export const Settings = z.object({
     /** What a routine does then, unless its own file says (`offline:`): wait for the connection (the default), run on the local model, skip the run. */
     routines: z.enum(ROUTINES_OFFLINE).optional(),
   }).optional(),
+  /** MOSS's coding agent: what the branches MOSS names start with (none written: `moss/`). */
+  coding: z.object({ branchPrefix: z.string().max(60).optional() }).optional(),
   toolTypes: z.object({
     coding: z.enum(["normal", "script"]).optional(),
     bots: z.record(z.string(), z.enum(["normal", "script"])).optional(),
@@ -951,6 +953,7 @@ export const SYNCED_SETTINGS_KEYS = [
   "setup.dismissed",
   "computers.mode",
   "toolTypes",
+  "coding.branchPrefix",
 ] as const;
 
 /** The top-level keys that never sync (see `SYNCED_SETTINGS_KEYS`). */

@@ -42,6 +42,8 @@ const KEPT: string[] = [
   "voice: the talk command didn't run (no voice plugin's talk command, or the engine didn't take it)",
   "updater: the engine was still answering after 15 s; installing anyway",
   "window: shown while headless",
+  "window: visible-on-xvfb: :99 is served by Xvfb; the windows are real visible ones",
+  "window: visible-on-xvfb asked for but not taken (CI is not true); the windows stay as a headless run has them",
   "window: the test seam says MOSS's window is in front",
   "window: refused a request off MOSS's own schemes (https)",
   "sealed: refusing a sealed load (no channel)",

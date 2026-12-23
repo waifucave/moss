@@ -76,6 +76,7 @@ shoot() { # appearance, prefix, bundle, name, args...
       layout-plus) test=testPlus ;;
       layout-changes) test=testChanges ;;
       layout-files) test=testFiles ;;
+      layout-options) test=testOptions ;;
       composer-picker) test=testCompactPicker ;;
       composer-plus) test=testExpandedPicker ;;
       model-menu|model-menu-other) test=testModelMenu ;;
@@ -273,6 +274,9 @@ for AP in light dark; do
     fi
     if [ "$LABEL" = after ] || grep -q 'func testFiles(' UITests/MOSSCode/CodeLayoutPictures.swift; then
       shoot $AP code $CODE layout-files
+    fi
+    if [ "$LABEL" = after ] || grep -q 'func testOptions(' UITests/MOSSCode/CodeLayoutPictures.swift; then
+      shoot $AP code $CODE layout-options
     fi
   fi
   shoot $AP code $CODE chat-home -screen home

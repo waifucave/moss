@@ -22,9 +22,10 @@ export const SESSION: SessionViewProps = {
       { name: "garden-planner", path: "/Users/sam/projects/garden-planner" },
     ],
     branch: "lane/f-m1",
+    awake: { on: true, onSwitch: noop },
   },
   context: { used: 0.14, detail: "28,000 of 200,000 tokens. Older turns are summarized near the limit." },
-  connectors: { total: 7, needSignIn: 1, onOpen: noop, items: ["Calendar", "Design files", "Issues", "Weather", "Whiteboard"].map((name) => ({ plugin: `acme/${name}`, name, needSignIn: name === "Issues" })) },
+  connectors: { total: 7, needSignIn: 1, onOpen: noop, items: ["Calendar", "Design files", "Issues", "Weather", "Whiteboard"].map((name) => ({ plugin: `acme/${name}`, name, needSignIn: name === "Issues", ...(name === "Design files" ? { off: true } : {}) })), onSwitch: noop },
   outputs: {
     items: [
       { id: "o1", name: "Panel layout review", kind: "page" },
