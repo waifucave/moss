@@ -786,7 +786,7 @@ jobs:
 
   # The Linux packages (plan §4 M1): the deb, the rpm and the AppImage of BOTH apps (MOSS Code and MOSS, the artifact table's
   # files, scripts/release/artifacts.ts) with the daemon inside, for x64 and arm64, each built on its own architecture's
-  # machine and opened to check what they hold (scripts/build-packages.ts --check). Then both debs are installed on this
+  # machine and opened to check what they hold (scripts/build-packages.ts --check). Then, in `packages-installed`, both debs are installed on a
   # runner, checked (`moss` is the daemon's command line, the AppArmor profiles are in, MOSS carries the host) and removed one
   # at a time (the other keeps working); and both rpms are installed and removed the same way in a Fedora container. Nothing
   # is uploaded: the packages are unsigned skeletons until M2.
@@ -796,7 +796,7 @@ jobs:
     # Not on a pull request: the merge queue and a manual run.
     if: github.event_name != 'pull_request' && needs.changes.outputs.packages == 'true'
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 50 # measured: 33 min at most, p90 31, over 36 finished jobs (two architectures); was 40
+    timeout-minutes: 50 # measured: 22 and 20 min since the installs have a job of their own (2026-12-22); 40 to 50 before
     # One job per architecture, on that architecture's machine: the link sidecar, moss-link, is Rust (with ring's C),
     # and builds for the machine it is on (scripts/build-packages.ts).
     strategy:
@@ -870,6 +870,92 @@ jobs:
           dir=apps/desktop/out/dist/linux-unpacked
           if [ "${{ matrix.arch }}" = arm64 ]; then dir=apps/desktop/out/dist/linux-arm64-unpacked; fi
           bun scripts/release/helper-programs-check.ts "$dir/resources/plugins"
+
+      # What `packages-installed` installs, and `stock-ubuntu-26` (the x64 debs). They are compressed already. As every upload here, not this job's verdict:
+      # the job that finds no artifact fails.
+      - name: Keep the debs for the jobs that install them
+        id: debs
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: debs-${{ matrix.arch }}
+          path: apps/desktop/out/dist/*.deb
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Say so when the debs were not kept
+        if: ${{ !cancelled() && steps.debs.outcome == 'failure' }}
+        shell: bash
+        env:
+          ARTIFACT: debs-${{ matrix.arch }}
+        run: |
+          echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
+          { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"
+
+      # (Two archives, so the 26.04 job fetches the debs alone.)
+      - name: Keep the rpms and the AppImages for the job that installs them
+        id: others
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: rpms-appimages-${{ matrix.arch }}
+          path: |
+            apps/desktop/out/dist/*.rpm
+            apps/desktop/out/dist/*.AppImage
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Say so when the others were not kept
+        if: ${{ !cancelled() && steps.others.outcome == 'failure' }}
+        shell: bash
+        env:
+          ARTIFACT: rpms-appimages-${{ matrix.arch }}
+        run: |
+          echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
+          { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"
+
+  # What the `packages` job built, installed on a machine of its architecture (a job of its own since 2026-12-22: building took 27 to 35 of the one job's
+  # 50 minutes and these checks 12 to 20 more, and slower runners were cut at the end with every check green).
+  packages-installed:
+    name: packages installed · linux-${{ matrix.arch }} (deb, rpm, AppImage)
+    needs: [changes, packages]
+    # As `stock-ubuntu-26`: a skipped or failed `packages` skips this one (it has no packages then).
+    if: github.event_name != 'pull_request' && needs.changes.outputs.packages == 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, runner: ubuntu-24.04, deb: amd64 }
+          - { arch: arm64, runner: ubuntu-24.04-arm, deb: arm64 }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install dependencies
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: "{debs,rpms-appimages}-${{ matrix.arch }}"
+          merge-multiple: true
+          path: apps/desktop/out/dist
+
+      # An archive keeps no file modes: the AppImages are made executable again, as a person makes a downloaded one.
+      - name: The packages of this architecture, as they were built
+        run: |
+          chmod 0755 apps/desktop/out/dist/*.AppImage
+          ls -l apps/desktop/out/dist
+          bash scripts/ci/apt-retry.sh update -qq
 
       # Both debs on this runner (its architecture): the two apps are two packages with one engine and one `moss` command. Removing
       # one leaves the other working (spec §3.1), and no file is in both packages (dpkg would refuse the second install).
@@ -1055,29 +1141,6 @@ jobs:
           echo "appimage-host: the real AppImage mounted:"; (command -v xvfb-run >/dev/null || sudo apt-get install -y -qq --no-install-recommends xvfb); xvfb-run -a bun scripts/release/appimage-host-check.ts "$appimage" || status=1
           exit $status
 
-      # The two x64 debs, for `stock-ubuntu-26` (the same proof on a real 26.04 kernel, which this 24.04 runner can't give).
-      - name: Keep the x64 debs for the 26.04 proof
-        id: upload
-        continue-on-error: true
-        if: ${{ matrix.arch == 'x64' }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: stock-debs
-          path: apps/desktop/out/dist/*.deb
-          retention-days: 1
-          if-no-files-found: error
-
-      # The upload is not the job's verdict (2026-12-12: a unit whose rows passed went red on GitHub's "Failed to CreateArtifact ... Request
-      # timeout"): a failed upload is a warning and a line in the job's summary naming the artifact, so a missing archive is seen at once.
-      - name: Say so when the artifact was not kept
-        if: ${{ !cancelled() && steps.upload.outcome == 'failure' }}
-        shell: bash
-        env:
-          ARTIFACT: stock-debs
-        run: |
-          echo "::warning title=artifact not kept::$ARTIFACT was not uploaded (the upload step's own error says why); this job's verdict does not count it"
-          { echo "### Artifact not kept: \`$ARTIFACT\`"; echo; echo "The upload failed (the upload step's error says why): this run has no $ARTIFACT archive."; } >> "$GITHUB_STEP_SUMMARY"
-
       # Both rpms in a Fedora container (the runner has docker): installed, `moss` answers, removed one at a time. For the
       # mount launcher a container shows only what is on disk (owner, mode, every folder up its path, its bubblewrap
       # list): it has no AppArmor or SELinux of its own and makes no mount. Whether Fedora's own policy (SELinux) lets it
@@ -1107,7 +1170,7 @@ jobs:
 
   # The bot sandbox on a STOCK Ubuntu 26.04 (lane MQ, mq-15): the debs the `packages` job built, installed on a real 26.04 runner (its own
   # kernel and AppArmor; the 26.04 container of `linux-repo-signatures` shares a 24.04 kernel and proves nothing about this), the
-  # restriction left on (asserted at the start and at the end), the same checks as `packages`' stock-Ubuntu step.
+  # restriction left on (asserted at the start and at the end), the same checks as `packages-installed`'s stock-Ubuntu step.
   stock-ubuntu-26:
     name: stock ubuntu 26.04 sandbox
     needs: [changes, packages]
@@ -1130,7 +1193,7 @@ jobs:
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: stock-debs
+          name: debs-x64
           path: ${{ runner.temp }}/debs
 
       - name: The bot sandbox on stock Ubuntu 26.04 (the restriction stays on)
@@ -3734,7 +3797,7 @@ jobs:
     name: lane gate
     if: ${{ always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
     # (the last five count only in an own run: there a Linux job the queue adds can be the lane's own check; see "Every job passed")
-    needs: [changes, names, machine, sealed-core, workspaces-pr, packages, stock-ubuntu-26, installers, tree, link, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, core-linux-old-bwrap, scripts, protocol-codegen, swift, acceptance, agent-adapters, windows-fence-guard, cli-linux, mount-tests, acceptance-packaged, acceptance-linux, acceptance-linux-packaged]
+    needs: [changes, names, machine, sealed-core, workspaces-pr, packages, packages-installed, stock-ubuntu-26, installers, tree, link, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, core-linux-old-bwrap, scripts, protocol-codegen, swift, acceptance, agent-adapters, windows-fence-guard, cli-linux, mount-tests, acceptance-packaged, acceptance-linux, acceptance-linux-packaged]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -3934,7 +3997,7 @@ jobs:
   gate:
     name: gate
     if: always()
-    needs: [changes, names, machine, machine-windows, sealed-core, sealed-core-windows, workspaces-pr, packages, stock-ubuntu-26, installers, installers-windows, tree, tree-windows, link, link-windows, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, core-linux-old-bwrap, scripts, protocol-codegen, swift, windows-fence, agent-adapters, windows-fence-guard, parity, cli-linux, cli-windows, mount-tests, acceptance, acceptance-packaged, acceptance-linux, acceptance-linux-packaged]
+    needs: [changes, names, machine, machine-windows, sealed-core, sealed-core-windows, workspaces-pr, packages, packages-installed, stock-ubuntu-26, installers, installers-windows, tree, tree-windows, link, link-windows, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, core-linux-old-bwrap, scripts, protocol-codegen, swift, windows-fence, agent-adapters, windows-fence-guard, parity, cli-linux, cli-windows, mount-tests, acceptance, acceptance-packaged, acceptance-linux, acceptance-linux-packaged]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
