@@ -7,9 +7,6 @@
   /* The strip's ground and the page that lies on it, with its rim and its soft shadow: the iPhone's (Theme.swift's `drawer`, 0.965
      white in light and 0.075 in dark, `panel` and `drawerRim`; SideDrawer.swift's shadow). */
   --list-bg: #F6F6F6;
-  /* What fills the strip, and the ring round a dot on a face: the ground itself. Another ground is these two and nothing else. */
-  --strip: var(--list-bg);
-  --strip-ring: var(--list-bg);
   --page-rim: rgba(0, 0, 0, 0.08);
   --page-shadow: rgba(0, 0, 0, 0.07);
   --panel-bg: #FFFFFF;
@@ -200,7 +197,7 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 }
 
 /* ---- The left strip: the iPhone's (HostRail.swift), number for number ---- */
-.list { display: flex; flex-direction: column; min-height: 0; background: var(--strip); -webkit-app-region: drag; }
+.list { display: flex; flex-direction: column; min-height: 0; background: var(--list-bg); -webkit-app-region: drag; }
 .list > *, .list__top > *, .list__bottom > * { -webkit-app-region: no-drag; }
 .list__top { -webkit-app-region: drag; }
 .list__top { position: relative; display: grid; justify-items: center; flex: none; }
@@ -208,8 +205,7 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 :root[data-os="mac"] .list__top { padding-top: 38px; }
 .rail-button { position: relative; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--ink); }
 .rail-button:not(.person):is(:hover, [aria-expanded="true"]) { background: var(--hover); }
-/* The faces fade out where the list ends, under the plus and above the search: the iPhone's fade (HostRail.swift's stops), as a mask, so
-   it holds on any ground. */
+/* The faces fade out where the list ends, under the plus and above the search: the iPhone's fade (HostRail.swift's stops), as a mask. */
 .rows { position: relative; display: flex; flex-direction: column; gap: 10px; flex: 1; min-height: 0; margin: 0 0 -12px; padding: 8px 0 44px; list-style: none; overflow-y: auto; overscroll-behavior: contain; scroll-padding: 8px 0 44px; scrollbar-width: none;
   mask-image: linear-gradient(transparent, black 12px, black calc(100% - 48px), rgb(0 0 0 / 80%) calc(100% - 36px), rgb(0 0 0 / 38%) calc(100% - 20px), transparent); }
 .rows > li { flex: none; }
@@ -218,7 +214,7 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .rail-face { position: relative; display: grid; place-items: center; width: 56px; height: 56px; border-radius: 16px; }
 .row:focus-visible .rail-face { outline: 1.5px solid var(--focus-ring); outline-offset: -1px; }
 /* A dot sits on the face's own body (RailFace.tsx), with a ring of the ground round it. */
-.rail-dot { position: absolute; top: 50%; left: 50%; box-sizing: content-box; border: 2px solid var(--strip-ring); border-radius: 50%; }
+.rail-dot { position: absolute; top: 50%; left: 50%; box-sizing: content-box; border: 2px solid var(--list-bg); border-radius: 50%; }
 .rail-dot--waiting { width: 9px; height: 9px; margin: -6.5px; background: var(--waiting); }
 .rail-dot--unread { width: 8px; height: 8px; margin: -6px; background: var(--ink); }
 /* The chosen bot's bar at the window's edge, in its colour: it glides to the next one. */
@@ -240,7 +236,7 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .list__bottom { position: relative; display: grid; justify-items: center; gap: 4px; flex: none; padding-bottom: 12px; }
 .person__mark { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--round); }
 .person:is(:hover, .is-on) .person__mark { background: var(--line-strong); }
-.person__count, .person__bolt { position: absolute; box-sizing: border-box; border: 2px solid var(--strip-ring); border-radius: 10px; background: var(--primary); color: var(--on-primary); }
+.person__count, .person__bolt { position: absolute; box-sizing: border-box; border: 2px solid var(--list-bg); border-radius: 10px; background: var(--primary); color: var(--on-primary); }
 .person__count { top: -3px; right: -3px; min-width: 20px; padding: 0 4px; font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; }
 .person__bolt { right: -1px; bottom: -1px; display: grid; place-items: center; width: 19px; height: 19px; background: var(--muted); color: var(--list-bg); }
 

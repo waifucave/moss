@@ -74,8 +74,7 @@ describe("the glass blur is MOSS Code's, one source of numbers", () => {
 describe("the page goes see-through only where it has a material", () => {
   test("nothing under the columns paints, and each brings its own solid ground: the strip's and the page's are the iPhone's", () => {
     expect(css).toMatch(/:root\[data-translucent\] body \{ background: transparent; \}/);
-    expect(css).toMatch(/\.list \{[^}]*background: var\(--strip\)/);
-    expect(token("light", "--strip")).toBe("var(--list-bg)");
+    expect(css).toMatch(/\.list \{[^}]*background: var\(--list-bg\)/);
     expect(css).toMatch(/\.middle \{[^}]*background: var\(--bg\)/);
     expect(css).toMatch(/\.panel \{[^}]*background: var\(--panel-bg\)/);
     const theme = readFileSync(join(here, "../../ios/Packages/MossPhoneKit/Sources/MossPhoneKit/Views/Theme.swift"), "utf8");

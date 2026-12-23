@@ -150,6 +150,11 @@ describe.skipIf(!enabled)("MOSS in Electron, headless, against the fake engine",
     const home = mkdtempSync(join(tmpdir(), "mu-idle-"));
     tmp.push(home);
     const e = await startFakeEngine({ home, noCards: true, peerPid: () => pid });
+    // Ten bots, a full strip.
+    for (const name of ["Wren", "Pip"]) {
+      const made = await e.bots.create({ name }, { kind: "user" });
+      e.feed.set({ subject: { kind: "bots", id: made.id }, state: "idle", name, since: Date.now() - 3_600_000 });
+    }
     // Put all bots idle (Onyx stays asleep) so the bot list is genuinely idle.
     for (const b of BOTS) {
       e.feed.set({ subject: { kind: "bots", id: botId(b.name) }, state: b.mood === "asleep" ? "asleep" : "idle", name: b.name, since: Date.now() - b.ago * 60_000 });
@@ -194,7 +199,7 @@ describe.skipIf(!enabled)("MOSS in Electron, headless, against the fake engine",
       expect(m.start.hiddenLightMs).toBe(0);
       // Same quarter-core ceiling as the host acceptance row, over the measured idle interval.
       expect((m.idle.cpuByType20s.GPU ?? 0) / m.idle.seconds).toBeLessThanOrEqual(0.25);
-      expect(m.idle.faces).toBeGreaterThanOrEqual(9);
+      expect(m.idle.faces).toBe(11);
       console.log(`THINKING-MEASURE [${m.platform}] ${m.thinking.framesPerSec} fps, paints ${JSON.stringify(m.thinking.thinkingDraws)}, CPU seconds ${JSON.stringify(m.thinking.cpuByType20s)}`);
       expect(m.thinking.visible).toBe(true);
       for (const surface of ["face face--list", "face face--header", "dots"]) {
