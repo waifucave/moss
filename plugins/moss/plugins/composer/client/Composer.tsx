@@ -107,6 +107,19 @@ export function Composer(props: ComposerProps) {
   const addButton = useRef<HTMLButtonElement>(null);
   const branchPill = useRef<HTMLButtonElement>(null);
   const contextPill = useRef<HTMLButtonElement>(null);
+  const micBox = useRef<HTMLSpanElement>(null);
+  const [micDrawn, setMicDrawn] = useState(false);
+  const withMic = mic !== undefined;
+  useLayoutEffect(() => {
+    const box = micBox.current;
+    if (box === null) return setMicDrawn(false);
+    const read = () => setMicDrawn(box.querySelector("button, iframe") !== null);
+    read();
+    if (typeof MutationObserver !== "function") return;
+    const watch = new MutationObserver(read);
+    watch.observe(box, { childList: true, subtree: true });
+    return () => watch.disconnect();
+  }, [withMic, controlsInside]);
   const [known, setKnown] = useState<{ name: string; remote?: boolean; elsewhere?: boolean }[]>([]);
   const tooMany = attachments.length > maxAttachments;
   const sendable = canSend(value, attachments.length, maxAttachments, asleep !== undefined);
@@ -437,10 +450,11 @@ export function Composer(props: ComposerProps) {
           </button>,
         )
       : null;
-  // The microphone stands beside them, whatever is in the box. Send comes with the first word or picture; without a microphone it is
-  // there from the start, off.
+  // The microphone stands beside them, whatever is in the box. Send comes with the first word or picture; without a microphone, or with
+  // one that draws nothing (nothing here can listen), it is there from the start, off.
+  const micPlace = mic === undefined ? null : <span key="mic" ref={micBox} className="cl-composer__mic">{mic}</span>;
   const sendButton =
-    empty && (mic !== undefined || (running && stopButton !== null))
+    empty && ((mic !== undefined && micDrawn) || (running && stopButton !== null))
       ? null
       : action(
           "send",
@@ -701,7 +715,7 @@ export function Composer(props: ComposerProps) {
           />
           <span className="cl-composer__push" />
           {added}
-          {!controlsInside && mic}
+          {!controlsInside && micPlace}
           {!controlsInside && stopButton}
           {!controlsInside && sendButton}
         </div>
@@ -714,7 +728,7 @@ export function Composer(props: ComposerProps) {
             {modelButton}
             {optionButtons}
             <span className="cl-composer__spacer" />
-            {mic}
+            {micPlace}
             {stopButton}
             {sendButton}
           </div>

@@ -303,6 +303,11 @@ describe("the composer entry", () => {
     expect(screen.getByRole("button", { name: "Talk to Alpha" })).toBeTruthy();
   });
 
+  test("a voice plugin with nothing that can listen draws no microphone: Send stands there, off", async () => {
+    await mount(session({}), { component: () => null, entries: [{ pluginId: "any-voice", id: "talk", spot: "composer.action", key: "voice", component: "Talk", source: "installed", enabledAt: 1 }] });
+    expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   test("a plugin's own button that is not a voice button keeps its place beside Send, empty box or not", async () => {
     const Suggest: EntryComponent = ({ props }) => <button type="button">{`Suggest for ${(props.bot as { name: string }).name}`}</button>;
     await mount(session({}), { component: Suggest, entries: [{ pluginId: "suggest", id: "suggest", spot: "composer.action", key: "suggest", component: "Suggest", source: "installed", enabledAt: 1 }] });

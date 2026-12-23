@@ -60,6 +60,7 @@ export const S = {
   allTabTypes: "All tab types",
   morePanels: "More panels",
   panelOptions: "Open in the panel",
+  tasksOn: (n: number) => `${n} running`,
   noPanels: "No plugin adds a panel to this session yet.",
   panelButton: (shown: boolean) => (shown ? "Hide the panel" : "Show the panel"),
   empty: (title: string) => `No plugin shows the ${title.toLowerCase()} here yet`,

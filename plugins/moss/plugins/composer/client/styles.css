@@ -671,6 +671,10 @@
   }
 }
 
+.cl-composer__mic {
+  display: contents;
+}
+
 /* The microphone, the voice plugin's own button at the row's end: quiet at rest, in the person's colour while it listens, and its short line
    to its left on one line, faded where the row is too narrow. */
 .cl-composer .cl-voice-talk {
