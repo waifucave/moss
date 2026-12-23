@@ -2291,7 +2291,7 @@ export class BotSessionDriver implements SessionDriver {
       ...(this.#d.mounts?.canMount() && this.#router?.shell !== "attached" ? { mounted: true } : {}),
       ...(person === undefined ? {} : person.unreadable !== undefined ? { readRulesUnreadable: true } : person.held.length === 0 ? {} : { readRulesHeld: true }),
       mcpServers: promptServers,
-      folders: this.#stoppedWrites === undefined ? "tool" : others().some((t) => t.name === REQUEST_ACCESS_TOOL) ? "both" : "moss",
+      folders: this.#stoppedWrites === undefined ? "tool" : "moss",
     });
     this.#builtMcp = mcpFingerprint(promptServers);
     const glossary = glossaryTool({

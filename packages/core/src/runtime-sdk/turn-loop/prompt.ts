@@ -224,13 +224,11 @@ export function readRulesBlock(unreadable?: boolean): string {
 /** Where a bot's memory is in its folder tree (the owner's decision, November 6). */
 export const MEMORY_TREE_PATH = "home/memory";
 
-/** How a shell command gets a folder it may not write to yet: MOSS asks by itself when the sandbox stops one (`moss`), the bot asks with `RequestAccess` (`tool`), or
- *  MOSS where it knows the folder and the bot where it doesn't (`both`). */
-export type FolderRequests = "moss" | "tool" | "both";
+/** How a shell command gets a folder it may not write to yet: MOSS asks by itself when the sandbox stops one (`moss`), or the bot asks with `RequestAccess` (`tool`). */
+export type FolderRequests = "moss" | "tool";
 const FOLDER_REQUESTS: Readonly<Record<FolderRequests, string>> = {
   moss: "When one fails because it can't write in a folder, MOSS asks for that folder itself and tells you; once it is open your turn goes on, and you run the command again.",
   tool: "When one fails because it can't write in a folder, ask with RequestAccess (load it with Glossary; the folder, and why); once it's granted your turn goes on, and you run the command again.",
-  both: "When one fails because it can't write in a folder, MOSS asks for that folder itself and tells you; when it says nothing of the folder, ask with RequestAccess (load it with Glossary; the folder, and why). Once it is open your turn goes on, and you run the command again.",
 };
 
 const howYouWork = (folders: FolderRequests): string => [

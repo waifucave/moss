@@ -5,7 +5,7 @@
 //   * A command that ended well, or ran in the background, asks nothing: its result says what was stopped. The same command (or one that names the folder) asks before it
 //     runs the next time.
 //   * Said once: a folder the person said no to, or one no grant opens, isn't asked for or explained again in the same turn.
-import { lstatSync } from "node:fs";
+import { lstat } from "node:fs/promises";
 import { dirname, sep } from "node:path";
 import type { TurnOrigin } from "@waifucave/moss-protocol";
 import type { BotSessionContext } from "../bots/service";
@@ -29,10 +29,10 @@ export function stoppedWritesOf(raw: unknown): StoppedWrite[] {
 }
 
 /** The folder a stopped write needs: the one it is in, or the nearest above it that exists. */
-function folderOf(path: string): string {
+async function folderOf(path: string): Promise<string> {
   let at = dirname(path);
   for (;;) {
-    try { if (lstatSync(at).isDirectory()) return at; } catch { /* not there: the one above */ }
+    try { if ((await lstat(at)).isDirectory()) return at; } catch { /* not there: the one above */ }
     const up = dirname(at);
     if (up === at) return at;
     at = up;
@@ -43,11 +43,11 @@ const inside = (p: string, root: string) => p === root || p.startsWith(root.ends
 
 /** The folders a command's stopped writes need, each once and none inside another, in the order they were stopped, with the first path stopped in each. `skip`: folders
  *  whose writes are another part's to explain. */
-export function stoppedFolders(writes: readonly StoppedWrite[], skip: readonly string[] = []): { folder: string; path: string }[] {
+export async function stoppedFolders(writes: readonly StoppedWrite[], skip: readonly string[] = []): Promise<{ folder: string; path: string }[]> {
   const all: { folder: string; path: string }[] = [];
   for (const w of writes) {
     if (inside(w.path, "/dev") || skip.some((s) => inside(w.path, s))) continue;
-    const folder = folderOf(w.path);
+    const folder = await folderOf(w.path);
     if (!all.some((a) => a.folder === folder)) all.push({ folder, path: w.path });
   }
   return all.filter((a) => !all.some((b) => b !== a && inside(a.folder, b.folder)));
@@ -76,7 +76,7 @@ export function stoppedWrites(deps: RequestAccessDeps, ctx: BotSessionContext, o
   const waiting = new Set<string>();
   /** Asked for or explained in this turn, and not open. */
   const said = new Set<string>();
-  const notes = new Map<string, { folder: string; path: string }[]>();
+  const notes = new Map<string, readonly StoppedWrite[]>();
   /** One at a time: two commands stopped at one folder are one card. */
   let chain: Promise<unknown> = Promise.resolve();
   const folders = (writes: readonly StoppedWrite[]) => stoppedFolders(writes, [`${ctx.paths.scratch}${sep}home`]);
@@ -121,26 +121,25 @@ export function stoppedWrites(deps: RequestAccessDeps, ctx: BotSessionContext, o
 
   return {
     failed: (call, writes) => inTurn(async () => {
-      const at = folders(writes);
+      const at = await folders(writes);
       if (at.length === 0) return undefined;
       const r = await ask(call, at);
       return answer(r.open, r.lines, true, call.canGoOn);
     }),
     noted(command, writes) {
-      const at = folders(writes);
       const key = command.trim();
       notes.delete(key);
-      if (at.length === 0) return;
-      notes.set(key, at);
+      if (writes.length === 0) return;
+      notes.set(key, writes);
       while (notes.size > NOTED_MAX) notes.delete(notes.keys().next().value!);
     },
     before: (call) => {
       const key = call.command.trim();
-      const hits = [...notes].filter(([k, at]) => k === key || at.some((a) => key.includes(a.folder)));
+      const hits = [...notes].filter(([k, writes]) => k === key || writes.some((w) => key.includes(dirname(w.path))));
       if (hits.length === 0 || !call.canGoOn) return Promise.resolve(undefined);
       return inTurn(async () => {
         for (const [k] of hits) notes.delete(k);
-        const r = await ask(call, hits.flatMap(([, at]) => at));
+        const r = await ask(call, await folders(hits.flatMap(([, writes]) => writes)));
         // Nothing opened: the command runs as it is.
         return r.open.length === 0 ? undefined : answer(r.open, r.lines, false, true);
       });

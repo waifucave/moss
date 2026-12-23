@@ -135,10 +135,10 @@ describe("a command the sandbox stopped", () => {
     expect(w.cards).toHaveLength(1);
   });
 
-  test("the folders of a command's stopped writes: each once, none inside another, a missing one by the folder above it; not /dev, and not what another part explains", () => {
+  test("the folders of a command's stopped writes: each once, none inside another, a missing one by the folder above it; not /dev, and not what another part explains", async () => {
     const w = world("ask-risky");
     const live = join(w.moss, "scratch", "luna", "home");
-    expect(stoppedFolders(w.at(join(w.proj, "dist", "a.js"), join(w.proj, "b"), join(w.proj, "dist", "c.js"), join(w.user, "Documents", "new", "deep", "d"), "/dev/ttys001", join(live, "Beta", "x")), [live])).toEqual([
+    expect(await stoppedFolders(w.at(join(w.proj, "dist", "a.js"), join(w.proj, "b"), join(w.proj, "dist", "c.js"), join(w.user, "Documents", "new", "deep", "d"), "/dev/ttys001", join(live, "Beta", "x")), [live])).toEqual([
       { folder: w.proj, path: join(w.proj, "b") },
       { folder: join(w.user, "Documents"), path: join(w.user, "Documents", "new", "deep", "d") },
     ]);

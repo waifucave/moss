@@ -5,6 +5,7 @@
 //   * below fully automatic it is one card for that one folder (a yes works, a no leaves it shut);
 //   * inside the granted folder the shell's holds apply (a held name, an app; a `.git` is free at fully automatic and its hooks held below it);
 //   * the never-list refuses (a PATH folder, a link to the home) and the shell cannot write there;
+//   * on a Mac a command stopped at such a folder is asked for by MOSS itself (`stopped-writes.ts`), and the bot runs it again;
 //   * a bot LISTING its home sees the dot-folders (`ls -a`, Glob), and what it may read in them is what the rows say.
 // Run only: scripts/pinned-bun test packages/core/test/runtime-sdk/turn-loop/outside-folder-shell.e2e.test.ts (CI).
 // Each row prints `OUTSIDE-FOLDER <row>: <true|false …>` for the log; a row that skips proves nothing and says so.
@@ -23,6 +24,7 @@ import { grantsCover } from "../../../src/agents/bot-child";
 import { outsideFolderVerdict, type OutsideDeps } from "../../../src/approvals/outside-folders";
 import { pathsClassOnDisk } from "../../../src/approvals/ordinary-paths";
 import { requestAccessTool } from "../../../src/approvals/request-access";
+import { stoppedWrites } from "../../../src/approvals/stopped-writes";
 import { SandboxGrants } from "../../../src/approvals/sandbox-grants";
 import { shellGrantWatch } from "../../../src/approvals/shell-grant-watch";
 import type { MossApprovalRequest } from "../../../src/approvals/broker";
@@ -86,11 +88,17 @@ function world() {
   const logs: string[] = [];
   const notices: { kind: string; text: string; where: { bot: string } }[] = [];
   const watch = shellGrantWatch({ grants, levelOf: () => level, notice: (n) => notices.push(n) });
-  const driverOf = (spawn: BotDriverDeps["spawn"], bot: string) => {
+  const driverOf = (spawn: BotDriverDeps["spawn"], bot: string, asksItself = false) => {
     const ctx = contextOf(mossHome, bot);
     mkdirSync(ctx.paths.scratch, { recursive: true });
     mkdirSync(ctx.paths.root, { recursive: true });
+    const access = {
+      broker, grants, pathClass: classOf, home: userDir, mossHome, levelOf: () => level, os: osName, pathFolders: () => [bin, ...heldMore], heldFolders: () => [bin, ...heldMore],
+      writable: (cc: BotSessionContext, f: string) => { try { return grantsCover(sandbox(cc).filesystem?.allowWrite ?? [], f, osName); } catch { return false; } },
+      record: (l: string) => logs.push(l), granted: (cc: BotSessionContext, f: string) => watch.granted(cc, f),
+    } as const;
     const deps: BotDriverDeps = {
+      ...(asksItself ? { stoppedWrites: (c, origin) => stoppedWrites(access, c, origin) } : {}),
       home: mossHome, spawn, canUseTool: () => async (_n, input) => ({ behavior: "allow", updatedInput: input as Record<string, unknown> }),
       sandbox, stopGraceMs: 5_000, log: () => {},
       shellGrants: watch,
@@ -98,11 +106,7 @@ function world() {
         // The level goes down in the middle of a turn (the person's change at the computer), by a call of its own.
         name: "LowerLevel", description: "Lowers the level.", inputSchema: { type: "object", properties: {} },
         run: async () => { level = "accept-edits"; return { text: "lowered", isError: false }; },
-      }, requestAccessTool({
-        broker, grants, pathClass: classOf, home: userDir, mossHome, levelOf: () => level, os: osName, pathFolders: () => [bin, ...heldMore], heldFolders: () => [bin, ...heldMore],
-        writable: (cc, f) => { try { return grantsCover(sandbox(cc).filesystem?.allowWrite ?? [], f, osName); } catch { return false; } },
-        record: (l) => logs.push(l), granted: (cc, f) => watch.granted(cc, f),
-      }, c, origin)],
+      }, ...(asksItself ? [] : [requestAccessTool(access, c, origin)])],
     };
     return { ctx, driver: new BotSessionDriver(ctx, deps) };
   };
@@ -110,6 +114,28 @@ function world() {
 }
 
 describeWithEmbeddedRuntime("a bot's shell outside the home's ordinary folders, through the runtime's real sandbox", (spawn) => {
+  darwinTest("a Mac: a command stopped at such a folder is asked for by MOSS itself: no card at fully automatic, one below it; the command isn't run a second time, and the bot's own next run works", async () => {
+    for (const level of ["automatic", "ask-risky"] as const) {
+      const w = world();
+      w.state.level = level;
+      const luna = w.driverOf(spawn, "luna", true);
+      const file = join(w.proj, `${level}.txt`);
+      const command = `printf OK >> ${q(file)}`;
+      const run = async () => results(await luna.driver.turn(user(`CALL Bash ${JSON.stringify({ command, description: "Writes the build's note" })}`), control()));
+      try {
+        await run();
+        const first = { landed: existsSync(file), open: w.grants.folders(luna.ctx.sessionId, "luna", level) };
+        const r = await run();
+        console.log(`OUTSIDE-FOLDER stopped-command ${level}: ${JSON.stringify({ firstLanded: first.landed, open: first.open.length, cards: w.asked.length, secondFailed: r[0]?.isError, text: existsSync(file) ? readFileSync(file, "utf8") : "" })}`);
+        expect([level, first]).toEqual([level, { landed: false, open: [w.proj] }]);
+        expect(w.asked.map((c) => (c.fields.reason as { code: string }).code)).toEqual(level === "automatic" ? [] : ["Writes the build's note"]);
+        expect(readFileSync(file, "utf8")).toBe("OK");
+      } finally {
+        await luna.driver.stop();
+      }
+    }
+  }, 120_000);
+
   runsHere("fully automatic: RequestAccess gives the folder with no card; the write works; the shell's holds apply; another bot has none; a lower level and a revoke end it", async () => {
     const w = world();
     const luna = w.driverOf(spawn, "luna"), nova = w.driverOf(spawn, "nova");
