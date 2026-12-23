@@ -6,8 +6,27 @@ import GameController
 public final class AttachedKeyboard {
     static let shared = AttachedKeyboard()
     private(set) var here = false
+    /// The keys on the screen are up all the same.
+    private(set) var screenKeys = false
+    /// Only the attached keys are in use: the page stands as it does with no keyboard at all.
+    var alone: Bool { here && !screenKeys }
+
+    /// With keys attached the system still announces a keyboard, whose frame holds at most its row of suggestions.
+    static func bringsKeys(_ note: Notification) -> Bool {
+        guard shared.here, let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return true }
+        return end.height > 160
+    }
 
     private init() {
+        for name in [UIResponder.keyboardWillShowNotification, UIResponder.keyboardWillChangeFrameNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                let height = (note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect)?.height ?? 0
+                MainActor.assumeIsolated { self?.screenKeys = height > 160 }
+            }
+        }
+        NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.screenKeys = false }
+        }
         #if DEBUG
         // For pictures: `-keyboard attached` or `-keyboard none` says it, whatever the simulator has.
         let args = ProcessInfo.processInfo.arguments
@@ -36,6 +55,14 @@ public struct PhoneKeys {
     var search: (() -> Void)?
     var settings: (() -> Void)?
     var close: (() -> Void)?
+}
+
+extension View {
+    /// Leaves the page whole under an attached keyboard's row of suggestions; the keys on the screen push it up as always.
+    func wholeWithAttachedKeys() -> some View { modifier(WholeWithAttachedKeys()) }
+}
+private struct WholeWithAttachedKeys: ViewModifier {
+    func body(content: Content) -> some View { content.ignoresSafeArea(AttachedKeyboard.shared.alone ? .keyboard : []) }
 }
 
 extension FocusedValues {

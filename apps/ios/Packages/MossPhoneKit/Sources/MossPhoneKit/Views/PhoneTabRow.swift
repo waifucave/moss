@@ -398,7 +398,8 @@ private struct PhoneTabInset<Choice: Hashable>: ViewModifier {
                 .frame(width: page.size.width, height: page.size.height, alignment: .bottom)
         }
         .ignoresSafeArea(.container, edges: .bottom)
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
+            guard AttachedKeyboard.bringsKeys(note) else { return }
             scrub.hover = nil
             keyboard = true
         }

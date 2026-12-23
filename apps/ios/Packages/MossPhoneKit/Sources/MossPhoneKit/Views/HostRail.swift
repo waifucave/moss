@@ -410,6 +410,7 @@ struct HostRail: View {
                                 }
                             }
                         }
+                        .ignoresSafeArea(.keyboard)
                         .containerBackground(Theme.drawer, for: .navigation)
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {

@@ -145,6 +145,9 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
         return dx * way >= swipe || (dx * way > 0 && predicted * way >= flick)
     }
 
+    /// The window's own safe area at its foot, without the keys.
+    @State private var foot: CGFloat = 0
+
     public var body: some View {
         GeometryReader { safe in
             let frame = safe.frame(in: .global)
@@ -160,6 +163,10 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                 // This reader already occupies the safe rectangle in window coordinates.
                 .environment(\.pageBounds, CGRect(x: frame.minX + before + (frame.width - beside - column) / 2, y: frame.minY, width: column, height: frame.height))
                 .environment(\.windowControls, controls)
+                .background {
+                    Color.clear.onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { foot = $0 }
+                        .ignoresSafeArea(.keyboard)
+                }
                 .ignoresSafeArea(.container)
         }
     }
@@ -183,6 +190,8 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
             let x = docked || reduceMotion ? 0 : (displayedOpen ? travel : 0)
             let out = docked || (reduceMotion ? displayedOpen : x > 0)
             let covers = open && !docked
+            // The strips beside the page stay where they are when the keys come up: these lie over their foot.
+            let still = EdgeInsets(top: insets.top, leading: insets.leading, bottom: foot, trailing: insets.trailing)
             // Closed, nothing of the panel's colour shows round the page's corners.
             let shows = out || open || settling
             ZStack(alignment: .leading) {
@@ -193,8 +202,9 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                         .frame(width: width)
                         .frame(maxHeight: .infinity)
                         .padding(.top, lowered)
-                        .padding(insets)
+                        .padding(docked ? still : insets)
                         .background(ground)
+                        .ignoresSafeArea(docked ? .keyboard : [])
                         .environment(\.drawerFacesPaused, !out && !settling)
                         .environment(\.drawerMoving, settling)
                         .allowsHitTesting(open || docked)
@@ -228,13 +238,15 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                     .clipShape(card)
                     .overlay { card.strokeBorder(out ? Theme.drawerRim : Color.clear, lineWidth: 1).allowsHitTesting(false) }
                     .shadow(color: .black.opacity(out ? (scheme == .dark ? 0.24 : 0.07) : 0), radius: 14, x: -3)
+                    .wholeWithAttachedKeys()
                     .offset(x: x)
                     .padding(.leading, docked && !swapped ? insets.leading + width : 0)
                     .padding(.trailing, swapped ? insets.trailing + aside : 0)
                     .zIndex(1)
                 if docked, let side {
-                    side.view.frame(width: aside).frame(maxHeight: .infinity).padding(insets)
+                    side.view.frame(width: aside).frame(maxHeight: .infinity).padding(still)
                         .frame(maxWidth: .infinity, alignment: .trailing)
+                        .ignoresSafeArea(.keyboard)
                         .offset(x: swapped ? 0 : aside + insets.trailing)
                         .accessibilityHidden(!swapped)
                         .allowsHitTesting(swapped)

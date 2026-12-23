@@ -25,7 +25,7 @@ struct BotTabs: View {
         TabView(selection: $tab) {
             Tab(value: BotTab.chat) {
                 NavigationStack {
-                    ConversationScreen(model: model, cards: cards)
+                    ConversationScreen(model: model, cards: cards).wholeWithAttachedKeys()
                 }
                 .toolbarVisibility(.hidden, for: .tabBar)
             } label: { MossGlyph(.chat, size: 22).accessibilityLabel("Chat") }

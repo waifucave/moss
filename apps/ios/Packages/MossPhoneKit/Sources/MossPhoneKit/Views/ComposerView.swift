@@ -227,8 +227,8 @@ struct ComposerView: View {
         .onChange(of: offers.efforts) { _, levels in
             if sliderOpen && levels.count < 2 { sliderOpen = false }
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
-            if focused { keyboardUp = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { note in
+            if focused, AttachedKeyboard.bringsKeys(note) { keyboardUp = true }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             keyboardUp = false
