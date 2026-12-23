@@ -487,26 +487,6 @@ index b489a0a..a3e1e97 100644
          })
      }
  
-diff --git a/crates/ui-egui/src/dialogs/signature.rs b/crates/ui-egui/src/dialogs/signature.rs
-index b58f22c..774e5b5 100644
---- a/crates/ui-egui/src/dialogs/signature.rs
-+++ b/crates/ui-egui/src/dialogs/signature.rs
-@@ -31,9 +31,13 @@ pub(crate) fn open(app: &mut PdfCraftApp, initials: bool, editing: bool) {
-         None => {}
-     }
-     draft.editing = editing;
--    let tab = scan::tab(app.host.clone(), app.wake.clone());
-     // PLAN: assumed `dialogs::host::open<D: StackDialog>(app: &mut PdfCraftApp, dialog: D) -> DialogId` (pdf-hub-w2).
--    crate::dialogs::host::open(app, SignaturePadDialog::new(draft).scan(tab));
-+    let mut pad = SignaturePadDialog::new(draft);
-+    // MOSS: a photo of a signature is cleaned in a job a web page doesn't run yet: typed, drawn and a picture as it is.
-+    if !crate::quiet::left_out("signature.scan") {
-+        pad = pad.scan(scan::tab(app.host.clone(), app.wake.clone()));
-+    }
-+    crate::dialogs::host::open(app, pad);
- }
- 
- /// The pad's answer: Apply stores the slot and selects its Fill & Sign tool; Cancel changes nothing.
 diff --git a/crates/ui-egui/src/fonts.rs b/crates/ui-egui/src/fonts.rs
 index 6fcbe11..80d875f 100644
 --- a/crates/ui-egui/src/fonts.rs
@@ -937,7 +917,7 @@ index 0000000..51d2fa2
 +/// What the panel doesn't offer yet: its work waits in a queue that a web page doesn't run, or for reading models that are
 +/// not in the build.
 +pub(crate) fn left_out(id: &str) -> bool {
-+    parts::hosted() && matches!(id, "ocr.recognize" | "ocr.recognize_batch" | "ocr.correct" | "ocr.enhance" | "signature.scan")
++    parts::hosted() && matches!(id, "ocr.recognize" | "ocr.recognize_batch" | "ocr.correct" | "ocr.enhance")
 +}
 +
 +/// Whether shortcuts are written with the Mac's signs.
@@ -2445,6 +2425,25 @@ index 8928e6b..f04d2f8 100644
          action = Some(ImageAction::Recognize(page));
      }
      let _ = Divider::horizontal().show(ui);
+diff --git a/crates/ui-egui/src/tools/fill_sign/scan.rs b/crates/ui-egui/src/tools/fill_sign/scan.rs
+index 82dfee1..8b42a5a 100644
+--- a/crates/ui-egui/src/tools/fill_sign/scan.rs
++++ b/crates/ui-egui/src/tools/fill_sign/scan.rs
+@@ -394,7 +394,13 @@ pub(crate) fn tab(host: Arc<Host>, wake: Wake) -> impl FnMut(&mut egui::Ui, &mut
+     let queue = JobQueue::new(host.jobs_shared().clone(), wake, QueueOptions::default());
+     let mut state = ScanTabState { host, scan: None, preview: None, shown: None, pick: None, queue, request: 0, view: unfitted(), error: None };
+     move |ui, draft, event| match event {
+-        craft::review::ui::ScanEvent::Show(dropped) => state.show(ui, draft, dropped),
++        craft::review::ui::ScanEvent::Show(dropped) => {
++            state.show(ui, draft, dropped);
++            // MOSS: a web page has no lanes, so the queue's owner runs the waiting scan at the end of a pass; its wake asks
++            // for the pass that takes the answer.
++            #[cfg(target_arch = "wasm32")]
++            state.queue.run_inline(1);
++        }
+         craft::review::ui::ScanEvent::Clear => {
+             if let Some(id) = state.pick.take() {
+                 state.host.files().forget(id);
 diff --git a/crates/ui-egui/src/tools/object_ui.rs b/crates/ui-egui/src/tools/object_ui.rs
 index 131a924..11a3504 100644
 --- a/crates/ui-egui/src/tools/object_ui.rs

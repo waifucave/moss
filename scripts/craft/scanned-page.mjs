@@ -30,15 +30,20 @@ export async function scannedPage(context) {
   return Buffer.concat(parts);
 }
 
-/** A name written by hand, on nothing: the picture a person has of a signature. */
-export async function signaturePicture(context) {
+/** A name written by hand, on nothing: the picture a person has of a signature. With `paper`, on a sheet photographed in warm light. */
+export async function signaturePicture(context, paper = false) {
   const page = await context.newPage();
-  const png = await page.evaluate(() => {
-    const c = Object.assign(document.createElement("canvas"), { width: 600, height: 200 }), g = c.getContext("2d");
+  const png = await page.evaluate(paper => {
+    const c = Object.assign(document.createElement("canvas"), { width: 600, height: paper ? 400 : 200 }), g = c.getContext("2d");
+    if (paper) {
+      const light = g.createLinearGradient(0, 0, 600, 400);
+      light.addColorStop(0, "#efe9dc"); light.addColorStop(1, "#d8d0c0");
+      g.fillStyle = light; g.fillRect(0, 0, 600, 400); g.translate(0, 100);
+    }
     g.lineWidth = 8; g.lineCap = "round"; g.strokeStyle = "#1f1f1f";
     g.beginPath(); g.moveTo(40, 150); g.bezierCurveTo(120, -40, 170, 220, 230, 110); g.bezierCurveTo(300, 20, 330, 190, 400, 110); g.lineTo(560, 120); g.stroke();
     return c.toDataURL("image/png").split(",")[1];
-  });
+  }, paper);
   await page.close();
   return Buffer.from(png, "base64");
 }

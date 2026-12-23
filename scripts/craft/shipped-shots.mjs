@@ -6,6 +6,7 @@
 // of the page the style was picked from, and its scenes say at which. A step is a place on the canvas ({x, y}, from its
 // middle when `from` is "middle"), a button of the strip or its menu ({press}), a key, words to type ({type}), an editor command
 // ({run}), a word to its control door ({ask}), or a command whose file is kept beside the pictures ({file}).
+// A scene with `photo` gives a signature on paper, as a phone takes it, not one on nothing.
 // A scene with `ink` says where the ink of its stroke has to be.
 // In PDF also: a control by its name, pressed with the mouse ({at}), names that may not show ({gone}), and a save as MOSS asks
 // for it, whose file has to be a PDF ({save}: `then` answers what it asks first, `wait` seconds later; `again` opens the saved file; `closed` is what is said when nothing is saved). A scene with `scan` opens a scanned page in place of the sample.
@@ -53,7 +54,7 @@ const settle = page => page.evaluate(() => new Promise(done => setTimeout(() => 
 // editor then draws half the width and is stretched), so the window has the size and the page no emulated viewport.
 // `mac`: the page is told that it runs on a Mac, whose signs the shortcuts then have to be written in.
 const onMac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
-async function open(theme, size, { mac = false, scan = false } = {}) {
+async function open(theme, size, { mac = false, scan = false, photo = false } = {}) {
   const browser = await chromium.launch({ args: ["--force-device-scale-factor=2", `--window-size=${size.width},${size.height}`] });
   const context = await browser.newContext({ colorScheme: theme, viewport: null, locale: "en-US", ...(mac ? { userAgent: onMac } : {}) });
   if (mac) await context.addInitScript(() => {
@@ -66,7 +67,7 @@ async function open(theme, size, { mac = false, scan = false } = {}) {
     await context.route(origin + "/sample", route => route.fulfill({ body, contentType: "application/pdf", headers: { "Cross-Origin-Resource-Policy": "same-origin" } }));
   }
   const page = await context.newPage();
-  page.on("filechooser", async chooser => chooser.setFiles({ name: "signature.png", mimeType: "image/png", buffer: await signaturePicture(context) }));
+  page.on("filechooser", async chooser => chooser.setFiles({ name: "signature.png", mimeType: "image/png", buffer: await signaturePicture(context, photo) }));
   const errors = [];
   page.on("pageerror", e => errors.push(String(e.message).slice(0, 300)));
   page.on("console", m => { if (["warning", "error"].includes(m.type()) && !m.text().includes("GL Driver Message")) console.log(`  page ${m.type()}: ${m.text().slice(0, 300)}`); });
