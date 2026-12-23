@@ -280,7 +280,8 @@ export function Conversation(props: { /** What stands at the top right: the bell
   const sought = useRef<unknown>(undefined);
   useLayoutEffect(() => {
     const seek = props.seek, el = scroller.current;
-    if (seek === undefined || seek === sought.current || el === null || messages.length === 0) return;
+    // Right after another bot was opened the messages are still the last one's: it isn't looked for among those.
+    if (seek === undefined || seek === sought.current || el === null || messages.length === 0 || readFor.current?.id !== id) return;
     const row = el.querySelector(`[data-message="${CSS.escape(seek.message)}"]`);
     if (row === null) { if (more.current.hasMore) void loadOlder(); else sought.current = seek; return; }
     sought.current = seek;
@@ -299,7 +300,7 @@ export function Conversation(props: { /** What stands at the top right: the bell
     el.addEventListener("wheel", letGo, { passive: true });
     el.addEventListener("pointerdown", letGo);
     stand();
-  }, [messages, props.seek]);
+  }, [messages, props.seek, id]);
   // A card in this conversation grows to its own height once its frame has drawn: keep the end, with the card's
   // buttons, in view.
   // The status line: what the bot is doing while its turn runs. It goes when the turn ends (the feed leaves thinking and
