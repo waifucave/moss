@@ -49,7 +49,7 @@ SendGate), and keeps that rule for every holder.
 | `account.status` | any tree part (shell, sidebar, settings) | NEW `account.read` | no → no | Returns signed in or not, provider, the user's id, email and name. `shell.account` is different: it is what the shell reports, a name and a detail. |
 | `archive.list`, `archive.history` | any tree part (archive, conversation) | `conversation.read` (existing) | no → no | Archived conversations. |
 | `plugin.list`, `plugin.get`, `plugin.ui` | any tree part (bot-editor, character, plugin-index, settings) | NEW `plugins.read` | no → no | Every plugin's record and manifest. `plugins.watch` stays events-only ("it can call nothing"). |
-| `plugin.index.list`, `plugin.index.search` | any tree part (plugin-index) | NEW `plugins.read` | no → no | |
+| `plugin.index.list`, `plugin.index.search`, `plugin.connector.list` | any tree part (plugin-index) | NEW `plugins.read` | no → no | |
 | `plugin.auth.list`, `plugin.dev.list`, `plugin.grant.list`, `command.list`, `notify.mutes` | moss/plugin-index | NEW `plugins.read` | no → no | |
 | `plugin.logs` | moss/settings, moss/plugin-index | `logs.read` (existing) | no → no | Line cap kept (`PART_LOG_LINES_MAX`). |
 | `models.list` | moss/bot-editor | `bots.read` (existing) | no → no | Which models a bot can be set to, with whether each provider is signed in. The composer gets it through its spot, not here. Alternative: under `bots.edit`. |

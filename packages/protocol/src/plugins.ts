@@ -61,6 +61,24 @@ export const PluginProvenance = z.object({
 });
 export type PluginProvenance = z.infer<typeof PluginProvenance>;
 
+/** A connector MOSS knows by itself (`plugin.connector.list`): a maker's own MCP server on the web. */
+export const KnownConnector = z.object({
+  id: utf16(64, 1), name: utf16(80, 1),
+  /** The maker's own address, as `plugin.install` takes it. */
+  address: z.string().url().max(500),
+  /** What it is for, one plain sentence. */
+  about: utf16(200, 1),
+  /** What the maker asks for once it is added. */
+  access: z.enum(["sign-in", "key", "none"]),
+  /** What has to be so at the maker's first, one sentence for the person. */
+  limit: utf16(200, 1).optional(),
+  /** The maker's page the address was read on, and the day it was read. */
+  docs: z.string().url().max(500), read: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  /** The plugin it is already added as, whatever its state. */
+  plugin: AnyPluginId.optional(),
+});
+export type KnownConnector = z.infer<typeof KnownConnector>;
+
 /** Worked out from the manifest, never declared (§5.3). */
 export const PluginClass = z.enum(["data", "web", "code"]);
 export type PluginClass = z.infer<typeof PluginClass>;
@@ -629,6 +647,11 @@ export const PLUGINS_METHODS = {
     params: z.object({ id: SignInRecordId }),
     result: z.object({ state: z.enum(["renewed", "sign-in", "failed"]) }),
     doc: "Renews one synced sign-in on this computer, which renews it from then on, when the computer that renewed it is off. `sign-in`: its token is dead; sign in again. `failed`: nothing changed.",
+  }),
+  pluginConnectorList: defineMethod({
+    name: "plugin.connector.list", owner: "B", roles: ["app", "cli"],
+    params: Empty, result: z.object({ connectors: z.array(KnownConnector).max(200) }),
+    doc: "The connectors MOSS knows by itself, the makers' own MCP servers on the web, in the order they are shown. Reading it connects nothing: one is added with `plugin.install`, `{ from: \"wrap\", kind: \"mcp-url\", value: address }`.",
   }),
   pluginInstall: defineMethod({
     /** Whoever installs and from wherever (the app's plugin index, the CLI, a bot, a paste), the plugin lands `found`

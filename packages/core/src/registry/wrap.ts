@@ -34,6 +34,7 @@ import type { SecretStore } from "../contracts/secret-store";
 import { ContractError } from "../contracts/common";
 import { copyTreeInto, installStaged, newStage, readSourceFile, sourceFolder, type InstallTarget } from "./install-folder";
 import { wrapReads, type WrapHomes } from "./wrap-reads";
+import { connectorAt } from "./connector-list";
 
 /** The longest skill or agent file read whole. */
 export const WRAP_TEXT_MAX_BYTES = 1024 * 1024;
@@ -317,7 +318,7 @@ function httpUrl(raw: string): string {
 }
 
 /** Installs one generated MCP plugin: its secrets stored first (and taken back if the install fails). */
-async function installMcpPlugin(ctx: WrapCtx, name: string, server: Record<string, unknown>, secrets: Record<string, string>, settings: Record<string, unknown>, from: WrapKind, files: { reads: string[]; unreadable: { path: string }[] } = { reads: [], unreadable: [] }): Promise<WrapResult & { secretNames: string[] }> {
+async function installMcpPlugin(ctx: WrapCtx, name: string, server: Record<string, unknown>, secrets: Record<string, string>, settings: Record<string, unknown>, from: WrapKind, files: { reads: string[]; unreadable: { path: string }[] } = { reads: [], unreadable: [] }, about?: string): Promise<WrapResult & { secretNames: string[] }> {
   const { id, namespace } = wrapperId("mcp" satisfies WrapperKind, name, ctx.taken);
   ctx.chosen.add(id);
   const stdio = server.type === "stdio";
@@ -327,7 +328,7 @@ async function installMcpPlugin(ctx: WrapCtx, name: string, server: Record<strin
     const staged = join(stage.dir, id);
     mkdirSync(staged, { recursive: true, mode: 0o700 });
     writeFileSync(join(staged, MANIFEST_FILE), manifestFor({
-      id, name,
+      id, name, ...(about === undefined ? {} : { description: about }),
       extra: {
         namespace,
         ...(stdio ? { engines: { moss: `^${PLUGIN_API_VERSION}` } } : {}),
@@ -386,8 +387,10 @@ async function wrapMcpConfig(ctx: WrapCtx): Promise<WrapResult[]> {
 async function wrapMcpUrl(ctx: WrapCtx): Promise<WrapResult> {
   const url = httpUrl(ctx.o.value.trim());
   // Its name: the host, without a leading `mcp.` (`mcp.example.com` gives `mcp-example-com`).
-  const name = new URL(url).hostname.replace(/^mcp\./, "");
-  const { secretNames: _, ...r } = await installMcpPlugin(ctx, name, { type: "http", url }, {}, {}, "mcp-url");
+  // One MOSS knows by itself has its own name and says what it is for.
+  const known = connectorAt(url);
+  const name = known?.name ?? new URL(url).hostname.replace(/^mcp\./, "");
+  const { secretNames: _, ...r } = await installMcpPlugin(ctx, name, { type: "http", url }, {}, {}, "mcp-url", undefined, known?.about);
   return r;
 }
 
