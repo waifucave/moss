@@ -327,9 +327,9 @@ val PICTURES = listOf(
 ) + (basicSamples.keys + chatPages.keys + "top").map { page ->
     moss("basic-$page", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha", scrollTop = page == "top"), press = if (page == "held") "hold-option" else null)
 } + tablePages.keys.map { page ->
-    val top = page == "thirty" || page == "largest"
+    val top = page == "thirty" || page.endsWith("largest")
     moss("tables-$page", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha", scrollTop = top, scrollTo = if (page == "thirtymiddle") "s_alpha#2" else null,
-        scrollBy = if (page == "thirtymiddle") 560 else 0), fontScale = if (page == "largest") 2f else 1f, press = if (page.endsWith("end")) "table-end" else null)
+        scrollBy = if (page == "thirtymiddle") 560 else 0), fontScale = if (page.endsWith("largest")) 2f else 1f, press = if (page.endsWith("end")) "table-end" else null)
 } + codeReplyPages.keys.map { page ->
     code("widgets-$page", FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2"))
 } + replyPrograms.keys.flatMap { page ->

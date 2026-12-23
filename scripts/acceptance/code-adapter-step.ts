@@ -30,7 +30,7 @@ export function openAiWireWrong(o: { provider: string; wire: string; model: stri
 
 /** The bundled Google model plugin, the model Alpha is moved to, and what the fake answers. */
 export const GOOGLE_PLUGIN = "moss/model-google";
-export const GEMINI_MODEL = "google/gemini-2.5-flash";
+export const GEMINI_MODEL = "google/gemini-3.8-flash";
 export const GEMINI_REPLY = "ACCEPTANCE-GEMINI-OK from the plugin's adapter";
 
 export const THIRD_PARTY_MODEL_STEP = "a turn on a third-party code model plugin: a folder-installed plugin with its own provider on this computer and its own adapter, its OK approved (naming that address) and its key stored through its sign-in, answers MOSS's turn through the plugin host, reaching its one declared host with that key";

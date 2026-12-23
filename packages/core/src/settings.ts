@@ -847,7 +847,11 @@ export const Settings = z.object({
    *  be cleared. Same rule for its `roleEfforts` key below. */
   /** The setup guide (2026-11-20): `dismissed` once the person skipped it, so it no longer opens by itself in either
    *  app. Read only through `setupDismissedFrom`. */
-  setup: z.object({ dismissed: z.boolean().optional() }).optional(),
+  setup: z.object({
+    dismissed: z.boolean().optional(),
+    /** This home's default model was looked at once for a move to the family's new default (`default-model.ts`, exception iv). Read only through `defaultMovedFrom`. */
+    defaultMoved: z.boolean().optional(),
+  }).optional(),
   /** The relay this computer's device links use (spec §8.3): `n0` (n0's public relays, the default), `off`, or `custom` with the
    *  person's own relay server's address. Read only through `relayChoiceFrom`; chosen on the setup guide's relay page. */
   links: z.object({ relay: z.object({ mode: z.enum(["n0", "off", "custom"]), url: z.string().max(2048).optional() }).optional() }).optional(),
@@ -1058,6 +1062,11 @@ export function pinsFor(settings: Settings | null | undefined): {
 /** The ONE reader of `settings.setup.dismissed`: whether the person skipped the setup guide. */
 export function setupDismissedFrom(settings: Settings | null | undefined): boolean {
   return settings?.setup?.dismissed === true;
+}
+
+/** The ONE reader of `settings.setup.defaultMoved`. */
+export function defaultMovedFrom(settings: Settings | null | undefined): boolean {
+  return settings?.setup?.defaultMoved === true;
 }
 
 /** What a relay choice is worth to the link sidecar: `default` (n0's relays), `disabled`, or a relay's URL. A custom relay with no

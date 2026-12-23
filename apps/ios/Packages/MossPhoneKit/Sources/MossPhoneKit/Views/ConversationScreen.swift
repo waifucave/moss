@@ -606,16 +606,19 @@ struct ReplyBubble: ViewModifier {
     let wide: Bool
     var horizontal = ChatRhythm.horizontal
     var vertical = ChatRhythm.vertical
+    /// A table and code wear the rim (`BubbleRim`); words don't.
+    var rim = false
     @Environment(\.pageBounds) private var bounds
     @Environment(\.becoming) private var becoming
     func body(content: Content) -> some View {
         if style.hasBubble, let becoming {
             content.padding(.horizontal, horizontal).padding(.vertical, vertical)
-                .modifier(Became(from: becoming, radius: ChatRhythm.radius))
+                .modifier(Became(from: becoming, radius: ChatRhythm.radius, rim: rim))
                 .frame(maxWidth: wide || bounds.isEmpty ? nil : bounds.width * 0.70, alignment: .leading)
         } else if style.hasBubble {
             content.padding(.horizontal, horizontal).padding(.vertical, vertical)
                 .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: ChatRhythm.radius, style: .continuous))
+                .bubbleRim(rim)
                 .frame(maxWidth: wide || bounds.isEmpty ? nil : bounds.width * 0.70, alignment: .leading)
         } else {
             content.padding(.vertical, 4)
@@ -667,11 +670,11 @@ struct MessageRow: View, Equatable {
         return { b in AnyView(visualSlot(code: String(b.text.characters), block: b, messageID: id, context: visual)) }
     }
 
-    /// An answer that is a table and nothing else.
-    private var tableAlone: [ReplyPiece]? {
+    /// An answer that is a table, or code, and nothing else.
+    private var standsAlone: [ReplyPiece]? {
         guard visual != nil, message.role == .bot, !message.markdownOnly else { return nil }
         let pieces = Markdown.pieces(Markdown.cachedBlocks(message.withWholeTable.text))
-        guard pieces.count == 1, case .words(let blocks) = pieces[0], blocks.first?.row != nil else { return nil }
+        guard pieces.count == 1, case .words(let blocks) = pieces[0], blocks.first?.row != nil || Markdown.codeAlone(blocks) != nil else { return nil }
         return pieces
     }
 
@@ -780,6 +783,8 @@ struct MessageRow: View, Equatable {
     private func words(_ segments: [MarkdownSegment], _ context: ReplyInterfaceContext, first: Bool) -> some View {
         if segments.count == 1, case .prose(let blocks) = segments[0], let table = BotTableWords(blocks) {
             TableBubble(words: table)
+        } else if segments.count == 1, case .prose(let blocks) = segments[0], let code = Markdown.codeAlone(blocks) {
+            CodeBubble(code: String(code.text.characters), language: code.language)
         } else if segments.count == 1, case .prose(let blocks) = segments[0] {
             VStack(alignment: .leading, spacing: 4) {
                 if first, let title = message.title { Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle).accessibilityHidden(true) }
@@ -881,7 +886,7 @@ struct MessageRow: View, Equatable {
             .accessibilityElement(children: .combine)
             .accessibilityLabel((parts.quote.map { "Replying to \($0). " } ?? "") + (message.answersQuestion == nil ? "You: \(parts.body)" : "Your answer: \(parts.body)") + (mark.map { ". \($0.label)" } ?? ""))
         case .bot, .agent:
-            if let visual, let pieces = pieces ?? tableAlone {
+            if let visual, let pieces = pieces ?? standsAlone {
                 piecedReply(pieces, visual)
             } else if let visual, let segments = visualSegments, segments.contains(where: { if case .visual = $0 { return true }; return false }) {
                 drawnReply(segments, visual)

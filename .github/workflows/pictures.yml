@@ -147,6 +147,10 @@ jobs:
           git checkout HEAD -- apps/moss/src/main/test-runs.ts apps/moss/src/main/render-marker.ts
           git status --short | head -60
 
+      - name: Scroll bars only while scrolling, as on a Mac with a trackpad (the website's scenes)
+        if: ${{ startsWith(inputs.scenes, 'site-') }}
+        run: defaults write NSGlobalDomain AppleShowScrollBars -string WhenScrolling
+
       - name: Render MOSS (every scene, light and dark, usual and narrow)
         id: render
         if: ${{ !inputs.readme_only }}
@@ -178,6 +182,9 @@ jobs:
 
       - name: Print the pictures (usual size first)
         if: ${{ !cancelled() && !inputs.readme_only }}
+        env:
+          # The website's scenes are kept as drawn.
+          PRINT_AS: ${{ startsWith(inputs.scenes, 'site-') && 'png' || 'jpg' }}
         run: |
           bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/moss" moss-usual '-usual\.png$'
           bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/moss" moss-narrow '-narrow\.png$'

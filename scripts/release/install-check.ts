@@ -80,6 +80,9 @@ export function checkMac(dist: string, version: string): void {
         must(`${app.product}.app is ${app.identifier}`, id === app.identifier, id);
         must(`${app.product}.app carries the engine, the bundled tree and the host helper`, [`Contents/Resources/daemon/${engineFile("mac")}`, "Contents/Resources/plugins/moss/moss.json", `Contents/Frameworks/${HOST_HELPER}/Contents/Info.plist`].every((f) => existsSync(join(copy, f))));
         engineSays(join(copy, "Contents", "Resources", "daemon", engineFile("mac")), version);
+        // The voice plugin's own program for a Mac (moss/system-voice): in the app, startable, and it knows which languages macOS writes down.
+        const voice = run([join(copy, "Contents/Resources/plugins/moss/plugins/system-voice/bin/moss-voice"), "ready"]);
+        must(`${app.product}.app carries this Mac's voice, and it starts`, voice.status === 0 && /"languages":\["/.test(voice.out), voice.out.slice(0, 200));
         // The fuses in the packaged binary (the Electron Framework inside the app, and in the host helper the app carries): not started from here.
         fuses(`mac-fuses`, [copy, join(copy, "Contents", "Frameworks", HOST_HELPER)]);
         rmSync(installed, { recursive: true, force: true });

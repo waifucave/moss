@@ -7,9 +7,9 @@ import { replyExamples, replyFence } from "../../desktop/scripts/reply-examples"
 //
 // Headless and silent: a test build of MOSS in a background-only Electron (MOSS_UI_LOCAL_ELECTRON on macOS, made by
 // scripts/background-electron.ts), its window offscreen and never shown, a temp home and user data.
-import { ANSWERS as TABLES, backends, SESSIONS, sessions } from "./bot-tables";
+import { ANSWERS as TABLES, backends, CODES, SESSIONS, sessions } from "./bot-tables";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -67,9 +67,18 @@ const meals = [
     "```",
   ].join("\n"),
 ];
-const readme = (process.env.MOSS_RENDER_SCENES ?? "").startsWith("readme-");
+// MOSS_RENDER_SCENES=site-setup-: the website's pictures of the setup guide, with the providers MOSS really has and Anthropic added.
+const site = (process.env.MOSS_RENDER_SCENES ?? "").startsWith("site-");
+const readme = site || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("readme-");
+const guidePlugins = !site ? [] : readdirSync(join(import.meta.dir, "../../../plugins/moss/plugins")).filter((d) => d.startsWith("model-")).map((d) => {
+  const m = JSON.parse(readFileSync(join(import.meta.dir, "../../../plugins/moss/plugins", d, "moss.json"), "utf8")) as { name: string; contributes: { models: { name?: string; provider: string; auth?: { method: string }[] }[] } };
+  const e = m.contributes.models[0]!;
+  return { id: `moss/${d}`, name: e.name ?? m.name, provider: e.provider, auth: (e.auth ?? []).map((a) => a.method) };
+});
 const strip = process.env.MOSS_RENDER_SCENES?.startsWith("sidebar") === true;
-const engine = strip ? await startFakeEngine({ home, world: "strip", noCards: true, leaseWhileFile: join(resolve(out), LEASE_FILE), peerPid: () => pid }) : readme
+const engine = strip ? await startFakeEngine({ home, world: "strip", noCards: true, leaseWhileFile: join(resolve(out), LEASE_FILE), peerPid: () => pid }) : site
+  ? await startFakeEngine({ home, world: "readme", noCards: true, peerPid: () => pid, guide: { plugins: guidePlugins, added: "anthropic", model: "anthropic/claude-opus-5-6", effort: "medium" } })
+  : readme
   ? await startFakeEngine({ home, world: "readme", signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), peerPid: () => pid,
     // Maple reads the grocery list. The spoken status includes the file name.
     running: { maple: { name: "Read", argsJson: JSON.stringify({ file_path: "/Users/sam/Documents/Groceries.xlsx" }) } } })
@@ -122,6 +131,7 @@ const cardSetWatch = setInterval(() => {
   if (set !== undefined && set !== cardSet) {
     cardSet = set;
     engine.setCardSet(set);
+    if (set === "retention") engine.say("juniper", { type: "user_message", text: "Is seat 14A by the window?", disposition: "queued", clientMessageId: "retention-1" });
     if (set === "offline" && !offlineSaid) {
       offlineSaid = true;
       engine.say("juniper", { type: "user_message", text: "Is seat 14A by the window?", disposition: "queued", clientMessageId: "offline-1" });
@@ -276,8 +286,8 @@ if (basic) {
 }
 if (tables) {
   Object.assign(engine.coding, { sessions, backends: backends(join(root, "../..")) });
-  for (const name of ["Sage", "Basil", "Clove"]) await engine.bots.create({ name }, { kind: "user" });
-  for (const { bot, asks, says } of [...Object.values(TABLES), ...Object.values(SESSIONS)]) {
+  for (const name of ["Sage", "Basil", "Clove", "Hazel", "Linden", "Rowan", "Olive"]) await engine.bots.create({ name }, { kind: "user" });
+  for (const { bot, asks, says } of [...Object.values(TABLES), ...Object.values(SESSIONS), ...Object.values(CODES)]) {
     await engine.bots.edit(bot, { face: { shape: "tile", color: "orchid", eyes: "round" } });
     engine.feed.set({ subject: { kind: "bots", id: bot }, state: "idle", name: bot[0]!.toUpperCase() + bot.slice(1), since: Date.now() });
     engine.setTalk(bot, []);

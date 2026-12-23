@@ -111,7 +111,7 @@
         }
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "contextWindow": {
         "value": 1040000,
         "source": "official-doc",
@@ -199,7 +199,7 @@
         }
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "contextWindow": {
         "value": 1040000,
         "source": "official-doc",
@@ -210,6 +210,188 @@
       "canonicalModelId": "deepseek-v4-pro",
       "modelFamily": "deepseek",
       "strength": "strong"
+    },
+    {
+      "key": "fireworks/deepseek-v4p1-flash",
+      "providerId": "fireworks",
+      "upstreamId": "deepseek-v4p1-flash",
+      "displayName": "DeepSeek V4.1 Flash",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "inputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: Fireworks has no public page for this id; text only is recorded.",
+        "confidence": "unknown",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "Fireworks has no public page for this id; the other DeepSeek and GLM models on its serverless API support function calling (https://docs.fireworks.ai/guides/function-calling).",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "Fireworks has no public page for this id; the other DeepSeek and GLM models on its serverless API support function calling (https://docs.fireworks.ai/guides/function-calling).",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.3,
+          "outputPerMTokUsd": 1.2,
+          "cacheReadPerMTokUsd": 0.006
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.fireworks.ai/serverless/pricing (read 2026-12-23), Standard — input $0.3, output $1.2, cached input $0.006 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "deepseek-v4.1-flash",
+      "modelFamily": "deepseek",
+      "strength": "medium"
+    },
+    {
+      "key": "fireworks/deepseek-v4p1-flash-1214",
+      "providerId": "fireworks",
+      "upstreamId": "deepseek-v4p1-flash-1214",
+      "displayName": "DeepSeek V4.1 Flash 1214",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "inputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: Fireworks has no public page for this id; text only is recorded.",
+        "confidence": "unknown",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "Fireworks has no public page for this id; the other DeepSeek and GLM models on its serverless API support function calling (https://docs.fireworks.ai/guides/function-calling).",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "Fireworks has no public page for this id; the other DeepSeek and GLM models on its serverless API support function calling (https://docs.fireworks.ai/guides/function-calling).",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.15,
+          "outputPerMTokUsd": 0.6,
+          "cacheReadPerMTokUsd": 0.003
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.fireworks.ai/serverless/pricing (read 2026-12-23), Standard — input $0.15, output $0.6, cached input $0.003 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "deepseek-v4.1-flash-1214",
+      "modelFamily": "deepseek",
+      "strength": "medium"
+    },
+    {
+      "key": "fireworks/ember-1",
+      "providerId": "fireworks",
+      "upstreamId": "ember-1",
+      "displayName": "Ember-1",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1040000,
+        "source": "official-doc",
+        "sourceRef": "https://fireworks.ai/models/fireworks/ember-1 (read 2026-12-23): \"Context Length 1040k tokens\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://fireworks.ai/models/fireworks/ember-1 (read 2026-12-23): \"Supporting image input Supported\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://fireworks.ai/models/fireworks/ember-1 (read 2026-12-23): \"Function Calling Supported\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://fireworks.ai/models/fireworks/ember-1 (read 2026-12-23): \"Function Calling Supported\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 3,
+          "outputPerMTokUsd": 15,
+          "cacheReadPerMTokUsd": 0.3
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.fireworks.ai/serverless/pricing (read 2026-12-23), Standard — input $3, output $15, cached input $0.3 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "fireworks/ember-1",
+      "modelFamily": "other",
+      "strength": "weak"
     },
     {
       "key": "fireworks/glm-5p1",
@@ -253,7 +435,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "contextWindow": {
         "value": 202000,
         "source": "official-doc",
@@ -365,6 +547,72 @@
       "strength": "strong"
     },
     {
+      "key": "fireworks/glm-5p3-flash",
+      "providerId": "fireworks",
+      "upstreamId": "glm-5p3-flash",
+      "displayName": "GLM 5.3 Flash",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1040000,
+        "source": "official-doc",
+        "sourceRef": "https://fireworks.ai/models/fireworks/glm-5p3-flash (read 2026-12-23): \"Context Length 1040k tokens\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://fireworks.ai/models/fireworks/glm-5p3-flash (read 2026-12-23): \"Supporting image input Supported\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://fireworks.ai/models/fireworks/glm-5p3-flash (read 2026-12-23): \"Function Calling Supported\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://fireworks.ai/models/fireworks/glm-5p3-flash (read 2026-12-23): \"Function Calling Supported\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.15,
+          "outputPerMTokUsd": 0.5,
+          "cacheReadPerMTokUsd": 0.03
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.fireworks.ai/serverless/pricing (read 2026-12-23), Standard — input $0.15, output $0.5, cached input $0.03 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "glm-5.3-flash",
+      "modelFamily": "glm",
+      "strength": "medium"
+    },
+    {
       "key": "fireworks/gpt-oss-120b",
       "providerId": "fireworks",
       "upstreamId": "gpt-oss-120b",
@@ -406,7 +654,7 @@
         "observedAt": "2026-09-19T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "contextWindow": {
         "value": 131072,
         "source": "official-doc",
@@ -512,7 +760,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "contextWindow": {
         "value": 131000,
         "source": "official-doc",
@@ -559,6 +807,138 @@
       "strength": "weak"
     },
     {
+      "key": "fireworks/hy4-flash",
+      "providerId": "fireworks",
+      "upstreamId": "hy4-flash",
+      "displayName": "Hy4 Flash",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 524000,
+        "source": "official-doc",
+        "sourceRef": "https://fireworks.ai/models/fireworks/hy4-flash (read 2026-12-23): \"Context Length 524k tokens\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://fireworks.ai/models/fireworks/hy4-flash (read 2026-12-23): \"Supporting image input Supported\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://fireworks.ai/models/fireworks/hy4-flash (read 2026-12-23): \"Function Calling Supported\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://fireworks.ai/models/fireworks/hy4-flash (read 2026-12-23): \"Function Calling Supported\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.07,
+          "outputPerMTokUsd": 0.281,
+          "cacheReadPerMTokUsd": 0.003
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.fireworks.ai/serverless/pricing (read 2026-12-23), Standard — input $0.07, output $0.281, cached input $0.003 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "hy4-flash",
+      "modelFamily": "hunyuan",
+      "strength": "medium"
+    },
+    {
+      "key": "fireworks/inkling-2-small",
+      "providerId": "fireworks",
+      "upstreamId": "inkling-2-small",
+      "displayName": "Inkling 2 Small",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1040000,
+        "source": "official-doc",
+        "sourceRef": "https://fireworks.ai/models/fireworks/inkling-2-small (read 2026-12-23): \"Context Length 1040k tokens\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://fireworks.ai/models/fireworks/inkling-2-small (read 2026-12-23): \"Supporting image input Supported\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://fireworks.ai/models/fireworks/inkling-2-small (read 2026-12-23): \"Function Calling Supported\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://fireworks.ai/models/fireworks/inkling-2-small (read 2026-12-23): \"Function Calling Supported\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.3,
+          "outputPerMTokUsd": 1,
+          "cacheReadPerMTokUsd": 0.03
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.fireworks.ai/serverless/pricing (read 2026-12-23), Standard — input $0.3, output $1, cached input $0.03 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "thinkingmachines/inkling-2-small",
+      "modelFamily": "other",
+      "strength": "medium"
+    },
+    {
       "key": "fireworks/kimi-k2p5",
       "providerId": "fireworks",
       "upstreamId": "kimi-k2p5",
@@ -600,7 +980,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "contextWindow": {
         "value": 262000,
         "source": "official-doc",
@@ -655,7 +1035,7 @@
         "observedAt": "2026-09-19T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "contextWindow": {
         "value": 262144,
         "source": "official-doc",
@@ -745,6 +1125,72 @@
       "strength": "strong"
     },
     {
+      "key": "fireworks/kimi-k3p1-pro",
+      "providerId": "fireworks",
+      "upstreamId": "kimi-k3p1-pro",
+      "displayName": "Kimi K3.1 Pro",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1040000,
+        "source": "official-doc",
+        "sourceRef": "https://fireworks.ai/models/fireworks/kimi-k3p1-pro (read 2026-12-23): \"Context Length 1040k tokens\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://fireworks.ai/models/fireworks/kimi-k3p1-pro (read 2026-12-23): \"Supporting image input Supported\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://fireworks.ai/models/fireworks/kimi-k3p1-pro (read 2026-12-23): \"Function Calling Supported\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://fireworks.ai/models/fireworks/kimi-k3p1-pro (read 2026-12-23): \"Function Calling Supported\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 2,
+          "outputPerMTokUsd": 10,
+          "cacheReadPerMTokUsd": 0.2
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.fireworks.ai/serverless/pricing (read 2026-12-23), Standard — input $2, output $10, cached input $0.2 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "kimi-k3.1-pro",
+      "modelFamily": "kimi",
+      "strength": "strong"
+    },
+    {
       "key": "fireworks/minimax-m2p5",
       "providerId": "fireworks",
       "upstreamId": "minimax-m2p5",
@@ -786,7 +1232,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "contextWindow": {
         "value": 196000,
         "source": "official-doc",
@@ -840,7 +1286,7 @@
         "observedAt": "2026-09-19T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "contextWindow": {
         "value": 196608,
         "source": "official-doc",
@@ -929,6 +1375,204 @@
       "strength": "medium"
     },
     {
+      "key": "fireworks/minimax-m3p1-flash",
+      "providerId": "fireworks",
+      "upstreamId": "minimax-m3p1-flash",
+      "displayName": "MiniMax M3.1 Flash",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1040000,
+        "source": "official-doc",
+        "sourceRef": "https://fireworks.ai/models/fireworks/minimax-m3p1-flash (read 2026-12-23): \"Context Length 1040k tokens\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://fireworks.ai/models/fireworks/minimax-m3p1-flash (read 2026-12-23): \"Supporting image input Supported\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://fireworks.ai/models/fireworks/minimax-m3p1-flash (read 2026-12-23): \"Function Calling Supported\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://fireworks.ai/models/fireworks/minimax-m3p1-flash (read 2026-12-23): \"Function Calling Supported\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.15,
+          "outputPerMTokUsd": 0.6,
+          "cacheReadPerMTokUsd": 0.015
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.fireworks.ai/serverless/pricing (read 2026-12-23), Standard — input $0.15, output $0.6, cached input $0.015 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "minimax-m3.1-flash",
+      "modelFamily": "minimax",
+      "strength": "weak"
+    },
+    {
+      "key": "fireworks/minimax-m4",
+      "providerId": "fireworks",
+      "upstreamId": "minimax-m4",
+      "displayName": "MiniMax M4",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1040000,
+        "source": "official-doc",
+        "sourceRef": "https://fireworks.ai/models/fireworks/minimax-m4 (read 2026-12-23): \"Context Length 1040k tokens\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://fireworks.ai/models/fireworks/minimax-m4 (read 2026-12-23): \"Supporting image input Supported\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://fireworks.ai/models/fireworks/minimax-m4 (read 2026-12-23): \"Function Calling Supported\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://fireworks.ai/models/fireworks/minimax-m4 (read 2026-12-23): \"Function Calling Supported\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.8,
+          "outputPerMTokUsd": 3.1,
+          "cacheReadPerMTokUsd": 0.05
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.fireworks.ai/serverless/pricing (read 2026-12-23), Standard — input $0.8, output $3.1, cached input $0.05 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "minimax-m4",
+      "modelFamily": "minimax",
+      "strength": "strong"
+    },
+    {
+      "key": "fireworks/muse-spark-open",
+      "providerId": "fireworks",
+      "upstreamId": "muse-spark-open",
+      "displayName": "Muse Spark Open",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1040000,
+        "source": "official-doc",
+        "sourceRef": "https://fireworks.ai/models/fireworks/muse-spark-open (read 2026-12-23): \"Context Length 1040k tokens\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://fireworks.ai/models/fireworks/muse-spark-open (read 2026-12-23): \"Supporting image input Supported\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://fireworks.ai/models/fireworks/muse-spark-open (read 2026-12-23): \"Function Calling Supported\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://fireworks.ai/models/fireworks/muse-spark-open (read 2026-12-23): \"Function Calling Supported\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 1.25,
+          "outputPerMTokUsd": 4.25,
+          "cacheReadPerMTokUsd": 0.15
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.fireworks.ai/serverless/pricing (read 2026-12-23), Standard — input $1.25, output $4.25, cached input $0.15 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "muse-spark-open",
+      "modelFamily": "muse",
+      "strength": "weak"
+    },
+    {
       "key": "fireworks/qwen3p6-plus",
       "providerId": "fireworks",
       "upstreamId": "qwen3p6-plus",
@@ -970,7 +1614,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "canonicalModelId": "qwen3p6-plus",
       "modelFamily": "qwen",
       "strength": "medium"
@@ -1031,6 +1675,72 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "canonicalModelId": "qwen3p8-max",
+      "modelFamily": "qwen",
+      "strength": "strong"
+    },
+    {
+      "key": "fireworks/qwen4-max",
+      "providerId": "fireworks",
+      "upstreamId": "qwen4-max",
+      "displayName": "Qwen4 Max",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 262000,
+        "source": "official-doc",
+        "sourceRef": "https://fireworks.ai/models/fireworks/qwen4-max (read 2026-12-23): \"Context Length 262k tokens\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://fireworks.ai/models/fireworks/qwen4-max (read 2026-12-23): \"Supporting image input Supported\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: the source states no output modality for this model, so `text` is Winter's inference for a chat model, NOT a vendor statement",
+        "confidence": "unknown",
+        "observedAt": "2026-09-27T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://fireworks.ai/models/fireworks/qwen4-max (read 2026-12-23): \"Function Calling Supported\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://fireworks.ai/models/fireworks/qwen4-max (read 2026-12-23): \"Function Calling Supported\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 1.5,
+          "outputPerMTokUsd": 4.5,
+          "cacheReadPerMTokUsd": 0.075
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.fireworks.ai/serverless/pricing (read 2026-12-23), Standard — input $1.5, output $4.5, cached input $0.075 per 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "qwen4-max",
       "modelFamily": "qwen",
       "strength": "strong"
     }

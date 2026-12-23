@@ -28,6 +28,7 @@ struct MarkdownText: View {
     }
 
     /// Whether a fence here draws as something other than its code (its controls must stay reachable).
+    private var headed: Bool { style.hasBubble && blocks.contains(where: \.isHeading) }
     private var drawsAFence: Bool { renderFence != nil && blocks.contains(where: Markdown.isVisualFence) }
 
     @ViewBuilder
@@ -42,19 +43,30 @@ struct MarkdownText: View {
                         BotTable(words: table, taken: 2 * ChatRhythm.horizontal + (b.quoteDepth > 0 ? 12 : 0) + 24 * CGFloat(b.listDepth))
                             .padding(.leading, (b.quoteDepth > 0 ? 12 : 0) + 24 * CGFloat(b.listDepth))
                     }
+                } else if readAsOne, headed {
+                    // A heading is one for VoiceOver too, so the blocks are read one by one, the first led by who says it.
+                    let words = Markdown.plainText([b])
+                    MarkdownBlockView(block: b)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(b.id == blocks.first?.id ? speaker.map { "\($0): \(words)" } ?? words : words)
+                        .accessibilityAddTraits(b.isHeading ? .isHeader : [])
                 } else {
                     MarkdownBlockView(block: b)
                 }
             }
         }
         .frame(maxWidth: hugs ? nil : .infinity, alignment: .leading)
-        if readAsOne, !drawsAFence {
+        if readAsOne, !drawsAFence, !headed {
             let words = Markdown.plainText(blocks)
             column.accessibilityElement(children: .ignore).accessibilityLabel(speaker.map { "\($0): \(words)" } ?? words)
         } else {
             column
         }
     }
+}
+
+extension MarkdownBlock {
+    var isHeading: Bool { if case .heading = style { return true }; return false }
 }
 
 /// One block, as Markdown draws it (also the plain code a reply's interface falls back to).
@@ -103,6 +115,8 @@ struct MarkdownBlockView: View {
     }
     private var font: Font {
         switch block.style {
+        // In a bubble a heading doesn't shout: the words' own size, bold, whatever its level.
+        case .heading where style.hasBubble: return .body.bold()
         case .heading(let level):
             switch level { case 1: return .title2.bold(); case 2: return .title3.bold(); case 3: return .headline; default: return .subheadline.bold() }
         default: return .body

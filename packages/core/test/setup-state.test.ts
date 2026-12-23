@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { loadCatalog } from "@waifucave/clover-provider-catalog";
 import type { SetupState } from "@waifucave/moss-protocol";
-import { defaultEffortFor, recommended, recommendedModel } from "../src/default-model";
+import { defaultEffortFor, movedDefault, recommended, recommendedModel } from "../src/default-model";
 import { readProviders, SetupService } from "../src/setup-state";
 
 const catalog = loadCatalog();
@@ -12,7 +12,7 @@ function world(start: { stored?: string; present?: string[]; failRead?: boolean;
   const s = {
     effort: undefined as string | undefined, stored: start.stored, present: new Set(start.present ?? []), dismissed: false, failRead: start.failRead === true,
     plugins: start.plugins ?? "started", pluginSignedIn: new Set(start.pluginSignedIn ?? []), keyless: new Set(start.keyless ?? []), unsignable: new Set(start.unsignable ?? []), failedSlots: start.failedSlots ?? 0,
-    writes: [] as string[], clears: 0, events: [] as SetupState[], logs: [] as string[],
+    looked: false, writes: [] as string[], clears: 0, events: [] as SetupState[], logs: [] as string[],
   };
   const auth = {
     signedInProviders: async () => new Set(s.pluginSignedIn),
@@ -34,6 +34,8 @@ function world(start: { stored?: string; present?: string[]; failRead?: boolean;
     effortFor: (m) => defaultEffortFor(catalog, m),
     writeModel: (m, e) => { s.stored = m; s.effort = e; s.writes.push(m); },
     clearModel: () => { s.stored = undefined; s.effort = undefined; s.clears++; },
+    movedDefault: () => ({ looked: s.looked, ...((to) => (to === undefined ? {} : { to }))(movedDefault(catalog, s.stored, s.effort)) }),
+    writeLooked: () => { s.looked = true; },
     dismissed: () => s.dismissed,
     writeDismissed: (d) => { s.dismissed = d; },
     offered: (m) => catalog.models.some((r) => r.key === m),
@@ -142,8 +144,35 @@ describe("SetupService", () => {
     expect(alone.s.clears).toBe(1);
     const added = world({ stored: "uncloseai/turboderp/Qwen3.8-27B-exl3", unsignable: ["uncloseai"], present: ["anthropic"] });
     const st2 = await added.service.refresh();
-    expect(st2).toMatchObject({ ready: true, missing: [], default: { model: "anthropic/claude-opus-5-5" } });
-    expect(added.s.stored).toBe("anthropic/claude-opus-5-5");
+    expect(st2).toMatchObject({ ready: true, missing: [], default: { model: "anthropic/claude-opus-5-6" } });
+    expect(added.s.stored).toBe("anthropic/claude-opus-5-6");
+  });
+
+  test("Claude's new default (2026-12-23): a home on Opus 5.5 at medium, as MOSS wrote it, moves to Opus 5.6 at medium once; Opus 5.5 picked afterwards stays", async () => {
+    const { s, service } = world({ stored: "anthropic/claude-opus-5-5", present: ["anthropic", "openai"] });
+    s.effort = "medium";
+    expect((await service.refresh()).default).toEqual({ model: "anthropic/claude-opus-5-6", source: "chosen", effort: "medium" });
+    expect(s.looked).toBe(true);
+    await service.setDefault("anthropic/claude-opus-5-5");
+    expect((await service.refresh()).default?.model).toBe("anthropic/claude-opus-5-5");
+  });
+
+  test("any other default stays: another effort, another model, another family, and one whose providers couldn't all be read", async () => {
+    for (const [stored, effort] of [["anthropic/claude-opus-5-5", "high"], ["anthropic/claude-opus-5-5-fast", "medium"], ["anthropic/claude-sonnet-5-5", "medium"], ["openai/gpt-6.2-sol", "medium"]] as const) {
+      const { s, service } = world({ stored, present: ["anthropic", "openai"] });
+      s.effort = effort;
+      await service.refresh();
+      expect({ stored: s.stored, effort: s.effort, looked: s.looked }).toEqual({ stored, effort, looked: true });
+    }
+    const early = world({ stored: "anthropic/claude-opus-5-5", present: ["anthropic"], plugins: "opening" });
+    early.s.effort = "medium";
+    await early.service.refresh();
+    expect([early.s.stored, early.s.looked]).toEqual(["anthropic/claude-opus-5-5", false]);
+    // Picked by hand meanwhile: it is his.
+    await early.service.setDefault("anthropic/claude-opus-5-5");
+    early.s.plugins = "started";
+    await early.service.refresh();
+    expect([early.s.stored, early.s.effort, early.s.looked]).toEqual(["anthropic/claude-opus-5-5", "medium", true]);
   });
 
   test("(b) a default on a keyless local provider with no keys: ready, no guide, nothing written", async () => {
