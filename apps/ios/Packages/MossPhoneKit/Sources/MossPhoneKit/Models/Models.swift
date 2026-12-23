@@ -273,6 +273,8 @@ public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
     public var pinned: Bool?
     public var codingProject: CodingProject?
     public var failure: String?
+    /// A side chat: the coding session it stands beside. It is that session's, shown there and in no list of sessions.
+    public var sideOf: String?
     /// The icon the person gave this session (a short id of the icon set, `session.icon`); `nil` shows the default pick.
     public var icon: String?
     /// The session's stored approval level as `session.list` serves it (a bare string; a chat session's is the internal "chat").
@@ -283,12 +285,12 @@ public struct SessionRow: Identifiable, Codable, Hashable, Sendable {
                 title: String? = nil, status: SessionStatus, startedAt: Int64, updatedAt: Int64, backend: String? = nil,
                 model: String? = nil, root: String? = nil, branch: String? = nil, changes: Int? = nil,
                 needsYou: NeedsYou? = nil, waiting: SessionWaiting? = nil, archived: Bool? = nil, pinned: Bool? = nil, icon: String? = nil, level: String? = nil,
-                codingProject: CodingProject? = nil, failure: String? = nil) {
+                codingProject: CodingProject? = nil, failure: String? = nil, sideOf: String? = nil) {
         self.id = id; self.kind = kind; self.bot = bot; self.parent = parent; self.computer = computer; self.title = title
         self.status = status; self.startedAt = startedAt; self.updatedAt = updatedAt; self.backend = backend
         self.model = model; self.root = root; self.branch = branch; self.changes = changes; self.needsYou = needsYou
         self.waiting = waiting; self.archived = archived; self.pinned = pinned; self.icon = icon; self.level = level
-        self.codingProject = codingProject; self.failure = failure
+        self.codingProject = codingProject; self.failure = failure; self.sideOf = sideOf
     }
 
     public var motion: SessionMotion { sessionMotion(status: status, waiting: waiting) }
