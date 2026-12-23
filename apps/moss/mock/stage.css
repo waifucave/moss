@@ -14,7 +14,9 @@ label input { position: absolute; opacity: 0; pointer-events: none; }
 .devices { display: flex; align-items: center; transform-origin: 0 0; }
 iframe { position: absolute; width: 100%; height: 100%; border: 0; }
 
-.mac { position: relative; flex: none; overflow: hidden; border-radius: 16px; background: #FFFFFF; box-shadow: 0 0 0 1px rgb(0 0 0 / 22%), 0 22px 60px rgb(0 0 0 / 30%); }
+.mac { position: relative; flex: none; border-radius: 16px; background: #FFFFFF; box-shadow: 0 0 0 1px rgb(0 0 0 / 22%), 0 22px 60px rgb(0 0 0 / 30%); }
+/* Its round corners are painted over the page, not clipped: a round clip takes the fade from the page's soft edges. */
+.mac::after { content: ""; position: absolute; inset: 0; border-radius: 16px; clip-path: inset(0); box-shadow: 0 0 0 1px #A2A2A2, 0 0 0 8px #CACACA; pointer-events: none; }
 .lights { position: absolute; top: 15px; left: 15px; display: flex; gap: 9px; pointer-events: none; }
 .lights i { width: 14px; height: 14px; border-radius: 50%; background: #FF5F57; }
 .lights i:nth-child(2) { background: #FEBC2E; }

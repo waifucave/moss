@@ -749,26 +749,27 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .conversation[data-floating] { --bar-h: 68px; --portrait-overhang: 34px; }
 .conversation[data-floating] > .cl-title-tone { display: none; }
 .conversation[data-floating]:not(:has(.card)) > .conversation__head { background: none; backdrop-filter: none; box-shadow: none; will-change: auto; }
-/* What scrolls under the head, the message box and the row of pages goes soft step by step and pales, but is never cut: the system's soft
-   scroll edge, as the iPad has it. Three light blurs, each beginning a little further in than the one before (six cost
-   every other frame at 120 a second while the window is resized or the sidebar opens); no mask, since Electron
-   doesn't mask a backdrop's blur on a Mac's screen (it does in a captured picture) and would show a hard line. */
-.soft-edge { position: absolute; left: 0; right: 0; z-index: 1; pointer-events: none; }
-.soft-edge--top { top: 0; height: 118px; }
-.soft-edge--foot { bottom: 0; height: calc(var(--cl-dock-height, 118px) + 24px); }
-.soft-edge i { position: absolute; left: 0; right: 0; }
-.soft-edge--top i { top: 0; bottom: calc(var(--n) * 14px); }
-.soft-edge--foot i { bottom: 0; top: calc(var(--n) * 14px); }
-.soft-edge i { backdrop-filter: blur(0.5px); }
-.soft-edge i:nth-child(2) { backdrop-filter: blur(1.2px); }
-.soft-edge i:nth-child(3) { backdrop-filter: blur(2.4px); }
-.soft-edge::after { content: ""; position: absolute; inset: 0; }
-.soft-edge--top::after { background: linear-gradient(color-mix(in srgb, var(--bg) 84%, transparent), color-mix(in srgb, var(--bg) 60%, transparent) 55%, transparent); }
-.soft-edge--foot::after { background: linear-gradient(transparent, color-mix(in srgb, var(--bg) 42%, transparent) 36px, color-mix(in srgb, var(--bg) 62%, transparent) 90px, color-mix(in srgb, var(--bg) 78%, transparent)); }
+/* What scrolls under the head, the message box and the row of pages goes soft and pales as under the system's own soft scroll edge: measured
+   on the iPad row by row (mock/DESIGN.md, "The soft edges"). Three blurs that fade in one after the other, then the page's colour. Chromium
+   drops such a fade as soon as a parent clips to round corners, so the page clips nothing while a conversation shows (`.middle` below) and
+   the edge wears the corners itself. */
+.soft-edge { --in: to top; --wide: 0.76; --pale: 0.5; position: absolute; left: 0; right: 0; z-index: 1; pointer-events: none; }
+@media (prefers-color-scheme: dark) { .soft-edge { --wide: 0.62; --pale: 0.6; } }
+.middle:has(> .conversation:not([hidden])) { overflow: visible; }
+.middle > .conversation { border-radius: inherit; }
+.soft-edge--top { top: 0; height: 118px; border-top-left-radius: inherit; border-top-right-radius: inherit; }
+.soft-edge--foot { --in: to bottom; bottom: 0; height: calc(var(--cl-dock-height, 118px) + 10px); border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; }
+/* It reaches over the button to the end while that is there. */
+.conversation:has(> .jump:not([data-gone])) > .soft-edge--foot { height: calc(var(--cl-dock-height, 118px) + 53px); }
+.soft-edge > i, .soft-edge::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
+.soft-edge > i:nth-child(1) { backdrop-filter: blur(1px); mask-image: linear-gradient(var(--in), transparent, rgb(0 0 0 / 55%) 10px, rgb(0 0 0 / 70%) 26px, rgb(0 0 0 / 80%) 48px, #000 72px); }
+.soft-edge > i:nth-child(2) { backdrop-filter: blur(2.2px); mask-image: linear-gradient(var(--in), transparent 22px, rgb(0 0 0 / 56%) 54px, rgb(0 0 0 / 77%) 72px, rgb(0 0 0 / 84%) 90px); }
+.soft-edge > i:nth-child(3) { backdrop-filter: blur(16px); opacity: var(--wide); mask-image: linear-gradient(var(--in), transparent 8px, rgb(0 0 0 / 25%) 36px, rgb(0 0 0 / 58%) 60px, rgb(0 0 0 / 94%) 90px, #000 110px); }
+.soft-edge::after { opacity: var(--pale); background: linear-gradient(var(--in), transparent, color-mix(in srgb, var(--bg) 8%, transparent) 10px, color-mix(in srgb, var(--bg) 38%, transparent) 36px, color-mix(in srgb, var(--bg) 70%, transparent) 60px, color-mix(in srgb, var(--bg) 95%, transparent) 90px, var(--bg) 110px); }
 .conversation:has(.card) > .soft-edge, .messages[data-at-start] ~ .soft-edge--top, .messages[data-at-end] ~ .soft-edge--foot { display: none; }
 .conversation[data-floating] > .cl-conversation-edge { visibility: hidden; }
 .conversation[data-floating] > .composer { z-index: 2; }
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) { .soft-edge i:nth-child(n) { backdrop-filter: none; } .soft-edge::after { background: var(--bg); } }
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) { .soft-edge > i:nth-child(n) { backdrop-filter: none; } .soft-edge::after { opacity: 1; background: var(--bg); } }
 .conversation__who { margin-top: 4px; }
 .conversation__capsule { margin-top: -10px; padding: 6px 16px; line-height: 22px; min-width: 0; }
 .conversation__who h1 { font-size: 17px; font-weight: 600; }

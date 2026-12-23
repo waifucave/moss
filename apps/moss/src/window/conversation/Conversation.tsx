@@ -458,7 +458,7 @@ export function Conversation(props: { /** What stands at the top right: the bell
 }
 
 /** The soft edge of a conversation: what scrolls under it blurs a little more with each step (window.css). */
-const SoftEdge = ({ at }: { at: "top" | "foot" }) => <div className={`soft-edge soft-edge--${at}`} aria-hidden="true">{[0, 1, 2].map((n) => <i key={n} style={{ "--n": n } as CSSProperties} />)}</div>;
+const SoftEdge = ({ at }: { at: "top" | "foot" }) => <div className={`soft-edge soft-edge--${at}`} aria-hidden="true"><i /><i /><i /></div>;
 
 /** Older messages before the ones shown, each once (a message that came live while a page was read is not doubled). */
 export function merge(older: readonly Shown[], now: readonly Shown[]): Shown[] {

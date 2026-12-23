@@ -69,7 +69,16 @@ A table scrolls away whole. Only a long one, nine rows and more, keeps its heads
 
 ## The soft edges of the conversation (Mac)
 
-What scrolls under the face or the message box goes soft and pales: 118 high at the top, the foot's own height and 24 more below. Three blurs lie over one another, of 0.5, 1.2 and 2.4, each beginning 14 further in, and the page's colour over them. No more than three: with six, frames were lost whenever the sidebar opened or the window was resized (on a 120 Hz screen up to every second one).
+What scrolls under the face or the message box goes soft and pales as under Apple's own soft scroll edge. Its numbers were read from the iPad's (`scrollEdgeEffectStyle(.soft)`, iPadOS 27.2), row by row, over black and white stripes; the Mac's page gives the same within a few steps of 255 for the brightness (white over a white page: 12) and 0.05 of the stripes' contrast.
+
+| What | Value |
+|---|---|
+| Top | from the page's top to 24 under the name (118) |
+| Foot | from the page's foot to 18 over the message box; while the button to the end shows, 43 higher |
+| Layers, each fading in from the inner side | blur 1 (all of it at 72), blur 2.2 (from 22, 84 % at 90), blur 16 at 76 % light and 62 % dark (from 8, all of it at 110), then the page's colour at 50 % light and 60 % dark (all of it at 110) |
+| With less transparency or more contrast asked for | no blur, the page's plain colour |
+
+Two things to hold on to. No parent may clip to round corners (`overflow` with `border-radius`, or a round `clip-path`): Chromium then drops the fade and a hard line shows (seen in Chromium 156, on a bare page too), so the page doesn't clip while a conversation shows and the edges wear its corners. And no more than three blurs an edge: with six, frames were lost whenever the sidebar opened or the window was resized (on a 120 Hz screen up to every second one).
 
 ## The button to the end (Mac, the owner's word, 2026-12-23)
 
