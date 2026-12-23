@@ -187,6 +187,8 @@ export function Figure({ place, session }: { place: "panel" | "screen"; session?
   const activity = useActivity(followBots);
   const now = followed(activity, place === "panel" ? session : undefined);
   const state = now?.state;
+  // Another turn's end is played too, though the state drawn before it was an end already.
+  const end = state === "done" ? now?.ends : undefined;
   const names = link.report?.names;
   const canPace = format?.capabilities.includes("pace") === true;
   // Keyed by the format's NAME, never the object: `useFigure` makes the format list again at every render, so keyed by the object
@@ -199,7 +201,7 @@ export function Figure({ place, session }: { place: "panel" | "screen"; session?
     if (state === undefined || !hasFormat) return;
     for (const c of cuesFor(state, names, canPace)) send(c);
     // A new state (or a model that loaded) plays its cues once.
-  }, [state, names, canPace, formatName, hasFormat]);
+  }, [state, end, names, canPace, formatName, hasFormat]);
 
   if (!ready) return null;
   const portrait = shown?.portrait === undefined ? undefined : <img className="cl-figure__portrait" src={shown.portrait} alt="" />;
