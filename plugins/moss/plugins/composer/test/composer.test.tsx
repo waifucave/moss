@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, createEvent, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
-import { Composer, newestOfEach } from "../client/Composer";
+import { newestOfEach } from "@waifucave/moss-plugin-sdk/choice-menu";
+import { Composer } from "../client/Composer";
 import type { ComposerAttachment, ComposerProps } from "../client/types";
 import { ATTACHMENTS, LEVEL, MODELS } from "../gallery/stories";
 
@@ -264,7 +265,7 @@ describe("model, voice and actions", () => {
     const onChange = mock((_c: { model: string; effort?: string }) => undefined);
     setup({ model: { ...MODELS, onChange } });
     fireEvent.click(screen.getByRole("button", { name: /^Model:/ }));
-    expect([...document.querySelectorAll('[role="menuitemradio"] .cl-composer__menu-end')].map((e) => e.textContent)).toEqual(["", "2", "3", "4"]);
+    expect([...document.querySelectorAll('[role="menuitemradio"] .cl-menu__end')].map((e) => e.textContent)).toEqual(["", "2", "3", "4"]);
     fireEvent.keyDown(screen.getByRole("menu"), { key: "3" });
     expect(onChange).toHaveBeenCalledWith({ model: "moonshot/kimi-k3", effort: "medium" });
     expect(screen.queryByRole("menu")).toBeNull();
@@ -275,7 +276,7 @@ describe("model, voice and actions", () => {
     const onChange = mock((_c: { model: string; effort?: string }) => undefined);
     setup({ model: { model: "m/9", models, onChange } });
     fireEvent.click(screen.getByRole("button", { name: /^Model:/ }));
-    const names = () => screen.getAllByRole("menuitemradio").map((e) => e.querySelector(".cl-composer__menu-label")!.textContent);
+    const names = () => screen.getAllByRole("menuitemradio").map((e) => e.querySelector(".cl-menu__label")!.textContent);
     expect(names()).toEqual(["Model A", "Model B", "Model C", "Model D", "Model E", "Model J"]);
     fireEvent.click(screen.getByRole("menuitem", { name: /More models/ }));
     expect(names()).toHaveLength(12);
@@ -291,7 +292,7 @@ describe("model, voice and actions", () => {
     setup({ model: { model: "x/grok", models, onChange: () => undefined } });
     fireEvent.click(screen.getByRole("button", { name: /^Model:/ }));
     fireEvent.click(screen.getByRole("menuitem", { name: /More models/ }));
-    const more = within(screen.getByRole("menu", { name: "More models" })).getAllByRole("menuitemradio").map((e) => e.querySelector(".cl-composer__menu-words")!.textContent);
+    const more = within(screen.getByRole("menu", { name: "More models" })).getAllByRole("menuitemradio").map((e) => e.querySelector(".cl-menu__words")!.textContent);
     expect(more).toEqual(["Claude Fable 5", "Claude Haiku 4.5a/haiku-4-5-20251001", "GPT-6 Sol"]);
   });
 
@@ -310,7 +311,7 @@ describe("model, voice and actions", () => {
     ];
     setup({ model: { model: "anthropic/claude-opus-5-5", effort: "high", models, efforts: ["low", "high"], onChange } });
     fireEvent.click(screen.getByRole("button", { name: "Model: Claude Opus 5.5, high" }));
-    const items = screen.getAllByRole("menuitemradio").map((i) => i.querySelector(".cl-composer__menu-label")?.textContent ?? i.textContent);
+    const items = screen.getAllByRole("menuitemradio").map((i) => i.querySelector(".cl-menu__label")?.textContent ?? i.textContent);
     expect(items.filter((t) => t?.includes("Claude Opus 5.5"))).toEqual(["Claude Opus 5.5"]);
     expect(items).toContain("Grok Code Fast 1");
     fireEvent.click(screen.getByRole("menuitem", { name: /^Speed/ }));
@@ -345,7 +346,7 @@ describe("model, voice and actions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Approval level on Studio: Ask before risky actions" }));
     expect(screen.getByRole("menu", { name: "Approval level on Studio" })).toBeTruthy();
     const items = screen.getAllByRole("menuitemradio");
-    expect(items.map((i) => i.querySelector(".cl-composer__menu-label")?.textContent)).toEqual([
+    expect(items.map((i) => i.querySelector(".cl-menu__label")?.textContent)).toEqual([
       "Read only", "Ask before every action", "Ask before risky actions", "Ask before risky actions, edits allowed", "Fully automatic",
     ]);
     expect(screen.getByText("A change raises a card for you to answer, and applies only then.")).toBeTruthy();

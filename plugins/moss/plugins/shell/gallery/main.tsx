@@ -26,6 +26,7 @@ import "../../sidebar/client/styles.css";
 import "../../sidebar/gallery/stories.css";
 import "../../browser-view/client/styles.css";
 import "../../../../../packages/plugin-sdk/src/ui/ultra-thin-material.css";
+import "../../../../../packages/plugin-sdk/src/ui/choice-menu/choice-menu.css";
 import "../client/styles.css";
 import "../client/panel-tabs.css";
 import "./stories.css";

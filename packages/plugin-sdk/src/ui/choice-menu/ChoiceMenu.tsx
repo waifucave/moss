@@ -1,8 +1,11 @@
-// The composer's menu: rows of one line (a title, a quiet word or a key at its end), some with a second menu beside it. It opens in the
-// flow above the box, never over the conversation, where a sealed card's buttons sit (review item 1).
+// A menu of choices, the one MOSS Code's composer and its new session page open: rows of one line (a title, a quiet word or a key at
+// its end), some with a second menu beside it. It stands in the flow where it is put: the composer's above its box, never over the
+// conversation, where a sealed card's buttons sit (review item 1). Its look is choice-menu.css.
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
-import { IconCheck, IconChevronRight } from "./icons";
-import { S } from "./strings";
+import { iconComponent } from "@waifucave/moss-plugin-sdk/ui";
+
+const IconCheck = iconComponent("check", 14, "cl-menu__mark");
+const IconChevronRight = iconComponent("chevron-right", 14, "cl-menu__mark");
 
 export interface MenuItem {
   id: string;
@@ -36,8 +39,14 @@ export interface SubMenu {
   /** A line above the choices that says what they do. */
   intro?: string;
   sections: MenuSection[];
-  /** A field that narrows the choices. */
-  find?: { value: string; onChange: (value: string) => void };
+  find?: MenuFind;
+}
+
+/** A field that narrows what a menu lists. */
+export interface MenuFind {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
 }
 
 const ITEMS = '[role="menuitemradio"], [role="menuitem"]';
@@ -45,11 +54,15 @@ const ITEMS = '[role="menuitemradio"], [role="menuitem"]';
 /** Arrow keys, Home, End and Tab move through it; Escape or a pick closes it and hands focus back to the pill that opened it. A row with
  *  a menu of its own opens it on a press, a hover or the right arrow; the left arrow or Escape goes back to that row. `keys`: the first
  *  nine choices take the number keys, shown at their ends. */
-export function Menu({ label, side, sections, note, keys = false, opener, onClose }: {
+export function ChoiceMenu({ label, side, place = "above", sections, find, note, keys = false, opener, onClose }: {
   label: string;
   /** Which edge of the composer the menu lines up with: its pill's. */
   side: "start" | "end";
+  /** Above what opened it (the composer's), or below where the page has room there. */
+  place?: "above" | "below";
   sections: MenuSection[];
+  /** A field at the menu's top; it has the focus while the menu opens. */
+  find?: MenuFind;
   /** A line under the items that says how a pick works. */
   note?: string;
   keys?: boolean;
@@ -66,7 +79,7 @@ export function Menu({ label, side, sections, note, keys = false, opener, onClos
     if (restoreFocus) opener.current?.focus();
   }, [onClose, opener]);
   useEffect(() => {
-    (menu.current?.querySelector<HTMLElement>('[aria-checked="true"]') ?? menu.current?.querySelector<HTMLElement>(ITEMS))?.focus();
+    (menu.current?.querySelector<HTMLElement>("input") ?? menu.current?.querySelector<HTMLElement>('[aria-checked="true"]') ?? menu.current?.querySelector<HTMLElement>(ITEMS))?.focus();
     const outside = (e: MouseEvent) => {
       const target = e.target as Element | null;
       if (!target || both.current?.contains(target) || opener.current?.contains(target)) return;
@@ -114,7 +127,7 @@ export function Menu({ label, side, sections, note, keys = false, opener, onClos
       if (inner) back();
       else close(true);
       return;
-    } else if (e.key === "ArrowRight" && !inner) {
+    } else if (e.key === "ArrowRight" && !inner && !typing) {
       const item = flat.find((i) => i.id === (document.activeElement as HTMLElement | null)?.dataset.menuItem);
       if (item?.submenu !== undefined) {
         e.preventDefault();
@@ -124,7 +137,7 @@ export function Menu({ label, side, sections, note, keys = false, opener, onClos
     } else if (e.key === "Tab") {
       close(false);
       return;
-    } else if (keys && !inner && /^[1-9]$/.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey) {
+    } else if (keys && !inner && !typing && /^[1-9]$/.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey) {
       const item = choices[Number(e.key) - 1];
       if (item !== undefined) {
         e.preventDefault();
@@ -151,45 +164,47 @@ export function Menu({ label, side, sections, note, keys = false, opener, onClos
         aria-keyshortcuts={key > 0 && key < 10 ? String(key) : undefined}
         data-menu-item={item.id}
         tabIndex={-1}
-        className="cl-composer__menu-item"
+        className="cl-menu__item"
         onMouseEnter={inner ? undefined : () => setOpenId(item.submenu ? item.id : undefined)}
         onClick={() => (item.submenu ? enter(item) : pick(item))}
       >
-        {item.icon && <span className="cl-composer__menu-icon">{item.icon}</span>}
-        <span className="cl-composer__menu-words">
-          <span className="cl-composer__menu-line">
-            <span className="cl-composer__menu-label">{item.label}</span>
-            {item.tag && <span className="cl-composer__menu-tag" data-waits={item.tagWaits || undefined}>{item.tag}</span>}
+        {item.icon && <span className="cl-menu__icon">{item.icon}</span>}
+        <span className="cl-menu__words">
+          <span className="cl-menu__line">
+            <span className="cl-menu__label">{item.label}</span>
+            {item.tag && <span className="cl-menu__tag" data-waits={item.tagWaits || undefined}>{item.tag}</span>}
           </span>
-          {item.detail && <span className="cl-composer__menu-detail">{item.detail}</span>}
+          {item.detail && <span className="cl-menu__detail">{item.detail}</span>}
         </span>
-        {item.value && <span className="cl-composer__menu-value">{item.value}</span>}
-        <span className="cl-composer__menu-end" aria-hidden="true">{item.submenu ? <IconChevronRight /> : item.checked ? <IconCheck /> : key > 0 && key < 10 ? key : null}</span>
+        {item.value && <span className="cl-menu__value">{item.value}</span>}
+        <span className="cl-menu__end" aria-hidden="true">{item.submenu ? <IconChevronRight /> : item.checked ? <IconCheck /> : key > 0 && key < 10 ? key : null}</span>
       </button>
     );
   };
+  const field = (of: MenuFind, first: boolean) => (
+    <input
+      type="text" className="cl-menu__find" data-first={first || undefined} value={of.value} placeholder={of.label} aria-label={of.label} spellCheck={false}
+      onChange={(e) => of.onChange(e.target.value)}
+    />
+  );
   const list = (of: MenuSection[], inner: boolean) => of.map((section, i) => (
-    <div key={section.title ?? i} className="cl-composer__menu-section" role="group" aria-label={section.title}>
-      {section.title && <div className="cl-composer__menu-title">{section.title}</div>}
+    <div key={section.title ?? i} className="cl-menu__section" role="group" aria-label={section.title}>
+      {section.title && <div className="cl-menu__title">{section.title}</div>}
       {section.items.map((item) => row(item, inner))}
     </div>
   ));
 
   return (
-    <div ref={both} className="cl-composer__menus" data-side={side}>
-      <div ref={menu} className="cl-composer__menu" role="menu" aria-label={label} onKeyDown={(e) => move(e, menu.current, false)}>
+    <div ref={both} className="cl-menus" data-side={side} data-place={place}>
+      <div ref={menu} className="cl-menu" role="menu" aria-label={label} onKeyDown={(e) => move(e, menu.current, false)}>
+        {find && field(find, true)}
         {list(sections, false)}
-        {note && <p className="cl-composer__menu-note">{note}</p>}
+        {note && <p className="cl-menu__note">{note}</p>}
       </div>
       {opened?.submenu && (
-        <div ref={second} className="cl-composer__menu" data-second="" role="menu" aria-label={opened.submenu.label} onKeyDown={(e) => move(e, second.current, true)}>
-          {opened.submenu.find && (
-            <input
-              type="text" className="cl-composer__menu-find" value={opened.submenu.find.value} placeholder={S.findModel} aria-label={S.findModel} spellCheck={false}
-              onChange={(e) => opened.submenu!.find!.onChange(e.target.value)}
-            />
-          )}
-          {opened.submenu.intro && <p className="cl-composer__menu-intro">{opened.submenu.intro}</p>}
+        <div ref={second} className="cl-menu" data-second="" role="menu" aria-label={opened.submenu.label} onKeyDown={(e) => move(e, second.current, true)}>
+          {opened.submenu.find && field(opened.submenu.find, false)}
+          {opened.submenu.intro && <p className="cl-menu__intro">{opened.submenu.intro}</p>}
           {list(opened.submenu.sections, true)}
         </div>
       )}

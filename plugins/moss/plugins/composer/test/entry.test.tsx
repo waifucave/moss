@@ -339,7 +339,7 @@ describe("the composer entry", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Model:/ }));
     fireEvent.click(screen.getByRole("menuitem", { name: /^Effort/ }));
     const levels = () => within(screen.getByRole("menu", { name: "Effort" })).getAllByRole("menuitemradio");
-    const name = (e: Element | undefined) => e?.querySelector(".cl-composer__menu-label")?.textContent;
+    const name = (e: Element | undefined) => e?.querySelector(".cl-menu__label")?.textContent;
     expect(levels().map(name)).toEqual(["Low", "Medium", "High"]);
     expect(name(levels().find((e) => e.getAttribute("aria-checked") === "true"))).toBe("Medium");
     fireEvent.click(levels()[2]!);

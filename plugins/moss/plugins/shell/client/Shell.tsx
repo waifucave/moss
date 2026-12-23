@@ -75,7 +75,7 @@ export interface ShellProps {
   /** Only the first new session gets the model and effort just picked in setup. */
   clearFirstChoice?: () => void;
   firstChoice?: { model?: string; effort?: string };
-  /** The window has the Mac's own sidebar material behind it: the top of the sidebar lets it through. Elsewhere the ground is plain. */
+  /** The window has the system's own material behind it (macOS, Windows 11): the whole sidebar is glass over it. Elsewhere its ground is plain. */
   translucent?: boolean;
   start?: ShellStart;
   /** An act of the window a plugin asked for through `shell.*` (main checked the capability and the user's press): applied once per `n`. */

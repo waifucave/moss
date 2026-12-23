@@ -105,6 +105,8 @@ const inset = name => name.startsWith("code") ? 16 : 12;
 // MOSS Code's sidebar is glass with a ground of its own (#ECECEC, #262626) at 61%: over the plain page behind it here it rests at these.
 // MOSS's three surfaces rest at one tone.
 const SIDEBAR_GROUND = { "code-light": 244, "code-dark": 32 };
+// And its input, glass over the page.
+const INPUT_GROUND = { "code-light": 251, "code-dark": 29 };
 
 // Compare the raw log, the full-width backing, and the finished field.
 // Stripes must blur in both gutters. The second coat must stop exactly
@@ -479,9 +481,9 @@ export async function compareMaterials(browser, page, app, theme, capture) {
       });
       const picker = page.locator('.cl-composer__under button[aria-label^="Model:"]').first();
       await picker.click();
-      await page.locator(".cl-composer__menu").first().waitFor({ state: "visible" });
+      await page.locator(".cl-menu").first().waitFor({ state: "visible" });
       await page.keyboard.press("Escape");
-      await page.locator(".cl-composer__menu").first().waitFor({ state: "hidden" });
+      await page.locator(".cl-menu").first().waitFor({ state: "hidden" });
       if (await picker.getAttribute("aria-expanded") !== "false") throw new Error("Model menu still expanded");
       console.log(`MATERIAL_CONTROLS ${app} ${theme} level on top, model opened and closed`);
     }
@@ -544,9 +546,11 @@ export async function checkRest(page, name) {
       const levels = await page.evaluate(readPatches, { points: box.points, data, brightness: true });
       console.log(`MATERIAL_REST ${name} ${mode} bar/input/sidebar ${levels.join("/")} end gap ${box.gap}px`);
       const own = SIDEBAR_GROUND[name];
-      // There the bar rests at the page's own tone, and the input a step above it.
-      const same = own === undefined ? levels : levels.slice(0, 2);
-      if (Math.max(...same) - Math.min(...same) > (own === undefined ? 4 : 6)) throw new Error("Resting glass brightness differs: " + levels.join("/"));
+      if (own === undefined && Math.max(...levels) - Math.min(...levels) > 4) throw new Error("Resting glass brightness differs: " + levels.join("/"));
+      // MOSS Code's bar rests at the page's own tone exactly, and the input at its own, a step from it.
+      const page = Number(/\d+/.exec(box.ground)[0]);
+      if (own !== undefined && Math.abs(levels[0] - page) > 1) throw new Error(`The resting bar isn't the page's tone (${page}): ` + levels.join("/"));
+      if (own !== undefined && Math.abs(levels[1] - INPUT_GROUND[name]) > 2) throw new Error("The input's ground differs: " + levels.join("/"));
       if (own !== undefined && Math.abs(levels[2] - own) > 4) throw new Error("The sidebar's ground differs: " + levels.join("/"));
     }
   } finally {

@@ -140,7 +140,7 @@ print("reduce transparency \\(NSWorkspace.shared.accessibilityDisplayShouldReduc
         const s = getComputedStyle(document.querySelector('.cl-window'));
         return { bar: r(document.querySelector('.cl-window__bar')), block: r(document.querySelectorAll('[data-filler=picture]')[3]), side: r(document.querySelector('.cl-window__sidebar')),
           rows: [...document.querySelectorAll('.cl-sidebar__row')].map((e) => ({ ...r(e), selected: e.getAttribute('aria-current') !== null || !!e.closest('[aria-current]') || !!e.querySelector('[aria-current]') })), screen: screen.width,
-          ink: Object.fromEntries(['text', 'text-secondary', 'text-muted'].map((k) => [k, s.getPropertyValue('--moss-color-' + k).trim()])) }; })()`);
+          ink: Object.fromEntries(['text', 'text-secondary', 'text-muted'].map((k) => { const e = document.createElement('i'); e.style.color = 'var(--moss-color-' + k + ')'; document.querySelector('.cl-window').append(e); const c = getComputedStyle(e).color; e.remove(); return [k, c]; })) }; })()`);
       const wide = (img.rows[0]!.length / img.bpp) / g.screen;
       const px = (x: number, y: number): Rgb => {
         const all: Rgb[] = [];
@@ -150,9 +150,20 @@ print("reduce transparency \\(NSWorkspace.shared.accessibilityDisplayShouldReduc
         }
         return [0, 1, 2].map((k) => all.map((c) => c[k]!).sort((a, b) => a - b)[12]!) as Rgb;
       };
+      // The window must be what is in the photograph: the white block's middle is white, and the page beside it its own ground.
+      const middle = px(g.block.x + g.block.w / 2, g.bar.bottom + 40), pageAt = px(g.block.x + g.block.w + 150, g.bar.bottom + 40);
+      const wanted = scheme === "dark" ? [24, 24, 24] : [255, 255, 255];
+      if (Math.min(...middle) < 250 || pageAt.some((v, i) => Math.abs(v - wanted[i]!) > 6)) {
+        problems.push(`${name}: MOSS Code's window isn't in the photograph where it says it is (the block ${middle.join(",")}, the page ${pageAt.join(",")})`);
+        continue;
+      }
       const down = [0.03, 0.1, 0.2, 0.35, 0.5, 0.65, 0.8, 0.9].map((k) => px(g.side.x + 4, g.side.h * k));
       say(`${name}: the sidebar down its margin ${down.map((c) => c.join(",")).join(" | ")}`);
-      const rgb = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb;
+      const rgb = (css: string): Rgb => {
+        const c = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(css)?.slice(1).map(Number);
+        if (c === undefined) throw new Error(`a text colour that can't be read: ${css}`);
+        return c as Rgb;
+      };
       const marked = g.rows.filter((r) => r.selected).map((r) => px(r.x + 5, r.y + r.h / 2));
       for (const [ink, hex] of Object.entries(g.ink)) {
         const worst = Math.min(...down.map((c) => contrast(rgb(hex), c)));
@@ -160,6 +171,22 @@ print("reduce transparency \\(NSWorkspace.shared.accessibilityDisplayShouldReduc
         say(`${name}: ${ink} ${hex} on the sidebar at least ${worst.toFixed(2)}:1${onRow === undefined ? "" : `, on the marked row ${onRow.toFixed(2)}:1 (${marked[0]!.join(",")})`}`);
         if (worst < 4.5) problems.push(`${name}: ${ink} on the sidebar is ${worst.toFixed(2)}:1`);
         if (onRow !== undefined && onRow < 4.5) problems.push(`${name}: ${ink} on the marked row is ${onRow.toFixed(2)}:1`);
+      }
+      // A row under the pointer, photographed on its own.
+      const plain = g.rows.find((r) => !r.selected);
+      if (plain !== undefined) {
+        const hover = join(OUT, `glass-${name}-hover.png`);
+        await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: plain.x + 40, y: plain.y + plain.h / 2 }, at.session);
+        await sleep(600);
+        spawnSync("screencapture", ["-x", "-t", "png", hover], { timeout: 30_000 });
+        const h = readPng(Buffer.from(await Bun.file(hover).arrayBuffer()));
+        const row = h.rows[Math.round((place.y + plain.y + plain.h / 2) * wide)]!, i = Math.round((place.x + plain.x + 5) * wide) * h.bpp;
+        const under: Rgb = [row[i]!, row[i + 1]!, row[i + 2]!], rest = px(plain.x + 5, plain.y + plain.h / 2);
+        const reads = contrast(rgb(g.ink.text!), under);
+        say(`${name}: a row under the pointer ${under.join(",")} (at rest ${rest.join(",")}), its words ${reads.toFixed(2)}:1`);
+        if (under.every((v, k) => Math.abs(v - rest[k]!) < 3)) problems.push(`${name}: a row under the pointer looks like one at rest`);
+        if (reads < 4.5) problems.push(`${name}: words on a row under the pointer are ${reads.toFixed(2)}:1`);
+        await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: g.block.x, y: g.bar.bottom + 200 }, at.session);
       }
       const y = g.bar.h - 6;
       const over = px(g.block.x + g.block.w / 2, y), beside = px(g.block.x + g.block.w + 150, y);
@@ -170,6 +197,16 @@ print("reduce transparency \\(NSWorkspace.shared.accessibilityDisplayShouldReduc
   }
   await rpc.request("ui.set", { patch: { appearance: "dark" } });
   await sleep(1_000);
+  // The system's two settings, as the page is told of them: every glass surface is then a solid colour with nothing blurred behind it.
+  for (const [feature, value] of [["prefers-reduced-transparency", "reduce"], ["prefers-contrast", "more"]] as const) {
+    await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: feature, value }] }, at.session);
+    await sleep(600);
+    const solid = await page<{ bar: string; side: string; blur: string; told: boolean }>(`(() => { const b = getComputedStyle(document.querySelector('.cl-window__bar')), s = getComputedStyle(document.querySelector('.cl-window__sidebar'));
+      return { bar: b.backgroundColor, side: s.backgroundColor, blur: b.backdropFilter + ' ' + s.backdropFilter, told: matchMedia('(${feature}: ${value})').matches }; })()`);
+    say(`${feature} ${value}: the bar ${solid.bar}, the sidebar ${solid.side}, blur ${solid.blur}`);
+    if (!solid.told || /rgba|transparent/.test(solid.bar + solid.side) || solid.blur !== "none none") problems.push(`${feature} ${value}: a surface isn't solid (${JSON.stringify(solid)})`);
+  }
+  await cdp.send("Emulation.setEmulatedMedia", { features: [] }, at.session);
   for (const round of [1, 2]) {
     await scroll(`round ${round}, the frosted bar`);
     await page("(() => { const s = document.createElement('style'); s.id = 'plain-bar'; s.textContent = '.cl-window__bar { backdrop-filter: none !important; background: var(--moss-color-surface) !important }'; document.head.append(s); return true; })()");

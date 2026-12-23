@@ -10,10 +10,6 @@ export const S = {
   addPictures: "Add pictures",
   folder: (name: string) => `Folder: ${name}`,
   environment: (name: string) => `Environment: ${name}`,
-  moreModels: "More models",
-  findModel: "Find a model",
-  effortIntro: "More effort thinks longer and answers better; it also takes longer and uses more of your plan.",
-  effortDefault: "Default",
   remove: (name: string) => `Remove ${name}`,
   model: (label: string) => `Model: ${label}`,
   modelMenu: "Model and effort",
@@ -24,7 +20,6 @@ export const S = {
   modelFrom: (plugin: string) => `from ${plugin}`,
   /** The pill's label for an agent session started on the agent's own default (it has no model of its own yet). */
   defaultModel: "Default model",
-  allModels: (n: number) => `Show all models (${n} more)`,
   level: (computer: string, label: string, requested?: string) =>
     requested ? `Approval level on ${computer}: ${label}, ${requested} asked for` : `Approval level on ${computer}: ${label}`,
   levelMenu: (computer: string) => `Approval level on ${computer}`,
@@ -44,10 +39,6 @@ export const S = {
     "accept-edits": { label: "Ask before risky actions, edits allowed", detail: "Edits files freely, asks for the rest" },
     automatic: { label: "Fully automatic", detail: "Never asks; the fences still hold" },
   } as const,
-  effort: "Effort",
-  /** The menu section offering a model's faster modes; its first choice is the model at its standard speed. */
-  speed: "Speed",
-  standardSpeed: "Standard",
   interruptHint: (bot: string) => `Sending now interrupts ${bot}.`,
   asleep: (bot: string, reason: string) => `${bot} is asleep: ${reason}. Your message waits here until it's back.`,
   tooManyAttachments: (max: number) => `A message can carry at most ${max} attachments.`,
@@ -73,16 +64,3 @@ export const S = {
   slashRefused: (name: string) => `/${name} didn't run`,
   dismiss: "Dismiss",
 };
-
-/** What each effort level a provider names means, in one line. */
-export const EFFORT_WORDS: Readonly<Record<string, { name: string; detail: string }>> = {
-  none: { name: "None", detail: "Answers without thinking first" },
-  minimal: { name: "Minimal", detail: "Hardly any thinking, for small clear requests" },
-  low: { name: "Low", detail: "Quick, for simple changes" },
-  medium: { name: "Medium", detail: "Balances speed and care" },
-  high: { name: "High", detail: "Thinks before each step, for harder work" },
-  xhigh: { name: "Extra high", detail: "Thinks much longer, for problems with many parts" },
-  max: { name: "Max", detail: "All the thinking the model has; slow, and uses far more" },
-};
-/** An effort level's name: ours for the ones known, the provider's own word with a capital for any other. */
-export const effortName = (effort: string): string => EFFORT_WORDS[effort]?.name ?? `${effort.charAt(0).toUpperCase()}${effort.slice(1)}`;

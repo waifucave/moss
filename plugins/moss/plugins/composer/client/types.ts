@@ -1,3 +1,4 @@
+import type { MenuModel } from "@waifucave/moss-plugin-sdk/choice-menu";
 import type { ReactNode } from "react";
 import type { SlashCommand } from "./slash";
 
@@ -19,21 +20,7 @@ export interface ComposerMessage {
   attachments: ComposerAttachment[];
 }
 
-export interface ComposerModel {
-  id: string;
-  label: string;
-  /** Where it runs: the provider, or "your subscription". */
-  detail?: string;
-  /** The provider holds a key or a sign-in now (`models.list`'s `signedIn`). */
-  signedIn?: boolean;
-  /** The effort levels this model takes (`models.list`'s `efforts`); none: it has no effort setting. */
-  efforts?: string[];
-  /** The level the provider uses when none is chosen. */
-  defaultEffort?: string;
-  /** A faster mode of another listed model (`models.list`'s `variantOf`): the base model's id and the provider's own word
-   *  for the mode. The menu lists the base model once and offers its modes as choices. */
-  variantOf?: { model: string; label: string };
-}
+export type ComposerModel = MenuModel;
 
 /** The bot's model and effort, changeable at any time; the next turn uses them (spec §6.3). */
 export interface ComposerModelChoice {

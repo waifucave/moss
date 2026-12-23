@@ -27,12 +27,12 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
+import { ChoiceMenu, effortName, modelSections } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { IconArrowUp, IconChevronDown, IconCloud, IconCross, IconFile, IconFolder, IconImage, IconMonitor, IconMoon, IconPhone, IconPlus, IconServer, IconShield, IconSlash, IconStop } from "./icons";
 import { canSend, keyAction } from "./keys";
-import { Menu } from "./Menu";
 import { armedFor, matchCommands, slashLine, type SlashItem } from "./slash";
-import { effortName, EFFORT_WORDS, S } from "./strings";
+import { S } from "./strings";
 import type { ComposerActionId, ComposerProps } from "./types";
 
 /** At most this many attachments ride one message (the daemon refuses more). */
@@ -50,25 +50,6 @@ function hasFiles(e: DragEvent): boolean {
 function safeAsset(url: string | undefined): string | undefined {
   return url && /^(blob:|data:image\/(png|jpeg|gif|webp|avif|svg\+xml)[;,]|moss-asset:)/i.test(url) ? url : undefined;
 }
-
-/** The most models the menu itself lists; the others are one row further ("More models"). */
-export const MAIN_MODELS = 6;
-/** The newest version of each model by its name ("Claude Opus 5.5" over "Claude Opus 5", "GPT-6.2 Sol" over "GPT-6 Sol"), by id. A name with
- *  no number stands for itself; of two with one name the shorter id is the model, the other a dated copy of it. */
-export function newestOfEach(models: readonly { id: string; label: string; detail?: string }[]): Set<string> {
-  const best = new Map<string, { id: string; version: number[] }>();
-  for (const m of models) {
-    const at = /^(.*?)[\s-]?(\d+(?:\.\d+)*)(.*)$/.exec(m.label);
-    const key = `${m.detail ?? ""}|${at === null ? m.label : `${at[1]}|${at[3]}`}`;
-    const version = at === null ? [] : at[2]!.split(".").map(Number);
-    const was = best.get(key);
-    const newer = was === undefined ? 1 : version.map((v, i) => v - (was.version[i] ?? 0)).find((d) => d !== 0) ?? (version.length - was.version.length || was.id.length - m.id.length);
-    if (newer > 0) best.set(key, { id: m.id, version });
-  }
-  return new Set([...best.values()].map((b) => b.id));
-}
-/** The most matches the field of "More models" lists at once. */
-const FOUND_MODELS = 60;
 
 /** How many parts of the footer give way whole, in order (`data-drop-order`): the effort word, then the computer's name. */
 export const FOOTER_DROPS = 2;
@@ -451,41 +432,9 @@ export function Composer(props: ComposerProps) {
     </div>
   ) : null;
 
-  // A model's faster modes are their own models (`variantOf`): the Model section lists each base model once, and the
-  // Speed section offers the current base's modes, its standard speed first.
-  const baseModels = model ? model.models.filter((m) => m.variantOf === undefined) : [];
-  const currentBase = model ? (model.models.find((m) => m.id === model.model)?.variantOf?.model ?? model.model) : "";
-  const modes = model ? model.models.filter((m) => m.variantOf?.model === currentBase) : [];
-  const known = baseModels.some((m) => m.signedIn === true);
-  // Of each model's versions the menu itself lists the newest; the older ones are under "More models". One name twice (a dated id beside
-  // its plain one) says its id there.
-  const makers = new Set(baseModels.filter((m) => !known || m.signedIn === true).map((m) => m.detail));
-  const twice = new Set(baseModels.filter((m, i) => baseModels.some((o, j) => j !== i && o.label === m.label && o.detail === m.detail)).map((m) => m.id));
-  const ready = known ? baseModels.filter((m) => m.signedIn === true || m.id === currentBase) : baseModels;
-  const newest = newestOfEach(ready);
-  // The menu lists the first few, the one in use always among them.
-  const first = ready.filter((m) => newest.has(m.id)).slice(0, MAIN_MODELS);
-  const inUse = ready.find((m) => m.id === currentBase);
-  if (inUse !== undefined && !first.includes(inUse)) first.splice(-1, 1, inUse);
-  const modelItem = (m: (typeof baseModels)[number]) => ({
-    id: m.id,
-    label: m.label,
-    ...(twice.has(m.id) && !newest.has(m.id) ? { detail: m.id } : {}),
-    // Whose model it is, where the list has more than one maker's.
-    ...(m.detail !== undefined && makers.size > 1 ? { tag: m.detail } : {}),
-    checked: m.id === currentBase,
-    onPick: () => model!.onChange({ model: m.id, effort: model!.effort }),
-  });
-  const word = find.trim().toLowerCase();
-  const rest = word !== ""
-    ? baseModels.filter((m) => `${m.label} ${m.detail ?? ""} ${m.id}`.toLowerCase().includes(word)).slice(0, FOUND_MODELS)
-    : (allModels ? baseModels : ready).filter((m) => !first.includes(m));
-  const hidden = known && !allModels && word === "" ? baseModels.length - ready.length : 0;
-  const speedNow = modes.find((m) => m.id === model?.model)?.variantOf?.label ?? S.standardSpeed;
-  const effortNow = model?.effort ?? model?.defaultEffort;
   const openMenu =
     menu === "add" && onAttach ? (
-      <Menu
+      <ChoiceMenu
         label={S.add}
         side="start"
         opener={addButton}
@@ -498,77 +447,16 @@ export function Composer(props: ComposerProps) {
         }]}
       />
     ) : menu === "model" && model ? (
-      <Menu
+      <ChoiceMenu
         label={S.modelMenu}
         side="end"
         keys
         opener={modelPill}
         onClose={closeMenu}
-        sections={[
-          { items: first.map(modelItem) },
-          ...(model.efforts && model.efforts.length > 0
-            ? [{
-                items: [{
-                  id: "effort",
-                  label: S.effort,
-                  ...(effortNow !== undefined ? { value: effortName(effortNow) } : {}),
-                  submenu: {
-                    label: S.effort,
-                    intro: S.effortIntro,
-                    sections: [{
-                      items: model.efforts.map((effort) => ({
-                        id: `effort-${effort}`,
-                        label: effortName(effort),
-                        ...(EFFORT_WORDS[effort] !== undefined ? { detail: EFFORT_WORDS[effort]!.detail } : {}),
-                        ...(effort === model.defaultEffort ? { tag: S.effortDefault } : {}),
-                        checked: effort === effortNow,
-                        onPick: () => model.onChange({ model: model.model, effort }),
-                      })),
-                    }],
-                  },
-                }],
-              }]
-            : []),
-          ...(modes.length > 0
-            ? [{
-                items: [{
-                  id: "speed",
-                  label: S.speed,
-                  value: speedNow,
-                  submenu: {
-                    label: S.speed,
-                    sections: [{
-                      items: [
-                        { id: `speed-${currentBase}`, label: S.standardSpeed, checked: model.model === currentBase, onPick: () => model.onChange({ model: currentBase, effort: model.effort }) },
-                        ...modes.map((m) => ({ id: `speed-${m.id}`, label: m.variantOf!.label, checked: m.id === model.model, onPick: () => model.onChange({ model: m.id, effort: model.effort }) })),
-                      ],
-                    }],
-                  },
-                }],
-              }]
-            : []),
-          ...(baseModels.length > first.length
-            ? [{
-                items: [{
-                  id: "more-models",
-                  label: S.moreModels,
-                  submenu: {
-                    label: S.moreModels,
-                    find: { value: find, onChange: setFind },
-                    sections: [{
-                      items: [
-                        ...rest.map(modelItem),
-                        ...(hidden > 0 ? [{ id: "all-models", label: S.allModels(hidden), action: true, stays: true, onPick: () => setAllModels(true) }] : []),
-                      ],
-                    }],
-                  },
-                }],
-              }]
-            : []),
-        ]}
+        sections={modelSections({ ...model, find, onFind: setFind, all: allModels, onAll: () => setAllModels(true) })}
       />
     ) : openOption ? (
-      <Menu
+      <ChoiceMenu
         label={S.optionMenu(openOption.name)}
         side="end"
         opener={{ current: optionPills.current.get(openOption.id) ?? null }}
@@ -579,7 +467,7 @@ export function Composer(props: ComposerProps) {
         }]}
       />
     ) : menu === "attached" && attached ? (
-      <Menu
+      <ChoiceMenu
         label={S.attachedMenu}
         side="start"
         opener={attachedPill}
@@ -600,7 +488,7 @@ export function Composer(props: ComposerProps) {
         ]}
       />
     ) : menu === "level" && level ? (
-      <Menu
+      <ChoiceMenu
         label={S.levelMenu(level.computer)}
         side={controlsInside ? "start" : "end"}
         opener={levelPill}
