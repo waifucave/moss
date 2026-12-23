@@ -330,7 +330,7 @@ export interface AnyPlaceOptions {
   /** Stages a picture of the person's next message to a session this computer keeps; answers its path here. */
   picture?(p: { id: string; mediaType: StageImageMediaType; dataBase64: string }): string;
   /** A session this computer keeps, from another that has its copy (sessions/kept-there.ts): the person's act on it, and what is told. */
-  kept?: { act(raw: unknown): Promise<unknown>; told(from: string, raw: unknown): unknown; /** A session the person starts here from there. */ begin(raw: unknown): Promise<unknown> };
+  kept?: { act(raw: unknown): Promise<unknown>; told(from: string, raw: unknown): unknown; /** A session the person starts here from there. */ begin(raw: unknown): Promise<unknown>; /** What lies here of a file its conversation names (sessions/named-files.ts). */ file(raw: unknown): Promise<unknown> };
   here: StartPlaces;
   self(): string;
   files: SentFiles;
@@ -421,10 +421,11 @@ export class AnyPlace {
         return { path: this.o.picture(p) };
       }
       case "session.begin":
+      case "session.file":
       case "session.act":
       case "session.told":
         if (this.o.kept === undefined) throw new ContractError("refused", "This environment isn't ready yet. Try again in a moment.");
-        return call === "session.act" ? this.o.kept.act(params) : call === "session.begin" ? this.o.kept.begin(params) : this.o.kept.told(from, params);
+        return call === "session.act" ? this.o.kept.act(params) : call === "session.begin" ? this.o.kept.begin(params) : call === "session.file" ? this.o.kept.file(params) : this.o.kept.told(from, params);
       case "move.look": return this.o.moves.look(params);
       case "move.pack": return this.o.moves.pack(params);
       case "move.read": return this.o.moves.read(params);
