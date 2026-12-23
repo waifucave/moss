@@ -13,7 +13,7 @@ import { WaitingPill } from "../src/ui/WaitingPill";
 import { mockSealedKit } from "../src/mock-kit";
 import { SealedKitContext } from "../src/ui/sealed";
 import { LiftRow, StatusWord } from "../src/ui/rows";
-import { APPROVAL, APPROVAL_2, LINK, NOTCH, NO_NOTCH, QUESTION, QUESTIONS_2, SEALED } from "../src/fixtures";
+import { APP_ACCESS, APPROVAL, APPROVAL_2, LINK, NOTCH, NO_NOTCH, QUESTION, QUESTIONS_2, SEALED } from "../src/fixtures";
 
 const withKit = (ui: ReactElement, onAnswer?: (id: string, approved: boolean) => void) => (
   <SealedKitContext.Provider value={mockSealedKit(SEALED, onAnswer)}>{ui}</SealedKitContext.Provider>
@@ -106,6 +106,22 @@ describe("card contents", () => {
     expect(onAnswer).toHaveBeenCalledWith("approval-1", true);
     fireEvent.click(screen.getByRole("button", { name: "Deny" }));
     expect(onAnswer).toHaveBeenCalledWith("approval-1", false);
+  });
+
+  test("a card about an app: its question, Always allow, and the other three answers once More options is pressed", () => {
+    const onAnswer = mock();
+    const { container } = render(withKit(<SealedCardContent card={APP_ACCESS} />, onAnswer));
+    const answers = () => [...container.querySelectorAll("[data-option]")].map((b) => b.getAttribute("data-option"));
+    expect(container.querySelector('[data-field="summary"]')?.textContent).toBe("Allow Alpha to use Notebook?Always allow counts for all bots and agents.");
+    expect(answers()).toEqual(["always"]);
+    const more = screen.getByRole("button", { name: "More options" });
+    fireEvent.click(more);
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    expect(answers()).toEqual(["always", "session", "once", "refuse"]);
+    fireEvent.click(screen.getByRole("button", { name: "Refuse" }));
+    expect(onAnswer).toHaveBeenCalledWith("approval-4", false);
+    fireEvent.click(more);
+    expect(answers()).toEqual(["always"]);
   });
 
   test("an approval never draws words of its own: without a kit the parts are empty", () => {

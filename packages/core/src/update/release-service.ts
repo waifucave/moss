@@ -20,7 +20,7 @@ import type { ReleaseHome } from "../contracts/release-home";
 import type { UpdateGate } from "./gate";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { copyAcceptable, locateEngineIn, placeEngineAsync, verifyBundleEngine, verifyStagedEngine, verifyStagedSidecar, type CopyPolicy } from "./engine-copy";
+import { copyAcceptable, locateEngineIn, placeEngineAsync, verifyBundleEngineAsync, verifyStagedEngine, verifyStagedSidecar, type CopyPolicy } from "./engine-copy";
 
 /** How long the gate stays closed for a swap before it would reopen by itself (a swap that never finishes). */
 export const SWAP_MS = 5 * 60_000;
@@ -39,7 +39,7 @@ export interface ReleaseEventBody {
 
 export interface ReleaseServiceDeps {
   readonly home: ReleaseHome;
-  readonly engine: { release: string; build?: string; path: string };
+  readonly engine: { release: string; build?: string; path: string; builtAt?: number; mark?: string };
   readonly gate: UpdateGate;
   /** The background host (HS's supervisor): stopped before the swap, started again if the swap fails. */
   readonly host: { stop(reason: HostExitReason): void; boot?(): Promise<unknown> };
@@ -50,8 +50,8 @@ export interface ReleaseServiceDeps {
   readonly policy: CopyPolicy;
   /** Places the copy `from` names: the engine and tree of an app bundle. Default: `placeEngine` from `locateEngineIn`. */
   place?(copy: { release: string; build?: string; from: string }): void;
-  /** Stages and checks the copy `from` names, throwing the refusal (default: `verifyBundleEngine`). Run at `bring`, before any wait. */
-  verify?(copy: { release: string; from: string }): void;
+  /** Stages and checks the copy `from` names, throwing the refusal (default: `verifyBundleEngineAsync`). Run at `bring`, before any wait. */
+  verify?(copy: { release: string; from: string }): void | Promise<void>;
   readonly homeDir: string;
   /** How often the wait asks the gate (ms). */
   pollMs?: number;
@@ -83,7 +83,7 @@ export class ReleaseService {
 
   get state(): ReleaseState { return this.#state; }
 
-  status(): { engine: { release: string; build?: string; path: string }; apps: AppInstallRecord[]; state: ReleaseState; incoming?: string } {
+  status(): { engine: ReleaseServiceDeps["engine"]; apps: AppInstallRecord[]; state: ReleaseState; incoming?: string } {
     return {
       engine: { ...this.d.engine },
       apps: this.d.home.apps().slice(0, 3),
@@ -123,7 +123,7 @@ export class ReleaseService {
     // the person waited for idle or pressed "Switch now" and the work was interrupted.
     this.#checking = true;
     try {
-      await (this.d.verify ?? ((c) => verifyBundleEngine(this.d.homeDir, c.from, c.release, this.d.policy)))({ release: p.release, from: p.bundlePath });
+      await (this.d.verify ?? ((c) => verifyBundleEngineAsync(this.d.homeDir, c.from, c.release, this.d.policy)))({ release: p.release, from: p.bundlePath });
     } catch (err) {
       throw new ReleaseRefused(`the engine copy isn't taken: ${err instanceof Error ? err.message : String(err)}`, "not-acceptable");
     } finally {

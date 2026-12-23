@@ -61,9 +61,36 @@ enum Harness {
         if mode == "app" { AppHarness.run(card: card, launch: Array(CommandLine.arguments.dropFirst(2))) }
         // `long`: the 30-minute stream and its measurements (LongRun.swift; the screen-long workflow).
         if mode == "long" { LongRun.run(card: card) }
+        // `guide`: the permission window in every state, printed into the log for a reader (GuidePictures.swift).
+        if mode == "guide" { onMain { card.window.orderOut(nil) }; GuidePictures.layOut(); onMain { MainActor.assumeIsolated { GuidePictures.run() } }; GuidePictures.live() }
+        // `away`: the display asleep and the screen locked, watched through the helper (AwayRun.swift).
+        if mode == "away" { AwayRun.run(card: card) }
         // `idle`: the helper started as a child and left with no stream (LongRun.runIdle; the screen-long workflow).
         if mode == "idle" { LongRun.runIdle(card: card) }
+        // `card`: the card alone, stamped with the wall clock, for a viewer in another program (scripts/acceptance/screen-joined.ts); its
+        // clicks, keys and wheels are printed as they change. It ends with its stdin.
+        if mode == "card" { cardAlone(card) }
         row("done", "true")
+    }
+
+    static func cardAlone(_ card: Card) {
+        onMain { card.stampClock = true }
+        row("card_up", "true")
+        Thread.detachNewThread {
+            while let line = readLine() {
+                if line == "heavy" { onMain { card.heavy = true } }
+                if line == "light" { onMain { card.heavy = false } }
+                if line == "still" { onMain { card.running = false } }
+                if line == "moving" { onMain { card.running = true } }
+            }
+            exit(0)
+        }
+        var last = ""
+        while true {
+            let now = onMain { "clicks:\(card.view.clicks) keys:\(card.view.keys) wheels:\(card.view.wheels) click_at:\(card.view.lastMouseDownMs)" }
+            if now != last { row("card", now); last = now }
+            usleep(50_000)
+        }
     }
 
     static func session(kbps: Int, frames: Int, clicks: Int, card: Card) throws {

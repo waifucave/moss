@@ -1,0 +1,470 @@
+{
+ "about": "How a bot's answer is cut into its bubbles: `parts` joined by an empty line is the answer, `bubbles` what each says (its letters and figures; a code block without its language, a list without its marks). The engine lets the parts go one by one (packages/core/src/bots/reply-bubbles.ts); the window (apps/moss replyPieces.ts), the iPhone (Markdown.pieces) and Android (replyPieces) draw the bubbles: a table stands in one of its own, below the words that come with it. `tables`: how a table in a bot's answer is read and its columns set (`start`, `center`, `end`); `writing`: what is drawn of one that isn't finished (`head` and `rows`; none: only its `words`).",
+ "cases": [
+  {
+   "name": "three paragraphs",
+   "parts": [
+    "Egg fried rice. It takes ten minutes and one pan.",
+    "Beat two eggs and take them out.",
+    "Want a shopping list?"
+   ],
+   "bubbles": [
+    "Egg fried rice. It takes ten minutes and one pan.",
+    "Beat two eggs and take them out.",
+    "Want a shopping list?"
+   ]
+  },
+  {
+   "name": "one paragraph over two lines",
+   "parts": [
+    "One line\nand its next."
+   ],
+   "bubbles": [
+    "One line and its next."
+   ]
+  },
+  {
+   "name": "a list with the paragraph that introduces it",
+   "parts": [
+    "Here is a plan.",
+    "You need:\n\n- Rice\n- Two eggs\n\n- Soy sauce",
+    "Shall I order it?"
+   ],
+   "bubbles": [
+    "Here is a plan.",
+    "You need: Rice Two eggs Soy sauce",
+    "Shall I order it?"
+   ]
+  },
+  {
+   "name": "a numbered list whose items have their own lines",
+   "parts": [
+    "Do this:\n\n1. Beat the eggs.\n\n   Not too long.\n2. Fry the rice.",
+    "Done."
+   ],
+   "bubbles": [
+    "Do this: Beat the eggs. Not too long. Fry the rice.",
+    "Done."
+   ]
+  },
+  {
+   "name": "a table under the paragraph that introduces it",
+   "parts": [
+    "The fares:\n\n| Train | Price |\n|---|---|\n| Early | 20 |\n| Late | 35 |",
+    "Take the early one."
+   ],
+   "bubbles": [
+    "The fares:",
+    "Train Price Early 20 Late 35",
+    "Take the early one."
+   ]
+  },
+  {
+   "name": "a table under a heading, and a list after it",
+   "parts": [
+    "## Fares\n\n| Train | Price |\n|---|---|\n| Early | 20 |\n\n- Bring a card\n- Be there at eight",
+    "Good trip."
+   ],
+   "bubbles": [
+    "Fares",
+    "Train Price Early 20",
+    "Bring a card Be there at eight",
+    "Good trip."
+   ]
+  },
+  {
+   "name": "a table right under its words",
+   "parts": [
+    "The fares:\n| Train | Price |\n|---|---|\n| Early | 20 |"
+   ],
+   "bubbles": [
+    "The fares:",
+    "Train Price Early 20"
+   ]
+  },
+  {
+   "name": "a table alone",
+   "parts": [
+    "| Train | Price |\n|---|---|\n| Early | 20 |"
+   ],
+   "bubbles": [
+    "Train Price Early 20"
+   ]
+  },
+  {
+   "name": "code with the paragraph that introduces it",
+   "parts": [
+    "Run this:\n\n```sh\nnpm test\n\nnpm start\n```",
+    "Then look."
+   ],
+   "bubbles": [
+    "Run this: npm test npm start",
+    "Then look."
+   ]
+  },
+  {
+   "name": "a heading with what follows it",
+   "parts": [
+    "## Tonight\n\nSoup it is.",
+    "And bread.",
+    "## Tomorrow\n- Rice\n- Eggs"
+   ],
+   "bubbles": [
+    "Tonight Soup it is.",
+    "And bread.",
+    "Tomorrow Rice Eggs"
+   ]
+  },
+  {
+   "name": "a quote",
+   "parts": [
+    "She said:",
+    "> Come at eight.\n>\n> Bring bread.",
+    "So be there."
+   ],
+   "bubbles": [
+    "She said:",
+    "Come at eight. Bring bread.",
+    "So be there."
+   ]
+  },
+  {
+   "name": "a component on its own",
+   "parts": [
+    "I can help.",
+    "What are you in the mood for?",
+    "```moss-bot\n{\"type\":\"choices\",\"items\":[\"Soup\",\"Rice\"]}\n```",
+    "Or tell me."
+   ],
+   "bubbles": [
+    "I can help.",
+    "What are you in the mood for?",
+    "[choices]",
+    "Or tell me."
+   ]
+  },
+  {
+   "name": "a component alone",
+   "parts": [
+    "```moss-bot\n{\"type\":\"choices\",\"items\":[\"Soup\",\"Rice\"]}\n```"
+   ],
+   "bubbles": [
+    "[choices]"
+   ]
+  },
+  {
+   "name": "a rule parts two bubbles and isn't drawn",
+   "parts": [
+    "One.",
+    "---\n\nTwo."
+   ],
+   "bubbles": [
+    "One.",
+    "Two."
+   ]
+  },
+  {
+   "name": "bold words, a year and a number that begin a paragraph",
+   "parts": [
+    "**Soup** is quick.",
+    "2026 was dry.",
+    "*Rice* keeps.",
+    "`npm test` runs it."
+   ],
+   "bubbles": [
+    "Soup is quick.",
+    "2026 was dry.",
+    "Rice keeps.",
+    "npm test runs it."
+   ]
+  }
+ ],
+ "tables": [
+  {
+   "name": "numbers stand at the end, the first column at the start",
+   "text": "| Model | Score | Price |\n|---|---|---|\n| Alpha | 92.1% | $3 |\n| Beta | 88 | – |",
+   "head": [
+    "Model",
+    "Score",
+    "Price"
+   ],
+   "rows": [
+    [
+     "Alpha",
+     "92.1%",
+     "$3"
+    ],
+    [
+     "Beta",
+     "88",
+     "–"
+    ]
+   ],
+   "align": [
+    "start",
+    "end",
+    "end"
+   ]
+  },
+  {
+   "name": "words among the numbers keep a column at the start",
+   "text": "| Name | Weight |\n|---|---|\n| One | 1.2 kg |\n| Two | not known |",
+   "head": [
+    "Name",
+    "Weight"
+   ],
+   "rows": [
+    [
+     "One",
+     "1.2 kg"
+    ],
+    [
+     "Two",
+     "not known"
+    ]
+   ],
+   "align": [
+    "start",
+    "start"
+   ]
+  },
+  {
+   "name": "the writer's own alignment",
+   "text": "| A | B | C |\n|:--|:-:|--:|\n| x | y | z |",
+   "head": [
+    "A",
+    "B",
+    "C"
+   ],
+   "rows": [
+    [
+     "x",
+     "y",
+     "z"
+    ]
+   ],
+   "align": [
+    "start",
+    "center",
+    "end"
+   ]
+  },
+  {
+   "name": "times, and a number marked as words",
+   "text": "| Leaves | Arrives | Seats |\n|:---|:---|:---|\n| 8:05 | 11:10 | 1,204 |",
+   "head": [
+    "Leaves",
+    "Arrives",
+    "Seats"
+   ],
+   "rows": [
+    [
+     "8:05",
+     "11:10",
+     "1,204"
+    ]
+   ],
+   "align": [
+    "start",
+    "end",
+    "end"
+   ]
+  },
+  {
+   "name": "a row that is too short and one that is too long",
+   "text": "| A | B | C |\n|---|---|---|\n| one |\n| a | b | c | d |",
+   "head": [
+    "A",
+    "B",
+    "C"
+   ],
+   "rows": [
+    [
+     "one",
+     "",
+     ""
+    ],
+    [
+     "a",
+     "b",
+     "c"
+    ]
+   ],
+   "align": [
+    "start",
+    "start",
+    "start"
+   ]
+  },
+  {
+   "name": "an empty cell keeps its place",
+   "text": "| A | B | C |\n|---|---|---|\n| one |  | three |\n|  | two |  |",
+   "head": [
+    "A",
+    "B",
+    "C"
+   ],
+   "rows": [
+    [
+     "one",
+     "",
+     "three"
+    ],
+    [
+     "",
+     "two",
+     ""
+    ]
+   ],
+   "align": [
+    "start",
+    "start",
+    "start"
+   ]
+  },
+  {
+   "name": "a bar inside a cell",
+   "text": "| Command | Does |\n|---|---|\n| `a \\| b` | pipes \\| joins |",
+   "head": [
+    "Command",
+    "Does"
+   ],
+   "rows": [
+    [
+     "a | b",
+     "pipes | joins"
+    ]
+   ],
+   "align": [
+    "start",
+    "start"
+   ]
+  },
+  {
+   "name": "no bars at the sides",
+   "text": "Name | Size\n--- | ---\nOne | 4 GB",
+   "head": [
+    "Name",
+    "Size"
+   ],
+   "rows": [
+    [
+     "One",
+     "4 GB"
+    ]
+   ],
+   "align": [
+    "start",
+    "end"
+   ]
+  },
+  {
+   "name": "bold, code and a link",
+   "text": "| **Name** | Note |\n|---|---|\n| **One** | `run` and [the notes](https://example.org) |",
+   "head": [
+    "Name",
+    "Note"
+   ],
+   "rows": [
+    [
+     "One",
+     "run and the notes"
+    ]
+   ],
+   "align": [
+    "start",
+    "start"
+   ]
+  }
+ ],
+ "writing": [
+  {
+   "text": "The fares:\n\n|",
+   "words": "The fares:",
+   "head": null,
+   "rows": []
+  },
+  {
+   "text": "The fares:\n\n| Tr",
+   "words": "The fares:",
+   "head": [
+    "Tr"
+   ],
+   "rows": []
+  },
+  {
+   "text": "The fares:\n\n| Train | Pr",
+   "words": "The fares:",
+   "head": [
+    "Train",
+    "Pr"
+   ],
+   "rows": []
+  },
+  {
+   "text": "The fares:\n\n| Train | Price |\n",
+   "words": "The fares:",
+   "head": [
+    "Train",
+    "Price"
+   ],
+   "rows": []
+  },
+  {
+   "text": "The fares:\n\n| Train | Price |\n|",
+   "words": "The fares:",
+   "head": [
+    "Train",
+    "Price"
+   ],
+   "rows": []
+  },
+  {
+   "text": "The fares:\n\n| Train | Price |\n|---|-",
+   "words": "The fares:",
+   "head": [
+    "Train",
+    "Price"
+   ],
+   "rows": []
+  },
+  {
+   "text": "The fares:\n\n| Train | Price |\n|---|---|",
+   "words": "The fares:",
+   "head": [
+    "Train",
+    "Price"
+   ],
+   "rows": []
+  },
+  {
+   "text": "The fares:\n\n| Train | Price |\n|---|---|\n|",
+   "words": "The fares:",
+   "head": [
+    "Train",
+    "Price"
+   ],
+   "rows": []
+  },
+  {
+   "text": "The fares:\n\n| Train | Price |\n|---|---|\n| Ear",
+   "words": "The fares:",
+   "head": [
+    "Train",
+    "Price"
+   ],
+   "rows": [
+    [
+     "Ear",
+     ""
+    ]
+   ]
+  },
+  {
+   "text": "|x| = 3",
+   "words": "|x| = 3",
+   "head": null,
+   "rows": []
+  }
+ ]
+}

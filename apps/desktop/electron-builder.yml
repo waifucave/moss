@@ -85,6 +85,12 @@ extraResources:
       - "!**/.env"
       - "!**/.env.*"
       - "!**/.DS_Store"
+  # The model MOSS runs itself (scripts/local-model.ts): its engine, weights and licence texts, beside the daemon and the plugins
+  # (packages/core/src/local-model/where.ts finds it there). A plain `bun run dist` stages none, and packages the app without it.
+  - from: out/local-model
+    to: local-model
+    filter:
+      - "**/*"
 # The background host's helper app inside the app (lane HS, spec §3.1: one fixed identifier, `com.waifucave.moss.host`),
 # made after the app is laid out and before electron-builder flips the fuses and signs, so it is sealed with the app;
 # its own fuses are flipped there with the settings above (scripts/host-helper.mjs). macOS only: on Windows and Linux the
@@ -131,6 +137,7 @@ mac:
   signIgnore:
     - Contents/Resources/daemon/
     - Contents/Resources/plugins/
+    - Contents/Resources/local-model/
   # A menu-bar app (spec §3.1: the pair is always on, with no window until the user opens one): no Dock icon.
   extendInfo:
     LSUIElement: true
@@ -173,6 +180,9 @@ deb:
   # for bubblewrap appears (a release upgrade brings Ubuntu's own), so two never attach to one path.
   fpm:
     - --deb-interest-noawait=/etc/apparmor.d
+    # zstd, not electron-builder's xz: the local model's weights are packed already (xz spends minutes on them, and a person's
+    # computer more than one again to unpack them). dpkg reads it from Debian 12 and Ubuntu 22.04. The level: packaging/linux/zstd-for-deb.
+    - --deb-compression=zst
   artifactName: moss-code_${version}_${arch}.${ext}
   # GNOME without the AppIndicator extension shows no tray, so the launcher entry carries Quit (spec §4): the app's
   # own executable with --quit (E-M1's app quits the pair). `moss` on the PATH is the daemon's command line.
@@ -201,6 +211,12 @@ deb:
   recommends:
     - libappindicator3-1
     - gnome-keyring
+    # What OpenSky's computer use works Linux's apps with (plugins/moss/plugins/opensky-browser).
+    - python3-gi
+    - gir1.2-atspi-2.0
+    - gir1.2-gtk-3.0
+    - xdotool
+    - xclip
 rpm:
   packageName: moss-code
   description: *bwrap-note
@@ -208,6 +224,11 @@ rpm:
   # both rpms are installed; no links, no conflict.
   fpm:
     - --rpm-rpmbuild-define=_build_id_links none
+    # zstd, as the deb (fpm has no name for it, so the spec's own line is set again after fpm's): level 12, on every processor.
+    - --rpm-tag=%define _binary_payload w12T0.zstdio
+    - "--rpm-tag=Recommends: python3-gobject"
+    - "--rpm-tag=Recommends: xdotool"
+    - "--rpm-tag=Recommends: xclip"
   artifactName: moss-code-${version}.${arch}.${ext}
   # The same Quit action as the deb's.
   desktop:
@@ -241,6 +262,8 @@ appImage:
 dmg:
   # The mounted volume still takes a single icns.
   icon: build/icon.icns
+  # LZFSE, not zlib's highest level: packed on every processor and opened faster, on any macOS since 10.11.
+  format: ULFO
   artifactName: MOSS-Code-${version}.${ext}
 # The Windows installer, once E-M1's app is there to package: per user, so its uninstall hook
 # (packaging/windows/installer.nsh) runs as the user.

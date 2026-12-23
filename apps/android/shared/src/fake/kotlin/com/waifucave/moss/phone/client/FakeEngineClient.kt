@@ -44,6 +44,19 @@ class FakeEngineClient(
         botLimit,
         /** Paired; the one card waiting is the provider-consent card, whose provider is only in its `host` field. */
         providerConsent,
+        /** Paired; the one card waiting is the engine's with no internet. */
+        noInternet,
+        /** Paired; Alpha asks to start a coding agent on another environment, as an older engine sends that card. */
+        startAgentOld,
+        /** The same, from an engine that says the card in words. */
+        startAgent,
+        /** Paired; a card of a kind, fields, shapes and an answer this phone has never heard of. */
+        inventedCard,
+        /** Paired; a change another bot wanted, and a plugin's OK card it wanted (no bot's, MOSS Code's). */
+        wantedBy,
+        /** Paired; Alpha asks to use an app: the small card; and all three such cards (an app, one that can run commands, the mouse and keyboard). */
+        appAccess,
+        appAccessAll,
         /** Paired; the one card waiting has more values than its area shows, so it waits to be scrolled to the end. */
         tallCard,
         /** Paired; Luna's conversation has a question closed each way the phone draws, and her open one waits below. */
@@ -126,6 +139,10 @@ class FakeEngineClient(
         value = SettingValue.Text(choices.first()), belongs = SettingBelongs.Bot("alpha"), change = SettingChange.yes)
     private fun field(id: String, title: String, kind: String, value: SettingValue, help: String? = null, change: SettingChange = SettingChange.yes, choices: List<SettingChoice>? = null) =
         SettingsEntry("plugin:$id", "plugin:${id.substringBefore('.')}", title, help, listOf("moss", "moss-code"), kind, choices, value = value, belongs = SettingBelongs.Person, change = change)
+    /** One row of OpenSky's list in Settings. */
+    private fun app(id: String, title: String, answer: String) = SettingsEntry("opensky:$id", "opensky", title, apps = listOf("moss", "moss-code"), kind = "choice",
+        choices = listOf("always" to "Always allow", "ask" to "Ask", "refuse" to "Refuse").map { (value, words) -> SettingChoice(SettingValue.Text(value), words) },
+        value = SettingValue.Text(answer), change = SettingChange.yes)
     private var settingsEnvironments = SampleData.settingsEnvironments.map { env ->
         if (scenario != Scenario.quiet || !env.isSelf) env else env.copy(entries = env.entries + listOf(
             SettingsEntry("plugin:moss/shell.appearance.shard", "appearance", "Shard", apps = listOf("moss-code"), kind = "text",
@@ -133,7 +150,7 @@ class FakeEngineClient(
             SettingsEntry("bot:alpha.name", "bot:alpha", "Alpha: name", apps = listOf("moss"), kind = "text",
                 value = SettingValue.Text("Alpha"), belongs = SettingBelongs.Bot("alpha"), change = SettingChange.yes),
             trait("shape", "drop", "ball", "dome", "tile"),
-            trait("color", "coral", "mint", "gold", "violet"),
+            trait("color", "coral", "mint", "gold", "violet", "ink"),
             trait("eyes", "round", "tall", "dot", "calm", "capsule"),
             trait("temper", "steady", "restless", "slow", "bright"),
             trait("material", "flat", "glow", "clay", "glass", "fold"),
@@ -144,6 +161,7 @@ class FakeEngineClient(
             // It decides what the plugin reaches: the engine asks on its card.
             field("weather.severeOnly", "Severe weather only", "toggle", SettingValue.Bool(false), "Asks the weather service for warnings alone.", SettingChange.no),
             field("moss/voice.speakReplies", "Speak replies", "toggle", SettingValue.Bool(false)),
+            app("foreground", "Your mouse and keyboard", "ask"), app("browser-extension", "Your own browser", "ask"), app("com.example.notebook", "Notebook", "always"), app("com.example.shell", "Shell", "refuse"),
             SettingsEntry("tools:moss/web", "tools", "Web", apps = listOf("moss", "moss-code"), kind = "choice", value = SettingValue.Null, belongs = SettingBelongs.Person, change = SettingChange.yes)))
     }.toMutableList()
     var offersSettingsList: Boolean = scenario != Scenario.olderSettings
@@ -202,6 +220,13 @@ class FakeEngineClient(
                 botList = mutableListOf(); summaryList = mutableListOf(); sessionList.clear(); cardList = mutableListOf()
             }
             Scenario.providerConsent -> cardList = mutableListOf(SampleData.providerConsentCard)
+            Scenario.noInternet -> cardList = mutableListOf(SampleData.noInternetCard)
+            Scenario.startAgentOld -> cardList = mutableListOf(SampleData.startAgentOldCard)
+            Scenario.startAgent -> cardList = mutableListOf(SampleData.startAgentCard)
+            Scenario.inventedCard -> cardList = mutableListOf(SampleData.inventedCard)
+            Scenario.wantedBy -> cardList = SampleData.wantedCards.toMutableList()
+            Scenario.appAccess -> cardList = mutableListOf(SampleData.accessCards[0])
+            Scenario.appAccessAll -> cardList = SampleData.accessCards.toMutableList()
             Scenario.tallCard -> cardList = mutableListOf(SampleData.tallCard)
             Scenario.pluginOk -> cardList = mutableListOf(SampleData.pluginOkCard)
             Scenario.questionEnds -> { cardList = mutableListOf(); conversations["s_luna"] = SampleData.questionEnds.toMutableList() }
@@ -400,6 +425,8 @@ class FakeEngineClient(
 
     /** Tests: a conversation's records as the computer shows them now, told to no one: the next page read gives these. */
     fun setConversation(session: String, messages: List<ChatMessage>) { conversations[session] = messages.toMutableList() }
+    /** Tests and pictures: a bot's look as its record has it. */
+    fun setFace(bot: String, face: BotFaceSpec) { botList.replaceAll { if (it.id == bot) it.copy(face = face) else it } }
     /** Tests: a live record as the engine sends it, changing nothing stored. */
     fun hear(session: String, m: ChatMessage) = emit(EngineEvent.Message(session, m))
     /** Tests: events went past before they were read (the core's `Lagged`). */
@@ -501,10 +528,7 @@ class FakeEngineClient(
 
     override suspend fun routines(bot: String): List<PhoneRoutine> {
         maybeFail()
-        return listOf(
-            PhoneRoutine("morning", bot, "Morning brief", "active", listOf("Every weekday at 9:00"), SampleData.now + 23 * 3600000, lastRunAt = SampleData.now - 3600000),
-            PhoneRoutine("week", bot, "Weekly review", "paused", listOf("Every Friday at 17:00")),
-        )
+        return hostState.routines.map { it.view(bot) }
     }
 
     override suspend fun botActivity(): List<BotActivity> = if (scenario == Scenario.multiHost)
@@ -554,12 +578,14 @@ class FakeEngineClient(
     /** Tests: an older MOSS that keeps these pages to its own window. */
     var offersHostPages = scenario != Scenario.olderSettings
     val hostCalls = mutableListOf<Pair<String, String>>()
+    /** Tests: an older MOSS that shows a bot's instructions to a phone and takes no change of them. */
+    var keepsInstructions = false
     var typedValuesTaken = 0
         private set
 
     override suspend fun <T> host(request: HostRequest<T>): T {
         maybeFail()
-        if (!offersHostPages || !offersSettingsList) throw HostSettingsNotOffered()
+        if (!offersHostPages || !offersSettingsList || keepsInstructions && request.method == "bot.instructions.set") throw HostSettingsNotOffered()
         hostCalls.add(request.method to request.params.toString())
         return when (val answer = hostState.answer(request.method, request.params)) {
             is FakeHostSettings.Answer.Json -> request.answer(answer.json) { it }
@@ -814,12 +840,13 @@ class FakeEngineClient(
         val models = SampleData.options("moss-code").models.map { it.choice }
         return NewBotOptions(models, models.firstOrNull()?.id)
     }
-    override suspend fun createBot(name: String, model: String?): Bot {
+    override suspend fun createBot(name: String, model: String?, instructions: String?): Bot {
         maybeFail()
         if (botsCreated.size >= BOTS_PER_DAY) throw EngineRefusal("This phone has made $BOTS_PER_DAY bots today, the most a phone may make in a day. Try again tomorrow, or make it on ${SampleData.computerName}.")
         val id = "bot_" + name.lowercase().filter { it.isLetterOrDigit() }.take(12) + botsCreated.size
         val bot = Bot(id, name, model = model, state = BotState.idle, computer = SampleData.computerName, mainSession = "s_$id")
         botsCreated.add(name to model)
+        instructions?.let { hostState.instructions[id] = it }
         botList.add(bot)
         val hello = ChatMessage("$id-1", MessageRole.bot, "Hello, I am $name. What would you like to do?", clock())
         conversations[bot.mainSession] = mutableListOf(hello)
@@ -950,6 +977,16 @@ class FakeEngineClient(
         emit(EngineEvent.StatusLine(session, "Working"))
     }
 
+    /** What a bot is doing right now; `null` once it answered. */
+    fun step(session: String, text: String?) = emit(EngineEvent.TurnStep(session, text))
+
+    /** A reply in the middle of a turn, which goes on. */
+    fun reply(session: String, text: String) {
+        val m = ChatMessage("reply-${conversations[session]?.size ?: 0}", MessageRole.bot, text, clock())
+        conversations.getOrPut(session) { mutableListOf() }.add(m)
+        emit(EngineEvent.Message(session, m))
+    }
+
     /** Ends the running turn of a session with a reply. */
     fun finishTurn(session: String, reply: String = "Understood. I will take care of it.") {
         statusLines.remove(session)
@@ -1063,6 +1100,12 @@ class FakeEngineClient(
         watches.add(w)
         return w
     }
+    /** How often a tab was asked for as pictures alone. */
+    var pictureWatches = 0
+        private set
+    /** What a tab or a screen asked for as pictures sends; null: the sample's own. */
+    var pictureScript: List<TabPiece>? = null
+    override suspend fun watchTabPictures(id: String): TabWatching { pictureWatches += 1; tabScript = pictureScript; return watchTab(id) }
 
     // Watching the computer's screen (the scripts and the watches are in [screens])
 
@@ -1080,6 +1123,10 @@ class FakeEngineClient(
         if (scenario != Scenario.screenShare || screens.displays.none { it.id == display }) throw Failure("no such display")
         return screens.start()
     }
+    /** How often a screen was asked for as pictures alone. */
+    var pictureScreens = 0
+        private set
+    override suspend fun watchScreenPictures(display: Long): ScreenWatching { pictureScreens += 1; screens.script = pictureScript; return watchScreen(display) }
 
     // Tab bar: icons, live sessions, the link dropping and coming back
 

@@ -1,6 +1,7 @@
 package com.waifucave.moss.phone.ui
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.background
@@ -99,7 +100,17 @@ fun appVersion(context: Context): String = try {
     val info = context.packageManager.getPackageInfo(context.packageName, 0)
     val code = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
     "${info.versionName ?: "0"} ($code)"
-} catch (e: Exception) { "0.1 (1)" }
+} catch (e: Exception) { "0" }
+
+/** "23 Dec 2026, 00:48 · 83e38dfb": when this app was built and from which commit (stamped by the build, apps/android/build.gradle.kts). */
+fun appBuilt(context: Context): String? = try {
+    val data = context.packageManager.getApplicationInfo(context.packageName, PackageManager.GET_META_DATA).metaData
+    builtLine(data?.getString("moss.built")?.removePrefix("at ")?.toLongOrNull(), data?.getString("moss.commit")?.removePrefix("commit "))
+} catch (e: Exception) { null }
+
+internal fun builtLine(at: Long?, commit: String?): String? = listOfNotNull(
+    at?.let { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(it * 1000)) },
+    commit?.takeIf { it.isNotBlank() }).joinToString(" · ").ifEmpty { null }
 
 /**
  * A plain back stack with the system's predictive back: while the person drags back, the screen in front shrinks and slides
@@ -178,6 +189,7 @@ fun MossApp(
     val feedback = androidx.compose.ui.platform.LocalHapticFeedback.current
     val active by rememberUpdatedState(inFront())
     val draftStore = remember { HostDraftStore() }
+    val environmentScreen = remember { mutableStateOf<com.waifucave.moss.phone.vm.EnvironmentScreenModel?>(null) }
     val pairing = remember { PairingModel(client, PhoneApp.moss) }
     var activeHost by remember { mutableStateOf(sample?.let { if (it.unpaired) null else PairedComputer(it.computerName, "Phone") }) }
     // Paired or not is the client's answer (nothing is drawn until it says); a sample says it at once.
@@ -264,13 +276,13 @@ fun MossApp(
             }
         } else {
             val hostID = activeHost?.id ?: "default"
-            key(hostEpoch, hostID) {
+            EnvironmentScreenHost(environmentScreen, client, PhoneApp.moss, "MOSS", sample?.pairCode, { applyHostChange(it, null, keepSettings = false) }) { key(hostEpoch, hostID) {
                 val pinStore = remember(hostID) { if (sample == null) PrefsPinStore(context, hostID) else MemoryPinStore(sample.pinned) }
                 val bots = remember { BotsListModel(client, pinStore) }
                 val privateRequests = remember { PrivateRequests(client) }
                 LaunchedEffect(privateRequests, foreground.inFront) { if (foreground.inFront) privateRequests.run() }
                 val cards = remember { CardsModel(client, PhoneApp.moss) { sample?.now ?: System.currentTimeMillis() } }
-                val settings = remember { SettingsModel(client, appVersion(context), PhoneApp.moss).also { it.confirmingUnpair = launch.confirmUnpair } }
+                val settings = remember { SettingsModel(client, appVersion(context), PhoneApp.moss, built = appBuilt(context)).also { it.confirmingUnpair = launch.confirmUnpair } }
                 val newBot = remember { NewBotModel(client).also { it.name = launch.newBotName ?: "" } }
                 val notices = remember { NoticesModel(client) }
                 val scope = rememberCoroutineScope()
@@ -374,7 +386,7 @@ fun MossApp(
                                         pick = { if (it.id != dest.bot.id) stack[stack.lastIndex] = MossDest.Conversation(it) }) { open ->
                                         holder.SaveableStateProvider(tab.name) {
                                             when (tab) {
-                                                PhoneTab.Routines -> BotRoutines(currentBot, client, open)
+                                                PhoneTab.Routines -> BotRoutines(currentBot, client, open) { tab = PhoneTab.Chat }
                                                 PhoneTab.Files -> BotFiles(model, open)
                                                 else -> ConversationScreen(model, cards, onBack = open, preset = launch.composer, hosted = true,
                                                     startsAtTop = launch.scrollTop, scrollTo = dest.target ?: launch.scrollTo, scrollBy = launch.scrollBy,
@@ -390,7 +402,7 @@ fun MossApp(
                                 }
                             }
                             is MossDest.Browser -> TabWatchScreen(dest.model) { stack.removeAt(stack.lastIndex) }
-                            MossDest.NeedsYou -> NeedsYouScreen(cards, owners::of) {
+                            MossDest.NeedsYou -> NeedsYouScreen(cards, owners::of, accent = owners::accent) {
                                 stack.removeAt(stack.lastIndex)
                             }
                             is MossDest.Preferences -> SettingsScreen(
@@ -421,7 +433,7 @@ fun MossApp(
                         }
                     }, onCancel = { showNewBot = false })
                 }
-            }
+            } }
         }
     }
 }
@@ -465,6 +477,7 @@ fun MossCodeApp(
     val feedback = androidx.compose.ui.platform.LocalHapticFeedback.current
     val active by rememberUpdatedState(inFront())
     val draftStore = remember { HostDraftStore() }
+    val environmentScreen = remember { mutableStateOf<com.waifucave.moss.phone.vm.EnvironmentScreenModel?>(null) }
     val pairing = remember { PairingModel(client, PhoneApp.code) }
     var activeHost by remember { mutableStateOf(sample?.let { if (it.unpaired) null else PairedComputer(it.computerName, "Phone") }) }
     val restoreOnLaunch = sample == null || (sample.unpaired && launch.screen == AppLaunch.Screen.home)
@@ -549,11 +562,11 @@ fun MossCodeApp(
             }
         } else {
             val hostID = activeHost?.id ?: "default"
-            key(hostEpoch, hostID) {
+            EnvironmentScreenHost(environmentScreen, client, PhoneApp.code, "MOSS Code", sample?.pairCode, { applyHostChange(it, null, keepSettings = false) }) { key(hostEpoch, hostID) {
                 val sessions = remember { SessionsListModel(client) }
                 // The sample's date is for expiry. The short delay after a card moves always uses elapsed time.
                 val cards = remember { CardsModel(client, PhoneApp.code, now = { sample?.now ?: System.currentTimeMillis() }) }
-                val settings = remember { SettingsModel(client, appVersion(context), PhoneApp.code).also { it.confirmingUnpair = launch.confirmUnpair } }
+                val settings = remember { SettingsModel(client, appVersion(context), PhoneApp.code, built = appBuilt(context)).also { it.confirmingUnpair = launch.confirmUnpair } }
                 val scope = rememberCoroutineScope()
                 val computerName = activeHost?.name?.takeIf { it.isNotEmpty() } ?: rememberComputerName(client, sample, true)
                 val owners = rememberOwners(client, true)
@@ -766,7 +779,7 @@ fun MossCodeApp(
                     }
                     if (showEditor) BarEditorSheet(bar, initialQuery = if (hostEpoch == 0 && launch.screen == AppLaunch.Screen.barEdit) "test" else "", onDone = { showEditor = false })
                 }
-            }
+            } }
         }
     }
 }
@@ -785,7 +798,9 @@ private fun rememberComputerName(client: EngineClient, sample: Sample?, paired: 
  * Whose a card is, for the heading of its group in Needs You: the bot's name or the session's title, looked up on the
  * engine (each app shows the other app's cards too when that app isn't paired). A card neither raised is the computer's.
  */
-class CardOwners(private val bots: Map<String, String>, private val sessions: Map<String, String?>) {
+class CardOwners(private val bots: Map<String, String>, private val sessions: Map<String, String?>, private val accents: Map<String, String?> = emptyMap()) {
+    /** The colour of the bot whose card it is, as its replies wear it; null for a session's or the environment's. */
+    fun accent(card: Card): String? = card.bot?.let { accents[it] }
     fun of(card: Card): String {
         card.bot?.let { id -> return bots[id] ?: "A bot" }
         card.session?.let { id -> return sessions[id]?.takeIf { it.isNotBlank() } ?: if (id in sessions) "A coding session" else "A session" }
@@ -798,9 +813,9 @@ private fun rememberOwners(client: EngineClient, paired: Boolean): CardOwners {
     var owners by remember { mutableStateOf(CardOwners(emptyMap(), emptyMap())) }
     LaunchedEffect(client, paired) {
         if (!paired) return@LaunchedEffect
-        val bots = try { client.bots().associate { it.id to it.name } } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyMap() }
+        val bots = try { client.bots() } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyList() }
         val sessions = try { client.sessions().associate { it.id to it.title } } catch (e: CancellationException) { throw e } catch (e: Exception) { emptyMap() }
-        owners = CardOwners(bots, sessions)
+        owners = CardOwners(bots.associate { it.id to it.name }, sessions, bots.associate { it.id to CardPalette.replyAccent(it.name, it.face) })
     }
     return owners
 }

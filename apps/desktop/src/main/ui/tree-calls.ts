@@ -35,7 +35,7 @@ const MOSS_TREE = "moss";
  *  (the level, keys, tools, the relay), so the list is the app's own Settings page's alone. */
 export const SETTINGS_PART = "moss/settings";
 /** The one settings list's calls (G1): served to the settings part only. */
-export const SETTINGS_LIST_CALLS: ReadonlySet<string> = new Set(["settings.list", "settings.choices", "settings.set", "reads.list", "reads.deny", "reads.remove"]);
+export const SETTINGS_LIST_CALLS: ReadonlySet<string> = new Set(["settings.list", "settings.choices", "settings.icon", "settings.set", "reads.list", "reads.deny", "reads.remove"]);
 
 export type Disposition = "read" | "gesture" | "card" | "unserved";
 
@@ -53,6 +53,7 @@ export const USER_SEND = "user.send";
 export const SESSIONS_START = "sessions.start";
 export const SESSIONS_READ = "sessions.read";
 export const SESSIONS_DELETE = "sessions.delete";
+export const SESSIONS_WORK = "sessions.work";
 export const DATA_DELETE = "data.delete";
 export const SCREEN_REMOTE = "screen.remote";
 
@@ -142,6 +143,20 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.outputs": SESSION_READ,
   "session.context": SESSION_READ,
   "session.connectors": SESSION_READ,
+  // And its folder's and its tasks': what it changed, its branches, the lines between the changes, what runs beside it.
+  "session.changes": SESSION_READ,
+  "session.diffLines": SESSION_READ,
+  "session.branches": SESSION_READ,
+  "session.tasks": SESSION_READ,
+  "session.taskSteps": SESSION_READ,
+  "session.taskOutput": SESSION_READ,
+  // What the person does with them, each their own press: another branch, a pull request with their own GitHub sign-in, a task
+  // stopped or cleared (`sessions.work`). A file marked as seen is only the person's place: a reader of the session may.
+  "session.switchBranch": press(SESSIONS_WORK),
+  "session.createPr": press(SESSIONS_WORK),
+  "session.stopTask": press(SESSIONS_WORK),
+  "session.clearTasks": press(SESSIONS_WORK),
+  "session.markSeen": press(SESSIONS_READ),
   "archive.history": ARCHIVE_READ,
   "archive.list": ARCHIVE_READ,
   // The account MOSS is signed in with: its name and email.
@@ -236,6 +251,7 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // a page's `confirmed` is never taken: a raise to Fully automatic is confirmed by main's own dialog (`confirmFullyAutomatic`).
   "settings.list": read(APP_SETTINGS),
   "settings.choices": read(APP_SETTINGS),
+  "settings.icon": read(APP_SETTINGS),
   "settings.set": press(APP_SETTINGS),
   // The files bots and coding sessions may not read (Settings, Private files; role app, userOnly and windowOnly): the settings part's alone too.
   "reads.list": read(APP_SETTINGS),
@@ -244,11 +260,11 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // "Use moss in the terminal" (protocol/src/sessions.ts; the set is role app, userOnly and windowOnly): the state is a read of a few files,
   // and the switch, which writes a line in the person's shell startup file (Windows: their Path), is the person's own press in Settings.
   "cli.path.get": read(APP_SETTINGS),
+  // Which MOSS this is, for Settings' version line.
+  "release.status": read(APP_SETTINGS),
   "cli.path.set": press(APP_SETTINGS),
   // Not served by the daemon.
   "models.catalog": { disposition: "unserved" },
-  "session.changes": { disposition: "unserved" },
-  "session.createPr": { disposition: "unserved" },
   // Session control isn't this door's: it goes through the composer spot's callbacks (composer-calls.ts).
   "session.setModel": { disposition: "unserved" },
   "session.setConfig": { disposition: "unserved" },

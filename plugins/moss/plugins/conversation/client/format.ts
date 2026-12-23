@@ -82,6 +82,14 @@ export function formatDuration(ms: number): string {
   return m === 0 ? S.hours(h) : `${S.hours(h)} ${S.minutes(m)}`;
 }
 
+/** A running count: "4s", "1m 12s", "1h 5m". */
+export function formatElapsed(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  return m < 60 ? `${m}m ${s % 60}s` : `${Math.floor(m / 60)}h ${m % 60}m`;
+}
+
 /** Whole minutes from `now` until `at`, never below zero. */
 export function minutesUntil(at: SharedTime, now: SharedTime): number {
   return Math.max(0, Math.ceil((at - now) / MINUTE));

@@ -284,6 +284,8 @@ class SettingsModel(
     val app: PhoneApp = PhoneApp.moss,
     private val editingBot: Bot? = null,
     private val savedLook: (SettingsEntry) -> Unit = {},
+    /** When this app was built and from which commit; null for a build that wasn't stamped. */
+    val built: String? = null,
 ) {
     val olderMossLine = "Update MOSS on this environment to view and change its settings here."
 
@@ -320,9 +322,13 @@ class SettingsModel(
     var hostError by mutableStateOf<String?>(null)
         private set
 
+    /** What the bot should do, for the Instructions tab of its settings. */
+    val instructions = editingBot?.let { BotInstructionsModel(it.id, client) }
     private val listener = Listener()
     /** The paired environment's own pages beside the list; [hostRevision] moves when they are to be read again. */
     val host = HostSettingsModel(client, app)
+    /** The icons of the apps in OpenSky's list. */
+    val icons = AppIcons(client)
     var hostRevision by mutableStateOf(0)
         private set
     /** The pages are the paired environment's: never of another one the list also shows. */
@@ -351,7 +357,7 @@ class SettingsModel(
             val fields = listed.filter { it.id.startsWith("plugin:") && it.id !in ownPages }.flatMap { it.entries }
             val own = hostOrder.mapNotNull { id ->
                 if (id == "plugins") SettingsSectionGroup(id, sectionTitle(id), fields)
-                else listed.firstOrNull { it.id == id } ?: if (id in setOf("keys", "devices", "tools", "privacy")) SettingsSectionGroup(id, sectionTitle(id), emptyList()) else null
+                else listed.firstOrNull { it.id == id } ?: if (id in setOf("keys", "devices", "tools", "opensky", "privacy")) SettingsSectionGroup(id, sectionTitle(id), emptyList()) else null
             }
             return own + listed.filter { it.id !in hostOrder && (!it.id.startsWith("plugin:") || it.id in ownPages) }
         }
@@ -365,6 +371,7 @@ class SettingsModel(
         "privacy" -> if (host.rules.isEmpty()) "No private files yet" else host.rules.joinToString(", ") { it.place }
         "devices" -> host.devices.joinToString(", ") { it.name }
         "tools" -> "What each tool may do"
+        "opensky" -> if (tabs.first { it.id == "opensky" }.entries.isEmpty()) "No apps yet" else null
         "keys" -> if (tabs.first { it.id == "keys" }.entries.isEmpty()) "No provider connected yet" else null
         else -> null
     }?.ifEmpty { null }
@@ -772,7 +779,7 @@ class SettingsModel(
     companion object {
         /** Plugins with a page of settings of their own on the desktop too; every other plugin's fields are on its page under Plugins. */
         private val ownPages = setOf("plugin:moss/voice", "plugin:moss/character")
-        private val hostOrder = listOf("account", "keys", "models", "devices", "appearance", "notifications", "plugins", "tools", "privacy", "levels")
+        private val hostOrder = listOf("account", "keys", "models", "devices", "appearance", "notifications", "plugins", "tools", "opensky", "privacy", "levels")
 
         fun sectionTitle(sectionId: String, entries: List<SettingsEntry> = emptyList()): String = when (sectionId) {
             "account" -> "Account"
@@ -782,6 +789,7 @@ class SettingsModel(
             "notifications" -> "Notifications"
             "plugins" -> "Plugins"
             "tools" -> "Tools"
+            "opensky" -> "OpenSky"
             "models" -> "Models"
             "privacy" -> "Private files"
             "levels" -> "Approval level"
@@ -801,9 +809,11 @@ class SettingsModel(
     }
 }
 
-/** The new-bot sheet: a name, and a model with the computer's default preselected. */
+/** The new-bot sheet: a name, what the bot should do if the person says it, and a model with the computer's default preselected. */
 class NewBotModel(private val client: EngineClient) {
     var name by mutableStateOf("")
+    /** What the bot should do, in the person's words: its instructions, changed later in its settings. */
+    var task by mutableStateOf("")
     var model by mutableStateOf<String?>(null)
     var options by mutableStateOf<NewBotOptions?>(null)
         private set
@@ -831,7 +841,7 @@ class NewBotModel(private val client: EngineClient) {
     suspend fun create(): Bot? {
         if (!canCreate) return null
         creating = true
-        return try { client.createBot(name.trim(), model).also { errorText = null } }
+        return try { client.createBot(name.trim(), model, task.trim().ifEmpty { null }).also { errorText = null; name = ""; task = "" } }
         catch (e: EngineRefusal) { errorText = e.message; null }
         catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = "The bot wasn't made. Check that your environment is on and try again."; null }
         finally { creating = false }

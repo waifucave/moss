@@ -82,6 +82,10 @@ const ListedServer = z.object({
   // whether a plugin is bundled is this computer's registry's word, never another computer's.
   exposed: utf16(256, 1).optional(),
   bundled: z.boolean().optional(),
+  // Its tools that ask the person themselves, app by app (approvals/app-access.ts), as its own computer judges them: the calling
+  // computer then raises no card for the call. The computer that runs it decides again at the call; an older one doesn't say it.
+  // One in a shape this computer doesn't know says nothing; the server stays listed.
+  asksPerApp: z.array(ToolName).max(MCP_LIST_MAX_TOOLS).optional().catch(undefined),
 });
 
 /** One local server as the computer running it lists it: its plugin's tools as they are, without placement fields. */
@@ -96,6 +100,8 @@ export interface McpListing {
   /** Who gets it: bots (and their side threads), coding agents, or both. From another computer, a listing without
    *  one serves no one (`servedKinds`). */
   scope?: McpScope;
+  /** Its tools that ask the person themselves, app by app. */
+  asksPerApp?: readonly string[];
 }
 
 export type McpScope = "bots" | "agents" | "both";
@@ -142,7 +148,7 @@ export function parseMcpList(raw: unknown, named: readonly string[], known: Know
       log?.(`a server was left out: ${p.error.issues[0]?.message ?? "it didn't parse"}`);
       continue;
     }
-    const { server, plugin, name, instructions, scope } = p.data;
+    const { server, plugin, name, instructions, scope, asksPerApp } = p.data;
     if (!named.includes(server)) {
       log?.(`${server} was left out: its hello doesn't name it`);
       continue;
@@ -192,7 +198,7 @@ export function parseMcpList(raw: unknown, named: readonly string[], known: Know
       log?.(`${server} was left out: its ${text > MCP_LIST_SERVER_TEXT_MAX ? `text is over ${MCP_LIST_SERVER_TEXT_MAX}` : `schemas are over ${MCP_LIST_SERVER_SCHEMAS_MAX_BYTES} bytes`}`);
       continue;
     }
-    out.push({ server, plugin, name, tools, ...(instructions === undefined ? {} : { instructions }), ...(scope === undefined ? {} : { scope }) });
+    out.push({ server, plugin, name, tools, ...(instructions === undefined ? {} : { instructions }), ...(scope === undefined ? {} : { scope }), ...(asksPerApp === undefined ? {} : { asksPerApp }) });
   }
   for (const c of clashed) log?.(`${c} was left out: two plugins claim it`);
   return out.filter((l) => !clashed.has(l.server));
@@ -294,6 +300,11 @@ export class RemoteMcpListings {
       if (l !== undefined) return l;
     }
     return undefined;
+  }
+
+  /** Whether `device`'s own listing says that tool asks the person itself, app by app. */
+  asksPerApp(device: string, server: string, tool: string): boolean {
+    return this.#o.named(device).includes(server) && this.#listings.get(device)?.find((l) => l.server === server)?.asksPerApp?.includes(tool) === true;
   }
 
   /** Every server some computer's listing has (that its hello still names). */

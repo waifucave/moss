@@ -30,6 +30,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { daemonOutput, runScriptLine, type DaemonTarget } from "./build-daemon";
 import { bundledBinaryProblems, bundledFiles } from "./bundled-binaries";
+import { localModelProblems, STAGED_LOCAL_MODEL, stageLocalModel } from "./local-model";
 import { runNameScan } from "./release/name-scan";
 import { keyringProblem } from "./release/linux-repo";
 import { sealProblems } from "./seal-bun-doors";
@@ -327,6 +328,22 @@ export function checkPackage(format: "deb" | "rpm", listing: string, scripts: st
   return problems;
 }
 
+/** What OpenSky works Linux's apps with (plugins/moss/plugins/opensky-browser): each package recommends it, and none requires it. */
+export const COMPUTER_USE_PACKAGES = {
+  deb: ["python3-gi", "gir1.2-atspi-2.0", "gir1.2-gtk-3.0", "xdotool", "xclip"],
+  rpm: ["python3-gobject", "xdotool", "xclip"],
+} as const;
+
+/** The problems with one package's relations: `dpkg-deb -f … Recommends` and `Depends`, or `rpm -qp --recommends` and `--requires`. */
+export function checkRecommended(format: "deb" | "rpm", recommends: string, requires: string): string[] {
+  const names = (text: string): Set<string> => new Set(text.split(/[,|\n]/).map((part) => part.trim().split(/[\s(]/)[0]!).filter((name) => name !== ""));
+  const [wanted, needed] = [names(recommends), names(requires)];
+  return COMPUTER_USE_PACKAGES[format].flatMap((name) => [
+    ...(wanted.has(name) ? [] : [`${format}: it doesn't recommend ${name}`]),
+    ...(needed.has(name) ? [`${format}: it requires ${name}, which it should only recommend`] : []),
+  ]);
+}
+
 function run(cmd: string[], cwd: string): { status: number; stdout: string } {
   const r = spawnSync(cmd[0]!, cmd.slice(1), { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, env: { ...process.env } });
   if (r.error !== undefined) return { status: 127, stdout: `${r.error.message}` };
@@ -350,6 +367,10 @@ function checkBuilt(outDir: string, arch: LinuxArch, formats: readonly LinuxForm
     const scripts = format === "deb" ? run(["dpkg-deb", "-I", path, "postinst"], outDir) : run(["rpm", "-qp", "--scripts", path], outDir);
     if (listing.status !== 0 || scripts.status !== 0) { problems.push(`${format} (${arch}, ${row.app}): could not open it: ${listing.stdout.slice(0, 300)}${scripts.stdout.slice(0, 300)}`); continue; }
     problems.push(...checkPackage(format, listing.stdout, scripts.stdout, row.app, arch).map((p) => `${p} (${arch}, ${row.app})`));
+    const [recommends, requires] = (format === "deb" ? [["dpkg-deb", "-f", path, "Recommends"], ["dpkg-deb", "-f", path, "Depends"]] : [["rpm", "-qp", "--recommends", path], ["rpm", "-qp", "--requires", path]]).map((cmd) => run(cmd, outDir));
+    if (recommends!.status !== 0 || requires!.status !== 0) problems.push(`${format} (${arch}, ${row.app}): its relations can't be read: ${recommends!.stdout.slice(0, 300)}${requires!.stdout.slice(0, 300)}`);
+    else problems.push(...checkRecommended(format, recommends!.stdout, requires!.stdout).map((p) => `${p} (${arch}, ${row.app})`));
+    console.log(`build-packages: ${format} (${arch}, ${row.app}) recommends ${recommends!.stdout.trim().split(/\s*[,\n]\s*/).join(", ")}`);
     if (arch === "x64") {
       const held = parseListing(format, listing.stdout).filter((e) => e.path.startsWith(`/opt/${LINUX_PACKAGES[row.app].product}/resources/daemon/moss-screen`));
       for (const e of held) console.log(`build-packages: ${format} (${arch}, ${row.app}): ${e.path} ${e.mode} ${e.owner}/${e.group}`);
@@ -389,6 +410,8 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
   const mossDir = join(root, "apps", "moss");
   const mossOut = join(mossDir, "out", "dist");
   const stagedPlugins = join(desktop, STAGED_PLUGINS);
+  const stagedModel = join(desktop, "out", STAGED_LOCAL_MODEL);
+  let carriesModel = false;
   const manifestFile = join(desktop, "out", BUNDLED_MANIFEST_FILE);
   // `stage`: this architecture's daemon and sidecar go where electron-builder.yml's extraResources reads them, just
   // before packaging.
@@ -427,6 +450,8 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
   // The sidecar's build carries no path of this machine's (linkBuildEnv).
   process.env.CARGO_ENCODED_RUSTFLAGS = linkBuildEnv(process.env, root).CARGO_ENCODED_RUSTFLAGS;
   delete process.env.RUSTFLAGS;
+  // The level and the processors a deb is packed with (the file there says why fpm can't be told).
+  process.env.PATH = `${join(root, "packaging", "linux", "zstd-for-deb")}:${process.env.PATH}`;
   const version = (JSON.parse(readFileSync(join(desktop, "package.json"), "utf8")) as { version: string }).version;
   // The bundled plugins: built per architecture from the committed files only, where electron-builder.yml packs them,
   // and measured into the manifest that architecture's daemon carries; the stages removed however the build ends (a
@@ -457,6 +482,9 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
         }
         // Plain Bun for plugins, beside the core (scripts/bundled-binaries.ts); the package gate before packaging.
         const target = daemonTargetFor(s.stage);
+        // The model MOSS runs itself, a resources folder of its own in both apps (scripts/local-model.ts).
+        rmSync(stagedModel, { recursive: true, force: true });
+        carriesModel = await stageLocalModel(stagedModel, target, (line) => console.log(`build-packages: ${line}`));
         const built = dirname(join(root, ...daemonOutput(target).split("/")));
         for (const f of bundledFiles(target)) if (existsSync(join(built, f))) { copyFileSync(join(built, f), join(staged, f)); chmodSync(join(staged, f), 0o755); }
         const core = new Uint8Array(readFileSync(join(staged, "moss-core")));
@@ -476,6 +504,7 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
         const codeResources = join(outDir, unpackedDir(s.moss), "resources");
         const mossResources = join(mossOut, unpackedDir(s.moss), "resources");
         const problems = [
+          ...(carriesModel ? localModelProblems(join(mossResources, STAGED_LOCAL_MODEL), daemonTargetFor(s.moss)) : []),
           ...unpackedScreenProblems(mossResources, s.moss, unpackedFs),
           ...unpackedLibraryProblems(dirname(mossResources)),
           ...bundledPluginsProblems(mossResources, manifest!, existsSync, walkTree),
@@ -490,7 +519,7 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
       if (s.stage !== undefined) {
         // What electron-builder packed (its unpacked app) is exactly the tree the daemon's manifest names.
         const resources = join(outDir, s.stage === "x64" ? "linux-unpacked" : `linux-${s.stage}-unpacked`, "resources");
-        const problems = [...unpackedScreenProblems(resources, s.stage, unpackedFs), ...unpackedLibraryProblems(dirname(resources)), ...bundledPluginsProblems(resources, manifest!, existsSync, walkTree)];
+        const problems = [...(carriesModel ? localModelProblems(join(resources, STAGED_LOCAL_MODEL), daemonTargetFor(s.stage)) : []), ...unpackedScreenProblems(resources, s.stage, unpackedFs), ...unpackedLibraryProblems(dirname(resources)), ...bundledPluginsProblems(resources, manifest!, existsSync, walkTree)];
         for (const f of stagedScreenFiles(s.stage)) if (existsSync(join(resources, "daemon", f.to))) console.log(`build-packages: ${f.to} in the unpacked app (what the AppImage and the packages are made from): ${(statSync(join(resources, "daemon", f.to)).mode & 0o777).toString(8)}`);
         for (const p of problems) console.error(`build-packages: ${p} (${s.stage})`);
         if (problems.length > 0) return 1;
@@ -504,6 +533,7 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
   } finally {
     rmSync(staged, { recursive: true, force: true });
     rmSync(stagedPlugins, { recursive: true, force: true });
+    rmSync(stagedModel, { recursive: true, force: true });
     rmSync(manifestFile, { force: true });
   }
   // The daemon for a server's own update: each architecture's binary as its release file, with its update files.

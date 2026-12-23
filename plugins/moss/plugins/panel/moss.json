@@ -13,7 +13,8 @@
   },
   "capabilities": [
     "sessions.read",
-    "computers.read"
+    "computers.read",
+    "sessions.work"
   ],
   "contributes": {
     "ui": [

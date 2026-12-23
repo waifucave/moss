@@ -112,6 +112,28 @@ describe("the account channel", () => {
     await waitFor(async () => (await a.links.accountDirectory!.dialNow(b.key.id)) === true);
   }, 30_000);
 
+  test("a \"dial now\" is answered with a dial, never with a \"dial now\" back: two linked environments fall quiet", async () => {
+    const s = await stack();
+    const net = new MemoryNetwork();
+    const a = await daemon(s, net, "Studio");
+    const b = await daemon(s, net, "Laptop");
+    await a.links.refresh();
+    await b.links.refresh();
+    await waitFor(() => a.links.registry.get(b.key.id) !== undefined && b.links.registry.get(a.key.id) !== undefined);
+    await a.links.refresh();
+    await b.links.refresh();
+    const link = await a.links.transport.connect(b.key.id);
+    await waitFor(() => link.view().up);
+    await waitFor(async () => (await a.links.accountDirectory!.dialNow(b.key.id)) === true);
+    const asks = () => s.hs.log.filter((l) => l.startsWith("POST") && l.includes("/messages")).length;
+    // What was on its way arrives; then nothing more is asked. (Each once asked back in answer, without end.)
+    await Bun.sleep(500);
+    const before = asks();
+    expect(before).toBeGreaterThan(0);
+    await Bun.sleep(1_000);
+    expect(asks()).toBe(before);
+  }, 30_000);
+
   test("the lease lives on the account's record: one environment holds it, the other follows the socket's pushes", async () => {
     const s = await stack();
     const net = new MemoryNetwork();

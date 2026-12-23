@@ -3,6 +3,8 @@ package com.waifucave.moss.phone.ui
 import androidx.compose.foundation.background
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
@@ -36,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -111,6 +114,10 @@ private val PanelCorners = RoundedCornerShape(24.dp)
 @Composable
 private fun panelColor() = MossTheme.colors.background
 
+/** MOSS's side panel: a touch greyer than the page it lies over. */
+@Composable
+private fun drawerColor() = MossTheme.colors.text.copy(alpha = 0.035f).compositeOver(MossTheme.colors.background)
+
 @Composable
 private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, botSettings: (Bot) -> Unit,
                     onSettings: () -> Unit, onNew: () -> Unit, pick: (Bot) -> Unit) {
@@ -135,7 +142,15 @@ private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, b
         }
     }
     Box(Modifier.fillMaxSize().systemBarsPadding().padding(vertical = 8.dp).clipToBounds()) {
-        Box(Modifier.fillMaxSize().padding(vertical = 52.dp).clipToBounds()) {
+        val ground = drawerColor()
+        // The faces fade out at both ends instead of being cut off.
+        Box(Modifier.fillMaxSize().padding(vertical = 52.dp).clipToBounds().drawWithContent {
+            drawContent()
+            val fade = 22.dp.toPx()
+            if (rail.canScrollBackward) drawRect(Brush.verticalGradient(listOf(ground, ground.copy(alpha = 0f)), 0f, fade), size = Size(size.width, fade))
+            if (rail.canScrollForward) drawRect(Brush.verticalGradient(listOf(ground.copy(alpha = 0f), ground), size.height - fade, size.height),
+                Offset(0f, size.height - fade), Size(size.width, fade))
+        }) {
             LazyColumn(Modifier.fillMaxSize().testTag("bot-rail"), state = rail, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(vertical = 4.dp)) {
                 items(rows, key = { it.id }) { row ->
@@ -180,7 +195,7 @@ private fun BotRail(model: BotsListModel, cards: CardsModel, current: String?, b
             }.size(4.dp, 30.dp).background(color, RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
                 .testTag("selected-bot-edge"))
         }
-        IconButton(onClick = onNew, modifier = Modifier.align(Alignment.TopCenter).background(panelColor(), CircleShape)) {
+        IconButton(onClick = onNew, modifier = Modifier.align(Alignment.TopCenter).background(drawerColor(), CircleShape)) {
             Icon(MossIcon.Plus.vector, "New bot", tint = c.text)
         }
         Box(Modifier.align(Alignment.BottomCenter)) { ProfileButton(onSettings) }
@@ -199,7 +214,7 @@ internal fun BotDrawer(model: BotsListModel, cards: CardsModel, current: String?
     ModalNavigationDrawer(drawerState = drawer, gesturesEnabled = drawer.isOpen,
         modifier = Modifier.fillMaxSize().then(rim), drawerContent = {
         ModalDrawerSheet(Modifier.padding(bottom = LocalTabSpace.current).width(76.dp).clip(PanelCorners), drawerShape = PanelCorners,
-            drawerContainerColor = panelColor(), windowInsets = WindowInsets(0,0,0,0)) {
+            drawerContainerColor = drawerColor(), windowInsets = WindowInsets(0,0,0,0)) {
             CompositionLocalProvider(LocalStill provides (LocalStill.current || drawer.isClosed)) {
                 BotRail(model, cards, current, botSettings, onSettings, {
                     scope.launch { drawer.close() }
@@ -309,7 +324,7 @@ fun BotsScreen(
             ListWithTop(bottom = {
                 BottomSearch(query, "Search bots and what was said") { query = it }
             }, top = {
-                if (dismiss == null) TopBar(cards.waitingCount, "New bot", open, onBell, onNew)
+                if (dismiss == null) TopBar(cards.waitingCount, "New bot", open, onBell, onNew, rail = true)
                 else CenterAlignedTopAppBar(title = { Text("Search", style = MossType.title) },
                     windowInsets = WindowInsets(0, 0, 0, 0),
                     actions = { TextButton(onClick = dismiss) { Text("Done") } })

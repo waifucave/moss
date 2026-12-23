@@ -4,6 +4,8 @@ import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
@@ -16,7 +18,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.waifucave.moss.phone.model.ChatMessage
 import com.waifucave.moss.phone.model.ChatReplyFile
@@ -30,8 +35,8 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 internal data class BasicItem(val title: String, val caption: String? = null, val url: String? = null,
-    val file: Int? = null, val lat: Double = 0.0, val lon: Double = 0.0)
-internal data class BasicPart(val type: String, val rows: List<BasicItem>, val session: String? = null)
+    val file: Int? = null, val lat: Double = 0.0, val lon: Double = 0.0, val session: String? = null)
+internal data class BasicPart(val type: String, val rows: List<BasicItem>)
 internal val LocalOpenSession = staticCompositionLocalOf<suspend (String) -> Boolean> { { false } }
 
 internal fun basicPart(source: String): BasicPart? {
@@ -44,9 +49,17 @@ internal fun basicPart(source: String): BasicPart? {
         val root = JSONObject(source)
         val type = words(root.get("type"))
         if (type == "session") {
-            val id = words(root.get("id"), 128)
-            require(id.matches(Regex("[A-Za-z0-9._:-]+")))
-            return@runCatching BasicPart(type, listOf(BasicItem(words(root.get("title")))), id)
+            // One session, and `more` when there are several: an app from before `more` still shows the first one. A list in `items`,
+            // as the other forms have it, reads the same.
+            val all = ArrayList<JSONObject>()
+            if (root.has("id") || root.has("title")) all.add(root)
+            for (key in listOf("more", "items")) if (root.has(key)) root.getJSONArray(key).let { list -> for (i in 0 until list.length()) all.add(list.getJSONObject(i)) }
+            require(all.size in 1..8)
+            return@runCatching BasicPart(type, all.map { one ->
+                val id = words(one.get("id"), 128)
+                require(id.matches(Regex("[A-Za-z0-9._:-]+")))
+                BasicItem(words(one.get("title")), session = id)
+            }.distinctBy { it.session })
         }
         val items = root.getJSONArray("items")
         require(items.length() in 1..(if (type == "choices") 6 else 8))
@@ -79,11 +92,82 @@ internal fun basicPart(source: String): BasicPart? {
     }.getOrNull()
 }
 
+/** A bot's reply as it stands in its conversation: words, each run in a bubble, and components, each on its own between them. */
+internal sealed interface ReplyPiece {
+    data class Words(val blocks: List<MdBlock>) : ReplyPiece
+    /** Words around an interactive block: they share one bubble. */
+    data class Mixed(val segments: List<MarkdownParser.Segment>) : ReplyPiece
+    data class Part(val part: BasicPart) : ReplyPiece
+    /** A table, in a bubble of its own below the words that lead to it. */
+    data class Table(val table: MdBlock.Table) : ReplyPiece
+}
+
+private enum class PieceKind { Paragraph, Heading, Rich, Quote }
+
+private fun kindOf(block: MdBlock) = when (block) {
+    is MdBlock.Heading -> PieceKind.Heading
+    is MdBlock.ListBlock, is MdBlock.Code -> PieceKind.Rich
+    is MdBlock.Quote -> PieceKind.Quote
+    is MdBlock.Table -> PieceKind.Rich
+    is MdBlock.Paragraph, MdBlock.Rule -> if (tableRows(block)) PieceKind.Rich else PieceKind.Paragraph
+}
+
+/** Whether a block stands in the bubble of the block before it. */
+private fun joins(before: PieceKind, kind: PieceKind) = before == PieceKind.Heading ||
+    kind == PieceKind.Rich && (before == PieceKind.Paragraph || before == PieceKind.Rich) || kind == PieceKind.Quote && before == PieceKind.Quote
+
+/**
+ * The reply's pieces in the order it was written, or null when it is one bubble: it reads like someone texting. Every paragraph is a
+ * piece of its own; a heading stays with what follows it, a list or code with the paragraph that introduces it, and a quote whole; a
+ * table stands on its own. A rule between bubbles isn't drawn: the gap is one. A malformed component is words. The desktop's `replyPieces` and the
+ * iPhone's `Markdown.pieces` hold the same rules.
+ */
+internal fun replyPieces(segments: List<MarkdownParser.Segment>): List<ReplyPiece>? {
+    val out = ArrayList<ReplyPiece>()
+    val run = ArrayList<MdBlock>()
+    var drawn: MarkdownParser.Segment? = null
+    var before: PieceKind? = null
+    fun flush() {
+        val visual = drawn
+        if (visual != null) out.add(ReplyPiece.Mixed(listOfNotNull(run.takeIf { it.isNotEmpty() }?.let { MarkdownParser.Segment.Words(it.toList()) }, visual)))
+        else if (run.isNotEmpty()) out.add(ReplyPiece.Words(run.toList()))
+        run.clear(); drawn = null; before = null
+    }
+    for (segment in segments) {
+        if (segment is MarkdownParser.Segment.Visual && !segment.botPart) {
+            // An interactive block shares the bubble of the paragraph that introduces it.
+            if (before == null || !joins(before!!, PieceKind.Rich)) flush()
+            drawn = segment
+            flush()
+            continue
+        }
+        val part = (segment as? MarkdownParser.Segment.Visual)?.let { basicPart(it.code) }
+        if (part != null) { flush(); out.add(ReplyPiece.Part(part)); continue }
+        val blocks = if (segment is MarkdownParser.Segment.Visual) listOf(MdBlock.Code("moss-bot", segment.code)) else MarkdownParser.parse(MarkdownTables.whole((segment as MarkdownParser.Segment.Prose).text), tables = true)
+        for (block in blocks) {
+            if (block == MdBlock.Rule) { flush(); continue }
+            if (block is MdBlock.Table) { flush(); out.add(ReplyPiece.Table(block)); continue }
+            val kind = kindOf(block)
+            if (before == null || !joins(before!!, kind)) flush()
+            run.add(block)
+            before = kind
+        }
+    }
+    if (out.any { it is ReplyPiece.Table }) { flush(); return out }
+    flush()
+    return out.takeIf { o -> o.size > 1 || o.any { it is ReplyPiece.Part } }
+}
+
+/** Words that take the bubble's whole column: a list, code, a rule or a table's rows. */
+internal fun wideWords(blocks: List<MdBlock>) = blocks.any { it is MdBlock.ListBlock || it is MdBlock.Code || it == MdBlock.Rule || tableRows(it) }
+private fun tableRows(block: MdBlock) = MarkdownParser.plainText(listOf(block)).lineSequence().any { it.trim().startsWith('|') && it.count { ch -> ch == '|' } >= 2 }
+
 @Composable
-internal fun BasicReply(part: BasicPart, message: ChatMessage, reply: ReplyInterface, openFile: ((ChatReplyFile) -> Unit)?) {
+internal fun BasicReply(part: BasicPart, message: ChatMessage, reply: ReplyInterface, openFile: ((ChatReplyFile) -> Unit)?,
+    /** What the person said next: the option of a choice they took. */
+    replied: String? = null) {
     val scope = rememberCoroutineScope()
     val uri = LocalUriHandler.current
-    val open = LocalOpenSession.current
     val c = MossTheme.colors
     var pending by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
@@ -91,32 +175,22 @@ internal fun BasicReply(part: BasicPart, message: ChatMessage, reply: ReplyInter
         val tint = accentText()
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             when (part.type) {
-                "choices" -> FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    part.rows.forEach { row ->
-                        OutlinedButton(onClick = {
-                            pending = true
-                            scope.launch { try { failed = !reply.send(row.title) } finally { pending = false } }
-                        }, enabled = !pending && !reply.running && reply.canPress) {
-                            Text(row.title, color = tint)
-                        }
-                    }
+                "choices" -> Choices(part.rows.map { it.title }, replied, !pending && !reply.running && reply.canPress) { words ->
+                    pending = true
+                    scope.launch { try { failed = !reply.send(words) } finally { pending = false } }
                 }
-                "links", "session" -> part.rows.forEachIndexed { index, item ->
+                "session" -> SessionBlocks(part.rows)
+                "links" -> part.rows.forEachIndexed { index, item ->
                     if (index > 0) HorizontalDivider(color = c.stroke)
                     Row(Modifier.fillMaxWidth().clickable(enabled = !pending, role = Role.Button) {
                         if (item.url != null) failed = runCatching { uri.openUri(item.url) }.isFailure
-                        else if (part.session != null) {
-                            pending = true
-                            scope.launch { try { failed = !open(part.session) } finally { pending = false } }
-                        }
                     }.heightIn(min = 48.dp).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(item.title, style = MossType.title, color = tint)
                             item.caption?.let { Text(it, style = MossType.line, color = c.text) }
-                            Text(item.url?.let { VisualLinks.targetOf(it) } ?: "Open session · ${part.session}",
-                                style = MossType.footnote, color = c.secondary)
+                            Text(item.url?.let { VisualLinks.targetOf(it) }.orEmpty(), style = MossType.footnote, color = c.secondary)
                         }
-                        Icon(if (item.url != null) MossIcon.Open.vector else MossIcon.ChevronRight.vector, null, Modifier.size(16.dp), tint = tint)
+                        Icon(MossIcon.Open.vector, null, Modifier.size(16.dp), tint = tint)
                     }
                 }
                 "photos" -> Photos(part.rows, message.files, openFile)
@@ -124,6 +198,49 @@ internal fun BasicReply(part: BasicPart, message: ChatMessage, reply: ReplyInter
             }
             if (failed) Text("That didn’t work. Try again.", style = MossType.footnote, color = c.secondary)
         }
+    }
+}
+
+/** The person's own bubble, which a choice under a bot's message matches in size. */
+internal object BubbleSize {
+    val horizontal = 15.dp
+    val vertical = 11.dp
+}
+/** A bot's choice stands on a bubble's ground; its options are this far inside it and round with it. */
+private val choiceInset = 6.dp
+internal val choiceShape = RoundedCornerShape(20.dp - choiceInset)
+/** How much of the bubble's text colour an option's ground takes, one that is pressed or was taken, and the words of one that can't be pressed now. */
+internal const val CHOICE_FILL = 0.08f
+internal const val CHOICE_TAKEN = 0.18f
+internal const val CHOICE_WAITS = 0.75f
+
+/** The options of a choice in one bubble, one under the other and all as wide as the widest. [taken]: the one the person took. */
+@Composable
+internal fun Choices(options: List<String>, taken: String?, enabled: Boolean, onPick: (String) -> Unit) {
+    val c = MossTheme.colors
+    BoxWithConstraints {
+        Column(Modifier.widthIn(max = ReplyStyle.Bubbles.proseWidth(maxWidth + 44.dp, false)).width(IntrinsicSize.Max)
+            .testTag("choices").background(c.botBubble, RoundedCornerShape(20.dp)).padding(choiceInset),
+            verticalArrangement = Arrangement.spacedBy(choiceInset)) {
+            val marked = options.indexOf(taken)
+            options.forEachIndexed { n, words -> Choice(words, enabled, chosen = n == marked) { onPick(words) } }
+        }
+    }
+}
+
+/** An option: a rounded rectangle, a grey a little off the bubble's, its words in the bubble's text colour. Under the finger it is a
+ *  clear step greyer; the one the person took stays so, with a check. */
+@Composable
+internal fun Choice(words: String, enabled: Boolean, chosen: Boolean = false, onClick: () -> Unit) {
+    val ink = MossTheme.colors.text
+    val touch = remember { MutableInteractionSource() }
+    val pressed by touch.collectIsPressedAsState()
+    Row(Modifier.fillMaxWidth().clip(choiceShape).background(ink.copy(alpha = if (chosen || pressed) CHOICE_TAKEN else CHOICE_FILL))
+        .clickable(touch, null, enabled = enabled, role = Role.Button, onClick = onClick)
+        .semantics { if (chosen) selected = true }
+        .heightIn(min = 44.dp).padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(words, Modifier.weight(1f), style = MossType.body, color = if (enabled || chosen) ink else ink.copy(alpha = CHOICE_WAITS))
+        if (chosen) Icon(MossIcon.Check.vector, null, Modifier.padding(start = 10.dp).size(18.dp), tint = ink)
     }
 }
 

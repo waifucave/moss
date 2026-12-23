@@ -169,7 +169,10 @@ public struct ReadRule: Identifiable, Hashable, Sendable {
 }
 
 /// The paired environment runs a MOSS that keeps these pages to itself.
-public struct HostSettingsNotOffered: Error, Equatable, Sendable { public init() {} }
+public struct HostSettingsNotOffered: Error, Equatable, Sendable {
+    public static let line = "Update MOSS on this environment to change this here."
+    public init() {}
+}
 /// A typed value wasn't confirmed as kept. It carries nothing of what was sent, nor of what the environment said.
 public struct NotSaved: Error, Equatable, Sendable { public init() {} }
 
@@ -200,6 +203,7 @@ private struct Lossy<T: Decodable>: Decodable {
 
 /// The answers as the engine sends them.
 private enum Wire {
+    struct Icon: Decodable { let png: String? }
     struct PluginRow: Decodable { let id: String; let name: Words; let state: String; let enabled: Bool; let reason: String?; let source: String; let labels: [String]? }
     struct PluginList: Decodable { let plugins: Lossy<PluginRow> }
     struct SignInRow: Decodable { let index: Int; let method: String; let state: String; let secret: String? }
@@ -214,12 +218,13 @@ private enum Wire {
     struct SecretList: Decodable { let secrets: Lossy<SecretRow> }
     struct DeviceRow: Decodable { let id: String; let name: String; let kind: String; let app: String?; let apps: [String]?; let runsCore: Bool?; let isThis: Bool; let isMain: Bool; let online: Bool; let lastSeenAt: Double? }
     struct DeviceList: Decodable { let devices: Lossy<DeviceRow> }
+    struct Instructions: Decodable { let text: String }
 }
 
 private struct Changed: Decodable { let applied: Bool?; let card: String?; let ok: Bool? }
 
-public extension HostRequest {
-    private static func make(_ method: String, _ params: [String: Any] = [:], _ read: @escaping @Sendable (Data, @Sendable (String) -> String) throws -> Answer) -> Self {
+extension HostRequest {
+    static func make(_ method: String, _ params: [String: Any] = [:], _ read: @escaping @Sendable (Data, @Sendable (String) -> String) throws -> Answer) -> Self {
         let json = (try? JSONSerialization.data(withJSONObject: params, options: [.sortedKeys])) ?? Data("{}".utf8)
         return HostRequest(method: method, params: String(decoding: json, as: UTF8.self), read: read)
     }
@@ -263,6 +268,26 @@ public extension HostRequest where Answer == HostOutcome {
     static func renameDevice(_ id: String, name: String) -> Self { change("device.rename", ["id": id, "name": name]) }
     static func makeMain(_ id: String) -> Self { change("main.set", ["device": id]) }
     static func removeDevice(_ id: String) -> Self { change("device.revoke", ["id": id]) }
+    /// What a bot should do, saved whole.
+    static func setInstructions(_ bot: String, _ text: String) -> Self { change("bot.instructions.set", ["id": bot, "text": text]) }
+}
+
+public extension HostRequest where Answer == String {
+    /// A bot's instructions exactly as they are: the person edits this text, and what they save replaces it.
+    static func instructions(_ bot: String) -> Self {
+        make("bot.instructions.get", ["id": bot]) { data, _ in try JSONDecoder().decode(Wire.Instructions.self, from: data).text }
+    }
+}
+
+public extension HostRequest where Answer == Data? {
+    /// The app's own icon (a small PNG) for its card and its row in Settings; nil where the environment has none.
+    static func appIcon(computer: String, row: String) -> Self {
+        make("settings.icon", ["computer": computer, "id": row]) { data, _ in
+            guard let png = try JSONDecoder().decode(Wire.Icon.self, from: data).png, png.utf8.count <= 96_000, let bytes = Data(base64Encoded: png),
+                  bytes.starts(with: [0x89, 0x50, 0x4E, 0x47]) else { return nil }
+            return bytes
+        }
+    }
 }
 
 public extension HostRequest where Answer == [HostPlugin] {

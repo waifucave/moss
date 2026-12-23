@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ScreenGrantsRow } from "../../shared/view";
 import { Row } from "../../../../../plugins/moss/plugins/settings/client/rows";
+import { S } from "../../../../../plugins/moss/plugins/settings/client/strings";
 import { bridge } from "../bridge";
 
 /** How often the grants are read again after a press, while macOS's prompt may still be waiting for the person, and how many times. */
@@ -22,7 +23,7 @@ export const SCREEN_LINE_WAYLAND_WATCH_ONLY = "Watching is allowed. Control isn'
 /** Whether the card offers Allow…: on a Mac while a grant is off, on a Wayland desktop until it kept the choice. Windows and X11 have nothing to allow. */
 export function screenOffersAllow(g: ScreenGrantsRow): boolean {
   if (!g.available) return false;
-  if (g.os === undefined) return !(g.screenRecording && g.accessibility);
+  if (g.os === undefined) return !(g.screenRecording && g.accessibility && g.limited !== true);
   return g.os === "linux" && g.session === "wayland" && !g.screenRecording;
 }
 
@@ -41,8 +42,9 @@ export function screenStateLine(g: ScreenGrantsRow): string {
     return g.accessibility ? SCREEN_LINE_WAYLAND_ALLOWED : SCREEN_LINE_WAYLAND_WATCH_ONLY;
   }
   if (!g.available) return g.reason === undefined || g.reason === "" ? "Not available on this environment yet" : `Not available on this environment yet: ${g.reason}`;
-  if (!g.screenRecording) return "Screen Recording is off";
-  if (!g.accessibility) return "Accessibility is off: viewing works, control doesn't";
+  if (!g.screenRecording) return S.screenRecordingOff;
+  if (!g.accessibility) return S.screenAccessibilityOff;
+  if (g.limited === true) return S.screenLimited;
   return "Allowed";
 }
 
@@ -65,7 +67,7 @@ export function ScreenCard() {
   // After a press the person may still be at macOS's prompt: read again for a while, then stop.
   useEffect(() => {
     if (polls === 0 || polls > SCREEN_POLL_MAX) return;
-    if (grants?.screenRecording === true && (grants.accessibility || grants.session === "wayland")) return;
+    if (grants?.screenRecording === true && ((grants.accessibility && grants.limited !== true) || grants.session === "wayland")) return;
     const t = setTimeout(() => {
       void bridge().screenGrants().then(take, () => undefined);
       setPolls(polls + 1);
@@ -73,7 +75,8 @@ export function ScreenCard() {
     return () => clearTimeout(t);
   }, [polls, grants, take]);
   if (grants === undefined) return null;
-  const checking = polls > 0 && polls <= SCREEN_POLL_MAX && grants.os === undefined && grants.available && !grants.screenRecording;
+  // On a Mac the press opened MOSS Screen's own window: the card points to it while it is read again.
+  const following = polls > 0 && polls <= SCREEN_POLL_MAX && grants.os === undefined && screenOffersAllow(grants);
   const allowed = grants.available && grants.screenRecording && grants.accessibility;
   const press = async (): Promise<void> => {
     setNote(undefined);
@@ -84,8 +87,8 @@ export function ScreenCard() {
   };
   return (
     <section data-settings="screen" data-screen={allowed ? "allowed" : grants.available ? "needs" : "unavailable"}>
-      <Row label="Screen viewing" help={screenDetailLine(grants)} detail={checking ? "Checking Screen Recording… MOSS Screen reopens automatically when idle." : screenStateLine(grants)} detailMark={{ "data-screen-state": true }}>
-        {!checking && screenOffersAllow(grants) ? <button type="button" className="cl-settings__button" onClick={() => void press()} data-screen-button>Allow…</button> : null}
+      <Row label="Screen viewing" help={screenDetailLine(grants)} detail={following ? S.screenFollow : screenStateLine(grants)} detailMark={{ "data-screen-state": true }}>
+        {screenOffersAllow(grants) ? <button type="button" className="cl-settings__button" onClick={() => void press()} data-screen-button>Allow…</button> : null}
       </Row>
       {note !== undefined ? <p className="cl-settings__note" role="status">{note}</p> : null}
     </section>

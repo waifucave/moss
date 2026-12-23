@@ -1,4 +1,4 @@
-// OpenSky's MCP server in browser-only MOSS mode, from this plugin's runtime folder
+// OpenSky's MCP server in MOSS mode on Linux and Windows, from this plugin's runtime folder
 // (scripts/fetch-runtime.ts), run by MOSS's own Bun (the manifest names `bun` as the command, and
 // the engine puts its Bun first on the PATH). The runtime is loaded in this process — never spawned
 // as a child — so ending this process (the engine stop) ends the server with it, on every platform,

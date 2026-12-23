@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct MessageQuote: Equatable {
     let excerpt: String
@@ -34,7 +35,7 @@ struct QuoteStrip: View {
             if let close {
                 Spacer(minLength: 0)
                 Button(action: close) {
-                    MossGlyph(.dismiss, size: 21).frame(width: 44, height: 44)
+                    MossGlyph(.dismiss, size: 21).frame(width: 44, height: 44).contentShape(.rect)
                 }.buttonStyle(.plain).accessibilityLabel("Cancel reply")
             }
         }
@@ -80,7 +81,7 @@ struct MessageActions: ViewModifier {
                 }))
                 .contextMenu {
                     Button("Reply", moss: .reply, action: reply)
-                    Button("Copy", moss: .copy) { UIPasteboard.general.string = words }
+                    Button("Copy", moss: .copy) { UIPasteboard.general.setItems([message.role == .user ? [UTType.utf8PlainText.identifier: words] : Markdown.copied(words)]) }
                     Button("Select Text", moss: .textCursor) { selecting = true }
                 }
                 .accessibilityAction(named: "Reply") { reply() }

@@ -302,7 +302,7 @@ async function main(): Promise<void> {
 
     // 6. Start: the engine, its socket, then the apps.
     const records: PidRecord[] = [];
-    const engineEnv = devEngineEnv(tree, devCopyEngineEnv(process.env, layout.home) as NodeJS.ProcessEnv, {}, (l) => say(`  ${l}`));
+    const engineEnv = devEngineEnv(tree, devCopyEngineEnv(process.env, layout.home, mark) as NodeJS.ProcessEnv, {}, (l) => say(`  ${l}`));
     if (existsSync(socket) && (await answers(socket))) die(`an engine still answers on ${layout.home} after the stop: stop it yourself, then dev:copy again`);
     await timed("start engine", async () => {
       const since = Date.now() - 1000;

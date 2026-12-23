@@ -2,6 +2,7 @@ import { sealedTextOf, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/t
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { wordsAlone } from "../client/messages/UserMessage";
 import { ConversationView, workingText, type ConversationViewProps } from "../client/ConversationView";
 import { thinkingLabel } from "../client/messages/ThinkingRow";
 import { MAX_OUTPUT_LINES, outputPreview } from "../client/messages/ToolRun";
@@ -24,7 +25,10 @@ import {
   NOTES,
   NOW,
   OTHER_CARDS,
+  ACCESS_CARDS,
   AGENT_CARD,
+  APP_ACCESS,
+  APP_CARD,
   AGENT_EDIT,
   QUESTION_FREE,
   QUESTION_MULTI,
@@ -60,7 +64,7 @@ function renderView(props: Partial<ConversationViewProps> & { items: readonly Co
 async function renderSettled(props: Partial<ConversationViewProps> & { items: readonly ConversationItem[] }, waiting?: readonly ConversationItem[]) {
   // The core's pending cards: those the items show waiting (or `waiting`'s, for a view that will show them).
   const pending = (waiting ?? props.items).flatMap((i) => (i.kind === "approval" && (i.state === undefined || i.state === "pending") ? [i.cardId] : []));
-  const r = renderView(props, mockRuntime({ cards: SEALED_CARDS, pending }));
+  const r = renderView(props, mockRuntime({ cards: SEALED_CARDS, access: ACCESS_CARDS, pending }));
   await act(() => settle(6));
   return { ...r, rerenderWith: async (p: typeof props) => { r.rerenderWith(p); await act(() => settle(6)); } };
 }
@@ -144,6 +148,9 @@ describe("the view", () => {
     fireEvent.click(container.querySelector(".cl-conv-tools__summary")!);
     expect(container.querySelector(".cl-conv-call .cl-conv-call")?.getAttribute("data-status")).toBe("succeeded");
     expect(container.querySelector(".cl-conv-call__children .cl-conv-call__name")?.textContent).toBe("Read a file");
+    // Each step opens in its place: its result is drawn once it is asked for.
+    expect(container.querySelector(".cl-conv-call .cl-conv-call .cl-conv-result__range")).toBeNull();
+    fireEvent.click(container.querySelector(".cl-conv-call__children .cl-conv-call__toggle")!);
     expect(container.querySelector(".cl-conv-call .cl-conv-call .cl-conv-result__range")?.textContent).toBe("Line 1");
   });
 
@@ -161,7 +168,7 @@ describe("the view", () => {
     expect(onLoadEarlier).toHaveBeenCalledTimes(1);
   });
 
-  test("a reader who scrolled up keeps their place with no jump button; a follower is kept at the bottom", () => {
+  test("a reader who scrolled up keeps their place and gets one round button to the end; a follower is kept at the bottom", () => {
     const items = [user(at(0, 1, 0), "one")];
     const { container, rerenderWith } = renderView({ items });
     const viewport = container.querySelector(".cl-conv__viewport") as HTMLElement;
@@ -174,12 +181,21 @@ describe("the view", () => {
     rerenderWith({ items: [...items, bot(at(0, 1, 1), "two")] });
     expect(scrollTop).toBe(1600);
 
-    // The reader scrolls up: new output leaves them there. No jump-to-latest button (the owner, 2026-12-20: "remove the scrolling indicator").
+    // The reader scrolls up: new output leaves them there, and the button takes them back and goes away.
     scrollTop = 200;
     fireEvent.scroll(viewport);
     rerenderWith({ items: [...items, bot(at(0, 1, 1), "two"), bot(at(0, 1, 2), "three")] });
     expect(scrollTop).toBe(200);
+    fireEvent.click(screen.getByRole("button", { name: "Jump to latest" }));
+    expect(scrollTop).toBe(1600);
     expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
+    expect(document.activeElement).toBe(viewport);
+
+    // While the session works the button carries the running dots instead of the arrow.
+    scrollTop = 200;
+    fireEvent.scroll(viewport);
+    rerenderWith({ items: [...items, bot(at(0, 1, 1), "two"), bot(at(0, 1, 2), "three")], turn: { running: true, phase: "working" } });
+    expect(screen.getByRole("button", { name: "Jump to latest" }).querySelector(".cl-conv-dots")).not.toBeNull();
   });
 });
 
@@ -327,16 +343,17 @@ describe("user and bot messages", () => {
     expect(onCopy).toHaveBeenCalledWith("const a = 1;");
   });
 
-  test("only the final answer carries a copy button; a streaming one is busy and has none", () => {
+  test("of the replies only the final answer carries a copy button; a streaming one is busy and has none; the person's message has its own", () => {
+    const copies = (of: string) => container.querySelectorAll(`${of} [aria-label="Copy message"]`).length;
     const { container, rerenderWith } = renderView({
       items: [user(at(0, 1, 0), "go"), bot(at(0, 1, 0), "a step"), tool(at(0, 1, 0), { name: "Bash" }), bot(at(0, 1, 1), "the answer")],
     });
-    expect(screen.getAllByRole("button", { name: "Copy message" }).length).toBe(1);
+    expect([copies(".cl-conv-bot"), copies(".cl-conv-user")]).toEqual([1, 1]);
     rerenderWith({ items: [user(at(0, 1, 0), "go"), bot(at(0, 1, 1), "the ans", { streaming: true })], turn: { running: true } });
     const article = container.querySelector(".cl-conv-bot") as HTMLElement;
     expect(article.dataset.streaming).toBe("true");
     expect(article.getAttribute("aria-busy")).toBe("true");
-    expect(screen.queryByRole("button", { name: "Copy message" })).toBeNull();
+    expect(copies(".cl-conv-bot")).toBe(0);
   });
 
   test("plugins' message actions: drawn in the row, on the side they ask for, one press runs with the message's seq", async () => {
@@ -354,7 +371,7 @@ describe("user and bot messages", () => {
     expect(row.querySelector("img")?.getAttribute("src")).toBe("/_t/alpha/assets/pin.png");
     // The user's message carries only what is on its side.
     const mine = container.querySelector(".cl-conv-user__actions")!;
-    expect([...mine.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Quote in a note"]);
+    expect([...mine.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"))).toEqual(["Copy message", "Quote in a note"]);
     await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Pin to her stage" })));
     expect(ran).toEqual([["alpha#pin", 12]]);
     expect(container.querySelector(".cl-conv-bot__note")?.textContent).toBe("Her stage is full: unpin one first.");
@@ -497,19 +514,30 @@ describe("thinking", () => {
     expect(live.closest(".cl-conv-thinking")?.getAttribute("data-running")).toBe("true");
   });
 
-  test("the thinking and working line draws the person's animated shard", () => {
-    const { container, rerenderWith } = renderView({
-      session: "s_code_42",
-      items: [user(at(0, 1, 0), "Check the build")],
-      turn: { running: true, phase: "thinking" },
-    });
-    expect(container.querySelector('.cl-conv-working [data-shard="session-5"][data-mood="thinking"]')).not.toBeNull();
-    rerenderWith({
-      session: "s_code_42",
-      items: [user(at(0, 1, 0), "Check the build")],
-      turn: { running: true, phase: "working" },
-    });
-    expect(container.querySelector('.cl-conv-working [data-shard="session-5"][data-mood="working"]')).not.toBeNull();
+  test("the running line: the dots, the seconds since the turn began, and how much goes on beside it", () => {
+    const items = [user(at(0, 1, 0), "Check the build")];
+    const { container, rerenderWith } = renderView({ items, now: NOW, turn: { running: true, phase: "thinking", startedAt: NOW - 72_000 } });
+    const line = () => container.querySelector(".cl-conv-working");
+    expect(line()!.querySelectorAll(".cl-conv-dots__dot").length).toBe(3);
+    expect(line()!.textContent).toBe("1m 12s");
+    rerenderWith({ items, now: NOW, turn: { running: true, phase: "working", startedAt: NOW - 72_000 }, background: { agents: 2, commands: 1 } });
+    expect(line()!.textContent).toBe("1m 12s3 tasks running");
+    // Said once in words for a screen reader, never the count of seconds.
+    expect(screen.getByRole("status").textContent).toBe("Alpha is working");
+    // At rest it says what still goes on, with no dots; with nothing going on there is no line.
+    rerenderWith({ items, now: NOW, background: { agents: 2, commands: 1 } });
+    expect(line()!.textContent).toBe("2 agents working, 1 background command running");
+    expect(line()!.querySelector(".cl-conv-dots")).toBeNull();
+    rerenderWith({ items, now: NOW, background: { agents: 0, commands: 0 } });
+    expect(line()).toBeNull();
+  });
+
+  test("a step that runs carries the dots and the seconds itself, and there is no second running line", () => {
+    const { container } = renderView({ items: [tool(NOW - 5_000, { name: "Bash", status: "running" })], now: NOW, turn: { running: true, phase: "working", startedAt: NOW - 9_000 } });
+    const row = container.querySelector(".cl-conv-tools__summary")!;
+    expect(row.querySelector(".cl-conv-dots")).not.toBeNull();
+    expect(row.querySelector(".cl-conv-elapsed")?.textContent).toBe("5s");
+    expect(container.querySelector(".cl-conv-working")).toBeNull();
   });
 });
 
@@ -521,11 +549,79 @@ describe("tool runs", () => {
     expect(summary.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(summary);
     expect(summary.getAttribute("aria-expanded")).toBe("true");
+    // One line a call; each opens to its own result.
+    const rows = [...document.querySelectorAll<HTMLElement>(".cl-conv-call__toggle")];
+    expect(rows.map((r) => r.getAttribute("aria-expanded"))).toEqual(rows.map(() => "false"));
+    expect(screen.queryByText(/84 pass/)).toBeNull();
+    for (const row of rows) fireEvent.click(row);
     expect(screen.getByText("git status --short")).toBeTruthy();
     expect(screen.getByText(/84 pass/)).toBeTruthy();
-    // 56 lines of build log draw as MAX_OUTPUT_LINES plus a count of the rest.
-    // A shell run keeps the tail: the earlier lines are counted.
-    expect(screen.getByText(/earlier lines/)).toBeTruthy();
+    // A command's output is there whole from its first line: a long one is cut at a height, with Show more for the rest.
+    const logs = [...document.querySelectorAll(".cl-conv-shell__stream")].map((e) => e.textContent!.split("\n").length);
+    expect(Math.max(...logs)).toBeGreaterThan(50);
+  });
+
+  test("a coding agent's calls: named by what they are for or by the file, whatever name the agent gave them", () => {
+    const ev = (e: Record<string, unknown>) => ({ ts: NOW, ...e });
+    const { items } = project([
+      ev({ type: "tool_call", callId: "a", name: "git log --oneline -5", argsJson: JSON.stringify({ command: "git log --oneline -5", description: "look at the last commits" }) }),
+      ev({ type: "tool_result", callId: "a", output: "1a2b3c4 Start web-app" }),
+    ]);
+    const { container, rerenderWith } = renderView({ items });
+    // One command: its purpose is the row; opened, the tool's name heads the frame, then the command and what it said.
+    const summary = () => container.querySelector(".cl-conv-tools__summary")!;
+    expect(container.querySelector(".cl-conv-tools__sentence")?.textContent).toBe("Look at the last commits");
+    fireEvent.click(summary());
+    expect(container.querySelector(".cl-conv-call__name")?.textContent).toBe("Bash");
+    expect(container.querySelector(".cl-conv-command__text")?.textContent).toBe("git log --oneline -5\n");
+    expect(container.querySelector(".cl-conv-shell__stream")?.textContent).toBe("1a2b3c4 Start web-app");
+    expect(screen.getByRole("button", { name: "Copy command" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Copy output" })).toBeTruthy();
+    // With others: counted in the sentence, one line each in the frame, and the failed one says so in both.
+    const more = project([
+      ev({ type: "tool_call", callId: "b", name: "Read /a/b/shop/src/cart.ts", argsJson: JSON.stringify({ file_path: "/a/b/shop/src/cart.ts" }) }),
+      ev({ type: "tool_result", callId: "b", output: "x" }),
+      ev({ type: "tool_call", callId: "c", name: "bun test", argsJson: JSON.stringify({ command: "bun test", description: "Run the tests" }) }),
+      ev({ type: "tool_result", callId: "c", output: "1 fail\n[exit 1]", isError: true }),
+    ]).items;
+    rerenderWith({ items: more });
+    expect(container.querySelector(".cl-conv-tools__sentence")?.textContent).toBe("Read a file and ran a command, 1 failed");
+    fireEvent.click(summary());
+    expect([...container.querySelectorAll(".cl-conv-call__toggle")].map((e) => e.textContent)).toEqual(["Readcart.ts", "Run the testsFailed"]);
+    for (const row of container.querySelectorAll(".cl-conv-call__toggle")) fireEvent.click(row);
+    expect(container.querySelector(".cl-conv-call__body .cl-conv-call__detail")?.textContent).toBe("/a/b/shop/src/cart.ts");
+    expect(container.querySelector(".cl-conv-shell__status")?.textContent).toBe("Exited with code 1");
+  });
+
+  test("a picture shows once its preview is there, whichever came first: the person's in their message, an agent's at its step", () => {
+    const sent = { type: "user_message", seq: 4, ts: NOW, text: "[Image #1] The cart is empty", images: [{ n: 1, path: "/shots/cart.png" }] };
+    const read = [{ type: "tool_call", seq: 6, ts: NOW, callId: "r", name: "Read /shots/menu.png", argsJson: JSON.stringify({ file_path: "/shots/menu.png" }) }, { type: "tool_result", seq: 7, ts: NOW, callId: "r", output: "" }];
+    const previews = [{ type: "picture_preview", seq: 5, ts: NOW, message: 4, n: 1, name: "cart.png", preview: "QUJD" }, { type: "picture_preview", seq: 8, ts: NOW, callId: "r", n: 1, name: "menu.png", preview: "REVG" }];
+    const { container, rerenderWith } = renderView({ items: project([sent, ...read]).items });
+    expect(container.querySelector(".cl-conv-user__thumb")).toBeNull();
+    expect(container.querySelector(".cl-conv-user__images")?.textContent).toBe("cart.png");
+    for (const order of [[sent, ...read, ...previews], [...previews, sent, ...read]]) {
+      const { items } = project(order);
+      expect(items).toHaveLength(2);
+      rerenderWith({ items });
+      expect(container.querySelector<HTMLImageElement>(".cl-conv-user__thumb")?.src).toBe("data:image/jpeg;base64,QUJD");
+      expect(container.querySelector(".cl-conv-user__bubble")?.textContent).toBe("The cart is empty");
+      expect(container.querySelectorAll(".cl-conv-tools__pictures > img").length).toBe(1);
+    }
+    fireEvent.click(container.querySelector(".cl-conv-tools__summary")!);
+    expect(container.querySelector(".cl-conv-tools__pictures")).toBeNull();
+    expect(container.querySelector<HTMLImageElement>(".cl-conv-call__picture")?.alt).toBe("menu.png");
+    // The same event gives the very same address each time, so a long transcript isn't compared again for its pictures.
+    const [a, b] = [project([sent, ...previews]).items[0], project([sent, ...previews]).items[0]] as { attachments: { previewUrl: string }[] }[];
+    expect(a!.attachments[0]!.previewUrl).toBe(b!.attachments[0]!.previewUrl);
+  });
+
+  test("a message's pictures are not named again before or after its words", () => {
+    const pictures = [1, 2].map((n) => ({ n, kind: "image" as const, name: `p${n}.png`, path: `/p${n}.png` }));
+    expect(wordsAlone("[Image #1] [Image #2] The cart is empty", pictures)).toBe("The cart is empty");
+    expect(wordsAlone("Compare [Image #1] with this [Image #2]", pictures)).toBe("Compare [Image #1] with this");
+    expect(wordsAlone("[Image #9] stays", pictures)).toBe("[Image #9] stays");
+    expect(wordsAlone("[Image #1]", pictures)).toBe("");
   });
 
   test("output previews bound lines and characters", () => {
@@ -543,8 +639,11 @@ describe("tool runs", () => {
     const onOpenFile = mock((_p: string) => undefined);
     const onOpenLink = mock((_u: string) => undefined);
     renderView({ items: TOOLS, initialExpanded: TOOLS_OPEN, onOpenDiff, onOpenFile, onOpenLink });
+    // A diff is one press away in the opened run, its own row still folded.
+    for (const row of document.querySelectorAll('.cl-conv-tools__summary[aria-expanded="false"]')) fireEvent.click(row);
     fireEvent.click(screen.getByRole("button", { name: "Open the diff for plugins/moss/shell/moss.json" }));
     expect(onOpenDiff).toHaveBeenCalledWith("d1");
+    for (const row of document.querySelectorAll('.cl-conv-call__toggle[aria-expanded="false"]')) fireEvent.click(row);
     fireEvent.click(screen.getByRole("button", { name: "home/Studio/projects/moss/docs/moss-spec.md" }));
     expect(onOpenFile).toHaveBeenCalledWith("home/Studio/projects/moss/docs/moss-spec.md");
     fireEvent.click(screen.getByText("github.com"));
@@ -560,9 +659,9 @@ describe("tool runs", () => {
     expect(container.textContent).not.toContain("mcp__reel-reel__Export");
   });
 
-  test("a failed run shows its first error line folded; running and reviewing calls say so", () => {
+  test("a failed run says Failed in its row; running and reviewing calls say so", () => {
     const { container } = renderView({ items: TOOLS, turn: { running: true, phase: "working" } });
-    expect(screen.getByText("client/Composer.tsx(41,7): error TS2322: Type 'string' is not assignable to type 'number'.")).toBeTruthy();
+    expect(container.querySelector('.cl-conv-tools[data-status="failed"] .cl-conv-tools__meta')?.textContent).toBe("Failed");
     const statuses = [...container.querySelectorAll(".cl-conv-tools")].map((t) => (t as HTMLElement).dataset.status);
     expect(statuses).toContain("failed");
     expect(statuses).toContain("interrupted");
@@ -624,6 +723,35 @@ describe("approvals", () => {
     // Never the call's raw input, open or shut.
     expect(opened.querySelector('[data-slot="detail"]')).toBeNull();
     expect(screen.getByRole("button", { name: "Show less" }).getAttribute("aria-expanded")).toBe("true");
+  });
+
+  test("cards about an app stay whole beside other waiting cards, two at most, and take no large card's room", async () => {
+    const unitsOf = (el: HTMLElement) => [...el.querySelectorAll(".cl-conv__stack > .cl-conv__unit")].map((u) => [u.hasAttribute("data-keeps"), u.hasAttribute("data-small")]);
+    const countOf = (el: HTMLElement) => el.querySelector(".cl-conv__stack")?.getAttribute("data-count");
+    const one = APP_ACCESS.find((i) => i.kind === "approval")!, large = APPROVAL_PENDING.find((i) => i.kind === "approval")!;
+    const app = (n: number) => ({ ...one, id: `app-${n}`, cardId: APP_CARD });
+    const mixed = await renderSettled({ items: [large, app(1), app(2)] });
+    expect(unitsOf(mixed.container)).toEqual([[true, false], [true, true], [true, true]]);
+    expect(countOf(mixed.container)).toBe("1");
+    mixed.unmount();
+    const many = await renderSettled({ items: [app(1), app(2), app(3), app(4)] });
+    expect(unitsOf(many.container)).toEqual([[true, true], [true, true], [true, false], [false, false]]);
+    expect(countOf(many.container)).toBe("2");
+  });
+
+  test("a card about an app is small: its one line and Always allow; the other answers come with More options, in the engine's order", async () => {
+    const { container } = await renderSettled({ items: APP_ACCESS });
+    const card = () => sealedCardIn(container, APP_CARD)!;
+    expect(framesOf(card(), "field")).toEqual(["summary"]);
+    expect(framesOf(card(), "button")).toEqual(["always"]);
+    expect(sealedWords(card())).toContain("Allow Alpha to use Notebook?");
+    expect(sealedWords(card())).toContain("Always allow counts for all bots and agents.");
+    const more = screen.getByRole("button", { name: "More options" });
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    await act(async () => { fireEvent.click(more); await settle(6); });
+    expect(framesOf(card(), "button")).toEqual(["always", "session", "once", "refuse"]);
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    expect(container.textContent).not.toContain("Show everything this approves");
   });
 
   test("a plugin's confirm and a sign-in link have no such control", async () => {
@@ -782,12 +910,13 @@ describe("events and notes", () => {
     const onOpenFile = mock((_p: string) => undefined);
     renderView({ items: EVENTS, onOpenThread, onOpenAgent, onOpenFile });
     expect(screen.getByText("Morning brief")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "From OpenCode" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Message from agent OpenCode" })).toBeTruthy();
+    for (const row of document.querySelectorAll(".cl-conv-folded__row")) fireEvent.click(row);
     expect(screen.getByText("Every weekday at 9:00")).toBeTruthy();
     fireEvent.click(screen.getAllByRole("button", { name: "Open run" })[0]!);
     expect(onOpenThread).toHaveBeenCalledWith("side-1");
-    expect(screen.getByText("OpenCode finished")).toBeTruthy();
-    expect(screen.getByText("Codex stopped making progress")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "OpenCode finished" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Codex stopped making progress" })).toBeTruthy();
     expect(screen.getByText("Background command finished")).toBeTruthy();
     expect(screen.getByText("Background command failed")).toBeTruthy();
     fireEvent.click(screen.getAllByRole("button", { name: "Open tab" })[0]!);
@@ -809,8 +938,17 @@ describe("events and notes", () => {
     expect(onOpenThread).toHaveBeenCalledWith("side-9");
   });
 
-  test("a long report starts folded", () => {
-    renderView({ items: EVENTS });
+  test("a report is one folded row; opened, a long one shows its first part and Show more", () => {
+    const { container } = renderView({ items: EVENTS });
+    const long = [...EVENTS].find((e) => e.kind === "task-notification" && e.status === "completed" && e.report !== undefined)!;
+    expect(container.querySelector(".cl-conv-folded__body")).toBeNull();
+    // happy-dom lays nothing out: the opened body is 600 tall.
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get: () => 600 });
+    try {
+      fireEvent.click(container.querySelector(`[data-key="${long.id}"] .cl-conv-folded__row`)!);
+    } finally {
+      delete (HTMLElement.prototype as { scrollHeight?: number }).scrollHeight;
+    }
     const more = screen.getByRole("button", { name: "Show more" });
     expect(more.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(more);
@@ -819,8 +957,9 @@ describe("events and notes", () => {
 
   test("messages from other sessions and plugins name their sender, never the user", () => {
     const { container } = renderView({ items: EVENTS });
-    const titles = [...container.querySelectorAll(".cl-conv-event__title")].map((t) => t.textContent);
-    expect(titles).toEqual(expect.arrayContaining(["From OpenCode", "From Luna", "From Tarot panel"]));
+    const titles = [...container.querySelectorAll(".cl-conv-folded__title")].map((t) => t.textContent);
+    expect(titles).toEqual(expect.arrayContaining(["Message from agent OpenCode", "Message from bot Luna", "Message from plugin Tarot panel"]));
+    for (const row of container.querySelectorAll(".cl-conv-folded__row")) fireEvent.click(row);
     expect(screen.getByText(/joined the turn/)).toBeTruthy();
     // A plugin's message (conversation.post, an MCP Apps page's ui/message) says it is a plugin's and
     // is never a user bubble.

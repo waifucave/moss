@@ -23,6 +23,7 @@ import { useTabTitles } from "./tab-titles";
 import type { ActivityView, ComputerView, EntryProps, SessionKind, SessionView } from "@waifucave/moss-plugin-sdk";
 type ActivityState = ActivityView["state"];
 import { DEFAULT_SHARD, readShard, SHARD_KEY, ShardProvider, sessionShardState, Spot, useApprovals, useCore, useKept, useMenu, usePluginApi, useSpotEntries, useTokens } from "@waifucave/moss-plugin-sdk/ui";
+import { usePersonColour } from "./person-colour";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ShellApp, ShellState } from "@waifucave/moss-plugin-sdk";
 import type { SessionWindowAsk, ShellAct } from "@waifucave/moss-plugin-sdk/ui/bridge";
@@ -74,7 +75,7 @@ export interface ShellProps {
   /** Only the first new session gets the model and effort just picked in setup. */
   clearFirstChoice?: () => void;
   firstChoice?: { model?: string; effort?: string };
-  /** The window has a system material behind it (lane E): the sidebar lets it through. */
+  /** The window has the Mac's own sidebar material behind it: the top of the sidebar lets it through. Elsewhere the ground is plain. */
   translucent?: boolean;
   start?: ShellStart;
   /** An act of the window a plugin asked for through `shell.*` (main checked the capability and the user's press): applied once per `n`. */
@@ -522,6 +523,13 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     tabChord.current(tabKeyAct.chord, tabKeyAct.where);
   }, [tabKeyAct]);
 
+  // A file the person opened from the changes: the files panel comes forward with it. `n` counts the asks, so the same file opens again.
+  const [fileAsk, setFileAsk] = useState<{ session: string; path: string; n: number } | undefined>(undefined);
+  /** What the stock panels hand each other through the window; never in `panelProps`, which also goes to the core as plain data. */
+  const panelLinks = (id: string): Record<string, unknown> =>
+    id === "diff" && filled.has("files") && session?.root !== undefined
+      ? { onOpenFile: (path: string) => { setFileAsk((a) => ({ session: session.id, path: `${session.root!.replace(/\/+$/, "")}/${path}`, n: (a?.n ?? 0) + 1 })); openPanelTab("files", { person: true }); } }
+      : id === "files" && fileAsk !== undefined && fileAsk.session === tabSession ? { openFile: { path: fileAsk.path, n: fileAsk.n } } : {};
   const panelProps = (id: string): Record<string, unknown> =>
     id === "agent" && agentSession
       ? { app: id, session: agentSession.id, sessionKind: agentSession.kind }
@@ -599,7 +607,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
             title: (browser ? undefined : tabTitles.titleOf(id)) ?? nameOf(mine[0]!, base),
             ...(browser ? { covers: mine.map((t) => t.id), onlyFront: true } : {}),
             content: (header: HTMLElement | null, usedLast: boolean) => (
-              <Spot name="panel" spotKey={tabKind} props={{ ...panelProps(tabKind), header, usedLast, ...(browser ? { pages: pages.hostFor(usedLast) } : { setTitle: tabTitles.setterFor(id) }), ...(terminal ? { single: { control: termControl(id) } } : {}) }} fallback={empty} />
+              <Spot name="panel" spotKey={tabKind} props={{ ...panelProps(tabKind), ...panelLinks(tabKind), header, usedLast, ...(browser ? { pages: pages.hostFor(usedLast) } : { setTitle: tabTitles.setterFor(id) }), ...(terminal ? { single: { control: termControl(id) } } : {}) }} fallback={empty} />
             ),
           };
         })
@@ -638,7 +646,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   };
 
   const side: ReactNode = kind && column
-    ? <div data-side-panel="" style={{ display: "contents" }}><Spot name="panel" spotKey="session" props={{ app: "session", session: tabSession, sessionKind: kind, navigate }} /></div>
+    ? <div data-side-panel="" style={{ display: "contents" }}><Spot name="panel" spotKey="session" props={{ app: "session", session: tabSession, sessionKind: kind, navigate, onOpenAgent: (id: string) => navigate({ route: "agent", params: { session: id } }), ...(filled.has("diff") ? { onOpenPanel: (id: string) => openPanelTab(id, { person: true }) } : {}) }} /></div>
     : undefined;
 
   // What the options page lists: every panel this session can open, the stock ones and each plugin's, with their pictures.
@@ -743,6 +751,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const appsOut: ShellApp[] = appEntries.flatMap((e) => (typeof e.fields?.opens === "string" && fieldText(e.fields?.title) !== undefined ? [{ id: e.fields.opens, title: fieldText(e.fields.title)!, ...(typeof e.fields?.icon === "string" ? { icon: e.fields.icon } : {}) }] : []));
   // The account row's data, as the stock sidebar reads it: who is signed in and which computer this is. Said only when a plugin's frame may read it.
   const core = useCore();
+  const person = usePersonColour();
   const [account, setAccount] = useState<{ name: string; detail?: string } | undefined>();
   useEffect(() => {
     if (props.report === undefined) return;
@@ -829,6 +838,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     <ShardProvider value={design} paused={dialog !== undefined}>
     <Window
       translucent={props.translucent}
+      person={person}
       panelWidth={panelWidth}
       onPanelWidth={keepPanelWidth}
       sidebarKept={sidebarKept}

@@ -44,10 +44,24 @@ final class MOSSAudits: XCTestCase {
     func testLargestAccessibilitySize_cardStates() throws { try AuditRunner.run(bundleID: bundle, screen: "cardStates", size: "UICTContentSizeCategoryAXXXL", in: self) }
     func testDefaultSize_providerConsent() throws { try AuditRunner.run(bundleID: bundle, screen: "providerConsent", size: nil, in: self) }
     func testLargestAccessibilitySize_providerConsent() throws { try AuditRunner.run(bundleID: bundle, screen: "providerConsent", size: "UICTContentSizeCategoryAXXXL", in: self) }
+    func testDefaultSize_startAgent() throws { try AuditRunner.run(bundleID: bundle, screen: "startAgent", size: nil, in: self) }
+    func testLargestAccessibilitySize_startAgent() throws { try AuditRunner.run(bundleID: bundle, screen: "startAgent", size: "UICTContentSizeCategoryAXXXL", in: self) }
+    func testDefaultSize_inventedCard() throws { try AuditRunner.run(bundleID: bundle, screen: "inventedCard", size: nil, in: self) }
+    func testLargestAccessibilitySize_inventedCard() throws { try AuditRunner.run(bundleID: bundle, screen: "inventedCard", size: "UICTContentSizeCategoryAXXXL", in: self) }
+    func testDefaultSize_appAccess() throws { try AuditRunner.run(bundleID: bundle, screen: "appAccess", size: nil, in: self) }
+    func testLargestAccessibilitySize_appAccess() throws { try AuditRunner.run(bundleID: bundle, screen: "appAccess", size: "UICTContentSizeCategoryAXXXL", in: self) }
+    func testDefaultSize_settingsApps() throws { try AuditRunner.run(bundleID: bundle, screen: "settingsApps", size: nil, in: self) }
+    func testLargestAccessibilitySize_settingsApps() throws { try AuditRunner.run(bundleID: bundle, screen: "settingsApps", size: "UICTContentSizeCategoryAXXXL", in: self) }
+    func testDefaultSize_routines() throws { try AuditRunner.run(bundleID: bundle, screen: "routines", size: nil, in: self) }
+    func testLargestAccessibilitySize_routines() throws { try AuditRunner.run(bundleID: bundle, screen: "routines", size: "UICTContentSizeCategoryAXXXL", in: self) }
+    func testDefaultSize_routineEdit() throws { try AuditRunner.run(bundleID: bundle, screen: "routineEdit", size: nil, in: self) }
+    func testLargestAccessibilitySize_routineEdit() throws { try AuditRunner.run(bundleID: bundle, screen: "routineEdit", size: "UICTContentSizeCategoryAXXXL", in: self) }
     func testDefaultSize_manyPaths() throws { try AuditRunner.run(bundleID: bundle, screen: "manyPaths", size: nil, in: self) }
     func testLargestAccessibilitySize_manyPaths() throws { try AuditRunner.run(bundleID: bundle, screen: "manyPaths", size: "UICTContentSizeCategoryAXXXL", in: self) }
     func testDefaultSize_sendFails() throws { try AuditRunner.run(bundleID: bundle, screen: "sendFails", size: nil, in: self) }
     func testLargestAccessibilitySize_sendFails() throws { try AuditRunner.run(bundleID: bundle, screen: "sendFails", size: "UICTContentSizeCategoryAXXXL", in: self) }
     func testDefaultSize_visualReply() throws { try AuditRunner.run(bundleID: bundle, screen: "visualReply", size: nil, in: self) }
     func testLargestAccessibilitySize_visualReply() throws { try AuditRunner.run(bundleID: bundle, screen: "visualReply", size: "UICTContentSizeCategoryAXXXL", in: self) }
+    func testDefaultSize_choices() throws { try AuditRunner.run(bundleID: bundle, screen: "choices", size: nil, in: self) }
+    func testLargestAccessibilitySize_choices() throws { try AuditRunner.run(bundleID: bundle, screen: "choices", size: "UICTContentSizeCategoryAXXXL", in: self) }
 }

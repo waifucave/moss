@@ -96,6 +96,11 @@ object HostCalls {
         }
     }
 
+    /** The app's own icon (a small PNG) for its card and its row in Settings; null where the environment has none. */
+    fun appIcon(computer: String, row: String) = HostRequest("settings.icon", of("computer" to computer, "id" to row)) { o, _ ->
+        (o.opt("png") as? String)?.takeIf { it.length <= 96_000 && it.startsWith("iVBORw0KGgo") }?.let { runCatching { java.util.Base64.getDecoder().decode(it) }.getOrNull() }
+    }
+
     val plugins get() = HostRequest("plugin.list") { o, visible ->
         o.rows("plugins").mapNotNull { r ->
             val id = r.text("id")?.takeIf { visible(it) == it } ?: return@mapNotNull null
@@ -118,6 +123,20 @@ object HostCalls {
         o.rows("auth").filter { it.text("method") == "api-key" && it.optInt("index", -1) in 0..31 }
             .map { KeySignIn(it.getInt("index"), it.text("secret")?.let(visible), it.text("state") == "signed-in") }
     }
+
+    private fun JSONObject.routine(visible: (String) -> String): PhoneRoutine {
+        val triggers = rows("triggers")
+        fun name(key: String) = text(key) ?: throw NotSaved()
+        return PhoneRoutine(name("id"), name("bot"), visible(name("name")), visible(name("state")), triggers.mapNotNull { it.text("summary")?.let(visible) }, time("nextRunAt"),
+            text("pausedWhy")?.let(visible), time("lastRunAt"), triggers.firstOrNull { it.text("type") == "schedule" }?.text("summary")?.let(visible), text("model"), text("effort"))
+    }
+    fun routine(id: String, bot: String) = HostRequest("routine.get", of("bot" to bot, "id" to id)) { o, visible ->
+        RoutineText(o.getJSONObject("routine").routine(visible), o.getString("instructions"))
+    }
+    fun editRoutine(id: String, bot: String, patch: RoutinePatch) = HostRequest("routine.edit", of("bot" to bot, "id" to id, "patch" to patch.json)) { o, visible ->
+        o.getJSONObject("routine").routine(visible)
+    }
+    fun runRoutine(id: String) = HostRequest("routine.runNow", of("id" to id)) { _, _ -> }
 
     val muted get() = HostRequest("notify.mutes") { o, _ -> o.getJSONArray("muted").words() }
     fun setMuted(plugin: String, muted: Boolean) = change("notify.setMuted", of("pluginId" to plugin, "muted" to muted))
@@ -164,4 +183,8 @@ object HostCalls {
     fun renameDevice(id: String, name: String) = change("device.rename", of("id" to id, "name" to name))
     fun makeMain(id: String) = change("main.set", of("device" to id))
     fun removeDevice(id: String) = change("device.revoke", of("id" to id))
+
+    /** A bot's instructions exactly as they are: the person edits this text, and what they save replaces it. */
+    fun instructions(bot: String) = HostRequest("bot.instructions.get", of("id" to bot)) { o, _ -> o.getString("text") }
+    fun setInstructions(bot: String, text: String) = change("bot.instructions.set", of("id" to bot, "text" to text))
 }

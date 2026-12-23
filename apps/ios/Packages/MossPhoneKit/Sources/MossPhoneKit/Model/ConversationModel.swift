@@ -20,6 +20,12 @@ public final class ConversationModel {
 
     /// The turn's own line ("Alpha is thinking"), as the computer says it.
     public private(set) var turnLine: String?
+    /// What the bot is doing, as the engine says it, until the turn ends; "Thinking" until it says something.
+    private var step: String?
+    /// The bot answered in this turn: the line is gone until a newer step.
+    private var answered = false
+    /// The words of the bot's line now; `nil` once it answered. A coding session has none.
+    public var stepLine: String? { kind != .bot || answered ? nil : step ?? "Thinking" }
     // Calls can overlap or nest. A completed inner call returns to the preceding live one.
     private var toolMarks: [(id: String, icon: MossIcon)] = []
     var activeTool: MossIcon? { toolMarks.last?.icon }
@@ -51,7 +57,7 @@ public final class ConversationModel {
     /// The tab this conversation's bot or session has open on the computer, when there is one to watch: the Browser button.
     public private(set) var browserTab: ViewableTab?
     /// The first page has been read (or failed to be): the conversation is drawn only then, so it opens where it should.
-    private static let unreachable = "Can't reach your computer."
+    private static let unreachable = "Can't reach your environment."
     var initialLoadFailed: Bool { messages.isEmpty && errorText == Self.unreachable }
     public private(set) var loaded = false
     /// The person deleted this conversation (or its bot) on their computer: nothing more is sent to it.
@@ -201,6 +207,8 @@ public final class ConversationModel {
                 reread()
             } else {
                 messages.append(m); messages = AgentReport.named(messages)
+                // The answer has priority over the line, whatever is being written or deleted there.
+                if m.role == .bot, isRunning { answered = true }
             }
         case .eventsMissed:
             toolMarks.removeAll()
@@ -220,11 +228,15 @@ public final class ConversationModel {
         case .statusLine(let subject, let line) where subject == sessionID:
             if line == nil || turnLine == nil { toolMarks.removeAll() }
             turnLine = line
+            if line == nil { step = nil; answered = false }
             // A turn starting or ending is when a tab opens or closes: every other status line leaves the tabs alone.
             if (line != nil) != turnRunning {
                 turnRunning = line != nil
                 Task { await self.refreshBrowser() }
             }
+        case .turnStep(let subject, let text) where subject == sessionID:
+            answered = text == nil
+            if let text { step = text }
         case .questionChanged(let subject) where subject == sessionID:
             Task { await self.refreshQuestion() }
         case .questionResolved(let subject, let callId, let state) where subject == sessionID:
@@ -290,7 +302,7 @@ public final class ConversationModel {
         question = nil
         turnLine = nil
         toolMarks.removeAll()
-        errorText = kind == .bot ? "This bot was deleted on your computer." : "This conversation was deleted on your computer."
+        errorText = kind == .bot ? "This bot was deleted on your environment." : "This conversation was deleted on your environment."
     }
 
     /// Sends the draft. The field clears only when the send was accepted: a refused prompt stays in it (and so does a picture).
@@ -298,6 +310,7 @@ public final class ConversationModel {
     public func send() async -> Bool {
         let body = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty, !gone else { return false }
+        let sent = draft
         let quoted = reply
         let text = quoted?.attaching(to: body) ?? body
         let id = failedSend?.text == text ? failedSend!.id : makeID()
@@ -305,6 +318,8 @@ public final class ConversationModel {
             try await client.send(session: sessionID, text: text, clientMessageId: id, images: staged.map(\.path), files: stagedFiles.map(\.path))
             if reply == quoted { reply = nil }
             if draft.trimmingCharacters(in: .whitespacesAndNewlines) == body { draft = "" }
+            // The keyboard stays up, so the next message may already have been begun behind this one: only its words are left.
+            else if draft.hasPrefix(sent) { draft.removeFirst(sent.count) }
             staged = []; stagedFiles = []
             errorText = nil
             failedSend = nil
@@ -339,6 +354,10 @@ public final class ConversationModel {
     /// Sends a press in a reply's interface (a button's label, a form's lines) as the person's next message. The draft,
     /// the staged pictures and files and a failed send's words stay as they are; the person's bubble comes back from
     /// the engine like any message. A press that didn't go says so, and the control can be pressed again.
+    /// The coding sessions of this environment as they are now: what a bot's block says of the ones it points to. Kept current while
+    /// the conversation on the screen points to one (`KeepsSessions`).
+    @ObservationIgnored private(set) lazy var linkedSessions: SessionsListModel? = kind == .bot ? SessionsListModel(client: client) : nil
+
     @discardableResult
     /// Resolve only a coding session returned by this paired environment.
     func linkedConversation(_ id: String) async -> ConversationModel? {
@@ -453,8 +472,6 @@ public final class ConversationModel {
     /// switch answers nothing): an answer only ever goes to the question it was chosen for.
     public func answerQuestion(_ answers: [String: String], to asked: AskQuestion) async -> Bool {
         guard let q = question, q.callId == asked.callId else { return replaced() }
-        // Questions that read the same would share one answer: never answered here.
-        guard q.answerableHere else { errorText = "Answer on another environment. Two questions read the same."; return false }
         do { try await client.answerQuestion(session: sessionID, question: q, answers: answers); if question?.callId == q.callId { question = nil }; return true }
         catch { await failedOn(q); return false }
     }

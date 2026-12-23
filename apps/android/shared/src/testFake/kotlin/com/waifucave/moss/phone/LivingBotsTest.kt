@@ -21,7 +21,7 @@ import kotlin.math.abs
 @Config(sdk = [35])
 class LivingBotsTest {
     @Test fun darkSleepingFacesKeepTheirEyesVisible() {
-        for ((color, expected) in listOf("lime" to "rgb(146,180,61)", "#000000" to "rgb(120,120,122)")) {
+        for ((color, expected) in listOf("lime" to "rgb(146,180,61)", "#2A0040" to "rgb(134,113,148)", "#000000" to "rgb(224,224,229)")) {
             val bot = LivingBots.makeBot("Onyx", color = color)
             val life = LivingBots.wake(bot, "asleep")
             repeat(90) { LivingBots.step(bot, life, 1.0 / 30) }
@@ -29,6 +29,17 @@ class LivingBotsTest {
             assertEquals(expected, pose.fill)
             assertEquals(2, pose.eyes.size)
         }
+    }
+
+    /** Black with light eyes in light mode, white with the usual dark eyes in dark. */
+    @Test fun theNeutralBotFlipsWithTheAppearance() {
+        val bot = LivingBots.makeBot("Fern", color = "ink")
+        val life = LivingBots.wake(bot)
+        val light = LivingBots.poseOf(bot, life, 44.0, dark = false); val dark = LivingBots.poseOf(bot, life, 44.0, dark = true)
+        assertEquals(listOf("#141414", "#F6F4EE"), listOf(light.fill, light.eye))
+        assertEquals(listOf("#FAFAFA", LivingBots.INK), listOf(dark.fill, dark.eye))
+        val coral = LivingBots.makeBot("Fern", color = "coral")
+        assertEquals(LivingBots.INK, LivingBots.poseOf(coral, LivingBots.wake(coral), 44.0, dark = false).eye)
     }
 
     @Test fun capsuleAndUnknownEyes() {

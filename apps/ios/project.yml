@@ -29,12 +29,15 @@ targets:
       path: Apps/MOSS/Info.plist
       properties:
         CFBundleDisplayName: MOSS
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        MossCommit: "$(MOSS_COMMIT)"
+        MossBuiltAt: "$(MOSS_BUILT_AT)"
         MossPairingGroup: $(AppIdentifierPrefix)com.waifucave.moss.pairing
         UILaunchScreen: {}
-        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        NSLocalNetworkUsageDescription: MOSS finds your own computers on your local network.
-        NSCameraUsageDescription: MOSS uses the camera to read the pairing code shown on your computer, and to take a picture you choose to send. Nothing is recorded otherwise.
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        NSLocalNetworkUsageDescription: MOSS finds your own environments on your local network.
+        NSCameraUsageDescription: MOSS uses the camera to read the pairing code shown on your environment, and to take a picture you choose to send. Nothing is recorded otherwise.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.waifucave.moss.ios
@@ -46,17 +49,24 @@ targets:
     type: application
     platform: iOS
     sources: [Apps/MOSSCode]
+    configFiles:
+      Debug: MOSSBuild.xcconfig
+      Release: MOSSBuild.xcconfig
     dependencies:
       - package: MossPhoneKit
     info:
       path: Apps/MOSSCode/Info.plist
       properties:
         CFBundleDisplayName: MOSS Code
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        MossCommit: "$(MOSS_COMMIT)"
+        MossBuiltAt: "$(MOSS_BUILT_AT)"
         MossPairingGroup: $(AppIdentifierPrefix)com.waifucave.moss.pairing
         UILaunchScreen: {}
-        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        NSLocalNetworkUsageDescription: MOSS Code finds your own computers on your local network.
-        NSCameraUsageDescription: MOSS Code uses the camera to read the pairing code shown on your computer, and to take a picture you choose to send. Nothing is recorded otherwise.
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        NSLocalNetworkUsageDescription: MOSS Code finds your own environments on your local network.
+        NSCameraUsageDescription: MOSS Code uses the camera to read the pairing code shown on your environment, and to take a picture you choose to send. Nothing is recorded otherwise.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.waifucave.moss.code.ios

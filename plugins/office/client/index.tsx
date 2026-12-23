@@ -5,7 +5,8 @@ import { MossIcon, useEntry, useHoldAwake, useTabTitle, usePluginApi, useTokens 
 import { aboutSize, appById, appForFile, appForMediaType, baseName, creditOf, type AppId, type OfficeApp } from "../shared/apps";
 import { PanelController, type PanelView } from "./controller";
 import { editorFor, findBundled, type Bundled, type CellFormat, type EditorLike } from "./editor";
-import { editorTheme } from "./craft-theme";
+import { followAppearance } from "../../../vendor/craft/own-appearance";
+import { appearanceOf, editorTheme } from "./craft-theme";
 import { lookOf, SheetsToolbar, type Look } from "./toolbar";
 
 type PanelProps = { props?: { app?: string; documentId?: string; usedLast?: boolean; session?: string; bot?: string } };
@@ -36,6 +37,11 @@ export function OfficePanel({ app, documentId, usedLast, session, editor, bundle
   useEffect(() => {
     if (app.bundled !== undefined) ed.setTheme?.(editorTheme(tokens));
   }, [app, ed, tokens]);
+  // MOSS's light or dark, live, for an editor that has its own and isn't told MOSS's theme.
+  const appearance = appearanceOf(tokens);
+  const dress = useMemo(() => followAppearance(app.id, ed), [app, ed]);
+  useEffect(() => () => dress.stop(), [dress]);
+  useEffect(() => dress.set(appearance), [dress, appearance]);
   useEffect(() => ctl.setFront(usedLast !== false), [ctl, usedLast]);
   useEffect(() => ctl.setSession(session), [ctl, session]);
   const [view, setView] = useState<PanelView>(ctl.view);

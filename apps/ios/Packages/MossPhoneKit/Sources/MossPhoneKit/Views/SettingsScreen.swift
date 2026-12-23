@@ -340,6 +340,7 @@ public struct SettingsScreen: View {
 
             Section {
                 FadingDetailRow(label: "Version", value: model.version)
+                if let built = model.built { FadingDetailRow(label: "Built", value: built) }
             } header: { FormHeader("About") }
         }
         .contentMargins(.top, 8, for: .scrollContent)
@@ -359,6 +360,9 @@ public struct SettingsScreen: View {
                     ForEach((section?.entries ?? []).filter { !$0.id.hasPrefix("tools:") }) { entry in SettingEntryRow(model: model, entry: entry, onHelp: { helpEntry = entry }).id(entry.id) }
                 }
                 else if host, id == "privacy" { PrivateFilesTab(model: model) }
+                else if id == "opensky", section?.entries.isEmpty != false {
+                    Text("The apps your bots ask to use show up here.").foregroundStyle(Theme.subtle)
+                }
                 else if let section {
                     if host, id == "devices" { DevicesTab(model: model, now: nowMs) }
                     Section {
@@ -373,7 +377,9 @@ public struct SettingsScreen: View {
                     } header: {
                         if host, id == "devices", !section.entries.isEmpty { FormHeader("Connections") }
                     } footer: {
-                        if model.environments.count > 1, let env = model.selectedList?.computer {
+                        if id == "opensky" {
+                            Text("Always allow and Refuse count for all bots and agents\(model.environments.count > 1 ? model.selectedList.map { " on " + $0.computer } ?? "" : ""). Ask shows you a card.").foregroundStyle(Theme.subtle)
+                        } else if model.environments.count > 1, let env = model.selectedList?.computer {
                             Text("On \(env)").foregroundStyle(Theme.subtle)
                         }
                     }
@@ -718,6 +724,13 @@ struct SettingEntryRow: View {
 
     private var titleBar: some View {
         HStack(spacing: 0) {
+            // An app in OpenSky's list wears its own icon.
+            if entry.id.hasPrefix("opensky:") {
+                let on = model.selectedList?.computer
+                AppMark(icon: model.icons.icon(on, entry.id), mark: AccessAbout.mark(row: entry.id), letter: AccessAbout.letter(of: entry.title), size: 32)
+                    .padding(.trailing, 12)
+                    .task(id: entry.id) { await model.icons.want(on, entry.id) }
+            }
             // In a bot's tab, the bot's name is the page's title: the row names only the setting.
             Text(SettingsModel.nameInTab(entry))
                 .foregroundStyle(Color.primary)

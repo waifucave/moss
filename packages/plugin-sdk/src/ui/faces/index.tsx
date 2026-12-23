@@ -6,7 +6,7 @@
 import { useEffect, useRef } from "react";
 import { contrastRatio } from "../../catalogs/tokens";
 import type { BotFace as FacePins } from "@waifucave/moss-protocol";
-import type { Handle, Mood } from "./living-bots";
+import { NEUTRAL, type Bot, type Handle, type Mood } from "./living-bots";
 import { faceMotion, mount } from "./ticker";
 
 export { MATERIALS } from "./materials";
@@ -15,6 +15,7 @@ export {
   EYES,
   FRAME,
   MOODS,
+  NEUTRAL,
   PALETTE,
   SHAPES,
   TEMPERS,
@@ -27,6 +28,7 @@ export {
   render,
   setMood,
   step,
+  toneOf,
   wake,
   type Bot,
   type BotOptions,
@@ -56,6 +58,11 @@ export {
 } from "./ticker";
 
 export { faceMotion };
+
+/** A bot's colour for a stylesheet. The neutral bot's follows the element's own light or dark. */
+export function faceCss(bot: Pick<Bot, "color" | "colorName">): string {
+  return bot.colorName === NEUTRAL[0] ? `light-dark(${NEUTRAL[1].color}, ${NEUTRAL[2].color})` : bot.color;
+}
 
 function dark(): boolean {
   return typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches;
@@ -131,13 +138,15 @@ export function faceAccentPaint(fill: string) {
   if (!/^#[a-f0-9]{6}$/i.test(fill)) return undefined;
   const dark = "#000000", light = "#FFFFFF";
   const ink = contrastRatio(fill, dark)! > contrastRatio(fill, light)! ? dark : light;
-  const readable = (paper: string, end: number) => {
+  const readable = (paper: string, end: number, least = 4.5) => {
     const channels = [1, 3, 5].map(i => parseInt(fill.slice(i, i + 2), 16));
     for (let i = 0; i <= 20; i++) {
       const colour = "#" + channels.map(c => Math.round(c + (end - c) * i / 20).toString(16).padStart(2, "0")).join("");
-      if (contrastRatio(colour, paper)! >= 4.5) return colour;
+      if (contrastRatio(colour, paper)! >= least) return colour;
     }
     return end ? light : dark;
   };
-  return { fill, ink, light: readable("#E3E3E3", 0), dark: readable("#373737", 255) };
+  return { fill, ink, light: readable("#E3E3E3", 0), dark: readable("#373737", 255),
+    /** A thin line in the colour (a choice's rim): 3 to 1 is enough for it. */
+    rimLight: readable("#E3E3E3", 0, 3), rimDark: readable("#373737", 255, 3) };
 }

@@ -30,6 +30,11 @@ export const PALETTE = [
   ['gold', '#E5A72E'], ['coral', '#F0694C'], ['sky', '#4A9CEC'], ['mint', '#3DBE8B'], ['violet', '#9A7BF0'],
   ['lagoon', '#1FB2BE'], ['lime', '#A2C73B'], ['orchid', '#C86FD6'], ['ember', '#F4893A'], ['iris', '#5F70E2'],
 ];
+/**
+ * The one colour that is not fixed: black with light eyes on a light surface, white with the usual dark eyes on a dark one.
+ * A name never draws it, so it is not in PALETTE. [name, on light, on dark], each a body and its eyes.
+ */
+export const NEUTRAL = ['ink', { color: '#141414', eye: COLORS.paper }, { color: '#FAFAFA', eye: COLORS.ink }];
 export const SHAPES = ['ball', 'drop', 'dome', 'bowl', 'pill', 'loaf', 'tile', 'peak', 'gem', 'cup'];
 export const MOODS = ['idle', 'listening', 'thinking', 'working', 'asking', 'stuck', 'done', 'asleep'];
 export const EYES = ['round', 'tall', 'dot', 'calm', 'capsule'];
@@ -74,6 +79,12 @@ function seeded(key, from) {
   f.pick = (list) => list[Math.floor(f() * list.length) % list.length];
   return f;
 }
+
+// A colour this near to white or black is lost on one of the two surfaces, so it is drawn as the neutral one.
+const neutralHex = (hex) => { const c = rgbOf(hex); return c.every((v) => v >= 0xe0) || c.every((v) => v <= 0x33); };
+
+/** The body and eye colours of a bot on a light or a dark surface. Only the neutral bot has two answers. */
+export const toneOf = (B, dark) => (B.colorName === NEUTRAL[0] ? NEUTRAL[dark ? 2 : 1] : { color: B.color, eye: COLORS.ink });
 
 const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 const toward = (from, to, t) => 'rgb(' + from.map((v, i) => Math.round(v + (to[i] - v) * t)).join(',') + ')';
@@ -143,7 +154,7 @@ const TEMPER_ODDS = ['steady', 'steady', 'restless', 'slow', 'bright'];
  * Make the bot for a name. The same name always gives the same bot; capitals and outer spaces do not count.
  * Each of these is drawn from the name unless you set it:
  * options.shape   one of SHAPES
- * options.color   a name from PALETTE or any '#RRGGBB'
+ * options.color   a name from PALETTE, NEUTRAL's or any '#RRGGBB'; one next to white or black is drawn as NEUTRAL
  * options.eyes    one of EYES
  * options.temper  one of TEMPERS
  * options.seed    the number the rest is drawn from (a bot's `hash`, kept so a rename keeps the same drawing)
@@ -159,6 +170,7 @@ export function makeBot(name, options = {}) {
   const asked = typeof options.color === 'string' ? options.color.trim() : '';
   const named = PALETTE.find((p) => p[0] === asked.toLowerCase());
   if (named) tone = named;
+  else if (asked.toLowerCase() === NEUTRAL[0] || (/^#[0-9a-f]{6}$/i.test(asked) && neutralHex(asked))) tone = [NEUTRAL[0], NEUTRAL[1].color];
   else if (/^#[0-9a-f]{6}$/i.test(asked)) tone = ['custom', asked.toUpperCase()];
   const spec = BODIES[shape](from('/' + shape));
 
@@ -474,10 +486,11 @@ function eyeNow(B, S, side, boost) {
 
 // Keep the closed ink eyes distinct even on a dark custom body. Limit the dark
 // fade and lift only the colours that would fall below 120 on the 0–255 luma scale.
+// On a light surface a body with light eyes (the neutral one's black) fades less, for the same reason.
 // Blend from the original colour so entering and leaving sleep is continuous.
-function sleepFill(color, surface, dim, dark) {
+function sleepFill({ color, eye }, surface, dim, dark) {
   const rgb = rgbOf(color);
-  if (!dark) return toward(rgb, surface, dim * 0.4);
+  if (!dark) return toward(rgb, surface, dim * (eye === COLORS.ink ? 0.4 : 0.1));
   const target = rgb.map((v, i) => mix(v, surface[i], 0.12));
   const luma = 0.2126 * target[0] + 0.7152 * target[1] + 0.0722 * target[2];
   if (luma < 120) {
@@ -492,9 +505,10 @@ function bodyNow(B, S, view) {
   const Y = S.yaw + S.spin, slow = S.dim > 0.5;
   const breath = (slow ? 0.024 : 0.012) * Math.sin((S.t * TAU) / (B.breathSeconds * (slow ? 1.6 : 1)));
   const sq = S.squash - 0.07 * S.slump + 0.035 * S.perk;
+  const tone = toneOf(B, view.dark);
   const surface = rgbOf(/^#[0-9a-f]{6}$/i.test(view.surface || '') ? view.surface : view.dark ? '#20254A' : '#FFFFFF');
   return {
-    fill: S.dim > 0.01 ? sleepFill(B.color, surface, S.dim, view.dark) : B.color,
+    fill: S.dim > 0.01 ? sleepFill(tone, surface, S.dim, view.dark) : tone.color, eye: view.eye || tone.eye,
     x: 500 + B.ax * 0.05 * Math.sin(S.yaw), y: B.foot - S.hop * HOP, roll: S.roll,
     sx: (1 - sq * 0.72) * (1 - 0.05 * Math.abs(Math.sin(Y))), sy: (1 + sq) * (1 + breath),
   };
@@ -508,7 +522,7 @@ const scratch = new Array(EYE_POINTS * 2);
  * view.px                    its size on screen in CSS pixels (small sizes get larger eyes; under 12 the eyes are left out)
  * view.dark                  true on a dark surface
  * view.surface               the colour behind the bot as '#RRGGBB' (a sleeping bot fades toward it)
- * view.eye                   eye colour, ink by default
+ * view.eye                   eye colour; the bot's own by default (ink, or light on the neutral bot's black)
  */
 export function render(ctx, B, S, view) {
   const px = view.px || view.size, k = (view.size / 1000) * FRAME, b = bodyNow(B, S, view);
@@ -524,7 +538,7 @@ export function render(ctx, B, S, view) {
   ctx.fill();
   if (px >= 12) {
     ctx.clip(); // never needed while the eyes fit, which they are placed to do; kept as a guard
-    ctx.fillStyle = view.eye || COLORS.ink;
+    ctx.fillStyle = b.eye;
     for (const side of [-1, 1]) {
       const p = eyeNow(B, S, side, boostFor(px));
       if (!p) continue;
@@ -544,7 +558,7 @@ export function render(ctx, B, S, view) {
  * Everything is in a 1000 by 1000 square. Move the outline and the eyes together, in this order:
  * translate(-500, -foot), scale(sx, sy), rotate(roll), translate(x, y). Then fit the square to your box,
  * drawn at FRAME of the box's size about its middle, which leaves the bot room to jump.
- * px is the size on screen in CSS pixels; view is { dark, surface } as for render.
+ * px is the size on screen in CSS pixels; view is { dark, surface, eye } as for render. fill and eye are the body's and the eyes' colours.
  */
 export function poseOf(B, S, px = 96, view = {}) {
   const b = bodyNow(B, S, view), eyes = [];
@@ -554,7 +568,7 @@ export function poseOf(B, S, px = 96, view = {}) {
       if (p) eyes.push(eyeOutline(p.hx, p.h, p.bar, p.bend, p.x, p.y, new Array(EYE_POINTS * 2), B.eye.kind === 'capsule'));
     }
   }
-  return { fill: b.fill, outline: B.outline, foot: B.foot, x: b.x, y: b.y, roll: b.roll, sx: b.sx, sy: b.sy, eyes };
+  return { fill: b.fill, eye: b.eye, outline: B.outline, foot: B.foot, x: b.x, y: b.y, roll: b.roll, sx: b.sx, sy: b.sy, eyes };
 }
 
 const escapeXML = (text) => String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -583,7 +597,7 @@ export function botSVG(B, options = {}) {
   return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="' + edge + ' ' + edge + ' ' + n(side) + ' ' + n(side) + '" width="' + n(size) + '" height="' + n(size) + '"' +
     (label === '' ? ' aria-hidden="true">' : ' role="img" aria-label="' + escapeXML(label) + '">') +
     '<g transform="translate(' + n(f) + ' ' + n(f) + ') scale(' + FRAME + ') translate(' + n(p.x) + ' ' + n(p.y) + ') rotate(' + m((p.roll * 180) / Math.PI) + ') scale(' + m(p.sx) + ' ' + m(p.sy) + ') translate(-500 ' + n(-p.foot) + ')">' +
-    '<path fill="' + escapeXML(p.fill) + '" d="' + body + 'Z"/><g fill="' + escapeXML(options.eye || COLORS.ink) + '">' + eyes + '</g></g></svg>';
+    '<path fill="' + escapeXML(p.fill) + '" d="' + body + 'Z"/><g fill="' + escapeXML(p.eye) + '">' + eyes + '</g></g></svg>';
 }
 
 // ---------------------------------------------------------------- in a web page

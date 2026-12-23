@@ -24,6 +24,8 @@ export type Op = Record<string, unknown> & { op: string };
 /** What a stream frame of the helper looks like on the wire: video message, the frame's bytes inside. */
 export const videoMessage = (frame: Uint8Array): Uint8Array => encodeWire(WIRE_VIDEO, frame);
 export const configFrame = (width = 2880, height = 1800): Uint8Array => encodeStreamFrame({ kind: "config", codec: "h264", width, height, codecString: "avc1.640033" });
+/** One packet of the computer's sound (`SCREEN_FRAME_SOUND`), as the helper writes it. */
+export const soundFrame = (timestamp: number, opus = [9, 9]): Uint8Array => { const f = frameBytes(false, timestamp, opus); f[1] = 7; return f; };
 export const frameBytes = (key: boolean, timestamp: number, data = [0, 0, 0, 1, key ? 0x65 : 0x41, 7]): Uint8Array => encodeStreamFrame({ kind: "frame", key, timestamp, data: new Uint8Array(data) });
 
 /** The helper's end of the wire, in memory: it answers `displays`, `start`, `stop` and `shutdown` as the real one does and records everything it was sent. */
@@ -37,6 +39,12 @@ export class FakeHelper {
   holdStart = false;
   /** Ops the helper records and never answers. */
   readonly deaf = new Set<string>();
+  /** It reads and writes the clipboard, and says so. */
+  clipboard = false;
+  /** It can send what the computer plays, and says so. */
+  sound = false;
+  /** Said in the same moment as `ready`, as the real helper's first pointer is. */
+  first: (Record<string, unknown> & { ev: string })[] = [];
   /** The helper never says `ready`. */
   silent = false;
   /** `spawn` throws (the program isn't there). */
@@ -64,7 +72,7 @@ export class FakeHelper {
       },
       kill: () => { if (this.io === io) this.exit(null); },
     };
-    if (!this.silent) queueMicrotask(() => this.event({ ev: "ready", version: 1, pid: 4242 }));
+    if (!this.silent) queueMicrotask(() => this.event({ ev: "ready", version: 1, pid: 4242, ...(this.clipboard ? { clipboard: true } : {}), ...(this.sound ? { sound: true } : {}) }, ...this.first));
     return proc;
   };
 
@@ -73,8 +81,8 @@ export class FakeHelper {
   }
 
   /** The helper's own event, as the wire carries it. */
-  event(ev: Record<string, unknown>): void {
-    this.emit(encodeControl(ev));
+  event(...evs: Record<string, unknown>[]): void {
+    this.emit(new Uint8Array(Buffer.concat(evs.map((ev) => encodeControl(ev)))));
   }
 
   /** One stream frame as a video message. */

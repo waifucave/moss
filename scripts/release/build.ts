@@ -97,6 +97,7 @@ import { WIN_LAUNCH_BUILD, WIN_LAUNCH_FILE, WIN_LAUNCH_OUTPUT } from "./win-laun
 import { CONPTY_BUILD, CONPTY_OUTPUT, SCREEN_WIN_BUILD, stagedWinScreenFiles, SRT_WIN_BUILD, SRT_WIN_OUTPUT, LINK_BUILD, LINK_OUTPUT, linkBuildEnv, goProblem, MOUNT_BUILD, MOUNT_OUTPUT, MOUNT_MAC_BUILD, MOUNT_MAC_DIR, MOUNT_MAC_OUTPUT, mountMacEnv } from "../build-packages";
 import { stageWinFspMsi, windowsMountFileProblems } from "./winfsp-msi";
 import { bundledBinaryProblems, bundledFiles, chmodStaged, requiredScreenProblem, SCREEN_APP_FILE, screenBuildArgs, stageBuilt } from "../bundled-binaries";
+import { LOCAL_MODEL_IDENTIFIER, localModelNativeFiles, localModelProblems, STAGED_LOCAL_MODEL, stageLocalModel } from "../local-model";
 import { sidecarCopyRequirement } from "../../packages/core/src/update/engine-copy";
 import { sealProblems } from "../seal-bun-doors";
 import { launcherProblem } from "../../packages/core/src/fence/windows-launcher";
@@ -107,7 +108,7 @@ import { resolveDevSigningIdentity } from "../dev-daemon-lib";
 import { buildBundledPlugins, bundledPluginsProblems, STAGED_PLUGINS, walkTree, writeStagedManifest } from "./bundled-plugins";
 import { declaredExecutables, declaredHelpers, executableEntitlementProblems, helperAppProblems, insideHelper, publisherSignatureProblems, publisherSigned, signPluginTree } from "./plugin-signing";
 import {
-  authenticodeCommand, authenticodeProblems, buildCommitFile, channelArgs, checkCoreFeed, checkoutCommit, checkUpdateInfo, codesignArgs, codesignDmgArgs, CORE_TARGET, entitlementsIn,
+  authenticodeCommand, authenticodeProblems, buildCommitFile, channelArgs, checkCoreFeed, checkoutCommit, checkUpdateInfo, measuresIn, codesignArgs, codesignDmgArgs, CORE_TARGET, entitlementsIn,
   expectedArtifacts, feedFile, entitlementProblems, formatUpdateInfo, identityTeam, isFolderBinary, parseEntitlementKeys, writeBuildCommit,
   notarizeArgs, notarizeStep, parseChannel, parseCodesignDisplay, parseUpdateInfo, refreshEntry, RESOURCE_BINARIES, signatureProblems, codesignDevArgs, teamRequirement,
   checkPluginBunFeed, checkPluginsFeed, writeCoreAssets, writePluginBunAssets, writePluginsAssets, writeServedCopies, type Channel,
@@ -456,6 +457,12 @@ function verifyMacApp(label: string, app: string, teamId: string, root: string, 
       if (entry.status !== 0) problems.push(`${label}'s ${b.file} fails the engine copy's code requirement: ${entry.out.trim().slice(0, 400)}`);
     }
   }
+  // The local model's engine and its libraries, where this build carries them: the team's, under their own identifier, with no entitlements.
+  const model = join(app, "Contents", "Resources", STAGED_LOCAL_MODEL);
+  for (const rel of localModelNativeFiles(model)) {
+    problems.push(...signatureProblems(`${label}'s ${STAGED_LOCAL_MODEL}/${rel}`, display(join(model, rel)), teamId, LOCAL_MODEL_IDENTIFIER, { dev, testBuild }));
+    problems.push(...entitlementProblems(`${label}'s ${STAGED_LOCAL_MODEL}/${rel}`, parseEntitlementKeys(run(["codesign", "-d", "--entitlements", "-", "--xml", join(model, rel)], cwd).out), []));
+  }
   // The bundled plugins' native code, signed before the manifest was measured (and left alone by electron-builder).
   const plugins = join(app, "Contents", "Resources", "plugins");
   if (existsSync(plugins)) {
@@ -697,6 +704,7 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
     // electron-builder.yml packs them; all removed however the build ends (a stale stage would go into a later plain
     // `bun run dist`). The daemon is built after the plugins are staged: it carries their manifest.
     const stagedPlugins = join(desktop, STAGED_PLUGINS);
+    const stagedModel = join(desktop, "out", STAGED_LOCAL_MODEL);
     const manifestFile = join(desktop, "out", BUNDLED_MANIFEST_FILE);
     let manifest: BundledManifest;
     try {
@@ -758,6 +766,9 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
         copyFileSync(join(root, ...`${MOUNT_OUTPUT}.exe`.split("/")), join(staged, "moss-mount.exe"));
         console.log(`release/build: WinFsp's installer, pinned and unmodified: ${await stageWinFspMsi(staged)}`);
       }
+      // The model MOSS runs itself, a resources folder of its own in both apps; signed below with everything else on macOS.
+      rmSync(stagedModel, { recursive: true, force: true });
+      const carriesModel = await stageLocalModel(stagedModel, target, (line) => console.log(`release/build: ${line}`));
       const built = dirname(join(root, ...daemonOutput(target).split("/")));
       stageBuilt(built, staged, target);
       chmodStaged(staged);
@@ -779,6 +790,11 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
           must(`sign ${b.file}`, codesignArgs(join(staged, b.file), process.env.MOSS_MAC_IDENTITY!, b.identifier, b.entitlements === undefined ? undefined : join(root, b.entitlements), { restrict: b.restrict, testBuild: a.testBuild === true }), root);
         }
       }
+      for (const rel of carriesModel && a.os === "mac" ? localModelNativeFiles(stagedModel) : []) {
+        const path = join(stagedModel, rel);
+        if (a.sign) must(`sign the local model's ${rel}`, codesignArgs(path, process.env.MOSS_MAC_IDENTITY!, LOCAL_MODEL_IDENTIFIER, undefined, { testBuild: a.testBuild === true }), root);
+        else if (a.signDev) must(`sign the local model's ${rel} (dev)`, codesignDevArgs(path, dev!.hash, LOCAL_MODEL_IDENTIFIER, MOSS_TEAM_ID, undefined, process.env.MOSS_MAC_DEV_KEYCHAIN || undefined), root);
+      }
       if (a.signDev) {
         // By its SHA-1 only: an Apple Development certificate's name is a person's.
         console.log(`release/build: --sign-dev with the team's Apple Development identity (SHA-1 ${dev!.hash})`);
@@ -793,7 +809,12 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
       // MOSS Code first: its afterPack makes the host helper and stashes a copy (apps/desktop/scripts/host-helper.mjs), which
       // MOSS's afterPack carries into MOSS.app before MOSS is signed (apps/moss/scripts/host-helper.mjs).
       // On Windows MOSS carries MOSS Code's unpacked app as the host (apps/moss/scripts/host-helper.mjs); macOS's is the stash.
-      const withStash = { ...builderEnv(a, process.env), MOSS_HOST_HELPER_STASH: stash, MOSS_HOST_TREE_FROM: join(outDir, "win-unpacked") };
+      const withStash = {
+        ...builderEnv(a, process.env), MOSS_HOST_HELPER_STASH: stash, MOSS_HOST_TREE_FROM: join(outDir, "win-unpacked"),
+        // The Mac's update zip: a light level, since most of it is the local model's weights, which are packed already and which a higher
+        // level only spends minutes on. (The dmg's own format is in each electron-builder.yml.)
+        ...(a.os === "mac" ? { ELECTRON_BUILDER_COMPRESSION_LEVEL: "3" } : {}),
+      };
       if (a.signOnly) {
         // The stash was cleared above. afterPack signals only after copying the entire helper.
         await packageLocalApps(
@@ -823,6 +844,8 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
             }
           }
         }
+        const modelInApp = carriesModel ? localModelProblems(join(resources, STAGED_LOCAL_MODEL), target) : [];
+        if (modelInApp.length > 0) throw new Error(`the local model, in ${label}: ${modelInApp.join("; ")}`);
         const inApp = bundledBinaryProblems(join(resources, "daemon"), target, { kind: "dist" });
         if (inApp.length > 0) throw new Error(`the package gate, in ${label}: ${inApp.join("; ")}`);
         if (a.os === "win" && windowsMountFileProblems(join(resources, "daemon")).length > 0) throw new Error(`the mount's files, in ${label}: ${windowsMountFileProblems(join(resources, "daemon")).join("; ")}`);
@@ -851,6 +874,7 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
     } finally {
       rmSync(staged, { recursive: true, force: true });
       rmSync(stagedPlugins, { recursive: true, force: true });
+      rmSync(stagedModel, { recursive: true, force: true });
       rmSync(manifestFile, { force: true });
       rmSync(stash, { recursive: true, force: true });
     }
@@ -956,16 +980,17 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
     // Everything this build left against the artifact table (scripts/release/artifacts.ts), both ways: a file the table doesn't
     // name, and a file of the table that wasn't built.
     problems.push(...builtArtifactProblems(version, [a.os], a.channel, readdirSync(outDir, { withFileTypes: true }).filter((e) => e.isFile()).map((e) => e.name)));
+    const measured = measuresIn(outDir);
     for (const ch of a.channel === "latest" ? (["latest", "beta"] as const) : (["beta"] as const)) {
       const path = join(outDir, feedFile(ch, a.os));
       if (!existsSync(path)) continue;
       const read = (n: string) => (existsSync(join(outDir, n)) ? new Uint8Array(readFileSync(join(outDir, n))) : undefined);
-      problems.push(...checkUpdateInfo(parseUpdateInfo(readFileSync(path, "utf8")), version, read).map((p) => `${feedFile(ch, a.os)}: ${p}`));
+      problems.push(...checkUpdateInfo(parseUpdateInfo(readFileSync(path, "utf8")), version, measured).map((p) => `${feedFile(ch, a.os)}: ${p}`));
       // MOSS's own update file: its own artifacts, of the same release.
       const mossFeed = join(outDir, mossFeedFile(ch, a.os));
       if (existsSync(mossFeed)) {
         const info = parseUpdateInfo(readFileSync(mossFeed, "utf8"));
-        problems.push(...checkUpdateInfo(info, version, read).map((p) => `${mossFeedFile(ch, a.os)}: ${p}`));
+        problems.push(...checkUpdateInfo(info, version, measured).map((p) => `${mossFeedFile(ch, a.os)}: ${p}`));
         if (info.files.some((e) => !e.url.startsWith("MOSS-") || e.url.startsWith("MOSS-Code-"))) problems.push(`${mossFeedFile(ch, a.os)} names a file that isn't MOSS's`);
       }
       const core = coreFeedFile(ch, CORE_TARGET[a.os]);

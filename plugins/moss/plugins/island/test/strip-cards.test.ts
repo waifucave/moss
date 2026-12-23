@@ -1,5 +1,6 @@
 // The island's strip from the pending cards' metas (its host maps them; the island draws them).
 import { describe, expect, test } from "bun:test";
+import { sealedButtons } from "../src/model/cards";
 import { islandCards, type CardMeta } from "../src/model/strip-cards";
 
 describe("the island's strip", () => {
@@ -24,6 +25,12 @@ describe("the island's strip", () => {
     ]);
   });
 
+  test("the no-internet card is drawn with its title, and answered in words, Wait first", () => {
+    const [card] = islandCards([{ id: "card_9", kind: "change", origin: "user", subject: "local-model", bot: "luna", computer: null, issuedAt: 1, options: [{ id: "allow", kind: "approve" }, { id: "wait", kind: "deny" }] }]);
+    expect(card).toMatchObject({ kind: "approval", titled: true });
+    expect(sealedButtons(card!)).toEqual([{ approve: false, option: "wait", look: "label" }, { approve: true, option: "allow", look: "label" }]);
+  });
+
   test("a pairing request is never on the island; an agent's or a routine's request still is", () => {
     const meta: CardMeta = { id: "card_5", kind: "change", origin: "user", subject: "device-add", computer: null, issuedAt: 1, options: [{ id: "approve", kind: "approve" }, { id: "deny", kind: "deny" }] };
     expect(islandCards([meta])).toEqual([]);
@@ -32,4 +39,9 @@ describe("the island's strip", () => {
     expect(islandCards([{ ...meta, id: "card_7", kind: "tool", origin: "bot" }]).map((c) => c.id)).toEqual(["card_7"]);
     expect(islandCards([meta, { ...meta, id: "card_8", origin: "agent" }]).map((c) => c.id)).toEqual(["card_8"]);
   });
+});
+
+test("a card about an app keeps what it is and which answers sit behind More options", () => {
+  const meta = { id: "card_app", kind: "tool", computer: "Studio", issuedAt: 5, access: "app" as const, options: [{ id: "always", kind: "approve" as const }, { id: "refuse", kind: "deny" as const, more: true as const }] };
+  expect(islandCards([meta])[0]).toMatchObject({ kind: "approval", tool: true, access: "app", options: [{ id: "always", kind: "approve" }, { id: "refuse", kind: "deny", more: true }] });
 });

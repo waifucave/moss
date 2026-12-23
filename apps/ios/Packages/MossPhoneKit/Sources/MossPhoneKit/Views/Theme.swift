@@ -16,6 +16,20 @@ struct UndimmedButtonStyle: ButtonStyle {
     }
 }
 
+/// A sheet's button in its bar, on a ground of our own where the system's glass leaves its words too faint: quiet, or the
+/// ink of Send for the main one once it can be pressed.
+struct BarButtonStyle: ButtonStyle {
+    var main = false
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(.body.weight(main ? .semibold : .medium)).lineLimit(1).fixedSize()
+            .foregroundStyle(!enabled ? Theme.subtle : main ? Theme.userBubbleText : Color.primary)
+            .padding(.horizontal, 16).frame(height: 44)
+            .background(main && enabled ? Theme.inverse : Theme.quietButtonFill, in: Capsule()).contentShape(Capsule())
+            .opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}
+
 public enum Theme {
     /// A quiet button's opaque fill (a bordered button's own fill is see-through, and over a bar's material the audit
     /// can't read the label's contrast against it).
@@ -25,8 +39,10 @@ public enum Theme {
     public static let userBubbleText = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.07, alpha: 1) : .white })
     public static let botBubble = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 33.0 / 255, alpha: 1) : UIColor(red: 0xF0 / 255, green: 0xF0 / 255, blue: 0xF0 / 255, alpha: 1) })
     /// Buttons and marks: the text colour itself (ink on light, paper on dark).
-    static let drawerRim = Color.primary.opacity(0.16)
+    static let drawerRim = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 1, alpha: 0.16) : UIColor(white: 0, alpha: 0.08) })
     static let panel = Color(uiColor: .systemBackground)
+    /// MOSS's side panel: a touch greyer than the page, so the page lies on it like a card.
+    static let drawer = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.075, alpha: 1) : UIColor(white: 0.965, alpha: 1) })
     public static let accent = Color.primary
     /// Neutral switch track when on: dark charcoal on light, mid-grey on dark so the white thumb keeps clear contrast without blue or green.
     public static let switchTint = Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.45, alpha: 1) : UIColor(white: 0.15, alpha: 1) })

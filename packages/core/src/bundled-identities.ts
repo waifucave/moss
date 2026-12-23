@@ -66,6 +66,9 @@ export const SCREEN_APP_FILE = "MOSS Screen.app";
 export const SCREEN_LINUX_FILE = "moss-screen";
 /** The Windows helper's file name (a plain file beside the core; `screen/binary.ts`'s `screenBinaryName`, which a test holds to this). */
 export const SCREEN_WIN_FILE = "moss-screen.exe";
+/** The permission window's program inside that app (macOS): not MOSS Screen itself, so that macOS never asks to quit it when MOSS Screen's permissions change. */
+export const GUIDE_FILE = "Contents/Helpers/moss-guide";
+export const GUIDE_IDENTIFIER = { dist: "com.waifucave.moss.guide", dev: "com.waifucave.moss.guide.dev" } as const;
 export const SCREEN_IDENTIFIER = { dist: "com.waifucave.moss.screen", dev: "com.waifucave.moss.screen.dev" } as const;
 
 /** The terminal's pseudo-console helper on Windows (native/conpty), beside the core: the engine starts the terminal panel's

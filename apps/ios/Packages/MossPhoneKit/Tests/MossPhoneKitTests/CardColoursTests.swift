@@ -46,7 +46,7 @@ final class CardColoursTests: XCTestCase {
         let rule = try NSRegularExpression(pattern: #"\.cl-conv-ui\[data-accent="(\w+)"\],\s*\.cl-conv-ui \[data-accent="\w+"\]\s*\{\s*--cl-conv-ui-accent:\s*light-dark\((#[0-9A-Fa-f]{6}),\s*(#[0-9A-Fa-f]{6})\);\s*--cl-conv-ui-ink:\s*light-dark\((#[0-9A-Fa-f]{6}),\s*(#[0-9A-Fa-f]{6})\);"#)
         let found = rule.matches(in: css, range: NSRange(css.startIndex..., in: css))
         func group(_ m: NSTextCheckingResult, _ i: Int) -> String { String(css[Range(m.range(at: i), in: css)!]) }
-        XCTAssertEqual(found.map { group($0, 1) }, CardPalette.names)
+        XCTAssertEqual(found.map { group($0, 1) }, CardPalette.names + [CardPalette.neutral])
         for m in found {
             let name = group(m, 1)
             XCTAssertEqual(CardPalette.hex(name, dark: false), group(m, 2).uppercased(), "\(name) light")
@@ -54,8 +54,11 @@ final class CardColoursTests: XCTestCase {
             // The colour as the screen resolves it, in each theme (the dynamic colour holds the same two values).
             XCTAssertEqual(hex(CardPalette.uiColor(name), dark: false), group(m, 2).uppercased(), "\(name) resolved light")
             XCTAssertEqual(hex(CardPalette.uiColor(name), dark: true), group(m, 3).uppercased(), "\(name) resolved dark")
-            // The words on a filled control are black on all ten, in both themes.
-            XCTAssertEqual(group(m, 4).lowercased(), "#000000"); XCTAssertEqual(group(m, 5).lowercased(), "#000000")
+            // The words on a filled control are black on all ten, in both themes; the neutral colour's flip with it.
+            XCTAssertEqual(group(m, 4).lowercased(), name == CardPalette.neutral ? "#ffffff" : "#000000"); XCTAssertEqual(group(m, 5).lowercased(), "#000000")
+            let words = UIColor(CardPalette.ink(on: name))
+            XCTAssertEqual(hex(words, dark: false), group(m, 4).uppercased(), "\(name) words light")
+            XCTAssertEqual(hex(words, dark: true), group(m, 5).uppercased(), "\(name) words dark")
         }
     }
 
@@ -96,6 +99,28 @@ final class CardColoursTests: XCTestCase {
         XCTAssertNil(CardPalette.botAccent(name: "Alpha", face: BotFaceSpec(color: "#12ab34")))
         XCTAssertEqual(CardPalette.botAccent(name: "Alpha", face: BotFaceSpec(color: "coral")), "coral")
         XCTAssertNotNil(CardPalette.botAccent(name: "Luna", face: nil))
+    }
+
+    @MainActor func testTheNeutralColourIsTheKitsAndAPinNextToWhiteOrBlackIsDrawnAsIt() {
+        XCTAssertEqual(CardPalette.botAccent(name: "Fern", face: BotFaceSpec(color: "ink")), CardPalette.neutral)
+        for pin in ["#FFFFFF", "#FAFAF8", "#e0e0e0", "#000000", "#333333"] {
+            XCTAssertEqual(CardPalette.customPin(pin), CardPalette.neutral, pin)
+            XCTAssertEqual(CardPalette.botAccent(name: "Fern", face: BotFaceSpec(color: pin)), CardPalette.neutral, pin)
+            XCTAssertFalse(BotFaceView.needsContour(pin, dark: false)); XCTAssertFalse(BotFaceView.needsContour(pin, dark: true))
+        }
+        // A switch's white knob shows on its track in both appearances.
+        for name in [CardPalette.neutral, nil] {
+            for dark in [false, true] {
+                var white: CGFloat = 1
+                UIColor(CardPalette.track(name)).resolvedColor(with: UITraitCollection(userInterfaceStyle: dark ? .dark : .light)).getWhite(&white, alpha: nil)
+                XCTAssertLessThan(white, 0.65, "\(name ?? "none") dark \(dark)")
+            }
+        }
+        XCTAssertEqual(hex(UIColor(CardPalette.track("coral")), dark: true), hex(UIColor(CardPalette.reply("coral")), dark: true))
+        for pin in ["#DFDFDF", "#FFEEAA", "#343434", "#000080"] {
+            XCTAssertEqual(CardPalette.customPin(pin), pin)
+            XCTAssertNil(CardPalette.botAccent(name: "Fern", face: BotFaceSpec(color: pin)), pin)
+        }
     }
 
     // MARK: Inline Markdown

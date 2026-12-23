@@ -170,6 +170,30 @@ class EngineFlowTests: XCTestCase {
             XCTAssertFalse(settings.secrets?.contains { $0.name == "phone-row" } ?? true)
         }
 
+        if app == .moss {
+            // A routine the bot wrote: read, changed and paused from the phone; what the phone didn't change stays in its file.
+            let id = try XCTUnwrap(bot?["id"] as? String)
+            _ = try await harness.run("makeRoutine", ["bot": id])
+            let owner = try await client.bots().first { $0.id == id }
+            let routines = RoutinesModel(bot: try XCTUnwrap(owner), client: client)
+            await routines.load()
+            let routine = try XCTUnwrap(routines.routines?.first { $0.id == "r_phone001" })
+            XCTAssertEqual(routine.schedule, "0 9 * * 1-5")
+            let edit = RoutineEditModel(routine, in: routines)
+            await edit.load()
+            XCTAssertEqual(edit.instructions, "Write five lines.")
+            XCTAssertEqual(edit.schedule, .at(hour: 9, minute: 0, days: RoutineSchedule.weekdays))
+            edit.form = .every; edit.count = 6; edit.unit = .hours
+            let changed = await edit.save()
+            XCTAssertTrue(changed, edit.why ?? "")
+            await routines.pause(try XCTUnwrap(routines.routines?.first { $0.id == "r_phone001" }), true)
+            XCTAssertFalse(routines.asks); XCTAssertNil(routines.notes["r_phone001"])
+            XCTAssertEqual(routines.routines?.first { $0.id == "r_phone001" }?.state, "paused")
+            let file = try await harness.run("routineFile", ["bot": id]) as? String ?? ""
+            XCTAssertTrue(file.contains("every 6h") && file.contains("level: ask") && file.contains("Write five lines."), file)
+            XCTAssertNotNil(SettingsModel.bundleBuilt(), "the real app says when it was built")
+        }
+
         // The screens' models, on the real client.
         let cards = CardsModel(client: client, app: app)
         cards.start()
@@ -202,6 +226,25 @@ class EngineFlowTests: XCTestCase {
             XCTAssertNil(cards.notes[id], "the answer to \(id) was taken")
             let decision = try await harness.run("decision", ["cardId": id]) as? [String: Any]
             XCTAssertEqual(decision?["allowed"] as? Bool, true, "the engine took the phone's signed answer to \(id)")
+        }
+
+        // A card of fields, shapes and an answer this phone has never heard of: drawn whole, and each answer reaches the engine as itself.
+        for id in ["book", "later", "no"] {
+            let raised = try await harness.run("raiseCard", ["title": "Book the picnic?", "invented": true].merging(app == .moss ? ["bot": bot?["id"] as? String ?? ""] : ["session": codingSession ?? ""]) { a, _ in a }) as! [String: Any]
+            let cardId = raised["cardId"] as! String
+            try await eventually("the invented card on screen") { cards.cards.contains { $0.id == cardId } }
+            let card = try XCTUnwrap(cards.cards.first { $0.id == cardId })
+            XCTAssertNil(card.broken)
+            XCTAssertEqual(card.fields["menu"], .list(["Focaccia", "Peaches"]))
+            XCTAssertEqual(card.fields["spot"], .rows([.init(label: "Name", value: "The meadow"), .init(label: "Seats › Adults", value: "4"), .init(label: "Type", value: "place")]))
+            let option = try XCTUnwrap(card.options.first { $0.id == id })
+            cards.seenOnScreen(card)
+            try await eventually("the invented card answerable") { cards.mayAnswer(card, with: option) }
+            await cards.answer(card, with: option)
+            XCTAssertNil(cards.notes[cardId])
+            let decision = try await harness.run("decision", ["cardId": cardId]) as? [String: Any]
+            XCTAssertEqual(decision?["optionId"] as? String, id, "the engine heard this answer")
+            XCTAssertEqual(decision?["allowed"] as? Bool, id == "book")
         }
 
         // The conversation: a message out, the reply back, both through the link.
@@ -391,9 +434,16 @@ class EngineFlowTests: XCTestCase {
             }
 
             // A bot made from the phone (the engine's `bot.create` door): it is listed next.
-            let made = try await client.createBot(name: "Gamma", model: nil)
+            let made = try await client.createBot(name: "Gamma", model: nil, instructions: "Plan our meals.")
             let listed = try await client.bots()
             XCTAssertTrue(listed.contains { $0.id == made.id })
+            // What it should do is its instructions, read and changed from the phone.
+            let told = try await client.host(HostRequest.instructions(made.id))
+            XCTAssertEqual(told, "Plan our meals.")
+            let changed = try await client.host(HostRequest.setInstructions(made.id, "Plan our meals. No fish."))
+            XCTAssertEqual(changed, .applied)
+            let now = try await client.host(HostRequest.instructions(made.id))
+            XCTAssertEqual(now, "Plan our meals. No fish.")
         }
 
         // The tab the bot (or the coding session) has open on the computer: the Browser button is there for it, its stream

@@ -17,13 +17,17 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0</string>
+	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>NSCameraUsageDescription</key>
-	<string>MOSS uses the camera to read the pairing code shown on your computer, and to take a picture you choose to send. Nothing is recorded otherwise.</string>
+	<string>MOSS uses the camera to read the pairing code shown on your environment, and to take a picture you choose to send. Nothing is recorded otherwise.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>MOSS finds your own computers on your local network.</string>
+	<string>MOSS finds your own environments on your local network.</string>
+	<key>MossBuiltAt</key>
+	<string>$(MOSS_BUILT_AT)</string>
+	<key>MossCommit</key>
+	<string>$(MOSS_COMMIT)</string>
 	<key>MossPairingGroup</key>
 	<string>$(AppIdentifierPrefix)com.waifucave.moss.pairing</string>
 	<key>UILaunchScreen</key>
@@ -31,6 +35,8 @@
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 </dict>
 </plist>

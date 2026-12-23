@@ -5,6 +5,7 @@
 // The inputs are trusted input events (`Input.dispatchKeyEvent`/`dispatchMouseEvent`), which the main process sees
 // as the person's key presses and clicks: if one doesn't register with the send gate, it is this driver that is wrong,
 // never the gate.
+import { reopening } from "./reopening";
 import { randomBytes } from "node:crypto";
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -344,6 +345,29 @@ async function until<T>(what: string, ms: number, probe: () => Promise<T | undef
     if (Date.now() > end) fail(`${what}: not within ${Math.round(long / 1000)} s${dump === undefined ? "" : ` (frames: ${await dump().catch(() => "?")})`}`);
     await sleep(400);
   }
+}
+
+/** What is wrong with a file card's "Always: <who> may change <file> on <environment>" line, or undefined when it says exactly what the rule
+ *  holds: the file by its folder and name (a long path is shortened in front), the bot or the person's own sessions, and every environment. */
+export function alwaysLineProblem(words: string, rule: { thing: string; bot: string; where: readonly string[] }): string | undefined {
+  const flat = words.replace(/\s+/g, " ");
+  const end = `"${flat.slice(-200)}"`;
+  if (rule.thing === "" || rule.where.length === 0) return `the card carries no whole rule to hold the line to; it reads ${end}`;
+  const at = flat.indexOf("Always: ");
+  if (at < 0) return `no "Always: …" line in ${end}`;
+  const line = flat.slice(at);
+  const who = rule.bot === "" ? "your own sessions" : rule.bot;
+  // (A bot is written by its name; the rule holds its id, which differs from it only by case here.)
+  if (!line.toLowerCase().startsWith(`always: ${who.toLowerCase()} may `)) return `it isn't for ${who}: ${end}`;
+  const act = line.slice(`Always: ${who} may `.length);
+  if (!act.startsWith("change ")) return `it doesn't say "change": ${end}`;
+  const tail = rule.thing.split("/").slice(-2).join("/");
+  const file = act.slice("change ".length).split(" on ")[0]!;
+  if (file !== rule.thing && file !== `…/${tail}`) return `it names ${JSON.stringify(file)}, not ${tail}: ${end}`;
+  const where = act.slice("change ".length + file.length);
+  const said = ` on ${rule.where.join(" and ")}`;
+  if (!where.startsWith(said) || !/^(?:$|[\s.])/.test(where.slice(said.length))) return `it doesn't end on ${rule.where.join(" and ")}: ${end}`;
+  return undefined;
 }
 
 /** A document's drawn text: `innerText`, plus the conversation rows that are drawn but scrolled out of view. A row off
@@ -873,14 +897,16 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       }
       if (words === "") fail(`the island's card frames hold no words (${frames} frames, ${mine.length} sealed documents)${await diagnose()}`);
       // The line names the file the core resolved and sealed into the card, whole (its folder and its name), never only a name.
-      const got = await rpc.request<{ card: { fields?: { paths?: { code?: string } } } }>("card.get", { id: card.id }).catch(() => undefined);
+      const got = await rpc.request<{ card: { fields?: { paths?: { code?: string }; rule?: { rows?: { label: string; value: string }[] } } } }>("card.get", { id: card.id }).catch(() => undefined);
       const resolved = got?.card.fields?.paths?.code?.split("\n")[0];
       if (resolved !== undefined && resolved !== "") {
         const tail = resolved.split("/").slice(-2).join("/");
         if (!words.includes(tail)) fail(`the island's line doesn't name the resolved file (${tail}): "${words.replace(/\s+/g, " ").slice(0, 160)}"`);
       }
-      // An "always" on the card says how far it reaches: the thing, the bot and the computers, from the stored rule.
-      if (!/Always allow: .* for \S.* on .* only\./.test(words.replace(/\s+/g, " "))) fail(`the island's card doesn't say what "Always allow" would store: "${words.replace(/\s+/g, " ").slice(-200)}"`);
+      // An "always" on the card says how far it reaches: the thing, who it holds for and the environments, each as the rule the core would store has it.
+      const rule = Object.fromEntries((got?.card.fields?.rule?.rows ?? []).map((r) => [r.label, r.value]));
+      const always = alwaysLineProblem(words, { thing: rule.target ?? "", bot: rule.bot ?? "", where: (rule.computers ?? "").split("\n").filter((c) => c !== "") });
+      if (always !== undefined) fail(`the island's card doesn't say what "Always allow" would store: ${always}`);
       const raw = /"(?:old_string|new_string|file_path|content)"\s*:|\\n/.exec(words);
       if (raw !== null) fail(`the island's card shows raw JSON: "${words.slice(Math.max(0, raw.index - 20), raw.index + 40).replace(/\n/g, " ")}"`);
       // The picture of the island: more than one colour in it (a black or empty rectangle is one), measured over the whole
@@ -2924,8 +2950,18 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       await sleep(2_500);
       const during = await waitPart(BACKGROUND_IDS.sound, "still there with the main window closed");
       if (n(during, "ticks") - n(before, "ticks") < 15) fail(`with the main window closed the part counted ${n(during, "ticks") - n(before, "ticks")} ticks in 2.5 s`);
+      let drawing: string | undefined, bent = false;
+      const reopened = reopening({ ask: () => cdp.send("Target.getTargets", {}), gone: async () => {
+        // The window's own page: the island and the render windows are the same document with no start page.
+        const app = (await cdp.documents()).find((d) => d.url === "moss-core://app/");
+        if (app !== undefined && drawing === undefined) drawing = String(await cdp.evaluate(app.session, `(() => { const slow = document.createElement("canvas").getContext("webgl"), fast = document.createElement("canvas").getContext("webgl", { failIfMajorPerformanceCaveat: true }); const i = slow?.getExtension("WEBGL_debug_renderer_info"); return "drawn by " + (i ? slow.getParameter(i.UNMASKED_RENDERER_WEBGL) : "no WebGL") + ", fast " + (fast !== null); })()`).catch(() => "unread"));
+        if (app !== undefined && await cdp.evaluate(app.session, `document.querySelector(".start-bend") !== null`).catch(() => false) === true) bent = true;
+        return app === undefined ? false : (await cdp.evaluate(app.session, `document.getElementById("moss-start") === null && document.querySelector("iframe") !== null`).catch(() => false)) === true;
+      } });
       ctx.mainWindow!("open");
       await until("the shell drawn again", 60_000, () => composerDoc(cdp), () => dumpFrames(cdp));
+      reopened.shell();
+      await until("the start page gone", 60_000, () => reopened.gone(), () => dumpFrames(cdp));
       const after = await waitPart(BACKGROUND_IDS.sound, "after the window opened again", (a) => n(a, "ticks") > n(during, "ticks"));
       if (after["data-started"] !== before["data-started"]) fail(`the part started again when the main window opened (${before["data-started"]} then ${after["data-started"]}): it should have outlived it`);
       said.push("the main window was closed and opened again: the same part (one start time) kept counting through it");
@@ -2934,6 +2970,9 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       await until("its background part gone", 30_000, async () => ((await part(BACKGROUND_IDS.sound)) === undefined && ctx.appLog().includes(`background: ${BACKGROUND_IDS.sound}#ticker stopped`) ? true : undefined), () => dumpFrames(cdp));
       if ((await part(BACKGROUND_IDS.quiet)) === undefined) fail("turning one plugin off took the other plugin's background part with it");
       said.push("turned off, its background part was gone and the other plugin's stayed");
+      const back = `${reopened.end()}; ${drawing}, the window ${bent ? "bent" : "never bent"} by the start page`;
+      console.error(`acceptance: ${back}`);
+      said.push(back);
       if (/window: shown while headless/.test(ctx.appLog())) fail("a window was shown while headless");
       return said.join("; ");
     } finally {
@@ -3102,7 +3141,19 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       await until("both completed read rows under the script", 15_000, () => inTree<boolean>(cdp, `(() => {
         const rows = [...document.querySelectorAll('${row} .cl-conv-call__children > .cl-conv-call')];
         return rows.length === 2 && rows.every((r, i) => r.dataset.tool === 'read' && r.dataset.status === 'succeeded' && r.innerText.includes(${JSON.stringify(files)}[i]));
-      })()`), () => dumpFrames(cdp));
+      })()`), async () => {
+        // Which part isn't there: the rows as they stand, whether the script's own row is open, and where they are in the window.
+        const drawn = await inTree<string>(cdp, `(() => {
+          const own = document.querySelector('${row}');
+          if (own === null) return null;
+          const rows = [...document.querySelectorAll('${row} .cl-conv-call__children > .cl-conv-call')];
+          const at = (e) => { const r = e.getBoundingClientRect(); return Math.round(r.top) + ".." + Math.round(r.bottom); };
+          return JSON.stringify({ window: innerHeight, script: at(own), scripts: document.querySelectorAll('${row}').length,
+            open: own.querySelector('.cl-conv-tools__summary')?.getAttribute('aria-expanded') ?? null,
+            rows: rows.map((r) => ({ tool: r.dataset.tool, status: r.dataset.status, drawn: r.innerText.slice(0, 60), held: r.textContent.slice(0, 60), at: at(r) })) });
+        })()`);
+        return `the script's rows: ${drawn?.value ?? "no script row in any document"}; ${await dumpFrames(cdp)}`;
+      });
       return "Script · Read 2 files expanded to both reads, in history order, with matching results";
     } finally { await set(previous); }
   });

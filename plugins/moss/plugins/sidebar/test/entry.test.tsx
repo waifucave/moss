@@ -30,7 +30,9 @@ async function mount(route: ShellRoute = { route: "agent", params: { session: "c
     computers: { list: async () => { await opts.listGate; return opts.computers ?? [computerView("Studio", { device: "d1", level: "ask", link: "self", isMain: true })]; }, watch: (l) => { opts.onComputers?.(l); return () => undefined; } },
   });
   const routes: ShellRoute[] = [];
+  const picks: string[] = [];
   const runtime = runtimeWith({
+    menu: () => picks.shift() ?? null,
     api: () => api,
     core: () => core,
     spot: (name) => (name === "sidebar.app" ? { shape: "list" } : undefined),
@@ -46,8 +48,33 @@ async function mount(route: ShellRoute = { route: "agent", params: { session: "c
     </TestLayer>,
   );
   await act(() => settle());
-  return { routes, core };
+  return { routes, core, picks };
 }
+
+describe("a row's branch and pull requests", () => {
+  const pr = (number: number, state: "open" | "draft" | "merged" | "closed", checks?: "running" | "passed" | "failed") => ({ number, repo: "acme/moss", title: `PR ${number}`, url: `https://github.com/acme/moss/pull/${number}`, state, ...(checks ? { checks } : {}) });
+  test("the branch with how much changed on it, from the session's view and as it moves", async () => {
+    let say: ((v: SessionView) => void) | undefined;
+    const row = { ...SESSIONS[1]!, branch: "fix", changes: 2, added: 14, removed: 3 };
+    await mount(undefined, { list: async () => [row], onWatch: (l) => { say = l; } });
+    expect(screen.getByLabelText("On fix, 2 files changed, +14 −3").textContent).toBe("+14 −3");
+    act(() => say!({ ...row, branch: "main", changes: 0, added: 0, removed: 0 }));
+    expect(screen.getByLabelText("On main").textContent).toBe("");
+  });
+
+  test("its pull requests stand beside the branch: the open one's state and checks, and how many there are", async () => {
+    await mount(undefined, { list: async () => [{ ...SESSIONS[1]!, branch: "fix", prs: [pr(3, "merged"), pr(2, "open", "failed")] }, { ...SESSIONS[2]!, branch: "docs", prs: [pr(1, "draft")] }] });
+    const two = screen.getByLabelText("2 pull requests, open, checks failed");
+    expect([two.textContent, two.getAttribute("data-state"), two.getAttribute("data-checks")]).toEqual(["2", "open", "failed"]);
+    expect(screen.getByLabelText("1 pull request, draft").textContent).toBe("");
+    expect(screen.getByLabelText("On fix")).toBeTruthy();
+  });
+
+  test("a session whose folder has no git shows neither", async () => {
+    await mount();
+    expect(document.querySelector(".cl-sidebar__branch")).toBeNull();
+  });
+});
 
 describe("closing a session's tab", () => {
   const closeButton = (title: string) => screen.queryByRole("button", { name: new RegExp(`^Close ${title}`) });
@@ -130,15 +157,29 @@ describe("the sidebar entry", () => {
   });
 
 
-  test("deleting a session (the deletion lane): its row's button asks the engine once, by id; the engine's card decides", async () => {
-    const { core, routes } = await mount();
-    const button = document.querySelector("[data-delete-session=agent-1]") as HTMLButtonElement;
-    expect(button.getAttribute("aria-label")).toBe("Delete this session…");
+  test("deleting a session (the deletion lane): the item in its row's menu asks the engine once, by id; the engine's card decides", async () => {
+    const { core, routes, picks } = await mount();
+    picks.push("delete");
+    const button = document.querySelector("[data-session-menu=agent-1]") as HTMLButtonElement;
+    expect(button.getAttribute("aria-label")).toBe("Session menu");
     fireEvent.click(button);
     await act(() => settle());
     expect(core.calls.filter((c) => c.method === "session.delete").map((c) => c.params)).toEqual([{ id: "agent-1" }]);
     // The press asked; it didn't open the session.
     expect(routes).toEqual([]);
+  });
+
+  test("a session started by another in the same folder stands under it, one step in; one whose starter isn't there stays where it is", async () => {
+    const root = "home/Studio/projects/moss";
+    await mount(undefined, { list: async () => [
+      s("child-1", { parent: "code-1", root, title: "Read the logs" }),
+      s("code-1", { kind: "coding", root, title: "The panels" }),
+      s("code-2", { kind: "coding", root, title: "The docs" }),
+      s("child-2", { parent: "code-1", root, title: "Run the tests" }),
+      s("far", { parent: "elsewhere", root, title: "On its own" }),
+    ] });
+    const rows = [...document.querySelectorAll<HTMLElement>(".cl-sidebar__agent")].map((e) => [e.querySelector(".cl-sidebar__title")?.textContent, e.dataset.child === "true"]);
+    expect(rows).toEqual([["The panels", false], ["Read the logs", true], ["Run the tests", true], ["The docs", false], ["On its own", false]]);
   });
 
   test("no bot and no switch; a bot's coding task is a code session under its folder; the account, New and the apps", async () => {

@@ -766,11 +766,15 @@ fn stop_call(s: Arc<Session>, stream: String, control: Option<Arc<LineQueue>>) {
 
 impl Inner {
     /// Starts watching a display (`screen.watch`) and waits for the computer's stream; then opens the control stream.
-    pub(super) async fn watch_screen(self: &Arc<Self>, display: u32, max_kbps: Option<u32>) -> Result<Arc<ScreenWatch>, CoreError> {
+    /// `stills`: whole pictures only (`preview`), for a phone that can't decode the video.
+    pub(super) async fn watch_screen(self: &Arc<Self>, display: u32, max_kbps: Option<u32>, stills: bool) -> Result<Arc<ScreenWatch>, CoreError> {
         let s = self.session(DIAL_TIMEOUT + HELLO_TIMEOUT).await?;
         let call = CallGuard::new(&s);
         // No `window`: the computer picks its own, and 1 on a relayed link, so stills never queue up.
         let mut params = json!({ "display": display });
+        if stills {
+            params["preview"] = json!(true);
+        }
         if let Some(k) = max_kbps {
             params["maxKbps"] = json!(k.clamp(50, 50_000));
         }

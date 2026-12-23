@@ -78,7 +78,7 @@ async function setup(opts: { longTalk?: { bot: string; messages: number }; model
   const real: MossBridge = {
     view: async () => engine.view(), onView: (fn) => engine.onView(fn), showing: () => {}, pendingShow: async () => undefined, onShow: () => () => {},
     conversation: (b, before) => engine.conversation(b, before), onMessage: none,
-    send: async () => ({ ok: true }), pickAttachments: async () => [], dropAttachments: async () => [], releaseAttachments: () => {}, createBot: (n, m, material) => engine.createBot(n, m, material), markRead: () => {},
+    send: async () => ({ ok: true }), pickAttachments: async () => [], dropAttachments: async () => [], releaseAttachments: () => {}, createBot: (n, m, material, effort, instructions) => engine.createBot(n, m, material, effort, instructions), markRead: () => {},
     routines: (b) => engine.routines(b), routineInstructions: (b, id) => engine.routineInstructions(b, id), runRoutine: (id) => engine.runRoutine(id),
     editRoutine: (b, id, p) => engine.editRoutine(b, id, p), botHome: (b, p) => engine.botHome(b, p), memory: (b) => engine.memory(b), memoryFile: (b, p) => engine.memoryFile(b, p), pictures: (b) => engine.pictures(b), openPicture: (id) => engine.openPicture(id),
     closePicture: (id) => engine.closePicture(id), onPictureFrame: (fn) => engine.onPictureFrame(fn),
@@ -97,7 +97,7 @@ async function setup(opts: { longTalk?: { bot: string; messages: number }; model
     signIn: (p, i, k) => engine.signIn(p, i, k), signOut: (p, i) => engine.signOut(p, i), renewHere: (id) => engine.renewHere(id),
     accountSignIn: (p) => startAccountSignIn(engine, p, (url) => { opened.push(url); }), accountSignOut: () => engine.accountSignOut(),
     botRecord: (id) => engine.botRecord(id), editBot: (id, patch) => engine.editBot(id, patch), models: () => engine.models(),
-    setup: () => engine.setup(), setupProviders: () => engine.setupProviders(), openTerms: async () => false, setDefaultModel: (m) => engine.setDefaultModel(m), skipSetup: () => engine.skipSetup(), sandbox: () => engine.sandbox(), setUpSandbox: () => engine.setUpSandbox(), screenGrants: () => engine.screenGrants(), askScreenGrants: () => engine.askScreenGrants(), cliPath: () => engine.cliPath(), setCliPath: (on) => engine.setCliPath(on),
+    setup: () => engine.setup(), setupProviders: () => engine.setupProviders(), openTerms: async () => false, setDefaultModel: (m) => engine.setDefaultModel(m), skipSetup: () => engine.skipSetup(), sandbox: () => engine.sandbox(), setUpSandbox: () => engine.setUpSandbox(), screenGrants: () => engine.screenGrants(), askScreenGrants: () => engine.askScreenGrants(), cliPath: () => engine.cliPath(), setCliPath: (on) => engine.setCliPath(on), version: () => engine.version(),
     archiveBot: (id) => engine.archiveBot(id), deleteBot: (id) => engine.deleteBot(id), deleteConversation: (b) => engine.deleteConversation(b), deleteAccount: () => engine.deleteAccount(), eraseEverything: () => engine.eraseEverything(), archivedBots: () => engine.archivedBots(), restoreBot: (id) => engine.restoreBot(id), retry: (b) => engine.retry(b), answer: (b, c, a, n) => engine.answerQuestion(b, c, a, n), skipQuestion: (b, c) => engine.answerQuestion(b, c, {}, undefined, true), stop: (b) => engine.stop(b), openLink: async () => false, pictureInput: () => {}, noticesSeen: (id) => engine.noticesSeen(id), noticesDismiss: (id) => engine.noticesDismiss(id),
   };
   const used: string[] = [];
@@ -361,7 +361,7 @@ describe("Settings", () => {
     expect([...r.container.querySelectorAll(".cl-settings__group")].map(el => el.textContent))
       .toEqual(["Account", "App", "Data & privacy", "Integrations"]);
     const tabs = [...r.container.querySelectorAll(".cl-settings__section")].map((b) => b.textContent);
-    expect(tabs).toEqual(["Account", "Keys and sign-ins", "Models", "Appearance", "Notifications", "Voice", "Private files", "Approval level", "Archived bots", "Devices", "Plugins", "Tools"]);
+    expect(tabs).toEqual(["Account", "Keys and sign-ins", "Models", "Appearance", "Notifications", "Voice", "Private files", "Approval level", "Archived bots", "Devices", "Plugins", "Tools", "OpenSky"]);
     await act(async () => { fireEvent.click(r.container.querySelector("[data-section=devices]")!); });
     await until(() => r.container.querySelector("[data-item=devphone000000000001]")?.textContent?.includes("Phone") === true);
     await act(async () => { fireEvent.click(r.container.querySelector("[data-section=levels]")!); });
@@ -513,6 +513,10 @@ describe("Settings", () => {
     const r = render(h(SettingsPage, { bots: [], section: "account" }));
     await until(() => r.container.querySelector("[data-terminal-switch]") !== null);
     expect(r.container.querySelectorAll("[data-terminal]")).toHaveLength(1);
+    // Which MOSS this is, as the engine says it.
+    await until(() => r.container.querySelector("[data-version]") !== null);
+    expect(r.container.querySelector("[data-version]")?.textContent).toBe("0.124.0");
+    expect(r.container.querySelector("[data-version-built]")?.textContent).toContain("lane/x · abc1234");
     expect(callsOf(e, "cli.path.get").length).toBeGreaterThanOrEqual(1);
     expect(callsOf(e, "cli.path.set")).toHaveLength(0);
     await act(async () => { fireEvent.click(r.container.querySelector("[data-terminal-switch]")!); });
@@ -886,7 +890,9 @@ describe("Settings", () => {
     const page = r.container.querySelector("[data-bot-page=juniper]")!;
     expect((page.querySelector("input[aria-label=\"The bot's name\"]") as HTMLInputElement).value).toBe("Juniper");
     expect(page.querySelectorAll("[data-shape]").length).toBe(10);
-    expect(page.querySelectorAll("[data-color]").length).toBe(10);
+    expect(page.querySelectorAll("[data-color]").length).toBe(11);
+    // The last is the neutral one, black in light mode and white in dark.
+    expect([...page.querySelectorAll("[data-color]")].at(-1)?.getAttribute("aria-label")).toBe("ink");
     expect(page.querySelectorAll("[data-eyes]").length).toBe(5);
     expect(page.querySelector("[data-eyes=capsule]")?.getAttribute("aria-label")).toBe("Capsule");
     expect(page.querySelectorAll("[data-temper]").length).toBe(4);
@@ -1084,16 +1090,11 @@ describe("Settings", () => {
     r.unmount();
   });
 
-  test("granting one bot settings and saved secret use edits only that bot", async () => {
-    const { e, engine } = await setup();
+  test("no bot but MOSS changes settings: a bot's page has no switch that would let it", async () => {
+    const { engine } = await setup();
     const r = render(h(SettingsPage, { bots: engine.view().bots, bot: "juniper" }));
     await botTab(r, "instructions");
-    const toggle = r.getByRole("switch", { name: "Manage settings and use saved secrets" }) as HTMLInputElement;
-    expect(toggle.checked).toBe(false);
-    await act(async () => { fireEvent.click(toggle); });
-    await until(() => toggle.checked);
-    expect(callsOf(e, "bot.edit")).toEqual([{ id: "juniper", patch: { manageSettings: true } }]);
-    expect(e.bots.get("kite")?.manageSettings).toBeUndefined();
+    expect(r.queryByRole("switch", { name: /settings|secret/i })).toBeNull();
     r.unmount();
   });
 
@@ -1395,6 +1396,29 @@ describe("making a bot", () => {
     expect(callsOf(e, "bot.create")[0]).toEqual({ name: "Wren", model: "anthropic/claude-haiku" });
     r.unmount();
   });
+
+  test("what the new bot should do is said while making it: it is optional, Enter starts a new line in it, and the words are the bot's instructions", async () => {
+    const { e, engine } = await setup();
+    const r = render(h(BotList, { view: engine.view(), page: { page: "plugins" }, onPage: () => {} }));
+    const open = async () => {
+      await click(r.container.querySelector("button[aria-label=\"New bot\"]"));
+      await until(() => r.container.querySelector("[data-new-bot-model]") !== null);
+      return r.container.querySelector("textarea[aria-label=\"What should it do?\"]") as HTMLTextAreaElement;
+    };
+    const task = await open();
+    expect(r.container.querySelector(".new-bot")!.textContent).toContain("Optional.");
+    await act(async () => { fireEvent.change(r.container.querySelector("input[aria-label=\"The new bot's name\"]")!, { target: { value: "Cook" } }); });
+    await act(async () => { fireEvent.change(task, { target: { value: "  Plan our meals.\nWe don't eat fish.\n" } }); });
+    await act(async () => { fireEvent.keyDown(task, { key: "Enter" }); });
+    expect(callsOf(e, "bot.create")).toEqual([]);
+    await click(r.container.querySelector("[data-make-bot]"));
+    await until(() => callsOf(e, "bot.create").length === 1);
+    expect(callsOf(e, "bot.create")[0]).toMatchObject({ name: "Cook", instructions: "Plan our meals.\nWe don't eat fish." });
+    // The next one starts empty.
+    await until(() => r.container.querySelector(".new-bot") === null);
+    expect((await open()).value).toBe("");
+    r.unmount();
+  });
 });
 
 describe("who runs the bots, in the list", () => {
@@ -1438,6 +1462,7 @@ describe("a bot's own settings panel", () => {
       ["levels/Laptop", { section: "levels", item: "Laptop" }],
       ["level", { section: "levels" }],
       ["relay", { section: "devices" }],
+      ["opensky/opensky:foreground", { section: "opensky", item: "opensky:foreground" }],
       ["screen", { section: "devices" }],
       ["pairing", { section: "devices" }],
       ["archived", { section: "archived" }],

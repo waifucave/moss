@@ -21,6 +21,8 @@ public actor FakeEngineClient: EngineClient {
         /// Paired, and Alpha's turn is running (status line, Stop showing).
         case midTurn
         case toolActivity
+        /// Paired; Alpha's turn runs through its steps to an answer, again and again (the film of the written line).
+        case botSteps
         /// Not paired yet.
         case unpaired
         /// Paired, but the computer cannot be reached: every call fails.
@@ -35,6 +37,21 @@ public actor FakeEngineClient: EngineClient {
         case sendFails
         /// Paired; the provider-consent card waits (its provider is in `host` only).
         case providerConsent
+        /// Paired; the one card waiting is the engine's with no internet.
+        case noInternet
+        /// Paired; Alpha asks to start a coding agent on another environment, the card at the foot of its conversation: from an older
+        /// engine (`startAgentOld`).
+        case startAgentOld
+        /// The same, from an engine that says the card in words.
+        case startAgent
+        /// Paired; Alpha asks to use an app, the small card at the foot of its conversation; and all three such cards (an app, one that can
+        /// run commands, the mouse and keyboard).
+        case appAccess
+        case appAccessAll
+        /// Paired; a card of a kind, fields, shapes and an answer this phone has never heard of, at the foot of Alpha's conversation.
+        case inventedCard
+        /// Paired; a change another bot wanted, at the foot of Alpha's conversation, and a plugin's OK card it wanted (no bot's, MOSS Code's).
+        case wantedBy
         /// Paired; a card with nine files and a long reason waits: both cut, its buttons wait until both are opened.
         case manyPaths
         /// Paired; a card with 38 paths (one cut list) at the foot of Alpha's conversation.
@@ -175,7 +192,7 @@ public actor FakeEngineClient: EngineClient {
         case .paleRail:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             if let i = botList.firstIndex(where: { $0.id == "juniper" }) {
-                botList[i].face = BotFaceSpec(shape: "tile", color: "#FAFAF8", eyes: "round", seed: 70)
+                botList[i].face = BotFaceSpec(shape: "tile", color: "ink", eyes: "round", seed: 70)
             }
         case .seenSpacing:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
@@ -267,6 +284,10 @@ public actor FakeEngineClient: EngineClient {
                 }
             }
         case .idle: paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+        case .botSteps:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_alpha"] = []
         case .toolActivity:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -299,6 +320,24 @@ public actor FakeEngineClient: EngineClient {
         case .providerConsent:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.providerConsentCard]
+        case .noInternet:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [SampleData.noInternetCard]
+        case .startAgentOld:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [SampleData.startAgentOldCard]
+        case .startAgent:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [SampleData.startAgentCard]
+        case .appAccess, .appAccessAll:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = scenario == .appAccess ? [SampleData.accessCards[0]] : SampleData.accessCards
+        case .inventedCard:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [SampleData.inventedCard]
+        case .wantedBy:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = SampleData.wantedCards
         case .manyPaths:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.manyPathsCard]
@@ -661,8 +700,7 @@ public actor FakeEngineClient: EngineClient {
     public func routines(bot: String) async throws -> [PhoneRoutine] {
         try await maybeFail()
         guard bot == "alpha", botList.contains(where: { $0.id == bot }) else { return [] }
-        return [PhoneRoutine(id: "morning", bot: bot, name: "Morning summary", state: "active", triggers: [.init(summary: "Every day at 9 AM")]),
-                PhoneRoutine(id: "weekly", bot: bot, name: "Weekly review", state: "paused", triggers: [.init(summary: "Fridays at 4 PM")])]
+        return withHost { $0.routines.map(\.view) }
     }
 
     public func bots() async throws -> [Bot] { try await maybeFail(); return botList }
@@ -855,7 +893,7 @@ public actor FakeEngineClient: EngineClient {
     /// How many bots this phone has made today; the engine allows 5 a day per device and says so in its own words.
     public private(set) var botsMadeToday = 0
     public static let botsPerDay = 5
-    public func createBot(name: String, model: String?) async throws -> Bot {
+    public func createBot(name: String, model: String?, instructions: String?) async throws -> Bot {
         try await maybeFail()
         if botsMadeToday >= Self.botsPerDay {
             throw BotCreateRefused(message: "This phone has made \(Self.botsPerDay) bots today, the most a phone may make in a day. Try again tomorrow, or make it on \(SampleData.computerName).")
@@ -864,6 +902,7 @@ public actor FakeEngineClient: EngineClient {
         let id = "bot_" + String(name.lowercased().filter { $0.isLetter || $0.isNumber }.prefix(12)) + "\(botsCreated.count)"
         let bot = Bot(id: id, name: name, model: model, state: .idle, computer: SampleData.computerName, mainSession: "s_" + id)
         botsCreated.append((name, model))
+        if let instructions { withHost { $0.instructions[id] = instructions } }
         botList.append(bot)
         let hello = ChatMessage(id: "\(id)-1", role: .bot, text: "Hello, I am \(name). What would you like to do?", at: clock())
         conversations[bot.mainSession] = [hello]
@@ -931,7 +970,7 @@ public actor FakeEngineClient: EngineClient {
     public func computerDisplays() async throws -> ComputerDisplays {
         guard offersScreen else { throw ScreenNotOffered() }
         try await maybeFail()
-        guard scenario == .screenShare else { return ComputerDisplays(displays: [], reason: "screen control is not on this computer yet") }
+        guard scenario == .screenShare else { return ComputerDisplays(displays: [], reason: "screen control is not on this environment yet") }
         return ComputerDisplays(displays: FakeScreenSamples.displays)
     }
     public func watchScreen(display: UInt32) async throws -> ScreenWatching {
@@ -1234,6 +1273,8 @@ public actor FakeEngineClient: EngineClient {
 
     /// Tests: an older MOSS that keeps these pages to its own window.
     public func setHostPagesOffered(_ offered: Bool) { hostPagesOffered = offered }
+    /// Tests: an older MOSS that shows a bot's instructions to a phone and takes no change of them.
+    public func keepInstructions() { withHost { $0.keepsInstructions = true } }
     @discardableResult
     private func withHost<T>(_ work: (inout FakeHostSettings) throws -> T) rethrows -> T {
         let key = activeHostID ?? ""
@@ -1447,10 +1488,30 @@ public actor FakeEngineClient: EngineClient {
                 c.yield(.toolActivity(subject: subject, callId: "current", icon: MossIcon.tool(named: name)))
             }
         }
+        if scenario == .botSteps { Task { await playSteps() } }
         if case .unreachable = connection { c.yield(.connection(connection)) }
         for id in answeredElsewhereIDs { c.yield(.cardResolved(id: id)) }
     }
     private func drop(_ id: UUID) { continuations[id] = nil }
+
+    private var playing = false
+    private func playSteps() async {
+        if playing { return }
+        playing = true
+        let session = "s_alpha"
+        while !continuations.isEmpty {
+            try? await Task.sleep(for: .seconds(1.5))
+            try? await send(session: session, text: "Start an OpenCode agent on ember", clientMessageId: UUID().uuidString, images: [], files: [])
+            for (step, wait) in [("Thinking", 1.7), ("Listing OpenCode's models", 2.9), ("Starting OpenCode", 2.4)] {
+                emit(.turnStep(subject: session, text: step))
+                try? await Task.sleep(for: .seconds(wait))
+            }
+            finishTurn(session: session, reply: "OpenCode is running on Beta with Muse Ember 1.1. I'll tell you when it's done.")
+        }
+        playing = false
+    }
+    /// What a bot is doing right now; `nil` once it answered.
+    public func step(session: String, _ text: String?) { emit(.turnStep(subject: session, text: text)) }
 }
 
 /// A scripted watch: it brings its pieces in order, then waits (the tab goes on being shown) until stopped.

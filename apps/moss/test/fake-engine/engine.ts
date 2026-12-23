@@ -6,6 +6,7 @@
 // tool setting (FakeToolSettings). A method it doesn't serve answers as the real engine does: "not served yet" (-32601).
 //
 // It never touches a real home: the tests give it a temp folder. Everything it is asked goes to `<home>/fake/calls.jsonl`.
+import { stepOfTool } from "@waifucave/moss-protocol/status-line";
 import { createHmac, randomBytes } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
@@ -17,10 +18,25 @@ import {
 import { FakeActivityFeed, FakeBotRecords, FakeCardRouter, FakeLivePictures, FakeProgramAnswerKeys, FakeToolSettings } from "@waifucave/moss-core/contracts/fakes";
 import type { Clock, TimerHandle } from "@waifucave/moss-core/contracts";
 import { daemonEndpoint } from "../../src/main/client";
-import { BOTS, botId, cardsAt, sealedCard, LONG_MODELS, MEMORY, MODELS, PLUGINS, README_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES } from "./fixtures";
-import { FakeSettings } from "./settings";
+import type { CardSet } from "../../src/main/render-marker";
+import { appCardsAt, askingCard, wantedCard, BOTS, botId, cardsAt, noInternetCardAt, sealedCard, LONG_MODELS, MEMORY, MODELS, PLUGINS, README_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES } from "./fixtures";
+import { FAKE_APP_ICONS, FakeSettings } from "./settings";
 
 export const FAKE_DEVICE = "devstudio0000000001";
+
+const SCREEN = { id: 1, x: 0, y: 0, width: 1710, height: 1028, pixelWidth: 3420, pixelHeight: 2056, scale: 2, main: true };
+/** What a session's downlink begins with: its config, a picture, and the pointer in points of the display (the frames of `screen.ts`). */
+function screenFrames(picture: Buffer): Buffer {
+  const frame = (kind: number, flags: number, payload: Buffer): Buffer => {
+    const head = Buffer.alloc(16);
+    head.writeUInt8(1, 0); head.writeUInt8(kind, 1); head.writeUInt8(flags, 2); head.writeBigInt64BE(BigInt(kind), 4); head.writeUInt32BE(payload.length, 12);
+    return Buffer.concat([head, payload]);
+  };
+  return Buffer.concat([
+    frame(1, 0, Buffer.from(JSON.stringify({ codec: "jpeg", width: 3420, height: 2056, codecString: "jpeg" }))),
+    frame(2, 1, picture),
+  ]);
+}
 
 /** Real time, for the fakes that take a clock. */
 export const realClock: Clock = {
@@ -40,6 +56,8 @@ export interface FakeEngineOptions {
   home: string;
   /** Pieces this engine doesn't serve (their methods answer "not served yet"). */
   drop?: readonly FakePiece[];
+  /** What the other environment's screen shows once it is watched (a png or jpeg). */
+  screenPicture?: Buffer;
   /** The first N reads of these methods fail with an internal error (an engine just started, its bot side not made yet:
    *  the app's read times out), then answer. */
   failFirst?: Record<string, number>;
@@ -60,6 +78,8 @@ export interface FakeEngineOptions {
    *  read here). Default: this process's, for a client in the same process. */
   peerPid?: () => number | undefined;
   /** A bot whose conversation is this many generated messages instead of its fixture's (paging back through it). */
+  /** A bot's turn as its steps (`turn_step`) at their times after the conversation is followed, and its answer. */
+  steps?: Record<string, { at: readonly (readonly [number, string])[]; answer: { at: number; text: string } }>;
   /** A tool call running on a bot's main session: sent as a `tool_call` event when MOSS attaches to that session (the
    *  status line takes a file's base name or a site's host from its input; the conversation never draws it). */
   running?: Record<string, { name: string; argsJson: string; displayTitle?: string }>;
@@ -129,7 +149,7 @@ export interface FakeEngine {
   /** A card the engine raises now: pending, routed, and told to every connection that follows the approvals. */
   raise(card: Card): void;
   /** Makes the waiting cards the set a render scene names (the default two; with Cobalt's third; Juniper's with one long card): cards no longer in it are resolved, new ones raised. */
-  setCardSet(set: "default" | "three" | "long"): void;
+  setCardSet(set: CardSet): void;
   /** Runs before the next `card.list` is answered (a card raised between a connection's subscribe and its list). */
   beforeCardList(fn: () => void): void;
   /** Asks every app connection a request of the engine's own (`app.ping`, `app.quit`). */
@@ -142,6 +162,8 @@ export interface FakeEngine {
   /** Replaces what a bot's conversation reads as (`bot.conversation`'s pages), as the engine's does when its log was set back on
    *  this computer: the events as given, with their own seqs; nothing is sent live. */
   setTalk(bot: string, events: Record<string, unknown>[]): void;
+  /** The coding sessions `session.list` lists, and the agents `agent.backends` serves: none until they are set. */
+  coding: { sessions: readonly unknown[]; backends: readonly unknown[] };
   /** Sends one event live to the connections attached to a bot's conversation, as it is (its own seq), keeping nothing. */
   hear(bot: string, e: Record<string, unknown>): void;
   /** A core event of the `devices` area to every connection that follows it (`pairing_changed`, `device_changed`). */
@@ -213,6 +235,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   const now = Date.now();
   const readme = o.world === "readme";
   const bots = new FakeBotRecords({ clock: realClock });
+  const coding: { sessions: readonly unknown[]; backends: readonly unknown[] } = { sessions: [], backends: [] };
   const feed = new FakeActivityFeed();
   const pictures = new FakeLivePictures({ clock: realClock });
   const router = new FakeCardRouter({ clock: realClock, hostLive: true });
@@ -387,6 +410,10 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "events.subscribe":
         for (const a of (params.areas as string[]) ?? []) c.areas.add(a);
         return { ok: true };
+      case "session.list":
+        return { sessions: coding.sessions };
+      case "agent.backends":
+        return { backends: coding.backends };
       case "bot.records":
         piece("bots", method);
         return { bots: bots.list() };
@@ -408,7 +435,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       }
       case "bot.create": {
         piece("bots", method);
-        const v = await bots.create({ name: String(params.name), ...(params.face !== undefined ? { face: BotFaceInput.parse(params.face) } : {}), ...(typeof params.model === "string" ? { model: params.model } : {}) }, { kind: "user" });
+        const v = await bots.create({ name: String(params.name), ...(typeof params.instructions === "string" ? { instructions: params.instructions } : {}), ...(params.face !== undefined ? { face: BotFaceInput.parse(params.face) } : {}), ...(typeof params.model === "string" ? { model: params.model } : {}) }, { kind: "user" });
         talk.set(v.id, []);
         summaries.set(v.id, { id: v.id, unread: false });
         feed.set({ subject: { kind: "bots", id: v.id }, state: "idle", name: String(params.name), since: Date.now() });
@@ -601,11 +628,23 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
             for (const ev of evs) if ((ev.seq as number) > params.since) write(c, { jsonrpc: "2.0", method: "event", params: ev });
           }
         }
+        // A turn's steps at their times, then its answer: from the moment the conversation is followed.
+        for (const [bot, turn] of Object.entries(o.steps ?? {})) {
+          if (bots.get(bot)?.mainSession !== String(params.id)) continue;
+          const mood = (state: "idle" | "thinking") => feed.set({ subject: { kind: "bots", id: bot }, state, name: String(bots.get(bot)!.name), since: Date.now() });
+          mood("idle");
+          setTimeout(() => mood("thinking"), turn.at[0]![0]);
+          for (const [at, text] of turn.at) setTimeout(() => hear(bot, { type: "turn_step", seq: talk.get(bot)?.length ?? 0, ts: Date.now(), text }), at);
+          setTimeout(() => say(bot, { type: "assistant_message", text: turn.answer.text }), turn.answer.at);
+          setTimeout(() => mood("idle"), turn.answer.at + 200);
+        }
         for (const [bot, call] of Object.entries(o.running ?? {})) {
           const v = bots.get(bot);
           if (v === undefined || v.mainSession !== String(params.id)) continue;
           const seq = (talk.get(bot)?.length ?? 0) + 1000;
           setTimeout(() => write(c, { jsonrpc: "2.0", method: "event", params: { type: "tool_call", seq, sessionId: v.mainSession, ts: Date.now(), threadId: "main", callId: `call_${bot}`, ...call } }), 300);
+          // The words the engine says for it (`turn_step`), after it.
+          setTimeout(() => write(c, { jsonrpc: "2.0", method: "event", params: { type: "turn_step", seq, sessionId: v.mainSession, ts: Date.now(), text: stepOfTool(call.name, call.argsJson, call.displayTitle) } }), 300);
         }
         return { lastSeq: 0 };
       }
@@ -689,6 +728,8 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         all.computers[0]!.entries.push(toolType);
         return all;
       }
+      case "settings.icon":
+        return { png: FAKE_APP_ICONS[String(params.id)] ?? null };
       case "settings.choices":
         return { choices: ((o.models ?? MODELS) as typeof MODELS).filter((m) => m.signedIn !== false).map((m) => ({ value: m.id, title: `${m.name} · ${m.providerName}` })) };
       case "settings.set": {
@@ -755,9 +796,31 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "device.list":
         return { devices: [{ id: FAKE_DEVICE, name: renamed.get(FAKE_DEVICE) ?? "Studio", kind: "desktop", isThis: true, isMain: true }, { id: "devlaptop00000000001", name: renamed.get("devlaptop00000000001") ?? "Laptop", kind: "desktop", online: true }, { id: "devphone000000000001", name: renamed.get("devphone000000000001") ?? "Phone", kind: "phone", apps: ["moss", "code"], lastSeenAt: 1_780_000_000_000 }, ...(pairedName !== undefined ? [{ id: "devphone000000000002", name: pairedName, kind: "phone", lastSeenAt: 1_780_000_100_000 }] : [])] };
       case "computer.list":
-        return { computers: [{ name: "Studio", link: "self", level: "ask-risky" }, { name: "Laptop", level: "ask" }] };
+        return { computers: [{ name: "Studio", link: "self", level: "ask-risky" }, { name: "Laptop", level: "ask" },
+          // With a screen to show: one environment more with two displays, and one that is off.
+          ...(o.screenPicture !== undefined ? [{ name: "Mini", level: "ask" }, { name: "Office", level: "ask", state: "offline" }] : [])] };
+      // Another environment's screen: one display, and a session whose downlink is a still picture (`screenPicture`), as a relayed one's is.
+      case "screen.remote.displays":
+        return { displays: [SCREEN] };
+      case "screen.remote.watch":
+        if (params.display === undefined && params.computer === "Mini") return { displays: [SCREEN, { ...SCREEN, id: 2, main: false, width: 1920, height: 1080 }] };
+        return { only: SCREEN, session: "sr_fake", viewer: "fake", window: 8, mode: "stills" };
+      case "screen.remote.stop":
+      case "stream.write":
+      case "stream.ack":
+        return { ok: true };
+      case "stream.open": {
+        const stream = `st_${params.dir === "from" ? "down" : "up"}`;
+        if (params.dir === "from" && o.screenPicture !== undefined) {
+          const down = screenFrames(o.screenPicture);
+          for (let at = 0; at < down.length; at += 32 * 1024) write(c, { jsonrpc: "2.0", method: "stream.event", params: { stream, type: "chunk", data: down.subarray(at, at + 32 * 1024).toString("base64") } });
+        }
+        return { stream };
+      }
       // Pairing and removing a device, as the engine answers them for the app's own press: a code, the words, and a sealed card
       // for the add and the removal (`applied: false`).
+      case "release.status":
+        return { engine: { release: "0.124.0", path: "/x/moss-core", builtAt: 1_797_987_249_000, mark: "lane/x · abc1234" }, apps: [], state: "current" };
       case "cli.path.get":
         return cliPath;
       case "cli.path.set":
@@ -859,13 +922,13 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   void pictureId;
 
   return {
-    home: o.home, token, endpoint, bots, feed, router, keys, say, setTalk, hear,
+    home: o.home, token, endpoint, bots, feed, router, keys, say, setTalk, coding, hear,
     calls: () => [...log],
     answered: () => [...answered],
     placements: () => router.list(),
     setActing: (acting) => { actingNow = acting; },
     setCardSet: (set) => {
-      const want = new Map(cardsAt(now, set === "three", set === "long").map((c) => [c.id, c]));
+      const want = new Map((set === "offline" ? [noInternetCardAt(now)] : set === "app" ? appCardsAt(now) : set === "wanted" || set === "wanted-plugin" ? [wantedCard(now, set)] : set === "start" || set === "start-old" || set === "invented" ? [askingCard(now, set)] : cardsAt(now, set === "three", set === "long")).map((c) => [c.id, c]));
       // A card that was resolved and is wanted again comes back under a new id (the window keeps the ids it has seen answered).
       for (const [base, id] of [...cardNow]) {
         if (want.has(base)) continue;

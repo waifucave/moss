@@ -123,7 +123,8 @@ interface EngineClient {
      * conversation opens next). The engine allows a device 5 a day and refuses past that with [com.waifucave.moss.phone.model.EngineRefusal].
      */
     suspend fun newBotOptions(): NewBotOptions
-    suspend fun createBot(name: String, model: String?): Bot
+    /** `instructions`: what the bot should do, in the person's words; null when they left it empty. */
+    suspend fun createBot(name: String, model: String?, instructions: String? = null): Bot
     /** `command.run`. */
     suspend fun runCommand(session: String, command: String)
     /** The question waiting in a conversation, if any, and `session.answer`. */
@@ -139,6 +140,8 @@ interface EngineClient {
     suspend fun watchableTabs(): List<ViewableTab>
     /** Starts watching a tab (`browser.stream`): H.264 or whole pictures, never VP8. One watch of a tab at a time. */
     suspend fun watchTab(id: String): TabWatching
+    /** The same as whole pictures, never video: for a phone with no decoder for the video. */
+    suspend fun watchTabPictures(id: String): TabWatching = watchTab(id)
 
     /**
      * The computer's displays the person may watch and drive from here (`screen.displays`), and why the list is empty when it is.
@@ -147,6 +150,8 @@ interface EngineClient {
     suspend fun computerDisplays(): ComputerDisplays = throw ScreenNotOffered()
     /** Starts watching a display (`screen.watch`) and opens its input and cursor stream. One watch of a display at a time. */
     suspend fun watchScreen(display: Long): ScreenWatching = throw ScreenNotOffered()
+    /** The same as whole pictures, never video: for a phone with no decoder for the video. */
+    suspend fun watchScreenPictures(display: Long): ScreenWatching = watchScreen(display)
 
     /** `notices.list`: what the engine has to tell the person, newest first. A client that doesn't offer it has none. */
     suspend fun notices(): List<EngineNotice> = emptyList()

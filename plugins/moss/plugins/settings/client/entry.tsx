@@ -180,6 +180,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
   // The sandbox row's door to the core, kept the same between draws.
   const sandboxCall = useMemo(() => (core ? (m: string) => (core.call as (m: string, p: unknown) => Promise<unknown>)(m, {}) : undefined), [core]);
   const terminalCall = useMemo(() => (core ? (m: string, p: unknown) => (core.call as (m: string, p: unknown) => Promise<unknown>)(m, p) : undefined), [core]);
+  const versionCall = useMemo(() => (core ? () => (core.call as (m: string, p: unknown) => Promise<unknown>)("release.status", {}) : undefined), [core]);
   const [themePick, setThemePick] = useState<"light" | "dark" | "system" | undefined>(undefined);
   const [computers, setComputers] = useState<Awaited<ReturnType<NonNullable<NonNullable<typeof api.computers>["list"]>>>>([]);
   const [devices, setDevices] = useState<Awaited<ReturnType<NonNullable<typeof api.devices>["list"]>>>([]);
@@ -306,7 +307,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
     let live = true;
     void (core.call as (m: string, p: unknown) => Promise<RelayChoice>)("device.relay.get", {}).then((r) => live && setRelay(r), () => undefined);
     return () => { live = false; };
-  }, [section, core]);
+  }, [section, core, revision]);
   // How agents reach other environments (`computers.mode`): the one settings list's entry for this environment, as it
   // stands (title, choices, help, value); a pick goes back through `settings.set` and the entry is read again after it
   // or when the app signals a change or reconnect.
@@ -607,6 +608,8 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
       {...(pairing ? { pairing } : {})}
       {...(sandboxCall ? { sandboxCall } : {})}
       {...(terminalCall ? { terminalCall } : {})}
+      {...(versionCall ? { versionCall } : {})}
+      changes={revision}
       keys={keys}
       keysListed={core !== undefined}
       {...(core && keysReachable
@@ -650,7 +653,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
             },
           }
         : {})}
-      {...(core ? { screenCall: (method: string) => (core.call as (m: string, p: unknown) => Promise<unknown>)(method, {}) } : {})}
+      {...(core ? { screenCall: (method: string, params: Record<string, unknown> = {}) => (core.call as (m: string, p: unknown) => Promise<unknown>)(method, params) } : {})}
       {...(logs ? { logs: { ...logs, onBack: () => setLogs(undefined) } } : {})}
       extraSections={extra}
       {...(toolsRaw !== undefined ? { tools: { plugins: toolsRaw.plugins.map((p) => ({ ...p, tools: p.tools.map((t) => ({ ...t, cardRules: t.cardRules.map((r) => ({ ...r, botName: bots.find((b) => b.id === r.bot)?.name ?? botNameOf(r.bot) })) })) })) } } : {})}

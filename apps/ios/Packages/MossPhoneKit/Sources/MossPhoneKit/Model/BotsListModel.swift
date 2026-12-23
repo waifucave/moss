@@ -87,7 +87,7 @@ public final class BotsListModel {
             summaries = Dictionary(uniqueKeysWithValues: try await client.botSummaries().map { ($0.id, $0) })
             errorText = nil
         } catch {
-            errorText = "Can't reach your computer."
+            errorText = "Can't reach your environment."
         }
         loaded = true
         rebuild()

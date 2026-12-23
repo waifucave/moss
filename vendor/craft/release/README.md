@@ -32,6 +32,9 @@ stops the build.
 
 ## What the patches change
 
+`vendor/craft/quiet/` holds the parts every editor in the Quiet style shares (`editors.json` lists them): `scripts/craft/quiet.ts` puts
+them in place once the patches are applied.
+
 `vendor/craft/libs/patches/` (craft-libs):
 
 - `0001-web-host-theme-message.patch`: the browser host takes a theme from the page that embeds it (a `theme` message), so
@@ -42,7 +45,7 @@ stops the build.
 - `0005-vector-control-names.patch` connects Vector's version of the control registry to the same drawings.
 - `0006-moss-disclosures.patch` uses the MOSS chevron in menu buttons, pickers and expanding rows.
 
-`vendor/craft/figcraft/patches/` (FigCraft) adapts the Design canvas and its controls to the host theme, leaves the document bar to MOSS and removes the standalone branding. See the file-by-file record in `vendor/craft/README.md`.
+`vendor/craft/figcraft/patches/` (FigCraft) adapts the Design canvas and its controls to the host theme, leaves the document bar to MOSS and removes the standalone branding. `0007-quiet.patch` draws it in MOSS's Quiet style: the canvas fills the panel, with one bar of tools, a bubble beside what is selected, and cards that show when asked for. See the file-by-file record in `vendor/craft/README.md`.
 
 `vendor/craft/gridcraft/patches/` (GridCraft):
 

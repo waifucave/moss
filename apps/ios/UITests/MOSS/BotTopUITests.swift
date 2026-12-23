@@ -90,17 +90,31 @@ final class BotTopUITests: XCTestCase {
         XCTAssertFalse(app.buttons["They match"].exists)
     }
 
-    func testRoutineRequestIsAnOrdinaryMessage() {
+    /// Run, pause and edit where the routine stands: what was changed is there once the sheet closes.
+    func testARoutineIsRunPausedAndEditedHere() {
         let app = launch(["-scenario", "quiet"])
         let face = element(app, "bot-top-name")
         XCTAssertTrue(face.waitForExistence(timeout: 30))
         face.tap()
-        let ask = app.buttons["Ask Alpha about Morning summary"]
-        XCTAssertTrue(ask.waitForExistence(timeout: 10))
-        ask.tap()
-        app.buttons["Ask Alpha to run it now"].firstMatch.tap()
-        let sent = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'You: Please run the routine named' AND label CONTAINS 'Morning summary'")).firstMatch
-        XCTAssertTrue(sent.waitForExistence(timeout: 15))
+        let options = app.buttons["Options for Morning summary"]
+        XCTAssertTrue(options.waitForExistence(timeout: 10))
+        let row = { (words: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Morning summary' AND label CONTAINS %@", words)).firstMatch }
+        options.tap()
+        app.buttons["Run now"].firstMatch.tap()
+        XCTAssertTrue(row("Running now").waitForExistence(timeout: 15))
+        options.tap()
+        app.buttons["Pause"].firstMatch.tap()
+        XCTAssertTrue(row("Paused").waitForExistence(timeout: 15))
+        options.tap()
+        app.buttons["Edit"].firstMatch.tap()
+        let name = app.textFields["routine-name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["Save"].isEnabled, "nothing is changed yet")
+        app.buttons["Every"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Save"].isEnabled)
+        app.buttons["Save"].tap()
+        XCTAssertTrue(name.waitForNonExistence(timeout: 15))
+        XCTAssertTrue(row("Every hour").waitForExistence(timeout: 15))
     }
 
     private func assertMint(_ element: XCUIElement) throws {
@@ -195,12 +209,16 @@ final class BotTopUITests: XCTestCase {
         XCTAssertTrue(app.otherElements["ActivityListView"].waitForExistence(timeout: 10) || app.buttons["Copy"].exists)
     }
 
-    func testThinkingDotsShowWithSpokenStatus() {
-        let app = launch(["-scenario", "midTurn"])
+    /// The line of a turn that runs is spoken whole, never as letters; while a card waits it isn't there (the card is).
+    func testTheTurnsLineIsSpokenWhole() {
+        XCTAssertFalse(element(launch(["-scenario", "midTurn"]), "bot-turn-dots").waitForExistence(timeout: 10))
+        let app = launch(["-scenario", "toolActivity"])
         let face = element(app, "bot-turn-dots")
         XCTAssertTrue(face.waitForExistence(timeout: 30))
-        XCTAssertEqual(face.label, "Alpha is working")
-        XCTAssertFalse(app.staticTexts["Alpha is working"].exists)
+        XCTAssertEqual(face.label, "Alpha: Thinking")
+        // Its words are no element of their own in the conversation (the side panel's list says a bot's state in words of its own).
+        let own = app.scrollViews["conversation-transcript"].staticTexts["Thinking"].firstMatch
+        XCTAssertFalse(own.exists, own.exists ? "said twice, at \(own.frame), id '\(own.identifier)'" : "")
     }
 
     /// Opened at its top, the conversation's first row (the time divider) and its first message sit wholly below the
@@ -212,7 +230,8 @@ final class BotTopUITests: XCTestCase {
         let first = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "You: Can you ship the docs fix tonight?")).firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 20), "the first message is drawn")
         sleep(1)
-        let divider = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "[0-9]{1,2}:[0-9]{2}.*"))
+        // The day stands before the time ("Today 9:41 AM"), as in the owner's reference picture (2026-12-19).
+        let divider = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "(\\w+ )?[0-9]{1,2}:[0-9]{2}.*"))
         let dividerTop = divider.allElementsBoundByIndex.filter { $0.exists }.map { $0.frame.minY }.min()
         print("BOTTOP rest: name bottom \(name.frame.maxY), divider top \(dividerTop.map { "\($0)" } ?? "none"), first message top \(first.frame.minY)")
         XCTAssertNotNil(dividerTop, "the first row, the time divider, is drawn")

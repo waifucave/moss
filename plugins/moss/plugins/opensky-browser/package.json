@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "license": "Apache-2.0",
-  "description": "moss/opensky-browser: OpenSky's browser-only computer use for MOSS on Linux and Windows, from a pinned OpenSky runtime.",
+  "description": "moss/opensky-browser: OpenSky's computer use for MOSS on Linux and Windows, from a pinned OpenSky runtime.",
   "type": "module",
   "scripts": {
     "test": "bun test",

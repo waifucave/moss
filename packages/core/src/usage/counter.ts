@@ -10,10 +10,15 @@
 //
 // The counter reads live through the host's tap, and on start catches up each session's log from its cursor, so a
 // turn that ended while the daemon was going down is still counted, once (the ledger's dedupe keys).
+//
+// The catch-up runs in pieces: each reads a bounded number of records, of as many sessions as they come from, writes what
+// they add in ONE transaction and lets the loop run before the next. (A transaction per turn held the app for 38 s at start
+// over 5,000 turns on a slow disk.) A session still behind is counted by the catch-up alone: a live record of it is already
+// in its log and is read there, so its cursor never passes a turn that isn't counted.
 import type { SessionRecord } from "../contracts/session-host";
 import type { Unsubscribe } from "../contracts/common";
 import { isCopiedRecord, type DurableSessionHost } from "../sessions/durable-host";
-import type { LedgerRowInput, UsageLedger } from "./ledger";
+import type { LedgerCursor, LedgerRowInput, UsageLedger } from "./ledger";
 
 export interface TurnUsageEvent {
   type: "turn_usage";
@@ -29,8 +34,11 @@ export interface TurnUsageEvent {
 /** A list price for tokens the runtime didn't price (the inherited `UsagePricer`, over the model catalogs). */
 export type Pricer = (row: { provider?: string; model: string; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number }) => number | undefined;
 
-/** How many records the catch-up reads at a time. */
-const CATCH_UP_PAGE = 1_000;
+/** How many records one piece of the catch-up reads at most, and how many of them at a time from one log. */
+export const CATCH_UP_PIECE = 2_000;
+const CATCH_UP_PAGE = 200;
+/** How long one piece reads before it writes what it has. */
+const CATCH_UP_MS = 15;
 
 const isCount = (n: unknown): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0;
 
@@ -54,6 +62,24 @@ interface SessionInfo {
   model?: string;
 }
 
+/** A session the catch-up hasn't finished. */
+interface Behind {
+  info: SessionInfo;
+  /** It had ended when the catch-up began, and nothing was recorded in it since. */
+  ended: boolean;
+  /** The last record read; absent until its cursor was looked at. */
+  after?: number;
+}
+
+type Cursor = LedgerCursor & { session: string };
+
+/** What one record adds to the ledger: its rows, and its session's cursor at a turn's end. */
+interface Found {
+  record: SessionRecord;
+  rows: LedgerRowInput[];
+  cursor?: Cursor;
+}
+
 export class MossUsageCounter {
   readonly #ledger: UsageLedger;
   readonly #host: DurableSessionHost;
@@ -62,6 +88,8 @@ export class MossUsageCounter {
   readonly #warn: (message: string) => void;
   /** Sessions whose current turn has its own `turn_usage` events. */
   readonly #turnHasUsage = new Set<string>();
+  /** The sessions the catch-up has still to finish, in its order. */
+  readonly #behind = new Map<string, Behind>();
   #off: Unsubscribe | undefined;
 
   constructor(opts: { ledger: UsageLedger; host: DurableSessionHost; price?: Pricer; onChange?: (since: number) => void; warn?: (message: string) => void }) {
@@ -72,49 +100,119 @@ export class MossUsageCounter {
     this.#warn = opts.warn ?? (() => {});
   }
 
-  /** Catches up every session's log, then counts live. */
-  start(): void {
-    if (this.#off) return;
-    this.#off = this.#host.tap(({ record, view }) => this.#count(record, { ...(view.bot === undefined ? {} : { bot: view.bot }), ...(view.model === undefined ? {} : { model: view.model }) }));
+  /** Counts live from now on, and catches up every session's log. The first piece is done on return (all of it, for a short
+   *  history); the promise settles once every log is caught up, or at `stop`. */
+  start(): Promise<void> {
+    if (this.#off) return Promise.resolve();
     for (const view of this.#host.list()) {
-      const cursor = this.#ledger.cursor(view.id);
-      // An ended session counted up to a turn's end has nothing left to count, and its log needn't be read.
-      if ((view.status === "stopped" || view.status === "failed") && cursor !== undefined) continue;
-      const length = this.#host.length(view.id);
-      let from = 0;
-      if (cursor !== undefined) {
-        // The cursor rests on a turn's end, by its seq and its time. Anything else there means the log was cut back
-        // (a repair) and written again: it is counted again from the start, and the dedupe keys, which hold each
-        // record's time, keep what was counted already from counting twice.
-        const at = cursor.seq < length ? this.#host.history(view.id, { afterSeq: cursor.seq - 1, limit: 1 })[0] : undefined;
-        if (at?.type === "turn_ended" && at.ts === cursor.ts) from = cursor.seq + 1;
-      }
-      if (from >= length) continue;
-      const info: SessionInfo = { ...(view.bot === undefined ? {} : { bot: view.bot }), ...(view.model === undefined ? {} : { model: view.model }) };
-      // Starting after a whole turn, so whether a turn had its own `turn_usage` is known by its end; a page at a time.
-      for (let after = from - 1; after < length - 1; after += CATCH_UP_PAGE) {
-        for (const record of this.#host.history(view.id, { afterSeq: after, limit: CATCH_UP_PAGE })) this.#count(record, info);
-      }
+      this.#behind.set(view.id, {
+        info: { ...(view.bot === undefined ? {} : { bot: view.bot }), ...(view.model === undefined ? {} : { model: view.model }) },
+        ended: view.status === "stopped" || view.status === "failed",
+      });
     }
+    const off = this.#host.tap(({ record, view }) => {
+      const behind = this.#behind.get(record.sessionId);
+      if (behind !== undefined) { behind.ended = false; return; }
+      this.#count(record, { ...(view.bot === undefined ? {} : { bot: view.bot }), ...(view.model === undefined ? {} : { model: view.model }) });
+    });
+    this.#off = off;
+    this.#piece();
+    return this.#behind.size === 0 ? Promise.resolve() : this.#catchUp(off);
   }
 
   stop(): void {
     this.#off?.();
     this.#off = undefined;
+    this.#behind.clear();
   }
 
-  #count(record: SessionRecord, info: SessionInfo): void {
+  /** The pieces after the first, the loop running between them; over when `stop` ended this start. */
+  async #catchUp(off: Unsubscribe): Promise<void> {
+    while (this.#behind.size > 0) {
+      await new Promise<void>((next) => setImmediate(next));
+      if (this.#off !== off) return;
+      this.#piece();
+    }
+  }
+
+  /** One piece: reads from the logs that are behind, writes what they add at once, and takes off the list the sessions read to
+   *  their end. Nothing else runs in between, so no record falls between the catch-up and the live count. */
+  #piece(): void {
+    const began = performance.now();
+    const found: Found[] = [];
+    const done: string[] = [];
+    let read = 0;
+    for (const [id, behind] of this.#behind) {
+      try {
+        behind.after ??= this.#readFrom(id, behind);
+        while (behind.after < this.#host.length(id) - 1 && read < CATCH_UP_PIECE && performance.now() - began < CATCH_UP_MS) {
+          const page = this.#host.history(id, { afterSeq: behind.after, limit: CATCH_UP_PAGE });
+          if (page.length === 0) throw new Error("its log ends before its length");
+          for (const record of page) {
+            const adds = this.#read(record, behind.info);
+            if (adds.rows.length > 0 || adds.cursor !== undefined) found.push(adds);
+          }
+          behind.after += page.length;
+          read += page.length;
+        }
+        if (behind.after >= this.#host.length(id) - 1) done.push(id);
+      } catch (err) {
+        this.#warn(`usage for session ${id} wasn't caught up: ${err instanceof Error ? err.message : String(err)}`);
+        done.push(id);
+      }
+      if (read >= CATCH_UP_PIECE || performance.now() - began >= CATCH_UP_MS) break;
+    }
+    if (found.length > 0) this.#write(found);
+    for (const id of done) this.#behind.delete(id);
+  }
+
+  /** The record a session's catch-up starts after. */
+  #readFrom(id: string, behind: Behind): number {
+    const cursor = this.#ledger.cursor(id);
+    const length = this.#host.length(id);
+    if (cursor === undefined) return -1;
+    // An ended session counted up to a turn's end has nothing left to count, and its log needn't be read.
+    if (behind.ended) return length - 1;
+    // The cursor rests on a turn's end, by its seq and its time. Anything else there means the log was cut back
+    // (a repair) and written again: it is counted again from the start, and the dedupe keys, which hold each
+    // record's time, keep what was counted already from counting twice.
+    const at = cursor.seq < length ? this.#host.history(id, { afterSeq: cursor.seq - 1, limit: 1 })[0] : undefined;
+    return at?.type === "turn_ended" && at.ts === cursor.ts ? cursor.seq : -1;
+  }
+
+  /** What a piece found, in one transaction; if the ledger refuses it, a record at a time, so one bad record costs only itself. */
+  #write(found: readonly Found[]): void {
     try {
-      // A copy from the computer that ran the turn (sessions' `ingest`) is counted there; only the cursor moves here.
-      const rows = isCopiedRecord(record) ? [] : this.#rowsFor(record, info);
-      // The cursor moves at a turn's end, so a catch-up never starts inside a turn.
-      const cursor = record.type === "turn_ended" ? { session: record.sessionId, seq: record.seq, ts: record.ts } : undefined;
+      const cursors = new Map(found.flatMap(({ cursor }) => (cursor === undefined ? [] : [[cursor.session, cursor] as const])));
+      this.#changed(this.#ledger.add(found.flatMap((f) => f.rows), ...cursors.values()));
+    } catch {
+      for (const adds of found) this.#add(adds);
+    }
+  }
+
+  #add({ record, rows, cursor }: Found): void {
+    try {
       if (rows.length === 0 && cursor === undefined) return;
-      const added = this.#ledger.add(rows, cursor);
-      if (added.length > 0) this.#onChange?.(Math.min(...added.map((r) => r.at)));
+      this.#changed(this.#ledger.add(rows, ...(cursor === undefined ? [] : [cursor])));
     } catch (err) {
       this.#warn(`usage for session ${record.sessionId} (record ${record.seq}) wasn't counted: ${err instanceof Error ? err.message : String(err)}`);
     }
+  }
+
+  #changed(added: { at: number }[]): void {
+    if (added.length > 0) this.#onChange?.(added.reduce((min, r) => Math.min(min, r.at), Infinity));
+  }
+
+  /** What a record adds to the ledger. */
+  #read(record: SessionRecord, info: SessionInfo): Found {
+    // A copy from the computer that ran the turn (sessions' `ingest`) is counted there; only the cursor moves here.
+    const rows = isCopiedRecord(record) ? [] : this.#rowsFor(record, info);
+    // The cursor moves at a turn's end, so a catch-up never starts inside a turn.
+    return record.type === "turn_ended" ? { record, rows, cursor: { session: record.sessionId, seq: record.seq, ts: record.ts } } : { record, rows };
+  }
+
+  #count(record: SessionRecord, info: SessionInfo): void {
+    this.#add(this.#read(record, info));
   }
 
   #rowsFor(record: SessionRecord, info: SessionInfo): LedgerRowInput[] {

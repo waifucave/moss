@@ -32,6 +32,7 @@
 // The bridge's server name is `moss_` and a random suffix, new for each session (review 14), so no MCP server of
 // the user's own can share it. The bridge's methods land here too: `SendMessage` from an agent folds into its bot's
 // conversation (§9.3), and only into another session of the same bot.
+import type { DurableSessionHost } from "../sessions/durable-host";
 import { HarnessGroup } from "./bridge/group";
 import type { MossExecTools } from "../contracts/exec-tools";
 import type { AgentRoutingFactory } from "./moss-code/routing";
@@ -96,6 +97,7 @@ import { remoteReadsFolder, rootCovered, runLaterByName } from "../fence/sandbox
 import { writable } from "./sandbox/writers";
 import { UNCLASSIFIED_TOOL_KIND, stallLimitFor } from "../contracts/agent-backend";
 import { titleWithName } from "../approvals/title-name";
+import { AGENT_TITLES } from "../approvals/card-words";
 
 const hostOsOf = (): "macos" | "windows" | "linux" => (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux");
 
@@ -980,6 +982,12 @@ export class AgentManager {
     return { rebound: false, pluginId: backend.pluginId };
   }
 
+  /** B: a folder another computer names for a session it keeps and this one runs: held to what an agent's root here is
+   *  (`openForPeer`). Throws. */
+  async checkPeerRoot(root: string): Promise<void> {
+    await this.#rootPathAsync(root);
+  }
+
   /** B: whether this computer runs any agent for `device`. */
   peerHostedBy(device: string): boolean {
     for (const e of this.#entries.values()) if (e.peer?.device === device) return true;
@@ -1281,6 +1289,8 @@ export class AgentManager {
         offered: (name) => entry.bridgeTools.includes(name),
         save: (task, markdown) => saveBackgroundReport(this.#o.home, sessionScratchDir(this.#o.home, entry), task, markdown),
         wake: (w) => this.#o.host.deliver(id, { from: "task", ...w }),
+        started: (task, info) => (this.#o.host as Partial<Pick<DurableSessionHost, "taskStarted">>).taskStarted?.(id, task, info),
+        ended: (task, failed) => (this.#o.host as Partial<Pick<DurableSessionHost, "taskEnded">>).taskEnded?.(id, task, failed),
       });
     }
     let started = false;
@@ -2636,12 +2646,7 @@ export function ruleKeyOf(backend: string, ask: AgentPermissionAsk): string | un
   return undefined;
 }
 
-const TITLES: Record<ActionEffect, string> = {
-  read: "An agent wants to read files", search: "An agent wants to search files", think: "An agent wants to think",
-  fetch: "An agent wants to fetch from the web", edit: "An agent wants to edit files", move: "An agent wants to move files",
-  delete: "An agent wants to delete files", execute: "An agent wants to run a command", screen: "An agent wants to control the screen",
-  purchase: "An agent wants to buy something", other: "An agent wants to use a tool",
-};
+const TITLES = AGENT_TITLES;
 
 function sealedText(s: string, max: number): string {
   const w = s.toWellFormed();

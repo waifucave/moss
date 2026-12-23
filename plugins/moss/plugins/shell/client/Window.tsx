@@ -22,6 +22,7 @@ import { conversationChrome, ConversationEdge, UltraThinMaterial, useConversatio
 import { ChromeActionRow, ChromeContext, SidebarButton, type ChromeApi, type ChromePartId } from "./chrome";
 import { IconChevronDown, IconSidebar } from "./icons";
 import { usePanelResize } from "./PanelResize";
+import { markScrolling } from "./scrolling";
 import { useSidebarResize } from "./SidebarResize";
 import { S } from "./strings";
 
@@ -160,6 +161,8 @@ export interface WindowProps {
   /** The window has a system material behind it (sidebar vibrancy on macOS, acrylic on Windows 11; lane E):
    *  the sidebar lets it through. Without one (Linux), the sidebar is a solid colour. */
   translucent?: boolean;
+  /** The person's own colour as this window's variables (`person-colour.ts`): what this look accents wears it. */
+  person?: Readonly<Record<string, string>>;
   /** The width the person kept for the side panel (one for the whole app), or none for the drawn default. */
   panelWidth?: number;
   /** Told the width when a drag or key press on the panel's edge ends, and `undefined` when a double click puts the default back. */
@@ -235,7 +238,7 @@ function DialogLayer({ children, onClose }: { children: ReactNode; onClose?: () 
 
 const STANDARD_SHAPE: ChromeShape = { bar: "standard", panel: "column", vars: {} };
 
-export function Window({ sidebar, sidebarHidden = false, onShowSidebar, sidebarNotice = false, title, onTitleMenu, tabs, toggles, children, side, panel, panelFull = false, dialog, cardPending = false, onCloseDialog, translucent = false, status, skin, shape = STANDARD_SHAPE, chrome, barFill, provides, onSidebarWidth, safeArea, pageBar, onBarHeight, panelWidth, onPanelWidth, sidebarKept, onSidebarKept }: WindowProps) {
+export function Window({ sidebar, sidebarHidden = false, onShowSidebar, sidebarNotice = false, person, title, onTitleMenu, tabs, toggles, children, side, panel, panelFull = false, dialog, cardPending = false, onCloseDialog, translucent = false, status, skin, shape = STANDARD_SHAPE, chrome, barFill, provides, onSidebarWidth, safeArea, pageBar, onBarHeight, panelWidth, onPanelWidth, sidebarKept, onSidebarKept }: WindowProps) {
   // The colours stay as the last skin left them while the paint fades out, so text never jumps ahead of its ground.
   const [shown, setShown] = useState(skin);
   useEffect(() => { if (skin) setShown(skin); }, [skin]);
@@ -293,6 +296,7 @@ export function Window({ sidebar, sidebarHidden = false, onShowSidebar, sidebarN
   // The sidebar's drawn width, measured: said once laid out and again only when it changes (no width animates, so a fold is one report).
   const sidebarBox = useRef<HTMLDivElement>(null);
   const rootBox = useRef<HTMLDivElement>(null);
+  useEffect(() => (rootBox.current ? markScrolling(rootBox.current) : undefined), []);
   const panelBox = useRef<HTMLElement>(null);
   const barBox = useRef<HTMLElement>(null);
   const toldBar = useRef<((px: number) => void) | undefined>(onBarHeight);
@@ -369,7 +373,7 @@ export function Window({ sidebar, sidebarHidden = false, onShowSidebar, sidebarN
     <ChromeContext.Provider value={api}>
     <div className="cl-window" data-panel={panel ? "open" : undefined} data-panel-full={full || undefined} data-side={side ? "open" : undefined} data-translucent={translucent || undefined} data-under-bar={pageBar !== undefined || undefined} data-skin={groupsOf(skin)}
       data-bar-mode={shape.bar} data-collapsed={sidebarHidden || chrome?.sidebarCollapsed || undefined} data-sidebar={sidebarHidden ? "hidden" : undefined} data-reveal={reveal || undefined} data-panel-mode={resize.mode} data-panel-over={resize.mode !== "column" || undefined} data-panel-sized={resize.width !== undefined || undefined} data-resizing={resize.resizing || sideResize.resizing || undefined} data-sidebar-sized={sidebarKept !== undefined || undefined}
-      ref={rootBox} style={{ ...conversationChrome(), ...vars, ...chromeVars } as CSSProperties}>
+      ref={rootBox} style={{ ...conversationChrome(), ...person, ...vars, ...chromeVars } as CSSProperties}>
       {sidebarHidden ? (
         <div className="cl-window__sidebar-held" hidden>{sidebar}</div>
       ) : (

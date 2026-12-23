@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { units } from "./acceptance/shards";
 import { NOT_ON_GITHUB, ON_GITHUB } from "./ci/acceptance-units";
 import { COVERED } from "./ci/lane-runs";
-import { planForFiles } from "./ci/plan";
-import { acceptanceUnits, ALSO_DISPATCH, alsoDispatchFor, areasFor, CI_AREA_NAMES, effectiveScope, isKnown, matches, matchesAny, OWN_OUTPUTS, PARKED, queueAreasFor, scopeOf, TIP_AREAS, unmapped, type CiArea, windowsUnitsFor } from "./ci-changes";
+import { fullInclude, planForFiles } from "./ci/plan";
+import { acceptanceUnits, ALSO_DISPATCH, alsoDispatchFor, areasFor, CI_AREA_NAMES, effectiveScope, isKnown, matches, matchesAny, OWN_MAC_OUTPUTS, OWN_OUTPUTS, PARKED, queueAreasFor, scopeOf, TIP_AREAS, unmapped, type CiArea, windowsUnitsFor } from "./ci-changes";
 
 const on = (changed: string[]): CiArea[] => CI_AREA_NAMES.filter((a) => areasFor(changed)[a]);
 /** Every area but the PARKED ones: what a run of everything takes (the parked ones only for their own sources). */
@@ -101,7 +101,7 @@ describe("ci-changes", () => {
       });
     };
     // The machine job runs every machine, macOS among them, and never on a pull request.
-    expect((jobs.machine!.strategy!.matrix!.include as Array<{ runner: string }>).map((r) => r.runner)).toContain("macos-latest");
+    expect(fullInclude(jobs.machine!.strategy!.matrix!.include).map((r) => r.runner)).toEqual(["macos-latest", "ubuntu-24.04", "ubuntu-24.04-arm"]);
     expect(jobs.machine!.if).toContain("github.event_name != 'pull_request' && ");
     expect(macJobs(["packages/core/src/daemon.ts"])).toEqual(["machine", "sealed-core", "macos"]);
     expect(macJobs(["bun.lock"])).toEqual(["machine", "sealed-core", "macos"]);
@@ -125,7 +125,7 @@ describe("ci-changes", () => {
   // Owner's ruling, November 10: a pull request runs the quick Linux checks only; the four machines and everything
   // else run in the merge queue (and on a manual run). `gate` needs every job either path can run.
   test("a pull request runs only the quick Linux jobs; the merge queue and a manual run run every job; gate needs them all", () => {
-    type Job = { if?: string; "runs-on"?: string; needs?: string | string[]; strategy?: { matrix?: { include?: Array<{ runner: string }>; runner?: string[] } } };
+    type Job = { if?: string; "runs-on"?: string; needs?: string | string[]; strategy?: { matrix?: { include?: unknown; runner?: string[] } } };
     const jobs = (Bun.YAML.parse(readFileSync(join(import.meta.dir, "..", ".github", "workflows", "ci.yml"), "utf8")) as { jobs: Record<string, Job> }).jobs;
     type Event = "pull_request" | "merge_group" | "workflow_dispatch" | "push";
     const can = (j: Job, event: Event): boolean => {
@@ -140,7 +140,7 @@ describe("ci-changes", () => {
       if (cond.includes("github.event_name != 'pull_request'") && event === "pull_request") return false;
       return true;
     };
-    const runners = (j: Job): string[] => [...(j["runs-on"] !== undefined && !j["runs-on"].includes("${{") ? [j["runs-on"]] : []), ...(j.strategy?.matrix?.include ?? []).map((r) => r.runner), ...(j.strategy?.matrix?.runner ?? [])];
+    const runners = (j: Job): string[] => [...(j["runs-on"] !== undefined && !j["runs-on"].includes("${{") ? [j["runs-on"]] : []), ...fullInclude(j.strategy?.matrix?.include).map((r) => String(r.runner)), ...(j.strategy?.matrix?.runner ?? [])];
     const on = (event: Event): string[] => Object.keys(jobs).filter((id) => id !== "gate" && can(jobs[id]!, event)).sort();
     // What the merge queue takes besides what a pull request does: the acceptance runs, the CLI's and the mount's suites and the computers unit on Windows (the queue is the full run).
     const QUEUE_FULL = ["cli-linux", "cli-windows", "mount-tests", "acceptance", "acceptance-packaged", "acceptance-linux", "acceptance-linux-packaged", "computers-windows", "computers-windows-packaged"];
@@ -312,7 +312,7 @@ describe("CI on a merge-queue group", () => {
     // A job keyed to an area the outputs leave out reads an empty string, is skipped every time, and the gate passes.
     const outputs = ci.jobs.changes?.outputs ?? {};
     // …and the acceptance units the run starts and its scope, which the acceptance jobs' matrix and the lane gate read, and an own run's outputs.
-    expect(Object.keys(outputs).sort()).toEqual([...CI_AREA_NAMES, ...OWN_OUTPUTS, "diff_base", "acceptance_units", "scope", "scope_ran", "scope_skipped"].sort());
+    expect(Object.keys(outputs).sort()).toEqual([...CI_AREA_NAMES, ...OWN_OUTPUTS, ...OWN_MAC_OUTPUTS, "diff_base", "acceptance_units", "scope", "scope_ran", "scope_skipped"].sort());
     for (const [name, value] of Object.entries(outputs)) expect(value, name).toBe(`\${{ steps.areas.outputs.${name} }}`);
   });
 
@@ -333,7 +333,7 @@ describe("CI on a merge-queue group", () => {
 // The lane gate: lanes work on `lane-int/*` branches with no pull request, so CI runs on a push to them and by hand on a
 // lane's own branch, and `lane-gate` is the one result a lane reads: `gate` without the Windows jobs, plus the acceptance run.
 describe("CI for the lanes", () => {
-  type Job = { if?: string; needs?: string | string[]; "runs-on"?: string; uses?: string; strategy?: { matrix?: { unit?: string; include?: Array<{ runner: string }>; runner?: string[] } } };
+  type Job = { if?: string; needs?: string | string[]; "runs-on"?: string; uses?: string; strategy?: { matrix?: { unit?: string; include?: unknown; runner?: string[] } } };
   const ci = Bun.YAML.parse(readFileSync(join(import.meta.dir, "..", ".github", "workflows", "ci.yml"), "utf8")) as {
     on: { push?: { branches?: string[] }; workflow_dispatch?: { inputs?: Record<string, unknown> } };
     concurrency: { group: string; "cancel-in-progress": string };
@@ -343,7 +343,7 @@ describe("CI for the lanes", () => {
   // A job that calls one of this repo's workflows (`uses: ./.github/workflows/<file>`) runs on that workflow's jobs' runners.
   const runnersOf = (j: Job): string[] => j.uses?.startsWith("./.github/workflows/")
     ? Object.values((Bun.YAML.parse(readFileSync(join(import.meta.dir, "..", j.uses.slice(2)), "utf8")) as { jobs: Record<string, Job> }).jobs).flatMap((c) => runnersOf(c))
-    : [...(j["runs-on"] !== undefined && !j["runs-on"].includes("${{") ? [j["runs-on"]] : []), ...(j.strategy?.matrix?.include ?? []).map((r) => r.runner), ...(j.strategy?.matrix?.runner ?? [])].filter((r): r is string => typeof r === "string");
+    : [...(j["runs-on"] !== undefined && !j["runs-on"].includes("${{") ? [j["runs-on"]] : []), ...fullInclude(j.strategy?.matrix?.include).map((r) => r.runner), ...(j.strategy?.matrix?.runner ?? [])].filter((r): r is string => typeof r === "string");
 
   test("a push to an integration branch runs CI, a newer push or manual run on a ref cancels the one it supersedes, a merge group never does, and a run of an integration branch is never cancelled while it runs", () => {
     expect(ci.on.push?.branches).toEqual(["lane-int/**"]);
@@ -357,19 +357,21 @@ describe("CI for the lanes", () => {
     expect(ci.concurrency.group).toContain("github.event.inputs.only");
     // A re-run (attempt 2 on) is a group of its own, one per run: it never takes the branch's waiting place or cancels the newer run in it.
     expect(ci.concurrency.group).toEndWith("${{ github.run_attempt != '1' && format('-rerun-{0}', github.run_id) || '' }}");
-    expect(Object.keys(ci.on.workflow_dispatch?.inputs ?? {})).toEqual(["only", "units", "scope", "areas", "base", "parked", "from", "why"]);
+    expect(Object.keys(ci.on.workflow_dispatch?.inputs ?? {})).toEqual(["only", "units", "scope", "areas", "base", "parked", "keep", "from", "why"]);
     // The scope input defaults to everything: only `scripts/ci/lane start` asks for an own or a scoped run, with the base it counts from.
     expect((ci.on.workflow_dispatch!.inputs!.scope as { default: string }).default).toBe("all");
     expect((ci.on.workflow_dispatch!.inputs!.scope as { options: string[] }).options).toEqual(["all", "scoped", "own"]);
   });
 
-  test("a full run's lane gate names the merges it covers since the branch's last completed full run, read only, and never fails for it", () => {
+  test("a full run's lane gate names the merges since the branch's last green full run, says a red as an error with them, read only, and never fails for it", () => {
     const lane = ci.jobs["lane-gate"] as Job & { permissions?: Record<string, string>; steps?: Array<{ name?: string; if?: string; "continue-on-error"?: boolean; env?: Record<string, string>; run?: string }> };
     expect(lane.permissions).toEqual({ contents: "read", actions: "read" });
-    const step = lane.steps?.find((x) => x.name === "Merges this run covers");
-    expect(step?.if).toBe("${{ github.event_name == 'workflow_dispatch' && github.event.inputs.only == 'all' && github.event.inputs.scope == 'all' && startsWith(github.ref_name, 'lane-int/') }}");
+    const step = lane.steps?.find((x) => x.name === "Merges since the last green full run");
+    expect(step?.if).toBe("${{ always() && github.event_name == 'workflow_dispatch' && github.event.inputs.only == 'all' && github.event.inputs.scope == 'all' && startsWith(github.ref_name, 'lane-int/') }}");
     expect(step?.["continue-on-error"]).toBe(true);
-    // The previous run is the newest completed one (success or failure, never cancelled) started before this one.
+    // Counted from the newest GREEN one started before this one; with none in reach, from the newest completed one (never a cancelled one).
+    expect(step?.run).toContain('(map(select(.conclusion == \\"success\\"))[0] // .[0])');
+    expect(step?.run).toContain("::error title=the full run of $BRANCH is red::");
     expect(step?.run).toContain("status=completed");
     expect(step?.run).toContain(".id < $RUN_ID");
     expect(step?.run).toContain('.conclusion == \\"success\\" or .conclusion == \\"failure\\"');
@@ -380,7 +382,7 @@ describe("CI for the lanes", () => {
     expect(step?.run).toContain("c = p[c]");
     // It runs before the gate's own verdict, so its lines are in the summary of a red run too.
     const names = (lane.steps ?? []).map((x) => x.name);
-    expect(names.indexOf("Merges this run covers")).toBeLessThan(names.indexOf("Every job passed, or was not needed"));
+    expect(names.indexOf("Merges since the last green full run")).toBeLessThan(names.indexOf("Every job passed, or was not needed"));
   });
 
   test("an upload is never a job's verdict, and a failed one is a warning and a summary line naming the artifact", () => {
@@ -405,8 +407,8 @@ describe("CI for the lanes", () => {
         expect(say.run).toContain('>> "$GITHUB_STEP_SUMMARY"');
       });
     }
-    // Sixteen upload steps in the file (the bridge proof's and the upgrade pair's among them); machine-windows runs machine's steps (a YAML alias), so its two count again.
-    expect(uploads).toBe(16);
+    // Seventeen upload steps in the file (the bridge proof's and the upgrade pair's among them); machine-windows runs machine's steps (a YAML alias), so its two count again.
+    expect(uploads).toBe(17);
   });
 
   test("the parity workflow and its scripts start the parity job (it runs on the core's Linux area)", () => {
@@ -479,8 +481,9 @@ describe("CI for the lanes", () => {
   test("the acceptance run is one macOS job per unit the run needs (the changes job's list, of ON_GITHUB), and every unit of shards.ts is on GitHub or says why not (NOT_ON_GITHUB)", () => {
     const acceptance = ci.jobs.acceptance!;
     expect(acceptance["runs-on"]).toBe("macos-latest");
-    // The matrix is the changes job's list: the Linux run takes the same one, and both wait for the changes job and its `acceptance` area.
-    expect(acceptance.strategy!.matrix!.unit).toBe("${{ fromJSON(needs.changes.outputs.acceptance_units) }}");
+    // The matrix is the changes job's list: the Linux run takes it whole, the macOS one the part of it an own run gives Macs (empty in every other run,
+    // which then takes the whole list too: scripts/ci/mac-jobs.test.ts), and both wait for the changes job and its `acceptance` area.
+    expect(acceptance.strategy!.matrix!.unit).toBe("${{ fromJSON(needs.changes.outputs.mac_units || needs.changes.outputs.acceptance_units) }}");
     expect(ci.jobs["acceptance-linux"]!.strategy!.matrix!.unit).toBe("${{ fromJSON(needs.changes.outputs.acceptance_units) }}");
     for (const id of ["acceptance", "acceptance-linux"]) {
       // (the macOS one also waits for the typecheck, see "a head that does not typecheck starts no macOS job")
@@ -505,12 +508,14 @@ describe("CI for the lanes", () => {
   });
 
   test("the macOS job's legs deal the core's tests in thirds and between them run every part the one job ran", () => {
-    const legs = (ci.jobs.macos as unknown as { strategy: { matrix: { include: Array<{ shard: number; parts: string }> } } }).strategy.matrix.include;
-    expect(legs.map((l) => l.shard)).toEqual([1, 2, 3]);
+    const legs = fullInclude(ci.jobs.macos!.strategy!.matrix!.include) as unknown as Array<{ shard: number; of: number; parts: string }>;
+    expect(legs.map((l) => [l.shard, l.of])).toEqual([[1, 3], [2, 3], [3, 3]]);
     // (the link tests on two legs, each its own part of them: scripts/ci/link-tests.test.ts)
-    expect(legs.map((l) => l.parts)).toEqual(["cli scripts verify", "link", "link"]);
+    expect(legs.map((l) => l.parts)).toEqual(["cli scripts verify", "link", "link adapters helper"]);
     const run = JSON.stringify(ci.jobs.macos);
-    expect(run).toContain("--darwin --shard ${{ matrix.shard }}/3");
+    expect(run).toContain("--darwin --shard ${{ matrix.shard }}/${{ matrix.of }}");
+    // A step waits for its part of the parts, never for a leg's number, so the one leg of an own run (scripts/ci/mac-jobs.test.ts) runs every step the three do.
+    expect(run).not.toContain("matrix.shard ==");
   });
   test("the real agent adapters' proof runs for the agent plugins and the agents' code, on Linux x64 and arm64 and in the macOS job, on GitHub only (never a pull request), and both gates wait for it", () => {
     expect(on(["plugins/moss/plugins/agent-codex/quirks.json"])).toContain("adapters");
@@ -652,7 +657,7 @@ describe("the path-to-area map", () => {
     // the harness's stub, which the `core` area names itself: ci-changes.ts.)
     const OWN: Record<string, string[]> = {
       "packages/core": ["tree", "link", "adapters", "windows-fence"],
-      "packages/test-harness": ["core", "daemon", "verify", "cli", "cli-linux", "cli-windows", "macos", "sealed-core", "sealed-core-windows", "core-linux", "machine", "machine-windows", "packages", "stock-ubuntu-26", "windows-fence", "agent-adapters", "link", "tree", "link-windows", "tree-windows", "scripts", "acceptance", "gallery", "installers", "installers-windows", "linux-repo-signatures", "test-extension", "lockfiles", "codegen"],
+      "packages/test-harness": ["core", "daemon", "verify", "cli", "cli-linux", "cli-windows", "macos", "sealed-core", "sealed-core-windows", "core-linux", "machine", "machine-windows", "packages", "packages-installed", "stock-ubuntu-26", "windows-fence", "agent-adapters", "link", "tree", "link-windows", "tree-windows", "scripts", "acceptance", "gallery", "installers", "installers-windows", "linux-repo-signatures", "test-extension", "lockfiles", "codegen"],
     };
     const missing: string[] = [];
     for (const [name, p] of pkgs) {
@@ -863,7 +868,7 @@ describe("the shape of the full run", () => {
     // The job-limits check runs here and fails on a job over 70% of its limit, so the committed table cannot go stale unseen.
     expect(body).toContain("bun scripts/ci/job-limits.ts --rows \"$RUNNER_TEMP/rows.tsv\" --fail-on-flag");
     // ci.yml names a manual run, so the skip check can tell a full run from a scoped one.
-    expect(text("ci.yml")).toContain("run-name: ${{ github.event_name == 'workflow_dispatch' && format('CI · {0} · {1}', inputs.only, inputs.scope) || '' }}");
+    expect(text("ci.yml")).toContain("run-name: ${{ github.event_name == 'workflow_dispatch' && format('CI · {0} · {1}{2}', inputs.only, inputs.scope, inputs.keep && ' · kept' || '') || '' }}");
   });
 
   test("a push to lane-int starts ci.yml's quick checks and no other workflow (the rest run in the merge queue and twice a day)", () => {
@@ -956,11 +961,13 @@ describe("own runs", () => {
   test("only an own run prints the own outputs; every other kind prints exactly what it did", () => {
     for (const args of [["--all"], ["--tip"], ["--only-acceptance"], ["--refuse-empty", "--base", "HEAD"], ["--all", "--queue"]]) {
       const out = run(args).stdout.toString();
-      for (const o of OWN_OUTPUTS) expect([args.join(" "), o, keys(out).includes(o)]).toEqual([args.join(" "), o, false]);
+      for (const o of [...OWN_OUTPUTS, ...OWN_MAC_OUTPUTS]) expect([args.join(" "), o, keys(out).includes(o)]).toEqual([args.join(" "), o, false]);
     }
     // A base that counts no file is every job (as a scoped run's), said as an own run that is not a full run, every leg on.
     const out = run(["--own", "--refuse-empty", "--base", "HEAD", "--why", "a lane's own run"]).stdout.toString();
     for (const o of OWN_OUTPUTS) expect(out).toContain(`${o}=${o !== "workspaceslinux" && o !== "corelinux_reads"}`);
+    expect(out).toMatch(/^mac_off=$/m);
+    expect(out).toContain(`mac_units=${JSON.stringify(ON_GITHUB)}`);
     expect(out).toMatch(/^scope=OWN RUN, NOT A FULL RUN, as big as a scoped run \(fail closed: no diff to go on\)/m);
   });
 

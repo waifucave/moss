@@ -248,6 +248,16 @@ agents/transcript.ts | writeSync | 3 | NOT YET JUDGED (LS)
 append-log.ts | appendFileSync | 1 | NOT YET JUDGED (LS)
 append-log.ts | renameSync | 1 | NOT YET JUDGED (LS)
 append-log.ts | statSync | 1 | NOT YET JUDGED (LS)
+approvals/app-access.ts | chmodSync | 1 | kept sync: its folder's mode, set when the person answers a card or an app's icon is kept the first time
+approvals/app-access.ts | closeSync | 2 | kept sync: ends the reads and writes below
+approvals/app-access.ts | fstatSync | 1 | kept sync: the size of the answers' file before its one read at start
+approvals/app-access.ts | lstatSync | 1 | kept sync: the folder is no link, looked at when the person answers or an icon is kept the first time
+approvals/app-access.ts | mkdirSync | 1 | kept sync: its folder, made when the person answers or an icon is kept the first time
+approvals/app-access.ts | openSync | 2 | kept sync: the answers' file (200 rows at most), read once at start and written when the person answers
+approvals/app-access.ts | readFileSync | 1 | kept sync: one icon of at most 48 KB, when a card or the list in Settings shows it
+approvals/app-access.ts | readSync | 1 | kept sync: the answers' file, once at start
+approvals/app-access.ts | unlinkSync | 1 | kept sync: a write that failed, its temporary file
+approvals/app-access.ts | writeSync | 1 | kept sync: the answers' file when the person answers, or one icon the first time
 approvals/bot-check.ts | lstatSync | 2 | TO FIX (LS)
 approvals/bot-check.ts | realpathSync | 2 | TO FIX (LS)
 approvals/edit-folders.ts | existsSync | 1 | NOT YET JUDGED (LS)
@@ -712,6 +722,7 @@ deletion/session-files.ts | renameSync | 1 | NOT YET JUDGED (LS)
 deletion/session-files.ts | rmSync | 1 | NOT YET JUDGED (LS)
 deletion/session-files.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
 deletion/tombstones.ts | statSync | 1 | NOT YET JUDGED (LS)
+dev-copy.ts | statSync | 1 | kept sync: once at start, on the engine's own program file
 devices/json-file.ts | closeSync | 1 | NOT YET JUDGED (LS)
 devices/json-file.ts | fsyncSync | 1 | NOT YET JUDGED (LS)
 devices/json-file.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
@@ -1058,6 +1069,21 @@ links/outbox.ts | readdirSync | 1 | NOT YET JUDGED (LS)
 links/outbox.ts | statSync | 1 | NOT YET JUDGED (LS)
 links/sidecar-binary.ts | realpathSync | 1 | NOT YET JUDGED (LS)
 links/testing.ts | mkdtempSync | 1 | NOT YET JUDGED (LS)
+local-model/meanwhile.ts | mkdirSync | 1 | a small file under MOSS's home (sessions-runtime), never a live folder
+local-model/meanwhile.ts | readFileSync | 1 | a small file under MOSS's home (sessions-runtime), never a live folder
+local-model/meanwhile.ts | rmSync | 1 | a small file under MOSS's home (sessions-runtime), never a live folder
+local-model/offline.ts | readFileSync | 1 | one tiny file in MOSS's own run folder, at the start and when the internet goes
+local-model/offline.ts | rmSync | 2 | the same tiny file, removed when the internet is back
+local-model/reading.ts | readdirSync | 1 | the local model's own folder under MOSS's home (sessions-runtime), a few files; never a live folder
+local-model/reading.ts | rmSync | 1 | the local model's own folder under MOSS's home (sessions-runtime), a few files; never a live folder
+local-model/service.ts | mkdirSync | 2 | MOSS's own run folder, made once before the engine starts
+local-model/service.ts | writeFileSync | 1 | one small file in MOSS's own run folder, written once
+local-model/where.ts | cpSync | 1 | only in `engine install`, a program of its own that ends with it; never in the running engine
+local-model/where.ts | existsSync | 1 | the path of an installed app, from the app's own record; never a live folder
+local-model/where.ts | readFileSync | 1 | only in `engine install`, a program of its own that ends with it; never in the running engine
+local-model/where.ts | renameSync | 1 | only in `engine install`, a program of its own that ends with it; never in the running engine
+local-model/where.ts | rmSync | 2 | only in `engine install`, a program of its own that ends with it; never in the running engine
+local-model/where.ts | statSync | 1 | only in `engine install`, a program of its own that ends with it; never in the running engine
 lock.ts | closeSync | 2 | NOT YET JUDGED (LS)
 lock.ts | existsSync | 1 | NOT YET JUDGED (LS)
 lock.ts | ffi CloseHandle | 1 | NOT YET JUDGED (LS)
@@ -1485,13 +1511,16 @@ registry/plugin-fence.ts | statSync | 2 | NOT YET JUDGED (LS)
 registry/plugin-helper.ts | chmodSync | 1 | NOT YET JUDGED (LS)
 registry/plugin-helper.ts | closeSync | 1 | NOT YET JUDGED (LS)
 registry/plugin-helper.ts | execFileSync | 1 | NOT YET JUDGED (LS)
-registry/plugin-helper.ts | existsSync | 4 | NOT YET JUDGED (LS)
+registry/plugin-helper.ts | existsSync | 6 | NOT YET JUDGED (LS)
 registry/plugin-helper.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 registry/plugin-helper.ts | openSync | 1 | NOT YET JUDGED (LS)
+registry/plugin-helper.ts | readFileSync | 1 | kept sync: the Info.plist of the app a helper is, a few KB in MOSS's own program, read once for each app
 registry/plugin-helper.ts | readSync | 1 | NOT YET JUDGED (LS)
-registry/plugin-helper.ts | realpathSync | 3 | NOT YET JUDGED (LS)
+registry/plugin-helper.ts | readdirSync | 1 | kept sync: a part's own small data folder in the MOSS home, read once in the home's life
+registry/plugin-helper.ts | realpathSync | 5 | NOT YET JUDGED (LS)
 registry/plugin-helper.ts | rmSync | 2 | NOT YET JUDGED (LS)
 registry/plugin-helper.ts | statSync | 2 | NOT YET JUDGED (LS)
+registry/plugin-helper.ts | writeFileSync | 1 | kept sync: an empty mark in the MOSS home, written once in the home's life
 registry/plugin-review.ts | lstatSync | 1 | NOT YET JUDGED (LS)
 registry/plugin-review.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 registry/plugin-review.ts | readdirSync | 1 | NOT YET JUDGED (LS)
@@ -1757,6 +1786,7 @@ runtime-state/transcript-rekey.ts | realpathSync | 2 | NOT YET JUDGED (LS)
 runtime-state/transcript-rekey.ts | renameSync | 2 | NOT YET JUDGED (LS)
 screen/binary.ts | existsSync | 1 | NOT YET JUDGED (LS)
 screen/binary.ts | realpathSync | 1 | NOT YET JUDGED (LS)
+screen/part.ts | existsSync | 1 | kept sync: one look at the engine's own installed program, when a helper is resolved
 screen/restore-token.ts | chmodSync | 1 | NOT YET JUDGED (LS)
 screen/restore-token.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 screen/restore-token.ts | readFileSync | 1 | NOT YET JUDGED (LS)
@@ -1846,6 +1876,8 @@ sessions/store.ts | rmSync | 1 | NOT YET JUDGED (LS)
 sessions/store.ts | statSync | 2 | NOT YET JUDGED (LS)
 sessions/store.ts | unlinkSync | 2 | NOT YET JUDGED (LS)
 sessions/store.ts | writeFileSync | 2 | NOT YET JUDGED (LS)
+sessions/work/seen.ts | existsSync | 1 | the seen-changes file under MOSS's home, read once and kept; never a live folder
+sessions/work/seen.ts | readFileSync | 1 | the seen-changes file under MOSS's home, read once and kept; never a live folder
 settings-list/wiring.ts | mkdirSync | 1 | kept sync: fileRecordStore implements synchronous SettingsRecordStore (used by RecordStream's sync RecordSource) on one small JSON file under <MOSS home>/settings
 settings-list/wiring.ts | readFileSync | 1 | kept sync: fileRecordStore implements synchronous SettingsRecordStore (used by RecordStream's sync RecordSource) on one small JSON file under <MOSS home>/settings
 settings-list/wiring.ts | renameSync | 1 | kept sync: fileRecordStore implements synchronous SettingsRecordStore (used by RecordStream's sync RecordSource) on one small JSON file under <MOSS home>/settings

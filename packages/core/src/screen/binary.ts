@@ -12,14 +12,16 @@
 // engine. Windows and Linux have no grants to put anywhere, so the engine starts the helper directly as its own child.
 import { existsSync, realpathSync } from "node:fs";
 import { dirname, join, posix, win32 } from "node:path";
+import { GUIDE_FILE } from "../bundled-identities";
 import { resolveMossHome } from "../moss-dir";
 import { checkRunFiles, sha256Hex } from "../plugin-host/run-file";
 import { SPAWN_TRAMPOLINE_FILE, SPAWN_TRAMPOLINE_SOURCE } from "../registry/plugin-fence";
 import { ensurePluginRunFiles, pluginBun } from "../registry/plugin-run";
+import type { Clip } from "./clip";
 import { NO_DESKTOP_SESSION, readDesktopSession, type DesktopSession } from "./desktop-session";
-import type { ScreenHelperStart } from "./helper";
-import { HELPER_RUNTIME_MISSING } from "./permissions";
-import { spawnHelperDirect, spawnHelperProcess, windowsHelperEnv, type HelperLaunch } from "./process";
+import type { HelperIo, ScreenHelperStart } from "./helper";
+import { HELPER_RUNTIME_MISSING, type ScreenGrants } from "./permissions";
+import { spawnHelperDirect, spawnHelperProcess, spawnProcess, windowsHelperEnv, type HelperLaunch } from "./process";
 import { fileRestoreTokenStore, restoreTokenPath, type RestoreTokenStore } from "./restore-token";
 
 const NOT_INSTALLED = "the screen helper isn't installed with this program";
@@ -43,6 +45,65 @@ export function bundledScreenBinary(
   // Windows and Linux: the executable itself, beside the engine's.
   if (platform !== "darwin") return path.join(path.dirname(real), screenBinaryName(platform));
   return path.join(path.dirname(real), SCREEN_APP_NAME, "Contents", "MacOS", screenBinaryName(platform));
+}
+
+/** Puts `clip` on this computer's clipboard: a short process of the helper that reads it on its input and ends (on X11 it leaves one behind that gives it to
+ *  who pastes, until someone else copies). Writing it needs no permission. `env` is all the environment it gets. */
+export async function copyHere(binary: string, clip: Clip, env: Record<string, string> = {}): Promise<void> {
+  const p = Bun.spawn([binary, "--copy", clip.type], { stdin: Buffer.from(clip.data, "base64"), stdout: "ignore", stderr: "ignore", env, windowsHide: true });
+  const over = setTimeout(() => p.kill(), 10_000);
+  const code = await p.exited;
+  clearTimeout(over);
+  if (code !== 0) throw new Error("the clipboard couldn't be written");
+}
+
+/** The guide's program, inside the helper's app (`GUIDE_FILE`). */
+export function guideBinary(binary: string): string {
+  return posix.join(posix.dirname(posix.dirname(posix.dirname(binary))), GUIDE_FILE);
+}
+
+/** Starts the guide and reads its lines: each reading of the grants, and what it did. It is the engine's own child and not MOSS Screen, so nothing that
+ *  happens to MOSS Screen while its permissions change takes the window away. */
+export async function openGuide(binary: string, says: { grants(g: ScreenGrants): void; did(line: string): void }, spawn: (exe: string, io: HelperIo, args: readonly string[]) => unknown = (exe, io, args) => spawnProcess([exe, ...args], io), before?: string): Promise<{ ended: Promise<void> }> {
+  let over: () => void = () => undefined;
+  const ended = new Promise<void>((r) => { over = r; });
+  let rest = "";
+  const utf8 = new TextDecoder();
+  const data = (chunk: Uint8Array): void => {
+    rest = (rest + utf8.decode(chunk, { stream: true })).slice(-65_536);
+    for (let nl = rest.indexOf("\n"); nl >= 0; nl = rest.indexOf("\n")) {
+      const line = rest.slice(0, nl);
+      rest = rest.slice(nl + 1);
+      let e: { ev?: unknown; did?: unknown; screenRecording?: unknown; accessibility?: unknown; limited?: unknown };
+      try { e = JSON.parse(line) as typeof e; } catch { continue; }
+      if (e.ev === "permissions") says.grants(grantsOf(e));
+      else if (e.ev === "guide" && typeof e.did === "string") says.did(line.slice(0, 200));
+    }
+  };
+  try { spawn(guideBinary(binary), { data, exit: () => over() }, before === undefined ? [] : ["--before", before]); } catch { throw new Error("MOSS Screen's window couldn't be opened"); }
+  return { ended };
+}
+
+function grantsOf(e: { screenRecording?: unknown; accessibility?: unknown; limited?: unknown }): ScreenGrants {
+  return { screenRecording: e.screenRecording === true, accessibility: e.accessibility === true, ...(e.limited === true ? { limited: true } : {}) };
+}
+
+/** What macOS gives the helper now, from a new process of it that says so and ends (`moss-screen --grants`): one that runs already doesn't see Screen
+ *  Recording being switched on. `start` runs the process and gives its output. */
+export async function grantsNow(start: () => Promise<string>): Promise<ScreenGrants> {
+  let e: { screenRecording?: unknown; accessibility?: unknown; limited?: unknown } = {};
+  try { e = JSON.parse(await start()) as typeof e; } catch { throw new Error("the screen helper didn't say what is allowed"); }
+  return grantsOf(e);
+}
+
+const GRANTS_MS = 5_000;
+/** The output of a process of the helper that ends by itself. */
+function outputOf(binary: string, launch: HelperLaunch, args: readonly string[]): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const chunks: Uint8Array[] = [];
+    const p = spawnHelperProcess(binary, { data: (c) => { chunks.push(c); }, exit: () => { clearTimeout(timer); resolve(Buffer.concat(chunks).toString("utf8")); } }, launch, args);
+    const timer = setTimeout(() => { p.kill(); reject(new Error("the screen helper didn't say what is allowed")); }, GRANTS_MS);
+  });
 }
 
 export type ScreenHelperChoice = ScreenHelperStart | { unavailable: string };
@@ -90,7 +151,7 @@ export function screenHelperFor(o: ScreenHelperOptions = {}): ScreenHelperChoice
   }
   if (!(o.exists ?? existsSync)(binary)) return { unavailable: NOT_INSTALLED };
   if (platform === "win32") {
-    return { os: "windows", spawn: (io) => spawnHelperDirect(binary, io, "win32", windowsHelperEnv(o.env)) };
+    return { os: "windows", spawn: (io) => spawnHelperDirect(binary, io, "win32", windowsHelperEnv(o.env)), copy: (clip) => copyHere(binary, clip, windowsHelperEnv(o.env)) };
   }
   if (platform === "linux") {
     // The session is read when the helper is about to start (`desktop`, awaited by the host), and the helper gets its seven variables.
@@ -105,8 +166,20 @@ export function screenHelperFor(o: ScreenHelperOptions = {}): ScreenHelperChoice
         if (session === undefined) throw new Error(NO_DESKTOP_SESSION);
         return spawnHelperDirect(binary, io, "linux", session.env);
       },
+      copy: async (clip) => {
+        // A Wayland desktop takes a copy only from the program the person is at.
+        const now = await read();
+        if (now?.type !== "x11") throw new Error("the clipboard couldn't be written");
+        await copyHere(binary, clip, now.env);
+      },
     };
   }
   // The plugin runtime is looked for when the helper is first needed: a missing one makes the start throw, which is said as "unavailable".
-  return { spawn: (io) => spawnHelperProcess(binary, io, (o.launch ?? (() => helperLaunchFor(o.mossHome)))()) };
+  const launch = o.launch ?? (() => helperLaunchFor(o.mossHome));
+  return {
+    spawn: (io) => spawnHelperProcess(binary, io, launch()),
+    grants: () => grantsNow(async () => await outputOf(binary, launch(), ["--grants"])),
+    guide: (says, before) => openGuide(binary, says, undefined, before),
+    copy: (clip) => copyHere(binary, clip),
+  };
 }

@@ -32,6 +32,7 @@ public struct AppLaunch {
             case "quiet": l.scenario = .quiet
             case "midTurn": l.scenario = .midTurn
             case "toolActivity": l.scenario = .toolActivity
+            case "botSteps": l.scenario = .botSteps
             case "unpaired": l.scenario = .unpaired
             case "sharedPhone": l.scenario = .unpaired; l.sharedPhone = true
             case "unreachable": l.scenario = .unreachable
@@ -39,11 +40,18 @@ public struct AppLaunch {
             case "loading": l.scenario = .loading
             case "cardStates": l.scenario = .cardStates
             case "sendFails": l.scenario = .sendFails
+            case "startAgentOld": l.scenario = .startAgentOld
+            case "startAgent": l.scenario = .startAgent
+            case "inventedCard": l.scenario = .inventedCard
+            case "wantedBy": l.scenario = .wantedBy
+            case "appAccess": l.scenario = .appAccess
+            case "appAccessAll": l.scenario = .appAccessAll
             case "manyPaths": l.scenario = .manyPaths
             case "longCardChat": l.scenario = .longCardChat
             case "tallCardChat": l.scenario = .tallCardChat
             case "hugeCardChat": l.scenario = .hugeCardChat
             case "providerConsent": l.scenario = .providerConsent
+            case "noInternet": l.scenario = .noInternet
             case "botLimit": l.scenario = .botLimit
             case "questionSwitch": l.scenario = .questionSwitch
             case "pluginOK": l.scenario = .pluginOK
@@ -73,8 +81,10 @@ public struct AppLaunch {
         l.cycleDrawer = args.contains("-cycleDrawer")
         l.searchOpen = args.contains("-searchOpen")
         l.reconnecting = args.contains("-reconnecting")
+        l.moreOptions = args.contains("-moreOptions")
         if let i = args.firstIndex(of: "-open"), i + 1 < args.count { l.openID = args[i + 1] }
         if let i = args.firstIndex(of: "-settingsTab"), i + 1 < args.count { l.settingsTab = args[i + 1] }
+        if let i = args.firstIndex(of: "-environmentScreen"), i + 1 < args.count { l.environmentScreen = args[i + 1] }
         if let i = args.firstIndex(of: "-draft"), i + 1 < args.count { l.composer.draft = args[i + 1] }
         l.pairLink = args.contains("-pairLink") || args.contains("-pairLinkOther")
         l.pairLinkOther = args.contains("-pairLinkOther")
@@ -88,7 +98,7 @@ public struct AppLaunch {
         l.dark = args.contains("-dark")
         if l.screen == .pairScan || l.screen == .pairWords { l.scenario = .unpaired }
         // Any of these asks for a picture or a test: the app then runs on the fake (and the real client never sees one).
-        l.explicit = args.contains { ["-screen", "-scenario", "-newBot", "-newBotTry", "-startNew", "-confirmUnpair", "-scrollTop", "-open", "-draft", "-file", "-focus", "-picker", "-scrollTo", "-scrollBy", "-dark", "-pairLink", "-pairLinkOther", "-controls", "-thinkingOpen", "-sidebar", "-rail", "-cycleTabs", "-cycleDrawer", "-searchOpen", "-settingsTab"].contains($0) }
+        l.explicit = args.contains { ["-screen", "-scenario", "-newBot", "-newBotTry", "-startNew", "-confirmUnpair", "-scrollTop", "-open", "-draft", "-file", "-focus", "-picker", "-scrollTo", "-scrollBy", "-dark", "-pairLink", "-pairLinkOther", "-controls", "-thinkingOpen", "-sidebar", "-rail", "-cycleTabs", "-cycleDrawer", "-searchOpen", "-settingsTab", "-environmentScreen"].contains($0) }
         return l
         #else
         return AppLaunch()
@@ -116,12 +126,16 @@ public struct AppLaunch {
     /// The fake's link drops once the screen is drawn and the computer doesn't answer yet: the "Reconnecting…" line stays (for
     /// its picture).
     public var reconnecting = false
+    /// A card about an app starts with its other answers shown.
+    public var moreOptions = false
     /// A message id to show at the bottom edge, under the composer (for pictures).
     public var scrollTo: String?
     /// For pictures and tests: then the content moves up by this many points (negative: down).
     public var scrollBy: CGFloat?
     /// For tests: draws the app in the dark look whatever the system's (a simulator driven by a UI test cannot be switched).
     public var dark = false
+    /// For pictures: an environment's screen asked for by name ("?": none named); `-open` with `-screen environments` picks the environment.
+    public var environmentScreen: String?
     /// For pictures: which bot or session to open, and what the composer starts with.
     public var openID: String?
     /// For pictures: open the new-bot sheet with a name typed.
@@ -181,10 +195,11 @@ public struct MossRoot: View {
     @State private var showSearch = false
     @State private var botTab: BotTab = .chat
     @State private var settingsBot: Bot?
-    @State private var metrics: [String: CGFloat] = [:]
     @State private var recent: [String: String] = [:]
     @State private var showCards = false
     @State private var showNewBot = false
+    /// An environment's screen, opened from Files; it stays while the phone switches hosts.
+    @State private var environmentScreen: EnvironmentScreenModel?
     @State private var newBot: NewBotModel
     @State private var drafts = HostDraftStore()
     @State private var checked: Bool
@@ -221,6 +236,7 @@ public struct MossRoot: View {
         _showNotices = State(initialValue: launch.screen == .notices)
         let nb = NewBotModel(client: c)
         #if DEBUG
+        if launch.newBot, let words = UserDefaults.standard.string(forKey: "newBotTask") { nb.name = "Cook"; nb.task = words }
         if launch.newBotTry { nb.name = "Hazel"; Task { await nb.load(); _ = await nb.create() } }
         #endif
         _newBot = State(initialValue: nb)
@@ -238,7 +254,7 @@ public struct MossRoot: View {
         if !real, launch.screen == .conversation, let id = launch.openID, let bot = Fake.bots.first(where: { $0.id == id }) {
             if launch.settingsTab == "bot" || launch.settingsTab == "bot-glow" { _settingsBot = State(initialValue: bot) }
             if launch.settingsTab == "files" { _botTab = State(initialValue: .files) }
-            if launch.settingsTab == "routines" { _botTab = State(initialValue: .routines) }
+            if launch.settingsTab == "routines" || launch.settingsTab == "routine-edit" { _botTab = State(initialValue: .routines) }
         }
         #endif
     }
@@ -291,8 +307,8 @@ public struct MossRoot: View {
     }
 
     private func botPage(_ host: PairedComputer) -> some View {
-        SideDrawer(open: $railOpen, width: HostRail.width) {
-            HostRail(model: bots, cards: cards, current: selectedID, metrics: metrics,
+        SideDrawer(open: $railOpen, width: HostRail.width, ground: Theme.drawer) {
+            HostRail(model: bots, cards: cards, current: selectedID,
                      onPick: { select($0, on: host) },
                      onBotSettings: { railOpen = false; settingsBot = $0 },
                      onNew: { railOpen = false; showNewBot = true },
@@ -326,13 +342,12 @@ public struct MossRoot: View {
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
                             ToolbarItem(placement: .topBarLeading) {
-                                SidebarButton { railOpen = true }
+                                SidebarButton(rail: true) { railOpen = true }
                             }
                         }
                     }
                 }
             }.id(host.id)
-            .onPreferenceChange(RailMetrics.self) { if !$0.isEmpty { metrics = $0 } }
         }
     }
 
@@ -381,7 +396,15 @@ public struct MossRoot: View {
                     }
                 }
                 // A sheet over the stack covers its cards (the Needs You sheet's own cards are not under it).
-                .environment(\.cardsCovered, railOpen || botTab != .chat || settingsBot != nil || showSearch || showSettings || showCards || showNewBot || showNotices)
+                .environment(\.cardsCovered, railOpen || botTab != .chat || settingsBot != nil || showSearch || showSettings || showCards || showNewBot || showNotices || environmentScreen != nil)
+                .sheet(item: $environmentScreen) { EnvironmentScreenSheet(model: $0, appName: "MOSS", app: .moss, simulatedCamera: !real) }
+                .task {
+                    guard let asked = launch.environmentScreen, environmentScreen == nil else { return }
+                    environmentScreen = EnvironmentScreenModel(name: asked == "?" ? nil : asked, client: client) { switchToHost($0) }
+                }
+                .environment(\.openEnvironmentScreen, { name in
+                    environmentScreen = EnvironmentScreenModel(name: name, client: client) { switchToHost($0) }
+                })
                 .sheet(isPresented: $showNotices) { NoticesSheet(model: notices, onDone: { showNotices = false }) }
                 .sheet(isPresented: $showSettings) {
                     SettingsScreen(
@@ -395,7 +418,8 @@ public struct MossRoot: View {
                     )
                 }
                 .sheet(isPresented: $showCards) {
-                    NeedsYouSheet(cards: cards, who: { c in c.bot.flatMap { id in (real ? bots.rows.map(\.bot) : Fake.bots).first { $0.id == id }?.name } ?? "A bot" }, onDone: { showCards = false })
+                    NeedsYouSheet(cards: cards, who: { c in c.bot.flatMap { id in (real ? bots.rows.map(\.bot) : Fake.bots).first { $0.id == id }?.name } ?? "A bot" },
+                                  accent: { c in c.bot.flatMap { id in (real ? bots.rows.map(\.bot) : Fake.bots).first { $0.id == id } }.flatMap { CardPalette.customPin($0.face?.color) ?? CardPalette.botAccent(name: $0.name, face: $0.face) } }, onDone: { showCards = false })
                 }
                 .sheet(isPresented: $showNewBot) {
                     NewBotSheet(model: newBot, computer: paired.name, onCreated: { bot in
@@ -437,6 +461,7 @@ public struct MossRoot: View {
         }
         .opensPairingLinks(pairing, appName: "MOSS", checked: checked, paired: paired != nil)
         .environment(\.nowMs, real ? nil : Fake.now)
+        .environment(\.moreOptionsOpen, launch.moreOptions)
         .environment(\.conversationStartsAtTop, launch.scrollTop)
         .environment(\.conversationScrollTo, launch.scrollTo)
         .environment(\.searchOpensAtLaunch, launch.searchOpen)
@@ -509,6 +534,8 @@ public struct MossCodeRoot: View {
     @State private var showSettings: Bool
     @State private var showNew: Bool
     @State private var showNewProject = false
+    /// An environment's screen, opened from Environments; it stays while the phone switches hosts.
+    @State private var environmentScreen: EnvironmentScreenModel?
     @State private var newSession: NewSessionModel
     /// The open conversation and drafts are scoped to the paired host.
     @State private var drafts: HostDraftStore
@@ -577,6 +604,7 @@ public struct MossCodeRoot: View {
         #endif
         _previewShard = State(initialValue: launch.screen == .barEdit || launch.screen == .barIcons)
         if launch.screen == .environments { _tab = State(initialValue: .environments) }
+        if launch.screen == .environments, let id = launch.openID { _newSession.wrappedValue.environment = id }
         if launch.screen == .canvas { _tab = State(initialValue: .canvas) }
         _sidebarOpen = State(initialValue: launch.screen == .sessions || launch.sidebar)
         _hostsRail = State(initialValue: HostsRailModel(client: c))
@@ -785,7 +813,7 @@ public struct MossCodeRoot: View {
         }
     }
 
-    private var cardsCovered: Bool { addingEnvironment || showCards || showSettings || showNew || showNewProject || showNotices || previewShard }
+    private var cardsCovered: Bool { addingEnvironment || showCards || showSettings || showNew || showNewProject || showNotices || previewShard || environmentScreen != nil }
 
     public var body: some View {
         Group {
@@ -807,6 +835,14 @@ public struct MossCodeRoot: View {
                 .sheet(isPresented: $previewShard) { NavigationStack { ShardCreator(model: settings) } }
                 // A sheet over the stack covers its cards (the Needs You sheet's own cards are not under it).
                 .environment(\.cardsCovered, cardsCovered)
+                .sheet(item: $environmentScreen) { EnvironmentScreenSheet(model: $0, appName: "MOSS Code", app: .code, simulatedCamera: !real) }
+                .task {
+                    guard let asked = launch.environmentScreen, environmentScreen == nil else { return }
+                    environmentScreen = EnvironmentScreenModel(name: asked == "?" ? nil : asked, client: client) { switchToHost($0) }
+                }
+                .environment(\.openEnvironmentScreen, { name in
+                    environmentScreen = EnvironmentScreenModel(name: name, client: client) { switchToHost($0) }
+                })
                 .sheet(isPresented: $showNotices) { NoticesSheet(model: notices, onDone: { showNotices = false }) }
                 .sheet(isPresented: $showCards) {
                     NeedsYouSheet(cards: cards, who: { c in c.session.flatMap { id in (real ? sessions.sessions : Fake.sessions).first { $0.id == id }?.title } ?? "A session" }, onDone: { showCards = false })
@@ -862,6 +898,7 @@ public struct MossCodeRoot: View {
         }
         .opensPairingLinks(pairing, appName: "MOSS Code", checked: checked, paired: paired != nil)
         .environment(\.nowMs, real ? nil : Fake.now)
+        .environment(\.moreOptionsOpen, launch.moreOptions)
         .environment(\.conversationStartsAtTop, launch.scrollTop)
         .environment(\.conversationScrollTo, launch.scrollTo)
         .environment(\.searchOpensAtLaunch, launch.searchOpen)

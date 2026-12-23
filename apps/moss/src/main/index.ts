@@ -14,7 +14,7 @@ import { setupProgress } from "@waifucave/moss-app-release/setup-progress";
 import { existsSync, readFileSync, rmSync, watchFile, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BotFace as ProtocolBotFace, compareReleases, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, TOOL_AVAILABILITIES, type MossHelloResult, type ToolAvailability } from "@waifucave/moss-protocol";
+import { accessCardOf, BotFace as ProtocolBotFace, compareReleases, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, TOOL_AVAILABILITIES, type MossHelloResult, type ToolAvailability } from "@waifucave/moss-protocol";
 import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, engineAnswered, prepareHomeEngine, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "@waifucave/moss-app-release/engine-launch";
 import { createRelease, type ReleaseNotice } from "@waifucave/moss-app-release/release";
 import { InstallGate, MOSS_APP_FEED_PREFIX, startUpdater, type Updater } from "@waifucave/moss-app-release/updater";
@@ -42,6 +42,7 @@ import { appMenuTemplate, runAppShortcut } from "./app-menu";
 import { tellQuit, windowsClosedQuits } from "./quit";
 import type { BotEdit, ShowWhat } from "../shared/view";
 import { devAppIcon, engineHome, MAIN_WINDOW_ID, mossIdentity, parseLaunchArgs, resolveProfile, WINDOW_PARTITION } from "./identity";
+import { answerWindowSettings } from "./window-settings";
 import { APP_ICON_ROTATE_MS, appIconDirs, appIconFile, nextAppIcon, parseAppIconChoice, parseAppIconSetting, serializeAppIconSetting, shownAppIcon, systemAppIcon, type AppIconChoice } from "./app-icon";
 import { fileVault, isOwnKeyCard, memoryVault, OWN_KEY_CARD_WORDS, ProgramAnswerKey, safeStorageVault, vaultChoice } from "./answer-key";
 import { refusedLaunchSwitches } from "./debug-guard";
@@ -98,6 +99,16 @@ function loadedAppIconChoice(): AppIconChoice {
   return appIconChoice;
 }
 let appIconCurrent: number | undefined;
+/** Keeps the person's choice of icon and wears it. */
+function wearAppIcon(choice: AppIconChoice): boolean {
+  appIconLoaded = true;
+  appIconChosen = true;
+  appIconChoice = choice;
+  appIconCurrent = choice === "auto" ? nextAppIcon(appIconCurrent, Math.random) : Number(choice);
+  try { writeFileSync(appIconSettingPath(), serializeAppIconSetting(choice)); } catch { return false; }
+  applyAppIcon();
+  return true;
+}
 
 function applyAppIcon(): void {
   if (headless || devIcon.window !== undefined) return;
@@ -405,6 +416,12 @@ connection.handle("app.setupStep", async (params) => {
   }
   return { ok: true, state: result.state };
 });
+// What this window keeps itself, read and set for MOSS's settings tools (the engine checked who asks): the bot in the menu bar, its
+// shortcut's letter, and the app's icon. The same switches as Settings' own.
+connection.handle("app.windowSettings", (params) => answerWindowSettings({
+  menu: () => menuPanel?.settings, setMenu: (enabled, shortcut) => { menuPanel?.configure(enabled, shortcut); },
+  icon: () => loadedAppIconChoice(), setIcon: (choice) => { wearAppIcon(choice); },
+}, params));
 connection.handle("app.show", async (params) => {
   // `what` (spec revision 20, §9.5): a bot's conversation opens in the window (MOSS's own place for a bot); a place MOSS has none
   // for stays what it was, the window shown. A bot MOSS doesn't have is refused with words, never guessed (the engine says so).
@@ -528,7 +545,7 @@ async function hardenSession(ses: Session): Promise<void> {
     const type = TYPES[extname(file)] ?? "application/octet-stream";
     return new Response(readFileSync(file), { headers: { ...COMMON_HEADERS, "Content-Type": type, ...(type.startsWith("text/html") ? { "Content-Security-Policy": WINDOW_CSP } : {}) } });
   });
-  ses.protocol.handle(SEALED_SCHEME, (request) => {
+  ses.protocol.handle(SEALED_SCHEME, async (request) => {
     const url = new URL(request.url);
     const token = url.searchParams.get("token");
     if (url.host !== "card" || token === null || token === "" || token.length > 128) return new Response("forbidden", { status: 403, headers: COMMON_HEADERS });
@@ -541,12 +558,16 @@ async function hardenSession(ses: Session): Promise<void> {
     const botName = card.bot !== undefined ? engine.view().bots.find((b) => b.id === card.bot)?.name : undefined;
     const summary = summarizeCard(card, botName, app.getPath("home"));
     const always = alwaysSentence(card, botName, app.getPath("home"));
+    const access = accessCardOf(card);
+    if (access !== undefined) await engine.appIcons.ready(card);
+    const icon = access === undefined ? undefined : engine.appIcons.of(card);
     const html = ownCardPage({
       cardId: card.id, token, origin: card.origin, issuedAt: card.issuedAt, expiresAt: card.expiresAt, fields: card.fields, options: card.options, computer: card.computer,
-      ...(card.children !== undefined ? { children: card.children } : {}),
-      ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}),
+      ...(card.children !== undefined ? { children: card.children } : {}), ...(card.say !== undefined ? { say: card.say } : {}),
+      ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}), ...(access !== undefined ? { access } : {}), ...(icon !== undefined ? { icon } : {}),
       ...(card.pluginId !== undefined ? { who: { pluginId: card.pluginId } } : botName !== undefined ? { who: { bot: botName } } : {}),
       ...(card.kind === "plugin-ok" || (card.kind === "change" && card.change === "plugin-update") ? { reviewable: true } : {}),
+      ...(card.kind === "change" && card.change === "local-model" ? { sentence: true } : {}),
       // The engine's card about MOSS's own new key: MOSS can't answer it, so it offers no button and says where it is answered.
       ...(isOwnKeyCard(card, answerKey.state) ? { notHere: OWN_KEY_CARD_WORDS } : {}),
     });
@@ -955,7 +976,7 @@ function wireBridge(): void {
     if (!personPressed(w)) return { ok: false, why: "A bot is made only right after your own key press or click." };
     const face = ProtocolBotFace.safeParse(a.face);
     if (a.face !== undefined && !face.success) return { ok: false, why: "Choose a face again." };
-    return engine.createBot(name, str(a.model, 200), face.data, str(a.effort, 32));
+    return engine.createBot(name, str(a.model, 200), face.data, str(a.effort, 32), str(a.instructions, 200_000));
   });
   on("moss:mark-read", (w, a) => {
     if (w !== mainWindow && !w.isFocused()) return;
@@ -1013,13 +1034,13 @@ function wireBridge(): void {
     return takeOver.giveBack(tab);
   });
   // Another computer's screen (remote-screen.ts): the person's own press on "Watch" starts it, the engine's window door carries it.
-  handle("moss:screen-displays", (_w, a) => remoteScreens.displays(str(a.computer, 200) ?? ""));
+  handle("moss:screen-environments", () => remoteScreens.environments());
   handle("moss:screen-watch", (w, a) => {
     const computer = str(a.computer, 200);
     const display = typeof a.display === "number" && Number.isInteger(a.display) && a.display >= 0 ? a.display : undefined;
-    if (computer === undefined || display === undefined) return { ok: false, why: "No display." };
+    if (computer === undefined || (display === undefined && a.display !== undefined)) return { ok: false, why: "No display." };
     if (!personPressed(w, "watching another environment's screen")) return { ok: false, why: "Watching a screen starts only right after your own click." };
-    return remoteScreens.watch(computer, display, a.preview === true);
+    return remoteScreens.watch(computer, display);
   });
   on("moss:screen-consumed", (_w, a) => { const s = str(a.session, 128); if (s !== undefined && typeof a.bytes === "number") remoteScreens.consumed(s, a.bytes); });
   handle("moss:screen-write", (_w, a) => { const s = str(a.session, 128); return s !== undefined && a.bytes instanceof Uint8Array ? remoteScreens.write(s, a.bytes) : undefined; });
@@ -1080,14 +1101,7 @@ function wireBridge(): void {
   // The app icon: read when the page asks; a pick is the person's own press, kept in userData and worn at once.
   handle("moss:app-icon", () => loadedAppIconChoice());
   handle("moss:set-app-icon", (w, a) => {
-    if (!personPressed(w)) return false;
-    appIconLoaded = true;
-    appIconChosen = true;
-    appIconChoice = parseAppIconChoice(a.choice);
-    appIconCurrent = appIconChoice === "auto" ? nextAppIcon(appIconCurrent, Math.random) : Number(appIconChoice);
-    try { writeFileSync(appIconSettingPath(), serializeAppIconSetting(appIconChoice)); } catch { return false; }
-    applyAppIcon();
-    return true;
+    return personPressed(w) && wearAppIcon(parseAppIconChoice(a.choice));
   });
   handle("moss:set-appearance", async (w, a) => {
     const theme = a.theme === "light" || a.theme === "dark" || a.theme === "system" ? a.theme : undefined;
@@ -1214,7 +1228,6 @@ function wireBridge(): void {
     if (typeof p.name === "string" && p.name.trim() !== "") patch.name = p.name.trim().slice(0, 80);
     if (typeof p.instructions === "string") patch.instructions = p.instructions.slice(0, 200_000);
     for (const k of ["model", "effort"] as const) if (p[k] === null || typeof p[k] === "string") patch[k] = p[k] === null ? null : String(p[k]).slice(0, 200);
-    if (typeof p.manageSettings === "boolean") patch.manageSettings = p.manageSettings;
     if (p.visualAnswers === null || typeof p.visualAnswers === "boolean") patch.visualAnswers = p.visualAnswers;
     if (p.face === null) patch.face = null;
     else if (p.face !== undefined) {
@@ -1252,6 +1265,7 @@ function wireBridge(): void {
   handle("moss:screen-ask", (w) => (personPressed(w, "allowing screen viewing") ? engine.askScreenGrants() : engine.screenGrants()));
   // "Use moss in the terminal" (a Settings row): the state any time; the switch only right after the person's own press.
   handle("moss:cli-path", () => engine.cliPath());
+  handle("moss:version", () => engine.version());
   handle("moss:cli-path-set", (w, a) => (typeof a.on === "boolean" && personPressed(w, "the terminal switch") ? engine.setCliPath(a.on) : engine.cliPath()));
   handle("moss:archive-bot", (w, a) => {
     const id = str(a.id, 64);
@@ -1304,6 +1318,10 @@ function wireBridge(): void {
     return engine.stop(bot);
   });
   // A link in a bot's reply: the person's own click, an http, https or mailto address only, opened in their browser.
+  handle("moss:coding-sessions", (_w, a) => {
+    if (!Array.isArray(a.ids) || a.ids.length > 64 || !a.ids.every(sessionKey)) return undefined;
+    return engine.codingSessions(a.ids);
+  });
   handle("moss:open-coding-session", (w, a) => {
     if (!sessionKey(a.id) || !personPressed(w) || headless) return false;
     return engine.openCodingSession(a.id);

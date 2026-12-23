@@ -11,6 +11,7 @@
 //   in full; a text too long to show is refused, never cut.
 // Every value a model chose goes on the card as a code value with the hiding characters made visible; the card's own
 // words are MOSS's.
+import type { CardWords } from "../approvals/card-words";
 import { BOT_FACE_COLORS, BOT_FACE_EYES, BOT_FACE_MATERIALS, BOT_FACE_SHAPES, BOT_FACE_TEMPERS, MAKE_BOT_TOOL, MakeBotInput, utf16, type CardFieldName, type SealedValue, type Text } from "@waifucave/moss-protocol";
 import { z } from "zod";
 import type { ApprovalBroker, ApprovalDecision } from "../contracts/approval-broker";
@@ -62,10 +63,10 @@ export function recordToolDefs(deps: RecordToolsDeps, sessionId: string): CoreTo
     if (view === undefined || bot === undefined || (view.kind !== "bot" && view.kind !== "side-thread")) return undefined;
     return bot;
   };
-  const ask = async (bot: string, fields: Partial<Record<CardFieldName, SealedValue>>): Promise<ApprovalDecision | undefined> => {
+  const ask = async (bot: string, fields: Partial<Record<CardFieldName, SealedValue>>, words: CardWords): Promise<ApprovalDecision | undefined> => {
     if (deps.approvals === undefined) return undefined;
     return deps.approvals.request({
-      kind: "confirm", session: sessionId, bot, origin: deps.host.turnOrigin(sessionId) ?? "bot", computers: [], effect: "other", fields,
+      kind: "confirm", session: sessionId, bot, origin: deps.host.turnOrigin(sessionId) ?? "bot", computers: [], effect: "other", fields, words,
     });
   };
   return [
@@ -81,7 +82,7 @@ export function recordToolDefs(deps: RecordToolsDeps, sessionId: string): CoreTo
             type: "object", additionalProperties: false, description: "Pins for its living-bot face; a trait left out comes from its name.",
             properties: {
               shape: { type: "string", enum: [...BOT_FACE_SHAPES] },
-              color: { type: "string", description: `One of ${BOT_FACE_COLORS.join(", ")}, or #rrggbb.` },
+              color: { type: "string", description: `One of ${BOT_FACE_COLORS.join(", ")}, or #rrggbb. ink is black in light mode and white in dark.` },
               eyes: { type: "string", enum: [...BOT_FACE_EYES] },
               material: { type: "string", enum: [...BOT_FACE_MATERIALS] },
               temper: { type: "string", enum: [...BOT_FACE_TEMPERS] },
@@ -125,8 +126,8 @@ export function recordToolDefs(deps: RecordToolsDeps, sessionId: string): CoreTo
               { label: "Model", value: plainOf(p.input.model ?? "your default model").toWellFormed().slice(0, 4000) },
               ...(p.input.face === undefined ? [] : [{ label: "Face", value: plainOf([p.input.face.shape, p.input.face.color, p.input.face.eyes, p.input.face.temper, p.input.face.material].filter(Boolean).join(", ") || "from its name").slice(0, 4000) }]),
             ] },
-            command: code(p.input.instructions ?? ""),
-          });
+            command: { ...code(p.input.instructions ?? ""), language: "markdown" } as SealedValue,
+          }, { labels: { source: "Asked by", detail: "The new bot", command: "Its instructions" } });
           if (decision === undefined) return fail("The bot wasn't made: MOSS can't ask the person here.");
           if (!decision.allowed || decision.by !== "card") return fail(unanswered(decision, "making that bot"));
           answered = true;
@@ -175,8 +176,8 @@ export function recordToolDefs(deps: RecordToolsDeps, sessionId: string): CoreTo
           what: { type: "text", text: "A bot of yours wants to replace another bot's instructions with the text below. A yes changes them from that bot's next turn." },
           source: code(editor),
           detail: { type: "rows", rows: [{ label: "Bot", value: plainOf(`${nameOf(target.name)} (${bot})`).toWellFormed().slice(0, 4000) }] },
-          command: code(instructions),
-        });
+          command: { ...code(instructions), language: "markdown" } as SealedValue,
+        }, { labels: { source: "Asked by", detail: "Which bot", command: "The new instructions" } });
         if (decision === undefined) return fail("The instructions weren't changed: MOSS can't ask the person here.");
         if (!decision.allowed || decision.by !== "card") return fail(unanswered(decision, `changing ${bot}'s instructions`));
         if (!store.has(bot)) return fail(`${bot} was removed while the card waited.`);

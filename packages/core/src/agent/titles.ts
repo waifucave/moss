@@ -1,3 +1,4 @@
+import { isLocalModel, localModel } from "../local-model/address";
 import type { Provider, TurnInputItem } from "../providers/types";
 import { isInternalRefusal, requireInternalWiring, type InternalCall, type InternalCallSource, type InternalRouter } from "../providers/internal-router";
 import type { ModelTag } from "../runtime-sdk/model-tag";
@@ -271,6 +272,9 @@ export async function titleOnce(call: Pick<InternalCall, "provider" | "model" | 
  * of its model's family on its own provider, else the titles job's own answer: the default's family's light model, or the
  * default), and `titler` runs one title on a tag. A job MOSS can't run (no credential, titles turned off) is a failed try:
  * the session stays untitled and its next turn's end tries again.
+ *
+ * A session on the model MOSS runs itself (its own, or the default it follows) is named by its first words and no model is asked:
+ * what is written there goes to no provider.
  */
 export function mossSessionTitles(router: Pick<InternalRouter, "resolve">, settings: () => Settings | null | undefined): { titler: (text: string, model: string) => Promise<string>; lightModelFor: (model: string | undefined) => string } {
   const callFor = (model: string | undefined): InternalCall => {
@@ -280,8 +284,12 @@ export function mossSessionTitles(router: Pick<InternalRouter, "resolve">, setti
     if (isInternalRefusal(call)) throw new Error(call.detail);
     return call;
   };
+  const onLocal = (model: string | undefined): string | undefined => {
+    const on = model ?? settings()?.provider?.model ?? localModel()?.model;
+    return on !== undefined && isLocalModel(on) && settings()?.titles?.enabled !== false ? on : undefined;
+  };
   return {
-    lightModelFor: (model) => callFor(model).tag,
-    titler: (text, model) => titleOnce(callFor(model), text),
+    lightModelFor: (model) => onLocal(model) ?? callFor(model).tag,
+    titler: (text, model) => (isLocalModel(model) ? Promise.resolve(text) : titleOnce(callFor(model), text)),
   };
 }

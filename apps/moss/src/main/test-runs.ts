@@ -2,14 +2,13 @@
 // `__MOSS_TEST_BUILD__`, so a real build carries neither): the UI test's smoke (draw the window offscreen against the
 // test's engine, write what it drew, quit) and the renders for the owner (scene by scene, light and dark, two sizes,
 // PNGs). Both are headless: the window is offscreen and never shown, nothing takes the focus, nothing sounds.
-import { iconInk } from "@waifucave/moss-plugin-sdk/ui/icon-art";
 import { awaitMenuComposite, cardFits, cardInk, cardLayout } from "./menu-card-probe";
 import { app, nativeTheme, type BrowserWindow } from "electron";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { EngineConnection } from "./connection";
 import type { MossEngine } from "./engine";
-import { PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, IDLE_WORK_FILE, LEASE_FILE, LONG_MODELS_FILE, TURN_FILE } from "./render-marker";
+import { type CardSet, PAIR_SCAN_FILE, ACCOUNT_SIGNED_OUT_FILE, CARD_SET_FILE, IDLE_WORK_FILE, LEASE_FILE, LONG_MODELS_FILE, TURN_FILE } from "./render-marker";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -197,7 +196,9 @@ export interface Scene {
   /** The engine's `models.list` names Juniper's model with a title of about 140 characters, with a fast mode (the marker file, as `account`'s). */
   models?: "long";
   /** The waiting cards this scene draws (the render script has the fake engine raise and resolve cards to match): Cobalt's third beside the two, or Juniper's with one long one. Default: the two. */
-  cards?: "three" | "long";
+  cards?: Exclude<CardSet, "default">;
+  /** Page script run in the showing card's own page (its "More options" opened), before the picture. */
+  card?: string;
   /** A refusal line under this card, as main sends one when a press is refused. */
   said?: { card: string; words: string };
   /** A line is drawn under the top bar and the picture of the bar is read: nothing of it may show through (see BAR_PROBE). */
@@ -221,49 +222,21 @@ const SHOW_OPEN_QUESTION = `(async () => {
 })()`;
 
 /** Compare actual frames, so a still canvas carrying the right mood label cannot pass. */
-function turnMotion(name: string, mood: "thinking" | "working" | "asking", toolIcon?: string): string {
+function turnMotion(name: string, mood: "thinking" | "working" | "asking"): string {
   return `(async () => {
-    const faces = [".conversation__head", ".messages [data-status-line]"].map((where) => {
-      const c = document.querySelector(where + (where.startsWith(".messages") && "${mood}" !== "asking"
-        ? " .bubble--bot canvas[data-turn-dots]"
-        : ' canvas[data-face="${name}"][data-mood="${mood}"]'));
+    const line = document.querySelector(".messages [data-status-line]");
+    const faces = [".conversation__head", ...("${mood}" === "asking" ? [".messages [data-status-line]"] : [])].map((where) => {
+      const c = document.querySelector(where + ' canvas[data-face="${name}"][data-mood="${mood}"]');
       if (!c) throw new Error("Missing ${mood} face at " + where);
       const b = c.getBoundingClientRect();
       if (!b.width || b.top < 0 || b.bottom > innerHeight) throw new Error("Face outside the window at " + where);
       return c;
     });
-    const line = faces[1].closest('[data-status-line]');
-    if (!line.querySelector(".visually-hidden[role=status]")?.textContent || line.children.length !== 2)
-      throw new Error("Expected one animated indicator and its spoken status");
-    const expected = ${JSON.stringify(toolIcon ?? "")};
-    let activeLoop;
-    let initialTime;
-    if (expected) {
-      const svg = line.querySelector("[data-moss-icon]");
-      if (svg?.dataset.mossIcon !== expected || !svg.getBoundingClientRect().width)
-        throw new Error("Missing tool icon " + expected);
-      const box = svg.getBoundingClientRect();
-      const paths = [...svg.querySelectorAll("path")];
-      const output = [...svg.querySelectorAll("line")];
-      if (box.width !== box.height || paths.length !== (expected === "attach" ? 1 : expected === "terminal" ? 3 : 2) ||
-          output.length !== (expected === "terminal" ? 3 : 0) ||
-          [...paths, ...output].some(p => parseFloat(getComputedStyle(p).strokeWidth) !== ${iconInk.strokeWidth} ||
-            getComputedStyle(p).stroke !== getComputedStyle(p).color || getComputedStyle(p).fill !== "none"))
-        throw new Error("A status glyph changed size or pen in the MOSS window: " + expected);
-      if (expected !== "attach") {
-        const part = svg.querySelector("[data-tool-motion]");
-        const loop = part?.getAnimations()[0];
-        const tracks = part?.getAnimations({ subtree: true }) ?? [];
-        if (!loop || tracks.length !== (expected === "terminal" ? 7 : 1) ||
-            tracks.some(a => a.playState !== "running" || a.effect.getTiming().duration !== (expected === "terminal" ? 1667 : 1920)))
-          throw new Error("Missing running tool motion for " + expected + " " +
-          JSON.stringify({ part: !!part, state: loop?.playState, reduced: matchMedia("(prefers-reduced-motion: reduce)").matches, visibility: document.visibilityState }));
-        activeLoop = loop;
-        initialTime = loop.currentTime;
-      }
-    }
+    if (!line?.querySelector(".visually-hidden[role=status]")?.textContent || line.children.length !== 2)
+      throw new Error("Expected one line and its spoken status");
+    if (line.querySelector("[data-moss-icon]")) throw new Error("A bot's turn shows no tool");
     const first = faces.map((c) => c.toDataURL());
-    const moved = [false, false];
+    const moved = faces.map(() => false);
     for (let frame = 0; frame < 5; frame++) {
       await new Promise((resolve) => setTimeout(resolve, 130));
       faces.forEach((c, i) => { if (c.toDataURL() !== first[i]) moved[i] = true; });
@@ -272,7 +245,12 @@ function turnMotion(name: string, mood: "thinking" | "working" | "asking", toolI
       moved, connected: faces.map(c => c.isConnected), paused: document.documentElement.hasAttribute("data-moss-paused"),
       reduced: matchMedia("(prefers-reduced-motion: reduce)").matches, visibility: document.visibilityState
     }));
-    if (activeLoop && !(activeLoop.currentTime > initialTime)) throw new Error("The running tool stood still for " + expected);
+    // The step is written out by now, on one line inside its bubble.
+    if ("${mood}" !== "asking") {
+      const words = line.querySelector("[data-step-words]");
+      for (let i = 0; i < 40 && !line.querySelector("[role=status]").textContent.startsWith(words?.textContent || "-"); i++) await new Promise((resolve) => setTimeout(resolve, 50));
+      if (!words?.textContent || words.getClientRects().length !== 1) throw new Error("No step on one line: " + words?.textContent);
+    }
   })()`;
 }
 
@@ -590,6 +568,13 @@ export const SCENES: readonly Scene[] = [
   { name: "menu-bar-card", go: { menu: "juniper" } },
   // The conversation with its file and its own card whole (the strip has a scene of its own).
   { name: "conversation", go: { bot: "juniper", panel: false, strip: false } },
+  // The card a bot raises to start a coding agent, in the engine's words and as an older engine sent it, and a card of unknown things.
+  { name: "approval-start-old", cards: "start-old", go: { bot: "juniper", panel: false, strip: false } },
+  { name: "approval-start", cards: "start", go: { bot: "juniper", panel: false, strip: false } },
+  { name: "approval-invented", cards: "invented", go: { bot: "juniper", panel: false, strip: false } },
+  // A change another bot wanted, on MOSS's own card and on the engine's for a plugin: who wanted it is seen with nothing opened.
+  { name: "approval-wanted", cards: "wanted", go: { bot: "juniper", panel: false, strip: false } },
+  { name: "approval-wanted-plugin", cards: "wanted-plugin", go: { bot: "juniper", panel: false } },
   { name: "strip", go: { bot: "kite", panel: false }, run: STRIP_CHECK },
   // Two cards in the strip at once (a bot with none of its own: Maple), the strip at its fullest.
   { name: "strip-two", go: { bot: "maple", panel: false }, run: expectStrip(2) + STRIP_FOLD_CHECK },
@@ -677,12 +662,23 @@ export const SCENES: readonly Scene[] = [
   { name: "status-return-busy", go: { bot: "maple", panel: false, strip: false, calm: false }, history: "busy" },
   { name: "status-return-answer", go: { bot: "maple", panel: false, strip: false, calm: false }, history: "answer" },
   { name: "long-scrolled", go: { bot: "maple", panel: false, strip: false }, run: `(() => { const m = document.querySelector(".messages"); m.scrollTop = Math.round(m.scrollHeight * 0.4); })()` },
+  // No internet: the one card, in the chat that asked, under the line that says his message waits (MOSS_RENDER_SCENES=no-internet).
+  { name: "no-internet", cards: "offline", go: { bot: "juniper", panel: false, strip: false }, run: `new Promise((r) => setTimeout(r, 1500))` },
+  { name: "no-internet-settings", go: { page: "settings", section: "models", strip: false } },
+  { name: "no-internet-settings-help", go: { page: "settings", section: "models", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); const m = document.querySelector("[data-item='model.local'] [data-help-mark] button"); if (!m) throw new Error("no question mark on the Local model row"); m.click(); })()` },
+  { name: "no-internet-routine", go: { bot: "juniper", panel: true, strip: false }, run: `document.querySelector("[data-panel-tab=routines] [role=tab]").click(); document.querySelector("[data-routine-edit]").click()` },
   { name: "routine-edit", go: { bot: "juniper", panel: true, strip: false }, run: `document.querySelector("[data-panel-tab=routines] [role=tab]").click(); document.querySelector("[data-routine-edit]").click()` },
   { name: "memory", go: { page: "settings", bot: "juniper", botTab: "memory", strip: false }, run: `(() => { document.querySelector("[data-memory-file] button").click(); setTimeout(() => document.querySelector("[data-settings=memory]").scrollIntoView({ block: "start" }), 300); })()` },
-  { name: "new-bot", go: { bot: "juniper", panel: false, strip: false }, run: `(() => { document.querySelector('button[aria-label="New bot"]').click(); setTimeout(() => { const i = document.querySelector(".new-bot input"); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set; set.call(i, "Sparrow"); i.dispatchEvent(new Event("input", { bubbles: true })); }, 300); })()` },
+  { name: "new-bot", go: { bot: "juniper", panel: false, strip: false }, run: `(() => { document.querySelector('button[aria-label="New bot"]').click(); setTimeout(() => { const i = document.querySelector(".new-bot input"); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set; set.call(i, "Sparrow"); i.dispatchEvent(new Event("input", { bubbles: true })); const t = document.querySelector(".new-bot textarea"); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(t, "Plan our meals for the week and write the shopping list. We don't eat fish."); t.dispatchEvent(new Event("input", { bubbles: true })); }, 300); })()` },
   // Who runs the bots (the lease): another computer runs them, and can't be reached (the question mark open).
   { name: "lease-running", lease: "running", go: { bot: "juniper", panel: false, strip: false } },
   { name: "lease-paused", lease: "paused", go: { bot: "juniper", panel: false, strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); const m = document.querySelector("[data-bots-run] [data-help-mark] button"); if (!m) throw new Error("no question mark on the paused line"); m.focus(); })()` },
+  // Whether a bot may use an app: the small card, its other answers open, one that can run commands, the mouse and keyboard, and the list in Settings.
+  { name: "app-access", cards: "app", go: { bot: "juniper", panel: false, strip: false } },
+  { name: "app-access-more", cards: "app", go: { bot: "juniper", panel: false, strip: false }, card: `document.querySelector(".access-more").open = true` },
+  { name: "app-access-commands", cards: "app", go: { bot: "kite", panel: false, strip: false } },
+  { name: "app-access-mouse", cards: "app", go: { bot: "cobalt", panel: false, strip: false } },
+  { name: "app-access-list", cards: "app", go: { page: "settings", section: "opensky", strip: false } },
   { name: "card-refused", go: { bot: "juniper", panel: false, strip: false }, said: { card: "card_juniper_book", words: "Another window is covering the button: bring MOSS to the front, then press again." } },
   // The owner's points in MOSS (MOSS_RENDER_SCENES=polish-; the render names a long bot then, so a name is cut): 3, one dividing line
   // (a conversation with its panel and strip, and Settings); 4, the circle on the list's edge and the panel's, mid-drag; 7, a cut name
@@ -712,10 +708,35 @@ export function partOf<T>(scenes: readonly T[], part: string | undefined): reado
 
 /** The scenes a run draws: those whose name starts with `only`; with no prefix, all but the README's and the pairing's (a world of their own). */
 export function scenesFor(only: string | undefined): readonly Scene[] {
-  if (only === "tool-icons") return [
-    { name: "tool-icons-attach", go: { bot: "fern", panel: false, strip: false, calm: false }, run: turnMotion("Fern", "working", "attach") },
-    { name: "tool-icons-terminal", go: { bot: "brook", panel: false, strip: false, calm: false }, run: turnMotion("Brook", "working", "terminal") },
-    { name: "tool-icons-browser", go: { bot: "juniper", panel: false, strip: false, calm: false }, run: turnMotion("Juniper", "working", "computer-use") },
+  // The bot in the neutral colour: in the list between the others, over its conversation with a card in its colour, in its own
+  // settings, and in the menu bar's panel.
+  // A bot's steps as one strip: the line as it stood at each of these moments of the same turn, then the answer under them.
+  if (only === "bot-steps") return [{ name: "bot-steps", go: { bot: "brook", panel: false, strip: false, calm: false }, run: `(async () => {
+    const wanted = ["Think", "Thinking", "Thin", "Listing Open", "Listing OpenCode's models", "Listing", "Starting OpenCode"];
+    const kept = [];
+    for (let i = 0; i < 4000 && kept.length < wanted.length; i++) {
+      const line = document.querySelector(".messages [data-status-line]");
+      const words = line?.querySelector("[data-step-words]")?.textContent ?? "";
+      const want = wanted[kept.length];
+      const whole = ["Thinking", "Listing OpenCode's models", "Starting OpenCode"].includes(want);
+      if (line && (whole ? words === want : words.startsWith(want.slice(0, 3)) && Math.abs(words.length - want.length) <= 2)) kept.push(line.cloneNode(true));
+      await new Promise((r) => setTimeout(r, 4));
+    }
+    if (kept.length < wanted.length) throw new Error("Only " + kept.length + " moments of the line were seen");
+    for (let i = 0; i < 200 && document.querySelector(".messages [data-status-line]"); i++) await new Promise((r) => setTimeout(r, 50));
+    if (document.querySelector(".messages [data-status-line]")) throw new Error("The line stayed under the answer");
+    const answer = [...document.querySelectorAll(".messages .bubble-row--bot")].at(-1);
+    // Only this turn: what was said before it goes.
+    for (let old = answer.previousElementSibling; old; old = old.previousElementSibling) old.style.display = "none";
+    for (const k of kept) answer.before(k);
+  })()` }];
+  if (only === "face-ink") return [
+    { name: "face-ink-card", go: { bot: "fern", panel: false, strip: false } },
+    { name: "face-ink-settings", go: { bot: "fern", botPanel: "fern", panel: false, strip: false }, run: `(async () => {
+      await new Promise((r) => setTimeout(r, 600));
+      if (!document.querySelector("[data-bot-panel] [data-color=ink][aria-checked=true]")) throw new Error("The neutral colour was not selected");
+    })()` },
+    { name: "face-ink-menu", go: { menu: "fern" } },
   ];
   // The start page in its states, and at five moments of its leaving, over the window as it opens.
   if (only?.startsWith("start-")) return ["starting", "slow", "failed", 300, 480, 580, 720, 920].map((start) => ({
@@ -724,8 +745,31 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
   if (only === "pair-one") return ["scan", "words", "done", "cancelled"].map(stage => ({
     name: "pair-one-" + stage, go: { bot: "fern", panel: false },
   }));
-  if (only === "bot-blocks") return ([["choices", "maple"], ["links", "fern"], ["map", "cobalt"], ["session", "onyx"], ["photos", "kite"]] as const).map(([part, bot]) => ({
-    name: "bot-blocks-" + part, go: { bot, panel: false, strip: false },
+  // Another environment's screen in the side panel: what + offers, the environments, one with two displays, the screen in the panel and
+  // in control of it, with another bot open, and as large as the window. Opening one is the person's press.
+  if (only?.startsWith("environment-screen")) {
+    const go = { bot: "juniper", panel: true, strip: false };
+    const steps = (body: string) => `(async () => {
+      const find = async (selector) => { for (let i = 0; i < 60; i++) { const e = document.querySelector(selector); if (e) return e; await new Promise((r) => setTimeout(r, 100)); } throw new Error("nothing at " + selector); };
+      ${body}
+    })()`;
+    const close = `const tab = document.querySelector('[data-panel-tab="environment-screen"] [role=tab]'); if (tab) { tab.click(); await new Promise((r) => setTimeout(r, 200)); tab.dispatchEvent(new KeyboardEvent("keydown", { key: "w", metaKey: true, bubbles: true })); await new Promise((r) => setTimeout(r, 300)); }`;
+    const list = `${close} (await find(".cl-panel-tabs__new")).click(); (await find('[data-panel-option="environment-screen"]')).click(); await find('[data-computer="Laptop"]');`;
+    const laptop = '[data-computer="Laptop"]';
+    const live = `await find("[data-screen-view][data-phase=live]"); await new Promise((r) => setTimeout(r, 1500));`;
+    const control = `${live} (await find("[data-screen-take]")).click(); await find("[data-screen-control]");`;
+    return [
+      { name: "environment-screen-new-tab", go, run: steps(`${close} (await find(".cl-panel-tabs__new")).click(); await find('[data-panel-option="environment-screen"]');`) },
+      { name: "environment-screen-list", go, run: steps(list) },
+      { name: "environment-screen-two-displays", go, run: steps(list), press: '[data-computer="Mini"]', after: steps(`if ((await find("[data-screen-displays]")).querySelectorAll("[data-display]").length !== 2) throw new Error("not its two displays");`) },
+      { name: "environment-screen-panel", go, run: steps(list), press: laptop, after: steps(live) },
+      { name: "environment-screen-control", go, run: steps(list), press: laptop, after: steps(control) },
+      { name: "environment-screen-other-bot", go, run: steps(list), press: laptop, after: steps(`${live} const drawn = document.querySelector("[data-screen-view] canvas"); (await find('[data-bot-row="maple"]')).click(); await new Promise((r) => setTimeout(r, 800)); if (document.querySelector("[data-screen-view][data-phase=live] canvas") !== drawn) throw new Error("the screen did not stay with another bot");`) },
+      { name: "environment-screen-large", go, run: steps(list), press: laptop, after: steps(`${control} (await find('button[aria-label="Fill the window with the panel"]')).click(); await new Promise((r) => setTimeout(r, 500)); if (!document.querySelector(".bot-tabs[data-full]")) throw new Error("the panel did not fill the window");`) },
+    ];
+  }
+  if (only === "bot-blocks") return [...([["choices", "maple"], ["links", "fern"], ["map", "cobalt"], ["session", "onyx"], ["photos", "kite"], ["choices", "brook"], ["choices", "juniper"], ["map", "ada"]] as const).map(([part, bot]) => ({
+    name: `bot-blocks-${({ brook: "choices-long", juniper: "words-choices", ada: "words-all" } as Record<string, string>)[bot] ?? part}`, go: { bot, panel: false, strip: false },
     run: `(async () => {
       for (let i = 0; i < 80; i++) {
         if (document.querySelector('[data-part="${part}"] button')) return;
@@ -733,10 +777,43 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
       }
       throw new Error("Missing bot part: ${part}");
     })()`,
-    ...(part === "map" ? { press: "[data-load-streets]", after: `(async () => {
+    ...(bot === "cobalt" ? { press: "[data-load-streets]", after: `(async () => {
       for (let i = 0; i < 95 && !document.querySelector(".basic-map__source"); i++) await new Promise(resolve => setTimeout(resolve, 100));
     })()` } : {}),
-  }));
+  })), ...([["sage", "paragraphs"], ["basil", "list"], ["clove", "table"]] as const).map(([bot, page]) => ({
+    name: `bot-blocks-words-${page}`, go: { bot, panel: false, strip: false }, run: `(async () => {
+      const bubbles = ${page === "table" ? 4 : 3};
+      for (let i = 0; i < 80 && document.querySelectorAll(".messages [data-bubble=bot]").length < bubbles; i++) await new Promise((r) => setTimeout(r, 100));
+      if (document.querySelectorAll(".messages [data-bubble=bot]").length !== bubbles) throw new Error("The answer is not its bubbles");
+    })()`,
+  })), { name: "bot-blocks-words-all-top", go: { bot: "ada", panel: false, strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 900)); document.querySelector(".messages").scrollTop = 0; })()` }, { name: "bot-blocks-answers", go: { bot: "wren", panel: false, strip: false }, run: `(async () => {
+    for (let i = 0; i < 80; i++) {
+      if (document.querySelectorAll("[data-answer]").length === 3) return;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    throw new Error("Missing the person's answers");
+  })()` }];
+  // A table in a bot's answer, and the block that points to coding sessions (scripts/bot-tables.ts holds what they say). A wide one is
+  // drawn as it opens and with its last column in sight; a long one from its top and with its heads kept while it passes.
+  if (only === "bot-tables") {
+    const scene = (name: string, bot: string, wait: string, then = "") => ({ name, go: { bot, panel: false, strip: false }, run: `(async () => {
+      for (let i = 0; i < 80 && !document.querySelector(${JSON.stringify(wait)}); i++) await new Promise((r) => setTimeout(r, 100));
+      if (!document.querySelector(${JSON.stringify(wait)})) throw new Error("Missing: ${name}");
+      const messages = document.querySelector(".messages");
+      if (messages.scrollWidth > messages.clientWidth) throw new Error("The conversation moves sideways");
+      ${then}
+    })()` });
+    const TABLE = ".messages .bubble--table tbody td", far = `document.querySelector(".bubble--table .cl-conv-md__table").scrollLeft = 9999;`;
+    return [
+      ...([["two", "maple"], ["four", "brook"], ["seven", "fern"], ["words", "cobalt"], ["writing", "kite"]] as const).map(([name, bot]) => scene(`bot-tables-${name}`, bot, TABLE)),
+      scene("bot-tables-seven-end", "fern", TABLE, far), scene("bot-tables-words-end", "cobalt", TABLE, far),
+      scene("bot-tables-thirty", "onyx", TABLE, "messages.scrollTop = 0;"),
+      scene("bot-tables-thirty-middle", "onyx", TABLE, "messages.scrollTop = 0; await new Promise((r) => setTimeout(r, 200)); messages.scrollTop = 420;"),
+      scene("bot-tables-card", "juniper", ".messages .cl-conv-ui__table td"),
+      ...([["one", "sage"], ["three", "basil"]] as const).map(([name, bot]) => scene(`bot-sessions-${name}`, bot, ".basic-session [data-agent-mark]")),
+      scene("bot-sessions-gone", "clove", ".basic-session[data-missing]"),
+    ];
+  }
   if (only === "openui-transcript") return [{
     name: only, go: { bot: "maple", panel: false, strip: false },
     run: `(async () => {
@@ -850,7 +927,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
     if (scene.account !== undefined) rmSync(join(o.dir, ACCOUNT_SIGNED_OUT_FILE), { force: true });
     if (scene.lease !== undefined) rmSync(join(o.dir, LEASE_FILE), { force: true });
     if (scene.models !== undefined) rmSync(join(o.dir, LONG_MODELS_FILE), { force: true });
-    if (scene.run === undefined && scene.said === undefined && scene.account === undefined && scene.lease === undefined && scene.models === undefined) return;
+    if (scene.run === undefined && scene.card === undefined && scene.said === undefined && scene.account === undefined && scene.lease === undefined && scene.models === undefined) return;
     // A bot's unsent words outlive a reload (main keeps them per bot): emptied, so the next scene starts with none.
     await win.webContents.executeJavaScript(`(() => {
       const t = document.querySelector("[data-composer] textarea");
@@ -1048,6 +1125,12 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
           }
           // A pairing the last scene left (its line, its card, its OK) is put away first, by a real press as a person's.
           if (scene.clear !== undefined && (await win.webContents.executeJavaScript(`document.querySelector(${JSON.stringify(scene.clear)}) !== null`).catch(() => false))) { await pressOn(scene.clear); await sleep(600); }
+          if (scene.card !== undefined) {
+            const pages = win.webContents.mainFrame.framesInSubtree.filter((f) => !f.detached && f.url.startsWith("moss-sealed://card/"));
+            for (const f of pages) await f.executeJavaScript(scene.card).catch(() => undefined);
+            if (pages.length === 0) { scriptFailed = true; console.error("A card scene found no card page"); }
+            await sleep(800);
+          }
           if (scene.run !== undefined) { await win.webContents.executeJavaScript(scene.run).catch((err: unknown) => { scriptFailed = true; o.log(`render: ${scene.name} script failed: ${String(err)}`); }); await sleep(process.env.MOSS_RENDER_MEASURE === "1" ? 500 : 900); }
           if (scene.press !== undefined) {
             if (!(await pressOn(scene.press))) { scriptFailed = true; o.log(`render: ${scene.name}: nothing to press at ${scene.press}`); }
@@ -1285,7 +1368,7 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
   app.exit(ready ? 0 : 1);
 }
 
-/** Page script: wraps `CanvasRenderingContext2D.prototype.clearRect` to count real face and dot canvas paints (`draws`) and
+/** Page script: wraps `CanvasRenderingContext2D.prototype.clearRect` to count real face canvas paints (`draws`) and
  *  distinct paint ticks (`frames`, grouping canvases painted in the same animation tick within 8 ms). */
 const FACE_COUNTER_INSTALL = `(() => {
   if (window.__mossFaceMeasure) return true;
@@ -1294,14 +1377,14 @@ const FACE_COUNTER_INSTALL = `(() => {
   let byFace = Object.create(null), thinkingDraws = Object.create(null);
   CanvasRenderingContext2D.prototype.clearRect = function(...args) {
     const c = this.canvas;
-    if (c && c.hasAttribute && (c.hasAttribute("data-face") || c.hasAttribute("data-turn-dots"))) {
+    if (c && c.hasAttribute && c.hasAttribute("data-face")) {
       const now = performance.now();
       draws++;
       if (now - lastFrameAt > 8) { frames++; lastFrameAt = now; }
       const who = c.getAttribute("data-face") || "?";
       byFace[who] = (byFace[who] || 0) + 1;
-      if (c.dataset.mood === "thinking" || c.hasAttribute("data-turn-dots")) {
-        const surface = c.hasAttribute("data-turn-dots") ? "dots" : c.className;
+      if (c.dataset.mood === "thinking") {
+        const surface = c.className;
         thinkingDraws[surface] = (thinkingDraws[surface] || 0) + 1;
       }
     }
@@ -1414,10 +1497,10 @@ export async function runIdleMeasure(o: { win: BrowserWindow; engine: MossEngine
   const idle = await win.webContents.executeJavaScript(`window.__mossFaceMeasure.read()`) as Record<string, unknown>;
   const idleCpu = diffCpu(cpuBefore, cpuAfter);
 
-  // Count the list and header faces and the three-dot bubble together.
+  // Count the list and header faces together, the step standing in the bubble.
   const workMarker = join(dirname(o.file), IDLE_WORK_FILE);
   writeFileSync(workMarker, "thinking");
-  const thinkingVisible = await until(async () => await win.webContents.executeJavaScript(`["[data-bot-row=juniper]", ".conversation__head"].every((place) => document.querySelector(place + ' canvas[data-face="Juniper"][data-mood="thinking"]')) && !!document.querySelector('[data-status-line] .bubble--bot canvas[data-turn-dots]')`) as boolean, 10_000);
+  const thinkingVisible = await until(async () => await win.webContents.executeJavaScript(`["[data-bot-row=juniper]", ".conversation__head"].every((place) => document.querySelector(place + ' canvas[data-face="Juniper"][data-mood="thinking"]')) && !!document.querySelector('[data-status-line] .bubble--bot [data-step]')`) as boolean, 10_000);
   await win.webContents.executeJavaScript(`window.__mossFaceMeasure.reset()`);
   const thinkingBefore = snapshotCpu();
   await sleep(20_000);

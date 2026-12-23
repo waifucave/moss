@@ -29,11 +29,12 @@ internal fun BotFiles(model: ConversationModel, open: () -> Unit) {
     }
     val rows = model.fileMessages
     Scaffold(containerColor = c.background, topBar = {
-        TopAppBar(title = { NameText("Files", MossType.title, c.text) }, navigationIcon = { PanelButton(open) },
+        TopAppBar(title = { NameText("Files", MossType.title, c.text) }, navigationIcon = { PanelButton(open, rail = true) },
             actions = { IconButton(onClick = { revision++ }) { Icon(MossIcon.Refresh.vector, "Refresh") } })
     }) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad), contentPadding = PaddingValues(start = 20.dp, top = 20.dp, end = 20.dp, bottom = 20.dp + LocalTabSpace.current),
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            item { EnvironmentScreenRow() }
             item { NameText(model.title, MossType.title, c.text) }
             if (loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
             if (failed) item { TextButton(onClick = { revision++ }) { Text("Couldn’t load files. Try again") } }

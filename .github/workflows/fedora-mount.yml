@@ -57,7 +57,8 @@ jobs:
           bash scripts/ci/apt-retry.sh update -qq
           bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends rpm
           bash scripts/ci/bun-install-retry.sh --frozen-lockfile
-          bun scripts/build-packages.ts --arch x64 --formats rpm
+          # The mount is what is looked at here, so the local model (1.2 GB, minutes to pack) is left out.
+          MOSS_LOCAL_MODEL=off bun scripts/build-packages.ts --arch x64 --formats rpm
           ls -la apps/desktop/out/dist/*.rpm
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -129,8 +130,10 @@ jobs:
           C="scp -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i $RUNNER_TEMP/vmkey -P 2222"
           $S admin@127.0.0.1 'cat /etc/fedora-release; uname -r; getenforce; sudo cloud-init status --wait >/dev/null || true'
           rpm=$(ls "$RUNNER_TEMP"/rpm/moss-code-*.x86_64.rpm | head -1)
-          $C "$rpm" native/mount/ci/mini-holder.py native/mount/ci/fedora-check.sh admin@127.0.0.1:/tmp/
-          $S admin@127.0.0.1 "set -e; sudo dnf install -y -q bubblewrap python3 /tmp/$(basename "$rpm") >/dev/null
+          # Fedora's /tmp is memory (half of the machine's 3 GB): the package goes to the disk, and away once it is installed.
+          $C "$rpm" admin@127.0.0.1:/var/tmp/
+          $C native/mount/ci/mini-holder.py native/mount/ci/fedora-check.sh admin@127.0.0.1:/tmp/
+          $S admin@127.0.0.1 "set -e; sudo dnf install -y -q bubblewrap python3 /var/tmp/$(basename "$rpm") >/dev/null; rm -f /var/tmp/$(basename "$rpm")
             rpm -qf /opt/moss-code/resources/daemon/moss-mount
             stat -c '%a %U %G' /opt/moss-code/resources/daemon/moss-mount
             sudo install -m 0644 /tmp/mini-holder.py /tmp/fedora-check.sh /home/probe/ && sudo chown probe: /home/probe/mini-holder.py /home/probe/fedora-check.sh

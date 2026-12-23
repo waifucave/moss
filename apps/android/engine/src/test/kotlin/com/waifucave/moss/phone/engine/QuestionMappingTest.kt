@@ -4,6 +4,8 @@ import com.waifucave.moss.phone.model.MessageRole
 import com.waifucave.moss.phonecore.AskQuestion
 import com.waifucave.moss.phonecore.ItemKind
 import com.waifucave.moss.phonecore.Question
+import com.waifucave.moss.phonecore.QuestionAnswer
+import com.waifucave.moss.phonecore.QuestionEnd
 import com.waifucave.moss.phonecore.QuestionOption
 import com.waifucave.moss.phonecore.SessionItem
 import org.junit.Assert.assertEquals
@@ -34,6 +36,30 @@ class QuestionMappingTest {
             bot = true,
         ) { null }!!
         assertNull(plain.answersQuestion)
+    }
+
+    /** The message the bot gets is written for the bot: the person sees what they answered, each answer under its question, and a skip as a skip. */
+    @Test fun anAnswerShowsWhatThePersonGaveNotTheWordsWrittenForTheBot() {
+        fun item(seq: Int, kind: ItemKind) = SessionItem("s#$seq", "s", seq.toULong(), 1L, false, kind)
+        fun asked(id: String, vararg texts: String) = item(1, ItemKind.QuestionAsked(AskQuestion(id, texts.map { Question(it, null, emptyList(), false, null) }, 1uL, 1L)))
+        fun resolved(id: String, end: QuestionEnd, vararg given: QuestionAnswer) = item(2, ItemKind.QuestionResolved(id, "user", end is QuestionEnd.Skipped, true, null, end, given.toList()))
+        val records = QuestionRecords()
+        fun said(id: String) = records.answered(Typed.message(item(3, ItemKind.User("My answers to your questions: ...", null, id, null)), bot = true) { null }!!)
+
+        assertEquals("the record isn't read yet", "My answers to your questions: ...", said("two").text)
+        listOf(
+            asked("two", "Which folder?", "What should it do?"), resolved("two", QuestionEnd.Answered, QuestionAnswer("What should it do?", "Anything", null), QuestionAnswer("Which folder?", "Work", "the newer one")),
+            asked("one", "Which folder?"), resolved("one", QuestionEnd.Answered, QuestionAnswer("Which folder?", "Work", null)),
+            asked("skip", "Which folder?"), resolved("skip", QuestionEnd.Skipped),
+            asked("hidden", "Which\u202E folder?", "Now?"), resolved("hidden", QuestionEnd.Answered, QuestionAnswer("Which\u202E folder?", "Work", null), QuestionAnswer("Now?", "Yes", null)),
+        ).forEach(records::note)
+        assertEquals(listOf("Which folder?" to "Work\nthe newer one", "What should it do?" to "Anything"), said("two").answers!!.map { it.question to it.answer })
+        assertEquals("Work", said("one").text)
+        assertEquals("Which folder?", said("one").answersQuestionText)
+        assertEquals("Skipped", said("skip").text)
+        // A hidden character in a question is shown, as where it is asked, and its answer is still found.
+        assertEquals(listOf("Which\\u{202E} folder?" to "Work", "Now?" to "Yes"), said("hidden").answers!!.map { it.question to it.answer })
+        assertEquals("Which\\u{202E} folder?", said("hidden").answersQuestionText)
     }
 
     @Test fun multiPartQuestionAskedKeepsEveryPart() {

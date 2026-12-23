@@ -19,7 +19,7 @@ final class HostSettingsTests: XCTestCase {
     func testTheTabsAreTheDesktopsWithPluginFieldsUnderPlugins() async {
         for app in [PhoneApp.moss, .code] {
             let (_, model) = await make(app)
-            XCTAssertEqual(model.tabs.map(\.title), ["Account", "Keys and sign-ins", "Devices", "Appearance", "Notifications", "Plugins", "Tools", "Private files", "Approval level", "Voice"])
+            XCTAssertEqual(model.tabs.map(\.title), ["Account", "Keys and sign-ins", "Devices", "Appearance", "Notifications", "Plugins", "Tools", "OpenSky", "Private files", "Approval level", "Voice"])
             XCTAssertEqual(model.fields(ofPlugin: "weather").map { SettingsModel.nameInTab($0) }, ["Units", "Home town", "Severe weather only"])
             let ids = model.tabs.flatMap(\.entries).map(\.id)
             XCTAssertEqual(ids.count, Set(ids).count, "each setting is under one tab")
@@ -184,5 +184,32 @@ final class HostSettingsTests: XCTestCase {
                        ["~/Private", "/opt/keys", "C:/Keys", "Every file", "~/a[1].txt"])
         let rows = try HostRequest.plugins.answer(#"{"plugins":[{"id":"a"},{"id":"b","name":"B","state":"found","enabled":false,"source":"npm"}]}"#, visible: { $0 })
         XCTAssertEqual(rows.map(\.stateWords), ["Waits for your OK"])
+    }
+
+    func testWhatABotShouldDoIsReadThenChangedAndSavedWhole() async throws {
+        let (client, model) = await make()
+        let m = model.instructions(of: "alpha")
+        XCTAssertFalse(m.changed, "nothing to save before the text there was read")
+        await m.load()
+        let there = try XCTUnwrap(m.saved)
+        XCTAssertEqual(m.draft, there); XCTAssertFalse(there.isEmpty)
+        m.draft = there + "\nAsk before you buy anything."
+        XCTAssertTrue(m.changed)
+        let saved = await m.save()
+        XCTAssertTrue(saved); XCTAssertFalse(m.changed)
+        let now = try await client.host(HostRequest.instructions("alpha"))
+        XCTAssertEqual(now, there + "\nAsk before you buy anything.")
+    }
+
+    func testAnOlderMossShowsABotsInstructionsAndSaysWhyItCannotChangeThem() async {
+        let (client, model) = await make()
+        await client.keepInstructions()
+        let m = model.instructions(of: "alpha")
+        await m.load()
+        m.draft = "Something else"
+        let saved = await m.save()
+        XCTAssertFalse(saved)
+        XCTAssertEqual(m.note, "Update MOSS on this environment to change this here.")
+        XCTAssertEqual(m.draft, "Something else", "the words stay")
     }
 }
