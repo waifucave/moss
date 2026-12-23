@@ -21,6 +21,17 @@
   margin-top: -4px;
 }
 
+/* Under an answered card, and over the line that says it waits for the person, stands a little more room (38 and 48 to the row's middle). */
+.cl-conv__unit[data-unit="question"]:has(.cl-conv-ask) + .cl-conv__unit:is([data-unit="tools"], [data-unit="thinking"], [data-unit="agent-report"], [data-unit="task-notification"]) {
+  margin-top: 10px;
+}
+
+.cl-conv-working[data-phase="asks"] {
+  /* Amber in dark too, where the theme's own is a pale yellow. */
+  --cl-needs: light-dark(var(--moss-color-attention-text), color-mix(in oklch, var(--moss-color-attention-text) 64%, var(--moss-color-danger)));
+  margin-top: 8px;
+}
+
 /* A reply's row of small buttons keeps its own room, most of it out of the gap that follows. */
 .cl-conv__unit[data-final] {
   margin-bottom: -11px;
@@ -263,6 +274,18 @@
   display: none;
 }
 
+/* What a step of no kind of its own gave back stands in the opened run's frame as it is: no box of its own, a failed one's neither. */
+.cl-conv__column .cl-conv-call__body .cl-conv-output {
+  margin: 0;
+  border: none;
+  border-radius: 0;
+  background: none;
+}
+
+.cl-conv__column .cl-conv-call__body .cl-conv-output > * {
+  padding: 0;
+}
+
 /* A failed call says so in a word, in the warning colour; the cross is for what waits or was stopped. */
 .cl-conv__column .cl-conv-tools__summary > .cl-conv-status[data-status="failed"] {
   display: none;
@@ -354,18 +377,19 @@ button.cl-conv-working__beside:hover {
 .cl-conv-needs__dot {
   box-sizing: border-box;
   flex: none;
-  width: 14px;
-  height: 14px;
-  border: 1.5px solid var(--moss-color-attention-text);
+  width: 15px;
+  height: 15px;
+  border: 1.5px solid var(--cl-needs);
   border-radius: 50%;
-  background: radial-gradient(circle, var(--moss-color-attention-text) 0 4px, transparent 4.5px);
+  background: radial-gradient(circle, var(--cl-needs) 0 4.5px, transparent 5px);
 }
 
 .cl-conv-needs {
+  margin-right: 6px;
   padding: 1px 8px;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--moss-color-attention-text) 14%, transparent);
-  color: var(--moss-color-attention-text);
+  background: light-dark(color-mix(in srgb, var(--cl-needs) 14%, transparent), color-mix(in srgb, var(--cl-needs) 8%, transparent));
+  color: var(--cl-needs);
   font-size: var(--moss-font-size-control);
 }
 
@@ -587,19 +611,55 @@ button.cl-conv-working__beside:hover {
   font-size: var(--moss-font-size-body);
 }
 
-/* A message from another session, folded to its row. */
-.cl-conv-folded__title {
+/* A message from another session, folded to its row. The whole row folds, through a button under its words; the name alone goes where it says. */
+.cl-conv__column .cl-conv-folded__row {
+  position: relative;
+}
+
+.cl-conv-folded__toggle {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: none;
+  border-radius: inherit;
+  background: none;
+  cursor: pointer;
+}
+
+.cl-conv-folded__title,
+.cl-conv-folded__after,
+.cl-conv-folded__row > .cl-conv-chevron,
+.cl-conv-folded__name:not([data-link]) {
+  pointer-events: none;
+}
+
+.cl-conv-folded__title,
+.cl-conv-folded__after {
+  flex: none;
+  white-space: nowrap;
+}
+
+.cl-conv-folded__name {
+  position: relative;
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--moss-color-text);
+  font: inherit;
   text-overflow: clip;
   animation: cl-fade-end linear both;
   animation-timeline: scroll(self inline);
   white-space: nowrap;
 }
 
-.cl-conv-folded__name {
-  color: var(--moss-color-text);
-  font-weight: inherit;
+.cl-conv-folded__name[data-link] {
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
 }
 
 .cl-conv-folded__body {
@@ -718,7 +778,7 @@ button.cl-conv-working__beside:hover {
   }
 
   .cl-conv .cl-conv-call__file,
-  .cl-conv .cl-conv-folded__title {
+  .cl-conv .cl-conv-folded__name {
     animation: cl-fade-end linear both !important;
     animation-timeline: scroll(self inline) !important;
   }

@@ -139,7 +139,8 @@ const t = (key: string, params?: Record<string, string | number>) => translate(s
 function frameFor(item: { mount: string; url: string; ref: string; layer: string; isolated?: true; autoplay?: true; microphone?: true }): HTMLIFrameElement {
   const frame = document.createElement("iframe");
   frame.src = item.url;
-  frame.title = item.ref;
+  // Its name for assistive tech; a `title` would show over the whole window as a tooltip.
+  frame.ariaLabel = item.ref;
   frame.dataset.mossEntry = item.ref;
   frame.dataset.mossLayer = item.layer;
   frame.dataset.mossMount = item.mount;

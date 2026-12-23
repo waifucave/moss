@@ -137,6 +137,7 @@ const runC = tool(at(0, 14, 3), {
   ],
 });
 const runD = tool(at(0, 14, 4), { name: "mcp__charts__Plot", detail: "build times by day", output: "Rendered a chart.", app: { resourceUri: "ui://charts/build-times" } });
+const runF = tool(at(0, 14, 4), { name: "mcp__opensky__js", does: "does:browser", computer: "Studio", output: "The box is 52 points tall." });
 const runE = tool(at(0, 14, 4), { name: "mcp__blender__Render", detail: "scene: island-preview", computer: "Laptop", output: "home/Laptop/renders/island-preview.png" });
 
 export const TOOLS: ConversationItem[] = [
@@ -168,6 +169,9 @@ export const TOOLS: ConversationItem[] = [
   runD,
   bot(at(0, 14, 4), "And the island preview, rendered on Laptop:"),
   runE,
+  bot(at(0, 14, 4), "Looking at the composer's own page, and whether somebody asked for it."),
+  runF,
+  tool(at(0, 14, 4), { name: "mcp__linear__find_issue", detail: "composer height", computer: "Studio", status: "failed", output: "No issue with that name.\nLooked in 3 projects." }),
   bot(at(0, 14, 5), "Checking the types."),
   tool(at(0, 14, 5), { name: "Bash", detail: "bun run typecheck", computer: "Studio", status: "failed", output: "client/Composer.tsx(41,7): error TS2322: Type 'string' is not assignable to type 'number'.\nFound 1 error." }),
   bot(at(0, 14, 6), "One type error left in the composer. Fixing it now."),
@@ -178,7 +182,7 @@ export const TOOLS: ConversationItem[] = [
 ];
 
 /** The runs to show open: the first, the web search and the plugin tool's. */
-export const TOOLS_OPEN = [runA.id, runC.id, runE.id];
+export const TOOLS_OPEN = [runA.id, runC.id, runE.id, runF.id];
 
 export const TOOL_APPS = { [runD.call.callId]: { resourceUri: "ui://charts/build-times" } };
 
@@ -493,6 +497,11 @@ export const EVENTS: ConversationItem[] = [
     from: { kind: "plugin", id: "tarot-panel", name: "Tarot panel" },
     app: { callId: "call-tarot" },
     text: "The user pinned The Star to today's page.",
+  } satisfies AgentReportItem,
+  {
+    kind: "agent-report", id: "ar-4", at: at(0, 10, 31),
+    from: { kind: "session", id: "s-design", name: "Design session: the settings pages", nested: true },
+    text: "The settings pages are drawn, light and dark.",
   } satisfies AgentReportItem,
   {
     kind: "task-notification", id: "tn-1", at: at(0, 10, 44),

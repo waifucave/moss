@@ -157,6 +157,8 @@ export interface ToolCall {
   tool?: string;
   /** It only made a tool callable (`Glossary` with a name to load): the way to the work, no step of it. */
   loads?: true;
+  /** What a computer use call does, where the tool's name doesn't say it (`computerUse`). */
+  does?: string;
   /** What the agent said the call is for, in its own few words (a command's description). */
   about?: string;
   /** A command, whole. */
@@ -309,7 +311,7 @@ export interface AgentReportItem extends ItemBase {
   /** Who sent it: a background agent, another bot, another session, or a plugin. A plugin's message is
    *  lane B's `plugin_message` session event (`{ from: { kind: "plugin", pluginId }, text, app? }`): `id` is
    *  its `pluginId`, `name` the plugin's name as the host resolves it. It is never drawn as the user's. */
-  from: { kind: "agent" | "bot" | "session" | "plugin"; id: string; name: string; backend?: string; computer?: string };
+  from: { kind: "agent" | "bot" | "session" | "plugin"; id: string; name: string; backend?: string; computer?: string; /** A session this one started. */ nested?: true };
   /** A plugin's message that came from its MCP Apps page (`ui/message`): the tool call that drew the page. */
   app?: { callId: string };
   /** Markdown. */

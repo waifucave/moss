@@ -13,7 +13,7 @@
 import { coarseStatus, endOfReason, type EndedItem } from "./agent-end";
 import { readEdits } from "./edits";
 import { S } from "./strings";
-import { knownTool, splitPluginTool } from "./tool-phrases";
+import { computerUse, knownTool, splitPluginTool } from "./tool-phrases";
 import type {
   AgentReportItem, ApprovalItem, ApprovalState, BotItem, ConversationItem, Delivery, FilesItem, NoteItem, Question, QuestionItem, ReasoningKind, ReplyFileView, RoutineResultItem,
   ThinkingItem, ToolCall, ToolItem, TurnState, UserItem,
@@ -33,6 +33,8 @@ export interface ProjectOptions {
   name?: (kind: "bot" | "agent" | "plugin" | "device" | "session", id: string) => string | undefined;
   /** An agent backend's display name by id; the id when absent. */
   backend?: (id: string) => string | undefined;
+  /** Whether the session shown started this one. */
+  nested?: (id: string) => boolean;
 }
 
 const str = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
@@ -74,7 +76,7 @@ function pictureUrl(e: CoreEvent): string | undefined {
 const COMMAND_MAX = 8_000;
 
 /** What a call's own arguments say of it: which known tool it is under an agent's name for it, what it is for, and its command. */
-export function toolFacts(name: string, argsJson: string | undefined): Pick<ToolCall, "tool" | "about" | "command" | "loads"> {
+export function toolFacts(name: string, argsJson: string | undefined): Pick<ToolCall, "tool" | "does" | "about" | "command" | "loads"> {
   let args: Record<string, unknown> = {};
   try {
     const parsed: unknown = JSON.parse(argsJson ?? "{}");
@@ -85,10 +87,13 @@ export function toolFacts(name: string, argsJson: string | undefined): Pick<Tool
   const command = str(args.command);
   const known = knownTool(name) ?? (command !== undefined && splitPluginTool(name) === null ? "Bash" : undefined);
   const shell = known === "Bash" || known === "PowerShell";
-  const about = shell ? oneLine(args.description, 120) : undefined;
+  const does = computerUse(name, args);
+  // Only where the field is made for it: another connector's `title` is what it works on (an issue's), not what the step does.
+  const about = shell ? oneLine(args.description, 120) : does !== undefined ? oneLine(args.title, 120) : undefined;
   return {
     ...(known !== undefined && known !== name ? { tool: known } : {}),
     ...((known ?? name) === "Glossary" && args.load !== undefined ? { loads: true as const } : {}),
+    ...(does ? { does } : {}),
     ...(about ? { about } : {}),
     ...(shell && command !== undefined && command.trim() !== "" ? { command: command.slice(0, COMMAND_MAX) } : {}),
   };
@@ -451,7 +456,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
       case "session_message": {
         // Another session's message (spec §9.5), drawn like a report, never as the person's words.
         const from = str(e.fromSession) ?? "session";
-        mark(add<AgentReportItem>({ id: `r${key}`, kind: "agent-report", at, from: { kind: "session", id: from, name: name("session", from) }, text: str(e.text) ?? "", folded: turn.running }), seq, e);
+        mark(add<AgentReportItem>({ id: `r${key}`, kind: "agent-report", at, from: { kind: "session", id: from, name: name("session", from), ...(options.nested?.(from) === true ? { nested: true as const } : {}) }, text: str(e.text) ?? "", folded: turn.running }), seq, e);
         break;
       }
       case "plugin_message": {

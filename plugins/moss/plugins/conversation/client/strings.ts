@@ -167,6 +167,9 @@ export const S = {
   showLess: "Show less",
 
   // Agent reports.
+  messageFromNested: "Message from nested session",
+  agentEnds: "Agent",
+  openNamed: (name: string) => `Open ${name}`,
   messageFrom: { agent: "Message from agent", bot: "Message from bot", plugin: "Message from plugin", session: "Message from session" } as const,
   reportAgent: (backend?: string) => (backend ? `${backend} agent` : "agent"),
   reportBot: "bot",

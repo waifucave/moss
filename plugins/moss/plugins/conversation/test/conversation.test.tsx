@@ -707,7 +707,7 @@ describe("tool runs", () => {
   test("another plugin's tool is named as the plugin serves it with its plugin after, never as the bare `mcp__plugin__Tool` (backlog 360, checked at the tip)", () => {
     const { container } = renderView({ items: [tool(at(0, 1, 0), { name: "mcp__reel-reel__Export", detail: "scene 3" }), tool(at(0, 1, 1), { name: "mcp__reel-reel__Export", detail: "scene 4" })] });
     const rows = [...container.querySelectorAll(".cl-conv-tools")].map((t) => t.textContent ?? "").join("\n");
-    expect(rows).toContain("Export (reel-reel)");
+    expect(rows).toContain("Used Reel reel's Export 2 times");
     expect(rows).not.toContain("mcp__");
     // Collapsed or open: the words, never the id.
     expect(container.textContent).not.toContain("mcp__reel-reel__Export");
@@ -1050,15 +1050,16 @@ describe("events and notes", () => {
     renderView({ items: EVENTS, onOpenThread, onOpenAgent, onOpenFile });
     expect(screen.getByText("Morning brief")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Message from agent OpenCode" })).toBeTruthy();
-    for (const row of document.querySelectorAll(".cl-conv-folded__row")) fireEvent.click(row);
+    for (const row of document.querySelectorAll(".cl-conv-folded__toggle")) fireEvent.click(row);
     expect(screen.getByText("Every weekday at 9:00")).toBeTruthy();
     fireEvent.click(screen.getAllByRole("button", { name: "Open run" })[0]!);
     expect(onOpenThread).toHaveBeenCalledWith("side-1");
-    expect(screen.getByRole("button", { name: /^OpenCode finished, took \d+ (min|h)/ })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Codex stopped making progress" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Agent finished OpenCode took \d+ (min|h)/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Agent stopped making progress Codex" })).toBeTruthy();
     expect(screen.getByText("Background command finished")).toBeTruthy();
     expect(screen.getByText("Background command failed")).toBeTruthy();
-    fireEvent.click(screen.getAllByRole("button", { name: "Open tab" })[0]!);
+    // The name alone leads to the agent; the row folds.
+    fireEvent.click(screen.getAllByRole("button", { name: "Open OpenCode" })[0]!);
     expect(onOpenAgent).toHaveBeenCalledWith("agent-island");
     fireEvent.click(screen.getAllByRole("button", { name: "Open transcript" })[0]!);
     expect(onOpenFile).toHaveBeenCalledWith("bots/alpha/agents/agent-island.jsonl");
@@ -1077,6 +1078,19 @@ describe("events and notes", () => {
     expect(onOpenThread).toHaveBeenCalledWith("side-9");
   });
 
+  test("a session this one started says it is nested; its name goes there, the row unfolds what it said", () => {
+    const onOpenAgent = mock((_id: string) => undefined);
+    const from = { kind: "session" as const, id: "s_design", name: "Design session" };
+    const { container, rerenderWith } = renderView({ items: [{ id: "r1", kind: "agent-report", at: NOW, from: { ...from, nested: true }, text: "The mockup is ready.", folded: false }], onOpenAgent });
+    fireEvent.click(screen.getByRole("button", { name: "Open Design session" }));
+    expect([onOpenAgent.mock.calls, container.textContent!.includes("The mockup is ready.")]).toEqual([[["s_design"]], false]);
+    fireEvent.click(screen.getByRole("button", { name: "Message from nested session Design session" }));
+    expect(container.textContent).toContain("The mockup is ready.");
+    rerenderWith({ items: [{ id: "r2", kind: "agent-report", at: NOW, from, text: "x", folded: false }] });
+    expect(screen.getByRole("button", { name: "Message from session Design session" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Open Design session" })).toBeNull();
+  });
+
   test("a report is one folded row; opened, a long one shows its first part and Show more", () => {
     const { container } = renderView({ items: EVENTS });
     const long = [...EVENTS].find((e) => e.kind === "task-notification" && e.status === "completed" && e.report !== undefined)!;
@@ -1084,7 +1098,7 @@ describe("events and notes", () => {
     // happy-dom lays nothing out: the opened body is 600 tall.
     Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get: () => 600 });
     try {
-      fireEvent.click(container.querySelector(`[data-key="${long.id}"] .cl-conv-folded__row`)!);
+      fireEvent.click(container.querySelector(`[data-key="${long.id}"] .cl-conv-folded__toggle`)!);
     } finally {
       delete (HTMLElement.prototype as { scrollHeight?: number }).scrollHeight;
     }
@@ -1096,9 +1110,9 @@ describe("events and notes", () => {
 
   test("messages from other sessions and plugins name their sender, never the user", () => {
     const { container } = renderView({ items: EVENTS });
-    const titles = [...container.querySelectorAll(".cl-conv-folded__title")].map((t) => t.textContent);
+    const titles = [...container.querySelectorAll(".cl-conv-folded__toggle")].map((t) => t.getAttribute("aria-label"));
     expect(titles).toEqual(expect.arrayContaining(["Message from agent OpenCode", "Message from bot Luna", "Message from plugin Tarot panel"]));
-    for (const row of container.querySelectorAll(".cl-conv-folded__row")) fireEvent.click(row);
+    for (const row of container.querySelectorAll(".cl-conv-folded__toggle")) fireEvent.click(row);
     expect(screen.getByText(/joined the turn/)).toBeTruthy();
     // A plugin's message (conversation.post, an MCP Apps page's ui/message) says it is a plugin's and
     // is never a user bubble.

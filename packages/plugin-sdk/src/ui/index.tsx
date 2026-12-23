@@ -797,7 +797,7 @@ function LayerFrame({ item, props, spot, fill: fillAsked, stopped }: { item: Ext
       ref={setEl}
       key={url}
       src={url}
-      title={item.ref}
+      aria-label={item.ref}
       data-moss-entry={item.ref}
       data-moss-layer={item.layer}
       data-moss-mount={item.mount}

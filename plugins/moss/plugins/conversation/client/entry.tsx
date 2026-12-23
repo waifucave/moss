@@ -449,7 +449,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   }, [code, show, core, archived, props.session]);
 
   const nameOf = useBackendNames();
-  const { names, here } = useNames(api, nameOf);
+  const { names, here } = useNames(api, nameOf, props.session);
   const shownStatus = useMemo(() => Object.fromEntries(Object.entries(agentStatus).map(([id, s]) => [id, s.backend === undefined ? s : { ...s, backend: nameOf(s.backend) ?? s.backend }])), [agentStatus, nameOf]);
   // This session's pending cards, as the card door says (never in the followed stream): drawn in place, after what the
   // session's own records project. Kept while the list says the same, so the transcript isn't projected again per render.
@@ -459,7 +459,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     () => (cardsKey === "" ? [] : (JSON.parse(cardsKey) as { issuedAt?: number }[]).map((card) => ({ type: "card_pending", card, ...(typeof card.issuedAt === "number" ? { ts: card.issuedAt } : {}) }))),
     [cardsKey],
   );
-  const { items, turn } = useMemo(() => project([...events, ...cardEvents], { name: (kind, id) => names[`${kind}:${id}`], backend: (id) => nameOf(id) }), [events, cardEvents, names, nameOf]);
+  const { items, turn } = useMemo(() => project([...events, ...cardEvents], { name: (kind, id) => names[`${kind}:${id}`], backend: (id) => nameOf(id), nested: (id) => names[`nested:${id}`] === props.session }), [events, cardEvents, names, nameOf]);
   // The view's clock (day labels, deadlines): read again when the transcript changed or the shared clock moved, never at every
   // render of this entry. A `Date.now()` in the props would be new each render, and the view would build its timeline and
   // draw every message again for it (the cost grows with the conversation: an owner's has hundreds).
@@ -600,8 +600,11 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   );
 }
 
+/** Whether `session` started this one. */
+const startedBy = (s: SessionView, session: string): boolean => s.parent === session || (s.startedBy?.kind === "session" && s.startedBy.session === session);
+
 /** Display names for the agents and devices a transcript mentions, by `<kind>:<id>` (a bot's is its id: bots are MOSS's to show). */
-function useNames(api: ReturnType<typeof usePluginApi>, backendName: (backend: string | undefined) => string | undefined): { names: Record<string, string>; here?: { id: string; name: string } } {
+function useNames(api: ReturnType<typeof usePluginApi>, backendName: (backend: string | undefined) => string | undefined, session: string): { names: Record<string, string>; here?: { id: string; name: string } } {
   const [names, setNames] = useState<{ names: Record<string, string>; here?: { id: string; name: string } }>({ names: {} });
   useEffect(() => {
     let live = true;
@@ -615,6 +618,7 @@ function useNames(api: ReturnType<typeof usePluginApi>, backendName: (backend: s
         out[`agent:${s.id}`] = backendName(s.backend) ?? s.title ?? s.id;
         // A sending session reads by its title, its agent's name when it has none.
         out[`session:${s.id}`] = s.title ?? backendName(s.backend) ?? s.id;
+        if (startedBy(s, session)) out[`nested:${s.id}`] = session;
       }
       for (const d of devices) out[`device:${d.id}`] = d.name;
       const here = devices.find((d) => d.isThis);
@@ -624,12 +628,12 @@ function useNames(api: ReturnType<typeof usePluginApi>, backendName: (backend: s
     const stop = api.sessions?.watch?.((s) => {
       if (!live || !s.title) return;
       const key = `session:${s.id}`;
-      setNames((was) => (was.names[key] === s.title ? was : { ...was, names: { ...was.names, [key]: s.title! } }));
+      setNames((was) => (was.names[key] === s.title ? was : { ...was, names: { ...was.names, [key]: s.title!, ...(startedBy(s, session) ? { [`nested:${s.id}`]: session } : {}) } }));
     });
     return () => {
       live = false;
       stop?.();
     };
-  }, [api, backendName]);
+  }, [api, backendName, session]);
   return names;
 }
