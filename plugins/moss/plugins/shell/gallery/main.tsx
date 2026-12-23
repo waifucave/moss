@@ -29,6 +29,7 @@ import "../../sidebar/gallery/stories.css";
 import "../../browser-view/client/styles.css";
 import "../../../../../packages/plugin-sdk/src/ui/ultra-thin-material.css";
 import "../../../../../packages/plugin-sdk/src/ui/choice-menu/choice-menu.css";
+import "../../../../../packages/plugin-sdk/src/ui/answers/answers.css";
 import "../client/styles.css";
 import "../client/panel-tabs.css";
 import "../client/waiting.css";

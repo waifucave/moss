@@ -5,6 +5,7 @@
 // The start runs inside the key press or click that sends (`agent.start` is the person's press). What a choice was refused for shows in one
 // line under the row, and the words stay in the box.
 import { ChoiceMenu, effortName, modelSections, type MenuItem, type MenuModel, type MenuSection } from "@waifucave/moss-plugin-sdk/choice-menu";
+import { usePreviewUrls } from "@waifucave/moss-plugin-sdk/preview-urls";
 import { AgentMark, MossIcon, SessionShard, useWordsAtCursor } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent, type ReactNode, type RefObject, type SyntheticEvent } from "react";
 import { byPerson } from "./Block";
@@ -77,6 +78,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
   const [cloning, setCloning] = useState<{ id: string; repo: string; environment: string; step?: string; percent?: number } | undefined>();
   const [project, setProject] = useState<string | undefined>();
   const [attached, setAttached] = useState<readonly Attached[]>([]);
+  usePreviewUrls(attached.map((a) => a.preview));
   const [refusal, setRefusal] = useState<{ about?: Refusal["about"]; why: string } | undefined>();
   const [unsent, setUnsent] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);

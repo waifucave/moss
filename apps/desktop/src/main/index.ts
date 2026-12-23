@@ -16,7 +16,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { moveNotificationSettings } from "./notification-settings";
 import { themeSourceOf } from "./theme-source";
-import { tellCardPages } from "./sealed-scheme";
+import { isCardFrame, tellCardPages } from "./sealed-scheme";
 import { captureOne, captureWindows, surfaceName as captureName, type CaptureDeps, type WindowLike } from "./capture";
 import { openWindow, OPEN_TARGETS } from "./open";
 import { RENDER_CONSOLE_MAX, RenderQueue, renderPlace, type RenderConsoleLine, type RenderHandle } from "./render";
@@ -69,6 +69,7 @@ import { FRESH_LIMIT_MS, NOT_CHECKED_REASON, NOT_SHOWN_REASON, ownCardPage, pinV
 import { translate } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { Notifications } from "./notify";
 import { gateAnswer, RegistryReadOrder } from "./registry-gate";
+import { CardKeys, CardNotes, isCardKey, nextLevel, stepOf } from "./card-extras";
 import { appShortcut, closeChordGoes, fallbackMayShow, fallbackOnVisibility, newSessionPress, sealedInputAllowed, tabChord, type TabChord } from "./shortcuts";
 import { SystemKey, systemKey } from "./system-key";
 import { InstallGate, installKindOf, startUpdater, writeInstallMarker, type Updater } from "./updater";
@@ -795,20 +796,7 @@ async function ready(): Promise<void> {
     // (`session.setLevel`): main's own question, a
     // native dialog over the window that the page can't draw or answer; only a yes sends the engine `confirmed`. A headless
     // run has no one to ask: no.
-    confirmFullyAutomatic: async (windowId, q) => {
-      // A headless test-marked or acceptance build answers as the harness wrote (MOSS_TEST_QUESTION_FILE: `yes`, else Cancel) and logs what was asked;
-      // a release compiles that out and always asks the person.
-      if ((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") && headless && process.env.MOSS_TEST_QUESTION_FILE) {
-        log(`test: main asked ${q.session === true ? "Set this session to" : `Set ${q.environment} to`} ${q.choice}?`);
-        try { return readFileSync(process.env.MOSS_TEST_QUESTION_FILE, "utf8").trim() === "yes"; } catch { return false; }
-      }
-      if (headless || preview) return false;
-      const where = q.self ? "this environment" : q.environment;
-      const parent = BrowserWindow.fromId(windowId);
-      const options = { type: "question" as const, ...(q.session === true ? { message: `Set this session to ${q.choice}?`, detail: "It will act without asking first. You can lower it again under its message box." } : { message: `Set ${where} to ${q.choice}?`, detail: `Agents on ${where} will act without asking first. You can lower it again in Settings.` }), buttons: ["Cancel", q.choice], defaultId: 0, cancelId: 0, noLink: true };
-      const r = parent !== null && !parent.isDestroyed() ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);
-      return r.response === 1;
-    },
+    confirmFullyAutomatic: askFullyAutomatic,
     terminalInput: (windowId, frameId, pluginId, terminalId, input) => terminalInput(windowId, frameId, pluginId, terminalId, input),
     // The sealed path (E-M3): the frame's own channel; the click's are the frame's own gates (IOv2, the trusted press,
     // the hour it stood visible), and here the app signs with the answer key over the card's id and hash and takes the
@@ -890,6 +878,20 @@ async function ready(): Promise<void> {
         if (ready !== undefined && "refused" in ready) return { accepted: false, key: "changed", reason: `this desktop's answer key isn't the one MOSS holds for it (${why.slice(0, 120)})` };
         return { accepted: false, reason: "this desktop's answer key isn't registered yet" };
       }
+      // The menu's "Allow and switch to ...": the same answer, and the session's next higher level with it. Fully automatic asks first, in main's own
+      // question, and a no there answers nothing.
+      const step = sealed.lookOf(token) === "next" ? runtime.nextLevels.get(cardOfPress ?? "") : undefined;
+      const session = cardOfPress === undefined ? undefined : sealed.get(cardOfPress)?.session;
+      if (sealed.lookOf(token) === "next" && (step === undefined || session === undefined)) return { accepted: false, again: true, reason: NOT_CHECKED_REASON };
+      if (step?.level === "automatic" && !(await askFullyAutomatic(from ?? 0, { environment: "", self: true, choice: "Fully automatic", session: true }))) return { accepted: false, again: true, reason: "Nothing was changed." };
+      // What the person wrote to go with it reaches the agent as their message, just before the answer lets it go on: so it has both at once, for a yes
+      // and for a no (the agents' own protocol carries no words with an answer). It waits its turn where an agent takes none mid-turn.
+      const note = cardOfPress === undefined ? undefined : cardNotes.get(cardOfPress);
+      if (note !== undefined && session !== undefined) {
+        const went = await client.request("user.send", { to: { session }, text: note, clientMessageId: randomUUID() }, 15_000).then(() => true, (err: unknown) => { log(`card: the note for ${cardOfPress} wasn't taken (${why(err)})`); return false; });
+        if (!went) return { accepted: false, again: true, reason: "Your note couldn't be sent, so nothing was answered." };
+        cardNotes.drop(cardOfPress!);
+      }
       // lane HS: the host's proof names its program (card-answer/3).
       const out = sealed.buildAnswer(token, option_, children, senderKey, key, signedDevice ?? "", undefined, program === "host" ? "host" : undefined);
       if ("error" in out) { log(`sealed: answer refused (${out.error})`); return { accepted: false, reason: out.error }; }
@@ -906,6 +908,8 @@ async function ready(): Promise<void> {
       }
       sealed.confirmedAnswer(out.card.id, true);
       log(`sealed: answer accepted for ${out.card.id}`);
+      if (step !== undefined && session !== undefined) void client.request("session.setLevel", { id: session, level: step.level, ...(step.level === "automatic" ? { confirmed: true } : {}) }, 15_000)
+        .then(() => log(`card: the session of ${out.card.id} is at ${step.level}`), (err: unknown) => log(`card: the session of ${out.card.id} keeps its level (${why(err)})`));
       return { accepted: true };
     },
     // A sealed frame's page reports its own visibility (IOv2). When a card's approve and deny buttons both show,
@@ -977,6 +981,44 @@ async function ready(): Promise<void> {
       if (pressedIn !== undefined) missWatch.heard(pressedIn);
       else for (const w of BrowserWindow.getAllWindows()) missWatch.heard(w.id);
       log(`sealed: press on ${cardId} ${sealed.elementOf(token) ?? "?"} in ${surfaceName(sealed.windowOf(token))}: ${what}`);
+    },
+    // The key that allows a card: only the press this process saw come to that very frame, and only that card's button with the key's caps, showing
+    // in that window. The button's own page then answers, by the same checks as for a click.
+    cardKey: (windowId, cardId, frameId) => {
+      const nothing = (said: string): false => { log(`sealed: the key for ${cardId} did nothing (${said})`); return false; };
+      if (!cardKeys.take(windowId, frameId)) return nothing("no press seen in that frame");
+      const token = sealed.keyButton(cardId, windowId);
+      const win = BrowserWindow.fromId(windowId);
+      if (token === undefined || win === null || win.isDestroyed()) return nothing("its button isn't showing");
+      const page = win.webContents.mainFrame.framesInSubtree.find((f) => !f.detached && isCardFrame(f.url) && new URL(f.url).searchParams.get("token") === token);
+      if (page === undefined) return nothing("its button's page is gone");
+      log(`sealed: the key for ${cardId}`);
+      page.send("moss:sealed-key");
+      return true;
+    },
+    cardNote: (cardId, text) => { if (sealed.get(cardId)?.session !== undefined) cardNotes.set(cardId, text); },
+    readStep: async (cardId) => {
+      const card = sealed.get(cardId);
+      const command = (card?.fields as { command?: { code?: unknown } } | undefined)?.command?.code;
+      const client = pair.client;
+      if (runtime.steps.has(cardId) || card?.session === undefined || typeof command !== "string" || client === undefined) return;
+      const r = await client.request<{ events?: { type?: string; argsJson?: string }[] }>("session.history", { id: card.session, limit: 60 }, 5_000).catch(() => undefined);
+      const words = stepOf(command, r?.events ?? []);
+      if (runtime.steps.size > 200) runtime.steps.delete(runtime.steps.keys().next().value!);
+      if (words !== undefined) runtime.steps.set(cardId, words);
+    },
+    readNextLevel: async (cardId) => {
+      runtime.nextLevels.delete(cardId);
+      const card = sealed.get(cardId);
+      const client = pair.client;
+      if (card?.session === undefined || card.bot !== undefined || client === undefined) return;
+      const [s, c] = await Promise.all([
+        client.request<{ session?: { kind?: string; bot?: string; computer?: string; level?: string } }>("session.get", { id: card.session }, 5_000),
+        client.request<{ computers?: { name?: string; level?: string }[] }>("computer.list", {}, 5_000),
+      ]).catch(() => [undefined, undefined] as const);
+      if (s?.session?.kind !== "coding" || s.session.bot !== undefined) return;
+      const next = nextLevel(s.session.level ?? c?.computers?.find((x) => x.name === s.session!.computer)?.level);
+      if (next !== undefined) runtime.nextLevels.set(cardId, next);
     },
     // The app's own card page says how tall it is: its window fits it, within a sane range, from the top where it stands.
     // The Review on the app's own card page: the core's `plugin.review` for the card that page shows (its `own` token),
@@ -1363,6 +1405,24 @@ function rememberSession(row: { id?: string; title?: string; backend?: string })
   const name = row.title?.trim() || row.backend;
   if (row.id && name) sessionNames.set(row.id, name.slice(0, 100));
 }
+/** Main's own question before Fully automatic: a native dialog over the window that no page can draw or answer. A headless run has no one to ask: no. */
+async function askFullyAutomatic(windowId: number, q: { environment: string; self: boolean; choice: string; session?: boolean }): Promise<boolean> {
+  // A headless test-marked or acceptance build answers as the harness wrote (MOSS_TEST_QUESTION_FILE: `yes`, else Cancel) and logs what was asked;
+  // a release compiles that out and always asks the person.
+  if ((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") && headless && process.env.MOSS_TEST_QUESTION_FILE) {
+    log(`test: main asked ${q.session === true ? "Set this session to" : `Set ${q.environment} to`} ${q.choice}?`);
+    try { return readFileSync(process.env.MOSS_TEST_QUESTION_FILE, "utf8").trim() === "yes"; } catch { return false; }
+  }
+  if (headless || preview) return false;
+  const where = q.self ? "this environment" : q.environment;
+  const parent = BrowserWindow.fromId(windowId);
+  const options = { type: "question" as const, ...(q.session === true ? { message: `Set this session to ${q.choice}?`, detail: "It will act without asking first. You can lower it again under its message box." } : { message: `Set ${where} to ${q.choice}?`, detail: `Agents on ${where} will act without asking first. You can lower it again in Settings.` }), buttons: ["Cancel", q.choice], defaultId: 0, cancelId: 0, noLink: true };
+  const r = parent !== null && !parent.isDestroyed() ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);
+  return r.response === 1;
+}
+/** The key that allows a card, as this process saw it, and what the person wrote to go with their answers (card-extras.ts). */
+const cardKeys = new CardKeys();
+const cardNotes = new CardNotes();
 /** What each window's shell last said of its place (`app.open` waits on it). */
 const shellStates = new Map<number, ShellState>();
 /** What each window's shell could close now (its panel's tabs and its session strip's), for the close chord. */
@@ -4277,6 +4337,7 @@ function watchWindow(win: BrowserWindow): void {
       const f = win.webContents.focusedFrame;
       if (f === null || f.detached) return;
       const frameId = `${f.processId}:${f.routingId}`;
+      if (isCardKey(input, process.platform === "darwin")) cardKeys.saw(id, frameId);
       let seen = keyFrames.get(id);
       if (seen === undefined) keyFrames.set(id, (seen = new Set()));
       seen.add(frameId);

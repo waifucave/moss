@@ -26,6 +26,7 @@
 // other plugin reads it.
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { modelName } from "@waifucave/moss-plugin-sdk/choice-menu";
+import { usePreviewUrls } from "@waifucave/moss-plugin-sdk/preview-urls";
 import { Spot, useApprovals, useComposerHost, useKept, usePluginApi, useSpotEntries, useTokens, useUserSend, useWordsAtCursor, useCore, useOpenLink } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Composer } from "./Composer";
@@ -207,6 +208,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   // PNG, JPEG or WebP picture is refused with a line; what is over the size or count bounds always is.
   const [heldFiles, setHeldFiles] = useState<HeldFile[]>([]);
   const held = useRef<HeldFile[]>([]);
+  usePreviewUrls(heldFiles.map((f) => f.previewUrl));
   const heldSeq = useRef(0);
   const takesFiles = kind === "coding";
   const [sending, setSending] = useState(false);

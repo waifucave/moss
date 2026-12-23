@@ -919,8 +919,7 @@ button.cl-conv-working__beside:hover {
   cursor: pointer;
 }
 
-.cl-conv-ask__page:hover:not(:disabled),
-.cl-conv-ask__skip:hover:not(:disabled) {
+.cl-conv-ask__page:hover:not(:disabled) {
   background: var(--moss-color-hover);
 }
 
@@ -929,34 +928,8 @@ button.cl-conv-working__beside:hover {
   cursor: default;
 }
 
-.cl-conv-ask__push {
-  flex: 1 1 0;
-}
-
-.cl-conv-ask__skip,
-.cl-conv__column .cl-conv-ask__send {
-  height: 28px;
-  padding: 0 10px;
-  border: none;
-  border-radius: var(--cl-button-radius, var(--moss-radius-medium));
-  font: inherit;
-  cursor: pointer;
-}
-
-.cl-conv-ask__skip {
-  background: transparent;
-  color: var(--moss-color-text);
-}
-
-.cl-conv__column .cl-conv-ask__send {
-  background: var(--moss-color-accent-fill);
-  color: var(--moss-color-accent-contrast);
-}
-
-.cl-conv__column .cl-conv-ask__send:disabled {
-  background: var(--moss-color-control);
-  color: var(--moss-color-text-placeholder);
-  cursor: default;
+.cl-conv-ask__answers {
+  margin-left: auto;
 }
 
 .cl-conv-ask :is(.cl-conv-question__failed) {
@@ -973,6 +946,10 @@ button.cl-conv-working__beside:hover {
 
 .cl-conv-approval[data-state="pending"]:not([data-access]) .cl-conv-approval__head > .cl-conv-icon {
   display: none;
+}
+
+.cl-conv__unit:is([data-keeps], :only-child) .cl-conv-approval[data-state="pending"]:not([data-access]) .cl-conv-approval__body {
+  margin-top: 3px;
 }
 
 .cl-conv__unit:is([data-keeps], :only-child) .cl-conv-approval[data-state="pending"]:not([data-access]) .cl-conv-approval__head {

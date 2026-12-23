@@ -596,6 +596,23 @@ describe("the composer entry", () => {
       expect(screen.queryByRole("button", { name: "Remove shot.png" })).toBeNull();
     });
 
+    test("a picture's preview is given back when the picture goes, one still there keeps its own", async () => {
+      const made: string[] = [], back: string[] = [];
+      const real = { make: URL.createObjectURL, give: URL.revokeObjectURL };
+      URL.createObjectURL = () => { made.push(`blob:test/${made.length}`); return made.at(-1)!; };
+      URL.revokeObjectURL = (u) => { back.push(u); };
+      try {
+        await mount();
+        fireEvent.paste(screen.getByRole("textbox", { name: "Message to Alpha" }), { clipboardData: { files: [png("one.png"), png("two.png")], types: ["Files"], getData: () => "" } });
+        await act(() => settle());
+        fireEvent.click(screen.getByRole("button", { name: "Remove one.png" }));
+        await act(() => settle());
+        expect([made.length, back]).toEqual([2, [made[0]!]]);
+        cleanup();
+        expect(back).toEqual(made);
+      } finally { URL.createObjectURL = real.make; URL.revokeObjectURL = real.give; }
+    });
+
     test("a picture dropped on the box attaches the same way", async () => {
       const { sends } = await mount();
       const root = document.querySelector(".cl-composer") as HTMLElement;

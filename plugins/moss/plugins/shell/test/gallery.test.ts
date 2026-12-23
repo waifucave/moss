@@ -218,9 +218,9 @@ describe("the gallery", () => {
     const held = frame("settings-pending-card");
     expect(held.querySelector(".cl-window__dialog")).toBeNull();
     expect(held.querySelector(".cl-window__note")?.textContent).toBe("Answer the waiting card first, then open it again.");
-    expect(held.querySelectorAll('iframe[data-moss-sealed^="button:"]').length).toBe(3);
+    expect(held.querySelectorAll('iframe[data-moss-sealed^="button:"]').length).toBe(2);
     const approval = frame("approval");
-    expect(approval.querySelectorAll('iframe[data-moss-sealed^="button:"]').length).toBe(3);
+    expect(approval.querySelectorAll('iframe[data-moss-sealed^="button:"]').length).toBe(2);
     expect(approval.querySelector(".cl-composer__pill")).not.toBeNull(); // the level, a label now
     // The code side folds the session's work into one summary line.
     expect(frame("code").querySelector(".cl-conv-tools__sentence")?.textContent).toBe("Ran 2 commands, made 2 edits, and 2 more");
@@ -274,7 +274,7 @@ describe("the gallery", () => {
     expect(frame.querySelectorAll(".cl-window__content .cl-conv__stack .cl-conv__unit[data-pending]").length).toBe(1);
     expect(frame.querySelectorAll(".cl-window__content .cl-conv__column .cl-conv__unit[data-pending]").length).toBe(0);
     expect(frame.querySelectorAll(".cl-window__content .cl-conv__column .cl-conv__unit").length).toBeGreaterThan(3);
-    expect(frame.querySelectorAll('iframe[data-moss-sealed^="button:"]').length).toBe(3);
+    expect(frame.querySelectorAll('iframe[data-moss-sealed^="button:"]').length).toBe(2);
   });
 
   test("every catalog token a part names is in lane B's catalog; the rest are part-local requests", () => {
