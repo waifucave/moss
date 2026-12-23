@@ -29,6 +29,9 @@ class RulesTest {
     @Test fun composerPrimarySlot() {
         assertEquals(ComposerRules.Primary.stop, ComposerRules.primary(running = true, draft = "text"))
         assertEquals(ComposerRules.Primary.send, ComposerRules.primary(running = false, draft = "text"))
+        // Where what is typed can go to the working agent, Send stands beside Stop.
+        assertEquals(ComposerRules.Primary.both, ComposerRules.primary(running = true, draft = "text", takes = true))
+        assertEquals(ComposerRules.Primary.stop, ComposerRules.primary(running = true, draft = "", takes = true))
         assertEquals(ComposerRules.Primary.microphone, ComposerRules.primary(running = false, draft = ""))
         assertTrue(ComposerRules.showsMic(false, ""))
         assertFalse(ComposerRules.showsMic(true, ""))

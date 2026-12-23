@@ -192,7 +192,8 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
         return (accept, accept ? nil : "the card was already answered, or its time ran out")
     }
     var sent: [(String, String, [String])] = []
-    func sendMessage(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws -> UInt64 { sent.append((session, text, images)); return 1 }
+    func sendMessage(session: String, text: String, clientMessageId: String, images: [String], files: [String], wait: Bool) async throws -> UInt64 { sent.append((session, text, images)); if wait { waits.append(text) }; return 1 }
+    var waits: [String] = []
     func stageFile(session: String, name: String, data: Data) async throws -> (name: String, path: String) { (name, "bots/a/\(name)") }
     func stageImage(session: String, mediaType: String, data: Data) async throws -> String { "staged/1.png" }
     func replyFile(session: String, seq: UInt64, n: UInt32) async throws -> Data { Data("bytes".utf8) }
@@ -466,6 +467,31 @@ final class ClientTests: XCTestCase {
         XCTAssertTrue(seen.contains(.delivered(subject: "s1", id: "s1#5", mark: .notDelivered(why: DeliveryWords.stoppedBeforeRunWhy))))
         XCTAssertEqual(Delivery.notDelivered(why: DeliveryWords.stoppedBeforeRunWhy).label, "Not run: you pressed Stop before it ran")
         XCTAssertEqual(message("s1#7")?.text, "Interrupted", "an aborted turn is noted")
+    }
+
+    /// The message box of a coding session: read, its acts, a message told to wait, one taken back, and an older engine.
+    func testTheMessageBoxIsReadAndPressed() async throws {
+        let conn = FakeConnection()
+        conn.answers["session.offers"] = #"{"joins":true,"compacts":true,"sideChats":true,"folders":[],"commands":[{"name":"review","description":"Look it over","kind":"command"}],"waiting":[{"seq":7,"text":"then this","images":0,"files":1}]}"#
+        conn.answers["session.context"] = #"{"used":0.93,"tokens":93,"window":100}"#
+        conn.answers["session.takeBack"] = #"{"text":"then this"}"#
+        conn.answers["session.sideChat"] = #"{"id":"c9"}"#
+        let (c, _) = client(conn)
+        let box = try await c.messageBox(session: "c1")
+        XCTAssertEqual(box, MessageBox(joins: true, compacts: true, sideChats: true, commands: [.init(name: "review", description: "Look it over")], waiting: [.init(seq: 7, text: "then this", files: 1)], used: 0.93))
+        let words = try await c.act(session: "c1", .takeBack(7)), chat = try await c.act(session: "c1", .sideChat)
+        let none = try await c.act(session: "c1", .sendNow(8))
+        try await c.act(session: "c1", .compact)
+        XCTAssertEqual([words, chat, none], ["then this", "c9", nil])
+        XCTAssertEqual(conn.calls.map(\.0), ["session.offers", "session.context", "session.takeBack", "session.sideChat", "session.sendWaiting", "session.compact"])
+        try await c.sendWaiting(session: "c1", text: "later", clientMessageId: "m1", images: [], files: [])
+        try await c.send(session: "c1", text: "now", clientMessageId: "m2", images: [], files: [])
+        XCTAssertEqual(conn.sent.map(\.1), ["later", "now"]); XCTAssertEqual(conn.waits, ["later"])
+        conn.answers["session.offers"] = #"{"joins":false,"compacts":false,"commands":[],"waiting":[]}"#
+        let plain = try await c.messageBox(session: "c1")
+        XCTAssertEqual(plain, MessageBox())
+        conn.hostRefusal = LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil)
+        do { _ = try await c.messageBox(session: "c1"); XCTFail("an older engine has none") } catch { XCTAssertTrue(error is MessageBoxNotOffered) }
     }
 
     /// The engine's notices: the list is read through the link, a `notice_changed` arrives as an event, and seen and dismiss go through.

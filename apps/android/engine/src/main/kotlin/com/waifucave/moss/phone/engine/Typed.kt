@@ -197,6 +197,7 @@ object Typed {
             CDeliveryState.TAKEN -> DeliveryChange.taken
             CDeliveryState.WAITING -> DeliveryChange.waiting
             CDeliveryState.NOT_DELIVERED -> DeliveryChange.notDelivered
+            CDeliveryState.TAKEN_BACK -> DeliveryChange.takenBack
         }, k.why, i.seq.toLong())
         else -> emptyList()
     }
