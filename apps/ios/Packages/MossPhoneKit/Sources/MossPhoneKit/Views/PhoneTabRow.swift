@@ -61,6 +61,8 @@ struct PhoneTabRow<Choice: Hashable>: UIViewRepresentable {
 struct WordTabRow<Choice: Hashable>: UIViewRepresentable {
     @Binding var selection: Choice
     let items: [(Choice, String)]
+    /// A finger or the pointer went down on the row, the chosen tab's included.
+    var pressed: (() -> Void)? = nil
     @Environment(\.displayScale) private var scale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -69,6 +71,7 @@ struct WordTabRow<Choice: Hashable>: UIViewRepresentable {
     }
     func updateUIView(_ strip: PhoneTabStrip, context: Context) {
         strip.choose = { selection = items[$0].0 }
+        strip.pressed = pressed
         strip.reduceMotion = reduceMotion || Motion.stillForTests
         if strip.renderedScale != scale {
             for (index, item) in items.enumerated() {
@@ -94,6 +97,7 @@ struct WordTabRow<Choice: Hashable>: UIViewRepresentable {
 /// version of just the parts of the icons inside its edge.
 final class PhoneTabStrip: UIView {
     var choose: ((Int) -> Void)?
+    var pressed: (() -> Void)?
     var reduceMotion = false
     var renderedScheme: ColorScheme?
     var renderedScale: CGFloat?
@@ -247,6 +251,7 @@ final class PhoneTabStrip: UIView {
     }
 
     @objc private func track(_ press: UILongPressGestureRecognizer) {
+        if press.state == .began { pressed?() }
         let point = press.location(in: self)
         guard let nearest = buttons.indices.min(by: {
             abs(buttons[$0].center.x - point.x) < abs(buttons[$1].center.x - point.x)

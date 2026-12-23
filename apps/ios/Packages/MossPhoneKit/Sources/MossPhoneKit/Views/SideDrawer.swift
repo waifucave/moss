@@ -99,6 +99,8 @@ extension View {
 struct DockedSide {
     let open: Bool
     let width: CGFloat
+    /// Over the whole page, which stays as it is under it.
+    var full = false
     let view: AnyView
 }
 
@@ -244,15 +246,18 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
                     .padding(.trailing, swapped ? insets.trailing + aside : 0)
                     .zIndex(1)
                 if docked, let side {
-                    side.view.frame(width: aside).frame(maxHeight: .infinity).padding(still)
+                    let whole = swapped && side.full
+                    side.view.frame(width: whole ? geo.size.width - insets.leading - insets.trailing : aside).frame(maxHeight: .infinity).padding(whole ? still : EdgeInsets(top: still.top, leading: 0, bottom: still.bottom, trailing: still.trailing))
+                        .background { if whole { ground } }
                         .frame(maxWidth: .infinity, alignment: .trailing)
                         .ignoresSafeArea(.keyboard)
                         .offset(x: swapped ? 0 : aside + insets.trailing)
+                        .zIndex(whole ? 2 : 0)
                         .accessibilityHidden(!swapped)
                         .allowsHitTesting(swapped)
                 }
             }
-            .animation(reduceMotion || Motion.stillForTests ? nil : .smooth(duration: 0.32), value: swapped ? aside : 0)
+            .animation(reduceMotion || Motion.stillForTests ? nil : .smooth(duration: 0.32), value: swapped ? (side?.full == true ? geo.size.width : aside) : 0)
             .gesture(HorizontalPan(leftward: open, enabled: !docked && (open || edge), changed: { dx in
                 guard !swiped, Self.swipes(open: open, dx: dx, predicted: dx) else { return }
                 swiped = true

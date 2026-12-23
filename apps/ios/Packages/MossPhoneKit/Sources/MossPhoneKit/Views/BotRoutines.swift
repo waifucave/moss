@@ -4,21 +4,23 @@ import SwiftUI
 struct BotRoutines: View {
     let bot: Bot
     let onChat: () -> Void
+    /// In the strip beside the page, which has the name and the buttons itself.
+    let plain: Bool
     @State private var model: RoutinesModel
     @State private var editing: RoutineEditModel?
     @Environment(\.botControls) private var controls
     @Environment(\.settingsOpensAt) private var opensAt
 
-    init(bot: Bot, client: any EngineClient, onChat: @escaping () -> Void) {
-        self.bot = bot; self.onChat = onChat
+    init(bot: Bot, client: any EngineClient, plain: Bool = false, onChat: @escaping () -> Void) {
+        self.bot = bot; self.onChat = onChat; self.plain = plain
         _model = State(initialValue: RoutinesModel(bot: bot, client: client))
     }
 
     var body: some View {
         NavigationStack {
-            PhoneList {
+            PhoneList(clear: plain) {
                 if let routines = model.routines, !routines.isEmpty {
-                    Section { ForEach(routines) { row($0) } } header: { FormHeader(bot.name) }
+                    Section { ForEach(routines) { row($0) } } header: { if !plain { FormHeader(bot.name) } }
                 }
             }
             .overlay {
@@ -27,13 +29,17 @@ struct BotRoutines: View {
                         Label("Couldn’t load routines", moss: .calendar)
                     } actions: { Button("Try again") { Task { await model.load() } } }
                 } else if model.routines == nil { DaybreakConnecting(loading: "Opening routines", compact: true, retry: { await model.load() }) }
-                else if model.routines?.isEmpty == true {
+                else if model.routines?.isEmpty == true, plain {
+                    SideNone(title: "No routines", more: "Ask \(bot.name) to make one.").frame(maxHeight: .infinity, alignment: .top)
+                } else if model.routines?.isEmpty == true {
                     ContentUnavailableView { Label("No routines", moss: .calendar, size: 48) } description: { Text("Ask \(bot.name) to make one.").foregroundStyle(Theme.subtle) }
                 }
             }
             .scrollEdgeEffectStyle(.soft, for: .bottom)
             .navigationTitle("Routines")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar(plain ? .hidden : .automatic, for: .navigationBar)
+            .containerBackground(plain ? Color.clear : Color(uiColor: .systemBackground), for: .navigation)
             .toolbar { ToolbarItem(placement: .topBarLeading) { SidebarButton(rail: true) { controls?.open() } }; ToolbarItem(placement: .topBarTrailing) { SideStripButton() } }
             .task(id: bot.id) {
                 await model.load()

@@ -12,7 +12,7 @@
 // A bot's question (`AskUserQuestion`) is drawn in the conversation where it was asked, by MOSS Code's own question card
 // (`QuestionMessage`): the header, the text, each option with its description, single or several choices, a box for the
 // person's own words. It is answered right after the person's own press; once answered, expired or withdrawn it reads so.
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { MarkdownText } from "../../../../../plugins/moss/plugins/conversation/client/Markdown";
 import { galleryFiles } from "../../shared/basic-reply";
 import { BasicReply } from "./BasicReply";
@@ -22,6 +22,7 @@ import { openUIFence } from "../../../../../plugins/moss/plugins/conversation/cl
 import { AccentContext } from "../../../../../plugins/moss/plugins/conversation/client/openui/block-context";
 import { faceAccent, type ReplyAccent } from "../../../../../plugins/moss/plugins/conversation/client/openui/palette";
 import { ReturnSign } from "../ReturnSign";
+import { FilePreview } from "../SideStrip";
 import { bubbleFill } from "./bubble";
 import { conversationChrome, ConversationEdge, MossIcon, UltraThinMaterial, useConversationDock } from "@waifucave/moss-plugin-sdk/ui";
 import { faceAccentPaint, makeBot } from "@waifucave/moss-plugin-sdk/ui/faces";
@@ -378,6 +379,7 @@ export function withoutAnsweredCards(messages: readonly Message[]): Message[] {
 const BotReplyFiles = memo(function BotReplyFiles(props: { files: Message["files"]; bot: string; seq?: number; caption?: string }) {
   const files = props.files ?? [];
   const open = bridge().openReplyFile;
+  const preview = useContext(FilePreview);
   const [gone, setGone] = useState<ReadonlySet<number>>(() => new Set());
   const [menu, setMenu] = useState<{ x: number; y: number; n: number } | undefined>(undefined);
   const key = files.map((f) => `${f.n ?? ""}:${f.name}`).join("|");
@@ -419,7 +421,8 @@ const BotReplyFiles = memo(function BotReplyFiles(props: { files: Message["files
             </>
           );
           const common = {
-            onClick: () => act(f.n, "open" as const),
+            // Beside the conversation where there is room for it; its own app is one press further.
+            onClick: () => (preview !== undefined ? preview({ ...f, ...(props.seq !== undefined ? { seq: props.seq } : {}) }) : act(f.n, "open" as const)),
             onContextMenu: (e: MouseEvent) => {
               e.preventDefault();
               if (f.n !== undefined && !isGone) setMenu({ x: e.clientX, y: e.clientY, n: f.n });

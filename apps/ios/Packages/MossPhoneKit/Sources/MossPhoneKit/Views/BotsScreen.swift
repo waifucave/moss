@@ -24,6 +24,8 @@ struct BotSearch: View {
     @State private var query = ""
     @State private var searching = true
     @State private var kind = Kind.all
+    /// A pressed tab takes the keyboard from the field for a moment, as Escape does for good.
+    @State private var tabPressed: ContinuousClock.Instant?
     @State private var said: [Hit] = []
     /// The conversations are read once, when something first needs them.
     @State private var reads = false
@@ -147,7 +149,7 @@ struct BotSearch: View {
             .toolbar {
                 ToolbarItem(placement: .principal) {
                     // The bottom tab bar's own strip, with words.
-                    WordTabRow(selection: $kind, items: Kind.allCases.map { ($0, $0.rawValue) })
+                    WordTabRow(selection: $kind, items: Kind.allCases.map { ($0, $0.rawValue) }, pressed: { tabPressed = .now })
                         .frame(idealWidth: 440, maxWidth: .infinity)
                         .accessibilityIdentifier("search-tabs")
                 }
@@ -186,16 +188,16 @@ struct BotSearch: View {
             .searchPresentationToolbarBehavior(.avoidHidingContent)
             // Escape on an attached keyboard leaves the field first: with nothing typed that is leaving the search.
             // A pressed tab leaves the field too, and then the field gets the keyboard back.
-            .onAppear { AttachedKeyboard.shared.watchEscape() }
             .onChange(of: searching) { _, on in
                 if !on, Self.phone { return leave() }
                 guard !on, query.isEmpty, AttachedKeyboard.shared.here else { return }
                 Task {
                     try? await Task.sleep(for: .milliseconds(150))
-                    if AttachedKeyboard.shared.justEscaped ?? !searching { leave() } else { searching = true }
+                    // No tab was pressed: it was Escape.
+                    if tabPressed.map({ ContinuousClock.now - $0 < .seconds(0.8) }) ?? false { searching = true } else { leave() }
                 }
             }
-            .onChange(of: kind) { if AttachedKeyboard.shared.here { searching = true } }
+            .onChange(of: kind) { tabPressed = .now; if AttachedKeyboard.shared.here { searching = true } }
             .onChange(of: kind != .all || !words.isEmpty) { _, needed in if needed { reads = true } }
             .task(id: reads) { if reads { await read() } }
         }

@@ -172,6 +172,8 @@ struct NeedsYouSheet: View {
 
 /// Shared settings and picker rows. List retains system search, swipe actions and VoiceOver navigation.
 struct PhoneList<Content: View>: View {
+    /// Shows what lies under it (a list in the strip beside the page).
+    var clear = false
     @ViewBuilder let content: () -> Content
 
     var body: some View {
@@ -185,7 +187,7 @@ struct PhoneList<Content: View>: View {
         .listStyle(.plain)
         .environment(\.defaultMinListRowHeight, 48)
         .scrollContentBackground(.hidden)
-        .background(Color(uiColor: .systemBackground))
+        .background(clear ? Color.clear : Color(uiColor: .systemBackground))
         .scrollEdgeEffectStyle(.soft, for: .vertical)
         .toolbarBackground(.hidden, for: .navigationBar)
         .tint(Theme.accent)

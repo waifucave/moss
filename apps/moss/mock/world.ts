@@ -26,17 +26,17 @@ const MORE: Record<string, [who: "user" | "bot", text: string][]> = {
     ["bot", "Yes, a garage two streets away. It stays open until midnight."],
   ],
 };
-/** What the bots sent before that, for the search's tabs: hours ago, the words, the files (a picture by its file in mock/pictures). */
-const FOUND: Record<string, [hours: number, text: string, files: [name: string, picture?: string][]][]> = {
+/** What the bots sent before that, for the search's tabs: hours ago, the words, the files (a picture, or a document's first page, by its file in mock/pictures). */
+const FOUND: Record<string, [hours: number, text: string, files: [name: string, picture?: string, page?: string][]][]> = {
   luna: [
-    [75, "Here are this month's receipts, with a total for each week.", [["Receipts December.xlsx"]]],
+    [75, "Here are this month's receipts, with a total for each week.", [["Receipts December.csv", undefined, "receipts"]]],
     [50, "The hotel sent the invoice again: https://example.com/hotel/invoice-2041", []],
-    [26, "I scanned the two paper ones.", [["Paper receipts.pdf"]]],
+    [26, "I scanned the two paper ones.", [["Paper receipts.pdf", undefined, "scan"]]],
   ],
   juniper: [
     [122, "Three with a view of the water.", [["Harbour house.jpg", "harbour"], ["Dune cabin.jpg", "dunes"], ["Lighthouse room.jpg", "lighthouse"]]],
     [98, "The cabin can be booked at https://example.com/stays/dune-cabin and the train leaves at 9:12, see https://example.org/timetable/coast", []],
-    [47, "Your tickets for the coast.", [["Train tickets.pdf"]]],
+    [47, "Your tickets for the coast.", [["Train tickets.pdf", undefined, "ticket"]]],
   ],
   tansy: [[146, "Three covers for the trip album. The second one is my favourite.", [["Cover one.png", "cover-one"], ["Cover two.png", "cover-two"], ["Cover three.png", "cover-three"]]]],
 };
@@ -60,7 +60,7 @@ export async function sampleEngine(home: string): Promise<{ fake: FakeEngine; en
   const fake = await startFakeEngine({ home, world: "strip", noCards: true, peerPid: () => process.pid });
   for (const [bot, sent] of Object.entries(FOUND)) {
     for (const [hours, text, files] of sent) {
-      const entries = await Promise.all(files.map(async ([name, picture], n) => ({ n, name, kind: picture !== undefined ? "picture" : "file", state: "ok", ...(picture !== undefined ? { preview: Buffer.from(await Bun.file(`${import.meta.dir}/pictures/${picture}.jpg`).arrayBuffer()).toString("base64") } : {}) })));
+      const entries = await Promise.all(files.map(async ([name, picture, page], n) => ({ n, name, kind: picture !== undefined ? "picture" : "file", state: "ok", ...((picture ?? page) !== undefined ? { preview: Buffer.from(await Bun.file(`${import.meta.dir}/pictures/${picture ?? page}.jpg`).arrayBuffer()).toString("base64") } : {}) })));
       fake.say(bot, { type: "assistant_message", text, ts: Date.now() - hours * 3_600_000, ...(entries.length > 0 ? { files: entries } : {}) });
     }
   }
@@ -72,6 +72,15 @@ export async function sampleEngine(home: string): Promise<{ fake: FakeEngine; en
     { header: "Trip", question: "Which day should I book the train for?", multiSelect: false, options: [{ label: "Friday" }, { label: "Saturday" }] },
     { header: "Seat", question: "Which seats do you want?", multiSelect: true, options: [{ label: "Window" }, { label: "Aisle" }, { label: "Table" }] },
   ] });
+  const day = 3_600_000, coding = (id: string, bot: string, title: string, backend: string, status: string, ago: number) => ({ id, kind: "coding", bot, computer: "Studio", title, status, startedAt: Date.now() - ago - day, updatedAt: Date.now() - ago, backend });
+  fake.coding.sessions = [
+    coding("a1", "luna", "Read the receipts into one table", "claude-code", "prompting", 20_000),
+    coding("a2", "luna", "Check the totals against the bank", "codex", "idle", 40 * 60_000),
+    coding("a3", "juniper", "Watch the timetable for changes", "opencode", "prompting", 60_000),
+    coding("a4", "luna", "Tidy the scans folder", "opencode", "failed", 5 * day),
+  ];
+  const mark = async (id: string, name: string, color?: string) => ({ id, name, ...(color !== undefined ? { color } : {}), icon: { mediaType: "image/svg+xml", at: Date.now(), data: Buffer.from(await Bun.file(`${import.meta.dir}/../../../plugins/moss/plugins/agent-${id}/${id}.svg`).arrayBuffer()).toString("base64") } });
+  fake.coding.backends = await Promise.all([mark("claude-code", "Claude Code", "#D97757"), mark("codex", "Codex", "#484FF6"), mark("opencode", "OpenCode")]);
   const client = await dial(daemonEndpoint(home));
   if (client === undefined) throw new Error("the made-up engine doesn't answer");
   await client.request("protocol.prove", { nonce: "mock" });
@@ -140,7 +149,7 @@ export function bridgeOver(engine: MossEngine, fake: FakeEngine): MossBridge {
     botRecord: (id) => engine.botRecord(id), botInstructions: (id) => engine.botInstructions(id), editBot: (id, patch) => engine.editBot(id, patch), archiveBot: (id) => engine.archiveBot(id), archivedBots: () => engine.archivedBots(), restoreBot: (id) => engine.restoreBot(id),
     deleteBot: async () => false, deleteConversation: async () => false, deleteAccount: async () => false, eraseEverything: async () => false,
     retry: (bot) => engine.retry(bot), stop: async (bot) => { const said = await engine.stop(bot); quiet(bot); return said; }, answer: (bot, call, answers, notes) => engine.answerQuestion(bot, call, answers, notes), skipQuestion: (bot, call) => engine.answerQuestion(bot, call, {}, undefined, true),
-    openLink: async () => true, codingSessions: (ids) => engine.codingSessions(ids), openCodingSession: async () => false,
+    openLink: async () => true, codingSessions: (ids) => engine.codingSessions(ids), botAgents: (bot) => engine.botAgents(bot), openCodingSession: async () => false,
     models: () => engine.models(), setup: () => engine.setup(), setupProviders: () => engine.setupProviders(), openTerms: async () => false, setDefaultModel: (model) => engine.setDefaultModel(model), skipSetup: () => engine.skipSetup(),
     sandbox: () => engine.sandbox(), setUpSandbox: () => engine.sandbox(), screenGrants: () => engine.screenGrants(), askScreenGrants: () => engine.screenGrants(), cliPath: () => engine.cliPath(), setCliPath: () => engine.cliPath(),
     version: () => engine.version(), relay: () => engine.relay(), setRelay: (choice) => engine.setRelay(choice), noticesSeen: (id) => engine.noticesSeen(id), noticesDismiss: (id) => engine.noticesDismiss(id),

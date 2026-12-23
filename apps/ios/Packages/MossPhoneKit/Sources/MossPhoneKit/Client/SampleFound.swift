@@ -38,21 +38,63 @@ extension SampleData {
         let day: Int64 = 86_400
         switch bot {
         case "luna": return [
-            ChatMessage(id: "luna-f1", role: .user, text: "Can you put this month's receipts in one table?", at: ago(3 * day)),
-            ChatMessage(id: "luna-f2", role: .bot, text: "Here it is, with a total for each week.", at: ago(3 * day - 60), files: [doc("Receipts December.xlsx", 48_200)]),
-            ChatMessage(id: "luna-f3", role: .bot, text: "The hotel sent the invoice again: https://example.com/hotel/invoice-2041", at: ago(2 * day)),
-            ChatMessage(id: "luna-f4", role: .bot, text: "I scanned the two paper ones.", at: ago(day), files: [doc("Paper receipts.pdf", 1_240_000)])]
+            ChatMessage(id: "s_luna#1", role: .user, text: "Can you put this month's receipts in one table?", at: ago(3 * day)),
+            ChatMessage(id: "s_luna#2", role: .bot, text: "Here it is, with a total for each week.", at: ago(3 * day - 60), files: [doc("Receipts December.csv", 48_200)]),
+            ChatMessage(id: "s_luna#3", role: .bot, text: "The hotel sent the invoice again: https://example.com/hotel/invoice-2041", at: ago(2 * day)),
+            ChatMessage(id: "s_luna#4", role: .bot, text: "I scanned the two paper ones.", at: ago(day), files: [doc("Paper receipts.pdf", 1_240_000)])]
         case "juniper": return [
-            ChatMessage(id: "juniper-f1", role: .user, text: "Find us a place by the coast for the weekend.", at: ago(5 * day)),
-            ChatMessage(id: "juniper-f2", role: .bot, text: "Three with a view of the water.", at: ago(5 * day - 90),
+            ChatMessage(id: "s_juniper#1", role: .user, text: "Find us a place by the coast for the weekend.", at: ago(5 * day)),
+            ChatMessage(id: "s_juniper#2", role: .bot, text: "Three with a view of the water.", at: ago(5 * day - 90),
                         files: [shot(0, "Harbour house.jpg", 0.54), shot(1, "Dune cabin.jpg", 0.08), shot(2, "Lighthouse room.jpg", 0.62, night: true)]),
-            ChatMessage(id: "juniper-f3", role: .bot, text: "The cabin can be booked at https://example.com/stays/dune-cabin and the train leaves at 9:12, see https://example.org/timetable/coast", at: ago(4 * day)),
-            ChatMessage(id: "juniper-f4", role: .bot, text: "Your tickets for the coast.", at: ago(2 * day - 500), files: [doc("Train tickets.pdf", 310_000)])]
+            ChatMessage(id: "s_juniper#3", role: .bot, text: "The cabin can be booked at https://example.com/stays/dune-cabin and the train leaves at 9:12, see https://example.org/timetable/coast", at: ago(4 * day)),
+            ChatMessage(id: "s_juniper#4", role: .bot, text: "Your tickets for the coast.", at: ago(2 * day - 500), files: [doc("Train tickets.pdf", 310_000)])]
         case "tansy": return [
-            ChatMessage(id: "tansy-f1", role: .user, text: "Try three covers for the trip album.", at: ago(6 * day)),
-            ChatMessage(id: "tansy-f2", role: .bot, text: "The second one is my favourite.", at: ago(6 * day - 200),
+            ChatMessage(id: "s_tansy#1", role: .user, text: "Try three covers for the trip album.", at: ago(6 * day)),
+            ChatMessage(id: "s_tansy#2", role: .bot, text: "The second one is my favourite.", at: ago(6 * day - 200),
                         files: [shot(0, "Cover one.png", 0.92), shot(1, "Cover two.png", 0.76, night: true, tall: true), shot(2, "Cover three.png", 0.3)])]
         default: return []
         }
     }
+
+    /// The files' own bytes, by `session#seq#n`, so that one opens.
+    static var foundBytes: [String: Data] {
+        var all: [String: Data] = [:]
+        for bot in ["luna", "juniper", "tansy"] {
+            for message in found(for: bot) {
+                for file in message.files {
+                    all["\(message.id)#\(file.n)"] = file.preview.flatMap { Data(base64Encoded: $0) } ?? (file.name.hasSuffix("csv") ? table : page(file.name))
+                }
+            }
+        }
+        return all
+    }
+    private static let table = Data("""
+    Date,Place,Kind,Amount
+    02 Dec,Hotel Marlow,Travel,182.40
+    03 Dec,Station cafe,Food,11.20
+    05 Dec,Harbour grill,Food,46.80
+    08 Dec,Parking,Travel,9.50
+    09 Dec,Paper shop,Office,18.00
+    11 Dec,Coast train,Travel,46.20
+    14 Dec,Market,Food,32.10
+    17 Dec,Printer ink,Office,25.00
+    19 Dec,Bakery,Food,41.40
+    ,,Total,412.60
+    """.utf8)
+    private static func page(_ name: String) -> Data {
+        let lines = name.hasPrefix("Train") ? ["City to Harbour", "Saturday 19 December", "Leaves 9:12, arrives 11:05", "Window seat 14"]
+            : ["STATION CAFE", "Coffee 3.20", "Soup 8.00", "Total 11.20", "", "HARBOUR GRILL", "Fish 28.80", "Salad 12.00", "Water 6.00", "Total 46.80"]
+        return UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 420, height: 560)).pdfData { c in
+            c.beginPage()
+            for (i, line) in lines.enumerated() {
+                (line as NSString).draw(at: CGPoint(x: 40, y: 48 + CGFloat(i) * 34), withAttributes: [.font: UIFont.systemFont(ofSize: i == 0 ? 26 : 19, weight: i == 0 ? .bold : .regular), .foregroundColor: UIColor.black])
+            }
+        }
+    }
+    static let botAgents: [SessionRow] = [
+        SessionRow(id: "a1", bot: "luna", computer: computerName, title: "Read the receipts into one table", status: .prompting, startedAt: ago(1800), updatedAt: ago(20), backend: "claude-code"),
+        SessionRow(id: "a2", bot: "luna", computer: computerName, title: "Check the totals against the bank", status: .idle, startedAt: ago(9000), updatedAt: ago(2400), backend: "codex"),
+        SessionRow(id: "a3", bot: "juniper", computer: computerName, title: "Watch the timetable for changes", status: .prompting, startedAt: ago(5000), updatedAt: ago(60), backend: "opencode"),
+        SessionRow(id: "a4", bot: "luna", computer: computerName, title: "Tidy the scans folder", status: .failed, startedAt: ago(30000), updatedAt: ago(18000), backend: "opencode"),
+    ]
 }

@@ -11,8 +11,8 @@ One bar across the window's top, in the bots' strip's own ground, so bar and str
 | Height | 40, the whole width; it drags the window |
 | Ground | the strip's, `--list-bg`: `#F6F6F6` light, `#131313` dark; no line under it |
 | The window's buttons | the system's own, at x 9, y 13 (`trafficLightPosition`) |
-| Bell, sidebar button | at the right end: 32 x 32 each, 2 apart, 4 from the top, 8 from the right; signs 22; no glass, as nothing passes under them |
-| Under the pointer, or open | `--hover` behind the sign, radius 9 |
+| Bell, sidebar button | at the right end: 36 x 36 each, 2 apart, 2 from the top, 8 from the right; signs 22; no glass, as nothing passes under them |
+| Under the pointer, or open | `--hover` behind the sign, a circle of 36, the same as on every sign of both strips |
 | The bell's list | its top 42 under the window's |
 | The page | starts under the bar; radius 16 only where bar and strip meet (top left; top right while the right sidebar is open); a 1 pt rim (8 % black, 16 % white in dark) and a soft shadow (`0 0 20px`) |
 | The bot's face and name | stay on the page, not in the bar |

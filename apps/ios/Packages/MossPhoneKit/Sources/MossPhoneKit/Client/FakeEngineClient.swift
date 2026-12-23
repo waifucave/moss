@@ -290,6 +290,8 @@ public actor FakeEngineClient: EngineClient {
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
             conversations["s_alpha"] = []
+            replyFileBytes = SampleData.foundBytes
+            sessionList += SampleData.botAgents
             for bot in ["luna", "juniper", "tansy"] {
                 conversations["s_" + bot] = (SampleData.found(for: bot) + SampleData.conversation(for: bot)).sorted { $0.at < $1.at }
             }

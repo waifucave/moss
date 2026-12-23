@@ -17,22 +17,6 @@ public final class AttachedKeyboard {
         return end.height > 160
     }
 
-    /// Whether Escape was pressed just now: a search field that lets go of the keyboard doesn't say why. Nil: the keys can't be read.
-    @ObservationIgnored private var escaped: ContinuousClock.Instant?
-    @ObservationIgnored private weak var watched: GCKeyboardInput?
-    var justEscaped: Bool? {
-        guard watched != nil else { return nil }
-        return escaped.map { ContinuousClock.now - $0 < .seconds(0.6) } ?? false
-    }
-    /// Notes Escape from now on.
-    func watchEscape() {
-        guard watched == nil, let input = GCKeyboard.coalesced?.keyboardInput else { return }
-        watched = input
-        input.button(forKeyCode: .escape)?.pressedChangedHandler = { [weak self] _, _, down in
-            if down { MainActor.assumeIsolated { self?.escaped = .now } }
-        }
-    }
-
     private init() {
         for name in [UIResponder.keyboardWillShowNotification, UIResponder.keyboardWillChangeFrameNotification] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in

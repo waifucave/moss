@@ -199,6 +199,8 @@ public struct MossRoot: View {
     /// The strip at the page's other side in a wide window, and what it shows.
     @State private var sideOpen = false
     @State private var sideEntry: BotSideStrip.Entry?
+    @State private var sideFile: BotSideStrip.File?
+    @State private var sideFull = false
     @State private var settingsBot: Bot?
     @State private var recent: [String: String] = [:]
     @State private var showCards = false
@@ -303,6 +305,7 @@ public struct MossRoot: View {
     }
 
     private func select(_ bot: Bot, on host: PairedComputer, target: String? = nil, closeRail: Bool = true) {
+        if selectedID != bot.id { sideFile = nil }
         selectedID = bot.id
         if target != nil { botTab = .chat }
         searchTarget = target
@@ -337,7 +340,7 @@ public struct MossRoot: View {
         keys.new = { railOpen = false; showNewBot = true }
         keys.search = { railOpen = false; showSearch = true }
         keys.settings = { railOpen = false; showSettings = true }
-        if sideOpen { keys.close = { sideOpen = false } } else if railOpen { keys.close = { railOpen = false } }
+        if sideOpen { keys.close = { if sideFull { sideFull = false } else { sideOpen = false } } } else if railOpen { keys.close = { railOpen = false } }
         return keys
     }
 
@@ -349,13 +352,14 @@ public struct MossRoot: View {
         }
     }
 
-    private var sideStrip: DockedSide? {
+    private func sideStrip(_ host: PairedComputer) -> DockedSide? {
         guard let bot = bots.rows.first(where: { $0.id == selectedID })?.bot else { return nil }
-        return DockedSide(open: sideOpen, width: BotSideStrip.width(sideEntry), view: AnyView(BotSideStrip(bot: bot, entry: $sideEntry, onSettings: { settingsBot = bot })))
+        return DockedSide(open: sideOpen, width: BotSideStrip.width(sideEntry), full: sideFull && sideEntry != nil,
+                          view: AnyView(BotSideStrip(bot: bot, client: client, cards: cards, hostID: host.id, entry: $sideEntry, file: $sideFile, full: $sideFull, onSettings: { settingsBot = bot })))
     }
 
     private func botPage(_ host: PairedComputer) -> some View {
-        SideDrawer(open: $railOpen, width: HostRail.width, side: sideStrip, docksFrom: 600, ground: Theme.drawer) {
+        SideDrawer(open: $railOpen, width: HostRail.width, side: sideStrip(host), docksFrom: 600, ground: Theme.drawer) {
             HostRail(model: bots, cards: cards, current: selectedID,
                      onPick: { select($0, on: host) },
                      onBotSettings: { railOpen = false; settingsBot = $0 },
@@ -371,7 +375,8 @@ public struct MossRoot: View {
                         .environment(\.botControls, BotControls(bot: bot, activity: bots.activity[bot.id],
                             routines: { botTab = .routines }, settings: { settingsBot = bot }, open: { railOpen = true },
                             bell: { if cards.waitingCount > 0 { showCards = true } else { showNotices = true } },
-                            notices: { showNotices = true }, count: cards.waitingCount, hasNotices: !notices.notices.isEmpty, side: { sideOpen.toggle() }))
+                            notices: { showNotices = true }, count: cards.waitingCount, hasNotices: !notices.notices.isEmpty, side: { sideOpen.toggle() },
+                            showFile: { file, message in sideFile = BotSideStrip.File(file: file, message: message); sideEntry = .files; sideOpen = true }))
                 } else if !bots.loaded || !bots.rows.isEmpty {
                     DaybreakConnecting(loading: "Opening your bots", retry: { await bots.load() })
                 } else {

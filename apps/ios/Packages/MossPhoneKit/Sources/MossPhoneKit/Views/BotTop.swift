@@ -12,6 +12,8 @@ struct BotControls {
     let count: Int
     let hasNotices: Bool
     var side: (() -> Void)? = nil
+    /// Shows a file a reply sent in the strip beside the page.
+    var showFile: ((ChatReplyFile, ChatMessage) -> Void)? = nil
 }
 
 struct SessionControls {

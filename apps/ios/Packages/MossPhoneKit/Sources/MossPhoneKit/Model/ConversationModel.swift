@@ -141,8 +141,11 @@ public final class ConversationModel {
     /// Fetches a file a reply listed, to a temp file for the share sheet: only a file an entry in this
     /// conversation lists (by the message's own `seq` and the entry's `n`); the computer checks it again.
     public func fetchReplyFile(_ file: ChatReplyFile, in message: ChatMessage) async -> URL? {
+        await Self.fetch(file, in: message, session: sessionID, client: client)
+    }
+    static func fetch(_ file: ChatReplyFile, in message: ChatMessage, session: String, client: any EngineClient) async -> URL? {
         guard let seq = message.id.split(separator: "#").last.flatMap(String.init).flatMap(Int64.init) else { return nil }
-        guard let data = try? await client.replyFile(session: sessionID, seq: seq, n: file.n) else { return nil }
+        guard let data = try? await client.replyFile(session: session, seq: seq, n: file.n) else { return nil }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(file.name)
         do { try data.write(to: url, options: .atomic) } catch { return nil }
         return url

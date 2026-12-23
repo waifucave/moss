@@ -1850,12 +1850,15 @@ export class MossEngine {
   /** Each coding agent's mark, read once on a connection (reading them looks at this computer's programs). */
   private agentLooks: { client: EngineClient; looks: Promise<Map<string, CodingSessionNow["agent"]>> } | undefined;
   /** Those of these coding sessions the engine lists, as they are now (`session.list`); undefined when it doesn't answer. */
-  async codingSessions(ids: readonly string[]): Promise<CodingSessionNow[] | undefined> {
+  codingSessions(ids: readonly string[]): Promise<CodingSessionNow[] | undefined> { return this.sessionsNow((s) => ids.includes(s.id)); }
+  /** The coding agents a bot started that are still kept, the one that moved last first; undefined when the engine doesn't answer. */
+  botAgents(bot: string): Promise<CodingSessionNow[] | undefined> { return this.sessionsNow((s) => s.bot === bot); }
+  private async sessionsNow(wanted: (s: SessionView) => boolean): Promise<CodingSessionNow[] | undefined> {
     const client = this.client;
     if (client === undefined) return undefined;
     try {
       const { sessions } = await client.request<{ sessions: SessionView[] }>("session.list", { kinds: ["coding"] }, 10_000);
-      const found = sessions.filter((s) => ids.includes(s.id));
+      const found = sessions.filter(wanted).sort((a, b) => b.updatedAt - a.updatedAt);
       if (found.length > 0 && this.agentLooks?.client !== client) {
         const looks = client.request<{ backends: AgentBackendView[] }>("agent.backends", {}, 15_000).then(({ backends }) => new Map(backends.map((b) => [b.id, {
           id: b.id, name: textOf(b.name), ...(b.icon !== undefined ? { icon: b.icon } : {}), ...(b.iconDark !== undefined ? { iconDark: b.iconDark } : {}),

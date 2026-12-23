@@ -1,26 +1,53 @@
-// The strip on the right: the bots' strip mirrored, with what belongs to the open bot (its screen, another computer's screen, its memory,
-// its settings). It takes the bots' place: while it stands open the bots are away. It starts wide enough for each
-// entry's name beside its icon; an entry that shows something widens it and leaves the icons.
-import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
+// The strip on the right: the bots' strip mirrored, with what belongs to the open bot (its screen, the files it sent, its agents, its
+// routines, its memory, another computer's screen, its settings). It takes the bots' place: while it stands open the bots are away. It
+// starts wide enough for each entry's name beside its icon; an entry that shows something widens it and leaves the icons. What it shows
+// can take the whole window (`wide`), and comes back.
+import { createContext, useEffect, useState, type ReactNode } from "react";
+import { AgentMark, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import * as T from "../../../../plugins/moss/plugins/shell/client/panel-tabs";
-import { ENVIRONMENT_SCREEN, SidePanel, type EnvironmentTab } from "./panel/SidePanel";
-import type { BotRow } from "../shared/view";
+import { bridge } from "./bridge";
+import { ENVIRONMENT_SCREEN, Routines, SidePanel, type EnvironmentTab } from "./panel/SidePanel";
+import type { Attachment, BotRow, CodingSessionNow } from "../shared/view";
 
-export type SideEntry = "screen" | "environment" | "memory";
-const ENTRIES: { id: SideEntry; name: string; icon: "monitor" | "devices" | "memory"; kind: string }[] = [
-  { id: "screen", name: "Screen", icon: "monitor", kind: "screen" },
-  { id: "environment", name: "Another computer", icon: "devices", kind: ENVIRONMENT_SCREEN },
-  { id: "memory", name: "Memory", icon: "memory", kind: "memory" },
+export type SideEntry = "screen" | "files" | "agents" | "routines" | "memory" | "environment";
+const ENTRIES: { id: SideEntry; name: string; icon: "monitor" | "folder" | "agent" | "calendar" | "memory" | "devices" }[] = [
+  { id: "screen", name: "Screen", icon: "monitor" },
+  { id: "files", name: "Files", icon: "folder" },
+  { id: "agents", name: "Agents", icon: "agent" },
+  { id: "routines", name: "Routines", icon: "calendar" },
+  { id: "memory", name: "Memory", icon: "memory" },
+  { id: "environment", name: "Another computer", icon: "devices" },
 ];
 
-export function SideStrip(props: { open: boolean; at?: SideEntry; bot: BotRow; environment: EnvironmentTab; onAt: (to: SideEntry | undefined) => void; onSettings: () => void }) {
+/** Shows a file a reply sent in the strip beside the conversation; none where there is no strip (the menu bar's panel). */
+export const FilePreview = createContext<((file: Attachment) => void) | undefined>(undefined);
+
+export function SideStrip(props: {
+  open: boolean; at?: SideEntry; bot: BotRow; environment: EnvironmentTab;
+  /** What the bot sent in its replies, and the one that is looked at. */
+  files: readonly Attachment[]; file?: Attachment; wide: boolean; cardsKey?: string;
+  onAt: (to: SideEntry | undefined) => void; onFile: (file: Attachment | undefined) => void; onWide: (wide: boolean) => void; onSettings: () => void;
+}) {
+  const { bot } = props;
   const shown = props.open ? ENTRIES.find((e) => e.id === props.at) : undefined;
+  const file = shown?.id === "files" ? props.file : undefined;
+  const panel = (kind: string): ReactNode => <SidePanel key={`${bot.id}-${kind}`} bot={bot} environment={props.environment} kept={new Map([[bot.id, T.front(T.fromKinds([kind]), kind)]])} onClose={() => props.onAt(undefined)} />;
   return (
-    <aside className="side" aria-label={`More of ${props.bot.name}`} inert={!props.open}>
+    <aside className="side" aria-label={`More of ${bot.name}`} inert={!props.open}>
       {shown !== undefined ? (
         <section className="side__page">
-          <h2>{shown.name}</h2>
-          <SidePanel key={`${props.bot.id}-${shown.id}`} bot={props.bot} environment={props.environment} kept={new Map([[props.bot.id, T.front(T.fromKinds([shown.kind]), shown.kind)]])} onClose={() => props.onAt(undefined)} />
+          <header className="side__head">
+            {file !== undefined ? <button type="button" className="rail-button" aria-label="All files" title="All files" onClick={() => props.onFile(undefined)}><MossIcon name="chevron-left" size={22} /></button> : null}
+            <h2 title={file?.name}>{file?.name ?? shown.name}</h2>
+            <button type="button" className="rail-button" aria-label={props.wide ? "Back beside the chat" : "Fill the window"} title={props.wide ? "Back beside the chat" : "Fill the window"} aria-pressed={props.wide} onClick={() => props.onWide(!props.wide)}>
+              <MossIcon name={props.wide ? "collapse" : "expand"} size={22} />
+            </button>
+          </header>
+          {file !== undefined ? <FileView key={`${file.seq}-${file.n}`} bot={bot.id} file={file} />
+            : shown.id === "files" ? <FileList bot={bot} files={props.files} onFile={props.onFile} />
+            : shown.id === "agents" ? <Agents key={bot.id} bot={bot} />
+            : shown.id === "routines" ? <Routines front bot={bot} {...(props.cardsKey !== undefined ? { cardsKey: props.cardsKey } : {})} />
+            : panel(shown.id === "environment" ? ENVIRONMENT_SCREEN : shown.id)}
         </section>
       ) : null}
       <nav className="side__rail">
@@ -29,10 +56,70 @@ export function SideStrip(props: { open: boolean; at?: SideEntry; bot: BotRow; e
             <MossIcon name={e.icon} size={22} /><span aria-hidden="true">{e.name}</span>
           </button>
         ))}
-        <button type="button" className="rail-button side__last" aria-label={`${props.bot.name}'s settings`} title={`${props.bot.name}'s settings`} onClick={props.onSettings}><MossIcon name="controls" size={22} /><span aria-hidden="true">Settings</span></button>
+        <button type="button" className="rail-button side__last" aria-label={`${bot.name}'s settings`} title={`${bot.name}'s settings`} onClick={props.onSettings}><MossIcon name="controls" size={22} /><span aria-hidden="true">Settings</span></button>
       </nav>
     </aside>
   );
+}
+
+const None = ({ children, more }: { children: ReactNode; more: string }) => <p className="side__none"><strong>{children}</strong>{more}</p>;
+const kindOf = (name: string): string => (/\.([a-z0-9]{1,8})$/i.exec(name)?.[1] ?? "file").toUpperCase();
+
+function FileList({ bot, files, onFile }: { bot: BotRow; files: readonly Attachment[]; onFile: (file: Attachment) => void }) {
+  if (files.length === 0) return <None more={`What ${bot.name} sends you is here.`}>No files yet</None>;
+  return <ul className="side__list">{[...files].reverse().map((f) => (
+    <li key={`${f.seq}-${f.n}`}><button type="button" onClick={() => onFile(f)}>
+      <span className="found__icon">{f.preview !== undefined ? <img src={f.preview} alt="" /> : <MossIcon name="file" size={20} />}</span>
+      <span className="side__words">{f.name}<small>{kindOf(f.name)}</small></span>
+    </button></li>))}</ul>;
+}
+
+/** A file as far as it can be shown here: the picture the engine made of it. The whole of it opens in its own app. */
+function FileView({ bot, file }: { bot: string; file: Attachment }) {
+  const [failed, setFailed] = useState(false);
+  const act = (action: "open" | "reveal"): void => {
+    if (file.seq === undefined || file.n === undefined) return;
+    void bridge().openReplyFile?.(bot, file.seq, file.n, action).then((r) => setFailed(!r.ok), () => setFailed(true));
+  };
+  return (
+    <div className="side__file">
+      <div className="side__sheet" data-kind={file.kind}>
+        {file.preview !== undefined ? <img src={file.preview} alt={file.name} /> : <None more="Open it to see it in its own app."><MossIcon name="file" size={44} />{kindOf(file.name)}</None>}
+      </div>
+      <footer>
+        <button type="button" className="side__do" onClick={() => act("open")}>Open</button>
+        <button type="button" className="side__do" onClick={() => act("reveal")}>Show in folder</button>
+        {failed ? <p role="alert">It couldn’t be opened. It may have been moved.</p> : null}
+      </footer>
+    </div>
+  );
+}
+
+/** How often the list is read again while it is looked at. */
+const AGAIN_MS = 5_000;
+/** The coding agents the bot started, with what each is doing now; one opens in MOSS Code. */
+function Agents({ bot }: { bot: BotRow }) {
+  const [agents, setAgents] = useState<readonly CodingSessionNow[] | "unknown">();
+  const [failed, setFailed] = useState<string>();
+  useEffect(() => {
+    let live = true;
+    const read = (): void => {
+      if (document.visibilityState === "hidden") return;
+      void (bridge().botAgents?.(bot.id) ?? Promise.resolve(undefined)).then((all) => { if (live) setAgents(all ?? "unknown"); }, () => { if (live) setAgents("unknown"); });
+    };
+    read();
+    const again = setInterval(read, AGAIN_MS);
+    return () => { live = false; clearInterval(again); };
+  }, [bot.id, bot.mood]);
+  if (agents === undefined) return null;
+  if (agents === "unknown") return <None more="They show again once your computer answers.">Can’t be reached right now</None>;
+  if (agents.length === 0) return <None more={`When ${bot.name} hands work to a coding agent, you can follow it here.`}>No agents</None>;
+  return <ul className="side__list">{agents.map((a) => (
+    <li key={a.id}><button type="button" onClick={() => { setFailed(undefined); void (bridge().openCodingSession?.(a.id) ?? Promise.resolve(false)).then((ok) => { if (!ok) setFailed(a.id); }, () => setFailed(a.id)); }}>
+      {a.agent !== undefined ? <AgentMark backend={a.agent} size={28} /> : <span className="found__icon"><MossIcon name="terminal" size={20} /></span>}
+      <span className="side__words">{a.title ?? (typeof a.agent?.name === "string" ? a.agent.name : "Agent")}<small {...(failed === a.id ? { role: "alert" } : {})}>{failed === a.id ? "Couldn’t open MOSS Code." : [a.state, a.computer].filter(Boolean).join(" · ")}</small></span>
+      <MossIcon name="open" size={16} />
+    </button></li>))}</ul>;
 }
 
 /** The button at the very corner that opens it. */

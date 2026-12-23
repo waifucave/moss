@@ -1,21 +1,35 @@
+import QuickLook
 import SwiftUI
 
-/// The strip at the page's other side in a wide window, as on the desktop: what belongs to the open bot (its screen, another computer's
-/// screen, its memory, its settings). Wide enough for each entry's
+/// The strip at the page's other side in a wide window, as on the desktop: what belongs to the open bot (its screen, the files it
+/// sent, its agents, its routines, its memory, another computer's screen, its settings). Wide enough for each entry's
 /// name beside its icon to begin with; an entry that shows something widens it and leaves the icons.
+/// What it shows can take the whole window (`full`), and comes back.
 struct BotSideStrip: View {
     enum Entry: String, CaseIterable, Identifiable {
-        case screen = "Screen", environment = "Another computer", memory = "Memory"
+        case screen = "Screen", files = "Files", agents = "Agents", routines = "Routines", memory = "Memory", environment = "Another computer"
         var id: String { rawValue }
-        var icon: MossIcon { switch self { case .screen: .monitor; case .environment: .devices; case .memory: .memory } }
+        var icon: MossIcon { switch self { case .screen: .monitor; case .files: .folder; case .agents: .agent; case .routines: .calendar; case .memory: .memory; case .environment: .devices } }
     }
     static let page: CGFloat = 304
     /// The rail with the names.
     static let named: CGFloat = 236
     static func width(_ entry: Entry?) -> CGFloat { entry == nil ? named : HostRail.width + page }
 
+    /// A file and the message it came in.
+    struct File: Identifiable, Equatable {
+        let file: ChatReplyFile
+        let message: ChatMessage
+        var id: String { "\(message.id)#\(file.n)" }
+    }
+
     let bot: Bot
+    let client: any EngineClient
+    let cards: CardsModel
+    let hostID: String
     @Binding var entry: Entry?
+    @Binding var file: File?
+    @Binding var full: Bool
     let onSettings: () -> Void
     @Environment(\.openEnvironmentScreen) private var openScreen
     @Environment(\.windowControls) private var windowControls
@@ -23,18 +37,30 @@ struct BotSideStrip: View {
     var body: some View {
         HStack(spacing: 0) {
             if let entry {
-                VStack(alignment: .leading, spacing: 14) {
-                    Text(entry.rawValue).font(.headline).frame(height: 44).accessibilityAddTraits(.isHeader)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 0) {
+                        if shownFile != nil {
+                            Button { file = nil } label: { MossGlyph(.chevronLeft, size: 20).frame(width: 36, height: 44).contentShape(.rect) }
+                                .sideRow("All files", id: "side-all-files", selected: false).padding(.leading, -12)
+                        }
+                        Text(shownFile?.file.name ?? entry.rawValue).font(.headline).lineLimit(1).truncationMode(.middle).accessibilityAddTraits(.isHeader)
+                        Spacer(minLength: 8)
+                        Button { full.toggle() } label: { MossGlyph(full ? .collapse : .expand, size: 22).frame(width: 44, height: 44).contentShape(.circle) }
+                            .sideRow(full ? "Back beside the chat" : "Fill the window", id: "side-full", selected: false)
+                    }
+                    .frame(height: 44)
+                    .padding(.leading, full ? windowControls.width : 0)
                     words(entry)
-                    Spacer(minLength: 0)
+                        .frame(maxWidth: full && shownFile == nil ? ReadingColumn.width : .infinity)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
                 .padding(.leading, 20).padding(.top, BotTopBar.buttonTop - BotTopBar.raised(windowControls))
-                .frame(width: Self.page, alignment: .leading)
+                .frame(width: full ? nil : Self.page, alignment: .leading)
                 .transition(.opacity)
             }
             VStack(alignment: .leading, spacing: entry == nil ? 4 : 12) {
                 ForEach(Entry.allCases) { item in
-                    Button { entry = entry == item ? nil : item } label: {
+                    Button { if entry == item { full = false }; file = nil; entry = entry == item ? nil : item } label: {
                         label(item.icon, item.rawValue)
                             .background(entry == item ? Color(uiColor: .secondarySystemFill) : .clear, in: Capsule())
                     }
@@ -51,6 +77,8 @@ struct BotSideStrip: View {
         .frame(maxHeight: .infinity)
     }
 
+    private var shownFile: File? { entry == .files ? file : nil }
+
     /// The icon keeps its place in the row while the name beside it comes and goes.
     private func label(_ icon: MossIcon, _ name: String) -> some View {
         HStack(spacing: 12) {
@@ -62,6 +90,8 @@ struct BotSideStrip: View {
         }
         .foregroundStyle(.primary)
         .padding(.horizontal, 11).frame(height: 44)
+        // The whole row takes the press, not its sign and its word alone.
+        .contentShape(.capsule)
     }
 
     @ViewBuilder private func words(_ entry: Entry) -> some View {
@@ -74,6 +104,12 @@ struct BotSideStrip: View {
             .multilineTextAlignment(.center).padding(16)
             .frame(maxWidth: .infinity, minHeight: 168)
             .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        case .files:
+            if let file { SideFile(file: file, bot: bot, client: client, onEscape: { if full { full = false } else { self.file = nil } }).id(file.id) } else { SideFiles(bot: bot, client: client) { file = $0 } }
+        case .agents:
+            SideAgents(bot: bot, client: client, cards: cards, hostID: hostID)
+        case .routines:
+            BotRoutines(bot: bot, client: client, plain: true, onChat: { full = false }).id(bot.id).padding(.leading, -20)
         case .environment:
             Button("Watch a computer’s screen") { openScreen?(nil) }.buttonStyle(.bordered).tint(.primary)
         case .memory:
@@ -98,6 +134,191 @@ struct SideStripButton: View {
     var body: some View {
         if docked, let side = controls?.side {
             Button(action: side) { MossGlyph(.panel, size: 22) }.accessibilityLabel("Sidebar").accessibilityIdentifier("side-open")
+        }
+    }
+}
+
+/// A row of the strip's pages: a mark, a name and a line under it.
+private struct SideListRow<Mark: View>: View {
+    let name: String
+    let line: String
+    @ViewBuilder let mark: () -> Mark
+    var body: some View {
+        HStack(spacing: 12) {
+            mark().frame(width: 40, height: 40)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(verbatim: name).font(.subheadline.weight(.medium)).lineLimit(2)
+                Text(verbatim: line).font(.footnote).foregroundStyle(Theme.subtle)
+            }
+            .multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+        }
+        .padding(8).frame(minHeight: 56)
+        .contentShape(.rect(cornerRadius: 14))
+        .contentShape(.hoverEffect, .rect(cornerRadius: 14)).hoverEffect(.highlight)
+    }
+}
+
+struct SideNone: View {
+    let title: String, more: String
+    var body: some View {
+        VStack(spacing: 4) {
+            Text(title).font(.subheadline.weight(.semibold))
+            Text(more).font(.footnote).foregroundStyle(Theme.subtle)
+        }
+        .multilineTextAlignment(.center).padding(.horizontal, 24).padding(.top, 40).frame(maxWidth: .infinity)
+    }
+}
+
+/// What the bot sent in its replies, the newest first.
+private struct SideFiles: View {
+    let bot: Bot
+    let client: any EngineClient
+    let onFile: (BotSideStrip.File) -> Void
+    @State private var files: [BotSideStrip.File]?
+    @State private var failed = false
+    /// How many pages of the conversation are read for it.
+    private static let pages = 6
+
+    var body: some View {
+        ScrollView {
+            if let files, !files.isEmpty {
+                LazyVStack(spacing: 0) {
+                    ForEach(files) { f in
+                        Button { onFile(f) } label: {
+                            SideListRow(name: f.file.name, line: (f.file.name as NSString).pathExtension.uppercased()) {
+                                if let data = f.file.preview.flatMap({ Data(base64Encoded: $0) }), let image = UIImage(data: data) {
+                                    Image(uiImage: image).resizable().scaledToFill().frame(width: 40, height: 40).clipShape(.rect(cornerRadius: 10))
+                                } else {
+                                    MossGlyph(.file, size: 20).frame(width: 40, height: 40).background(Color(uiColor: .secondarySystemFill), in: .rect(cornerRadius: 10))
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain).accessibilityIdentifier("side-file")
+                    }
+                }
+                .padding(.leading, -8)
+            } else if failed { SideNone(title: "Can’t be reached right now", more: "They show again once your computer answers.") }
+            else if files != nil { SideNone(title: "No files yet", more: "What \(bot.name) sends you is here.") }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .task(id: bot.id) {
+            var found: [BotSideStrip.File] = [], cursor: Int64?
+            for _ in 0..<Self.pages {
+                guard let page = try? await client.searchPage(bot: bot.id, cursor: cursor) else { failed = found.isEmpty; break }
+                found += page.messages.flatMap { m in m.files.map { BotSideStrip.File(file: $0, message: m) } }
+                cursor = page.next
+                if cursor == nil { break }
+            }
+            files = found.sorted { $0.message.at > $1.message.at }
+        }
+    }
+}
+
+/// One file, drawn by the system's own preview, with Share under it.
+private struct SideFile: View {
+    let file: BotSideStrip.File
+    let bot: Bot
+    let client: any EngineClient
+    let onEscape: () -> Void
+    @State private var url: URL?
+    @State private var failed = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let url {
+                FilePage(url: url, onEscape: onEscape).clipShape(.rect(cornerRadius: 14))
+                ShareLink(item: url) { Text("Share or open in…").padding(.horizontal, 16).frame(height: 36).background(Color(uiColor: .secondarySystemFill), in: .capsule) }
+                    .buttonStyle(.plain).accessibilityIdentifier("side-share")
+            } else if failed { SideNone(title: "It couldn’t be opened", more: "It may have been moved, or your computer can’t be reached.") }
+            else { ProgressView().frame(maxWidth: .infinity).padding(.top, 60) }
+        }
+        .padding(.bottom, 16)
+        .task {
+            url = await ConversationModel.fetch(file.file, in: file.message, session: bot.mainSession, client: client)
+            failed = url == nil
+        }
+    }
+}
+
+private struct FilePage: UIViewControllerRepresentable {
+    let url: URL
+    let onEscape: () -> Void
+    /// The preview takes the attached keyboard, so Escape is its own to pass on.
+    final class Page: QLPreviewController {
+        var onEscape: (() -> Void)?
+        override var keyCommands: [UIKeyCommand]? {
+            let escape = UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(leave))
+            escape.wantsPriorityOverSystemBehavior = true
+            return [escape]
+        }
+        @objc private func leave() { onEscape?() }
+    }
+    final class Source: NSObject, QLPreviewControllerDataSource {
+        let url: URL
+        init(url: URL) { self.url = url }
+        func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
+        func previewController(_ controller: QLPreviewController, previewItemAt index: Int) -> QLPreviewItem { url as NSURL }
+    }
+    func makeCoordinator() -> Source { Source(url: url) }
+    func makeUIViewController(context: Context) -> Page {
+        let page = Page()
+        page.dataSource = context.coordinator
+        return page
+    }
+    func updateUIViewController(_ page: Page, context: Context) { page.onEscape = onEscape }
+}
+
+/// The coding agents the bot started, with what each is doing now; one opens over the page.
+private struct SideAgents: View {
+    let bot: Bot
+    let client: any EngineClient
+    let cards: CardsModel
+    let hostID: String
+    private struct Opened: Identifiable { let id: String; let model: ConversationModel }
+    @State private var agents: [SessionRow]?
+    @State private var failed = false
+    @State private var opened: Opened?
+
+    var body: some View {
+        ScrollView {
+            if let agents, !agents.isEmpty {
+                LazyVStack(spacing: 0) {
+                    ForEach(agents) { row in
+                        Button { opened = Opened(id: row.id, model: ConversationModel(source: .session(row), client: client, hostID: hostID)) } label: {
+                            SideListRow(name: row.title ?? AgentLook.of(row.backend).name, line: [row.word ?? "", row.computer].filter { !$0.isEmpty }.joined(separator: " · ")) {
+                                AgentMarkView(backend: row.backend, size: 28)
+                            }
+                        }
+                        .buttonStyle(.plain).accessibilityIdentifier("side-agent")
+                    }
+                }
+                .padding(.leading, -8)
+            } else if failed { SideNone(title: "Can’t be reached right now", more: "They show again once your computer answers.") }
+            else if agents != nil { SideNone(title: "No agents", more: "When \(bot.name) hands work to a coding agent, you can follow it here.") }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .task(id: bot.id) {
+            while !Task.isCancelled {
+                if let all = try? await client.sessions() {
+                    agents = all.filter { $0.bot == bot.id && $0.kind == "coding" && $0.archived != true }.sorted { $0.updatedAt > $1.updatedAt }
+                    failed = false
+                } else { failed = agents == nil }
+                try? await Task.sleep(for: .seconds(5))
+            }
+        }
+        .sheet(item: $opened) { target in
+            NavigationStack {
+                ConversationScreen(model: target.model, cards: cards)
+                    .environment(\.botControls, nil)
+                    .environment(\.sessionControls, nil)
+                    .safeAreaInset(edge: .top) {
+                        HStack {
+                            Text(target.model.title).font(.headline).fadesWhenLong(wrapLines: 1)
+                            Spacer()
+                            Button("Done") { opened = nil }
+                        }.padding(.horizontal).padding(.vertical, 8)
+                    }
+            }
         }
     }
 }

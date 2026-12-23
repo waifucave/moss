@@ -11,6 +11,7 @@ public struct ConversationScreen: View {
     @Environment(\.conversationScrollTo) private var scrollTarget
     @Environment(\.conversationScrollBy) private var scrollBy
     @Environment(\.botControls) private var botControls
+    @Environment(\.drawerDocked) private var docked
     @Environment(\.sessionControls) private var sessionControls
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var edges = TranscriptEdges()
@@ -145,6 +146,8 @@ public struct ConversationScreen: View {
                                            mark: m.delivery?.visible(in: model.kind, newest: m.id == seenID),
                                            answered: answeredText, replied: m.role == .bot ? model.messages[(i + 1)...].first { $0.role == .user }?.text : nil,
                                            onOpenReplyFile: { f in
+                                    // Beside the conversation where there is a strip for it.
+                                    if docked, let show = botControls?.showFile { show(f, m); return }
                                     Task { if let url = await model.fetchReplyFile(f, in: m) { shareFile = ShareFile(url: url) } }
                                 })
                             }
