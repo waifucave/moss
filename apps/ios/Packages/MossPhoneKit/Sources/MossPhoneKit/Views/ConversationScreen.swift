@@ -395,9 +395,9 @@ public struct ConversationScreen: View {
                                 // Deleted on the computer: nothing to send to.
                                 EmptyView()
                             } else if let q = model.question {
-                                // A bot's question doesn't hold the bot: it stays open until answered or skipped, so it can be skipped here.
+                                // A bot's question can always be skipped; an agent's where its environment takes a skip.
                                 QuestionComposerView(question: q, onSubmit: { drawn, answers in await model.answerQuestion(answers, to: drawn) },
-                                                     onSkip: model.kind == .bot ? { drawn in await model.skipQuestion(drawn) } : nil)
+                                                     onSkip: model.canSkipQuestion ? { drawn in await model.skipQuestion(drawn) } : nil)
                                     // A new question is a new view: nothing picked for one is ever shown, or sent, for another.
                                     .id(q.callId)
                             } else {

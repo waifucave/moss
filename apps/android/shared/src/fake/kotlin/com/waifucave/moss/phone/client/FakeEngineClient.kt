@@ -22,6 +22,8 @@ class FakeEngineClient(
     enum class Scenario {
         /** Paired, everything quiet. */
         idle, projects,
+        /** Paired; the coding session c1 has two side chats, one with a question for the person. */
+        sideChats,
         /** Paired, and nothing waits for the person (no cards): the plain list. */
         quiet,
         /** Paired, and Alpha's turn is running (status line, Stop showing). */
@@ -202,6 +204,15 @@ class FakeEngineClient(
                     ChatMessage("update", MessageRole.agent, "Pairing is running 50 checks. Settings needs approval to remove the old form folder. The review is complete.", clock() - 60_000),
                 )
                 conversations["c3"] = mutableListOf(ChatMessage("review", MessageRole.agent, "Reviewed the new settings form.", clock() - 120_000))
+            }
+            Scenario.sideChats -> {
+                cardList = mutableListOf()
+                sessionList.clear()
+                sessionList.addAll(SampleData.sessions.map { it.copy(needsYou = null) } + SampleSideChats.sessions)
+                conversations["side1"] = mutableListOf(ChatMessage("side1-1", MessageRole.user, "How many runs have passed so far?", clock() - 80_000))
+                conversations["side2"] = mutableListOf(
+                    ChatMessage("side2-1", MessageRole.user, "Why does the test wait at all?", clock() - 1_390_000),
+                    ChatMessage("side2-2", MessageRole.agent, "The four words come from the other device, so the test has to wait until they are there.", clock() - 1_300_000))
             }
             Scenario.quiet -> cardList = mutableListOf()
             Scenario.composerControls -> {}
