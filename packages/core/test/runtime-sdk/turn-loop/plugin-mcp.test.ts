@@ -1508,10 +1508,12 @@ test("the first turn after a start waits for a bundled plugin whose tools list l
   try {
     // No refresh has run (the engine has just started): nothing is listed or listing.
     expect(names(mcp)).toEqual([]);
+    expect(mcp.stillStarting().map((p) => p.id)).toEqual(["moss/web"]);
     const t0 = Date.now();
     // Every bundled plugin listed inside the bound: nothing is still loading, so the turn carries no line.
     await mcp.settled(5_000);
     expect(mcp.takeFirstTurnLeft()).toEqual([]);
+    expect(mcp.stillStarting()).toEqual([]);
     const took = Date.now() - t0;
     expect(took).toBeGreaterThanOrEqual(600);
     expect(took).toBeLessThan(MCP_FIRST_TURN_BUNDLED_WAIT_MS);
