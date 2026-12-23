@@ -24,6 +24,11 @@
   scrollbar-width: none;
 }
 
+/* With the panel open its row is the one beside the window's own buttons (Windows and Linux). */
+.cl-window__panel .cl-panel-tabs {
+  padding-right: calc(var(--moss-space-s) + var(--cl-safe-right, 0px));
+}
+
 .cl-panel-tabs::-webkit-scrollbar {
   display: none;
 }

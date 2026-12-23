@@ -100,6 +100,11 @@
   -webkit-app-region: drag;
 }
 
+/* Windows and Linux put the window's own buttons at this end: whatever is the last row up there leaves them their room. */
+.cl-window:not([data-panel]) .cl-window__bar {
+  padding-right: calc(var(--moss-space-s) + var(--cl-safe-right, 0px));
+}
+
 .cl-window__bar button {
   -webkit-app-region: no-drag;
 }

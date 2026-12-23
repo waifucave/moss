@@ -129,6 +129,10 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
   say(`page: ${await page<string>("['prefers-reduced-transparency: reduce','prefers-contrast: more'].map((q) => q + ' ' + matchMedia('(' + q + ')').matches).join(', ') + '; translucent ' + !!document.querySelector('.cl-window[data-translucent]')")}`);
   // With "Reduce transparency" on in the system every surface is solid and there is no glass to photograph.
   if (await page<boolean>("matchMedia('(prefers-reduced-transparency: reduce)').matches")) problems.push("this Mac has Reduce transparency on: the glass can't be shown here");
+  // The window's own buttons (Windows, Linux) and the bar's never share a place.
+  const last = await page<{ free: number; right: number }>(`(() => { const o = navigator.windowControlsOverlay, r = o?.visible ? o.getTitlebarAreaRect() : undefined; const b = [...document.querySelectorAll('.cl-window__toggles button')].filter((e) => e.getBoundingClientRect().width > 0).pop().getBoundingClientRect(); return { free: r === undefined || r.width === 0 ? innerWidth : r.right, right: b.right }; })()`);
+  say(`the bar's last button ends at ${Math.round(last.right)}, the window's own begin at ${Math.round(last.free)}`);
+  if (last.right > last.free) problems.push(`the bar's last button (${Math.round(last.right)}) lies under the window's own (from ${Math.round(last.free)})`);
   for (const [paper, file] of Object.entries(papers)) {
     await setDesktop(file);
     for (const scheme of ["dark", "light"] as const) {
@@ -164,14 +168,17 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
         problems.push(`${name}: MOSS Code's window isn't in the photograph where it says it is (the block ${middle.join(",")}, the page ${pageAt.join(",")})`);
         continue;
       }
-      const down = [0.03, 0.1, 0.2, 0.35, 0.5, 0.65, 0.8, 0.9].map((k) => px(g.side.x + 4, g.side.h * k));
+      // Windows puts a window's own border off the screen's edge: the margin is read where it is on it.
+      const edge = Math.max(4, 4 - place.x);
+      const down = [0.03, 0.1, 0.2, 0.35, 0.5, 0.65, 0.8, 0.9].map((k) => px(g.side.x + edge, g.side.h * k));
+      if (down.flat().some((v) => !Number.isFinite(v))) throw new Error(`${name}: the sidebar's margin is off the photograph`);
       say(`${name}: the sidebar down its margin ${down.map((c) => c.join(",")).join(" | ")}`);
       const rgb = (css: string): Rgb => {
         const c = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(css)?.slice(1).map(Number);
         if (c === undefined) throw new Error(`a text colour that can't be read: ${css}`);
         return c as Rgb;
       };
-      const marked = g.rows.filter((r) => r.selected).map((r) => px(r.x + 5, r.y + r.h / 2));
+      const marked = g.rows.filter((r) => r.selected).map((r) => px(r.x + edge + 1, r.y + r.h / 2));
       for (const [ink, hex] of Object.entries(g.ink)) {
         const worst = Math.min(...down.map((c) => contrast(rgb(hex), c)));
         const onRow = ink === "text" && marked.length > 0 ? Math.min(...marked.map((c) => contrast(rgb(hex), c))) : undefined;
@@ -186,8 +193,8 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
         await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: plain.x + 40, y: plain.y + plain.h / 2 }, at.session);
         await sleep(600);
         const h = await photograph(hover);
-        const row = h.rows[Math.round((place.y + plain.y + plain.h / 2) * wide)]!, i = Math.round((place.x + plain.x + 5) * wide) * h.bpp;
-        const under: Rgb = [row[i]!, row[i + 1]!, row[i + 2]!], rest = px(plain.x + 5, plain.y + plain.h / 2);
+        const row = h.rows[Math.round((place.y + plain.y + plain.h / 2) * wide)]!, i = Math.round((place.x + plain.x + edge + 1) * wide) * h.bpp;
+        const under: Rgb = [row[i]!, row[i + 1]!, row[i + 2]!], rest = px(plain.x + edge + 1, plain.y + plain.h / 2);
         const reads = contrast(rgb(g.ink.text!), under);
         say(`${name}: a row under the pointer ${under.join(",")} (at rest ${rest.join(",")}), its words ${reads.toFixed(2)}:1`);
         if (under.every((v, k) => Math.abs(v - rest[k]!) < 3)) problems.push(`${name}: a row under the pointer looks like one at rest`);
