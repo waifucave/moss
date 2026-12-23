@@ -1,12 +1,11 @@
 // `library.*`: the list, a small preview, one file to show beside it, and opening it as the conversation's files are (`named-files.ts`).
-import { LIBRARY_METHODS, LIBRARY_READ_MAX } from "@waifucave/moss-protocol";
+import { LIBRARY_METHODS, LIBRARY_PIECE, LIBRARY_READ_MAX } from "@waifucave/moss-protocol";
 import { ContractError } from "../../contracts/common";
 import { handler, requireUser, type MethodHandler } from "../../rpc/handler";
 import { findFile, openNamed, pieceOf, previewOf, type NamedFilesDeps } from "../named-files";
 import { namedBy, type Library } from "./index";
 import { isText, SHOWN_AS, extOf } from "./kinds";
 
-const PIECE = 3 * 1024 * 1024;
 const TEXT_MAX = 1024 * 1024;
 const PREVIEW_TEXT = 1_000;
 
@@ -20,7 +19,7 @@ export function libraryMethods(deps: { library: Library; files(): NamedFilesDeps
     if (at === undefined) return undefined;
     const pieces: Buffer[] = [];
     for (let n = 0; n < Math.min(want, at.size); ) {
-      const p = await pieceOf(d, f.session, f.name, at, n, Math.min(PIECE, want - n));
+      const p = await pieceOf(d, f.session, f.name, at, n, Math.min(LIBRARY_PIECE, want - n));
       if (p.length === 0) break;
       pieces.push(p);
       n += p.length;
@@ -39,7 +38,7 @@ export function libraryMethods(deps: { library: Library; files(): NamedFilesDeps
         return picture === undefined ? {} : { picture };
       } catch (err) { said(err); return {}; }
     }),
-    [M.libraryRead.name]: handler(M.libraryRead, async ({ id }, ctx) => {
+    [M.libraryRead.name]: handler(M.libraryRead, async ({ id, offset = 0 }, ctx) => {
       requireUser(ctx, "look at the library");
       const f = one(id), name = deps.library.nameOf(id) ?? ("output" in f.name ? f.name.output : "file");
       try {
@@ -48,7 +47,8 @@ export function libraryMethods(deps: { library: Library; files(): NamedFilesDeps
         if (found === undefined) return { name, why: `${name} isn't there any more.` };
         if (text) { const got = (await read(f, TEXT_MAX))!; return { name, size: got.size, text: new TextDecoder().decode(got.bytes), ...(got.size > TEXT_MAX ? { cut: true as const } : {}) }; }
         if (mediaType === undefined || found.size > LIBRARY_READ_MAX) return { name, size: found.size };
-        return { name, size: found.size, mediaType, dataBase64: (await read(f, LIBRARY_READ_MAX))!.bytes.toString("base64") };
+        const piece = await pieceOf(deps.files(), f.session, f.name, found, offset, LIBRARY_PIECE), next = offset + piece.length;
+        return { name, size: found.size, mediaType, dataBase64: piece.toString("base64"), ...(piece.length > 0 && next < found.size ? { next } : {}) };
       } catch (err) { return { name, why: said(err) }; }
     }),
     [M.libraryOpen.name]: handler(M.libraryOpen, async ({ id, action }, ctx) => {

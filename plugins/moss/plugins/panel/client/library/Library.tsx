@@ -44,15 +44,15 @@ function Thumb({ item, preview }: { item: LibraryItem; preview: LibraryProps["pr
 }
 
 /** Where it is from and when: the environment's name instead of the time while it is off. */
-const under = (item: LibraryItem, now: number): string => `${item.title ?? L.untitled} · ${item.off === true ? L.off(item.computer) : when(item.at, now)}`;
+const last = (item: LibraryItem, now: number): string => (item.off === true ? L.off(item.computer) : when(item.at, now));
 
 function File({ item, look, on, props }: { item: LibraryItem; look: LibraryProps["look"]; on: boolean; props: LibraryProps }) {
   return (
     <li className="cl-library__cell">
-      <button type="button" className="cl-library__file" data-look={look} data-off={item.off || undefined} data-item={item.id} aria-current={on ? "true" : undefined} aria-label={`${item.name}, ${L.kind[item.kind]}, ${under(item, props.now)}`} title={item.name} onClick={() => props.onSelect(item)}>
+      <button type="button" className="cl-library__file" data-look={look} data-off={item.off || undefined} data-item={item.id} aria-current={on ? "true" : undefined} aria-label={`${item.name}, ${L.kind[item.kind]}, ${item.title ?? L.untitled}, ${last(item, props.now)}`} title={item.name} onClick={() => props.onSelect(item)}>
         {look === "grid" ? <Thumb item={item} preview={props.preview} /> : <Icon name={ICONS[item.kind]} />}
         <span className="cl-library__name">{item.name}</span>
-        <span className="cl-library__under">{under(item, props.now)}</span>
+        <span className="cl-library__under"><span className="cl-library__from">{item.title ?? L.untitled}</span><span className="cl-library__when">{` · ${last(item, props.now)}`}</span></span>
       </button>
     </li>
   );

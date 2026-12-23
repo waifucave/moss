@@ -14,7 +14,8 @@
   "capabilities": [
     "sessions.read",
     "computers.read",
-    "sessions.work"
+    "sessions.work",
+    "files"
   ],
   "contributes": {
     "ui": [

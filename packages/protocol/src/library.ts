@@ -11,6 +11,8 @@ export type LibraryKind = z.infer<typeof LibraryKind>;
 export const LIBRARY_LIST_MAX = 100;
 /** The most of a file `library.read` answers; a text is cut there, any other file larger than it isn't shown. */
 export const LIBRARY_READ_MAX = 12 * 1024 * 1024;
+/** What one answer of `library.read` holds of it. */
+export const LIBRARY_PIECE = 3 * 1024 * 1024;
 
 /** One file's name for the calls below, as `library.list` gives it. */
 const LibraryId = utf16(700, 1);
@@ -45,16 +47,18 @@ export const LIBRARY_METHODS = {
   }),
   libraryRead: defineMethod({
     name: "library.read", ...only, chat: NOT_A_SETTING.session,
-    params: z.object({ id: LibraryId }),
+    params: z.object({ id: LibraryId, /** Of a picture, video or sound: from this byte on. */ offset: z.number().int().min(0).max(LIBRARY_READ_MAX).optional() }),
     result: z.object({
       name: utf16(255, 1), size: z.number().int().nonnegative().optional(),
       text: z.string().optional(), dataBase64: z.string().optional(), mediaType: utf16(100, 1).optional(),
+      /** Where the next piece begins, while there is one. */
+      next: z.number().int().positive().optional(),
       /** Only the text's beginning. */
       cut: z.literal(true).optional(),
       /** Why it isn't shown, a sentence for the person. */
       why: utf16(500, 1).optional(),
     }),
-    doc: "One file of the library to show beside the list: a text, or a picture, video or sound as bytes. A file of another kind, or a larger one, comes without either.",
+    doc: "One file of the library to show beside the list: a text, or a picture, video or sound as bytes, a piece at a time. A file of another kind, or a larger one, comes without either.",
   }),
   libraryOpen: defineMethod({
     name: "library.open", ...only, chat: NOT_A_SETTING.session,

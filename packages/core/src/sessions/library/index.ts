@@ -46,7 +46,7 @@ export interface LibraryDeps {
   now?(): number;
   log?(line: string): void;
   /** Tests shorten the waits. */
-  waits?: { againMs?: number; askMs?: number; saveMs?: number };
+  waits?: { againMs?: number; askMs?: number; saveMs?: number; answerMs?: number };
 }
 
 interface Row { id: string; session: string; name: string; low: string; kind: LibraryKind; at: number; size?: number; shown?: Shown }
@@ -86,6 +86,8 @@ export function namedBy(id: string): { session: string; name: Named } | undefine
 export class Library {
   readonly #known = new Map<string, Known>();
   readonly #loaded: Promise<void>;
+  /** The outputs that lie here of a session another environment keeps: from before it moved. */
+  readonly #stayed = new Map<string, Made[]>();
   /** Each session's own outputs folder, as it was when it was last read. */
   readonly #folders = new Map<string, string>();
   readonly #asked = new Map<string, number>();
@@ -111,10 +113,10 @@ export class Library {
       if (v === undefined || (kinds !== undefined && !kinds.has(r.kind)) || (q.session !== undefined && r.session !== q.session) || (q.project !== undefined && v.project?.id !== q.project)) continue;
       if (!words.every((w) => r.low.includes(w)) || (after != null && order(r, { at: Number(after[1]), id: after[2]! }) <= 0)) continue;
       const places = this.#places(v, r);
-      const computer = places.find((c) => same(c, this.o.self())) ?? places[0]!;
+      const reached = places.find((c) => same(c, this.o.self()) || this.o.up(c)), computer = reached ?? places[0]!;
       if (q.computer !== undefined && !same(q.computer, computer)) continue;
       if (items.length === limit) { more = true; break; }
-      const off = !places.some((c) => same(c, this.o.self()) || this.o.up(c));
+      const off = reached === undefined;
       last = r;
       items.push({
         id: r.id, name: r.name, kind: r.kind, at: Math.max(0, Math.round(r.at)), ...(r.size === undefined ? {} : { size: r.size }), session: r.session, computer,
@@ -128,7 +130,15 @@ export class Library {
   async outputsOf(v: SessionView): Promise<{ made: Made[]; away?: string }> {
     await this.#loaded;
     if (!this.o.host.runsElsewhere(v.id)) return { made: await outputsHere(this.o.home, v.id) };
-    if (this.o.up(v.computer)) try { await this.#askFor(v.computer, [v.id]); return { made: this.#known.get(v.id)?.outputs ?? [] }; } catch { /* as last known */ }
+    if (this.o.up(v.computer)) try {
+      // A slow answer isn't waited for: the column that shows this shows more than this.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error("late")), this.o.waits?.answerMs ?? 4_000); });
+      const asked = this.#askFor(v.computer, [v.id]);
+      asked.catch(() => {});
+      await Promise.race([asked, late]).finally(() => clearTimeout(timer));
+      return { made: this.#known.get(v.id)?.outputs ?? [] };
+    } catch { /* as last known */ }
     return { made: this.#known.get(v.id)?.outputs ?? await outputsHere(this.o.home, v.id), away: v.computer };
   }
 
@@ -161,6 +171,7 @@ export class Library {
       const grew = await this.#record(v);
       if (this.o.host.runsElsewhere(v.id)) {
         if (grew) this.#asked.delete(v.id);
+        await this.#leftHere(v.id);
         away.set(v.computer, [...(away.get(v.computer) ?? []), v.id]);
       } else await this.#folder(v.id, grew);
     }
@@ -194,6 +205,16 @@ export class Library {
     if (!grew && this.#folders.get(id) === at) return;
     this.#outputs(id, at === "none" ? [] : await outputsHere(this.o.home, id));
     this.#folders.set(id, at);
+  }
+
+  /** What an outputs folder here still holds of a session that moved away. */
+  async #leftHere(id: string): Promise<void> {
+    let at = "none";
+    try { at = String((await stat(outdirPath(this.o.home, id))).mtimeMs); } catch { /* none */ }
+    if (this.#folders.get(id) === at) return;
+    this.#folders.set(id, at);
+    if (at === "none") this.#stayed.delete(id); else this.#stayed.set(id, await outputsHere(this.o.home, id));
+    this.#rows = undefined;
   }
 
   #of(id: string): Known {
@@ -268,7 +289,8 @@ export class Library {
   #places(v: SessionView, r: Row): string[] {
     const moved = this.o.host.movedOf(v.id);
     const s = { computer: v.computer, ...(moved === undefined ? {} : { moved }) };
-    return r.shown === undefined ? [v.computer] : placesOf(s, r.shown.seq, r.shown.path, r.shown.on).map((p) => p.computer);
+    if (r.shown === undefined) return [v.computer, ...(this.#stayed.get(v.id)?.some((m) => m.name === r.name) === true && !same(v.computer, this.o.self()) ? [this.o.self()] : [])];
+    return placesOf(s, r.shown.seq, r.shown.path, r.shown.on).map((p) => p.computer);
   }
 
   #sorted(): Row[] {
@@ -278,8 +300,8 @@ export class Library {
       rows.push({ id, session, name: f.name, low: f.name.toLowerCase(), kind: libraryKind(f.name), at: f.at, ...(f.size === undefined ? {} : { size: f.size }), ...(shown === undefined ? {} : { shown }) });
     };
     for (const [id, k] of this.#known) {
-      const made = new Set((k.outputs ?? []).map((m) => `/outputs/${id}/${m.name}`));
-      for (const m of k.outputs ?? []) row(outputId(id, m.name), id, m);
+      const outputs = k.outputs ?? this.#stayed.get(id) ?? [], made = new Set(outputs.map((m) => `/outputs/${id}/${m.name}`));
+      for (const m of outputs) row(outputId(id, m.name), id, m);
       for (const s of k.shown) if (!made.has(s.path.replace(/\\/g, "/").split("/").slice(-3).map((p) => `/${p}`).join(""))) row(`s.${id}.${s.seq}.${s.n}`, id, s, s);
     }
     return this.#rows = rows.sort(order);

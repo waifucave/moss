@@ -13,6 +13,8 @@ export interface SessionDeletionMethodsDeps {
   host: {
     get(id: string): SessionView | undefined;
     remove(id: string): Promise<{ id: string; bot?: string; kind: string }[]>;
+    /** Whether it is the copy of a session another environment keeps. */
+    runsElsewhere?(id: string): boolean;
     /** The person's session icons: a deleted session's icon record is cleared, so the other computers drop it too. */
     icons?: { set(id: string, icon: undefined): boolean };
   };
@@ -92,7 +94,7 @@ const notNow = (computer: string): string => `${computer} has this session and c
 export async function deleteKeptHere(deps: SessionDeletionMethodsDeps, id: string): Promise<{ ok: true }> {
   const v = deps.host.get(id);
   if (v !== undefined) {
-    if (v.kind !== "coding" || deps.computer === undefined || v.computer !== deps.computer()) throw new ContractError("refused", "That session isn't kept here.");
+    if (v.kind !== "coding" || deps.computer === undefined || v.computer !== deps.computer() || deps.host.runsElsewhere?.(id) === true) throw new ContractError("refused", "That session isn't kept here.");
     await deleteSession(deps, id);
   }
   return { ok: true };
@@ -111,7 +113,7 @@ export function sessionDeletionMethods(deps: SessionDeletionMethodsDeps): Record
         throw new ContractError("refused", `${v.bot}'s conversation runs on another computer: delete it there, where the copy the others follow is kept`);
       }
       if (!main && deps.computer !== undefined && v.computer !== undefined && v.computer !== deps.computer()) {
-        if (v.kind !== "coding" || deps.there === undefined) throw new ContractError("refused", `this session runs on ${v.computer}: delete it there`);
+        if (v.kind !== "coding" || deps.there === undefined || deps.host.runsElsewhere?.(p.id) !== true) throw new ContractError("refused", `this session runs on ${v.computer}: delete it there`);
         if (!deps.there.up(v.computer)) throw new ContractError("computer_offline", notNow(v.computer));
         kept = v.computer;
       }
@@ -136,7 +138,7 @@ export function sessionDeletionMethods(deps: SessionDeletionMethodsDeps): Record
           await deleteSession(deps, p.id);
           return {};
         },
-        onError: (err) => deps.log?.(`[sessions] ${p.id}'s deletion didn't finish (${err instanceof Error ? err.name : "error"}): it is finished at the next start`),
+        onError: (err) => deps.log?.(kept !== undefined && deps.host.get(p.id) !== undefined ? `[sessions] ${p.id} wasn't deleted: ${kept} didn't delete it (${err instanceof Error ? err.message : "error"})` : `[sessions] ${p.id}'s deletion didn't finish (${err instanceof Error ? err.name : "error"}): it is finished at the next start`),
       });
       return res.applied ? { applied: true as const } : res;
     }),

@@ -51,6 +51,18 @@ async function mount(route: ShellRoute = { route: "agent", params: { session: "c
   return { routes, core, picks };
 }
 
+test("Library leads to the page with what the sessions made, and is marked while it shows", async () => {
+  const { routes } = await mount();
+  fireEvent.click(screen.getByRole("button", { name: "Library" }));
+  expect(routes).toEqual([{ route: "library", params: { title: "Library" } }]);
+  cleanup();
+  await mount({ route: "library", params: { title: "Library" } });
+  expect(screen.getByRole("button", { name: "Library" }).getAttribute("aria-current")).toBe("page");
+  // The page it leads to is the panel part's.
+  const main = (await import("../../panel/moss.json")).default.contributes.ui.filter((u) => u.spot === "main");
+  expect(main).toEqual([{ spot: "main", key: "library", component: "LibraryEntry" }] as never);
+});
+
 describe("a row's branch and pull requests", () => {
   const pr = (number: number, state: "open" | "draft" | "merged" | "closed", checks?: "running" | "passed" | "failed") => ({ number, repo: "acme/moss", title: `PR ${number}`, url: `https://github.com/acme/moss/pull/${number}`, state, ...(checks ? { checks } : {}) });
   test("the branch with how much changed on it is in the row's tooltip and moves with the session; the row itself carries neither", async () => {

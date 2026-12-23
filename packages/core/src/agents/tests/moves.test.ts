@@ -57,7 +57,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
   git(root, "commit", "-q", "-m", "first");
   put(root, { "a.txt": "changed\n", "new.txt": "new\n", ".env": "KEY=dummy", "node_modules/x.js": "x" });
   put(p.a.userHome, { "Downloads/chair.obj": "the chair", "Downloads/wood.png": "wood", "Downloads/other.txt": "other" });
-  const box: { broken?: Break | undefined; lost?: ((call: AgentPlaceCall) => boolean) | undefined; unsent?: boolean; refused?: string; unusedFor?: number; log: string[]; asked: string[]; opened: [string, string, string][]; cards: string[] } = { log: [], asked: [], opened: [], cards: [] };
+  const box: { broken?: Break | undefined; lost?: ((call: AgentPlaceCall) => boolean) | undefined; unsent?: boolean; refused?: string; unusedFor?: number; log: string[]; asked: string[]; opened: [string, string, string][]; cards: string[]; lostDelete?: boolean } = { log: [], asked: [], opened: [], cards: [] };
   const doors = new Map<string, (id: string, device: string, message: { text: string; clientMessageId: string; images?: { n: number; path: string }[]; files?: { n: number; path: string }[] }) => Promise<{ seq: number }>>();
   const memory = new Map<World, { projects: string; temp: string }>();
   const side = (w: World, self: string, peer: string) => {
@@ -88,7 +88,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
     const filesOf = () => namedFilesDeps({ history: (id) => host.history(id), mossHome: w.mossHome, userHome: w.userHome, computer: w.computer, refusal, open: async (path, reveal) => { box.opened.push([w.computer, reveal ? "shown" : "opened", path]); } }, host, askFile);
     const deletion: SessionDeletionMethodsDeps = {
       home: w.mossHome, host, computer: () => w.computer, openCard: async (card) => { box.cards.push((card as any).fields.what.text); return { card: "card-1", allowed: Promise.resolve(true) } as never; },
-      there: { up: isUp, delete: async (c, id) => { await place.ask(c, "session.delete", { id }); } }, gone: (ids) => { for (const id of ids) library.forget(id); },
+      there: { up: isUp, delete: async (c, id) => { if (box.lostDelete === true) throw new ContractError("computer_offline", `${c} can't be reached now.`); await place.ask(c, "session.delete", { id }); } }, log: (l) => { box.log.push(l); }, gone: (ids) => { for (const id of ids) library.forget(id); },
     };
     const methods = sessionsMethods({
       home: w.mossHome, computer: w.computer, bots, host, clock: w.clock, localDevice: self, questions, phoneMay: () => true, composerModels: models,
@@ -800,7 +800,7 @@ describe("what a moved session made", () => {
     const { w, id } = await set();
     await fresh(w.press);
     await away(w);
-    expect((await fresh(w.press)).items.map((f) => [f.name, f.off === true]).sort()).toEqual([["after.png", true], ["before.md", true]]);
+    expect((await fresh(w.press)).items.map((f) => [f.name, f.off === true, f.computer]).sort()).toEqual([["after.png", true, "Laptop"], ["before.md", false, "Studio"]]);
     expect(await w.press("session.outputs", { id })).toMatchObject({ away: "Laptop", items: [{ name: "after.png" }, { name: "before.md" }] });
     expect(await w.press("library.open", { id: `o.${id}.after.png`, action: "open" })).toEqual({ name: "after.png", why: "after.png is on Laptop, which can't be reached now. Try again when it is back." });
     expect(await w.press("library.open", { id: `o.${id}.before.md`, action: "open" })).toMatchObject({ exists: true });
@@ -819,6 +819,45 @@ describe("what a moved session made", () => {
     expect(w.box.cards).toEqual(["This deletes it from Laptop, where it runs, and from this environment for good. It can't be undone."]);
     await waitFor(() => !existsSync(dir), "its outputs gone");
     expect([(await list(w.press)).items, (await fresh(w.there.press)).items, readFileSync(join(w.p.a.userHome, "project1/a.txt"), "utf8").length > 0]).toEqual([[], [], true]);
+  });
+
+  test("a picture larger than one answer comes in pieces, whole", async () => {
+    const { w, id } = await set();
+    const big = Buffer.concat([PNG, Buffer.alloc(7 * 1024 * 1024, 7)]);
+    made(w.p.b, id, { "big.png": big });
+    const got: Buffer[] = [];
+    for (let offset: number | undefined = 0; offset !== undefined; ) {
+      const r = await w.press("library.read", { id: `o.${id}.big.png`, offset }) as { dataBase64: string; next?: number };
+      expect(JSON.stringify(r).length).toBeLessThan(5 * 1024 * 1024);
+      got.push(Buffer.from(r.dataBase64, "base64"));
+      offset = r.next;
+    }
+    expect([got.length, Buffer.concat(got).equals(big)]).toEqual([3, true]);
+    made(w.p.b, id, { "huge.png": Buffer.alloc(13 * 1024 * 1024, 7) });
+    expect(await w.press("library.read", { id: `o.${id}.huge.png` })).toEqual({ name: "huge.png", size: 13 * 1024 * 1024 });
+  });
+
+  test("another environment has a session deleted only where it is kept, and not where the level is read only; a path is no output's name", async () => {
+    const { w, id } = await set();
+    const ask = (from: World | W["there"], c: string, call: string, params: object) => (from as { place: { ask(c: string, call: string, p: object): Promise<unknown> } }).place.ask(c, call as never, params).then(() => "done", (e: Error) => e.message);
+    // Laptop keeps it: Studio's copy isn't deleted from there.
+    expect(await ask(w.there, "Studio", "session.delete", { id })).toBe("That session isn't kept here.");
+    w.p.b.level = "read-only";
+    expect(await ask(w as never, "Laptop", "session.delete", { id })).toBe("Laptop is set to read only, so nothing is made there from another environment.");
+    w.p.b.level = "automatic";
+    expect([w.host.get(id) !== undefined, w.there.host.get(id) !== undefined]).toEqual([true, true]);
+    expect(await ask(w as never, "Laptop", "session.delete", { id: "never_there" })).toBe("done");
+    for (const output of ["../before.md", ".hidden", "a/b"]) expect(await w.press("library.open", { id: `o.${id}.${output}`, action: "open" }).then((r) => (r as { exists?: boolean }).exists === true)).toBe(false);
+    // Only of sessions it keeps does an environment tell the outputs.
+    expect(await w.there.place.ask("Studio", "session.made", { sessions: [id] })).toEqual({ made: {} });
+  });
+
+  test("the link breaks after the person's yes: nothing is deleted on either, and the log says so", async () => {
+    const { w, id } = await set();
+    w.box.lostDelete = true;
+    await w.press("session.delete", { id });
+    await waitFor(() => w.box.log.some((l) => l.includes("wasn't deleted")), "said in the log");
+    expect([w.host.get(id) !== undefined, w.there.host.get(id) !== undefined]).toEqual([true, true]);
   });
 
   test("deleted on Laptop first, Studio's copy can be deleted too", async () => {

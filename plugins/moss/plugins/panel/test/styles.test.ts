@@ -13,7 +13,7 @@ const LEAVES: string[] = [
   ".cl-tasks__name",
   ".cl-panel-icon",
   ".cl-library__name",
-  ".cl-library__under",
+  ".cl-library__from",
   ".cl-library__beside-name",
   ".cl-library__paper",
 ];

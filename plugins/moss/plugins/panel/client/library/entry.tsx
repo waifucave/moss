@@ -103,9 +103,15 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
     if (core === undefined || at === undefined) return;
     const id = selected!.id;
     let live = true, url: string | undefined;
-    (core.call("library.read", { id }) as Promise<{ text?: string; cut?: true; dataBase64?: string; mediaType?: string; why?: string }>).then((r) => {
+    interface Piece { text?: string; cut?: true; dataBase64?: string; mediaType?: string; next?: number; why?: string }
+    const bytes: Uint8Array<ArrayBuffer>[] = [];
+    const read = (offset?: number): Promise<Piece> => (core.call("library.read", { id, ...(offset === undefined ? {} : { offset }) }) as Promise<Piece>).then((r) => {
+      if (r.dataBase64 !== undefined) bytes.push(Uint8Array.from(atob(r.dataBase64), (c) => c.charCodeAt(0)));
+      return live && r.next !== undefined ? read(r.next) : r;
+    });
+    read().then((r) => {
       if (!live) return;
-      if (r.dataBase64 !== undefined && r.mediaType !== undefined) url = URL.createObjectURL(new Blob([Uint8Array.from(atob(r.dataBase64), (c) => c.charCodeAt(0))], { type: r.mediaType }));
+      if (bytes.length > 0 && r.mediaType !== undefined) url = URL.createObjectURL(new Blob(bytes, { type: r.mediaType }));
       setShown({ id, is: { ...(r.text === undefined ? {} : { text: r.text }), ...(r.cut === undefined ? {} : { cut: true }), ...(url === undefined ? {} : { url, mediaType: r.mediaType! }), ...(r.why === undefined ? {} : { why: r.why }) } });
     }, () => live && setShown({ id, is: { why: L.failed } }));
     return () => { live = false; if (url !== undefined) URL.revokeObjectURL(url); };

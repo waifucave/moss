@@ -218,7 +218,7 @@
       }
     },
     "library.read": {
-      "doc": "One file of the library to show beside the list: a text, or a picture, video or sound as bytes. A file of another kind, or a larger one, comes without either.",
+      "doc": "One file of the library to show beside the list: a text, or a picture, video or sound as bytes, a piece at a time. A file of another kind, or a larger one, comes without either.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
@@ -233,6 +233,11 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 700
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 12582912
           }
         },
         "required": [
@@ -263,6 +268,11 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 100
+          },
+          "next": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
           },
           "cut": {
             "type": "boolean",

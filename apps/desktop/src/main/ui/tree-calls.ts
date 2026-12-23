@@ -170,10 +170,11 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // A file a reply listed: opened or shown in its folder at the press; whether it is still there is a read (`listing` below).
   "session.replyFileOpen": press(SESSIONS_WORK),
   "session.folderOpen": press(SESSIONS_WORK),
-  // The library, over every coding session: its list, a small preview and one file to show are reads; a file is opened at the press.
+  // The library, over every coding session: its list, a small preview and one file to show are reads (what is in a file asks for
+  // `files` too); a file is opened at the press.
   "library.list": { ...read(SESSIONS_READ), chat: NOT_A_SETTING.session },
-  "library.preview": { ...read(SESSIONS_READ), chat: NOT_A_SETTING.session },
-  "library.read": { ...read(SESSIONS_READ), chat: NOT_A_SETTING.session },
+  "library.preview": { ...read(SESSIONS_READ), needsAll: ["files"], chat: NOT_A_SETTING.session },
+  "library.read": { ...read(SESSIONS_READ), needsAll: ["files"], chat: NOT_A_SETTING.session },
   "library.open": { ...press(SESSIONS_WORK), chat: NOT_A_SETTING.session },
   // The session as a file, where the person puts it in main's own save dialog (`session-export.ts`): what a reader of it sees.
   "session.export": { ...press(SESSIONS_READ), chat: NOT_A_SETTING.session },
