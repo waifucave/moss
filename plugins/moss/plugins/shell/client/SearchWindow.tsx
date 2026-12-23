@@ -24,7 +24,8 @@ export interface SearchProps {
   actions: readonly WindowAction[];
   /** A read of the engine; undefined with none. */
   ask?: (method: string, params: unknown) => Promise<unknown>;
-  onSession(id: string): void;
+  /** `seq`: at this message, when its words were found. */
+  onSession(id: string, seq?: number): void;
   /** A session of the previous app, in the Archive. */
   onOld(id: string): void;
   /** A file on its page beside the others; without one there are no files here. */
@@ -120,7 +121,8 @@ export function SearchWindow(p: SearchProps) {
   const pick = (row: (typeof rows)[number] | undefined) => {
     if (row === undefined) return;
     p.onClose();
-    row.thing.run();
+    if (row.said !== undefined) onSession(row.thing.id, row.said.seq);
+    else row.thing.run();
   };
   const move = (to: number) => {
     setMarked(to);

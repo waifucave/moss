@@ -51,12 +51,20 @@ export function SettingsRows({ navigate, onActions }: { navigate?: Go; onActions
     void call("ui.settings", {}).then((r) => { if (live) setLook((r as { appearance?: typeof look }).appearance ?? "system"); }, () => undefined);
     return () => { live = false; };
   }, [core, n]);
+  // Where the look is the system's, it changes with it.
+  const [darkNow, setDarkNow] = useState(() => globalThis.matchMedia?.("(prefers-color-scheme: dark)").matches === true);
+  useEffect(() => {
+    const system = globalThis.matchMedia?.("(prefers-color-scheme: dark)");
+    const heard = () => setDarkNow(system.matches);
+    system?.addEventListener?.("change", heard);
+    return () => system?.removeEventListener?.("change", heard);
+  }, []);
   const latest = useRef({ navigate, onActions });
   latest.current = { navigate, onActions };
-  const key = JSON.stringify([entries, added, look]);
+  const key = JSON.stringify([entries, added, look, darkNow]);
   useEffect(() => {
     const go: Go = (route) => latest.current.navigate?.(route);
-    const dark = look === "dark" || (look !== "light" && globalThis.matchMedia?.("(prefers-color-scheme: dark)").matches === true);
+    const dark = look === "dark" || (look !== "light" && darkNow);
     const to = dark ? "light" : "dark";
     latest.current.onActions([
       ...(look === undefined ? [] : [{

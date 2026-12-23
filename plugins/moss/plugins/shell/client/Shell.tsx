@@ -402,6 +402,11 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // The search window, over whatever shows.
   const [searching, setSearching] = useState<{ kind?: FoundKind } | undefined>(() => (props.start?.search === undefined ? undefined : props.start.search === true ? {} : { kind: props.start.search }));
   const closeSearch = useCallback(() => setSearching(undefined), []);
+  // The message a search found, for the conversation to open at; `ask` is new with each press, so the same one is shown again. It goes with the
+  // person's next place: coming back to the session shows its end, as ever.
+  const [found, setFound] = useState<{ session: string; seq: number; ask: number } | undefined>(undefined);
+  const foundAsk = useRef(0);
+  useEffect(() => { if (route !== undefined && route.route !== "settings") setFound((f) => (f !== undefined && (route.route !== "agent" || f.session !== route.params.session) ? undefined : f)); }, [routeKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const setColumn = (on: boolean) => setPanels((p) => ({ ...p, [key]: on ? ["session"] : [] }));
   const setModel = (f: (m: PanelTabs) => PanelTabs) => setTabStates((p) => { const next = f(tabsOf(p[key])); made.current.add(next); return { ...p, [key]: next }; });
   // A panel whose frame (or one under it) holds unsaved work isn't closed without asking: closing by its toggle, by a
@@ -860,7 +865,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     {below !== null && createPortal(<Waiting sessions={waiting} open={openedRequest} onOpen={openRequest} onSession={(id) => navigate({ route: "agent", params: { session: id } })} />, below)}
     </>
   ) : (
-    <Spot key="page" name="main" spotKey={shown.route} props={{ route: shown.route, params: shown.params, navigate, ...underBar, ...(shown.route === "agent" && kind ? { actions: actionsNow, onActions: setComposerActions, onOpenPanel: (id: string) => openPanelTab(id, { person: true }), terminalPanel: filled.has("terminal"), tasksPanel: filled.has("tasks") } : {}) }} fallback={<NothingHere title={S.nothingHere} />} />
+    <Spot key="page" name="main" spotKey={shown.route} props={{ route: shown.route, params: shown.params, navigate, ...underBar, ...(shown.route === "agent" && kind ? { ...(found !== undefined && found.session === shown.params.session ? { found: { seq: found.seq, ask: found.ask } } : {}), actions: actionsNow, onActions: setComposerActions, onOpenPanel: (id: string) => openPanelTab(id, { person: true }), terminalPanel: filled.has("terminal"), tasksPanel: filled.has("tasks") } : {}) }} fallback={<NothingHere title={S.nothingHere} />} />
   );
 
   const tokens = useTokens();
@@ -1032,7 +1037,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
           actions={searched()}
           {...(core ? { ask: (method: string, params: unknown) => (core.call as (m: string, p: unknown) => Promise<unknown>)(method, params) } : {})}
           {...(searching.kind !== undefined ? { kind: searching.kind } : {})}
-          onSession={(id) => navigate({ route: "agent", params: { session: id } })}
+          onSession={(id, seq) => { setFound(seq === undefined ? undefined : { session: id, seq, ask: ++foundAsk.current }); navigate({ route: "agent", params: { session: id } }); }}
           onOld={(id) => navigate({ route: "archive", params: { session: id } })}
           {...(hasLibrary ? { onFile: (item: string) => navigate({ route: "library", params: { item, title: S.library } }) } : {})}
           onClose={closeSearch}

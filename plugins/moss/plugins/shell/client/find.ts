@@ -20,6 +20,8 @@ export interface Thing {
 /** What was said in a session (`session.search`). */
 export interface SaidHit {
   session: string;
+  /** The message's event in the session, to open it there. */
+  seq?: number;
   at: number;
   by: "person" | "agent";
   text: string;

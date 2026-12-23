@@ -31,9 +31,10 @@ const LEAD = 40;
 
 /** `under`: the session its finds are shown as (a side chat's main session). */
 export interface SaidSession { id: string; kind: SessionKind; path: string; updatedAt: number; under?: string }
-export interface SaidHit { session: string; at: number; by: "person" | "agent"; text: string }
+/** `seq`: the message's event in the session named; none for one of its side chat's. */
+export interface SaidHit { session: string; seq?: number; at: number; by: "person" | "agent"; text: string }
 
-interface Said { at: number; by: SaidHit["by"]; text: string; low: string }
+interface Said { seq: number; at: number; by: SaidHit["by"]; text: string; low: string }
 interface Held { path: string; ino: number; size: number; offset: number; said: Said[]; chars: number; /** Its words were let go for room. */ over?: true }
 
 const SPOKEN: Readonly<Record<string, SaidHit["by"]>> = { user_message: "person", assistant_message: "agent", agent_message: "agent", session_message: "agent", bot_message: "agent" };
@@ -43,13 +44,17 @@ const MARKS = ['"type":"input"', '"assistant_message"', '"agent_text"', '"agent_
 export const plainWords = (text: string): string => text.normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase();
 export const wordsOf = (query: string): string[] => plainWords(query).split(/\s+/).filter((w) => w !== "").slice(0, 12);
 
-/** The part of a message a row shows: from a little before the first found word, on one line. */
+/** A message as a line reads: a heading's, list's and quote's marks, the stars and the backticks off. */
+const unmarked = (text: string): string => text.replace(/^[ \t]*(?:#{1,6}|[-*+]|>|\d+[.)])[ \t]+/gm, "").replace(/\*\*|`+/g, "");
+
+/** The part of a message a row shows: from a little before the words where they stand together, else before the first found one, on one line. */
 export function snippetOf(text: string, words: readonly string[]): string {
-  const line = text.replace(/\s+/g, " ").trim();
+  const line = unmarked(text).replace(/\s+/g, " ").trim();
   const low = plainWords(line);
   // Accents taken off may shorten the text: then the place is near enough.
   const found = words.map((w) => low.indexOf(w)).filter((i) => i >= 0);
-  const at = found.length === 0 ? 0 : Math.min(...found);
+  const together = low.indexOf(words.join(" "));
+  const at = together >= 0 ? together : found.length === 0 ? 0 : Math.min(...found);
   let from = at <= LEAD ? 0 : line.lastIndexOf(" ", at - LEAD / 2) + 1;
   if (at - from > LEAD * 2) from = at;
   // Never half of a pair (an emoji).
@@ -87,7 +92,7 @@ export class SaidWords {
         const m = said[i]!;
         if (!words.every((w) => m.low.includes(w))) continue;
         named.add(session);
-        hits.push({ session, at: m.at, by: m.by, text: snippetOf(m.text, words) });
+        hits.push({ session, ...(s.under === undefined ? { seq: m.seq } : {}), at: m.at, by: m.by, text: snippetOf(m.text, words) });
         break;
       }
       if (hits.length >= limit) break;
@@ -175,7 +180,7 @@ export class SaidWords {
       const by = Object.hasOwn(SPOKEN, e.type) ? SPOKEN[e.type]! : undefined;
       const text = e["text"];
       if (by === undefined || typeof text !== "string" || text.trim() === "") continue;
-      h.said.push({ at: record.ts, by, text, low: plainWords(text) });
+      h.said.push({ seq: e.seq, at: record.ts, by, text, low: plainWords(text) });
       h.chars += text.length;
       this.#chars += text.length;
     }

@@ -169,6 +169,23 @@ describe("the search window", () => {
     expect(shows()).toBe('archive:{"session":"o1"}');
   });
 
+  test("words found in a session open it at that message, each press anew; from anywhere else it opens as ever", async () => {
+    PACE.typedMs = 1;
+    const at: unknown[] = [];
+    COMPONENTS.Tab = ({ props }) => { const now = JSON.stringify(props.found); useEffect(() => { at.push(now === undefined ? undefined : JSON.parse(now)); }, [now]); return <div data-stands="agent">{(props.params as { session: string }).session}</div>; };
+    await mount({ answers: { "session.search": () => ({ hits: [{ session: "tides", seq: 41, at: 1, by: "agent", text: "the lantern" }], old: [], reading: false, cut: false }) } });
+    const pick = async () => { await key("k", mod()); await type("lantern", 30); await key("Enter"); };
+    await pick(); await pick();
+    expect(shows()).toBe("agent:tides");
+    expect(at.filter((x) => x !== undefined)).toEqual([{ seq: 41, ask: 1 }, { seq: 41, ask: 2 }]);
+    fireEvent.click(screen.getByText("go plugins"));
+    await act(() => settle(5));
+    at.length = 0;
+    await key("[", mod());
+    expect(shows()).toBe("agent:tides");
+    expect(at).toEqual([undefined]);
+  });
+
   test("files are searched where a page for them is there; one whose environment is off leads to its session", async () => {
     PACE.typedMs = 1;
     const items = [{ id: "f1", name: "tide-chart.png", kind: "picture", at: 9, session: "tides", computer: "Studio" }, { id: "f2", name: "tide-notes.md", kind: "document", at: 8, session: "tides", computer: "Beta", off: true }];
