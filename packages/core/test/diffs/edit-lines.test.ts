@@ -45,10 +45,10 @@ describe("the lines of a session's edits", () => {
     expect(readdirSync(home)).toEqual(["diffs"]);
   });
 
-  test("a copy of the session has them too", () => {
-    copyEditLines(home, "s_room", "s_copy");
+  test("a copy of the session has them too", async () => {
+    await copyEditLines(home, "s_room", "s_copy");
     expect(readEditLines(home, "s_copy", ["c11"])).toEqual(readEditLines(home, "s_room", ["c11"]));
-    copyEditLines(home, "s_none", "s_copy2");
+    await copyEditLines(home, "s_none", "s_copy2");
     expect(readEditLines(home, "s_copy2", ["c11"]).edits).toEqual([]);
   });
 });
