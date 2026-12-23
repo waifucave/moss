@@ -84,9 +84,9 @@
   align-items: center;
   gap: var(--moss-space-s);
   height: var(--moss-plugin-moss-bar-height);
-  /* The bar's content row stands 1px higher than its middle (2px below it): the window's own top edge sits above the bar, so the tab's shape
+  /* The bar's content row stands half a pixel higher than its middle (1px below it): the window's own top edge sits above the bar, so the tab's shape
      is centred between the window's visible top and the bar's bottom line. The bar's height and its line stay. */
-  padding: 0 var(--moss-space-s) 2px 14px;
+  padding: 0 var(--moss-space-s) 1px 14px;
   border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
   overflow: hidden;
   /* Frosted: what scrolls beneath comes through blurred, at about a seventh of its strength. One blur under one tint; the stock second
@@ -1602,7 +1602,7 @@ button.cl-tab--start:hover {
 
 .cl-window__reveal {
   position: absolute;
-  top: calc((var(--moss-plugin-moss-bar-height) - 2px - 28px) / 2);
+  top: calc((var(--moss-plugin-moss-bar-height) - 1px - 28px) / 2);
   left: calc(var(--cl-safe-left, 0px) + var(--moss-space-s));
   z-index: 3;
   display: inline-flex;
