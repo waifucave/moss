@@ -27,6 +27,7 @@ for usage in without with; do
   A="$T/Voice $usage.app"; mkdir -p "$A/Contents/MacOS"
   cat > "$A/Contents/MacOS/run" <<S
 #!/bin/bash
+"\$(dirname "\$0")/moss-voice" install --language en-US > /dev/null 2>&1
 "\$(dirname "\$0")/moss-voice" listen --language en-US < "$T/a.pcm" > "$T/app-$usage.txt" 2>&1
 echo "exit \$?" >> "$T/app-$usage.txt"
 S
@@ -38,6 +39,7 @@ S
   for _ in $(seq 1 40); do grep -q '^exit' "$T/app-$usage.txt" 2>/dev/null && break; sleep 1; done
   say "as_an_app_${usage}_a_usage_line=$(tr '\n' ' ' < "$T/app-$usage.txt" 2>/dev/null)"
 done
+say "speech_allowed_before_on_this_runner=$(sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "select count(*) from access where service='kTCCServiceSpeechRecognition'" 2>&1 | head -1)"
 say "asked_macos_for_speech=$(log show --last 10m --style compact --predicate 'process == "tccd" AND eventMessage CONTAINS "kTCCServiceSpeechRecognition"' 2>/dev/null | grep -c kTCCServiceSpeechRecognition)"
 say "asked_macos_for_the_microphone=$(log show --last 10m --style compact --predicate 'process == "tccd" AND eventMessage CONTAINS "kTCCServiceMicrophone"' 2>/dev/null | grep -c voiceprobe)"
 say done
