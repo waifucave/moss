@@ -316,11 +316,14 @@ async function pageRows(alpha: Engine, beta: Engine): Promise<void> {
     check("its_dev_server_is_found_from_here", servers.servers.some((s) => s.url === `http://localhost:${port}/` && s.computer === "Beta"), J(servers));
     await press("the session's row", sessionRowSelector(session), 60_000);
     await press("the panel button", "button[data-panel-button]");
-    await press("the Browser panel", "[data-panel-option$=\"#browser\"]");
+    await press("the Browser panel", "[data-panel-option=browser]");
     await press("Detect dev server", ".cl-browser__detect-button");
+    // The look for servers asks each for its page once: only what comes after the press is the browser.
+    await until("the server on Beta in the list", 30_000, () => docWith("button.cl-browser__server"));
+    const looked = said.loads.length;
     await press("the server on Beta", "button.cl-browser__server");
-    await until("the page opened in Beta's browser", 30_000, () => said.loads.length > 0);
-    check("the_page_opened_on_beta", true, `${said.loads.length} load(s)`);
+    await until("the page opened in Beta's browser", 30_000, () => said.loads.length > looked);
+    check("the_page_opened_on_beta", true, `${said.loads.length - looked} load(s)`);
     const line = async (): Promise<string> => { const s = await docWith(".cl-browser__paused-text"); return s === undefined ? "" : String(await cdp.evaluate(s, `document.querySelector(".cl-browser__paused-text")?.innerText ?? ""`)); };
     check("the_panel_says_where_it_runs", await until("the line", 20_000, async () => (await line()).startsWith("This page runs on Beta.")).catch(() => false), await line());
     check("its_picture_is_drawn_here", await until("the picture", 30_000, () => /the panel drew the host's tab \((\d+)x(\d+)\)/.test(logOf("app"))).catch(() => false), /the panel drew the host's tab \([^)]*\)/.exec(logOf("app"))?.[0] ?? "no picture");
