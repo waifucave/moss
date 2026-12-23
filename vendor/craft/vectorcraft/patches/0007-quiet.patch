@@ -720,10 +720,10 @@ index ecd2d7a..8049294 100644
  
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..09f115f
+index 0000000..f63803a
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,716 @@
+@@ -0,0 +1,718 @@
 +//! MOSS: Vector in the Quiet style (vendor/craft/README.md). The drawing fills the panel; one bar of tools, a bubble at
 +//! what is selected, and the layers, the properties and every other panel as a card that shows when asked for. Only in
 +//! MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -788,6 +788,8 @@ index 0000000..09f115f
 +        pins.insert(name.into(), written(p.strong).into());
 +    }
 +    pins.insert("text.on_strong".into(), written(p.on_strong).into());
++    // What can't be pressed reads on a card and on the main button alike.
++    pins.insert("text.disabled".into(), written(Color32::from_gray(if dark { 0x5E } else { 0xAB })).into());
 +    for name in ["surface.canvas", "surface.canvas_pattern"] {
 +        pins.insert(name.into(), ground.clone().into());
 +    }

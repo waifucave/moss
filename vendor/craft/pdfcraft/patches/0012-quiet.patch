@@ -348,6 +348,19 @@ index 4bc6610..9095e97 100644
      let Some(action) = chosen else { return false };
      if let SelectionAction::Copy = action {
          // Copying closes the bar but keeps the words selected, for ⌘C or a second action.
+diff --git a/crates/ui-egui/src/canvas/zoom_snap.rs b/crates/ui-egui/src/canvas/zoom_snap.rs
+index c27ca53..4c79d1d 100644
+--- a/crates/ui-egui/src/canvas/zoom_snap.rs
++++ b/crates/ui-egui/src/canvas/zoom_snap.rs
+@@ -113,7 +113,7 @@ pub(crate) fn area_bar(
+     let screen = PageXform::of(placed, rotation, page_size_of(page)).view_rect(area);
+     let anchor = [screen.left_top(), screen.right_top(), screen.right_bottom(), screen.left_bottom()].map(|p| body.view.to_doc(p));
+     let mut choice = None;
+-    TaskBar::fixed(tl!("Snapshot area"), &anchor).show(ui, body.rect, |ui, _cx| {
++    TaskBar::fixed(tl!("Snapshot area"), &anchor).show(ui, crate::quiet::in_sight(body.rect), |ui, _cx| {
+         if craft::ui::buttons::Button::new(tl!("Print area…")).show(ui).clicked() {
+             choice = Some(AreaChoice::Print);
+         }
 diff --git a/crates/ui-egui/src/chrome.rs b/crates/ui-egui/src/chrome.rs
 index 9ac21f8..5453e3f 100644
 --- a/crates/ui-egui/src/chrome.rs
@@ -693,10 +706,10 @@ index cd429c1..ad4a896 100644
      }
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..88186e0
+index 0000000..6b04958
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
-@@ -0,0 +1,1235 @@
+@@ -0,0 +1,1237 @@
 +//! MOSS: PDF in the Quiet style (vendor/craft/README.md). The pages fill the panel; one bar of tools, a bubble at what
 +//! is selected, and the pages, the comments and the other side panels, the tools and the options as a card that shows
 +//! when asked for. Only in MOSS's panel ([`crate::moss_quiet::hosted`]).
@@ -821,6 +834,8 @@ index 0000000..88186e0
 +        pins.insert(name.into(), written(p.strong).into());
 +    }
 +    pins.insert("text.on_strong".into(), written(p.on_strong).into());
++    // What can't be pressed reads on a card and on the main button alike.
++    pins.insert("text.disabled".into(), written(Color32::from_gray(if dark { 0x5E } else { 0xAB })).into());
 +    pins.insert("overlay.handle_fill".into(), "#FFFFFF".into());
 +    pins.insert("state.text_selection".into(), "#8080804D".into());
 +    parts::set_palette(p);
@@ -2184,10 +2199,153 @@ index 0000000..cdb2512
 +        assert!(!p.app().command_enabled(spec), "{id} still runs");
 +    }
 +}
+diff --git a/crates/ui-egui/src/tools/camera_ui.rs b/crates/ui-egui/src/tools/camera_ui.rs
+index 5060a9b..e002fd6 100644
+--- a/crates/ui-egui/src/tools/camera_ui.rs
++++ b/crates/ui-egui/src/tools/camera_ui.rs
+@@ -114,56 +114,75 @@ pub(crate) fn show_quad(ui: &mut Ui, body: &PageBody<'_>, session: &mut PageSess
+     }
+ }
+ 
++/// The looks of a page just enhanced. Returns whether another was chosen.
++fn look_row(ui: &mut Ui, done: &mut CameraDone, allowed: bool) -> bool {
++    let looks = [
++        Entry::new(Look::Original, tl!("Original")),
++        Entry::new(Look::Colour, tl!("Colour")),
++        Entry::new(Look::Greyscale, tl!("Greyscale")),
++        Entry::new(Look::BlackWhite, tl!("Black and white")),
++    ];
++    let picked = Segmented::new(tl!("Look"), Bind::given(done.look), &looks).enabled(allowed).show(ui).value().copied();
++    let Some(look) = picked.filter(|look| *look != done.look) else { return false };
++    done.look = look;
++    true
++}
++
++/// Its clean-up level, its turns, where to go on (`onward`), and Done. `again`: the look changed.
++fn level_row(ui: &mut Ui, done: &mut CameraDone, allowed: bool, mut again: bool, onward: bool) -> Option<ViewAction> {
++    let mut action = None;
++    let mut level = f64::from(done.level);
++    // The slider's name shows beside it, as production's bar does.
++    Text::new(tl!("Clean-up")).show(ui);
++    let edit = Slider::new(Bind::bound(&mut level), 0.0..=f64::from(MAX_LEVEL))
++        .step(1.0)
++        .label(tl!("Clean-up"))
++        .enabled(allowed && done.look != Look::Original)
++        .show(ui);
++    done.level = level.round().clamp(0.0, f64::from(MAX_LEVEL)) as u8;
++    // Enhance again once the slider is let go (or moved with the keys).
++    again |= edit.events.committed().is_some();
++    if again && (done.look, done.level) != done.applied {
++        action = Some(ViewAction::CameraLevel);
++    }
++    if clicked(&IconButton::new(IconId::new("rotate_ccw")).label(tl!("Rotate counterclockwise")).enabled(allowed).show(ui)) {
++        action = Some(ViewAction::CameraRotate { clockwise: false });
++    }
++    if clicked(&IconButton::new(IconId::new("rotate_cw")).label(tl!("Rotate clockwise")).enabled(allowed).show(ui)) {
++        action = Some(ViewAction::CameraRotate { clockwise: true });
++    }
++    if onward && clicked(&Button::new(tl!("Crop pages")).variant(Variant::GHOST).show(ui)) {
++        action = Some(ViewAction::CameraNext("page.crop"));
++    }
++    if onward && clicked(&Button::new(tl!("Organize pages")).variant(Variant::GHOST).show(ui)) {
++        action = Some(ViewAction::CameraNext("page.organize"));
++    }
++    if clicked(&Button::new(tl!("Done")).variant(Variant::PRIMARY).show(ui)) {
++        action = Some(ViewAction::CancelCamera);
++    }
++    action
++}
++
+ /// The task bar at the top right of the document area: Enhance page and Cancel; once the page is enhanced, rotate it either
+ /// way, choose its look (original, colour, greyscale, black and white) and clean-up level, Crop pages, Organize pages, or
+ /// Done. The instructions are a notice (`ocr.enhance_camera`). Returns the action a button asked the app for.
+ pub(crate) fn bar(ui: &mut Ui, body: &PageBody<'_>, session: &mut PageSession, allowed: bool) -> Option<ViewAction> {
+     let mut action = None;
+-    TaskBar::at_edge(tl!("Camera image"), Align::End).show(ui, body.rect, |ui, _| {
++    TaskBar::at_edge(tl!("Camera image"), Align::End).show(ui, crate::quiet::in_sight(body.rect), |ui, _| {
+         // After Enhance page: put the page the right way up, trim it, or move on.
+         if let Some(mut done) = session.camera_done {
+-            let looks = [
+-                Entry::new(Look::Original, tl!("Original")),
+-                Entry::new(Look::Colour, tl!("Colour")),
+-                Entry::new(Look::Greyscale, tl!("Greyscale")),
+-                Entry::new(Look::BlackWhite, tl!("Black and white")),
+-            ];
+-            let mut again = false;
+-            let picked = Segmented::new(tl!("Look"), Bind::given(done.look), &looks).enabled(allowed).show(ui).value().copied();
+-            if let Some(look) = picked.filter(|look| *look != done.look) {
+-                done.look = look;
+-                again = true;
+-            }
+-            let mut level = f64::from(done.level);
+-            // The slider's name shows beside it, as production's bar does.
+-            Text::new(tl!("Clean-up")).show(ui);
+-            let edit = Slider::new(Bind::bound(&mut level), 0.0..=f64::from(MAX_LEVEL))
+-                .step(1.0)
+-                .label(tl!("Clean-up"))
+-                .enabled(allowed && done.look != Look::Original)
+-                .show(ui);
+-            done.level = level.round().clamp(0.0, f64::from(MAX_LEVEL)) as u8;
+-            // Enhance again once the slider is let go (or moved with the keys).
+-            again |= edit.events.committed().is_some();
+-            if again && (done.look, done.level) != done.applied {
+-                action = Some(ViewAction::CameraLevel);
++            // MOSS: a narrow panel has not the width for one row.
++            if crate::moss_quiet::hosted() && body.rect.width() < 980.0 {
++                ui.vertical(|ui| {
++                    let looked = ui.horizontal(|ui| look_row(ui, &mut done, allowed)).inner;
++                    let turned = ui.horizontal(|ui| level_row(ui, &mut done, allowed, looked, false)).inner;
++                    action = turned;
++                });
++            } else {
++                let looked = look_row(ui, &mut done, allowed);
++                action = level_row(ui, &mut done, allowed, looked, true);
+             }
+             session.camera_done = Some(done);
+-            if clicked(&IconButton::new(IconId::new("rotate_ccw")).label(tl!("Rotate counterclockwise")).enabled(allowed).show(ui)) {
+-                action = Some(ViewAction::CameraRotate { clockwise: false });
+-            }
+-            if clicked(&IconButton::new(IconId::new("rotate_cw")).label(tl!("Rotate clockwise")).enabled(allowed).show(ui)) {
+-                action = Some(ViewAction::CameraRotate { clockwise: true });
+-            }
+-            if clicked(&Button::new(tl!("Crop pages")).variant(Variant::GHOST).show(ui)) {
+-                action = Some(ViewAction::CameraNext("page.crop"));
+-            }
+-            if clicked(&Button::new(tl!("Organize pages")).variant(Variant::GHOST).show(ui)) {
+-                action = Some(ViewAction::CameraNext("page.organize"));
+-            }
+-            if clicked(&Button::new(tl!("Done")).variant(Variant::PRIMARY).show(ui)) {
+-                action = Some(ViewAction::CancelCamera);
+-            }
+             return;
+         }
+         let ready = allowed && session.camera.is_some();
+diff --git a/crates/ui-egui/src/tools/content_ui.rs b/crates/ui-egui/src/tools/content_ui.rs
+index a8a75bc..9c1f602 100644
+--- a/crates/ui-egui/src/tools/content_ui.rs
++++ b/crates/ui-egui/src/tools/content_ui.rs
+@@ -1094,7 +1094,7 @@ fn draft_session(
+     // Hung below the box (above when there is no room), in place of production's bar beside it; the
+     // warning for text the fonts can't draw is its first member.
+     let corners = [paper.left_top(), paper.right_top(), paper.right_bottom(), paper.left_bottom()].map(|p| body.view.to_doc(p));
+-    let _ = TaskBar::fixed(tl!("Text box actions"), &corners).compact(true).show(ui, body.rect, |ui, _| {
++    let _ = TaskBar::fixed(tl!("Text box actions"), &corners).compact(true).show(ui, crate::quiet::in_sight(body.rect), |ui, _| {
+         if let Some(c) = blocked {
+             let _ = Text::new(undrawable_message(c)).tone(Tone::Bad).show(ui);
+         }
 diff --git a/crates/ui-egui/src/tools/edit_text_ui/image.rs b/crates/ui-egui/src/tools/edit_text_ui/image.rs
-index 8928e6b..b4c4937 100644
+index 8928e6b..f04d2f8 100644
 --- a/crates/ui-egui/src/tools/edit_text_ui/image.rs
 +++ b/crates/ui-egui/src/tools/edit_text_ui/image.rs
+@@ -500,7 +500,7 @@ fn crop_controls(
+         Some(craft::behavior::Mixed::Same(shown)) => shown.rect,
+         _ => before.rect,
+     });
+-    let _ = TaskBar::fixed(tl!("Crop"), &anchor).show(ui, body.rect, |ui, _| {
++    let _ = TaskBar::fixed(tl!("Crop"), &anchor).show(ui, crate::quiet::in_sight(body.rect), |ui, _| {
+         if has_crop {
+             reset |= Button::new(tl!("Remove Crop")).show(ui).clicks > 0;
+         }
 @@ -821,7 +821,7 @@ pub(crate) fn picture_menu(ui: &mut egui::Ui, session: &mut PageSession, menu: &
      if item(ui, true, tl!("Create Link…")) {
          action = Some(ImageAction::Link(page, hit));
