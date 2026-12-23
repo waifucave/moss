@@ -73,8 +73,9 @@ Not sold; not used for anything but the single purpose; not used for creditworth
 **For the reviewer**
 
 1. Add the extension. A page opens: "Connect it in MOSS".
-2. Install MOSS from its releases page (https://github.com/waifucave/moss/releases), open it, go to Settings, then OpenSky, and turn on
-   "Connect Chrome". The page says "Connected".
+2. Install MOSS from its releases page (https://github.com/waifucave/moss/releases). Until this version is published MOSS shows the switch
+   only when it is started with the environment variable `MOSS_CONNECT_BROWSER=1`. Go to Settings, then OpenSky, and turn on "Connect
+   Chrome". The page says "Connected".
 3. In MOSS write: "Open example.com in my Chrome and tell me what it says." A tab opens in the background, in a group named OpenSky.
 4. While it works the toolbar button is STOP.
 
