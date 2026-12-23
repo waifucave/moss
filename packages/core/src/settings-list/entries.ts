@@ -117,7 +117,7 @@ function pluginPlace(pluginId: string, key: string): { section: string; apps: Se
 }
 
 /** A value checked against its entry's kind and choices, or a refusal. */
-export function checkValue(entry: SettingsRecordEntry, value: SettingValue): void {
+export function checkValue(entry: Pick<SettingsRecordEntry, "title" | "kind" | "choices" | "min" | "max">, value: SettingValue): void {
   const bad = (what: string) => new ContractError("invalid", `${entry.title} takes ${what}`);
   switch (entry.kind) {
     case "toggle":

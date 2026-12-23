@@ -104,7 +104,8 @@ describe("bots and tools as engine data (§6.1, §6.7)", () => {
     expect(MakeBotInput.safeParse({ name: "Scout", face: { color: "#12AB34" } }).success).toBe(true);
     expect(MakeBotInput.safeParse({ name: "Scout", face: { color: "teal" } }).success).toBe(false);
     expect(MakeBotInput.safeParse({ name: "Scout", face: { mood: "happy" } }).success).toBe(false);
-    expect(MakeBotInput.safeParse({ name: "Scout", effort: "max" }).success).toBe(false);
+    expect(MakeBotInput.safeParse({ name: "Scout", effort: "max", greeting: "Hi!", visualAnswers: false }).success).toBe(true);
+    expect(MakeBotInput.safeParse({ name: "Scout", madeBy: { kind: "user" } }).success).toBe(false);
   });
 
   test("a tool's default availability is what its plugin declares", () => {

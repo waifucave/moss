@@ -415,6 +415,14 @@ object SampleData {
                 "source" to SealedValue.Text("From the folder you picked"), wantedByLuna),
             options = approveOrDeny, say = CardSay("Turn on this plugin?", mapOf("title" to "Request", "what" to "What it asks", "source" to "From", "reason" to "Why"), said = setOf("title"))),
     )
+    /** Another bot's look and instructions changed in one call, as the engine sends it (`engine-cards.json`). */
+    val editBotCard = Card("card_editbot001", "confirm", session = "s_alpha", bot = "alpha", origin = "user", issuedAt = ago(20), expiresAt = Long.MAX_VALUE, hash = "a".repeat(64),
+        fields = linkedMapOf("title" to SealedValue.Text("Change another bot?"),
+            "what" to SealedValue.Text("A bot of yours wants to change another bot as listed, and to replace its instructions with the text below. A yes does all of it."),
+            "source" to SealedValue.Code("alpha"),
+            "detail" to SealedValue.Rows(listOf(SealedValue.Row("Bot", "Luna (luna)"), SealedValue.Row("Name", "Luna → Moon"), SealedValue.Row("Shape", "drop → dome"), SealedValue.Row("Colour", "coral → violet"))),
+            "command" to SealedValue.Code("You are Moon, Ada's night owl.\n\nYou answer briefly and you like tea.", "markdown")),
+        options = approveOrDeny, say = CardSay("Change another bot?", mapOf("title" to "Request", "what" to "What it asks", "source" to "Asked by", "detail" to "What changes", "command" to "The new instructions"), said = setOf("title")))
     const val START_AGENT_TASK = "Write a short, fun file called hello_kitchen.md in the current folder containing a 5-line poem about cooking pasta, then reply with one sentence confirming it's done and which model you are."
 
     /** A plugin's OK card with a checkbox per child plugin; one label holds a line break (drawn as ⏎). */

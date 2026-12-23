@@ -54,6 +54,8 @@ class FakeEngineClient(
         inventedCard,
         /** Paired; a change another bot wanted, and a plugin's OK card it wanted (no bot's, MOSS Code's). */
         wantedBy,
+        /** Paired; Alpha wants to change another bot: its look and its instructions on one card. */
+        editBot,
         /** Paired; Alpha asks to use an app: the small card; and all three such cards (an app, one that can run commands, the mouse and keyboard). */
         appAccess,
         appAccessAll,
@@ -225,6 +227,7 @@ class FakeEngineClient(
             Scenario.startAgent -> cardList = mutableListOf(SampleData.startAgentCard)
             Scenario.inventedCard -> cardList = mutableListOf(SampleData.inventedCard)
             Scenario.wantedBy -> cardList = SampleData.wantedCards.toMutableList()
+            Scenario.editBot -> cardList = mutableListOf(SampleData.editBotCard)
             Scenario.appAccess -> cardList = mutableListOf(SampleData.accessCards[0])
             Scenario.appAccessAll -> cardList = SampleData.accessCards.toMutableList()
             Scenario.tallCard -> cardList = mutableListOf(SampleData.tallCard)

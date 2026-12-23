@@ -32,7 +32,7 @@ type Reach =
   /** An entry of the settings list holds the same value. */
   | { setting: string }
   /** Another of MOSS's own tools does it. */
-  | { tool: "Secrets" | "EditBotInstructions" }
+  | { tool: "Secrets" | "EditBot" }
   | { hand: keyof typeof BY_HAND }
   /** Not a setting: something the person does, in words. */
   | { not: string };
@@ -51,7 +51,7 @@ const CALLS: Readonly<Record<string, Reach>> = {
   "account.signIn": { hand: "accountSignIn" }, "screen.ask": { hand: "screenPermission" }, "sandbox.setup": { hand: "sandboxSetup" },
   "device.pair.join": { hand: "pairJoin" }, "device.pair.cancel": { hand: "pairCancel" }, "plugin.dev.add": { hand: "devFolder" }, "ui.pick": { hand: "pluginFromFile" },
   "plugin.setScope": { not: "No page has a control for it." }, "plugin.setComputers": { not: "No page has a control for it." },
-  "bot.instructions.set": { tool: "EditBotInstructions" },
+  "bot.instructions.set": { tool: "EditBot" },
   "bot.setUserLayer": { not: "The composer's model pick; the bot's own settings are bot.edit." },
   "app.openSetup": { not: "Opens a page." }, "app.openIn": { not: "Opens a folder in another app." }, "setup.dismiss": { not: WINDOW }, "models.catalog": { not: "The engine serves no such call." },
   "session.answer": { not: TALK }, "session.resend": { not: TALK }, "session.interrupt": { not: TALK }, "conversation.messageAction": { not: TALK }, "bot.markRead": { not: TALK }, "session.replyFileOpen": { not: TALK }, "session.stop": { not: TALK }, "user.send": { not: TALK }, "picture.open": { not: LOOKING }, "picture.close": { not: LOOKING },
@@ -163,12 +163,14 @@ describe("every control in Settings, against MOSS's own tools", () => {
     const fields = (name: string): string[] => [...new RegExp(`export interface ${name} \\{([\\s\\S]*?)\\n\\}`).exec(read("apps/moss/src/shared/view.ts"))![1]!.matchAll(/^ {2}(\w+)\?:/gm)].map((m) => m[1]!);
     const { act, calls } = chat();
     const values: Record<string, unknown> = { name: "Pip", model: null, effort: null, visualAnswers: false, face: { material: "glow" } };
-    const elsewhere: Record<string, Reach> = { instructions: { tool: "EditBotInstructions" } };
+    const elsewhere: Record<string, Reach> = { instructions: { tool: "EditBot" } };
     for (const f of fields("BotEdit")) {
       if (elsewhere[f] !== undefined) continue;
       expect([f, (await act("bot.edit", { id: "pip", patch: { [f]: values[f] } })).isError]).toEqual([f, false]);
     }
     expect(calls.length).toBe(Object.keys(values).length);
+    // And one tool takes them all, instructions included.
+    expect(fields("BotEdit").filter((f) => !(f in protocol.EditBotInput.shape))).toEqual([]);
     expect(fields("RoutineEdit").sort()).toEqual(Object.keys((protocol.SESSIONS_METHODS.routineEdit.params as unknown as { shape: { patch: { shape: object } } }).shape.patch.shape).sort());
   });
 
