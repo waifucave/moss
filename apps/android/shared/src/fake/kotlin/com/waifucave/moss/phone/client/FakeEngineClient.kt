@@ -61,6 +61,8 @@ class FakeEngineClient(
         /** Paired; Alpha asks to use an app: the small card; and all three such cards (an app, one that can run commands, the mouse and keyboard). */
         appAccess,
         appAccessAll,
+        /** Paired; Alpha asks for the person's own browser, or can't use it: refused, or macOS's permissions missing. */
+        browserAsks, browserRefused, browserPermissions,
         /** Paired; the one card waiting has more values than its area shows, so it waits to be scrolled to the end. */
         tallCard,
         /** Paired; Luna's conversation has a question closed each way the phone draws, and her open one waits below. */
@@ -233,6 +235,9 @@ class FakeEngineClient(
             Scenario.editBot -> cardList = mutableListOf(SampleData.editBotCard)
             Scenario.appAccess -> cardList = mutableListOf(SampleData.accessCards[0])
             Scenario.appAccessAll -> cardList = SampleData.accessCards.toMutableList()
+            Scenario.browserAsks -> cardList = mutableListOf(SampleData.browserCards[0])
+            Scenario.browserRefused -> cardList = mutableListOf(SampleData.browserCards[1])
+            Scenario.browserPermissions -> cardList = mutableListOf(SampleData.browserCards[2])
             Scenario.tallCard -> cardList = mutableListOf(SampleData.tallCard)
             Scenario.pluginOk -> cardList = mutableListOf(SampleData.pluginOkCard)
             Scenario.questionEnds -> { cardList = mutableListOf(); conversations["s_luna"] = SampleData.questionEnds.toMutableList() }

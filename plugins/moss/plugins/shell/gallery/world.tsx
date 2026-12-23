@@ -295,6 +295,8 @@ export interface WorldOptions {
   beside?: { branches: "answer" | "end"; sideChats?: true };
   /** Cards waiting now. */
   cards?: CardMeta[];
+  /** What each of these sessions waits for, instead of its usual. */
+  waiting?: Record<string, SessionView["waiting"]>;
   /** Sessions this world lists beyond the usual ones (a screen's own, so no other screen changes). */
   extraSessions?: SessionView[];
   /** Live activity states per session id (for the shards' five moods). */
@@ -411,7 +413,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
   };
   // A session with a card waiting carries its count, as the core's session list does (the sidebar's badge, the tab's mark).
   const waitingCards = (id: string) => (options.cards ?? []).filter((c) => c.session === id).length;
-  const sessions = [...SESSIONS, ...(options.extraSessions ?? [])].map((s) => (transcripts[s.id]?.running ? { ...s, status: "prompting" as const } : s)).map((s) => (waitingCards(s.id) > 0 ? { ...s, needsYou: { cards: waitingCards(s.id), questions: 0 } } : s));
+  const sessions = [...SESSIONS, ...(options.extraSessions ?? [])].map((s) => (transcripts[s.id]?.running ? { ...s, status: "prompting" as const } : s)).map((s) => (waitingCards(s.id) > 0 ? { ...s, needsYou: { cards: waitingCards(s.id), questions: 0 } } : s)).map((s) => (options.waiting?.[s.id] === undefined ? s : { ...s, waiting: options.waiting[s.id] }));
 
   const core: CoreClient = {
     call(method, params) {

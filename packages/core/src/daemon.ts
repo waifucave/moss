@@ -4119,6 +4119,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     if (host === undefined || view === undefined || view.kind === "side-thread" || view.status === "stopped" || view.status === "failed") return;
     void host.deliver(session, { from: "notice", label: "App access", text }).catch((err: unknown) => console.error(`[app access] ${session} wasn't told of an answer: ${err instanceof Error ? err.message : String(err)}`));
   };
+  const waitsForApp = (session: string, app: string | undefined): void => { daemonParts?.bots?.host.waitsForApp(session, app); };
   /** Linux: whether the desktop the person is signed in to is a Wayland one, where OpenSky has no mouse and keyboard. Read again when the
    *  list is, at most once a minute, as the desktop can start after the engine. */
   const desktop = { wayland: false, readAt: Number.NEGATIVE_INFINITY };
@@ -4166,7 +4167,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         watch: (fn) => host.watchGuide(fn),
       };
     },
-    readOnly: (session) => appAccess.readOnly(session), tell: (session, text) => tellOfAccess(session, text), log: (line) => console.error(line), own: ownBrowser,
+    readOnly: (session) => appAccess.readOnly(session), tell: (session, text) => tellOfAccess(session, text), waits: waitsForApp, log: (line) => console.error(line), own: ownBrowser,
   });
   /** The two ends of such a question between the person's environments (approvals/app-access-link.ts), while the links are up. */
   let accessLink: AccessLink | undefined;
@@ -5569,6 +5570,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           const connection = connectionSaid(said);
           if (connection !== undefined) ownBrowser.heard(connection, ask);
         },
+        gone: (sessions) => browserChoice.gone(sessions),
         answer: async (question, { as, session, icon }) => {
           const blocked = BlockedQuestion.safeParse(question);
           const busy = blocked.success ? undefined : BusyQuestion.safeParse(question);
@@ -6998,7 +7000,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       blocking("parts: app access over the links", () => {
         accessLink?.close();
         accessLink = new AccessLink({
-          transport: links.transport, access: appAccess, choice: browserChoice, broker: () => daemonParts?.broker, tell: tellOfAccess, log: (line) => console.error(line),
+          transport: links.transport, access: appAccess, choice: browserChoice, broker: () => daemonParts?.broker, tell: tellOfAccess, waits: waitsForApp, log: (line) => console.error(line),
           mayCall: (device) => { const d = links.registry.get(device); return d !== undefined && d.runsCore && d.revokedAt === undefined; },
           features: (device) => links.transport.links().find((v) => v.peer === device && v.up)?.features,
           nameOf: (device) => daemonParts?.node?.registry.byDevice(device)?.name,

@@ -288,6 +288,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       ...(s.backend ? { backend: s.backend, look: looks.get(s.backend) } : {}),
       computer: s.computer,
       ...(offlineComputers.has(s.computer) ? { offline: true } : {}),
+      ...(s.waiting?.app !== undefined && (s.status === "idle" || s.status === "ready") ? { waitsFor: s.waiting.app } : {}),
       ...(level !== undefined ? { level: LEVEL_WORDS[level]?.short ?? level } : {}), ...(s.computer === here && s.root !== undefined ? { here: true } : {}),
       ...(s.pinned ? { pinned: true } : {}), ...(s.archived ? { archived: true } : {}), ...(s.unread ? { unread: true } : {}),
     };

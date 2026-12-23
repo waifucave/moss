@@ -814,7 +814,7 @@ export const screenStories: Story[] = [
     ["chrome-in-use", "The person is using it: one line, and it goes on when they stop", CHROME_IN_USE, undefined],
   ] as const).map(([id, title, items, waits]) => ({
     id: `screen/${id}-1024`, title: `${title} (1024 × 700)`, notes: "A coding agent; a bot's card is the same.", width: 1024, height: 700, desktop: true, subject: subjectOf(id),
-    render: () => <Screen config={{ start: { route: CODE_TAB }, world: { transcripts: { "session-panels": { items: [...items], running: waits !== undefined } }, cards: waits === undefined ? [] : [{ ...waitingCard(waits, "session-panels"), access: "app", options: [...BROWSER_CARDS[waits]!] }] } }} />,
+    render: () => <Screen config={{ start: { route: CODE_TAB }, world: { transcripts: { "session-panels": { items: [...items], running: waits !== undefined } }, ...(waits === undefined ? { waiting: { "session-panels": { tasks: 0, children: 0, app: "Chrome" } } } : {}), cards: waits === undefined ? [] : [{ ...waitingCard(waits, "session-panels"), access: "app", options: [...BROWSER_CARDS[waits]!] }] } }} />,
   })),
   // The frame series: the pointer moves down the panel's edge (6 frames), then presses and drags it 120 px (6 frames). shoot.mjs writes them as frames/.
   { id: "screen/polish-frames-1440", title: "The handle, frame by frame (1440 × 900)", notes: "shoot.mjs moves the pointer down the panel's edge and drags it, and writes twelve numbered frames.", width: 1440, height: 900, desktop: true, subject: subjectOf("polish-frames"), render: () => <Screen config={(code(["files"]))} /> },

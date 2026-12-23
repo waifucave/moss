@@ -149,6 +149,8 @@ interface ChannelAsks {
   answer(question: unknown): Promise<"accept" | "decline" | "cancel">;
   /** A notification that carries something under that name. */
   notice?(said: unknown, ask: (method: string, params: Record<string, unknown>) => Promise<unknown>): void;
+  /** The channel is gone, and what was waited for with it. */
+  gone?(): void;
 }
 
 /** The answer to a question about an app: the person's, or a refusal of the engine's own with the sentence the model reads for it
@@ -224,6 +226,7 @@ class ChannelClient {
     for (const p of this.#pending.values()) p.reject(err);
     this.#pending.clear();
     if (channel !== undefined && !channel.closed) channel.close();
+    if (channel !== undefined) this.asks?.gone?.();
   }
 
   /** A request of the server's own (it has a `method`; its ids are its own and may equal one of ours): a question this side said it
@@ -358,6 +361,8 @@ export interface PluginMcpOptions {
     answer(question: unknown, call: { as: Caller; session: string; icon(id: string): Promise<string | null> }): Promise<AppAccessReply>;
     /** The server's word about a session that asked before; no call of it runs now. */
     notice?(said: unknown, ask: (method: string, params: Record<string, unknown>) => Promise<unknown>): void;
+    /** The server these sessions asked is gone. */
+    gone?(sessions: readonly string[]): void;
   };
   /** Yields one event-loop turn between starting or publishing servers (default `setTimeout(..., 0)`). */
   turn?(): Promise<void>;
@@ -553,13 +558,15 @@ export class PluginMcp {
       const door: Pick<PluginHost, "openMcp"> = type === "stdio" && this.#o.stdio !== undefined ? this.#o.stdio : type === "http" && this.#o.http !== undefined ? this.#o.http : this.#o.host;
       const record = this.#o.registry.get(plugin);
       const access = type === "stdio" && record !== undefined && isBundledMoss(record) ? this.#o.appAccess : undefined;
+      const asked = new Set<string>();
       const client: ChannelClient = new ChannelClient(() => door.openMcp(plugin, name), this.#o.listTimeoutMs ?? LIST_TIMEOUT_MS, access === undefined ? undefined : {
-        meta: access.meta, version: access.version, ...(access.takes === undefined ? {} : { takes: access.takes }), notice: (said, ask) => access.notice?.(said, ask),
+        meta: access.meta, version: access.version, ...(access.takes === undefined ? {} : { takes: access.takes }), notice: (said, ask) => access.notice?.(said, ask), gone: () => { access.gone?.([...asked]); asked.clear(); },
         answer: async (question) => {
           // The session is one the server heard from this side; the caller is this side's own record of the call that runs for it now.
           const session = isObject(question) && typeof question.session === "string" ? question.session : undefined;
           const running = session === undefined ? undefined : this.#calling.get(key)?.get(session);
           if (session === undefined || running === undefined) return "cancel";
+          asked.add(session);
           const said = await access.answer(question, { as: running.as, session, icon: async (id) => {
             const r = await client.request("opensky/icon", { id }, { timeoutMs: 5_000 });
             return isObject(r) && typeof r.png === "string" ? r.png : null;

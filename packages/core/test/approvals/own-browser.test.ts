@@ -141,6 +141,9 @@ describe("the cards that lead there", () => {
     w.choice.connected();
     expect(w.told).toEqual([expect.stringMatching(/^Google Chrome is connected now\..*cua\.browsers\.get\("extension"\)/)]);
     expect(w.gone()).toBe(w.cards.length);
+    // It waits no longer for them to stop.
+    w.choice.free({ id: CHROME, name: "Google Chrome", session: "s_alpha" });
+    expect(w.told.length).toBe(1);
 
     const before = w.cards.length;
     w.choice.busy(BusyQuestion.parse({ ...w.said, kind: "busy", session: "s_beta" }), { ...who, session: "s_beta" }, true);

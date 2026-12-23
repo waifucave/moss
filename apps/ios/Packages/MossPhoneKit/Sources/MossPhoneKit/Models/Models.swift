@@ -228,7 +228,9 @@ public enum SessionStatus: String, Codable, Sendable { case starting, ready, pro
 public struct SessionWaiting: Codable, Hashable, Sendable {
     public var tasks: Int
     public var children: Int
-    public init(tasks: Int, children: Int) { self.tasks = tasks; self.children = children }
+    /// The app the person is using, which the session waits for: nobody has to answer anything.
+    public var app: String?
+    public init(tasks: Int, children: Int, app: String? = nil) { self.tasks = tasks; self.children = children; self.app = app }
 }
 
 public struct NeedsYou: Codable, Hashable, Sendable {
@@ -246,7 +248,7 @@ public func sessionMotion(status: SessionStatus, waiting: SessionWaiting?) -> Se
     case .stopped, .failed: return .ended
     case .starting, .prompting, .cancelling: return .running
     case .ready, .idle:
-        if let w = waiting, w.tasks + w.children > 0 { return .waiting }
+        if let w = waiting, w.tasks + w.children > 0 || w.app != nil { return .waiting }
         return .still
     }
 }

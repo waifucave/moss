@@ -98,6 +98,8 @@ export interface SidebarSession {
   archived?: boolean;
   /** Its environment can't be reached now. */
   offline?: boolean;
+  /** The app the person is using, which it waits for. */
+  waitsFor?: string;
 }
 
 /** A project folder and the sessions in it. */
