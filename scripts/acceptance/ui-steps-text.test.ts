@@ -96,6 +96,9 @@ describe("the island card's \"Always\" line", () => {
   const before = "+ The harvest came in autumn.\nrunner-1 ";
   test("the exact sentence: who, the file by its folder and name, and where", () => {
     expect(alwaysLineProblem(`${before}Always: your own sessions may change …/.acceptance/story_of_egypt.md on runner-1`, rule)).toBeUndefined();
+    const windows = { ...rule, thing: "D:\\a\\_temp\\user\\.acceptance\\story_of_egypt.md" };
+    expect(alwaysLineProblem(`${before}Always: your own sessions may change …/.acceptance/story_of_egypt.md on runner-1`, windows)).toBeUndefined();
+    expect(alwaysLineProblem(`${before}Always: your own sessions may change …/other/story_of_egypt.md on runner-1`, windows)).toContain("not .acceptance/story_of_egypt.md");
     expect(alwaysLineProblem(`${before}Always: Alpha may change /a/b.md on Beta and Studio`, { thing: "/a/b.md", bot: "alpha", where: ["Beta", "Studio"] })).toBeUndefined();
   });
   test("each part on its own: another who, another file, another environment, or no line at all", () => {
