@@ -804,9 +804,19 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
   }));
   // What the engine has to tell the person (the fake engine has such a thing then, render.ts): the row with its bell and the dot of something new,
   // and its list.
+  // The row is in the menu of the person's button. A window that already has the menu or the list open is left as it is there.
+  const notices = (list: boolean) => `new Promise((ok, no) => {
+    const row = () => document.querySelector("[data-notices-row]");
+    if (!row()) document.querySelector("[data-person]").click();
+    setTimeout(() => {
+      if (!row()) return no(new Error("no row of notices"));
+      if ((document.querySelector("[data-notices-list]") !== null) !== ${list}) row().click();
+      ok(true);
+    }, 400);
+  })`;
   if (only === "notices") return [
-    { name: "notices", go: { bot: "juniper", panel: false, strip: false }, run: `if (!document.querySelector("[data-notices-row]")) throw new Error("no row of notices")` },
-    { name: "notices-open", go: { bot: "juniper", panel: false, strip: false }, run: `document.querySelector("[data-notices-row]").click()` },
+    { name: "notices", go: { bot: "juniper", panel: false, strip: false }, run: notices(false) },
+    { name: "notices-open", go: { bot: "juniper", panel: false, strip: false }, run: notices(true) },
   ];
   if (only === "pair-one") return ["scan", "words", "done", "cancelled"].map(stage => ({
     name: "pair-one-" + stage, go: { bot: "fern", panel: false },
