@@ -90,7 +90,7 @@ export const S = {
   removePicture: (name: string) => `Remove ${name}`,
   picturesOnly: "Only PNG, JPEG and WebP pictures can go with a message.",
   tooManyPictures: "A message can carry at most 4 pictures.",
-  pictureTooBig: "A picture over 7.5 MB wasn't added.",
+  pictureTooBig: "A picture over 5.8 MB wasn't added.",
   cloning: (repo: string, step: string | undefined, percent: number | undefined) =>
     `Cloning ${repo}${step === "connecting" ? ": connecting" : step === "unpacking" ? ": unpacking" : percent !== undefined ? `: ${percent}%` : ""}`,
   stopCloning: "Stop",

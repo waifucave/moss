@@ -215,6 +215,21 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
     await scroll(`round ${round}, a plain bar`);
     await page("(() => { document.getElementById('plain-bar').remove(); return true; })()");
   }
+  // What the glass costs while nobody touches it: with nothing running, and beside a turn that runs (its dots and its light moving).
+  const idle = async (name: string, most: number): Promise<void> => {
+    await sleep(3_000);
+    const from = await cpu(), at0 = performance.now();
+    await sleep(10_000);
+    const to = await cpu();
+    const share = from === undefined || to === undefined ? undefined : ((to - from) * 100_000) / (performance.now() - at0);
+    say(`REST ${name}: graphics process ${share === undefined ? "unavailable" : `${share.toFixed(1)}% of a core`}`);
+    if (share === undefined || share > most) problems.push(`${name}: the graphics process takes ${share?.toFixed(1) ?? "an unknown share"}% of a core (at most ${most}%)`);
+  };
+  await idle("nothing running", 3);
+  await rpc.request("session.send", { id, message: { text: "ACCEPTANCE-SLOW Take your time", clientMessageId: crypto.randomUUID() } }, 30_000);
+  await until("the turn running", 30_000, async () => ((await page<boolean>("!!document.querySelector('.cl-conv-dots')")) ? true : undefined));
+  await page("(() => { document.querySelectorAll('[data-filler]').forEach((e) => e.remove()); const v = document.querySelector('.cl-conv__viewport'); v.scrollTop = v.scrollHeight; return true; })()");
+  await idle("a turn running", 25);
   await rpc.request("ui.set", { patch: { appearance: "system" } }).catch(() => undefined);
   if (problems.length > 0) throw new Error(problems.join("; "));
 }

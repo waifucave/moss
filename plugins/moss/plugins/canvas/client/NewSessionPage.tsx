@@ -15,7 +15,7 @@ import { S } from "./strings";
 
 /** What a message can carry, as the engine takes it. */
 const MAX_PICTURES = 4;
-const MAX_PICTURE_BYTES = 7.5 * 1024 * 1024;
+const MAX_PICTURE_BYTES = 5.8 * 1024 * 1024;
 const PICTURE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 const MAX_FIELD_HEIGHT = 240;
 /** The most rows a searched list shows at once. */
@@ -143,7 +143,10 @@ export function NewSessionPage(p: NewSessionPageProps) {
     if (folder === undefined || !wide || environment === undefined || environment === "") return;
     const t = setTimeout(() => {
       const mine = turn.current;
-      void source.folders(environment, folder.token).then((l) => { if (mine === turn.current && l.folder !== undefined) setFolder(l.folder); }, () => undefined);
+      void source.folders(environment, folder.token).then((l) => { if (mine === turn.current && l.folder !== undefined) setFolder(l.folder); }, (e: unknown) => {
+        // An environment that doesn't answer hands the folder back with a fresh token; the start itself says what is wrong.
+        if (mine === turn.current && e instanceof Refused && e.refusal.folder !== undefined) setFolder(e.refusal.folder);
+      });
     }, RENEW_MS);
     return () => clearTimeout(t);
   }, [folder?.token, wide, environment, source]); // eslint-disable-line react-hooks/exhaustive-deps
