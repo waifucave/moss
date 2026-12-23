@@ -571,6 +571,9 @@ describe("thinking", () => {
     expect(line()!.textContent).toBe("1m 12s5.2k tokens");
     // What its model has written, once its agent says so.
     expect([formatTokens(840), formatTokens(5_240), formatTokens(2_000), formatTokens(120_400)]).toEqual(["840 tokens", "5.2k tokens", "2k tokens", "120k tokens"]);
+    expect(opened).toBe(1);
+    // Said once in words for a screen reader, never the count of seconds.
+    expect(screen.getByRole("status").textContent).toBe("Alpha is working");
     // Between two counts it goes on by what is being written, four letters to a token, and never back when the next one comes.
     const said = (text: string, turnTokens?: number) => {
       rerenderWith({ items: [...items, { id: "now", kind: "bot", at: NOW, text, streaming: true }], now: NOW, turn: { running: true, phase: "working", startedAt: NOW - 72_000 }, ...(turnTokens === undefined ? {} : { turnTokens }) });
@@ -580,9 +583,6 @@ describe("thinking", () => {
       .toEqual(["5.3k tokens", "5.8k tokens", "5.8k tokens", "5.8k tokens", "7k tokens"]);
     // An agent that tells no count gets none, and no line under an answer that is being written.
     expect([said("a".repeat(9_000)), line()]).toEqual([undefined, null]);
-    expect(opened).toBe(1);
-    // Said once in words for a screen reader, never the count of seconds.
-    expect(screen.getByRole("status").textContent).toBe("Alpha is working");
     // At rest it says what still goes on, with no dots; with nothing going on there is no line.
     rerenderWith({ items, now: NOW, background: { agents: 2, commands: 1 } });
     expect(line()!.textContent).toBe("2 agents working, 1 background command running");
