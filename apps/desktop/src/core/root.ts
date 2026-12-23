@@ -400,6 +400,10 @@ async function start(): Promise<void> {
   }, () => undefined);
   if (info.context.surface === undefined) {
     notices = mountNotices(noticesHost, t, root.call);
+    // The floating bell stands in the shell's first row, which a banner over the stage moves down.
+    const stageTop = () => document.documentElement.style.setProperty("--moss-stage-top", `${stage.getBoundingClientRect().top}px`);
+    stageTop();
+    if (typeof ResizeObserver === "function") new ResizeObserver(stageTop).observe(stage);
     void notices.refresh();
   }
   reportTitlebar();

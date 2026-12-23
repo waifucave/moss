@@ -63,6 +63,8 @@ export function measureIcons(sheet) {
 
 // Inspect the controls in each app's own stylesheet. A selector on an ancestor SVG must not change the
 // actual line width, and a flex row must not squeeze the drawing. Only count controls that are on screen.
+// MOSS Code's composer alone has a pen of its own, as strong as the letters beside it (the owner's reference of 2026-12-23): 1.7 in the box and
+// 1.9 in the row under it, no more and no less.
 export function inspectIconControls({ required, art }) {
   const seen = new Set();
   for (const svg of document.querySelectorAll("svg[data-moss-icon]")) {
@@ -70,9 +72,10 @@ export function inspectIconControls({ required, art }) {
     if (!r.width || !r.height || r.right <= 0 || r.left >= innerWidth || r.top >= innerHeight || r.bottom <= 0) continue;
     const name = svg.dataset.mossIcon;
     const paths = [...svg.querySelectorAll("path")];
+    const pen = svg.closest(".cl-composer__under") ? 1.9 : svg.closest(".cl-composer__row") ? 1.7 : art.stroke;
     const changed = [...svg.querySelectorAll("path, line")].some(path => {
       const ink = getComputedStyle(path);
-      return parseFloat(ink.strokeWidth) !== art.stroke || ink.stroke !== ink.color || ink.fill !== "none" ||
+      return parseFloat(ink.strokeWidth) !== pen || ink.stroke !== ink.color || ink.fill !== "none" ||
         ink.strokeLinecap !== "round" || ink.strokeLinejoin !== "round";
     });
     if (Math.abs(r.width - r.height) > 0.01 || svg.viewBox.baseVal.width !== art.grid || svg.viewBox.baseVal.height !== art.grid ||

@@ -83,6 +83,7 @@ jobs:
       MOSS_PINNED_BUN: "0"
       MOSS_ACCEPT_TIME_SCALE: "3"
       PICTURES_README: ${{ matrix.mode == 'readme' && '1' || '' }}
+      PROBE_NOTICE: ${{ matrix.mode == 'review' && '1' || '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 

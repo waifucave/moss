@@ -74,6 +74,8 @@ export async function botHoldStep(x: BotHoldCtx): Promise<string> {
       const s = await moss.session();
       const at = await moss.cdp.centerOf(s, MIC) ?? x.fail("MOSS shows no microphone");
       const press = (type: "mouseMoved" | "mousePressed" | "mouseReleased") => moss.cdp.send("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, ...(type === "mouseMoved" ? {} : { button: "left", clickCount: 1, buttons: type === "mousePressed" ? 1 : 0 }) }, s);
+      // The count of the hold before stands there until this one's microphone opens.
+      for (const d of await x.hostCdp.documents()) await x.hostCdp.evaluate(d.session, "delete document.documentElement.dataset.voiceHoldBytes").catch(() => undefined);
       await press("mouseMoved");
       await press("mousePressed");
       try {

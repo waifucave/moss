@@ -1,10 +1,16 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Caller, MossRole } from "@waifucave/moss-protocol";
 import { OWNER_SCOPED_EVENTS, sendCoreEvent } from "../../src/ipc/core-events";
 import type { MossConn } from "../../src/ipc/moss";
 import { approvalCoreEvents } from "../../src/approvals/core-events";
 import { MossApprovalBroker } from "../../src/approvals/broker";
 import { FakeClock } from "../../src/contracts/fakes/clock";
+import { registerBotOwnership } from "../../src/runtime-sdk/turn-loop/only-backends";
+
+// Whose bot a bot is, for these rows: its id's own plugin. An engine that another file of this process hasn't ended yet still answers for the bots it doesn't know.
+let offOwnership: () => void = () => {};
+beforeAll(() => { offOwnership = registerBotOwnership((bot) => ({ known: true, plugin: bot })); });
+afterAll(() => offOwnership());
 
 // C-M3 item 2: the `core.event` sender's routing, and the broker's cards as core events.
 
