@@ -29,6 +29,7 @@ export const CATALOG_TOKENS = [
   "radius.large",
   "radius.medium",
   "radius.round",
+  "space.m",
   "space.s",
   "space.xs",
 ] as const;

@@ -87,14 +87,23 @@ describe("the session column", () => {
   const CODE = SESSIONS[0]!;
   const column = () => <SessionColumn props={{ session: "code-1", sessionKind: "coding" }} />;
 
-  test("a pull request says its number, its state and how its checks stand; a refused one says why under the button", async () => {
-    const { of } = mount(column, SESSIONS, { "session.createPr": () => { throw new Error("Nothing is committed on fix yet. Commit the changes first."); } });
+  test("a pull request says its number, what it changes and how its checks stand; the button makes one, the arrow a draft; a refused one says why under it", async () => {
+    const pr = (number: number, o: object) => ({ number, repo: "acme/moss", title: `F-${number}`, url: `https://github.com/acme/moss/pull/${number}`, state: "open", ...o });
+    const prs = [
+      pr(1, { checks: "failed", counts: { total: 12, done: 12, failed: 9 }, added: 14_005, removed: 1_106 }), pr(2, { checks: "running", counts: { total: 124, done: 98, failed: 0 } }),
+      pr(3, { checks: "passed", counts: { total: 5, done: 5, failed: 0 } }), pr(4, { state: "merged", checks: "failed" }),
+    ];
+    const { of } = mount(column, SESSIONS, { "session.changes": () => ({ label: "fix", added: 1, removed: 0, files: 1, prs, canCreatePr: true }), "session.createPr": () => { throw new Error("Nothing is committed on fix yet. Commit the changes first."); } });
     await act(() => settle());
-    expect(screen.getByRole("button", { name: /F-M2/ }).textContent).toBe("F-M2acme/moss #170 · Closedchecks failed");
+    expect([1, 2, 3, 4].map((n) => screen.getByRole("button", { name: new RegExp(`^F-${n},`) }).textContent)).toEqual(["F-1moss #1+14,005−1,1069 failing", "F-2moss #298/124", "F-3moss #3", "F-4moss #4"]);
+    expect(screen.getByRole("button", { name: "F-1, acme/moss #1, Open, checks failed" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Create PR" }));
     await act(() => settle());
     expect(screen.getByRole("alert").textContent).toBe("Nothing is committed on fix yet. Commit the changes first.");
-    expect(of("session.createPr")).toEqual([{ id: "code-1" }]);
+    fireEvent.click(screen.getByRole("button", { name: "Other ways to create it" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Create draft PR" }));
+    await act(() => settle());
+    expect(of("session.createPr")).toEqual([{ id: "code-1" }, { id: "code-1", draft: true }]);
   });
 
   test("where none can be made there is no button, and a folder with no git draws no changes", async () => {

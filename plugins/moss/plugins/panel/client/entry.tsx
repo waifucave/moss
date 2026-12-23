@@ -15,7 +15,7 @@ import { GATHER, isOver, readInside, rowsOf, useTasks } from "./tasks";
 import type { SessionKind, SessionTaskRow, SessionViewProps } from "./types";
 
 /** `session.changes`, as the core answers it. */
-interface Changes { label: string; repository?: string; added: number; removed: number; files: number; canCreatePr?: boolean; prs: { number: number; repo: string; title: string; url: string; state: "open" | "draft" | "merged" | "closed"; checks?: "running" | "passed" | "failed" }[] }
+interface Changes { label: string; repository?: string; added: number; removed: number; files: number; canCreatePr?: boolean; prs: { number: number; repo: string; title: string; url: string; state: "open" | "draft" | "merged" | "closed"; checks?: "running" | "passed" | "failed"; counts?: { total: number; done: number; failed: number }; added?: number; removed?: number }[] }
 
 const LEVEL_LABELS: Record<string, string> = {
   "read-only": "Read only",
@@ -145,10 +145,10 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
         }
       : {}),
   };
-  const createPr = () => {
+  const createPr = (draft: boolean) => {
     setCreating(true);
     setProblem(undefined);
-    core!.call("session.createPr", { id: s.id }).then(() => again(), (err: unknown) => setProblem(err instanceof Error ? err.message : String(err))).finally(() => setCreating(false));
+    core!.call("session.createPr", { id: s.id, ...(draft ? { draft } : {}) }).then(() => again(), (err: unknown) => setProblem(err instanceof Error ? err.message : String(err))).finally(() => setCreating(false));
   };
   // A coding session's tasks have a panel of their own: the overview shows the first few that run, and the way there.
   const rows = rowsOf(beside, nameOf);
@@ -179,7 +179,7 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
               ...(problem === undefined ? {} : { problem }),
               ...(props.onOpenPanel ? { onOpenDiff: () => props.onOpenPanel!("diff") } : {}),
               ...(core && (changes.canCreatePr || creating) ? { onCreatePr: createPr } : {}),
-              prs: changes.prs.map((p) => ({ id: p.url, title: p.title, repo: p.repo, number: p.number, state: p.state, ...(p.checks ? { checks: p.checks } : {}) })),
+              prs: changes.prs.map((p) => ({ id: p.url, title: p.title, repo: p.repo, number: p.number, state: p.state, ...(p.checks ? { checks: p.checks } : {}), ...(p.counts ? { counts: p.counts } : {}), ...(p.added !== undefined ? { added: p.added } : {}), ...(p.removed !== undefined ? { removed: p.removed } : {}) })),
               onOpenPr: (url: string) => void openLink(url).catch(() => false),
             },
           }
