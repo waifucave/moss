@@ -1038,6 +1038,8 @@
     "commit": "c9339144c4ed1c5fc58292273b1c2c81c6116b58",
     "libsRev": "8fa4db64a9bb943520259ea95331a303ba788f21",
     "controls": {
+      "controls": ["Adjust"],
+      "duplicates": ["Duplicate"],
       "adjustment": ["Adjustment"],
       "anchor-point": ["PanBehind"],
       "audio-track": ["Audio"],

@@ -38,8 +38,13 @@ export function bootModule(editor: string, glue: string): string {
 /** The notice line for an editor's assets (the web build embeds them): what they are, from where, under which licence file. */
 export function assetNotice(a: Assets | undefined): string {
   if (a === undefined || Object.keys(a.notices ?? {}).length === 0) return "";
-  const faces = Object.values(a.files).map((f) => f.from.slice(f.from.lastIndexOf("/") + 1)).filter((n) => /\.(ttf|otf)$/i.test(n));
-  return `The cell faces ${faces.join(", ")} are embedded from github.com/${a.repo} (${a.commit}) under the SIL Open Font License 1.1 (${Object.keys(a.notices ?? {}).join(", ")}).\n`;
+  const sources = new Map<string, string[]>();
+  for (const f of Object.values(a.files).filter((f) => /\.(ttf|otf)$/i.test(f.from))) {
+    const at = `github.com/${f.repo ?? a.repo} (${f.commit ?? a.commit})`;
+    sources.set(at, [...(sources.get(at) ?? []), f.from.slice(f.from.lastIndexOf("/") + 1)]);
+  }
+  const said = [...sources].map(([at, faces]) => `${faces.join(", ")} from ${at}`).join(", and ");
+  return `The faces ${said} are embedded under the SIL Open Font License 1.1 (${Object.keys(a.notices ?? {}).join(", ")}).\n`;
 }
 
 /** The licence files of the craft-fonts faces a web build embeds, by the name the build ships them under (upstream's

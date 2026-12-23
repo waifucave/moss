@@ -14,6 +14,7 @@ import { PanelController } from "../client/controller";
 import { bundledBase, findBundled, glueLoaderOf, NO_LOADER } from "../client/editor";
 import type { Bundled, CellFormat, EditorChrome, EditorFiles, EditorLike, EditorStatus, HeldFile, OpenResult } from "../client/editor";
 import { OfficeEdit, OfficePanel, OfficePreview } from "../client/index";
+import { QuietBar } from "../client/quiet-bar";
 import { appById, type OfficeApp } from "../shared/apps";
 import { SAVE_REFUSED_LINE } from "../shared/save";
 import { FALLBACK_NOTE, refusalLine, UNCHECKED_LINE, UNREADABLE_NOTE, type Refused } from "../shared/save-guard";
@@ -42,6 +43,7 @@ class FakeEditor implements EditorLike {
   copies: { format: string; name: string }[] = [];
   confirms: boolean[] = [];
   savedNames: string[] = [];
+  readonly canvas = document.createElement("canvas");
   #change = new Set<() => void>();
   #held = new Set<(f: HeldFile) => void>();
   constructor(readonly app: OfficeApp) {}
@@ -215,7 +217,7 @@ describe("the download card", () => {
     expect(NO_LOADER).toContain("downloads.import");
   });
 
-  test("drawn: the card with its size, source and credit, then progress, then the header over the editor", async () => {
+  test("drawn: the card with its size, source and credit, then progress, then the strip over the editor", async () => {
     let finish!: (v: { base: string }) => void;
     const w = world({ fetch: () => new Promise((r) => (finish = r)) });
     const editor = new FakeEditor(slides);
@@ -230,13 +232,15 @@ describe("the download card", () => {
     expect(screen.getByText("Downloading… 7.2 of 14.5 MB")).toBeTruthy();
     await act(async () => { finish({ base: "/_x/office/gridcraft/" }); await settle(); });
     await act(async () => { editor.becomeReady(); await settle(); });
-    expect(screen.getByRole("button", { name: "Save" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Open…" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Save as…" })).toBeTruthy();
-    for (const [label, icon] of [["Open…", "folder-open"], ["Save", "save"], ["Save as…", "save-as"]] as const) {
-      const control = screen.getByRole("button", { name: label });
-      expect(control.querySelector("[data-moss-icon]")?.getAttribute("data-moss-icon")).toBe(icon);
-    }
+    // The Quiet strip: the file's actions are in its name's menu, and Present is asked of the editor.
+    fireEvent.click(document.querySelector("[data-quiet-file]")!);
+    expect(screen.getAllByRole("menuitem").map((row) => row.querySelector("span")?.textContent)).toEqual(["Open…", "Save", "Save as…", "Export…", "Print…", "About this presentation", "About Slides"]);
+    const asked: string[] = [];
+    editor.canvas.addEventListener("deckcraft:quiet", (e) => asked.push((e as CustomEvent<string>).detail));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Export…" }));
+    fireEvent.click(screen.getByRole("button", { name: "Slides" }));
+    fireEvent.click(screen.getByRole("button", { name: "Present" }));
+    expect(asked).toEqual(["page:export", "left", "main"]);
     expect(screen.getByText("Untitled presentation")).toBeTruthy();
     expect(document.querySelector("[data-office-panel=deckcraft]")?.getAttribute("data-office-state")).toBe("ready");
   });
@@ -295,41 +299,26 @@ describe("Sheets: MOSS's own build", () => {
     expect(editor.chrome).toEqual(["none"]);
   });
 
-  test("by default MOSS's toolbar: the editor starts with its own chrome off, the toolbar is the panel's one row (the file's name first, its actions in it), each button runs GridCraft's command by id, and Bold shows the cell's format", async () => {
+  test("the editor starts with its own chrome off under the strip: the file's name with its menu, the sheets, Share asked of the editor, and Save as… where the editor asks for a copy", async () => {
     const w = world();
     const editor = new FakeEditor(sheets);
     render(<TestLayer runtime={runtimeWith({ api: () => w.api })} pluginId="office"><OfficePanel app={sheets} editor={editor} bundle={async () => BUNDLED} /></TestLayer>);
     await act(() => settle());
+    await act(async () => { editor.becomeReady(); await settle(); });
     expect(editor.chrome).toEqual(["none"]);
-    expect((screen.getByRole("button", { name: "Bold" }) as HTMLButtonElement).disabled).toBe(true);
-    await act(async () => { editor.becomeReady(); await settle(); });
-    const bar = screen.getByRole("toolbar", { name: "Sheet" });
-    expect(document.querySelectorAll("header").length).toBe(1);
-    expect(bar.firstElementChild?.querySelector(".office__name")).not.toBeNull();
-    for (const label of ["Open…", "Save", "Save as…", "More"]) expect(bar.contains(screen.getByRole("button", { name: label }))).toBe(true);
-    expect(screen.queryByRole("button", { name: "About" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Bold" }).getAttribute("aria-pressed")).toBe("false");
-    await act(async () => { editor.sayFormat({ bold: true, align: "center" }); await settle(); });
-    expect(screen.getByRole("button", { name: "Bold" }).getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByRole("button", { name: "Center" }).getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByRole("button", { name: "Italic" }).getAttribute("aria-pressed")).toBe("false");
-    for (const [label, id] of [["Bold", "home.bold"], ["Italic", "home.italic"], ["Center", "home.alignCenter"], ["Percent style", "home.percent"], ["Insert row", "home.insertRows"], ["Insert column", "home.insertColumns"], ["Undo", "edit.undo"], ["Redo", "edit.redo"]] as const) {
-      await act(async () => { fireEvent.click(screen.getByRole("button", { name: label })); await settle(); });
-      expect(editor.calls.at(-1)).toEqual({ method: "execute", args: [id, {}] });
-    }
-  });
-
-  test("the setting at GridCraft's ribbon keeps it (no MOSS toolbar), and About says where it comes from", async () => {
-    const w = world();
-    (w.api as unknown as { settings: { get: (k: string) => Promise<unknown> } }).settings.get = async (k: string) => (k === "sheetsLook" ? "themed" : undefined);
-    const editor = new FakeEditor(sheets);
-    render(<TestLayer runtime={runtimeWith({ api: () => w.api })} pluginId="office"><OfficePanel app={sheets} editor={editor} bundle={async () => BUNDLED} /></TestLayer>);
-    await act(() => settle());
-    await act(async () => { editor.becomeReady(); await settle(); });
-    expect(screen.queryByRole("toolbar", { name: "Sheet" })).toBeNull();
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "About" })); await settle(); });
+    fireEvent.click(document.querySelector("[data-quiet-file]")!);
+    expect(screen.getAllByRole("menuitem").map((row) => row.querySelector("span")?.textContent)).toEqual(["Open…", "Save", "Save as…", "Print…", "About this workbook", "About Sheets"]);
+    await act(async () => { fireEvent.click(screen.getByRole("menuitem", { name: "About Sheets" })); await settle(); });
     expect(document.querySelector("[data-office-about]")?.textContent).toContain("Based on GridCraft by the ArtCraft team (MIT or Apache-2.0)");
     expect(document.querySelector("[data-office-about]")?.textContent).toContain("LICENSE-MIT, LICENSE-APACHE, NOTICE");
+    const asked: string[] = [];
+    editor.canvas.addEventListener("gridcraft:quiet", (e) => asked.push((e as CustomEvent<string>).detail));
+    fireEvent.click(screen.getByRole("button", { name: "Sheets" }));
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    expect(asked).toEqual(["left", "main"]);
+    const picks = w.picks.length;
+    await act(async () => { editor.canvas.setAttribute("data-quiet-wants", "1:copy"); await settle(); });
+    expect(w.picks.length).toBe(picks + 1);
   });
 });
 
@@ -390,6 +379,12 @@ describe("saves from the panel", () => {
     await act(async () => press());
     for (let i = 0; i < 20 && !told.some((x) => x.saved === 2); i++) await act(() => settle());
     expect([told.find((x) => x.saved === 2), w.writes.length]).toEqual([{ dirty: false, saved: 2 }, 1]);
+  });
+
+  test("the menu of a file of the person's own saves it; another file is opened from the library, not here", () => {
+    render(<QuietBar app={sheets} appearance="light" view={{ fetched: "ready", size: 1, editor: "ready", dirty: true, aside: true }} act={{ open() {}, save() {}, saveAs() {}, history() {}, about() {} }} />);
+    fireEvent.click(document.querySelector("[data-quiet-file]")!);
+    expect(screen.getAllByRole("menuitem").map((b) => b.querySelector("span")!.textContent)).toEqual(["Save", "Save as…", "Print…", "About this workbook", "About Sheets"]);
   });
 
   test("a new document: a bot's Save is refused with a path to give; the person's goes to Save as… in .xlsx", async () => {
@@ -645,7 +640,8 @@ describe("a save the host half refuses (content the editor can't keep)", () => {
     const ch = w.hostChannels[0]!;
     await act(async () => { await ch.request({ op: "open", name: "Budget.xlsx", path: "home/S/p/Budget.xlsx" }, zip(10)).catch(() => undefined); await settle(); });
     expect(document.querySelector("[data-office-saveas-offer]")).toBeNull();
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save" })); await settle(); });
+    fireEvent.click(document.querySelector("[data-quiet-file]")!);
+    await act(async () => { fireEvent.click(document.querySelector("[data-office-save]")!); await settle(); });
     await until("the note", () => document.querySelector("[data-office-note]")?.textContent === SAVE_REFUSED_LINE);
     expect(document.querySelector("[data-office-saveas-offer]")?.textContent).toBe("Save as…");
     expect(document.querySelector("[data-office-missing]")?.textContent).toBe("Missing: comments");

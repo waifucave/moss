@@ -9,6 +9,7 @@
 //
 // The bundled editors are staged into the source run on GitHub's runners only (the workflow stages them), so these rows
 // run there: off a runner each row says so and skips. Every fact is printed as an evidence line, `creative <os> <fact>=<value>`. Rows say what they assert.
+import { inkOf, STROKE, strayFrom } from "./stroke";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -29,6 +30,7 @@ export const CREATIVE_DISCARD_STEP = "creative: in each panel, opening B over an
 export const CREATIVE_PREVIEW_STEP = "creative: the Files panel's preview of a .pdf offers \"Open in PDF\" and that of an .svg and an .ai offer none of the plugin's (only the PDF has a preview); the .ai's way in, \"Open in Vector\", opens it in the Vector panel";
 export const CREATIVE_CLOSE_STEP = "creative: a panel with an edited document asks the shell's \"Close X? It has changes that aren't saved\" when closed; after a save it doesn't (no stale question); each panel closed and opened again starts its editor again";
 export const CREATIVE_KEY_STEP = "creative: the person's own save key (Cmd+S on macOS, Ctrl+S elsewhere, real key presses) in PDF and in Vector writes the change: closed, opened again, and the change is in the file; the same with Shift, which asks for a place and leaves the first file as it was; Vector asks for its place the first time and then no more, and never writes over the .svg it opened";
+export const CREATIVE_STROKE_STEP = "creative: a stroke drawn by hand with a pause in it, the button held, goes where the hand went in PDF and in Vector: every point the saved file holds is on the way it was given, none anywhere else";
 export const CREATIVE_DESIGN_STEP = "creative: the Design panel's bundled editor started; a REST .json opened by the bot (a save in place refused, the file byte-identical) and saved as a .figcraft beside it, a shape added (CreativeExecute) and saved in place (CreativeSave): the file on disk changed, no unsaved dot, and it re-opens holding the shape";
 export const CREATIVE_DESIGN_FIG_STEP = "creative: a .fig opened in Design is never saved in place: the bot's CreativeSave to its own path (and with none) is refused with \"a .fig is opened as a copy; save as .figcraft, or export a .fig under another name\" and the file is byte-identical, while a Save as .figcraft beside it is written";
 export const CREATIVE_DESIGN_OPEN_STEP = "creative: the Files panel offers \"Open in Design\" for a .fig (a way in, never a preview of the plugin's), and pressing it opens the .fig in the Design panel as a copy";
@@ -45,7 +47,7 @@ export const CREATIVE_LIBRARY_BACKUP_STEP = "creative: a bot's LibraryBackup wri
 export const CREATIVE_LIBRARY_RESTART_STEP = "creative: the library survives an app restart: the backup is kept in the plugin's data folder, the app is quit and started again, the backup file is still there, and the Photo library panel opened holds the photos added by name and the edit again";
 export const CREATIVE_LIBRARY_BROKEN_STEP = "creative: a kept backup that is not a zip: after an app restart the Photo library panel says plainly that the library could not be brought back, LibraryStatus says the restore failed, and the backup file's bytes are unchanged";
 export const CREATIVE_VIEW_STEP = "creative: the library shows a .pdf and an .eps a session made beside its list, each in its editor and unchanged on disk";
-export const CREATIVE_STEPS = [CREATIVE_PDF_STEP, CREATIVE_VECTOR_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_CLOSE_STEP, CREATIVE_KEY_STEP, CREATIVE_VIEW_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_RESTART_STEP, CREATIVE_LIBRARY_BROKEN_STEP] as const;
+export const CREATIVE_STEPS = [CREATIVE_PDF_STEP, CREATIVE_VECTOR_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_CLOSE_STEP, CREATIVE_KEY_STEP, CREATIVE_STROKE_STEP, CREATIVE_VIEW_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_RESTART_STEP, CREATIVE_LIBRARY_BROKEN_STEP] as const;
 
 /** What a save of a REST .json opened in Design says (the plugin's `JSON_READ_ONLY`). */
 export const JSON_SENTENCE = "a .json is opened read-only; save as .figcraft";
@@ -507,7 +509,8 @@ export async function creativeSvgStep(ctx: ExampleCtx): Promise<string> {
     const answers = join(ctx.root, UNIT_FILE_PICKS);
     writeFileSync(answers, `save=${file}\n`);
     try {
-      await pressInLayer(ctx, "the panel's Save as…", `${VECTOR.root} [data-creative-save-as]`);
+      await pressInLayer(ctx, "the file's menu", `${VECTOR.root} [data-quiet-file]`);
+      await pressInLayer(ctx, "the panel's Save as…", `[data-creative-save-as]`);
       const sheet = await until("the Save as sheet", 20_000, async () => (await inLayer<string>(ctx, "(document.querySelector('[data-creative-sheet] p') || {}).textContent || ''"))?.value);
       out(`sheet_text=${sheet}`);
       const want = "The artwork is kept; the file's markup is rewritten: shapes, transforms, layers and ids may change";
@@ -722,6 +725,118 @@ export async function creativeKeyStep(ctx: ExampleCtx): Promise<string> {
       holds: async (file) => `shapes=${shapeCount(new TextDecoder().decode(bytesOf(file)))}`,
     }));
     return `creative ${osName()}: ${lines.join("; ")}`;
+  })();
+}
+
+/** The panel fills the window, or stands beside the conversation again (MOSS's own button). */
+async function fillWindow(ctx: ExampleCtx, on: boolean): Promise<void> {
+  if ((await inTreeHas(ctx, "[data-panel-full]")) === on) return;
+  await pressInTree(ctx, "the button that fills the window with the panel", "[data-panel-expand]");
+  await until(`the panel ${on ? "over the whole window" : "beside the conversation"}`, 10_000, async () => ((await inTreeHas(ctx, "[data-panel-full]")) === on ? true : undefined));
+}
+
+/** Where a stroke has room in the PDF editor: the middle of the part of the page in sight, in the canvas's own points. An editor whose
+ *  own panels leave the page no room puts them away first. */
+async function pageMiddle(ctx: ExampleCtx): Promise<{ x: number; y: number }> {
+  let said = "";
+  let away = false;
+  return until("a page in sight with room for the stroke", 30_000, async () => {
+    said = (await tool(ctx, "CreativeRequest", { app: "pdf", method: "ui.state" })).text;
+    const rect = (of: RegExp) => of.exec(said)?.[1]?.split(",").map(Number);
+    const [page, view] = [rect(/"pages_on_screen":\s*\[\s*\{[^}]*?"rect":\s*\[([^\]]+)\]/), rect(/"viewport":\s*\[([^\]]+)\]/)];
+    out(`stroke page=${page?.map(Math.round).join(",") ?? "not in sight"} view=${view?.map(Math.round).join(",") ?? "none"}`);
+    if (page?.length === 4 && view?.length === 4) {
+      const [x0, y0, x1, y1] = [Math.max(page[0]!, view[0]!), Math.max(page[1]!, view[1]!), Math.min(page[2]!, view[2]!), Math.min(page[3]!, view[3]!)];
+      if (x1 - x0 > STROKE.dx + 60 && y1 - y0 > STROKE.dy + 160) return { x: (x0 + x1) / 2, y: (y0 + y1) / 2 };
+    }
+    if (!away) await tool(ctx, "CreativeExecute", { app: "pdf", command: "view.toggle_interface" });
+    away = true;
+    return undefined;
+  }, async () => `the editor said ${said.slice(0, 600)}`);
+}
+
+/** A stroke by real mouse input over the panel's canvas, its middle at `middle` (the canvas's own unless given), held still halfway for
+ *  longer than the panel's own look at its editor (every 2 s), as a person does who thinks while they sign. */
+async function strokeWithPause(ctx: ExampleCtx, p: PanelSel, middle?: { x: number; y: number }): Promise<void> {
+  const at = await until(`the ${p.title} canvas`, 20_000, async () => {
+    for (const d of await layerDocs(ctx.cdp, PLUGIN_ID)) {
+      const box = (await ctx.cdp.evaluate(d.session, `(() => { const r = document.querySelector('${p.root} canvas')?.getBoundingClientRect(); return r && r.width > 0 ? { x: r.x, y: r.y, w: r.width, h: r.height } : null; })()`).catch(() => null)) as { x: number; y: number; w: number; h: number } | null;
+      if (box !== null) return { session: d.session, x: box.x + (middle?.x ?? box.w / 2), y: box.y + (middle?.y ?? box.h / 2) };
+    }
+    return undefined;
+  });
+  const point = (share: number) => ({ x: at.x + (share - 0.5) * STROKE.dx, y: at.y + (share - 0.5) * STROKE.dy });
+  const mouse = (type: string, share: number, buttons: number) => ctx.cdp.send("Input.dispatchMouseEvent", { type, ...point(share), button: type === "mouseMoved" && buttons === 0 ? "none" : "left", buttons, clickCount: type === "mouseMoved" ? 0 : 1 }, at.session);
+  await mouse("mouseMoved", 0, 0);
+  await sleep(200);
+  await mouse("mousePressed", 0, 1);
+  for (let i = 1; i <= 20; i++) {
+    await sleep(40);
+    await mouse("mouseMoved", i / 20, 1);
+    if (i === 10) await sleep(5_000);
+  }
+  await sleep(200);
+  await mouse("mouseReleased", 1, 0);
+}
+
+/** The lines an SVG draws (a straight stroke may be written as any of the three), each as points along it, by the browser's own reading. */
+async function pathsOf(ctx: ExampleCtx, svg: string): Promise<{ d: string; points: [number, number][] }[]> {
+  const said = await inLayer<string>(ctx, `(() => {
+    const s = document.importNode(new DOMParser().parseFromString(${JSON.stringify(svg)}, "image/svg+xml").documentElement, true);
+    s.style.cssText = "position:absolute;left:-9999px;top:0";
+    document.body.append(s);
+    try {
+      return JSON.stringify([...s.querySelectorAll("path, line, polyline")].map((p) => ({ d: ["d", "points", "x1", "y1", "x2", "y2"].map((n) => p.getAttribute(n) || "").join(" "), points: Array.from({ length: 81 }, (_, i) => { const q = p.getPointAtLength(p.getTotalLength() * i / 80); return [q.x, q.y]; }) })));
+    } finally { s.remove(); }
+  })()`);
+  return JSON.parse(said?.value ?? "[]") as { d: string; points: [number, number][] }[];
+}
+
+/** Row: the pointer a person holds down is theirs, also while MOSS waits for the editor (vendor/craft/nudge.ts). */
+export async function creativeStrokeStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("stroke", async () => {
+    const folder = need();
+    const openIn = async (p: PanelSel, app: string, name: string) => {
+      await editorUp(ctx, p);
+      const opened = await tool(ctx, "CreativeOpen", { path: await treePath(ctx, name), app, discard: true });
+      if (!opened.text.startsWith("Opened")) fail(`CreativeOpen ${name}: ${opened.text.slice(0, 200)}`);
+      await named(ctx, p, name);
+    };
+    const judge = (p: PanelSel, points: [number, number][]) => {
+      out(`stroke ${p.key} points=${points.length} ${points.slice(0, 40).map((q) => q.map((n) => n.toFixed(1)).join(",")).join(" ").slice(0, 500)}`);
+      const stray = strayFrom(points);
+      if (stray !== undefined) fail(`${p.title}: the stroke isn't the one that was drawn: ${stray}`);
+    };
+    // A page as large as the panel, so the whole stroke is on it (its size has as many digits as the small one's: the offsets stay).
+    const sheet = join(folder, "Stroke.pdf");
+    writeFileSync(sheet, new TextEncoder().encode(new TextDecoder().decode(onePagePdf("STROKE")).replace("[0 0 220 160]", "[0 0 600 800]")));
+    await openIn(PDF, "pdf", "Stroke.pdf");
+    await tool(ctx, "CreativeExecute", { app: "pdf", command: "comment.ink" });
+    await strokeWithPause(ctx, PDF, await pageMiddle(ctx));
+    await until("the unsaved dot after the stroke", 20_000, async () => ((await dirtyDot(ctx, PDF)) ? true : undefined));
+    const kept = await tool(ctx, "CreativeSave", { app: "pdf" });
+    if (!kept.text.startsWith("Saved")) fail(`CreativeSave of the PDF: ${kept.text.slice(0, 200)}`);
+    const ink = inkOf(bytesOf(sheet));
+    judge(PDF, ink);
+
+    writeFileSync(join(folder, "Stroke.svg"), smallSvg("Stroke"));
+    await openIn(VECTOR, "vector", "Stroke.svg");
+    const copy = async (name: string): Promise<string> => {
+      const said = await tool(ctx, "CreativeSave", { app: "vector", path: await treePath(ctx, name) });
+      if (!said.text.startsWith("Saved")) fail(`CreativeSave ${name}: ${said.text.slice(0, 200)}`);
+      return new TextDecoder().decode(bytesOf(join(folder, name)));
+    };
+    const before = new Set((await pathsOf(ctx, await copy("Stroke-before.svg"))).map((q) => q.d));
+    await tool(ctx, "CreativeExecute", { app: "vector", command: "tool.select", params: { tool: "pencil" } });
+    await fillWindow(ctx, true);
+    await strokeWithPause(ctx, VECTOR);
+    await until("the unsaved dot after the stroke", 20_000, async () => ((await dirtyDot(ctx, VECTOR)) ? true : undefined));
+    await fillWindow(ctx, false);
+    const drawn = (await pathsOf(ctx, await copy("Stroke-after.svg"))).filter((q) => !before.has(q.d));
+    if (drawn.length !== 1) fail(`Vector: one stroke was drawn and the file has ${drawn.length} new lines`);
+    judge(VECTOR, drawn[0]!.points);
+    return `creative ${osName()}: a stroke with a 5 s pause in it is in the file as it was drawn: PDF (${ink.length} points) and Vector (one path)`;
   })();
 }
 

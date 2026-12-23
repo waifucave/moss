@@ -80,15 +80,17 @@ export async function makesInLibrary(ctx: ExampleCtx): Promise<string> {
   await press(ctx, "New", ".cl-library .cl-page__button[data-main]", "New");
   await press(ctx, "Sheets in the New menu", "[role=menuitem]", "Sheets");
   const editor = await until("the new sheet's editor", 240_000, async () => {
-    for (const d of await layerDocs(ctx.cdp, "office")) if ((await ctx.cdp.evaluate(d.session, "!!document.querySelector('[data-office-panel=gridcraft][data-office-state=ready] [data-office-save]:not([disabled])')").catch(() => false)) === true) return d.session;
+    for (const d of await layerDocs(ctx.cdp, "office")) if ((await ctx.cdp.evaluate(d.session, "!!document.querySelector('[data-office-panel=gridcraft][data-office-state=ready] [data-quiet-main]:not([disabled])')").catch(() => false)) === true) return d.session;
     return undefined;
   }, () => dumpFrames(ctx.cdp));
   await shot(ctx, "library-new");
   if (existsSync(own)) fail("the folder was made before the first save");
   const file = join(own, "Untitled sheet.xlsx");
-  const at = await ctx.cdp.centerOf(editor, "[data-office-save]");
-  if (at === undefined) return fail("the new sheet has no Save");
-  await ctx.cdp.click(editor, at.x, at.y);
+  // Save is in the menu of the file's name.
+  for (const [what, selector] of [["the menu of the new sheet's name", "[data-quiet-file]"], ["Save in it", "[data-office-save]"]] as const) {
+    const at = await until(what, 30_000, () => ctx.cdp.centerOf(editor, selector).catch(() => undefined));
+    await ctx.cdp.click(editor, at.x, at.y);
+  }
   await until("the saved sheet on disk", 60_000, async () => (existsSync(file) ? true : undefined), async () => String(await ctx.cdp.evaluate(editor, "document.body.innerText.slice(0, 300)").catch(() => "no answer")));
   await press(ctx, "the saved sheet in the list", ".cl-library__file", "Untitled sheet.xlsx");
   if (readFileSync(file).subarray(0, 2).toString() !== "PK") fail("what was saved isn't a workbook");
