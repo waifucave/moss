@@ -181,7 +181,7 @@ other `browser.cdp` method, `navigate`, `open` (for any owner), `close`, a pictu
 call the app doesn't know go only right after the user's own press in that part's frame (the app main process's
 gesture rule: one press, one acting call). A part in `app.background` gets no `browser.*` at all and hears no tab
 event; the `browser` area is unsubscribed when a plugin's last visible part that asked for it goes. A server's
-`browserTools` are judged as the Browser tool, its looking/acting split by the plugin's own word; their "Always allow"
+`browserTools` are judged by the verb of each call, their looking/acting split by the plugin's own word; their "Always allow"
 is kept with the plugin's id. `terminal` opens terminals from a component; only the user's own key presses and pastes
 reach one (the app hands them over), never a plugin's call.
 

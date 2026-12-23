@@ -73,7 +73,7 @@ struct CodeSessionHeader: View {
                     Button("Files", moss: .folder) { panel = .files }
                 }
             } label: {
-                MossGlyph(.more, size: 22).frame(width: 44, height: 44)
+                MossGlyph(.more, size: 22).dynamicTypeSize(...ComposerMetrics.iconCap).frame(width: 44, height: 44)
                     .glassEffect(.regular.interactive(), in: .circle)
             }
             .menuOrder(.fixed).buttonStyle(.plain).accessibilityLabel("Session actions").accessibilityIdentifier("session-more")

@@ -68,7 +68,7 @@ export interface TreeRouteDeps {
   phones?(): readonly PhoneEnvironment[];
 }
 
-/** A paired phone as an environment: its place name (the Browser's name for it), its device id, whether its app is open and
+/** A paired phone as an environment: its place name (the browser's name for it), its device id, whether its app is open and
  *  connected now, and its OS. */
 export interface PhoneEnvironment {
   name: string;
@@ -82,7 +82,7 @@ export interface PhoneEnvironment {
 /** The one line a shell or file call answers while the session is attached to a phone: what a phone has, the tool to use,
  *  and how to come back. */
 export function phoneOnlyLine(phone: string, self: string): string {
-  return `The shell and the file tools don't run on ${phone}: a phone has a browser only (use the Browser tool there); to use them again, call attach_environment with ${self}.`;
+  return `The shell and the file tools don't run on ${phone}: a phone has MOSS's built-in browser only; to use them again, call attach_environment with ${self}.`;
 }
 
 /** The one line a tool that follows the attachment (a built-in that acts on its machine's screen: computer use) answers when
@@ -93,10 +93,12 @@ export function followsAttachLine(environment: string, why: string): string {
 
 /** Where an attached session's call of a tool that follows the attachment (`BotMcpTool.followsAttach`) runs: on the environment
  *  it is attached to (by that environment's engine and its own helper, under its own level, cards and holds), or the one line
- *  saying why it can't, from what this engine knows (a phone, offline, not installed there), with no round trip. `computers`:
- *  the computers that run the tool's server. In memory. */
+ *  saying why it can't, from what this engine knows (offline, not installed there), with no round trip. A phone runs no tools:
+ *  attached to one, the tool runs at home, where its built-in browser opens the tabs on the phone (`BrowserService.placeOf`) and
+ *  its apps are refused (`approvals/app-access.ts` `phoneAccessLine`). `computers`: the computers that run the tool's server. In
+ *  memory. */
 export function followPlace(o: { self: string; phone?: string; attached: string; computers: readonly string[]; directory?: Pick<TreeDirectory, "get"> }): { at: string } | { line: string } {
-  if (o.phone !== undefined) return { line: followsAttachLine(o.phone, "it is a phone, which has the Browser only") };
+  if (o.phone !== undefined) return o.computers.includes(o.self) ? { at: o.self } : { line: followsAttachLine(o.phone, "it is a phone") };
   const c = o.directory?.get(o.attached);
   const name = c?.name ?? o.attached;
   if (name !== o.self && c !== undefined && c.online !== true) return { line: followsAttachLine(name, "it is offline") };
@@ -189,7 +191,7 @@ export class TreeRouter {
    *  home itself), so a rename of the computer keeps it; undefined: its home. */
   #folderRest: string | undefined;
   /** Attached mode: the phone the session is attached to (`attachPhone`), by its device id and its place name as last known.
-   *  While set, the shell and the file tools answer `phoneOnlyLine` and nothing runs; the Browser opens its tabs there. */
+   *  While set, the shell and the file tools answer `phoneOnlyLine` and nothing runs; the built-in browser opens its tabs there. */
   #phone: { device: string; name: string } | undefined;
 
   /** `o.shell`: how calls pick their computer (`DEFAULT_SHELL_MODE`). `o.attached`: the computer an attached session starts

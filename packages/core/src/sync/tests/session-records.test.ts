@@ -154,11 +154,11 @@ async function waitFor(cond: () => boolean, ms = 5_000): Promise<void> {
   }
 }
 
-async function world(names: string[], opts: { stale?: (name: string, epoch: number) => boolean; holder?: () => string | null } = {}) {
+async function world(names: string[], opts: { stale?: (name: string, epoch: number) => boolean; holder?: () => string | null; later?: string[] } = {}) {
   const c = await makeLinkCluster(names, { clock });
   stops.push(() => c.close());
   const hosts = new Map<string, MemoryHost>();
-  for (const n of names) {
+  const start = (n: string) => {
     const d = c.devices.get(n)!;
     const host = new MemoryHost();
     hosts.set(n, host);
@@ -169,8 +169,10 @@ async function world(names: string[], opts: { stale?: (name: string, epoch: numb
       lateRetryMs: 50, log: (l: string) => void syncLogs.push(`${n} ${l}`),
     });
     stops.push(() => sync.close());
-  }
-  return { c, hosts, h: (n: string) => hosts.get(n)! };
+  };
+  // `later`: its links are there before its sessions are, as an engine starts; the test starts them (`start`).
+  for (const n of names) if (!opts.later?.includes(n)) start(n);
+  return { c, hosts, start, h: (n: string) => hosts.get(n)! };
 }
 
 describe("sessions' records across environments", () => {
@@ -256,6 +258,58 @@ describe("sessions' records across environments", () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatch(/^Laptop \[sync\] first sync with Studio done \(\d+ records, \d+\.\d s\)$/);
   });
+
+  test("the link is up before the sessions are, as an engine starts: it catches up at once, not when the link next drops", async () => {
+    const w = await world(["Studio", "Laptop"], { later: ["Laptop"] });
+    const studio = w.h("Studio");
+    studio.open(view("Studio"));
+    for (let i = 0; i < 5; i++) studio.record("b_alpha", { type: "driver", event: { type: "assistant_message", text: `said while it was off ${i}` } });
+    await w.c.devices.get("Laptop")!.transport.connect(w.c.devices.get("Studio")!.id);
+    // Studio has asked by now, and found no sessions there.
+    await waitFor(() => syncLogs.some((l) => l.startsWith("Studio ")));
+    w.start("Laptop");
+    await waitFor(() => w.h("Laptop").head("b_alpha") === 5);
+  });
+
+  test("the other environment's sessions come up last: it is asked again, and nothing waits for a new message", async () => {
+    const w = await world(["Studio", "Laptop"], { later: ["Studio"] });
+    await w.c.devices.get("Laptop")!.transport.connect(w.c.devices.get("Studio")!.id);
+    await waitFor(() => syncLogs.some((l) => l.startsWith("Laptop ")));
+    w.start("Studio");
+    const studio = w.h("Studio");
+    studio.open(view("Studio"));
+    // Already in its log at its start: never sent as something new.
+    studio.sessions.get("b_alpha")!.records.push({ type: "turn_ended", end: { reason: "end_turn" }, seq: 0, sessionId: "b_alpha", ts: 1, epoch: 1 } as SessionRecord);
+    await waitFor(() => w.h("Laptop").head("b_alpha") === 1);
+  });
+
+  test("a reconnect between two running engines asks each other once, not twice", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    const [studio, laptop] = [w.c.devices.get("Studio")!, w.c.devices.get("Laptop")!];
+    for (const n of ["Studio", "Laptop"] as const) {
+      w.h(n).open({ ...view(n), id: `c_${n.toLowerCase()}`, kind: "coding", bot: undefined } as SessionView);
+      w.h(n).record(`c_${n.toLowerCase()}`, { type: "turn_ended", end: { reason: "end_turn" } });
+    }
+    const up = (from: typeof studio, to: typeof studio) => from.transport.links().some((l) => l.peer === to.id && l.up);
+    await laptop.transport.connect(studio.id);
+    await waitFor(() => w.h("Laptop").head("c_studio") === 1 && w.h("Studio").head("c_laptop") === 1);
+    await Bun.sleep(200);
+    const asked: Record<string, number> = { Studio: 0, Laptop: 0 };
+    for (const [n, d] of [["Studio", studio], ["Laptop", laptop]] as const) {
+      const real = d.transport.connect.bind(d.transport);
+      d.transport.connect = (async (peer: string) => new Proxy(await real(peer), { get: (o, k) => (k !== "request" ? Reflect.get(o, k) : (m: string, params: unknown) => { if (m === "sync.heads") asked[n]!++; return o.request(m as never, params as never); }) })) as typeof d.transport.connect;
+    }
+    for (let i = 1; i <= 3; i++) {
+      w.c.net.partition(studio.key.publicKey, laptop.key.publicKey);
+      await waitFor(() => !up(laptop, studio) && !up(studio, laptop));
+      w.c.net.heal(studio.key.publicKey, laptop.key.publicKey);
+      // The first dial after a drop may still find the way closed.
+      while (!up(laptop, studio)) await laptop.transport.connect(studio.id).catch(() => Bun.sleep(50));
+      await waitFor(() => asked["Studio"]! >= i && asked["Laptop"]! >= i);
+      await Bun.sleep(200);
+      expect(asked).toEqual({ Studio: i, Laptop: i });
+    }
+  }, 30_000);
 
   test("only the environment running a session gives its records places", async () => {
     const w = await world(["Studio", "Laptop", "Server"]);

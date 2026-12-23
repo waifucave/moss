@@ -12,9 +12,9 @@
  * a model ends up reporting a tool as broken when it was never there.
  *
  * Every tool it names is one dispatch's ALLOWED set carries (the 2026-10-01 tool-surface ruling,
- * `DISPATCH_BUILTIN_TOOLS` plus the daemon's `SpawnSession`/`ListSessions`/`Computer`/`Browser`), under the
+ * `DISPATCH_BUILTIN_TOOLS` plus the daemon's `SpawnSession`/`ListSessions`/`Computer`), under the
  * plain name the model sees. ManageSession was removed 2026-10-02 (user ruling): SendMessage messages or
- * resumes a session, TaskStop stops its running turn. `Computer`, `Browser` and `CronList` start deferred:
+ * resumes a session, TaskStop stops its running turn. `Computer` and `CronList` start deferred:
  * the model loads them through `ToolSearch` on first use, which the prompt says once.
  *
  * `exaKeyPresent` ABSENT reads as PRESENT — the convention `ToolExposure` and `toolsFor` keep, so every
@@ -60,8 +60,8 @@ export function dispatchSystemPrompt(opts: { exaKeyPresent?: boolean; computerOf
       : "Spawn only for file changes or long independent work. Don't put the user's account addresses or other personal details in a child's prompt unless the task needs them.",
     "Bash is for inspection and glue: git status, listing or searching files, running a script or build the user asked about — never file mutation.",
     computer
-      ? `Some tools are loaded on demand: ${computerTool}, Browser and CronList (and any MCP server's tools) are not in your tool list until you load them with ToolSearch — \`select:${computerTool}\` loads ${computerTool} by name.`
-      : "Some tools are loaded on demand: Browser and CronList (and any MCP server's tools) are not in your tool list until you load them with ToolSearch — `select:Browser` loads Browser by name.",
+      ? `Some tools are loaded on demand: ${computerTool} and CronList (and any MCP server's tools) are not in your tool list until you load them with ToolSearch — \`select:${computerTool}\` loads ${computerTool} by name.`
+      : "Some tools are loaded on demand: CronList (and any MCP server's tools) is not in your tool list until you load it with ToolSearch — `select:CronList` loads CronList by name.",
     ...(computerTool === "ComputerV2"
       ? [
         "ComputerV2 runs a short JavaScript script against this Mac's apps (bind an app, act, wait, read the state) in one call; the user approves each app once. Use it to look at or work in an app yourself; anything that changes files still goes to SpawnSession.",

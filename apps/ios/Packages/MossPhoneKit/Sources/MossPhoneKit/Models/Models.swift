@@ -182,6 +182,19 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     /// A reasoning block (`role == .thinking`): its row's title, state and text.
     public var thinking: ThinkingBlock?
     public var markdownOnly = false
+    /// The whole bubbles there are of an answer the bot is still writing.
+    public var coming = false
+    /// Its row's own identity, when the answer took the place of its first bubbles: the row, and what stands in it, stay.
+    var row: String?
+    public var rowID: String { row ?? id }
+    /// When it came, or last gained bubbles, while the person was here (seconds, the system's uptime): it moves in (`MessageMotion`).
+    var cameAt: Double?
+    /// How many of its bubbles stood there before that.
+    var stood = 0
+    /// What the thinking bubble said that the first new one was.
+    var became: String?
+    /// The person sent it from this phone, just now.
+    var sent = false
 
     public static func report(id: String, title: String, text: String, at: Int64) -> ChatMessage {
         var message = ChatMessage(id: id, role: .agent, text: text, at: at, title: title)
@@ -376,6 +389,8 @@ public enum EngineEvent: Hashable, Sendable {
     case statusLine(subject: String, line: String?)
     /// What a bot is doing right now, in the engine's words, while its turn runs (`turn_step`); `nil`: it has answered.
     case turnStep(subject: String, text: String?)
+    /// The next whole bubbles of the answer a bot is writing (`reply_bubble`); `first`: they begin it.
+    case replyBubble(subject: String, text: String, first: Bool)
     case toolActivity(subject: String, callId: String, icon: MossIcon?)
     case message(subject: String, ChatMessage)
     /// A message already shown changed how it stands (`message_delivery`, or a `turn_started` naming it): its mark now, `nil` for none.

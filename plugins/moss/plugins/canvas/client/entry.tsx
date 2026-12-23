@@ -7,7 +7,7 @@
 // * + asks for the last start and the recent folders (`agent.recent`, `ui.pick` with `recent`), the agent's models and
 //   efforts (`agent.options`), the folder dialog (`ui.pick`) and starts the session (`agent.start`), then opens its tab.
 // Until lanes CA and CG serve them, the calls that aren't served yet fail soft: the agent's own default, the dialog.
-import { MossIcon, SessionShard, useKept, usePluginApi, useCore, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, SessionShard, Spot, useKept, usePluginApi, useCore, useSpotEntries, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
 import { barLink, useBar, type BarLink } from "./bar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, type CanvasProps, type View } from "./Canvas";
@@ -167,8 +167,13 @@ export function NewSessionStart({ props }: { props: CanvasStartProps }) {
   const send = useUserSend();
   const [draft, setDraft] = useKept<string>("new.draft", "");
   const source = useMemo(() => startSource((method, params) => (coreRef.current === undefined ? Promise.reject(new Error("MOSS isn't running")) : Promise.resolve(coreRef.current.call(method, params)))), []);
+  // The voice plugin's button, as the composer has it (its `voice` key): dictation works before there is a session.
+  const mics = useSpotEntries("composer.action", "*", {}).entries.filter((e) => e.key === "voice");
   return (
     <NewSessionPage
+      {...(mics.length > 0
+        ? { mic: (insert: (words: string) => void) => mics.map((e) => <Spot key={`${e.pluginId}#${e.id}`} name="composer.action" spotKey={e.key} entry={`${e.pluginId}#${e.id}`} props={{ insert }} />) }
+        : {})}
       source={source} draft={draft} onDraft={setDraft} firstChoice={props.firstChoice} belowRef={props.belowRef}
       onStarted={(session) => {
         if (props.firstChoice) props.clearFirstChoice?.();

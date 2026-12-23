@@ -20,9 +20,9 @@ export function room(i: number, from: number, at: number, height: number): numbe
   return 0;
 }
 
-/** How much the list scrolls a frame with the pointer at `y` between `top` and `bottom`: faster towards the edge. */
+/** How fast the list scrolls, in pixels a second, with the pointer at `y` between `top` and `bottom`: faster towards the edge. */
 export function edgeScroll(y: number, top: number, bottom: number, reach = 44): number {
-  if (y < top + reach) return -Math.min(1, (top + reach - y) / reach) * 9;
-  if (y > bottom - reach) return Math.min(1, (y - bottom + reach) / reach) * 9;
+  if (y < top + reach) return -Math.min(1, (top + reach - y) / reach) * 540;
+  if (y > bottom - reach) return Math.min(1, (y - bottom + reach) / reach) * 540;
   return 0;
 }

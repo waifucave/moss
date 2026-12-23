@@ -206,4 +206,20 @@ describe("the new session page", () => {
   test("a repository's name is read from what people paste", () => {
     expect(["acme/site", "https://github.com/acme/site", "github.com/acme/site.git", "git@github.com:acme/site.git", "site", "https://example.com/acme/site"].map(repositoryOf)).toEqual(["acme/site", "acme/site", "acme/site", "acme/site", undefined, undefined]);
   });
+
+  test("a microphone stands before the arrow, and its words land where the cursor is", async () => {
+    const d = door();
+    let insert: ((words: string) => void) | undefined;
+    show(d, { mic: (put) => { insert = put; return <button type="button">Dictate</button>; } });
+    await pill(/^Folder: web-app/);
+    expect(screen.getByRole("button", { name: "Dictate" }).nextElementSibling).toBe(send());
+    write("Fix the page.");
+    const el = box() as HTMLTextAreaElement;
+    act(() => { el.focus(); el.setSelectionRange(7, 7); insert!("login"); });
+    expect(el.value).toBe("Fix the login page.");
+    expect(el.selectionStart).toBe(13);
+    // Two phrases before the next drawing add up.
+    act(() => { insert!("and"); insert!("start"); });
+    expect(el.value).toBe("Fix the login and start page.");
+  });
 });
