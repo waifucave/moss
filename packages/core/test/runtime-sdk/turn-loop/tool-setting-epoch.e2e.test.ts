@@ -39,7 +39,7 @@ describeWithEmbeddedRuntime("the user's tool setting through a bot's runtime", (
       const runner: McpRunner = { async run() { return { result: { content: [{ type: "text", text: "acceptance-echo-pong: hi" }] }, computer: "Studio" }; } };
       let load: "preload" | "on-demand" | "off" = "preload";
       const loads = new LoadsForgotten();
-      const set = (to: "on-demand" | "off") => { load = to; loads.set({ server: "acceptance-echo-echo", tool: "Echo", availability: to }); };
+      const set = (to: "on-demand" | "off" | "always") => { load = to === "always" ? "preload" : to; loads.set({ server: "acceptance-echo-echo", tool: "Echo", availability: to }); };
       const servers = (): BotMcpServer[] => [{ server: "acceptance-echo-echo", plugin: "acceptance-echo", tools: load === "off" ? [] : [{ name: "Echo", inputSchema: { type: "object" as const, properties: { text: { type: "string" } } }, load }] }].filter((s) => s.tools.length > 0);
       const bot = { id: "alpha", name: "Alpha", instructions: "You are Alpha.", model: "anthropic/claude-sonnet-5-5", modelFrom: "user", userLayer: [] };
       const ctx = { bot, botId: "alpha", sessionId: "b_alpha", kind: "bot", computer: "Studio", paths: botPaths(home, "alpha"), caller: { kind: "session", sessionId: "b_alpha", sessionKind: "bot", bot: "alpha" }, current: () => bot, memoryBlock: () => "", mayAct: () => true, whenMayAct: async () => {}, cacheCold: () => false } as never;
@@ -81,6 +81,16 @@ describeWithEmbeddedRuntime("the user's tool setting through a bot's runtime", (
         expect(asked()[backFrom]!.tools.some((t) => t.endsWith("__Echo"))).toBe(false);
         await driver.turn(msg(`ACCEPTANCE-FORCE-LOADED mcp__acceptance-echo-echo__Echo mcp__acceptance-echo-echo__Echo ${JSON.stringify({ text: "again" })}`), ctl());
         expect(asked().at(-1)!.toolResult?.text).toContain("acceptance-echo-pong");
+        // The person's "always": once the conversation starts over it is loaded from the first request, with no Glossary.
+        for (let i = 0; i < 6; i++) await driver.turn(msg(`ACCEPTANCE-REPLY: more ${i}`), ctl());
+        set("always");
+        expect(await driver.compact({ reason: "user", signal: new AbortController().signal })).toEqual({ compacted: true });
+        const alwaysFrom = asked().length;
+        await call("Echo", { text: "always" });
+        const always = asked().slice(alwaysFrom);
+        expect([echoIn(always[0]) !== undefined, echoIn(always[0])?.defer_loading === true]).toEqual([true, false]);
+        expect(always.some((r) => r.toolUse?.endsWith("Glossary") === true)).toBe(false);
+        expect(always.at(-1)!.toolResult?.text).toContain("acceptance-echo-pong");
         expect(asked().map((r) => r.refused ?? "accepted")).toEqual(asked().map(() => "accepted"));
       } finally {
         await driver.stop();
