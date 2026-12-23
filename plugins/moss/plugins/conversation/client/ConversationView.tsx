@@ -276,6 +276,11 @@ const isWaitingCard = (u: Unit): boolean => u.type === "message" && u.item.kind 
 
 /** How many cards about an app stay whole in the stack at once: each is a line and a button; a bot that asks for more has the rest fold like any card. */
 const SMALL_CARDS = 2;
+/** The card the key answers: the first in the stack that asks about a step (a tool call, a coding agent's), one about an app has no key. */
+const keyCardOf = (units: readonly Unit[]): string | undefined => {
+  for (const u of units) if (u.type === "message" && u.item.kind === "approval" && isWaitingCard(u) && u.item.access === undefined && ["tool", "agent-permission"].includes(u.item.cardKind ?? "tool")) return u.item.cardId;
+  return undefined;
+};
 const isSmallCard = (u: Unit): boolean => isWaitingCard(u) && u.type === "message" && u.item.kind === "approval" && u.item.access !== undefined;
 
 /** Brings a waiting card into view, its buttons first: a card taller than the view (a narrow window, a long preview) shows
@@ -352,9 +357,10 @@ export function ConversationView(props: ConversationViewProps) {
     if (!sameData(next, keptAgents.current)) keptAgents.current = next;
     return keptAgents.current;
   }, [items, agentStatus]);
+  const keyCard = keyCardOf(units);
   const ctx = useMemo<MessageContext>(
-    () => ({ ...(agents.length > 0 ? { agents } : {}), botId: bot.id, botName: bot.name, session: props.session ?? "", now, format, device, turnLive: turn?.running === true, actions, ...(messageActions && messageActions.length > 0 ? { messageActions } : {}) }),
-    [bot.id, bot.name, props.session, now, format.locale, format.timeZone, device?.id, device?.name, turn?.running, actions, agents, messageActions],
+    () => ({ ...(agents.length > 0 ? { agents } : {}), botId: bot.id, botName: bot.name, session: props.session ?? "", now, format, device, turnLive: turn?.running === true, actions, ...(keyCard !== undefined ? { keyCard } : {}), ...(messageActions && messageActions.length > 0 ? { messageActions } : {}) }),
+    [bot.id, bot.name, props.session, now, format.locale, format.timeZone, device?.id, device?.name, turn?.running, actions, agents, messageActions, keyCard],
   );
 
   // A finished reply's add-ons go in its actions row when the theme asks: only where that row shows (its last word in a

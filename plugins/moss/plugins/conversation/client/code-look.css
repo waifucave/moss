@@ -960,6 +960,10 @@ button.cl-conv-working__beside:hover {
   display: none;
 }
 
+.cl-conv__unit:is([data-keeps], :only-child) .cl-conv-approval[data-state="pending"]:not([data-access]) .cl-conv-approval__body {
+  margin-top: 3px;
+}
+
 .cl-conv__unit:is([data-keeps], :only-child) .cl-conv-approval[data-state="pending"]:not([data-access]) .cl-conv-approval__head {
   margin: -14px -16px 0;
   padding: 14px 16px;

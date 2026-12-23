@@ -20,6 +20,8 @@ export interface MessageContext {
   botName: string;
   /** The session this conversation is, for `<AppView call>` (a call id is unique only within it). */
   session: string;
+  /** The waiting card the key answers: the first in the stack that asks about a step. */
+  keyCard?: string;
   now: SharedTime;
   format: ConversationFormat;
   /** The device this view is on, so a message from another one says where it came from. */

@@ -42,6 +42,15 @@ describe("two documents placing the same card's button", () => {
     expect(store.buildAnswer(island, "allow_once", undefined, "p:100:200", signer, "dev_a")).toMatchObject({ error: "no such sealed button" });
     expect(again).not.toBe(island);
   });
+  test("the menu's row that also raises the level stands beside the button of the same option: each keeps its own token", () => {
+    const store = new SealedFrames();
+    store.fromCore(CARD);
+    const button = store.mint(CARD.id, "button:allow_once", parent, undefined, undefined, "key")!.token;
+    const row = store.mint(CARD.id, "button:allow_once", parent, undefined, undefined, "next")!.token;
+    expect([store.lookOf(button), store.lookOf(row)]).toEqual(["key", "next"]);
+    const again = store.mint(CARD.id, "button:allow_once", parent, undefined, undefined, "next")!.token;
+    expect([store.lookOf(button), store.lookOf(row), store.lookOf(again)]).toEqual(["key", undefined, "next"]);
+  });
   test("a button's look rides its channel, to its page", () => {
     const store = new SealedFrames();
     store.fromCore(CARD);

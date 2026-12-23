@@ -23,9 +23,16 @@ import { cleanCss } from "./css";
 import { builtClientUrl } from "./files";
 import { StringStore, stringTable } from "./strings";
 import { CORE_STRINGS } from "./core-strings";
-import { isSealedLookAllowed } from "@waifucave/moss-plugin-sdk";
+import { isSealedLookAllowed, SEALED_LOOKS, type SealedLook } from "@waifucave/moss-plugin-sdk";
 import { accessFieldPage, fieldPage, pairFieldPage, buttonPage, ownCardPage, placeholderPage, questionFieldPage, summaryFieldPage, labelOf, REVIEW_IN_MOSS_TEXT } from "../sealed-pages";
 import { alwaysSentence, summarize as summarizeCard } from "../card-summary";
+import type { NextLevel } from "../card-extras";
+
+/** The one-time yes says so where it stands beside its menu or as the only yes on show: "Allow once". */
+const onceOf = (label: string, look: SealedLook | undefined, option: { kind: string; remember?: string }): string =>
+  label === "Approve" && option.kind === "approve" && option.remember === undefined && (look === "compact" || look === "split" || look === "key") ? "Allow once" : label;
+
+const isLook = (look: string | undefined): look is SealedLook => (SEALED_LOOKS as readonly (string | undefined)[]).includes(look);
 import { homedir } from "node:os";
 import { sealHeaders } from "./documents";
 import type { SealedCard, SealedFrames, SealedValue } from "../sealed";
@@ -1545,6 +1552,14 @@ export class UiRuntime {
     return undefined;
   }
 
+  /** The part that shows a card's own session's conversation asks for the key, or keeps a note: the same placing rule as for its frames. */
+  mayAnswerWith(frame: FrameRef, mountId: string, cardId: string): { windowId: number } {
+    const part = this.actInThisLayer(frame, mountId);
+    const card = this.sealed?.get(cardId);
+    if (card === undefined || !part.plugin?.capabilities.has("approvals") || !this.#mayPlace(part.plugin, card)) throw new LayerError("not a card this part shows");
+    return { windowId: part.windowId };
+  }
+
   /** Hears what came of each sealed frame's ask (the app's timing lines): made, not yet (the app hasn't heard of the card,
    *  or it is past), absent (a field the card lacks), or refused. */
   onSealedAsk?: (cardId: string, windowId: number | undefined, outcome: SealedAskOutcome) => void;
@@ -1565,8 +1580,8 @@ export class UiRuntime {
     if (element.startsWith("field:") && !this.hasField(card, element.slice("field:".length))) return "";
     const tokens: Record<string, TokenValue> = {};
     for (const [name, value] of Object.entries(part.tokens)) if (name.startsWith("card.")) tokens[name] = value;
-    let wears: "label" | "check" | "cross" | "open" | undefined;
-    if (element.startsWith("button:") && (look === "label" || look === "check" || look === "cross" || look === "open")) {
+    let wears: SealedLook | undefined;
+    if (element.startsWith("button:") && isLook(look)) {
       const option = card.options.find((o) => o.id === element.slice("button:".length));
       wears = option !== undefined && isSealedLookAllowed(look, option, card.kind) ? look : "label";
     }
@@ -1586,6 +1601,13 @@ export class UiRuntime {
     return { html: p.html, headers: sealHeaders() };
   }
 
+  /** The level a card's session would step up to, as the menu's row names it, by card: read just before that row's frame is asked for, so
+   *  the row says what its press does. */
+  readonly nextLevels = new Map<string, NextLevel>();
+
+  /** What the agent said a card's step is for, in its own words, by card (read from its call just before the line's frame is asked for). */
+  readonly steps = new Map<string, string>();
+
   #sealedFrameOf(part: Mount, cardId: string, element: string, look?: string, given?: Readonly<Record<string, string>>): string | undefined {
     if (!part.plugin?.capabilities.has("approvals")) throw new LayerError("placing a sealed frame takes the approvals capability");
     if (this.sealed === undefined) throw new LayerError("the sealed frames aren't there");
@@ -1602,11 +1624,12 @@ export class UiRuntime {
     // A field the card lacks draws nothing: the part's holder stays empty and takes no room.
     if (element.startsWith("field:") && !this.hasField(card, element.slice("field:".length))) return "";
     // A glyph only on the button it fits (✓ approves, ✕ denies, ↗ opens a link); any other pairing is the label.
-    let wears: "label" | "check" | "cross" | "open" | undefined;
-    if (element.startsWith("button:") && (look === "label" || look === "check" || look === "cross" || look === "open")) {
+    let wears: SealedLook | undefined;
+    if (element.startsWith("button:") && isLook(look)) {
       const option = card.options.find((o) => o.id === element.slice("button:".length));
       wears = option !== undefined && isSealedLookAllowed(look, option, card.kind) ? look : "label";
     }
+    if (wears === "next" && !this.nextLevels.has(cardId)) return "";
     // The card tokens go in alone (§5.5): the part's resolved ones, clipped to `card.*` names.
     const tokens: Record<string, TokenValue> = {};
     for (const [name, value] of Object.entries(part.tokens)) if (name.startsWith("card.")) tokens[name] = value;
@@ -1625,8 +1648,10 @@ export class UiRuntime {
 
   /** Whether the card has a field of that name: one the core sealed into it, or the two the app composes from them. */
   /** The card's line and preview: the bot's name from the daemon's list, the places under this user's home. */
-  private summaryOf(card: { session?: string; kind: string; say?: CardSay; fields: Readonly<Record<string, unknown>>; bot?: string; options?: readonly { remember?: string }[] }) {
-    return summarizeCard(card, card.bot !== undefined ? this.botName?.(card.bot) : undefined, homedir(), card.session ? this.sessionName?.(card.session) : undefined);
+  private summaryOf(card: { id: string; session?: string; kind: string; say?: CardSay; fields: Readonly<Record<string, unknown>>; bot?: string; options?: readonly { remember?: string }[] }) {
+    const s = summarizeCard(card, card.bot !== undefined ? this.botName?.(card.bot) : undefined, homedir(), card.session ? this.sessionName?.(card.session) : undefined);
+    const step = s?.step ?? this.steps.get(card.id);
+    return s === undefined || step === undefined ? s : { ...s, step };
   }
 
   /** What a tool card without a line of the app's own asks (one that names no tool): the engine's sentence, else its title. */
@@ -1641,10 +1666,11 @@ export class UiRuntime {
     return alwaysSentence(card, card.bot !== undefined ? this.botName?.(card.bot) : undefined, homedir());
   }
 
-  private hasField(card: { access?: unknown; accessRow?: unknown; kind: string; say?: CardSay; fields: Readonly<Record<string, unknown>>; bot?: string; options?: readonly { remember?: string }[] }, name: string): boolean {
+  private hasField(card: { id: string; access?: unknown; accessRow?: unknown; kind: string; say?: CardSay; fields: Readonly<Record<string, unknown>>; bot?: string; options?: readonly { remember?: string }[] }, name: string): boolean {
     if (name === "summary") return accessCardOf(card) !== undefined || this.summaryOf(card) !== undefined || this.sentenceOf(card) !== undefined;
     if (name === "preview") return this.summaryOf(card)?.preview !== undefined;
     if (name === "always") return this.alwaysOf(card) !== undefined;
+    if (name === "step") return this.summaryOf(card)?.step !== undefined;
     const v = card.fields[name];
     return v !== undefined && v !== null && typeof v === "object";
   }
@@ -1665,7 +1691,7 @@ export class UiRuntime {
   }
 
   /** One sealed element's page for a card: a field's words, a button, or the fallback's own card (`own`). */
-  #sealedHtml(card: SealedCard, element: string, token: string, tokens: Readonly<Record<string, TokenValue>> | undefined, look: "label" | "check" | "cross" | "open" | undefined): string | undefined {
+  #sealedHtml(card: SealedCard, element: string, token: string, tokens: Readonly<Record<string, TokenValue>> | undefined, look: SealedLook | undefined): string | undefined {
     if (element === "field:always") {
       const always = this.alwaysOf(card);
       return always === undefined ? undefined : summaryFieldPage({ cardId: card.id, token, field: "always", always, tokens });
@@ -1674,6 +1700,10 @@ export class UiRuntime {
     const access = element === "field:summary" || element === "own" ? accessCardOf(card) : undefined;
     const icon = access === undefined ? undefined : this.appIcons.of(card);
     if (access !== undefined && element === "field:summary") return accessFieldPage({ cardId: card.id, token, access, tokens, ...(icon !== undefined ? { icon } : {}) });
+    if (element === "field:step") {
+      const summary = this.summaryOf(card);
+      return summary?.step === undefined ? undefined : summaryFieldPage({ cardId: card.id, token, field: "step", summary, tokens });
+    }
     if (element === "field:summary" || element === "field:preview") {
       const summary = this.summaryOf(card);
       const sentence = summary === undefined && element === "field:summary" ? this.sentenceOf(card) : undefined;
@@ -1695,7 +1725,8 @@ export class UiRuntime {
       const option = card.options.find((o) => o.id === element.slice("button:".length));
       if (option === undefined) return undefined;
       const review = option.kind === "approve" && (card.children?.length ?? 0) > 0;
-      return buttonPage({ cardId: card.id, token, option: option.id, label: review ? REVIEW_IN_MOSS_TEXT : labelOf(option.label), kind: option.kind, ...(review ? { review: true, look: "open" as const } : look !== undefined ? { look } : {}), ...(option.remember === "always" ? { remember: "always" as const } : {}), ...(isSecondaryApprove(card.options, option.id) ? { secondary: true } : {}), tokens });
+      return buttonPage({ cardId: card.id, token, option: option.id, label: review ? REVIEW_IN_MOSS_TEXT : look === "next" ? this.nextLevels.get(card.id)?.label ?? labelOf(option.label) : onceOf(labelOf(option.label), look, option), kind: option.kind,
+        ...(look === "row" ? { says: this.alwaysOf(card)?.replace(/^Always: *(.)/, (_, c: string) => c.toUpperCase()) } : look === "next" ? { says: this.nextLevels.get(card.id)?.says } : {}), ...(review ? { review: true, look: "open" as const } : look !== undefined ? { look } : {}), ...(option.remember === "always" ? { remember: "always" as const } : {}), ...(isSecondaryApprove(card.options, option.id) ? { secondary: true } : {}), tokens });
     }
     if (element === "own") {
       const summary = this.summaryOf(card);

@@ -102,9 +102,10 @@
   /* A card has a width of its own, about two thirds of the text's. */
   width: 100%;
   max-width: 480px;
-  /* A card never shrinks below its title row, two lines of words (what it asks comes first) and its buttons: 168px of card besides the words, since
-     at this width "Show everything" takes a row over the buttons (measured: 152px of chrome at 394px wide, and the strip's 14). A card that cannot have that folds instead (below). */
-  min-height: calc(2lh + 168px);
+  /* A card never shrinks below its title row, two lines of words (what it asks comes first) and its buttons: 176px of card besides the words, since
+     at this width "Show everything" takes a row over the buttons (measured: 160px of chrome at 394px wide, and the strip's 14). A card with fewer words is only as tall as they are.
+     A card that cannot have that folds instead (below). */
+  min-height: calc-size(fit-content, min(size, 2lh + 176px));
 }
 
 /* The keeper: shrink factor 1, so a card alone (or with only folded ones) takes the whole squeeze, and with others waiting gives up the least. */
@@ -1970,6 +1971,53 @@ button.cl-conv-diff:hover {
   align-items: center;
   gap: var(--moss-space-xs);
   color: var(--moss-color-text-muted);
+}
+
+/* A permission card's answers, as measured in the reference (his pictures 155 and 156): 28 high, 12 between the quiet ones, 16 before the yes, 24
+   under what is run. The buttons and the menu are the shared row's (the SDK's answers.css) and the app's sealed ones. */
+.cl-conv-approval[data-card="tool"] .cl-conv-approval__buttons,
+.cl-conv-approval[data-card="agent-permission"] .cl-conv-approval__buttons {
+  align-items: center;
+  margin-top: 16px;
+}
+
+.cl-conv-approval[data-card="tool"] .cl-conv-approval__answers,
+.cl-conv-approval[data-card="agent-permission"] .cl-conv-approval__answers {
+  gap: 12px;
+}
+
+.cl-conv-approval:is([data-card="tool"], [data-card="agent-permission"]) .cl-conv-approval__answers > :is([data-kind="approve"], .cl-answer-split):not(:first-child) {
+  margin-left: 4px;
+}
+
+.cl-conv-approval__note {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 36px;
+  max-height: 96px;
+  margin-top: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: 8px;
+  outline: none;
+  background: transparent;
+  color: var(--moss-color-text);
+  font: inherit;
+  field-sizing: content;
+  resize: none;
+}
+
+.cl-conv-approval__note::placeholder {
+  color: var(--moss-color-text-placeholder);
+}
+
+.cl-conv-approval__choice {
+  display: block;
+}
+
+/* With a note open the answers stand nearer to it. */
+.cl-conv-approval__note + .cl-conv-approval__buttons.cl-conv-approval__buttons {
+  margin-top: 4px;
 }
 
 /* A sealed button keeps at least the 24 by 24 the core counts clicks on. */

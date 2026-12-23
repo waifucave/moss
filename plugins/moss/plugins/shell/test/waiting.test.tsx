@@ -48,7 +48,7 @@ describe("the line", () => {
   const one = (id = "c1", more: Partial<CardMeta> = {}): WaitingSession => ({ id: "s1", title: "Rate limiter", cards: [ask(id, "s1", more)], questions: 0 });
   const sealed = () => [...document.querySelectorAll("[data-moss-sealed]")].map((e) => e.getAttribute("data-moss-sealed"));
 
-  test("opens the request under it with the request's own choices, the one-time yes last, and a way to the session", async () => {
+  test("opens the request under it with a no and the one-time yes, and a way to the session", async () => {
     const { went } = await mount([one()]);
     expect(sealed()).toEqual([]);
     const button = screen.getByRole("button", { name: "Needs permission: Rate limiter" });
@@ -57,7 +57,7 @@ describe("the line", () => {
     await settle();
     expect(button.getAttribute("aria-expanded")).toBe("true");
     expect(document.querySelector("[data-moss-card]")!.getAttribute("data-moss-card")).toBe("c1");
-    expect(sealed().filter((n) => n!.startsWith("button:"))).toEqual(["button:no", "button:always", "button:once"]);
+    expect(sealed().filter((n) => n!.startsWith("button:"))).toEqual(["button:no", "button:once"]);
     expect(sealedTextOf(document.querySelector('[data-moss-sealed="field:summary"]')!)).toBe("c1 field:summary");
     fireEvent.click(screen.getByRole("button", { name: "Open session" }));
     expect(went).toEqual(["s1"]);
