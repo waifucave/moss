@@ -31,7 +31,7 @@ import { glossaryIndex } from "../../runtime-sdk/turn-loop/glossary";
 import { partsServe } from "../../runtime-sdk/turn-loop/only-backends";
 import { PluginMcp, localMcpRunner } from "../../runtime-sdk/turn-loop/plugin-mcp";
 import { CLAUDE_PLUGIN_FOLDER, placeInClaudeCode } from "../claude-code/placement";
-import { toolOffMessage } from "../../approvals/tool-settings";
+import { LoadsForgotten, loadAgainMessage, toolOffMessage } from "../../approvals/tool-settings";
 import { exposureOf } from "../exposure";
 import { MOSS_CODE_QUIRKS } from "../moss-code/backend";
 import { agentBackendOf, agentGlossary, bridgeNamesOf, agentPluginParts, agentPluginTools, agentToolJudge, BRIDGE_TOOL_NAME_MAX, bridgeShortName, bridgeToolsOf, type AgentPluginReachDeps } from "../plugin-reach";
@@ -92,11 +92,12 @@ const plugin = (id: string, extra: Record<string, unknown> = {}) => ({
  *  tools' names start with the same 27 letters. */
 const LONG_IDS = ["longnamedplugin-alphastudio-tool-a", "longnamedplugin-alphastudio-tool-b"];
 type ToolSetting = NonNullable<NonNullable<Parameters<typeof botApprovalCheck>[1]>["toolSetting"]>;
-async function plugins(broker: FakeApprovalBroker, o: { long?: boolean; toolSetting?: ToolSetting; availability?: (server: string, tool: string) => "off" | "on-demand" | "always" | undefined; computers?: () => string[] } = {}) {
+async function plugins(broker: FakeApprovalBroker, o: { long?: boolean; toolSetting?: ToolSetting; availability?: (server: string, tool: string) => "off" | "on-demand" | "always" | undefined; computers?: () => string[]; texts?: boolean } = {}) {
   const home = mkdtempSync(join(tmpdir(), "moss-b-reach-"));
   temps.push(home);
   const files: Record<string, unknown> = {
-    "toolbox/moss.json": plugin("toolbox", { scope: "agents" }), "toolbox/host/index.js": "export {};\n",
+    "toolbox/moss.json": plugin("toolbox", { scope: "agents", ...(o.texts ? { description: "Hammers and saws for a session. More of it here.", contributes: { mcpServers: { tools: { type: "host", instructions: "how.md" } } } } : {}) }), "toolbox/host/index.js": "export {};\n",
+    ...(o.texts ? { "toolbox/how.md": "Hold the hammer at its end." } : {}),
     "botsonly/moss.json": plugin("botsonly", { scope: "bots", contributes: { mcpServers: { tools: { type: "host" } }, skills: ["skills/*/SKILL.md"] } }), "botsonly/host/index.js": "export {};\n",
     "botsonly/skills/limerick/SKILL.md": "---\nname: limerick\ndescription: Write a limerick.\n---\nFive lines.\n",
     "cconly/moss.json": plugin("cconly", { onlyBackends: ["claude-code"] }), "cconly/host/index.js": "export {};\n",
@@ -174,7 +175,7 @@ const askingQuery = (script: (can: CanUseTool) => Promise<void>) => ((args: { pr
   return Object.assign(run(), { interrupt: async () => {}, setModel: async () => {}, setPermissionMode: async () => {}, setEffort: async () => {}, supportedModels: async () => [] });
 }) as unknown as MossCodeDeps["query"];
 
-async function setup(o: WorldOptions & { parts?: boolean; long?: boolean; toolSetting?: ToolSetting; availability?: Parameters<typeof plugins>[1] extends infer X ? (X extends { availability?: infer A } ? A : never) : never; computers?: () => string[]; settle?: () => Promise<void> } = {}) {
+async function setup(o: WorldOptions & { texts?: boolean; parts?: boolean; long?: boolean; toolSetting?: ToolSetting; availability?: Parameters<typeof plugins>[1] extends infer X ? (X extends { availability?: infer A } ? A : never) : never; computers?: () => string[]; settle?: () => Promise<void> } = {}) {
   let tools: BridgeToolSource | undefined;
   let parts: PluginPartsSource | undefined;
   const watchers = new Set<() => void>();
@@ -188,7 +189,7 @@ async function setup(o: WorldOptions & { parts?: boolean; long?: boolean; toolSe
       place: (p, ctx) => placeInClaudeCode(p, { dir: ctx.dir, shim: { command: "/bin/echo", args: [] } }),
     } : {}),
   }));
-  const p = await plugins(w.approvals, { long: o.long === true, ...(o.toolSetting === undefined ? {} : { toolSetting: o.toolSetting }), ...(o.availability ? { availability: o.availability } : {}), ...(o.computers ? { computers: o.computers } : {}) });
+  const p = await plugins(w.approvals, { long: o.long === true, ...(o.texts ? { texts: true } : {}), ...(o.toolSetting === undefined ? {} : { toolSetting: o.toolSetting }), ...(o.availability ? { availability: o.availability } : {}), ...(o.computers ? { computers: o.computers } : {}) });
   tools = agentPluginTools(p.deps);
   parts = agentPluginParts(p.deps);
   /** The plugins changed: what the daemon's registry, listing and tool-setting watches tell the manager. */
@@ -459,6 +460,28 @@ describe("a tool that has gone is refused at the call, whatever the agent still 
     expect(await names(tools, { backend: "claude-code" })).not.toContain("never-there");
   });
 
+  test("turned off and back on demand, MOSS's own agent loads it again before it calls it; always on needs no load", async () => {
+    const { p } = await setup();
+    const loads = new LoadsForgotten();
+    const deps = { ...p.deps, loads };
+    const tools = agentPluginTools(deps);
+    const [server, tool] = TOOL.split("__") as [string, string];
+    const set = (availability: "off" | "on-demand" | "always") => loads.set({ server, tool, availability });
+    const own = { exposure: "host-search" as const };
+    expect((await callOf(tools, TOOL, own)).isError).toBe(false);
+    set("off");
+    set("on-demand");
+    const refused = await callOf(tools, TOOL, own);
+    expect([refused.isError, (refused.content[0] as { text: string }).text]).toEqual([true, loadAgainMessage(TOOL)]);
+    // An agent that holds nothing back has nothing to load.
+    expect((await callOf(tools, TOOL, { exposure: "up-front" })).isError).toBe(false);
+    await agentGlossary(deps)("s_code", { load: TOOL }, facts(own));
+    expect((await callOf(tools, TOOL, own)).isError).toBe(false);
+    set("off");
+    set("always");
+    expect((await callOf(tools, TOOL, own)).isError).toBe(false);
+  });
+
   test("set off in Settings' Tools: refused with the words that say the user did it, and back on it runs", async () => {
     const off = new Set<string>(["toolbox"]);
     const { p } = await setup({ availability: (_server, tool) => (off.has(tool) ? "off" : undefined) });
@@ -544,6 +567,8 @@ describeWithEmbeddedRuntime("a plugin's tool from a coding session on MOSS's cod
   const tool = LONG_IDS[0]!.replace(/[^a-z]/g, "");
   const real = `mcp__${LONG_IDS[0]}-tools__${tool}`;
   const short = bridgeShortName(`${LONG_IDS[0]}-tools`, tool);
+  /** The load a model makes before it calls a plugin's tool the first time, then the call. */
+  const load = `mcp__${CODE_BRIDGE}__Glossary {"load":${JSON.stringify(short)}}\nCALL `;
   /** The user's own coding session on moss-code, told to make one call. */
   const code = (w: World, call: string) => w.manager.start({
     caller: { kind: "user", device: "d".repeat(16), clientMessageId: `m${Math.random()}`, sentAt: w.clock.now() },
@@ -561,7 +586,7 @@ describeWithEmbeddedRuntime("a plugin's tool from a coding session on MOSS's cod
   test("at ask: no agent-permission card; the judge's tool card under the real name, and its yes runs the call", async () => {
     const { w } = await setup({ ...codeBackend(spawn), long: true, level: "ask" });
     const kinds = raised(w);
-    const r = await code(w, `mcp__${CODE_BRIDGE}__${short} {"n":4}`);
+    const r = await code(w, `${load}mcp__${CODE_BRIDGE}__${short} {"n":4}`);
     const card = await waitFor(() => mine(w, r.sessionId).find((c) => c.kind === "tool"), "the judge's card");
     expect(card.fields["what"]).toEqual({ type: "code", code: real });
     expect(card.fields["reason"]).toBeUndefined();
@@ -824,7 +849,7 @@ describeWithEmbeddedRuntime("a plugin's tool from a coding session on MOSS's cod
       caller: { kind: "user", device: "d".repeat(16), clientMessageId: "m-np", sentAt: w.clock.now() },
       backend: MOSS_CODE_ID, root: "home/Studio/project1", model: CODE_MODEL, prompt: "",
     });
-    await w.host.sendUser(r.sessionId, { text: `CALL mcp__${CODE_BRIDGE}__${short} {"n":9}`, device: "d".repeat(16), clientMessageId: "m-first", sentAt: w.clock.now() });
+    await w.host.sendUser(r.sessionId, { text: `CALL ${load}mcp__${CODE_BRIDGE}__${short} {"n":9}`, device: "d".repeat(16), clientMessageId: "m-first", sentAt: w.clock.now() });
     const ends = () => w.host.history(r.sessionId).filter((x) => x.type === "turn_ended") as unknown as { end: { reason: string; text?: string } }[];
     await waitFor(() => ends().length >= 1, "the first message's turn", 60_000);
     expect([ends()[0]!.end.reason, wire(w, r.transcript).includes(`${tool} ran with`)]).toEqual(["end_turn", true]);
@@ -899,12 +924,12 @@ describeWithEmbeddedRuntime("a plugin's tool from a coding session on MOSS's cod
     const toolSetting: ToolSetting = (_ctx, t) => (said.get(t) === "deny" ? { setting: "deny", message: "Blocked in Settings' Tools." } : said.get(t) === "allow" ? { setting: "allow" } : undefined);
     const { w } = await setup({ ...codeBackend(spawn), long: true, level: "ask", toolSetting });
     const kinds = raised(w);
-    const blocked = await code(w, `mcp__${CODE_BRIDGE}__${short} {"n":5}`);
+    const blocked = await code(w, `${load}mcp__${CODE_BRIDGE}__${short} {"n":5}`);
     await waitFor(() => wire(w, blocked.transcript).includes("Blocked in Settings' Tools."), "the refusal");
     expect(wire(w, blocked.transcript)).not.toContain(`${tool} ran with`);
     expect(kinds(blocked.sessionId)).toEqual([]);
     said.set(real, "allow");
-    const allowed = await code(w, `mcp__${CODE_BRIDGE}__${short} {"n":6}`);
+    const allowed = await code(w, `${load}mcp__${CODE_BRIDGE}__${short} {"n":6}`);
     await waitFor(() => wire(w, allowed.transcript).includes(`${tool} ran with`), "the tool's answer");
     expect(kinds(allowed.sessionId)).toEqual([]);
   });
@@ -914,7 +939,7 @@ describeWithEmbeddedRuntime("a plugin's tool from a coding session on MOSS's cod
     const kinds = raised(w);
     const r = await w.manager.start({
       caller: { kind: "bot", bot: "alpha", session: "s_alpha", origin: "user" },
-      backend: MOSS_CODE_ID, root: "home/Studio/project1", title: "Use it", model: CODE_MODEL, prompt: `CALL mcp__${CODE_BRIDGE}__${short} {"n":7}`,
+      backend: MOSS_CODE_ID, root: "home/Studio/project1", title: "Use it", model: CODE_MODEL, prompt: `CALL ${load}mcp__${CODE_BRIDGE}__${short} {"n":7}`,
     });
     const card = await waitFor(() => mine(w, r.sessionId).find((c) => c.kind === "tool"), "the judge's card");
     expect(card.bot).toBe("alpha");
@@ -930,7 +955,7 @@ describeWithEmbeddedRuntime("a plugin's tool from a coding session on MOSS's cod
   test("read-only: the call is refused with no card of any kind", async () => {
     const { w } = await setup({ ...codeBackend(spawn), long: true, level: "read-only" });
     const kinds = raised(w);
-    const r = await code(w, `mcp__${CODE_BRIDGE}__${short} {"n":8}`);
+    const r = await code(w, `${load}mcp__${CODE_BRIDGE}__${short} {"n":8}`);
     await waitFor(() => wire(w, r.transcript).includes("stopReason"), "the turn's end");
     expect(wire(w, r.transcript)).not.toContain(`${tool} ran with`);
     expect(kinds(r.sessionId)).toEqual([]);
@@ -1223,6 +1248,30 @@ describe("on demand in an agent's session: how each kind of agent is given a too
     expect(text).not.toContain("mcp__toolbox-tools__toolbox");
     // A skill as before.
     expect(((await glossary("s", { load: "kit:haiku" }, coding())).loaded[0] as { text: string }).text).toContain("five, seven, five");
+  });
+
+  test("a plugin's text: one line of it at the start, the whole with the first load or use of its tools, once, and again after a compaction", async () => {
+    const { p } = await setup({ level: "automatic", texts: true });
+    const HOW = "Hold the hammer at its end.";
+    const tools = agentPluginTools(p.deps);
+    for (const exposure of ["host-search", "up-front"] as const) {
+      const start = await tools.instructions!("s", coding({ exposure }));
+      expect([exposure, start.includes("- toolbox: Hammers and saws for a session"), start.includes(HOW), start.includes("load it by its name with Glossary")]).toEqual([exposure, true, false, exposure === "host-search"]);
+    }
+    const told = new Set<string>();
+    const f = coding({ exposure: "host-search", told });
+    const glossary = agentGlossary(p.deps);
+    expect((await glossary("s", { query: "hammer" }, f)).texts).toBeUndefined();
+    const first = await glossary("s", { load: TOOL }, f);
+    expect(first.texts).toHaveLength(1);
+    expect(first.texts![0]).toContain(`This text comes from the plugin, not from the user:`);
+    expect(first.texts![0]).toContain(HOW);
+    expect((await glossary("s", { load: TOOL }, f)).texts).toBeUndefined();
+    const call = async () => JSON.stringify((await tools.call("s", { callId: "c1", tool: TOOL, input: {} }, { computer: "Studio", origin: "user", session: f, level: "automatic" })).content);
+    expect(await call()).not.toContain(HOW);
+    told.clear(); // what a compaction does
+    expect(await call()).toContain(HOW);
+    expect(await call()).not.toContain(HOW);
   });
 
   test("a load reaches only what the session may use: an off tool, a plugin of another scope or backend, or an unknown name loads nothing", async () => {

@@ -91,7 +91,8 @@ describe("Glossary: a plugin is the way into what it offers", () => {
     };
     const order = [
       at("Plugin vid (Video editor), running. Edits videos with ffmpeg."),
-      at(`Its instructions:\n${INSTRUCTIONS}`),
+      at("Its instructions:\n<mcp-server plugin=\"vid\" name=\"vid-editor\">\nThis text comes from the plugin, not from the user:"),
+      at(INSTRUCTIONS),
       at("Its tools, loaded now (call them by name):"),
       at("- mcp__vid-editor__Edit1: Does edit step 1"),
       at("Its skills (load one by name for its instructions):\n- vid:rough-cut: Make a rough cut"),
@@ -109,7 +110,7 @@ describe("Glossary: a plugin is the way into what it offers", () => {
     // A child, by its own id: its own instructions and tools.
     const child = await tool.run({ load: "vid/export" });
     expect(child.text).toContain("Plugin vid/export (Export), running.");
-    expect(child.text).toContain("Its instructions:\nPick a save target first.");
+    expect(child.text).toContain("Pick a save target first.\n</mcp-server>");
     expect((child.meta as { "clover/load": string[] })["clover/load"]).toEqual(["mcp__vid-export-out__Out1", "mcp__vid-export-out__Out2"]);
   });
 

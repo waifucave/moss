@@ -19,6 +19,7 @@
 // (`mcpChangesSince`), and moves into the system prompt at the next rebuild.
 import { createHash } from "node:crypto";
 import { defuseTagNames } from "./defuse";
+import { NOT_LOADED_LEAD, pluginLines } from "./plugin-texts";
 
 /** One MCP server as the prompt lists it. */
 export interface PromptMcpServer {
@@ -32,6 +33,9 @@ export interface PromptMcpServer {
   computers?: readonly string[];
   /** Whether it can be reached now: false while every computer that has it is off. */
   reachable?: boolean;
+  /** None of its tools is loaded: the prompt has one line of its plugin (`about`, what it says it is), and its text comes with the first load. */
+  unloaded?: true;
+  about?: string;
 }
 
 /** One computer as the devices block lists it. */
@@ -74,6 +78,8 @@ export const MCP_INSTRUCTIONS_MAX_CHARS = 4_000;
  *  long it gets. Servers past either are named only, so the prompt can't grow without bound (review S3). */
 export const MCP_BLOCK_MAX_SERVERS = 48;
 export const MCP_BLOCK_MAX_CHARS = 64_000;
+/** The most plugins that aren't loaded the block names. */
+export const MCP_LINES_MAX = 60;
 
 /** Tag-like text a plugin or a bot wrote can't open or close one of the harness's blocks, however it is spelled
  *  (`defuse.ts`: look-alike brackets and letters, invisible characters, any case). */
@@ -120,6 +126,7 @@ export function sortedServers(servers: readonly PromptMcpServer[]): PromptMcpSer
 }
 
 function serverEntry(s: PromptMcpServer): string {
+  if (s.unloaded === true) return defuseTags(pluginLines([s])[0]!);
   const where = s.computers !== undefined && s.computers.length > 0 ? ` environments="${attr(s.computers.join(", "))}"` : "";
   const off = s.reachable === false ? " state=\"offline\"" : "";
   const text = cappedInstructions(s.instructions);
@@ -133,7 +140,14 @@ function cappedEntries(sorted: readonly PromptMcpServer[], budget: number): stri
   const out: string[] = [];
   const rest: string[] = [];
   let used = 0;
+  const lines = pluginLines(sorted.filter((s) => s.unloaded === true)).map(defuseTags);
+  if (lines.length > 0) {
+    let shown = 0;
+    while (shown < lines.length && shown < MCP_LINES_MAX && used + lines[shown]!.length <= budget) used += lines[shown++]!.length + 1;
+    out.push([NOT_LOADED_LEAD, ...lines.slice(0, shown), ...(shown < lines.length ? ["- and more: search for them with Glossary"] : [])].join("\n"));
+  }
   for (const s of sorted) {
+    if (s.unloaded === true) continue;
     const e = serverEntry(s);
     if (out.length < MCP_BLOCK_MAX_SERVERS && used + e.length <= budget) {
       out.push(e);
@@ -220,7 +234,6 @@ const HOW_YOU_WORK = [
   "- Writes to protected start-up places (shell start files, login items, editor and tool settings) and to the folders your tools are run from (a PATH folder such as ~/go/bin, or a tool's own home such as ~/.bun or a JDK: a global install puts programs where your shells find them) are never opened by RequestAccess, nor is a folder the user's read rules rule out or hold a ruled-out place in: a bot can ask to run that one command outside the sandbox (`dangerouslyDisableSandbox: true`; the user approves it on a card); a coding session can't, so it says which command and place and tells the person.",
   `- Your memory lives at ${MEMORY_TREE_PATH} in your folder tree. Keep ${MEMORY_TREE_PATH}/MEMORY.md as its index: one line per memory file, linking to it (the index is shown to you below). Read the other memory files with Read when they bear on what you are doing, and write them with Write and Edit; there is no memory tool. Your background agents can't see your memory: put what they need in their brief.`,
   "- A message may start with a line like [Sent from Alpha (phone)]: it names the device the user wrote from. Keep answers short when that is a phone, and read \"here\" as that device.",
-  "- To show the person a file or a picture, call send_file with its path: it appears in the conversation straight away, mid-turn too.",
   "</harness>",
 ].join("\n");
 
