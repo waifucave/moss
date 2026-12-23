@@ -5,6 +5,8 @@ export const IconArrowUp = iconComponent("arrow-up", 16, "cl-composer-icon");
 export const IconStop = () => <MossIcon name="stop" className="cl-composer-icon" size={19} selected />;
 export const IconMic = iconComponent("microphone", 18, "cl-composer-icon");
 export const IconCross = iconComponent("close", 12, "cl-composer-icon");
+/** Takes a session's own level back: the cross in its box. */
+export const IconBack = iconComponent("close", 17, "cl-composer-icon");
 export const IconFile = iconComponent("file", 16, "cl-composer-icon");
 export const IconChevronRight = iconComponent("chevron-right", 14, "cl-composer-icon");
 export const IconBranch = iconComponent("branch", 16, "cl-composer-icon");

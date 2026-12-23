@@ -778,14 +778,15 @@ async function ready(): Promise<void> {
     },
     // Settings' "Open the setup guide" (`app.openSetup`): the same page the app menu's item opens.
     openGuide: async () => { await openPage("welcome"); },
-    // Settings raising an environment's level to Fully automatic (`settings.set`, the settings list): main's own question, a
+    // Settings raising an environment's level to Fully automatic (`settings.set`, the settings list), or the composer its session's
+    // (`session.setLevel`): main's own question, a
     // native dialog over the window that the page can't draw or answer; only a yes sends the engine `confirmed`. A headless
     // run has no one to ask: no.
     confirmFullyAutomatic: async (windowId, q) => {
       if (headless || preview) return false;
       const where = q.self ? "this environment" : q.environment;
       const parent = BrowserWindow.fromId(windowId);
-      const options = { type: "question" as const, message: `Set ${where} to ${q.choice}?`, detail: `Agents on ${where} will act without asking first. You can lower it again in Settings.`, buttons: ["Cancel", q.choice], defaultId: 0, cancelId: 0, noLink: true };
+      const options = { type: "question" as const, ...(q.session === true ? { message: `Set this session to ${q.choice}?`, detail: "It will act without asking first. You can lower it again under its message box." } : { message: `Set ${where} to ${q.choice}?`, detail: `Agents on ${where} will act without asking first. You can lower it again in Settings.` }), buttons: ["Cancel", q.choice], defaultId: 0, cancelId: 0, noLink: true };
       const r = parent !== null && !parent.isDestroyed() ? await dialog.showMessageBox(parent, options) : await dialog.showMessageBox(options);
       return r.response === 1;
     },

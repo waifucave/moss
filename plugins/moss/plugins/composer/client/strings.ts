@@ -41,12 +41,11 @@ export const S = {
   modelFrom: (plugin: string) => `from ${plugin}`,
   /** The pill's label for an agent session started on the agent's own default (it has no model of its own yet). */
   defaultModel: "Default model",
-  level: (computer: string, label: string, requested?: string) =>
-    requested ? `Approval level on ${computer}: ${label}, ${requested} asked for` : `Approval level on ${computer}: ${label}`,
-  levelMenu: (computer: string) => `Approval level on ${computer}`,
-  levelAsked: (label: string) => `${label} asked for`,
-  levelAskedTag: "Asked for",
-  levelNote: "A change raises a card for you to answer, and applies only then.",
+  level: (computer: string, label: string) => `Approval level on ${computer}: ${label}`,
+  sessionLevel: (label: string) => `Approval level: ${label}`,
+  levelMenu: "Approval level of this session",
+  levelFollow: (computer: string) => `Same as ${computer}`,
+  levelRefused: "The approval level wasn't changed.",
   attached: (name: string) => `Attached to ${name}`,
   attachedMenu: "Attached environment",
   attachedHere: "This environment",

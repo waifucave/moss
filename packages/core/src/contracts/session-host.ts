@@ -277,7 +277,7 @@ export interface SessionHost {
   list(filter?: { bot?: string; kind?: SessionKind; parent?: string }): SessionView[];
   get(id: string): SessionView | undefined;
   /** Changes what a session's view says about it (here only its `level`); a host that cannot says nothing. */
-  update?(id: string, patch: { level?: string }): SessionView;
+  update?(id: string, patch: { level?: string | null }): SessionView;
   /** The user's message. Its `sentAt` is clamped to the host's clock plus or minus `SENT_AT_WINDOW_MS` first (N5). */
   sendUser(id: string, input: Omit<UserInput, "from">): Promise<{ disposition: Disposition }>;
   /** Another session's, a routine's or a plugin's input. A `deliveryId` the session has already recorded answers the first

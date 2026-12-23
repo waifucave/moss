@@ -20,7 +20,7 @@ import { LayerError, isInstanceId, type FrameRef, type UiRuntime } from "./runti
 import { FileGrants, PICK_METHODS, grantResponse, routeDrop, routePick, type DialogRequest, type Grant } from "./file-grants";
 import { PickTokens, routeCall, type KeyTarget, type PickUse } from "./tree-calls";
 import { iconRequest } from "./plugin-icon";
-import { routeComposer } from "./composer-calls";
+import { routeComposer, type FullyAutomaticQuestion } from "./composer-calls";
 import { cleanReport, hearsShell, providedNow, routeShell } from "./shell-calls";
 import { cleanTrail, trailLines, type TrailSeen } from "./shell-trail";
 import type { UiPlugin } from "./model";
@@ -516,7 +516,7 @@ export interface IpcHooks {
   /** Opens the setup guide again (`app.openSetup`, the person's press in Settings). */
   openGuide?(): Promise<void>;
   /** Main's own native question before Settings raises an environment's level to Fully automatic (`settings.set`). */
-  confirmFullyAutomatic?(windowId: number, q: { environment: string; self: boolean; choice: string }): Promise<boolean>;
+  confirmFullyAutomatic?(windowId: number, q: FullyAutomaticQuestion): Promise<boolean>;
   /** A key press or paste in a terminal part's element, to write what the main process derives from its own input;
    *  `frameId` names the focused frame (the review's S2: the record the main process keeps is per frame). */
   terminalInput(windowId: number, frameId: string, pluginId: string, terminalId: string, input: { kind: "key"; key: string } | { kind: "paste" }): Promise<void>;
@@ -1011,6 +1011,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
       takeGesture: press,
       asApp: hooks.treeRequest,
       asLayer: (id, method, params) => hooks.api(id || pluginId, method, params),
+      ...(hooks.confirmFullyAutomatic ? { confirmFullyAutomatic: (w: number, q: FullyAutomaticQuestion) => hooks.confirmFullyAutomatic!(w, q) } : {}),
       log,
       refuse: (why) => new LayerError(why),
     });
