@@ -512,6 +512,8 @@ export class MossEngine {
   private talk: TalkCommand = { why: "Talking waits for the engine's voice plugin list." };
   /** Whether the person is currently holding talk (mic button or shortcut). */
   private speaking = false;
+  private talkSeq = 0;
+  private saidOfTalk: { bot: string; why: string; words?: string; n: number } | undefined;
 
   /** The three lists the window draws (bots, summaries, activity) and whether each was read on this connection. A list
    *  whose first read failed, timed out or wasn't served yet is read again (`rereadUnlisted`) until it answers. */
@@ -566,7 +568,7 @@ export class MossEngine {
       if (p === undefined || (p.kind !== "conversation" && p.kind !== "strip") || p.program !== "moss" || p.window !== MAIN_WINDOW_ID) continue;
       cards.push({ id: c.id, ...(c.bot !== undefined ? { bot: c.bot } : {}), kind: c.kind, ...(c.kind === "change" && c.origin === "user" && c.change === "device-add" ? { own: true as const } : {}), ...(c.kind === "change" && (c.change === "local-model" || c.change === "default-model") ? { short: true as const } : {}), ...(c.small === true ? { small: true as const } : {}), place: p.kind });
     }
-    const talk = "command" in this.talk ? { ready: true as const, ...(this.speaking ? { speaking: true } : {}) } : { ready: false as const, why: this.talk.why };
+    const talk = "command" in this.talk ? { ready: true as const, ...(this.speaking ? { speaking: true } : {}), ...(this.saidOfTalk !== undefined ? { said: this.saidOfTalk } : {}) } : { ready: false as const, why: this.talk.why };
     // The engine's offer to copy an old install's home comes first: the setup guide waits while it is pending.
     const copyOffered = [...this.cards.values()].some((c) => c.change === "home-copy" && this.sealed.isPending(c.id));
     const botsRun = botsRunOf(this.leaseNow, this.localEnvironment);
@@ -906,6 +908,17 @@ export class MossEngine {
   setSpeaking(speaking: boolean): void {
     if (this.speaking === speaking) return;
     this.speaking = speaking;
+    // A new hold puts away what the last one came to.
+    if (speaking) this.saidOfTalk = undefined;
+    this.changed();
+  }
+
+  /** What became of a hold, shown at the message box of its bot: why it came to nothing (`words`: what he said, put into the box when it couldn't be sent), that it is
+   *  being written down; none, once it was sent. */
+  talkSaid(said: { bot: string; why: string; words?: string } | undefined): void {
+    if (said === undefined && this.saidOfTalk === undefined) return;
+    if (said !== undefined && said.words === undefined && this.saidOfTalk?.bot === said.bot && this.saidOfTalk.why === said.why) return;
+    this.saidOfTalk = said === undefined ? undefined : { ...said, n: ++this.talkSeq };
     this.changed();
   }
 

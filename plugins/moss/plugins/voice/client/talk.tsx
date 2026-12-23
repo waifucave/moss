@@ -40,7 +40,10 @@ import { MossIcon, useOpen, usePluginApi, useUserSend } from "@waifucave/moss-pl
 import type { BotRef } from "./local";
 import { S } from "./strings";
 import { Dictation } from "../src/dictation";
+import { spokenText } from "../src/plain";
 import { defaultSource, testBuild, type PcmHandle, type PcmSource } from "../src/recorder";
+
+export { spokenText, TALK_TEXT_MAX } from "../src/plain";
 
 /** The device turn a recording holds (P2). */
 export const DEVICE_MICROPHONE = "device/microphone";
@@ -49,22 +52,10 @@ const MODES = "moss.voice.modes";
 /** The host half's TALK_MAX_BYTES (60 s of 16 kHz 16-bit mono). */
 const TALK_LIMIT_BYTES = 60 * 16_000 * 2;
 
-/** The most a transcription sends as the user's message; longer is cut. */
-export const TALK_TEXT_MAX = 2_000;
 /** The host half's limit on a recording (TALK_MAX_BYTES: 60 s of 16 kHz PCM), and the little past it the button waits
  *  before it closes the microphone itself, should the stream not have refused a piece by then. */
 export const TALK_LIMIT_MS = 60_000;
 export const TALK_GRACE_MS = 2_000;
-
-/** A transcription as the message it sends: control, line-break, zero-width and direction characters to one space (the
- *  SDK's `plainLine`), runs of space to one, trimmed, and cut to `max` (never half a surrogate pair). */
-export function spokenText(raw: string, max: number = TALK_TEXT_MAX): string {
-  const line = raw.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]+/g, " ").replace(/\s+/g, " ").trim();
-  if (line.length <= max) return line;
-  let cut = line.slice(0, max);
-  if (/[\ud800-\udbff]$/.test(cut)) cut = cut.slice(0, -1);
-  return cut.trimEnd();
-}
 
 let made: PcmSource | undefined;
 /** Test seam: the next recordings' source (undefined: the build's own). */

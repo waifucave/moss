@@ -19,7 +19,9 @@ MOSS Voice speaks and listens through voice providers. A plugin can add others; 
 
 Hold the microphone button in the message box while you talk, or hold **Ctrl+Shift+Space**, and let go when you're done. What you said is written down by the provider and sent to the bot as your message straight away, without being shown to you first.
 
-A bot whose own voice listens, as Fish Audio's does, writes it down with that. Any other bot, one without a voice too, uses who you picked in Settings, under **Voice**: your Mac's own until you pick another.
+A bot whose own voice listens, as Fish Audio's does, writes it down with that. Any other bot, one without a voice too, uses who you picked in Settings, under **Voice**: your Mac's own until you pick another. When it can't be written down, MOSS says why above the message box.
+
+macOS asks once whether MOSS may use the microphone.
 
 ## In MOSS Code
 
