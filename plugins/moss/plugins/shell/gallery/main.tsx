@@ -48,6 +48,7 @@ import { filesStories } from "../../panel-files/gallery/stories";
 import { terminalStories } from "../../panel-terminal/gallery/stories";
 import { panelStories } from "../../panel/gallery/stories";
 import { settingsStories } from "../../settings/gallery/stories";
+import { settingsPages } from "./settings-pages";
 import { pluginIndexStories } from "../../plugin-index/gallery/stories";
 import { archiveStories } from "../../archive/gallery/stories";
 import { stories as sidebarStories } from "../../sidebar/gallery/stories";
@@ -78,7 +79,7 @@ export const GROUPS: { title: string; stories: Story[] }[] = [
   { title: "Terminal", stories: terminalStories },
   { title: "Changes", stories: diffStories },
   { title: "Files", stories: filesStories },
-  { title: "Settings", stories: [...settingsStories, ...voiceStories] },
+  { title: "Settings", stories: [...settingsStories, ...settingsPages, ...voiceStories] },
   { title: "Plugin index", stories: pluginIndexStories },
   { title: "Archive", stories: archiveStories },
   { title: "The shell's own parts", stories: [...shellStories, ...startStories] },

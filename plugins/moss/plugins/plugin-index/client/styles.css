@@ -382,13 +382,6 @@
   margin: var(--moss-space-s) 0;
 }
 
-.cl-plugin-index__choice {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--moss-space-xs);
-  color: var(--moss-color-text-secondary);
-}
-
 .cl-plugin-index__field,
 .cl-plugin-index__paste {
   box-sizing: border-box;
@@ -415,6 +408,11 @@
   overflow-y: auto;
   border-radius: var(--moss-radius-medium);
   background: var(--moss-color-control);
+}
+
+.cl-plugin-index__options--whole {
+  max-width: 100%;
+  max-height: none;
 }
 
 .cl-plugin-index__option {

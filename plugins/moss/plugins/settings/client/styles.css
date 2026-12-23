@@ -29,7 +29,20 @@
 
 .cl-languages {
   width: min(100%, 720px);
-  height: min(100%, 500px);
+  height: min(100%, 530px);
+  background: var(--moss-composer-background);
+}
+
+/* His picture 115: the window's name large and with no line under it, 24 at the sides. */
+.cl-languages > .cl-settings__head {
+  height: 68px;
+  padding: 0 18px 0 var(--moss-space-xl);
+  border-bottom: none;
+}
+
+.cl-languages .cl-settings__title {
+  font-size: var(--moss-font-size-title);
+  font-weight: var(--moss-font-weight-semibold);
 }
 
 /* Controls take the page's face; `:where` keeps this at no weight, so a control's own class sets its size. */
@@ -527,12 +540,13 @@
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: var(--moss-space-m);
+  gap: var(--moss-space-l);
   min-height: 0;
-  padding: var(--moss-space-l);
+  padding: var(--moss-space-l) var(--moss-space-xl) 0;
 }
 
 .cl-languages__search {
+  height: 30px;
   background: var(--moss-color-control);
 }
 
@@ -1080,6 +1094,11 @@ li:first-child > .cl-settings__group {
 
 [data-code-settings] .cl-settings__row {
   min-height: 53px;
+}
+
+[data-code-settings] .cl-settings__app {
+  width: 28px;
+  height: 28px;
 }
 
 /* A group's last row has no line under it: the room before the next heading parts them. */

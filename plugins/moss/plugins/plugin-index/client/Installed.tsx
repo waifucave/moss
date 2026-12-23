@@ -187,7 +187,7 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 }
 
 /** The arrow keys move between a group's buttons; choosing is the press (Enter or Space) on the one focused. */
-function moveAmong(e: KeyboardEvent<HTMLElement>): void {
+export function moveAmong(e: KeyboardEvent<HTMLElement>): void {
   const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
   if (step === 0) return;
   const all = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];

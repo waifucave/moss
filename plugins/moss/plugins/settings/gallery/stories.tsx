@@ -1,6 +1,6 @@
 // Every settings state the gallery shows.
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { DEFAULT_SHARD, ShardCreator, type ShardDesign } from "@waifucave/moss-plugin-sdk/ui";
+import { DEFAULT_SHARD, type ShardDesign } from "@waifucave/moss-plugin-sdk/ui";
 import { settingsDoor } from "../client/door";
 import { LanguageChooser } from "../client/LanguageChooser";
 import { SettingsModal } from "../client/SettingsModal";
@@ -104,11 +104,47 @@ function CodeLookDemo() {
   return <SettingsModal section="appearance" onSection={noop} onClose={noop} values={VALUES} onChange={noop} onOpenLanguage={noop} door={door} />;
 }
 
+/** A page with one of its buttons pressed once it is there. */
+function Pressed({ press, children }: { press: string; children: ReactNode }) {
+  const page = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const t = setInterval(() => { const b = page.current?.querySelector<HTMLButtonElement>(press); if (b) { clearInterval(t); b.click(); } }, 20);
+    return () => clearInterval(t);
+  }, [press]);
+  return <div ref={page} style={{ display: "contents" }}>{children}</div>;
+}
+
+const APP_CHOICES = [{ value: "always", title: "Always allow" }, { value: "ask", title: "Ask" }, { value: "refuse", title: "Refuse" }];
+
+/** The pages the engine's own list fills: the models, the phone's alerts, the private files, OpenSky's apps. */
+function ListedDemo({ section }: { section: "models" | "notifications" | "privacy" | "opensky" }) {
+  const [door] = useState(() => {
+    const entry = (id: string, title: string, kind: string, value: unknown, more: object = {}) => ({ id, section, title, kind, value, change: "yes", ...more });
+    const answers: Record<string, unknown> = {
+      "settings.choices": { choices: [{ value: "a/opus", title: "Claude Opus 5.6 · Anthropic" }, { value: "o/astra", title: "GPT-6.3 Astra · OpenAI" }] },
+      "reads.list": { rules: ["Read(~/Private/**)", "Read(~/Documents/Taxes/**)"] },
+    };
+    return settingsDoor(async (method) => answers[method] ?? {}, { changed: async () => {}, environments: [{ computer: "Studio", self: true, online: true, entries: [
+      entry("model.default", "Default model", "choice", "a/opus", { choicesFrom: "models", help: "What a new bot and a new session begin with." }),
+      entry("model.local", "Local model", "toggle", true, { help: "A small model on this environment, for when no provider is there." }),
+      entry("model.offline", "When there is no internet", "choice", "ask", { choices: [{ value: "ask", title: "Ask" }, { value: "always", title: "Use the local model" }, { value: "never", title: "Never" }] }),
+      entry("opensky:foreground", "Your mouse and keyboard", "choice", "ask", { choices: APP_CHOICES }),
+      entry("opensky:com.example.notebook", "Notebook", "choice", "always", { choices: APP_CHOICES }),
+      entry("opensky:com.example.mail", "Mail", "choice", "refuse", { choices: APP_CHOICES }),
+    ] }] });
+  });
+  const phoneAlerts = [["push.enabled", "Phone notifications", true], ["push.message", "A bot writes", true], ["push.agent-finished", "An agent finishes", true], ["push.approvals", "Approvals", false],
+    ["push.session.a", "Phone alerts for The panels as plugins", true]].map(([id, title, value]) => ({ id: id as string, title: title as string, value: value as boolean }));
+  return <SettingsModal section={section} onSection={noop} onClose={noop} values={{ ...VALUES, phoneAlerts }} onChange={noop} door={door} />;
+}
+
+/** The creator as Settings has it: inside the page, the list beside it. */
 function shardStory(id: string, title: string, value: ShardDesign): Story {
-  return { id, title, width: 1060, height: 820, render: () =>
-    <div className="cl-settings" style={{ padding: 24 }}><small>Settings　 /　 MOSS Code</small>
-      <ShardCreator value={value} onCancel={noop} onSave={async () => {}} />
-    </div> };
+  return { id, title, width: 1060, height: 820, render: () => (
+    <Pressed press='[data-item="appearance.shard"] .cl-settings__button'>
+      <SettingsModal section="appearance" shard={{ value, save: async () => {} }} onSection={noop} onClose={noop} values={VALUES} onChange={noop} />
+    </Pressed>
+  ) };
 }
 
 export const settingsStories: Story[] = [
@@ -119,8 +155,14 @@ export const settingsStories: Story[] = [
   { id: "settings/plugins", title: "Settings: Plugins", notes: "Each plugin with its state, the OKs it runs with, its logs and its switch (spec §5.8).", width: 1060, height: 820, render: () => <SettingsDemo start="plugins" /> },
   { id: "settings/plugin-logs", title: "Settings: a plugin's logs", notes: "A plugin's log in place of the list, with Back (spec §5.8). Story mode stopped after an error.", width: 1060, height: 820, render: () => <SettingsDemo start="plugins" logs /> },
   { id: "settings/bots", title: "Settings: Bots", notes: "Each bot, opening in the bot editor.", width: 1060, height: 820, render: () => <SettingsDemo start="bots" /> },
-  { id: "settings/levels", title: "Settings: Levels", notes: "Each environment's level as a choice, one option a line (MOSS's window: a pick raises a card).", width: 1060, height: 820, render: () => <SettingsDemo start="levels" /> },
-  { id: "settings/levels-1440", title: "Settings: Levels at 1440", notes: "The same choice in a wide window: still one option a line.", width: 1440, height: 900, render: () => <SettingsDemo start="levels" /> },
+  { id: "settings/levels", title: "Settings: Levels", notes: "One row for each environment: the level in force, and the others in a list it opens.", width: 1060, height: 820, render: () => <SettingsDemo start="levels" /> },
+  { id: "settings/levels-open", title: "Settings: Levels, one being picked", notes: "The levels hang from the environment's row, over the rows under it.", width: 1060, height: 820, render: () => <Pressed press="[data-pick-open]"><SettingsDemo start="levels" /></Pressed> },
+  { id: "settings/models", title: "Settings: Models", notes: "The default model, the local one, and what happens with no internet.", width: 1060, height: 820, render: () => <ListedDemo section="models" /> },
+  { id: "settings/models-open", title: "Settings: Models, one being picked", notes: "A search and the models, hanging from their row.", width: 1060, height: 820, render: () => <Pressed press="[data-pick-open]:not(:disabled)"><ListedDemo section="models" /></Pressed> },
+  { id: "settings/notifications", title: "Settings: Notifications", notes: "This environment's own, then the phone's; one switch for each session is folded.", width: 1060, height: 820, render: () => <ListedDemo section="notifications" /> },
+  { id: "settings/private-files", title: "Settings: Private files", notes: "The places bots and coding sessions may not read.", width: 1060, height: 820, render: () => <ListedDemo section="privacy" /> },
+  { id: "settings/opensky", title: "Settings: OpenSky", notes: "The apps bots and agents asked to use, each with its answer.", width: 1060, height: 820, render: () => <ListedDemo section="opensky" /> },
+  { id: "settings/levels-1440", title: "Settings: Levels at 1440", notes: "The same page in a wide window: Settings keeps its size.", width: 1440, height: 900, render: () => <SettingsDemo start="levels" /> },
   { id: "settings/levels-fixed", title: "Settings: Levels (MOSS Code)", notes: "Where a level can't be changed: each environment's level said, not drawn as a choice; the question mark says where it is changed.", width: 1060, height: 820, render: () => <SettingsDemo start="levels" fixedLevels /> },
   { id: "settings/coding", title: "Settings: Coding agent", notes: "What MOSS's coding agent is told for every project, its memory, what new branches start with, and the projects.", width: 1060, height: 820, render: () => <CodingDemo /> },
   { id: "settings/coding-project", title: "Settings: one project", notes: "The project's own instruction file and the notes the agent kept.", width: 1060, height: 820, render: () => <CodingDemo open /> },
