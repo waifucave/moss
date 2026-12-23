@@ -266,7 +266,12 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     };
   }, [api, core]);
 
-  const rowOf = (s: SessionView, lead = false): SidebarSession => {
+  // A side chat has no row: one that waits for the person is told on its session's.
+  const asking = new Map<string, SessionView>();
+  for (const x of every) if (x.sideOf !== undefined && needsYouCount(x.needsYou) > 0) asking.set(x.sideOf, x);
+  const rowOf = (own: SessionView, lead = false): SidebarSession => {
+    const chat = asking.get(own.id);
+    const s = chat === undefined || needsYouCount(own.needsYou) > 0 ? own : { ...own, needsYou: chat.needsYou };
     // A coding session's own level; without one it follows its computer's.
     const level = s.level ?? levels.get(s.computer);
     const { mood } = sessionShardState({
@@ -285,7 +290,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       // Nothing changed is no number.
       ...(s.changes ? { changes: s.changes, added: s.added ?? 0, removed: s.removed ?? 0 } : {}),
       ...(s.prs?.length ? { prs: s.prs } : {}),
-      ...(s.needsYou ? { needsYou: s.needsYou } : {}),
+      ...(s.needsYou ? { needsYou: s.needsYou } : {}), ...(s !== own ? { asksIn: chat!.id } : {}),
       ...(s.backend ? { backend: s.backend, look: looks.get(s.backend) } : {}),
       computer: s.computer,
       ...(offlineComputers.has(s.computer) ? { offline: true } : {}),
@@ -328,9 +333,9 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   }
   projects.sort((a, b) => Number(!!b.lead) - Number(!!a.lead));
 
-  // What a hidden sidebar still has to tell: a session that needs an answer (the one shown has its own card in view) and the link being down.
+  // What a hidden sidebar still has to tell: a session that needs an answer (the one shown has its own card in view, a side chat's may not be) and the link being down.
   const shownId = props.route.route === "agent" ? props.route.params.session : undefined;
-  const notice = projects.reduce((n, p) => n + p.sessions.filter((x) => x.id !== shownId && (needsYouCount(x.needsYou) > 0 || x.status === "needs-you")).length, 0) + (link !== undefined && (link.state === "unreachable" || link.state === "offline") ? 1 : 0);
+  const notice = projects.reduce((n, p) => n + p.sessions.filter((x) => (x.id !== shownId || x.asksIn !== undefined) && (needsYouCount(x.needsYou) > 0 || x.status === "needs-you")).length, 0) + (link !== undefined && (link.state === "unreachable" || link.state === "offline") ? 1 : 0);
   const told = props.onNotice;
   useEffect(() => { told?.(notice); }, [notice, told]);
 

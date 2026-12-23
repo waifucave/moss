@@ -177,12 +177,23 @@ describe("the sidebar entry", () => {
     expect(routes).toEqual([]);
   });
 
-  test("a side chat has no row and marks nothing: it is its session's", async () => {
-    const one = s("code-1", { kind: "coding", root: "home/Studio/projects/moss", title: "The table" });
+  test("a side chat has no row; when it waits for the person its session's row has the dot, is counted, and a press leads to the side chat; one that only works or has finished marks nothing", async () => {
+    const at = { kind: "coding" as const, root: "home/Studio/projects/moss" };
+    const side = (more: Partial<SessionView>) => s("side-1", { ...at, title: "Which wood", sideOf: "code-1", ...more });
     let emit: ((v: SessionView) => void) | undefined;
-    await mount(undefined, { list: async () => [one, s("side-1", { kind: "coding", root: "home/Studio/projects/moss", title: "Which wood", sideOf: "code-1", needsYou: { cards: 1, questions: 0 } })], onWatch: (l: (v: SessionView) => void) => { emit = l; } });
-    await act(async () => emit!(s("side-2", { kind: "coding", root: "home/Studio/projects/moss", title: "Which oil", sideOf: "code-1", status: "prompting" })));
+    const told: number[] = [];
+    const { routes } = await mount(undefined, { list: async () => [s("code-1", { ...at, title: "The table" }), side({ status: "prompting" }), s("side-2", { ...at, title: "Which oil", sideOf: "code-1", unread: true })], onWatch: (l: (v: SessionView) => void) => { emit = l; }, props: { onNotice: (n) => told.push(n) } });
+    const dot = () => document.querySelector('[data-session="code-1"] [data-status="needs-you"]') !== null;
+    const press = () => { fireEvent.click(document.querySelector('[data-session="code-1"]')!); return routes.at(-1); };
     expect([document.body.textContent!.includes("The table"), document.body.textContent!.includes("Which")]).toEqual([true, false]);
+    expect([dot(), told.at(-1), press()]).toEqual([false, 0, { route: "agent", params: { session: "code-1" } }]);
+    await act(async () => emit!(side({ needsYou: { cards: 0, questions: 1 } })));
+    expect([dot(), told.at(-1), press(), document.body.textContent!.includes("Which")]).toEqual([true, 1, { route: "agent", params: { session: "side-1" } }, false]);
+    // The session's own question comes first; answered in the side chat, the mark goes.
+    await act(async () => emit!(s("code-1", { ...at, title: "The table", needsYou: { cards: 1, questions: 0 } })));
+    expect([dot(), press()]).toEqual([true, { route: "agent", params: { session: "code-1" } }]);
+    await act(async () => { emit!(s("code-1", { ...at, title: "The table" })); emit!(side({ needsYou: { cards: 0, questions: 0 } })); });
+    expect([dot(), told.at(-1)]).toEqual([false, 0]);
   });
 
   test("a row's menu: only what can be done, each with its letter; pin, rename, archive and copy; a secondary click opens it too", async () => {

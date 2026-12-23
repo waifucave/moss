@@ -183,7 +183,7 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
         onClick={(e) => {
           // A shift-click opens the session in a window of its own.
           if (e.shiftKey && props.onOpenWindow !== undefined && !own) { e.preventDefault(); props.onOpenWindow(session.id); return; }
-          props.onNavigate(target);
+          props.onNavigate(session.asksIn === undefined ? target : { kind: "agent", agentId: session.asksIn });
         }}
         onContextMenu={does === undefined ? undefined : (e) => { e.preventDefault(); setMenu(true); }}
       >

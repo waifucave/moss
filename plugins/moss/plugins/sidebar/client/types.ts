@@ -85,6 +85,8 @@ export interface SidebarSession {
   mood?: ShardMood;
   /** What waits for the user in it (lane B's `SessionView.needsYou`). */
   needsYou?: NeedsYou;
+  /** Its side chat that waits for the person, when the session itself doesn't: a press on the row goes to that one. */
+  asksIn?: string;
   backend?: string;
   look?: AgentMarkProps["backend"];
   computer?: string;
