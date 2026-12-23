@@ -117,6 +117,15 @@ export const S = {
   questionGoesOnIn: (bot: string, minutes: number) =>
     n(minutes, `${bot} goes on without an answer in 1 minute`, `${bot} goes on without an answer in # minutes`),
   questionPreview: "Preview",
+  questionRecommended: "Recommended",
+  questionOf: (n: number, all: number) => `${n} of ${all}`,
+  questionBefore: "The question before",
+  questionNext: "The next question",
+  questionSelected: (n: number) => `${n} selected`,
+  questionGoOn: "Next",
+  questionSend: "Send",
+  questionSendAll: "Send all",
+  questionOwnAnswer: "Answer with your own words",
 
   // Routines.
   routineRan: (computer: string) => `ran on ${computer}`,

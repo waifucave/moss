@@ -22,7 +22,7 @@ import { ApprovalMessage } from "./messages/ApprovalMessage";
 import { BotMessage } from "./messages/BotMessage";
 import { FilesMessage } from "./messages/FilesMessage";
 import { NoteMessage } from "./messages/NoteMessage";
-import { QuestionMessage } from "./messages/QuestionMessage";
+import { CodeQuestion } from "./messages/CodeQuestion";
 import { RoutineResult } from "./messages/RoutineResult";
 import { TaskNotification } from "./messages/TaskNotification";
 import { ThinkingRow } from "./messages/ThinkingRow";
@@ -72,7 +72,7 @@ export const DEFAULT_RENDERERS: MessageRenderers = {
   bot: BotMessage,
   tool: ToolRun,
   approval: ApprovalMessage,
-  question: QuestionMessage,
+  question: CodeQuestion,
   "routine-result": RoutineResult,
   "task-notification": TaskNotification,
   "agent-report": AgentReport,

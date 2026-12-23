@@ -46,7 +46,7 @@ export const UI_STEPS = [
   "a third-party plugin with UI installed from its folder as it is (a TSX client importing React and the UI SDK, no react shipped) renders in its own layer once OK'd, its client built by the registry at load; turned off in the Plugins page it leaves the window, and its layer's own connection to the core closes",
   "the bot editor opens the user's way, from MOSS's Edit button and from Settings → Bots → Edit, and draws its controls",
   GENERAL_POINTS_STEP,
-  "a bot's question card (AskUserQuestion) takes a pressed option and Send answer in the window and the turn goes on with the answer; a turn that fails shows Try again on its error row; one click sends the same message again (the user's own, byte for byte), the turn completes, the button goes, and nothing was sent twice",
+  "a bot's question card (AskUserQuestion) takes a pressed option in the window and the turn goes on with the answer; a turn that fails shows Try again on its error row; one click sends the same message again (the user's own, byte for byte), the turn completes, the button goes, and nothing was sent twice",
   FIGURE_PACK_STEP,
   FIGURE_RENDERER_STEP,
   FIGURE_REACTS_STEP,
@@ -1833,8 +1833,8 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
     if (ends.at(-1) !== "end_turn" || ends.at(-2) !== "error") fail(`the turns ended ${ends.slice(-3).join(", ")}, not an error then a completed turn`);
     const stale = await cdp.centerOf(button.session, ".cl-conv-note__retry").catch(() => undefined);
     if (stale !== undefined || (await treeText(cdp)).includes("Try again")) fail("Try again is still on screen after the turn completed");
-    // The bot asks a question (the fake calls AskUserQuestion): the card in the conversation shows its options; one is pressed and "Send answer"
-    // pressed, in the window. The conversation part answers on its plugin's own connection (session.answer needs conversation.post, which its
+    // The bot asks a question (the fake calls AskUserQuestion): the card in the conversation shows its options; one is pressed
+    // in the window, which is the answer. The conversation part answers on its plugin's own connection (session.answer needs conversation.post, which its
     // OK lists), so the answer is accepted, the card shows it answered, and the turn goes on with that answer as the tool's result.
     const qTag = `ACCEPTANCE-ASK-${randomBytes(3).toString("hex").toUpperCase()}`;
     const choice = "Blue sky";
@@ -1855,20 +1855,14 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
     const optSel = ".cl-conv-question[data-state=pending] .cl-conv-question__option";
     const optAt = await until("the first option on the card", 10_000, () => cdp.centerOf(pending.session, optSel, choice).catch(() => undefined));
     await cdp.click(pending.session, optAt.x, optAt.y);
-    await sleep(300);
-    const sendSel = ".cl-conv-question[data-state=pending] button.cl-conv-question__send";
-    const sendAt = await until("an enabled Send answer", 10_000, async () => {
-      const ok = await cdp.evaluate(pending.session, `(() => { const b = document.querySelector(${JSON.stringify(sendSel)}); return !!b && !b.disabled; })()`).catch(() => false);
-      return ok === true ? await cdp.centerOf(pending.session, sendSel).catch(() => undefined) : undefined;
-    });
-    await cdp.click(pending.session, sendAt.x, sendAt.y);
+    // One question of one choice: the press on the option is the answer.
     await until("the card answered and the turn gone on with the answer", 90_000, async () => {
       const failed = await cdp.evaluate(pending.session, `!!document.querySelector('.cl-conv-question__failed')`).catch(() => false);
       if (failed === true) return fail("the card said the answer didn't go through");
       return ctx.requests().some((r) => r.toolResult?.text.includes(choice) && r.lastUserText.length >= 0) && (await treeText(cdp)).includes("ACCEPTANCE-DONE") ? true : undefined;
     }, async () => `tool results: ${ctx.requests().slice(-3).map((r) => r.toolResult?.text.slice(0, 120)).join(" | ")}`);
     const asked = ctx.requests().filter((r) => r.lastUserText.includes(tag));
-    return `the bot's question card (${qTag}) took a pressed option and "Send answer" in the window and the turn went on with "${choice}" as the tool's result (no "didn't go through"); a failed turn (${tag}) showed Try again on its error row; one click sent the same words again (the log holds two, equal byte for byte, ${sent[1]!.device ? "as the user's own message" : "as a user message"}), the next turn completed with its own reply, and the button is gone (${asked.length} request(s) reached the fake)`;
+    return `the bot's question card (${qTag}) took a pressed option in the window as the answer and the turn went on with "${choice}" as the tool's result (no "didn't go through"); a failed turn (${tag}) showed Try again on its error row; one click sent the same words again (the log holds two, equal byte for byte, ${sent[1]!.device ? "as the user's own message" : "as a user message"}), the next turn completed with its own reply, and the button is gone (${asked.length} request(s) reached the fake)`;
   });
   // 17: the avatar plugin's figure beside a coding session: a third-party pack (the placeholder Live2D files), drawn by the
   // bundled 2D renderer in the session's Avatar panel (figure-steps.ts).
