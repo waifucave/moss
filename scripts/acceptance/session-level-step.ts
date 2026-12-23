@@ -3,7 +3,7 @@
 // test build takes the answer this row writes into MOSS_TEST_QUESTION_FILE and logs what was asked).
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { fail, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { fail, sleep, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
 
 export const SESSION_LEVEL_STEP = "a coding session's own approval level, in the row under its box: a press on the words opens the menu and a pick puts a box with a cross round them; the cross follows the environment again; \"Fully automatic\" asks first, Cancel changes nothing and a yes sets it; the engine says the same each time";
 
@@ -61,7 +61,11 @@ export async function sessionLevelStep(ctx: ExampleCtx): Promise<string> {
     mkdirSync(join(ctx.userHome, "session-level"), { recursive: true });
     session = (await rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer: home.name, root: `home/${home.name}/session-level`, model }, 60_000)).session;
     await toSessionTab(ctx, session);
-    const first = await both("the environment's level as plain words", home.level, false);
+    // A session starts at its environment's level as it is then (the engine notes it down for the session): the same level, so no box.
+    const first = await until("the environment's level as plain words", 20_000, async () => {
+      const s = await shown(), e = await engine();
+      return s !== undefined && s.level === home.level && !s.box && !s.cross && (e === undefined || e === home.level) ? s : undefined;
+    }, async () => `the row shows ${JSON.stringify(await shown())}, the engine says ${String(await engine().catch(() => "unreadable"))}`);
     done.push(`a new session shows ${home.name}'s level as plain words, "${first.words}"`);
 
     await pick("Ask before every action");
@@ -78,6 +82,7 @@ export async function sessionLevelStep(ctx: ExampleCtx): Promise<string> {
     await pick("Fully automatic");
     const q = await until("main's own question", 20_000, async () => asked()[before], async () => ctx.appLog().split("\n").slice(-4).join(" | "));
     if (!q.includes("Set this session to Fully automatic?")) fail(`main asked "${q}"`);
+    await sleep(1_500);
     await both("nothing changed after Cancel", home.level, false);
     answer("yes");
     await pick("Fully automatic");
