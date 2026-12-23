@@ -455,6 +455,10 @@ class ConversationModel(
         }
     }
 
+    /** The coding sessions of this environment as they are now: what a bot's block says of the ones it points to. Read while the
+     *  conversation points to one (`KeepSessions`). */
+    val linkedSessions: SessionsListModel? = if (source is Source.OfBot) SessionsListModel(client) else null
+
     /**
      * A press of a reply's interface: [text] goes as the person's message, once. It leaves the composer's words and files
      * as they are. Says whether it went; when it didn't, the person is told and may press again.

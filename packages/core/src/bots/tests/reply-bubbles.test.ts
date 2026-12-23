@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { ReplyBubbles } from "../reply-bubbles";
 
-const { cases } = await Bun.file(join(import.meta.dir, "../../../../../plugins/moss/plugins/conversation/bubble-cases.json")).json() as { cases: { name: string; parts: string[]; bubbles: string[] }[] };
+const { cases } = await Bun.file(join(import.meta.dir, "../../../../../plugins/moss/plugins/conversation/bubble-cases.json")).json() as { cases: { name: string; parts: string[]; first?: string[]; bubbles: string[] }[] };
 
 /** What is let go as the answer comes `size` letters at a time, `ms` apart; the rest comes with the answer itself. */
 function come(text: string, size: number, ms = 1) {
@@ -24,7 +24,7 @@ describe("a bot's answer in its bubbles", () => {
       for (const size of [1, 2, 3, 5]) {
         const { out, shown, logged } = come(`${text}${component ? "\n" : ""}`, size);
         // Every bubble before the last is let go on its own; the last one is whole when the answer is (a component by itself).
-        expect(out.map((p) => p.trim())).toEqual(component ? c.parts : c.parts.slice(0, -1));
+        expect(out.map((p) => p.trim())).toEqual(component ? c.parts : [...c.parts.slice(0, -1), ...(c.first ?? [])]);
         expect(logged.startsWith(shown)).toBe(true);
         expect(logged.trim()).toBe(text);
       }
@@ -63,6 +63,12 @@ describe("a bot's answer in its bubbles", () => {
     const start = performance.now();
     expect(come("and then some more words ".repeat(8_000), 5).out).toEqual([]);
     expect(performance.now() - start).toBeLessThan(2_000);
+  });
+  test("a long table stays whole, and the words before it don't wait for it", () => {
+    const table = `| Place | Why |\n|---|---|\n${`| Casa Azul | ${sentence.trim()} |\n`.repeat(30)}`;
+    expect(come(`Here they are:\n\n${table}`, 5).out).toEqual(["Here they are:\n\n"]);
+    expect(come(`Here they are:\n${table}`, 5).out).toEqual(["Here they are:\n"]);
+    expect(come(`${table}\nThat's all.`, 5).out.map((p) => p.trim())).toEqual([table.trim()]);
   });
   test("an ordinary paragraph, a long list and long code stay whole", () => {
     expect(come(sentence.repeat(6), 3).out).toEqual([]);

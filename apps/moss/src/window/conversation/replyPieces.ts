@@ -1,10 +1,11 @@
 // A bot's reply cut into its pieces, in the order it was written: it reads like someone texting. Every paragraph stands in a
 // bubble of its own, and each component (choices, links, photos, a map, a session) on its own between them, on the
-// conversation's ground. What belongs together stays in one bubble: a heading with what follows it; a list, a table or code
-// with the paragraph that introduces it; a quote. A rule between bubbles isn't drawn: the gap is one. A block that isn't a
+// conversation's ground. What belongs together stays in one bubble: a heading with what follows it; a list or code with the
+// paragraph that introduces it; a quote. A table stands in a bubble of its own, below the words that lead to it. A rule between bubbles isn't drawn: the gap is one. A block that isn't a
 // component, or a malformed one, is text. Runs on the parsed reply, so the reply is still parsed once and a link definition
 // or a footnote reaches every piece. The phones hold the same rules (`Markdown.pieces`, `replyPieces`).
 import { parseBasicReply } from "../../shared/basic-reply";
+import { setColumns } from "./replyTables";
 
 interface Node {
   type: string;
@@ -23,9 +24,9 @@ function isComponent(n: Node): boolean {
   return Array.isArray(tags) && tags.includes("language-moss-bot") && parseBasicReply(words(code!)) !== undefined;
 }
 
-const bubble = (children: Node[]): Node => ({ type: "element", tagName: "div", properties: { className: ["bubble", "bubble--bot", "cl-conv-md"], dataBubble: "bot" }, children });
+const bubble = (children: Node[], ...also: string[]): Node => ({ type: "element", tagName: "div", properties: { className: ["bubble", "bubble--bot", "cl-conv-md", ...also], dataBubble: "bot" }, children });
 
-const HEADING = /^h[1-6]$/, RICH = new Set(["ul", "ol", "table", "pre"]);
+const HEADING = /^h[1-6]$/, RICH = new Set(["ul", "ol", "pre"]);
 type Kind = "paragraph" | "heading" | "rich" | "quote" | "other";
 const kindOf = (n: Node): Kind => {
   const tag = n.tagName ?? "";
@@ -44,6 +45,7 @@ export function replyPieces() {
       if (blank(n)) continue;
       if (n.tagName === "hr") { flush(); continue; }
       if (isComponent(n)) { flush(); out.push(n); continue; }
+      if (n.tagName === "table") { flush(); out.push(bubble([setColumns(n)], "bubble--table")); continue; }
       const kind = kindOf(n);
       if (before === undefined || !joins(before, kind)) flush();
       text.push(n);

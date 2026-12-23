@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct MessageQuote: Equatable {
     let excerpt: String
@@ -80,7 +81,7 @@ struct MessageActions: ViewModifier {
                 }))
                 .contextMenu {
                     Button("Reply", moss: .reply, action: reply)
-                    Button("Copy", moss: .copy) { UIPasteboard.general.string = words }
+                    Button("Copy", moss: .copy) { UIPasteboard.general.setItems([message.role == .user ? [UTType.utf8PlainText.identifier: words] : Markdown.copied(words)]) }
                     Button("Select Text", moss: .textCursor) { selecting = true }
                 }
                 .accessibilityAction(named: "Reply") { reply() }

@@ -11,7 +11,8 @@ import { DurableSessionHost } from "../../sessions/durable-host";
 const PARTS = [
   "I found three that fit, all with a direct train and a kitchen you can really cook in, and I left out everything that is fully booked in the week you named or that asks for the whole amount in advance.",
   "The first one is the quietest. It has its own garden, and the beach is four minutes away on foot.",
-  "Here is how they compare:\n\n| Place | Price | Beach |\n|---|---|---|\n| Casa Azul | 90 | 4 min |\n| The Mill | 75 | 12 min |\n| Pine House | 110 | 2 min |",
+  "Here is how they compare:",
+  "| Place | Price | Beach |\n|---|---|---|\n| Casa Azul | 90 | 4 min |\n| The Mill | 75 | 12 min |\n| Pine House | 110 | 2 min |",
   "What speaks for each of them:\n\n- **Casa Azul**: quiet, with a garden\n- **The Mill**: the cheapest\n- **Pine House**: closest to the water",
   "The Mill is the one to drop first. Twelve minutes is a long way with a cool box.",
   "Pine House costs the most, and you would mostly pay for the view.",
@@ -47,7 +48,7 @@ describe("when a bot's answer goes out", () => {
       expect(out[0]!.at).toBeLessThan(8_000 + (PARTS[0]!.length / 20 + 2) * 100);
       expect(out.at(-1)!.at - out[0]!.at).toBeGreaterThan(2_000);
       expect(lines).toHaveLength(1);
-      expect(lines[0]).toMatch(/^session b_alpha: turn over after [\d.]+ s: last tool done 7\.0, first letters 8\.0 \(\d+ in \d+ pieces\), bubbles (?:[\d.]+>1 ){5}[\d.]+>1, answer whole [\d.]+, followers 1$/);
+      expect(lines[0]).toMatch(/^session b_alpha: turn over after [\d.]+ s: last tool done 7\.0, first letters 8\.0 \(\d+ in \d+ pieces\), bubbles (?:[\d.]+>1 ){6}[\d.]+>1, answer whole [\d.]+, followers 1$/);
     } finally { rmSync(home, { recursive: true, force: true }); }
   });
 });

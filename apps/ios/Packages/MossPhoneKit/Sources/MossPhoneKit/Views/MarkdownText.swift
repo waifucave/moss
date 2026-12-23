@@ -13,6 +13,7 @@ struct MarkdownText: View {
     private let readAsOne: Bool
     private let renderFence: ((MarkdownBlock) -> AnyView?)?
     private var hugs = false
+    @Environment(\.replyStyle) private var style
     /// In a bubble the column is as wide as its words, so a short reply is a short bubble.
     func hugging(_ on: Bool) -> MarkdownText { var copy = self; copy.hugs = on; return copy }
     /// `speaker`: who says it, for VoiceOver, which reads the words as drawn (never the Markdown marks).
@@ -35,6 +36,12 @@ struct MarkdownText: View {
             ForEach(blocks) { b in
                 if let renderFence, Markdown.isVisualFence(b), let drawn = renderFence(b) {
                     drawn
+                } else if style.hasBubble, let row = b.row {
+                    // In a quote, a list or an agent's report: a bot's own table stands in its own bubble (`Markdown.pieces`).
+                    if row.header, let table = BotTableWords(Array(blocks.drop { $0.id != b.id })) {
+                        BotTable(words: table, taken: 2 * ChatRhythm.horizontal + (b.quoteDepth > 0 ? 12 : 0) + 24 * CGFloat(b.listDepth))
+                            .padding(.leading, (b.quoteDepth > 0 ? 12 : 0) + 24 * CGFloat(b.listDepth))
+                    }
                 } else {
                     MarkdownBlockView(block: b)
                 }
