@@ -711,12 +711,13 @@ describe("approvals", () => {
     const { container } = await renderSettled({ items: APPROVAL_PENDING });
     const card = sealedCardIn(container, APPROVAL_PENDING_CARD)!;
     expect(card).toBeTruthy();
+    // This card has no warning of its own, so none is drawn (the next test but one has one).
     // One question for its title, why it is asked, what is run, and what "Always allow" would keep. Never the call's raw input (`detail`): no card shows raw JSON.
     expect([...card.querySelectorAll("[data-slot]")].map((f) => (f as HTMLElement).dataset.slot).sort()).toEqual(
       ["reason", "risk", "preview", "always"].sort(),
     );
     expect(card.querySelector('[data-slot="detail"]')).toBeNull();
-    expect(framesOf(card, "field")).toEqual(["summary", "reason", "risk", "preview", "always"]);
+    expect(framesOf(card, "field")).toEqual(["summary", "reason", "preview", "always"]);
     expect(framesOf(card, "button")).toEqual(["deny", "allow_always", "allow_once"]);
     // That it waits is said by the card and the step over it; a card that is denied in time says when (below).
     expect(sealedWords(card)).not.toContain("Waits for your answer");
@@ -733,7 +734,7 @@ describe("approvals", () => {
     const card = sealedCardIn(container, AGENT_CARD)!;
     expect(card).toBeTruthy();
     // The same fields a bot's tool card places: the line and the preview, never the agent's rows or files until asked for.
-    expect(framesOf(card, "field")).toEqual(["summary", "reason", "risk", "preview", "always"]);
+    expect(framesOf(card, "field")).toEqual(["summary", "preview", "always"]);
     expect(framesOf(card, "button")).toEqual(["deny", "allow_always", "allow_once"]);
     expect(card.querySelector('[data-slot="source"]')).toBeNull();
     expect(card.querySelector('[data-slot="paths"]')).toBeNull();
@@ -741,7 +742,7 @@ describe("approvals", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     await act(async () => { fireEvent.click(toggle); await settle(6); });
     const opened = sealedCardIn(container, AGENT_CARD)!;
-    expect(framesOf(opened, "field")).toEqual(["summary", "reason", "risk", "preview", "always", "source", "what", "paths", "command", "computer", "expires"]);
+    expect(framesOf(opened, "field")).toEqual(["summary", "preview", "always", "source", "what", "paths", "computer"]);
     // Never the call's raw input, open or shut.
     expect(opened.querySelector('[data-slot="detail"]')).toBeNull();
     expect(screen.getByRole("button", { name: "Show less" }).getAttribute("aria-expanded")).toBe("true");

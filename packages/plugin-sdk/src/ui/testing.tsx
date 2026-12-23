@@ -636,7 +636,10 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
     },
     sealedFrame: async (mount, cardId, element, look, tokens) => {
       note("sealedFrame", mount, [cardId, element, look]);
-      const text = runtime.sealedText?.(cardId, element) ?? "";
+      const given = runtime.sealedText?.(cardId, element);
+      // A field the card doesn't have draws nothing, as in the app.
+      if (runtime.sealedText !== undefined && given === undefined && element.startsWith("field:")) return "";
+      const text = given ?? "";
       // The page the app draws (`sealed-look.ts`: its tokens, its stylesheet, the field's size script), so a test or a gallery shows a sealed frame as the app does.
       const input = { cardId, token: "test", ...(tokens !== undefined ? { tokens } : {}) };
       // Whether an app may be used: the app draws the icon, the question, the note and how far Always allow reaches in its one frame.

@@ -57,11 +57,13 @@ function Buttons({ options, lead, asGiven }: { options: readonly ApprovalOption[
     return (
       <div className="cl-conv-approval__buttons">
         {lead}
-        <span className="cl-conv-approval__button">
-          <Card.Deny />
-        </span>
-        <span className="cl-conv-approval__button">
-          <Card.Approve />
+        <span className="cl-conv-approval__answers">
+          <span className="cl-conv-approval__button">
+            <Card.Deny />
+          </span>
+          <span className="cl-conv-approval__button">
+            <Card.Approve />
+          </span>
         </span>
       </div>
     );
@@ -74,11 +76,14 @@ function Buttons({ options, lead, asGiven }: { options: readonly ApprovalOption[
   return (
     <div className="cl-conv-approval__buttons">
       {lead}
-      {ordered.map((o) => (
-        <span key={o.id} className="cl-conv-approval__button" data-kind={o.kind} data-always={o.remember === "always" || undefined}>
-          {o.kind === "approve" ? <Card.Approve option={o.id} /> : <Card.Deny option={o.id} />}
-        </span>
-      ))}
+      {/* The answers stay together: in a narrow card the whole row of them goes under what shows the rest. */}
+      <span className="cl-conv-approval__answers">
+        {ordered.map((o) => (
+          <span key={o.id} className="cl-conv-approval__button" data-kind={o.kind} data-always={o.remember === "always" || undefined}>
+            {o.kind === "approve" ? <Card.Approve option={o.id} /> : <Card.Deny option={o.id} />}
+          </span>
+        ))}
+      </span>
     </div>
   );
 }
