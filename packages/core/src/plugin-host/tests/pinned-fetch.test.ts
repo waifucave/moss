@@ -5,7 +5,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { PinnedFetchRefused, pinnedFetch } from "../pinned-fetch";
+import { PinnedFetchRefused, pinnedConnect, pinnedFetch } from "../pinned-fetch";
 
 const temps: string[] = [];
 afterAll(() => { for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -151,5 +151,29 @@ describe("pinnedFetch", () => {
     const body = new ReadableStream({ start(c) { c.enqueue(new Uint8Array([1])); c.close(); } });
     expect(await pinnedFetch(seam)("https://dual.example.com/", { method: "POST", body }).then(() => "sent", () => "failed")).toBe("failed");
     expect(tried).toEqual(["https://[2606:2800:220:1::1]/"]);
+  });
+});
+
+describe("the connection under a plugin's socket", () => {
+  const dial = (addresses: string[], fail: string[] = []) => {
+    const dialled: string[] = [];
+    const connect = pinnedConnect({ resolve: async () => addresses }, async (host, port, o) => {
+      dialled.push(`${host}:${port} as ${o.servername}`);
+      if (fail.includes(host)) throw Object.assign(new Error("no"), { code: "ECONNREFUSED" });
+      return "connected" as never;
+    });
+    return { dialled, go: (host = "voice.example.test") => connect(host, 443, { tls: true, servername: host }) };
+  };
+  test("it goes to an address the name has, under the name, and to the next where one doesn't answer", async () => {
+    const d = dial(["203.0.114.7", "203.0.114.8"], ["203.0.114.7"]);
+    expect(await d.go()).toBe("connected" as never);
+    expect(d.dialled).toEqual(["203.0.114.7:443 as voice.example.test", "203.0.114.8:443 as voice.example.test"]);
+  });
+  test("a name with a private address, a private address itself and a name with none are refused, and nothing is dialled", async () => {
+    for (const [addresses, host] of [[["203.0.114.7", "10.0.0.4"], undefined], [[], undefined], [[], "127.0.0.1"], [[], "192.168.1.4"]] as [string[], string | undefined][]) {
+      const d = dial(addresses);
+      await expect(d.go(host)).rejects.toBeInstanceOf(PinnedFetchRefused);
+      expect(d.dialled).toEqual([]);
+    }
   });
 });

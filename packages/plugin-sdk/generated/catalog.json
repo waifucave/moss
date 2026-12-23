@@ -3308,6 +3308,10 @@
       "capability": "network:*",
       "where": "both"
     },
+    "net.socket": {
+      "capability": "network:*",
+      "where": "host"
+    },
     "secrets.get": {
       "where": "own"
     },

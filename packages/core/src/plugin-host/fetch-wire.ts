@@ -42,12 +42,12 @@ export const FETCH_LIMITS = {
 /** Why a request head is over a limit before it is sent, or undefined: the worker (and the process's mux) check it so
  *  an oversized request is that call's failure, never a line past the link's limit (which ends the link, and with it
  *  every plugin in the process). The daemon checks the same limits again: they are its to enforce. */
-export function headOverLimit(h: { url: string; headers: HeaderPairs; body?: Uint8Array }): string | undefined {
-  if (h.url.length > FETCH_LIMITS.urlChars) return `a fetch's URL is at most ${FETCH_LIMITS.urlChars} characters`;
-  if (h.headers.length > FETCH_LIMITS.headerPairs) return `a fetch takes at most ${FETCH_LIMITS.headerPairs} headers`;
+export function headOverLimit(h: { url: string; headers: HeaderPairs; body?: Uint8Array }, what: "fetch" | "socket" = "fetch"): string | undefined {
+  if (h.url.length > FETCH_LIMITS.urlChars) return `a ${what}'s URL is at most ${FETCH_LIMITS.urlChars} characters`;
+  if (h.headers.length > FETCH_LIMITS.headerPairs) return `a ${what} takes at most ${FETCH_LIMITS.headerPairs} headers`;
   let bytes = 0;
   for (const [n, v] of h.headers) bytes += Buffer.byteLength(n) + Buffer.byteLength(v);
-  if (bytes > FETCH_LIMITS.headerBytes) return `a fetch's headers are at most ${FETCH_LIMITS.headerBytes} bytes`;
+  if (bytes > FETCH_LIMITS.headerBytes) return `a ${what}'s headers are at most ${FETCH_LIMITS.headerBytes} bytes`;
   if (h.body !== undefined && h.body.length > FETCH_LIMITS.bodyBytes) return `a body given whole is at most ${FETCH_LIMITS.bodyBytes} bytes; a bigger one goes as a stream (a ReadableStream body)`;
   return undefined;
 }
