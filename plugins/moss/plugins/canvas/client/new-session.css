@@ -321,6 +321,27 @@
   object-fit: cover;
 }
 
+/* Any other file: its name, as in the box of a session (the composer's own chips). */
+.cv-start__file {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  max-width: 220px;
+  height: 63px;
+  padding: 0 6px 0 10px;
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: var(--moss-radius-medium);
+  font-size: var(--moss-font-size-control);
+}
+
+.cv-start__file > .cv-start__remove {
+  flex: none;
+  align-self: center;
+  margin: 0;
+  background: transparent;
+}
+
 .cv-start__remove {
   display: inline-flex;
   align-items: center;

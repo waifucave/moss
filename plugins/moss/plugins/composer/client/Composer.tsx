@@ -53,7 +53,7 @@ function safeAsset(url: string | undefined): string | undefined {
 }
 
 /** How the footer gives way where its words don't fit, a step at a time (`data-drop`): no effort word, the folder, environment and
- *  branch as icons, then the level, then the model as one. The model and the level always go by their short names. No name is cut before the last step. */
+ *  branch as icons, then the cross of a level of its own, then the level, then the model as one. The model and the level always go by their short names. No name is cut before the last step. */
 export const FOOTER_DROPS = 5;
 
 /** The branches the menu draws at once: the field finds the others. */
