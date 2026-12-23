@@ -51,7 +51,7 @@ final class Helper: @unchecked Sendable {
         // `responsible`: whether this process is its own TCC-responsible process, which is what makes the grants it holds its own
         // (the engine starts it through the spawn trampoline, which disclaims the engine's responsibility). The engine takes
         // a `ready` with this field to be a helper that answers `permissions` and `ask`.
-        send(event: ["ev": "ready", "version": 1, "pid": Int(ProcessInfo.processInfo.processIdentifier), "responsible": Responsibility.isOwn(), "clipboard": true])
+        send(event: ["ev": "ready", "version": 1, "pid": Int(ProcessInfo.processInfo.processIdentifier), "responsible": Responsibility.isOwn(), "clipboard": true, "sound": true])
         startCursorTimer()
         Thread.detachNewThread { [self] in
             var buf = [UInt8](repeating: 0, count: 65536)
@@ -125,6 +125,9 @@ final class Helper: @unchecked Sendable {
                 send(event: ["ev": "error", "message": "nothing to put on the clipboard"])
                 return
             }
+        case "sound":
+            let on = m["on"] as? Bool == true, kbps = max(16, min(192, Int(JSONWire.number(m["kbps"]) ?? 96)))
+            ctrl.async { [self] in setSound(on ? kbps : nil) }
         case "clipboardRead":
             // macOS may ask the person first, and the call waits for the answer.
             DispatchQueue.global(qos: .userInitiated).async { [self] in
@@ -274,6 +277,31 @@ final class Helper: @unchecked Sendable {
     /// display that slept or a screen that was being locked goes on for its viewers. When that fails the stream stops with `ended` and
     /// `stopped`, so no viewer waits on frames that will never come. A stream already replaced is left alone.
     /// A declined or still pending permission (macOS asks again about once a month) is its own reason, `permission`, and is not tried again.
+    private var sound: (capture: SoundCapture, kbps: Int)?
+
+    /// What this Mac plays goes with the pictures while a viewer wants it (`kbps`; nil: no more). It lasts as long as the stream; a sound macOS doesn't give is
+    /// said, and the pictures go on.
+    private func setSound(_ kbps: Int?) {
+        if let s = sound {
+            if s.kbps == kbps { return }
+            s.capture.stop()
+            sound = nil
+        }
+        lock.lock(); let on = running, began = startNs; lock.unlock()
+        guard let k = kbps, on else { return }
+        guard let s = SoundCapture(kbps: k, handler: { [weak self] packet, at in
+            guard let self = self else { return }
+            self.lock.lock(); let same = self.running && self.startNs == began; self.lock.unlock()
+            if same { self.emit(Wire.video(StreamFrame.sound(timestampUs: Int64(bitPattern: at &- began) / 1000, opus: packet))) }
+        }) else { send(event: ["ev": "error", "message": "the sound's encoder could not start"]); return }
+        s.onEnd = { [weak self, weak s] in self?.ctrl.async { if let self = self, let s = s, self.sound?.capture === s { self.sound = nil } } }
+        sound = (s, k)
+        let display = captureDisplay
+        Task.detached { [weak self] in
+            do { try await s.start(displayID: display) } catch { self?.send(event: ["ev": "error", "message": "the sound could not start: \(error.localizedDescription)"]) }
+        }
+    }
+
     private func followFailure(of cap: ScreenCapture) {
         cap.onFailure = { [weak self, weak cap] error in
             guard let self = self, let cap = cap else { return }
@@ -352,6 +380,7 @@ final class Helper: @unchecked Sendable {
         let cap = capture, enc = encoder
         capture = nil; encoder = nil; pacer = nil; lastPB = nil; stills = false; stillsPlan = nil
         lock.unlock()
+        sound?.capture.stop(); sound = nil
         statsTimer?.cancel(); statsTimer = nil
         stillsTimer?.cancel(); stillsTimer = nil
         refineTimer?.cancel(); refineTimer = nil

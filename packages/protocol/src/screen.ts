@@ -117,6 +117,9 @@ export const SCREEN_CONTROL_LABEL = "screen.control";
 export const SCREEN_FRAME_EVENT = 5;
 /** A frame of the screen link's frame format that carries one JSON `ScreenInput` (app view to engine). */
 export const SCREEN_FRAME_INPUT = 6;
+/** A frame of the screen link's frame format that carries one Opus packet of what the computer plays: 48 kHz, stereo, 20 ms, stamped by the pictures' clock.
+ *  It goes on `screen.stream` between the pictures, is never acknowledged, and comes only to a viewer that asked (`sound` in `ScreenViewerNote`). */
+export const SCREEN_FRAME_SOUND = 7;
 /** The most a `screen.remote.watch` session may wait for its app view's attach. */
 export const SCREEN_REMOTE_ATTACH_MS = 15_000;
 
@@ -225,6 +228,8 @@ export const ScreenControlStats = z.object({
   locked: z.literal(true).optional(),
   /** Another user's session is on that screen: nothing of this one can be seen until it is switched back. */
   otherUser: z.literal(true).optional(),
+  /** This computer can send what it plays (`SCREEN_FRAME_SOUND`). */
+  sound: z.literal(true).optional(),
   /** This computer takes a paste and sends what is copied (`ScreenViewerClip`, `ScreenControlClip`). */
   clip: z.literal(true).optional(),
   /** Where the time goes there, the last second's means: from the screen's change to the encoded picture, and from sending a picture to its ack. */
@@ -244,6 +249,8 @@ export const ScreenViewerNote = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("mark"), id: z.number().int().min(0).max(2 ** 31) }),
   /** This viewer puts what is copied there on the person's own clipboard. */
   z.object({ kind: z.literal("clips") }),
+  /** This viewer wants to hear the computer, or no longer. */
+  z.object({ kind: z.literal("sound"), on: z.boolean() }),
   z.object({
     kind: z.literal("report"),
     /** Pictures drawn in a second. */
