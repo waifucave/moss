@@ -114,6 +114,7 @@ import { mountPeerUserMessageDoor, peerSessionMethods } from "./bots/rpc";
 import { replyFilesDepsFor, replyRefusal, type ReplyFilesWiring } from "./sessions/reply-files-deps";
 import type { SessionMeta } from "./sessions/durable-host";
 import { hostForSync } from "./daemon-session-sync";
+import { LiveTurnSync } from "./sync/live-turns";
 import { SessionRecordSync } from "./sync/session-records";
 import { watchSleep } from "./lease/boot-clock";
 import { blocking, during } from "./loop-watch";
@@ -922,6 +923,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             log: (line) => log(`[sessions sync] ${line}`),
           });
           closers.push(() => sync.close());
+          const live = new LiveTurnSync({ computer: () => runner.self, transport: links.transport, registry: links.registry, host: s.host, ...(lease ? { holder: () => lease.state().holder } : {}) });
+          closers.push(() => live.close());
         }
       });
       await during("parts: the bot side started", () => s.start());
