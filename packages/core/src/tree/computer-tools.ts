@@ -67,6 +67,12 @@ export class AttachmentBook {
   }
 }
 
+/** The name of the phone a session is attached to now, or undefined: the book holds a phone by its device id, as a computer. */
+export function attachedPhoneName(book: Pick<AttachmentBook, "get">, phones: readonly Pick<PhoneEnvironment, "device" | "name">[], session: string): string | undefined {
+  const at = book.get(session);
+  return at === undefined ? undefined : phones.find((p) => p.device === at || p.name === at)?.name;
+}
+
 /** What the runtime's script tool needs of the session's environments to key its lock (one per environment): the NAMES, lowercased.
  *  `localName` is the environment the session runs in, `attachedComputer` the one it acts in now (the same name when it is not
  *  attached elsewhere). A call's own per-call value is its `environment_id` as the model wrote it: an environment id or a name.

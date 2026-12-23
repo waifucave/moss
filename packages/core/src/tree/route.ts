@@ -93,10 +93,12 @@ export function followsAttachLine(environment: string, why: string): string {
 
 /** Where an attached session's call of a tool that follows the attachment (`BotMcpTool.followsAttach`) runs: on the environment
  *  it is attached to (by that environment's engine and its own helper, under its own level, cards and holds), or the one line
- *  saying why it can't, from what this engine knows (a phone, offline, not installed there), with no round trip. `computers`:
- *  the computers that run the tool's server. In memory. */
+ *  saying why it can't, from what this engine knows (offline, not installed there), with no round trip. A phone runs no tools:
+ *  attached to one, the tool runs at home, where its built-in browser opens the tabs on the phone (`BrowserService.placeOf`) and
+ *  its apps are refused (`approvals/app-access.ts` `phoneAccessLine`). `computers`: the computers that run the tool's server. In
+ *  memory. */
 export function followPlace(o: { self: string; phone?: string; attached: string; computers: readonly string[]; directory?: Pick<TreeDirectory, "get"> }): { at: string } | { line: string } {
-  if (o.phone !== undefined) return { line: followsAttachLine(o.phone, "it is a phone, which has the Browser only") };
+  if (o.phone !== undefined) return o.computers.includes(o.self) ? { at: o.self } : { line: followsAttachLine(o.phone, "it is a phone") };
   const c = o.directory?.get(o.attached);
   const name = c?.name ?? o.attached;
   if (name !== o.self && c !== undefined && c.online !== true) return { line: followsAttachLine(name, "it is offline") };

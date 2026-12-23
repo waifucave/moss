@@ -64,12 +64,14 @@ test("run_tool's own schema is constant, an object whose every object has proper
 const computer = (name: string, online = true): TreeComputer => ({ name, aliases: [], online, level: "automatic" as Level });
 const directory = (list: TreeComputer[]) => ({ self: () => "Alpha", get: (n: string) => list.find((c) => c.name.toLowerCase() === n.toLowerCase()) });
 
-test("a built-in that follows the attach: there when that environment runs it; one line on a phone, an offline one, or one without it", () => {
+test("a built-in that follows the attach: there when that environment runs it; at home when attached to a phone; one line on an offline one, or one without it", () => {
   const dir = directory([computer("Alpha"), computer("Beta"), computer("Gamma", false)]);
   expect(followPlace({ self: "Alpha", attached: "Beta", computers: ["Alpha", "Beta"], directory: dir })).toEqual({ at: "Beta" });
   expect(followPlace({ self: "Alpha", attached: "Alpha", computers: ["Alpha", "Beta"], directory: dir })).toEqual({ at: "Alpha" });
-  expect(followPlace({ self: "Alpha", attached: "Alpha", phone: "Pixel", computers: ["Alpha", "Beta"], directory: dir })).toEqual({
-    line: "This tool acts on the screen of the environment you are attached to, and Pixel can't run it: it is a phone, which has the Browser only. Nothing ran.",
+  // A phone runs no tools: OpenSky's js runs at home, and its built-in browser opens the tabs on the phone (test/browser/phone.test.ts).
+  expect(followPlace({ self: "Alpha", attached: "Pixel", phone: "Pixel", computers: ["Alpha", "Beta"], directory: dir })).toEqual({ at: "Alpha" });
+  expect(followPlace({ self: "Alpha", attached: "Pixel", phone: "Pixel", computers: ["Beta"], directory: dir })).toEqual({
+    line: "This tool acts on the screen of the environment you are attached to, and Pixel can't run it: it is a phone. Nothing ran.",
   });
   expect(followPlace({ self: "Alpha", attached: "Gamma", computers: ["Alpha", "Gamma"], directory: dir })).toEqual({
     line: "This tool acts on the screen of the environment you are attached to, and Gamma can't run it: it is offline. Nothing ran.",
@@ -204,16 +206,15 @@ test("bridge, attached: one home's list with run_tool; by-folder: as before, no 
   expect(plain.seen.servers.every((s) => s?.oneHome !== true)).toBe(true);
 });
 
-test("bridge: a built-in that follows the attach runs on the attached environment; a home plugin at home; a phone gets the line", async () => {
+test("bridge: a built-in that follows the attach runs on the attached environment; a home plugin at home; attached to a phone, both at home", async () => {
   const b = bridge({ attached: "Beta" });
   await b.tools.call(SESSION.id, { callId: "c1", tool: "screen__act", input: { x: 1 } }, b.ctx);
   await b.tools.call(SESSION.id, { callId: "c2", tool: "notes__write", input: {} }, b.ctx);
   expect(b.seen.ran.map((r) => `${r.server}.${r.tool}@${r.at}`)).toEqual(["screen.act@Beta", "notes.write@Alpha"]);
   const p = bridge({ attached: "Pixel", phone: "Pixel" });
   const r = await p.tools.call(SESSION.id, { callId: "c3", tool: "screen__act", input: {} }, p.ctx);
-  expect(r.isError).toBe(true);
-  expect((r.content[0] as { text: string }).text).toBe("This tool acts on the screen of the environment you are attached to, and Pixel can't run it: it is a phone, which has the Browser only. Nothing ran.");
-  expect(p.seen.ran).toEqual([]);
+  expect(r.isError).not.toBe(true);
+  expect(p.seen.ran).toEqual([{ server: "screen", tool: "act", at: "Alpha", input: {} }]);
 });
 
 test("bridge: run_tool goes through the plugins' hooks and the judge as the INNER tool, and runs on the environment named", async () => {
