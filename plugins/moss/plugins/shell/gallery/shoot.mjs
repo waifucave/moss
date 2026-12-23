@@ -436,7 +436,7 @@ async function checkBarBacking(page, id) {
   const withLine = await page.screenshot({ clip, caret: "hide" });
   await page.evaluate(() => document.querySelectorAll("[data-bar-probe]").forEach((e) => e.remove()));
   const frost = await bar.evaluate((e) => getComputedStyle(e).backdropFilter);
-  const { worst, step } = await page.evaluate(async ([a, b]) => {
+  const { worst, step, at } = await page.evaluate(async ([a, b]) => {
     const load = async (b64) => {
       const img = new Image();
       await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:image/png;base64,${b64}`; });
@@ -449,7 +449,7 @@ async function checkBarBacking(page, id) {
     };
     let width = 0;
     const [x, y] = [await load(a), await load(b)];
-    let max = 0, step = 0;
+    let max = 0, step = 0, at = "";
     const off = (i) => y[i] - x[i];
     // Read on the bar's own ground only: where a tab or an icon stands, its own edge covers what lies beneath.
     const counts = new Map();
@@ -458,13 +458,15 @@ async function checkBarBacking(page, id) {
     const plain = (i) => Math.abs(x[i] - ground) <= 1;
     for (let i = width * 4; i < x.length; i += 4) {
       if (!plain(i)) continue;
-      if (plain(i - width * 4)) step = Math.max(step, Math.abs(off(i) - off(i - width * 4)));
-      if (i % (width * 4) && plain(i - 4)) step = Math.max(step, Math.abs(off(i) - off(i - 4)));
+      for (const [from, way] of [[i - width * 4, "down"], [i % (width * 4) ? i - 4 : i, "across"]]) {
+        const by = plain(from) ? Math.abs(off(i) - off(from)) : 0;
+        if (by > step) { step = by; at = `${way} at ${(i / 4) % width},${Math.floor(i / 4 / width)} of ${width}x${x.length / 4 / width}: ${off(from)} to ${off(i)}`; }
+      }
     }
     for (let i = 0; i < x.length; i += 4) max = Math.max(max, Math.abs(x[i] - y[i]), Math.abs(x[i + 1] - y[i + 1]), Math.abs(x[i + 2] - y[i + 2]));
-    return { worst: max, step };
+    return { worst: max, step, at };
   }, [without.toString("base64"), withLine.toString("base64")]);
-  return { has: true, worst, step, frost };
+  return { has: true, worst, step, at, frost };
 }
 /** The most a line under the bar may change the bar's pixels (of 255), and the most that change may step between two pixels side by side. */
 const BAR_TRACE = 20;
@@ -822,7 +824,7 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
       const backing = await checkBarBacking(page, id);
       if (backing.has) {
         if (backing.worst > BAR_TRACE) problems.push(`${theme}/${id}: a heavy line under the bar shows through it (${backing.worst} of 255 at most ${BAR_TRACE})`);
-        else if (backing.step > BAR_STEP) problems.push(`${theme}/${id}: an edge of what lies under the bar can be seen through it (a step of ${backing.step}, at most ${BAR_STEP})`);
+        else if (backing.step > BAR_STEP) problems.push(`${theme}/${id}: an edge of what lies under the bar can be seen through it (a step of ${backing.step}, at most ${BAR_STEP}; ${backing.at})`);
         else console.log(`  ${theme}/${id}: bar backing, a line under the bar changes at most ${backing.worst} of 255, by ${backing.step} from pixel to pixel (backdrop-filter: ${backing.frost})`);
         if (!/blur/.test(backing.frost)) problems.push(`${theme}/${id}: the bar has no backdrop blur (${backing.frost})`);
       }
