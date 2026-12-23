@@ -2,6 +2,7 @@
 // it all, then what finished, foldable. A row unfolds in its place: the way to its transcript, the steps that failed, what runs in it now,
 // and the finished ones behind their count; a command shows what it printed.
 import { useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Elapsed, lasted } from "./Elapsed";
 import { IconArrowRight, IconChevronDown, IconChevronRight, IconStop, IconTrash } from "./icons";
 import { Server } from "./Server";
@@ -100,7 +101,7 @@ function Row({ row, props }: { row: SessionTaskRow; props: TasksPanelProps }) {
       </div>
       {row.note !== undefined && !over && <p className="cl-session__meta cl-tasks__note" title={row.note}>{row.note}</p>}
       {row.server && <Server at={row.server} {...(props.onOpenAddress ? { onOpen: props.onOpenAddress } : {})} />}
-      {open && more && <div id={id}><Inside row={row} inside={inside} {...(props.onStop ? { onStop: props.onStop } : {})} {...(row.session !== undefined && props.onTranscript ? { onTranscript: () => props.onTranscript!(row.session!, row.title) } : {})} /></div>}
+      {open && more && <div id={id}><Inside row={row} inside={inside} {...(props.onStop ? { onStop: props.onStop } : {})} {...(row.session !== undefined && props.onTranscript ? { onTranscript: () => props.onTranscript!(row.session!, row.title, row.canStop && props.onStop ? () => props.onStop!(row) : undefined) } : {})} /></div>}
     </li>
   );
 }
@@ -110,9 +111,11 @@ export function TasksPanel(props: TasksPanelProps) {
   const [drawn, setDrawn] = useState(DRAWN);
   const running = props.tasks.filter((t) => !isOver(t));
   const over = props.tasks.filter(isOver);
+  const bin = props.onClear && over.length > 0 && <button type="button" className="cl-tasks__stop" aria-label={S.clearTasks} title={S.clearTasks} onClick={props.onClear}><IconTrash /></button>;
   if (props.tasks.length === 0) return <div className="cl-tasks"><p className="cl-tasks__none">{S.noTasks}</p></div>;
   return (
     <div className="cl-tasks">
+      {props.tools && bin && createPortal(bin, props.tools)}
       {running.length > 0 && (
         <section aria-label={S.running(running.length)}>
           <div className="cl-tasks__head">
@@ -126,7 +129,7 @@ export function TasksPanel(props: TasksPanelProps) {
         <section aria-label={S.finished(over.length)}>
           <div className="cl-tasks__head">
             <h3><button type="button" className="cl-tasks__fold" aria-expanded={!folded} onClick={() => setFolded(!folded)}>{S.finished(Math.max(over.length, props.finished ?? 0))}<Chevron open={!folded} /></button></h3>
-            {props.onClear && <button type="button" className="cl-tasks__stop" aria-label={S.clearTasks} title={S.clearTasks} onClick={props.onClear}><IconTrash /></button>}
+            {props.tools === undefined && bin}
           </div>
           {!folded && <ul className="cl-session__list cl-tasks__list">{over.slice(0, drawn).map((t) => <Row key={t.id} row={t} props={props} />)}</ul>}
           {!folded && over.length > drawn && <button type="button" className="cl-session__more" onClick={() => setDrawn(drawn + DRAWN)}>{S.showMore(over.length - drawn)}</button>}

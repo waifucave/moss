@@ -91,11 +91,15 @@ export interface SidebarSession {
   mood?: ShardMood;
   /** What waits for the user in it (lane B's `SessionView.needsYou`). */
   needsYou?: NeedsYou;
+  /** Its side chat that waits for the person, when the session itself doesn't: a press on the row goes to that one. */
+  asksIn?: string;
   backend?: string;
   look?: AgentMarkProps["backend"];
   computer?: string;
-  /** Started by the session above it: one step in. */
-  child?: boolean;
+  /** It came from a session above it: how many steps in it stands. It follows the one it came from. */
+  depth?: number;
+  /** No session: the name of a label, with the sessions that have it under it. */
+  heading?: true;
   /** How much of its work its conversation shows; absent: the usual. */
   transcript?: TranscriptView;
   /** Its approval level, by its name. */
@@ -187,8 +191,8 @@ export interface SidebarProps {
   windows?: readonly string[];
   /** A shift-click on a row: its session to a window of its own. */
   onOpenWindow?: (sessionId: string) => void;
-  /** The rest of the account's menu: the language, the help pages, a word to the makers. */
-  accountLinks?: { onLanguage?: () => void; onHelp?: () => void; onFeedback?: () => void };
+  /** The rest of the account's menu: the language, the devices, the keys and sign-ins, the help pages, a word to the makers. */
+  accountLinks?: { onLanguage?: () => void; onDevices?: () => void; onKeys?: () => void; onHelp?: () => void; onFeedback?: () => void };
   /** What a row's menu does (its three dots, or a secondary click); a part left out has no row there. Deleting asks: the engine's sealed
    *  card names what goes and decides. */
   sessionMenu?: {

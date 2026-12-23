@@ -1,5 +1,5 @@
 // Every diff panel state the gallery shows.
-import { DiffLayoutSwitch, DiffPanel, DiffTitle } from "../client/DiffPanel";
+import { DiffFiles, DiffLayoutSwitch, DiffPanel, DiffTitle } from "../client/DiffPanel";
 import { FILES, HIDDEN_FILE } from "./fixtures";
 import type { Story } from "./story";
 
@@ -10,9 +10,10 @@ function Framed({ layout }: { layout: "unified" | "split" }) {
     <div className="story-diff">
       <div className="story-diff__head">
         <DiffTitle base="main" target="working tree" targets={["last commit"]} onTarget={noop} />
+        <DiffFiles files={FILES} onPick={noop} />
         <DiffLayoutSwitch layout={layout} onChange={noop} />
       </div>
-      <DiffPanel files={FILES} layout={layout} initialOpen={[FILES[0]!.path]} onOpenFile={noop} notice="Large files start folded. Open one to see it whole." />
+      <DiffPanel files={FILES} layout={layout} initialOpen={[FILES[0]!.path]} onOpenFile={noop} />
     </div>
   );
 }

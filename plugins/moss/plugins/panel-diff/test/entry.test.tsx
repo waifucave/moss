@@ -19,12 +19,19 @@ describe("the diff entry", () => {
     );
     await act(() => settle());
     expect(within(header).getByLabelText("Comparing main with working tree")).toBeTruthy();
+    // The list of files in the head: a pick opens that one, beside what is open.
+    const other = FILES.filter((f) => (f.hunks?.length ?? 0) > 0)[1]!.path;
+    fireEvent.click(within(header).getByRole("button", { name: "Changed files" }));
+    expect(within(header).getAllByRole("menuitem")).toHaveLength(FILES.length);
+    fireEvent.click(within(header).getAllByRole("menuitem").find((i) => i.dataset.menuItem === other)!);
+    expect([...document.querySelectorAll<HTMLElement>(".cl-diff-file[data-open]")].map((e) => e.dataset.path)).toEqual([FILES[0]!.path, other]);
     fireEvent.change(within(header).getByRole("combobox", { name: "Compare with" }), { target: { value: "last commit" } });
     await act(() => settle());
     expect(core.calls.filter((c) => c.method === "session.diff").map((c) => c.params)).toEqual([{ id: "code-1" }, { id: "code-1", target: "last commit" }]);
     expect(within(header).getByLabelText("Comparing main with last commit")).toBeTruthy();
-    fireEvent.click(within(header).getByRole("radio", { name: "Split" }));
-    expect(within(header).getByRole("radio", { name: "Split" }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(within(header).getByRole("button", { name: "Layout" }));
+    fireEvent.click(within(header).getByRole("menuitemradio", { name: "Split" }));
+    expect(document.querySelector(".cl-diff-file__body")!.getAttribute("data-layout")).toBe("split");
     expect(screen.getAllByText(FILES[0]!.path.split("/").pop()!).length).toBeGreaterThan(0);
     header.remove();
   });
@@ -43,7 +50,7 @@ describe("the diff entry", () => {
       const [first, second] = FILES.filter((f) => (f.hunks?.length ?? 0) > 0).map((f) => f.path) as [string, string];
       const { rerender } = render(view());
       await act(() => settle());
-      expect(within(header).getByText("Session's changes")).toBeTruthy();
+      expect(within(header).getByTitle("Everything this session changed so far, not one turn alone")).toBeTruthy();
       expect(seen).toEqual([]);
       fireEvent.change(within(header).getByRole("combobox", { name: "Compare with" }), { target: { value: "last commit" } });
       await act(() => settle());
@@ -82,7 +89,9 @@ describe("the diff entry", () => {
     render(<TestLayer runtime={runtimeWith({ core: () => core })}><DiffEntry props={{ session: "code-1", header, openChanges: { files: MADE.map((m) => m.path), made: MADE, n: 1 } }} /></TestLayer>);
     await act(() => settle());
     expect(core.calls.filter((c) => c.method === "session.turnChanges").map((c) => c.params)).toEqual([{ id: "code-1", calls: ["c1", "c2"] }]);
-    expect(within(header).getByText("These steps' changes")).toBeTruthy();
+    // The head's title says what is shown, and nothing of a comparison stands beside it.
+    expect(within(header).getByRole("button", { name: "This turn" })).toBeTruthy();
+    expect(header.querySelector(".cl-diff-title")).toBeNull();
     const rows = () => [...document.querySelectorAll<HTMLElement>(".cl-diff-file")];
     expect(rows().map((r) => [r.dataset.path, r.dataset.status, r.dataset.open !== undefined, r.querySelector(".cl-diff-file__note")?.textContent])).toEqual([
       ["src/a.ts", "modified", true, undefined], ["src/b.ts", "added", true, undefined], ["src/lost.ts", "modified", true, "Lines not kept"],
@@ -91,10 +100,15 @@ describe("the diff entry", () => {
     expect([...rows()[0]!.querySelectorAll(".cl-diff-line__text")].map((e) => e.textContent)).toEqual(["first was", "first is", "second one"]);
     expect(rows()[0]!.querySelectorAll(".cl-diff-part")).toHaveLength(1);
     expect(screen.getByText("The oldest changes of this session are no longer kept.")).toBeTruthy();
-    fireEvent.click(within(header).getByRole("radio", { name: "Session" }));
-    expect(within(header).getByText("Session's changes")).toBeTruthy();
+    const pick = (from: string, to: string) => {
+      fireEvent.click(within(header).getByRole("button", { name: from }));
+      expect(within(header).getByRole("menuitemradio", { name: from }).getAttribute("aria-checked")).toBe("true");
+      fireEvent.click(within(header).getByRole("menuitemradio", { name: to }));
+    };
+    pick("This turn", "Session");
+    expect(header.querySelector(".cl-diff-title")!.textContent).toContain("main");
     expect(rows()).toHaveLength(FILES.length);
-    fireEvent.click(within(header).getByRole("radio", { name: "Steps" }));
+    pick("Session", "This turn");
     expect(rows()).toHaveLength(3);
     header.remove();
   });
@@ -107,8 +121,8 @@ describe("the diff entry", () => {
       const file = FILES.find((f) => (f.hunks?.length ?? 0) > 0)!.path;
       render(<TestLayer runtime={runtimeWith({ core: () => core })}><DiffEntry props={{ session: "code-1", header, openChanges: { files: [file], made: [{ call: "c1", path: file, added: 1, removed: 0 }], n: 1 } }} /></TestLayer>);
       await act(() => settle());
-      expect(within(header).getByText("Session's changes")).toBeTruthy();
-      expect(within(header).queryByRole("radio", { name: "Steps" })).toBeNull();
+      expect(header.querySelector(".cl-diff-title")!.textContent).toContain("main");
+      expect(within(header).queryByRole("button", { name: "This turn" })).toBeNull();
       expect([...document.querySelectorAll<HTMLElement>(".cl-diff-file[data-open]")].map((e) => e.dataset.path)).toEqual([file]);
       cleanup();
       header.remove();

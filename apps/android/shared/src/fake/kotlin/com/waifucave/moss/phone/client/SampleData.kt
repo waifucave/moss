@@ -307,9 +307,11 @@ object SampleData {
     ))
 
     val questions: Map<String, AskQuestion> = mapOf(
+        "side1" to AskQuestion("ask_side", header = "Runs", text = "Which runs do you mean?", options = listOf(
+            AskQuestion.Option("The fifty that go on now"), AskQuestion.Option("The ones on the runner"))),
         "c4" to AskQuestion("ask_1", header = "Tag colour", text = "Which colour should the new tag have?", options = listOf(
             AskQuestion.Option("Green", "Matches the success states"), AskQuestion.Option("Amber", "Stands out on the white page"),
-            AskQuestion.Option("Grey", "Quiet, like the other tags"))),
+            AskQuestion.Option("Grey", "Quiet, like the other tags"))).copy(canSkip = true),
         "s_luna" to AskQuestion("ask_2", header = "Receipts", text = "Which folder should I keep this week's receipts in?", options = listOf(
             AskQuestion.Option("Receipts 2026"), AskQuestion.Option("Taxes"), AskQuestion.Option("A new folder"))),
     )
