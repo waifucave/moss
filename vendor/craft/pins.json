@@ -175,7 +175,7 @@
         "0009-neutral-visuals.patch": "41596fc7ba17d33f5f8d3edcf1b099a7adf3dc054046001c52c63f2bd43fba66",
         "0010-theme-received-test.patch": "708dd97ac0a6e29ef9bb85491f46feb51424162b9a463c51ef8ccb3b14747158",
         "0011-moss-symbols.patch": "960a70124ea42b35b7343f04814aa2ba0933a45d85fe134128a415306d50f59a",
-        "0012-quiet.patch": "eb02b13b1f43fb050245de6f21e0dc780aca14ab44dd37f0bd989f06bebddf87"
+        "0012-quiet.patch": "f46013ff167b0e4b9091b2c900bdb8fd1d9f4a757d9debba11dd1b0b0b1a7bd6"
       },
       "craftFonts": true
     },

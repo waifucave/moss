@@ -58,7 +58,7 @@ async function open(theme, size, mac = false) {
   const page = await context.newPage();
   const errors = [];
   page.on("pageerror", e => errors.push(String(e.message).slice(0, 300)));
-  page.on("console", m => { if (["warning", "error"].includes(m.type())) console.log(`  page ${m.type()}: ${m.text().slice(0, 300)}`); });
+  page.on("console", m => { if (["warning", "error"].includes(m.type()) && !m.text().includes("GL Driver Message")) console.log(`  page ${m.type()}: ${m.text().slice(0, 300)}`); });
   await page.goto(origin);
   await page.evaluate(async ({ id, files, name }) => (await import("/page.js")).show(id, files, name), { id, files, name });
   await page.mouse.move(size.width / 2, size.height / 2);

@@ -144,6 +144,20 @@ index 6c787d8..127a01a 100644
          // Windows caption buttons and the free title band keep the normal arrow while remaining draggable.
          #[cfg(windows)]
          root.values.set(craft::ui::contract::MoveBandCursor::Arrow);
+diff --git a/crates/ui-egui/src/app/clipboard.rs b/crates/ui-egui/src/app/clipboard.rs
+index 3e0904f..a5df5d3 100644
+--- a/crates/ui-egui/src/app/clipboard.rs
++++ b/crates/ui-egui/src/app/clipboard.rs
+@@ -126,6 +126,9 @@ impl PdfCraftApp {
+     pub(crate) fn drain_text_copies(&mut self, ctx: &egui::Context) {
+         let copied = ctx.output(|o| o.commands.iter().any(|c| matches!(c, egui::OutputCommand::CopyText(_) | egui::OutputCommand::CopyImage(_))));
+         let open = |views: &[crate::DocView], doc: &DocId| views.iter().any(|v| v.id == *doc);
++        // MOSS: a web page has no lanes, so the queue's owner runs one job a pass.
++        #[cfg(target_arch = "wasm32")]
++        self.text_copies.run_inline(1);
+         while let Some(done) = self.text_copies.try_recv() {
+             if !copied && open(&self.views, &done.key) && !done.result.is_empty() {
+                 self.put_text(&done.result);
 diff --git a/crates/ui-egui/src/canvas.rs b/crates/ui-egui/src/canvas.rs
 index 2d06b03..0743dfa 100644
 --- a/crates/ui-egui/src/canvas.rs
@@ -188,6 +202,22 @@ index 2d06b03..0743dfa 100644
      // The clipboard is read when Paste is invoked, so its menu stays enabled while the document is open.
      let can_paste_image = true;
      let doc = app.session.get(doc_id)?;
+diff --git a/crates/ui-egui/src/canvas/cache.rs b/crates/ui-egui/src/canvas/cache.rs
+index af69f17..ddd3f5c 100644
+--- a/crates/ui-egui/src/canvas/cache.rs
++++ b/crates/ui-egui/src/canvas/cache.rs
+@@ -115,6 +115,11 @@ impl DocView {
+     /// runs every page from the current one on). Pages whose layer is held, failed or already on its way are not asked
+     /// again, so calling it every pass submits nothing new. The queue's own wake asks for the pass a result needs.
+     pub(crate) fn want_text(&mut self, session: &pdfcraft_engine::Session, visible: &[usize], rest: &[usize]) {
++        // MOSS: a web page has no lanes, so the queue's owner runs one job a pass; without it no text ever arrived there.
++        #[cfg(target_arch = "wasm32")]
++        if let Some(queue) = self.session.text_queue.as_ref() {
++            queue.run_inline(1);
++        }
+         while let Some(done) = self.session.text_queue.as_ref().and_then(|queue| queue.try_recv()) {
+             let page = done.key;
+             let outcome = done.result;
 diff --git a/crates/ui-egui/src/canvas/find.rs b/crates/ui-egui/src/canvas/find.rs
 index bd537be..09fd6cc 100644
 --- a/crates/ui-egui/src/canvas/find.rs

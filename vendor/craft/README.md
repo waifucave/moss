@@ -403,6 +403,9 @@ PDF (`pdfcraft/patches/0012-quiet.patch`):
 | Page number, zoom, fit, rotation, two pages | The row at the bottom left; All options, "Page display" |
 | Share | The black button: a copy of the file, or on paper. No link online |
 
+The text of a page is read in the web build too (`canvas/cache.rs`): finding, selecting and copying words did nothing there
+before, because nobody ran the queue that reads it.
+
 Vector (`vectorcraft/patches/0007-quiet.patch`):
 
 | Was | Is |

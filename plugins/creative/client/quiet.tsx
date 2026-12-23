@@ -196,7 +196,7 @@ function Menu({ label, groups, end, ready, opener, close }: { label: string; gro
 
 // Written straight on the page, so its ink is the page's and not the theme's; the menu is the theme's own.
 const CSS = `
-.moss-quiet { position: absolute; inset: 0 0 auto 0; z-index: 2; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 16px; pointer-events: none; font-size: var(--moss-font-size-label, 13px); line-height: 1.35; --quiet-ink: #1f1f1f; --quiet-hover: #0000000d; --quiet-on: #0000001a; --quiet-main: #0a0a0a; --quiet-main-ink: #fff; color: var(--quiet-ink); }
+.moss-quiet { user-select: none; position: absolute; inset: 0 0 auto 0; z-index: 2; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 16px; pointer-events: none; font-size: var(--moss-font-size-label, 13px); line-height: 1.35; --quiet-ink: #1f1f1f; --quiet-hover: #0000000d; --quiet-on: #0000001a; --quiet-main: #0a0a0a; --quiet-main-ink: #fff; color: var(--quiet-ink); }
 .moss-quiet[hidden] { display: none; }
 .moss-quiet[data-ink="light"] { --quiet-ink: #ededed; --quiet-hover: #ffffff17; --quiet-on: #ffffff29; --quiet-main: #f2f2f2; --quiet-main-ink: #0a0a0a; }
 .moss-quiet__name, .moss-quiet__acts { display: flex; align-items: center; gap: 4px; min-width: 0; }
