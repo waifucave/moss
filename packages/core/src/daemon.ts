@@ -4477,6 +4477,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       return registry === undefined ? undefined : agentDefinitionOf(registry, name, (pluginId, entryScope) => partsServe(registry, pluginId, { kind: "coding", backend }, entryScope));
     },
     place: () => daemonParts?.place,
+    moves: () => daemonParts?.moves,
     session: (id) => daemonParts?.bots?.host.get(id),
   });
   Object.assign(mossLaneHandlers, mcpAppMethods(() => mcpApps));
