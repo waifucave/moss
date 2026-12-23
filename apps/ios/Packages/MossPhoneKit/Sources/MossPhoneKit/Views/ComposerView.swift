@@ -699,7 +699,6 @@ struct QuestionComposerView: View {
                                 if let pv = q.options[i].preview {
                                     ScrollView([.vertical, .horizontal]) { Text(verbatim: pv).font(.caption.monospaced()).fixedSize().padding(8) }
                                         .frame(maxHeight: 96).background(.background.secondary, in: RoundedRectangle(cornerRadius: 8))
-                                        .accessibilityLabel("Preview: \(pv)")
                                 }
                             }
                             Spacer(minLength: 8)
@@ -709,8 +708,12 @@ struct QuestionComposerView: View {
                         .padding(.vertical, 10).frame(minHeight: 44).contentShape(.rect)
                     }
                     .buttonStyle(.plain)
-                    // One thing to VoiceOver: an option of a single line was read as the button and again as its words.
-                    .accessibilityElement(children: .combine)
+                    // One thing to VoiceOver, its words, what it says of itself and its preview: they were elements of their own
+                    // inside the button, so an option of a single line was there twice.
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(verbatim: [q.options[i].label, q.options[i].detail, q.options[i].preview.map { "Preview: \($0)" }].compactMap { $0 }.joined(separator: ", ")))
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { draft.toggle(i, in: p) }
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
                 Divider()
