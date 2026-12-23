@@ -71,7 +71,8 @@ These are open to a paired phone today and were not changed by PH2 or PH3:
   session another computer runs can carry one too; every `SessionView` has it as `icon`, and `session_changed` follows a change. The phone owns
   its drawings: a name it doesn't have draws as its default. Changes nothing but that one record.
 
-- Say a coding session is read (`session.read {id}`), as opening it on a computer does.
+- Say a coding session is read (`session.read {id}`), as opening it on a computer does. With `upTo` (the last event's
+  `seq` the person has seen) the session's `seen` moves there, never back, on every device; what came after `seen` is new.
 - Keep a coding session's environment awake for it (`session.keepAwake {id, on}`), and turn a plugin off for one coding session or on again (`session.setPlugin {id, plugin, on}`): the person's own calls, done on the environment that keeps the session.
 - Read a coding session's side chats and write in them, with the calls it has for any session (`session.history`, `session.attach`,
   `session.send`). They are told (`session.list`, `session_changed`, each with `sideOf`) only to an app whose hello names the feature

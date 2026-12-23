@@ -11,6 +11,9 @@ export const S = {
   seconds: (n: number) => `${n}s`,
   minutes: (n: number) => `${n} min`,
   hours: (n: number) => `${n} h`,
+  days: (n: number) => (n === 1 ? "1 day" : `${n} days`),
+  justNow: "Just now",
+  took: (time: string) => `took ${time}`,
 
   startedSession: "Started a session",
   startingSession: "Starting a session",
@@ -20,10 +23,13 @@ export const S = {
   earlierFailed: "Earlier messages couldn't be loaded.",
   showLater: "Show later messages",
   turns: "Conversation turns",
-  turn: (n: number, prompt: string, saved: boolean) => `Turn ${n}${saved ? ", bookmarked" : ""}: ${prompt}`,
+  turn: (n: number, prompt: string, saved: boolean) => `Turn ${n}${saved ? ", pinned" : ""}: ${prompt}`,
   attachmentTurn: "Attachment",
-  bookmark: "Bookmark turn",
+  pin: "Pin",
+  unpin: "Unpin",
   jumpToLatest: "Jump to latest",
+  newReplies: (n: number) => (n === 1 ? "1 new reply" : `${n} new replies`),
+  newLine: "New",
   conversationLabel: (bot: string) => `Conversation with ${bot}`,
 
   // The turn's own status line.
@@ -172,6 +178,9 @@ export const S = {
   showLess: "Show less",
 
   // Agent reports.
+  messageFromNested: "Message from nested session",
+  agentEnds: "Agent",
+  openNamed: (name: string) => `Open ${name}`,
   messageFrom: { agent: "Message from agent", bot: "Message from bot", plugin: "Message from plugin", session: "Message from session" } as const,
   reportAgent: (backend?: string) => (backend ? `${backend} agent` : "agent"),
   reportBot: "bot",

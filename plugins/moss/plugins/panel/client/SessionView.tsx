@@ -25,6 +25,8 @@ import {
   IconImage,
   IconLevel,
   IconPage,
+  IconClose,
+  IconPinRow,
   IconPullRequest,
   IconStop,
   IconTasks,
@@ -311,6 +313,22 @@ export function SessionView(props: SessionViewProps) {
               ))}
             </ul>
           )}
+        </Section>
+      )}
+
+      {props.pins && props.pins.items.length > 0 && (
+        <Section title={S.pinned}>
+          <ul className="cl-session__list">
+            {props.pins.items.map((p) => (
+              <li key={p.seq} className="cl-session__connector cl-session__pin">
+                <button type="button" className="cl-session__row" title={p.text} onClick={() => props.pins!.onShow?.(p.seq)}>
+                  <IconPinRow />
+                  <span className="cl-session__name">{p.text}</span>
+                </button>
+                <button type="button" className="cl-session__unpin" aria-label={S.unpin(p.text)} title={S.unpinShort} onClick={() => props.pins!.onUnpin(p.seq)}><IconClose /></button>
+              </li>
+            ))}
+          </ul>
         </Section>
       )}
 

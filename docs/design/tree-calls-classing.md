@@ -35,6 +35,8 @@ SendGate), and keeps that rule for every holder.
 | `conversation.messageAction` | moss/conversation | **none**: the caller must declare the spot `conversation.message.action` (main finds the entry among the spots the calling part declares) | yes → yes | The handler runs in the plugin that chose to contribute the action, with `{session, seq}` only. |
 | `session.diff` | moss/panel-diff | `conversation.read` (existing) | no → no | A session's changes. |
 | `session.outputs`, `session.context`, `session.connectors` | moss/panel | `conversation.read` (existing) | no → no | |
+| `session.pins` | moss/conversation, moss/panel | `conversation.read` (existing) | no → no | A session's pinned answers. |
+| `session.pin` | moss/conversation, moss/panel | `sessions.work` (existing) | yes → yes | Pins an answer, or takes the pin off. |
 | `session.nextMessages` | moss/composer | `sessions.work` (existing) | no → no | Up to three short lines the light model writes after an answer; nothing is sent or changed. |
 | `session.changes`, `session.branches`, `session.tasks`, `session.taskSteps`, `session.taskOutput`, `session.servers`, `session.diffLines`, `session.turnChanges` | moss/panel, moss/panel-diff, moss/browser-view | `conversation.read` (existing) | no → no | Read by the computer that runs the session. |
 | `agent.folders`, `agent.repositories`, `agent.cloneStatus` | MOSS's own parts (moss/canvas) | `sessions.start` (existing) | no → no | Where a session starts, on this or another of the person's environments: names and one-use tokens, never a path. Never an installed part's. |

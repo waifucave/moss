@@ -254,7 +254,7 @@ export const stories: Story[] = [
     id: "conversation/questions",
     title: "Questions waiting for an answer",
     notes: "One choice; several questions with chips and a multi-select; free text with a deadline.",
-    render: () => <View items={[QUESTION_SINGLE, QUESTION_MULTI, QUESTION_FREE]} turn={{ running: true, phase: "waiting" }} />,
+    render: () => <View items={[QUESTION_SINGLE, QUESTION_MULTI, QUESTION_FREE, EVENTS.find((e) => e.id === "ar-4")!]} turn={{ running: true, phase: "waiting" }} background={{ agents: 14, commands: 2 }} onOpenTasks={() => undefined} />,
   },
   {
     id: "conversation/questions-pages",

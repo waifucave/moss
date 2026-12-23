@@ -209,14 +209,16 @@ const DEVICES: DeviceView[] = SETTINGS.devices.map((d, i) =>
 );
 
 const SOURCE_OF: Record<string, PluginSummary["source"]> = { Bundled: "bundled", "From the plugin index": "index" };
-const dataPlugin = (id: string, name: string, source: PluginSummary["source"]): PluginSummary => pluginSummary(id, name, { source, class: "data" });
+const dataPlugin = (id: string, name: string, source: PluginSummary["source"], labels: string[]): PluginSummary => pluginSummary(id, name, { source, class: "data", labels });
+/** What the ones Settings lists too bring. */
+const BRINGS: Record<string, string[]> = { moss: ["Tools", "Skills", "Theme", "Settings section"], "tarot-panel": ["Tools", "Panel"], "story-mode": ["Panel"] };
 const PLUGINS: PluginSummary[] = [
-  ...SETTINGS.plugins.map((p) => pluginSummary(p.id, p.name, { state: p.state, enabled: p.enabled, ...(p.reason ? { reason: p.reason } : {}), source: SOURCE_OF[p.source] ?? "local" })),
+  ...SETTINGS.plugins.map((p) => pluginSummary(p.id, p.name, { state: p.state, enabled: p.enabled, ...(p.reason ? { reason: p.reason } : {}), source: SOURCE_OF[p.source] ?? "local", ...(BRINGS[p.id] !== undefined ? { labels: BRINGS[p.id]! } : {}) })),
   // The bot, the avatar packs and the theme the bot editor's screen shows.
-  dataPlugin("alpha", "Alpha", "bundled"),
-  dataPlugin("chibi-pack", "Chibi pack", "index"),
-  dataPlugin("paper-dolls", "Paper dolls", "index"),
-  dataPlugin("midnight", "Midnight", "index"),
+  dataPlugin("alpha", "Alpha", "bundled", ["Tools", "App page"]),
+  dataPlugin("chibi-pack", "Chibi pack", "index", ["Bot"]),
+  dataPlugin("paper-dolls", "Paper dolls", "index", ["Skills"]),
+  dataPlugin("midnight", "Midnight", "index", ["Theme"]),
 ];
 const CAPABILITIES: Record<string, { capabilities: string[]; networkHosts: string[] }> = {
   moss: { capabilities: ["conversation.read", "bots.read", "approvals", "files", "terminal"], networkHosts: [] },
@@ -270,7 +272,7 @@ export function toEvents(items: readonly ConversationItem[], running = false): C
         else push("plugin_message", it.at, { from: { pluginId: it.from.id }, text: it.text });
         break;
       case "task-notification":
-        if (it.task.kind === "agent") push("agent_finished", it.at, { agent: it.task.agentId, ...(it.task.backend ? { backend: it.task.backend } : {}), stopReason: it.status === "stopped" ? "aborted" : it.status === "failed" ? "error" : it.status === "stalled" ? "stalled" : "end_turn", ...(it.report ? { text: it.report } : {}) });
+        if (it.task.kind === "agent") push("agent_finished", it.at, { agent: it.task.agentId, ...(it.durationMs === undefined ? {} : { tookMs: it.durationMs }), ...(it.task.backend ? { backend: it.task.backend } : {}), stopReason: it.status === "stopped" ? "aborted" : it.status === "failed" ? "error" : it.status === "stalled" ? "stalled" : "end_turn", ...(it.report ? { text: it.report } : {}) });
         break;
       default:
         break;
@@ -319,8 +321,12 @@ export interface WorldOptions {
   changes?: typeof FILES;
   /** The session keeps the lines of its edits: one turn's changes can be shown (`changes`' own lines). */
   keepsTurns?: boolean;
+  /** The pinned answers of the session shown, by how they begin. */
+  pins?: string[];
   /** What the light model suggests to write next. */
   nextMessages?: string[];
+  /** Of a session's transcript, how many of its last things come only once `arrivals` says so. */
+  comes?: { session: string; items: number };
   /** Plugins beyond MOSS's own: their entries and components. */
   /** The projects the core lists, and what one of them could hand over first. */
   projects?: readonly ProjectView[];
@@ -412,15 +418,28 @@ const coreHandlers: Handlers = {
   "archive.history": ({ id }) => ({ events: id === "w-1" ? ARCHIVE_HISTORY : [] }),
 };
 
+/** What a world's session still has to say (`comes`), said now. */
+export const arrivals = new WeakMap<object, () => void>();
+
 /** A world's runtime: the bundled parts plus any extra plugins, over the mock core and API. */
 const TOKENS = {};
 
 export function world(options: WorldOptions = {}): UiRuntime {
   const transcripts = options.transcripts ?? {};
-  const events = (id: string) => {
+  const all = (id: string) => {
     const t = transcripts[id];
     return t ? toEvents(t.items, t.running) : [];
   };
+  /** How many of a session's events are there when it opens. */
+  const cut = (id: string) => {
+    const t = transcripts[id];
+    if (t === undefined || options.comes?.session !== id) return Infinity;
+    const items = t.items.slice(0, -options.comes.items);
+    // Without the word that ends a finished turn.
+    return toEvents(items, t.running).length - (t.running ? 0 : 1);
+  };
+  const events = (id: string) => all(id).slice(0, cut(id));
+  const follows = new Map<string, (e: CoreEvent) => void>();
   let cards = options.cards ?? [];
   const listeners = new Set<() => void>();
   const raise = (id: string) => {
@@ -456,6 +475,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
         : method === "agent.backends" && options.beside !== undefined
           ? () => ({ backends: [{ id: "Codex", name: "Codex", computers: [], ...options.beside }] })
         : method === "session.diff" && options.changes !== undefined ? () => ({ ...(coreHandlers[method]!({}) as object), files: options.changes, notice: undefined })
+        : method === "session.pins" ? (p: unknown) => ({ pins: (events((p as { id: string }).id) as { type: string; seq: number; ts: number; text?: string }[]).filter((e) => e.type === "assistant_message" && options.pins?.some((t) => e.text!.startsWith(t)) === true).map((e) => ({ seq: e.seq, at: e.ts, text: e.text!.split("\n")[0]! })) })
         : method === "session.nextMessages" ? () => ({ messages: options.nextMessages ?? [] })
         : method === "session.turnChanges" ? (p: unknown) => ({ edits: options.keepsTurns === true ? keptOf((p as { calls: string[] }).calls) : [], dropped: false })
         : answers[method] ?? coreHandlers[method]) as ((p: unknown) => unknown) | undefined;
@@ -523,7 +543,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
               get: (id: string) => (sessions.find((s) => s.id === id && (s.kind === "coding" || s.kind === "agent")) ? later(sessions.find((s) => s.id === id)!) : fail("no session")),
               watch: () => () => undefined,
               history: (id: string) => later({ events: events(id), hasMore: false }),
-              follow: () => () => undefined,
+              follow: (id: string, fn: (e: CoreEvent) => void) => { follows.set(id, fn); return () => undefined; },
             },
           }
         : {}),
@@ -604,7 +624,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
     },
   };
 
-  return runtimeWith({
+  const runtime = runtimeWith({
     spot: catalogSpot,
     entries: plugins.flatMap((p) => p.entries),
     component: (pluginId, name) => plugins.find((p) => p.pluginId === pluginId)?.client[name] as EntryComponent | undefined,
@@ -622,6 +642,8 @@ export function world(options: WorldOptions = {}): UiRuntime {
       : {}),
     os: "macos",
   });
+  arrivals.set(runtime, () => { const c = options.comes; if (c !== undefined) for (const e of all(c.session).slice(cut(c.session))) follows.get(c.session)?.(e); });
+  return runtime;
 }
 
 /** The card for removing an environment that is off, in the engine's words (`REVOKE_WORDS.off`, core's devices/rpc.ts). */

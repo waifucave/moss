@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { MAX_COLOURED, pieces } from "@waifucave/moss-plugin-sdk/code-colours";
+import { byLine, MAX_COLOURED, pieces } from "@waifucave/moss-plugin-sdk/code-colours";
 
 const kinds = (code: string, language: string) => (pieces(code, language) ?? []).flatMap((p) => (p.is ? [[p.is, p.text]] : []));
 
@@ -13,8 +13,21 @@ describe("colours in a code block", () => {
     expect(kinds('const n = open("a//b", 12); // done', "ts")).toEqual([["keyword", "const"], ["call", "open"], ["string", '"a//b"'], ["number", "12"], ["comment", "// done"]]);
     expect(kinds("def go(self):  # why\n    return Thing(1)", "python")).toEqual([["keyword", "def"], ["call", "go"], ["keyword", "self"], ["comment", "# why"], ["keyword", "return"], ["type", "Thing"], ["number", "1"]]);
     expect(kinds("a.default = b['if']", "js")).toEqual([["string", "'if'"]]);
-    expect(kinds("git log --for-each # x", "sh")).toEqual([["call", "git"], ["comment", "# x"]]);
-    expect(kinds('for f in "$dir"/*; do echo $f | grep -c 3; done', "sh")).toEqual([["keyword", "for"], ["keyword", "in"], ["string", '"$dir"'], ["keyword", "do"], ["call", "echo"], ["type", "$f"], ["call", "grep"], ["number", "3"], ["keyword", "done"]]);
+    expect(kinds("git log --for-each # x", "sh")).toEqual([["call", "git"], ["string", "log"], ["string", "--for-each"], ["comment", "# x"]]);
+  });
+
+  test("a shell command: each command's own word, what it is given, variables and the shell's words, inside each other and over lines", () => {
+    expect(kinds('for f in "$dir"/*; do echo $f | grep -c 3; done', "sh")).toEqual([["keyword", "for"], ["keyword", "in"], ["string", '"'], ["type", "$dir"], ["string", '"/*'], ["keyword", "do"], ["call", "echo"], ["type", "$f"], ["call", "grep"], ["string", "-c"], ["string", "3"], ["keyword", "done"]]);
+    expect(kinds("T=$(git rev-parse a/b) FOO=1 bun run x > out.txt 2>&1", "sh")).toEqual([["call", "git"], ["string", "rev-parse"], ["string", "a/b"], ["string", "1"], ["call", "bun"], ["string", "run"], ["string", "x"], ["string", "out.txt"]]);
+    expect(kinds('if [ -f a ]; then echo "in $(date +%s) \'x\'"; fi', "sh")).toEqual([["keyword", "if"], ["call", "["], ["string", "-f"], ["string", "a"], ["string", "]"], ["keyword", "then"], ["call", "echo"], ["string", '"in '], ["call", "date"], ["string", "+%s"], ["string", " 'x'\""], ["keyword", "fi"]]);
+    expect(kinds("cat <<'EOF'\nls $x\nEOF\nls", "sh")).toEqual([["call", "cat"], ["string", "'EOF'"], ["string", "ls $x\nEOF"], ["call", "ls"]]);
+    expect(kinds("export A=b; go() { ls; }; (cd x && make)", "sh")).toEqual([["keyword", "export"], ["string", "b"], ["call", "go"], ["call", "ls"], ["call", "cd"], ["string", "x"], ["call", "make"]]);
+  });
+
+  test("a line at a time, a string over several lines keeps its colour in each; nothing is lost where quotes and brackets never close", () => {
+    const code = "git commit -m 'one\n\ntwo' && ls";
+    expect(byLine(pieces(code, "sh")!)).toEqual([[{ text: "git", is: "call" }, { text: " " }, { text: "commit", is: "string" }, { text: " " }, { text: "-m", is: "string" }, { text: " " }, { text: "'one", is: "string" }], [], [{ text: "two'", is: "string" }, { text: " && " }, { text: "ls", is: "call" }]]);
+    for (const c of ['echo "a $(b "c', "case x in a) go", ")) }} ;; <<", "$(".repeat(5_000), "a\\", "cat <<X\nnever"]) expect(pieces(c, "sh")!.map((p) => p.text).join("")).toBe(c);
   });
 
   test("an unknown language, none, or a very long block stays plain", () => {

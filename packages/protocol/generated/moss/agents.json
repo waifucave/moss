@@ -1662,9 +1662,19 @@
                     "all"
                   ]
                 },
+                "pins": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
                 "unread": {
                   "type": "boolean",
                   "const": true
+                },
+                "seen": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
                 },
                 "awake": {
                   "type": "boolean",

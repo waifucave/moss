@@ -365,7 +365,7 @@ export function Sidebar(props: SidebarProps) {
   const action = (key: string, icon: ReactNode, label: string, onClick: (() => void) | undefined) =>
     onClick ? (
       <li key={key}>
-        <button type="button" className="cl-sidebar__row cl-sidebar__action" aria-current={(key === "new" && props.route.kind === "new") || (key === "projects" && sameRoute(props.route, PROJECTS_PAGE)) || (key === "routines" && sameRoute(props.route, ROUTINES_PAGE)) ? "page" : undefined} onClick={onClick}>
+        <button type="button" className="cl-sidebar__row cl-sidebar__action" aria-current={(props.route.kind === key && (key === "new" || key === "plugins")) || (key === "projects" && sameRoute(props.route, PROJECTS_PAGE)) || (key === "routines" && sameRoute(props.route, ROUTINES_PAGE)) ? "page" : undefined} onClick={onClick}>
           {icon}
           <Fade className="cl-sidebar__title">{label}</Fade>
         </button>

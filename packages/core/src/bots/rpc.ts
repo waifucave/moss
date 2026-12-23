@@ -630,9 +630,9 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       return { ok: true as const };
     }),
 
-    [M.sessionRead.name]: handler(M.sessionRead, async ({ id }, ctx) => {
+    [M.sessionRead.name]: handler(M.sessionRead, async ({ id, upTo }, ctx) => {
       requireUser(ctx, "read a session");
-      if (host.get(id)?.unread === true) host.setOwn(id, { unread: false });
+      if (upTo !== undefined || host.get(id)?.unread === true) host.setOwn(id, { unread: false, ...(upTo === undefined ? {} : { seen: upTo }) });
       return { ok: true as const };
     }),
 
@@ -654,6 +654,16 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       requireUser(ctx, "organize a session");
       host.organize(id, edit);
       return { ok: true as const };
+    }),
+
+    [M.sessionPin.name]: handler(M.sessionPin, async ({ id, seq, on }, ctx) => {
+      requireUser(ctx, "pin an answer");
+      host.pin(id, seq, on);
+      return { ok: true as const };
+    }),
+    [M.sessionPins.name]: handler(M.sessionPins, async ({ id }, ctx) => {
+      requireUser(ctx, "read pinned answers");
+      return { pins: host.pins(id) };
     }),
 
     [M.sessionSetIcon.name]: handler(M.sessionSetIcon, async ({ id, icon }, ctx) => {

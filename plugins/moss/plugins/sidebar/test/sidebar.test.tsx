@@ -84,6 +84,15 @@ describe("the actions (no bots in MOSS Code's window)", () => {
 });
 
 describe("the code side", () => {
+  test("the page that is open is marked: Plugins while its page is, New session while its is", () => {
+    setup({ route: { kind: "plugins" }, onPlugins: () => undefined });
+    const marked = () => [...document.querySelectorAll(".cl-sidebar__action[aria-current]")].map((b) => b.textContent);
+    expect(marked()).toEqual(["Plugins"]);
+    cleanup();
+    setup({ route: { kind: "new" }, onPlugins: () => undefined });
+    expect(marked()).toEqual(["New session"]);
+  });
+
   test("sessions sit under their project folder, with their branch and change count", () => {
     const h = setup({ route: { kind: "agent", agentId: "session-panels" } });
     const row = screen.getByRole("button", { name: /The panels as plugins/ });
