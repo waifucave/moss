@@ -299,6 +299,7 @@ export const SEALED_CARDS: Record<string, SealedCardData> = {
   [APPROVAL_PENDING_CARD]: {
     title: "Run a command",
     summary: "Allow Alpha to run this on Studio?",
+    step: "Push the rewritten history to the main branch",
     preview: "git push origin main --force-with-lease",
     command: "git push origin main --force-with-lease",
     always: "Always: Alpha may run exactly this command on Studio, in any folder",

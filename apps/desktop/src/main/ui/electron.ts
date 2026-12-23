@@ -545,6 +545,10 @@ export interface IpcHooks {
   sealedFresh(token: string, seen: boolean, ms: number, press: PressRef): void;
   /** A press the sealed page saw and what it did with it (one of `SEALED_PRESS_WORDS`). */
   sealedPress(token: string, what: string, press?: PressRef, senderWindow?: number): void;
+  /** The key that allows a card (card-extras.ts): whether its button was told of the press. */
+  cardKey(windowId: number, cardId: string, frameId: string): boolean;
+  cardNote(cardId: string, text: string): void;
+  readNextLevel(cardId: string): Promise<void>;
   /** The app's own card page says how tall it is, so its window fits it (a number, nothing else). */
   sealedSize(token: string, height: number): void;
   /** The app's own card page asks for its card's Review (`plugin.review`): only that page, on its own token. */
@@ -1073,7 +1077,24 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
   });
   // A sealed frame's own single-use URL: its part asks, the runtime mints (the plugin's `approvals` capability's own
   // gate), and the scheme's handler serves once from the store's own copy of the card's sealed content.
-  handle("moss:sealed-frame", (event, a) => {
+  // The key that allows a card, asked for by the part that shows it: the app goes by the press it saw come to this very frame, and the card's own
+  // sealed button answers by its own checks. And the note the person adds, kept until they answer.
+  handle("moss:card-key", (event, a) => {
+    const s = sender(event);
+    const mount = str(a.mount, 32);
+    const cardId = str(a.cardId, 64);
+    if (mount === undefined || cardId === undefined) throw new LayerError("bad card key");
+    return hooks.cardKey(runtime.mayAnswerWith(s.frame, mount, cardId).windowId, cardId, `${s.frame.processId}:${s.frame.routingId}`);
+  });
+  handle("moss:card-note", (event, a) => {
+    const s = sender(event);
+    const mount = str(a.mount, 32);
+    const cardId = str(a.cardId, 64);
+    if (mount === undefined || cardId === undefined || typeof a.text !== "string") throw new LayerError("bad card note");
+    runtime.mayAnswerWith(s.frame, mount, cardId);
+    hooks.cardNote(cardId, a.text);
+  });
+  handle("moss:sealed-frame", async (event, a) => {
     const s = sender(event);
     const mount = str(a.mount, 32);
     const cardId = str(a.cardId, 64);
@@ -1088,6 +1109,8 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
         if (/^card\.[a-z0-9.]{1,60}$/.test(name) && typeof value === "string" && value.length <= 300) given[name] = value;
       }
     }
+    // The row that also raises the session's level says which: read now, from the engine.
+    if (look === "next") await hooks.readNextLevel(cardId);
     return runtime.sealedFrameOf(s.frame, mount, cardId, element, look, given);
   });
 

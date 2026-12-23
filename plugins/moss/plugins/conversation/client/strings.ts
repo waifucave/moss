@@ -94,6 +94,10 @@ export const S = {
   approvalShowAll: "Show everything this approves",
   /** Beside the answers, where the whole sentence has no room; it is the button's label and tooltip. */
   approvalShowAllShort: "Show everything",
+  approvalAddNote: "Add note",
+  approvalNote: "Note for the agent",
+  approvalNoteHint: "It reads this with your answer",
+  approvalOtherWays: "Other ways to allow",
   approvalMoreOptions: "More options",
   /** A card folded to its title and buttons (the room is short): opens it, so what it asks can be read before pressing a button. */
   approvalOpen: "Show what it asks",

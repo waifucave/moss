@@ -1,5 +1,5 @@
-// What a run of tool calls says in one line: "Ran 3 commands, read 2 files", "Running a command",
-// "Waiting to run a command". Pure, so the sentence a run reads as is tested apart from any view.
+// What a run of tool calls says in one line: "Ran 3 commands, read 2 files", "Running a command".
+// Pure, so the sentence a run reads as is tested apart from any view.
 import type { ToolCall, ToolStatus } from "./types";
 
 /** A tool's phrase: its verb in three forms and its object, one or many (`#` is the count). */
@@ -97,12 +97,11 @@ function phraseFor(name: string, full = false): Phrase {
   return p("used", "using", "use", thing, `${thing} # times`);
 }
 
-/** Done, still going, held for the user's OK, or cut off by an interrupt (it may have run in part). */
-export type PhraseForm = "done" | "doing" | "waiting" | "stopped";
+/** Done, still going (one held for the user's OK too: what it waits for, its card says), or cut off by an interrupt (it may have run in part). */
+export type PhraseForm = "done" | "doing" | "stopped";
 
 export function formOf(status: ToolStatus): PhraseForm {
-  if (status === "waiting") return "waiting";
-  if (status === "running") return "doing";
+  if (status === "running" || status === "waiting") return "doing";
   if (status === "interrupted") return "stopped";
   return "done";
 }
@@ -115,7 +114,7 @@ const FILE_VERBS: Record<string, { done: string; doing: string }> = {
 };
 
 /** One call in words, when it says enough of itself: what the agent said it is for, or a file tool's verb and its file.
- *  Undefined while it waits or after it was stopped (the general sentence says that), and for any other call. */
+ *  Undefined after it was stopped (the general sentence says that), and for any other call. */
 export function callWords(call: ToolCall): { words: string; file?: string } | undefined {
   const form = formOf(call.status);
   if (form !== "done" && form !== "doing") return undefined;
@@ -130,7 +129,6 @@ export function toolFragment(name: string, count: number, form: PhraseForm = "do
   const phrase = phraseFor(name, full);
   const object = count === 1 ? phrase.one : phrase.many.replace("#", String(count));
   if (form === "doing") return `${phrase.doing} ${object}`;
-  if (form === "waiting") return `waiting to ${phrase.base} ${object}`;
   if (form === "stopped") return `stopped ${phrase.doing} ${object}`;
   return `${phrase.past} ${object}`;
 }

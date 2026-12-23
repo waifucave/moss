@@ -1972,6 +1972,140 @@ button.cl-conv-diff:hover {
   color: var(--moss-color-text-muted);
 }
 
+/* A permission card's answers, as measured in the reference (his pictures 155 and 156): 28 high, 12 between the quiet ones, 16 before the yes, 24
+   under what is run. The yes is one button of two halves: the app's sealed one with its words, and the arrow of this view against it. */
+.cl-conv-approval[data-card="tool"] .cl-conv-approval__buttons,
+.cl-conv-approval[data-card="agent-permission"] .cl-conv-approval__buttons {
+  align-items: center;
+  margin-top: 16px;
+}
+
+.cl-conv-approval[data-card="tool"] .cl-conv-approval__answers,
+.cl-conv-approval[data-card="agent-permission"] .cl-conv-approval__answers {
+  gap: 12px;
+}
+
+.cl-conv-approval[data-card="tool"] .cl-conv-approval__answers > :last-child:not(:first-child),
+.cl-conv-approval[data-card="agent-permission"] .cl-conv-approval__answers > :last-child:not(:first-child) {
+  margin-left: 4px;
+}
+
+.cl-conv-approval__add-note {
+  height: 28px;
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--cl-button-radius, 7px);
+  background: var(--moss-color-control);
+  color: var(--moss-color-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.cl-conv-approval__split {
+  display: inline-flex;
+}
+
+.cl-conv-approval__arrow {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 0 var(--cl-button-radius, 7px) var(--cl-button-radius, 7px) 0;
+  background: var(--moss-color-text);
+  color: var(--moss-color-surface);
+  cursor: pointer;
+}
+
+/* The thin line between the halves, shorter than the button. */
+.cl-conv-approval__arrow::before {
+  position: absolute;
+  top: 7px;
+  bottom: 7px;
+  left: 0;
+  width: 1px;
+  background: color-mix(in srgb, currentColor 24%, transparent);
+  content: "";
+}
+
+.cl-conv-approval__arrow:hover,
+.cl-conv-approval__split[data-open] > .cl-conv-approval__arrow {
+  background: color-mix(in srgb, var(--moss-color-text) 86%, var(--moss-color-surface));
+}
+
+.cl-conv-approval__split[data-open] > .cl-conv-approval__arrow::before {
+  content: none;
+}
+
+/* The other ways to say yes: over the window under the card, or in the card where another card or the window's end is there (CardAnswers.tsx). */
+.cl-conv-approval__menu {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-self: flex-end;
+  width: 255px;
+  max-width: 100%;
+  padding: 5px;
+  border: 1px solid var(--moss-color-hairline-raised);
+  border-radius: var(--cl-menu-radius, var(--moss-radius-large));
+  background: var(--moss-composer-background);
+}
+
+.cl-conv-approval__menu[data-place="over"] {
+  position: fixed;
+  z-index: 40;
+  box-shadow: 0 6px 16px light-dark(color-mix(in srgb, var(--moss-color-text) 8%, transparent), transparent);
+}
+
+.cl-conv-approval__choice {
+  display: block;
+}
+
+.cl-conv-approval__rest {
+  min-height: 28px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--moss-color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cl-conv-approval__rest:hover {
+  background: var(--moss-color-hover);
+}
+
+.cl-conv-approval__note {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 36px;
+  max-height: 96px;
+  margin-top: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: 8px;
+  outline: none;
+  background: transparent;
+  color: var(--moss-color-text);
+  font: inherit;
+  field-sizing: content;
+  resize: none;
+}
+
+.cl-conv-approval__note::placeholder {
+  color: var(--moss-color-text-placeholder);
+}
+
+/* With a note open the answers stand nearer to it. */
+.cl-conv-approval__note + .cl-conv-approval__buttons.cl-conv-approval__buttons {
+  margin-top: 4px;
+}
+
 /* A sealed button keeps at least the 24 by 24 the core counts clicks on. */
 .cl-conv-approval__button {
   display: inline-flex;

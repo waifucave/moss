@@ -21,6 +21,7 @@ import { useEffect, useId, useRef, useState, type ReactElement } from "react";
 import type { MessageContext } from "../context";
 import { IconCheck, IconChevron, IconClock, IconCross, IconDash, IconShield } from "../icons";
 import { S } from "../strings";
+import { CardAnswers } from "./CardAnswers";
 import type { ApprovalItem, ApprovalOption } from "../types";
 
 function outcome(item: ApprovalItem): { text: string; icon: ReactElement } {
@@ -41,10 +42,10 @@ function outcome(item: ApprovalItem): { text: string; icon: ReactElement } {
   }
 }
 
-function Slot({ name, lines }: { name: SealedField; lines?: number }) {
+function Slot({ name, lines, onCut }: { name: SealedField; lines?: number; onCut?: (cut: boolean) => void }) {
   return (
     <div className="cl-conv-approval__field" data-slot={name}>
-      <Card.Field name={name} lines={lines} />
+      <Card.Field name={name} lines={lines} {...(onCut ? { onCut } : {})} />
     </div>
   );
 }
@@ -99,8 +100,11 @@ const DETAIL_LINES = 12;
 
 const summarised = (kind: ApprovalItem["cardKind"]): boolean => (kind ?? "tool") === "tool" || kind === "agent-permission";
 
-export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageContext }) {
+export function ApprovalMessage({ item, ctx }: { item: ApprovalItem; ctx: MessageContext }) {
   const [all, setAll] = useState(false);
+  // Something of what is approved is not in sight: the reason is cut, or the preview is shortened. Only then "Show everything" stands beside the buttons.
+  const [cutReason, setCutReason] = useState(false);
+  const [cutPreview, setCutPreview] = useState(false);
   const moreId = useId();
   // The same container rules that show the open button decide when the sealed title gets one line.
   const openRef = useRef<HTMLButtonElement>(null);
@@ -246,12 +250,12 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
           <div className="cl-conv-approval__body" ref={bodyRef}>
           {tool ? (
             <>
-              {/* Why it is asked, and a warning where the card has one, stand over what is run: neither is ever behind the control. */}
-              <Slot name="reason" lines={all ? undefined : REASON_LINES} />
+              {/* What the agent says the step is for, in its own words; why it is asked, and a warning where the card has one, stand over what is run:
+                  neither is ever behind the control. What "Always allow" would keep is said on its own row of the menu. */}
+              <Slot name="step" lines={2} />
+              <Slot name="reason" lines={all ? undefined : REASON_LINES} onCut={setCutReason} />
               <Slot name="risk" />
-              <Slot name="preview" />
-              {/* What "Always allow" would keep, read before it is pressed. */}
-              <Slot name="always" />
+              <Slot name="preview" onCut={setCutPreview} />
               {/* A card that is denied when nobody answers says when; that it waits, the card itself says. */}
               {item.expiresAt !== undefined ? <Slot name="expires" /> : null}
               {/* The rest of what the card holds, one press away (never the call's raw input: that stays in the app's own card). */}
@@ -288,19 +292,29 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
             </>
           )}
           </div>
-          <Buttons
-            options={item.options}
-            lead={<>
+          {tool ? (
+            <CardAnswers item={item} session={ctx.session} folded={folded} more={!all && !cutReason && !cutPreview} onMore={() => setAll(true)} lead={<>
               <button ref={openRef} type="button" className="cl-conv-link-button cl-conv-approval__open" data-open-card>
                 {S.approvalOpen}
               </button>
-              {tool || withDetail ? (
+              {(tool && (all || cutReason || cutPreview)) || withDetail ? (
                 <button type="button" className="cl-conv-link-button cl-conv-approval__show-all" aria-expanded={all} aria-controls={all ? moreId : undefined} {...(all ? {} : { "aria-label": S.approvalShowAll, title: S.approvalShowAll })} onClick={() => setAll((v) => !v)}>
                   {all ? S.showLess : S.approvalShowAllShort}
                 </button>
               ) : null}
-            </>}
-          />
+            </>} />
+          ) : (
+            <Buttons options={item.options} lead={<>
+              <button ref={openRef} type="button" className="cl-conv-link-button cl-conv-approval__open" data-open-card>
+                {S.approvalOpen}
+              </button>
+              {(tool && (all || cutReason || cutPreview)) || withDetail ? (
+                <button type="button" className="cl-conv-link-button cl-conv-approval__show-all" aria-expanded={all} aria-controls={all ? moreId : undefined} {...(all ? {} : { "aria-label": S.approvalShowAll, title: S.approvalShowAll })} onClick={() => setAll((v) => !v)}>
+                  {all ? S.showLess : S.approvalShowAllShort}
+                </button>
+              ) : null}
+            </>} />
+          )}
         </div>
       </Card>
     </section>

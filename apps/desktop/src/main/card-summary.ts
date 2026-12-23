@@ -53,7 +53,14 @@ export interface CardSummary {
   preview?: PreviewBlock;
   /** Whether the preview leaves anything out. */
   shortened: boolean;
+  /** What the agent itself says the call is for, where it says so: its own words, never a fact of MOSS's. */
+  step?: string;
+  /** The card holds something of what is approved that neither the question nor the preview says: "Show everything" has it. */
+  rest?: boolean;
 }
+
+/** The most characters of the agent's own words for a step. */
+const STEP_WORDS = 240;
 
 const textOf = (v: SealedValue | undefined): string | undefined => (v === undefined ? undefined : v.type === "text" ? v.text : v.type === "code" ? v.code : undefined);
 
@@ -246,8 +253,19 @@ export function questionOf(s: CardSummary): { who: string; act: string; on?: str
   return { who: inside(s.who), act, ...(s.on !== undefined ? { on: s.on } : {}) };
 }
 
-/** The card's one line and preview, or undefined for a card that isn't a tool call this knows how to say. */
-export function summarize(card: { session?: string; kind: string; say?: CardSay; fields: Readonly<Record<string, unknown>>; bot?: string; options?: readonly { remember?: string }[] }, botName?: string, home?: string, sessionName?: string): CardSummary | undefined {
+/** The card's one line and preview, or undefined for a card that isn't a tool call this knows how to say; with the agent's own words for the
+ *  step, and whether anything of what is approved is said nowhere at first look. */
+export function summarize(...args: Parameters<typeof compose>): CardSummary | undefined {
+  const s = compose(...args);
+  if (s === undefined) return undefined;
+  const f = args[0].fields as Record<string, SealedValue | undefined>;
+  const words = str(asRecord(textOf(f.detail))?.description)?.replace(/\s+/g, " ").trim();
+  const paths = f.paths === undefined ? 0 : f.paths.type === "list" ? f.paths.items.length : (textOf(f.paths) ?? "").split("\n").filter((x) => x !== "").length;
+  const rest = s.shortened || (s.target === undefined ? paths > 0 : paths > 1) || (s.preview === undefined && f.command !== undefined);
+  return { ...s, ...(words !== undefined && words !== "" && s.preview?.kind === "lines" && s.preview.shell === true ? { step: words.length > STEP_WORDS ? `${words.slice(0, STEP_WORDS)}…` : words } : {}), ...(rest ? { rest: true } : {}) };
+}
+
+function compose(card: { session?: string; kind: string; say?: CardSay; fields: Readonly<Record<string, unknown>>; bot?: string; options?: readonly { remember?: string }[] }, botName?: string, home?: string, sessionName?: string): CardSummary | undefined {
   // A coding agent's card (`agent-permission`) has a bot's tool card's shape (agents/manager.ts `cardFields`) and reads the
   // same; it is the agent that asks, the session's own or a bot's.
   const agentCard = card.kind === "agent-permission";
