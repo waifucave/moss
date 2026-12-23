@@ -81,6 +81,9 @@ const NAMING = new Set(words("for select case function").split("|"));
 const SETTING = new Set(words("export local readonly declare typeset").split("|"));
 const ENDING = new Set(words("done fi esac return").split("|"));
 
+/** A number a command is given on its own (`exit 1`); one in an option or a name is part of that word. */
+const NUMBER = /^\d+(?:\.\d+)?$/;
+
 /** Where the cut stands: inside double quotes, or among commands (up to `close`, in a `$( )`, a subshell or backticks). */
 type ShellPlace = { quoted: true } | {
   quoted?: undefined; close?: string;
@@ -93,7 +96,7 @@ type ShellPlace = { quoted: true } | {
   /** Brackets of their own: a subshell, or a function's. */ apart?: true;
 };
 
-/** A shell command cut into pieces: each command's own word (`call`), what it is given (`string`: words, options, paths, quoted text), variables (`type`), the
+/** A shell command cut into pieces: each command's own word (`call`), what it is given (`string`: words, options, paths, quoted text; a `number` on its own), variables (`type`), the
  *  language's words (`keyword`) and comments; operators, brackets and a name being set stay plain. One pass from start to end, so quotes and `$( )` inside each
  *  other, over several lines, are told apart. It only colours: what it reads wrong still says every letter. */
 function shellPieces(code: string): { text: string; is?: Piece }[] {
@@ -187,7 +190,7 @@ function shellPieces(code: string): { text: string; is?: Piece }[] {
     if (named !== undefined) { say(named); say(run.slice(named.length), "string"); continue; }
     if (here.loop === 1) { here.loop = 2; here.is = undefined; say(run); continue; }
     if (here.loop === 2 && ends && run === "in") { here.loop = 0; here.command = false; say(run, "keyword"); continue; }
-    if (!here.command) { say(run, "string"); continue; }
+    if (!here.command) { say(run, ends && NUMBER.test(run) ? "number" : "string"); continue; }
     if (ends && (run === "{" || run === "}")) { say(run); continue; }
     // A pattern of a `case`.
     if (code[i] === ")" && here.close !== ")") { say(run, "string"); continue; }

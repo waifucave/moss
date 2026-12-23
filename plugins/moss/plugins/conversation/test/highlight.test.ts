@@ -17,7 +17,7 @@ describe("colours in a code block", () => {
   });
 
   test("a shell command: each command's own word, what it is given, variables and the shell's words, inside each other and over lines", () => {
-    expect(kinds('for f in "$dir"/*; do echo $f | grep -c 3; done', "sh")).toEqual([["keyword", "for"], ["keyword", "in"], ["string", '"'], ["type", "$dir"], ["string", '"/*'], ["keyword", "do"], ["call", "echo"], ["type", "$f"], ["call", "grep"], ["string", "-c"], ["string", "3"], ["keyword", "done"]]);
+    expect(kinds('for f in "$dir"/*; do echo $f | grep -c 3; done', "sh")).toEqual([["keyword", "for"], ["keyword", "in"], ["string", '"'], ["type", "$dir"], ["string", '"/*'], ["keyword", "do"], ["call", "echo"], ["type", "$f"], ["call", "grep"], ["string", "-c"], ["number", "3"], ["keyword", "done"]]);
     expect(kinds("T=$(git rev-parse a/b) FOO=1 bun run x > out.txt 2>&1", "sh")).toEqual([["call", "git"], ["string", "rev-parse"], ["string", "a/b"], ["string", "1"], ["call", "bun"], ["string", "run"], ["string", "x"], ["string", "out.txt"]]);
     expect(kinds('if [ -f a ]; then echo "in $(date +%s) \'x\'"; fi', "sh")).toEqual([["keyword", "if"], ["call", "["], ["string", "-f"], ["string", "a"], ["string", "]"], ["keyword", "then"], ["call", "echo"], ["string", '"in '], ["call", "date"], ["string", "+%s"], ["string", " 'x'\""], ["keyword", "fi"]]);
     expect(kinds("cat <<'EOF'\nls $x\nEOF\nls", "sh")).toEqual([["call", "cat"], ["string", "'EOF'"], ["string", "ls $x\nEOF"], ["call", "ls"]]);
