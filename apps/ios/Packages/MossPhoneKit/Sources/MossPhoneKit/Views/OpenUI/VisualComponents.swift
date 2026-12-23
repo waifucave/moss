@@ -252,11 +252,23 @@ struct VAListItem: View {
 @OpenUIComponent
 struct VATable: View {
     @Environment(\.visualInset) private var inset
+    @Environment(\.replyStyle) private var style
     var headers: [String]
     var rows: [OpenUIValue]
     var body: some View {
         let cells = rows.compactMap(\.arrayValue)
         let columns = max(headers.count, cells.map(\.count).max() ?? 0)
+        // In a bot's card it is the table of the bot's answers.
+        if style.hasBubble {
+            BotTable(words: BotTableWords(head: headers.map { AttributedString($0) },
+                                          rows: cells.map { $0.map { cell in cell.stringValue.map { VisualInline.attributed($0) } ?? AttributedString(VisualWords.of(cell)) } },
+                                          own: Array(repeating: nil, count: columns)))
+        } else {
+            grid(cells, columns)
+        }
+    }
+
+    private func grid(_ cells: [[OpenUIValue]], _ columns: Int) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 9) {
                 if !headers.isEmpty {

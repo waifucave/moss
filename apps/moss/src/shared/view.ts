@@ -2,6 +2,7 @@
 // states and names, never a sealed card's text and never markup. The window draws it with React text nodes only. Types
 // alone, shared by the main process and the window (no Node, no DOM).
 import type { ActivityState, BotFace, ToolAvailability } from "@waifucave/moss-protocol";
+import type { AgentMarkProps } from "@waifucave/moss-plugin-sdk/ui";
 import type { RemoteScreenPort } from "./remote-screen";
 import type { TabTakeOver } from "./take-over";
 
@@ -439,6 +440,17 @@ export type NotificationSwitches = Record<NotificationKey, boolean>;
 /** The window's look: light, dark, or the system's. */
 export type Theme = "light" | "dark" | "system";
 
+/** A coding session a bot points to, as it is now. */
+export interface CodingSessionNow {
+  id: string;
+  title?: string;
+  /** The environment it runs in, and what it is doing in a word; none when there is nothing to say. */
+  computer: string;
+  state?: string;
+  /** The coding agent it runs on, as its mark is drawn. */
+  agent?: AgentMarkProps["backend"];
+}
+
 export interface MossBridge {
   menuDraft?(bot: string): Promise<string>;
   menuPreferences?(change?: { enabled: boolean; shortcut: string }): Promise<MenuPreferences | undefined>;
@@ -581,6 +593,8 @@ export interface MossBridge {
   /** Opens a link of a bot's reply in the person's browser: http, https or mailto, after the person's own click. */
   openLink(url: string): Promise<boolean>;
   openCodingSession?(id: string): Promise<boolean>;
+  /** Those of these coding sessions the engine knows, as they are now; undefined when it doesn't answer. */
+  codingSessions?(ids: readonly string[]): Promise<CodingSessionNow[] | undefined>;
   showPlaces?(places: { title: string; lat: number; lon: number }[]): Promise<boolean>;
   streetTiles?(z: number, x: number, y: number): Promise<Record<string, string>>;
   /** A file a reply listed, by its entry (`seq` + `n` in this bot's conversation): open it, show it in its folder

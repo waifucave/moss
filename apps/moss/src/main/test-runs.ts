@@ -777,8 +777,9 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
     })()` } : {}),
   })), ...([["sage", "paragraphs"], ["basil", "list"], ["clove", "table"]] as const).map(([bot, page]) => ({
     name: `bot-blocks-words-${page}`, go: { bot, panel: false, strip: false }, run: `(async () => {
-      for (let i = 0; i < 80 && document.querySelectorAll(".messages [data-bubble=bot]").length < 3; i++) await new Promise((r) => setTimeout(r, 100));
-      if (document.querySelectorAll(".messages [data-bubble=bot]").length !== 3) throw new Error("The answer is not three bubbles");
+      const bubbles = ${page === "table" ? 4 : 3};
+      for (let i = 0; i < 80 && document.querySelectorAll(".messages [data-bubble=bot]").length < bubbles; i++) await new Promise((r) => setTimeout(r, 100));
+      if (document.querySelectorAll(".messages [data-bubble=bot]").length !== bubbles) throw new Error("The answer is not its bubbles");
     })()`,
   })), { name: "bot-blocks-words-all-top", go: { bot: "ada", panel: false, strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 900)); document.querySelector(".messages").scrollTop = 0; })()` }, { name: "bot-blocks-answers", go: { bot: "wren", panel: false, strip: false }, run: `(async () => {
     for (let i = 0; i < 80; i++) {
@@ -787,6 +788,27 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
     }
     throw new Error("Missing the person's answers");
   })()` }];
+  // A table in a bot's answer, and the block that points to coding sessions (scripts/bot-tables.ts holds what they say). A wide one is
+  // drawn as it opens and with its last column in sight; a long one from its top and with its heads kept while it passes.
+  if (only === "bot-tables") {
+    const scene = (name: string, bot: string, wait: string, then = "") => ({ name, go: { bot, panel: false, strip: false }, run: `(async () => {
+      for (let i = 0; i < 80 && !document.querySelector(${JSON.stringify(wait)}); i++) await new Promise((r) => setTimeout(r, 100));
+      if (!document.querySelector(${JSON.stringify(wait)})) throw new Error("Missing: ${name}");
+      const messages = document.querySelector(".messages");
+      if (messages.scrollWidth > messages.clientWidth) throw new Error("The conversation moves sideways");
+      ${then}
+    })()` });
+    const TABLE = ".messages .bubble--table tbody td", far = `document.querySelector(".bubble--table .cl-conv-md__table").scrollLeft = 9999;`;
+    return [
+      ...([["two", "maple"], ["four", "brook"], ["seven", "fern"], ["words", "cobalt"], ["writing", "kite"]] as const).map(([name, bot]) => scene(`bot-tables-${name}`, bot, TABLE)),
+      scene("bot-tables-seven-end", "fern", TABLE, far), scene("bot-tables-words-end", "cobalt", TABLE, far),
+      scene("bot-tables-thirty", "onyx", TABLE, "messages.scrollTop = 0;"),
+      scene("bot-tables-thirty-middle", "onyx", TABLE, "messages.scrollTop = 0; await new Promise((r) => setTimeout(r, 200)); messages.scrollTop = 420;"),
+      scene("bot-tables-card", "juniper", ".messages .cl-conv-ui__table td"),
+      ...([["one", "sage"], ["three", "basil"]] as const).map(([name, bot]) => scene(`bot-sessions-${name}`, bot, ".basic-session [data-agent-mark]")),
+      scene("bot-sessions-gone", "clove", ".basic-session[data-missing]"),
+    ];
+  }
   if (only === "openui-transcript") return [{
     name: only, go: { bot: "maple", panel: false, strip: false },
     run: `(async () => {

@@ -162,6 +162,8 @@ export interface FakeEngine {
   /** Replaces what a bot's conversation reads as (`bot.conversation`'s pages), as the engine's does when its log was set back on
    *  this computer: the events as given, with their own seqs; nothing is sent live. */
   setTalk(bot: string, events: Record<string, unknown>[]): void;
+  /** The coding sessions `session.list` lists, and the agents `agent.backends` serves: none until they are set. */
+  coding: { sessions: readonly unknown[]; backends: readonly unknown[] };
   /** Sends one event live to the connections attached to a bot's conversation, as it is (its own seq), keeping nothing. */
   hear(bot: string, e: Record<string, unknown>): void;
   /** A core event of the `devices` area to every connection that follows it (`pairing_changed`, `device_changed`). */
@@ -233,6 +235,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   const now = Date.now();
   const readme = o.world === "readme";
   const bots = new FakeBotRecords({ clock: realClock });
+  const coding: { sessions: readonly unknown[]; backends: readonly unknown[] } = { sessions: [], backends: [] };
   const feed = new FakeActivityFeed();
   const pictures = new FakeLivePictures({ clock: realClock });
   const router = new FakeCardRouter({ clock: realClock, hostLive: true });
@@ -407,6 +410,10 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "events.subscribe":
         for (const a of (params.areas as string[]) ?? []) c.areas.add(a);
         return { ok: true };
+      case "session.list":
+        return { sessions: coding.sessions };
+      case "agent.backends":
+        return { backends: coding.backends };
       case "bot.records":
         piece("bots", method);
         return { bots: bots.list() };
@@ -913,7 +920,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   void pictureId;
 
   return {
-    home: o.home, token, endpoint, bots, feed, router, keys, say, setTalk, hear,
+    home: o.home, token, endpoint, bots, feed, router, keys, say, setTalk, coding, hear,
     calls: () => [...log],
     answered: () => [...answered],
     placements: () => router.list(),

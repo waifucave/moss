@@ -7,6 +7,7 @@ import { replyExamples, replyFence } from "../../desktop/scripts/reply-examples"
 //
 // Headless and silent: a test build of MOSS in a background-only Electron (MOSS_UI_LOCAL_ELECTRON on macOS, made by
 // scripts/background-electron.ts), its window offscreen and never shown, a temp home and user data.
+import { ANSWERS as TABLES, backends, SESSIONS, sessions } from "./bot-tables";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -48,7 +49,8 @@ let pid: number | undefined;
 // MOSS_RENDER_SCENES=readme-: the README's pictures, in a world of their own (natural words, the catalog's models, one card).
 const basic = process.env.MOSS_RENDER_SCENES === "bot-blocks";
 const visual = process.env.MOSS_RENDER_SCENES === "openui-transcript";
-const screens = process.env.MOSS_RENDER_SCENES?.startsWith("environment-screen") === true;
+const tables = process.env.MOSS_RENDER_SCENES === "bot-tables";
+const screens = tables || process.env.MOSS_RENDER_SCENES?.startsWith("environment-screen") === true;
 const neutral = process.env.MOSS_RENDER_SCENES === "face-ink";
 const steps = process.env.MOSS_RENDER_SCENES === "bot-steps";
 const meals = [
@@ -261,6 +263,17 @@ if (basic) {
       n: i + 1, name: "Icon " + (i + 1), kind: "picture", state: "ok", preview: readFileSync(join(import.meta.dir, "../..", file)).toString("base64"),
     })) : undefined;
     engine.say(bot, { type: "assistant_message", text: "type" in block ? fenced(block) : block.map((x) => typeof x === "string" ? x : fenced(x)).join("\n\n"), files });
+  }
+}
+if (tables) {
+  Object.assign(engine.coding, { sessions, backends: backends(join(root, "../..")) });
+  for (const name of ["Sage", "Basil", "Clove"]) await engine.bots.create({ name }, { kind: "user" });
+  for (const { bot, asks, says } of [...Object.values(TABLES), ...Object.values(SESSIONS)]) {
+    await engine.bots.edit(bot, { face: { shape: "tile", color: "orchid", eyes: "round" } });
+    engine.feed.set({ subject: { kind: "bots", id: bot }, state: "idle", name: bot[0]!.toUpperCase() + bot.slice(1), since: Date.now() });
+    engine.setTalk(bot, []);
+    engine.say(bot, { type: "user_message", text: asks, clientName: "MOSS" });
+    engine.say(bot, { type: "assistant_message", text: says });
   }
 }
 const env: NodeJS.ProcessEnv = { ...process.env, MOSS_HOME: home, MOSS_USER_DATA: join(home, "user-data"), MOSS_TEST_FRONT: "1" };
