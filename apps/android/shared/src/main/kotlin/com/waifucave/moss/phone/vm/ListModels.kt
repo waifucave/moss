@@ -8,15 +8,27 @@ import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.model.*
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.produceIn
 
-/** Where the phone keeps which bots the person pinned (the engine has no such field, so it is the phone's own). */
+/** The phone's own copy of the person's order of one environment's bots. The environment keeps it (`bot.order`); an older one
+ *  doesn't, and then this is the order. */
 interface PinStore {
     var pinned: List<String>
+    var others: List<String>?
+    /** Whether the environment still has to be told of this copy; `null`: it never had it (pins made before it kept any). */
+    var owed: Boolean?
 }
+var PinStore.order: BotOrder
+    get() = BotOrder(pinned, others)
+    set(value) { pinned = value.pinned; others = value.others }
 
-class MemoryPinStore(override var pinned: List<String> = emptyList()) : PinStore
+class MemoryPinStore(override var pinned: List<String> = emptyList()) : PinStore {
+    override var others: List<String>? = null
+    override var owed: Boolean? = null
+}
 
 /** Per-host pinned bot ids in app preferences (never holds keys or pairing data). */
 class PrefsPinStore(context: Context, private val hostID: String = "default") : PinStore {
@@ -25,14 +37,22 @@ class PrefsPinStore(context: Context, private val hostID: String = "default") : 
     override var pinned: List<String>
         get() = prefs.getString(keyFor(hostID), null)?.let { s -> if (s.isEmpty()) emptyList() else s.split('\n') } ?: emptyList()
         set(value) { prefs.edit().putString(keyFor(hostID), value.joinToString("\n")).apply() }
+    override var others: List<String>?
+        get() = prefs.getString(keyFor(hostID) + ORDER, null)?.let { s -> if (s.isEmpty()) emptyList() else s.split('\n') }
+        set(value) { prefs.edit().putString(keyFor(hostID) + ORDER, value?.joinToString("\n")).apply() }
+    override var owed: Boolean?
+        get() = if (prefs.contains(keyFor(hostID) + OWED)) prefs.getBoolean(keyFor(hostID) + OWED, false) else null
+        set(value) { prefs.edit().run { if (value == null) remove(keyFor(hostID) + OWED) else putBoolean(keyFor(hostID) + OWED, value) }.apply() }
 
     companion object {
         private const val PREFS_NAME = "moss.pins"
+        private const val ORDER = ".order"
+        private const val OWED = ".owed"
         private fun keyFor(hostID: String) = if (hostID == "default") "pinned" else "host.$hostID.pinned"
 
         fun clear(context: Context, hostID: String) {
             context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .edit().remove(keyFor(hostID)).apply()
+                .edit().remove(keyFor(hostID)).remove(keyFor(hostID) + ORDER).remove(keyFor(hostID) + OWED).apply()
         }
 
         fun clearAll(context: Context) {
@@ -82,7 +102,7 @@ class BotsListModel(private val client: EngineClient, private val store: PinStor
     var connection by mutableStateOf<ConnectionState>(ConnectionState.Connected)
         private set
     val loadFailed: Boolean get() = errorText != null
-    var pinnedIDs by mutableStateOf(store.pinned)
+    var order by mutableStateOf(store.order)
         private set
 
     private var bots: List<Bot> = emptyList()
@@ -91,11 +111,10 @@ class BotsListModel(private val client: EngineClient, private val store: PinStor
     private val lines = mutableMapOf<String, String>()   // by main session id
     private val listener = Listener()
 
-    /** The pinned bots, in the order the person pinned them: the large faces on top. */
-    val pinned: List<BotRow> get() = pinnedIDs.mapNotNull { id -> rows.firstOrNull { it.id == id } }
-    /** The rest, newest conversation first. */
-    val others: List<BotRow>
-        get() = rows.filter { it.id !in pinnedIDs }.sortedWith(compareByDescending<BotRow> { it.lastAt }.thenBy { it.bot.name })
+    /** The pinned bots, in the person's order: they stand on top. */
+    val pinned: List<BotRow> get() = order.arrange(rows).pinned
+    /** The rest: newest conversation first, until the person moves one. */
+    val others: List<BotRow> get() = order.arrange(rows).others
     val unreadCount: Int get() = rows.count { it.unread }
 
     suspend fun load() {
@@ -112,6 +131,7 @@ class BotsListModel(private val client: EngineClient, private val store: PinStor
             catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { /* State fallback. */ }
             summaries.clear(); sums.forEach { summaries[it.id] = it }
             errorText = null
+            readOrder()
         } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
             errorText = UNREACHABLE_TEXT
         }
@@ -119,7 +139,45 @@ class BotsListModel(private val client: EngineClient, private val store: PinStor
         rebuild()
     }
 
-    suspend fun run() = listener.run(client, ::load) { apply(it) }
+    suspend fun run() = coroutineScope {
+        val telling = launch { acts.collect { if (it > 0) tell() } }
+        try { listener.run(client, ::load) { apply(it) } } finally { telling.cancel() }
+    }
+
+    /** The person's own acts, each told to the environment while the model runs. */
+    private val acts = MutableStateFlow(0)
+    private var telling = 0
+    /** Shown and kept here at once. Not reached, it is owed to the environment until it is. */
+    private fun keep(next: BotOrder) {
+        if (next == order) return
+        order = next
+        store.order = next; store.owed = true
+        acts.value++
+    }
+    internal suspend fun tell() {
+        telling++
+        try {
+            val said = order
+            // No answer (not reached, or an older environment, where the phone's copy is the order): still owed.
+            val kept = asked { client.setBotOrder(said) } ?: return
+            // Changed again meanwhile: the last word counts, and is on its way.
+            if (order != said) return
+            store.owed = false
+            take(kept)
+        } finally { telling-- }
+    }
+    private suspend fun readOrder() {
+        if (store.owed == true) return tell()
+        val kept = asked { client.botOrder() } ?: return
+        if (telling > 0) return
+        // Pins from before the environment kept an order go to it once, where it has none of its own.
+        if (store.owed == null && kept == BotOrder() && order != kept) return tell()
+        store.owed = false
+        take(kept)
+    }
+    private suspend fun asked(call: suspend () -> BotOrder?): BotOrder? =
+        try { call() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null }
+    private fun take(kept: BotOrder) { order = kept; store.order = kept }
 
     fun savedLook(entry: SettingsEntry) {
         bots = bots.map { it.withLook(entry) }
@@ -151,27 +209,27 @@ class BotsListModel(private val client: EngineClient, private val store: PinStor
         return complete
     }
 
-    fun togglePin(id: String) {
-        pinnedIDs = if (id in pinnedIDs) pinnedIDs - id else pinnedIDs + id
-        store.pinned = pinnedIDs
-    }
-    fun isPinned(id: String) = id in pinnedIDs
+    fun togglePin(id: String) = keep(order.pinning(id, !isPinned(id), rows))
+    fun isPinned(id: String) = id in order.pinned
+    fun place(id: String, at: BotOrder.Place) = keep(order.placing(id, at, rows))
+    /** One place up or down, for TalkBack. */
+    fun step(id: String, by: Int) { order.step(id, by, rows)?.let { place(id, it) } }
+    fun canStep(id: String, by: Int) = order.step(id, by, rows) != null
 
     fun apply(event: EngineEvent) {
         when (event) {
             is EngineEvent.Activity -> updateActivity(event.row)
             is EngineEvent.BotChanged -> bots = if (bots.any { it.id == event.bot.id }) bots.map { if (it.id == event.bot.id) event.bot else it } else bots + event.bot
             is EngineEvent.BotSummaryChanged -> summaries[event.summary.id] = event.summary
+            is EngineEvent.BotOrderChanged -> if (telling == 0 && store.owed != true) { store.owed = false; take(event.order) }
             is EngineEvent.BotRemoved -> {
                 val gone = bots.firstOrNull { it.id == event.id }
                 bots = bots.filter { it.id != event.id }
                 summaries.remove(event.id)
                 activity.remove(event.id)
                 gone?.let { lines.remove(it.mainSession) }
-                if (event.id in pinnedIDs) {
-                    pinnedIDs = pinnedIDs - event.id
-                    store.pinned = pinnedIDs
-                }
+                // Off the phone's copy; its place stays with the environment, for when it comes back.
+                take(BotOrder(order.pinned - event.id, order.others?.minus(event.id)))
             }
             is EngineEvent.StatusLine -> if (event.line == null) lines.remove(event.subject) else lines[event.subject] = event.line
             is EngineEvent.Message -> {

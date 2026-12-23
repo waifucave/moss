@@ -54,6 +54,7 @@ object Typed {
 
     fun bot(b: CBot) = Bot(b.id, b.name, b.model, b.effort, face(b.face), state(b.state), b.computer, b.mainSession)
 
+    fun order(o: com.waifucave.moss.phonecore.BotOrder) = com.waifucave.moss.phone.model.BotOrder(o.pinned, o.others)
     fun summary(s: CSummary) = BotSummary(
         s.id,
         s.last?.let { l ->

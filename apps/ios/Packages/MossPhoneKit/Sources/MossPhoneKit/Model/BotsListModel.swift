@@ -179,7 +179,9 @@ public final class BotsListModel {
             if telling == 0, store.owed != true { store.owed = false; take(kept) }
             return
         case .botRemoved(let id):
-            // Deleted (or archived) on the computer: off the list now. Its place stays with the environment, for when it comes back.
+            // Deleted (or archived) on the computer: off the list now, and off the phone's copy. Its place stays with the
+            // environment, for when it comes back.
+            take(BotOrder(pinned: order.pinned.filter { $0 != id }, others: order.others?.filter { $0 != id }))
             activity[id] = nil
             bots.removeAll { $0.id == id }; summaries[id] = nil
         case .statusLine(let subject, let line): lines[subject] = line
