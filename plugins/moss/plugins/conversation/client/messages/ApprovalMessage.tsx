@@ -221,16 +221,21 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
           <div className="cl-conv-approval__head">
             <IconShield />
             <div className="cl-conv-approval__title">
-              <Card.Field name="title" lines={folded ? 1 : undefined} />
+              {/* A tool card asks one question, which says who, what and where; folded to a line it is the engine's few words for it. */}
+              <Card.Field name={tool && !folded ? "summary" : "title"} lines={folded ? 1 : undefined} />
             </div>
           </div>
           <div className="cl-conv-approval__body" ref={bodyRef}>
           {tool ? (
             <>
-              <Slot name="summary" />
-              {/* Why it is asked stands over what is run. */}
+              {/* Why it is asked, and a warning where the card has one, stand over what is run: neither is ever behind the control. */}
               <Slot name="reason" />
+              <Slot name="risk" />
               <Slot name="preview" />
+              {/* What "Always allow" would keep, read before it is pressed. */}
+              <Slot name="always" />
+              {/* A card that is denied when nobody answers says when; that it waits, the card itself says. */}
+              {item.expiresAt !== undefined ? <Slot name="expires" /> : null}
               {/* The rest of what the card holds, one press away (never the call's raw input: that stays in the app's own card). */}
               {all ? (
                 <div className="cl-conv-approval__more" id={moreId}>
@@ -238,6 +243,8 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
                   <Slot name="what" />
                   <Slot name="paths" />
                   <Slot name="command" />
+                  <Slot name="computer" />
+                  {item.expiresAt === undefined ? <Slot name="expires" /> : null}
                 </div>
               ) : null}
             </>
@@ -254,14 +261,14 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
                   <Slot name="detail" lines={DETAIL_LINES} />
                 </div>
               ) : null}
+              <div className="cl-conv-approval__facts">
+                <Slot name="computer" />
+                <Slot name="risk" />
+              </div>
+              <Slot name="always" />
+              <Slot name="expires" />
             </>
           )}
-          <div className="cl-conv-approval__facts">
-            <Slot name="computer" />
-            <Slot name="risk" />
-          </div>
-          <Slot name="always" />
-          <Slot name="expires" />
           </div>
           <Buttons
             options={item.options}
@@ -270,8 +277,8 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
                 {S.approvalOpen}
               </button>
               {tool || withDetail ? (
-                <button type="button" className="cl-conv-link-button cl-conv-approval__show-all" aria-expanded={all} aria-controls={all ? moreId : undefined} onClick={() => setAll((v) => !v)}>
-                  {all ? S.showLess : S.approvalShowAll}
+                <button type="button" className="cl-conv-link-button cl-conv-approval__show-all" aria-expanded={all} aria-controls={all ? moreId : undefined} {...(all ? {} : { "aria-label": S.approvalShowAll, title: S.approvalShowAll })} onClick={() => setAll((v) => !v)}>
+                  {all ? S.showLess : S.approvalShowAllShort}
                 </button>
               ) : null}
             </>}

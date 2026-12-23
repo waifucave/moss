@@ -291,6 +291,7 @@ const TITLE_SCRIPT = `addEventListener("DOMContentLoaded", () => {
 
 /** For a card that asks with its title (the no-internet card), in front of a field's words: the title is read first, and the sentence under it is a
  *  step quieter. */
+export const QUESTION_STYLE = "<style>.ask, .ask .by, .ask .note { font-weight: 500 } .ask .target { font-weight: 600 }</style>\n";
 export const TITLED_STYLE = "<style>.seal-title body { font-size: 1em; color: var(--moss-card-text, var(--seal-text)) } .seal-what .text { font-size: 0.9em; color: var(--moss-card-muted, var(--seal-muted)) }</style>\n";
 
 /** A sealed page. With `bars` (its OS draws classic scroll bars: `thinBarsOn(process.platform)`), its root carries the thin bars' mark and the

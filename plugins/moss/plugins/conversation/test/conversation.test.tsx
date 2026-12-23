@@ -13,6 +13,7 @@ import type { ConversationItem } from "../client/types";
 import {
   APPROVAL_PENDING,
   APPROVAL_PENDING_CARD,
+  LONG_CARD,
   APPROVAL_STATES,
   ATTACHMENTS,
   BOT,
@@ -710,26 +711,29 @@ describe("approvals", () => {
     const { container } = await renderSettled({ items: APPROVAL_PENDING });
     const card = sealedCardIn(container, APPROVAL_PENDING_CARD)!;
     expect(card).toBeTruthy();
-    // A tool card reads as the island's: the app's composed line and preview and what "Always allow" stores, beside
-    // the card's own facts. Never the call's raw input (`detail`): no card shows raw JSON.
+    // One question for its title, why it is asked, what is run, and what "Always allow" would keep. Never the call's raw input (`detail`): no card shows raw JSON.
     expect([...card.querySelectorAll("[data-slot]")].map((f) => (f as HTMLElement).dataset.slot).sort()).toEqual(
-      ["summary", "preview", "computer", "risk", "reason", "always", "expires"].sort(),
+      ["reason", "risk", "preview", "always"].sort(),
     );
     expect(card.querySelector('[data-slot="detail"]')).toBeNull();
-    expect(framesOf(card, "field")).toEqual(["title", "summary", "reason", "preview", "computer", "risk", "always", "expires"]);
+    expect(framesOf(card, "field")).toEqual(["summary", "reason", "risk", "preview", "always"]);
     expect(framesOf(card, "button")).toEqual(["deny", "allow_always", "allow_once"]);
+    // That it waits is said by the card and the step over it; a card that is denied in time says when (below).
+    expect(sealedWords(card)).not.toContain("Waits for your answer");
+    // "Show everything" stands first in the row of the answers.
+    expect(card.querySelector(".cl-conv-approval__buttons > .cl-conv-approval__show-all")!.textContent).toBe("Show everything");
     // The view adds no deadline words of its own: the core's sealed field says when.
     expect(screen.queryByText(/Denied in/)).toBeNull();
     // The call it holds says it is waiting, not that it ran.
     expect(screen.getByText("Waiting to run a command")).toBeTruthy();
   });
 
-  test("a coding agent's card reads as a tool card: title, line, preview, the always line, and the rest behind one control", async () => {
+  test("a coding agent's card reads as a tool card: its question, preview, the always line, and the rest behind one control", async () => {
     const { container } = await renderSettled({ items: AGENT_EDIT });
     const card = sealedCardIn(container, AGENT_CARD)!;
     expect(card).toBeTruthy();
     // The same fields a bot's tool card places: the line and the preview, never the agent's rows or files until asked for.
-    expect(framesOf(card, "field")).toEqual(["title", "summary", "reason", "preview", "computer", "risk", "always", "expires"]);
+    expect(framesOf(card, "field")).toEqual(["summary", "reason", "risk", "preview", "always"]);
     expect(framesOf(card, "button")).toEqual(["deny", "allow_always", "allow_once"]);
     expect(card.querySelector('[data-slot="source"]')).toBeNull();
     expect(card.querySelector('[data-slot="paths"]')).toBeNull();
@@ -737,7 +741,7 @@ describe("approvals", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     await act(async () => { fireEvent.click(toggle); await settle(6); });
     const opened = sealedCardIn(container, AGENT_CARD)!;
-    expect(framesOf(opened, "field")).toEqual(["title", "summary", "reason", "preview", "source", "what", "paths", "command", "computer", "risk", "always", "expires"]);
+    expect(framesOf(opened, "field")).toEqual(["summary", "reason", "risk", "preview", "always", "source", "what", "paths", "command", "computer", "expires"]);
     // Never the call's raw input, open or shut.
     expect(opened.querySelector('[data-slot="detail"]')).toBeNull();
     expect(screen.getByRole("button", { name: "Show less" }).getAttribute("aria-expanded")).toBe("true");
@@ -780,6 +784,13 @@ describe("approvals", () => {
   test("with no options known, it places the card's first deny and first approve", async () => {
     const { container } = await renderSettled({ items: [approval(at(0, 1, 0), { cardId: "card-routine" })] });
     expect(framesOf(container, "button")).toEqual(["deny", "approve"]);
+  });
+
+  test("a card's warning is in plain sight, never behind the control", async () => {
+    const { container } = await renderSettled({ items: [approval(at(0, 1, 0), { cardId: LONG_CARD })] });
+    const card = sealedCardIn(container, LONG_CARD)!;
+    expect(screen.getByRole("button", { name: "Show everything this approves" }).getAttribute("aria-expanded")).toBe("false");
+    expect(sealedWords(card.querySelector('[data-slot="risk"]')!)).toContain("Deletes files in two folders");
   });
 
   test("a card from a turn the user did not start places the core's own deadline", async () => {

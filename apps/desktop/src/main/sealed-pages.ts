@@ -13,12 +13,12 @@
 import { cardMarks as GLYPHS, cardShield as SHIELD } from "@waifucave/moss-plugin-sdk/ui/icon-art";
 import type { TokenValue } from "@waifucave/moss-plugin-sdk";
 import { ACCESS_CARD_CSS, MORE_OPTIONS_TEXT, accessCardHtml, splitOptions, type AccessCardSaid, CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, pairCardOf, pairWordsHtml, PAIR_WORDS_CSS, type DrawnChildren } from "@waifucave/moss-protocol";
-import { TITLED_STYLE, SIZE_SCRIPT, commandLineHtml, esc, sealedPage } from "@waifucave/moss-plugin-sdk/sealed-look";
+import { QUESTION_STYLE, TITLED_STYLE, SIZE_SCRIPT, commandLineHtml, esc, sealedPage } from "@waifucave/moss-plugin-sdk/sealed-look";
 // The token and colour readers moved with the pages' look (the test layer draws from the same module); they stay named here for the app's own code and tests.
 export { colourAlpha, readable } from "@waifucave/moss-plugin-sdk/sealed-look";
 import { CARD_FIELD_NAMES, cardFieldNames, fieldLabel, readableValue, type CardSay } from "@waifucave/moss-protocol";
 import type { SealedValue } from "./sealed";
-import { mainFieldNames, mainView, type CardSummary, type PreviewBlock } from "./card-summary";
+import { askedOf, mainFieldNames, mainView, questionOf, type CardSummary, type PreviewBlock } from "./card-summary";
 
 /** Whether the pages carry MOSS's thin scroll bars (`@waifucave/moss-plugin-sdk/scroll-bars`): main sets it at start, on every OS but macOS
  *  (`thinBarsOn(process.platform)`); off, a page is byte for byte what it was, as the tests draw it. */
@@ -195,22 +195,29 @@ export function accessFieldPage(input: { cardId: string; token: string; access: 
   return page(input, `<style>${ACCESS_CARD_CSS}</style>${accessCardHtml(input.access, { escape: sealedEscape, esc, ...(input.icon !== undefined ? { icon: input.icon } : {}) })}`, "seal-summary", true, SIZE_SCRIPT);
 }
 
+/** The question of a tool card the app knows no line for (one without the tool's name): the engine's own sentence, else the card's title. */
+export function questionFieldPage(input: { cardId: string; token: string; ask: string; who: string; tokens?: Readonly<Record<string, TokenValue>> }): string {
+  return page(input, `${QUESTION_STYLE}<p class="ask">${esc(sealedEscape(askedOf(input.ask, input.who)))}</p>`, "seal-summary", true, SIZE_SCRIPT);
+}
+
 /** What the app says about a tool card in a line (`field:summary`) or a short preview (`field:preview`), composed from
  *  the card's own sealed fields (card-summary.ts) and drawn here, in the card's tokens, like any sealed field. */
 export function summaryFieldPage(input: { cardId: string; token: string; field: "summary" | "preview" | "always"; summary?: CardSummary; always?: string; tokens?: Readonly<Record<string, TokenValue>> }): string {
-  const body = input.field === "always" ? alwaysHtml(input.always) : input.summary === undefined ? "" : input.field === "summary" ? `<p class="ask">${askHtml(input.summary)}</p>` : previewHtml(input.summary);
+  const body = input.field === "always" ? alwaysHtml(input.always) : input.summary === undefined ? "" : input.field === "summary" ? `${QUESTION_STYLE}<p class="ask">${askHtml(input.summary)}</p>` : previewHtml(input.summary);
   return page(input, body, `seal-${input.field}`, true, SIZE_SCRIPT + (input.field === "preview" && input.summary?.preview?.kind === "command" ? COMMAND_FIT : ""));
 }
 
-/** "Alpha wants to edit ~/Downloads/story.md": the file is the path the core resolved, drawn whole (never only a name),
- *  and when the model asked for it under another name that is said beside it. Every word escaped. */
+/** "Allow Alpha to edit ~/Downloads/story.md on Studio?": the one line a card asks with. The file is the path the core resolved, drawn whole
+ *  (never only a name), and when the model asked for it under another name that is said beside it. Every word escaped. */
 export function askHtml(s: CardSummary): string {
   const e = (t: string) => esc(sealedEscape(t));
-  if (s.ask !== undefined) return `${e(s.ask)}${s.note !== undefined ? ` <span class="note also">${e(s.note)}</span>` : ""}`;
+  const also = (t: string | undefined): string => (t === undefined ? "" : ` <span class="note also">${e(t)}</span>`);
+  if (s.ask !== undefined) return `${e(askedOf(s.ask, s.who))}${also(s.note)}`;
+  const q = questionOf(s);
   const many = s.count !== undefined && s.count > 1;
   const target = s.target === undefined ? "" : many ? ` ${s.count} files, the first <b class="target">${e(s.target)}</b>` : ` <b class="target">${e(s.target)}</b>`;
   const asked = s.asked !== undefined ? ` <span class="note">(asked as ${e(s.asked)})</span>` : "";
-  return `<span class="by">${e(s.who)}</span> wants to ${e(s.verb)}${target}${asked}${s.note !== undefined ? ` <span class="note">${e(s.note)}</span>` : ""}`;
+  return `Allow <span class="by">${e(q.who)}</span> to ${e(q.act)}${target}${q.on === undefined ? "" : ` on ${e(q.on)}`}?${asked}${s.note !== undefined ? ` <span class="note">${e(s.note)}</span>` : ""}${also(s.also)}`;
 }
 
 /** What "Always allow" would save, as the card's own line. */
@@ -476,9 +483,8 @@ export function ownCardPage(input: {
   const titleField = input.fields.title === undefined ? undefined : at("title");
   const title = titleField?.type === "text" ? titleField.text : undefined;
   const said = input.sentence === true ? textOfField(input.fields.what) : undefined;
-  const sub = (input.summary?.ask !== undefined ? [] : [title, input.computer ?? undefined]).filter((t): t is string => typeof t === "string" && t !== "").map((t) => esc(sealedEscape(t))).join(" · ");
   const head = input.summary !== undefined
-    ? `<p class="ask">${askHtml(input.summary)}</p>${sub === "" ? "" : `<p class="sub">${sub}</p>`}`
+    ? `<p class="ask">${askHtml(input.summary)}</p>${input.summary.ask === undefined && input.summary.on === undefined && input.computer ? `<p class="sub">${esc(sealedEscape(input.computer))}</p>` : ""}`
     : `<p class="ask">${title !== undefined ? esc(sealedEscape(title)) : esc(sealedEscape(input.say?.ask ?? "A request"))}</p>${said !== undefined ? `<p class="sub">${esc(sealedEscape(said))}</p>` : ""}${input.computer ? `<p class="sub">${esc(sealedEscape(input.computer))}</p>` : ""}`;
   // A summarised card keeps its fields behind one control. Any other card shows its title, the ONE thing it asks about
   // (`mainFieldNames`: the files, the link, the command, what it asks) and its buttons; every other field sits behind the

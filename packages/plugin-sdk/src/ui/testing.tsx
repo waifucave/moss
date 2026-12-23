@@ -17,7 +17,7 @@ import { spotInfo, STOCK_KEYS } from "../catalogs/spots";
 import type { EntryProps, UiComponent } from "../api/ui-api";
 import type { PluginApi, PointEntry, Unsubscribe } from "../api/plugin-api";
 import { configureLayer, LayerRoot, type ClientModule } from "./index";
-import { TITLED_STYLE, ACCESS_CARD_CSS, accessCardHtml, accessCardOf, commandLineHtml, esc, sealedEscape, SIZE_SCRIPT, sealedPage } from "../sealed-look";
+import { QUESTION_STYLE, TITLED_STYLE, ACCESS_CARD_CSS, accessCardHtml, accessCardOf, commandLineHtml, esc, sealedEscape, SIZE_SCRIPT, sealedPage } from "../sealed-look";
 import type { LayerBridge, LayerMessage, MountContext, MountInfo, SpotEntryView, SpotItem, SpotView, UserSendTarget } from "./bridge";
 import type { StringTable } from "./strings";
 
@@ -311,7 +311,7 @@ export function sealedTextOf(frame: Element): string | undefined {
   const body = /<body[^>]*>([\s\S]*)<\/body>/.exec(html)?.[1] ?? "";
   // The page is the app's own (`sealed-look.ts`): a field's words are in its text paragraph, a button's in its label, a card's about an app in its question and its lines.
   const command = /<div class="codeblock">([\s\S]*)<\/div>/.exec(body)?.[1]?.replace(/<[^>]*>/g, "");
-  const words = command ?? /<p class="text">([\s\S]*?)<\/p>/.exec(body)?.[1] ?? ([...body.matchAll(/<p class="access-(?:ask|note)">([\s\S]*?)<\/p>/g)].map((m) => m[1]).join(" ") || undefined) ?? /<span class="label">([\s\S]*?)<\/span>/.exec(body)?.[1] ?? (/<[a-z]/i.test(body) ? "" : body);
+  const words = command ?? /<p class="(?:text|ask|always)">([\s\S]*?)<\/p>/.exec(body)?.[1] ?? ([...body.matchAll(/<p class="access-(?:ask|note)">([\s\S]*?)<\/p>/g)].map((m) => m[1]).join(" ") || undefined) ?? /<span class="label">([\s\S]*?)<\/span>/.exec(body)?.[1] ?? (/<[a-z]/i.test(body) ? "" : body);
   return words.replace(/&#(\d+);/g, (_m, n: string) => String.fromCharCode(Number(n))).replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
 }
 
@@ -652,6 +652,9 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
       if (element === "field:preview" && text !== "" && runtime.sealedText?.(cardId, "field:command")?.startsWith(text) === true) {
         return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `<div class="codeblock"><div class="line"><span class="text">${commandLineHtml(text)}</span></div></div>`, "seal-preview", true, SIZE_SCRIPT))}`;
       }
+      // The question and the line for "Always allow", in the app's own type for each.
+      if (element === "field:summary") return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `${QUESTION_STYLE}<p class="ask">${esc(text)}</p>`, "seal-summary", true, SIZE_SCRIPT))}`;
+      if (element === "field:always") return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `<p class="always">${esc(text)}</p>`, "seal-always", true, SIZE_SCRIPT))}`;
       if (element.startsWith("field:")) return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `${runtime.titledCards?.includes(cardId) === true ? TITLED_STYLE : ""}<p class="text">${esc(text)}</p>`, `seal-${element.slice(6)}`, true, SIZE_SCRIPT))}`;
       // A button: the approve or deny shape of the card's own option (the app's `buttonPage` says its size to the frame as below).
       const option = element.slice(7);

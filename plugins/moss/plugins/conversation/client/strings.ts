@@ -92,6 +92,8 @@ export const S = {
   // Approvals.
   approvalPending: "Needs your OK",
   approvalShowAll: "Show everything this approves",
+  /** Beside the answers, where the whole sentence has no room; it is the button's label and tooltip. */
+  approvalShowAllShort: "Show everything",
   approvalMoreOptions: "More options",
   /** A card folded to its title and buttons (the room is short): opens it, so what it asks can be read before pressing a button. */
   approvalOpen: "Show what it asks",

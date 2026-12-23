@@ -1935,15 +1935,10 @@ button.cl-conv-diff:hover {
   margin-top: var(--moss-space-xs);
 }
 
-/* "Show everything this approves" sits at the start of the buttons' row, the buttons stay at its end. */
+/* "Show everything" sits at the start of the buttons' row, the buttons stay at its end; where a narrow card has no room for all, it stands
+   over them, at the same start. */
 .cl-conv-approval__show-all {
   margin-right: auto;
-}
-
-/* At a card's width the three answers fill a row, so what shows the rest stands on the row over them and the plain OK stays last beside the others. */
-.cl-conv__stack .cl-conv-approval:not([data-access]) .cl-conv-approval__show-all {
-  flex: 1 0 100%;
-  justify-content: flex-start;
 }
 
 /* A card about an app: "More options" is quieter than its one answer. */
