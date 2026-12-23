@@ -217,14 +217,13 @@
   height: 28px;
   padding: 0;
   border: none;
-  border-bottom: 1.5px solid transparent;
   background: transparent;
   color: var(--moss-color-text);
   cursor: pointer;
 }
 
 .cl-plugin-index__tab[aria-selected="true"] {
-  border-bottom-color: currentColor;
+  box-shadow: inset 0 -1.5px 0 var(--moss-color-text);
 }
 
 .cl-plugin-index__description[data-tone="attention"] {
@@ -255,7 +254,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--moss-space-s) var(--moss-space-xl);
-  margin: var(--moss-space-s) 0;
+  margin: 14px 0 var(--moss-space-s);
 }
 
 .cl-plugin-index__action-group {
