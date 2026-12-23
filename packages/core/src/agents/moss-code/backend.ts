@@ -514,7 +514,7 @@ export class MossCodeBackend implements AgentBackend {
       output: (task, file) => tasks.output?.(spec.sessionId, task, file),
       compacted: () => tasks.compacted?.(spec.sessionId),
       gone: () => tasks.gone(spec.sessionId),
-    }, scripts);
+    }, scripts, usage.spent);
     const files = await this.#instructionFiles(spec);
     const wire = deps.wire?.(spec.sessionId) ?? {};
     const proc = inMemoryAgent((write) => serveAcpAgent({
@@ -601,7 +601,7 @@ export class MossCodeBackend implements AgentBackend {
 
   /** What `start` and `serve` share: the session's query on the embedded runtime and its options (the coding tools,
    *  the fence's sandbox and deny rules, the pause and the fence's hooks), checked and filled. */
-  async #agentParts(spec: Pick<AcpStartSpec, "root" | "model" | "effort" | "fence"> & Partial<Pick<AcpStartSpec, "bot" | "memory" | "level" | "sessionRouting" | "background" | "coordinating">> & { shellSession: string; served?: boolean; session?: () => AcpAgentSession | undefined }, bridge: AcpStartSpec["inProcessBridge"], gate: AgentPauseGate, onContext?: (tokens: number) => void, onTasks?: TaskFrames, scripts?: ScriptCalls): Promise<{ query: AcpQueryFn; options: Options; abort: AbortController; bridgeCalls: Map<string, BridgeCall>; asking: () => boolean; routing: AgentRouting | undefined }> {
+  async #agentParts(spec: Pick<AcpStartSpec, "root" | "model" | "effort" | "fence"> & Partial<Pick<AcpStartSpec, "bot" | "memory" | "level" | "sessionRouting" | "background" | "coordinating">> & { shellSession: string; served?: boolean; session?: () => AcpAgentSession | undefined }, bridge: AcpStartSpec["inProcessBridge"], gate: AgentPauseGate, onContext?: (tokens: number) => void, onTasks?: TaskFrames, scripts?: ScriptCalls, onSpent?: (tokens: number) => void): Promise<{ query: AcpQueryFn; options: Options; abort: AbortController; bridgeCalls: Map<string, BridgeCall>; asking: () => boolean; routing: AgentRouting | undefined }> {
     const deps = this.#deps;
     // The session's own question card (`questions`): a session MOSS runs, never the served query.
     const questions = spec.served === true ? undefined : deps.questions;
@@ -859,7 +859,7 @@ export class MossCodeBackend implements AgentBackend {
       const q = run({ prompt: args.prompt, options: { ...opened(o), ...(own !== undefined ? { sandbox: own.sandbox } : {}), ...(own?.env !== undefined ? { env: own.env as Options["env"] } : {}), mcpServers: servers as Options["mcpServers"], canUseTool } }) as unknown as AcpQuery;
       const watched = stoppingTasksWhilePaused(q, gate, abort.signal, deps.log);
       const told = onTasks === undefined ? watched : reportingTasks(watched, onTasks, deps.log);
-      return onContext === undefined ? told : reportingContext(told, onContext, options.execTool === true ? scripts : undefined);
+      return onContext === undefined ? told : reportingContext(told, onContext, options.execTool === true ? scripts : undefined, onSpent);
     };
     return { query, options, abort, bridgeCalls, asking: () => asked > 0, routing };
   }
@@ -1083,7 +1083,7 @@ export function reportingTasks(q: AcpQuery, tell: TaskFrames, log?: (line: strin
  *  one through the server's own writer, so it reaches the client before the prompt's answer (the server's pump answers
  *  only after the result is handed on); `heard` and the writer learn the ACP session's id from the lines either side
  *  sends. Nothing is said before the session is known, or for a count that isn't a whole positive number. */
-export function contextUpdates(): { report: (tokens: number) => void; writer: (write: (line: string) => void) => (line: string) => void; heard: (line: string) => void } {
+export function contextUpdates(): { report: (tokens: number) => void; /** What the running turn's model has written so far, for MOSS's own client alone (`_meta`; no `used`). */ spent: (tokens: number) => void; writer: (write: (line: string) => void) => (line: string) => void; heard: (line: string) => void } {
   let sessionId: string | undefined;
   let send: ((line: string) => void) | undefined;
   const learn = (line: string) => {
@@ -1101,6 +1101,10 @@ export function contextUpdates(): { report: (tokens: number) => void; writer: (w
       if (send === undefined || sessionId === undefined || !Number.isInteger(tokens) || tokens <= 0) return;
       send(`${JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update: { sessionUpdate: "usage_update", used: tokens } } })}\n`);
     },
+    spent: (tokens) => {
+      if (send === undefined || sessionId === undefined) return;
+      send(`${JSON.stringify({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update: { sessionUpdate: "usage_update", _meta: { moss: { written: tokens } } } } })}\n`);
+    },
     writer: (write) => {
       send = write;
       return (line) => {
@@ -1114,14 +1118,22 @@ export function contextUpdates(): { report: (tokens: number) => void; writer: (w
 
 /** The query, with each `result`'s `context_tokens` (the runtime's count of the last main-loop request's whole prompt,
  *  cache included: what a bot's turn reports as its context) handed to `report` before the result goes on. */
-export function reportingContext(q: AcpQuery, report: (tokens: number) => void, scripts?: ScriptCalls): AcpQuery {
+export function reportingContext(q: AcpQuery, report: (tokens: number) => void, scripts?: ScriptCalls, spent?: (tokens: number) => void): AcpQuery {
+  // The main loop's requests of this turn: those that ended, and the one that runs (its count only grows).
+  let ended = 0, now = 0;
   return new Proxy(q, {
     get(target, prop, recv) {
       if (prop === Symbol.asyncIterator) {
         return () => (async function* () {
           for await (const m of target) {
             scripts?.observe(m);
-            const msg = m as { type?: unknown; context_tokens?: unknown };
+            const msg = m as { type?: unknown; context_tokens?: unknown; parent_tool_use_id?: unknown; event?: { type?: unknown; usage?: { output_tokens?: unknown } } };
+            if (spent !== undefined && msg?.type === "stream_event" && msg.parent_tool_use_id == null) {
+              if (msg.event?.type === "message_start") { ended += now; now = 0; }
+              const n = msg.event?.type === "message_delta" ? msg.event.usage?.output_tokens : undefined;
+              if (typeof n === "number" && Number.isInteger(n) && n > now) { now = n; try { spent(ended + now); } catch { /* a report never stops the agent */ } }
+            }
+            if (msg?.type === "result") ended = now = 0;
             if (msg?.type === "result" && typeof msg.context_tokens === "number") {
               try { report(msg.context_tokens); } catch { /* a report never stops the agent */ }
             }

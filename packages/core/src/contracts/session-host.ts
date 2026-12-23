@@ -206,6 +206,8 @@ export interface TurnControl {
    *  ends (or when a restart finds it cut off) are put back in line once. The host always supplies it; it is optional here
    *  only so a test's or a remote's own control needn't. */
   inputsTaken?(count: number): void;
+  /** The tokens this turn's model has written so far: the session's view shows them while the turn runs; never recorded. */
+  written?(tokens: number): void;
 }
 
 /** Runs one session's turns. */
