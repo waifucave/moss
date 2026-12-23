@@ -241,11 +241,11 @@ describe("the model on the card", () => {
     expect(c.said().ask).toBe("Alpha wants to start Fake Agent on Studio");
   });
 
-  test("a model no list has, and one whose name isn't a plain one, are a field and never words of the sentence", async () => {
-    for (const [models, asked] of [[NO_LIST, "nova on Laptop"], [offers([row("acme/x", "Nova on Laptop")]), "acme/x"]] as const) {
+  test("a model no list has, and one whose name isn't a plain one, are said by their id as one word, and are a field as they are", async () => {
+    for (const [models, asked, said] of [[NO_LIST, "nova on Laptop", "nova_on_Laptop"], [offers([row("acme/x", "Nova on Laptop")]), "acme/x", "acme/x"]] as const) {
       const c = chat(world(), { name: "Fake Agent", models });
       await c.call({ worker: `fake/${asked}` });
-      expect(c.said()).toMatchObject({ ask: "Alpha wants to start Fake Agent on Studio", labels: { command: "Model" } });
+      expect(c.said()).toMatchObject({ ask: `Alpha wants to start Fake Agent with ${said} on Studio`, labels: { command: "Model" } });
       expect(c.cards[0]!.fields.command).toEqual({ type: "code", code: asked });
     }
   });

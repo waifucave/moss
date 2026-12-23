@@ -560,7 +560,7 @@ export class AgentManager {
     const asked = this.#rootAsAsked(root);
     const real = realOf(() => realpathSync.native(asked));
     if (real !== undefined && this.#ownRoot(real, bot) !== undefined) return real;
-    return this.#outsideHome(root, asked, real);
+    return this.#outsideHome(root, asked, real, bot);
   }
 
   /** Async version of `#rootPath` for `start()`, avoiding synchronous `realpathSync` on the main loop. */
@@ -568,7 +568,7 @@ export class AgentManager {
     const asked = this.#rootAsAsked(root);
     const real = await realpath(asked).catch(() => undefined);
     if (real !== undefined && this.#ownRoot(real, bot) !== undefined) return real;
-    return this.#outsideHome(root, asked, real);
+    return this.#outsideHome(root, asked, real, bot);
   }
 
   /** `real` when it is the bot's own work folder or a folder in it (`work-folder.ts`), the one part of the MOSS home an agent of
@@ -579,11 +579,13 @@ export class AgentManager {
     return home !== undefined && inWorkFolder(real, home, bot, hostOsOf()) ? real : undefined;
   }
 
-  #outsideHome(root: string, asked: string, real: string | undefined): string {
+  /** A bot is told what it can do instead; the person's own session, or a look at one from another environment, only what is wrong. */
+  #outsideHome(root: string, asked: string, real: string | undefined, bot: string | undefined): string {
     for (const path of new Set([asked, real ?? asked])) {
       const verdict = this.#o.fence.checkAgentRoot(path);
-      if (!verdict.allowed) throw new ContractError("fenced", `an agent's root may not hold MOSS's own folders (${verdict.reason}); leave root out for a bot's own work folder, or name another folder`, { path: verdict.path });
+      if (!verdict.allowed) throw new ContractError("fenced", `an agent's root may not hold MOSS's own folders (${verdict.reason})${bot === undefined ? "" : "; leave root out for a bot's own work folder, or name another folder"}`, { path: verdict.path });
     }
+    if (real === undefined && bot === undefined) throw new ContractError("not_found", `the agent's root folder ${root.slice(0, 200)} isn't there`);
     if (real === undefined) throw new ContractError("not_found", `there is no folder ${root.slice(0, 200)}. Leave root out for your own work folder on ${this.#o.computer}, or name one that exists as home/${this.#o.computer}/<its path under the home folder>`);
     return real;
   }
