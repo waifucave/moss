@@ -70,12 +70,16 @@ jobs:
           need="$(objdump -T native/mount/target/release/moss-mount | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)"
           [ "$(printf '%s\n' "$need" GLIBC_2.34 | sort -V | tail -1)" = GLIBC_2.34 ] || { echo "::error::the launcher needs $need; the floor is GLIBC_2.34"; exit 1; }
           echo "[deb] launcherDynamic=$(file -b native/mount/target/release/moss-mount | cut -c1-160)"
+      # What the archive holds, by size and checksum: the jobs that install it check it.
+      - name: The list of the package to keep
+        run: bash scripts/ci/kept-files.sh list mount-deb apps/desktop/out/dist/moss-code_*_amd64.deb apps/desktop/out/dist/moss_*_amd64.deb
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: mount-deb
           path: |
             apps/desktop/out/dist/moss-code_*_amd64.deb
             apps/desktop/out/dist/moss_*_amd64.deb
+            apps/desktop/out/dist/mount-deb.sha256
           retention-days: 1
           if-no-files-found: error
 
@@ -96,6 +100,20 @@ jobs:
         with:
           name: mount-deb
           path: ${{ runner.temp }}/deb
+      # A download that was cut short has ended with success before: what isn't whole is fetched once more, and nothing is installed until all of it is.
+      - name: Whether the package arrived whole
+        id: arrived
+        run: bash scripts/ci/kept-files.sh check "$RUNNER_TEMP/deb" mount-deb
+      - name: Once more, what was cut short
+        if: steps.arrived.outputs.again != ''
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: ${{ steps.arrived.outputs.again }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/deb
+      - name: The package is whole
+        if: steps.arrived.outputs.again != ''
+        run: bash scripts/ci/kept-files.sh whole "$RUNNER_TEMP/deb" mount-deb
       - name: The deb, as apt installs it (the restriction stays on)
         run: |
           set -o pipefail
@@ -151,6 +169,20 @@ jobs:
         with:
           name: mount-deb
           path: ${{ runner.temp }}/deb
+      # A download that was cut short has ended with success before: what isn't whole is fetched once more, and nothing is installed until all of it is.
+      - name: Whether the package arrived whole
+        id: arrived
+        run: bash scripts/ci/kept-files.sh check "$RUNNER_TEMP/deb" mount-deb
+      - name: Once more, what was cut short
+        if: steps.arrived.outputs.again != ''
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: ${{ steps.arrived.outputs.again }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/deb
+      - name: The package is whole
+        if: steps.arrived.outputs.again != ''
+        run: bash scripts/ci/kept-files.sh whole "$RUNNER_TEMP/deb" mount-deb
       - name: Boot the cloud image under KVM (checksum checked)
         run: bash native/mount/ci/vm-boot.sh "${{ matrix.url }}" "${{ matrix.sums }}" "${{ matrix.alg }}"
       - name: Send the deb and the scripts in

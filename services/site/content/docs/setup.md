@@ -1,11 +1,11 @@
 ---
 title: Adding a model provider
-description: MOSS doesn't come with a model. This page covers the setup guide that adds one when you first open MOSS, adding or changing providers later, giving one bot its own model, and a provider MOSS doesn't list.
+description: MOSS has a small model of its own, and works best with yours. This page covers the setup guide that adds one when you first open MOSS, adding or changing providers later, giving one bot its own model, and a provider MOSS doesn't list.
 ---
 
 > **Not released yet.** This page describes MOSS as it is being built for the first release.
 
-MOSS doesn't come with a model. Every bot talks through a model provider you add: an account or API key of your own, or a model server running on your own environment. What you write, and what a bot reads to answer you, goes to that provider, with your key or sign-in. [What leaves your environment](/docs/privacy/) has the rest.
+MOSS comes with a small model of its own. Where your computer can run it, it answers with no account and no internet. For everything else a bot talks through a model provider you add: an account or API key of your own, or a model server running on your own environment. What you write, and what a bot reads to answer you, goes to that provider, with your key or sign-in. [What leaves your environment](/docs/privacy/) has the rest.
 
 ## The setup guide
 
@@ -37,6 +37,8 @@ In Settings, **Keys and sign-ins** lists every provider and voice your plugins b
 - **Sign in…** signs in to a provider that takes one.
 
 If your default model's provider is signed out (a key removed, a sign-in that lapsed), a line across the top of the window names the model and the provider, with a **Sign in** button that opens the guide where you sign in.
+
+Claude Opus 5.6 needs 30-day data retention. If your Anthropic organisation doesn't allow that, Anthropic refuses the model: a chat that runs on your default model then offers Claude Opus 5.5, which works without it, and one press makes it your default and answers your message. A bot or session with Claude Opus 5.6 as its own model keeps it and says what is wrong.
 
 ## One bot, its own model
 

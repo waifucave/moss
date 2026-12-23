@@ -649,7 +649,7 @@
         "observedAt": "2026-09-25T10:06:30Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "canonicalModelId": "hy4-preview",
       "modelFamily": "hunyuan",
       "strength": "medium"

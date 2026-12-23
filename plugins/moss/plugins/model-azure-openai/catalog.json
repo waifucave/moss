@@ -2572,12 +2572,11 @@
         "supported": {
           "value": true,
           "source": "official-doc",
-          "sourceRef": "https://learn.microsoft.com/en-ie/azure/ai-foundry/openai/how-to/reasoning — GPT-6 reasoning feature table (retrieved 2026-09-19).",
+          "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/reasoning (read 2026-12-23) — GPT-6 reasoning models table: Reasoning effort supported for `gpt-6-astra`; \"These models don't support none\"; low to xhigh, and \"max works only with GPT-6 or GPT-5.6 models and the Responses API\".",
           "confidence": "declared",
-          "observedAt": "2026-09-19T00:00:00Z"
+          "observedAt": "2026-12-23T00:00:00Z"
         },
         "efforts": [
-          "none",
           "low",
           "medium",
           "high",
@@ -2656,12 +2655,20 @@
         "supported": {
           "value": true,
           "source": "official-doc",
-          "sourceRef": "MAKER page for the model this row serves (the serving provider's own pages state nothing for it): https://developers.openai.com/api/docs/models/gpt-6-luna (read 2026-09-27): \"reasoning.effort supports none, low, medium (default), high, xhigh, and max\" — effort values ['none', 'low', 'medium', 'high', 'xhigh', 'max'] (via `reasoning.effort`) are not recorded: not the literal this adapter sends, or not the serving provider's own statement",
-          "confidence": "inferred",
-          "observedAt": "2026-09-27T00:00:00Z"
+          "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/reasoning (read 2026-12-23) — GPT-6 reasoning models table: Reasoning effort supported for `gpt-6-luna`; it supports function tools on Chat Completions \"only when reasoning_effort is none\"; low to xhigh, and \"max works only with GPT-6 or GPT-5.6 models and the Responses API\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
         },
-        "efforts": [],
-        "continuation": "none"
+        "efforts": [
+          "none",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "continuation": "none",
+        "defaultEffort": "medium"
       },
       "canonicalModelId": "gpt-6-luna",
       "modelFamily": "gpt",
@@ -2730,14 +2737,598 @@
         "supported": {
           "value": true,
           "source": "official-doc",
-          "sourceRef": "MAKER page for the model this row serves (the serving provider's own pages state nothing for it): https://developers.openai.com/api/docs/models/gpt-6-sol (read 2026-09-27): \"reasoning.effort supports none, low, medium (default), high, xhigh, and max\" — effort values ['none', 'low', 'medium', 'high', 'xhigh', 'max'] (via `reasoning.effort`) are not recorded: not the literal this adapter sends, or not the serving provider's own statement",
-          "confidence": "inferred",
-          "observedAt": "2026-09-27T00:00:00Z"
+          "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/reasoning (read 2026-12-23) — GPT-6 reasoning models table: Reasoning effort supported for `gpt-6-sol`; it supports function tools on Chat Completions \"only when reasoning_effort is none\"; low to xhigh, and \"max works only with GPT-6 or GPT-5.6 models and the Responses API\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
         },
-        "efforts": [],
-        "continuation": "none"
+        "efforts": [
+          "none",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "continuation": "none",
+        "defaultEffort": "medium"
       },
       "canonicalModelId": "gpt-6-sol",
+      "modelFamily": "gpt",
+      "strength": "strong"
+    },
+    {
+      "key": "azure-openai/gpt-6.1-sol",
+      "providerId": "azure-openai",
+      "upstreamId": "gpt-6.1-sol",
+      "displayName": "GPT-6.1 Sol (Azure deployment)",
+      "aliases": [],
+      "endpoints": [
+        "chat",
+        "responses"
+      ],
+      "contextWindow": {
+        "value": 1050000,
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.1-sol (2026-09-29): context window 1,050,000",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 128000,
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.1-sol (2026-09-29): max output tokens 128,000",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.1-sol (2026-09-29): text and image input",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.1-sol (2026-09-29): text output",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.1-sol (2026-09-29): functions, tools, and parallel tool calling",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.1-sol (2026-09-29): functions, tools, and parallel tool calling",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.1-sol (2026-09-29): structured outputs",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/reasoning (read 2026-12-23) — GPT-6 reasoning models table: Reasoning effort supported for `gpt-6.1-sol`; \"These models don't support none\"; low to xhigh, and \"max works only with GPT-6 or GPT-5.6 models and the Responses API\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "defaultEffort": "medium",
+        "readableState": {
+          "value": "summary",
+          "source": "official-doc",
+          "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/reasoning (read 2026-12-23) — \"When using the latest reasoning models with the Responses API you can use the reasoning summary parameter to receive summaries\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "summaryRequest": {
+          "value": {
+            "field": "reasoning.summary",
+            "values": [
+              "auto",
+              "detailed"
+            ]
+          },
+          "source": "official-doc",
+          "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/reasoning (read 2026-10-05) — \"When using the latest reasoning models with the Responses API you can use the reasoning summary parameter\"; the page's API and feature support table marks Reasoning summary as supported for this model. Values from the page's example, `auto`, `concise` or `detailed` (\"gpt-5 series do not support concise\", so `concise` is not listed). Responses API only: the adapter's Chat Completions leg sends no `reasoning.summary`. Not supported with multi-agent orchestration, which Winter does not enable. INFERRED for gpt-6.1-sol: carried from the sibling row; not read for this model.",
+          "confidence": "inferred",
+          "observedAt": "2026-10-05T00:00:00Z"
+        },
+        "continuation": "none"
+      },
+      "unsupportedParameters": [],
+      "status": "experimental",
+      "maxInputTokens": {
+        "value": 922000,
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.1-sol (2026-09-29): Input: 922,000",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "gpt-6.1-sol",
+      "modelFamily": "gpt",
+      "strength": "strong"
+    },
+    {
+      "key": "azure-openai/gpt-6.1-terra",
+      "providerId": "azure-openai",
+      "upstreamId": "gpt-6.1-terra",
+      "displayName": "GPT-6.1 Terra (Azure deployment)",
+      "aliases": [],
+      "endpoints": [
+        "chat",
+        "responses"
+      ],
+      "contextWindow": {
+        "value": 1050000,
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.1-terra (2026-10-26): context window 1,050,000",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 128000,
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.1-terra (2026-10-26): max output tokens 128,000",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.1-terra (2026-10-26): text and image input",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.1-terra (2026-10-26): text output",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.1-terra (2026-10-26): functions, tools, and parallel tool calling",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.1-terra (2026-10-26): functions, tools, and parallel tool calling",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.1-terra (2026-10-26): structured outputs",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/reasoning (read 2026-12-23) — GPT-6 reasoning models table: Reasoning effort supported for `gpt-6.1-terra`; it supports function tools on Chat Completions \"only when reasoning_effort is none\"; low to xhigh, and \"max works only with GPT-6 or GPT-5.6 models and the Responses API\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "none",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "defaultEffort": "medium",
+        "readableState": {
+          "value": "summary",
+          "source": "official-doc",
+          "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/reasoning (read 2026-12-23) — \"When using the latest reasoning models with the Responses API you can use the reasoning summary parameter to receive summaries\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "summaryRequest": {
+          "value": {
+            "field": "reasoning.summary",
+            "values": [
+              "auto",
+              "detailed"
+            ]
+          },
+          "source": "official-doc",
+          "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/reasoning (read 2026-10-05) — \"When using the latest reasoning models with the Responses API you can use the reasoning summary parameter\"; the page's API and feature support table marks Reasoning summary as supported for this model. Values from the page's example, `auto`, `concise` or `detailed` (\"gpt-5 series do not support concise\", so `concise` is not listed). Responses API only: the adapter's Chat Completions leg sends no `reasoning.summary`. Not supported with multi-agent orchestration, which Winter does not enable. INFERRED for gpt-6.1-terra: carried from the sibling row; not read for this model.",
+          "confidence": "inferred",
+          "observedAt": "2026-10-05T00:00:00Z"
+        },
+        "continuation": "none"
+      },
+      "unsupportedParameters": [],
+      "status": "experimental",
+      "maxInputTokens": {
+        "value": 922000,
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.1-terra (2026-10-26): Input: 922,000",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "gpt-6.1-terra",
+      "modelFamily": "gpt",
+      "strength": "strong"
+    },
+    {
+      "key": "azure-openai/gpt-6.2-astra",
+      "providerId": "azure-openai",
+      "upstreamId": "gpt-6.2-astra",
+      "displayName": "GPT-6.2 Astra (Azure deployment)",
+      "aliases": [],
+      "endpoints": [
+        "chat",
+        "responses"
+      ],
+      "contextWindow": {
+        "value": 1050000,
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.2-astra (2026-11-17): context window 1,050,000",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 128000,
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.2-astra (2026-11-17): max output tokens 128,000",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.2-astra (2026-11-17): text and image input",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.2-astra (2026-11-17): text output",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.2-astra (2026-11-17): functions, tools, and parallel tool calling",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.2-astra (2026-11-17): functions, tools, and parallel tool calling",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.2-astra (2026-11-17): structured outputs",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/reasoning (read 2026-12-23) — GPT-6 reasoning models table: Reasoning effort supported for `gpt-6.2-astra`; \"These models don't support none\"; low to xhigh, and \"max works only with GPT-6 or GPT-5.6 models and the Responses API\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "defaultEffort": "medium",
+        "readableState": {
+          "value": "summary",
+          "source": "official-doc",
+          "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/reasoning (read 2026-12-23) — \"When using the latest reasoning models with the Responses API you can use the reasoning summary parameter to receive summaries\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "summaryRequest": {
+          "value": {
+            "field": "reasoning.summary",
+            "values": [
+              "auto",
+              "detailed"
+            ]
+          },
+          "source": "official-doc",
+          "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/reasoning (read 2026-10-05) — \"When using the latest reasoning models with the Responses API you can use the reasoning summary parameter\"; the page's API and feature support table marks Reasoning summary as supported for this model. Values from the page's example, `auto`, `concise` or `detailed` (\"gpt-5 series do not support concise\", so `concise` is not listed). Responses API only: the adapter's Chat Completions leg sends no `reasoning.summary`. Not supported with multi-agent orchestration, which Winter does not enable. INFERRED for gpt-6.2-astra: carried from the sibling row; not read for this model.",
+          "confidence": "inferred",
+          "observedAt": "2026-10-05T00:00:00Z"
+        },
+        "continuation": "none"
+      },
+      "unsupportedParameters": [],
+      "status": "experimental",
+      "maxInputTokens": {
+        "value": 922000,
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.2-astra (2026-11-17): Input: 922,000",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "gpt-6.2-astra",
+      "modelFamily": "gpt",
+      "strength": "strong"
+    },
+    {
+      "key": "azure-openai/gpt-6.2-sol",
+      "providerId": "azure-openai",
+      "upstreamId": "gpt-6.2-sol",
+      "displayName": "GPT-6.2 Sol (Azure deployment)",
+      "aliases": [],
+      "endpoints": [
+        "chat",
+        "responses"
+      ],
+      "contextWindow": {
+        "value": 1050000,
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.2-sol (2026-11-17): context window 1,050,000",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 128000,
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.2-sol (2026-11-17): max output tokens 128,000",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.2-sol (2026-11-17): text and image input",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.2-sol (2026-11-17): text output",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.2-sol (2026-11-17): functions, tools, and parallel tool calling",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.2-sol (2026-11-17): functions, tools, and parallel tool calling",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.2-sol (2026-11-17): structured outputs",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/reasoning (read 2026-12-23) — GPT-6 reasoning models table: Reasoning effort supported for `gpt-6.2-sol`; \"These models don't support none\"; low to xhigh, and \"max works only with GPT-6 or GPT-5.6 models and the Responses API\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "defaultEffort": "medium",
+        "readableState": {
+          "value": "summary",
+          "source": "official-doc",
+          "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/reasoning (read 2026-12-23) — \"When using the latest reasoning models with the Responses API you can use the reasoning summary parameter to receive summaries\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "summaryRequest": {
+          "value": {
+            "field": "reasoning.summary",
+            "values": [
+              "auto",
+              "detailed"
+            ]
+          },
+          "source": "official-doc",
+          "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/reasoning (read 2026-10-05) — \"When using the latest reasoning models with the Responses API you can use the reasoning summary parameter\"; the page's API and feature support table marks Reasoning summary as supported for this model. Values from the page's example, `auto`, `concise` or `detailed` (\"gpt-5 series do not support concise\", so `concise` is not listed). Responses API only: the adapter's Chat Completions leg sends no `reasoning.summary`. Not supported with multi-agent orchestration, which Winter does not enable. INFERRED for gpt-6.2-sol: carried from the sibling row; not read for this model.",
+          "confidence": "inferred",
+          "observedAt": "2026-10-05T00:00:00Z"
+        },
+        "continuation": "none"
+      },
+      "unsupportedParameters": [],
+      "status": "experimental",
+      "maxInputTokens": {
+        "value": 922000,
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.2-sol (2026-11-17): Input: 922,000",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "gpt-6.2-sol",
+      "modelFamily": "gpt",
+      "strength": "strong"
+    },
+    {
+      "key": "azure-openai/gpt-6.3-astra",
+      "providerId": "azure-openai",
+      "upstreamId": "gpt-6.3-astra",
+      "displayName": "GPT-6.3 Astra (Azure deployment)",
+      "aliases": [],
+      "endpoints": [
+        "chat",
+        "responses"
+      ],
+      "contextWindow": {
+        "value": 1050000,
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.3-astra (2026-12-11): context window 1,050,000",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 128000,
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.3-astra (2026-12-11): max output tokens 128,000",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.3-astra (2026-12-11): text and image input",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.3-astra (2026-12-11): text output",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.3-astra (2026-12-11): functions, tools, and parallel tool calling",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "confidence": "declared",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.3-astra (2026-12-11): functions, tools, and parallel tool calling",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.3-astra (2026-12-11): structured outputs",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/reasoning (read 2026-12-23) — GPT-6 reasoning models table: Reasoning effort supported for `gpt-6.3-astra`; \"These models don't support none\"; low to xhigh, and \"max works only with GPT-6 or GPT-5.6 models and the Responses API\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "defaultEffort": "medium",
+        "readableState": {
+          "value": "summary",
+          "source": "official-doc",
+          "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/reasoning (read 2026-12-23) — \"When using the latest reasoning models with the Responses API you can use the reasoning summary parameter to receive summaries\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "summaryRequest": {
+          "value": {
+            "field": "reasoning.summary",
+            "values": [
+              "auto",
+              "detailed"
+            ]
+          },
+          "source": "official-doc",
+          "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/reasoning (read 2026-10-05) — \"When using the latest reasoning models with the Responses API you can use the reasoning summary parameter\"; the page's API and feature support table marks Reasoning summary as supported for this model. Values from the page's example, `auto`, `concise` or `detailed` (\"gpt-5 series do not support concise\", so `concise` is not listed). Responses API only: the adapter's Chat Completions leg sends no `reasoning.summary`. Not supported with multi-agent orchestration, which Winter does not enable. INFERRED for gpt-6.3-astra: carried from the sibling row; not read for this model.",
+          "confidence": "inferred",
+          "observedAt": "2026-10-05T00:00:00Z"
+        },
+        "continuation": "none"
+      },
+      "unsupportedParameters": [],
+      "status": "experimental",
+      "maxInputTokens": {
+        "value": 922000,
+        "source": "official-doc",
+        "sourceRef": "https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure (read 2026-12-23) — gpt-6.3-astra (2026-12-11): Input: 922,000",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "gpt-6.3-astra",
       "modelFamily": "gpt",
       "strength": "strong"
     },
