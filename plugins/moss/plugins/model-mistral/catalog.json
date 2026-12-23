@@ -523,6 +523,286 @@
       "strength": "weak"
     },
     {
+      "key": "mistral/mistral-5-flash",
+      "providerId": "mistral",
+      "upstreamId": "mistral-5-flash",
+      "displayName": "Mistral 5 Flash",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/mistral-5-flash (read 2026-12-23) — context window 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/mistral-5-flash (read 2026-12-23) — input modalities Text, Image; output text and reasoning.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/mistral-5-flash (read 2026-12-23) — output modalities Text, Reasoning.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/mistral-5-flash (read 2026-12-23) — features include Function Calling.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/mistral-5-flash (read 2026-12-23) — features include Function Calling.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "parallelTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/studio/conversations/function-calling — parallel_tool_calls true is default for Mistral function calling; applied to this function-calling model",
+        "confidence": "inferred",
+        "observedAt": "2026-09-25T10:33:43Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/mistral-5-flash (read 2026-12-23) — features include Structured Outputs.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/mistral-5-flash (read 2026-12-23) — the price table has a cached-input rate.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://huggingface.co/mistralai/NemoChonk-Flash-422B-A24B-Preview (read 2026-12-23, Mistral's own model card, linked from the model page) — \"Reasoning effort | Low / High / Max (default: High)\"; https://docs.mistral.ai/inference/conversations/reasoning: `reasoning_effort` sets it on Chat Completions.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "high",
+          "max"
+        ],
+        "continuation": "plaintext",
+        "readableState": {
+          "value": "full-exposed",
+          "source": "official-doc",
+          "sourceRef": "https://docs.mistral.ai/studio/conversations/reasoning (read 2026-12-23): \"always replay the full assistant message (including `ThinkChunk`) back into the message history. Dropping the reasoning trace across turns degrades model performance.\"",
+          "confidence": "inferred",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "replayScope": {
+          "value": "all-turns",
+          "source": "official-doc",
+          "sourceRef": "https://docs.mistral.ai/studio/conversations/reasoning (read 2026-12-23): \"always replay the full assistant message (including `ThinkChunk`) back into the message history. Dropping the reasoning trace across turns degrades model performance.\"",
+          "confidence": "inferred",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "toolLoopRequirement": {
+          "value": "silent-degradation",
+          "source": "official-doc",
+          "sourceRef": "https://docs.mistral.ai/studio/conversations/reasoning (read 2026-12-23): \"always replay the full assistant message (including `ThinkChunk`) back into the message history. Dropping the reasoning trace across turns degrades model performance.\"",
+          "confidence": "inferred",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "continuationDomain": {
+          "value": [
+            "mistral/mistral-5-flash"
+          ],
+          "source": "official-doc",
+          "sourceRef": "BOTH halves. Own-state acceptance: https://docs.mistral.ai/studio/conversations/reasoning (read 2026-12-23): \"always replay the full assistant message (including `ThinkChunk`) back into the message history. Dropping the reasoning trace across turns degrades model performance.\"; \"Do not strip `ThinkChunk` ... Stripping them increases token efficiency but significantly degrades output quality.\" The Chat Completions adapter captures the ThinkChunks and replays them at the head of the assistant `content` on Mistral's own API. Why the domain is NARROW: the state is valid only for the model that produced it on this route -- a different model, or the same model at another provider (a different credential and account), never receives it, and the history renderer strips it there. INFERRED: the page gives the rule for reasoning models in general and does not name this one.",
+          "confidence": "inferred",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "defaultEffort": "high"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.21,
+          "outputPerMTokUsd": 0.6,
+          "cacheReadPerMTokUsd": 0.025
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/mistral-5-flash (read 2026-12-23) — Input $0.21, Cached input $0.025, Output $0.6 per M tokens (USD).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "maxOutputTokens": {
+        "value": 256000,
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/mistral-5-flash (read 2026-12-23) — max output tokens 256K.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "mistral-5-flash",
+      "modelFamily": "mistral",
+      "strength": "medium"
+    },
+    {
+      "key": "mistral/mistral-5-nano",
+      "providerId": "mistral",
+      "upstreamId": "mistral-5-nano",
+      "displayName": "Mistral 5 Nano",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/mistral-5-nano (read 2026-12-23) — context window 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/mistral-5-nano (read 2026-12-23) — input modalities Text, Image; output text and reasoning.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/mistral-5-nano (read 2026-12-23) — output modalities Text, Reasoning.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/mistral-5-nano (read 2026-12-23) — features include Function Calling.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/mistral-5-nano (read 2026-12-23) — features include Function Calling.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "parallelTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/studio/conversations/function-calling — parallel_tool_calls true is default for Mistral function calling; applied to this function-calling model",
+        "confidence": "inferred",
+        "observedAt": "2026-09-25T10:33:43Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/mistral-5-nano (read 2026-12-23) — features include Structured Outputs.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/mistral-5-nano (read 2026-12-23) — the price table has a cached-input rate.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://huggingface.co/mistralai/NemoChonk-Nano-95B-A7B-Preview (read 2026-12-23, Mistral's own model card, linked from the model page) — \"Reasoning effort | Low / High / Max (default: High)\"; https://docs.mistral.ai/inference/conversations/reasoning: `reasoning_effort` sets it on Chat Completions.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "high",
+          "max"
+        ],
+        "continuation": "plaintext",
+        "readableState": {
+          "value": "full-exposed",
+          "source": "official-doc",
+          "sourceRef": "https://docs.mistral.ai/studio/conversations/reasoning (read 2026-12-23): \"always replay the full assistant message (including `ThinkChunk`) back into the message history. Dropping the reasoning trace across turns degrades model performance.\"",
+          "confidence": "inferred",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "replayScope": {
+          "value": "all-turns",
+          "source": "official-doc",
+          "sourceRef": "https://docs.mistral.ai/studio/conversations/reasoning (read 2026-12-23): \"always replay the full assistant message (including `ThinkChunk`) back into the message history. Dropping the reasoning trace across turns degrades model performance.\"",
+          "confidence": "inferred",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "toolLoopRequirement": {
+          "value": "silent-degradation",
+          "source": "official-doc",
+          "sourceRef": "https://docs.mistral.ai/studio/conversations/reasoning (read 2026-12-23): \"always replay the full assistant message (including `ThinkChunk`) back into the message history. Dropping the reasoning trace across turns degrades model performance.\"",
+          "confidence": "inferred",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "continuationDomain": {
+          "value": [
+            "mistral/mistral-5-nano"
+          ],
+          "source": "official-doc",
+          "sourceRef": "BOTH halves. Own-state acceptance: https://docs.mistral.ai/studio/conversations/reasoning (read 2026-12-23): \"always replay the full assistant message (including `ThinkChunk`) back into the message history. Dropping the reasoning trace across turns degrades model performance.\"; \"Do not strip `ThinkChunk` ... Stripping them increases token efficiency but significantly degrades output quality.\" The Chat Completions adapter captures the ThinkChunks and replays them at the head of the assistant `content` on Mistral's own API. Why the domain is NARROW: the state is valid only for the model that produced it on this route -- a different model, or the same model at another provider (a different credential and account), never receives it, and the history renderer strips it there. INFERRED: the page gives the rule for reasoning models in general and does not name this one.",
+          "confidence": "inferred",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "defaultEffort": "high"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.105,
+          "outputPerMTokUsd": 0.3,
+          "cacheReadPerMTokUsd": 0.0125
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/mistral-5-nano (read 2026-12-23) — Input $0.105, Cached input $0.0125, Output $0.3 per M tokens (USD).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "maxOutputTokens": {
+        "value": 256000,
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/mistral-5-nano (read 2026-12-23) — max output tokens 256K.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "mistral-5-nano",
+      "modelFamily": "mistral",
+      "strength": "weak"
+    },
+    {
       "key": "mistral/mistral-large-2512",
       "providerId": "mistral",
       "upstreamId": "mistral-large-2512",
@@ -681,6 +961,52 @@
         "confidence": "inferred",
         "observedAt": "2026-09-25T10:33:43Z"
       },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://docs.mistral.ai/inference/conversations/reasoning (read 2026-12-23) — \"Mistral Large 4 (`mistral-large-4` / `mistral-large-4-0`) supports three reasoning levels\": low, medium, high; \"If you omit `reasoning_effort`, Mistral Large 4 uses `high`\"; \"Mistral Large 4 always reasons ... It still returns a thinking chunk\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "continuation": "plaintext",
+        "readableState": {
+          "value": "full-exposed",
+          "source": "official-doc",
+          "sourceRef": "https://docs.mistral.ai/studio/conversations/reasoning (read 2026-10-29): at `reasoning_effort: \"high\"` `message.content` is a list of a `ThinkChunk` (`{\"type\":\"thinking\",\"thinking\":[TextChunk...]}`, the raw reasoning trace) and a `TextChunk`",
+          "confidence": "declared",
+          "observedAt": "2026-10-29T20:00:00Z"
+        },
+        "replayScope": {
+          "value": "all-turns",
+          "source": "official-doc",
+          "sourceRef": "https://docs.mistral.ai/studio/conversations/reasoning (read 2026-10-29): \"always replay the full assistant message (including `ThinkChunk`) back into the message history. Dropping the reasoning trace across turns degrades model performance.\"; \"Do not strip `ThinkChunk` ... Stripping them increases token efficiency but significantly degrades output quality.\" The Chat Completions adapter captures the ThinkChunks and replays them at the head of the assistant `content` on Mistral's own API.",
+          "confidence": "declared",
+          "observedAt": "2026-10-29T20:00:00Z"
+        },
+        "toolLoopRequirement": {
+          "value": "silent-degradation",
+          "source": "official-doc",
+          "sourceRef": "https://docs.mistral.ai/studio/conversations/reasoning (read 2026-10-29): \"always replay the full assistant message (including `ThinkChunk`) back into the message history. Dropping the reasoning trace across turns degrades model performance.\"; \"Do not strip `ThinkChunk` ... Stripping them increases token efficiency but significantly degrades output quality.\" The Chat Completions adapter captures the ThinkChunks and replays them at the head of the assistant `content` on Mistral's own API.",
+          "confidence": "declared",
+          "observedAt": "2026-10-29T20:00:00Z"
+        },
+        "continuationDomain": {
+          "value": [
+            "mistral/mistral-large-4"
+          ],
+          "source": "official-doc",
+          "sourceRef": "BOTH halves. Own-state acceptance: https://docs.mistral.ai/studio/conversations/reasoning (read 2026-10-29): \"always replay the full assistant message (including `ThinkChunk`) back into the message history. Dropping the reasoning trace across turns degrades model performance.\"; \"Do not strip `ThinkChunk` ... Stripping them increases token efficiency but significantly degrades output quality.\" The Chat Completions adapter captures the ThinkChunks and replays them at the head of the assistant `content` on Mistral's own API. Why the domain is NARROW: the state is valid only for the model that produced it on this route -- a different model, or the same model at another provider (a different credential and account), never receives it, and the history renderer strips it there.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "defaultEffort": "high"
+      },
       "pricing": {
         "value": {
           "inputPerMTokUsd": 0.7,
@@ -767,6 +1093,52 @@
         "sourceRef": "https://docs.mistral.ai/studio/conversations/advanced/prompt-caching — Chat API supports prompt_cache_key; cache hits on shared prefixes are charged at 10% of standard input",
         "confidence": "declared",
         "observedAt": "2026-09-25T10:33:43Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://docs.mistral.ai/inference/conversations/reasoning (read 2026-12-23) — \"Mistral Large 4 (`mistral-large-4` / `mistral-large-4-0`) supports three reasoning levels\": low, medium, high; \"If you omit `reasoning_effort`, Mistral Large 4 uses `high`\"; \"Mistral Large 4 always reasons ... It still returns a thinking chunk\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "continuation": "plaintext",
+        "readableState": {
+          "value": "full-exposed",
+          "source": "official-doc",
+          "sourceRef": "https://docs.mistral.ai/studio/conversations/reasoning (read 2026-10-29): at `reasoning_effort: \"high\"` `message.content` is a list of a `ThinkChunk` (`{\"type\":\"thinking\",\"thinking\":[TextChunk...]}`, the raw reasoning trace) and a `TextChunk`",
+          "confidence": "declared",
+          "observedAt": "2026-10-29T20:00:00Z"
+        },
+        "replayScope": {
+          "value": "all-turns",
+          "source": "official-doc",
+          "sourceRef": "https://docs.mistral.ai/studio/conversations/reasoning (read 2026-10-29): \"always replay the full assistant message (including `ThinkChunk`) back into the message history. Dropping the reasoning trace across turns degrades model performance.\"; \"Do not strip `ThinkChunk` ... Stripping them increases token efficiency but significantly degrades output quality.\" The Chat Completions adapter captures the ThinkChunks and replays them at the head of the assistant `content` on Mistral's own API.",
+          "confidence": "declared",
+          "observedAt": "2026-10-29T20:00:00Z"
+        },
+        "toolLoopRequirement": {
+          "value": "silent-degradation",
+          "source": "official-doc",
+          "sourceRef": "https://docs.mistral.ai/studio/conversations/reasoning (read 2026-10-29): \"always replay the full assistant message (including `ThinkChunk`) back into the message history. Dropping the reasoning trace across turns degrades model performance.\"; \"Do not strip `ThinkChunk` ... Stripping them increases token efficiency but significantly degrades output quality.\" The Chat Completions adapter captures the ThinkChunks and replays them at the head of the assistant `content` on Mistral's own API.",
+          "confidence": "declared",
+          "observedAt": "2026-10-29T20:00:00Z"
+        },
+        "continuationDomain": {
+          "value": [
+            "mistral/mistral-large-latest"
+          ],
+          "source": "official-doc",
+          "sourceRef": "BOTH halves. Own-state acceptance: https://docs.mistral.ai/studio/conversations/reasoning (read 2026-10-29): \"always replay the full assistant message (including `ThinkChunk`) back into the message history. Dropping the reasoning trace across turns degrades model performance.\"; \"Do not strip `ThinkChunk` ... Stripping them increases token efficiency but significantly degrades output quality.\" The Chat Completions adapter captures the ThinkChunks and replays them at the head of the assistant `content` on Mistral's own API. Why the domain is NARROW: the state is valid only for the model that produced it on this route -- a different model, or the same model at another provider (a different credential and account), never receives it, and the history renderer strips it there.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "defaultEffort": "high"
       },
       "pricing": {
         "value": {
@@ -1310,6 +1682,422 @@
       "canonicalModelId": "mistral-small-latest",
       "modelFamily": "mistral",
       "strength": "weak"
+    },
+    {
+      "key": "mistral/zai-glm-5-3",
+      "providerId": "mistral",
+      "upstreamId": "zai-glm-5-3",
+      "displayName": "GLM-5.3 (Mistral hosted)",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/zai-glm-5-3 (read 2026-12-23) — context window 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/zai-glm-5-3 (read 2026-12-23) — input modalities Text; output text and reasoning.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/zai-glm-5-3 (read 2026-12-23) — output modalities Text, Reasoning.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/zai-glm-5-3 (read 2026-12-23) — features include Function Calling.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/zai-glm-5-3 (read 2026-12-23) — features include Function Calling.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "parallelTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/studio/conversations/function-calling — parallel_tool_calls true is default for Mistral function calling; applied to this function-calling model",
+        "confidence": "inferred",
+        "observedAt": "2026-09-25T10:33:43Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/zai-glm-5-3 (read 2026-12-23) — features include Structured Outputs.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/zai-glm-5-3 (read 2026-12-23) — the price table has a cached-input rate.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://docs.mistral.ai/inference/conversations/reasoning (read 2026-12-23) — `zai-glm-5-3`: \"Supported values are `low`, `high`, and `max`\"; \"`none` is not supported\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "high",
+          "max"
+        ],
+        "continuation": "plaintext",
+        "readableState": {
+          "value": "full-exposed",
+          "source": "official-doc",
+          "sourceRef": "https://docs.mistral.ai/studio/conversations/reasoning (read 2026-12-23): \"always replay the full assistant message (including `ThinkChunk`) back into the message history. Dropping the reasoning trace across turns degrades model performance.\"",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "replayScope": {
+          "value": "all-turns",
+          "source": "official-doc",
+          "sourceRef": "https://docs.mistral.ai/studio/conversations/reasoning (read 2026-12-23): \"always replay the full assistant message (including `ThinkChunk`) back into the message history. Dropping the reasoning trace across turns degrades model performance.\"",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "toolLoopRequirement": {
+          "value": "silent-degradation",
+          "source": "official-doc",
+          "sourceRef": "https://docs.mistral.ai/studio/conversations/reasoning (read 2026-12-23): \"always replay the full assistant message (including `ThinkChunk`) back into the message history. Dropping the reasoning trace across turns degrades model performance.\"",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "continuationDomain": {
+          "value": [
+            "mistral/zai-glm-5-3"
+          ],
+          "source": "official-doc",
+          "sourceRef": "BOTH halves. Own-state acceptance: https://docs.mistral.ai/studio/conversations/reasoning (read 2026-12-23): \"always replay the full assistant message (including `ThinkChunk`) back into the message history. Dropping the reasoning trace across turns degrades model performance.\"; \"Do not strip `ThinkChunk` ... Stripping them increases token efficiency but significantly degrades output quality.\" The Chat Completions adapter captures the ThinkChunks and replays them at the head of the assistant `content` on Mistral's own API. Why the domain is NARROW: the state is valid only for the model that produced it on this route -- a different model, or the same model at another provider (a different credential and account), never receives it, and the history renderer strips it there.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        }
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 1.4,
+          "outputPerMTokUsd": 4.4,
+          "cacheReadPerMTokUsd": 0.14
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/zai-glm-5-3 (read 2026-12-23) — Input $1.4, Cached input $0.14, Output $4.4 per M tokens (USD).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "maxOutputTokens": {
+        "value": 128000,
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/zai-glm-5-3 (read 2026-12-23) — max output tokens 128K.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "glm-5.3",
+      "modelFamily": "glm",
+      "strength": "strong"
+    },
+    {
+      "key": "mistral/zai-glm-5-3-flash",
+      "providerId": "mistral",
+      "upstreamId": "zai-glm-5-3-flash",
+      "displayName": "GLM-5.3-Flash (Mistral hosted)",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/zai-glm-5-3-flash (read 2026-12-23) — context window 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/zai-glm-5-3-flash (read 2026-12-23) — input modalities Text, Image; output text and reasoning.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/zai-glm-5-3-flash (read 2026-12-23) — output modalities Text, Reasoning.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/zai-glm-5-3-flash (read 2026-12-23) — features include Function Calling.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/zai-glm-5-3-flash (read 2026-12-23) — features include Function Calling.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "parallelTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/studio/conversations/function-calling — parallel_tool_calls true is default for Mistral function calling; applied to this function-calling model",
+        "confidence": "inferred",
+        "observedAt": "2026-09-25T10:33:43Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/zai-glm-5-3-flash (read 2026-12-23) — features include Structured Outputs.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/zai-glm-5-3-flash (read 2026-12-23) — the price table has a cached-input rate.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://docs.mistral.ai/inference/conversations/reasoning (read 2026-12-23) — `zai-glm-5-3-flash`: \"Supported values are `low`, `high`, and `max`\"; \"`none` is not supported\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "high",
+          "max"
+        ],
+        "continuation": "plaintext",
+        "readableState": {
+          "value": "full-exposed",
+          "source": "official-doc",
+          "sourceRef": "https://docs.mistral.ai/studio/conversations/reasoning (read 2026-12-23): \"always replay the full assistant message (including `ThinkChunk`) back into the message history. Dropping the reasoning trace across turns degrades model performance.\"",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "replayScope": {
+          "value": "all-turns",
+          "source": "official-doc",
+          "sourceRef": "https://docs.mistral.ai/studio/conversations/reasoning (read 2026-12-23): \"always replay the full assistant message (including `ThinkChunk`) back into the message history. Dropping the reasoning trace across turns degrades model performance.\"",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "toolLoopRequirement": {
+          "value": "silent-degradation",
+          "source": "official-doc",
+          "sourceRef": "https://docs.mistral.ai/studio/conversations/reasoning (read 2026-12-23): \"always replay the full assistant message (including `ThinkChunk`) back into the message history. Dropping the reasoning trace across turns degrades model performance.\"",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "continuationDomain": {
+          "value": [
+            "mistral/zai-glm-5-3-flash"
+          ],
+          "source": "official-doc",
+          "sourceRef": "BOTH halves. Own-state acceptance: https://docs.mistral.ai/studio/conversations/reasoning (read 2026-12-23): \"always replay the full assistant message (including `ThinkChunk`) back into the message history. Dropping the reasoning trace across turns degrades model performance.\"; \"Do not strip `ThinkChunk` ... Stripping them increases token efficiency but significantly degrades output quality.\" The Chat Completions adapter captures the ThinkChunks and replays them at the head of the assistant `content` on Mistral's own API. Why the domain is NARROW: the state is valid only for the model that produced it on this route -- a different model, or the same model at another provider (a different credential and account), never receives it, and the history renderer strips it there.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        }
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.15,
+          "outputPerMTokUsd": 0.5,
+          "cacheReadPerMTokUsd": 0.03
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/zai-glm-5-3-flash (read 2026-12-23) — Input $0.15, Cached input $0.03, Output $0.5 per M tokens (USD).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "maxOutputTokens": {
+        "value": 128000,
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/zai-glm-5-3-flash (read 2026-12-23) — max output tokens 128K.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "glm-5.3-flash",
+      "modelFamily": "glm",
+      "strength": "medium"
+    },
+    {
+      "key": "mistral/zai-glm-5-4",
+      "providerId": "mistral",
+      "upstreamId": "zai-glm-5-4",
+      "displayName": "GLM-5.4 (Mistral hosted)",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1000000,
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/zai-glm-5-4 (read 2026-12-23) — context window 1M tokens.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/zai-glm-5-4 (read 2026-12-23) — input modalities Text, Image; output text and reasoning.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/zai-glm-5-4 (read 2026-12-23) — output modalities Text, Reasoning.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/zai-glm-5-4 (read 2026-12-23) — features include Function Calling.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/zai-glm-5-4 (read 2026-12-23) — features include Function Calling.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "parallelTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/studio/conversations/function-calling — parallel_tool_calls true is default for Mistral function calling; applied to this function-calling model",
+        "confidence": "inferred",
+        "observedAt": "2026-09-25T10:33:43Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/zai-glm-5-4 (read 2026-12-23) — features include Structured Outputs.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/zai-glm-5-4 (read 2026-12-23) — the price table has a cached-input rate.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://docs.mistral.ai/models/zai-glm-5-4 (read 2026-12-23) — output modalities Text, Reasoning; the efforts are GLM-5.4's own (https://docs.z.ai/api-reference/llm/chat-completion, read 2026-12-23: low / high / max), which https://docs.mistral.ai/inference/conversations/reasoning lists for the GLM-5.3 models Mistral serves without naming GLM-5.4.",
+          "confidence": "inferred",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "high",
+          "max"
+        ],
+        "continuation": "plaintext",
+        "readableState": {
+          "value": "full-exposed",
+          "source": "official-doc",
+          "sourceRef": "https://docs.mistral.ai/studio/conversations/reasoning (read 2026-12-23): \"always replay the full assistant message (including `ThinkChunk`) back into the message history. Dropping the reasoning trace across turns degrades model performance.\"",
+          "confidence": "inferred",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "replayScope": {
+          "value": "all-turns",
+          "source": "official-doc",
+          "sourceRef": "https://docs.mistral.ai/studio/conversations/reasoning (read 2026-12-23): \"always replay the full assistant message (including `ThinkChunk`) back into the message history. Dropping the reasoning trace across turns degrades model performance.\"",
+          "confidence": "inferred",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "toolLoopRequirement": {
+          "value": "silent-degradation",
+          "source": "official-doc",
+          "sourceRef": "https://docs.mistral.ai/studio/conversations/reasoning (read 2026-12-23): \"always replay the full assistant message (including `ThinkChunk`) back into the message history. Dropping the reasoning trace across turns degrades model performance.\"",
+          "confidence": "inferred",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "continuationDomain": {
+          "value": [
+            "mistral/zai-glm-5-4"
+          ],
+          "source": "official-doc",
+          "sourceRef": "BOTH halves. Own-state acceptance: https://docs.mistral.ai/studio/conversations/reasoning (read 2026-12-23): \"always replay the full assistant message (including `ThinkChunk`) back into the message history. Dropping the reasoning trace across turns degrades model performance.\"; \"Do not strip `ThinkChunk` ... Stripping them increases token efficiency but significantly degrades output quality.\" The Chat Completions adapter captures the ThinkChunks and replays them at the head of the assistant `content` on Mistral's own API. Why the domain is NARROW: the state is valid only for the model that produced it on this route -- a different model, or the same model at another provider (a different credential and account), never receives it, and the history renderer strips it there. INFERRED: the page gives the rule for reasoning models in general and does not name this one.",
+          "confidence": "inferred",
+          "observedAt": "2026-12-23T00:00:00Z"
+        }
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 1.4,
+          "outputPerMTokUsd": 4.4,
+          "cacheReadPerMTokUsd": 0.18
+        },
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/zai-glm-5-4 (read 2026-12-23) — Input $1.4, Cached input $0.18, Output $4.4 per M tokens (USD).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "maxOutputTokens": {
+        "value": 128000,
+        "source": "official-doc",
+        "sourceRef": "https://docs.mistral.ai/models/zai-glm-5-4 (read 2026-12-23) — max output tokens 128K.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "glm-5.4",
+      "modelFamily": "glm",
+      "strength": "strong"
     }
   ]
 }

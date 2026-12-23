@@ -11,6 +11,7 @@
 //   * What is written to it stays here: the engine listens on this computer alone and is told to stay offline.
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { LOCAL_PROVIDER_ID, setLocalModel, type LocalModelPresence } from "./address";
 import { attachedPicture } from "./pictures";
@@ -38,6 +39,13 @@ export interface LocalModelServiceOptions {
   engine?: Partial<Pick<LocalEngineOptions, "launch" | "memory" | "idleMs">>;
 }
 
+/** Reads a staged folder's list and looks at its files, off the event loop: what a slow disk or a virus scanner holds is waited for here, and the
+ *  agent SDK's own check of the same files right after, which is synchronous, finds them read. */
+async function touched(dir: string): Promise<void> {
+  const files = await Promise.all(["engine", "model"].map((sub) => readdir(join(dir, sub)).then((names) => names.map((n) => join(dir, sub, n)), () => [])));
+  await Promise.all([readFile(join(dir, "local-model.json")).catch(() => undefined), ...files.flat().map((f) => stat(f).catch(() => undefined))]);
+}
+
 export class LocalModelService {
   readonly #o: LocalModelServiceOptions;
   #engine: LocalEngine | undefined;
@@ -45,32 +53,45 @@ export class LocalModelService {
   #catalog: Pick<LocalModelPresence, "catalog" | "file"> | undefined;
   #applying: Promise<void> = Promise.resolve();
   #closed = false;
+  #looking: Promise<void> | undefined;
+  /** A first look has ended: until then, that nothing was found says nothing about the build. */
+  #looked = false;
 
   constructor(o: LocalModelServiceOptions) {
     this.#o = o;
     // An engine that crashed left what it kept: every session on the local model begins anew, so it is of no use.
     clearReading(o.home);
-    this.#find();
+    void this.#look();
   }
 
-  /** The engine over the files, once they are found (an app installed after the engine started brings them). */
-  #find(): LocalEngine | undefined {
-    if (this.#engine !== undefined) return this.#engine;
+  /** Looks for the files off the event loop, one look at a time, until they are found (an app installed after the engine started brings
+   *  them). `state` never waits for the disk: one read of the list of files held the engine for 9.3 s on a busy Windows computer. */
+  #look(): Promise<void> {
+    if (this.#engine !== undefined || this.#closed) return Promise.resolve();
+    return (this.#looking ??= this.#find().catch(() => undefined).finally(() => { this.#looked = true; this.#looking = undefined; }));
+  }
+
+  async #find(): Promise<void> {
     const o = this.#o;
     for (const dir of o.dir !== undefined ? [o.dir] : localModelFolders(o.home)) {
+      await touched(dir);
       const files = readLocalEngineFiles(dir);
       if (files === undefined) continue;
       const stateDir = join(o.home, "run");
       try { mkdirSync(stateDir, { recursive: true }); } catch { /* without it a crash's leftover lets the model go by itself */ }
       setForgetting((chat) => this.#engine?.forget(chat));
-      return (this.#engine = createLocalEngine({ files, stateDir, reading: { dir: readingDir(o.home) }, ...(o.log === undefined ? {} : { log: o.log }), ...o.engine }));
+      this.#engine = createLocalEngine({ files, stateDir, reading: { dir: readingDir(o.home) }, ...(o.log === undefined ? {} : { log: o.log }), ...o.engine });
+      return;
     }
-    return undefined;
   }
 
   state(): LocalModelState {
-    const engine = this.#find();
-    if (engine === undefined) return { state: "unavailable", reason: "This build of MOSS has no local model." };
+    const engine = this.#engine;
+    if (engine === undefined) {
+      const looked = this.#looked;
+      void this.#look();
+      return { state: "unavailable", reason: looked ? "This build of MOSS has no local model." : "MOSS is still starting." };
+    }
     const named = { model: `${LOCAL_PROVIDER_ID}/${engine.model.id}`, name: engine.model.displayName };
     const no = engine.refusal();
     if (no?.lasting === true) return { state: "unavailable", reason: no.reason, ...named };
@@ -88,6 +109,7 @@ export class LocalModelService {
   }
 
   async #applyNow(): Promise<void> {
+    await this.#look();
     const now = this.state();
     if (this.#closed || now.state !== "ready") {
       setLocalModel(undefined);

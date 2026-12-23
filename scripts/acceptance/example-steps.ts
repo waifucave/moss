@@ -488,6 +488,9 @@ async function notesSteps(ctx: ExampleCtx, session: string): Promise<string> {
   // 3. Its tools, in the code session: contained and readOnly with no card, the third with a card; the tool rows' titles
   //    and a result's display (the core's display seam).
   // (Unfenced, the two tools are not contained or read-only by the registry's own predicates, so each asks.)
+  // A turn waits a few seconds at its start for a plugin just switched on (PluginMcp.settled) and then goes ahead; on a slow runner its worker
+  // takes longer (run 51232156656), and this row is about the tools, not that wait.
+  await waitToolListed(ctx, "add_note");
   const added = await callTurn(ctx, session, "add_note", { text: "Buy oat milk" });
   if (fenced && added.cards.length > 0) fail(`add_note (contained) raised ${added.cards.join("; ")} at the default level`);
   if (!fenced && added.cards.length === 0) fail("add_note ran with no card, where its host code is not fenced");

@@ -36,6 +36,96 @@
   },
   "rows": [
     {
+      "key": "chutes/Amazon-FMR/Ergo-TEE",
+      "providerId": "chutes",
+      "upstreamId": "Amazon-FMR/Ergo-TEE",
+      "displayName": "Amazon Ergo",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://llm.chutes.ai/v1/models — Chutes' own public model list, entry `Amazon-FMR/Ergo-TEE` (read 2026-12-23): context 1048576",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 131072,
+        "source": "official-doc",
+        "sourceRef": "https://llm.chutes.ai/v1/models — Chutes' own public model list, entry `Amazon-FMR/Ergo-TEE` (read 2026-12-23): maximum output 131072",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://llm.chutes.ai/v1/models — Chutes' own public model list, entry `Amazon-FMR/Ergo-TEE` (read 2026-12-23): input_modalities ['text']",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://llm.chutes.ai/v1/models (read 2026-12-23): entry `Amazon-FMR/Ergo-TEE` output_modalities [\"text\"].",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://llm.chutes.ai/v1/models — Chutes' own public model list, entry `Amazon-FMR/Ergo-TEE` (read 2026-12-23): supported_features include `tools`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://llm.chutes.ai/v1/models — Chutes' own public model list, entry `Amazon-FMR/Ergo-TEE` (read 2026-12-23): supported_features include `tools`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://llm.chutes.ai/v1/models — Chutes' own public model list, entry `Amazon-FMR/Ergo-TEE` (read 2026-12-23): structured outputs listed",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://llm.chutes.ai/v1/models — Chutes' own public model list, entry `Amazon-FMR/Ergo-TEE` (read 2026-12-23): supported_features include `reasoning`",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.85,
+          "outputPerMTokUsd": 2.65,
+          "cacheReadPerMTokUsd": 0.028475
+        },
+        "source": "official-doc",
+        "sourceRef": "https://llm.chutes.ai/v1/models — Chutes' own public model list, entry `Amazon-FMR/Ergo-TEE` (read 2026-12-23): pricing {\"prompt\": 0.85, \"completion\": 2.65, \"input_cache_read\": 0.028474999999999976}",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "amazon/ergo-1.0",
+      "modelFamily": "other",
+      "strength": "medium"
+    },
+    {
       "key": "chutes/Nemotron-3-Nano-Omni-30B-TEE",
       "providerId": "chutes",
       "upstreamId": "Nemotron-3-Nano-Omni-30B-TEE",
@@ -449,14 +539,14 @@
       },
       "pricing": {
         "value": {
-          "inputPerMTokUsd": 0.3,
-          "outputPerMTokUsd": 2,
-          "cacheReadPerMTokUsd": 0.03
+          "inputPerMTokUsd": 0.31,
+          "outputPerMTokUsd": 3.04,
+          "cacheReadPerMTokUsd": 0.1178
         },
         "source": "official-doc",
-        "sourceRef": "https://llm.chutes.ai/v1/models — Chutes' own unauthenticated model list, entry `Qwen/Qwen3.6-27B-TEE` (read 2026-09-27): pricing.prompt 0.3 / completion 2.0 / input_cache_read 0.03 USD per 1M tokens (the entry's `price.*.usd`, also quoted in TAO)",
+        "sourceRef": "https://llm.chutes.ai/v1/models (read 2026-12-23): entry `Qwen/Qwen3.6-27B-TEE`, input $0.31 / output $3.04 / cached input $0.1178 per 1M tokens.",
         "confidence": "declared",
-        "observedAt": "2026-09-27T00:00:00Z"
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "qwen3.6-27b-tee",
       "modelFamily": "qwen",
@@ -540,16 +630,107 @@
       },
       "pricing": {
         "value": {
-          "inputPerMTokUsd": 0.24,
-          "outputPerMTokUsd": 2.2,
-          "cacheReadPerMTokUsd": 0.024
+          "inputPerMTokUsd": 0.075,
+          "outputPerMTokUsd": 1.56,
+          "cacheReadPerMTokUsd": 0.0204
         },
         "source": "official-doc",
-        "sourceRef": "https://llm.chutes.ai/v1/models — Chutes' own unauthenticated model list, entry `Qwen/Qwen3.8-27B-TEE` (read 2026-09-27): pricing.prompt 0.24 / completion 2.2 / input_cache_read 0.024 USD per 1M tokens (the entry's `price.*.usd`, also quoted in TAO)",
+        "sourceRef": "https://llm.chutes.ai/v1/models (read 2026-12-23): entry `Qwen/Qwen3.8-27B-TEE`, input $0.075 / output $1.56 / cached input $0.0204 per 1M tokens.",
         "confidence": "declared",
-        "observedAt": "2026-09-27T00:00:00Z"
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "qwen3.8-27b-tee",
+      "modelFamily": "qwen",
+      "strength": "weak"
+    },
+    {
+      "key": "chutes/Qwen/Qwen4-35B-A3B-TEE",
+      "providerId": "chutes",
+      "upstreamId": "Qwen/Qwen4-35B-A3B-TEE",
+      "displayName": "Qwen4 35B A3B",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://llm.chutes.ai/v1/models — Chutes' own public model list, entry `Qwen/Qwen4-35B-A3B-TEE` (read 2026-12-23): context 1048576",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 65536,
+        "source": "official-doc",
+        "sourceRef": "https://llm.chutes.ai/v1/models — Chutes' own public model list, entry `Qwen/Qwen4-35B-A3B-TEE` (read 2026-12-23): maximum output 65536",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://llm.chutes.ai/v1/models — Chutes' own public model list, entry `Qwen/Qwen4-35B-A3B-TEE` (read 2026-12-23): input_modalities ['text', 'image']",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://llm.chutes.ai/v1/models (read 2026-12-23): entry `Qwen/Qwen4-35B-A3B-TEE` output_modalities [\"text\"].",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://llm.chutes.ai/v1/models — Chutes' own public model list, entry `Qwen/Qwen4-35B-A3B-TEE` (read 2026-12-23): supported_features include `tools`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://llm.chutes.ai/v1/models — Chutes' own public model list, entry `Qwen/Qwen4-35B-A3B-TEE` (read 2026-12-23): supported_features include `tools`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://llm.chutes.ai/v1/models — Chutes' own public model list, entry `Qwen/Qwen4-35B-A3B-TEE` (read 2026-12-23): structured outputs listed",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://llm.chutes.ai/v1/models — Chutes' own public model list, entry `Qwen/Qwen4-35B-A3B-TEE` (read 2026-12-23): supported_features include `reasoning`",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.036,
+          "outputPerMTokUsd": 0.22,
+          "cacheReadPerMTokUsd": 0.0018
+        },
+        "source": "official-doc",
+        "sourceRef": "https://llm.chutes.ai/v1/models — Chutes' own public model list, entry `Qwen/Qwen4-35B-A3B-TEE` (read 2026-12-23): pricing {\"prompt\": 0.036, \"completion\": 0.22, \"input_cache_read\": 0.0018000000000000015}",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "qwen4-35b-a3b",
       "modelFamily": "qwen",
       "strength": "weak"
     },
@@ -781,6 +962,97 @@
       "strength": "medium"
     },
     {
+      "key": "chutes/deepseek-ai/DeepSeek-V4.1-Flash-1214-TEE",
+      "providerId": "chutes",
+      "upstreamId": "deepseek-ai/DeepSeek-V4.1-Flash-1214-TEE",
+      "displayName": "DeepSeek V4.1 Flash 1214",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://llm.chutes.ai/v1/models — Chutes' own public model list, entry `deepseek-ai/DeepSeek-V4.1-Flash-1214-TEE` (read 2026-12-23): context 1048576",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 393216,
+        "source": "official-doc",
+        "sourceRef": "https://llm.chutes.ai/v1/models — Chutes' own public model list, entry `deepseek-ai/DeepSeek-V4.1-Flash-1214-TEE` (read 2026-12-23): maximum output 393216",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://llm.chutes.ai/v1/models — Chutes' own public model list, entry `deepseek-ai/DeepSeek-V4.1-Flash-1214-TEE` (read 2026-12-23): input_modalities ['text', 'image']",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://llm.chutes.ai/v1/models (read 2026-12-23): entry `deepseek-ai/DeepSeek-V4.1-Flash-1214-TEE` output_modalities [\"text\"].",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://llm.chutes.ai/v1/models — Chutes' own public model list, entry `deepseek-ai/DeepSeek-V4.1-Flash-1214-TEE` (read 2026-12-23): supported_features include `tools`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://llm.chutes.ai/v1/models — Chutes' own public model list, entry `deepseek-ai/DeepSeek-V4.1-Flash-1214-TEE` (read 2026-12-23): supported_features include `tools`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://llm.chutes.ai/v1/models — Chutes' own public model list, entry `deepseek-ai/DeepSeek-V4.1-Flash-1214-TEE` (read 2026-12-23): structured outputs listed",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://llm.chutes.ai/v1/models — Chutes' own public model list, entry `deepseek-ai/DeepSeek-V4.1-Flash-1214-TEE` (read 2026-12-23): supported_features include `reasoning`",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.55,
+          "outputPerMTokUsd": 1.4,
+          "cacheReadPerMTokUsd": 0.077
+        },
+        "source": "official-doc",
+        "sourceRef": "https://llm.chutes.ai/v1/models — Chutes' own public model list, entry `deepseek-ai/DeepSeek-V4.1-Flash-1214-TEE` (read 2026-12-23): pricing {\"prompt\": 0.55, \"completion\": 1.4, \"input_cache_read\": 0.07700000000000001}",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "deepseek-v4.1-flash-1214",
+      "modelFamily": "deepseek",
+      "strength": "medium"
+    },
+    {
       "key": "chutes/google/gemma-4-31B-turbo-TEE",
       "providerId": "chutes",
       "upstreamId": "google/gemma-4-31B-turbo-TEE",
@@ -860,12 +1132,12 @@
         "value": {
           "inputPerMTokUsd": 0.12,
           "outputPerMTokUsd": 0.37,
-          "cacheReadPerMTokUsd": 0.012
+          "cacheReadPerMTokUsd": 0.0708
         },
         "source": "official-doc",
-        "sourceRef": "https://llm.chutes.ai/v1/models — Chutes' own unauthenticated model list, entry `google/gemma-4-31B-turbo-TEE` (read 2026-09-27): pricing.prompt 0.12 / completion 0.37 / input_cache_read 0.012 USD per 1M tokens (the entry's `price.*.usd`, also quoted in TAO)",
+        "sourceRef": "https://llm.chutes.ai/v1/models (read 2026-12-23): entry `google/gemma-4-31B-turbo-TEE`, input $0.12 / output $0.37 / cached input $0.0708 per 1M tokens.",
         "confidence": "declared",
-        "observedAt": "2026-09-27T00:00:00Z"
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "gemma-4-31b-turbo-tee",
       "modelFamily": "gemma",
@@ -1042,14 +1314,14 @@
       },
       "pricing": {
         "value": {
-          "inputPerMTokUsd": 3,
-          "outputPerMTokUsd": 15,
-          "cacheReadPerMTokUsd": 0.3
+          "inputPerMTokUsd": 1.85,
+          "outputPerMTokUsd": 9.5,
+          "cacheReadPerMTokUsd": 0.140045
         },
         "source": "official-doc",
-        "sourceRef": "https://llm.chutes.ai/v1/models — Chutes' own unauthenticated model list, entry `moonshotai/Kimi-K3-TEE` (read 2026-09-27): pricing.prompt 3.0 / completion 15.0 / input_cache_read 0.3 USD per 1M tokens (the entry's `price.*.usd`, also quoted in TAO)",
+        "sourceRef": "https://llm.chutes.ai/v1/models (read 2026-12-23): entry `moonshotai/Kimi-K3-TEE`, input $1.85 / output $9.5 / cached input $0.140045 per 1M tokens.",
         "confidence": "declared",
-        "observedAt": "2026-09-27T00:00:00Z"
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "kimi-k3-tee",
       "modelFamily": "kimi",
@@ -1197,14 +1469,14 @@
       },
       "pricing": {
         "value": {
-          "inputPerMTokUsd": 0.98,
-          "outputPerMTokUsd": 3.08,
-          "cacheReadPerMTokUsd": 0.098
+          "inputPerMTokUsd": 1.25,
+          "outputPerMTokUsd": 4,
+          "cacheReadPerMTokUsd": 0.2
         },
         "source": "official-doc",
-        "sourceRef": "https://llm.chutes.ai/v1/models — Chutes' own unauthenticated model list, entry `zai-org/GLM-5.1-TEE` (read 2026-09-27): pricing.prompt 0.98 / completion 3.08 / input_cache_read 0.098 USD per 1M tokens (the entry's `price.*.usd`, also quoted in TAO)",
+        "sourceRef": "https://llm.chutes.ai/v1/models (read 2026-12-23): entry `zai-org/GLM-5.1-TEE`, input $1.25 / output $4.0 / cached input $0.2 per 1M tokens.",
         "confidence": "declared",
-        "observedAt": "2026-09-27T00:00:00Z"
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "canonicalModelId": "glm-5.1-tee",
       "modelFamily": "glm",

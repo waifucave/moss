@@ -1,18 +1,22 @@
 name: full run of lane-int (twice a day)
 
-# The checks that are too big for every push to the integration branch and still must not go unrun, started twice a day on the tip of
+# The checks that are too big for every push to the integration branch and still must not go unrun, started about twice a day on the tip of
 # lane-int/moss: the full run of ci.yml (every area, every acceptance unit), the Windows acceptance (25 units, about half an hour each on a
 # Windows runner), and the workflows that run on a phone's or a Windows computer's runners and no longer start on a push (iOS apps, iOS engine,
 # phone core, the Windows mount rows) and the path-filtered Linux ones that no longer start on a push to it either (Android apps and engine,
-# deb and Fedora mount, the local-ports AppArmor check, the services dry run), and the joined screen run. Its second job, `job limits`, reads the last 25 finished CI runs and
-# fails when a job has drifted over 70% of its time limit (scripts/ci/job-limits.ts), so the committed table of measured maxima never goes stale unseen. A schedule fires from the DEFAULT branch's copy of a workflow (main), so this file starts each run by
-# dispatching the workflow on lane-int/moss, as `scripts/ci/lane start` does by hand. The runs' own results are theirs; this workflow ends
-# when it has started them. In no gate, called by no other workflow.
+# deb and Fedora mount, the local-ports AppArmor check, the services dry run), and the joined screen run: scripts/ci/full-run.ts TARGETS.
 #
-# A target is skipped when the tip already has its run: the newest run of that workflow on lane-int/moss started by hand or by this workflow
-# (event workflow_dispatch, not cancelled) whose head is the tip's sha. For ci.yml the run's title must say what it was (`CI · all · all` is the
-# full run, `CI · acceptance-windows · all` the Windows acceptance). A manual run of this workflow with `force` set starts every target anyway.
+# A push to lane-int/moss starts each of them whose last run began more than 11 hours ago; the schedule asks the same, for days without a push. (GitHub
+# starts a schedule hours late, up to 20 in this repository.) A run that is going is never ended by this, a cancelled one does not count, one started
+# by hand does: scripts/ci/full-run.ts has the rule. A manual run of this workflow starts what the tip has no run of yet; with `force`, everything.
+#
+# Its second job, `job limits` (not on a push), reads the last 25 finished CI runs and fails when a job has drifted over 70% of its time limit
+# (scripts/ci/job-limits.ts), so the committed table of measured maxima never goes stale unseen. A schedule fires from the DEFAULT branch's copy of a
+# workflow (main), so this file starts each run by dispatching the workflow on lane-int/moss. The runs' own results are theirs; this workflow ends when
+# it has started them. In no gate, called by no other workflow.
 on:
+  push:
+    branches: [lane-int/moss]
   schedule:
     - cron: "41 2 * * *"    # 02:41 UTC
     - cron: "47 14 * * *"   # 14:47 UTC
@@ -27,6 +31,7 @@ permissions:
   actions: write
   contents: read
 
+# One at a time, so two pushes close together start one set: the second asks after the first one's runs are listed.
 concurrency:
   group: full-run-lane-int
   cancel-in-progress: false
@@ -37,50 +42,30 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - name: Start each run the tip does not have yet
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: lane-int/moss
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci
+            .bun-version
+          sparse-checkout-cone-mode: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Start each run that is due
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          FORCE: ${{ github.event.inputs.force }}
-        run: |
-          set -euo pipefail
-          branch=lane-int/moss
-          tip=$(gh api "repos/$REPO/git/ref/heads/$branch" --jq .object.sha)
-          echo "the tip of $branch is ${tip:0:10}"
-
-          # have <workflow file> <title or empty>: a run of that workflow on the tip, started by hand or by this workflow, not cancelled.
-          have() {
-            gh run list --repo "$REPO" --workflow "$1" --branch "$branch" --event workflow_dispatch --limit 40 --json headSha,displayTitle,conclusion \
-              --jq "[.[] | select(.headSha == \"$tip\" and .conclusion != \"cancelled\" and (\"$2\" == \"\" or .displayTitle == \"$2\"))] | length"
-          }
-
-          # start <workflow file> <title or empty> [gh workflow run options...]
-          start() {
-            local file="$1" title="$2"; shift 2
-            if [ "$FORCE" != true ] && [ "$(have "$file" "$title")" != 0 ]; then
-              echo "skipped $file ${title:+($title) }: the tip already has a run"
-              return 0
-            fi
-            gh workflow run "$file" --repo "$REPO" --ref "$branch" "$@"
-            echo "started $file ${title:+($title) }on $branch"
-          }
-
-          start ci.yml "CI · all · all" -f only=all -f scope=all
-          start ci.yml "CI · acceptance-windows · all" -f only=acceptance-windows
-          start ios.yml ""
-          start ios-engine.yml ""
-          start phone-core.yml ""
-          start wm-win-mount-rows.yml ""
-          start android.yml ""
-          start android-engine.yml ""
-          start deb-mount.yml ""
-          start fedora-mount.yml ""
-          start local-ports-apparmor.yml ""
-          start services-dry-run.yml ""
-          start screen-joined.yml ""
+          EVENT: ${{ github.event_name }}
+          FORCE: ${{ github.event.inputs.force == 'true' && '--force' || '' }}
+        run: bun scripts/ci/full-run.ts --repo "$REPO" --event "$EVENT" $FORCE
 
   job-limits:
     name: job limits
+    if: ${{ github.event_name != 'push' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

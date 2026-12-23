@@ -762,10 +762,13 @@ class PeerLink implements Link {
       ...(o.fastRedialWindowMs === undefined ? {} : { windowMs: o.fastRedialWindowMs }),
       ...(o.fastRedialStepMs === undefined ? {} : { stepMs: o.fastRedialStepMs }),
     });
+    // What this wait is for is known now. Asked of the clock again when the timer fires, a wait for the full dial that ends a fraction of a
+    // millisecond early (timers count whole ones) would read as "not yet" and knock once more, outside the window too.
+    const forFull = ms >= this.#fullDueAt - now;
     this.#redialTimer = o.clock.setTimeout(() => {
       this.#redialTimer = undefined;
       if (this.#best || this.revoked || this.#t.closedFlag) return;
-      if (o.clock.monotonic() < (this.#fullDueAt ?? 0)) {
+      if (!forFull && o.clock.monotonic() < (this.#fullDueAt ?? 0)) {
         // Not time for the full dial: a knock on the kept addresses, which never advances the attempt.
         this.#knock().catch(() => undefined).finally(() => { if (!this.#best) this.#scheduleRedial(); });
         return;

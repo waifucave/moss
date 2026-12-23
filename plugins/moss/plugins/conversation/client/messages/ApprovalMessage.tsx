@@ -206,7 +206,7 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
   }
   const tool = summarised(item.cardKind);
   // The core's rows for a start card's rest, one press away (never a tool call's input). The no-internet card has none: it is whole as it is.
-  const withDetail = item.cardKind === "change" && item.subject !== "local-model";
+  const withDetail = item.cardKind === "change" && item.subject !== "local-model" && item.subject !== "default-model";
   return (
     <section
       className="cl-conv-approval"

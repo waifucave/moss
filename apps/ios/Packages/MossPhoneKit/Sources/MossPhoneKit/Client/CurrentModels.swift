@@ -1,0 +1,81 @@
+#if DEBUG
+import Foundation
+
+public extension SampleData {
+    /// The models a session offers with Anthropic, Google and OpenAI signed in, exactly as the engine sends them (`composer.offers`, agent SDK 0.0.126).
+    static let currentModels: [ModelChoice] = {
+        let five = ["low", "medium", "high", "xhigh", "max"]
+        func m(_ id: String, _ name: String, _ short: String, _ usual: Bool = false, _ efforts: [String]? = nil, fast: String? = nil, _ label: String = "fast") -> ModelChoice {
+            ModelChoice(id: id, name: name, efforts: efforts ?? five, variantOf: fast.map { ModelVariant(model: $0, label: label) }, shortName: short, usual: usual)
+        }
+        return [
+            m("anthropic/claude-fable-5-2", "Claude Fable 5.2", "Fable 5.2", true),
+            m("anthropic/claude-fable-5-2-fast", "Claude Fable 5.2 (fast)", "Fable 5.2 (fast)", true, fast: "anthropic/claude-fable-5-2"),
+            m("anthropic/claude-opus-5-6", "Claude Opus 5.6", "Opus 5.6", true),
+            m("anthropic/claude-sonnet-5-6", "Claude Sonnet 5.6", "Sonnet 5.6", true),
+            m("anthropic/claude-haiku-5-5", "Claude Haiku 5.5", "Haiku 5.5", true),
+            m("anthropic/claude-opus-5-5", "Claude Opus 5.5", "Opus 5.5", true),
+            m("anthropic/claude-opus-5-5-fast", "Claude Opus 5.5 (fast)", "Opus 5.5 (fast)", true, fast: "anthropic/claude-opus-5-5"),
+            m("anthropic/claude-sonnet-5-5", "Claude Sonnet 5.5", "Sonnet 5.5", false),
+            m("anthropic/claude-fable-5-1", "Claude Fable 5.1", "Fable 5.1", false),
+            m("anthropic/claude-fable-5", "Claude Fable 5", "Fable 5", false),
+            m("anthropic/claude-opus-5", "Claude Opus 5", "Opus 5", false),
+            m("anthropic/claude-sonnet-5", "Claude Sonnet 5", "Sonnet 5", false),
+            m("anthropic/claude-opus-4.8", "Claude Opus 4.8", "Opus 4.8", false),
+            m("anthropic/claude-opus-4.7", "Claude Opus 4.7", "Opus 4.7", false),
+            m("anthropic/claude-opus-4.6", "Claude Opus 4.6", "Opus 4.6", false, ["low", "medium", "high", "max"]),
+            m("anthropic/claude-sonnet-4.6", "Claude Sonnet 4.6", "Sonnet 4.6", false, ["low", "medium", "high", "max"]),
+            m("anthropic/claude-haiku-4-5-20251001", "Claude Haiku 4.5", "Haiku 4.5", false, []),
+            m("anthropic/claude-haiku-4.5", "Claude Haiku 4.5", "Haiku 4.5", false, []),
+            m("anthropic/claude-opus-4.5", "Claude Opus 4.5", "Opus 4.5", false, ["low", "medium", "high"]),
+            m("google/gemini-helium", "Gemini Helium", "Helium", true, ["minimal", "low", "medium", "high", "xhigh"]),
+            m("google/gemini-4-hydrogen", "Gemini 4 Hydrogen", "4 Hydrogen", true, ["low", "medium", "high", "xhigh"]),
+            m("google/gemini-4-carbon", "Gemini 4 Carbon", "4 Carbon", true, ["low", "medium", "high"]),
+            m("google/gemini-3.8-flash", "Gemini 3.8 Flash", "3.8 Flash", true, ["low", "medium", "high"]),
+            m("google/gemini-3.1-flash-lite", "Gemini 3.1 Flash-Lite", "3.1 Flash-Lite", true, ["minimal", "low", "medium", "high"]),
+            m("google/gemini-4-neon", "Gemini 4 Neon", "4 Neon", false, ["low", "medium", "high", "xhigh"]),
+            m("google/gemini-3.7-flash", "Gemini 3.7 Flash", "3.7 Flash", false, ["low", "medium", "high"]),
+            m("google/gemini-3.6-flash", "Gemini 3.6 Flash", "3.6 Flash", false, ["minimal", "low", "medium", "high"]),
+            m("google/gemini-3.5-flash", "Gemini 3.5 Flash", "3.5 Flash", false, ["low", "medium", "high"]),
+            m("google/gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite", "3.5 Flash-Lite", false, ["minimal", "low", "medium", "high"]),
+            m("google/gemini-3.1-pro-preview", "Gemini 3.1 Pro Preview", "3.1 Pro Preview", false, ["low", "medium", "high"]),
+            m("google/gemini-3-flash-preview", "Gemini 3 Flash Preview", "3 Flash Preview", false, ["minimal", "low", "medium", "high"]),
+            m("google/gemini-2.5-flash-lite", "Gemini 2.5 Flash-Lite", "2.5 Flash-Lite", false, []),
+            m("google/gemma-4-31b-it", "Gemma 4 31B IT", "4 31B IT", true, ["high"]),
+            m("google/gemma-4-26b-a4b-it", "Gemma 4 26B A4B IT", "4 26B A4B IT", false, ["high"]),
+            m("openai/gpt-6.3-astra", "GPT-6.3 Astra", "6.3 Astra", true),
+            m("openai/gpt-6.3-astra-fast", "GPT-6.3 Astra (fast)", "6.3 Astra (fast)", true, fast: "openai/gpt-6.3-astra"),
+            m("openai/gpt-6.2-sol", "GPT-6.2 Sol", "6.2 Sol", true),
+            m("openai/gpt-6.2-sol-fast", "GPT-6.2 Sol (fast)", "6.2 Sol (fast)", true, fast: "openai/gpt-6.2-sol"),
+            m("openai/gpt-6.2-sol-ultrafast", "GPT-6.2 Sol (ultrafast)", "6.2 Sol (ultrafast)", true, fast: "openai/gpt-6.2-sol", "ultrafast"),
+            m("openai/gpt-6.1-terra", "GPT-6.1 Terra", "6.1 Terra", true, ["none", "low", "medium", "high", "xhigh", "max"]),
+            m("openai/gpt-6.1-terra-fast", "GPT-6.1 Terra (fast)", "6.1 Terra (fast)", true, ["none", "low", "medium", "high", "xhigh", "max"], fast: "openai/gpt-6.1-terra"),
+            m("openai/gpt-6-luna", "GPT-6 Luna", "6 Luna", true, ["none", "low", "medium", "high", "xhigh", "max"]),
+            m("openai/gpt-6-luna-fast", "GPT-6 Luna (fast)", "6 Luna (fast)", true, ["none", "low", "medium", "high", "xhigh", "max"], fast: "openai/gpt-6-luna"),
+            m("openai/gpt-6.2-astra", "GPT-6.2 Astra", "6.2 Astra", false),
+            m("openai/gpt-6.1-sol", "GPT-6.1 Sol", "6.1 Sol", false),
+            m("openai/gpt-6-astra", "GPT-6 Astra", "6 Astra", false),
+            m("openai/gpt-6-sol", "GPT-6 Sol", "6 Sol", false, ["none", "low", "medium", "high", "xhigh", "max"]),
+            m("openai/gpt-5.6", "GPT-5.6 Sol", "5.6 Sol", false, ["none", "low", "medium", "high", "xhigh", "max"]),
+            m("openai/gpt-5.6-luna", "GPT-5.6 Luna", "5.6 Luna", false, ["none", "low", "medium", "high", "xhigh", "max"]),
+            m("openai/gpt-5.6-sol", "GPT-5.6 Sol", "5.6 Sol", false, ["none", "low", "medium", "high", "xhigh", "max"]),
+            m("openai/gpt-5.6-terra", "GPT-5.6 Terra", "5.6 Terra", false, ["none", "low", "medium", "high", "xhigh", "max"]),
+            m("openai/gpt-5.5", "GPT-5.5", "5.5", false, ["none", "low", "medium", "high", "xhigh"]),
+            m("openai/gpt-5.5-pro", "GPT-5.5 Pro", "5.5 Pro", false, ["medium", "high", "xhigh"]),
+            m("openai/gpt-5.4", "GPT-5.4", "5.4", false, ["none", "low", "medium", "high", "xhigh"]),
+            m("openai/gpt-5.4-mini", "GPT-5.4 Mini", "5.4 Mini", false, ["none", "low", "medium", "high", "xhigh"]),
+            m("openai/gpt-5.4-nano", "GPT-5.4 nano", "5.4 nano", false, ["none", "low", "medium", "high", "xhigh"]),
+            m("openai/gpt-5.4-pro", "GPT-5.4 Pro", "5.4 Pro", false, ["medium", "high", "xhigh"]),
+            m("openai/gpt-5.3-codex", "GPT-5.3-Codex", "5.3-Codex", false, ["low", "medium", "high", "xhigh"]),
+            m("openai/gpt-5.2", "GPT-5.2", "5.2", false, ["none", "low", "medium", "high", "xhigh"]),
+            m("openai/gpt-5.2-pro", "GPT-5.2 Pro", "5.2 Pro", false, ["medium", "high", "xhigh"]),
+            m("openai/gpt-5.1", "GPT-5.1", "5.1", false, ["none", "low", "medium", "high"]),
+            m("openai/gpt-4.1", "GPT-4.1", "4.1", false, []),
+            m("openai/gpt-4.1-mini", "GPT-4.1 Mini", "4.1 Mini", false, []),
+            m("openai/gpt-4o", "GPT-4o", "4o", false, []),
+            m("openai/gpt-4o-2024-11-20", "GPT-4o (2024-11-20 snapshot)", "4o (2024-11-20 snapshot)", false, []),
+            m("openai/gpt-4o-mini", "GPT-4o Mini", "4o Mini", false, []),
+        ]
+    }()
+}
+#endif

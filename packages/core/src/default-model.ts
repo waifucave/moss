@@ -4,13 +4,15 @@
 // credential store and the plugins' sign-ins; nothing here reads a key.
 //
 // The rule (the reviewer's, 2026-11-21): a model the settings file names is the person's, and the engine never changes it
-// on its own, with exactly three exceptions, each written only after a COMPLETE read of the providers (the plugins
+// on its own, with exactly four exceptions, each written only after a COMPLETE read of the providers (the plugins
 // started and their sign-ins read, and no credential slot's probe failed):
 //   (i)   no model is named at all;
 //   (ii)  the named model is the old fixed default every older build wrote into a fresh home (`LEGACY_DEFAULT_MODEL`)
 //         and no Codex credential is there: that file was never a choice;
-//   (iii) the person removed the named model's provider in this run (`credential.remove`, a plugin's sign-out).
-// In each the default becomes the one provider's recommended model, or none when there isn't exactly one provider.
+//   (iii) the person removed the named model's provider in this run (`credential.remove`, a plugin's sign-out);
+//   (iv)  once per home: the named model is a family's older default at the effort the engine wrote with it, and the owner gave
+//         the family another (`MOVED_DEFAULTS`, 2026-12-23: Opus 5.5 to 5.6). A bot or session with a model of its own keeps it.
+// In (i) to (iii) the default becomes the one provider's recommended model, or none when there isn't exactly one provider.
 // Otherwise a named model whose provider isn't seen stays on disk: the state says the default's provider isn't signed
 // in (not ready), turns are refused with the sentence that leads back, and once the credential is there again the
 // named model is simply the default again. A read that isn't complete honours a named model (it may be one whose
@@ -25,7 +27,7 @@
 // family's list, recommends nothing, and the person picks.
 import type { WinterCatalog } from "@waifucave/clover-provider-catalog";
 import { effortVocabularyOf, toolsRefusedFor } from "./runtime-sdk/provider-selection";
-import { choicesOf, FAMILY_DEFAULTS } from "./runtime-sdk/model-plugins/family-defaults";
+import { choicesOf, FAMILY_DEFAULTS, MOVED_DEFAULTS } from "./runtime-sdk/model-plugins/family-defaults";
 
 /** The harness's provider-less test doubles (`winter-test/*`): always "had", they need no key. */
 const TEST_PREFIX = "winter-test/";
@@ -87,12 +89,32 @@ export function recommendedModel(catalog: Pick<WinterCatalog, "families" | "mode
   return recommended(catalog, providerId)?.model;
 }
 
-/** The effort a picked model starts with: its family's default effort when it is that family's default model, else none. */
+/** The effort a picked model starts with: its family's default effort when it is that family's default model, or the one that stands in for it
+ *  (`then`: Opus 5.5), else none. */
 export function defaultEffortFor(catalog: Pick<WinterCatalog, "families" | "models">, tag: string): string | undefined {
   const provider = providerOfTag(tag);
   if (provider === undefined) return undefined;
   const rec = recommended(catalog, provider);
-  return rec?.model === tag ? rec.effort : undefined;
+  if (rec?.model === tag) return rec.effort;
+  const row = catalog.models.find((m) => m.key === tag);
+  const family = row === undefined || row.variant !== undefined ? undefined : familiesOf(catalog, provider).find((id) => id === row.modelFamily);
+  const entry = family === undefined ? undefined : FAMILY_DEFAULTS[family];
+  return entry === undefined ? undefined : choicesOf(entry).find((c) => c.model === row!.canonicalModelId)?.effort;
+}
+
+/** Exception (iv): what a home's named default moves to, once, or undefined: it is a family's older default at that default's effort, on a provider
+ *  that serves the new one. */
+export function movedDefault(catalog: Pick<WinterCatalog, "families" | "models">, stored: string | undefined, effort: string | undefined): Recommendation | undefined {
+  const provider = stored === undefined ? undefined : providerOfTag(stored);
+  const row = provider === undefined ? undefined : catalog.models.find((m) => m.key === stored);
+  if (provider === undefined || row === undefined || row.variant !== undefined) return undefined;
+  for (const id of familiesOf(catalog, provider)) {
+    const move = MOVED_DEFAULTS[id];
+    if (move === undefined || row.canonicalModelId !== move.from.model || effort !== move.from.effort) continue;
+    const next = recommendedFor(catalog, provider, id);
+    if (next !== undefined && catalog.models.find((m) => m.key === next.model)?.canonicalModelId === move.to) return next;
+  }
+  return undefined;
 }
 
 export type DefaultSource = "chosen" | "computed";
