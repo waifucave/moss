@@ -29,6 +29,7 @@ import type { MessageContext } from "../../../../../plugins/moss/plugins/convers
 import type { QuestionItem } from "../../../../../plugins/moss/plugins/conversation/client/types";
 import { Face, faceMotion } from "../faces/Face";
 import { bridge, dividerTime, shortTime } from "../bridge";
+import { MAC } from "../keys";
 import { PairDevice } from "../settings/PairDevice";
 import { CardFrame } from "../cards/CardFrame";
 import type { Attached, BotRow, CardRow, Message, MossView } from "../../shared/view";
@@ -640,6 +641,9 @@ export function kindOf(name: string): string {
 /** The field grows with its text up to this height, then scrolls — the same bound MOSS Code's composer uses. */
 export const COMPOSER_MAX_HEIGHT = 240;
 
+/** The sign of the Return key. */
+const ReturnSign = () => <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 6v5a3 3 0 0 1-3 3H5M9 10l-4 4 4 4" /></svg>;
+
 function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; compact?: boolean; bot: BotRow; waitsOnCard: boolean; talk?: MossView["talk"]; onListening?: (listening: boolean) => void }) {
   const [text, setText] = useState("");
   const typed = useRef(false);
@@ -731,6 +735,12 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; compact
       void stop();
       return;
     }
+    // Cmd+Enter (Ctrl elsewhere) starts a new line where the cursor stands; put in as typing, so it can be undone.
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+      e.preventDefault();
+      document.execCommand("insertText", false, "\n");
+      return;
+    }
     // Enter sends; Shift+Enter and Alt+Enter start a new line; an input method's Enter picks a candidate.
     if (e.key === "Enter" && !e.shiftKey && !e.altKey && !e.nativeEvent.isComposing && e.keyCode !== 229) {
       e.preventDefault();
@@ -782,6 +792,8 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; compact
           if (pastedText.length === 0) e.preventDefault();
           void bridge().dropAttachments(pasted).then(take);
         }} aria-label={`Message ${props.bot.name}`} />
+        {/* While the box is empty and has the keyboard, it says how a new line is made. */}
+        {props.compact || text !== "" ? null : <span className="composer__line" aria-hidden="true">{MAC ? "⌘" : "Ctrl"}<ReturnSign /> for new line</span>}
         {/* One of the two: with something to send it is Send, and Escape still stops. */}
         {turnLive && (props.compact || (text.trim() === "" && images.length === 0 && files.length === 0)) ? (
           <button type="button" className="icon-button stop" aria-label="Stop" title={`Stop ${props.bot.name}'s turn`} data-stop onClick={() => void stop()}>
@@ -802,7 +814,7 @@ function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; compact
         {(props.compact || (!holding && (text.trim() !== "" || images.length > 0 || files.length > 0))) && (
         <>
         {/* Return sends: its sign stands beside the button while the field has the keyboard. */}
-        {props.compact ? null : <kbd className="composer__return" aria-hidden="true"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 6v5a3 3 0 0 1-3 3H5M9 10l-4 4 4 4" /></svg></kbd>}
+        {props.compact ? null : <kbd className="composer__return" aria-hidden="true"><ReturnSign /></kbd>}
         <button type="button" disabled={holding || (!text.trim() && !images.length && !files.length)} className="send" aria-label="Send" onClick={() => void send()}>
           <MossIcon name="arrow-up" size={props.compact ? 16 : 21} />
         </button>

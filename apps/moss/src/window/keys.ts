@@ -15,7 +15,7 @@ export interface WindowKeys {
 
 /** How long Cmd is held before the letters show, so a quick chord doesn't flash them. */
 export const HOLD_MS = 350;
-const MAC = navigator.platform.startsWith("Mac");
+export const MAC = navigator.platform.startsWith("Mac");
 /** What closes by itself on Escape, before the strip does. */
 const OPEN = "[role=dialog], [role=menu], .bell__list, .rows.is-moving";
 const EDITS = "input, textarea, select, [contenteditable]";

@@ -81,10 +81,13 @@ struct ComposerView: View {
     @State private var showConfirmMock = false
     @State private var photoItem: PhotosPickerItem?
     @FocusState private var focused: Bool
+    /// The attached keyboard's own field has the cursor.
+    @State private var typing = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.composerPreset) private var preset
     @Environment(\.cardsCovered) private var covered
     @Environment(\.stepBot) private var stepBot
+    @Environment(\.pageBounds) private var pageBounds
     /// Drives the widen choreography off the keyboard's own notifications too: focus alone proved unreliable inside the
     /// keyboard-tracking safe-area bar.
     @State private var keyboardUp = false
@@ -97,7 +100,7 @@ struct ComposerView: View {
     private var hasOpenPanel: Bool {
         isPickerPresented || sliderOpen || showModelSheet || showPermissionSheet || showConfirmMock
     }
-    private var wide: Bool { focused || keyboardUp || (twoRow && hasOpenPanel) }
+    private var wide: Bool { focused || typing || keyboardUp || (twoRow && hasOpenPanel) }
     /// Only a coding session's composer grows taller when open (its second row). A bot keeps its row and width.
     private var tall: Bool { wide && twoRow }
     private var permission: PermissionLevel? { PermissionLevel.of(level: model.level) }
@@ -131,11 +134,6 @@ struct ComposerView: View {
             }
             if !model.staged.isEmpty || !model.stagedFiles.isEmpty { stagedStrip }
             composerBody
-        }
-        .task(id: ready) {
-            // Once the page stands: a bot just opened, or a sheet just gone.
-            guard ready, (try? await Task.sleep(for: .milliseconds(250))) != nil else { return }
-            focused = true
         }
         .onChange(of: model.reply?.token, initial: true) { _, token in
             if token != nil { focused = true }
@@ -314,44 +312,27 @@ struct ComposerView: View {
             if model.draft.isEmpty {
                 FieldHint(text: hint)
             }
-            TextField("", text: $model.draft, axis: .vertical)
-                .textFieldStyle(.plain)
-                .font(.body)
-                // An attached keyboard writes lines, so a bot's box grows with them then too.
-                .lineLimit(1...(tall ? 5 : grows ? 8 : 1))
-                .focused($focused)
-                // The bots' keyboard names its key Send; a coding session's keeps the plain return key (a new line).
-                .submitLabel(twoRow ? .return : .send)
-                // The field gives the keyboard up at Return unless it is told to keep it here.
-                .onSubmit { if ready { focused = true } }
-                // A keyboard that is attached: Return sends, Shift and Return makes a new line, as on the desktop.
-                .onKeyPress(keys: [.return], phases: .down) { press in
-                    guard !twoRow else { return .ignored }
-                    // The field itself would let go of the keyboard at this one.
-                    if press.modifiers.contains(.shift) { newLine(); return .handled }
-                    if canSend { send() }
-                    return .handled
-                }
-                // In words these go by a paragraph; an empty box has none.
-                .onKeyPress(keys: [.upArrow, .downArrow], phases: .down) { press in
-                    guard let stepBot, model.draft.isEmpty, press.modifiers == .option else { return .ignored }
-                    stepBot(press.key == .upArrow ? -1 : 1)
-                    return .handled
-                }
-                .accessibilityLabel(hint)
+            if grows {
+                AttachedKeysField(text: $model.draft, typing: $typing, wanted: ready, label: hint,
+                                  send: { if canSend { send() } }, step: { stepBot?($0) })
+            } else {
+                TextField("", text: $model.draft, axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .font(.body)
+                    .lineLimit(1...(tall ? 5 : 1))
+                    .focused($focused)
+                    // The bots' keyboard names its key Send; a coding session's keeps the plain return key (a new line).
+                    .submitLabel(twoRow ? .return : .send)
+                    // A keyboard that is attached: Return sends, Shift and Return makes a new line, as on the desktop.
+                    .onKeyPress(keys: [.return], phases: .down) { press in
+                        guard !twoRow, !press.modifiers.contains(.shift) else { return .ignored }
+                        if canSend { send() }
+                        return .handled
+                    }
+                    .accessibilityLabel(hint)
+            }
         }
         .dynamicTypeSize(...ComposerMetrics.fieldCap)
-    }
-
-    /// A new line where the cursor stands, in place of what is selected: put into the text view itself, since the field lets go at one typed.
-    private func newLine() {
-        guard let words = UIView.withKeys as? UITextView else { return }
-        // After the field is done with this press, and said to the draft at once: the field would be drawn from the old one.
-        DispatchQueue.main.async {
-            guard let at = words.selectedTextRange else { return }
-            words.replace(at, withText: "\n")
-            model.draft = words.text
-        }
     }
 
     private func attachmentIcon(slot: CGFloat) -> some View {
@@ -498,7 +479,15 @@ struct ComposerView: View {
 
     private var trailingControls: some View {
         HStack(spacing: 4) {
-            if AttachedKeyboard.shared.here, !twoRow, focused, !text.isEmpty, canSend { ReturnSign() }
+            if grows, typing {
+                if text.isEmpty {
+                    // While the box is empty it says how a new line is made, where there is room for it.
+                    if pageBounds.width > 480 {
+                        HStack(spacing: 3) { Text("⌘"); ReturnSign(); Text("for new line") }
+                            .font(.footnote).foregroundStyle(Theme.subtle).fixedSize().accessibilityHidden(true)
+                    }
+                } else if canSend { ReturnSign() }
+            }
             if text.isEmpty && !isStreaming { microphone(slot: ComposerMetrics.iconSlot) }
             primarySlot
         }
@@ -544,10 +533,7 @@ struct ComposerView: View {
     /// conversation, or a sheet closes it.
     private func send() {
         guard canSend else { return }
-        let ready = ready
         Task { await model.send() }
-        // Return on an attached keyboard lets go of the field by itself: it takes it back.
-        if ready { Task { try? await Task.sleep(for: .milliseconds(120)); if self.ready { focused = true } } }
     }
 
     // MARK: Pictures

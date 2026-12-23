@@ -782,6 +782,10 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .window[data-keys] .key-hint { opacity: 1; scale: 1; }
 .composer__return { display: none; flex: none; place-items: center; align-self: flex-end; width: 22px; height: 46px; color: var(--muted); }
 .composer__box:has(textarea:focus) > .composer__return { display: grid; }
+.composer__line { display: none; flex: none; align-items: center; align-self: flex-end; gap: 3px; height: 46px; margin-right: 4px; color: var(--muted); font-size: 13px; white-space: nowrap; }
+.composer__box:has(textarea:focus) > .composer__line { display: flex; }
+/* A narrow window keeps the room for the words. */
+@media (max-width: 560px) { .composer__box > .composer__line { display: none !important; } }
 
 /* Under the pointer. */
 @media (hover: hover) {

@@ -115,17 +115,91 @@ struct ReturnSign: View {
     }
 }
 
-extension UIView {
-    /// The view the keys go to now.
-    static var withKeys: UIView? {
-        func find(_ view: UIView) -> UIView? {
-            if view.isFirstResponder { return view }
-            for child in view.subviews { if let found = find(child) { return found } }
-            return nil
+/// The message box while a keyboard is attached: the system's text view with keys of its own. (SwiftUI's field gives the keyboard up at
+/// every Return, whatever is done with the press.) Return sends, Command or Shift with it makes a new line, Option with an arrow in an
+/// empty box goes to another bot. It grows with its lines to eight, then scrolls.
+struct AttachedKeysField: UIViewRepresentable {
+    @Binding var text: String
+    @Binding var typing: Bool
+    /// The cursor belongs here now.
+    let wanted: Bool
+    let label: String
+    let send: () -> Void
+    let step: (Int) -> Void
+
+    final class Field: UITextView {
+        var send: () -> Void = {}
+        var step: (Int) -> Void = { _ in }
+        var wanted = false
+
+        override var keyCommands: [UIKeyCommand]? {
+            // An input method's own Return picks what it offers.
+            guard markedTextRange == nil else { return super.keyCommands }
+            var keys = [UIKeyCommand(input: "\r", modifierFlags: [], action: #selector(sends)),
+                        UIKeyCommand(input: "\r", modifierFlags: .command, action: #selector(line)),
+                        UIKeyCommand(input: "\r", modifierFlags: .shift, action: #selector(line))]
+            if text.isEmpty {
+                keys += [UIKeyCommand(input: UIKeyCommand.inputUpArrow, modifierFlags: .alternate, action: #selector(before)),
+                         UIKeyCommand(input: UIKeyCommand.inputDownArrow, modifierFlags: .alternate, action: #selector(after))]
+            }
+            for key in keys { key.wantsPriorityOverSystemBehavior = true }
+            return (super.keyCommands ?? []) + keys
         }
-        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
-            for window in scene.windows { if let found = find(window) { return found } }
+        /// A word it is still correcting is settled first.
+        private func settle() { inputDelegate?.selectionWillChange(self); inputDelegate?.selectionDidChange(self) }
+        @objc private func sends() { settle(); delegate?.textViewDidChange?(self); send() }
+        @objc private func line() { settle(); insertText("\n") }
+        @objc private func before() { step(-1) }
+        @objc private func after() { step(1) }
+
+        override func didMoveToWindow() { super.didMoveToWindow(); take() }
+        func take() {
+            guard wanted, window != nil, !isFirstResponder else { return }
+            // Once the page stands: a bot just opened, or a sheet just gone.
+            DispatchQueue.main.async { [weak self] in if let self, self.wanted, self.window != nil { self.becomeFirstResponder() } }
         }
-        return nil
+    }
+
+    final class Listener: NSObject, UITextViewDelegate {
+        var field: AttachedKeysField
+        init(_ field: AttachedKeysField) { self.field = field }
+        func textViewDidChange(_ view: UITextView) {
+            if field.text != view.text { field.text = view.text }
+            view.invalidateIntrinsicContentSize()
+        }
+        func textViewDidBeginEditing(_ view: UITextView) { field.typing = true }
+        func textViewDidEndEditing(_ view: UITextView) { field.typing = false }
+    }
+
+    func makeCoordinator() -> Listener { Listener(self) }
+    func makeUIView(context: Context) -> Field {
+        let view = Field()
+        view.delegate = context.coordinator
+        view.font = .preferredFont(forTextStyle: .body)
+        view.adjustsFontForContentSizeCategory = true
+        view.backgroundColor = .clear
+        view.textColor = .label
+        view.textContainerInset = .zero
+        view.textContainer.lineFragmentPadding = 0
+        view.isScrollEnabled = false
+        view.returnKeyType = .send
+        view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return view
+    }
+    func updateUIView(_ view: Field, context: Context) {
+        context.coordinator.field = self
+        view.send = send; view.step = step
+        view.accessibilityLabel = label
+        if view.text != text { view.text = text }
+        let began = wanted && !view.wanted
+        view.wanted = wanted
+        if began || (wanted && !typing) { view.take() }
+    }
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView view: Field, context: Context) -> CGSize? {
+        guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
+        let line = view.font?.lineHeight ?? 20, all = view.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height
+        let scrolls = all > line * 8 + 1
+        if view.isScrollEnabled != scrolls { DispatchQueue.main.async { view.isScrollEnabled = scrolls } }
+        return CGSize(width: width, height: scrolls ? line * 8 : max(line, all))
     }
 }
