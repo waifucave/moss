@@ -88,11 +88,12 @@ export function maskError(err: unknown, keys: Set<string>): unknown {
   const masked = maskText(err.message, keys);
   if (masked === err.message) return err;
   if (err instanceof ContractError) return new ContractError(err.code, masked, err.detail);
-  const out = new Error(masked) as Error & { code?: unknown; detail?: unknown };
+  const out = new Error(masked) as Error & { code?: unknown; detail?: unknown; status?: unknown };
   out.name = err.name;
-  const e = err as Error & { code?: unknown; detail?: unknown };
+  const e = err as Error & { code?: unknown; detail?: unknown; status?: unknown };
   if (e.code !== undefined) out.code = e.code;
   if (e.detail !== undefined) out.detail = e.detail;
+  if (e.status !== undefined) out.status = e.status;
   return out;
 }
 

@@ -309,6 +309,7 @@ export function modelPluginApiHandlers(opts: ModelPluginApiOptions): ApiHandlers
     "net.socket": async (ctx, args): Promise<HostKeyedSocket> => {
       const [url, init, socketOpts] = args as [string, KeyedSocketInit | undefined, KeyedSocketOptions | undefined];
       const record = ctx.record;
+      if (new URL(url).protocol !== "wss:") throw Object.assign(new Error("net.socket takes a wss URL"), { code: "insecure_url" });
       if (!socketHostGranted(record, url)) throw Object.assign(new Error("that host isn't on the plugin's network list"), { code: "host_not_declared" });
       const userOrigin = opts.userEndpoint?.(record.id);
       if (userOrigin !== undefined && socketOpts?.auth !== false && authEntriesOf(record).size > 0) {
@@ -329,12 +330,17 @@ export function modelPluginApiHandlers(opts: ModelPluginApiOptions): ApiHandlers
       }
       // It ends when the plugin is turned off or its OK no longer names the host. (One whose plugin stops goes with its host half.)
       let off: (() => void) | undefined;
-      const held = maskSocket(socket, keys, () => off?.());
+      let over = false;
+      const held = maskSocket(socket, keys, () => {
+        over = true;
+        off?.();
+      });
       const check = () => {
         const now = opts.registry.get(record.id);
         if (now === undefined || !now.enabled || !socketHostGranted(now, url)) held.refuse("the plugin is off, or its OK no longer names this host");
       };
-      off = opts.registry.watch?.(check);
+      // One that has ended already (the server spoke and left) has nothing to watch.
+      if (!over) off = opts.registry.watch?.(check);
       check();
       return held;
     },

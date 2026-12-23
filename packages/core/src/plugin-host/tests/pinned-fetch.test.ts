@@ -176,4 +176,35 @@ describe("the connection under a plugin's socket", () => {
       expect(d.dialled).toEqual([]);
     }
   });
+
+  test("over real TLS: reached at the pinned address, the certificate checked against the name; another name's is refused", async () => {
+    const tls = certificates("voice.example.test");
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, tls: { cert: tls.cert, key: tls.key }, fetch: (req, srv) => (srv.upgrade(req) ? undefined : new Response("?")), websocket: { message(ws, m) { ws.send(m); } } });
+    const dir = mkdtempSync(join(tmpdir(), "moss-pinned-wss-"));
+    temps.push(dir);
+    writeFileSync(join(dir, "ca.pem"), tls.ca);
+    // In a process of its own, which trusts the test's CA: the connection is the one plugins get, with nothing put in its place.
+    writeFileSync(join(dir, "open.ts"), `
+      import { createKeyedSocket } from ${JSON.stringify(import.meta.resolve("@waifucave/clover-provider-runtime"))};
+      import { pinnedConnect } from ${JSON.stringify(new URL("../pinned-fetch.ts", import.meta.url).href)};
+      const connect = pinnedConnect({ resolve: async () => ["127.0.0.1"], reach: (_h, a) => a === "127.0.0.1" });
+      const out = {};
+      for (const name of ["voice.example.test", "other.example.test"]) {
+        try {
+          const s = await createKeyedSocket({ hosts: [name + ":${server.port}"], connect })("wss://" + name + ":${server.port}/", {}, { bytes: true });
+          s.sendBytes(new Uint8Array([1, 2]));
+          out[name] = await new Promise((r) => (s.onbytes = (b) => r([...b])));
+          s.close();
+        } catch (e) { out[name] = e.code; }
+      }
+      console.log(JSON.stringify(out));
+      process.exit(0);`);
+    try {
+      const p = Bun.spawn([process.execPath, join(dir, "open.ts")], { env: { PATH: process.env.PATH ?? "", HOME: dir, NODE_EXTRA_CA_CERTS: join(dir, "ca.pem") }, stdout: "pipe", stderr: "pipe" });
+      const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
+      expect([out.trim(), err]).toEqual([JSON.stringify({ "voice.example.test": [1, 2], "other.example.test": "network" }), ""]);
+    } finally {
+      server.stop(true);
+    }
+  }, 30_000);
 });
