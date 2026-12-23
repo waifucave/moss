@@ -200,6 +200,7 @@ import { startFakeOpenAi, type FakeOpenAi } from "./fake-openai";
 import { holdMachine } from "./exclusive";
 import { listProcesses, nameLeftovers, reap, rootForms, runProcesses, type ReapResult } from "./reaper";
 import { ownTurnEvents } from "./turn-end";
+import { firstTurn } from "./own-jobs";
 import { oldLayoutMarkers } from "../../packages/core/src/migration/migrate-c";
 import { AgentTranscript } from "../../packages/core/src/agents/transcript";
 import { APP_NEWER, APP_OLDER, ENGINE_NEWER, ENGINE_OLDER, RELEASE_AHEAD_STEP, RELEASE_BEHIND_STEP, RELEASE_INSTALL_STEP, WORDS as RELEASE_WORDS } from "./release-step";
@@ -1686,7 +1687,8 @@ async function bundledMcpStep(n = stepNo("each boot lists the bundled web tools"
       // A routine the old build left fires on its own on the upgrade's boot (upgrade-kept-step.ts): its side thread's turn is
       // not the person's first turn, so it isn't the one judged.
       const keptTag = upgrade ? kept?.routine?.tag : undefined;
-      const firstAt = (fake?.requests ?? []).findIndex((r, i) => i >= judgedFrom && r.path.endsWith("/messages") && r.keyMatched && (keptTag === undefined || !r.lastUserText.includes(keptTag)));
+      // A turn, not one of MOSS's own small jobs: a coding session on screen asks for its next messages as soon as the app is back.
+      const firstAt = firstTurn(fake?.requests ?? [], judgedFrom, (r) => keptTag === undefined || !r.lastUserText.includes(keptTag));
       const first = firstAt < 0 ? undefined : fake!.requests[firstAt];
       // A worker that went under a listing is forgiven when that server listed again before the judged turn, or its plugin was removed or
       // switched off before it (bundled-failed.ts); a forgiven line falls through to the web listing and "Tools still loading" checks below.
