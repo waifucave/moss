@@ -147,11 +147,15 @@ const idle = (_w: W, id: string, turns: number, host = _w.host) => waitFor(() =>
 async function session(w: W): Promise<string> {
   const { sessionId } = await w.p.a.manager.start({ caller: { kind: "user", device: STUDIO, clientMessageId: "c1" }, backend: "fake", computer: "Studio", root: "home/Studio/project1", prompt: "Go" });
   await idle(w, sessionId, 1);
-  const sid = readAgentRecord(w.p.a.mossHome, sessionId)!.agentSessionId!;
+  remembered(w, sessionId);
+  return sessionId;
+}
+/** Its agent's memory, where the runtime would keep it. */
+function remembered(w: W, id: string): void {
+  const sid = readAgentRecord(w.p.a.mossHome, id)!.agentSessionId!;
   const m = w.memory.get(w.p.a)!;
   put(m.projects, { [`some-key/${sid}.jsonl`]: "{\"type\":\"user\"}\n", [`some-key/${sid}.provider-state.jsonl`]: "{}\n", [`some-key/${sid}/subagents/agent-1.jsonl`]: "{}\n", [`some-key/${sid}.lock`]: "1" });
   put(m.temp, { [`k/${sid}/scratchpad/plan.txt`]: "plan", [`k/${sid}/tasks/t.output`]: "out" });
-  return sessionId;
 }
 const settled = (w: W, id: string, ...o: (MoveState["state"] | SessionMoves)[]) => {
   const states = o.filter((x) => typeof x === "string");
@@ -189,6 +193,8 @@ describe("beside a session another environment keeps", () => {
     const { id: branch } = await w.call("session.branch", { id, place: "folder" });
     for (const x of [side, branch]) expect([w.there.host.keptHere(x), w.host.keptHere(x), w.host.get(x)!.computer]).toEqual([true, false, "Laptop"]);
     expect([w.host.get(side)!.sideOf, w.host.get(side)!.level, w.host.get(branch)!.sideOf]).toEqual([id, "read-only", undefined]);
+    // Which one the branch goes on from is known on both; the side chat goes on from none.
+    for (const h of [w.host, w.there.host]) expect([h.get(branch)!.branchOf, h.get(side)!.branchOf]).toEqual([id, undefined]);
     // The first question, from the window here: it goes over the link to the session just made there.
     expect(await w.press("session.send", { id: side, message: { text: "Which wood?", clientMessageId: "q1" } })).toEqual({ seq: expect.any(Number) });
     await waitFor(() => w.host.history(side).some((r) => r.type === "turn_ended") || undefined, "its answer here");
@@ -204,6 +210,23 @@ describe("beside a session another environment keeps", () => {
       expect(await w.starts[method]!({ id, ...more }, { caller } as never).then(() => "done", (e: Error) => e.message)).toContain("only the person does this");
     }
     expect(w.host.list().length).toBe(before);
+  });
+});
+
+describe("a branch, moved", () => {
+  test("which session it goes on from goes along, and both environments say it", async () => {
+    const w = world({}, { quirks: { ...WELL_BEHAVED_QUIRKS, sessions: { ...WELL_BEHAVED_QUIRKS.sessions, fork: { point: "air" } } } });
+    const id = await session(w);
+    const { id: branch } = await w.call("session.branch", { id, place: "folder" });
+    await say(w, branch, "Another way.");
+    await idle(w, branch, 2);
+    remembered(w, branch);
+    w.moves.start(branch, "Laptop", false);
+    await settled(w, branch, "ready", "failed");
+    w.moves.go(branch, []);
+    expect(await settled(w, branch, "done", "failed", "waiting")).toMatchObject({ state: "done" });
+    expect([w.host.get(branch)!.computer, w.host.get(id)!.computer]).toEqual(["Laptop", "Studio"]);
+    for (const h of [w.host, w.there.host]) expect(h.get(branch)!.branchOf).toBe(id);
   });
 });
 
@@ -578,6 +601,19 @@ describe("a session on another environment", () => {
     await waitFor(() => w.host.runsElsewhere(id), "Studio has its copy");
     await send(w, id, "Go on");
     await idle(w, id, 2, w.there.host);
+    oneKeeper(w, id, "Laptop");
+  });
+
+  test("the link comes back while a try that found it away is still tidying up: the session goes, without another link", async () => {
+    const w = world();
+    let tries = 0;
+    w.box.broken = (c) => {
+      if (c === "move.begin" && ++tries === 1) throw new ContractError("computer_offline", "Laptop can't be reached now.");
+      if (c === "move.drop" && tries === 1) w.moves.up("Laptop");
+    };
+    const id = await before(w);
+    await waitFor(() => w.there.host.get(id) !== undefined && w.there.host.keptHere(id), "Laptop has it", 5_000);
+    expect(tries).toBe(2);
     oneKeeper(w, id, "Laptop");
   });
 

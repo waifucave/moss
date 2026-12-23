@@ -35,6 +35,8 @@ const when = (v: unknown): string => (typeof v === "number" && Number.isFinite(v
 export function exportText(session: Record<string, unknown>, events: readonly Record<string, unknown>[], agent: string): string {
   const failed = new Set(events.filter((e) => e.type === "tool_result" && e.isError === true).map((e) => e.callId));
   const unsent = new Set(events.filter((e) => e.type === "message_delivery" && e.state === "not_delivered").flatMap((e) => (Array.isArray(e.messages) ? e.messages : [])));
+  // Taken back by the person before it ran: it was never part of the conversation.
+  const back = new Set(events.filter((e) => e.type === "message_delivery" && e.takenBack === true).flatMap((e) => (Array.isArray(e.messages) ? e.messages : [])));
   const facts = [["Folder", text(session.root).split("/").at(-1)], ["Branch", session.branch], ["Environment", session.computer], ["Agent", agent], ["Model", session.model], ["Started", when(session.startedAt)]]
     .filter(([, v]) => text(v) !== "").map(([k, v]) => `- ${k}: ${line(v)}`);
   const out: string[] = [`# ${line(session.title) || "Session"}`, facts.join("\n")];
@@ -55,6 +57,7 @@ export function exportText(session: Record<string, unknown>, events: readonly Re
         const pictures = Array.isArray(e.images) ? e.images.length : 0;
         const files = (Array.isArray(e.files) ? e.files : []).map((f) => line(basename(text(obj(f).path).replaceAll("\\", "/")), 120)).filter((f) => f !== "");
         const more = [...(pictures > 0 ? [pictures === 1 ? "1 picture" : `${pictures} pictures`] : []), ...files];
+        if (back.has(e.seq)) break;
         say("You", e.sentAt ?? e.ts, [text(e.text), ...(more.length > 0 ? [`Attached: ${more.join(", ")}`] : []), ...(unsent.has(e.seq) ? ["This message wasn't delivered."] : [])].filter((t) => t !== "").join("\n\n"));
         break;
       }

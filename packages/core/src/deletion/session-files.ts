@@ -28,6 +28,7 @@ import { meanwhilePath } from "../local-model/meanwhile";
 import { forgetReading, readingPaths } from "../local-model/reading";
 import { transcriptPaths } from "../agents/transcript";
 import { agentRecordPath } from "../agents/records";
+import { pointsDir } from "../sessions/work/points";
 import { sessionTmpDirPath } from "../agent/session-tmp";
 import { outdirPath } from "../sessions/outdir";
 import { diffDirPath } from "../diffs/store";
@@ -109,6 +110,7 @@ export function sessionSidePaths(home: string, s: DeletedSession): string[] {
   tryAdd(() => transcriptPaths(home, s.id, s.bot).dir);
   // A stopped agent's daemon record (`run/agents/<id>.json`, which a stop leaves for a later message to resume it by).
   tryAdd(() => agentRecordPath(home, s.id));
+  tryAdd(() => pointsDir(home, s.id));
   tryAdd(() => sessionTmpDirPath(s.id));
   // A coding session's files from a paired phone, in their folder beside the home (lane PH's `staged-files.ts`).
   if (/^[A-Za-z0-9_-]{1,96}$/.test(s.id)) tryAdd(() => join(receivedRootOf(home), s.id));

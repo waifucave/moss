@@ -97,7 +97,7 @@ describe("every place is a row", () => {
     "plugin:moss/notifications.sounds": () => screen.queryByRole("switch", { name: "Sounds" }),
     // A step on the phone itself has no control here: it is behind the question mark of "Phone notifications".
     "push.setup": () => { const mark = document.querySelector("[data-item='push.enabled'] [data-help-mark]")!; fireEvent.mouseEnter(mark); return document.body.textContent!.includes("Open the paired app.") ? mark : null; },
-    "computer.level": () => screen.queryByRole("radiogroup", { name: "Studio's level" }),
+    "computer.level": () => screen.queryByRole("radiogroup", { name: "Studio's level" }) ?? screen.queryByRole("button", { name: /^Studio's level/ }),
     "tools:*": () => document.querySelector("section[data-item='moss/web']"),
     "plugin:*": () => screen.queryByRole("button", { name: "Web's settings" }),
     "opensky:*": () => document.querySelector("[data-item='opensky:com.example.notebook']"),
@@ -144,6 +144,56 @@ describe("the Coding agent page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await settle();
     expect(of("settings.set")).toEqual([{ computer: "Studio", id: "coding.instructions", value: "Be brief.\nUse feet." }]);
+  });
+
+  test("Escape leaves a text that isn't kept yet as it was typed, and Settings open; Cancel takes it back", async () => {
+    mount("coding");
+    await settle();
+    const box = screen.getByRole("textbox", { name: "Instructions for every project" }) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "Be brief.\nUse feet." } });
+    fireEvent.keyDown(box, { key: "Escape" });
+    expect([box.value, box.isConnected, document.activeElement === box]).toEqual(["Be brief.\nUse feet.", true, true]);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(box.value).toBe("Be brief.\nUse metres.");
+  });
+
+  test("what other agents have set up here is looked for at the press alone; the page names the files first; only what is ticked is taken", async () => {
+    const found = [{ agent: "claude-code", items: [
+      { id: "i1", kind: "instructions", name: "Instructions, 3 lines" }, { id: "c1", kind: "connector", name: "issues", about: "https://mcp.example.com/mcp", asksForKey: true }, { id: "s1", kind: "skill", name: "notes", here: true },
+    ], not: [{ kind: "deny", what: "Bash(rm *)", why: "No such rules here." }, { kind: "other", what: "calendar", why: "It holds a key." }], mode: { was: "Accept edits" } }];
+    const { of, calls } = mount("coding", { answers: { "others.look": () => ({ found }), "others.take": ({ ids }) => ({ done: ids.map((id: string) => ({ id, ok: true, ...(id === "c1" ? { card: "card_abcdef" } : {}) })) }) } });
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Open: From other agents" }));
+    await settle();
+    expect(document.body.textContent).toContain("~/.claude.json");
+    expect(calls.filter((c) => c.method.startsWith("takeOver"))).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Look for them" }));
+    await settle();
+    const boxes = screen.getAllByRole("checkbox") as HTMLInputElement[];
+    expect(boxes.map((b) => [b.getAttribute("aria-label"), b.checked])).toEqual([["Instructions, 3 lines", false], ["issues", false]]);
+    const words = document.querySelector("[aria-label='Claude Code']")!.textContent!;
+    expect(words).toContain("asks for its key");
+    expect(words.indexOf("Refuses: Bash(rm *)")).toBeGreaterThan(words.indexOf("Not taken over"));
+    expect(words.indexOf("Refuses: Bash(rm *)")).toBeLessThan(words.indexOf("calendar"));
+    expect(words).toContain("Connectors of single projects stay with Claude Code.");
+    expect((screen.getByRole("button", { name: "Take over" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(boxes[1]!);
+    fireEvent.click(screen.getByRole("button", { name: "Take over 1" }));
+    await settle();
+    expect(of("others.take")).toEqual([{ ids: ["c1"] }]);
+    expect(screen.getByRole("group", { name: "issues" }).textContent).toContain("Look for the card to confirm.");
+    expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+  });
+
+  test("with nothing set up in another agent there is nothing to take over, only to look again", async () => {
+    mount("coding", { answers: { "others.look": () => ({ found: [] }) } });
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Open: From other agents" }));
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Look for them" }));
+    await settle();
+    expect(screen.getByRole("status").textContent).toBe("Nothing found here");
+    expect([screen.queryByRole("button", { name: /^Take over/ }), screen.queryByRole("button", { name: "Look again" }) !== null]).toEqual([null, true]);
   });
 
   test("a project opens on the file that counts and its notes; the file is changed, a note is read and removed", async () => {

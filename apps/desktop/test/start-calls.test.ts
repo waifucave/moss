@@ -66,6 +66,21 @@ describe("folders of an environment", () => {
   });
 });
 
+test("a folder of another environment for a session that is there: its token is good for that alone, once, and no path reaches the page", async () => {
+  const p = page({ "agent.folders": folders, "session.addFolder": () => ({ ok: true }) }, { caps: ["sessions.work"], part: "moss/composer" });
+  const home = await p.call("agent.folders", { computer: "Laptop", for: "session.addFolder" });
+  const app = await p.call("agent.folders", { computer: "Laptop", for: "session.addFolder", at: home.recent[0].token });
+  expect(JSON.stringify([home, app])).not.toContain("home/");
+  expect(await p.call("session.addFolder", { id: "s_1", folder: app.folder.token })).toEqual({ name: "app" });
+  expect(p.of("session.addFolder")).toEqual([{ id: "s_1", folder: "home/Laptop/code/app" }]);
+  await expect(p.call("session.addFolder", { id: "s_1", folder: app.folder.token })).rejects.toThrow("choose it again");
+  // To start a session there takes what the new session page has.
+  await expect(p.call("agent.folders", { computer: "Laptop" })).rejects.toThrow();
+  const start = page({ "agent.folders": folders });
+  const token = (await start.call("agent.folders", { computer: "Laptop" })).folders[0].token;
+  expect(start.tokens.redeem(token, PART, "session.addFolder")).toBeUndefined();
+});
+
 test("a folder comes back, usable again, when its environment doesn't answer; one that is gone doesn't", async () => {
   let answer: Answer = no("environment", "Laptop can't be reached now.", "computer_offline");
   const p = page({ "agent.folders": (x) => answer(x) });

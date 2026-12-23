@@ -75,6 +75,16 @@ describe("a session window (app.root's `session`)", () => {
     expect(asks).toContainEqual({ op: "title", title: "The panels" });
   });
 
+  test("the side panel opens and closes by its one sign, in the bar and then in the panel's row", async () => {
+    await mount({ session: "code-0" });
+    const sign = () => document.querySelectorAll("[data-panel-button]");
+    expect([sign().length, sign()[0]!.closest(".cl-window__bar") !== null]).toEqual([1, true]);
+    await press("Panel");
+    expect([sign().length, sign()[0]!.closest(".cl-panel-tabs") !== null]).toEqual([1, true]);
+    await press("Panel");
+    expect([sign().length, sign()[0]!.closest(".cl-window__bar") !== null]).toEqual([1, true]);
+  });
+
   test("going to another session or the start page is the main window's: an ask, and the window stays on its session", async () => {
     const { asks } = await mount({ session: "code-0" });
     // A session window starts with its sidebar put away; the person shows it to reach the list.
@@ -125,6 +135,18 @@ describe("the window's first row", () => {
     expect(document.querySelector(".cl-window")!.hasAttribute("data-notices")).toBe(true);
     await rerender({ notices: false });
     expect(document.querySelector(".cl-window")!.hasAttribute("data-notices")).toBe(false);
+  });
+
+  test("while a card waits the shell draws the bell, and a press goes to the session that waits", async () => {
+    const { rerender } = await mount({ start: { route: { route: "agent", params: { session: "code-0" } } }, waiting: [{ id: "code-1", open: "code-1", title: "The panels", since: Date.now() }] });
+    const bell = () => document.querySelector<HTMLElement>(".cl-bell__button");
+    expect(bell()).not.toBeNull();
+    fireEvent.click(bell()!);
+    fireEvent.click(document.querySelector<HTMLElement>("[data-waiting-open=code-1]")!);
+    await act(() => settle(20));
+    expect(selected()).toBe("code-1");
+    await rerender({});
+    expect(bell()).toBeNull();
   });
 });
 

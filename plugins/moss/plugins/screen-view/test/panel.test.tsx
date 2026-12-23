@@ -53,9 +53,10 @@ function rig(watch: Record<string, unknown> = {}, computers = [computerView("Lap
   const api = { computers: { list: async () => computers }, streams };
   const runtime = runtimeWith({ api: () => api, core: () => core });
   const decoders = { decodeImage: async () => ({ image: {} as CanvasImageSource, width: 960, height: 540, close() {} }) };
-  const tree = <TestLayer runtime={runtime}><ScreenPanel hooks={{ decoders, player: () => ({ packet() {}, close() {} }), moveEveryMs: 0 }} /></TestLayer>;
+  const treeOf = (props?: Record<string, unknown>) => <TestLayer runtime={runtime}><ScreenPanel {...(props !== undefined ? { props } : {})} hooks={{ decoders, player: () => ({ packet() {}, close() {} }), moveEveryMs: 0 }} /></TestLayer>;
+  const tree = treeOf();
   const stops = () => core.calls.filter((c) => c.method === "screen.remote.stop");
-  return { tree, core, written, push, stops, ended };
+  return { tree, treeOf, core, written, push, stops, ended };
 }
 const acks = (w: Uint8Array[]) => w.filter((b) => b[1] === 4).map((b) => new DataView(b.buffer, b.byteOffset).getBigInt64(4));
 const inputs = (w: Uint8Array[]) => w.filter((b) => b[1] === 6).map((b) => JSON.parse(new TextDecoder().decode(b.slice(16))));
@@ -164,6 +165,26 @@ describe("the screen panel", () => {
     const c = await heard();
     expect(c.button().textContent).toBe("Mute");
     localStorage.clear();
+  });
+
+  test("it says which screen it shows; floated, it lets go of it and says where it is; given back, it watches that screen again", async () => {
+    const r = rig();
+    const shown: unknown[] = [];
+    const onShown = (x: unknown) => shown.push(x);
+    const view = render(r.treeOf({ onShown }));
+    await sleep();
+    await act(async () => { fireEvent.click(view.container.querySelector("[data-computer=Studio]")!); });
+    await sleep(30);
+    expect(shown.at(-1)).toEqual({ computer: "Studio", display: { id: 1, width: 1440, height: 900 } });
+    view.rerender(r.treeOf({ onShown, floating: true }));
+    await sleep(30);
+    expect(r.stops()).toHaveLength(1);
+    expect(view.container.querySelector("[data-screen-floating]")).not.toBeNull();
+    expect(view.container.querySelector("[data-screen-view]")).toBeNull();
+    view.rerender(r.treeOf({ onShown, floating: false, pick: { computer: "Studio", display: { id: 1, width: 1440, height: 900 }, n: 1 } }));
+    await sleep(30);
+    expect(r.core.calls.at(-1)).toMatchObject({ method: "screen.remote.watch", params: { computer: "Studio", display: 1 } });
+    expect(view.container.querySelector("[data-screen-view]")).not.toBeNull();
   });
 
   test("in control the bar says so, and Only watch goes back without ending the session, letting go of what is held", async () => {
