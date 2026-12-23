@@ -113,6 +113,8 @@ export const TabView = z.object({
   /** The site's own icon, once the page has declared one and it loaded (`TabIcon`); absent until then, after a navigation
    *  to another document, and for a site with none. A client draws the tab's type icon meanwhile. */
   icon: TabIcon.optional(),
+  /** Why the page the tab was sent to didn't load (`ERR_CONNECTION_REFUSED`), while it stands on that failure; absent once a page loads. */
+  failed: utf16(200).optional(),
 });
 export type TabView = z.infer<typeof TabView>;
 

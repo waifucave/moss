@@ -249,6 +249,7 @@ import { McpAppsService } from "./mcp-apps/service";
 import { mcpAppMethods } from "./mcp-apps/methods";
 import { readProviders, SetupService, setupMethods } from "./setup-state";
 import { RetentionOffer, retentionCard, withRetentionOffer } from "./model-retention";
+import { endedName, movedOn, movedText, withEndedModels } from "./model-ended";
 import { defaultEffortFor, providerOfTag, recommended, setNoDefaultModelContext, movedDefault } from "./default-model";
 import { clearProviderModel, agentsPerBotFrom, relayChoiceFrom, sidecarRelayOf, loadSettings, saveSettings, describeInternalJobModels, setupDismissedFrom, localModelEnabledFrom, routinesOfflineFrom, whenOfflineFrom, providerBaseUrlFor, loadPermissionDirs, effortRefusalFor, hooksEnabledFrom, lspAutoDiagnosticsEnabledFrom, cleanerEnabledFrom, retiredRuntimeSettingKeys, winterLegDisabledKeys, mossOptionsFromSettings, ownProviderFor, pinsFor, stdioMcpServersFor, computerUseEnabledFrom, computerUseLegacyComputerFrom, lspEnabledFrom, sdkAllowRules, sdkAutoMemory, sdkLocalMcpServers, sdkOutputStyle, sdkUserMcpServers, liveSettingsView, computersModeFrom, scriptToolFrom, toolTypeFrom, type Settings, defaultMovedFrom } from "./settings";
 import { ProjectSettingsResolver } from "./project-settings";
@@ -4040,7 +4041,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   ]);
   const modelsDeps: ModelsListDeps = {
     signedIn: signedInNow,
-    defaultModel: () => turnModel() || undefined,
+    // The one that takes its place, when the default has ended.
+    defaultModel: () => { const model = turnModel(); return (model === "" ? undefined : movedOn(activeCatalog(), model)?.model ?? model); },
     inUse: () => { const bots = offlineParts?.side()?.bots; return bots === undefined ? [] : bots.list().map((b) => b.model).filter((m): m is string => m !== undefined); },
     modelOf: (id) => offlineParts?.side()?.host.get(id)?.model,
     there: (id) => {
@@ -4457,7 +4459,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     },
     catalog: async () => {
       const models = catalogModelListings(activeCatalog(), await signedInNow()).filter((m) => m.signedIn).slice(0, 1_000)
-        .map((m) => ({ id: m.id, name: m.name, efforts: m.efforts ?? [], ...(m.defaultEffort !== undefined ? { defaultEffort: m.defaultEffort } : {}), ...(m.variantOf !== undefined ? { variantOf: m.variantOf } : {}) }));
+        .map((m) => ({ id: m.id, name: m.name, efforts: m.efforts ?? [], ...(m.defaultEffort !== undefined ? { defaultEffort: m.defaultEffort } : {}), ...(m.variantOf !== undefined ? { variantOf: m.variantOf } : {}), ...(m.endsOn !== undefined ? { endsOn: m.endsOn } : {}) }));
       const model = setup.defaultModel();
       return { models, ...(model !== undefined && models.some((m) => m.id === model) ? { default: { model, ...(setup.state().default?.effort !== undefined ? { effort: setup.state().default!.effort! } : {}) } } : {}) };
     },
@@ -5727,6 +5729,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         contributed: () => contributedProviders(registry.list()),
         userEndpoint: (provider) => providerBaseUrlFor(settings, provider) !== undefined,
       }),
+      endedName: (model) => endedName(activeCatalog(), model),
+      movedOn: (model, effort) => { const catalog = activeCatalog(), to = movedOn(catalog, model, effort); return to === undefined ? undefined : { ...to, text: movedText(catalog, to.from, to.model) }; },
       assetUrl: (pluginId, path) => `/_t/${encodeURIComponent(pluginId)}/${path.split("/").map(encodeURIComponent).join("/")}`,
       // The tools only other computers have, for an attached agent session's attach answer (`tree/run-tool.ts`).
       otherTools: (kind, bot) => pluginMcp?.remoteOnly(kind, undefined, bot) ?? [],
@@ -6402,7 +6406,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         log: (line) => console.error(`[bots] ${line}`),
         };
         // The model MOSS runs itself: a bot on it, or one whose provider can't be reached, is answered by the small driver.
-        const makeDriver = withRetentionOffer(withLocalModel({
+        const makeDriver = withEndedModels(withRetentionOffer(withLocalModel({
           own: botDriverFactory(botDeps),
           small: botDriverFactory({ ...botDeps, small: smallSession({ home: mossHome, os: hostOs(), records: (id) => side()?.host.history(id) ?? [] }) }),
           local: localModel,
@@ -6411,7 +6415,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           routine: (id) => side()?.routines?.offlineRule(id) ?? routinesOfflineFrom(settings),
           meanwhile: (id) => keptMeanwhile(mossHome, id),
           log: (line) => console.error(`[local-model] ${line}`),
-        }), retention);
+        }), retention), { catalog: activeCatalog, history: (id) => side()?.host.history(id) ?? [] });
         return (ctx: BotSessionContext) => { mountSessions.set(ctx.sessionId, ctx); return makeDriver(ctx); };
       },
     };

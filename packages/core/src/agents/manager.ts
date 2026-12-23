@@ -1546,6 +1546,16 @@ export class AgentManager {
         this.#o.approvals.cancelSession(id);
         entry.session = undefined;
       },
+      // Its model has ended: set to the one that takes its place, in its records and its view alike.
+      moved: (to) => {
+        entry.model = to.model;
+        if (to.effort === undefined) delete entry.effort;
+        else entry.effort = to.effort;
+        const { effort: _was, ...record } = entry.record;
+        entry.record = { ...record, model: to.model, ...(to.effort === undefined ? {} : { effort: to.effort }) };
+        entry.transcript.writeRecord(entry.record);
+        if (entry.peer === undefined) this.#o.host.update?.(id, { model: to.model, effort: to.effort ?? null });
+      },
       // A raise of the session's own level that waited for the running turn takes effect as it ends.
       turnEnded: () => {
         if (entry.heldBack === undefined) return;
