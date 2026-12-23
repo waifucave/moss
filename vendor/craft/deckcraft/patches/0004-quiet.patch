@@ -1746,10 +1746,20 @@ index ac54e23..c4fd0ed 100644
      group(ui, |ui| {
          let r = big_button(ui, Icon::Zoom, "Zoom", enabled(app, "insert.zoom"));
 diff --git a/crates/ui-egui/src/ribbon/transitions.rs b/crates/ui-egui/src/ribbon/transitions.rs
-index a3b1ad3..3e4006f 100644
+index a3b1ad3..94245a3 100644
 --- a/crates/ui-egui/src/ribbon/transitions.rs
 +++ b/crates/ui-egui/src/ribbon/transitions.rs
-@@ -173,12 +173,14 @@ pub(super) fn option_label(o: &str) -> String {
+@@ -30,7 +30,8 @@ pub(super) fn transitions(app: &mut SlideApp, ui: &mut Ui) {
+         if let Some(i) = widgets::gallery(
+             ui,
+             shown.len(),
+-            vec2(54.0, 56.0),
++            // MOSS: wide enough for "Random Bars".
++            vec2(if crate::moss_quiet::hosted() { 62.0 } else { 54.0 }, 56.0),
+             sel,
+             |p, r, i| paint_transition_tile(p, r, shown.get(i).map(|x| (x.0, x.1)).unwrap_or(("", ""))),
+             |i| shown.get(i).map(|x| x.1.to_string()).unwrap_or_default(),
+@@ -173,12 +174,14 @@ pub(super) fn option_label(o: &str) -> String {
  pub fn paint_transition_tile(p: &egui::Painter, r: Rect, (id, label): (&str, &str)) {
      let t = Tokens::get(p.ctx());
      let pic = Rect::from_min_size(r.min + vec2(4.0, 2.0), vec2(r.width() - 8.0, r.height() - 18.0));
@@ -1767,15 +1777,21 @@ index a3b1ad3..3e4006f 100644
          }
          "fade" | "dissolve" | "flash" => {
              p.rect_filled(pic, CornerRadius::same(2), blue.gamma_multiply(0.5));
-@@ -234,7 +236,7 @@ pub fn paint_transition_tile(p: &egui::Painter, r: Rect, (id, label): (&str, &st
+@@ -234,8 +237,12 @@ pub fn paint_transition_tile(p: &egui::Painter, r: Rect, (id, label): (&str, &st
              p.add(egui::Shape::convex_polygon(pts, blue, Stroke::NONE));
          }
      }
 -    p.rect_stroke(pic, CornerRadius::same(2), Stroke::new(1.0, Color32::from_rgb(0x9B, 0xB4, 0xDB)), egui::StrokeKind::Inside);
+-    p.text(pos2(r.center().x, r.max.y - 7.0), Align2::CENTER_CENTER, label, theme::font(10.0), t.text);
 +    p.rect_stroke(pic, CornerRadius::same(2), Stroke::new(1.0, if hosted { t.border } else { Color32::from_rgb(0x9B, 0xB4, 0xDB) }), egui::StrokeKind::Inside);
-     p.text(pos2(r.center().x, r.max.y - 7.0), Align2::CENTER_CENTER, label, theme::font(10.0), t.text);
++    // MOSS: a name longer than its tile is written smaller, never cut.
++    let room = r.width() + 6.0;
++    let wide = if hosted { p.layout_no_wrap(label.to_string(), theme::font(10.0), t.text).rect.width() } else { 0.0 };
++    let size = if wide > room { (10.0 * room / wide).max(8.0) } else { 10.0 };
++    p.text(pos2(r.center().x, r.max.y - 7.0), Align2::CENTER_CENTER, label, theme::font(size), t.text);
  }
  
+ /// One row of Transitions ▸ Effect Options: the stored option and whether it is the current one.
 diff --git a/crates/ui-egui/src/status.rs b/crates/ui-egui/src/status.rs
 index 2b25e65..3a4f8e6 100644
 --- a/crates/ui-egui/src/status.rs

@@ -3269,7 +3269,7 @@ index 684f951..bfcad12 100644
      let st = app.session.prefs.status_bar;
      for (key, label, mut on) in [
 diff --git a/crates/ui-egui/src/theme.rs b/crates/ui-egui/src/theme.rs
-index 8b9038e..fa4cba7 100644
+index 8b9038e..2f488af 100644
 --- a/crates/ui-egui/src/theme.rs
 +++ b/crates/ui-egui/src/theme.rs
 @@ -212,15 +212,91 @@ impl Tokens {
@@ -3382,8 +3382,8 @@ index 8b9038e..fa4cba7 100644
              v.selection.stroke = Stroke::new(1.0, focus);
          }
 +        if crate::moss_quiet::hosted() {
-+            // The words of a chosen row take this colour.
-+            v.selection.stroke = Stroke::new(1.0, crate::moss_quiet::Palette::base(dark).muted);
++            // The words of a chosen row take this colour, and so does the line round a field in use: near the ink, a step quieter.
++            v.selection.stroke = Stroke::new(1.0, egui::Color32::from_gray(if dark { 0xD8 } else { 0x33 }));
 +        }
          ctx.set_visuals_of(theme, v);
      }
