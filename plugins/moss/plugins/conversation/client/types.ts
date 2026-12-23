@@ -423,6 +423,8 @@ export interface ConversationActions {
   onReplyFile?: (seq: number, n: number, action: "open" | "reveal" | "stat") => Promise<{ exists?: boolean; size?: number } | void> | { exists?: boolean; size?: number } | void;
   onOpenDiff?: (diffId: string) => void;
   /** Open the session's changes at these files, or at one of them. */
+  /** Pins an answer, or takes the pin off; refused with a sentence. */
+  onPin?: (seq: number, on: boolean) => Promise<unknown>;
   onOpenChanges?: (files: readonly string[], file?: string, made?: readonly MadeEdit[]) => void;
   /** Open a routine run's side thread. */
   onOpenThread?: (threadId: string) => void;

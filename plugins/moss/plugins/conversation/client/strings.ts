@@ -20,9 +20,10 @@ export const S = {
   earlierFailed: "Earlier messages couldn't be loaded.",
   showLater: "Show later messages",
   turns: "Conversation turns",
-  turn: (n: number, prompt: string, saved: boolean) => `Turn ${n}${saved ? ", bookmarked" : ""}: ${prompt}`,
+  turn: (n: number, prompt: string, saved: boolean) => `Turn ${n}${saved ? ", pinned" : ""}: ${prompt}`,
   attachmentTurn: "Attachment",
-  bookmark: "Bookmark turn",
+  pin: "Pin",
+  unpin: "Unpin",
   jumpToLatest: "Jump to latest",
   conversationLabel: (bot: string) => `Conversation with ${bot}`,
 

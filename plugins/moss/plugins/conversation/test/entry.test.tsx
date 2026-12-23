@@ -193,13 +193,14 @@ describe("project", () => {
 describe("the conversation entry", () => {
   const HISTORY = [ev("user_message", { text: "Hello there" }), ev("assistant_message", { text: "Hi! What can I do?" })];
 
-  function mount(extra: { file?: (p: { action: string }) => unknown; follow?: NonNullable<PluginApi["sessions"]>["follow"]; props?: Record<string, unknown>; kind?: string | Promise<never>; liveHistory?: () => Promise<{ events: CoreEvent[]; hasMore: boolean }>; archived?: boolean; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; history?: (p: { cursor?: string }) => { events: CoreEvent[]; cursor?: string }; bots?: unknown[]; tokens?: Record<string, number>; action?: (p: unknown) => unknown; cards?: { list: CardMeta[]; listeners: Set<() => void> } } = {}) {
+  function mount(extra: { calls?: Record<string, (p: never) => unknown>; file?: (p: { action: string }) => unknown; follow?: NonNullable<PluginApi["sessions"]>["follow"]; props?: Record<string, unknown>; kind?: string | Promise<never>; liveHistory?: () => Promise<{ events: CoreEvent[]; hasMore: boolean }>; archived?: boolean; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; history?: (p: { cursor?: string }) => { events: CoreEvent[]; cursor?: string }; bots?: unknown[]; tokens?: Record<string, number>; action?: (p: unknown) => unknown; cards?: { list: CardMeta[]; listeners: Set<() => void> } } = {}) {
     let listener: ((e: CoreEvent) => void) | undefined;
     const core = fakeCore({
       "archive.history": extra.history ?? (() => ({ events: [ev("user_message", { text: "From the old app" }), ev("approval_requested", { toolName: "Bash" })] })),
       ...(extra.file ? { "session.replyFileOpen": extra.file } : {}),
       ...(extra.action ? { "conversation.messageAction": extra.action } : {}),
       "session.organize": () => ({ ok: true }),
+      ...extra.calls,
     } as never);
     const api = fakeApi({
       // Code sessions (`sessions.*`), as MOSS Code's window reads them.
@@ -234,6 +235,27 @@ describe("the conversation entry", () => {
     );
     return { core, push: (e: CoreEvent) => listener?.(e) };
   }
+
+  test("an answer is pinned and taken off in the engine's keeping, read again when another window changed it; a bot's conversation and a side chat have none", async () => {
+    let pins: number[] = [];
+    const calls = { "session.pins": () => ({ pins: pins.map((seq) => ({ seq, at: 1, text: "x" })) }), "session.pin": ({ seq, on }: { seq: number; on: boolean }) => { pins = on ? [...pins, seq] : pins.filter((p) => p !== seq); return { ok: true }; } } as never;
+    const { core } = mount({ kind: "coding", calls });
+    await act(() => settle());
+    const button = () => document.querySelector<HTMLButtonElement>("[data-pin]");
+    const press = async () => { await act(async () => { button()!.click(); await settle(); }); };
+    expect(button()!.getAttribute("aria-pressed")).toBe("false");
+    await press();
+    expect([pins.length, button()!.getAttribute("aria-pressed")]).toEqual([1, "true"]);
+    pins = [];
+    await act(async () => { core.emit("session_changed", { session: { id: "s_alpha", kind: "coding", status: "idle", pins: 5 } }); await settle(); });
+    expect(button()!.getAttribute("aria-pressed")).toBe("false");
+    for (const other of [{ kind: "bot" }, { kind: "coding", props: { sendOnTo: "s_main" } }]) {
+      cleanup();
+      mount({ ...other, calls });
+      await act(() => settle());
+      expect(button()).toBeNull();
+    }
+  });
 
   test("how much of its work it shows is the session's own: read with it, changed by Ctrl+O and kept, and followed when it is changed elsewhere; a bot's has no such key", async () => {
     const history = [ev("user_message", { text: "go" }), ev("tool_call", { callId: "a1", name: "Bash", argsJson: JSON.stringify({ command: "bun test" }) }), ev("tool_result", { callId: "a1", output: "3 pass" }), ev("assistant_message", { text: "Now the docs." }), ev("tool_call", { callId: "a2", name: "Bash", argsJson: "{}" }), ev("tool_result", { callId: "a2", output: "" }), ev("assistant_message", { text: "Done." })];

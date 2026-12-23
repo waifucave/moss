@@ -43,6 +43,8 @@ export interface BesideProps {
   forkOff?: string;
   branchFrom?: "answer" | "end";
   sendOnTo?: string;
+  /** A message to go to (`ConversationEntryProps.at`). */
+  at?: { seq: number; ask: number };
 }
 
 /** An agent's live tab: watch it, type to it (spec §9.3). Its interrupt and stop buttons are hidden until the host callbacks cover them (backlog: agent-tab controls). In `main` for an agent or a coding
@@ -70,7 +72,7 @@ export function AgentTab({ props }: Pick<EntryProps<{ route?: string; params?: {
       {!inPanel && <div className="cl-agent-tab__corner"><Spot name="session.corner" props={{ session: id, kind: session.kind, sessionKind: session.kind, ...(props.navigate !== undefined ? { navigate: props.navigate } : {}) }} /></div>}
       <BotTab
         header={!inPanel && session.project && <ProjectHeader session={session} open={(session) => props.navigate?.({ route: "agent", params: { session } })} />}
-        conversation={<Spot name="conversation" props={{ ...at, ...(props.sendOnTo === undefined ? { waitingStatus: true } : { sendOnTo: props.sendOnTo }), ...(props.onSideChat !== undefined ? { onSideChat: (about: string) => props.onSideChat!({ about }) } : {}), ...(props.onBranch !== undefined ? { onBranch: props.onBranch, branchFrom: props.branchFrom } : {}), ...(props.onOpenPanel !== undefined && props.tasksPanel === true ? { onOpenTasks: () => props.onOpenPanel!("tasks") } : {}), ...(props.onOpenChanges !== undefined ? { onOpenChanges: props.onOpenChanges } : {}), ...(props.navigate !== undefined ? { onOpenAgent: (agent: string) => props.navigate?.({ route: "agent", params: { session: agent } }) } : {}) }} />}
+        conversation={<Spot name="conversation" props={{ ...at, ...(props.sendOnTo === undefined ? { waitingStatus: true } : { sendOnTo: props.sendOnTo }), ...(props.at !== undefined ? { at: props.at } : {}), ...(props.onSideChat !== undefined ? { onSideChat: (about: string) => props.onSideChat!({ about }) } : {}), ...(props.onBranch !== undefined ? { onBranch: props.onBranch, branchFrom: props.branchFrom } : {}), ...(props.onOpenPanel !== undefined && props.tasksPanel === true ? { onOpenTasks: () => props.onOpenPanel!("tasks") } : {}), ...(props.onOpenChanges !== undefined ? { onOpenChanges: props.onOpenChanges } : {}), ...(props.navigate !== undefined ? { onOpenAgent: (agent: string) => props.navigate?.({ route: "agent", params: { session: agent } }) } : {}) }} />}
         composer={
           <>
             {status}

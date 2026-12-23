@@ -327,6 +327,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const sideChats = useMemo(() => sideChatsOf(sessions ?? [], session?.id), [sessions, session?.id]);
   const [sideAsks, setSideAsks] = useState<Readonly<Record<string, SideAsk>>>({});
   const [branching, setBranching] = useState<{ of: string; seq?: number; going?: BranchPlace; note?: string } | undefined>(undefined);
+  /** A message the person asked to go to (a pinned answer), while its tab is the one shown. */
+  const [goTo, setGoTo] = useState<{ key: string; at: { seq: number; ask: number } } | undefined>(undefined);
+  useEffect(() => setGoTo((g) => (g === undefined || g.key === key ? g : undefined)), [key]);
   const agent = agents[key];
   const agentSession = agent ? sessions?.find((s) => s.id === agent) : undefined;
 
@@ -782,7 +785,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   };
 
   const side: ReactNode = kind && column
-    ? <div data-side-panel="" style={{ display: "contents" }}><Spot name="panel" spotKey="session" props={{ app: "session", session: tabSession, sessionKind: kind, navigate, onOpenAgent: (id: string) => navigate({ route: "agent", params: { session: id } }), ...(filled.has("diff") || filled.has("tasks") ? { onOpenPanel: (id: string) => openPanelTab(id, { person: true }) } : {}), ...(filled.has("browser") ? { onOpenAddress: openAddress } : {}) }} /></div>
+    ? <div data-side-panel="" style={{ display: "contents" }}><Spot name="panel" spotKey="session" props={{ app: "session", session: tabSession, sessionKind: kind, navigate, onOpenAgent: (id: string) => navigate({ route: "agent", params: { session: id } }), ...(filled.has("diff") || filled.has("tasks") ? { onOpenPanel: (id: string) => openPanelTab(id, { person: true }) } : {}), ...(filled.has("browser") ? { onOpenAddress: openAddress } : {}), onShowMessage: (seq: number) => setGoTo((g) => ({ key, at: { seq, ask: (g?.at.ask ?? 0) + 1 } })) }} /></div>
     : undefined;
 
   // What a panel holds now, as the session's own row says it.
@@ -881,7 +884,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     {below !== null && createPortal(<Waiting sessions={waiting} open={openedRequest} onOpen={openRequest} onSession={(id) => navigate({ route: "agent", params: { session: id } })} />, below)}
     </>
   ) : (
-    <Spot key="page" name="main" spotKey={shown.route} props={{ route: shown.route, params: shown.params, navigate, ...underBar, ...(shown.route === "agent" && kind ? { onOpenPanel: (id: string) => openPanelTab(id, { person: true }), terminalPanel: filled.has("terminal"), tasksPanel: filled.has("tasks"), ...beside, ...(kind === "coding" && filled.has("diff") && session?.root !== undefined ? { onOpenChanges: openChanges } : {}) } : {}) }} fallback={<NothingHere title={S.nothingHere} />} />
+    <Spot key="page" name="main" spotKey={shown.route} props={{ route: shown.route, params: shown.params, navigate, ...underBar, ...(shown.route === "agent" && kind ? { onOpenPanel: (id: string) => openPanelTab(id, { person: true }), terminalPanel: filled.has("terminal"), tasksPanel: filled.has("tasks"), ...(goTo?.key === key ? { at: goTo.at } : {}), ...beside, ...(kind === "coding" && filled.has("diff") && session?.root !== undefined ? { onOpenChanges: openChanges } : {}) } : {}) }} fallback={<NothingHere title={S.nothingHere} />} />
   );
 
   const tokens = useTokens();

@@ -1465,7 +1465,11 @@ describe("reply files", () => {
 });
 
 test("turns follow the log, preview without moving, jump by row and leave pending cards clear", () => {
-  const props = { items: longConversation(4), session: "turn-test", navigateTurns: true };
+  const onPin = mock(async (_seq: number, _on: boolean) => undefined);
+  const items = longConversation(4).map((item, i) => (item.kind === "bot" ? { ...item, seq: i } : item));
+  const first = items.findIndex((i) => i.kind === "bot"), second = items.findIndex((i, n) => n > first && i.kind === "user");
+  const last = items.findLastIndex((i, n) => n < second && i.kind === "bot");
+  const props = { items, session: "turn-test", navigateTurns: true, onPin };
   const { container, rerenderWith } = renderView(props);
   const log = screen.getByRole("log");
   expect(container.querySelector(".cl-turns")).toBeNull();
@@ -1497,8 +1501,13 @@ test("turns follow the log, preview without moving, jump by row and leave pendin
   fireEvent.mouseEnter(ticks[0]!);
   expect(container.querySelector(".cl-turns__answer")?.textContent).toContain("Step 1 is done");
   expect(log.scrollTop).toBe(410);
-  fireEvent.click(screen.getByRole("button", { name: "Bookmark turn" }));
-  expect(ticks[0]!.getAttribute("aria-label")).toContain("bookmarked");
+  // A turn's mark is its answer's pin.
+  fireEvent.click(container.querySelector(".cl-turns__mark")!);
+  expect(onPin.mock.calls).toEqual([[last, true]]);
+  rerenderWith({ ...props, pinned: new Set([last]) });
+  expect(ticks[0]!.getAttribute("aria-label")).toContain("pinned");
+  fireEvent.click(container.querySelector(".cl-turns__mark")!);
+  expect(onPin.mock.calls.at(-1)).toEqual([last, false]);
   rows[0]!.scrollIntoView = mock(() => {});
   fireEvent.click(ticks[0]!);
   expect(rows[0]!.scrollIntoView).toHaveBeenCalledTimes(1);
@@ -1510,4 +1519,18 @@ test("turns follow the log, preview without moving, jump by row and leave pendin
   expect(container.querySelector(".cl-turns__preview")).toBeNull();
   rerenderWith({ ...props, items: [...props.items, ...APPROVAL_PENDING] });
   expect(container.querySelector(".cl-turns")).toBeNull();
+});
+
+test("a finished answer has a pin: pressed it says so by itself, and a refusal stands under the answer in the engine's words", async () => {
+  const items = [{ id: "u1", kind: "user", at: NOW, text: "Which?" }, { id: "b1", kind: "bot", at: NOW, text: "Oak.", seq: 7 }] as never;
+  const onPin = mock(async (_seq: number, _on: boolean): Promise<unknown> => { throw new Error("This session has 50 pinned answers already. Take one off first."); });
+  const { rerenderWith } = renderView({ items, onPin });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Pin" })); });
+  expect(onPin.mock.calls).toEqual([[7, true]]);
+  expect(document.querySelector(".cl-conv-bot__note")?.textContent).toContain("Take one off first.");
+  rerenderWith({ items, onPin, pinned: new Set([7]) });
+  expect(screen.getByRole("button", { name: "Unpin" }).getAttribute("aria-pressed")).toBe("true");
+  cleanup();
+  renderView({ items });
+  expect(screen.queryByRole("button", { name: "Pin" })).toBeNull();
 });

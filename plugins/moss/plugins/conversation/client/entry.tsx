@@ -160,6 +160,13 @@ export function sendOnRefusal(err: unknown): string {
   return said !== "" ? said : "It wasn't sent. Press again.";
 }
 
+/** Why an answer wasn't pinned: the engine's own sentence. */
+function pinRefusal(err: unknown): string {
+  const text = err instanceof Error ? err.message : "";
+  const at = text.indexOf(ENGINE_SAID);
+  return (at < 0 ? text.replace(/^Error invoking remote method '[^']*':\s*/, "").replace(/^(?:Error|LayerError|ContractError):\s*/, "") : text.slice(at + ENGINE_SAID.length)).trim() || S.actionFailed;
+}
+
 interface NamedFile { exists?: boolean; size?: number; why?: string }
 
 export function ConversationEntry({ props }: { props: ConversationEntryProps }) {
@@ -351,6 +358,25 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
     });
   }, [archived, core, later, props.session]);
 
+  // The answers the person pinned here (`session.pins`), read again when the session's view says they changed, in whichever window or environment. A
+  // side chat has none, and an engine that doesn't know the call leaves the pins out.
+  const [pins, setPins] = useState<{ session: string; seqs: ReadonlySet<number> } | undefined>(undefined);
+  const pinnable = core !== undefined && !archived && props.sendOnTo === undefined && kindOf?.session === props.session && kindOf.kind === "coding";
+  useEffect(() => {
+    if (!pinnable) return;
+    let live = true;
+    let told: number | undefined, first = true;
+    const read = () => void core.call("session.pins", { id: props.session }).then((r) => { if (live) setPins({ session: props.session, seqs: new Set(r.pins.map((p: { seq: number }) => p.seq)) }); }, () => undefined);
+    read();
+    const stop = core.on("session_changed", (e) => {
+      const me = (e as { session?: SessionView }).session;
+      if (me?.id !== props.session) return;
+      if (first ? me.pins !== undefined : me.pins !== told) read();
+      told = me.pins; first = false;
+    });
+    return () => { live = false; stop?.(); };
+  }, [pinnable, core, props.session]);
+
   // What this session waits on, as its own view counts it: its commands in the background, and the agents its agent reported itself.
   const [own, setOwn] = useState<{ session: string; commands: number; agents: number } | undefined>(undefined);
   // Agents this session started: the sessions area's `session_changed`, kept by session id (the agent cards' live status).
@@ -520,6 +546,15 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         onOpenAgent={props.onOpenAgent}
         {...(archived || props.onSideChat === undefined ? {} : { onSideChat: props.onSideChat })}
         {...(archived || props.onBranch === undefined ? {} : { onBranch: props.onBranch, ...(props.branchFrom === undefined ? {} : { branchFrom: props.branchFrom }) })}
+        {...(pinnable && pins?.session === props.session ? {
+          pinned: pins.seqs,
+          onPin: (seq: number, on: boolean) => core.call("session.pin", { id: props.session, seq, on }).then(() => setPins((was) => {
+            if (was?.session !== props.session) return was;
+            const seqs = new Set(was.seqs);
+            if (on) seqs.add(seq); else seqs.delete(seq);
+            return { session: was.session, seqs };
+          }), (err: unknown) => { throw new Error(pinRefusal(err)); }),
+        } : {})}
         {...(archived || props.sendOnTo === undefined || send === undefined ? {} : {
           // The person's own words now: their press, through the one door for them.
           onSendOn: (text: string) => send({ session: props.sendOnTo! }, { text }).catch((err: unknown) => { throw new Error(sendOnRefusal(err)); }),

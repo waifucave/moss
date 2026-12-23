@@ -314,6 +314,8 @@ export interface WorldOptions {
   changes?: typeof FILES;
   /** The session keeps the lines of its edits: one turn's changes can be shown (`changes`' own lines). */
   keepsTurns?: boolean;
+  /** The pinned answers of the session shown, by how they begin. */
+  pins?: string[];
   /** What the light model suggests to write next. */
   nextMessages?: string[];
   /** Plugins beyond MOSS's own: their entries and components. */
@@ -436,6 +438,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
         : method === "agent.backends" && options.beside !== undefined
           ? () => ({ backends: [{ id: "Codex", name: "Codex", computers: [], ...options.beside }] })
         : method === "session.diff" && options.changes !== undefined ? () => ({ ...(coreHandlers[method]!({}) as object), files: options.changes, notice: undefined })
+        : method === "session.pins" ? (p: unknown) => ({ pins: (events((p as { id: string }).id) as { type: string; seq: number; ts: number; text?: string }[]).filter((e) => e.type === "assistant_message" && options.pins?.some((t) => e.text!.startsWith(t)) === true).map((e) => ({ seq: e.seq, at: e.ts, text: e.text!.split("\n")[0]! })) })
         : method === "session.nextMessages" ? () => ({ messages: options.nextMessages ?? [] })
         : method === "session.turnChanges" ? (p: unknown) => ({ edits: options.keepsTurns === true ? keptOf((p as { calls: string[] }).calls) : [], dropped: false })
         : coreHandlers[method]) as ((p: unknown) => unknown) | undefined;
