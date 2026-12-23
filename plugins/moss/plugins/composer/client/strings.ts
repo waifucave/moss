@@ -128,6 +128,8 @@ export const S = {
   attachTooManyPictures: "A message can carry at most 4 pictures.",
   attachPictureTooBig: "A picture over 7.5 MB wasn't attached.",
   attachTooManyFiles: "A message can carry at most 8 files.",
+  /** A file's name when `before` of the same name go along already. */
+  numbered: (name: string, before: number) => (before === 0 ? name : name.replace(/(\.[^.]*)?$/, (end) => ` ${before + 1}${end}`)),
   attachFileTooBig: "A file over 20 MB wasn't attached.",
   attachNoFolders: "A folder can't go with a message. Attach its files, or name the folder in your words.",
   attachUnread: (name: string) => `${name} is empty or couldn't be read, so it wasn't attached.`,
