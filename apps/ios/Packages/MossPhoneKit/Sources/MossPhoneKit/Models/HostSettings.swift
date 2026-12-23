@@ -223,8 +223,8 @@ private enum Wire {
 
 private struct Changed: Decodable { let applied: Bool?; let card: String?; let ok: Bool? }
 
-public extension HostRequest {
-    private static func make(_ method: String, _ params: [String: Any] = [:], _ read: @escaping @Sendable (Data, @Sendable (String) -> String) throws -> Answer) -> Self {
+extension HostRequest {
+    static func make(_ method: String, _ params: [String: Any] = [:], _ read: @escaping @Sendable (Data, @Sendable (String) -> String) throws -> Answer) -> Self {
         let json = (try? JSONSerialization.data(withJSONObject: params, options: [.sortedKeys])) ?? Data("{}".utf8)
         return HostRequest(method: method, params: String(decoding: json, as: UTF8.self), read: read)
     }

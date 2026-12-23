@@ -74,6 +74,8 @@ fun TabWatchScreen(model: TabWatchModel, onDone: () -> Unit) {
             }
             if (model.relayed) {
                 Text(TabWatchModel.relayWords, style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("tab-relay-note"))
+            } else if (model.pictures) {
+                Text(TabWatchModel.picturesWords, style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("tab-pictures-note"))
             }
             val size = model.size
             val aspect = if (size != null && size.width > 0f && size.height > 0f) size.width / size.height else 1280f / 800f
@@ -106,7 +108,6 @@ private fun TabPictureArea(model: TabWatchModel) {
         Text(words, style = MossType.line, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp))
     }
     when (val s = model.state) {
-        TabWatchModel.State.Unsupported -> said("This environment's stream isn't supported on this phone yet.")
         is TabWatchModel.State.Failed -> if (model.framesShown > 0) TabPictureView(model) else said(s.words)
         is TabWatchModel.State.Ended -> if (model.framesShown > 0) TabPictureView(model) else said(s.words)
         TabWatchModel.State.Starting -> if (model.framesShown == 0) {
@@ -157,7 +158,6 @@ private fun TabStatus(model: TabWatchModel) {
             Spacer(Modifier.width(6.dp))
             Text("Live", style = MossType.footnote, color = c.secondary)
         }
-        TabWatchModel.State.Unsupported -> {}
         is TabWatchModel.State.Ended -> EndedRow(model, s.words)
         is TabWatchModel.State.Failed -> EndedRow(model, s.words)
     }

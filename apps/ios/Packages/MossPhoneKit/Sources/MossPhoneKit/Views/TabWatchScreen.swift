@@ -50,7 +50,7 @@ public struct TabWatchScreen: View {
             status
             control
             if model.tab.heldByUser {
-                Text("You are using this tab on your computer.").font(.footnote).foregroundStyle(Theme.subtle)
+                Text("You are using this tab on your environment.").font(.footnote).foregroundStyle(Theme.subtle)
             }
             Spacer(minLength: 0)
         }
@@ -70,9 +70,6 @@ public struct TabWatchScreen: View {
 
     @ViewBuilder private var screen: some View {
         switch model.state {
-        case .unsupported:
-            Text("This computer's stream isn't supported on iPhone yet.")
-                .font(.callout).multilineTextAlignment(.center).foregroundStyle(Theme.subtle).padding(24)
         case .failed(let words), .ended(let words):
             if model.framesShown > 0 { picture } else {
                 Text(words).font(.callout).multilineTextAlignment(.center).foregroundStyle(Theme.subtle).padding(24)
@@ -121,9 +118,8 @@ public struct TabWatchScreen: View {
 
     @ViewBuilder private var status: some View {
         switch model.state {
-        case .starting: Text("Connecting to your computer…").font(.footnote).foregroundStyle(Theme.subtle)
+        case .starting: Text("Connecting to your environment…").font(.footnote).foregroundStyle(Theme.subtle)
         case .live: Label("Live", moss: .dot).font(.footnote).foregroundStyle(Theme.subtle)
-        case .unsupported: EmptyView()
         case .ended(let words), .failed(let words):
             VStack(spacing: 8) {
                 if model.framesShown > 0 { Text(words).font(.footnote).foregroundStyle(Theme.subtle) }

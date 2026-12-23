@@ -340,6 +340,7 @@ public struct SettingsScreen: View {
 
             Section {
                 FadingDetailRow(label: "Version", value: model.version)
+                if let built = model.built { FadingDetailRow(label: "Built", value: built) }
             } header: { FormHeader("About") }
         }
         .contentMargins(.top, 8, for: .scrollContent)

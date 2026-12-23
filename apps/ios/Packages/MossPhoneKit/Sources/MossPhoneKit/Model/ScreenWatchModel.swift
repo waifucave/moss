@@ -22,7 +22,7 @@ public final class ScreenDisplaysModel {
         do {
             let list = try await client.computerDisplays()
             if list.displays.isEmpty {
-                state = .empty(list.reason.map { "Your computer can't share its screen: \($0)" } ?? Self.noDisplayWords)
+                state = .empty(list.reason.map { "Your environment can't share its screen: \($0)" } ?? Self.noDisplayWords)
             } else {
                 // The main display first, then as the computer listed them.
                 state = .loaded(list.displays.filter(\.main) + list.displays.filter { !$0.main })
@@ -32,7 +32,7 @@ public final class ScreenDisplaysModel {
         } catch let e as ScreenRefused where !e.words.isEmpty {
             state = .failed(e.words)
         } catch {
-            state = .failed("Your computer can't be reached right now.")
+            state = .failed("Your environment can't be reached right now.")
         }
     }
 
@@ -42,8 +42,8 @@ public final class ScreenDisplaysModel {
     /// The live view of one display.
     public func watchModel(for display: ComputerDisplay) -> ScreenWatchModel { ScreenWatchModel(display: display, client: client) }
 
-    public static let noDisplayWords = "Your computer has no screen to share right now."
-    public static let notOfferedWords = "Your computer doesn't share its screen with this phone yet. Update MOSS on the computer."
+    public static let noDisplayWords = "Your environment has no screen to share right now."
+    public static let notOfferedWords = "Your environment doesn't share its screen with this phone yet. Update MOSS on the environment."
 }
 
 /// Watching and driving one display of the person's computer: the stream (video it decodes, or still pictures), each frame
@@ -297,6 +297,11 @@ public final class ScreenWatchModel {
             case .config(let c, _, _, _):
                 codec = c
                 relayed = w.relayed
+                if c == .vp8 {
+                    state = .failed("This phone can't show the video your environment sends. Try again, or update MOSS on the environment.")
+                    w.stop(); finish()
+                    return
+                }
                 // The computer may switch from video to stills while watching (a link fell back to a relay): a new config.
                 showsVideo = c == .h264
                 if c == .h264 { video.clear(); decoder.reset() }
@@ -361,17 +366,17 @@ public final class ScreenWatchModel {
         return notWatchableWords
     }
     public static let watchOnlyWords = "You can watch this screen, but not control it from here right now."
-    public static let notReachedWords = "That didn't reach your computer."
+    public static let notReachedWords = "That didn't reach your environment."
 
     /// Why a watch ended, in plain words; the computer's own sentence follows when it gave one.
     static func words(_ reason: TabEndReason, message: String?) -> String {
         let base: String
         switch reason {
-        case .stopped: base = "Your computer stopped sharing its screen."
-        case .closed: base = "Your computer stopped sharing its screen."
-        case .failed: base = "Your computer couldn't keep sharing its screen."
-        case .linkLost: base = "The connection to your computer was lost."
-        case .broken: base = "Your computer sent something this phone couldn't show."
+        case .stopped: base = "Your environment stopped sharing its screen."
+        case .closed: base = "Your environment stopped sharing its screen."
+        case .failed: base = "Your environment couldn't keep sharing its screen."
+        case .linkLost: base = "The connection to your environment was lost."
+        case .broken: base = "Your environment sent something this phone couldn't show."
         }
         guard reason == .failed, let message, !message.isEmpty else { return base }
         return "\(base) It said: \(message)"

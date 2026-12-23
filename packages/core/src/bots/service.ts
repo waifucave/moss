@@ -1762,12 +1762,12 @@ export class BotService {
   }
 
   /** A record bot's conversation (never a side thread, a plugin bot or a coding session) with its "visual answers" switch
-   *  on: its instructions carry the catalogue section. Read at each turn start, so the switch reaches the next turn. */
+   *  on: its instructions carry the catalogue section; switched off, only how it works and writes. Read at each turn start, so the switch reaches the next turn. */
   #withVisualAnswers(live: Live, kind: "bot" | "side-thread", bot: EffectiveBot): EffectiveBot {
     if (kind !== "bot" || live.plugin !== undefined) return bot;
     const rec = this.#records?.record(live.id);
-    if (rec === undefined || !visualAnswersOn(rec)) return bot;
-    return { ...bot, instructions: withBotReplies(bot.instructions) };
+    if (rec === undefined) return bot;
+    return { ...bot, instructions: withBotReplies(bot.instructions, visualAnswersOn(rec)) };
   }
 
   /** The mode a session made now records: the person's setting (an unknown value reads as by-folder), else the default. */
