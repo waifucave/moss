@@ -647,7 +647,8 @@ const browser = await chromium.launch();
 const problems = [];
 async function openGallery(only, capture = "windows", from = browser) {
   const page = await from.newPage({ viewport: { width: 1600, height: 1100 }, deviceScaleFactor: 2, locale: "en-US", timezoneId: "UTC" });
-  page.on("pageerror", (e) => problems.push(`page error: ${e.name} in ${only || capture}: ${e.message}`));
+  // With where it was thrown: the names are kept in the page's script (build.ts).
+  page.on("pageerror", (e) => problems.push(`page error: ${e.name} in ${only || capture}: ${e.message}\n    ${(e.stack ?? "").split("\n").slice(1, 26).map((l) => l.trim().replace(/file:.*\/(main\.js)/, "$1")).join("\n    ")}`));
   page.on("console", (m) => {
     if (m.type() !== "error") return;
     // A plugin's icon is the app's own `/_icon/<id>` route, which a static page has no server for: the Plugins page's
