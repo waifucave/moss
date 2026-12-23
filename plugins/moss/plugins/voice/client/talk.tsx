@@ -155,6 +155,8 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
   const [listens, setListens] = useState(false);
   const [phase, setPhase] = useState<Phase>("idle");
   const [note, setNote] = useState<string | undefined>(undefined);
+  /** Writing it down takes long. */
+  const [slow, setSlow] = useState(false);
   /** This coding session's answer is being said aloud. */
   const [speaks, setSpeaks] = useState(false);
   useEffect(() => {
@@ -198,6 +200,19 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
     for (const [k, v] of Object.entries(what)) d[k] = String(v);
   }, []);
 
+  /** What a recording was heard as, however long that takes: the host half answers in good time that it is still at it, and is asked again. */
+  const hearing = useCallback(async (utterance: string): Promise<{ text?: string; note?: string }> => {
+    try {
+      for (;;) {
+        const r = await api.host.call<{ text?: string; note?: string; waiting?: true } | undefined>("heard", { utterance });
+        if (r?.waiting !== true) return r ?? {};
+        if (live.current) setSlow(true);
+      }
+    } finally {
+      if (live.current) setSlow(false);
+    }
+  }, [api]);
+
   /** The user let go: the recording ends, its words are heard, and they go to the bot as the user's message. */
   const finish = useCallback(async (rec: Rec) => {
     if (rec.limit !== undefined) clearTimeout(rec.limit);
@@ -214,7 +229,7 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
       return;
     }
     setPhase("hearing");
-    const r: { text?: string; note?: string } = await Promise.resolve(api.host.call<{ text?: string; note?: string }>("heard", { utterance: rec.id })).catch((err: unknown) => ({ note: err instanceof Error ? err.message : String(err) }));
+    const r: { text?: string; note?: string } = await hearing(rec.id).catch((err: unknown) => ({ note: err instanceof Error ? err.message : String(err) }));
     if (current.current === rec) current.current = undefined;
     setPhase("idle");
     const text = typeof r?.text === "string" ? spokenText(r.text) : "";
@@ -223,9 +238,13 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
       // One send after this frame's press and release (the app's 30 s allowance).
       if (session === undefined) return;
       await Promise.resolve(api.host.call("talked", { session })).catch(() => undefined);
-      await send({ session }, { text }).catch(() => setNote(S.talkRefused));
+      await send({ session }, { text }).catch(() => {
+        // Not lost: they stand in the box, for him to send.
+        insert.current?.(text);
+        setNote(insert.current === undefined ? S.talkRefused : S.talkInBox);
+      });
     } else setNote(r?.note ?? S.talkNothing);
-  }, [api, send, session]);
+  }, [api, send, session, hearing]);
 
   /** A hold that ended without the user's release: closed, nothing heard, nothing sent. */
   const drop = useCallback((rec: Rec, why?: string) => {
@@ -318,7 +337,7 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
         return { lost: turn.lost, done: () => { void still?.close().catch(() => undefined); return turn.done(); } };
       },
       open: async (utterance) => (await api.streams.open("talk", { meta: { ...whom, utterance } })).getWriter(),
-      heard: async (utterance) => (await api.host.call<{ text?: string; note?: string } | undefined>("heard", { utterance })) ?? {},
+      heard: hearing,
       insert: (words) => insert.current?.(words),
       changed: (now, why) => {
         if (!live.current) return;
@@ -333,7 +352,7 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
     });
     dictation.current = d;
     void d.start();
-  }, [api, whom, mark]);
+  }, [api, whom, mark, hearing]);
 
   /** Down, by mouse or key: a click or a hold, told apart by how long it lasts. */
   const press = useCallback((byKey = false) => {
@@ -478,7 +497,7 @@ export function TalkButton({ props }: EntryProps<TalkProps>) {
       >
         {says ? <MossIcon name="stop" size={12} selected /> : <MossIcon name="microphone" size={18} />}
       </button>
-      {phase !== "idle" && <span className="cl-voice-talk__status" role="status">{phase === "hearing" ? S.talkHearing : mode === "dictate" ? S.dictationListening : S.talkListening}</span>}
+      {phase !== "idle" && <span className="cl-voice-talk__status" role="status">{slow ? S.talkSlow : phase === "hearing" ? S.talkHearing : mode === "dictate" ? S.dictationListening : S.talkListening}</span>}
       {phase === "idle" && note !== undefined && <span className="cl-voice-talk__note" role="note">{note}</span>}
     </span>
   );

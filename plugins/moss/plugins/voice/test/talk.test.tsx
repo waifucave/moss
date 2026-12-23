@@ -18,7 +18,7 @@ afterEach(() => {
 
 const alpha = { props: { bot: { id: "alpha", name: "Alpha" }, session: "b_alpha" } } as unknown as EntryProps<{ bot: BotRef; session: string }>;
 
-function world(o: { listens?: boolean; heard?: { text?: string; note?: string }; writeFails?: boolean; buttons?: number; /** A coding session's box (`s_1`), or the new session page's (no session). */ code?: "session" | "page" } = {}) {
+function world(o: { listens?: boolean; heard?: { text?: string; note?: string }; writeFails?: boolean; buttons?: number; /** Answers to `heard` before the last one (`o.heard`). */ first?: { waiting: true }[]; sendRefused?: boolean; /** A coding session's box (`s_1`), or the new session page's (no session). */ code?: "session" | "page" } = {}) {
   const calls: { name: string; args: unknown }[] = [];
   const turns: string[] = [];
   const done: string[] = [];
@@ -43,6 +43,7 @@ function world(o: { listens?: boolean; heard?: { text?: string; note?: string };
       call: async (name: string, args: unknown) => {
         calls.push({ name, args });
         if (name === "listens") return o.listens ?? true;
+        if (name === "heard" && (o.first?.length ?? 0) > 0) return o.first!.shift();
         if (name === "heard") return o.heard ?? { text: "hello from the clip" };
         return { ok: true };
       },
@@ -58,7 +59,7 @@ function world(o: { listens?: boolean; heard?: { text?: string; note?: string };
   const props = o.code === undefined ? alpha : ({ props: o.code === "session" ? { bot: { id: "claude", name: "Claude Code" }, session: "s_1", insert } : { insert } } as never);
   // Several composers each with its own button and text box (the key binding picks the one nearest the focus).
   render(
-    <TestLayer runtime={runtimeWith({ api: () => api, userSend: () => async (to, message) => { sent.push({ to, message }); } })}>
+    <TestLayer runtime={runtimeWith({ api: () => api, userSend: () => async (to, message) => { if (o.sendRefused === true) throw new Error("no press in time"); sent.push({ to, message }); } })}>
       {Array.from({ length: o.buttons ?? 1 }, (_, i) => (
         <div key={i} data-composer={i}>
           <textarea aria-label={`box ${i}`} />
@@ -421,6 +422,18 @@ describe("in a coding session the same button dictates on a click and talks whil
     expect(w.sent).toEqual([{ to: { session: "s_1" }, message: { text: "hello from the clip" } }]);
     expect(w.calls.find((c) => c.name === "talked")?.args).toEqual({ session: "s_1" });
     expect(w.box).toEqual([]);
+  });
+
+  test("what takes long to write down is waited for; come too late to be sent by itself, the words stand in the box", async () => {
+    const mic = speaker();
+    const w = world({ code: "session", first: [{ waiting: true }, { waiting: true }], sendRefused: true });
+    await act(() => settle(6));
+    await act(async () => { fireEvent.pointerDown(button(), { pointerId: 1, button: 0 }); await new Promise((r) => setTimeout(r, HOLD_MS + 30)); await settle(6); });
+    await act(async () => { mic.half(); fireEvent.pointerUp(button(), { pointerId: 1, button: 0 }); await settle(16); });
+    expect(w.calls.filter((c) => c.name === "heard")).toHaveLength(3);
+    expect(w.sent).toEqual([]);
+    expect(w.box).toEqual(["hello from the clip"]);
+    expect(screen.getByRole("note").textContent).toBe("That took too long to send by itself. Your words are in the box.");
   });
 
   test("while the session's answer is said aloud a click stops the voice, and holding it talks over it", async () => {

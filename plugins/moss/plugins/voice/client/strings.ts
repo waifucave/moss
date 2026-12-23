@@ -16,6 +16,8 @@ export const S = {
   holdToTalk: "Hold to talk",
   talkListening: "Listening… release to send",
   talkHearing: "Writing it down…",
+  talkSlow: "Still writing it down… The first time in a language can take a minute.",
+  talkInBox: "That took too long to send by itself. Your words are in the box.",
   talkNothing: "Nothing was heard. Hold to talk again.",
   talkRefused: "That didn't go. Hold to talk to try again.",
   talkNoSend: "This window can't send your words.",

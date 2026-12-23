@@ -237,21 +237,30 @@ export async function transcribe(o: { bot?: string; audio: Uint8Array }): Promis
   const picked = await activeMode();
   if (picked.other) {
     if (typeof picked.mode?.value.hear !== "string") return { ok: false, note: "The voice picked in Settings doesn't listen." };
-    const r = (await a.points.call(MODES, picked.mode, "hear", { ...(o.bot !== undefined ? { bot: o.bot } : {}), audio: o.audio, format: "pcm16-16k" })) as { text?: unknown } | undefined;
+    const r = (await a.points.call(MODES, picked.mode, "hear", { ...(o.bot !== undefined ? { bot: o.bot } : {}), audio: o.audio, format: "pcm16-16k" }, { timeoutMs: LISTEN_MS })) as { text?: unknown } | undefined;
     return typeof r?.text === "string" ? { ok: true, text: r.text } : { ok: false, note: "The voice heard nothing." };
   }
   if (o.bot === undefined) {
     const first = (await listeners())[0];
     if (first?.ready !== true) return { ok: false, note: "Nothing can write down what you say here. Settings, Voice says why." };
     const language = named(await a.settings.get<string>("language").catch(() => undefined));
-    const r = (await a.points.call(PROVIDERS, first.entry, "listen", { audio: o.audio, format: "pcm16-16k", ...(language !== undefined ? { language } : {}) })) as { text?: unknown } | undefined;
+    const r = (await a.points.call(PROVIDERS, first.entry, "listen", { audio: o.audio, format: "pcm16-16k", ...(language !== undefined ? { language } : {}) }, { timeoutMs: LISTEN_MS })) as { text?: unknown } | undefined;
     return typeof r?.text === "string" ? { ok: true, text: r.text } : { ok: false, note: "The voice heard nothing." };
   }
   if (!(await listensFor(o.bot))) return { ok: false, note: "This bot's voice doesn't listen." };
   const v = (await voiceOf(o.bot))!;
   const entry = (await providerOf(v)).entry!;
-  const r = (await a.points.call(PROVIDERS, entry, "listen", { audio: o.audio, format: "pcm16-16k" })) as { text?: unknown } | undefined;
+  const r = (await a.points.call(PROVIDERS, entry, "listen", { audio: o.audio, format: "pcm16-16k" }, { timeoutMs: LISTEN_MS })) as { text?: unknown } | undefined;
   return typeof r?.text === "string" ? { ok: true, text: r.text } : { ok: false, note: "The voice heard nothing." };
+}
+
+/** The longest a voice may take to write a recording down: a Mac fetches a language from Apple at the first words in it, and Fish Audio may be busy. */
+const LISTEN_MS = 180_000;
+/** How long `heard` waits before it answers that it is still being written down: the window's own calls end after half a minute. */
+let answerWithin = 8_000;
+/** Test seam (undefined: the usual 8 s). */
+export function setAnswerWithin(ms: number | undefined): void {
+  answerWithin = ms ?? 8_000;
 }
 
 /** Push-to-talk's recordings from this plugin's own talk button, by utterance: what each was heard as, once its stream
@@ -554,12 +563,14 @@ export const ui = {
     if (whom !== undefined && "code" in whom) await talkedTo((args as { session: string }).session).catch((err: unknown) => log(`the answer won't be spoken: ${reason(err)}`));
     return { ok: true };
   },
-  /** What a recording the talk button sent was heard as (it asks once its stream ended): `{ text }` or `{ note }`. */
-  async heard(args: unknown): Promise<{ text: string } | { note: string }> {
+  /** What a recording the talk button sent was heard as (it asks once its stream ended): `{ text }` or `{ note }`, or `{ waiting }` while it is
+   *  still being written down (it asks again). */
+  async heard(args: unknown): Promise<{ text: string } | { note: string } | { waiting: true }> {
     const utterance = (args as { utterance?: unknown } | null)?.utterance;
     const r = typeof utterance === "string" ? talks.get(utterance) : undefined;
     if (r === undefined) return { note: "That recording isn't here." };
-    const h = await r;
+    const h = await Promise.race([r, new Promise<undefined>((done) => void setTimeout(done, answerWithin))]);
+    if (h === undefined) return { waiting: true };
     talks.delete(utterance as string);
     return h.ok ? { text: h.text } : { note: h.note };
   },

@@ -9,7 +9,7 @@ import { join } from "node:path";
 import * as host from "../host/index";
 import type { HookInput } from "@waifucave/moss-plugin-sdk";
 
-type Fake = {
+type Fake = { /** What `listen` waits for. */ listenFor?: Promise<void>;
   settings?: Record<string, unknown>; modes?: unknown[]; defaults?: unknown[]; history?: Record<string, unknown>[];
   active?: { pluginId: string; entryId: string }; ready?: { ready: boolean; why?: string }; refuseFirstOpen?: boolean;
   /** Extra provider entries, besides the run's tone voice. */
@@ -26,6 +26,7 @@ function fake(o: Fake = {}) {
   const sent: [string, unknown][] = [];
   const accepted = new Map<string, (stream: unknown, meta: Record<string, unknown>) => void>();
   let refuse = o.refuseFirstOpen === true;
+  const limits: (number | undefined)[] = [];
   const follows: { session: string; since: number | undefined }[] = [];
   let tell: ((e: Record<string, unknown>) => void) | undefined;
   const provider = { pluginId: "acceptance-voice", entryId: "acceptance-voice", value: { name: "Tone", ...(o.ready ? { ready: "ready" } : {}), ...(o.providerListens ? { listen: "listen" } : {}) } };
@@ -44,7 +45,9 @@ function fake(o: Fake = {}) {
         const queue = [new Uint8Array(4800), new Uint8Array(4800)];
         return { getReader: () => ({ read: async () => (queue.length > 0 ? { done: false, value: queue.shift()! } : { done: true, value: undefined }), cancel: async () => undefined }) };
       },
-      call: async (point: string, e: { pluginId: string }, field: string, args: unknown) => {
+      call: async (point: string, e: { pluginId: string }, field: string, args: unknown, opts?: { timeoutMs?: number }) => {
+        if (field === "listen") limits.push(opts?.timeoutMs);
+        if (field === "listen" && o.listenFor !== undefined) await o.listenFor;
         if (field === "ready" && e.pluginId !== "acceptance-voice") return o.others?.[e.pluginId] ?? o.ready ?? { ready: true };
         asked.push({ point: `${point}#${field}`, args, ...(field === "listen" && e.pluginId !== "acceptance-voice" ? { plugin: e.pluginId } : {}) });
         if (field === "listen" || field === "hear") return { text: `heard ${(args as { audio: Uint8Array }).audio.length} bytes by ${field}` };
@@ -74,7 +77,7 @@ function fake(o: Fake = {}) {
   };
   host.start(api as never);
   /** The session's own record, as it goes on; `following`: whether anyone listens. */
-  return { opened, asked, settings, sent, accepted, follows, tell: (...es: Record<string, unknown>[]) => { for (const e of es) tell?.({ threadId: "s_1", ...e }); }, following: () => tell !== undefined };
+  return { limits, opened, asked, settings, sent, accepted, follows, tell: (...es: Record<string, unknown>[]) => { for (const e of es) tell?.({ threadId: "s_1", ...e }); }, following: () => tell !== undefined };
 }
 
 const settle = () => new Promise((r) => setTimeout(r, 20));
@@ -361,6 +364,19 @@ describe("what is said to a coding session", () => {
     await host.ui.sounding({ who: ["s_1", 7] });
     expect(f.sent.at(-1)).toEqual(["sounding", { who: ["s_1"] }]);
     expect(await host.ui.sounding({})).toEqual({ who: ["s_1"] });
+  });
+
+  test("one that takes long, as at the first words in a language, is waited for: the button is told so and asks again", async () => {
+    let done!: () => void;
+    const f = fake({ providers: [mac], listenFor: new Promise<void>((r) => (done = r)) });
+    host.setAnswerWithin(5);
+    expect(await heard(f, { session: "s_1" })).toEqual({ waiting: true });
+    expect(await host.ui.heard({ utterance: "u1" })).toEqual({ waiting: true });
+    done();
+    host.setAnswerWithin(undefined);
+    expect(await host.ui.heard({ utterance: "u1" })).toEqual({ text: "heard 3200 bytes by listen" });
+    // Longer than a plugin's call may take by default (10 s).
+    expect(f.limits).toEqual([180_000]);
   });
 
   test("one that doesn't say whether it is set up listens once the person chose it", async () => {
