@@ -97,7 +97,7 @@ body { font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: v
 /* While a session waits for the person it has the colour of everything that does. */
 .moss-notices__pill[data-waits]::after { background: var(--moss-color-attention, CanvasText); }
 .moss-notices__panel { width: min(360px, 100vw - 24px); max-height: min(300px, 40vh); overflow: auto; overscroll-behavior: contain; padding: 6px; border-radius: 14px; }
-.moss-notices__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 4px 8px; }
+.moss-notices__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 4px 8px 8px; }
 .moss-notices__head h2 { margin: 0; font-size: 13px; font-weight: 600; }
 .moss-notices__many { color: var(--moss-color-text-muted, GrayText); font-weight: 400; }
 .moss-notices__head button { font: inherit; padding: 3px 9px; border-radius: 6px; border: 1px solid var(--moss-color-hairline, GrayText); background: transparent; color: inherit; cursor: default; }

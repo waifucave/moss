@@ -1846,7 +1846,7 @@ button.cl-tab--start[data-selected] {
   list-style: none;
 }
 
-.cl-bell__row {
+.cl-bell__list .cl-bell__row {
   display: block;
   box-sizing: border-box;
   width: 100%;
