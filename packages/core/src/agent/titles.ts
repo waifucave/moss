@@ -6,6 +6,7 @@ import type { Settings } from "../settings";
 import { classifyProviderFailure, type RoleHealthRegistry, type SubscriptionQuotaSource } from "../providers/role-health";
 import type { SessionStore } from "../sessions/store";
 import type { SessionHub } from "../sessions/hub";
+import type { LightWriter } from "../sessions/next-messages";
 import { ENGINE_TITLE_MAX } from "../sessions/session-titles";
 
 export const TITLE_INSTRUCTION =
@@ -237,27 +238,33 @@ export const SESSION_TITLE_INPUT_MAX = 500;
  * the caller leaves the session untitled and tries again at its next turn's end; the provider call is aborted with the
  * race either way.
  */
-export async function titleOnce(call: Pick<InternalCall, "provider" | "model" | "effort">, firstMessage: string, timeoutMs = 45_000): Promise<string> {
+export function titleOnce(call: Pick<InternalCall, "provider" | "model" | "effort">, firstMessage: string, timeoutMs = 45_000): Promise<string> {
+  return writeOnce("title", call, TITLE_INSTRUCTION, `USER MESSAGE:\n${firstMessage.slice(0, SESSION_TITLE_INPUT_MAX)}`, timeoutMs);
+}
+
+/** One short text on a resolved call (`what` it is, for its errors); `max`: once this many characters are written the call is ended. */
+async function writeOnce(what: string, call: Pick<InternalCall, "provider" | "model" | "effort">, instructions: string, content: string, timeoutMs: number, max = Number.POSITIVE_INFINITY): Promise<string> {
   const ac = new AbortController();
   const run = (async () => {
     let text = "";
     for await (const ev of call.provider.streamTurn({
       model: call.model,
       ...(call.effort === undefined ? {} : { reasoningEffort: call.effort }),
-      instructions: TITLE_INSTRUCTION,
-      input: [{ type: "message", role: "user", content: `USER MESSAGE:\n${firstMessage.slice(0, SESSION_TITLE_INPUT_MAX)}` }],
+      instructions,
+      input: [{ type: "message", role: "user", content }],
       tools: [],
       signal: ac.signal,
     })) {
       if (ev.type === "text_delta") text += ev.delta;
-      else if (ev.type === "error") throw new Error(`the title's model answered an error (${ev.code ?? "unknown"})`);
-      else if (ev.type === "done" && ev.stopReason === "aborted") throw new Error("title generation aborted");
+      else if (ev.type === "error") throw new Error(`the ${what}'s model answered an error (${ev.code ?? "unknown"})`);
+      else if (ev.type === "done" && ev.stopReason === "aborted") throw new Error(`${what} generation aborted`);
+      if (text.length >= max) break;
     }
     return text;
   })();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, rej) => {
-    timer = setTimeout(() => rej(new Error(`title timeout after ${timeoutMs}ms`)), timeoutMs);
+    timer = setTimeout(() => rej(new Error(`${what} timeout after ${timeoutMs}ms`)), timeoutMs);
   });
   try {
     return await Promise.race([run, timeout]);
@@ -265,6 +272,18 @@ export async function titleOnce(call: Pick<InternalCall, "provider" | "model" | 
     clearTimeout(timer);
     ac.abort();
   }
+}
+
+/** The light model that writes titles, for the messages a coding session's box suggests (`sessions/next-messages.ts`): undefined where
+ *  the titles job has none to run on, and for the model MOSS runs itself. Titles being turned off doesn't turn these off. */
+export function mossLightWriter(router: Pick<InternalRouter, "resolve">, settings: () => Settings | null | undefined, timeoutMs = 20_000): LightWriter {
+  return (model) => {
+    const s = settings();
+    const on = model ?? s?.provider?.model ?? localModel()?.model;
+    if (on !== undefined && isLocalModel(on)) return undefined;
+    const call = router.resolve("titles.model", s, model === undefined ? undefined : { lightOf: model as ModelTag });
+    return isInternalRefusal(call) ? undefined : { write: (instructions, content, max) => writeOnce("next messages", call, instructions, content, timeoutMs, max) };
+  };
 }
 
 /**
