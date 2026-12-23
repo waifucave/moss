@@ -10,6 +10,9 @@ enum BasicReplySamples {
             [ChatMessage(id: "basic-request", role: .user, text: prompt, at: SampleData.ago(100)),
              ChatMessage(id: "basic-reply", role: .bot, text: pieces.joined(separator: "\n\n"), at: SampleData.ago(80))]
         }
+        if page.hasPrefix("basic-table-") || page.hasPrefix("basic-sessions-") {
+            return tables(String(page.dropFirst("basic-".count)), said)
+        }
         switch page {
         // A message with words and components in it: its bubbles, and the components between them.
         case "basic-words-choices":
@@ -93,6 +96,48 @@ enum BasicReplySamples {
         }
         return [ChatMessage(id: "basic-request", role: .user, text: prompt, at: SampleData.ago(100)),
                 ChatMessage(id: "basic-reply", role: .bot, text: "```moss-bot\n\(data)\n```", at: SampleData.ago(80), files: files)]
+    }
+
+    private static func table(_ rows: [String]...) -> String {
+        ([rows[0], rows[0].map { _ in "---" }] + rows.dropFirst()).map { "| " + $0.joined(separator: " | ") + " |" }.joined(separator: "\n")
+    }
+    static let four = table(["Model", "Coding", "Reasoning", "Price"], ["Ember 2", "82.4%", "91%", "$3"], ["**Sol Large**", "79.1%", "93.5%", "$12.50"], ["Astra Mini", "64%", "78.2%", "$0.40"])
+    static let seven = table(["Train", "Leaves", "Arrives", "Changes", "Seats left", "Class", "Price"], ["Alfa 121", "8:05", "11:10", "0", "42", "Comfort", "€34.20"],
+        ["Intercity 523", "9:35", "12:55", "0", "8", "Second", "€25.40"], ["Regional 4401", "10:12", "15:48", "2", "120", "Second", "€16.90"], ["Alfa 125", "12:05", "15:08", "0", "3", "Comfort", "€36.10"])
+
+    /// Answers with a table of 2, 4 and 7 columns, long words, 30 rows, one still being written and a card's own; and the block that points
+    /// to coding sessions. A page ending in `-end` shows its last column (`BotTable`).
+    private static func tables(_ page: String, _ said: (String, [String]) -> [ChatMessage]) -> [ChatMessage]? {
+        let trains = "Which trains go to Porto on Friday?"
+        func block(_ json: String) -> String { "```moss-bot\n\(json)\n```" }
+        switch page {
+        case "table-two":
+            return said("What does each plan cost?", ["Two of them fit what you need.", "Per month:", table(["Plan", "Price"], ["Starter", "€9"], ["Family", "€14.50"], ["Studio", "€120"]), "I'd take Family."])
+        case "table-four":
+            return said("How do the three new models compare?", ["Here are their results side by side.", four, "Sol reasons best, Ember is the better deal for code."])
+        case "table-seven", "table-seven-end":
+            return said(trains, ["All of these run on Friday.", seven, "The one at 8:05 is there before lunch."])
+        case "table-words", "table-words-end":
+            return said("What changed in the three packages?", ["The short version:", table(["Package", "What changed", "Where to read it"],
+                ["`internationalisation-tools`", "Dates and numbers follow the language of the page, and a missing translation shows the English words **instead of its key**.", "[Release notes](https://example.org/notes)"],
+                ["Accessibility", "Every control says its name.", "The guide, chapter 4"], ["Build", "Donaudampfschifffahrtsgesellschaft is wrapped whole.", "`docs/build.md`"])])
+        case "table-thirty":
+            let stops = ["Lisbon", "Coimbra", "Porto", "Braga", "Faro", "Évora", "Aveiro", "Viseu", "Guarda", "Beja"]
+            let rows = (0..<30).map { i in ["\(i + 1). \(stops[i % 10])", "\(6 + i / 2):\(i % 2 == 1 ? "35" : "05")", "\(1 + i * 7 % 12)", i % 4 == 0 ? "Bikes allowed" : ""] }
+            let lines = ([["Stop", "Leaves", "Platform", "Note"], ["---", "---", "---", "---"]] + rows).map { "| " + $0.joined(separator: " | ") + " |" }
+            return said("List every stop with its times", ["Here is the whole list.", lines.joined(separator: "\n"), "That's all of them."])
+        case "table-writing":
+            return said(trains, ["All of these run on Friday.", seven.components(separatedBy: "| 15:48")[0]])
+        case "table-card":
+            return said("Show the prices in a card", ["Here they are.", "```openui-lang\nroot = Card([title, prices])\ntitle = CardHeader(\"Rooms\", \"Two nights\")\nprices = Table([\"Room\", \"Nights\", \"Total\"], [[\"Garden\", 2, 320], [\"Sea view\", 2, 380], [\"Attic\", 2, 95.5]])\n```"])
+        case "sessions-one":
+            return said("Where is the agent with the settings?", ["Here it is:", block(#"{"type":"session","id":"c2","title":"Settings page"}"#)])
+        case "sessions-three":
+            return said("What are the agents doing?", ["Three are open for you.", block(#"{"type":"session","id":"c1","title":"Pairing test","more":[{"id":"c2","title":"Settings page"},{"id":"c4","title":"Tag colour"}]}"#), "The last one needs an answer from you."])
+        case "sessions-gone":
+            return said("Open last week's session", ["It was this one:", block(#"{"type":"session","id":"c99","title":"Release notes for October"}"#)])
+        default: return nil
+        }
     }
 }
 #endif

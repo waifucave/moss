@@ -1,0 +1,161 @@
+import SwiftUI
+import UniformTypeIdentifiers
+import XCTest
+@testable import MossPhoneKit
+
+/// A table in a bot's answer (`BotTable`): how it is read, its columns, one that is still being written, what is copied and what is read
+/// out; and the block that points to coding sessions.
+final class BotTableTests: XCTestCase {
+    private struct Cases: Decodable {
+        struct Table: Decodable { let name: String, text: String, head: [String], rows: [[String]], align: [String] }
+        struct Writing: Decodable { let text: String, words: String, head: [String]?, rows: [[String]] }
+        let tables: [Table], writing: [Writing]
+    }
+    /// The table every surface keeps (bubble-cases.json).
+    private func cases() throws -> Cases {
+        try JSONDecoder().decode(Cases.self, from: Data(contentsOf: repoRoot().appendingPathComponent("plugins/moss/plugins/conversation/bubble-cases.json")))
+    }
+    /// A cell's words, without the host the phone notes beside a link.
+    private func words(_ cell: AttributedString) -> String {
+        cell.runs.filter { $0.swiftUI.font == nil }.map { String(cell[$0.range].characters) }.joined().trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    /// The answer as it stands: the words of its bubbles, and its tables.
+    private func drawn(_ text: String) -> (said: [String], tables: [BotTableWords]) {
+        var said: [String] = [], tables: [BotTableWords] = []
+        for piece in Markdown.pieces(Markdown.blocks(Markdown.wholeTable(text))) {
+            guard case .words(let blocks) = piece else { continue }
+            if let table = BotTableWords(blocks) { tables.append(table) } else { said.append(Markdown.plainText(blocks)) }
+        }
+        return (said, tables)
+    }
+
+    func testATableReadsAsOnTheDesktop() throws {
+        let all = try cases().tables
+        XCTAssertGreaterThan(all.count, 5)
+        for c in all {
+            let tables = drawn(c.text).tables
+            XCTAssertEqual(tables.count, 1, c.name)
+            guard let table = tables.first else { continue }
+            XCTAssertEqual(table.head.map(words), c.head, c.name)
+            XCTAssertEqual(table.rows.map { $0.map(words) }, c.rows, c.name)
+            XCTAssertEqual(table.ends.map(\.rawValue), c.align, c.name)
+        }
+    }
+
+    func testATableBeingWrittenShowsNoBars() throws {
+        for c in try cases().writing {
+            let (said, tables) = drawn(c.text)
+            XCTAssertEqual(said.joined(separator: "\n"), c.words, c.text)
+            XCTAssertEqual(tables.map { $0.head.map(words) }, c.head.map { [$0] } ?? [], c.text)
+            XCTAssertEqual(tables.first?.rows.map { $0.map(words) } ?? [], c.rows, c.text)
+        }
+        let lead = "Three trains go there.\n\nAll of them are direct:\n\n"
+        let whole = lead + "| Train | Leaves | Price |\n|:------|---:|---|\n| **Early** | 8:05 | €24 |\n| Late | 12:05 | €19 |"
+        for n in lead.count...whole.count {
+            let (said, tables) = drawn(String(whole.prefix(n)))
+            XCTAssertEqual(said, ["Three trains go there.", "All of them are direct:"], "what stands above it stays: \(whole.prefix(n))")
+            XCTAssertFalse(tables.contains { t in (t.head + t.rows.flatMap { $0 }).contains { words($0).contains("|") || words($0).contains("--") } }, String(whole.prefix(n)))
+        }
+        for text in ["Say `a | b`.", "| one line |\n\nand more", "```\n| a | b |", "a\n---", "x | y", ""] { XCTAssertEqual(Markdown.wholeTable(text), text) }
+    }
+
+    /// MOSS Code draws a reply's blocks one by one: a table's rows are the lines they were.
+    func testACodingSessionsTableReadsAsBefore() {
+        let blocks = Markdown.blocks("The fares:\n\n| Train | Price |\n|---|---|\n| Early | 20 |")
+        XCTAssertEqual(blocks.map(\.style), [.paragraph, .tableRow, .tableRow])
+        XCTAssertEqual(blocks.map { String($0.text.characters) }, ["The fares:", "Train  |  Price", "Early  |  20"])
+    }
+
+    func testColumnsAreAsWideAsWhatIsInThemAndGiveWayByTheirWords() {
+        func widths(_ natural: [CGFloat], _ word: [CGFloat], _ numbers: [Bool], _ room: CGFloat) -> [CGFloat] { BotTableWords.widths(natural: natural, word: word, numbers: numbers, room: room, letter: 8) }
+        XCTAssertEqual(widths([60, 40], [60, 40], [false, true], 300), [60, 40], "where there is room")
+        let shared = widths([80, 600, 40], [80, 90, 40], [false, false, true], 320)
+        XCTAssertEqual(shared.reduce(0, +), 320, accuracy: 0.5, "the room is used")
+        XCTAssertEqual(shared[2], 40, "a number never wraps")
+        XCTAssertTrue(shared[0] >= 80 && shared[1] >= 90, "whole words")
+        let wide = widths([200, 300, 300, 60], [90, 120, 180, 60], [false, false, false, true], 320)
+        XCTAssertGreaterThan(wide.reduce(0, +), 320, "wider than the room")
+        XCTAssertLessThanOrEqual(wide[0], 320 * 0.42 + 0.5, "the first column leaves the others most of it")
+        XCTAssertTrue(wide[1] >= 120 && wide[2] >= 180 && wide[3] == 60)
+    }
+
+    @MainActor private func size<V: View>(_ view: V, _ type: DynamicTypeSize = .large) -> CGSize {
+        UIHostingController(rootView: view.environment(\.dynamicTypeSize, type).environment(\.pageBounds, CGRect(x: 0, y: 60, width: 393, height: 700)))
+            .sizeThatFits(in: CGSize(width: 345, height: 20_000))
+    }
+    private func table(_ page: String) throws -> BotTableWords {
+        try XCTUnwrap(drawn(XCTUnwrap(BasicReplySamples.messages("basic-table-" + page)?.last?.text)).tables.first)
+    }
+
+    @MainActor func testASmallTableIsAsWideAsItIsAndAWideOneStaysInTheConversation() throws {
+        XCTAssertLessThan(size(TableBubble(words: try table("two"))).width, 220)
+        for page in ["seven", "words", "thirty"] { XCTAssertLessThanOrEqual(size(TableBubble(words: try table(page))).width, 345.5, page) }
+        XCTAssertEqual(size(TableBubble(words: try table("seven"))).width, 345, accuracy: 0.5, "it takes the column and moves inside it")
+    }
+
+    /// A row of one line each: nothing measured too narrow wraps.
+    @MainActor func testWhatFitsStandsOnOneLine() throws {
+        let four = size(TableBubble(words: try table("four"))).height
+        XCTAssertLessThan(four, 40 + 3 * 42, "three rows of one line")
+    }
+
+    @MainActor func testTheLargestTextSetsARowAsAListOfItsOwn() throws {
+        let words = try table("four")
+        let large = size(TableBubble(words: words), .accessibility5)
+        XCTAssertLessThanOrEqual(large.width, 345.5)
+        XCTAssertGreaterThan(large.height, size(TableBubble(words: words)).height * 4)
+    }
+
+    func testARowIsReadWithItsHeads() {
+        let table = drawn("| Name | Note | Size |\n|---|---|---|\n| One | [the notes](https://example.org/n) |  |\n| Two | `run` | 4 GB |").tables[0]
+        XCTAssertEqual(table.rows.map(table.said), ["Name: One. Note: the notes (example.org)", "Name: Two. Note: run. Size: 4 GB"])
+    }
+
+    func testACopiedAnswerIsStillATable() throws {
+        let text = "The **fares**:\n\n| Train | Price |\n|---|---|\n| A & B | [20](https://example.org/x) |\n\n- one\n- two"
+        let copied = Markdown.copied(text)
+        XCTAssertEqual(copied[UTType.utf8PlainText.identifier] as? String, text)
+        XCTAssertEqual(String(decoding: try XCTUnwrap(copied[UTType.html.identifier] as? Data), as: UTF8.self),
+                       "<p>The <strong>fares</strong>:</p><table><thead><tr><th>Train</th><th>Price</th></tr></thead><tbody><tr><td>A &amp; B</td><td><a href=\"https://example.org/x\">20</a></td></tr></tbody></table><ul><li>one</li><li>two</li></ul>")
+        XCTAssertNil(Markdown.copied("Just **words**.")[UTType.html.identifier], "words are enough without one")
+    }
+
+    // MARK: Sessions
+
+    private func ids(_ json: String) -> [String]? {
+        guard case .session(let all) = BasicPart.parse(json) else { return nil }
+        return all.map { $0.id + ":" + $0.title }
+    }
+    func testABlockPointsToOneSessionOrSeveral() {
+        XCTAssertEqual(ids(#"{"type":"session","id":"c1","title":"Settings"}"#), ["c1:Settings"])
+        XCTAssertEqual(ids(#"{"type":"session","id":"c1","title":"Settings","more":[{"id":"c2","title":"Site"},{"id":"c1","title":"Again"}]}"#), ["c1:Settings", "c2:Site"])
+        XCTAssertEqual(ids(#"{"type":"session","items":[{"id":"c1","title":"Settings"},{"id":"c2","title":"Site"}]}"#), ["c1:Settings", "c2:Site"])
+        for bad in [#"{"type":"session"}"#, #"{"type":"session","id":"a b","title":"x"}"#, #"{"type":"session","id":"c1","title":"x","more":"c2"}"#,
+                    #"{"type":"session","id":"c1","title":"x","more":[{"id":"c2"}]}"#, #"{"type":"session","items":[]}"#] { XCTAssertNil(ids(bad), bad) }
+    }
+
+    @MainActor func testASessionSaysWhereItRunsAndWhatItDoesOrThatItIsGone() async throws {
+        let model = ConversationModel(source: .bot(SampleData.bots[0]), client: FakeEngineClient(scenario: .quiet))
+        let known = try XCTUnwrap(model.linkedSessions)
+        XCTAssertNil(SessionBlock.line(nil, known: known, failed: false), "nothing before it is known")
+        await known.load()
+        let row = try XCTUnwrap(known.sessions.first { $0.id == "c2" })
+        XCTAssertEqual(SessionBlock.line(row, known: known, failed: false), row.computer + " · Done")
+        XCTAssertEqual(SessionBlock.line(nil, known: known, failed: false), "This session can’t be found.")
+        XCTAssertEqual(SessionBlock.line(row, known: known, failed: true), "Couldn’t open it. Try again.")
+        let away = SessionsListModel(client: FakeEngineClient(scenario: .unreachable))
+        await away.load()
+        XCTAssertEqual(SessionBlock.line(nil, known: away, failed: false), "Can’t be reached right now.")
+        XCTAssertNil(ConversationModel(source: .session(row), client: FakeEngineClient(scenario: .quiet)).linkedSessions)
+    }
+
+    @MainActor func testARimIsSeenOnTheBubblesGrey() {
+        for dark in [false, true] {
+            let traits = UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
+            func grey(_ color: UIColor) -> CGFloat { var w: CGFloat = 0, a: CGFloat = 0; color.resolvedColor(with: traits).getWhite(&w, alpha: &a); return w }
+            let bubble = grey(UIColor(Theme.botBubble)), ink = grey(.label), page = grey(.systemBackground)
+            let rim = bubble + (ink - bubble) * SessionBlock.rim
+            XCTAssertTrue(abs(rim - bubble) > 0.08 && abs(rim - page) > 0.08, "dark \(dark)")
+        }
+    }
+}

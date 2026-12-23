@@ -38,7 +38,7 @@ export function backends(repo: string): unknown[] {
   const icon = (dir: string, file: unknown) => typeof file === "string" && existsSync(join(dir, file))
     ? { mediaType: file.endsWith(".png") ? "image/png" : "image/svg+xml", data: readFileSync(join(dir, file)).toString("base64") } : undefined;
   const shipped = readdirSync(plugins).filter((name) => name.startsWith("agent-") && existsSync(join(plugins, name, "moss.json"))).flatMap((name) => {
-    const dir = join(plugins, name), entry = (JSON.parse(readFileSync(join(dir, "moss.json"), "utf8")) as { agentBackends?: Record<string, unknown>[] }).agentBackends ?? [];
+    const dir = join(plugins, name), entry = (JSON.parse(readFileSync(join(dir, "moss.json"), "utf8")) as { contributes?: { agentBackends?: Record<string, unknown>[] } }).contributes?.agentBackends ?? [];
     return entry.map((b) => ({ id: b.id, name: b.name, icon: icon(dir, b.icon), iconDark: icon(dir, b.iconDark), color: b.color, color2: b.color2 }));
   });
   const own = join(repo, "assets/brand/moss-code/mark");

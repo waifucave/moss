@@ -92,7 +92,7 @@ private fun SessionBlock(item: BasicItem, known: SessionsListModel?) {
             Text(line.ifEmpty { " " }, Modifier.then(if (line.isEmpty()) Modifier.clearAndSetSemantics { } else if (failed || missing) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier),
                 style = MossType.footnote, color = quiet)
         }
-        Icon(MossIcon.Open.vector, null, Modifier.size(18.dp), tint = quiet)
+        if (!missing) Icon(MossIcon.Open.vector, null, Modifier.size(18.dp), tint = quiet)
     }
 }
 

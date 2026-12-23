@@ -107,7 +107,7 @@ object MarkdownTables {
 
     private fun escaped(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
-    private fun page(words: List<MdInline>): String = words.filter { !it.muted }.joinToString("") { r ->
+    private fun line(words: List<MdInline>): String = words.filter { !it.muted }.joinToString("") { r ->
         var s = escaped(r.text).replace("\n", "<br>")
         if (r.code) s = "<code>$s</code>"
         if (r.strike) s = "<s>$s</s>"
@@ -117,21 +117,21 @@ object MarkdownTables {
         s
     }
 
-    private fun page(blocks: List<MdBlock>): String = blocks.joinToString("") { b ->
+    private fun body(blocks: List<MdBlock>): String = blocks.joinToString("") { b ->
         when (b) {
-            is MdBlock.Paragraph -> "<p>${page(b.inlines)}</p>"
-            is MdBlock.Heading -> "<h${b.level}>${page(b.inlines)}</h${b.level}>"
-            is MdBlock.Quote -> "<blockquote>${page(b.blocks)}</blockquote>"
+            is MdBlock.Paragraph -> "<p>${line(b.inlines)}</p>"
+            is MdBlock.Heading -> "<h${b.level}>${line(b.inlines)}</h${b.level}>"
+            is MdBlock.Quote -> "<blockquote>${body(b.blocks)}</blockquote>"
             is MdBlock.Code -> "<pre>${escaped(b.text)}</pre>"
-            is MdBlock.ListBlock -> (if (b.start == null) "ul" else "ol").let { tag -> "<$tag${if (b.start != null && b.start != 1) " start=\"${b.start}\"" else ""}>" + b.items.joinToString("") { "<li>${page(it)}</li>" } + "</$tag>" }
+            is MdBlock.ListBlock -> (if (b.start == null) "ul" else "ol").let { tag -> "<$tag${if (b.start != null && b.start != 1) " start=\"${b.start}\"" else ""}>" + b.items.joinToString("") { "<li>${body(it)}</li>" } + "</$tag>" }
             MdBlock.Rule -> "<hr>"
-            is MdBlock.Table -> "<table><thead><tr>" + b.head.joinToString("") { "<th>${page(it)}</th>" } + "</tr></thead><tbody>" +
-                b.rows.joinToString("") { row -> "<tr>" + row.joinToString("") { "<td>${page(it)}</td>" } + "</tr>" } + "</tbody></table>"
+            is MdBlock.Table -> "<table><thead><tr>" + b.head.joinToString("") { "<th>${line(it)}</th>" } + "</tr></thead><tbody>" +
+                b.rows.joinToString("") { row -> "<tr>" + row.joinToString("") { "<td>${line(it)}</td>" } + "</tr>" } + "</tbody></table>"
         }
     }
 
     private fun holds(blocks: List<MdBlock>): Boolean = blocks.any { it is MdBlock.Table || it is MdBlock.Quote && holds(it.blocks) || it is MdBlock.ListBlock && it.items.any(::holds) }
 
     /** The answer as a page, when it has a table in it; else `null`, and its words are enough. */
-    fun page(text: String): String? = MarkdownParser.parse(text, tables = true).takeIf(::holds)?.let(::page)
+    fun page(text: String): String? = MarkdownParser.parse(text, tables = true).takeIf(::holds)?.let(::body)
 }

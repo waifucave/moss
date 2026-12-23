@@ -351,6 +351,10 @@ public final class ConversationModel {
     /// Sends a press in a reply's interface (a button's label, a form's lines) as the person's next message. The draft,
     /// the staged pictures and files and a failed send's words stay as they are; the person's bubble comes back from
     /// the engine like any message. A press that didn't go says so, and the control can be pressed again.
+    /// The coding sessions of this environment as they are now: what a bot's block says of the ones it points to. Kept current while
+    /// the conversation on the screen points to one (`KeepsSessions`).
+    @ObservationIgnored private(set) lazy var linkedSessions: SessionsListModel? = kind == .bot ? SessionsListModel(client: client) : nil
+
     @discardableResult
     /// Resolve only a coding session returned by this paired environment.
     func linkedConversation(_ id: String) async -> ConversationModel? {

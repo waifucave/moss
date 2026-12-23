@@ -119,7 +119,7 @@
 .bubble--bot :is(.cl-conv-md__table, .cl-conv-ui__table) :is(th, td):first-child {
   position: sticky; left: 0; z-index: 1; padding-inline-start: var(--edge-of-table); background: var(--bot-bg);
 }
-.bubble--bot :is(.cl-conv-md__table, .cl-conv-ui__table) td:first-child { font-weight: 550; }
+.bubble--bot :is(.cl-conv-md__table, .cl-conv-ui__table) td:first-child { font-weight: 500; }
 .bubble--bot :is(.cl-conv-md__table, .cl-conv-ui__table) :is(th, td):last-child { padding-inline-end: var(--edge-of-table); }
 .bubble--bot :is(.cl-conv-md__table, .cl-conv-ui__table) :is(th, td):first-child:not(:last-child)::after {
   content: ""; position: absolute; inset: 0 -14px 0 auto; width: 14px; pointer-events: none; opacity: 0;
@@ -133,7 +133,7 @@
   animation: moss-table-top linear both; animation-timeline: --moss-table; animation-range: exit-crossing 0% exit-crossing calc(100% - var(--heads, 0px));
 }
 .bubble--table thead {
-  position: relative; z-index: 2; background: var(--bot-bg);
+  position: relative; z-index: 2; background: var(--bot-bg); box-shadow: 0 -2px 0 var(--bot-bg);
   animation: moss-table-heads linear both; animation-timeline: --moss-table; animation-range: exit-crossing 0% exit-crossing calc(100% - var(--heads, 0px));
 }
 @keyframes moss-table-top {

@@ -355,6 +355,7 @@ public struct ConversationScreen: View {
             }
         }
         .toolbar(.hidden, for: .navigationBar)
+        .modifier(KeepsSessions(model: model))
         .sheet(item: $watching) { w in NavigationStack { TabWatchScreen(model: w) } }
         .sheet(item: $linked) { target in
             NavigationStack {
@@ -621,7 +622,7 @@ struct MessageRow: View {
 
     /// A bot's reply of several bubbles, or with components, cut into its pieces (`Markdown.pieces`); nil for any other message.
     private var pieces: [ReplyPiece]? {
-        guard visual != nil, message.role == .bot, !message.markdownOnly else { return nil }
+        guard visual != nil, message.role == .bot, !message.markdownOnly, case let message = message.withWholeTable else { return nil }
         let pieces = Markdown.pieces(Markdown.cachedBlocks(message.text))
         return pieces.count > 1 || pieces.contains { if case .part = $0 { return true }; return false } ? pieces : nil
     }
@@ -647,10 +648,20 @@ struct MessageRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// An answer that is a table and nothing else.
+    private var tableAlone: [ReplyPiece]? {
+        guard visual != nil, message.role == .bot, !message.markdownOnly else { return nil }
+        let pieces = Markdown.pieces(Markdown.cachedBlocks(message.withWholeTable.text))
+        guard pieces.count == 1, case .words(let blocks) = pieces[0], blocks.first?.row != nil else { return nil }
+        return pieces
+    }
+
     /// One bubble of a pieced reply: its words, or words around an interactive block.
     @ViewBuilder
     private func words(_ segments: [MarkdownSegment], _ context: ReplyInterfaceContext, first: Bool) -> some View {
-        if segments.count == 1, case .prose(let blocks) = segments[0] {
+        if segments.count == 1, case .prose(let blocks) = segments[0], let table = BotTableWords(blocks) {
+            TableBubble(words: table)
+        } else if segments.count == 1, case .prose(let blocks) = segments[0] {
             VStack(alignment: .leading, spacing: 4) {
                 if first, let title = message.title { Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle).accessibilityHidden(true) }
                 MarkdownText(blocks: blocks, speaker: first ? (message.title ?? botName) : nil, readAsOne: true, renderFence: nestedFence)
@@ -740,7 +751,7 @@ struct MessageRow: View {
             .accessibilityElement(children: .combine)
             .accessibilityLabel((parts.quote.map { "Replying to \($0). " } ?? "") + (message.answersQuestion == nil ? "You: \(parts.body)" : "Your answer: \(parts.body)") + (mark.map { ". \($0.label)" } ?? ""))
         case .bot, .agent:
-            if let visual, let pieces {
+            if let visual, let pieces = pieces ?? tableAlone {
                 piecedReply(pieces, visual)
             } else if let visual, let segments = visualSegments, segments.contains(where: { if case .visual = $0 { return true }; return false }) {
                 drawnReply(segments, visual)

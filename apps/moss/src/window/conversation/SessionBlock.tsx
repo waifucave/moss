@@ -61,6 +61,6 @@ export function SessionBlock({ session }: { session: SessionRef }) {
   }}>
     {now?.agent !== undefined ? <AgentMark backend={now.agent} size={24} /> : <span className="basic-session__mark">{missing && <MossIcon name="terminal" size={20} />}</span>}
     <span className="basic-session__words">{now?.title ?? session.title}<small role={failed ? "alert" : undefined}>{line}</small></span>
-    <MossIcon name="open" size={16} />
+    {!missing && <MossIcon name="open" size={16} />}
   </button>;
 }
