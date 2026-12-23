@@ -25,6 +25,14 @@ const device = (name) => page.frames().find((f) => f.url().includes(`device=${na
 const ready = async (...names) => { for (const n of names) { for (let i = 0; i < 200 && !(await device(n)?.locator("[data-bot-row]").count().catch(() => 0)); i++) await page.waitForTimeout(100); await device(n).locator(".messages .bubble").first().waitFor({ timeout: 20_000 }); } };
 const open = async (choice, ...names) => { await page.goto("about:blank"); await page.goto(site + "#" + new URLSearchParams(choice)); await ready(...names); await page.waitForTimeout(900); };
 const shot = (name) => page.screenshot({ path: join(out, `mock-${name}.png`) });
+// A press where the element stands on the screen: the devices are drawn smaller than they are, which Playwright's own click doesn't count.
+const press = async (name, selector) => {
+  const frame = device(name);
+  const inside = await frame.evaluate((q) => { const r = document.querySelector(q).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: innerWidth }; }, selector);
+  const at = await (await frame.frameElement()).evaluate((e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width }; });
+  const k = at.w / inside.w;
+  await page.mouse.click(at.x + inside.x * k, at.y + inside.y * k);
+};
 const check = (what, ok) => { console.log(`${ok ? "ok" : "NOT OK"}: ${what}`); if (!ok) errors.push(what); };
 
 try {
@@ -64,8 +72,8 @@ try {
 
   // With one: a tab walks with the focus drawn; what is sent on the iPad stands on the Mac too, and is answered.
   await open({}, "mac", "ipad");
-  await device("mac").locator('[data-bot-row="juniper"]').click();
-  await pad().locator('[data-bot-row="juniper"]').click();
+  for (const name of ["mac", "ipad"]) { await press(name, '[data-bot-row="juniper"]'); await device(name).locator(".conversation__who", { hasText: "Juniper" }).waitFor({ timeout: 10_000 }); }
+  await press("ipad", ".composer__box textarea");
   await pad().locator(".composer__box textarea").fill("Yes, the same card.");
   await page.keyboard.press("Enter");
   for (const name of ["mac", "ipad"]) await device(name).locator(".bubble--user", { hasText: "Yes, the same card." }).waitFor({ timeout: 10_000 });
