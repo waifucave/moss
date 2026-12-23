@@ -39,7 +39,7 @@ describe("the archive", () => {
   test("lists the old sessions a page at a time, each with its mode, project and date", async () => {
     await mount();
     expect(titles()).toEqual(["Release notes for 0.123", "Trip to Kyoto: what to book first", "Clean up the Downloads folder"]);
-    expect(screen.getAllByRole("button")[0]!.textContent).toContain("Code · assistant · Nov 2");
+    expect(within(screen.getByRole("list", { name: "Old sessions" })).getAllByRole("button")[0]!.textContent).toContain("Code · assistant · Nov 2");
     fireEvent.click(screen.getByRole("button", { name: "Show older" }));
     await act(() => settle());
     expect(titles()).toEqual(["Release notes for 0.123", "Trip to Kyoto: what to book first", "Clean up the Downloads folder", "Profile the daemon's idle wakeups", "Untitled session"]);
@@ -49,11 +49,15 @@ describe("the archive", () => {
 
   test("a picked session reads through the conversation spot, archived, the old app speaking", async () => {
     await mount();
-    expect(screen.getByText("Pick a session to read it.")).toBeTruthy();
+    expect(screen.queryByTestId("transcript")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Trip to Kyoto/ }));
     await act(() => settle()); // the spot resolves through the layer, as in the app
     expect(JSON.parse(screen.getByTestId("transcript").textContent!)).toEqual({ bot: OLD_APP, session: "w-2", archived: true });
     expect(screen.getByRole("region", { name: "Trip to Kyoto: what to book first" }).textContent).toContain("Chat · Oct 30 · anthropic/claude-sonnet-5 · 18 messages");
+    // It reads in the list's place; the arrow leads back to the list.
+    expect(screen.queryByRole("list", { name: "Old sessions" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Back to the archive" }));
+    expect(titles()).toHaveLength(3);
   });
 
   test("opens on the session its route names", async () => {

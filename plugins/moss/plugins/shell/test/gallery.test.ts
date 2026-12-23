@@ -330,7 +330,7 @@ describe("F-M2's screens: the pages the runtime adds, and add-ons", () => {
     expect(frame("plugin-index-for-panel").querySelector(".cl-plugin-index__looking")?.textContent).toContain("the terminal panel");
     // The Plugins page: what is installed, by group, and one opened.
     expect([...frame("plugins-installed").querySelectorAll(".cl-plugin-index__subhead")].map((h) => h.textContent)).toContain("On");
-    expect(frame("plugins-detail").querySelector(".cl-plugin-index__detail .cl-plugin-index__title")?.textContent).toBe("Alpha");
+    expect(frame("plugins-detail").querySelector(".cl-plugin-index__detail .cl-page__title")?.textContent).toBe("Alpha");
     expect(frame("archive").querySelectorAll(".cl-archive__session")).toHaveLength(5);
     // The old session reads through the conversation part, its approval as a note.
     const old = frame("archive-session").querySelector(".cl-archive__transcript .cl-conv")!;
