@@ -860,9 +860,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const panelFull = Boolean(kind) && model.shown && model.full === true && !conversationCard;
   // What the tab in front shows live: a page of the browser, or a screen; its sign floats it, or ends that.
   const front = T.frontTab(model);
-  const page = front?.kind === "browser" && front.page !== undefined && (pages.info[front.page]?.url ?? "") !== "" ? front.page : undefined;
+  const livePage = front?.kind === "browser" && front.page !== undefined && (pages.info[front.page]?.url ?? "") !== "" ? front.page : undefined;
   const shownScreen = front?.kind === "screen" && tabSession !== undefined ? screens[tabSession] ?? (floatingOf?.kind === "screen" ? floatingOf : undefined) : undefined;
-  const canFloat: PanelFloat | undefined = page !== undefined ? { kind: "page", tab: page } : shownScreen !== undefined ? { kind: "screen", computer: shownScreen.computer, display: shownScreen.display } : undefined;
+  const canFloat: PanelFloat | undefined = livePage !== undefined ? { kind: "page", tab: livePage } : shownScreen !== undefined ? { kind: "screen", computer: shownScreen.computer, display: shownScreen.display } : undefined;
   const floatsNow = canFloat !== undefined && floatingOf !== undefined && (canFloat.kind === "page" ? floatingOf.kind === "page" && floatingOf.tab === canFloat.tab : floatingOf.kind === "screen" && floatingOf.computer === canFloat.computer);
   const cannot = props.floating?.cannot;
   const float = {
