@@ -130,6 +130,11 @@ describe("a session moved", () => {
     const w = world({ a: [[{ say: "Done." }], [{ say: ANSWER }]] });
     const id = await session(w);
     const files = everything(w.root);
+    // What MOSS keeps with it: how the person set it up, what they sent it, what it made for them.
+    w.host.organize(id, { title: "The chair" });
+    w.host.organize(id, { pinned: true });
+    put(`${w.p.a.mossHome}-received/${id}`, { "images/image_1.png": "picture", "phone-1/plan.pdf": "plan" });
+    put(join(w.p.a.mossHome, "outputs", id), { "report.txt": "report" });
     w.moves.start(id, "Laptop", true);
     const ready = await settled(w, id, "ready", "failed");
     if (ready.state !== "ready") throw new Error(JSON.stringify(ready));
@@ -156,7 +161,9 @@ describe("a session moved", () => {
     for (const x of [w.p.a, w.p.b]) expect(readdirSync(join(x.mossHome, "run", "moves"))).toEqual([]);
     // Laptop keeps it now, under the same id, with all that was said; Studio's own is its copy.
     oneKeeper(w, id, "Laptop");
-    expect(w.there.host.get(id)).toMatchObject({ computer: "Laptop", root: "home/Laptop/MOSS/project1", title: w.host.get(id)!.title });
+    expect(w.there.host.get(id)).toMatchObject({ computer: "Laptop", root: "home/Laptop/MOSS/project1", title: "The chair", pinned: true });
+    expect([everything(`${w.p.b.mossHome}-received`), readFileSync(join(w.p.b.mossHome, "outputs", id, "report.txt"), "utf8")]).toEqual([[`${id}/images/image_1.png`, `${id}/phone-1/plan.pdf`], "report"]);
+    expect(heard).toContain(`The files and pictures the user sent you are in ${w.p.b.mossHome}-received/${id} now`);
   });
 
   test("the old computer off, it works on there; back on, its copy follows, and after a restart of either one keeps it still", async () => {
