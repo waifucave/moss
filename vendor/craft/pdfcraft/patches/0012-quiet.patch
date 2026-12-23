@@ -158,6 +158,20 @@ index 3e0904f..a5df5d3 100644
          while let Some(done) = self.text_copies.try_recv() {
              if !copied && open(&self.views, &done.key) && !done.result.is_empty() {
                  self.put_text(&done.result);
+diff --git a/crates/ui-egui/src/app/input.rs b/crates/ui-egui/src/app/input.rs
+index 607fddf..834778f 100644
+--- a/crates/ui-egui/src/app/input.rs
++++ b/crates/ui-egui/src/app/input.rs
+@@ -81,7 +81,8 @@ impl PdfCraftApp {
+             return;
+         }
+         for (name, bytes) in std::mem::take(&mut self.startup_files) {
+-            let activate = !self.startup_superseded;
++            // MOSS: a file it hands over is the one the person opened, whatever they did before.
++            let activate = !self.startup_superseded || crate::moss::embedded();
+             if let Err(error) = self.open_bytes_with_focus(ctx, &name, None, bytes.to_vec(), activate) {
+                 self.notify_fmt("Couldn't open {name}: {e}", &[("name", &name), ("e", &error)]);
+             }
 diff --git a/crates/ui-egui/src/canvas.rs b/crates/ui-egui/src/canvas.rs
 index 2d06b03..0743dfa 100644
 --- a/crates/ui-egui/src/canvas.rs
