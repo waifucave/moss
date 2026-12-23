@@ -81,7 +81,7 @@ function fakeHelper(socket: string, grants = { accessibility: true, screenRecord
 
 /** The server started as the engine starts it, and a request/answer over its stdio (newline-delimited JSON-RPC). */
 function startServer(socket: string, dataDir: string, plugin = root) {
-  const fill = { plugin, data: dataDir, helper: { socket, data: join(temp, "helper-data") }, setting: () => undefined, secret: () => undefined };
+  const fill = { plugin, data: dataDir, helper: { socket, data: join(temp, "helper-data"), name: "MOSS Screen" }, setting: () => undefined, secret: () => undefined };
   const args = (entry.args ?? []).map((a) => interpolate(a, fill));
   const env = Object.fromEntries(Object.entries(entry.env).map(([k, v]) => [k, interpolate(v, fill)]));
   const child = spawn(interpolate(entry.command, fill), args, {

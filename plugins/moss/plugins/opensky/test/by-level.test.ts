@@ -75,7 +75,7 @@ function fakeHelper(socket: string): Promise<void> {
 
 /** The server started as the engine starts it (the manifest's own command, args and env), as a stdio MCP channel. */
 function openRealServer(socket: string, dataDir: string): McpChannel {
-  const fill = { plugin: root, data: dataDir, helper: { socket, data: join(temp, "helper-data") }, setting: () => undefined, secret: () => undefined };
+  const fill = { plugin: root, data: dataDir, helper: { socket, data: join(temp, "helper-data"), name: "MOSS Screen" }, setting: () => undefined, secret: () => undefined };
   const args = (entry.args ?? []).map((a) => interpolate(a, fill));
   const env = Object.fromEntries(Object.entries(entry.env).map(([k, v]) => [k, interpolate(v, fill)]));
   const child = spawn(interpolate(entry.command, fill), args, {
