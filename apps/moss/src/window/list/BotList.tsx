@@ -4,6 +4,7 @@
 // click opens its menu; the search lists every bot with its last line (Finder.tsx); the person's button opens where the bots run,
 // the notices, the Plugins page and Settings (Person.tsx). Every word a bot wrote is drawn as text, never as markup.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { bridge } from "../bridge";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { BotTip } from "./BotTip";
 import { Finder } from "./Finder";
@@ -83,6 +84,7 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
           onClose={() => { const id = menu.bot; setMenu(undefined); row(id)?.focus(); }}
           onSettings={() => { const id = menu.bot; setMenu(undefined); props.onBotSettings?.(id); }}
           onOpen={() => { const id = menu.bot; setMenu(undefined); go(id); }}
+          onPin={(pinned) => { const id = menu.bot; setMenu(undefined); bridge().pinBot(id, pinned); }}
         />
       ) : null}
     </nav>
@@ -90,7 +92,7 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
 }
 
 /** A bot's small menu: its settings first, then its conversation. The arrow keys move between the items; Escape or a press outside closes it. */
-function BotMenu(props: { bot: BotRow | undefined; x: number; y: number; onClose: () => void; onSettings: () => void; onOpen: () => void }) {
+function BotMenu(props: { bot: BotRow | undefined; x: number; y: number; onClose: () => void; onSettings: () => void; onOpen: () => void; onPin: (pinned: boolean) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState(props.y);
   // Whole in the window, for a face at the strip's foot too.
@@ -113,6 +115,7 @@ function BotMenu(props: { bot: BotRow | undefined; x: number; y: number; onClose
     <div className="bot-menu" role="menu" aria-label={`${props.bot.name}'s menu`} ref={box} style={{ left: props.x, top }} onKeyDown={onKey} data-bot-menu={props.bot.id}>
       <button type="button" role="menuitem" className="bot-menu__item" data-bot-menu-settings onClick={props.onSettings}>{`${props.bot.name}'s settings`}</button>
       <button type="button" role="menuitem" className="bot-menu__item" data-bot-menu-open onClick={props.onOpen}>Open conversation</button>
+      <button type="button" role="menuitem" className="bot-menu__item" data-bot-menu-pin onClick={() => props.onPin(props.bot!.pinned !== true)}>{props.bot.pinned === true ? "Unpin" : "Pin"}</button>
     </div>
   );
 }

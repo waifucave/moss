@@ -224,6 +224,18 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 /* The chosen bot's bar at the window's edge, in its colour: it glides to the next one. */
 .rows > .rows__pick { position: absolute; top: 13px; left: 0; width: 4px; height: 30px; margin: 0; border-radius: 0 3px 3px 0; background: var(--bar, var(--ink)); pointer-events: none; }
 @media (prefers-reduced-motion: no-preference) { .rows__pick { transition: transform 0.25s cubic-bezier(0.2, 0.9, 0.3, 1), background-color 0.25s ease; } }
+/* A bot in the person's hand (Rows.tsx): it lifts, the others make room, and a short line under the pinned ones says where they end. */
+.rows > .rows__line { width: 24px; height: 1px; margin: 0 auto; border-radius: 1px; background: var(--line-strong); }
+.rows.is-moving { cursor: grabbing; }
+.rows.is-moving .row { pointer-events: none; }
+.rail-face { transition: scale 0.18s ease, filter 0.18s ease; }
+.rows > li.is-held { position: relative; z-index: 1; }
+.rows > li.is-held:not(.is-dropped) .rail-face { scale: 1.16; filter: drop-shadow(0 4px 10px rgb(0 0 0 / 18%)); }
+@media (prefers-reduced-motion: no-preference) {
+  .rows.is-moving > li:not(.is-held, .rows__pick), .rows > li.is-dropped { transition: transform 0.18s ease; }
+}
+@media (prefers-reduced-motion: reduce) { .rail-face { transition: none; } }
+.rows > .rows__pick.is-held { transition: none; }
 .rows__more { width: 40px; height: 40px; margin: 8px auto; border-radius: 50%; background: var(--round); }
 .list__bottom { position: relative; display: grid; justify-items: center; gap: 4px; flex: none; padding-bottom: 12px; }
 .person__mark { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--round); }

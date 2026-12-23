@@ -30,6 +30,8 @@ export interface BotRow {
   title?: string;
   last?: { text: string; from: "user" | "bot" | "note"; at: number };
   unread: boolean;
+  /** One of the pinned, which stand on top. */
+  pinned?: boolean;
   /** The default bot (her record says the engine made her by default): the one the window opens on by itself. */
   default?: true;
 }
@@ -471,6 +473,9 @@ export interface MossBridge {
   /** Makes a bot with the model the person chose in the + flow (one of `models`), so its first turn has a credential. */
   createBot(name: string, model?: string, face?: BotFace, effort?: string): Promise<{ ok: true; id: string } | { ok: false; why: string }>;
   markRead(bot: string): void;
+  /** Puts a bot at `index` of the pinned or of the others, counted without it (`bot.setOrder`). */
+  placeBot(bot: string, to: { pinned: boolean; index: number }): void;
+  pinBot(bot: string, pinned: boolean): void;
   routines(bot: string): Promise<RoutineRow[] | { waiting: true }>;
   /** A routine's instructions as its file has them now (`routine.get`), for the edit form. */
   routineInstructions(bot: string, id: string): Promise<{ text: string } | { ok: false; why: string }>;

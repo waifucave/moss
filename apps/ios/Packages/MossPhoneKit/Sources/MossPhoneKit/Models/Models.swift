@@ -337,6 +337,8 @@ public enum EngineEvent: Hashable, Sendable {
     case answerFinished
     case botChanged(Bot)
     case botSummaryChanged(BotSummary)
+    /// The person moved, pinned or unpinned a bot, here or elsewhere.
+    case botOrderChanged(BotOrder)
     /// A turn's one status line for a bot or session; `nil` when the turn ended.
     case statusLine(subject: String, line: String?)
     case toolActivity(subject: String, callId: String, icon: MossIcon?)

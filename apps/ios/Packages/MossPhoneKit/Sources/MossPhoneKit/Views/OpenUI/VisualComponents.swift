@@ -191,9 +191,17 @@ struct VAList: View {
                     items[i]
                 }
                 .padding(.vertical, 6)
+                // A plain row is read whole, and can be found by touch across its whole height: in a bot's bubble, which takes a hold,
+                // each of its lines alone was a target too small.
+                .modifier(OneRow(on: items[i].isPlain))
             }
         }
     }
+}
+
+private struct OneRow: ViewModifier {
+    let on: Bool
+    func body(content: Content) -> some View { if on { content.accessibilityElement(children: .combine) } else { content } }
 }
 
 /// One row of a List; title and subtitle take inline Markdown: bold, italic, code, links (links show as plain text in a pressable row); with an action it is pressable.
@@ -230,6 +238,11 @@ struct VAListItem: View {
             .accessibilityLabel(to?.host.map { "\(VisualInline.spoken(title)) (\($0))" } ?? VisualInline.spoken(title))
             .accessibilityHint(to?.url.absoluteString ?? "")
         }
+    }
+
+    /// Nothing in it to press: no action, and no link among its words.
+    var isPlain: Bool {
+        action == nil && [title, subtitle ?? ""].allSatisfy { text in !VisualInline.attributed(text).runs.contains { $0.link != nil } }
     }
 
     /// The row's words: inline Markdown, a link in it a link in a plain row and its words (and host) in a pressable one.

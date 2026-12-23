@@ -116,6 +116,7 @@ enum Records {
         let face = b.face.map { BotFaceSpec(shape: $0.shape, color: $0.color, eyes: $0.eyes, temper: $0.temper, seed: $0.seed, material: $0.material) }
         return MossPhoneKit.Bot(id: b.id, name: b.name, model: b.model, effort: b.effort, face: face, state: state, computer: b.computer, mainSession: b.mainSession)
     }
+    static func order(_ o: MossPhoneCore.BotOrder) -> MossPhoneKit.BotOrder { MossPhoneKit.BotOrder(pinned: o.pinned, others: o.others) }
     static func summary(_ s: MossPhoneCore.BotSummary) -> MossPhoneKit.BotSummary {
         let last = s.last.map { l -> MossPhoneKit.BotSummary.Last in
             let from: MossPhoneKit.BotSummary.Last.From
@@ -366,6 +367,7 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         case .cardRequested(let card): return .cardRequested(Self.shown(card))
         case .cardResolved(let id, let outcome): return .cardResolved(id: id, outcome: outcome)
         case .botChanged(let bot): return .botChanged(Records.bot(bot))
+        case .botOrderChanged(let order): return .botOrderChanged(Records.order(order))
         case .botSummaryChanged(let summary): return .botSummaryChanged(Records.summary(summary))
         case .botRemoved(let id): return .botRemoved(id: id)
         case .sessionChanged(let session): return .sessionChanged(Records.session(session))
@@ -436,6 +438,10 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     func botSummaries() async throws -> [MossPhoneKit.BotSummary] { try await mapped { try await c.botSummaries().map(Records.summary) } }
     func conversation(bot: String, beforeSeq: Int64?, limit: UInt32) async throws -> LinkPage {
         try await mapped { Records.page(try await c.conversation(bot: bot, before: beforeSeq, limit: limit)) }
+    }
+    func botOrder() async throws -> MossPhoneKit.BotOrder? { try await mapped { try await c.botOrder().map(Records.order) } }
+    func setBotOrder(_ order: MossPhoneKit.BotOrder) async throws -> MossPhoneKit.BotOrder? {
+        try await mapped { try await c.setBotOrder(order: .init(pinned: order.pinned, others: order.others)).map(Records.order) }
     }
     func markRead(bot: String, at: Int64) async throws { try await mapped { try await c.markRead(bot: bot, at: at) } }
     func notices() async throws -> [MossPhoneKit.EngineNotice] { try await mapped { try await c.notices().notices.map(Records.notice) } }

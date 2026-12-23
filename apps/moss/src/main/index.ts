@@ -982,6 +982,14 @@ function wireBridge(): void {
     const bot = str(a.bot, 64);
     if (bot !== undefined) engine.markRead(bot, Date.now());
   });
+  on("moss:place-bot", (_w, a) => {
+    const bot = str(a.bot, 64);
+    if (bot !== undefined && typeof a.pinned === "boolean" && Number.isInteger(a.index)) engine.placeBot(bot, { pinned: a.pinned, index: a.index as number });
+  });
+  on("moss:pin-bot", (_w, a) => {
+    const bot = str(a.bot, 64);
+    if (bot !== undefined && typeof a.pinned === "boolean") engine.pinBot(bot, a.pinned);
+  });
   handle("moss:routines", (_w, a) => engine.routines(str(a.bot, 64) ?? ""));
   handle("moss:routine-instructions", (_w, a) => {
     const bot = str(a.bot, 64);

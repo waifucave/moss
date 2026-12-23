@@ -15,7 +15,7 @@ const { act, cleanup, fireEvent, render } = await import("@testing-library/react
 const { createElement: h, useState } = await import("react");
 const { BotList } = await import("../src/window/list/BotList");
 const { dotOn, FACE } = await import("../src/window/list/RailFace");
-const { FIRST, PITCH } = await import("../src/window/list/Rows");
+const { FIRST, LINE, PITCH } = await import("../src/window/list/Rows");
 type Page = import("../src/window/list/BotList").Page;
 
 const src = join(import.meta.dir, "..", "src", "window");
@@ -31,13 +31,22 @@ const BOTS: BotRow[] = [
 ];
 const view = (over: Partial<MossView> = {}): MossView => ({ connection: { kind: "connected" }, pieces: { bots: "ready" }, bots: BOTS, cards: [], ...over });
 
-let pages: Page[] = [], settings: string[] = [];
+let pages: Page[] = [], settings: string[] = [], placed: { bot: string; pinned: boolean; index?: number }[] = [];
+let reorder: (bot: string, to: { pinned: boolean; index: number }) => void = () => {};
 async function draw(v: MossView = view(), first: Page = { bot: "luna" }) {
-  pages = []; settings = [];
-  (window as unknown as { moss: Partial<MossBridge> }).moss = { models: async () => [], createBot: async () => ({ ok: true, id: "new" }), noticesSeen: async () => true, noticesDismiss: async () => true };
+  pages = []; settings = []; placed = [];
+  (window as unknown as { moss: Partial<MossBridge> }).moss = { models: async () => [], createBot: async () => ({ ok: true, id: "new" }), noticesSeen: async () => true, noticesDismiss: async () => true, placeBot: (bot, to) => { placed.push({ bot, ...to }); reorder(bot, to); }, pinBot: (bot, pinned) => { placed.push({ bot, pinned }); } };
   function Host() {
     const [page, setPage] = useState<Page>(first);
-    return h(BotList, { view: v, page, onPage: (p: Page) => { pages.push(p); setPage(p); }, onBotSettings: (b: string) => settings.push(b) });
+    const [bots, setBots] = useState(v.bots);
+    // The engine's word: the moved bot in its place.
+    reorder = (bot, to) => setBots((all) => {
+      const moved = { ...all.find((b) => b.id === bot)!, pinned: to.pinned }, rest = all.filter((b) => b.id !== bot);
+      const top = rest.filter((b) => b.pinned === true), others = rest.filter((b) => b.pinned !== true);
+      (to.pinned ? top : others).splice(to.index, 0, moved);
+      return [...top, ...others];
+    });
+    return h(BotList, { view: { ...v, bots }, page, onPage: (p: Page) => { pages.push(p); setPage(p); }, onBotSettings: (b: string) => settings.push(b) });
   }
   const r = render(h(Host));
   await act(async () => {});
@@ -172,6 +181,64 @@ describe("the keyboard", () => {
     await act(async () => { fireEvent.contextMenu(r.face("fig"), { clientX: 40, clientY: 200 }); });
     await press(r.q("[data-bot-menu-settings]"));
     expect(settings).toEqual(["fig"]);
+  });
+});
+
+describe("their order", () => {
+  const mine = () => view({ bots: BOTS.map((b, i) => (i === 0 ? { ...b, pinned: true } : b)) });
+  const order = (r: { container: HTMLElement }) => [...r.container.querySelectorAll("[data-bot-place]")].map((e) => e.getAttribute("data-bot-place"));
+  /** The strip as it is drawn: rows of 56, 66 apart, the line after the first with its own 11. */
+  const lay = (r: { container: HTMLElement }) => {
+    const box = (el: Element, top: number, height: number) => { el.getBoundingClientRect = () => ({ top, height, bottom: top + height, left: 0, right: 76, width: 76, x: 0, y: top, toJSON() {} }) as DOMRect; };
+    r.container.querySelectorAll("[data-bot-place]").forEach((el, i) => box(el, FIRST + i * PITCH + (i > 0 ? LINE : 0), 56));
+    box(r.container.querySelector("[data-bot-line]")!, FIRST + PITCH, 1);
+    box(r.container.querySelector(".rows")!, 0, 600);
+  };
+
+  test("a face dragged with the mouse goes to its place and opens nothing; the chosen bot's bar goes with it", async () => {
+    const r = await draw(mine(), { bot: "wren" });
+    lay(r);
+    const li = r.q('[data-bot-place="wren"]')!, bar = () => r.q("[data-pick]")!.style.transform, at = (i: number) => `translateY(${FIRST + i * PITCH + LINE}px)`;
+    expect(bar()).toBe(at(3));
+    fireEvent.pointerDown(li, { button: 0, clientY: 245, pointerId: 1, pointerType: "mouse" });
+    fireEvent.pointerMove(li, { clientY: 235, pointerId: 1 });
+    fireEvent.pointerMove(li, { clientY: 150, pointerId: 1 });
+    expect(li.className).toBe("is-held");
+    // It follows the hand, and the ones it passed make room.
+    expect(bar()).toBe(`translateY(${FIRST + 3 * PITCH + LINE - 95}px)`);
+    expect(r.q('[data-bot-place="fig"]')!.style.transform).toBe(`translateY(${PITCH}px)`);
+    // No card beside a face while one is in the hand.
+    fireEvent.pointerEnter(r.q('[data-bot-place="fig"]')!, { pointerType: "mouse" });
+    fireEvent.pointerUp(li, { clientY: 150, pointerId: 1 });
+    fireEvent.click(r.face("wren"));
+    await wait(400);
+    expect(placed).toEqual([{ bot: "wren", pinned: false, index: 1 }]);
+    expect(order(r)).toEqual(["luna", "alpha", "wren", "fig"]);
+    expect(bar()).toBe(at(2));
+    expect(pages).toEqual([]);
+    expect(r.q("[data-bot-tip]")).toBeNull();
+  });
+
+  test("Alt and the arrows move the bot the keyboard stands on, which keeps the focus; its menu pins it", async () => {
+    const r = await draw(mine());
+    await act(async () => { r.face("fig").focus(); });
+    await r.key("ArrowUp", { altKey: true });
+    expect(order(r)).toEqual(["luna", "fig", "alpha", "wren"]);
+    expect(stands()).toBe("fig");
+    await r.key("ArrowUp", { altKey: true });
+    expect(r.face("fig").textContent).toContain(", pinned");
+    expect(r.container.querySelectorAll("[data-bot-line]").length).toBe(1);
+    expect(stands()).toBe("fig");
+    expect(placed).toEqual([{ bot: "fig", pinned: false, index: 0 }, { bot: "fig", pinned: true, index: 1 }]);
+    fireEvent.contextMenu(r.face("alpha"));
+    expect(r.q("[data-bot-menu-pin]")?.textContent).toBe("Pin");
+    await press(r.q("[data-bot-menu-pin]"));
+    expect(placed.at(-1)).toEqual({ bot: "alpha", pinned: true });
+  });
+
+  test("the line under the pinned ones is the iPhone's", () => {
+    expect(css).toMatch(/\.rows__line \{ width: 24px; height: 1px;/);
+    expect(phone).toContain("frame(width: 24, height: 1)");
   });
 });
 

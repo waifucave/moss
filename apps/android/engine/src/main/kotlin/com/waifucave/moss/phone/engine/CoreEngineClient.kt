@@ -418,6 +418,7 @@ class CoreEngineClient(
                 events.tryEmit(EngineEvent.BotChanged(b))
                 events.tryEmit(EngineEvent.StatusLine(b.mainSession, if (b.state == BotState.thinking) "${b.name} is thinking" else null))
             }
+            is ConnEvent.BotOrderChanged -> events.tryEmit(EngineEvent.BotOrderChanged(Typed.order(e.order)))
             is ConnEvent.BotSummaryChanged -> events.tryEmit(EngineEvent.BotSummaryChanged(Typed.summary(e.summary)))
             is ConnEvent.BotRemoved -> {
                 val main = synchronized(this) {
@@ -1054,6 +1055,8 @@ class CoreEngineClient(
         page(p)
     }
 
+    override suspend fun botOrder(): BotOrder? = io { c().botOrder()?.let(Typed::order) }
+    override suspend fun setBotOrder(order: BotOrder): BotOrder? = io { c().setBotOrder(com.waifucave.moss.phonecore.BotOrder(order.pinned, order.others))?.let(Typed::order) }
     override suspend fun markRead(bot: String): Unit = io { c().markRead(bot, System.currentTimeMillis()) }
 
     override suspend fun notices(): List<EngineNotice> = io { c().notices().notices.map(Typed::notice) }
