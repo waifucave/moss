@@ -15,7 +15,47 @@ const look = () => {
     const text = JSON.stringify(said);
     if (text !== last) { last = text; ipcRenderer.send(over ? "over" : "page", said); }
   }
+  if (!over) tops();
   requestAnimationFrame(look);
+};
+// What stands at the page's top, each on its own piece of glass: where it is, and its icon or words as a picture when they change.
+const TOPS = [[1, ".conversation:not([hidden]) .bell > .round-button"], [2, ".conversation:not([hidden]) .conversation__actions > .round-button, .place__corner > .round-button"], [3, ".conversation:not([hidden]):not(:has(.card)) .conversation__capsule"]];
+const ROOM = 10, said = {}, drawn = {};
+const tops = () => {
+  for (const [id, where] of TOPS) {
+    const el = document.querySelector(where), r = el?.getBoundingClientRect();
+    if (!el || r.width === 0) { if (said[id] !== "") { said[id] = ""; ipcRenderer.send("top", { id, x: 0, y: 0, w: 1, h: 1, away: true }); } continue; }
+    const on = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2), // The name lets presses through, so what is found there is what lies under it, or over it.
+      away = on === null || (id === 3 ? on.closest("[role=dialog], [role=menu], dialog, .bell__list, .setup-holder") !== null : !el.contains(on));
+    el.toggleAttribute("data-on-glass", !away);
+    const ink = getComputedStyle(el).color, look = [el.textContent, ink, r.width, el.querySelector("svg")?.outerHTML].join("|");
+    const now = { id, x: r.x, y: r.y, w: r.width, h: r.height, away }, text = JSON.stringify(now);
+    if (look !== drawn[id]) { drawn[id] = look; void picture(el, r, ink).then((png) => { if (drawn[id] === look) ipcRenderer.send("top", { ...now, png }); }); }
+    else if (text !== said[id]) ipcRenderer.send("top", now);
+    said[id] = text;
+  }
+};
+const picture = async (el, r, ink) => {
+  const c = document.createElement("canvas"), g = c.getContext("2d");
+  c.width = Math.ceil((r.width + ROOM * 2) * 2); c.height = Math.ceil((r.height + ROOM * 2) * 2);
+  g.scale(2, 2); g.translate(ROOM - r.x, ROOM - r.y);
+  const words = (from, middle) => {
+    const s = getComputedStyle(from), b = from.getBoundingClientRect();
+    g.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`; g.fillStyle = s.color; g.textBaseline = "alphabetic"; g.textAlign = "center";
+    const m = g.measureText("Hx");
+    g.fillText(from.textContent, b.x + b.width / 2, middle + (m.fontBoundingBoxAscent - m.fontBoundingBoxDescent) / 2, b.width + 1);
+  };
+  for (const svg of el.querySelectorAll("svg")) {
+    const b = svg.getBoundingClientRect(), copy = svg.cloneNode(true), image = new Image();
+    copy.setAttribute("xmlns", "http://www.w3.org/2000/svg"); copy.setAttribute("width", b.width * 2); copy.setAttribute("height", b.height * 2); copy.style.color = ink;
+    image.src = "data:image/svg+xml," + encodeURIComponent(new XMLSerializer().serializeToString(copy));
+    await image.decode();
+    g.drawImage(image, b.x, b.y, b.width, b.height);
+  }
+  const count = el.querySelector(".bell__count"), name = el.querySelector("h1") ?? (el.matches(".conversation__capsule") ? el : null);
+  if (count) { const b = count.getBoundingClientRect(); g.fillStyle = getComputedStyle(count).backgroundColor; g.beginPath(); g.arc(b.x + b.width / 2, b.y + b.height / 2, b.width / 2, 0, 7); g.fill(); words(count, b.y + b.height / 2); }
+  if (name) words(name, r.y + r.height / 2);
+  return c.toDataURL("image/png").split(",")[1];
 };
 window.addEventListener("DOMContentLoaded", look);
 // A window that opens or wakes gives the keyboard to its first button by itself, with the ring round it. Only the person's Tab or press

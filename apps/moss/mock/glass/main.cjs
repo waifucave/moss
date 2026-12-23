@@ -15,11 +15,15 @@ app.whenReady().then(async () => {
   const over = new BrowserWindow({ parent: win, width: 768, height: 46, show: false, frame: false, transparent: true, hasShadow: false, resizable: false, movable: false, minimizable: false, fullscreenable: false, skipTaskbar: true, roundedCorners: false, type: "panel",
     webPreferences: { ...prefs, additionalArguments: ["--over"] } });
   place(over.getNativeWindowHandle());
+  const none = Buffer.alloc(0);
+  // The bell, the sidebar's button and the bot's name: glass with the page's own icon or words drawn on it.
+  const tops = {};
+  ipcMain.on("top", (_e, t) => { tops[t.id] = t; t.said = place(win.getNativeWindowHandle(), t.x, t.y, Math.max(1, t.w), Math.max(1, t.h), t.h / 2, clear, t.away ? 0 : 1, t.id, t.png ? Buffer.from(t.png, "base64") : none); });
   let at, told = "";
   const lay = () => {
     if (!at) return;
     const c = win.getContentBounds();
-    const said = place(win.getNativeWindowHandle(), at.x, at.y, Math.max(1, at.w), Math.max(1, at.h), Math.min(23, at.h / 2), clear, at.away ? 0 : 1);
+    const said = place(win.getNativeWindowHandle(), at.x, at.y, Math.max(1, at.w), Math.max(1, at.h), Math.min(23, at.h / 2), clear, at.away ? 0 : 1, 0, none);
     if (said !== told) { told = said; console.log(said); }
     if (at.away) { over.hide(); return; }
     over.setBounds({ x: Math.round(c.x + at.x), y: Math.round(c.y + at.y), width: Math.round(at.w), height: Math.round(at.h) });
@@ -37,6 +41,10 @@ app.whenReady().then(async () => {
   if (process.env.GLASS_CHORDS) setTimeout(async () => {
     const say = async (what) => console.log(what, await win.webContents.executeJavaScript("JSON.stringify({ bot: document.querySelector('[data-bot-row][aria-current]')?.dataset.botRow, open: document.querySelector('[role=dialog]')?.getAttribute('aria-label') ?? null, side: document.querySelector('.window').dataset.side ?? null })"), await over.webContents.executeJavaScript("JSON.stringify([document.querySelector('[data-bot-row][aria-current]')?.dataset.botRow, document.querySelector('.composer__box textarea').value, document.hasFocus()])"));
     const press = async (w, what, keyCode, modifiers = []) => { for (const type of ["keyDown", ...(modifiers.length === 0 && keyCode.length === 1 ? ["char"] : []), "keyUp"]) w.webContents.sendInputEvent({ type, keyCode, modifiers }); await new Promise((r) => setTimeout(r, 900)); await say(what); };
+    // What a mouse's press meets at the middle of each piece, and where the pieces stand after the window took another size.
+    const pieces = async (what) => { await new Promise((r) => setTimeout(r, 700)); const c = win.getContentBounds(), o = over.getBounds(); console.log(what, "| box off by", o.x - c.x - Math.round(at.x), o.y - c.y - Math.round(at.y), o.width - Math.round(at.w), "|", Object.values(tops).map((t) => `${t.id}: ${t.said} ${Math.round(t.x)},${Math.round(t.y)}`).join(" | "), await win.webContents.executeJavaScript("[...document.querySelectorAll('[data-on-glass]')].map((e) => { const r = e.getBoundingClientRect(); return Math.round(r.x) + ',' + Math.round(r.y); }).join(' ')")); };
+    await pieces("usual");
+    for (const [w, h] of [[900, 640], [620, 560], [1400, 860], [1180, 780]]) { win.setSize(w, h); await pieces(`${w}x${h}`); }
     await toBox(); await say("start");
     await press(over, "cmd 3", "3", ["meta"]); await press(over, "alt up", "Up", ["alt"]); await press(over, "cmd k", "K", ["meta"]); await press(win, "escape", "Escape");
     win.focus(); win.webContents.focus(); await press(win, "letter on the page", "h"); await press(over, "cmd return", "Enter", ["meta"]); await press(over, "second line", "i"); console.log("box", over.getBounds().height, at.h);
@@ -61,7 +69,7 @@ app.whenReady().then(async () => {
   ipcMain.on("over", (_e, m) => win.webContents.send("height", m.height));
   for (const c of [win.webContents, over.webContents]) c.on("console-message", (e) => { if (e.level === "error") console.log(e.message); });
   await Promise.all([win.loadURL(page), over.loadURL(page)]);
-  await win.webContents.insertCSS("[data-glass] .conversation[data-floating] .composer__box { background: none !important; backdrop-filter: none !important; box-shadow: none !important; height: var(--glass-box, 46px) } [data-glass] .composer__box > * { visibility: hidden } [data-glass] { --glass: 1 }");
+  await win.webContents.insertCSS("[data-glass] .conversation[data-floating] .composer__box { background: none !important; backdrop-filter: none !important; box-shadow: none !important; height: var(--glass-box, 46px) } [data-glass] .composer__box > * { visibility: hidden } [data-glass] { --glass: 1 } [data-on-glass] { background: none !important; backdrop-filter: none !important; box-shadow: none !important } [data-on-glass] > * { visibility: hidden } .round-button[data-on-glass]:hover { background: var(--hover) !important }");
   await over.webContents.insertCSS("html, body, #mock, .window, .middle { background: transparent !important; box-shadow: none !important } body * { visibility: hidden } .composer__box, .composer__box * { visibility: visible } .conversation[data-floating] .composer__box { position: fixed !important; inset: 0; background: none !important; backdrop-filter: none !important; box-shadow: none !important } textarea:placeholder-shown { height: 46px !important }");
   win.show();
   app.focus({ steal: true });
