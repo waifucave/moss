@@ -1,4 +1,5 @@
 // Every plugin index state the gallery shows.
+import { Page as Frame } from "@waifucave/moss-plugin-sdk/page";
 import { useState } from "react";
 import { toDetail, toInstalled, toResults } from "../client/entry";
 import { Add } from "../client/Add";
@@ -34,21 +35,14 @@ export function PluginIndexDemo({ query = "", looking, installs, searching }: { 
 }
 
 /** The Plugins page's frame around a tab's content (the entry draws it in the app). */
-function Page({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="cl-plugin-index">
-      <div className="cl-plugin-index__page">{children}</div>
-    </div>
-  );
+function Page({ children, title }: { children: React.ReactNode; title?: string }) {
+  return <Frame className="cl-plugin-index" {...(title !== undefined ? { title } : {})}>{children}</Frame>;
 }
 
 export function InstalledDemo({ query = "" }: { query?: string }) {
   const [q, setQ] = useState(query);
   return (
-    <Page>
-      <header className="cl-plugin-index__head">
-        <h1 className="cl-plugin-index__title">Plugins</h1>
-      </header>
+    <Page title="Plugins">
       <div className="cl-plugin-index__tabs" role="tablist" aria-label="Plugins">
         <button type="button" role="tab" className="cl-plugin-index__tab" aria-selected>Installed</button>
         <button type="button" role="tab" className="cl-plugin-index__tab" aria-selected={false}>Find plugins</button>

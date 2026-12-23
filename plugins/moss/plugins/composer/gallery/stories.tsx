@@ -162,6 +162,17 @@ export const stories: Story[] = [
     ),
   },
   {
+    id: "composer/environment-menu",
+    title: "Going on in another environment",
+    notes: "A press on the environment under the box: where the session works, the others with Continue on, and one that is off, greyed.",
+    render: () => (
+      <Bottom>
+        <Demo place={{ folder: { name: "web-app", path: "home/Studio/work/web-app" }, computer: { name: "Studio" }, branch: "main" }} initialMenu="environment"
+          environments={{ others: [{ name: "Laptop" }, { name: "Workshop", hasDisplay: false }, { name: "Attic", hasDisplay: false, off: "Off" }], onContinue: noop, onNew: noop }} />
+      </Bottom>
+    ),
+  },
+  {
     id: "composer/place",
     title: "Where the session works",
     notes: "The folder and the environment stand at the start of the row under the box, the model and the level at its end.",

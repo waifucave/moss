@@ -109,6 +109,8 @@ export interface BotQuestions {
   readonly broker: QuestionBroker;
   /** The session's `canUseTool` with its `AskUserQuestion` asked of the user; any other call goes to `inner`. */
   canUseTool(sessionId: string, inner: CanUseTool): CanUseTool;
+  /** The person skips a question an agent waits for: the agent is told so and goes on (`skippedReply`). The first answer or skip wins. */
+  skip(sessionId: string, callId: string): AnswerOutcome;
   /** `session.answer`: answers the question `callId` of `sessionId`, if it is still waiting, with answers and notes
    *  keyed by its own questions' texts. The first answer wins; a later one is `not_found`. */
   answer(sessionId: string, callId: string, answers: Record<string, string>, by: string, notes?: Record<string, string>): AnswerOutcome;
@@ -226,6 +228,12 @@ export function botQuestions(o: {
         // The message could not be sent: the card is asked again, as it was, so nothing the person chose is lost or counted as sent.
         undo: () => { o.host.recordCore(sessionId, { type: "question_asked", callId, questions: asked }); },
       };
+    },
+    skip(sessionId, callId) {
+      if (asked.get(key(sessionId, callId)) === undefined || broker.respond(sessionId, callId, {}, "user", undefined, true).alreadyResolved) {
+        return { ok: false, code: "not_found", message: `no question ${callId} is waiting in ${sessionId}` };
+      }
+      return { ok: true };
     },
     answer(sessionId, callId, answers, by, notes) {
       const notWaiting = { ok: false as const, code: "not_found" as const, message: `no question ${callId} is waiting in ${sessionId}` };

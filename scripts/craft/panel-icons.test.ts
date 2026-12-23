@@ -11,7 +11,7 @@ import { checkBundledRegistry, exportPanels, panelControls, panelNames, type Pan
 
 const counts = {
   wordcraft: 375, deckcraft: 245, vectorcraft: 405, pdfcraft: 91,
-  lightcraft: 86, filmcraft: 102, effectcraft: 104,
+  lightcraft: 86, filmcraft: 102, effectcraft: 106,
 } satisfies Record<Panel, number>;
 
 test("Paste is the ordinary kit drawing in each editor, independent of its slot in the ribbon", () => {

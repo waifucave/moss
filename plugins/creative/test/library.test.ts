@@ -589,6 +589,26 @@ describe("holds, late reloads, a no, and two writers", () => {
     expect(light.backups).toBe(0);
   });
 
+  test("what the editor's own window exports is saved where the person says: one as a file, several into a folder, never over what is there", async () => {
+    const light = new FakeLight({ created: false });
+    const w = await libraryWorld({ light, existing: new Set(["grant-dir/Cat.jpg"]) });
+    const settled = () => new Promise((r) => setTimeout(r, 700));
+    w.picks.save = { grants: [{ token: "grant-one", name: "Sheet.pdf", kind: "file", access: "write" }] };
+    light.handOut("Sheet.pdf", new Uint8Array([1, 2, 3]));
+    await settled();
+    expect(w.ctl.view.note).toEqual({ text: "Saved Sheet.pdf." });
+    expect([...w.fs.store.keys()]).toEqual(["grant-one"]);
+    w.picks.folder = { grants: [{ token: "grant-dir", name: "Trip", kind: "folder", access: "readwrite" }] };
+    for (const name of ["Cat.jpg", "Dog.jpg", "Dog.jpg"]) light.handOut(name, new Uint8Array([4]));
+    await settled();
+    expect(w.ctl.view.note).toEqual({ text: "Saved 3 files." });
+    expect([...w.fs.store.keys()]).toEqual(["grant-one", "grant-dir/Cat 2.jpg", "grant-dir/Dog.jpg", "grant-dir/Dog 2.jpg"]);
+    delete w.picks.save;
+    light.handOut("Late.pdf", new Uint8Array([5]));
+    await settled();
+    expect(w.ctl.view.note).toEqual({ text: "Late.pdf not saved." });
+  });
+
   test("a second panel writing the backup is told one is being written, which is no failure", async () => {
     const dir = tmpDir();
     const store = new BackupStore(dir);

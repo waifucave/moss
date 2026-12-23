@@ -1,43 +1,14 @@
-/* The plugin index browser: a page in the main area, below the title bar. Every colour, face and size is a theme token
+/* The plugin index browser: a page in the main area, in the SDK's page frame. Every colour, face and size is a theme token
    from lane B's catalog (`--moss-*`, listed in tokens.ts). Results are rows like Settings' plugin rows: an icon, the
    name with its badges, where it comes from, and the action at the end. */
 
-.cl-plugin-index {
-  box-sizing: border-box;
-  flex: 1 1 auto;
-  min-height: 0;
-  padding: var(--moss-space-l) var(--moss-space-xl) var(--moss-space-xl);
-  overflow-y: auto;
-  color: var(--moss-color-text);
-  font-family: var(--moss-font-sans);
-  font-size: var(--moss-font-size-control);
-  line-height: var(--moss-font-line-tight);
-}
-
-.cl-plugin-index button,
-.cl-plugin-index input,
 .cl-plugin-index select,
 .cl-plugin-index textarea {
   font: inherit;
 }
 
-.cl-plugin-index__page {
-  max-width: 760px;
-  margin: 0 auto;
-}
-
-.cl-plugin-index__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--moss-space-m);
-}
-
-.cl-plugin-index__title {
-  margin: 0;
-  font-size: var(--moss-font-size-title);
-  font-weight: var(--moss-font-weight-medium);
-  line-height: var(--moss-font-line-body);
+.cl-plugin-index__body {
+  margin-top: 14px;
 }
 
 .cl-plugin-index__intro,
@@ -105,8 +76,8 @@
 }
 
 .cl-plugin-index__install {
-  background: var(--moss-color-accent-fill);
-  color: var(--moss-color-accent-contrast);
+  background: var(--moss-color-text);
+  color: var(--moss-color-surface);
 }
 
 .cl-plugin-index__looking {
@@ -244,25 +215,22 @@
 
 .cl-plugin-index__tabs {
   display: flex;
-  gap: var(--moss-space-xs);
-  margin: 0 0 var(--moss-space-m);
-  border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
+  flex-wrap: wrap;
+  gap: 4px 26px;
+  margin: 14px 0 var(--moss-space-l);
 }
 
 .cl-plugin-index__tab {
-  height: 32px;
-  padding: 0 var(--moss-space-m);
+  height: 28px;
+  padding: 0;
   border: none;
-  border-bottom: 2px solid transparent;
   background: transparent;
-  color: var(--moss-color-text-muted);
+  color: var(--moss-color-text);
   cursor: pointer;
 }
 
 .cl-plugin-index__tab[aria-selected="true"] {
-  border-bottom-color: var(--moss-color-accent-fill);
-  color: var(--moss-color-text);
-  font-weight: var(--moss-font-weight-medium);
+  box-shadow: inset 0 -1.5px 0 var(--moss-color-text);
 }
 
 .cl-plugin-index__description[data-tone="attention"] {
@@ -293,7 +261,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--moss-space-s) var(--moss-space-xl);
-  margin: var(--moss-space-s) 0;
+  margin: 14px 0 var(--moss-space-s);
 }
 
 .cl-plugin-index__action-group {
@@ -478,13 +446,6 @@
   animation: cl-fade-end linear both;
   animation-timeline: scroll(self inline);
   white-space: nowrap;
-}
-
-.cl-plugin-index__title-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--moss-space-s);
 }
 
 @media (prefers-reduced-motion: reduce) {

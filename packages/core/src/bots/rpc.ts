@@ -93,7 +93,7 @@ export interface SessionsMethodsDeps {
   /** The bot side's questions (questions.ts): `session.answer` resolves the one waiting. Without it, none waits. */
   /** The questions of connectors (`runtime-sdk/turn-loop/connector-tasks.ts`): undefined for a question that isn't one of theirs. */
   connectorQuestion?(session: string, callId: string, given: { answers: Record<string, string>; skipped: boolean }): { ok: true } | { ok: false; code: "not_found" | "invalid"; message: string } | undefined;
-  questions?: Pick<BotQuestions, "answer" | "openCard" | "settleOpen" | "wasSettled">;
+  questions?: Pick<BotQuestions, "answer" | "skip" | "openCard" | "settleOpen" | "wasSettled">;
   /** A plugin's capabilities in force (its OK's), for what it may hear of `session.links`; without it a plugin hears none. */
   capabilitiesOf?(pluginId: string): readonly string[];
   /** Whether the paired phone `device` may act on this computer now (`mayStartSessions` over the device registry's record of
@@ -612,7 +612,8 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       }
       if (deps.questions?.wasSettled(id, callId) === true) throw new ContractError("not_found", "That question was already answered or skipped.");
       const by = caller.kind === "user" ? "user" : `plugin:${caller.pluginId}`;
-      const outcome = deps.questions?.answer(id, callId, answers, by, notes)
+      if (skipped === true) requireUser(ctx, "skip an agent's question");
+      const outcome = skipped === true ? deps.questions?.skip(id, callId) ?? { ok: false as const, code: "not_found" as const, message: `no question ${callId} is waiting in ${id}` } : deps.questions?.answer(id, callId, answers, by, notes)
         ?? { ok: false as const, code: "not_found" as const, message: `no question ${callId} is waiting in ${id}` };
       if (!outcome.ok) throw new ContractError(outcome.code, outcome.message);
       return { ok: true as const };

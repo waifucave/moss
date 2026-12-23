@@ -20,7 +20,7 @@ import { fetchUntilReady, importFromDownload } from "../api/downloads";
 import type { HostMessageCall, PluginApi, ShellAccount, ShellApp, ShellState, Unsubscribe } from "../api/plugin-api";
 import type { StreamMeta, StreamOpenEvent, StreamOpenOptions, StreamReadEvent } from "../api/plugin-api";
 import { acceptStreams, openFromEngine, openIntoEngine, openPicture, openStream, pointStream, type StreamsTransport } from "../api/streams";
-import type { UserSendMessage,
+import type { SealedLook, UserSendMessage,
   AppViewProps, CardButtonProps, CardComponents, CardElementProps, CardFieldProps, EntryProps, SpotElementProps, UiApi, UiComponent,
 } from "../api/ui-api";
 import { CALLBACK_KEY, type DragOffer, type LayerBridge, type LayerMessage, type MenuItem, type MountContext, type MountInfo, type OpenTarget, type SpotItem, type SpotView, type SurfaceEnvironment, type SurfaceRequest, type ThemeSheet, type StringTable, type SpotEntryView, type PendingQuestion, type UserSendTarget, type ShellMethod, type ShellTrailView, type ShellTabCounts, type SessionWindowAsk } from "./bridge";
@@ -2142,10 +2142,12 @@ export function useApprovals(): { readonly cards: readonly CardMeta[]; subscribe
  *  no room, so a card that is still arriving shows nothing rather than an empty box. A field's height is the page's, up
  *  to `lines` lines when the part asks for fewer (the frame then scrolls inside, so nothing sealed is cut unseen). The
  *  part's own layout still decides where the frame goes and how wide it is. */
-function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fontPx, onReady }: { mount: string; cardId: string; kind: "field" | "button"; name?: string; look?: "label" | "check" | "cross" | "open"; lines?: number; size?: number; tokens: Readonly<Record<string, TokenValue>>; fontPx: number; onReady?: (ready: boolean) => void }) {
+function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fontPx, onReady, onCut }: { mount: string; cardId: string; kind: "field" | "button"; name?: string; look?: SealedLook; lines?: number; size?: number; tokens: Readonly<Record<string, TokenValue>>; fontPx: number; onReady?: (ready: boolean) => void; onCut?: ((cut: boolean) => void) | undefined }) {
   const [src, setSrc] = useState<string | undefined>(undefined);
   const [absent, setAbsent] = useState(false);
   const [box, setBox] = useState<{ width?: number; height?: number }>({});
+  // The page itself leaves something out (a shortened preview): one flag beside its size.
+  const [short, setShort] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const frame = useRef<HTMLIFrameElement | null>(null);
   // How the frame got its size, for a reading of a frame that took no room: the page said it, or the wait gave it a few lines.
@@ -2175,7 +2177,7 @@ function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fon
   useEffect(() => {
     const on = (event: MessageEvent) => {
       if (frame.current === null || event.source !== frame.current.contentWindow) return;
-      const said = (event.data as { mossSealedSize?: { width?: unknown; height?: unknown } } | null)?.mossSealedSize;
+      const said = (event.data as { mossSealedSize?: { width?: unknown; height?: unknown; short?: unknown } } | null)?.mossSealedSize;
       if (said === null || typeof said !== "object" || said === undefined) return;
       const n = (v: unknown, max: number) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.min(Math.ceil(v), max) : undefined);
       const width = n(said.width, 1200);
@@ -2183,6 +2185,7 @@ function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fon
       // A reading of no size at all is no reading: the frame waits for the next one (or the fallback), never stays at nothing.
       if (kind === "button" && (width === 0 || height === 0)) return;
       byPage.current = true;
+      setShort(said.short === true);
       setBox((b) => (b.width === width && b.height === height ? b : { ...(width !== undefined ? { width } : {}), ...(height !== undefined ? { height } : {}) }));
     };
     window.addEventListener("message", on);
@@ -2201,13 +2204,18 @@ function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fon
     onReady?.(absent || ready);
     return () => onReady?.(true);
   }, [absent, ready]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (absent || src === undefined) return null;
   const cap = kind === "field" && lines !== undefined ? Math.ceil(lines * fontPx * 1.38) + 2 : undefined;
+  const cut = !absent && (short || (cap !== undefined && box.height !== undefined && box.height > cap));
+  useEffect(() => { onCut?.(cut); }, [cut]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (absent || src === undefined) return null;
   const style: CSSProperties = { border: "none", display: "block", colorScheme: "light dark" };
   if (kind === "field") {
     style.width = "100%";
     style.height = box.height === undefined ? 0 : cap === undefined ? box.height : Math.min(box.height, cap);
-  } else if (look !== undefined && look !== "label") {
+  } else if (look === "row" || look === "next") {
+    style.width = "100%";
+    style.height = box.height ?? 0;
+  } else if (look === "check" || look === "cross" || look === "open") {
     const side = Math.max(24, size ?? 30);
     style.width = side;
     style.height = side;
@@ -2277,11 +2285,11 @@ function useReadyKey(prefix: string): ((ready: boolean) => void) | undefined {
   return useMemo(() => (readiness === null ? undefined : (ready: boolean) => readiness.report(`${prefix}${key}`, ready)), [readiness, prefix, key]);
 }
 
-export function CardField({ name, lines }: CardFieldProps) {
+export function CardField({ name, lines, onCut }: CardFieldProps) {
   const owner = useContext(CardOwner);
   const onReady = useReadyKey("f");
   if (owner === null) return null;
-  return <SealedFrame mount={owner.mount} cardId={owner.cardId} kind="field" name={name} lines={lines} tokens={owner.tokens} fontPx={fontPxOf(owner.tokens)} onReady={onReady} />;
+  return <SealedFrame mount={owner.mount} cardId={owner.cardId} kind="field" name={name} lines={lines} tokens={owner.tokens} fontPx={fontPxOf(owner.tokens)} onReady={onReady} onCut={onCut} />;
 }
 
 /** One sealed button: the option named, else the first of its kind from the card's options (`useApprovals()`), which a
@@ -2302,6 +2310,16 @@ export function CardApprove(props: CardButtonProps) {
 
 export function CardDeny(props: CardButtonProps) {
   return <CardOption kind="deny" {...props} />;
+}
+
+/** For the view that shows a card whose answer has a key (`look="key"`): `press` asks the app for it inside the person's own key press, and `note` keeps
+ *  what they wrote until they answer. Both undefined where the app has neither. */
+export function useCardAnswer(cardId: string): { press?: () => Promise<boolean>; note?: (text: string) => Promise<void> } {
+  const { mount } = usePart();
+  return useMemo(() => {
+    const b = rt().bridge;
+    return { ...(b.cardKey ? { press: () => b.cardKey!(mount, cardId) } : {}), ...(b.cardNote ? { note: (text: string) => b.cardNote!(mount, cardId, text) } : {}) };
+  }, [mount, cardId]);
 }
 
 export const Cards = { Root: Card, Field: CardField, Approve: CardApprove, Deny: CardDeny };
