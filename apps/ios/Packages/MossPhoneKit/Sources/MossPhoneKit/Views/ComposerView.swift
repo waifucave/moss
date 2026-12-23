@@ -119,7 +119,17 @@ struct ComposerView: View {
     private var grows: Bool { !twoRow }
     private var lines: Int { UIDevice.current.userInterfaceIdiom == .phone ? 6 : 8 }
     /// A keyboard is attached: the box takes that one's own keys.
-    private var attached: Bool { AttachedKeyboard.shared.here && !twoRow }
+    private var attached: Bool { AttachedKeyboard.shared.here }
+    /// A coding session's hint, and the last one it had while the agent worked: the other one comes the next time.
+    @State private var codeHint = CodeHint.commands
+    @State private var lastWorking: CodeHint?
+    @State private var hintedAt: ContinuousClock.Instant?
+    private func nextHint() {
+        guard twoRow else { return }
+        hintedAt = .now
+        codeHint = CodeHint.next(running: isStreaming, keys: attached, after: isStreaming ? lastWorking : nil)
+        if isStreaming { lastWorking = codeHint }
+    }
     /// A bot's message box with a keyboard attached has the cursor as long as nothing lies over it.
     private var ready: Bool { AttachedKeyboard.shared.here && !twoRow && !covered && scenePhase == .active }
     private var isStreaming: Bool { model.isRunning }
@@ -130,8 +140,8 @@ struct ComposerView: View {
     private var text: String { model.draft }
     /// Something to send: text, a picture or a file (the send button shows only then).
     private var hasContent: Bool { !text.isEmpty || !model.staged.isEmpty || !model.stagedFiles.isEmpty }
-    /// The field's hint: in a coding session, where its work happens.
-    private var hint: String { twoRow ? ComposerControls.workHint(computer: model.computerName) ?? placeholder : placeholder }
+    /// The field's hint, in words.
+    private var hint: String { twoRow ? codeHint.said : placeholder }
     private var canSend: Bool { model.canSend }
 
     var body: some View {
@@ -321,12 +331,24 @@ struct ComposerView: View {
     // MARK: Controls
 
     private var composerField: some View {
+        composerInput
+            .onChange(of: isStreaming, initial: true) { nextHint() }
+            .onChange(of: attached) { nextHint() }
+            .onChange(of: text.isEmpty) { _, empty in
+                // A message that begins a turn empties the box too: that is one moment, not two.
+                guard empty, hintedAt.map({ ContinuousClock.now - $0 > .seconds(1) }) ?? true else { return }
+                nextHint()
+            }
+    }
+
+    private var composerInput: some View {
         // The hint is drawn here, not as the field's own prompt: that one can only end in "…" (mid-word, "Messa…"). Here it is one
         // line faded out at its end, and at the accessibility sizes it wraps to two lines (the pill grows with it).
         // At rest the hint sits in the pill's middle; once the composer opens it moves to where the text will start.
         ZStack(alignment: wide ? .leading : .center) {
             if model.draft.isEmpty {
-                if attached, typing {
+                if twoRow { CodeHintWords(hint: codeHint).padding(.leading, attached && wide ? 4 : 0) }
+                else if attached, typing {
                     // With the cursor in it and keys attached, the hint says how a new line is made.
                     HStack(spacing: 4) { Text("⌘"); ReturnSign(size: 20); Text("for new line") }
                         .font(.body).foregroundStyle(Theme.subtle).fixedSize().padding(.leading, 4).allowsHitTesting(false).accessibilityHidden(true)
@@ -335,6 +357,8 @@ struct ComposerView: View {
             if attached {
                 AttachedKeysField(text: $model.draft, typing: $typing, wanted: ready, label: hint,
                                   send: { if canSend { send() } }, step: { stepBot?($0) },
+                                  // While a coding agent works Command with Return is for the next turn.
+                                  queue: twoRow && isStreaming ? { if canSend { send() } } : nil,
                                   // Escape closes what is open first; then it stops the bot.
                                   stop: isStreaming && !escapeCloses ? { Task { await model.stop() } } : nil)
             } else {
@@ -502,7 +526,7 @@ struct ComposerView: View {
     /// An open coding session keeps its actions in the lower row.
     private var codingTrailing: some View {
         HStack(spacing: 0) {
-            if !isStreaming {
+            if !isStreaming || (attached && !hasContent) {
                 microphone(slot: 44)
             }
             if isStreaming || hasContent { primarySlot }
@@ -519,7 +543,19 @@ struct ComposerView: View {
     /// Stop and Send share the same 44 pt target. A bot that is answering can be written to: with words in the box it is Send.
     @ViewBuilder
     private var primarySlot: some View {
-        if isStreaming, twoRow || text.isEmpty {
+        if isStreaming, twoRow, attached, !hasContent {
+            // With a keyboard attached a coding session's Stop is the desktop's: the square alone.
+            Button { Task { await model.stop() } } label: {
+                Group {
+                    if model.isInterrupting { ProgressView() } else { MossGlyph(.stop, size: ComposerMetrics.actionSize + 4).foregroundStyle(.primary) }
+                }
+                .dynamicTypeSize(...ComposerMetrics.iconCap)
+                .frame(width: 44, height: 44).contentShape(.circle)
+            }
+            .buttonStyle(.plain)
+            .hoverEffect(.highlight)
+            .accessibilityLabel("Stop")
+        } else if isStreaming, (twoRow && !attached) || text.isEmpty {
             Button { Task { await model.stop() } } label: {
                 HStack(spacing: 3) {
                     if model.isInterrupting { ProgressView().tint(Color(uiColor: .systemBackground)) }

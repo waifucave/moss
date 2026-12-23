@@ -130,6 +130,8 @@ struct AttachedKeysField: UIViewRepresentable {
     let label: String
     let send: () -> Void
     let step: (Int) -> Void
+    /// Command with Return, where it is no new line.
+    var queue: (() -> Void)? = nil
     /// Escape, while there is a turn to stop.
     let stop: (() -> Void)?
 
@@ -137,13 +139,14 @@ struct AttachedKeysField: UIViewRepresentable {
         var send: () -> Void = {}
         var step: (Int) -> Void = { _ in }
         var stop: (() -> Void)?
+        var queue: (() -> Void)?
         var wanted = false
 
         override var keyCommands: [UIKeyCommand]? {
             // An input method's own Return picks what it offers.
             guard markedTextRange == nil else { return super.keyCommands }
             var keys = [UIKeyCommand(input: "\r", modifierFlags: [], action: #selector(sends)),
-                        UIKeyCommand(input: "\r", modifierFlags: .command, action: #selector(line)),
+                        UIKeyCommand(input: "\r", modifierFlags: .command, action: queue == nil ? #selector(line) : #selector(queues)),
                         UIKeyCommand(input: "\r", modifierFlags: .shift, action: #selector(line))]
             if text.isEmpty {
                 keys += [UIKeyCommand(input: UIKeyCommand.inputUpArrow, modifierFlags: .alternate, action: #selector(before)),
@@ -156,6 +159,7 @@ struct AttachedKeysField: UIViewRepresentable {
         /// A word it is still correcting is settled first.
         private func settle() { inputDelegate?.selectionWillChange(self); inputDelegate?.selectionDidChange(self) }
         @objc private func sends() { settle(); delegate?.textViewDidChange?(self); send() }
+        @objc private func queues() { settle(); delegate?.textViewDidChange?(self); queue?() }
         @objc private func line() { settle(); insertText("\n") }
         @objc private func before() { step(-1) }
         @objc private func after() { step(1) }
@@ -214,7 +218,7 @@ struct AttachedKeysField: UIViewRepresentable {
     }
     func updateUIView(_ view: Field, context: Context) {
         context.coordinator.field = self
-        view.send = send; view.step = step; view.stop = stop
+        view.send = send; view.step = step; view.stop = stop; view.queue = queue
         view.accessibilityLabel = label
         if view.text != text { view.text = text }
         let began = wanted && !view.wanted
