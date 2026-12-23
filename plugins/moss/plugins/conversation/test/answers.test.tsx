@@ -21,7 +21,7 @@ const stood = () => new Promise((r) => setTimeout(r, FRESH_MS + 20));
 
 test("the page's row and the app's sealed buttons have the same measures", () => {
   const css = readFileSync(resolve(import.meta.dir, "../../../../../packages/plugin-sdk/src/ui/answers/answers.css"), "utf8");
-  const button = /button\.cl-answer \{([^}]*)\}/.exec(css)![1]!, cap = /\.cl-answer__caps kbd \{([^}]*)\}/.exec(css)![1]!;
+  const button = /button\[type="button"\]\.cl-answer \{([^}]*)\}/.exec(css)![1]!, cap = /\.cl-answer__caps kbd \{([^}]*)\}/.exec(css)![1]!;
   const of = (rule: string, p: string) => new RegExp(`(?:^|[;{\\s])${p}: ([^;}]+)`).exec(rule)?.[1]?.trim();
   const sealed = /\.seal-button\.compact \{([^}]*)\}/.exec(PAGE_CSS)![1]!, sealedCap = /\.seal-button kbd \{([^}]*)\}/.exec(PAGE_CSS)![1]!;
   for (const p of ["height", "padding", "gap", "font-weight"]) expect([p, of(button, p)]).toEqual([p, of(sealed, p)!]);
