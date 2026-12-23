@@ -32,6 +32,7 @@ import {
   IconShield,
   IconSidebar,
 } from "./icons";
+import { AccountMenu, PlanRing } from "./AccountMenu";
 import { SessionMenu } from "./SessionMenu";
 import { S } from "./strings";
 import { needsYouCount } from "./types";
@@ -317,6 +318,9 @@ export function Sidebar(props: SidebarProps) {
   // a plugin with its own layer loads it again), so the list comes back where it was (`useKept`).
   const [foldedKept, setFoldedKept] = useKept<string[]>("sidebar.folded", () => [...(props.initialFoldedProjects ?? [])]);
   const folded = new Set(foldedKept);
+  const accountButton = useRef<HTMLButtonElement>(null);
+  const [accountMenu, setAccountMenu] = useState(false);
+  const closeAccountMenu = useCallback(() => setAccountMenu(false), []);
   const fold = (id: string) => setFoldedKept((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   const [scrolled, setScrolled] = useKept<number>("sidebar.scroll", 0);
   const scroller = useRef<HTMLDivElement | null>(null);
@@ -458,7 +462,10 @@ export function Sidebar(props: SidebarProps) {
           className="cl-sidebar__row cl-sidebar__account"
           aria-label={S.account(props.account.name)}
           title={S.account(props.account.name)}
-          onClick={props.onOpenAccount ?? props.onOpenSettings}
+          ref={accountButton}
+          aria-haspopup="menu"
+          aria-expanded={accountMenu}
+          onClick={() => setAccountMenu(!accountMenu)}
         >
           <span className="cl-sidebar__avatar" aria-hidden="true">
             {props.account.name.slice(0, 1).toUpperCase()}
@@ -469,9 +476,13 @@ export function Sidebar(props: SidebarProps) {
             <IconChevronDown />
           </span>
         </button>
-        <button type="button" className="cl-sidebar__icon-button" aria-label={S.settings} title={S.settings} onClick={props.onOpenSettings}>
-          <IconGear />
-        </button>
+        {props.plan !== undefined && props.onOpenUsage !== undefined ? <PlanRing use={props.plan} onOpen={props.onOpenUsage} /> : (
+          <button type="button" className="cl-sidebar__icon-button" aria-label={S.settings} title={S.settings} onClick={props.onOpenSettings}>
+            <IconGear />
+          </button>
+        )}
+        {accountMenu && <AccountMenu opener={accountButton} name={props.account.name} onSettings={props.onOpenSettings} onClose={closeAccountMenu}
+          {...(props.plan !== undefined ? { use: props.plan } : {})} {...(props.onOpenUsage !== undefined ? { onUsage: props.onOpenUsage } : {})} />}
       </div>
     </nav>
   );
