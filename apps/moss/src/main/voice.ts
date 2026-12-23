@@ -56,6 +56,8 @@ export function isTalkKey(input: KeyInput): boolean {
 export class Talk {
   /** Whom the hold is for: it names one bot, from its press to its end. */
   private bot: string | undefined;
+  /** What was said is being written down: no other hold begins, or its words could not be told from these. */
+  private writing = false;
 
   constructor(private readonly run: (held: Held, bot: string) => Promise<boolean>, private readonly log: (line: string) => void = () => {}) {}
 
@@ -65,7 +67,7 @@ export class Talk {
 
   /** `bot`: whose conversation is shown; where none is, there is nobody to talk to. */
   down(how: "button" | "key", bot: string | undefined): void {
-    if (this.bot !== undefined || bot === undefined) return;
+    if (this.bot !== undefined || this.writing || bot === undefined) return;
     this.bot = bot;
     this.log(`voice: talk held (${how})`);
     void this.run("down", bot).then((ok) => {
@@ -80,7 +82,8 @@ export class Talk {
     if (this.bot === undefined) return;
     const bot = this.bot;
     this.bot = undefined;
-    void this.run("up", bot);
+    this.writing = true;
+    void this.run("up", bot).finally(() => { this.writing = false; });
   }
 
   /** The window lost the focus or closed mid-hold: the recording is dropped, nothing is sent. */
