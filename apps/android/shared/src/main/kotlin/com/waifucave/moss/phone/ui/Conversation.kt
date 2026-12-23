@@ -237,8 +237,10 @@ fun ConversationScreen(
     val still = LocalStill.current || animationsOff()
     val room = remember(model) { ChatRoom() }.takeIf { bot != null && !still }
     if (bot != null) LaunchedEffect(model, model.thinkAt) { model.thinkAgain() }
-    // Bubbles come one after the other while they are looked at; whoever reads further up or leaves finds them all.
-    val watched = bot != null && following && inFront()
+    // Bubbles come one after the other while they are looked at; whoever reads further up or leaves finds them all. By the person's own
+    // finger: `following` is off for a moment whenever the list itself goes to its new end.
+    var readsUp by remember(model) { mutableStateOf(!following) }
+    val watched = bot != null && !readsUp && inFront()
     DisposableEffect(model, watched) { model.watched = watched; onDispose { model.watched = false } }
     if (room != null) {
         LaunchedEffect(room) { room.run() }
@@ -267,6 +269,7 @@ fun ConversationScreen(
                 if (remaining > 0) list.scrollBy(remaining.toFloat())
             }
             following = true
+            readsUp = false
             seenAnswer = model.answerRevision
         } finally { jumping = false }
     }
@@ -326,7 +329,7 @@ fun ConversationScreen(
     }
     LaunchedEffect(list) {
         list.interactionSource.interactions.collect { event ->
-            if (event is androidx.compose.foundation.interaction.DragInteraction.Start) following = false
+            if (event is androidx.compose.foundation.interaction.DragInteraction.Start) { following = false; readsUp = true }
         }
     }
     LaunchedEffect(list) {
@@ -335,6 +338,7 @@ fun ConversationScreen(
                 if (moving && more) following = false
                 if (!more && !moving) {
                     following = true
+                    readsUp = false
                     seenAnswer = model.answerRevision
                 }
             }
