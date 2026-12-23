@@ -392,6 +392,8 @@ bots/records.ts | renameSync | 4 | NOT YET JUDGED (LS)
 bots/records.ts | rmSync | 8 | NOT YET JUDGED (LS)
 bots/records.ts | writeSync | 1 | NOT YET JUDGED (LS)
 bots/rpc.ts | existsSync | 1 | NOT YET JUDGED (LS)
+bots/rpc.ts | readFileSync | 1 | kept sync: one picture from a phone (at most the staging limit), as it is sent on to the environment that keeps the session
+bots/rpc.ts | rmSync | 1 | kept sync: one picture from a phone (at most the staging limit), as it is sent on to the environment that keeps the session
 bots/service.ts | mkdirSync | 2 | NOT YET JUDGED (LS)
 bots/service.ts | rmSync | 1 | NOT YET JUDGED (LS)
 bots/staged-files.ts | closeSync | 7 | NOT YET JUDGED (LS)

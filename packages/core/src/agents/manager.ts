@@ -2795,26 +2795,25 @@ function picturesHere(home: string, id: string, prompt: { text: string; images?:
   }) };
 }
 
-const IMAGE_TYPES: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp" };
+const IMAGE_TYPES: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".heic": "image/heic", ".heif": "image/heic", ".tif": "image/tiff", ".tiff": "image/tiff", ".bmp": "image/bmp" };
 
 /** What a session input says to the agent: a message from its bot is its next prompt as written (§9.3); another session's is
  *  framed as that session's (`titleOf` gives its title), never as the user's words (§9.5). */
 export async function promptOf(input: TurnInput, titleOf?: (session: string) => string | undefined, filePath: (path: string) => string = (p) => p, deviceLine?: string): Promise<{ text: string; images?: PromptPicture[] }> {
   switch (input.from) {
     case "user": {
+      const missing: string[] = [];
       const images = (input.images ?? []).flatMap((img) => {
-        const mimeType = IMAGE_TYPES[extname(img.path).toLowerCase()];
-        const at = { n: img.n, path: img.path };
-        // One no prompt carries (HEIC, say) is named only: the agent opens it itself.
-        if (!mimeType) return [{ mimeType: "application/octet-stream", data: "", ...at }];
         try {
-          return [{ mimeType, data: readFileSync(img.path).toString("base64"), ...at }];
+          return [{ mimeType: IMAGE_TYPES[extname(img.path).toLowerCase()] ?? "application/octet-stream", data: readFileSync(img.path).toString("base64"), n: img.n, path: img.path }];
         } catch {
+          // Said, so the agent doesn't answer as if it had seen it.
+          missing.push(`[Image #${img.n} couldn't be read, so it isn't with this message.]`);
           return [];
         }
       });
       // The agent is told where each file really is (a message names it by its folder-tree path).
-      const files = (input.files ?? []).map((f) => `[File #${f.n}: ${filePath(f.path)}]`).join("\n");
+      const files = [...missing, ...(input.files ?? []).map((f) => `[File #${f.n}: ${filePath(f.path)}]`)].join("\n");
       const text = files ? `${input.text}\n\n${files}` : input.text;
       return { text: deviceLine === undefined ? text : `${deviceLine}\n${text}`, ...(images.length ? { images } : {}) };
     }

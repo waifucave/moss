@@ -78,6 +78,8 @@ export interface ToolCallRecord {
   subagent?: { name: string; model?: string };
 }
 
+/** The kinds of picture a prompt carries. */
+const IN_PROMPT: ReadonlySet<string> = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 /** A picture of the person's message: its data for an agent that takes pictures, and where it lies for one that doesn't. */
 export interface PromptPicture { mimeType: string; data: string; n?: number; path?: string }
 
@@ -449,7 +451,7 @@ export class AcpAgentSession implements AgentSession {
     const text = this.#preamble ? `${this.#preamble}\n\n---\n\n${said}` : said;
     this.#preamble = undefined;
     const blocks: Obj[] = [{ type: "text", text }];
-    if (this.#caps?.image) for (const img of input.images ?? []) if (img.data !== "") blocks.push({ type: "image", mimeType: img.mimeType, data: img.data });
+    if (this.#caps?.image) for (const img of input.images ?? []) if (IN_PROMPT.has(img.mimeType)) blocks.push({ type: "image", mimeType: img.mimeType, data: img.data });
     const run = (async (): Promise<AgentTurnEnd> => {
       let stopReason: AgentTurnEnd["stopReason"];
       let errorText: string | undefined;
@@ -501,9 +503,9 @@ export class AcpAgentSession implements AgentSession {
   }
 
   /** The words, and where each picture lies for an agent that takes none in its prompt: it opens them with its own tools, as a
-   *  bot does. A picture the prompt can't carry (its kind, or unread) is named for any agent. */
+   *  bot does. One of a kind no prompt carries (an iPhone's HEIC) is named for any agent. */
   #withPictures(input: { text: string; images?: PromptPicture[] }): string {
-    const named = (input.images ?? []).flatMap((img, i) => (img.path !== undefined && (!this.#caps?.image || img.data === "") ? [`[Image #${img.n ?? i + 1}: ${img.path}]`] : []));
+    const named = (input.images ?? []).flatMap((img, i) => (this.#caps?.image && IN_PROMPT.has(img.mimeType) ? [] : [img.path === undefined ? `[Image #${img.n ?? i + 1} couldn't be put where you can open it.]` : `[Image #${img.n ?? i + 1}: ${img.path}]`]));
     return named.length === 0 ? input.text : `${input.text}\n\n${named.join("\n")}`;
   }
 
@@ -511,7 +513,7 @@ export class AcpAgentSession implements AgentSession {
     const method = this.#quirks.turns.steering;
     if (method === undefined || !this.canSteer()) return "refused";
     const blocks: Obj[] = [{ type: "text", text: this.#withPictures(input) }];
-    if (this.#caps?.image) for (const img of input.images ?? []) if (img.data !== "") blocks.push({ type: "image", mimeType: img.mimeType, data: img.data });
+    if (this.#caps?.image) for (const img of input.images ?? []) if (IN_PROMPT.has(img.mimeType)) blocks.push({ type: "image", mimeType: img.mimeType, data: img.data });
     const gaveUp = new AbortController();
     const timer = this.#clock.setTimeout(() => gaveUp.abort(new Error("no answer in time")), STEER_TIMEOUT_MS);
     try {

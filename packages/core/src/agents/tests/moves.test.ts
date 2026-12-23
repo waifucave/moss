@@ -17,6 +17,7 @@ import { AnyPlace, StartPlaces } from "../places";
 import { HandOver } from "../hand-over";
 import { markMoving, readAgentRecord } from "../records";
 import { SentFiles } from "../sent-files";
+import { peerSessionMethods, stagePictureHere } from "../../bots/rpc";
 import { closePair, LAPTOP, make, STUDIO, type Pair } from "./pair";
 import { waitFor, type World } from "./world";
 
@@ -36,8 +37,8 @@ const put = (dir: string, files: Record<string, string>) => { for (const [f, t] 
 type Break = (call: AgentPlaceCall, computer: string, params: Record<string, unknown>) => void;
 
 /** Studio keeps the session and runs it; Laptop is where it goes. Each has its own moves, and the sessions' real sync runs between them. */
-function world(scripts: { a?: unknown[]; b?: unknown[] } = {}) {
-  const p = make({ a: { durableHost: true, namedHost: true, script: (scripts.a ?? [[{ say: "Done." }]]) as never }, b: { durableHost: true, namedHost: true, script: (scripts.b ?? [[{ say: "All here." }]]) as never } });
+function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: { noPictures?: true } = {}) {
+  const p = make({ a: { durableHost: true, namedHost: true, script: (scripts.a ?? [[{ say: "Done." }]]) as never }, b: { durableHost: true, namedHost: true, ...more, script: (scripts.b ?? [[{ say: "All here." }]]) as never } });
   const root = p.a.project;
   git(root, "init", "-q", "-b", "main");
   put(root, { "a.txt": "one\n", ".gitignore": ".env\nnode_modules/\n" });
@@ -58,7 +59,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}) {
     const transport = p.net.endpoint(self);
     const over = new HandOver({ host, manager: w.manager, self: () => w.computer });
     const place = new AnyPlace({
-      self: () => w.computer, files: new SentFiles({ mossHome: w.mossHome, userHome: w.userHome, self: () => w.computer }),
+      self: () => w.computer, picture: (x) => stagePictureHere({ home: w.mossHome, host }, x), files: new SentFiles({ mossHome: w.mossHome, userHome: w.userHome, self: () => w.computer }),
       moves: new MoveHalves({ self: () => w.computer, mossHome: w.mossHome, userHome: w.userHome, os: hostOs(), startRoot: (r) => w.manager.startRoot(r), reads: () => undefined, memory: async () => dirs, over }),
       here: new StartPlaces({ self: () => w.computer, userHome: w.userHome, startRoot: (r) => w.manager.startRoot(r) }),
       link: { transport, registry: registry as never, level: () => w.level },
@@ -79,11 +80,11 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}) {
     const sync = new SessionRecordSync({ self, computer: () => w.computer, transport, registry: registry as never, host: hostForSync(host) });
     const offs = [place.mount(), transport.watch((v) => { if (v.up) moves.askAgain(peer === LAPTOP ? "Laptop" : "Studio"); }), () => moves.close(), () => sync.close(), () => place.close()];
     closers.push(() => { for (const off of offs) off(); });
-    return { host, moves };
+    return { host, moves, place };
   };
   const a = side(p.a, STUDIO, LAPTOP);
   const b = side(p.b, LAPTOP, STUDIO);
-  return { p, host: a.host, moves: a.moves, there: b, root, memory, box };
+  return { p, host: a.host, moves: a.moves, place: a.place, there: b, root, memory, box };
 }
 type W = ReturnType<typeof world>;
 const say = (w: W, id: string, text: string, host = w.host) => host.sendUser(id, { text, device: STUDIO, clientMessageId: crypto.randomUUID(), sentAt: w.p.a.clock.now() });
@@ -188,6 +189,26 @@ describe("a session moved", () => {
     }
     // What Studio can't do with it any more, it says.
     expect(() => w.moves.start(id, "Laptop", false)).toThrow("This session is on Laptop. Move it there.");
+  });
+
+  test("typed at the old computer, a message with a picture and a file is answered on the new one, whose agent opens both there", async () => {
+    const w = world({ b: [[{ say: "All here." }], [{ say: "A dot, and a plan." }]] }, { noPictures: true });
+    const id = await moved(w);
+    await idle(w, id, 2, w.there.host);
+    const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+    // As the engine does for the app on Studio: both go to where the session is kept, then the message that names them.
+    const { path: picture } = await w.place.ask<{ path: string }>("Laptop", "picture.put", { id, mediaType: "image/png", dataBase64: png });
+    const { path: file } = await w.place.ask<{ path: string }>("Laptop", "file.put", { id, name: "plan.txt", dataBase64: Buffer.from("the plan").toString("base64"), last: true });
+    const door = peerSessionMethods({ home: w.p.b.mossHome, bots: { has: () => false } as never, host: w.there.host, clock: w.p.b.clock })["peer.session.send"]!;
+    const send = (images: { n: number; path: string }[], clientMessageId: string) => door({ id, device: "studio0000000000000", sentAt: w.p.b.clock.now(), message: { text: "Look: [Image #1] [File #1]", clientMessageId, images, files: [{ n: 1, path: file }] } }, { caller: { kind: "peer", device: STUDIO } } as never);
+    // Only a picture staged for this session is taken, never another file there.
+    await expect(send([{ n: 1, path: join(w.p.b.userHome, "elsewhere.png") }], "m1")).rejects.toThrow("[Image #1] is not an image staged for this session");
+    await send([{ n: 1, path: picture }], "m2");
+    await idle(w, id, 3, w.there.host);
+    const heard = String(w.p.b.report("prompt").at(-1)!["text"]);
+    const at = (what: string) => new RegExp(`\\[${what} #1: ([^\\]]+)\\]`).exec(heard)?.[1] ?? "";
+    expect([readFileSync(at("Image")).toString("base64"), readFileSync(at("File"), "utf8")]).toEqual([png, "the plan"]);
+    await waitFor(() => w.host.length(id) === w.there.host.length(id), "Studio's copy, with what was said");
   });
 
   test("and back again, into a folder of its own, with what was said there", async () => {

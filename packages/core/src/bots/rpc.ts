@@ -11,7 +11,7 @@
 import { botSenderCheck, routineSenderCheck, sessionDeliveryCheck } from "../links/bot-relay";
 import type { RoutineEngine } from "../routines/engine";
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { z } from "zod";
 import {
@@ -21,7 +21,7 @@ import {
 import type { DeviceRegistry } from "../contracts/device-registry";
 import { openQuestionsOf } from "./open-questions";
 import { DELIVERY_ID_MAX, verifyUserMessage, type DeliveredInput } from "../contracts/session-host";
-import { StageImageRefusal, stageSessionImage, validateImageRefs, type StageImageMediaType } from "../agent/stage-image";
+import { sniffImageMediaType, StageImageRefusal, stageSessionImage, validateImageRefs, type StageImageMediaType } from "../agent/stage-image";
 import type { Clock } from "../contracts/clock";
 import { CONTRACT_ERROR_CODES, ContractError, isContractError, RPC_ERROR_OF, type ContractErrorCode, type Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
@@ -247,7 +247,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
         // while its agent runs elsewhere takes them here: they go there with the message.)
         if (deps.pictureThere === undefined) throw new ContractError("refused", `${id} runs on ${v.computer}; stage the image there`);
         const there = await deps.pictureThere(v.computer, { id, mediaType, dataBase64 });
-        if (!isLocal(caller)) staged.add(remoteKey(id, caller), there);
+        if (!isLocal(caller)) staged.add(remoteKey(id, caller), there, true);
         return { path: there };
       }
       const path = stagePictureFor(id, mediaType, dataBase64);
@@ -265,10 +265,19 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       requirePairedPhone(caller, deps.phoneMay, "send a picture");
       if (files === undefined) throw new ContractError("refused", "this environment takes no pictures from a phone");
       remoteKey(p.id, caller);
-      const target = stageTarget(p.id);
+      // For a session another environment keeps, the picture is put together here and then goes there, as the desktop's does.
+      const away = reachable(p.id).kind === "coding" && host.runsElsewhere(p.id) && deps.pictureThere !== undefined ? view(p.id).computer : undefined;
+      const target: StageTarget = away === undefined ? stageTarget(p.id) : { kind: "coding", session: p.id };
       const r = files.stage({ device: caller.device!, client: caller.client }, target,
         "mediaType" in p ? { mediaType: p.mediaType, size: p.size, dataBase64: p.dataBase64 } : "cancel" in p ? { upload: p.upload, cancel: true } : { upload: p.upload, offset: p.offset, dataBase64: p.dataBase64 }, "picture");
-      if (r.done && r.path !== undefined) staged.add(remoteKey(p.id, caller), r.path);
+      if (r.done && r.path !== undefined && away !== undefined) {
+        const whole = readFileSync(r.path);
+        rmSync(r.path, { force: true });
+        const mediaType = sniffImageMediaType(whole);
+        if (mediaType === undefined) throw new ContractError("refused", "The picture couldn't be staged.");
+        r.path = await deps.pictureThere!(away, { id: p.id, mediaType, dataBase64: whole.toString("base64") });
+      }
+      if (r.done && r.path !== undefined) staged.add(remoteKey(p.id, caller), r.path, away !== undefined);
       return r;
     }),
 
