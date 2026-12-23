@@ -131,7 +131,9 @@ function world(capabilities: string[], userEndpoint?: string) {
   });
   host.serveApi(router);
   const call = <T>(handler: string, args: unknown = {}) => host.invoke<T>({ pluginId: "moss/talker", handler, args, caller: USER, timeoutMs: 60_000 });
-  return { host, registry, call, wire, end: () => link?.kill() };
+  /** The plugin's hosts, changed. */
+  const named = (hosts: string[]) => registry.put({ id: "moss/talker", manifest: { ...child, capabilities: hosts } as never, source: "bundled" });
+  return { host, registry, named, call, wire, end: () => link?.kill() };
 }
 
 const closedAll = async () => { for (let i = 0; i < 200 && server.open > 0; i++) await Bun.sleep(10); return server.open; };
@@ -205,7 +207,7 @@ describe("a plugin's net.socket", () => {
     } finally { w.end(); }
   }, 60_000);
 
-  test("it closes when the plugin is turned off, and when its host half stops", async () => {
+  test("it closes when the plugin is turned off, when its host half stops, and when its OK no longer names the host", async () => {
     const w = world(["network:voice.example.test"]);
     try {
       await w.call("keep", { url: `${BASE}/x` });
@@ -216,6 +218,13 @@ describe("a plugin's net.socket", () => {
       await w.call("keep", { url: `${BASE}/x` });
       expect(server.open).toBe(1);
       await w.host.stop("moss/talker", "the test");
+      expect(await closedAll()).toBe(0);
+      await w.host.restart("moss/talker");
+      await w.call("keep", { url: `${BASE}/x` });
+      expect(server.open).toBe(1);
+      // An edit that takes the host off its list: the plugin runs on, without it.
+      w.named([]);
+      expect(await w.call<unknown>("ended")).toMatchObject({ code: 1008, error: { code: "refused" } });
       expect(await closedAll()).toBe(0);
     } finally { w.end(); }
   }, 60_000);
