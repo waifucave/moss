@@ -191,9 +191,17 @@ struct VAList: View {
                     items[i]
                 }
                 .padding(.vertical, 6)
+                // A plain row is read whole, and can be found by touch across its whole height: in a bot's bubble, which takes a hold,
+                // each of its lines alone was a target too small.
+                .modifier(OneRow(on: items[i].isPlain))
             }
         }
     }
+}
+
+private struct OneRow: ViewModifier {
+    let on: Bool
+    func body(content: Content) -> some View { if on { content.accessibilityElement(children: .combine) } else { content } }
 }
 
 /// One row of a List; title and subtitle take inline Markdown: bold, italic, code, links (links show as plain text in a pressable row); with an action it is pressable.
@@ -232,6 +240,11 @@ struct VAListItem: View {
         }
     }
 
+    /// Nothing in it to press: no action, and no link among its words.
+    var isPlain: Bool {
+        action == nil && [title, subtitle ?? ""].allSatisfy { text in !VisualInline.attributed(text).runs.contains { $0.link != nil } }
+    }
+
     /// The row's words: inline Markdown, a link in it a link in a plain row and its words (and host) in a pressable one.
     private func words(host: String?) -> some View {
         VStack(alignment: .leading, spacing: 1) {
@@ -252,11 +265,23 @@ struct VAListItem: View {
 @OpenUIComponent
 struct VATable: View {
     @Environment(\.visualInset) private var inset
+    @Environment(\.replyStyle) private var style
     var headers: [String]
     var rows: [OpenUIValue]
     var body: some View {
         let cells = rows.compactMap(\.arrayValue)
         let columns = max(headers.count, cells.map(\.count).max() ?? 0)
+        // In a bot's card it is the table of the bot's answers.
+        if style.hasBubble {
+            BotTable(words: BotTableWords(head: headers.map { AttributedString($0) },
+                                          rows: cells.map { $0.map { cell in cell.stringValue.map { VisualInline.attributed($0) } ?? AttributedString(VisualWords.of(cell)) } },
+                                          own: Array(repeating: nil, count: columns)))
+        } else {
+            grid(cells, columns)
+        }
+    }
+
+    private func grid(_ cells: [[OpenUIValue]], _ columns: Int) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 9) {
                 if !headers.isEmpty {

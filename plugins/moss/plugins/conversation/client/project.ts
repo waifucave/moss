@@ -333,11 +333,12 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
       }
       case "card_pending":
       case "card_requested": {
-        const card = e.card as { id: string; kind?: ApprovalItem["cardKind"]; access?: ApprovalItem["access"]; computer?: string | null; options?: ApprovalItem["options"]; pluginId?: string; expiresAt?: number | null; issuedAt?: number } | undefined;
+        const card = e.card as { id: string; kind?: ApprovalItem["cardKind"]; subject?: string; access?: ApprovalItem["access"]; computer?: string | null; options?: ApprovalItem["options"]; pluginId?: string; expiresAt?: number | null; issuedAt?: number } | undefined;
         if (!card?.id || byId.has(`a${card.id}`)) break;
         add<ApprovalItem>({
           id: `a${card.id}`, kind: "approval", at: card.issuedAt ?? at, cardId: card.id, state: "pending",
           ...(card.kind ? { cardKind: card.kind } : {}),
+          ...(card.subject ? { subject: card.subject } : {}),
           ...(card.access ? { access: card.access } : {}),
           ...(card.options?.length ? { options: card.options.map((o) => ({ id: o.id, kind: o.kind, ...(o.remember ? { remember: o.remember } : {}), ...(o.more ? { more: o.more } : {}) })) } : {}),
           ...(card.computer ? { computer: card.computer } : {}),
@@ -410,6 +411,12 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         if (e.stopReason === "error") failedNote = add<NoteItem>({ id: `n${key}`, kind: "note", at, text: failedWhy ?? "The turn ended with an error.", tone: "error" });
         failedWhy = undefined;
         turn = { running: false };
+        break;
+      }
+      case "continuity_warning": {
+        // No internet: the model MOSS runs itself answered, or the message waits. The runtime's other notices aren't shown here.
+        const text = str(e.text)?.trim();
+        if ((e.warning === "local_model" || e.warning === "waiting_for_internet") && text) add<NoteItem>({ id: `n${key}`, kind: "note", at, text, tone: "info" });
         break;
       }
       case "hook_notice": {

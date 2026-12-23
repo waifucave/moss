@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { Sidebar } from "../client/Sidebar";
 import type { SidebarProps } from "../client/types";
 import { ACCOUNT, APPS, PROJECTS } from "../gallery/fixtures";

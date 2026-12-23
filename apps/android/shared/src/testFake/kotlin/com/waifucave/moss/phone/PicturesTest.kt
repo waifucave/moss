@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -196,6 +197,7 @@ val PICTURES = listOf(
     moss("30-pair-link", FakeLaunch.of(Screen.pairLink)),
     moss("31-pair-link-other", FakeLaunch.of(Screen.pairLinkOther)),
     moss("28-provider-consent", FakeLaunch.of(Screen.cards, scenario = Scenario.providerConsent)),
+    moss("48-no-internet", FakeLaunch.of(Screen.conversation, scenario = Scenario.noInternet, openID = "alpha")),
     moss("60-card-start-old", FakeLaunch.of(Screen.conversation, scenario = Scenario.startAgentOld)),
     moss("60-card-start", FakeLaunch.of(Screen.conversation, scenario = Scenario.startAgent)),
     moss("60-card-app", FakeLaunch.of(Screen.conversation, scenario = Scenario.appAccess)),
@@ -320,6 +322,10 @@ val PICTURES = listOf(
     code("46-settings-hosts", FakeLaunch.of(Screen.settings, scenario = Scenario.multiHost)),
 ) + (basicSamples.keys + chatPages.keys + "top").map { page ->
     moss("basic-$page", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha", scrollTop = page == "top"), press = if (page == "held") "hold-option" else null)
+} + tablePages.keys.map { page ->
+    val top = page == "thirty" || page == "largest"
+    moss("tables-$page", FakeLaunch.of(Screen.conversation, scenario = Scenario.quiet, openID = "alpha", scrollTop = top, scrollTo = if (page == "thirtymiddle") "s_alpha#2" else null,
+        scrollBy = if (page == "thirtymiddle") 560 else 0), fontScale = if (page == "largest") 2f else 1f, press = if (page.endsWith("end")) "table-end" else null)
 } + codeReplyPages.keys.map { page ->
     code("widgets-$page", FakeLaunch.of(Screen.session, scenario = Scenario.quiet, openID = "c2"))
 } + replyPrograms.keys.flatMap { page ->
@@ -460,6 +466,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                             }
                             if (picture.name.startsWith("moss-basic-") && picture.name.substringAfterLast('-') in basicSamples.keys + chatPages.keys + "top")
                                 fake.setConversation("s_alpha", basicMessages(picture.name.substringAfterLast('-').let { if (it == "top") "forms" else it }))
+                            if (picture.name.startsWith("moss-tables-")) fake.setConversation("s_alpha", tablePages.getValue(picture.name.substringAfterLast('-')))
                             if (picture.name.startsWith("code-widgets-")) {
                                 val page = picture.name.substringAfterLast('-')
                                 val (question, program) = codeReplyPages.getValue(page)
@@ -562,6 +569,7 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     compose.onNodeWithTag("shard-shape-egg").performClick()
                     compose.onNodeWithTag("shard-creator").performTouchInput { swipeUp() }
                 }
+                "table-end" -> repeat(4) { compose.onNodeWithTag("table", useUnmergedTree = true).performTouchInput { swipeLeft() }; compose.waitForIdle() }
                 "swipe-message" -> compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?").performTouchInput { swipeLeft() }
                 "hold-message" -> compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?").performTouchInput { longClick() }
                 "bot-top-face" -> compose.onNodeWithTag(it, useUnmergedTree = true).performClick()
@@ -571,7 +579,11 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     compose.mainClock.advanceTimeBy(300)
                 }
                 "hold-face" -> compose.onNodeWithTag("bot-top-face", useUnmergedTree = true).performTouchInput { longClick() }
-                "New project", "Session actions", "Session list actions", "Open the side panel", "Files", "Canvas", "Environments" -> compose.onNodeWithContentDescription(it).performClick()
+                "New project", "Session actions", "Session list actions", "Open the side panel", "Files", "Canvas", "Environments" -> {
+                    // The page is there once the environment has answered, which idle doesn't wait for.
+                    compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription(it).fetchSemanticsNodes().isNotEmpty() }
+                    compose.onNodeWithContentDescription(it).performClick()
+                }
                 else -> compose.onNodeWithText(it).performClick()
             }
             compose.waitForIdle()

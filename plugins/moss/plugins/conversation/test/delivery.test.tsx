@@ -6,7 +6,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { ConversationView } from "../client/ConversationView";
 import { project, type CoreEvent } from "../client/project";
 import type { ConversationItem } from "../client/types";
-import { approval, at, BOT, DEVICE, FORMAT, NOW } from "../gallery/fixtures";
+import { approval, at, BOT, DEVICE, FORMAT, NO_INTERNET, NO_INTERNET_CARD, NOW, SEALED_CARDS } from "../gallery/fixtures";
 import { mockRuntime } from "../gallery/mock-runtime";
 import { STOPPED_BEFORE_RUN_WHY } from "../client/types";
 import { existsSync } from "node:fs";
@@ -197,6 +197,17 @@ describe("the manager's start card", () => {
     for (const b of screen.getAllByRole("button", { name: "Show everything this approves" })) await act(async () => { b.click(); await settle(6); });
     expect(container.querySelectorAll('[data-slot="detail"]')).toHaveLength(1);
     expect(container.querySelector(`[data-moss-card="${START}"] [data-slot="detail"]`)).not.toBeNull();
+  });
+});
+
+describe("the no-internet card", () => {
+  test("is its title, one sentence, Wait and Allow: nothing to open", async () => {
+    const { container } = view(NO_INTERNET, { [NO_INTERNET_CARD]: SEALED_CARDS[NO_INTERNET_CARD]! }, [NO_INTERNET_CARD]);
+    await act(() => settle(6));
+    const card = container.querySelector(`[data-moss-card="${NO_INTERNET_CARD}"]`) as HTMLElement;
+    expect(sealedTextOf(card.querySelector('[data-slot="what"] iframe')!)).toBe("LFM3-VL 2B answers until the connection is back.");
+    expect(screen.queryByRole("button", { name: "Show everything this approves" })).toBeNull();
+    expect([...card.querySelectorAll('iframe[data-moss-sealed^="button:"]')].map((f) => (f as HTMLElement).dataset.mossSealed)).toEqual(["button:wait", "button:allow"]);
   });
 });
 

@@ -16,6 +16,8 @@ import type { BotItem, ConversationItem, ToolCall } from "../client/types";
 import {
   APPROVAL_PENDING,
   APPROVAL_STATES,
+  NO_INTERNET,
+  NO_INTERNET_CARD,
   ACCESS_CARDS,
   APP_ACCESS,
   APP_ACCESS_KINDS,
@@ -67,7 +69,7 @@ const noop = () => undefined;
 
 // The cards pending and their sealed frames' words (an MCP Apps view draws nothing until the app serves them: the
 // SDK's AppView is empty, so the tool's text result shows).
-const runtime = mockRuntime({ cards: SEALED_CARDS, access: ACCESS_CARDS });
+const runtime = mockRuntime({ cards: SEALED_CARDS, access: ACCESS_CARDS, options: { [NO_INTERNET_CARD]: ["wait", "allow"] } }, { titledCards: [NO_INTERNET_CARD] });
 
 const COMMON: Omit<ConversationViewProps, "items"> = {
   bot: BOT,
@@ -186,6 +188,11 @@ export const stories: Story[] = [
     title: "A plugin's confirm and a sign-in link",
     notes: "Lane B's confirm card names the asking plugin, its id and source in the sealed source field; the elicitation card seals the link's host and the link itself. One sealed button per option.",
     render: () => <View items={OTHER_CARDS} />,
+  },
+  {
+    id: "conversation/no-internet",
+    title: "No internet: Wait, or the local model",
+    render: () => <View items={NO_INTERNET} />,
   },
   {
     id: "conversation/approval-app",

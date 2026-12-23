@@ -8,6 +8,8 @@ import { ContractError } from "../../contracts/common";
 
 export const FINISHED_MAX = 200;
 export const OUTPUT_MAX = 200_000;
+/** Sessions whose tasks are kept: past it the ones with nothing running go, the oldest first. */
+const SESSIONS_MAX = 500;
 
 /** What a backend says of a task it started. */
 export interface TaskInfo {
@@ -34,7 +36,10 @@ export class SessionTasks {
 
   started(session: string, id: string, info?: TaskInfo): void {
     let tasks = this.#sessions.get(session);
-    if (tasks === undefined) this.#sessions.set(session, (tasks = new Map()));
+    if (tasks === undefined) {
+      this.#sessions.set(session, (tasks = new Map()));
+      if (this.#sessions.size > SESSIONS_MAX) for (const [id, t] of this.#sessions) if (id !== session && [...t.values()].every((x) => x.endedAt !== undefined)) { this.#sessions.delete(id); break; }
+    }
     const old = tasks.get(id);
     if (old !== undefined && old.endedAt === undefined) return;
     tasks.delete(id);

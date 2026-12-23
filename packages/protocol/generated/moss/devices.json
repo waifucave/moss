@@ -1934,7 +1934,8 @@
                       "account-delete",
                       "session-delete",
                       "bot-delete",
-                      "home-erase"
+                      "home-erase",
+                      "local-model"
                     ]
                   },
                   "access": {
@@ -2057,7 +2058,8 @@
                       "account-delete",
                       "session-delete",
                       "bot-delete",
-                      "home-erase"
+                      "home-erase",
+                      "local-model"
                     ]
                   },
                   "binds": {
@@ -2851,6 +2853,52 @@
           },
           "phone": {
             "type": "boolean"
+          },
+          "kept": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "coding",
+                  "agent"
+                ]
+              },
+              "root": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096,
+                "pattern": "^(home|bots|disk)(\\/|$)"
+              },
+              "running": {
+                "type": "boolean"
+              },
+              "startedAt": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "branches": {
+                "maxItems": 10,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                }
+              }
+            },
+            "required": [
+              "kind",
+              "root",
+              "running",
+              "startedAt",
+              "branches"
+            ]
           }
         },
         "required": [
@@ -2864,7 +2912,16 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "type": "object",
         "properties": {
-          "result": {}
+          "result": {},
+          "branches": {
+            "maxItems": 10,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          }
         },
         "required": [
           "result"
@@ -2981,6 +3038,15 @@
                         ]
                       }
                     }
+                  }
+                },
+                "branches": {
+                  "maxItems": 10,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
                   }
                 }
               },

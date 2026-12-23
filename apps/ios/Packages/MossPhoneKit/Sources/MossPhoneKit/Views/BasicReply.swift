@@ -20,8 +20,20 @@ enum BasicPart {
     private struct Header: Decodable { let type: String }
     private struct Choices: Decodable { let items: [String] }
     private struct Rows: Decodable { let items: [Item] }
-    private struct Session: Decodable { let title: String; let id: String }
-    case choices([String]), links([Item]), photos([Item]), map([Item]), session(String, String)
+    /// A coding session the bot points to: its id, and what the bot calls it.
+    struct SessionRef: Decodable, Equatable { let title: String; let id: String }
+    /// One session, and `more` when there are several: an app from before `more` still shows the first one. A list in `items`, as the
+    /// other forms have it, reads the same.
+    private struct Sessions: Decodable {
+        let all: [SessionRef]
+        private enum Keys: String, CodingKey { case id, title, more, items }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Keys.self)
+            all = try (c.contains(.id) || c.contains(.title) ? [SessionRef(from: decoder)] : [])
+                + (c.contains(.more) ? c.decode([SessionRef].self, forKey: .more) : []) + (c.contains(.items) ? c.decode([SessionRef].self, forKey: .items) : [])
+        }
+    }
+    case choices([String]), links([Item]), photos([Item]), map([Item]), session([SessionRef])
 
     static func parse(_ source: String) -> Self? {
         guard source.utf16.count <= 24000 else { return nil }
@@ -37,9 +49,11 @@ enum BasicPart {
             guard let items = try? decoder.decode(Choices.self, from: data).items, (1...6).contains(items.count), items.allSatisfy({ words($0, 80) }) else { return nil }
             return .choices(items)
         case "session":
-            guard let session = try? decoder.decode(Session.self, from: data), words(session.title), words(session.id, 128),
-                  session.id.range(of: "^[A-Za-z0-9._:-]+$", options: .regularExpression) != nil else { return nil }
-            return .session(session.id, session.title)
+            guard let all = try? decoder.decode(Sessions.self, from: data).all, (1...8).contains(all.count), all.allSatisfy({
+                words($0.title) && words($0.id, 128) && $0.id.range(of: "^[A-Za-z0-9._:-]+$", options: .regularExpression) != nil
+            }) else { return nil }
+            var seen = Set<String>()
+            return .session(all.filter { seen.insert($0.id).inserted })
         case "links", "photos", "map":
             guard let rows = try? decoder.decode(Rows.self, from: data).items, (1...8).contains(rows.count),
                   rows.allSatisfy({ ($0.caption == nil || words($0.caption, 240)) && (kind == "photos" && $0.title == nil || words($0.title)) }) else { return nil }
@@ -164,24 +178,8 @@ struct BasicReplyView: View {
                         }.multilineTextAlignment(.leading).accessibilityHint("Opens the website")
                     }
                 }
-            case .session(let id, let title):
-                Button {
-                    waiting = true
-                    Task {
-                        let opened = await context.openSession?(id)
-                        waiting = false
-                        failed = opened != true
-                    }
-                } label: {
-                    HStack {
-                        VStack(alignment: .leading) {
-                            Text(verbatim: title).font(.headline).foregroundStyle(Color(uiColor: .label))
-                            Text("Open session · \(id)").font(.footnote).foregroundStyle(BasicReplyView.detailColor)
-                        }
-                        Spacer()
-                        MossGlyph(.chevronRight, size: 16).accessibilityHidden(true)
-                    }.frame(minHeight: 44).contentShape(Rectangle())
-                }.disabled(waiting || context.openSession == nil).multilineTextAlignment(.leading)
+            case .session(let all):
+                SessionBlocks(sessions: all, open: context.openSession)
             case .photos(let rows):
                 let selected = min(page ?? 0, rows.count - 1)
                 ScrollView(.horizontal) {

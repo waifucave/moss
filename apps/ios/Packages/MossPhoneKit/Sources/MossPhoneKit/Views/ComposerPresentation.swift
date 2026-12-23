@@ -1,14 +1,16 @@
 import SwiftUI
 import UIKit
 
-/// A non-modal floating attachment menu in the existing app view hierarchy. It stays above
-/// the keyboard's layout guide, leaving the original text field and real keyboard untouched. (The system draws the keyboard over
-/// every window of the app, so a menu can't reach over its top rows.) With `crossFade` (MOSS Code's composer), Reduce Motion
-/// fades it in and out in place instead of showing it at once.
+/// A non-modal floating attachment menu. With the software keyboard up it stands over the keyboard's top rows, laid into the
+/// keyboard's own window (`KeyboardOverlay`); when that window isn't known, or the card doesn't show in it, it opens in the app's own
+/// view hierarchy, above the keyboard's layout guide. Either way the text field keeps its focus and the real keyboard is untouched.
+/// With `crossFade` (MOSS Code's composer), Reduce Motion fades it in and out in place instead of showing it at once.
 struct ComposerAttachmentPresentation<Content: View>: UIViewRepresentable {
     @Binding var isPresented: Bool
     let isExpanded: Bool
     var crossFade = false
+    var width: CGFloat = 280
+    var radius: CGFloat = 48
     @ViewBuilder let content: () -> Content
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -30,12 +32,17 @@ struct ComposerAttachmentPresentation<Content: View>: UIViewRepresentable {
         coordinator.isPresented = isPresented
         coordinator.isExpanded = isExpanded
         coordinator.crossFade = crossFade
+        // At the accessibility sizes the card takes the room there is, so a word stays whole.
+        coordinator.width = dynamicTypeSize.isAccessibilitySize ? 380 : width
+        coordinator.radius = radius
         coordinator.style = colorScheme == .dark ? .dark : .light
         coordinator.content = AnyView(content()
             .environment(\.colorScheme, colorScheme)
             .environment(\.dynamicTypeSize, dynamicTypeSize)
             .foregroundStyle(.primary)
             .tint(Theme.accent)
+            .environment(\.cardPresses, coordinator.presses)
+            .coordinateSpace(.named(CardPresses.space))
             .accessibilityAction(.escape) { isPresented = false })
         coordinator.onDismiss = {
             withAnimation(.snappy(duration: 0.2)) { isPresented = false }
@@ -76,6 +83,22 @@ struct ComposerAttachmentPresentation<Content: View>: UIViewRepresentable {
         }
     }
 
+    /// Everything beside the card, over the keys too: a tap closes the menu, and VoiceOver finds it as Close.
+    final class Beside: UIView {
+        var close: (() -> Void)?
+        init(frame: CGRect, close: @escaping () -> Void) {
+            super.init(frame: frame)
+            self.close = close
+            autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            isAccessibilityElement = true
+            accessibilityLabel = "Close"
+            accessibilityTraits = .button
+        }
+        required init?(coder: NSCoder) { nil }
+        override func accessibilityActivate() -> Bool { close?(); return true }
+        override func accessibilityPerformEscape() -> Bool { close?(); return true }
+    }
+
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         weak var anchor: AnchorView?
         var isPresented = false
@@ -84,7 +107,16 @@ struct ComposerAttachmentPresentation<Content: View>: UIViewRepresentable {
         var style: UIUserInterfaceStyle = .unspecified
         var content = AnyView(EmptyView())
         var onDismiss: (() -> Void)?
+        var width: CGFloat = 280
+        var radius: CGFloat = 48
+        let presses = CardPresses()
         private var overlayController: OverlayController?
+        /// Over the keys: the keyboard's window, the menu's ground in it, and the catcher in the app's own window under it.
+        private weak var keyboardWindow: UIWindow?
+        private var ground: UIView?
+        private var catcher: UIView?
+        /// The keyboard's window lost the menu it had: until it closes, it is the one above the keyboard.
+        private var avoidsKeys = false
         private var host: UIHostingController<AnyView>?
         private var sourceRect: CGRect = .zero
         private var openedExpanded = false
@@ -93,13 +125,20 @@ struct ComposerAttachmentPresentation<Content: View>: UIViewRepresentable {
 
         func refresh(updateContent: Bool = false) {
             guard isPresented else {
+                avoidsKeys = false
                 dismiss()
                 return
             }
             guard let anchor, let sourceWindow = anchor.window,
                   !anchor.bounds.isEmpty else { return }
 
-            if overlayController == nil {
+            if ground != nil {
+                if updateContent { host?.rootView = content }
+                ground?.overrideUserInterfaceStyle = style
+                if isClosing { isClosing = false; host?.view.layer.removeAllAnimations() }
+                if !isOpening { placeCard(animateFromSource: false) }
+            } else if overlayController == nil {
+                if !avoidsKeys, openOverKeys(from: sourceWindow) { return }
                 guard var presenter = sourceWindow.rootViewController else { return }
                 while let presented = presenter.presentedViewController { presenter = presented }
                 let controller = OverlayController()
@@ -135,7 +174,7 @@ struct ComposerAttachmentPresentation<Content: View>: UIViewRepresentable {
                 presenter.view.addSubview(controller.view)
                 controller.didMove(toParent: presenter)
                 controller.view.layoutIfNeeded()
-                placeCard(animateFromSource: true)
+                placeCard(animateFromSource: !avoidsKeys)
             } else {
                 if updateContent { host?.rootView = content }
                 overlayController?.overrideUserInterfaceStyle = style
@@ -147,20 +186,95 @@ struct ComposerAttachmentPresentation<Content: View>: UIViewRepresentable {
             }
         }
 
+        /// Lays the menu into the keyboard's window. False, with nothing left there, whenever it can't or the card doesn't show:
+        /// decided before anything is drawn, so the menu above the keyboard opens in the same moment instead.
+        private func openOverKeys(from app: UIWindow) -> Bool {
+            guard let window = KeyboardOverlay.shared.window(over: app), let root = app.rootViewController?.view else { return false }
+            let ground = UIView(frame: window.bounds)
+            ground.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            ground.overrideUserInterfaceStyle = style
+            ground.accessibilityViewIsModal = true
+            let beside = Beside(frame: ground.bounds) { [weak self] in self?.onDismiss?() }
+            beside.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(outsideTapped)))
+            ground.addSubview(beside)
+            let host = UIHostingController(rootView: content)
+            host.safeAreaRegions = []
+            host.view.backgroundColor = .clear
+            ground.addSubview(host.view)
+            // Under it, in the app's own window: taps the keyboard's window leaves to the app, and nothing behind it for VoiceOver.
+            let catcher = UIView(frame: root.bounds)
+            catcher.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            catcher.accessibilityViewIsModal = true
+            catcher.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(caught(_:))))
+            self.host = host; self.ground = ground; self.catcher = catcher
+            keyboardWindow = window
+            openedExpanded = isExpanded
+            isOpening = true
+            window.addSubview(ground)
+            ground.layoutIfNeeded()
+            placeCard(animateFromSource: false)
+            guard KeyboardOverlay.shared.shows(host.view, in: ground, of: window) else { tearDown(); return false }
+            root.addSubview(catcher)
+            if KeyboardOverlayDoor.current == .noTouches { ground.isUserInteractionEnabled = false }
+            let center = NotificationCenter.default
+            for name in [UIResponder.keyboardWillHideNotification, UIApplication.willResignActiveNotification, UIScene.didEnterBackgroundNotification] {
+                center.addObserver(self, selector: #selector(leaveKeys), name: name, object: nil)
+            }
+            center.addObserver(self, selector: #selector(keysWindowHidden(_:)), name: UIWindow.didBecomeHiddenNotification, object: nil)
+            isOpening = true
+            placeCard(animateFromSource: true)
+            // Once more when it has been drawn: gone or hidden by then, the menu above the keyboard takes over without a movement.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self, weak ground] in
+                guard let self, let ground, self.ground === ground, !self.isClosing, let shown = self.host?.view else { return }
+                if self.keyboardWindow.map({ ground.window === $0 && KeyboardOverlay.shows($0) }) != true || shown.layer.presentation() == nil {
+                    self.tearDown()
+                    self.avoidsKeys = true
+                    self.refresh()
+                }
+            }
+            UIAccessibility.post(notification: .screenChanged, argument: host.view)
+            return true
+        }
+
+        /// The keyboard goes, a call comes in, the app leaves: nothing of the menu stays, at once.
+        @objc private func leaveKeys() {
+            guard ground != nil else { return }
+            tearDown()
+            isPresented = false
+            onDismiss?()
+        }
+        @objc private func keysWindowHidden(_ note: Notification) {
+            if let window = note.object as? UIWindow, window === keyboardWindow { leaveKeys() }
+        }
+        /// A tap the keyboard's window left to the app: on the card it is its row's, beside it the menu closes.
+        @objc private func caught(_ tap: UITapGestureRecognizer) {
+            guard let host, !isClosing else { return }
+            let point = tap.location(in: nil), card = host.view.frame
+            if card.contains(point) { presses.press(at: CGPoint(x: point.x - card.minX, y: point.y - card.minY)) } else { onDismiss?() }
+        }
+
         private func placeCard(animateFromSource: Bool) {
-            guard let anchor, let container = overlayController?.view, let host else { return }
-            let source = anchor.convert(anchor.bounds, to: container)
+            guard let anchor, let container = ground ?? overlayController?.view, let host else { return }
+            // Between the two windows nothing converts (they are of different scenes), and nothing has to: they cover the same screen.
+            let overKeys = ground != nil
+            let source = overKeys ? anchor.convert(anchor.bounds, to: nil) : anchor.convert(anchor.bounds, to: container)
             sourceRect = source
             let bounds = container.bounds
-            let insets = container.safeAreaInsets
+            let insets = overKeys ? anchor.window?.safeAreaInsets ?? .zero : container.safeAreaInsets
             let margin: CGFloat = 12
-            let width = min(280, bounds.width - insets.left - insets.right - margin * 2)
+            let width = min(self.width, bounds.width - insets.left - insets.right - margin * 2)
             // The guide includes the keyboard's accessory/prediction region. When hidden it
             // collapses to the bottom safe area, so the resting layout remains unchanged.
             let keyboard = container.keyboardLayoutGuide.layoutFrame
             let keyboardVisible = keyboard.height > insets.bottom + 1 && keyboard.intersects(bounds)
-            let bottom = min(bounds.maxY - insets.bottom - margin,
+            var bottom = min(bounds.maxY - insets.bottom - margin,
                              keyboardVisible ? keyboard.minY - 8 : bounds.maxY)
+            if overKeys, let keys = KeyboardOverlay.shared.keyboard {
+                // Over the suggestions and the first row of keys; a card too tall for that reaches further down before it scrolls.
+                let room = bounds.maxY - insets.bottom - margin
+                let tall = host.sizeThatFits(in: CGSize(width: width, height: room - insets.top - margin)).height
+                bottom = min(room, max(keys.minY + Self.overlap, insets.top + margin + tall))
+            }
             let availableHeight = max(1, bottom - insets.top - margin)
             let size = host.sizeThatFits(in: CGSize(width: width, height: availableHeight))
             let height = min(size.height, availableHeight)
@@ -168,7 +282,7 @@ struct ComposerAttachmentPresentation<Content: View>: UIViewRepresentable {
                            bounds.maxX - insets.right - margin - width)
             // Keep the existing anchoring, moving the focused card only as far upward as
             // needed to leave an 8 pt gap above the keyboard. At rest, open from the pill.
-            let preferredTop = openedExpanded ? source.midY + 12 - height / 2 : source.maxY - height
+            let preferredTop = overKeys ? bottom - height : openedExpanded ? source.midY + 12 - height / 2 : source.maxY - height
             let top = min(max(preferredTop, insets.top + margin),
                           bottom - height)
             let center = CGPoint(x: left + width / 2, y: top + height / 2)
@@ -228,7 +342,18 @@ struct ComposerAttachmentPresentation<Content: View>: UIViewRepresentable {
             }
         }
 
+        /// How far over the keyboard the menu reaches: its suggestions and most of the first row of keys.
+        private static var overlap: CGFloat { 84 }
+
         func tearDown() {
+            if ground != nil {
+                NotificationCenter.default.removeObserver(self)
+                ground?.removeFromSuperview()
+                catcher?.removeFromSuperview()
+                ground = nil; catcher = nil; keyboardWindow = nil
+                presses.clear()
+                UIAccessibility.post(notification: .screenChanged, argument: nil)
+            }
             overlayController?.onLayout = nil
             overlayController?.onResize = nil
             overlayController?.willMove(toParent: nil)
@@ -240,13 +365,13 @@ struct ComposerAttachmentPresentation<Content: View>: UIViewRepresentable {
             isOpening = false
         }
 
-        @objc private func outsideTapped() { onDismiss?() }
+        @objc private func outsideTapped() { if !isClosing { onDismiss?() } }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             // Outside app-content taps and the card's rounded corners dismiss without
             // activating the transcript/composer. The real keyboard remains independently usable.
             guard let host else { return true }
-            let shape = UIBezierPath(roundedRect: host.view.bounds, cornerRadius: 48)
+            let shape = UIBezierPath(roundedRect: host.view.bounds, cornerRadius: radius)
             return !shape.contains(touch.location(in: host.view))
         }
     }
