@@ -7,6 +7,7 @@
 // tool call. A session's log keeps the inherited `SessionEvent` stream (events.ts); the MOSS kinds below join it when
 // lane D wires them through the inherited checklist (docs/claude/protocol-and-remote.md).
 import { z } from "zod";
+import { LIBRARY_METHODS } from "./library";
 import { utf16 } from "./strings";
 import {
   AnyPluginId, BotId, ChangeResult, ComputerName, Cursor, DeviceId, Empty, Level, Ok, SessionId, SessionKind, Text,
@@ -600,6 +601,7 @@ export const OpenQuestion = z.object({
 export type OpenQuestion = z.infer<typeof OpenQuestion>;
 
 export const SESSIONS_METHODS = {
+  ...LIBRARY_METHODS,
   botList: defineMethod({
     name: "bot.list", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "bots.read",
     params: Empty, result: z.object({ bots: z.array(BotView) }),
@@ -746,8 +748,10 @@ export const SESSIONS_METHODS = {
   sessionOutputs: defineMethod({
     name: "session.outputs", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.*",
     params: z.object({ id: SessionId, limit: z.number().int().min(1).max(100).optional() }),
-    result: z.object({ items: z.array(z.object({ id: utf16(255, 1), name: utf16(255, 1), kind: z.enum(["page", "file", "image"]) })).max(100), more: z.number().int().nonnegative() }),
-    doc: "The files a session delivered to its outputs folder (`<home>/outputs/<session>`), newest first: names and kinds only, never their content.",
+    result: z.object({ items: z.array(z.object({ id: utf16(255, 1), name: utf16(255, 1), kind: z.enum(["page", "file", "image"]) })).max(100), more: z.number().int().nonnegative(),
+      /** The environment that has the session, when it can't be reached: the list is as it was last known. */
+      away: ComputerName.optional() }),
+    doc: "The files a session delivered to its outputs folder (`<home>/outputs/<session>`), newest first: names and kinds only, never their content. A coding session kept on another environment is asked there.",
   }),
   sessionFolderOpen: defineMethod({
     name: "session.folderOpen", owner: "D", roles: ["app"], userOnly: true,
@@ -759,7 +763,7 @@ export const SESSIONS_METHODS = {
     name: "session.outputOpen", owner: "D", roles: ["app"], userOnly: true,
     chat: NOT_A_SETTING.session,
     params: z.object({ id: SessionId, output: utf16(255, 1), action: z.enum(["open", "reveal"]) }), result: Ok,
-    doc: "The person's own app opens one of the files `session.outputs` lists (`output`: its id there) in its usual app, or shows it in its folder, on this computer. Only a file that stands in that session's outputs folder itself.",
+    doc: "The person's own app opens one of the files `session.outputs` lists (`output`: its id there) in its usual app, or shows it in its folder, on this computer. Only a file that stands in that session's outputs folder itself; one of a session kept on another environment is copied here at the press.",
   }),
   sessionContext: defineMethod({
     name: "session.context", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.*",

@@ -1,0 +1,65 @@
+// The library: what the coding sessions made, over all of them (the engine's `sessions/library/`). Part of the sessions area.
+import { z } from "zod";
+import { NOT_A_SETTING } from "./chat-reach";
+import { ComputerName, SessionId, Timestamp } from "./common";
+import { defineMethod } from "./rpc";
+import { utf16 } from "./strings";
+
+export const LIBRARY_KINDS = ["page", "document", "sheet", "slides", "picture", "video", "sound", "file"] as const;
+export const LibraryKind = z.enum(LIBRARY_KINDS);
+export type LibraryKind = z.infer<typeof LibraryKind>;
+export const LIBRARY_LIST_MAX = 100;
+/** The most of a file `library.read` answers; a text is cut there, any other file larger than it isn't shown. */
+export const LIBRARY_READ_MAX = 12 * 1024 * 1024;
+
+/** One file's name for the calls below, as `library.list` gives it. */
+const LibraryId = utf16(700, 1);
+export const LibraryItem = z.object({
+  id: LibraryId, name: utf16(255, 1), kind: LibraryKind, at: Timestamp, size: z.number().int().nonnegative().optional(),
+  /** The session that made it, and the environment it lies on. */
+  session: SessionId, title: utf16(400, 1).optional(), computer: ComputerName,
+  project: z.object({ id: utf16(256, 1), name: utf16(400) }).optional(),
+  /** It lies on an environment that can't be reached now, and nowhere else. */
+  off: z.literal(true).optional(),
+});
+export type LibraryItem = z.infer<typeof LibraryItem>;
+
+const only = { owner: "D", roles: ["app"], userOnly: true } as const;
+export const LIBRARY_METHODS = {
+  libraryList: defineMethod({
+    name: "library.list", ...only, chat: NOT_A_SETTING.session,
+    params: z.object({
+      /** Words of the name, in any order. */
+      query: utf16(200).optional(), kinds: z.array(LibraryKind).max(LIBRARY_KINDS.length).optional(),
+      session: SessionId.optional(), project: utf16(256, 1).optional(), computer: ComputerName.optional(),
+      limit: z.number().int().min(1).max(LIBRARY_LIST_MAX).optional(), cursor: utf16(800, 1).optional(),
+    }),
+    result: z.object({ items: z.array(LibraryItem).max(LIBRARY_LIST_MAX), more: z.boolean(), cursor: utf16(800, 1).optional(), asking: z.boolean() }),
+    doc: "What the person's coding sessions made, newest first: the files in a session's outputs folder and those shown in its conversation, never their content. Answered from memory; `asking` while the list is still being brought up to date.",
+  }),
+  libraryPreview: defineMethod({
+    name: "library.preview", ...only, chat: NOT_A_SETTING.session,
+    params: z.object({ id: LibraryId }),
+    result: z.object({ picture: z.string().max(400_000).optional(), text: utf16(2_000).optional() }),
+    doc: "A small preview of one file of the library: a small picture (base64 JPEG), or a text's first lines. Neither when there is none.",
+  }),
+  libraryRead: defineMethod({
+    name: "library.read", ...only, chat: NOT_A_SETTING.session,
+    params: z.object({ id: LibraryId }),
+    result: z.object({
+      name: utf16(255, 1), size: z.number().int().nonnegative().optional(),
+      text: z.string().optional(), dataBase64: z.string().optional(), mediaType: utf16(100, 1).optional(),
+      /** Only the text's beginning. */
+      cut: z.literal(true).optional(),
+      /** Why it isn't shown, a sentence for the person. */
+      why: utf16(500, 1).optional(),
+    }),
+    doc: "One file of the library to show beside the list: a text, or a picture, video or sound as bytes. A file of another kind, or a larger one, comes without either.",
+  }),
+  libraryOpen: defineMethod({
+    name: "library.open", ...only, chat: NOT_A_SETTING.session,
+    params: z.object({ id: LibraryId, action: z.enum(["open", "reveal"]) }),
+    result: z.object({ name: utf16(255, 1), exists: z.boolean().optional(), size: z.number().int().nonnegative().optional(), why: utf16(500, 1).optional() }),
+    doc: "The person's own app opens one file of the library in its usual app, or shows it in its folder. A file of another environment is copied here at that press, by that environment's read rules.",
+  }),
+} as const;

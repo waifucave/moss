@@ -18,6 +18,7 @@ export * from "./rpc";
 export * from "./chat-reach";
 export * from "./plugins";
 export * from "./approvals";
+export * from "./library";
 export * from "./sessions";
 export * from "./devices";
 export * from "./pair-words-card";

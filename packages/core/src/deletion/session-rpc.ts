@@ -28,6 +28,11 @@ export interface SessionDeletionMethodsDeps {
   files?: Omit<SessionFileDeps, "home">;
   /** This computer's tree name: a session another computer runs is deleted there, not here. */
   computer?(): string;
+  /** A coding session another environment keeps, deleted there (the link's `session.delete`): `up` whether that one can be reached
+   *  now, `delete` deletes it; one that isn't there any more is fine. */
+  there?: { up(computer: string): boolean; delete(computer: string, id: string): Promise<void> };
+  /** What was deleted, for whoever keeps a list of sessions' files. */
+  gone?(ids: readonly string[]): void;
   now?(): number;
   log?(line: string): void;
 }
@@ -76,7 +81,21 @@ export async function deleteSession(deps: SessionDeletionMethodsDeps, id: string
     }
   }
   if (main !== undefined) await deps.bots?.conversationDeleted(main);
-  return removed.map((s) => s.id);
+  const ids = removed.map((s) => s.id);
+  deps.gone?.(ids);
+  return ids;
+}
+
+const notNow = (computer: string): string => `${computer} has this session and can't be reached now. Delete it when it is back.`;
+
+/** The keeper's side of `there.delete`: a coding session this computer keeps, which the person deleted on another of theirs. */
+export async function deleteKeptHere(deps: SessionDeletionMethodsDeps, id: string): Promise<{ ok: true }> {
+  const v = deps.host.get(id);
+  if (v !== undefined) {
+    if (v.kind !== "coding" || deps.computer === undefined || v.computer !== deps.computer()) throw new ContractError("refused", "That session isn't kept here.");
+    await deleteSession(deps, id);
+  }
+  return { ok: true };
 }
 
 export function sessionDeletionMethods(deps: SessionDeletionMethodsDeps): Record<string, MethodHandler> {
@@ -86,11 +105,15 @@ export function sessionDeletionMethods(deps: SessionDeletionMethodsDeps): Record
       const v = deps.host.get(p.id);
       if (!v) throw new ContractError("not_found", `no session ${p.id}`);
       const main = isMain(deps, v);
+      /** The other environment that keeps it. */
+      let kept: string | undefined;
       if (main && v.bot !== undefined && deps.bots?.botsRunHere !== undefined && !deps.bots.botsRunHere().includes(v.bot)) {
         throw new ContractError("refused", `${v.bot}'s conversation runs on another computer: delete it there, where the copy the others follow is kept`);
       }
       if (!main && deps.computer !== undefined && v.computer !== undefined && v.computer !== deps.computer()) {
-        throw new ContractError("refused", `this session runs on ${v.computer}: delete it there`);
+        if (v.kind !== "coding" || deps.there === undefined) throw new ContractError("refused", `this session runs on ${v.computer}: delete it there`);
+        if (!deps.there.up(v.computer)) throw new ContractError("computer_offline", notNow(v.computer));
+        kept = v.computer;
       }
       const name = (v.title ?? "").trim() || (main ? (v.bot ?? p.id) : p.id);
       const res = await byThePerson(ctx, {
@@ -98,7 +121,7 @@ export function sessionDeletionMethods(deps: SessionDeletionMethodsDeps): Record
         card: {
           change: "session-delete",
           title: main ? "Delete this conversation?" : "Delete this session?",
-          what: "This deletes it from this environment for good. It can't be undone.",
+          what: kept === undefined ? "This deletes it from this environment for good. It can't be undone." : `This deletes it from ${kept}, where it runs, and from this environment for good. It can't be undone.`,
           rows: [
             { label: main ? "The conversation" : "The session", value: name },
             // A title is anyone's to write (a bot's too): the id beside it is the engine's own.
@@ -109,6 +132,7 @@ export function sessionDeletionMethods(deps: SessionDeletionMethodsDeps): Record
           ],
         },
         run: async () => {
+          if (kept !== undefined) await deps.there!.delete(kept, p.id);
           await deleteSession(deps, p.id);
           return {};
         },

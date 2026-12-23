@@ -116,7 +116,9 @@ import { AnyPlace, StartPlaces } from "./agents/places";
 import { putThere, SentFiles } from "./agents/sent-files";
 import { HandOver, type StartThere } from "./agents/hand-over";
 import { actHere, actThere, KeptTold } from "./sessions/kept-there";
-import { answerFile, namedFilesDeps } from "./sessions/named-files";
+import { answerMade, Library } from "./sessions/library";
+import { libraryMethods } from "./sessions/library/rpc";
+import { answerFile, namedFilesDeps, openNamed, type FileAsk, type NamedFilesDeps } from "./sessions/named-files";
 import type { MethodHandler } from "./rpc/handler";
 import { MoveHalves } from "./agents/move-halves";
 import { SessionMoves } from "./agents/moves";
@@ -991,12 +993,27 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       await during("parts: the bot side started", () => s.start());
       await nextTurn();
       blocking("parts: the bot side's methods and usage", () => {
-        const made = s.methods({ localDevice: links?.key.id ?? "local", settled: async (id) => moves?.settled(id), opened: (id) => moves?.opened(id),
+        const isUp = (computer: string): boolean => links != null && links.transport.links().some((l) => l.up && links!.registry.get(l.peer)?.computer?.toLowerCase() === computer.toLowerCase());
+        const placeNow = (): AnyPlace => { if (place === undefined) throw new ContractError("refused", "MOSS is still starting. Try again in a moment."); return place; };
+        const library = new Library({
+          home: input.mossHome, self: () => runner.self, host: s.host, up: isUp, ask: async (computer, q) => placeNow().ask(computer, "session.made", q), log: (line) => log(line),
+        });
+        closers.push(() => library.close());
+        const askFile = async (computer: string, q: FileAsk): Promise<unknown> => placeNow().ask(computer, "session.file", q);
+        const filesOf = (): NamedFilesDeps => namedFilesDeps({
+          history: (id) => s.host.history(id), mossHome: input.mossHome, userHome: input.userHome, computer: runner.self, ...(replyRefusalOf === undefined ? {} : { refusal: replyRefusalOf }),
+        }, s.host, askFile);
+        Object.assign(input.handlers, laneMethodHandlers(libraryMethods({ library, files: filesOf, localDevice: links?.key.id ?? "local" })));
+        const made = s.methods({ localDevice: links?.key.id ?? "local",
+          deletion: {
+            there: { up: isUp, delete: async (computer, id) => { await placeNow().ask(computer, "session.delete", { id }); } },
+            gone: (ids) => { for (const id of ids) library.forget(id); },
+          }, settled: async (id) => moves?.settled(id), opened: (id) => moves?.opened(id),
           actThere: actThere(async (computer, act) => {
             if (place === undefined) throw new ContractError("refused", "MOSS is still starting. Try again in a moment.");
             return place.ask(computer, "session.act", act);
           }),
-          askFile: async (computer, q) => { if (place === undefined) throw new ContractError("refused", "MOSS is still starting. Try again in a moment."); return place.ask(computer, "session.file", q); },
+          askFile,
           fileThere: (computer, session, file) => putThere(async (p) => {
             if (place === undefined) throw new ContractError("refused", "MOSS is still starting. Try again in a moment.");
             return place.ask(computer, "file.put", p);
@@ -1037,6 +1054,10 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         });
         const panelDeps: SessionPanelDeps & SessionWorkDeps = {
           localDevice: links?.key.id ?? "local",
+          keptAway: {
+            is: (v) => v.kind === "coding" && s.host.runsElsewhere(v.id), outputs: (v) => library.outputsOf(v),
+            open: (id, output, action) => openNamed(filesOf(), id, { output }, action),
+          },
           ...wired.deps,
           home: input.mossHome,
           view: (id) => s.host.get(id),
@@ -1214,6 +1235,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           act: (raw) => actHere({ host: side!.host, methods: sessionMethods, ...(input.bots === false || input.bots?.composerModels === undefined ? {} : { models: input.bots.composerModels }), moves: () => moves }, raw),
           told: (from, raw): unknown => told.hear(from, raw), begin: (raw) => arriving.begin(raw),
           file: (raw) => answerFile(namedFilesDeps(fileDoor(), side!.host), raw),
+          made: (raw) => answerMade({ home: input.mossHome, keeps: (id) => side!.host.get(id)?.kind === "coding" && !side!.host.runsElsewhere(id) }, raw),
+          remove: (id) => side!.deleteKept(id),
         },
         here: new StartPlaces({ self, userHome: input.userHome, startRoot: (root) => manager.startRoot(root), ...(input.github === undefined ? {} : { github: input.github }) }),
         link: { transport: links.transport, registry: links.registry, level: () => computers.self().level, ...(links.main ? { isStale: (epoch: number, scope?: string) => links.main!.lease.isStale(epoch, scope) } : {}) },
