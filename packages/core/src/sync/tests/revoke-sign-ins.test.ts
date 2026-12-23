@@ -126,7 +126,7 @@ async function world(names: string[], o: { pairAll?: boolean } = {}) {
       log: (l) => logs.push(l),
     });
     stops.push(() => signIns.close());
-    const keys = await startKeySync({ key: d.key, transport: d.transport, registry: d.registry, clock: { now } as never, onRevokedHere: (fn) => door.add(fn) }, {
+    const keys = await startKeySync({ key: d.key, transport: d.transport, registry: d.registry, clock: { now } as never, onRevokedHere: (fn) => door.add((id) => fn(id, true)) }, {
       home, contract, named, notices: { add: (x) => notices.push(x) }, scanEveryMs: 0,
       signIns: signIns.stream, renewsOn: { renewsOn: (item) => signIns.renewsOn(item), watch: (fn) => signIns.watch(fn) },
       moreSignIns: () => [MCP], moreHeld: () => signIns.heldItems(),
@@ -238,6 +238,17 @@ describe("the person removes a computer: what it held is told once", () => {
     expect(held(studio)).toEqual([]);
   });
 
+  test("an environment that was off: the notice says that it deletes its copies when it is next online, and what to do if it is lost", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    const s = w.get("Studio");
+    await s.named.set("openai:default", apiKey(DUMMIES[0]!));
+    await s.named.set(CODEX, JSON.stringify({ kind: "oauth", accessToken: DUMMIES[2] }));
+    await waitFor(() => s.keys.heldItems().length === 1);
+    await s.d.registry.revoke(w.get("Laptop").d.id);
+    s.keys.heldByRevoked(w.get("Laptop").d.id, false);
+    expect(held(s).map((n) => n.text)).toEqual(["You removed an environment that was off. It deletes its copies of these keys and sign-ins when it is next online: OpenAI API key, Codex sign-in. If you lost it, change these keys and sign out of these sign-ins at their providers now."]);
+  });
+
   test("nothing held: no notice", async () => {
     const w = await world(["Studio", "Laptop"]);
     await w.revoke("Studio", "Laptop");
@@ -314,6 +325,24 @@ describe("the removed environment removes the sign-in copies another environment
     // The sign-in stream is closed: nothing of it answers or syncs here any more, and the router renews none of them.
     expect(await laptop.signIns.router.renew(`named:${CODEX}`, { force: true })).toBe("none");
     expect(laptop.grants.n).toBe(0);
+  });
+
+  test("removed while it was off: the sign-in copies go with the keys when it comes back", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    const studio = w.get("Studio");
+    const laptop = w.get("Laptop");
+    await w.link("Studio", "Laptop");
+    await signInEverything(studio);
+    await studio.named.set("openai:default", apiKey(DUMMIES[0]!));
+    await waitFor(async () => JSON.stringify(await present(laptop)) === JSON.stringify(ALL) && laptop.inner.items.has("openai:default") && heldOn(laptop));
+    w.c.net.partition(laptop.d.key.publicKey);
+    await waitFor(() => !laptop.d.transport.links().some((l) => l.up));
+    await w.revoke("Studio", "Laptop");
+    w.c.net.heal(laptop.d.key.publicKey);
+    laptop.d.transport.networkChanged();
+    await waitFor(async () => JSON.stringify(await present(laptop)) === JSON.stringify(NONE) && !laptop.inner.items.has("openai:default"));
+    await waitFor(() => removedNotice(laptop).length > 0);
+    expect(removedNotice(laptop)).toHaveLength(1);
   });
 
   test("a sign-in only this environment ever wrote is kept (and still renewed here); the one it made as a key too", async () => {
