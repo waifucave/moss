@@ -10,7 +10,8 @@
     "css": [
       "client/styles.css",
       "client/close-guard.css",
-      "client/panel-tabs.css"
+      "client/panel-tabs.css",
+      "client/waiting.css"
     ]
   },
   "capabilities": [
@@ -97,7 +98,7 @@
                 }
               }
             },
-            "doc": "The main area, keyed by route: agent (a session's live tab), settings, plugins, the keys app buttons open, and start (MOSS Code's start page: a plugin's entry keyed start fills it; with none the shell draws its own new-session page)."
+            "doc": "The main area, keyed by route: agent (a session's live tab), settings, plugins, the keys app buttons open, start (MOSS Code's start page) and new (the page a session is started from): a plugin's entry under that key fills each, and with none the shell draws its own new-session page."
           },
           "page.bar": {
             "shape": "keyed",

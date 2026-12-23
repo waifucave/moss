@@ -65,7 +65,7 @@ describe("the code side", () => {
     expect(row.getAttribute("aria-current")).toBe("page");
     // The row names its session by id (what never changes as its title lands), for whatever finds it.
     expect(row.getAttribute("data-session")).toBe("session-panels");
-    expect(within(row).getByLabelText("On lane/f-m1, 14 files changed").textContent).toBe("14");
+    expect(document.querySelector('[title$="On lane/f-m1, 14 files changed"]')).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "New session in moss" }));
     expect(h.onNewSession).toHaveBeenCalledWith("moss");
     expect(screen.getByText("No sessions here yet")).toBeTruthy();

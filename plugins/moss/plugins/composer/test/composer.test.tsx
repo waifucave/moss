@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { cleanup, createEvent, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, createEvent, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
+import { newestOfEach } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { Composer } from "../client/Composer";
 import type { ComposerAttachment, ComposerProps } from "../client/types";
 import { ATTACHMENTS, LEVEL, MODELS } from "../gallery/stories";
@@ -167,7 +168,7 @@ describe("attachments", () => {
     expect(screen.queryByText("Drop files to attach them")).toBeNull();
   });
 
-  test("the microphone stands in Send's place while there is nothing to send; Send returns with a picture or a word", () => {
+  test("the microphone stands beside Send, and alone while there is nothing to send", () => {
     const mic = <button type="button">Mic</button>;
     const empty = setup({ mic });
     expect(screen.getByRole("button", { name: "Mic" })).toBeTruthy();
@@ -175,14 +176,47 @@ describe("attachments", () => {
     empty.unmount();
     setup({ mic, attachments: ATTACHMENTS });
     expect(screen.getByRole("button", { name: "Send" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Mic" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Mic" })).toBeTruthy();
   });
 
-  test("a running turn with nothing typed shows Stop, not the microphone", () => {
+  test("a running turn with nothing typed shows the microphone and Stop", () => {
     setup({ mic: <button type="button">Mic</button>, running: true, onStop: () => undefined });
     expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Mic" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Mic" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+  });
+
+  test("one line at rest; two rows with a picture or a second line, until the box is empty again", () => {
+    const row = () => document.querySelector(".cl-composer__row")!.hasAttribute("data-tall");
+    const props = { botName: "Alpha", onChange: () => undefined, onSend: () => undefined };
+    const { rerender } = render(<Composer {...props} value="hello" />);
+    expect(row()).toBe(false);
+    rerender(<Composer {...props} value={"hello\nagain"} />);
+    expect(row()).toBe(true);
+    rerender(<Composer {...props} value="hello" />);
+    expect(row()).toBe(true);
+    rerender(<Composer {...props} value="" />);
+    expect(row()).toBe(false);
+    rerender(<Composer {...props} value="" attachments={ATTACHMENTS} />);
+    expect(row()).toBe(true);
+    // A picture is drawn as itself, named for a screen reader; another file by its name.
+    expect([...document.querySelectorAll(".cl-composer__attachment")].map((e) => [e.querySelector("img")?.alt, e.textContent])).toEqual([["island-a.png", ""], ["island-b.png", ""], [undefined, "notes-from-the-design-review.md"]]);
+  });
+
+  test("the picture key opens the picker; where plugins have commands, + is a menu of both", () => {
+    const onAttach = mock(() => undefined);
+    const { field, unmount } = setup({ onAttach });
+    fireEvent.keyDown(field, { key: "u", metaKey: true });
+    expect(onAttach).toHaveBeenCalledTimes(1);
+    unmount();
+    const { onChange } = setup({ onAttach, slash: { commands: [], onOpen: () => undefined, onRun: () => undefined, onDismissResult: () => undefined } });
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(screen.getAllByRole("menuitem").map((e) => e.textContent)).toEqual(["Add pictures", "Plugin commands"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Add pictures" }));
+    expect(onAttach).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Plugin commands" }));
+    expect(onChange).toHaveBeenCalledWith("/");
   });
 });
 
@@ -199,10 +233,22 @@ describe("model, voice and actions", () => {
     fireEvent.keyDown(menu, { key: "ArrowDown" });
     expect(document.activeElement?.textContent).toContain("Grok 5");
     fireEvent.keyDown(menu, { key: "End" });
-    expect(document.activeElement?.textContent).toBe("max");
+    expect(document.activeElement?.textContent).toBe("EffortMedium");
+    // The effort has a menu of its own beside this one: the right arrow goes in, the left one comes back.
+    fireEvent.keyDown(menu, { key: "ArrowRight" });
+    const efforts = screen.getByRole("menu", { name: "Effort" });
+    expect(document.activeElement?.textContent).toContain("Medium");
+    fireEvent.keyDown(efforts, { key: "End" });
+    expect(document.activeElement?.textContent).toContain("Max");
+    fireEvent.keyDown(efforts, { key: "ArrowLeft" });
+    expect(screen.queryByRole("menu", { name: "Effort" })).toBeNull();
+    expect(document.activeElement?.textContent).toBe("EffortMedium");
     fireEvent.keyDown(menu, { key: "ArrowDown" });
     expect(document.activeElement?.textContent).toContain("GPT-6");
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "high" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Effort/ }));
+    // Each level says in a line what it means.
+    expect(screen.getByRole("menuitemradio", { name: /^High/ }).textContent).toBe("HighThinks before each step, for harder work");
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^High/ }));
     expect(onChange).toHaveBeenCalledWith({ model: "openai/gpt-6", effort: "high" });
     expect(menu.isConnected).toBe(false);
     expect(document.activeElement).toBe(pill);
@@ -215,6 +261,53 @@ describe("model, voice and actions", () => {
     expect(document.activeElement).toBe(pill);
   });
 
+  test("the number keys pick a model, as the menu shows at its rows' ends", () => {
+    const onChange = mock((_c: { model: string; effort?: string }) => undefined);
+    setup({ model: { ...MODELS, onChange } });
+    fireEvent.click(screen.getByRole("button", { name: /^Model:/ }));
+    expect([...document.querySelectorAll('[role="menuitemradio"] .cl-menu__end')].map((e) => e.textContent)).toEqual(["", "2", "3", "4"]);
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "3" });
+    expect(onChange).toHaveBeenCalledWith({ model: "moonshot/kimi-k3", effort: "medium" });
+    expect(screen.queryByRole("menu")).toBeNull();
+  });
+
+  test("a long list keeps the first few and the one in use; the others are one row further, with a field to find them", () => {
+    const models = Array.from({ length: 20 }, (_, i) => ({ id: `m/${i}`, label: `Model ${"ABCDEFGHIJKLMNOPQRST"[i]}`, signedIn: i < 12 }));
+    const onChange = mock((_c: { model: string; effort?: string }) => undefined);
+    setup({ model: { model: "m/9", models, onChange } });
+    fireEvent.click(screen.getByRole("button", { name: /^Model:/ }));
+    const names = () => screen.getAllByRole("menuitemradio").map((e) => e.querySelector(".cl-menu__label")!.textContent);
+    expect(names()).toEqual(["Model J", "Model A", "Model B", "Model C", "Model D", "Model E"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: /More models/ }));
+    expect(names()).toHaveLength(12);
+    fireEvent.change(screen.getByRole("textbox", { name: "Find a model" }), { target: { value: "model r" } });
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Model R" }));
+    expect(onChange).toHaveBeenCalledWith({ model: "m/17", effort: undefined });
+  });
+
+  test("the menu itself lists the newest of each model; a dated copy of one says its id under More models", () => {
+    const models = [["a/fable-5", "Claude Fable 5"], ["a/fable-5-2", "Claude Fable 5.2"], ["a/haiku-4-5-20251001", "Claude Haiku 4.5"], ["a/haiku-4-5", "Claude Haiku 4.5"], ["o/6-sol", "GPT-6 Sol"], ["o/6-2-sol", "GPT-6.2 Sol"], ["o/6-2", "GPT-6.2"], ["x/grok", "Grok"]]
+      .map(([id, label]) => ({ id: id!, label: label!, signedIn: true }));
+    expect([...newestOfEach(models)]).toEqual(["a/fable-5-2", "a/haiku-4-5", "o/6-2-sol", "o/6-2", "x/grok"]);
+    setup({ model: { model: "x/grok", models, onChange: () => undefined } });
+    fireEvent.click(screen.getByRole("button", { name: /^Model:/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /More models/ }));
+    const more = within(screen.getByRole("menu", { name: "More models" })).getAllByRole("menuitemradio").map((e) => e.querySelector(".cl-menu__words")!.textContent);
+    expect(more).toEqual(["Claude Fable 5", "Claude Haiku 4.5a/haiku-4-5-20251001", "GPT-6 Sol"]);
+  });
+
+  test("the one in use stands first, so 1 is the model taken most; then the strongest of each maker first", () => {
+    const models = [["a/haiku-5-5", "Claude Haiku 5.5"], ["a/opus-5-5", "Claude Opus 5.5"], ["a/sonnet-5-5", "Claude Sonnet 5.5"], ["a/fable-5-2", "Claude Fable 5.2"]].map(([id, label]) => ({ id: id!, label: label!, signedIn: true }));
+    setup({ model: { model: "a/sonnet-5-5", models, onChange: () => undefined } });
+    fireEvent.click(screen.getByRole("button", { name: /^Model:/ }));
+    expect(screen.getAllByRole("menuitemradio").map((e) => e.querySelector(".cl-menu__label")!.textContent)).toEqual(["Claude Sonnet 5.5", "Claude Fable 5.2", "Claude Opus 5.5", "Claude Haiku 5.5"]);
+  });
+
+  test("where it works stands at the row's start, the model and the level at its end", () => {
+    const { container } = setup({ model: MODELS, level: LEVEL, place: { folder: { name: "web", path: "home/Studio/web" }, computer: { name: "Studio" } } });
+    expect([...container.querySelector(".cl-composer__under")!.children].map((c) => c.textContent)).toEqual(["web", "Studio", "", "GPT-6Medium", "Ask before risky actions"]);
+  });
+
   test("a model's faster modes: the model is listed once, its modes are a Speed choice, a pick sets the mode's own model id", () => {
     const onChange = mock((_c: { model: string; effort?: string }) => undefined);
     const models = [
@@ -225,9 +318,10 @@ describe("model, voice and actions", () => {
     ];
     setup({ model: { model: "anthropic/claude-opus-5-5", effort: "high", models, efforts: ["low", "high"], onChange } });
     fireEvent.click(screen.getByRole("button", { name: "Model: Claude Opus 5.5, high" }));
-    const items = screen.getAllByRole("menuitemradio").map((i) => i.querySelector(".cl-composer__menu-label")?.textContent ?? i.textContent);
+    const items = screen.getAllByRole("menuitemradio").map((i) => i.querySelector(".cl-menu__label")?.textContent ?? i.textContent);
     expect(items.filter((t) => t?.includes("Claude Opus 5.5"))).toEqual(["Claude Opus 5.5"]);
     expect(items).toContain("Grok Code Fast 1");
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Speed/ }));
     expect(screen.getByRole("menuitemradio", { name: "Standard" }).getAttribute("aria-checked")).toBe("true");
     fireEvent.click(screen.getByRole("menuitemradio", { name: "fast" }));
     expect(onChange).toHaveBeenCalledWith({ model: "anthropic/claude-opus-5-5-fast", effort: "high" });
@@ -243,13 +337,14 @@ describe("model, voice and actions", () => {
     setup({ model: { model: "openai/gpt-6.2-sol-ultrafast", models, onChange } });
     fireEvent.click(screen.getByRole("button", { name: "Model: GPT-6.2 Sol (ultrafast)" }));
     expect(screen.getByRole("menuitemradio", { name: /GPT-6.2 Sol/ }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Speed/ }));
     expect(screen.getByRole("menuitemradio", { name: "ultrafast" }).getAttribute("aria-checked")).toBe("true");
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Standard" }));
     expect(onChange).toHaveBeenCalledWith({ model: "openai/gpt-6.2-sol" });
     cleanup();
     setup({ model: { model: "xai/grok-5", models, onChange } });
     fireEvent.click(screen.getByRole("button", { name: "Model: Grok 5" }));
-    expect(screen.queryByRole("menuitemradio", { name: "Standard" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: /^Speed/ })).toBeNull();
   });
 
   test("the level pill names its environment and offers MOSS's five levels; a pick is a request (review SF1)", () => {
@@ -258,7 +353,7 @@ describe("model, voice and actions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Approval level on Studio: Ask before risky actions" }));
     expect(screen.getByRole("menu", { name: "Approval level on Studio" })).toBeTruthy();
     const items = screen.getAllByRole("menuitemradio");
-    expect(items.map((i) => i.querySelector(".cl-composer__menu-label")?.textContent)).toEqual([
+    expect(items.map((i) => i.querySelector(".cl-menu__label")?.textContent)).toEqual([
       "Read only", "Ask before every action", "Ask before risky actions", "Ask before risky actions, edits allowed", "Fully automatic",
     ]);
     expect(screen.getByText("A change raises a card for you to answer, and applies only then.")).toBeTruthy();
@@ -287,6 +382,7 @@ describe("model, voice and actions", () => {
     expect(screen.getByRole("menu")).toBeTruthy();
     rerender(<Composer {...props} cardPending />);
     expect(screen.queryByRole("menu")).toBeNull();
+    expect(document.querySelector(".cl-composer__menu-place")).toBeNull();
     expect((screen.getByRole("button", { name: /^Model:/ }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: /^Approval level on / }) as HTMLButtonElement).disabled).toBe(true);
   });

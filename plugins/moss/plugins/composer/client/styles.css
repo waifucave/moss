@@ -7,6 +7,7 @@
    and the box casts no shadow onto it (review item 1). */
 
 .cl-composer {
+  position: relative;
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -63,6 +64,28 @@
   gap: var(--moss-space-xs);
 }
 
+/* Two rows: the words over the whole width, the buttons under them. The order alone changes, so the field keeps its focus. */
+.cl-composer__row[data-tall] {
+  flex-wrap: wrap;
+}
+
+.cl-composer__row[data-tall] > .cl-composer__field {
+  flex-basis: 100%;
+  order: -1;
+  margin-bottom: 6px;
+  padding: 7px 10px 3px;
+}
+
+/* Between + and the buttons at the end. */
+.cl-composer__push {
+  display: none;
+}
+
+.cl-composer__row[data-tall] > .cl-composer__push {
+  display: block;
+  flex: 1 1 0;
+}
+
 .cl-composer__field {
   box-sizing: border-box;
   flex: 1 1 auto;
@@ -108,7 +131,7 @@
   color: var(--moss-color-text);
 }
 
-/* Send: an arrow on the accent, round. */
+/* Send: an arrow on the person's own colour (the shell's `--cl-person`), a rounded square. Off, it is quiet. */
 .cl-composer__send {
   display: inline-flex;
   flex: none;
@@ -118,10 +141,17 @@
   height: 28px;
   padding: 0;
   border: none;
-  border-radius: var(--moss-radius-round);
-  background: var(--moss-color-accent-fill);
-  color: var(--moss-color-accent-contrast);
+  border-radius: var(--moss-radius-medium);
+  background: var(--cl-person, var(--moss-color-accent-fill));
+  color: var(--cl-person-mark, var(--moss-color-accent-contrast));
   cursor: pointer;
+}
+
+/* With contrast raised in the system the arrow is the ink that reads best on that colour. */
+@media (prefers-contrast: more) {
+  .cl-composer__send:not(:disabled) {
+    color: var(--cl-person-ink, var(--moss-color-accent-contrast));
+  }
 }
 
 .cl-composer__send:disabled {
@@ -130,19 +160,18 @@
   cursor: default;
 }
 
-/* Stop: a square on the control colour, with a rim. Never mistaken for Send. */
+/* Stop: a plain square, no ground. Never mistaken for Send. */
 .cl-composer__stop {
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  box-sizing: border-box;
   width: 28px;
   height: 28px;
   padding: 0;
-  border: 1px solid var(--moss-color-hairline-raised);
+  border: none;
   border-radius: var(--moss-radius-medium);
-  background: var(--moss-color-control);
+  background: transparent;
   color: var(--moss-color-text);
   cursor: pointer;
 }
@@ -273,90 +302,28 @@
   color: var(--moss-color-attention-text);
 }
 
-/* A menu: in the flow, above the box, lined up with its pill. */
-.cl-composer__menu {
-  box-sizing: border-box;
+/* An open menu stands on the box, over the conversation: only its own rectangle covers anything, and nothing else moves (the look reference
+   of 2026-12-22). No menu is ever open while a card waits (Composer.tsx closes it and holds the pills), so none can lie over a sealed one. */
+.cl-composer__menu-place {
+  position: absolute;
+  z-index: 1;
+  right: var(--moss-space-xxl);
+  bottom: 100%;
+  left: var(--moss-space-xxl);
   display: flex;
   flex-direction: column;
-  gap: var(--moss-space-xs);
-  width: min(100%, 320px);
-  /* The catalog is more than a thousand models: the list scrolls inside the menu instead of growing the window. */
-  max-height: min(50vh, 360px);
-  overflow-y: auto;
-  padding: var(--moss-space-xs);
-  border: 1px solid var(--moss-color-hairline-raised);
-  border-radius: var(--moss-radius-large);
-  background: var(--moss-color-float);
+  padding-bottom: var(--moss-space-xs);
+  pointer-events: none;
 }
 
-.cl-composer__menu[data-side="end"] {
-  align-self: flex-end;
-}
-
-.cl-composer__menu[data-side="start"] {
-  align-self: flex-start;
-}
-
-.cl-composer__menu-section + .cl-composer__menu-section {
-  padding-top: var(--moss-space-xs);
-  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
-}
-
-.cl-composer__menu-title {
-  padding: var(--moss-space-xs) var(--moss-space-s) 2px;
-  color: var(--moss-color-text-muted);
-  font-size: var(--moss-font-size-caption);
-}
-
-.cl-composer__menu-item {
-  display: grid;
-  grid-template-columns: 18px 1fr;
-  align-items: center;
-  column-gap: var(--moss-space-xs);
-  width: 100%;
-  padding: 6px var(--moss-space-s);
-  border: none;
-  border-radius: var(--moss-radius-medium);
-  background: transparent;
-  color: var(--moss-color-text);
-  font-size: var(--moss-font-size-control);
-  text-align: left;
-  cursor: pointer;
-}
-
-.cl-composer__menu-item:hover,
-.cl-composer__menu-item:focus-visible {
-  background: var(--moss-color-hover);
-}
-
-.cl-composer__menu-check {
-  display: inline-flex;
-  color: var(--moss-color-accent-text);
-}
-
-.cl-composer__menu-detail {
-  grid-column: 2;
-  color: var(--moss-color-text-muted);
-  font-size: var(--moss-font-size-caption);
-}
-
-.cl-composer__menu-tag {
-  margin-left: var(--moss-space-s);
-  color: var(--moss-color-attention-text);
-  font-size: var(--moss-font-size-caption);
-}
-
-.cl-composer__menu-note {
-  margin: 0;
-  padding: var(--moss-space-xs) var(--moss-space-s) 2px;
-  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
-  color: var(--moss-color-text-muted);
-  font-size: var(--moss-font-size-caption);
+.cl-composer__menu-place > * {
+  pointer-events: auto;
 }
 
 /* The slash menu: the running plugins' commands, in the flow above the box, as wide as it. A bot's theme styles it
    through the same tokens; each part has its own class (cl-composer__slash-*). */
 .cl-composer__slash {
+  --cl-menu-row: light-dark(color-mix(in srgb, var(--moss-color-text) 7%, transparent), color-mix(in srgb, var(--moss-color-text) 16%, transparent));
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -366,7 +333,7 @@
   padding: var(--moss-space-xs);
   border: 1px solid var(--moss-color-hairline-raised);
   border-radius: var(--moss-radius-large);
-  background: var(--moss-color-float);
+  background: var(--moss-composer-background);
 }
 
 .cl-composer__slash-item {
@@ -382,7 +349,7 @@
 }
 
 .cl-composer__slash-item[aria-selected="true"] {
-  background: var(--moss-color-hover);
+  background: var(--cl-menu-row);
 }
 
 .cl-composer__slash-name {
@@ -477,32 +444,48 @@
   background: var(--moss-color-hover);
 }
 
-/* Attachments ride above the text. */
+/* What rides along stands above the text: a picture as itself, its cross in its corner while the pointer or the keyboard is on it; any
+   other file by its name. More than the width holds scrolls sideways. */
 .cl-composer__attachments {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--moss-space-s);
   margin: 0;
-  padding: 0;
+  padding: 5px 6px 4px 7px;
+  overflow-x: auto;
   list-style: none;
+  scrollbar-width: none;
 }
 
 .cl-composer__attachment {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 6px;
+  box-sizing: border-box;
   max-width: 220px;
-  padding: var(--moss-space-xs) 6px var(--moss-space-xs) var(--moss-space-xs);
+  height: 63px;
+  padding: 0 6px 0 10px;
   border: 1px solid var(--moss-color-hairline);
   border-radius: var(--moss-radius-medium);
-  background: var(--moss-color-raised);
   font-size: var(--moss-font-size-control);
 }
 
+.cl-composer__attachment[data-kind="image"] {
+  display: grid;
+  width: 98px;
+  padding: 0;
+  border: none;
+}
+
+.cl-composer__attachment[data-kind="image"] > * {
+  grid-area: 1 / 1;
+}
+
 .cl-composer__thumb {
-  width: 32px;
-  height: 32px;
-  border-radius: var(--moss-radius-small);
+  display: block;
+  width: 98px;
+  height: 63px;
+  border-radius: var(--moss-radius-medium);
   object-fit: cover;
 }
 
@@ -531,6 +514,19 @@
 
 .cl-composer__remove:hover {
   background: var(--moss-color-hover);
+  color: var(--moss-color-text);
+}
+
+.cl-composer__attachment[data-kind="image"] > .cl-composer__remove {
+  align-self: start;
+  justify-self: end;
+  margin: 3px;
+  color: transparent;
+}
+
+.cl-composer__attachment[data-kind="image"]:hover > .cl-composer__remove,
+.cl-composer__attachment[data-kind="image"] > .cl-composer__remove:focus-visible {
+  background: var(--moss-color-float);
   color: var(--moss-color-text);
 }
 

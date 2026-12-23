@@ -97,7 +97,9 @@ describe("the frame's material and its bar", () => {
 
   test("the bar is translucent and blurs what passes under it; the bot tab tells the conversation its height", () => {
     expect(decl(".cl-window__bar", "--cl-tint")).toBe("var(--moss-plugin-moss-bar-tint)");
-    expect(decl(".cl-window__bar", "--cl-radius")).toBe("var(--moss-plugin-moss-bar-blur)");
+    expect(decl(".cl-window__bar", "--cl-bar-softness")).toBe("var(--moss-plugin-moss-bar-blur)");
+    // One blur under one tint: no second layer takes away what comes through.
+    expect(css).not.toContain("--cl-title-tone-display");
     expect(decl(".cl-window__bar", "background")).toBe("var(--cl-material-fill)");
     expect(decl(".cl-window__bar", "backdrop-filter")).toBe("var(--cl-material-filter)");
     expect(decl(".cl-window__bar", "height")).toBe("var(--moss-plugin-moss-bar-height)");

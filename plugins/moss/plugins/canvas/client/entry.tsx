@@ -12,6 +12,8 @@ import { barLink, useBar, type BarLink } from "./bar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, type CanvasProps, type View } from "./Canvas";
 import type { Point } from "./layout";
+import { NewSessionPage } from "./NewSessionPage";
+import { startSource } from "./start";
 import type { FolderToken } from "./preselect";
 import { decodePlaces, encodePlaces, readLastLine, useSessionGraph } from "./source";
 import { coalesced, type CoalescedSetting } from "./writes";
@@ -35,6 +37,8 @@ export interface CanvasStartProps {
   navigate?: (route: ShellRoute) => void;
   /** The window's bar's height (the shell's, since this plugin fills `page.bar`): the page runs up under it. */
   barHeight?: number;
+  /** The new session page's empty place under its box, for what the window says there (sessions that wait). */
+  belowRef?: (el: HTMLElement | null) => void;
   /** The gallery's pictures only. */
   initial?: CanvasProps["initial"];
 }
@@ -151,6 +155,27 @@ export function CanvasStart({ props }: { props: CanvasStartProps }) {
       onView={setKept}
       {...(props.barHeight !== undefined ? { barHeight: props.barHeight } : {})}
       {...(props.initial !== undefined ? { initial: props.initial } : {})}
+    />
+  );
+}
+
+/** The page a session is started from (`main` keyed `new`). The words typed there are the window's to keep. */
+export function NewSessionStart({ props }: { props: CanvasStartProps }) {
+  const core = useCore();
+  const coreRef = useRef(core);
+  coreRef.current = core;
+  const send = useUserSend();
+  const [draft, setDraft] = useKept<string>("new.draft", "");
+  const source = useMemo(() => startSource((method, params) => (coreRef.current === undefined ? Promise.reject(new Error("MOSS isn't running")) : Promise.resolve(coreRef.current.call(method, params)))), []);
+  return (
+    <NewSessionPage
+      source={source} draft={draft} onDraft={setDraft} firstChoice={props.firstChoice} belowRef={props.belowRef}
+      onStarted={(session) => {
+        if (props.firstChoice) props.clearFirstChoice?.();
+        props.navigate?.({ route: "agent", params: { session } });
+      }}
+      onSend={(session, text, images) => (send === undefined ? Promise.reject(new Error("This page can't send")) : send({ session }, { text, ...(images.length > 0 ? { images: images.map((x) => ({ mediaType: x.mediaType as "image/png" | "image/jpeg" | "image/webp", data: Uint8Array.from(atob(x.data), (c) => c.charCodeAt(0)) })) } : {}) }))}
+      {...(props.navigate !== undefined ? { onAddEnvironment: () => props.navigate!({ route: "settings", params: { section: "devices" } }) } : {})}
     />
   );
 }

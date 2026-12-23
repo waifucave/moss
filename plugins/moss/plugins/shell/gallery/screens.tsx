@@ -14,7 +14,7 @@ import { startStill, type StartState } from "@waifucave/moss-plugin-sdk/start";
 import "../../../../../packages/plugin-sdk/src/ui/start/start.css";
 import { useEffect, useRef, useState } from "react";
 import type { ConversationItem } from "../../conversation/client/types";
-import { APPROVAL_PENDING, APPROVAL_PENDING_CARD, LONG_CARD, THIRD_CARD, approval, at, bot, openuiBlock, tool, user } from "../../conversation/gallery/fixtures";
+import { APPROVAL_PENDING, APPROVAL_PENDING_CARD, LONG_CARD, THIRD_CARD, WAITING_CARD, approval, at, bot, openuiBlock, tool, user } from "../../conversation/gallery/fixtures";
 import type { ShellStart } from "../client/Shell";
 import creativeManifest from "../../../../creative/moss.json";
 import mediaManifest from "../../../../media/moss.json";
@@ -27,6 +27,8 @@ import screenViewManifest from "../../screen-view/moss.json";
 import browserManifest from "../../browser-view/moss.json";
 import { BrowserPanel } from "../../browser-view/client/BrowserPanel";
 import "../../browser-view/client/styles.css";
+import { NewSessionSample } from "../../canvas/gallery/new-session";
+import "../../canvas/client/new-session.css";
 import type { Story } from "./story";
 import { TestLayer, computerView } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { NOW, waitingCard, world, type WorldOptions } from "./world";
@@ -290,6 +292,7 @@ const SUBJECTS: Record<string, string | readonly string[]> = {
   "own-panels-menu-1440": ".cl-panel-toggles--own", "own-panels-corner-office-1024": ".cl-panel-toggles--own", "own-panels-corner-creative-1024": ".cl-panel-toggles--own",
   "tabs-one": ".cl-tabs__scroll", "tabs-five": ".cl-tabs__scroll", "tabs-many": ".cl-tabs__scroll", "tabs-many-rest": ".cl-tabs__scroll", "tabs-many-middle": ".cl-tabs__scroll", "tabs-many-end": ".cl-tabs__scroll",
   "tabs-canvas": ".cl-new-session",
+  "new-session": ".cv-start__box", "new-session-waiting": ".cl-waiting__card", "new-session-folder": ".cv-start__menu", "new-session-where": ".cv-start__menu", "new-session-environment": ".cv-start__menu", "new-session-model": ".cv-start__menu",
   "session-window": ".cl-tabs", "session-window-main": ".cl-sidebar",
   "panel-edge-rest": ".cl-files", "panel-edge-focused": ".cl-files", "panel-edge-kept": ".cl-files", "panel-edge-narrow-680": ".cl-files",
 };
@@ -494,6 +497,32 @@ const TAB_SCREENS: { id: string; title: string; notes: string; config: ScreenCon
   { id: "session-window-main", title: "The main window while a session is in a window of its own", notes: "One place at a time: the session in its own window has no tab here, and its row in the list wears a small window mark; a click on the row brings its window forward.", config: { ...tabbed(FIVE, "session-hub", { "session-hub": { items: CODE_ITEMS } }), elsewhere: ["session-docs"] } },
   { id: "tabs-canvas", title: "The start page's tab selected", notes: "The fixed first tab (the canvas mark) is the selected one; no session tab is. (The gallery's world has no canvas plugin, so the page itself is the shell's own new-session page.)", config: tabbed(FIVE, undefined, {}) },
 ];
+// The page a session is started from (the canvas plugin's, over sample data: ../../canvas/gallery/new-session.tsx), at rest and with each menu.
+const starting = (menu?: "folder" | "where" | "environment" | "model", words?: string): ScreenConfig => ({
+  start: { route: { route: "new", params: {} }, tabs: ["session-panels", "session-docs"] },
+  // An id of its own per screen: the gallery's screens share one register of components.
+  world: { extra: [{ pluginId: `canvas-${menu ?? "rest"}`, entries: [{ id: "new", spot: "main", key: "new", component: "NewSessionStart" }], components: { NewSessionStart: () => <NewSessionSample {...(menu !== undefined ? { menu } : {})} {...(words !== undefined ? { words } : {})} /> } }] },
+});
+/** The page with another session's request opened from its line, as a press on "Needs permission" does. */
+function WaitingSample({ props }: { props: { belowRef?: (el: HTMLElement | null) => void } }) {
+  useEffect(() => {
+    // Kept open: every screen of the gallery shares one document, and another page taking the focus folds it.
+    const timer = setInterval(() => document.querySelector<HTMLElement>('.cl-waiting__open[aria-expanded="false"]')?.click(), 50);
+    return () => clearInterval(timer);
+  }, []);
+  return <NewSessionSample belowRef={props.belowRef} />;
+}
+const NEW_SESSION: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
+  { id: "new-session", title: "A new session", notes: "A greeting, the person's shard on the box, room for two lines, and under it where the session works. Everything is preselected from the last start.", config: starting() },
+  { id: "new-session-folder", title: "Choosing the folder", notes: "The recent folders, then every folder of the environment, the person's repositories and the app's own dialog.", config: starting("folder") },
+  { id: "new-session-where", title: "The folder itself or a worktree", notes: "Only for a folder in a repository.", config: starting("where") },
+  { id: "new-session-environment", title: "Choosing the environment", notes: "This one, the paired ones (one that is off can't be chosen), and adding another.", config: starting("environment") },
+  { id: "new-session-model", title: "Choosing the model", notes: "The composer's own menu, with words in the box: send wears the person's colour.", config: starting("model", "Add a search field to the orders page") },
+  { id: "new-session-waiting", title: "Another session waits", notes: "A line under the row says which session waits and for what; its button opens the request there, with the same choices, and a way to the session.", config: {
+    start: { route: { route: "new", params: {} }, tabs: ["session-panels", "session-docs"] },
+    world: { cards: [waitingCard(WAITING_CARD, "session-docs")], extra: [{ pluginId: "canvas-waiting", entries: [{ id: "new", spot: "main", key: "new", component: "NewSessionStart" }], components: { NewSessionStart: WaitingSample } }] },
+  } },
+];
 const TAB_SIZES = [
   { tag: "1440", width: 1440, height: 900 },
   { tag: "900", width: 900, height: 700 },
@@ -687,6 +716,7 @@ export const screenStories: Story[] = [
   ),
   ...OWNER.map((s) => ({ id: `screen/${s.id}-1512`, title: `${s.title} (1512 × 950)`, notes: s.notes, width: 1512, height: 950, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> })),
   ...PANEL_BAR.map((s) => ({ id: `screen/${s.id}`, title: `${s.title} (${s.width} × ${s.height})`, notes: s.notes, width: s.width, height: s.height, desktop: true, subject: s.id.startsWith("own-panels") ? subjectOf(s.id) : s.id.startsWith("panel-options") ? ".cl-window__panel [data-panel-options] [data-panel-option]" : s.id.startsWith("files-long") ? ".cl-window__panel .cl-files-title" : ".cl-window__panel .cl-panel-tabs [role=tab]", render: () => <Screen config={s.config} /> })),
+  ...NEW_SESSION.map((s) => ({ id: `screen/${s.id}-1440`, title: s.title, notes: s.notes, width: 1440, height: 900, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> })),
   ...TAB_SCREENS.flatMap((s) => TAB_SIZES.map((size) => ({ id: `screen/${s.id}-${size.tag}`, title: `${s.title} (${size.width} × ${size.height})`, notes: s.notes, width: size.width, height: size.height, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> }))),
   ...M2.map((s) => ({ id: `screen/${s.id}-1440`, title: `${s.title} (1440 × 900)`, notes: s.notes, width: 1440, height: 900, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> })),
 ];

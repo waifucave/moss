@@ -9,7 +9,6 @@ import { HelpMark, SessionShard, sessionShardState, useKept } from "@waifucave/m
 import {
   IconArchive,
   IconArrow,
-  IconBranch,
   IconPullRequest,
   IconChart,
   IconChevronDown,
@@ -115,7 +114,7 @@ function SessionRow({ session, props }: { session: SidebarSession; props: Sideba
         className="cl-sidebar__row cl-sidebar__row--nested"
         aria-current={selected ? "page" : undefined}
         data-session={session.id}
-        title={[session.title, [session.backend ? backend.name : undefined, session.computer].filter(Boolean).join(" · ")].filter(Boolean).join("\n")}
+        title={[session.title, [session.backend ? backend.name : undefined, session.computer].filter(Boolean).join(" · "), session.branch ? S.branch(session.branch, session.changes, session.added, session.removed) : undefined].filter(Boolean).join("\n")}
         onClick={(e) => {
           // A shift-click opens the session in a window of its own.
           if (e.shiftKey && props.onOpenWindow !== undefined && !own) { e.preventDefault(); props.onOpenWindow(session.id); return; }
@@ -138,13 +137,8 @@ function SessionRow({ session, props }: { session: SidebarSession; props: Sideba
             <IconOwnWindow />
           </span>
         )}
+        {/* Its pull requests only (the look reference of 2026-12-22): the branch and its lines are in the tooltip, under the box and in the overview. */}
         {session.prs?.length ? <PullRequests prs={session.prs} /> : null}
-        {session.branch && (
-          <span className="cl-sidebar__branch" aria-label={S.branch(session.branch, session.changes, session.added, session.removed)} title={S.branch(session.branch, session.changes, session.added, session.removed)}>
-            <IconBranch />
-            {session.changes !== undefined && <span>{session.added || session.removed ? `+${session.added ?? 0} −${session.removed ?? 0}` : session.changes}</span>}
-          </span>
-        )}
         <Count count={needsYouCount(session.needsYou)} label={S.needsYou} />
       </button>
       {finished && props.onCloseAgent && (props.canCloseAgent?.(session.id) ?? true) && (
@@ -294,7 +288,7 @@ export function Sidebar(props: SidebarProps) {
   const action = (key: string, icon: ReactNode, label: string, onClick: (() => void) | undefined) =>
     onClick ? (
       <li key={key}>
-        <button type="button" className="cl-sidebar__row cl-sidebar__action" onClick={onClick}>
+        <button type="button" className="cl-sidebar__row cl-sidebar__action" aria-current={key === "new" && props.route.kind === "new" ? "page" : undefined} onClick={onClick}>
           {icon}
           <Fade className="cl-sidebar__title">{label}</Fade>
         </button>

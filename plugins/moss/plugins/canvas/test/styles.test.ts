@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { cssVariable, TOKENS } from "../client/tokens";
 import { COLOR_LITERAL, frameUnsafeRules, parseCss, positionedRules } from "./css";
 
-const css = readFileSync(join(import.meta.dir, "../client/styles.css"), "utf8");
+const css = ["styles.css", "new-session.css"].map((f) => readFileSync(join(import.meta.dir, "../client", f), "utf8")).join("\n");
 const rules = parseCss(css);
 
 /** What may move, fade, blur or transform. The canvas holds no sealed frame anywhere (no card, no `Card*` element:
@@ -23,6 +23,7 @@ const LEAVES = [
   ".cv-part", // reduced motion: the line highlighted
   ".cv-port", // a point showing as the cursor comes near
   ".cv-send", // disabled
+  ".cv-start__word", // a choice's name on the new session page (the fade)
   ".cv-chip", // an agent this computer lacks
   ".cv-create", // disabled
 ];
@@ -32,6 +33,8 @@ const LEAVES = [
 const POSITIONED = [
   ".cv-viewport", ".cv-world", ".cv-lines,\n.cv-over", ".cv-node", ".cv-node::before", ".cv-ring", ".cv-ring::before", ".cv-march", ".cv-react", ".cv-react__from,\n.cv-react__to",
   ".cv-port", ".cv-panel", ".cv-empty",
+  // A menu of the new session page: over that page only, which holds no sealed frame and scrolls what doesn't fit.
+  ".cv-start__menu",
 ];
 const INSIDE_THE_WORLD = new Set([".cv-node::before", ".cv-ring", ".cv-ring::before", ".cv-react", ".cv-react__from,\n.cv-react__to"]);
 
@@ -55,7 +58,7 @@ describe("the canvas stylesheet", () => {
   test("positions only its listed elements; what reaches past a block stays inside the clipped viewport", () => {
     const positioned = positionedRules(css);
     expect(positioned.map((p) => p.selector).sort()).toEqual([...POSITIONED].sort());
-    expect(positioned.filter((p) => p.escapes && !INSIDE_THE_WORLD.has(p.selector)).map((p) => p.selector)).toEqual([]);
+    expect(positioned.filter((p) => p.escapes && !INSIDE_THE_WORLD.has(p.selector) && p.selector !== ".cv-start__menu").map((p) => p.selector)).toEqual([]);
     const viewport = rules.find((r) => r.prelude === ".cv-viewport")!;
     expect(viewport.declarations).toContainEqual({ property: "overflow", value: "hidden" });
     // The points sit at -6px through calc(), which the escape check doesn't read: they are inside the world too.

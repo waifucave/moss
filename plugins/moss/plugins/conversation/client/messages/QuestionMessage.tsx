@@ -14,7 +14,7 @@ export interface QuestionDraft {
   other: string;
 }
 
-const emptyDraft = (): QuestionDraft => ({ selected: [], other: "" });
+export const emptyDraft = (): QuestionDraft => ({ selected: [], other: "" });
 
 /** The answer a draft gives: typed text wins over a single choice; several choices and typed text
  *  join with ", ". Empty means unanswered. */
@@ -73,6 +73,23 @@ function Closed({ item, ctx }: { item: QuestionItem; ctx: MessageContext }) {
       <div className="cl-conv-question__closed">{text}</div>
     </section>
   );
+}
+
+/** A question that no longer waits: its answer, or why there is none. */
+export function QuestionOver({ item, ctx }: { item: QuestionItem; ctx: MessageContext }) {
+  if (item.state === "answered") return <Answered item={item} />;
+  return item.state === "skipped" ? <Skipped item={item} /> : <Closed item={item} ctx={ctx} />;
+}
+
+/** The answers as the wire takes them: keyed by the question's TEXT (the SDK's contract), so two questions with the same words share one slot,
+ *  where their answers join in order and neither is lost to the other. */
+export function keyedAnswers(questions: readonly Question[], answers: readonly string[]): Record<string, string> {
+  const keyed: Record<string, string> = {};
+  questions.forEach((q, i) => {
+    const a = answers[i] ?? "";
+    keyed[q.question] = keyed[q.question] === undefined ? a : `${keyed[q.question]}; ${a}`;
+  });
+  return keyed;
 }
 
 function QuestionFields({
@@ -166,22 +183,14 @@ export function QuestionMessage({
   const [drafts, setDrafts] = useState<QuestionDraft[]>(() => item.questions.map((_, i) => initialDraft?.[i] ?? emptyDraft()));
   const [sent, setSent] = useState(false);
   const [failed, setFailed] = useState(false);
-  if (item.state === "answered") return <Answered item={item} />;
-  if (item.state === "skipped") return <Skipped item={item} />;
-  if (item.state !== "pending") return <Closed item={item} ctx={ctx} />;
+  if (item.state !== "pending") return <QuestionOver item={item} ctx={ctx} />;
 
   const answers = item.questions.map((q, i) => answerOf(q, drafts[i] ?? emptyDraft()));
   const ready = answers.every((a) => a.length > 0);
   const canSend = ready && !sent && ctx.actions.onAnswerQuestion !== undefined;
   const send = () => {
     if (!canSend) return;
-    const keyed: Record<string, string> = {};
-    item.questions.forEach((q, i) => {
-      // The wire keys answers by the question's TEXT (the SDK's contract), so two questions with the same words share one slot:
-      // their answers join in order there, and neither is lost to the other.
-      const a = answers[i] ?? "";
-      keyed[q.question] = keyed[q.question] === undefined ? a : `${keyed[q.question]}; ${a}`;
-    });
+    const keyed = keyedAnswers(item.questions, answers);
     setSent(true);
     setFailed(false);
     const result = ctx.actions.onAnswerQuestion?.(item.callId, { answers: keyed });

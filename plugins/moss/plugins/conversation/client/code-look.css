@@ -319,6 +319,25 @@
   margin-right: 6px;
 }
 
+/* The line under a question that waits: a ringed dot and a tag in the colour of what asks for the person. */
+.cl-conv-needs__dot {
+  box-sizing: border-box;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid var(--moss-color-attention-text);
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--moss-color-attention-text) 0 4px, transparent 4.5px);
+}
+
+.cl-conv-needs {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--moss-color-attention-text) 14%, transparent);
+  color: var(--moss-color-attention-text);
+  font-size: var(--moss-font-size-control);
+}
+
 /* An opened run: one quiet frame, a line for each step, and each step opens in its place. */
 .cl-conv__column .cl-conv-tools__summary + .cl-conv-tools__calls {
   gap: 0;
@@ -677,4 +696,256 @@
 
 .cl-conv__column .cl-conv-call__head > button.cl-conv-diff:hover {
   background: var(--moss-color-hover);
+}
+
+/* A question: one at a time, on the composer's own ground, 480 wide. */
+.cl-conv__column .cl-conv-ask {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  max-width: 480px;
+  padding: 12px 6px 10px;
+  border: 1px solid var(--moss-color-hairline-raised);
+  border-radius: 14px;
+  background: var(--moss-composer-background);
+}
+
+.cl-conv-ask__question {
+  margin: 0;
+  padding: 0 10px 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cl-conv-ask__choices {
+  display: flex;
+  flex-direction: column;
+}
+
+.cl-conv__column .cl-conv-ask__option {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--moss-color-text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.cl-conv__column .cl-conv-ask__option:is(:hover:not(:disabled), :focus-visible, :focus-within, [data-selected]) {
+  background: light-dark(color-mix(in srgb, var(--moss-color-text) 6%, transparent), color-mix(in srgb, var(--moss-color-text) 11%, transparent));
+}
+
+.cl-conv__column .cl-conv-ask__option:disabled {
+  cursor: default;
+}
+
+.cl-conv-ask__letter {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: light-dark(color-mix(in srgb, var(--moss-color-text) 7%, transparent), color-mix(in srgb, var(--moss-color-text) 9%, transparent));
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+}
+
+/* A box of our own, neutral: ticked it is the text's colour with a tick of the card's ground. */
+.cl-conv-ask__box {
+  display: grid;
+  flex: none;
+  place-items: center;
+  align-self: center;
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  margin: 0 5px;
+  border: 1px solid var(--moss-color-text-muted);
+  border-radius: 5px;
+}
+
+.cl-conv-ask__box[data-on] {
+  border-color: var(--moss-color-text);
+  background: var(--moss-color-text);
+  color: var(--moss-composer-background);
+}
+
+.cl-conv-ask__words {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cl-conv-ask__label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 9px;
+}
+
+.cl-conv-ask__tag {
+  padding: 0 7px;
+  border-radius: var(--moss-radius-round);
+  background: light-dark(color-mix(in srgb, var(--moss-color-text) 8%, transparent), color-mix(in srgb, var(--moss-color-text) 13%, transparent));
+  color: var(--moss-color-text-secondary);
+  font-size: var(--moss-font-size-caption);
+}
+
+.cl-conv-ask__detail {
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+}
+
+.cl-conv__column .cl-conv-ask__own {
+  align-items: center;
+  cursor: text;
+}
+
+.cl-conv-ask__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--moss-color-text);
+  font: inherit;
+}
+
+.cl-conv-ask__input::placeholder {
+  color: var(--moss-composer-placeholder);
+}
+
+.cl-conv-ask__go {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: var(--cl-person, var(--moss-color-accent-fill));
+  color: var(--cl-person-mark, var(--moss-color-accent-contrast));
+  cursor: pointer;
+}
+
+@media (prefers-contrast: more) {
+  .cl-conv-ask__go {
+    color: var(--cl-person-ink, var(--moss-color-accent-contrast));
+  }
+}
+
+.cl-conv__column .cl-conv-ask .cl-conv-question__preview {
+  margin: 6px 10px 0;
+}
+
+.cl-conv-ask__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 32px;
+  margin-top: 4px;
+  padding: 0 2px 0 6px;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+}
+
+.cl-conv-ask__pages {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.cl-conv-ask__page {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--moss-radius-small);
+  background: transparent;
+  color: var(--moss-color-text-secondary);
+  cursor: pointer;
+}
+
+.cl-conv-ask__page:hover:not(:disabled),
+.cl-conv-ask__skip:hover:not(:disabled) {
+  background: var(--moss-color-hover);
+}
+
+.cl-conv-ask__page:disabled {
+  color: var(--moss-color-text-placeholder);
+  cursor: default;
+}
+
+.cl-conv-ask__push {
+  flex: 1 1 0;
+}
+
+.cl-conv-ask__skip,
+.cl-conv__column .cl-conv-ask__send {
+  height: 28px;
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  font: inherit;
+  cursor: pointer;
+}
+
+.cl-conv-ask__skip {
+  background: transparent;
+  color: var(--moss-color-text);
+}
+
+.cl-conv__column .cl-conv-ask__send {
+  background: var(--moss-color-accent-fill);
+  color: var(--moss-color-accent-contrast);
+}
+
+.cl-conv__column .cl-conv-ask__send:disabled {
+  background: var(--moss-color-control);
+  color: var(--moss-color-text-placeholder);
+  cursor: default;
+}
+
+.cl-conv-ask :is(.cl-conv-question__failed) {
+  padding: 4px 10px;
+}
+
+/* The permission card: on the page's own ground in a quiet frame, its question on a strip of its own at the top. Only paint and the split of the
+   same height change here (the strip is as tall as the title and the gap over it were), so every measure of the stack
+   (styles.css: what folds, when, and how tall) holds. A card folded to one line has no strip. */
+.cl-conv-approval[data-state="pending"]:not([data-access]) .cl-conv-approval__card {
+  border-radius: 14px;
+  border-color: var(--moss-color-hairline);
+  background: var(--moss-color-surface);
+}
+
+.cl-conv-approval[data-state="pending"]:not([data-access]) .cl-conv-approval__head > .cl-conv-icon {
+  display: none;
+}
+
+.cl-conv__unit:is([data-keeps], :only-child) .cl-conv-approval[data-state="pending"]:not([data-access]) .cl-conv-approval__head {
+  margin: -14px -16px 0;
+  padding: 7px 16px;
+  border-radius: 13px 13px 0 0;
+  background: var(--moss-color-raised);
 }

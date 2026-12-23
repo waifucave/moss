@@ -53,21 +53,22 @@ async function mount(route: ShellRoute = { route: "agent", params: { session: "c
 
 describe("a row's branch and pull requests", () => {
   const pr = (number: number, state: "open" | "draft" | "merged" | "closed", checks?: "running" | "passed" | "failed") => ({ number, repo: "acme/moss", title: `PR ${number}`, url: `https://github.com/acme/moss/pull/${number}`, state, ...(checks ? { checks } : {}) });
-  test("the branch with how much changed on it, from the session's view and as it moves", async () => {
+  test("the branch with how much changed on it is in the row's tooltip and moves with the session; the row itself carries neither", async () => {
     let say: ((v: SessionView) => void) | undefined;
     const row = { ...SESSIONS[1]!, branch: "fix", changes: 2, added: 14, removed: 3 };
     await mount(undefined, { list: async () => [row], onWatch: (l) => { say = l; } });
-    expect(screen.getByLabelText("On fix, 2 files changed, +14 −3").textContent).toBe("+14 −3");
+    const tip = () => document.querySelector(`[data-session="${row.id}"]`)!.getAttribute("title");
+    expect(tip()).toEndWith("\nOn fix, 2 files changed, +14 −3");
+    expect(document.querySelector(".cl-sidebar__branch")).toBeNull();
     act(() => say!({ ...row, branch: "main", changes: 0, added: 0, removed: 0 }));
-    expect(screen.getByLabelText("On main").textContent).toBe("");
+    expect(tip()).toEndWith("\nOn main");
   });
 
-  test("its pull requests stand beside the branch: the open one's state and checks, and how many there are", async () => {
+  test("its pull requests stand on the row: the open one's state and checks, and how many there are", async () => {
     await mount(undefined, { list: async () => [{ ...SESSIONS[1]!, branch: "fix", prs: [pr(3, "merged"), pr(2, "open", "failed")] }, { ...SESSIONS[2]!, branch: "docs", prs: [pr(1, "draft")] }] });
     const two = screen.getByLabelText("2 pull requests, open, checks failed");
     expect([two.textContent, two.getAttribute("data-state"), two.getAttribute("data-checks")]).toEqual(["2", "open", "failed"]);
     expect(screen.getByLabelText("1 pull request, draft").textContent).toBe("");
-    expect(screen.getByLabelText("On fix")).toBeTruthy();
   });
 
   test("a session whose folder has no git shows neither", async () => {
@@ -101,7 +102,7 @@ describe("closing a session's tab", () => {
 
 describe("the sidebar entry", () => {
   test("routes map both ways; a bot's route has no place here", () => {
-    const all: ShellRoute[] = [{ route: "start", params: {} }, { route: "agent", params: { session: "a" } }, { route: "settings", params: {} }, { route: "plugins", params: {} }, { route: "archive", params: {} }];
+    const all: ShellRoute[] = [{ route: "start", params: {} }, { route: "new", params: {} }, { route: "agent", params: { session: "a" } }, { route: "settings", params: {} }, { route: "plugins", params: {} }, { route: "archive", params: {} }];
     for (const r of all) {
       expect(toShellRoute(toSidebarRoute(r))).toEqual(r);
     }
@@ -194,7 +195,7 @@ describe("the sidebar entry", () => {
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     expect(routes).toEqual([
       { route: "agent", params: { session: "agent-1" } },
-      { route: "start", params: {} },
+      { route: "new", params: {} },
       { route: "archive", params: { title: "Archive" } },
       { route: "discord-waifus", params: { title: "Discord Waifus" } },
       { route: "settings", params: {} },
