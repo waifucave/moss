@@ -1047,7 +1047,7 @@ describe("a coding agent's question", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Search" }));
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "the footer" } });
     expect(screen.getByText("2 selected")).toBeTruthy();
-    expect(send().textContent).toBe("Next");
+    expect(send().firstChild!.textContent).toBe("Next");
     fireEvent.click(send());
     expect(screen.getByText("1 of 2")).toBeTruthy();
     expect(onAnswerQuestion).not.toHaveBeenCalled();
