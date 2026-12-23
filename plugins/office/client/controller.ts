@@ -578,7 +578,7 @@ export class PanelController {
       // In the document's own format it is the editor's own save that is written there: a copy leaves the editor calling the
       // document changed, though every change is in the file.
       const own = wasDirty && this.view.target !== undefined && extOf(this.view.name ?? "") === f.format;
-      const r = own ? await this.#o.editor.save(f.format) : await this.#o.editor.copy(f.format, g.name);
+      const r = own ? await this.#o.editor.save(f.format) : await this.#o.editor.copy(f.format, g.name, false, wasDirty);
       if (!looksLike(f.format, r.bytes)) throw new Error(`the editor's file isn't a .${f.format} file, so nothing was written`);
       const target: Target = { kind: "grant", token: g.token, name: g.name, writable: true };
       await this.#write(target, r.bytes);

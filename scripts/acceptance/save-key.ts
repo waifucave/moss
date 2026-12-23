@@ -50,6 +50,8 @@ export interface KeySaved {
   note(): Promise<string>;
   /** The question an editor asks before it saves for the first time or as another file: answered here. */
   asked?(): Promise<void>;
+  /** Starts the panel with a new document, made from no file, and where that one is saved. */
+  fresh?: { start(): Promise<void>; to: string };
   /** An editor whose own Save can be told from its Save as: chosen inside it (its command search has one), it is the panel's Save. */
   inside?: string;
   /** An editor that never writes over the file it opened: its first Save asks for a place too. */
@@ -76,6 +78,13 @@ export async function savedByKey(ctx: ExampleCtx, k: KeySaved): Promise<string> 
       return key;
     } finally {
       if (picked) writeFileSync(k.picks, "");
+    }
+  };
+  /** Saved stays saved: the panel asks the editor again and again, and none of its answers may bring the unsaved dot back. */
+  const stays = async (): Promise<void> => {
+    for (let i = 0; i < 8; i++) {
+      await sleep(1000);
+      if (await k.dirty()) fail(`${k.label}: a document that was just saved reads as unsaved again (${i + 1} s later)`);
     }
   };
   /** Closed and opened again, the document holds what it held when it was saved. */
@@ -126,5 +135,18 @@ export async function savedByKey(ctx: ExampleCtx, k: KeySaved): Promise<string> 
     k.out(`save_key ${k.label} inside ${basename(other)} ${was} -> ${sha(other)} note=${await k.note()}`);
   }
   await k.close();
-  return `${k.label}: ${key} wrote ${basename(home)}${k.asksFirst === true ? " (asked for its place once)" : ""} and ${shifted} wrote ${basename(other)}, each closed and opened again with the change in it${k.inside === undefined ? "" : "; its own Save, chosen inside it, wrote the file too"}`;
+  if (k.fresh !== undefined) {
+    const to = k.fresh.to;
+    rmSync(to, { force: true });
+    await k.fresh.start();
+    await k.edit("KEY-ONE");
+    await press(false, to, true);
+    await stays();
+    await k.edit("KEY-TWO");
+    await press(false, to, false);
+    await stays();
+    await again(to, await k.holds(to));
+    await k.close();
+  }
+  return `${k.label}: ${key} wrote ${basename(home)}${k.asksFirst === true ? " (asked for its place once)" : ""} and ${shifted} wrote ${basename(other)}, each closed and opened again with the change in it${k.inside === undefined ? "" : "; its own Save, chosen inside it, wrote the file too"}${k.fresh === undefined ? "" : "; a new document asked for its place once, then was written there, and stayed saved"}`;
 }
