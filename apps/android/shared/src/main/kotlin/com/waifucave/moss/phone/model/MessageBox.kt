@@ -64,11 +64,12 @@ data class SlashCommand(val name: String, val about: String, /** What stands aft
  */
 object SlashCommands {
     fun all(box: MessageBox, offers: ComposerOffers, sideChat: Boolean): List<SlashCommand> = buildList {
-        if (box.sideChats && !sideChat) add(SlashCommand("btw", "Ask something on the side; the conversation doesn't see it", "your question", SlashCommand.Does.SideChat))
-        if (box.compacts) add(SlashCommand("compact", "Free up context by turning the conversation so far into a summary", null, SlashCommand.Does.Compact))
-        if (!sideChat) add(SlashCommand("diff", "What this session changed in its folder", null, SlashCommand.Does.Changes))
+        // In the desktop's order.
         if (offers.models.isNotEmpty()) add(SlashCommand("model", "Choose the model this session runs on", null, SlashCommand.Does.Model))
         if (!sideChat) add(SlashCommand("permissions", "What the agent may do without asking you", null, SlashCommand.Does.Permissions))
+        if (box.compacts) add(SlashCommand("compact", "Free up context by turning the conversation so far into a summary", null, SlashCommand.Does.Compact))
+        if (!sideChat) add(SlashCommand("diff", "What this session changed in its folder", null, SlashCommand.Does.Changes))
+        if (box.sideChats && !sideChat) add(SlashCommand("btw", "Ask something on the side; the conversation doesn't see it", "your question", SlashCommand.Does.SideChat))
         if (!sideChat) add(SlashCommand("rename", "Give this session another name", "the new name", SlashCommand.Does.Rename))
         for (c in box.commands) add(SlashCommand(c.name, c.description, c.hint ?: if (c.skill) "what it should do" else null, SlashCommand.Does.Agent(own = !c.skill)))
         for (c in offers.commands) add(SlashCommand(c.id, c.title, null, SlashCommand.Does.Plugin(c.id)))

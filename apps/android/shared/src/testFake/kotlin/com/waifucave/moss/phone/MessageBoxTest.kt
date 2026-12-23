@@ -35,7 +35,7 @@ class MessageBoxTest {
         val m = model("c3", FakeEngineClient(Scenario.quiet))
         assertTrue(m.commandRows.isEmpty())
         m.draft = "/"
-        assertEquals(listOf("btw", "compact", "diff", "model", "permissions", "rename", "release-notes", "tidy-tests", "init", "review", "tests.run", "review.diff"), m.commandRows.map { it.name })
+        assertEquals(listOf("model", "permissions", "compact", "diff", "btw", "rename", "release-notes", "tidy-tests", "init", "review", "tests.run", "review.diff"), m.commandRows.map { it.name })
         m.draft = "/re"
         assertEquals(listOf("rename", "release-notes", "review", "review.diff"), m.commandRows.map { it.name })
         m.draft = "/review"

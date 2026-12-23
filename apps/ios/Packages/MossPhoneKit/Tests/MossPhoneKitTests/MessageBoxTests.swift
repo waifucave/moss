@@ -27,7 +27,7 @@ final class MessageBoxTests: XCTestCase {
         let m = await model("c3", FakeEngineClient(scenario: .quiet))
         XCTAssertTrue(m.commandRows.isEmpty)
         m.draft = "/"
-        XCTAssertEqual(m.commandRows.map(\.name), ["btw", "compact", "diff", "model", "permissions", "rename", "release-notes", "tidy-tests", "init", "review", "tests.run", "review.diff"])
+        XCTAssertEqual(m.commandRows.map(\.name), ["model", "permissions", "compact", "diff", "btw", "rename", "release-notes", "tidy-tests", "init", "review", "tests.run", "review.diff"])
         m.draft = "/re"
         XCTAssertEqual(m.commandRows.map(\.name), ["rename", "release-notes", "review", "review.diff"])
         m.draft = "/review"

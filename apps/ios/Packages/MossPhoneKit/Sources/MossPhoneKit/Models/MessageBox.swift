@@ -90,11 +90,12 @@ struct SlashCommand: Equatable, Identifiable, Sendable {
 enum SlashCommands {
     static func all(box: MessageBox, offers: ComposerOffers, sideChat: Bool) -> [SlashCommand] {
         var out: [SlashCommand] = []
-        if box.sideChats && !sideChat { out.append(.init(name: "btw", about: "Ask something on the side; the conversation doesn't see it", takes: "your question", does: .sideChat)) }
-        if box.compacts { out.append(.init(name: "compact", about: "Free up context by turning the conversation so far into a summary", does: .compact)) }
-        if !sideChat { out.append(.init(name: "diff", about: "What this session changed in its folder", does: .changes)) }
+        // In the desktop's order.
         if !offers.models.isEmpty { out.append(.init(name: "model", about: "Choose the model this session runs on", does: .model)) }
         if !sideChat { out.append(.init(name: "permissions", about: "What the agent may do without asking you", does: .permissions)) }
+        if box.compacts { out.append(.init(name: "compact", about: "Free up context by turning the conversation so far into a summary", does: .compact)) }
+        if !sideChat { out.append(.init(name: "diff", about: "What this session changed in its folder", does: .changes)) }
+        if box.sideChats && !sideChat { out.append(.init(name: "btw", about: "Ask something on the side; the conversation doesn't see it", takes: "your question", does: .sideChat)) }
         if !sideChat { out.append(.init(name: "rename", about: "Give this session another name", takes: "the new name", does: .rename)) }
         for c in box.commands {
             out.append(.init(name: c.name, about: c.description, takes: c.hint ?? (c.kind == "skill" ? "what it should do" : nil), does: .agent(own: c.kind != "skill")))

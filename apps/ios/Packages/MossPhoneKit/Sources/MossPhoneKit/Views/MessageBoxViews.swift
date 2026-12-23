@@ -7,8 +7,10 @@ struct CommandList: View {
     /// The glass card's edge, as the open composer's.
     static let radius: CGFloat = 28
     @ScaledMetric(relativeTo: .body) private var row: CGFloat = 56
-    /// The room of about five rows; more scroll.
-    private var most: CGFloat { row * 4.6 }
+    /// Four rows stand whole; of more, three and the beginning of the next, and they scroll. Over the keyboard there is room for no more.
+    private var more: Bool { rows.count > 4 }
+    private var height: CGFloat { more ? row * 3.6 + 8 : CGFloat(rows.count) * row + 16 }
+    private static let fade: CGFloat = 32
 
     var body: some View {
         ScrollView(.vertical) {
@@ -32,11 +34,20 @@ struct CommandList: View {
                     .accessibilityIdentifier("command-" + c.name)
                 }
             }
-            .padding(.vertical, 8)
+            .padding(.top, 8).padding(.bottom, more ? Self.fade : 8)
         }
         .scrollBounceBehavior(.basedOnSize)
         .scrollIndicators(.hidden)
-        .frame(height: min(CGFloat(rows.count) * row + 16, most))
+        // On a small phone it gives way before the box does.
+        .frame(minHeight: min(row * 1.6, height), idealHeight: height, maxHeight: height)
+        .layoutPriority(-1)
+        // A row at the foot fades out, never cut through its words.
+        .mask {
+            VStack(spacing: 0) {
+                Color.black
+                LinearGradient(colors: [.black, .black.opacity(more ? 0 : 1)], startPoint: .top, endPoint: .bottom).frame(height: Self.fade)
+            }
+        }
         .background { RoundedRectangle(cornerRadius: Self.radius, style: .continuous).fill(ComposerView.openGround) }
         .clipShape(.rect(cornerRadius: Self.radius, style: .continuous))
         .glassEffect(.regular, in: .rect(cornerRadius: Self.radius, style: .continuous))

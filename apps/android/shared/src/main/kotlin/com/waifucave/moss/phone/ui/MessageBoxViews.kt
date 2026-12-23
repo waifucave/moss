@@ -7,6 +7,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,6 +18,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -32,8 +40,9 @@ import com.waifucave.moss.phone.model.SlashCommand
 internal fun CommandList(rows: List<SlashCommand>, pick: (SlashCommand) -> Unit) {
     val c = MossTheme.colors
     Surface(Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp).fillMaxWidth().testTag("commands"), shape = RoundedCornerShape(24.dp), color = c.card, shadowElevation = 3.dp) {
-        // The room of about four rows and a half; more scroll.
-        LazyColumn(Modifier.heightIn(max = 272.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+        // Four rows stand whole; more scroll.
+        val list = rememberLazyListState()
+        LazyColumn(Modifier.heightIn(max = 240.dp).fadesAtItsFoot { list.canScrollForward }, list, contentPadding = PaddingValues(vertical = 8.dp)) {
             items(rows, key = { it.name }) { row ->
                 Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { pick(row) }.testTag("command-${row.name}").heightIn(min = 56.dp).padding(horizontal = 20.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.Center) {
@@ -45,6 +54,15 @@ internal fun CommandList(rows: List<SlashCommand>, pick: (SlashCommand) -> Unit)
                 }
             }
         }
+    }
+}
+
+/** What stands at its foot fades out while there is more below, never cut through its words. */
+private fun Modifier.fadesAtItsFoot(more: () -> Boolean): Modifier = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+    drawContent()
+    if (more()) {
+        val from = size.height - 32.dp.toPx()
+        drawRect(Brush.verticalGradient(listOf(Color.Black, Color.Transparent), startY = from, endY = size.height), topLeft = Offset(0f, from), blendMode = BlendMode.DstIn)
     }
 }
 
