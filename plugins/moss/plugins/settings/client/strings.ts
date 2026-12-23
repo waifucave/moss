@@ -300,7 +300,7 @@ export const S = {
   levelFor: (computer: string) => `${computer}'s level`,
   levelAsked: (label: string) => `Asked for: ${label}`,
   // The language chooser.
-  chooseLanguage: "Choose your language",
+  chooseLanguage: "Language",
   searchLanguages: "Find a language",
   closeLanguages: "Close the language list",
   noLanguage: "No language matches",
