@@ -76,11 +76,50 @@ final class MessageMotionTests: XCTestCase {
         XCTAssertEqual(Array(more.prefix(2)), Array(first.prefix(2)), "what stood stays")
         XCTAssertEqual(more[2].id, first[2].id)
         let earlier = blocks.of(said(70..<100) + all, whole: false)
-        XCTAssertEqual(earlier.map(\.id), ["m70", "m\(70 + size)"] + first.map(\.id))
+        let before = stride(from: 70, to: 100, by: size).map { "m\($0)" }
+        XCTAssertEqual(earlier.map(\.id), before + first.map(\.id))
         XCTAssertEqual(earlier.flatMap(\.rows), said(70..<100) + all)
-        XCTAssertEqual(earlier[3], first[1])
+        XCTAssertEqual(earlier[before.count + 1], first[1])
         XCTAssertEqual(RowBlocks().of(all, whole: true).count, 1)
         XCTAssertEqual(blocks.of([], whole: false), [])
+    }
+
+    /// Only the blocks near the screen are live; a far one keeps its exact height, and one that changed, or is scrolled to, is there.
+    @MainActor func testBlocksFarFromTheScreenAreSpaceOfTheirOwnHeight() {
+        func said(_ n: Int) -> [ChatMessage] { (0..<n).map { ChatMessage(id: "m\($0)", role: $0 % 2 == 0 ? .user : .bot, text: "\($0)", at: Int64($0) * 1000) } }
+        func live(_ count: Int) -> Int {
+            let rows = RowBlocks(), sight = BlockSight(), blocks = rows.of(said(count), whole: false)
+            sight.holds(blocks)
+            XCTAssertTrue(blocks.allSatisfy { sight.space(for: $0) == nil }, "nothing is known yet: all are drawn")
+            for b in blocks { sight.measured(b.id, .init(version: b.version, height: 400)) }
+            sight.shows(.init(above: 0, height: 800, width: 390))
+            return blocks.filter { sight.space(for: $0) == nil }.count
+        }
+        XCTAssertEqual(live(240), live(1000), "as many whatever the length")
+        XCTAssertLessThan(live(1000) * RowBlocks.size, 50)
+
+        let rows = RowBlocks(), sight = BlockSight(), all = said(240), blocks = rows.of(all, whole: false)
+        sight.holds(blocks)
+        for b in blocks { sight.measured(b.id, .init(version: b.version, height: 400)) }
+        sight.shows(.init(above: 0, height: 800, width: 390))
+        XCTAssertEqual(sight.space(for: blocks[0]), 400)
+        sight.want(blocks[0].id)
+        XCTAssertNil(sight.space(for: blocks[0]))
+        sight.want(nil)
+        // Read further up: what is there is live, the end is always.
+        sight.shows(.init(above: 6000, height: 800, width: 390))
+        XCTAssertNil(sight.space(for: blocks[blocks.count - 1 - 15]))
+        XCTAssertNil(sight.space(for: blocks.last!))
+        XCTAssertEqual(sight.space(for: blocks[blocks.count - 4]), 400)
+        // Something in a far block changed: it is drawn, and measured, again.
+        var changed = all
+        changed[1].text = "another"
+        let after = rows.of(changed, whole: false)
+        XCTAssertNil(sight.space(for: after[0]))
+        XCTAssertEqual(sight.space(for: after[1]), 400)
+        // Another width: every height is another.
+        sight.shows(.init(above: 0, height: 390, width: 800))
+        XCTAssertTrue(after.allSatisfy { sight.space(for: $0) == nil })
     }
 
     /// Plays what a bot does at its times (ms; `nil` words: a message came) and looks when the line asks to be looked at.

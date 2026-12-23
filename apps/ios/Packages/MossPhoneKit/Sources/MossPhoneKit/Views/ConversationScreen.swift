@@ -41,6 +41,8 @@ public struct ConversationScreen: View {
     /// Until when nothing makes room: the conversation is on its way to its end from further up.
     @State private var gliding = 0.0
     @State private var rows = RowBlocks()
+    @State private var sight = BlockSight()
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var replyTurn = ReplyTurn()
     /// An answer that finished while the person was reading further up.
     @State private var unseenAnswer = false
@@ -118,7 +120,7 @@ public struct ConversationScreen: View {
         let lastAnswer = model.kind == .codingSession ? model.messages.last { $0.role == .agent || $0.role == .bot }?.id : nil
         let seenID = model.seenMessageID
         let places = bubblePlaces()
-        let messages = model.messages, day = Calendar.current.ordinality(of: .day, in: .era, for: Date()) ?? 0
+        let messages = model.messages, blocks = rows.of(messages, whole: topBot == nil), day = Calendar.current.ordinality(of: .day, in: .era, for: Date()) ?? 0
         let portrait = topBot.map { Portrait(look: BotFaceView.look(name: $0.name, face: $0.face), dark: scheme == .dark) }
         ScrollViewReader { proxy in
           // Drawn once the first page and the waiting cards are both in, so it opens at its real bottom: a card that
@@ -143,7 +145,8 @@ public struct ConversationScreen: View {
                     if model.messages.isEmpty, model.errorText == nil {
                         Text(emptyText).font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 40)
                     }
-                    ForEach(rows.of(messages, whole: topBot == nil)) { block in
+                    ForEach(blocks) { block in
+                        BlockPlace(block: block, sight: topBot == nil ? nil : sight) {
                         ConversationRows(block: block, model: model, speaker: speaker, room: topBot == nil ? nil : room,
                                          places: topBot == nil ? [:] : inSight(block, places),
                                          seenID: seenID != nil && (block.before?.id == seenID || block.rows.contains { $0.id == seenID }) ? seenID : nil,
@@ -151,6 +154,7 @@ public struct ConversationScreen: View {
                             Task { if let url = await model.fetchReplyFile(f, in: m) { shareFile = ShareFile(url: url) } }
                         }
                         .equatable()
+                        }
                     }
                     let pending = waitingCards
                     ForEach(pending) { card in
@@ -232,6 +236,11 @@ public struct ConversationScreen: View {
             .simultaneousGesture(TapGesture().onEnded { NotificationCenter.default.post(name: ComposerView.closeRequest, object: nil) })
             .scrollDismissesKeyboard(.interactively)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room.sight = $0 }
+            .onScrollGeometryChange(for: BlockSight.Shown.self) {
+                .init(above: $0.contentSize.height - $0.contentOffset.y - $0.containerSize.height, height: $0.containerSize.height, width: $0.containerSize.width)
+            } action: { _, now in sight.shows(now) }
+            .onChange(of: blocks.map(\.id), initial: true) { sight.holds(blocks) }
+            .onChange(of: typeSize) { sight.forget() }
             // Keep the reading position through safe-area changes. Only scrolling can leave the end.
             .onScrollGeometryChange(for: Bool.self) { $0.chatAtEnd } action: { _, end in
                 guard end || userScrolling else { return }
@@ -265,6 +274,8 @@ public struct ConversationScreen: View {
                 leftInitialPosition = false
                 atEnd = false
                 let row = model.messages.first { $0.id == target }?.rowID ?? target
+                sight.want(rows.of(model.messages, whole: topBot == nil).first { $0.rows.contains { $0.rowID == row } }?.id)
+                await FrameClock.presented()
                 proxy.scrollTo(row, anchor: .top)
                 await FrameClock.presented()
                 if !Task.isCancelled { proxy.scrollTo(row, anchor: .top) }
