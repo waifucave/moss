@@ -5,12 +5,15 @@ import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.test.platform.app.InstrumentationRegistry
 import com.waifucave.moss.phone.client.*
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.ui.*
 import com.waifucave.moss.phone.vm.*
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -51,6 +54,10 @@ class SideChatsTest {
 @Config(sdk = [35], qualifiers = "w412dp-h915dp-xxhdpi")
 class SideChatScreensTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    /** As a phone in the hand: outside touch mode a sheet's handle takes the focus and shows its hint, and the first tap only closes that. */
+    @Before fun touched() = InstrumentationRegistry.getInstrumentation().setInTouchMode(true)
+    @After fun untouched() = InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
 
     /** Waits for it; a wait in vain says what is on the screen. */
     private fun shows(what: SemanticsMatcher) {
