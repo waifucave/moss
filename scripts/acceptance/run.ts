@@ -166,6 +166,7 @@ import { parseOnlyUi, UI_FIRST_ROW, uiRowNumbers } from "./steps";
 import { bundleCode, downloadVerdict, FEED_DOWNLOAD_STEP, FEED_FIND_STEP, FEED_INSTALL_STEP, FEED_NOT_PROVEN, FEED_STEPS, foundVerdict, installVerdict, serveFeed, updateFailure } from "./feed-update-step";
 import { shipItRefusal } from "../try/ship-it";
 import { CHILD_STEP, NOTIFY_STEP, childStep, notifyStep } from "./child-notify-step";
+import { BOT_HOLD_STEP, botHoldStep } from "./bot-hold-step";
 import { LISTEN_STEP, listenStep } from "./listen-step";
 import { WEB_STEP, webStep } from "./web-step";
 import { DRAG_STEP, dragStep } from "./drag-step";
@@ -6804,7 +6805,7 @@ async function otherUnitsRun(app: { exe: string; args: string[] }, ids: readonly
   let bot: string | undefined;
   let c: MossClient | undefined;
   // lane HS: the host unit runs alone (its own daemon starts the host).
-  if (ids.includes("host")) { await hostOnlyRun(app); await hostGaveUpRun(app); await hostIdleRun(app); return; }
+  if (ids.includes("host")) { await hostOnlyRun(app); await hostGaveUpRun(app); await hostIdleRun(app); await botHoldRun(app); return; }
   if (ids.includes("browser-host")) { await browserOnlyRun(app, { withHost: true }); return; }
   if (ids.includes("computers")) { await computersRun(); return; }
   if (ids.includes("surface-copy-host")) { await browserOnlyRun(app, { withHost: true, row: "surface-copy" }); return; }
@@ -8030,6 +8031,58 @@ async function hostIdleRun(app: { exe: string; args: string[] }): Promise<void> 
   } catch (err) {
     record(n, statusOf(err), `${why(err)}${lines.length > 0 ? ` (after: ${lines.join("; ").slice(0, 900)})` : ""}`);
   } finally {
+    hostCdp?.close();
+    await endStartedHosts();
+    unregisterRunApps();
+  }
+}
+
+/** What is said to a bot in MOSS (bot-hold-step.ts): the engine with the bots as its data and the host it starts, MOSS Code and MOSS from source. */
+async function botHoldRun(app: { exe: string; args: string[] }): Promise<void> {
+  const n = stepNumber(FULL_STEPS, BOT_HOLD_STEP);
+  let hostCdp: Cdp | undefined;
+  let c: MossClient | undefined;
+  try {
+    if (target !== "source") fail("talking to a bot with the host needs the engine's source seam (MOSS_HOST_COMMAND)");
+    mossApp();
+    await endStartedHosts();
+    const hostApp = hostAppCopy(app);
+    const hostPort = freePort();
+    const hostCommand = hostCommandOf([hostApp.exe, ...hostApp.args, "--moss-program=host", "--moss-headless", "--use-mock-keychain", `--remote-debugging-port=${hostPort}`]);
+    const d = await startDaemonProc({ ...MOSS_ENV, MOSS_HOST_COMMAND: hostCommand, MOSS_TEST_SEALED_PRESS: "1", MOSS_DEV_DEBUG: "1" });
+    await until("the host the engine started, ready", 120_000, () => { const p = hostLockPid(home); if (p !== undefined) startedHosts.add(p); return readyCount(readLog(d.log)) > 0 ? true : undefined; }, 500, () => hostWhy(d.log));
+    hostCdp = await until("the host's DevTools port", 60_000, async () => { try { return await Cdp.connect(hostPort); } catch { return undefined; } }, 250);
+    const host = hostCdp;
+    await until("the island's window in the host", 60_000, () => islandTarget(host), 300);
+    const driver = (await appDriver()).client;
+    c = driver;
+    await signInKey(driver);
+    // With the host running and no window open the fixture's OK card stands on the island, and is pressed there.
+    const installVoice = async (): Promise<void> => {
+      const { id } = await driver.request<{ id: string }>("plugin.install", { source: { from: "folder", path: join(import.meta.dir, "fixtures", "acceptance-voice") } }, 60_000);
+      const ok = await until("the fixture voice's OK card", 30_000, async () => (await cards(driver)).find((k) => k.kind === "plugin-ok" && k.pluginId === id), 500);
+      await pressOnIsland(host, ok, join(home, "logs", "host.out.log"));
+      await until(`${id} running`, 60_000, async () => ((await driver.request<{ plugin: { state: string } }>("plugin.get", { id }).catch(() => undefined))?.plugin.state === "running" ? true : undefined));
+    };
+    const front = join(root, "bot-hold-moss-front");
+    writeFileSync(front, "front");
+    const codeFront = join(root, "bot-hold-code-front");
+    writeFileSync(codeFront, "back");
+    record(n, "PASS", await botHoldStep({
+      c: driver, hostCdp, session: await keyedCodeSession(driver, "bot-hold"), installVoice, connect: (port) => Cdp.connect(port),
+      startCodeApp: (port) => startChild("bot-hold-code-app", app.exe, [...app.args, "--moss-headless", "--use-mock-keychain", `--remote-debugging-port=${port}`], { ...baseEnv(), MOSS_DAEMON_BIN: stubBin, MOSS_DEV_DEBUG: "1", MOSS_TEST_MAIN_FRONT_FILE: codeFront }),
+      startMossApp: (port) => {
+        const built = mossApp();
+        return startChild("bot-hold-moss-app", built.exe, [...built.args, "--mute-audio", "--moss-headless", `--remote-debugging-port=${port}`], {
+          ...baseEnv(), MOSS_USER_DATA: join(root, "bot-hold-moss-user-data"), MOSS_TEST_DEBUG: "1", MOSS_TEST_ANSWER_KEY: join(root, "bot-hold-moss-answer-key"), MOSS_TEST_MAIN_FRONT_FILE: front,
+        });
+      },
+      freePort, endChild: (p) => endChild(p), alive, readLog, until, fail,
+    }));
+  } catch (err) {
+    record(n, statusOf(err), why(err));
+  } finally {
+    c?.close();
     hostCdp?.close();
     await endStartedHosts();
     unregisterRunApps();

@@ -101,6 +101,7 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     onCardHeight: (fn) => listen<[string, number]>("moss:card-height", fn),
     onCardSaid: (fn) => listen<[string, string]>("moss:card-said", fn),
     talk: (phase, bot) => ipcRenderer.send("moss:talk", { phase, bot }),
+    openMicrophoneSettings: () => ipcRenderer.invoke("moss:open-microphone-settings"),
     plugins: () => ipcRenderer.invoke("moss:plugins"),
     setAvailability: (server, tool, availability) => ipcRenderer.invoke("moss:set-availability", { server, tool, availability }),
     addPlugin: (from) => ipcRenderer.invoke("moss:add-plugin", from),
