@@ -110,9 +110,11 @@ const inOrder = (tasks: SessionTask[]): SessionTask[] =>
 const portOf = (url: string): number => { const u = new URL(url); return Number(u.port) || (u.protocol === "https:" ? 443 : 80); };
 
 const NO_SESSION = "no coding session";
-/** That computer's MOSS doesn't answer this: it has no such door, or it looks for a session of its own and has none. */
+/** What the door says of a call it can't read. */
+const NOT_A_CALL = "not a call about a session's folder";
+/** That computer's MOSS doesn't answer this: it has no such door, its door doesn't know this call yet, or it looks for a session of its own and has none. */
 const olderThere = (err: unknown): boolean =>
-  servesNo(err, DEVICES_METHODS.linkSessionWork.name) || (err instanceof ContractError && err.code === "not_found" && err.message.startsWith(NO_SESSION));
+  servesNo(err, DEVICES_METHODS.linkSessionWork.name) || (err instanceof ContractError && ((err.code === "not_found" && err.message.startsWith(NO_SESSION)) || (err.code === "invalid" && err.message === NOT_A_CALL)));
 
 export interface SessionWorkService {
   handlers: Record<string, MethodHandler>;
@@ -436,7 +438,7 @@ export function mountSessionWork(o: {
   const offs: Unsubscribe[] = [];
   offs.push(o.transport.handle(WORK.name, async (raw, from) => {
     const p = WORK.params.safeParse(raw);
-    if (!p.success) throw new ContractError("invalid", "not a call about a session's folder");
+    if (!p.success) throw new ContractError("invalid", NOT_A_CALL);
     peerComputer(o.registry, from, p.data.computer, raw, o.isStale);
     const { id, call, params, phone, kept } = p.data;
     let v = o.view(id);
