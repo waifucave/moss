@@ -23,7 +23,7 @@ const noop = new Proxy({}, { get: (_, key) => (key === "createRadialGradient" ||
 (HTMLCanvasElement.prototype as unknown as { getContext: () => unknown }).getContext = () => noop;
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
-const { act, render, fireEvent } = await import("@testing-library/react");
+const { act, cleanup, render, fireEvent } = await import("@testing-library/react");
 const { createElement: h } = await import("react");
 const { SidePanel, inertFrame } = await import("../src/window/panel/SidePanel");
 const { PluginsPage, WHAT_MOSS_SHOWS } = await import("../src/window/plugins/PluginsPage");
@@ -37,6 +37,8 @@ const PNG = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC
 const homes: string[] = [];
 const closers: (() => unknown)[] = [];
 afterEach(async () => {
+  // A row that fails before its own unmount leaves no page behind for the next file's rows.
+  cleanup();
   for (const c of closers.splice(0).reverse()) await c();
   for (const d of homes.splice(0)) rmSync(d, { recursive: true, force: true });
 });
@@ -379,7 +381,8 @@ describe("Settings", () => {
     const { e, engine, used } = await setup();
     const draw = () => h(SettingsPage, { bots: [], section: "devices", devicesRev: engine.view().devicesRev ?? 0 });
     const r = render(draw());
-    await until(() => callsOf(e, "settings.list").length === 1);
+    // Read whole: a sample of a device the window has not heard of yet is a change (a new device), not a link sample.
+    await until(() => callsOf(e, "settings.list").length === 1 && r.container.querySelector("[data-item=devphone000000000001]") !== null);
     for (let rttMs = 1; rttMs <= 5; rttMs++) {
       engine.notification("core.event", { type: "device_changed", device: {
         id: "devphone000000000001", name: "Phone", kind: "phone", apps: ["moss", "code"], lastSeenAt: 1_780_000_000_000, link: { rttMs },
