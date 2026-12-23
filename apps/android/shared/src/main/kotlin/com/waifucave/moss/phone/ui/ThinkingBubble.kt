@@ -4,13 +4,19 @@ import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.waifucave.moss.phone.ui.openui.accentText
+import com.waifucave.moss.phone.vm.Uptime
+import kotlin.math.ceil
 import kotlinx.coroutines.delay
 
 /** The least time between two steps told to TalkBack, in ms. */
@@ -18,12 +24,30 @@ private const val SPOKEN = 4_000L
 
 /**
  * A bot's bubble while its turn runs: the step it is at, on one line. When the step changes, the same bubble goes softly to its new
- * width while the old words fade in it and the new ones come in; it starts from wherever it stands. TalkBack hears whole steps, one
- * every few seconds.
+ * width while the old words fade in it and the new ones come in; it starts from wherever it stands. While it stands its words are
+ * deleted and written again, and the bubble keeps its size; out of sight they stand. TalkBack hears whole steps, one every few seconds.
  */
 @Composable
-internal fun ThinkingBubble(step: String, room: ChatRoom?, modifier: Modifier = Modifier) {
+internal fun ThinkingBubble(step: String, room: ChatRoom?, modifier: Modifier = Modifier, accent: String? = null) {
     val c = MossTheme.colors
+    val ends = remember(step) { WrittenStep.ends(step) }
+    val now = remember { mutableStateOf<WrittenStep?>(null) }
+    var seen by remember { mutableStateOf(true) }
+    val runs = seen && inFront() && !LocalStill.current && !animationsOff()
+    // The letters that are there, for what takes the bubble's place: read when it does, never watched.
+    val there = remember { arrayOf(step) }
+    LaunchedEffect(step, runs) {
+        now.value = null
+        there[0] = step
+        if (!runs) return@LaunchedEffect
+        val began = Uptime.now()
+        while (true) {
+            val look = WrittenStep.at((Uptime.now() - began).toDouble(), ends.size)
+            now.value = look
+            there[0] = step.take(if (look.letters == 0) 0 else ends[look.letters - 1])
+            delay(ceil(look.next).toLong())
+        }
+    }
     val moves = remember { Moves() }
     var size by remember { mutableStateOf(Size.Zero) }
     // How it is drawn now: on its way to its size, or there.
@@ -37,11 +61,13 @@ internal fun ThinkingBubble(step: String, room: ChatRoom?, modifier: Modifier = 
     }
     val was = remember { arrayOf(step) }
     if (was[0] != step) {
-        if (room != null && size != Size.Zero) moves.from = Becoming(drawn(), was[0])
+        if (room != null && size != Size.Zero) moves.from = Becoming(drawn(), there[0])
         was[0] = step
+        there[0] = step
+        now.value = null
     }
     if (room != null) DisposableEffect(room) {
-        val mine: () -> Becoming? = { Becoming(drawn(), was[0]) }
+        val mine: () -> Becoming? = { Becoming(drawn(), there[0]) }
         room.thinking = mine
         onDispose { if (room.thinking === mine) room.thinking = null; room.stop(moves) }
     }
@@ -54,14 +80,17 @@ internal fun ThinkingBubble(step: String, room: ChatRoom?, modifier: Modifier = 
         toldAt[0] = SystemClock.uptimeMillis()
     }
     val from = moves.from
-    BoxWithConstraints(modifier.testTag("thinking-bubble").semantics {
+    var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val ink = accentText(accent, minimum = 3f)
+    BoxWithConstraints(modifier.trackVisibility { seen = it }.testTag("thinking-bubble").semantics {
         contentDescription = told
         liveRegion = LiveRegionMode.Polite
     }) {
         val ground = if (room != null && from != null) Modifier.becomes(room, from, moves, c.botBubble, c.secondary) else Modifier.background(c.botBubble, RoundedCornerShape(20.dp))
         Box(Modifier.widthIn(max = ReplyStyle.Bubbles.proseWidth(maxWidth + 44.dp, false)).onSizeChanged { size = Size(it.width.toFloat(), it.height.toFloat()) }.then(ground)
             .padding(horizontal = BubbleSize.horizontal, vertical = BubbleSize.vertical).clearAndSetSemantics {}) {
-            FadingText(step, MossType.body, c.secondary, if (room != null) Modifier.comesIn(room, moves) else Modifier, maxLines = 1, softWrap = false)
+            Text(step, (if (room != null) Modifier.comesIn(room, moves) else Modifier).written(now, ends, { layout }, ink).fadeEnd(layout?.hasVisualOverflow == true),
+                style = MossType.body, color = c.secondary, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip, onTextLayout = { layout = it })
         }
     }
 }

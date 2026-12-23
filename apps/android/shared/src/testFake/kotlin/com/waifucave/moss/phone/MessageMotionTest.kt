@@ -18,6 +18,7 @@ import com.waifucave.moss.phone.ui.ChatRoom
 import com.waifucave.moss.phone.ui.MessageMotion
 import com.waifucave.moss.phone.ui.MossApp
 import com.waifucave.moss.phone.ui.Moves
+import com.waifucave.moss.phone.ui.WrittenStep
 import com.waifucave.moss.phone.vm.ConversationModel
 import com.waifucave.moss.phone.vm.ThinkingLine
 import com.waifucave.moss.phone.vm.Uptime
@@ -165,6 +166,26 @@ class ComingAnswerTest {
         assertEquals(listOf(true, false), model.messages.map { it.sent })
     }
 
+    /** The words of a step while it stands: they go letter by letter, come back letter by letter, and are never gone for more than a moment. */
+    @Test fun theWordsOfAStepAreDeletedAndWrittenAgainWhileItStands() {
+        val all = WrittenStep.ends("Comparing two recipes").size
+        assertEquals(21, all)
+        assertEquals(all, WrittenStep.at(WrittenStep.STAND - 1, all).letters)
+        val seen = ArrayList<Pair<Double, Int>>()
+        var t = 0.0
+        while (t < 12_000) { val w = WrittenStep.at(t, all); assertTrue(w.next > 0 && w.cursor > 0); seen.add(t to w.letters); t += w.next }
+        val steps = seen.zipWithNext { a, b -> b.second - a.second }
+        assertTrue(steps.all { it in -2..1 })
+        assertTrue(seen.zipWithNext().filter { it.first.second == 0 }.all { (a, b) -> b.first - a.first < 60 })
+        assertTrue(seen.zipWithNext().count { (a, b) -> a.second == all - 1 && b.second == all } > 3)
+        var looks = 0
+        t = 0.0
+        while (t < WrittenStep.STAND) { t += WrittenStep.at(t, all).next; looks++ }
+        assertTrue("almost nothing is due while they stand", looks < 30)
+        // One letter, whatever it is made of.
+        assertEquals(3, WrittenStep.ends("a\u0301bc").size)
+    }
+
     @Test fun aCodingSessionStaysAsItIs() = runTest {
         val session = SampleData.sessions.first()
         val model = ConversationModel(ConversationModel.Source.OfSession(session), FakeEngineClient(FakeEngineClient.Scenario.quiet))
@@ -189,6 +210,7 @@ class MessageMotionFilm(private val dark: Boolean) {
         @ParameterizedRobolectricTestRunner.Parameters(name = "{index}")
         fun looks(): List<Array<Any>> = listOf(arrayOf<Any>(false), arrayOf<Any>(true))
         private const val ROW = 10
+        private const val SHEET = 200
         private const val WIDE = 206
         private const val HIGH = 457
     }
@@ -198,7 +220,53 @@ class MessageMotionFilm(private val dark: Boolean) {
     @Before fun ownClock() { Uptime.now = { compose.mainClock.currentTime } }
     @After fun clockBack() { Uptime.now = clock }
 
-    @Test fun film() {
+    @Test fun film() = played("motion") { c, s, now ->
+        val said = listOf("Good choice. Cut it small so it warms through quickly.", "The whole thing takes nine minutes.", "Anything you don't like in there?")
+        play(200) { }
+        play(500) { c.hear(s, ChatMessage("mine", MessageRole.user, "Yes, a spring onion", now, sent = true)) }
+        play(900) { c.startTurn(s) }
+        compose.onNodeWithTag("thinking-bubble").assertIsDisplayed()
+        play(1_500) { c.step(s, "Looking at what goes with it") }
+        play(300) { c.bubble(s, said[0] + "\n\n", first = true); c.step(s, "Checking the cooking time") }
+        compose.onNodeWithTag("thinking-bubble").assertDoesNotExist()
+        play(1_900) { }
+        compose.onNodeWithTag("thinking-bubble").assertIsDisplayed()
+        play(420) { c.bubble(s, said[1] + "\n\n") }
+        play(1_200) { c.finishTurn(s, said.joinToString("\n\n")) }
+        compose.onNodeWithTag("thinking-bubble").assertDoesNotExist()
+        compose.onNodeWithText(said[2]).assertIsDisplayed()
+    }
+
+    /** A step that stands for ten seconds, the next one, and the answer in the middle of its words; nothing above it moves meanwhile. */
+    @Test fun filmOfAStepThatStands() = played("step") { c, s, now ->
+        play(500) { c.hear(s, ChatMessage("mine", MessageRole.user, "Yes, a spring onion", now, sent = true)) }
+        play(1_300) { c.startTurn(s) }
+        play(1_200) { c.step(s, "Searching for what goes with fried rice") }
+        val bubble = compose.onNodeWithTag("thinking-bubble")
+        val stood = bubble.fetchSemanticsNode().boundsInRoot
+        val above = compose.onNodeWithContentDescription("You: Yes, a spring onion").fetchSemanticsNode().boundsInRoot
+        repeat(16) {
+            play(550) { }
+            assertEquals(stood, bubble.fetchSemanticsNode().boundsInRoot)
+            assertEquals(above, compose.onNodeWithContentDescription("You: Yes, a spring onion").fetchSemanticsNode().boundsInRoot)
+        }
+        bubble.assertContentDescriptionEquals("Searching for what goes with fried rice")
+        play(3_150) { c.step(s, "Reading what came back") }
+        play(1_200) { c.finishTurn(s, "Yes, and lots of it: cut it small so it warms through quickly.") }
+        bubble.assertDoesNotExist()
+    }
+
+    private val frames = ArrayList<Bitmap>()
+    private fun play(ms: Int, first: () -> Unit) {
+        compose.runOnUiThread(first)
+        repeat(ms / 33) {
+            compose.mainClock.advanceTimeBy(33)
+            val whole = compose.onRoot().captureToImage().asAndroidBitmap()
+            frames.add(Bitmap.createScaledBitmap(whole, WIDE, HIGH, true))
+        }
+    }
+
+    private fun played(name: String, turn: (FakeEngineClient, String, Long) -> Unit) {
         compose.runOnUiThread { compose.activity.actionBar?.hide() }
         val launch = FakeLaunch.of(AppLaunch.Screen.conversation, scenario = FakeEngineClient.Scenario.quiet, openID = "alpha")
         val c = launch.client()
@@ -214,33 +282,17 @@ class MessageMotionFilm(private val dark: Boolean) {
             CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity) { Themed(dark, 1f) { MossApp(c, launch.launch, dark) } }
         }
         repeat(40) { compose.mainClock.advanceTimeBy(50); compose.waitForIdle() }
-        val frames = ArrayList<Bitmap>()
-        fun play(ms: Int, first: () -> Unit) {
-            compose.runOnUiThread(first)
-            repeat(ms / 33) {
-                compose.mainClock.advanceTimeBy(33)
-                val whole = compose.onRoot().captureToImage().asAndroidBitmap()
-                frames.add(Bitmap.createScaledBitmap(whole, WIDE, HIGH, true))
-            }
-        }
-        val said = listOf("Good choice. Cut it small so it warms through quickly.", "The whole thing takes nine minutes.", "Anything you don't like in there?")
-        play(200) { }
-        play(500) { c.hear(s, ChatMessage("mine", MessageRole.user, "Yes, a spring onion", now, sent = true)) }
-        play(900) { c.startTurn(s) }
-        compose.onNodeWithTag("thinking-bubble").assertIsDisplayed()
-        play(1_500) { c.step(s, "Looking at what goes with it") }
-        play(300) { c.bubble(s, said[0] + "\n\n", first = true); c.step(s, "Checking the cooking time") }
-        compose.onNodeWithTag("thinking-bubble").assertDoesNotExist()
-        play(1_900) { }
-        compose.onNodeWithTag("thinking-bubble").assertIsDisplayed()
-        play(420) { c.bubble(s, said[1] + "\n\n") }
-        play(1_200) { c.finishTurn(s, said.joinToString("\n\n")) }
-        compose.onNodeWithTag("thinking-bubble").assertDoesNotExist()
-        compose.onNodeWithText(said[2]).assertIsDisplayed()
-        val sheet = Bitmap.createBitmap(ROW * WIDE, (frames.size + ROW - 1) / ROW * HIGH, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(sheet)
-        frames.forEachIndexed { i, f -> canvas.drawBitmap(f, (i % ROW * WIDE).toFloat(), (i / ROW * HIGH).toFloat(), null) }
+        turn(c, s, now)
         val out = File("build/outputs/roborazzi").apply { mkdirs() }
-        File(out, "moss-motion-film-${if (dark) "dark" else "light"}.png").outputStream().use { sheet.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        // A long film goes over several sheets.
+        val parts = frames.chunked(SHEET)
+        parts.forEachIndexed { n, part ->
+            val sheet = Bitmap.createBitmap(ROW * WIDE, (part.size + ROW - 1) / ROW * HIGH, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(sheet)
+            part.forEachIndexed { i, f -> canvas.drawBitmap(f, (i % ROW * WIDE).toFloat(), (i / ROW * HIGH).toFloat(), null); f.recycle() }
+            val name = "moss-$name-film-${if (dark) "dark" else "light"}${if (parts.size > 1) "-${n + 1}" else ""}.png"
+            File(out, name).outputStream().use { sheet.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            sheet.recycle()
+        }
     }
 }
