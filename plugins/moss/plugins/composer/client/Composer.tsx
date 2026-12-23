@@ -27,9 +27,9 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { ChoiceMenu, type MenuItem, effortName, modelSections } from "@waifucave/moss-plugin-sdk/choice-menu";
+import { ChoiceMenu, type MenuItem, effortName, LEVEL_WORDS, modelName, modelSections } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
-import { IconArrowUp, IconBranch, IconChevronDown, IconCloud, IconCross, IconFile, IconFolder, IconImage, IconMonitor, IconMoon, IconPhone, IconPlugins, IconPlus, IconServer, IconShield, IconSlash, IconStop } from "./icons";
+import { IconArrowUp, IconBranch, IconCloud, IconCross, IconFile, IconFolder, IconImage, IconModel, IconMonitor, IconMoon, IconPhone, IconPlugins, IconPlus, IconServer, IconShield, IconSlash, IconStop } from "./icons";
 import { ContextCard, Meter, percent } from "./ContextCard";
 import { canSend, keyAction } from "./keys";
 import { armedFor, matchCommands, slashLine, type SlashItem } from "./slash";
@@ -52,8 +52,9 @@ function safeAsset(url: string | undefined): string | undefined {
   return url && /^(blob:|data:image\/(png|jpeg|gif|webp|avif|svg\+xml)[;,]|moss-asset:)/i.test(url) ? url : undefined;
 }
 
-/** How many parts of the footer give way whole, in order (`data-drop-order`): the effort word, then the computer's name. */
-export const FOOTER_DROPS = 2;
+/** How the footer gives way where its words don't fit, a step at a time (`data-drop`): the model's and the level's short names, no effort word,
+ *  the folder, environment and branch as icons, then the level, then the model as one. No name is cut before the last step. */
+export const FOOTER_DROPS = 5;
 
 /** The branches the menu draws at once: the field finds the others. */
 const SHOWN_BRANCHES = 30;
@@ -112,19 +113,6 @@ export function Composer(props: ComposerProps) {
   const folderPill = useRef<HTMLButtonElement>(null);
   const branchPill = useRef<HTMLButtonElement>(null);
   const contextPill = useRef<HTMLButtonElement>(null);
-  const micBox = useRef<HTMLSpanElement>(null);
-  const [micDrawn, setMicDrawn] = useState(false);
-  const withMic = mic !== undefined;
-  useLayoutEffect(() => {
-    const box = micBox.current;
-    if (box === null) return setMicDrawn(false);
-    const read = () => setMicDrawn(box.querySelector("button, iframe") !== null);
-    read();
-    if (typeof MutationObserver !== "function") return;
-    const watch = new MutationObserver(read);
-    watch.observe(box, { childList: true, subtree: true });
-    return () => watch.disconnect();
-  }, [withMic, controlsInside]);
   const [known, setKnown] = useState<{ name: string; remote?: boolean; elsewhere?: boolean }[]>([]);
   const tooMany = attachments.length > maxAttachments;
   const sendable = canSend(value, attachments.length, maxAttachments, asleep !== undefined);
@@ -297,7 +285,9 @@ export function Composer(props: ComposerProps) {
     return () => { live = false; fonts?.removeEventListener?.("loadingdone", onFonts); watch?.disconnect(); };
   }, [footerKey, controlsInside]);
 
-  const modelLabel = model ? (model.models.find((m) => m.id === model.model)?.label ?? model.model) || S.defaultModel : "";
+  /** `Claude Opus 5.5` is `Opus 5.5` in the row: the maker's name is in the menu and the tooltip. */
+  const shortModel = (name: string) => name.replace(/^Claude (?=\S)/, "");
+  const modelLabel = model ? (model.models.find((m) => m.id === model.model)?.label ?? modelName(model.model)) || S.defaultModel : "";
   const effortShown = model?.effort ?? model?.defaultEffort;
   const modelButton = model
     ? action(
@@ -313,7 +303,8 @@ export function Composer(props: ComposerProps) {
           disabled={cardPending}
           onClick={() => setMenu((m) => (m === "model" ? null : "model"))}
         >
-          <span className="cl-composer__pill-label" title={effortShown ? `${modelLabel}, ${effortName(effortShown)}` : modelLabel}>{modelLabel}</span>
+          <span className="cl-composer__pill-icon"><IconModel /></span>
+          <span className="cl-composer__pill-label" data-model="" title={effortShown ? `${modelLabel}, ${effortName(effortShown)}` : modelLabel}>{shortModel(modelLabel)}</span>
           {effortShown && <span className="cl-composer__pill-detail" data-drop-order="1">{effortName(effortShown)}</span>}
         </button>,
       )
@@ -337,7 +328,6 @@ export function Composer(props: ComposerProps) {
       >
         <span className="cl-composer__pill-label">{o.name}</span>
         {label !== "" && <span className="cl-composer__pill-detail">{label}</span>}
-        <IconChevronDown />
       </button>
     );
   });
@@ -364,7 +354,6 @@ export function Composer(props: ComposerProps) {
         >
           {kindIcon(attached)}
           <span className="cl-composer__pill-label" title={attached.name}>{attached.name}</span>
-          <IconChevronDown />
         </button>
       )
     : null;
@@ -376,8 +365,9 @@ export function Composer(props: ComposerProps) {
     ? action(
         "level",
         <span key="level" className="cl-composer__pill cl-composer__pill--static" data-level={level.level} aria-label={S.level(level.computer, levelLabel, undefined)}>
-          {place === undefined && <IconShield />}
-          <span className="cl-composer__pill-label" title={`${levelLabel}, ${level.computer}`}>{levelLabel}</span>
+          {place === undefined ? <IconShield /> : <span className="cl-composer__pill-icon"><IconShield /></span>}
+          <span className="cl-composer__pill-label" data-long="" title={`${levelLabel}, ${level.computer}`}>{levelLabel}</span>
+          <span className="cl-composer__pill-label" data-short="" aria-hidden="true">{LEVEL_WORDS[level.level]?.short ?? levelLabel}</span>
           {place === undefined && <span className="cl-composer__pill-detail" data-drop-order="2" title={level.computer}>{level.computer}</span>}
         </span>,
       )
@@ -397,11 +387,11 @@ export function Composer(props: ComposerProps) {
           disabled={cardPending}
           onClick={() => setMenu((m) => (m === "level" ? null : "level"))}
         >
-          {place === undefined && <IconShield />}
-          <span className="cl-composer__pill-label" title={`${levelLabel}, ${level.computer}`}>{levelLabel}</span>
+          {place === undefined ? <IconShield /> : <span className="cl-composer__pill-icon"><IconShield /></span>}
+          <span className="cl-composer__pill-label" data-long="" title={`${levelLabel}, ${level.computer}`}>{levelLabel}</span>
+          <span className="cl-composer__pill-label" data-short="" aria-hidden="true">{LEVEL_WORDS[level.level]?.short ?? levelLabel}</span>
           {place === undefined && <span className="cl-composer__pill-detail" data-drop-order="2" title={level.computer}>{level.computer}</span>}
           {requestedLabel && <span className="cl-composer__pill-request">{S.levelAsked(requestedLabel)}</span>}
-          <IconChevronDown />
         </button>,
       )
     : null;
@@ -461,18 +451,17 @@ export function Composer(props: ComposerProps) {
           </button>,
         )
       : null;
-  // The microphone stands beside them, whatever is in the box. Send comes with the first word or picture; without a microphone, or with
-  // one that draws nothing (nothing here can listen), it is there from the start, off.
-  const micPlace = mic === undefined ? null : <span key="mic" ref={micBox} className="cl-composer__mic">{mic}</span>;
-  const sendButton =
-    empty && ((mic !== undefined && micDrawn) || (running && stopButton !== null))
-      ? null
-      : action(
-          "send",
-          <button key="send" type="button" className="cl-composer__send" aria-label={S.send} title={S.send} disabled={!sendable} onClick={send}>
-            <IconArrowUp />
-          </button>,
-        );
+  // The microphone stands beside them, whatever is in the box. Send comes with the first word or picture: at rest there is nothing to send
+  // and no button for it (a plugin's own in its place says itself when it shows).
+  const micPlace = mic === undefined ? null : <span key="mic" className="cl-composer__mic">{mic}</span>;
+  const sendButton = action(
+    "send",
+    empty ? null : (
+      <button key="send" type="button" className="cl-composer__send" aria-label={S.send} title={S.send} disabled={!sendable} onClick={send}>
+        <IconArrowUp />
+      </button>
+    ),
+  );
 
   const note = asleep ? (
     <div className="cl-composer__note" data-kind="asleep" id={noteId} role="status">

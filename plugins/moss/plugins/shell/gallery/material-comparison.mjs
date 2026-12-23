@@ -70,7 +70,10 @@ function checkSamples() {
   if (editor.closest("[data-dock-clear]") || getComputedStyle(document.querySelector(".cl-conversation-edge")).visibility !== "visible") {
     throw new Error("Missing edge while scrolling through the transcript");
   }
-  if (!filters.every(f => f.includes("blur(") && f.includes("saturate("))) throw new Error("Missing material " + filters);
+  // MOSS Code's box is opaque; its bar, and both in MOSS, are glass.
+  const opaque = editor.matches(".cl-composer__box");
+  if (opaque && filters[1] !== "none") throw new Error("The box must not sample what is behind it: " + filters[1]);
+  if (!filters.slice(0, opaque ? 1 : 2).every(f => f.includes("blur(") && f.includes("saturate("))) throw new Error("Missing material " + filters);
   if (rect(first).top >= rect(bar).top || rect(first).bottom <= rect(bar).bottom ||
       rect(last).top >= rect(editor).top || rect(last).bottom <= rect(editor).top) throw new Error("Palette missed the glass");
   const point = (swatch, y) => [rect(swatch).left + rect(swatch).width * .14, y];
@@ -107,13 +110,87 @@ const inset = name => name.startsWith("code") ? 16 : 12;
 // MOSS Code's sidebar is glass with a ground of its own (#ECECEC, #262626) at 61%: over the plain page behind it here it rests at these.
 // MOSS's three surfaces rest at one tone.
 const SIDEBAR_GROUND = { "code-light": 244, "code-dark": 32 };
-// And its input, glass over the page.
-const INPUT_GROUND = { "code-light": 251, "code-dark": 29 };
+// And its input, opaque: the reference's own greys (#FFFFFF, #303030).
+const INPUT_GROUND = { "code-light": 255, "code-dark": 48 };
+
+// MOSS Code's box (the owner's reference of 2026-12-23): letter-sized stripes run sharp down to its upper edge and are cut there. Nothing of them
+// shows in the box, through its rim, beside its lower half or under it. Its shadow falls in light only and is no stronger than it is meant to be.
+async function checkCutEdge(page, name) {
+  const pattern = await page.addStyleTag({ content: `
+    .cl-conv__viewport { background: repeating-linear-gradient(90deg, black 0 3px, white 3px 6px) }
+    .cl-conv__column > *, .cl-conv__jump { visibility: hidden !important }
+  ` });
+  const control = await page.addStyleTag({ content: "/* Cut edge */" });
+  try {
+    const area = await page.evaluate(inset => {
+      const field = document.querySelector(".cl-composer__box"), r = field.getBoundingClientRect();
+      const log = document.querySelector(".cl-conv__viewport"), pane = log.getBoundingClientRect();
+      const edge = document.querySelector(".cl-conversation-edge").getBoundingClientRect();
+      if (Math.abs(edge.left - pane.left) > .5 || Math.abs(edge.right - pane.right) > .5 || Math.abs(edge.bottom - innerHeight) > 1) throw new Error("The ground under the box misses the pane");
+      const column = log.querySelector(".cl-conv__column"), style = getComputedStyle(column);
+      const left = column.getBoundingClientRect().left + parseFloat(style.paddingLeft);
+      const right = left + column.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      if (Math.abs(left - r.left - inset) > 1 || Math.abs(right - r.right + inset) > 1) throw new Error(`Transcript ${left}–${right}, input ${r.left}–${r.right}`);
+      const x = Math.ceil(pane.left), y = Math.floor(r.top) - 60, s = document.querySelector(".cl-composer__under > .cl-composer__spacer")?.getBoundingClientRect();
+      return { clip: { x, y, width: Math.floor(pane.right) - x, height: innerHeight - y }, left: r.left - x, top: r.top - y, width: r.width, bottom: r.bottom - y,
+        clear: s !== undefined && s.width > 40 ? s.left + s.width / 2 - x : undefined };
+    }, inset(name));
+    const shot = async css => {
+      await control.evaluate(async (el, text) => {
+        el.textContent = text;
+        await document.fonts.ready;
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      }, css);
+      return (await page.screenshot({ clip: area.clip, caret: "hide" })).toString("base64");
+    };
+    const finished = await shot(""), flat = await shot(".cl-composer__box { box-shadow: none !important }");
+    const seen = await page.evaluate(async ({ area: a, shots }) => {
+      const [done, flat] = await Promise.all(shots.map(async data => {
+        const img = new Image();
+        img.src = "data:image/png;base64," + data;
+        await img.decode();
+        const canvas = document.createElement("canvas");
+        canvas.width = img.width;
+        canvas.height = img.height;
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0);
+        return ctx.getImageData(0, 0, img.width, img.height);
+      }));
+      const scale = done.width / a.clip.width, centre = a.left + a.width / 2;
+      const values = (image, row, column, radius) => {
+        const y = Math.floor(row * scale), out = [];
+        for (let x = Math.round((column - radius) * scale); x < Math.round((column + radius) * scale); x++) out.push(image.data[(y * image.width + x) * 4]);
+        return out;
+      };
+      const range = (row, column = centre, radius = 12) => { const v = values(done, row, column, radius); return Math.max(...v) - Math.min(...v); };
+      const under = [a.bottom + 3, (a.bottom + a.clip.height) / 2, a.clip.height - 2];
+      const sides = [a.left - 7, a.left + a.width + 7];
+      return {
+        above: Array.from({ length: 15 }, (_, i) => range(a.top - 58 + i * 4)),
+        inside: [a.top + 3, (a.top + a.bottom) / 2, a.bottom - 3, a.bottom - .5].map(y => range(y)),
+        under: under.map(y => range(y, a.clear)),
+        beside: sides.flatMap(x => [a.top + 24, a.bottom - 2, a.clip.height - 4].map(y => range(y, x, 5))),
+        shadow: [a.bottom + 1, a.bottom + 26].map(y => Math.max(...values(flat, y, a.clear ?? centre, 12)) - Math.max(...values(done, y, a.clear ?? centre, 12))),
+      };
+    }, { area, shots: [finished, flat] });
+    console.log(`MATERIAL_CUT ${name} ${JSON.stringify(seen)}`);
+    if (seen.above.some(v => v < 200)) throw new Error("The text must stay sharp down to the box: " + seen.above);
+    if (Math.max(...seen.inside, ...seen.under) > 1) throw new Error("The text shows in the box or under it: " + JSON.stringify(seen));
+    // Beside the box its own soft shadow lies on the plain ground: a slope of a few levels over ten pixels, never a stripe.
+    if (Math.max(...seen.beside) > 8) throw new Error("The text shows beside the box: " + seen.beside);
+    const light = name.startsWith("code-light");
+    if (light ? seen.shadow[0] < 5 || seen.shadow[0] > 14 || seen.shadow[1] > 1 : Math.max(...seen.shadow.map(Math.abs)) > 0) throw new Error("The box's shadow: " + seen.shadow);
+  } finally {
+    await control.evaluate(el => el.remove());
+    await pattern.evaluate(el => el.remove());
+  }
+}
 
 // Compare the raw log, the full-width backing, and the finished field.
 // Stripes must blur in both gutters. The second coat must stop exactly
 // at the rounded input, including at the four corners and lower rim.
 async function checkInputEdges(page, name) {
+  if (name.startsWith("code")) return checkCutEdge(page, name);
   const pattern = await page.addStyleTag({ content: `
     .messages, .cl-conv__viewport { background: repeating-linear-gradient(90deg, black 0 3px, white 3px 6px) }
     .messages > *, .cl-conv__column > * { visibility: hidden !important }
@@ -513,20 +590,21 @@ export async function compareMaterials(browser, page, app, theme, capture) {
     console.log(`MATERIAL_COLOUR ${app} ${theme} bar/input/sidebar ${JSON.stringify(colour)}`);
     // B is the look the apps ship. A only shows what more colour would do.
     // MOSS's strip of bots is one plain ground (the iPhone's grey), so there the colour comes through the title and the input only.
-    const glass = app === "bot" ? 2 : 3;
-    if (colour[1].slice(0, glass).some((value, i) => value < 3 || value > colour[0][i])) {
-      throw new Error("Colour must come through every glass surface");
-    }
+    // MOSS Code's box is opaque: the title and the sidebar.
+    const glass = app === "bot" ? [0, 1] : [0, 2];
+    if (glass.some(i => colour[1][i] < 3 || colour[1][i] > colour[0][i])) throw new Error("Colour must come through every glass surface");
+    if (app === "code" && colour.some(levels => levels[1] > 2)) throw new Error("No colour may come through the opaque box: " + JSON.stringify(colour));
     if (app === "bot" && colour.some(levels => levels[2] > 2)) throw new Error("The strip of bots must stand on its plain ground");
     // The fade under the input carries the rest of its tint (checkRest compares the finished tones).
-    if (Math.abs(title.alpha - .85) > 1 / 255 || Math.abs(title.weight - .6) > 1 / 255) throw new Error("Expected 85% on the title and 60% on the input");
+    if (Math.abs(title.alpha - .85) > 1 / 255 || Math.abs(title.weight - (app === "bot" ? .6 : 1)) > 1 / 255) throw new Error("Expected 85% on the title, and on the input 60% in MOSS and a solid ground in MOSS Code");
     if (title.colour <= title.before) throw new Error("No increase in colour through the title");
     if (app === "code") {
       // Black against white under the bar: 15% of 255 is 38.
       if (title.trace.some(n => n < 26 || n > 46)) throw new Error("What passes under the bar should show at about a seventh: " + title.trace);
     } else if (Math.max(...title.trace) > 8) throw new Error("Title shows too much ink: " + title.trace);
     if (Math.max(start, end) > 1) throw new Error(`Colour spills out under the input: ${start}, ${end}`);
-    if (steps.some(step => step.far < 6 || step.near > step.far / 2)) {
+    if (app === "code" && steps[1].far > 1) throw new Error("Two colours show through the opaque box: " + JSON.stringify(steps[1]));
+    if (steps.slice(0, app === "code" ? 1 : 2).some(step => step.far < 6 || step.near > step.far / 2)) {
       throw new Error("Expected distinct colours with a soft transition: " + JSON.stringify(steps));
     }
   } finally {
@@ -549,7 +627,9 @@ export async function checkRest(page, name) {
     const rows = document.querySelectorAll(".messages .bubble-row, .cl-conv__column > .cl-conv__unit");
     const gap = field.getBoundingClientRect().top - rows[rows.length - 1].getBoundingClientRect().bottom;
     if (gap < 45) throw new Error("The last message rests inside the fade: " + gap);
-    if ([getComputedStyle(field), getComputedStyle(field, "::before")].some(style => style.boxShadow !== "none")) {
+    // MOSS Code's box has a soft shadow of its own (checkCutEdge measures it); MOSS's has none.
+    const code = field.matches(".cl-composer__box");
+    if ([...(code ? [] : [getComputedStyle(field)]), getComputedStyle(field, "::before")].some(style => style.boxShadow !== "none")) {
       throw new Error("Composer casts a shadow");
     }
     const points = [bar, field, sidebar].filter(el => el).map(el => {

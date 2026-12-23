@@ -24,7 +24,7 @@ import { useTabTitles } from "./tab-titles";
 import type { ActivityView, ComputerView, EntryProps, SessionKind, SessionView } from "@waifucave/moss-plugin-sdk";
 type ActivityState = ActivityView["state"];
 import { DEFAULT_SHARD, readShard, SHARD_KEY, ShardProvider, sessionShardState, Spot, useApprovals, useCore, useKept, useMenu, usePluginApi, useSpotEntries, useTokens } from "@waifucave/moss-plugin-sdk/ui";
-import { usePersonColour } from "./person-colour";
+import { personColour } from "./person-colour";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { ShellApp, ShellState } from "@waifucave/moss-plugin-sdk";
@@ -99,6 +99,8 @@ export interface ShellProps {
   /** The sessions in windows of their own now (one place at a time): the main window has no tab for them, and going to one brings
    *  its window forward. */
   elsewhere?: readonly string[];
+  /** The engine has notices for the person, as the app last said. */
+  notices?: boolean;
   /** Asks the app about a session in a window of its own (open, a drop, focus, move back, the main window, the title). */
   onWindow?: (ask: SessionWindowAsk) => void;
 }
@@ -430,9 +432,11 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       // A card waiting in a session marks its tab as the sidebar's row does (the engine keeps such a turn at "prompting"), unless the session ended badly.
       const mark = x !== undefined ? (cardSessions.has(id) && (markOf(x) === undefined || markOf(x) === "running") ? "needs-you" as const : markOf(x)) : undefined;
       const shard = x !== undefined ? sessionShardState({ status: x.status, failure: x.failure, needsYou: x.needsYou, activity: sessionActivity.get(id), environmentOff: offlineComputers.has(x.computer), hasCard: cardSessions.has(id) }) : undefined;
-      const environment = environments.length > 1 && x?.shellMode === "attached" && (x.kind === "coding" || x.kind === "agent")
-        ? x.attachedComputer === undefined ? x.computer : environments.find((c) => c.device === x.attachedComputer)?.name
+      // The environment it acts on is named only when it is another one than this computer.
+      const actsOn = x?.shellMode === "attached" && (x.kind === "coding" || x.kind === "agent")
+        ? x.attachedComputer === undefined ? environments.find((c) => c.name === x.computer) ?? { name: x.computer, link: undefined } : environments.find((c) => c.device === x.attachedComputer)
         : undefined;
+      const environment = environments.length > 1 && actsOn?.link !== "self" ? actsOn?.name : undefined;
       const label = x?.title?.trim() ? x.title : S.untitled;
       const title = x?.project ? (x.project.id === id ? `${x.project.name} · Project` : `${label} · ${x.project.name}`) : label;
       return { id, title, ...(environment ? { environment } : {}), ...(mark !== undefined ? { mark } : {}), ...(shard !== undefined ? { mood: shard.mood } : {}) };
@@ -452,6 +456,13 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     const heldId = viewIds.find((v) => guard.holds(elOfView(v)));
     if (heldId === undefined) finish();
     else guard.request(titleOfView(heldId), elOfView(heldId), finish);
+  };
+  // A page's tab closes back to the session last shown here, if its tab is still open, else to the last tab, else to the start page.
+  const lastSession = useRef<string | undefined>(undefined);
+  useEffect(() => { if (shownId !== undefined) lastSession.current = shownId; }, [shownId]);
+  const closePage = () => {
+    const back = openTabs.find((t) => t.id === lastSession.current) ?? openTabs.at(-1);
+    navigate(back !== undefined ? { route: "agent", params: { session: back.id } } : { route: "start", params: {} });
   };
   // The session shown here went to a window of its own: this window shows its neighbour's tab (the right one, else the left), or the
   // start page. Its tab is already gone from the strip; its panels go with the route.
@@ -491,6 +502,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       selected={shownId}
       startSelected={shown?.route === "start"}
       page={stripPage}
+      pageRoute={shown?.route}
+      onClosePage={closePage}
       onStart={() => navigate({ route: "start", params: shownId === undefined ? {} : { session: shownId } })}
       onSelect={(id) => navigate({ route: "agent", params: { session: id } })}
       onClose={closeSessionTab}
@@ -506,7 +519,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     navigate(to === "" ? { route: "start", params: {} } : { route: "agent", params: { session: to } });
   };
   // The tab chords follow the row the person is in: with the focus in the panel (or a browser page's own, `where: "panel"`) they act on the panel's
-  // tabs, anywhere else on the session strip's. New: the options page / the start page. Close: the front panel tab / the shown session's tab.
+  // tabs, anywhere else on the session strip's. New: the options page / the start page. Close: the front panel tab / the shown session's or page's tab.
   const tabChord = useRef<(chord: "new" | "close" | "next" | "prev", where?: "panel") => void>(() => undefined);
   const panelKey = useRef<(id: string) => boolean>(() => false);
   tabChord.current = (chord, where) => {
@@ -519,7 +532,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       if ((chord === "next" || chord === "prev") && model.tabs.length > 0) return setModel((m) => T.cycle(m, chord === "next" ? 1 : -1));
     }
     if (chord === "new") navigate({ route: "new", params: {} });
-    else if (chord === "close") { if (shownId !== undefined) closeSessionTab(shownId); }
+    else if (chord === "close") { if (shownId !== undefined) closeSessionTab(shownId); else if (stripPage !== undefined) closePage(); }
     else cycle.current(chord === "next" ? 1 : -1);
   };
   useEffect(() => {
@@ -816,7 +829,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const appsOut: ShellApp[] = appEntries.flatMap((e) => (typeof e.fields?.opens === "string" && fieldText(e.fields?.title) !== undefined ? [{ id: e.fields.opens, title: fieldText(e.fields.title)!, ...(typeof e.fields?.icon === "string" ? { icon: e.fields.icon } : {}) }] : []));
   // The account row's data, as the stock sidebar reads it: who is signed in and which computer this is. Said only when a plugin's frame may read it.
   const core = useCore();
-  const person = usePersonColour();
+  const person = useMemo(() => personColour(design), [design]);
   const [account, setAccount] = useState<{ name: string; detail?: string } | undefined>();
   useEffect(() => {
     if (props.report === undefined) return;
@@ -917,6 +930,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       sidebarHidden={sidebarCollapsed}
       onShowSidebar={() => setCollapsed(false)}
       sidebarNotice={sidebarNotice}
+      notices={props.notices}
       title={title}
       tabs={strip}
       {...(barOwn !== undefined && shown ? { pageBar: <Spot key={`bar:${pageRoute}`} name="page.bar" spotKey={pageRoute} entry={entryRef(barOwn)} props={{ route: pageRoute, params: shown.params, navigate, barHeight }} /> } : {})}

@@ -24,6 +24,7 @@
 // didn't run, shows as a row above the box, here only: it isn't added to the conversation, so neither the bot nor any
 // other plugin reads it.
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
+import { modelName } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { Spot, useApprovals, useComposerHost, useKept, usePluginApi, useSpotEntries, useTokens, useUserSend, useWordsAtCursor, useCore, useOpenLink } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Composer } from "./Composer";
@@ -96,7 +97,7 @@ function modelsOf(catalog: unknown): ComposerModel[] {
   return list.flatMap((m) => {
     const o = m as { id?: unknown; label?: unknown; name?: unknown; provider?: unknown; providerName?: unknown; plugin?: unknown; signedIn?: unknown; efforts?: unknown; defaultEffort?: unknown; variantOf?: unknown };
     if (typeof o.id !== "string") return [];
-    const label = typeof o.label === "string" ? o.label : typeof o.name === "string" ? o.name : o.id;
+    const label = typeof o.label === "string" ? o.label : typeof o.name === "string" ? o.name : modelName(o.id);
     const provider = typeof o.providerName === "string" ? o.providerName : typeof o.provider === "string" ? o.provider : undefined;
     // A model a third-party plugin brings says which plugin it comes from; MOSS's own (the `moss` tree) don't.
     const from = typeof o.plugin === "string" && o.plugin.split("/")[0] !== "moss" ? o.plugin : undefined;
@@ -344,7 +345,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       ? {
           model: current ?? "",
           ...(effort ? { effort } : {}),
-          models: current === undefined || models.some((m) => m.id === current) ? models : [{ id: current, label: current }, ...models],
+          models: current === undefined || models.some((m) => m.id === current) ? models : [{ id: current, label: modelName(current) }, ...models],
           ...(currentModel?.efforts ? { efforts: currentModel.efforts } : {}),
           ...(currentModel?.defaultEffort ? { defaultEffort: currentModel.defaultEffort } : {}),
           onChange: ({ model: next, effort: asked }) => {
@@ -437,7 +438,8 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         ? {
             level: {
               computer: computer.name,
-              level: computer.level,
+              // A coding session's own level; without one it follows its computer's.
+              level: session?.level ?? computer.level,
               levels: MOSS_LEVELS,
               // No onRequest: the core's way to ask for a level change through a sealed card isn't there yet, so the
               // level is a label (computer.setLevel is never called around a card).

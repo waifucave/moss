@@ -86,9 +86,9 @@ describe("writing and sending", () => {
     expect(onSend).not.toHaveBeenCalled();
   });
 
-  test("nothing to send: Send is off and Enter does nothing", () => {
+  test("nothing to send: no Send, and Enter does nothing", () => {
     const { field, onSend } = setup({ value: "   " });
-    expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
     fireEvent.keyDown(field, { key: "Enter" });
     expect(onSend).not.toHaveBeenCalled();
   });
@@ -305,7 +305,11 @@ describe("model, voice and actions", () => {
 
   test("where it works stands at the row's start, the model and the level at its end", () => {
     const { container } = setup({ model: MODELS, level: LEVEL, place: { folder: { name: "web", path: "home/Studio/web" }, computer: { name: "Studio" } } });
-    expect([...container.querySelector(".cl-composer__under")!.children].map((c) => c.textContent)).toEqual(["web", "Studio", "", "GPT-6Medium", "Ask before risky actions"]);
+    const row = [...container.querySelector(".cl-composer__under")!.children];
+    // The level's short name waits beside the whole one, drawn only where that doesn't fit, and never read aloud.
+    expect([...container.querySelectorAll("[data-short]")].map((e) => [e.textContent, e.getAttribute("aria-hidden")])).toEqual([["Ask if risky", "true"]]);
+    for (const e of container.querySelectorAll("[data-short]")) e.remove();
+    expect(row.map((c) => c.textContent)).toEqual(["web", "Studio", "", "GPT-6Medium", "Ask before risky actions"]);
   });
 
   test("a model's faster modes: the model is listed once, its modes are a Speed choice, a pick sets the mode's own model id", () => {
@@ -397,6 +401,7 @@ describe("model, voice and actions", () => {
 
   test("composer.action: a plugin adds a button of its own and hides another", () => {
     setup({
+      value: "hi",
       onAttach: () => undefined,
       renderAction: (id, standard) => (id === "attach" ? null : standard),
       added: <button type="button">Suggest</button>,

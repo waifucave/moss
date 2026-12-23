@@ -61,6 +61,9 @@ export interface SessionPr {
   number: number;
   state: "open" | "draft" | "merged" | "closed";
   checks?: "running" | "passed" | "failed";
+  counts?: { total: number; done: number; failed: number };
+  added?: number;
+  removed?: number;
 }
 
 /** The column beside the conversation. In a code session, what it runs on and what it has made. In a bot's
@@ -122,7 +125,7 @@ export interface SessionViewProps {
     removed: number;
     files: number;
     onOpenDiff?: () => void;
-    onCreatePr?: () => void;
+    onCreatePr?: (draft: boolean) => void;
     /** Its pull request is being made. */
     creating?: boolean;
     /** Why it couldn't be made. */

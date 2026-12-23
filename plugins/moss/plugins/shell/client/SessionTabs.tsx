@@ -7,7 +7,7 @@ import { END_LABEL, endOfSession } from "@waifucave/moss-plugin-sdk/session-word
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { SessionShard, type ShardAttention, type ShardMood } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState, type WheelEvent } from "react";
-import { IconStart } from "./icons";
+import { IconArchive, IconOwnPanel, IconPlugin, IconStart } from "./icons";
 import { Name, TabPill } from "./TabPill";
 import { S } from "./strings";
 
@@ -63,14 +63,26 @@ export interface SessionTabsProps {
   selected?: string | undefined;
   /** The fixed first tab is the selected one (the start page shows). */
   startSelected: boolean;
-  /** A page that is no session (Plugins, the archive, an app): its name, shown as one more selected tab with no close. */
+  /** A page that is no session (Plugins, the archive, an app): its name, shown as one more selected tab. */
   page?: string | undefined;
+  /** That page's route: it decides the picture its tab wears. */
+  pageRoute?: string | undefined;
+  /** Closes that page: the window goes back to the session it came from. */
+  onClosePage?(): void;
   onStart(): void;
   onSelect(id: string): void;
   onClose(id: string): void;
 }
 
-export function SessionTabs({ tabs, single = false, selected, startSelected, page, onStart, onSelect, onClose, onOpenWindow, onDropOut, onMenu }: SessionTabsProps) {
+/** The picture of a page's tab: a new session wears the shard its tab will wear once it runs. */
+function pageMark(route: string | undefined) {
+  if (route === "new") return <SessionShard size={16} className="cl-tab__shard" />;
+  if (route === "plugins") return <IconPlugin />;
+  if (route === "archive") return <IconArchive />;
+  return <IconOwnPanel />;
+}
+
+export function SessionTabs({ tabs, single = false, selected, startSelected, page, pageRoute, onClosePage, onStart, onSelect, onClose, onOpenWindow, onDropOut, onMenu }: SessionTabsProps) {
   const scroller = useRef<HTMLDivElement>(null);
   // Which edge has tabs cut off past it: the strip fades there, so a cut tab reads as "more this way".
   const [more, setMore] = useState<{ left: boolean; right: boolean }>({ left: false, right: false });
@@ -163,7 +175,13 @@ export function SessionTabs({ tabs, single = false, selected, startSelected, pag
             />
           );
         })}
-        {page !== undefined && <TabPill row="session" title={page} others={titles} selected closeLabel="" onSelect={() => undefined} outer={{ "data-page": "" }} />}
+        {page !== undefined && <TabPill row="session" title={page} others={titles} selected lead={pageMark(pageRoute)} closeLabel={S.close(page)} onSelect={() => undefined}
+          {...(onClosePage !== undefined && !single ? { onClose: onClosePage } : {})}
+          outer={{
+            "data-page": "",
+            onMouseDown: (e) => { if (e.button === 1) e.preventDefault(); },
+            onAuxClick: (e) => { if (e.button === 1 && !single && onClosePage !== undefined) { e.preventDefault(); onClosePage(); } },
+          }} />}
       </div>
     </div>
   );

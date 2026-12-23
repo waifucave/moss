@@ -1899,7 +1899,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
     icaclsRemoveDenyArgs,
     setDescriptionArgs,
     getDescriptionArgs,
-    descriptionMatches,
+    principalOwner,
     profileLaunchCheck,
     isTemporaryProfile,
     knownFolderArgs,
@@ -2439,9 +2439,9 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
           const { exists: principalExists, sid: liveSid } = await memberSid(launcher, principal);
           const principalSid = liveSid ?? marker?.members.find((m) => m.principal === principal)?.principalSid ?? null;
           if (principalExists) {
-            const desc = await runT([...getDescriptionArgs(principal)]);
-            if (!(desc.code === 0 && descriptionMatches(desc.out, ownerSid))) {
-              fail(`${principal} belongs to another user`); break;
+            const owner = await principalOwner(() => runT([...getDescriptionArgs(principal)]), ownerSid);
+            if (owner !== "mine") {
+              fail(owner === "another" ? `${principal} belongs to another user` : `Windows didn't say whom ${principal} belongs to; try again in a moment`); break;
             }
           }
           if (principalSid !== null) sids.push(principalSid);
@@ -2748,10 +2748,9 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
           base = parseSrtStatus(merged, { launcher, arch, loopback: slot.network === true ? "closed" : "open" });
         }
         // The owner-SID check (Addendum 9): the principal's description must name this user.
-        let owned: boolean | null = null;
+        let owner: Awaited<ReturnType<typeof principalOwner>> | null = null;
         if (base.user?.exists === true) {
-          const desc = await runS([...getDescriptionArgs(slot.principal)]);
-          owned = desc.code === 0 && descriptionMatches(desc.out, ownerSid);
+          owner = await principalOwner(() => runS([...getDescriptionArgs(slot.principal)]), ownerSid);
         }
         // The profile check (brief item 7): resolved by SID; a temporary one fails closed. None is ready (the reset
         // deletes it after each command; the next logon makes a fresh one).
@@ -2763,8 +2762,10 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         }
         let verdict = base;
         if (base.ready) {
-          if (owned === false) {
+          if (owner === "another") {
             verdict = { ...base, ready: false, reason: `${slot.principal} belongs to another user; set it up again`, exit: SANDBOX_EXIT.FAILED };
+          } else if (owner === "unread") {
+            verdict = { ...base, ready: false, reason: `Windows didn't say whom ${slot.principal} belongs to; look again in a moment`, exit: SANDBOX_EXIT.FAILED };
           } else {
             verdict = parseSrtStatus(merged, { launcher, arch, profile, profileChecked: true, loopback: slot.network === true ? "closed" : "open" });
           }

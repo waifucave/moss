@@ -49,7 +49,7 @@ export { conversationChrome, ConversationEdge, useConversationDock } from "./con
 export { ModelChoice } from "./daybreak/choices";
 export { placeWords, useWordsAtCursor } from "./words-at-cursor";
 export { ShardCreator } from "./shards/ShardCreator";
-export { SessionShard, sessionShardState, shardMotion, ShardProvider, useShard, readShard, SHARD_KEY, SHARD_ID, DEFAULT_SHARD, type ShardDesign, type SessionShardProps, type SessionShardStateInput, type ShardAttention, type ShardMood } from "./shards";
+export { SessionShard, sessionShardState, shardMotion, ShardProvider, useShard, readShard, shardBot, SHARD_KEY, SHARD_ID, DEFAULT_SHARD, type ShardDesign, type SessionShardProps, type SessionShardStateInput, type ShardAttention, type ShardMood } from "./shards";
 // Mouth levels from speech (./mouth), for any part that moves a mouth: the five vowel weights from a speech feed, and
 // `TimedSpeech` (./speech), a feed made from mouth levels stamped in epoch milliseconds.
 export { TimedSpeech, type TimedSpeechClock, type TimedSpeechStats } from "./speech";
@@ -1705,15 +1705,18 @@ export function useShellReport(): (report: { state: ShellState; apps: readonly S
 }
 
 /** The window's shell only (the part in `app.root`): sessions in windows of their own. `ask` sends one ask to the app
- *  (`SessionWindowAsk`); `elsewhere` is the sessions in windows of their own now, as the app last said (`session-windows`). */
-export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; elsewhere: readonly string[] } {
+ *  (`SessionWindowAsk`); `elsewhere` is the sessions in windows of their own now, as the app last said (`session-windows`);
+ *  `notices`: the engine has notices for the person, whose bell the app draws in the window's first row (`notices`). */
+export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; elsewhere: readonly string[]; notices: boolean } {
   const part = usePart();
   const [elsewhere, setElsewhere] = useState<readonly string[]>([]);
+  const [notices, setNotices] = useState(false);
   useLayerMessage((m) => {
+    if (m.type === "notices") setNotices(m.any);
     if (m.type === "session-windows") setElsewhere((was) => (was.length === m.sessions.length && was.every((s, i) => s === m.sessions[i]) ? was : [...m.sessions]));
   });
   const ask = useCallback((a: SessionWindowAsk) => rt().bridge.sessionWindow?.(part.mount, a), [part.mount]);
-  return { ask, elsewhere };
+  return { ask, elsewhere, notices };
 }
 
 /** The user's own words, sent from inside the key press or click that sends them (lane B's `useUserSend`; the

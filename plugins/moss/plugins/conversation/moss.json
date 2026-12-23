@@ -19,6 +19,7 @@
   "capabilities": [
     "conversation.read",
     "sessions.read",
+    "sessions.work",
     "conversation.post",
     "approvals",
     "approvals.all",
