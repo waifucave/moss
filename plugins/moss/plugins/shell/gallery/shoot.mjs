@@ -832,7 +832,7 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
   mkdirSync(join(out, theme), { recursive: true });
   for (const [idAt, id] of ids.entries()) {
     if (icons !== id.startsWith("icons/")) continue;
-    if (!ownsPosition(shard, themeAt * ids.length + idAt)) continue;
+    if (true) continue; // PROBE: the bar's pass alone
     shotCount++;
     const page = interactive.get(id) ?? (icons ? kit : overview);
     if (foreground !== page) {
@@ -1291,11 +1291,14 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
 await browser.close();
 
 // The top bar, in its own pass: the same windows once more, drawn through the graphics path (SwiftShader on a runner), one shown at a time.
+// PROBE: 128 readings of the windows it failed in, and every fourth once more with its blur taken away on purpose.
+for (let i = 0; i < 32; i++) for (const w of ["panel-edge-rest-1440", "polish-panel-open-1440", "panel-edge-focused-1440", "polish-divider-drag-1440"]) bars.push([i % 2 ? "dark" : "light", `screen/${w}`]);
+let probed = 0, broken160 = 0, found = 0, reds = 0, steps = {};
 if (bars.length > 0) {
   // `run-all-compositor-stages-before-draw`: a frame is put on the screen, and so photographed, only when every stage of it is done; none is shown with
   // a part of the one before. `disable-checker-imaging` and `ui-disable-partial-swap`: a picture in the page is never filled in later, and
   // every frame is drawn whole.
-  const graphics = await chromium.launch({ args: ["--run-all-compositor-stages-before-draw", "--disable-checker-imaging", "--ui-disable-partial-swap", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] });
+  const graphics = await chromium.launch({ args: [...(shard.index <= 2 ? [] : ["--run-all-compositor-stages-before-draw", "--disable-checker-imaging", "--ui-disable-partial-swap"]), "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-gpu-rasterization"] });
   const real = await openGallery(undefined, "windows", graphics);
   await real.addStyleTag({ content: "body[data-one-window] [data-story]:not([data-shown]) { display: none !important; }" });
   // The bar is read bare, over its whole length: what stands in it covers what lies beneath, and the rim of a tab's small round mark is smoothed a
@@ -1321,6 +1324,9 @@ if (bars.length > 0) {
         continue;
       }
       if (!backing.has) continue;
+      steps[backing.step] = (steps[backing.step] ?? 0) + 1;
+      if (backing.step > BAR_STEP || backing.worst > BAR_TRACE) reds++;
+      if (probed++ % 4 === 0) seen.delete(theme); else seen.add(theme);
       if (backing.worst > BAR_TRACE) problems.push(`${theme}/${id}: a heavy line under the bar shows through it (${backing.worst} of 255 at most ${BAR_TRACE}; at ${backing.most}; ${backing.at})`);
       else if (backing.step > BAR_STEP) problems.push(`${theme}/${id}: an edge of what lies under the bar can be seen through it (a step of ${backing.step}, at most ${BAR_STEP}; ${backing.at})`);
       else console.log(`  ${theme}/${id}: bar backing, a line under the bar changes at most ${backing.worst} of 255, by ${backing.step} from pixel to pixel (backdrop-filter: ${backing.frost})`);
@@ -1332,6 +1338,7 @@ if (bars.length > 0) {
         seen.add(theme);
         const bare = await real.addStyleTag({ content: ".cl-window__bar { backdrop-filter: none !important; }" });
         const without = await checkBarBacking(real, id);
+        broken160++; if (without.step >= 5 * BAR_STEP) found++;
         await bare.evaluate((e) => e.remove());
         console.log(`BAR_EDGE ${theme}/${id}: ground ${backing.ground}, a step of ${backing.step} as it is, of ${without.step} without its blur (at most ${BAR_STEP})`);
         if (without.step < 5 * BAR_STEP) problems.push(`${theme}/${id}: without its blur the bar steps by ${without.step} only, so the check would not see an edge (at least ${5 * BAR_STEP})`);
@@ -1340,9 +1347,10 @@ if (bars.length > 0) {
     if (!seen.has(theme) && bars.some(([t]) => t === theme)) problems.push(`${theme}: no window showed the line under its bar, so the bar's check proved nothing`);
   }
   console.log(`the bar's pass: ${bars.length} windows in ${((Date.now() - barsFrom) / 60000).toFixed(1)} minutes`);
+  console.log(`PROBE-SUM job ${shard.index} (${shard.index <= 2 ? "line from the start" : "line from the start and whole frames"}): ${probed} readings, ${reds} red, steps ${JSON.stringify(steps)}; broken on purpose ${broken160}, found ${found}`);
   await graphics.close();
 }
-const expected = Array.from({ length: themes.length * ids.length }, (_, i) => i).filter(i => ownsPosition(shard, i)).length;
+const expected = 0; // PROBE
 if (shotCount !== expected) problems.push(`The gallery shot ${shotCount} pairs, expected ${expected}`);
 
 for (const id of broken) problems.push(`story failed to render: ${id}`);
