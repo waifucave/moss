@@ -4323,7 +4323,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   const sessionIcons = new SessionIcons(sessionIconsPath(mossHome));
   /** The icons' own record stream (sync/icons.ts): it needs the links only, and never shares a cap with the settings'. */
   let iconSync: IconSync | undefined;
-  /** What the person says about their projects (`project.edit`), and its own record stream (projects/sync.ts). */
+  /** What the person says about their projects (`projects.edit`), and its own record stream (projects/sync.ts). */
   const projectStore = new ProjectStore(projectsPath(mossHome));
   let projectSync: ProjectSync | undefined;
   let projectSyncStarting = false;

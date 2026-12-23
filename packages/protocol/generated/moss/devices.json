@@ -2891,11 +2891,11 @@
               "session.act",
               "session.told",
               "session.begin",
-              "project.begin",
-              "project.get",
-              "project.states",
-              "project.follow",
-              "project.finish"
+              "projects.begin",
+              "projects.get",
+              "projects.states",
+              "projects.follow",
+              "projects.finish"
             ]
           },
           "params": {

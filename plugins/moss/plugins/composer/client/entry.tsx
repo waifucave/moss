@@ -36,6 +36,8 @@ import type { ComposerActionId, ComposerBranches, ComposerModel, ComposerModelCh
 type SessionKind = "bot" | "side-thread" | "agent" | "coding";
 
 export interface ComposerEntryProps {
+  /** Words to put in the box, each `n` once. */
+  fill?: { text: string; n: number };
   bot: { id: string; name: string };
   session: string;
   sessionKind?: SessionKind;
@@ -188,6 +190,15 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   // What each button gets: words of a plugin's (a dictation's) land where the cursor is.
   const field = useRef<HTMLTextAreaElement>(null);
   const insert = useWordsAtCursor(field, draft, setDraft);
+  // Words the window puts in the box at the person's press elsewhere on the page (a project's suggestion): after what is written there.
+  const filled = useRef(0);
+  const fill = props.fill;
+  useEffect(() => {
+    if (fill === undefined || fill.n === filled.current) return;
+    filled.current = fill.n;
+    setDraft((was) => (was.trim() === "" ? fill.text : `${was.trimEnd()}\n${fill.text}`));
+    field.current?.focus();
+  }, [fill, setDraft]);
   // Pictures attached with +, dropped or pasted: held here (bytes read at attach time, so the send stays inside its
   // own press), shown as chips by the composer, and sent with the words. Anything that is not a PNG, JPEG or WebP
   // picture is refused with a line, as a picture over the size or count bounds is.

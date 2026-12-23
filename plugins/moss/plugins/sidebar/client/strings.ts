@@ -37,6 +37,7 @@ export const S = {
   outside: "Sessions started outside MOSS",
   search: "Search",
   outputs: "Outputs",
+  projectsPage: "Projects",
   plugins: "Plugins",
   more: "More",
   projects: "Sessions",

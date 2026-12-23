@@ -17,31 +17,31 @@ function page(answers: Record<string, (p: any) => unknown> = {}, o: { part?: str
 const ID = "agent_projectone";
 
 test("a project is made in a picked folder of the environment named, with further folders of any, and its tab is shown", async () => {
-  const p = page({ "project.create": () => ({ project: ID }) });
-  expect(await p.call("project.create", { computer: "Laptop", root: p.folder("home/Laptop/shop"), folders: [p.folder("home/Studio/art")], backend: "moss-code", name: " Shop ", icon: "rocket", colour: "green", goal: "Sell chairs" })).toEqual({ project: ID });
-  expect(p.of("project.create")).toEqual([{ name: "Shop", icon: "rocket", colour: "green", goal: "Sell chairs", backend: "moss-code", computer: "Laptop", root: "home/Laptop/shop", folders: ["home/Studio/art"] }]);
+  const p = page({ "projects.create": () => ({ project: ID }) });
+  expect(await p.call("projects.create", { computer: "Laptop", root: p.folder("home/Laptop/shop"), folders: [p.folder("home/Studio/art")], backend: "moss-code", name: " Shop ", icon: "rocket", colour: "green", goal: "Sell chairs" })).toEqual({ project: ID });
+  expect(p.of("projects.create")).toEqual([{ name: "Shop", icon: "rocket", colour: "green", goal: "Sell chairs", backend: "moss-code", computer: "Laptop", root: "home/Laptop/shop", folders: ["home/Studio/art"] }]);
   expect(p.shown).toEqual([ID]);
   // A path of the page's own making is no pick.
-  expect(await p.call("project.create", { computer: "Laptop", root: "home/Laptop/shop", backend: "moss-code", name: "Shop" })).toEqual({ refused: { about: "folder", why: "Choose the folder again." } });
-  expect(await p.call("project.create", { computer: "Laptop", root: p.folder("home/Laptop/shop"), backend: "moss-code", name: " " })).toEqual({ refused: { about: "agent", why: "Give the project a short name." } });
+  expect(await p.call("projects.create", { computer: "Laptop", root: "home/Laptop/shop", backend: "moss-code", name: "Shop" })).toEqual({ refused: { about: "folder", why: "Choose the folder again." } });
+  expect(await p.call("projects.create", { computer: "Laptop", root: p.folder("home/Laptop/shop"), backend: "moss-code", name: " " })).toEqual({ refused: { about: "agent", why: "Give the project a short name." } });
 });
 
 test("an edit keeps the folders it had, adds picked ones, and refuses any other path", async () => {
-  const p = page({ "project.get": () => ({ project: { folders: ["home/Studio/art"] } }), "project.edit": () => ({ ok: true }) });
-  expect(await p.call("project.edit", { id: ID, patch: { name: "Shop", goal: null, folders: ["home/Studio/art", p.folder("home/Laptop/photos")] } })).toEqual({ ok: true });
-  expect(p.of("project.edit")).toEqual([{ id: ID, patch: { name: "Shop", goal: null, folders: ["home/Studio/art", "home/Laptop/photos"] } }]);
-  expect((await p.call("project.edit", { id: ID, patch: { folders: ["home/Studio/other"] } })).refused.about).toBe("folder");
-  await expect(p.call("project.edit", { id: ID, patch: { computer: "Laptop" } })).rejects.toThrow("that isn't a change of a project");
+  const p = page({ "projects.get": () => ({ project: { folders: ["home/Studio/art"] } }), "projects.edit": () => ({ ok: true }) });
+  expect(await p.call("projects.edit", { id: ID, patch: { name: "Shop", goal: null, folders: ["home/Studio/art", p.folder("home/Laptop/photos")] } })).toEqual({ ok: true });
+  expect(p.of("projects.edit")).toEqual([{ id: ID, patch: { name: "Shop", goal: null, folders: ["home/Studio/art", "home/Laptop/photos"] } }]);
+  expect((await p.call("projects.edit", { id: ID, patch: { folders: ["home/Studio/other"] } })).refused.about).toBe("folder");
+  await expect(p.call("projects.edit", { id: ID, patch: { computer: "Laptop" } })).rejects.toThrow("that isn't a change of a project");
 });
 
 test("a change needs the person's own press, and the page needs none to read; another plugin has neither", async () => {
-  const still = page({ "project.list": () => ({ projects: [] }) }, { gesture: false });
-  expect(await still.call("project.list", {})).toEqual({ projects: [] });
-  await expect(still.call("project.edit", { id: ID, patch: { pinned: true } })).rejects.toThrow("key press or click");
-  await expect(page({}, { part: "acme/other" }).call("project.list", {})).rejects.toThrow("MOSS Code's own");
+  const still = page({ "projects.list": () => ({ projects: [] }) }, { gesture: false });
+  expect(await still.call("projects.list", {})).toEqual({ projects: [] });
+  await expect(still.call("projects.edit", { id: ID, patch: { pinned: true } })).rejects.toThrow("key press or click");
+  await expect(page({}, { part: "acme/other" }).call("projects.list", {})).rejects.toThrow("MOSS Code's own");
 });
 
 test("an environment that is away is said in the engine's sentence", async () => {
-  const p = page({ "project.openSession": () => { throw new RpcCallError(-32600, "Studio can't be reached now.", { code: "computer_offline", about: "environment" }); } });
-  expect(await p.call("project.openSession", { project: ID, session: ID })).toEqual({ refused: { about: "environment", why: "Studio can't be reached now." } });
+  const p = page({ "projects.openSession": () => { throw new RpcCallError(-32600, "Studio can't be reached now.", { code: "computer_offline", about: "environment" }); } });
+  expect(await p.call("projects.openSession", { project: ID, session: ID })).toEqual({ refused: { about: "environment", why: "Studio can't be reached now." } });
 });

@@ -18,13 +18,13 @@ const SESSIONS = [
   s("code-3", { kind: "coding", root: "home/Laptop/code/tarot", title: "Spreads" }),
 ];
 
-async function mount(route: ShellRoute = { route: "agent", params: { session: "code-1" } }, opts: { outside?: boolean; props?: Partial<SidebarEntryProps>; list?: () => Promise<SessionView[]>; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; onWatch?: (listener: (s: SessionView) => void) => void; onClose?: (id: string) => Promise<boolean> | boolean; computers?: ComputerView[]; onComputers?: (listener: (c: ComputerView) => void) => void; listGate?: Promise<void>; watch?: (l: (s: SessionView) => void) => () => void } = {}) {
+async function mount(route: ShellRoute = { route: "agent", params: { session: "code-1" } }, opts: { outside?: boolean; calls?: Record<string, () => unknown>; props?: Partial<SidebarEntryProps>; list?: () => Promise<SessionView[]>; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; onWatch?: (listener: (s: SessionView) => void) => void; onClose?: (id: string) => Promise<boolean> | boolean; computers?: ComputerView[]; onComputers?: (listener: (c: ComputerView) => void) => void; listGate?: Promise<void>; watch?: (l: (s: SessionView) => void) => () => void } = {}) {
   const core = fakeCore({ ...(opts.outside ? {
     "agent.backends": () => ({ backends: [{ id: "opencode", name: "OpenCode", outsideSessions: true, computers: [{ computer: "Studio", installed: true }] }] }),
     "agent.listOutside": () => ({ sessions: [{ title: "Budget", token: "row1", folder: "projects/moss", updatedAt: 1760000000000 },
       { title: "Review", token: "row2", folder: "work/studio" }] }),
     "agent.adoptOutside": () => ({ session: "adopted" }),
-  } : {}), "account.status": () => ({ signedIn: true, user: { id: "u1", name: "Sam" } }), "session.delete": () => ({ applied: false, card: "card-del" }) });
+  } : {}), "account.status": () => ({ signedIn: true, user: { id: "u1", name: "Sam" } }), "session.delete": () => ({ applied: false, card: "card-del" }), ...(opts.calls ?? {}) });
   const api = fakeApi({
     sessions: { list: opts.list ?? (async () => SESSIONS), get: async (id) => SESSIONS.find((x) => x.id === id)!, watch: (l) => { opts.onWatch?.(l); return opts.watch ? opts.watch(l) : () => undefined; }, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined },
     computers: { list: async () => { await opts.listGate; return opts.computers ?? [computerView("Studio", { device: "d1", level: "ask", link: "self", isMain: true })]; }, watch: (l) => { opts.onComputers?.(l); return () => undefined; } },
@@ -458,12 +458,26 @@ test("named projects group their lead and members across folders beside independ
     s("ui", { kind: "coding", root: "home/Studio/web", title: "Design", project }),
     s("store", { kind: "coding", root: "home/Studio/projects/moss", title: "Store", project }),
   ] });
-  const group = screen.getByText("Project · Store").closest("li")!;
+  const group = screen.getByText("Store").closest("li")!;
   expect(group.previousElementSibling).toBeNull();
   expect(group.textContent).toContain("Design");
   expect(group.textContent).not.toContain("The panels");
   fireEvent.click(screen.getByText("Main agent"));
   expect(routes).toEqual([{ route: "agent", params: { session: "store" } }]);
+});
+
+test("a project wears its own mark, a pinned one stands first with its sessions, and the Projects page has a row", async () => {
+  const of = (id: string, name: string) => ({ id, name });
+  const { routes } = await mount(undefined, { list: async () => [
+    s("shop", { kind: "coding", title: "Shop", project: of("shop", "Shop") }), s("store", { kind: "coding", title: "Store", project: of("store", "Store"), pinned: true }), s("ui", { kind: "coding", title: "Design", project: of("store", "Store") }),
+  ], calls: { "projects.list": () => ({ projects: [{ id: "store", name: "Storefront", icon: "leaf", colour: "teal", pinned: true, computer: "Studio" }, { id: "shop", name: "Shop", computer: "Studio" }] }) } });
+  await act(() => settle());
+  const groups = [...document.querySelectorAll(".cl-sidebar__project")];
+  expect(groups.slice(0, 2).map((g) => g.querySelector(".cl-sidebar__project-name")!.textContent)).toEqual(["Storefront", "Shop"]);
+  expect(groups[0]!.textContent).toContain("Design");
+  expect(groups[0]!.querySelector("[data-project-mark]")!.getAttribute("data-project-mark")).toBe("teal");
+  fireEvent.click(screen.getByRole("button", { name: "Projects" }));
+  expect(routes.at(-1)!.route).toBe("projects");
 });
 
 test("a press discovers sessions grouped by local folder and another opens the selected session", async () => {

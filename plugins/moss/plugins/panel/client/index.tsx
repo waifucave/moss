@@ -4,6 +4,7 @@
 // no CSS: `client.css` lists the stylesheet (lane B).
 export { SessionColumn, SessionTasks, type ColumnProps } from "./entry";
 export { SessionView } from "./SessionView";
+export { ProjectContext, ProjectSessions, type ProjectPanelProps } from "./ProjectPanels";
 export { TasksPanel } from "./TasksPanel";
 export { TOKENS } from "./tokens";
 export type * from "./types";

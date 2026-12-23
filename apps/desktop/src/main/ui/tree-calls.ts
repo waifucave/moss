@@ -202,11 +202,11 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "agent.adoptOutside": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
   "agent.finishProject": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
   // The person's coding projects (`project-calls.ts`): made and changed by their own press; a folder comes as a pick token.
-  "project.list": read(SESSIONS_READ),
-  "project.get": read(SESSIONS_READ),
-  "project.openSession": read(SESSIONS_READ),
-  "project.create": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
-  "project.edit": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
+  "projects.list": read(SESSIONS_READ),
+  "projects.get": read(SESSIONS_READ),
+  "projects.openSession": read(SESSIONS_READ),
+  "projects.create": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
+  "projects.edit": { ...press(SESSIONS_START), needsAll: [SESSIONS_READ] },
   // What a start page offers before a session exists (spec revision 20, §9.5): the models and efforts of an agent, and what
   // the person started last (the folders never reach the page: `ui.pick {recent}` gives them as tokens).
   // "Open in MOSS" (spec revision 20, §9.5): the person's press opens a place in the other program (this app is MOSS Code; the

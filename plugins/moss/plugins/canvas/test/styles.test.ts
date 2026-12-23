@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { cssVariable, TOKENS } from "../client/tokens";
 import { COLOR_LITERAL, frameUnsafeRules, parseCss, positionedRules } from "./css";
 
-const css = ["styles.css", "new-session.css"].map((f) => readFileSync(join(import.meta.dir, "../client", f), "utf8")).join("\n");
+const css = ["styles.css", "new-session.css", "projects.css"].map((f) => readFileSync(join(import.meta.dir, "../client", f), "utf8")).join("\n");
 const rules = parseCss(css);
 
 /** What may move, fade, blur or transform. The canvas holds no sealed frame anywhere (no card, no `Card*` element:
@@ -25,6 +25,7 @@ const LEAVES = [
   ".cv-port", // a point showing as the cursor comes near
   ".cv-send", // disabled
   ".cv-start__word", // a choice's name on the new session page (the fade)
+  ".cv-projects__name", ".cv-projects__goal", // a project's name and goal on its card (the fade)
   ".cv-chip", // an agent this computer lacks
   ".cv-create", // disabled
 ];
@@ -36,6 +37,8 @@ const POSITIONED = [
   ".cv-port", ".cv-panel", ".cv-empty",
   // A menu of the new session page: over that page only, which holds no sealed frame and scrolls what doesn't fit.
   ".cv-start__menu",
+  // The project dialog, over the Projects page or the new session page: neither holds a sealed frame.
+  ".cv-project-back",
 ];
 const INSIDE_THE_WORLD = new Set([".cv-node::before", ".cv-ring", ".cv-ring::before", ".cv-react", ".cv-react__from,\n.cv-react__to"]);
 

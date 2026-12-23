@@ -317,19 +317,19 @@ export const AGENTS_METHODS = {
     doc: "From the app or a paired phone with an answer key, finish coordination on an idle project. Keep the lead conversation and leave each member running as an independent coding session.",
   }),
   projectList: defineMethod({
-    name: "project.list", owner: "K", roles: ["app"], userOnly: true,
+    name: "projects.list", owner: "K", roles: ["app"], userOnly: true,
     chat: "reads",
     params: Empty, result: z.object({ projects: z.array(ProjectView).max(4_096) }),
     doc: "The person's coding projects on every environment, finished ones too. An environment that is away is said so, and its projects come without how they stand.",
   }),
   projectGet: defineMethod({
-    name: "project.get", owner: "K", roles: ["app"], userOnly: true,
+    name: "projects.get", owner: "K", roles: ["app"], userOnly: true,
     chat: "reads",
     params: z.object({ id: SessionId }), result: ProjectOpened,
     doc: "One project with its sessions, asked of the environment its main agent runs on; that one away, with the sessions kept here.",
   }),
   projectCreate: defineMethod({
-    name: "project.create", owner: "K", roles: ["app"], userOnly: true,
+    name: "projects.create", owner: "K", roles: ["app"], userOnly: true,
     chat: NOT_A_SETTING.session,
     params: ProjectDetails.extend({
       name: ProjectName, icon: SessionIcon.optional(),
@@ -339,13 +339,13 @@ export const AGENTS_METHODS = {
     doc: "Starts a project on any of the person's environments: its main agent in `root` there, with what the person says about it. It works on there with this one off.",
   }),
   projectEdit: defineMethod({
-    name: "project.edit", owner: "K", roles: ["app"], userOnly: true,
+    name: "projects.edit", owner: "K", roles: ["app"], userOnly: true,
     chat: NOT_A_SETTING.session,
     params: z.object({ id: SessionId, patch: ProjectPatch }), result: Ok,
     doc: "Changes what is said about a project, from any environment, also while its own is away. Its main agent hears the goal, folders and instructions at its next start.",
   }),
   projectOpenSession: defineMethod({
-    name: "project.openSession", owner: "K", roles: ["app"], userOnly: true,
+    name: "projects.openSession", owner: "K", roles: ["app"], userOnly: true,
     chat: "reads",
     params: z.object({ project: SessionId, session: SessionId }), result: Ok,
     doc: "Makes a project's session readable here: one another environment keeps gets its copy here, which follows from then on. Refused in a sentence while that one is away.",
@@ -425,6 +425,6 @@ export const AGENTS_EVENTS = {
   projectsChanged: defineEvent({
     type: "projects_changed", owner: "K", roles: ["app", "layer"], capability: "sessions.read", schema: ProjectsChangedEvent,
     fixture: { type: "projects_changed", ts: 1781270000000 },
-    doc: "A coding project was made, changed, finished or removed, or one of its sessions changed how it stands; clients re-read `project.list`.",
+    doc: "A coding project was made, changed, finished or removed, or one of its sessions changed how it stands; clients re-read `projects.list`.",
   }),
 } as const;

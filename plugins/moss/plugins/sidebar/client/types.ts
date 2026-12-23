@@ -1,6 +1,6 @@
 // The sidebar's props contract: plain data and callbacks the host routes back (spec §5.5).
 import type { ReactNode } from "react";
-import type { AgentMarkProps, ShardMood } from "@waifucave/moss-plugin-sdk/ui";
+import type { AgentMarkProps, ProjectColour, ShardMood } from "@waifucave/moss-plugin-sdk/ui";
 
 /** What `main` shows (the shell's `main` spot is keyed by these routes, spec §5.5). */
 export type SidebarRoute =
@@ -113,6 +113,9 @@ export interface SidebarProject {
   outside?: OutsideRow[];
   /** Named projects own their sessions across folders. */
   lead?: string;
+  /** The project's own icon and colour. */
+  mark?: { icon?: string; colour?: ProjectColour };
+  pinned?: boolean;
   id: string;
   name: string;
   /** Its tree path (`home/<Computer>/…`). */
@@ -160,6 +163,8 @@ export interface SidebarProps {
   /** Plugins and themes. */
   onPlugins?: () => void;
   onMore?: () => void;
+  /** Offers the Projects page. */
+  projectsPage?: boolean;
   /** A new session in one project. */
   onNewSession?: (projectId: string) => void;
   /** Close a finished agent's or session's tab. */

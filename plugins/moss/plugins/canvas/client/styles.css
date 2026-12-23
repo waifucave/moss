@@ -982,16 +982,6 @@
   font-size: var(--moss-font-size-caption);
 }
 
-.cv-project-list { max-height: 132px; overflow-y: auto; }
-.cv-project-name { margin-top: 12px; }
-.cv-project-open {
-  display: block;
-  max-width: 100%;
-  margin-top: 4px;
-  overflow: hidden;
-  white-space: nowrap;
-  text-align: left;
-}
 .cv-field input { font: inherit; color: var(--moss-color-text); }
 .cv-field input,
 .cv-field select {

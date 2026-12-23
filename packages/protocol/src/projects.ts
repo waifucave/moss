@@ -8,7 +8,7 @@ import { utf16 } from "./strings";
 import { ComputerName, SessionId, Timestamp, TreePath } from "./common";
 import { SessionIcon, SessionView } from "./sessions";
 
-export const PROJECT_COLOURS = ["grey", "red", "orange", "yellow", "green", "teal", "sky", "purple", "pink"] as const;
+export const PROJECT_COLOURS = ["grey", "red", "orange", "yellow", "green", "teal", "purple", "pink", "brown"] as const;
 export const ProjectColour = z.enum(PROJECT_COLOURS);
 export type ProjectColour = z.infer<typeof ProjectColour>;
 

@@ -29,7 +29,7 @@ export const Begin = z.object({
   start: z.string().regex(/^[0-9a-f]{24}$/),
   backend: z.string().min(1).max(128), root: z.string().min(1).max(4096), model: upTo(200), effort: upTo(32), title: upTo(120),
   definition: z.object({ pluginId: z.string().max(128), id: z.string().max(128) }).optional(), visual: z.literal(true).optional(),
-  /** It is a project's main agent (`project.begin`, which an older MOSS doesn't know: there it would start as a plain session). */
+  /** It is a project's main agent (`projects.begin`, which an older MOSS doesn't know: there it would start as a plain session). */
   projectName: ProjectName.optional(), project: ProjectDetails.extend({ icon: SessionIcon.optional() }).optional(),
 });
 export const Began = z.object({ view: SessionView, meta: Meta, records: z.array(z.record(z.string(), z.unknown())).max(1_000) });

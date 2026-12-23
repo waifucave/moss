@@ -1029,7 +1029,7 @@
         "additionalProperties": false
       }
     },
-    "project.list": {
+    "projects.list": {
       "doc": "The person's coding projects on every environment, finished ones too. An environment that is away is said so, and its projects come without how they stand.",
       "owner": "K",
       "direction": "to-daemon",
@@ -1061,9 +1061,9 @@
                     "yellow",
                     "green",
                     "teal",
-                    "sky",
                     "purple",
-                    "pink"
+                    "pink",
+                    "brown"
                   ]
                 },
                 "goal": {
@@ -1195,7 +1195,7 @@
         "additionalProperties": false
       }
     },
-    "project.get": {
+    "projects.get": {
       "doc": "One project with its sessions, asked of the environment its main agent runs on; that one away, with the sessions kept here.",
       "owner": "K",
       "direction": "to-daemon",
@@ -1234,9 +1234,9 @@
                   "yellow",
                   "green",
                   "teal",
-                  "sky",
                   "purple",
-                  "pink"
+                  "pink",
+                  "brown"
                 ]
               },
               "goal": {
@@ -1847,7 +1847,7 @@
         "additionalProperties": false
       }
     },
-    "project.create": {
+    "projects.create": {
       "doc": "Starts a project on any of the person's environments: its main agent in `root` there, with what the person says about it. It works on there with this one off.",
       "owner": "K",
       "direction": "to-daemon",
@@ -1868,9 +1868,9 @@
               "yellow",
               "green",
               "teal",
-              "sky",
               "purple",
-              "pink"
+              "pink",
+              "brown"
             ]
           },
           "goal": {
@@ -1952,7 +1952,7 @@
         "additionalProperties": false
       }
     },
-    "project.edit": {
+    "projects.edit": {
       "doc": "Changes what is said about a project, from any environment, also while its own is away. Its main agent hears the goal, folders and instructions at its next start.",
       "owner": "K",
       "direction": "to-daemon",
@@ -2001,9 +2001,9 @@
                       "yellow",
                       "green",
                       "teal",
-                      "sky",
                       "purple",
-                      "pink"
+                      "pink",
+                      "brown"
                     ]
                   },
                   {
@@ -2070,7 +2070,7 @@
         "additionalProperties": false
       }
     },
-    "project.openSession": {
+    "projects.openSession": {
       "doc": "Makes a project's session readable here: one another environment keeps gets its copy here, which follows from then on. Refused in a sentence while that one is away.",
       "owner": "K",
       "direction": "to-daemon",
@@ -2809,7 +2809,7 @@
       }
     },
     "projects_changed": {
-      "doc": "A coding project was made, changed, finished or removed, or one of its sessions changed how it stands; clients re-read `project.list`.",
+      "doc": "A coding project was made, changed, finished or removed, or one of its sessions changed how it stands; clients re-read `projects.list`.",
       "owner": "K",
       "scope": "core",
       "roles": [

@@ -9,7 +9,7 @@ import type { ActivityView, ComputerView, SessionView } from "@waifucave/moss-pl
 type ActivityState = ActivityView["state"];
 import { endOfSession } from "@waifucave/moss-plugin-sdk/session-words";
 import { fieldText } from "./local";
-import { type AgentMarkProps, sessionShardState, Spot, useCore, useOpenLink, useSpotEntries, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { type AgentMarkProps, sessionShardState, Spot, useCore, useOpenLink, useProjects, useSpotEntries, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useState } from "react";
 import { Sidebar } from "./Sidebar";
 import { S } from "./strings";
@@ -139,6 +139,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   const [offlineComputers, setOfflineComputers] = useState<ReadonlySet<string>>(() => new Set());
   const [sessionActivity, setSessionActivity] = useState<ReadonlyMap<string, ActivityState>>(() => new Map());
   const core = useCore();
+  const known = useProjects();
   // What is used of the plans, as the person's own apps told MOSS: read as the window opens and every five minutes.
   const [plan, setPlan] = useState<PlanUse | undefined>(undefined);
   useEffect(() => {
@@ -283,16 +284,18 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   const projects: SidebarProject[] = [];
   for (const s of sessions.filter((x) => (x.kind === "coding" || x.kind === "agent") && !leftTheList(x))) {
     const path = s.root ?? `home/${s.computer}`;
-    const id = s.pinned ? "moss:pinned" : s.project ? `project:${s.project.id}` : path;
+    // A project stays together: pinned, it is its whole group that stands first.
+    const id = s.project ? `project:${s.project.id}` : s.pinned ? "moss:pinned" : path;
+    const about = s.project === undefined ? undefined : known?.find((p) => p.id === s.project!.id);
     let project = projects.find((p) => p.id === id);
     if (!project) {
-      project = s.pinned
+      project = s.pinned && !s.project
         ? { id, path: id, sessions: [], name: "Pinned" }
-        : { id, path, sessions: [], name: folderName(path), ...(here !== undefined && s.computer !== undefined && s.computer !== here ? { elsewhere: s.computer } : {}), ...(s.project ? { lead: s.project.id, name: `Project · ${s.project.name}` } : {}) };
-      if (s.pinned) projects.unshift(project);
+        : { id, path, sessions: [], name: folderName(path), ...(here !== undefined && s.computer !== undefined && s.computer !== here ? { elsewhere: s.computer } : {}), ...(s.project ? { lead: s.project.id, name: about?.name ?? s.project.name, mark: { ...(about?.icon !== undefined ? { icon: about.icon } : {}), ...(about?.colour !== undefined ? { colour: about.colour } : {}) }, ...(about?.pinned ? { pinned: true } : {}) } : {}) };
+      if (s.pinned && !s.project) projects.unshift(project);
       else projects.push(project);
     }
-    if (!s.pinned && s.id === project.lead) project.path = path;
+    if (s.id === project.lead) project.path = path;
     const row = rowOf(s, project.lead === s.id);
     if (s.id === project.lead) project.sessions.unshift(row);
     else project.sessions.push(row);
@@ -325,7 +328,8 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     }
     (folder.outside ??= []).push(row);
   }
-  projects.sort((a, b) => Number(!!b.lead) - Number(!!a.lead));
+  const rank = (p: SidebarProject) => (p.id === "moss:pinned" ? 0 : p.pinned ? 1 : p.lead !== undefined ? 2 : 3);
+  projects.sort((a, b) => rank(a) - rank(b));
 
   // What a hidden sidebar still has to tell: a session that needs an answer (the one shown has its own card in view) and the link being down.
   const shownId = props.route.route === "agent" ? props.route.params.session : undefined;
@@ -397,6 +401,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
         },
       } } : {})}
       apps={apps}
+      projectsPage
       renderAppBadge={(app) => (app.badgeRef !== undefined ? <Spot name="sidebar.app" only={app.badgeRef} props={{}} /> : null)}
       account={account}
       {...(link ? { link } : {})}

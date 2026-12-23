@@ -45,7 +45,7 @@ test("a project written on one environment is on the other, an edit there comes 
 test("a record that isn't one is not taken, and an unreadable file never counts as every project gone", async () => {
   const path = projectsPath(tmp()), store = new ProjectStore(path), source = projectRecordSource(store);
   store.put("agent_projectone", shop);
-  expect(source.decode(JSON.stringify({ name: "x" }))).toBeUndefined();
+  expect(source.decode(JSON.stringify({ name: "x" }), "agent_projectone")).toBeUndefined();
   expect(source.accepts!("../x")).toBe(false);
   await Bun.write(path, "{");
   expect(() => projectRecordSource(new ProjectStore(path)).list()).toThrow();

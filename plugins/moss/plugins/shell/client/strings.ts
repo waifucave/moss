@@ -3,6 +3,18 @@ import { END_LABEL } from "@waifucave/moss-plugin-sdk/session-words";
 export const S = {
   /** A session with no title yet (the canvas's wording, as the sidebar shows it). */
   untitled: "Untitled session",
+  // A project's line over its sessions.
+  editProject: "Edit project",
+  finishProject: "Finish project",
+  finishProjectWhat: "The main agent stops. Every session stays and goes on by itself.",
+  projectNotDone: "That didn't work. Try again.",
+  projectOff: (computer: string) => `${computer} is off`,
+  backTo: (name: string) => `Back to ${name}`,
+  pin: "Pin project",
+  unpin: "Unpin project",
+  cancel: "Cancel",
+  handOver: "To hand over first",
+  handOverAway: "Put away",
   /** The strip of open sessions at the top of the window, its fixed first tab, and the words a tab's status mark says. */
   openSessions: "Open sessions",
   startTab: "Start page",
@@ -29,6 +41,8 @@ export const S = {
     files: "Files",
     tasks: "Background tasks",
     agent: "Agent",
+    members: "Sessions",
+    project: "Context",
   } as Record<string, string>,
   /** A bot's tab's slim column. */
   botColumn: "Details",

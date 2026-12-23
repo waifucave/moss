@@ -184,25 +184,22 @@ describe("the new session page", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "Open a folder" }));
     await pill(/^Folder: website/);
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
-    expect(screen.getAllByRole("menuitem").map((e) => e.getAttribute("data-menu-item"))).toEqual(["project"]);
+    expect(screen.queryAllByRole("menuitem")).toEqual([]);
     write("Go");
     press(send());
     await waitFor(() => expect(started).toEqual(["s_new"]));
     expect(Object.keys(d.of("agent.start")[0]).sort()).toEqual(["backend", "effort", "model", "prompt", "root"]);
   });
 
-  test("a project has a name before it starts", async () => {
-    const d = door({ "agent.backends": () => ({ backends: BACKENDS.map((b) => ({ ...b, canOrchestrate: true })) }) });
-    show(d);
+  test("made a project instead, the words written so far go along and nothing starts here", async () => {
+    const d = door(), words: string[] = [];
+    show(d, { onProject: (w) => words.push(w) });
     await pill(/^Where in the repository/);
-    fireEvent.click(screen.getByRole("button", { name: "Add" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: /Start as a project/ }));
     write("Plan it");
-    expect(send().disabled).toBe(true);
-    fireEvent.change(screen.getByRole("textbox", { name: "Project name" }), { target: { value: "Storefront" } });
-    await waitFor(() => expect(send().disabled).toBe(false));
-    press(send());
-    await waitFor(() => expect(d.of("agent.start")[0]?.projectName).toBe("Storefront"));
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Make it a project/ }));
+    expect(words).toEqual(["Plan it"]);
+    expect(d.of("agent.start")).toEqual([]);
   });
 
   test("a repository's name is read from what people paste", () => {

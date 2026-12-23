@@ -1,7 +1,7 @@
 // The person's coding projects on every environment: what the Projects page lists, what a project's page shows, and what is done to one.
 //
 // * **Its record** (`store.ts`) is on every environment. Its sessions are on the one its main agent runs on, which answers for them
-//   (`project.get`, `project.states`); that one away, the page has the sessions kept here and says so.
+//   (`projects.get`, `projects.states`); that one away, the page has the sessions kept here and says so.
 // * **Reading a session of it here** (`openSession`): the environment that keeps it hands this one a copy, which follows from then on as
 //   that of any session started from here does (agents/hand-over.ts).
 // * **Suggestions** are made once, where the folder is, when a project begins; a try that failed is made again only at the engine's next
@@ -41,7 +41,7 @@ export interface ProjectsOptions {
   host: Host;
   now(): number;
   /** One question to another of the person's environments (`AnyPlace.ask`): `computer_offline` when it can't be reached. */
-  ask?(computer: string, call: "project.get" | "project.states" | "project.follow" | "project.finish", params: Record<string, unknown>): Promise<unknown>;
+  ask?(computer: string, call: "projects.get" | "projects.states" | "projects.follow" | "projects.finish", params: Record<string, unknown>): Promise<unknown>;
   /** A folder of this environment on its disk. */
   folder?(root: string): Promise<string>;
   /** Whether the person's read rules keep a file back. */
@@ -103,7 +103,7 @@ export class Projects {
     const r = this.#record(id);
     if (this.#here(id)) return { project: this.#view(id, r), sessions: this.#sessions(id), suggestions: this.#offers(id) };
     try {
-      const got = Theirs.parse(await this.#ask(r.computer, "project.get", { id }));
+      const got = Theirs.parse(await this.#ask(r.computer, "projects.get", { id }));
       const known = this.#theirs.get(r.computer);
       this.#theirs.set(r.computer, { at: known?.at ?? 0, states: { ...known?.states, [id]: got.state }, offline: false });
       return { project: this.#view(id, r), sessions: got.sessions, suggestions: got.suggestions };
@@ -122,7 +122,7 @@ export class Projects {
 
   async finish(id: string): Promise<void> {
     if (this.#here(id) || this.o.host.projects.get(id) === undefined) return this.o.host.finishProject(id);
-    await this.#ask(this.#record(id).computer, "project.finish", { id });
+    await this.#ask(this.#record(id).computer, "projects.finish", { id });
   }
 
   /** Makes a project's session readable here. */
@@ -137,7 +137,7 @@ export class Projects {
   async #follow(computer: string, session: string): Promise<void> {
     const { host } = this.o;
     for (let after = -1; ;) {
-      const page = Page.parse(await this.#ask(computer, "project.follow", { session, after }));
+      const page = Page.parse(await this.#ask(computer, "projects.follow", { session, after }));
       const records = page.records as unknown as SessionRecord[];
       if (after === -1) host.follow(page.view, page.meta as HandedMeta, records, { from: computer, by: page.view.computer, start: host.handed(session)?.move ?? randomBytes(12).toString("hex") });
       // (What it wrote meanwhile may have come by itself already.)
@@ -152,11 +152,11 @@ export class Projects {
   /** What another environment asks about the projects whose main agent runs here. */
   async answer(call: string, raw: unknown): Promise<unknown> {
     const { host } = this.o;
-    if (call === "project.states") return { states: Object.fromEntries(host.projects.list().filter((id) => this.#here(id)).map((id) => [id, this.#state(id)])) };
-    if (call === "project.follow") return this.#hand(Follow.parse(raw));
+    if (call === "projects.states") return { states: Object.fromEntries(host.projects.list().filter((id) => this.#here(id)).map((id) => [id, this.#state(id)])) };
+    if (call === "projects.follow") return this.#hand(Follow.parse(raw));
     const { id } = z.object({ id: SessionId }).parse(raw);
     if (!this.#here(id)) throw new ContractError("not_found", "That project isn't here.");
-    if (call === "project.finish") { await host.finishProject(id); return { ok: true }; }
+    if (call === "projects.finish") { await host.finishProject(id); return { ok: true }; }
     return { sessions: this.#sessions(id), suggestions: this.#offers(id), state: this.#state(id) };
   }
 
@@ -219,7 +219,7 @@ export class Projects {
     if (had !== undefined && this.o.now() - had.at < FRESH_MS) return Promise.resolve();
     const going = (async () => {
       let next: { states: Record<string, ProjectState>; offline: boolean };
-      try { next = { states: States.parse(await this.#ask(computer, "project.states", {})).states, offline: false }; } catch (err) { next = { states: {}, offline: offline(err) }; }
+      try { next = { states: States.parse(await this.#ask(computer, "projects.states", {})).states, offline: false }; } catch (err) { next = { states: {}, offline: offline(err) }; }
       const was = this.#theirs.get(computer);
       this.#theirs.set(computer, { ...next, at: this.o.now() });
       if (was === undefined || was.offline !== next.offline || !Bun.deepEquals(was.states, next.states)) this.#changed();

@@ -52,7 +52,7 @@ function world(o: { suggest?: (words: string) => Promise<string> } = {}) {
     const methods = {
       ...agentMethods({
         manager: w.manager, backends: () => [w.backend], computer: w.computer, localDevice: () => self, place: () => place, session: (id) => host.get(id), finishProject: (id) => projects.finish(id),
-        startThere: () => over.startThere((c, params) => place.ask(c, params["projectName"] === undefined ? "session.begin" : "project.begin", params)), sendThere: async () => ({}),
+        startThere: () => over.startThere((c, params) => place.ask(c, params["projectName"] === undefined ? "session.begin" : "projects.begin", params)), sendThere: async () => ({}),
       }),
       ...projectMethods(() => projects),
     };
@@ -65,15 +65,15 @@ function world(o: { suggest?: (words: string) => Promise<string> } = {}) {
   return { p, a, b, asked, cut };
 }
 const about = { name: "Shop", icon: "rocket", colour: "green", goal: "Sell chairs", folders: ["home/Laptop/project1"], instructions: "Write in Danish.", backend: "fake" };
-const only = async (s: { call(m: string): Promise<{ projects: ProjectView[] }> }) => (await s.call("project.list")).projects[0]!;
+const only = async (s: { call(m: string): Promise<{ projects: ProjectView[] }> }) => (await s.call("projects.list")).projects[0]!;
 
 test("a project has what the person said about it, its main agent is told, and an edit changes the views at once", async () => {
   const { a, p } = world();
-  const { project } = await a.call("project.create", { ...about, computer: "Studio", root: "home/Studio/project1" });
+  const { project } = await a.call("projects.create", { ...about, computer: "Studio", root: "home/Studio/project1" });
   expect(await only(a)).toMatchObject({ id: project, name: "Shop", icon: "rocket", colour: "green", goal: "Sell chairs", computer: "Studio", here: true, state: { sessions: 0, needsYou: 0 } });
   const { instructions } = await p.a.manager.bridgeHandlers().tools(project);
   for (const words of ["Sell chairs", "- home/Laptop/project1", "Write in Danish.", "Never implement changes or merge yourself"]) expect(instructions).toContain(words);
-  await a.call("project.edit", { id: project, patch: { name: "Chair shop", colour: null, goal: null, pinned: true, icon: "star" } });
+  await a.call("projects.edit", { id: project, patch: { name: "Chair shop", colour: null, goal: null, pinned: true, icon: "star" } });
   expect(a.host.get(project)).toMatchObject({ title: "Chair shop", pinned: true, icon: "star", project: { id: project, name: "Chair shop" } });
   const now = await only(a);
   expect(now).toMatchObject({ name: "Chair shop", pinned: true, instructions: "Write in Danish." });
@@ -88,7 +88,7 @@ test("a project has what the person said about it, its main agent is told, and a
 
 test("a project started from another environment runs and is kept there, and both list it", async () => {
   const { a, b } = world();
-  const { project } = await b.call("project.create", { ...about, computer: "Studio", root: "home/Studio/project1" });
+  const { project } = await b.call("projects.create", { ...about, computer: "Studio", root: "home/Studio/project1" });
   expect(a.host.keptHere(project)).toBe(true);
   expect(b.host.keptHere(project)).toBe(false);
   expect(b.host.get(project)).toMatchObject({ computer: "Studio", title: "Shop", project: { id: project, name: "Shop" } });
@@ -98,13 +98,13 @@ test("a project started from another environment runs and is kept there, and bot
 
 test("a project begun elsewhere is listed here with how it stands, its sessions open here, and what they write goes on arriving", async () => {
   const { a, b, p } = world();
-  const { project } = await a.call("project.create", { ...about, computer: "Studio", root: "home/Studio/project1" });
+  const { project } = await a.call("projects.create", { ...about, computer: "Studio", root: "home/Studio/project1" });
   const { sessionId } = await p.a.manager.start({ caller: { kind: "project", session: project }, backend: "fake", root: "home/Studio/project1", title: "Catalog", prompt: "Check" });
   await waitFor(() => a.host.get(sessionId)?.status === "idle", "the member's turn");
   expect(await only(b)).toMatchObject({ name: "Shop", here: false, state: { sessions: 1 } });
-  expect((await b.call("project.get", { id: project })).sessions.map((s: SessionView) => s.title)).toEqual(["Catalog"]);
-  await b.call("project.openSession", { project, session: project });
-  await b.call("project.openSession", { project, session: sessionId });
+  expect((await b.call("projects.get", { id: project })).sessions.map((s: SessionView) => s.title)).toEqual(["Catalog"]);
+  await b.call("projects.openSession", { project, session: project });
+  await b.call("projects.openSession", { project, session: sessionId });
   expect(b.host.history(sessionId).length).toBe(a.host.history(sessionId).length);
   expect(b.host.keptHere(sessionId)).toBe(false);
   expect(b.host.get(sessionId)).toMatchObject({ computer: "Studio", project: { id: project } });
@@ -115,23 +115,23 @@ test("a project begun elsewhere is listed here with how it stands, its sessions 
 
 test("with its environment off a project can be read and changed here, says it is off, and finishing it waits for that environment", async () => {
   const { a, b, cut } = world();
-  const { project } = await b.call("project.create", { ...about, computer: "Studio", root: "home/Studio/project1" });
+  const { project } = await b.call("projects.create", { ...about, computer: "Studio", root: "home/Studio/project1" });
   cut();
   const away = await only(b);
   expect(away).toMatchObject({ offline: true, here: true });
   expect("state" in away).toBe(false);
-  await b.call("project.edit", { id: project, patch: { goal: "Sell tables" } });
-  expect((await b.call("project.get", { id: project })).project).toMatchObject({ goal: "Sell tables", offline: true });
+  await b.call("projects.edit", { id: project, patch: { goal: "Sell tables" } });
+  expect((await b.call("projects.get", { id: project })).project).toMatchObject({ goal: "Sell tables", offline: true });
   expect(await b.call("agent.finishProject", { session: project }).catch((e: Error) => e.message)).toBe("Studio can't be reached now.");
   expect(a.host.get(project)?.project?.id).toBe(project);
 });
 
 test("a project finished from another environment keeps its sessions, and stays listed as finished", async () => {
   const { a, b, p } = world();
-  const { project } = await b.call("project.create", { ...about, computer: "Studio", root: "home/Studio/project1" });
+  const { project } = await b.call("projects.create", { ...about, computer: "Studio", root: "home/Studio/project1" });
   const { sessionId } = await p.a.manager.start({ caller: { kind: "project", session: project }, backend: "fake", root: "home/Studio/project1", title: "Catalog", prompt: "Check" });
   await waitFor(() => a.host.get(sessionId)?.status === "idle" && a.host.get(project)?.status === "idle" && a.host.history(project).some((r) => r.type === "input"), "the report");
-  await b.call("project.openSession", { project, session: sessionId });
+  await b.call("projects.openSession", { project, session: sessionId });
   await waitFor(() => a.host.get(project)?.status === "idle", "the main agent to rest");
   await b.call("agent.finishProject", { session: project });
   for (const s of [a, b]) {
@@ -146,8 +146,8 @@ test("suggestions are made once from the goal and the folder, and are gone once 
   const { a, p, asked } = world();
   writeFileSync(join(p.a.project, "README.md"), "A shop for chairs.");
   writeFileSync(join(p.a.project, ".env"), "KEY=dummy");
-  const { project } = await a.call("project.create", { ...about, computer: "Studio", root: "home/Studio/project1" });
-  const offers = async () => (await a.call("project.get", { id: project })).suggestions;
+  const { project } = await a.call("projects.create", { ...about, computer: "Studio", root: "home/Studio/project1" });
+  const offers = async () => (await a.call("projects.get", { id: project })).suggestions;
   await waitFor(async () => (await offers()).length > 0, "the suggestions");
   expect(await offers()).toEqual([{ title: "Read the code", text: "Have a session read the code and say what is there." }, { title: "Write tests", text: "Hand the missing tests to a session." }]);
   expect(asked[0]).toContain("Goal: Sell chairs");
@@ -166,10 +166,10 @@ test("suggestions are made once from the goal and the folder, and are gone once 
 
 test("a project without a model to ask has no suggestions, and one from before there were records is listed", async () => {
   const { a, p } = world({ suggest: async () => { throw new Error("no model is signed in"); } });
-  const { project } = await a.call("project.create", { name: "Plain", backend: "fake", computer: "Studio", root: "home/Studio/project1" });
-  expect((await a.call("project.get", { id: project })).suggestions).toEqual([]);
+  const { project } = await a.call("projects.create", { name: "Plain", backend: "fake", computer: "Studio", root: "home/Studio/project1" });
+  expect((await a.call("projects.get", { id: project })).suggestions).toEqual([]);
   a.host.projects.put(project, undefined);
-  expect((await a.call("project.list")).projects).toEqual([]);
+  expect((await a.call("projects.list")).projects).toEqual([]);
   const later = new Projects({ home: p.a.mossHome, self: () => "Studio", host: a.host, now: () => Date.now() });
   later.start();
   closers.push(() => later.close());
@@ -178,9 +178,9 @@ test("a project without a model to ask has no suggestions, and one from before t
 
 test("the main session deleted takes its project along, and the file is only the person's", async () => {
   const { a, p } = world();
-  const { project } = await a.call("project.create", { name: "Plain", backend: "fake", computer: "Studio", root: "home/Studio/project1" });
+  const { project } = await a.call("projects.create", { name: "Plain", backend: "fake", computer: "Studio", root: "home/Studio/project1" });
   expect(Object.keys(JSON.parse(readFileSync(projectsPath(p.a.mossHome), "utf8")))).toEqual([project]);
   expect(new ProjectStore(projectsPath(p.a.mossHome)).get(project)?.name).toBe("Plain");
   await a.host.remove(project);
-  expect((await a.call("project.list")).projects).toEqual([]);
+  expect((await a.call("projects.list")).projects).toEqual([]);
 });

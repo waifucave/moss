@@ -1,4 +1,4 @@
-// The Projects page's calls (protocol projects.ts), the person's own from the app. Making a project is `agents/rpc.ts`'s (`project.create`):
+// The Projects page's calls (protocol projects.ts), the person's own from the app. Making a project is `agents/rpc.ts`'s (`projects.create`):
 // it is a start like any other. The projects come with the agents and go with them: until they are up a call is told to try again.
 import { AGENTS_METHODS, ERR } from "@waifucave/moss-protocol";
 import { handler, MethodError, requireUser, type MethodHandler } from "../bots/rpc";

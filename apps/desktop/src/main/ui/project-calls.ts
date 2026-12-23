@@ -1,11 +1,11 @@
-// The Projects page's calls (`project.*`), for MOSS Code's own parts. The engine keeps the projects; here a folder the person adds comes
+// The Projects page's calls (`projects.*`), for MOSS Code's own parts. The engine keeps the projects; here a folder the person adds comes
 // as a pick token, never as a path of the page's own making (`start-calls.ts`), beside those the project already has, by their paths as
 // the engine told them. What the engine refuses comes back as `{ refused: { about, why } }`, as for a start.
 import { ProjectDetails, ProjectName, ProjectPatch, PROJECT_FOLDERS_MAX, SessionIcon, SessionId } from "@waifucave/moss-protocol";
 import { redeemFolder, refusedOf, type Refused } from "./start-calls";
 import { obj, startParams, type TreeCaller, type TreeRoute } from "./tree-calls";
 
-export const PROJECT_CALLS: ReadonlySet<string> = new Set(["project.list", "project.get", "project.openSession", "project.create", "project.edit"]);
+export const PROJECT_CALLS: ReadonlySet<string> = new Set(["projects.list", "projects.get", "projects.openSession", "projects.create", "projects.edit"]);
 const COMPUTER = /^[^\u0000-\u001f/\\]{1,64}$/;
 const SAID = ProjectDetails.omit({ folders: true }).extend({ icon: SessionIcon.optional() });
 
@@ -26,23 +26,23 @@ export async function projectCall(r: TreeRoute, part: string, c: TreeCaller): Pr
   };
 
   switch (r.method) {
-    case "project.list": return r.request("project.list", {});
-    case "project.get": return r.request("project.get", { id: id("id") });
-    case "project.openSession":
-      try { return await r.request("project.openSession", { project: id("project"), session: id("session") }); } catch (err) { return refusedOf(err, "environment", "That environment didn't answer."); }
-    case "project.edit": {
+    case "projects.list": return r.request("projects.list", {});
+    case "projects.get": return r.request("projects.get", { id: id("id") });
+    case "projects.openSession":
+      try { return await r.request("projects.openSession", { project: id("project"), session: id("session") }); } catch (err) { return refusedOf(err, "environment", "That environment didn't answer."); }
+    case "projects.edit": {
       const { folders, ...rest } = obj(raw.patch);
       const patch = ProjectPatch.omit({ folders: true }).safeParse(rest);
       if (!patch.success) throw r.refuse("that isn't a change of a project");
       const at = id("id");
       let next: string[] | undefined;
       if (folders !== undefined) {
-        const now = obj(obj(await r.request("project.get", { id: at })).project).folders;
+        const now = obj(obj(await r.request("projects.get", { id: at })).project).folders;
         const got = await foldersOf(folders, Array.isArray(now) ? now.filter((x): x is string => typeof x === "string") : []);
         if ("refused" in got) return got;
         next = got;
       }
-      try { return await r.request("project.edit", { id: at, patch: { ...patch.data, ...(next === undefined ? {} : { folders: next }) } }); } catch (err) { return refusedOf(err, "agent", "The project wasn't changed."); }
+      try { return await r.request("projects.edit", { id: at, patch: { ...patch.data, ...(next === undefined ? {} : { folders: next }) } }); } catch (err) { return refusedOf(err, "agent", "The project wasn't changed."); }
     }
     default: break;
   }
@@ -58,7 +58,7 @@ export async function projectCall(r: TreeRoute, part: string, c: TreeCaller): Pr
   const at = await redeemFolder(r, part, root, computer);
   if ("refused" in at) return at;
   try {
-    const got = obj(await r.request("project.create", { ...said.data, ...checked, name: called.data, computer, root: at.root, ...(more.length === 0 ? {} : { folders: more }) }));
+    const got = obj(await r.request("projects.create", { ...said.data, ...checked, name: called.data, computer, root: at.root, ...(more.length === 0 ? {} : { folders: more }) }));
     if (typeof got.project !== "string") return { refused: { about: "agent", why: "The project didn't start." } };
     r.openSession?.(c.windowId, got.project);
     return { project: got.project };

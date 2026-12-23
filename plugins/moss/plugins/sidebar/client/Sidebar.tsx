@@ -5,7 +5,7 @@
 // accessible name. It paints no background of its own: the window frame puts the sidebar's material
 // (or its solid colour) behind it.
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { HelpMark, SessionShard, sessionShardState, useKept } from "@waifucave/moss-plugin-sdk/ui";
+import { HelpMark, MossIcon, ProjectMark, SessionShard, sessionShardState, useKept } from "@waifucave/moss-plugin-sdk/ui";
 import {
   IconArchive,
   IconArrow,
@@ -217,6 +217,9 @@ function SessionRow({ session, props }: { session: SidebarSession; props: Sideba
   );
 }
 
+/** The Projects page's route. */
+const PROJECTS_PAGE: SidebarRoute = { kind: "app", appId: "projects" };
+
 function ProjectGroup({ project, folded, onFold, props }: { project: SidebarProject; folded: boolean; onFold: () => void; props: SidebarProps }) {
   // An id from React, never from the project's own id: a space or a quote in it would break `aria-controls`.
   const listId = useId();
@@ -232,6 +235,7 @@ function ProjectGroup({ project, folded, onFold, props }: { project: SidebarProj
           title={project.path}
           onClick={onFold}
         >
+          {project.lead !== undefined && <ProjectMark id={project.lead} icon={project.mark?.icon} colour={project.mark?.colour} size={16} />}
           <Fade className="cl-sidebar__project-name">{project.name}</Fade>
           {project.elsewhere !== undefined && <span className="cl-sidebar__elsewhere" role="img" aria-label={S.onEnvironment(project.elsewhere)} title={S.onEnvironment(project.elsewhere)}><IconElsewhere /></span>}
           {folded ? <IconChevronRight /> : <IconChevronDown />}
@@ -352,7 +356,7 @@ export function Sidebar(props: SidebarProps) {
   const action = (key: string, icon: ReactNode, label: string, onClick: (() => void) | undefined) =>
     onClick ? (
       <li key={key}>
-        <button type="button" className="cl-sidebar__row cl-sidebar__action" aria-current={key === "new" && props.route.kind === "new" ? "page" : undefined} onClick={onClick}>
+        <button type="button" className="cl-sidebar__row cl-sidebar__action" aria-current={(key === "new" && props.route.kind === "new") || (key === "projects" && sameRoute(props.route, PROJECTS_PAGE)) ? "page" : undefined} onClick={onClick}>
           {icon}
           <Fade className="cl-sidebar__title">{label}</Fade>
         </button>
@@ -386,6 +390,7 @@ export function Sidebar(props: SidebarProps) {
       <ul className="cl-sidebar__actions">
         {action("new", <IconPlus />, S.newSession, props.onNew)}
         {action("search", <IconSearch />, S.search, props.onSearch)}
+        {action("projects", <MossIcon name="project" size={16} />, S.projectsPage, props.projectsPage ? () => props.onNavigate(PROJECTS_PAGE) : undefined)}
         {action("outputs", <IconOutputs />, S.outputs, props.onOutputs)}
         {action("plugins", <IconPlugins />, S.plugins, props.onPlugins)}
         {action("more", <IconMore />, S.more, props.onMore)}

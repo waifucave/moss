@@ -7,6 +7,7 @@ import { failureEndWhenIdle, END_LABEL } from "@waifucave/moss-plugin-sdk/sessio
 import { Spot, useApprovals, useBackendNames, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useLoad } from "./data";
 import { S } from "./strings";
+import { HandOver } from "./HandOver";
 import { ProjectHeader } from "./ProjectHeader";
 import { BotTab } from "./Window";
 
@@ -42,6 +43,8 @@ export function AgentTab({ props }: Pick<EntryProps<{ route?: string; params?: {
   const nameOf = useBackendNames();
   const initial = useLoad(() => (id && api.sessions?.get ? api.sessions.get(id) : Promise.reject(new Error("no session"))), [api, id]);
   const [latest, setLatest] = useState<SessionView>();
+  /** Words for the composer: a suggestion the person took. */
+  const [fill, setFill] = useState<{ text: string; n: number } | undefined>();
   useEffect(() => {
     if (!initial?.project || initial.id !== id) return;
     return api.sessions?.watch?.((s) => { if (s.id === id) setLatest(s); });
@@ -58,12 +61,13 @@ export function AgentTab({ props }: Pick<EntryProps<{ route?: string; params?: {
       {/* The tab's top corner (spec revision 20, §9.5): small controls plugins add (the canvas's switch back to the start page), given the session, its kind and `navigate`. In `main` only. */}
       {!inPanel && <div className="cl-agent-tab__corner"><Spot name="session.corner" props={{ session: id, kind: session.kind, sessionKind: session.kind, ...(props.navigate !== undefined ? { navigate: props.navigate } : {}) }} /></div>}
       <BotTab
-        header={!inPanel && session.project && <ProjectHeader session={session} open={(session) => props.navigate?.({ route: "agent", params: { session } })} />}
+        header={!inPanel && session.project && <ProjectHeader session={session} open={(session) => props.navigate?.({ route: "agent", params: { session } })} {...(props.navigate !== undefined ? { onEdit: () => props.navigate!({ route: "projects", params: { edit: session.project!.id } }) } : {})} />}
         conversation={<Spot name="conversation" props={{ ...at, waitingStatus: true, ...(props.onOpenPanel !== undefined && props.tasksPanel === true ? { onOpenTasks: () => props.onOpenPanel!("tasks") } : {}), ...(props.navigate !== undefined ? { onOpenAgent: (agent: string) => props.navigate?.({ route: "agent", params: { session: agent } }) } : {}) }} />}
         composer={
           <>
             {status}
-            <Spot name="composer" props={{ ...at, ...(props.onOpenPanel !== undefined && props.terminalPanel === true ? { onOpenPanel: props.onOpenPanel } : {}), ...(session.kind === "coding" && props.navigate !== undefined ? { onOpenPlugins: (plugin?: string) => props.navigate?.({ route: "plugins", params: plugin === undefined ? {} : { id: plugin } }) } : {}) }} />
+            {!inPanel && session.project?.id === session.id && <HandOver key={id} project={id} onTake={(text) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }))} />}
+            <Spot name="composer" props={{ ...at, ...(fill !== undefined ? { fill } : {}), ...(props.onOpenPanel !== undefined && props.terminalPanel === true ? { onOpenPanel: props.onOpenPanel } : {}), ...(session.kind === "coding" && props.navigate !== undefined ? { onOpenPlugins: (plugin?: string) => props.navigate?.({ route: "plugins", params: plugin === undefined ? {} : { id: plugin } }) } : {}) }} />
           </>
         }
       />

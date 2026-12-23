@@ -1749,54 +1749,58 @@ test("the first project offers installed agents and starts only with a picked fo
   expect(starts).toEqual(["new"]);
 });
 
-test("the project tab shows live member work and opens the member's conversation and back", async () => {
-  const project = { id: "store", name: "Store" };
-  const lead = s("store", { kind: "coding", title: "Store", project });
-  const ui = s("ui", { kind: "coding", title: "Design", project, status: "prompting" });
-  const listeners: ((s: SessionView) => void)[] = [];
-  await mount({ route: { route: "agent", params: { session: lead.id } } }, [], [lead, ui, ...SESSIONS], (l) => listeners.push(l), {}, {}, {
-    history: async () => ({ events: [{ type: "session_message", text: "Check layout" }], hasMore: false }),
+const STORE = { id: "store", name: "Store" };
+const projectView = (more: object = {}) => ({ id: "store", name: "Storefront", icon: "leaf", colour: "teal", computer: "Studio", root: "home/Studio/store", backend: "moss-code", createdAt: 1, updatedAt: 1, here: true, ...more });
+
+test("a project's main conversation has its own line, its way to change it, and its sessions beside it; a session of it leads back", async () => {
+  const lead = s("store", { kind: "coding", title: "Store", project: STORE });
+  const ui = s("ui", { kind: "coding", title: "Design", project: STORE, status: "prompting" });
+  const { core } = await mount({ route: { route: "agent", params: { session: lead.id } } }, [], [lead, ui, ...SESSIONS], undefined, {}, {
+    "projects.list": () => ({ projects: [projectView()] }), "projects.edit": () => ({ ok: true }), "projects.get": () => ({ project: projectView(), sessions: [ui], suggestions: [] }),
   });
-  const members = screen.getByRole("navigation", { name: "Project members" });
-  expect(members.textContent).toContain("DesignWorkingCheck layout");
-  expect(members.querySelectorAll("button")).toHaveLength(1);
-  await act(async () => { for (const l of listeners) l({ ...ui, status: "idle" }); await settle(); });
-  expect(members.textContent).toContain("Done");
-  fireEvent.click(members.querySelector("button")!);
+  const line = document.querySelector(".cl-project")!;
+  expect(line.querySelector("strong")!.textContent).toBe("Storefront");
+  expect(line.querySelector("[data-project-mark]")!.getAttribute("data-project-mark")).toBe("teal");
+  fireEvent.click(screen.getByRole("button", { name: "Pin project" }));
   await act(() => settle(20));
-  expect(stubText("sidebar")).toContain('"session":"ui"');
-  fireEvent.click(screen.getByRole("button", { name: "Back to Store" }));
+  expect(core.calls.filter((c) => c.method === "projects.edit").map((c) => c.params)).toEqual([{ id: "store", patch: { pinned: true } }]);
+  fireEvent.click(screen.getByRole("button", { name: "Edit project" }));
+  await act(() => settle(20));
+  expect(stubText("sidebar")).toContain('"route":"projects","params":{"edit":"store"}');
+});
+
+test("a session of a project leads back to its main conversation", async () => {
+  const lead = s("store", { kind: "coding", title: "Store", project: STORE });
+  await mount({ route: { route: "agent", params: { session: "ui" } } }, [], [lead, s("ui", { kind: "coding", title: "Design", project: STORE }), ...SESSIONS], undefined, {}, { "projects.list": () => ({ projects: [projectView()] }) });
+  fireEvent.click(screen.getByRole("button", { name: "Back to Storefront" }));
   await act(() => settle(20));
   expect(stubText("sidebar")).toContain('"session":"store"');
 });
 
-test("failed, stopped and blocked members remain openable and finishing keeps sessions", async () => {
-  const project = { id: "store", name: "Store" };
-  const sessions = [
-    s("store", { kind: "coding", title: "Store", project }),
-    s("design", { kind: "coding", title: "Design", project, failure: "crashed" }),
-    s("api", { kind: "coding", title: "API", project, status: "stopped" }),
-    s("schema", { kind: "coding", title: "Schema", project, status: "prompting", needsYou: { cards: 1, questions: 0 } }),
-  ];
-  const { core } = await mount({ route: { route: "agent", params: { session: "store" } } }, [], sessions, undefined, {}, {
-    "agent.finishProject": () => ({ ok: true }),
+test("finishing a project asks first, once, and keeps every session", async () => {
+  const { core } = await mount({ route: { route: "agent", params: { session: "store" } } }, [], [s("store", { kind: "coding", title: "Store", project: STORE })], undefined, {}, {
+    "agent.finishProject": () => ({ ok: true }), "projects.list": () => ({ projects: [projectView()] }),
   });
-  const nav = screen.getByRole("navigation", { name: "Project members" });
-  expect(nav.textContent).toContain("DesignCrashed");
-  expect(nav.textContent).toContain("APIStopped");
-  const row = screen.getByRole("button", { name: /Schema Approval needed/ });
-  fireEvent.click(row);
-  await act(() => settle(20));
-  expect(stubText("sidebar")).toContain('"session":"schema"');
-  fireEvent.click(screen.getByRole("button", { name: "Back to Store" }));
-  await act(() => settle(20));
-  const finish = () => fireEvent.click(screen.getByRole("button", { name: "Finish project" }));
-  finish();
-  expect(screen.getByText(/Members continue independently/)).toBeDefined();
+  const choose = () => fireEvent.click(screen.getByRole("button", { name: "Finish project" }));
+  choose();
+  expect(screen.getByText(/Every session stays/)).toBeDefined();
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(core.calls.some((c) => c.method === "agent.finishProject")).toBe(false);
-  finish();
-  finish();
+  choose();
+  const finish = screen.getByRole("button", { name: "Finish project" });
+  fireEvent.click(finish);
+  fireEvent.click(finish);
   await act(() => settle(20));
   expect(core.calls.filter((c) => c.method === "agent.finishProject")).toEqual([{ method: "agent.finishProject", params: { session: "store" } }]);
+});
+
+test("what a new project could hand over stands over the composer; a press puts it there and sends nothing", async () => {
+  const { core } = await mount({ route: { route: "agent", params: { session: "store" } } }, [], [s("store", { kind: "coding", title: "Store", project: STORE })], undefined, {}, {
+    "projects.list": () => ({ projects: [projectView()] }), "projects.get": () => ({ project: projectView(), sessions: [], suggestions: [{ title: "Read the code", text: "Have a session read the code." }] }),
+  });
+  fireEvent.click(screen.getByRole("button", { name: /Read the code/ }));
+  await act(() => settle(20));
+  expect(stubText("composer")).toContain('"fill":{"text":"Have a session read the code.","n":1}');
+  expect(screen.queryByRole("region", { name: "To hand over first" })).toBeNull();
+  expect(core.calls.some((c) => c.method === "user.send")).toBe(false);
 });

@@ -314,7 +314,7 @@ const CHANGES: ReadonlySet<AgentPlaceCall> = new Set(["agent.clone", "worktree.m
  *  before the wait ends and a refused start's `worktree.drop` never meets one still being written. */
 const WORKTREE_WAIT_MS = 4 * 60_000;
 /** What reads or writes a whole folder. */
-const LONG_CALLS: ReadonlySet<AgentPlaceCall> = new Set(["picture.put", "move.look", "move.pack", "move.same", "move.place", "move.take", "move.settle", "session.act", "session.begin", "project.begin", "project.follow"]);
+const LONG_CALLS: ReadonlySet<AgentPlaceCall> = new Set(["picture.put", "move.look", "move.pack", "move.same", "move.place", "move.take", "move.settle", "session.act", "session.begin", "projects.begin", "projects.follow"]);
 
 export interface AnyPlaceOptions {
   /** Stages a picture of the person's next message to a session this computer keeps; answers its path here. */
@@ -412,20 +412,20 @@ export class AnyPlace {
         const p = SESSIONS_METHODS.sessionStageImage.params.parse(params);
         return { path: this.o.picture(p) };
       }
-      case "project.get":
-      case "project.states":
-      case "project.follow":
-      case "project.finish": {
+      case "projects.get":
+      case "projects.states":
+      case "projects.follow":
+      case "projects.finish": {
         const projects = this.o.projects?.();
         if (projects === undefined) throw new ContractError("refused", "This environment isn't ready yet. Try again in a moment.");
         return projects.answer(call, params);
       }
-      case "project.begin":
+      case "projects.begin":
       case "session.begin":
       case "session.act":
       case "session.told":
         if (this.o.kept === undefined) throw new ContractError("refused", "This environment isn't ready yet. Try again in a moment.");
-        return call === "session.act" ? this.o.kept.act(params) : call === "session.begin" || call === "project.begin" ? this.o.kept.begin(params) : this.o.kept.told(from, params);
+        return call === "session.act" ? this.o.kept.act(params) : call === "session.begin" || call === "projects.begin" ? this.o.kept.begin(params) : this.o.kept.told(from, params);
       case "move.look": return this.o.moves.look(params);
       case "move.pack": return this.o.moves.pack(params);
       case "move.read": return this.o.moves.read(params);

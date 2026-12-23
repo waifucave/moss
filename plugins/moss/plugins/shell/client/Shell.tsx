@@ -48,7 +48,9 @@ import { useCloseGuard } from "./close-guard";
 const entryRef = (e: { pluginId: string; id: string }) => `${e.pluginId}#${e.id}`;
 
 /** The panel keys besides the session column, each a `panel` entry's key. */
-const PANEL_KEYS = ["terminal", "diff", "browser", "files", "tasks", "agent"] as const;
+const PANEL_KEYS = ["terminal", "diff", "browser", "files", "tasks", "agent", "members", "project"] as const;
+/** Those a project's sessions alone have. */
+const PROJECT_PANELS: readonly string[] = ["members", "project"];
 
 /** What `main` shows: B's `main` props (`route`, `params`). */
 export interface ShellRoute {
@@ -565,10 +567,19 @@ export function Shell({ props }: EntryProps<ShellProps>) {
 
   // A file the person opened from the changes: the files panel comes forward with it. `n` counts the asks, so the same file opens again.
   const [fileAsk, setFileAsk] = useState<{ session: string; path: string; n: number } | undefined>(undefined);
+  /** Opens a session of a project: one another environment keeps is brought here first, or the refusal says why it can't be. */
+  const openOfProject = (project: string) => async (id: string) => {
+    if (!sessions?.some((x) => x.id === id)) {
+      const r = await core?.call("projects.openSession", { project, session: id }) as { refused?: { why: string } } | undefined;
+      if (r?.refused !== undefined) throw new Error(r.refused.why);
+    }
+    navigate({ route: "agent", params: { session: id } });
+  };
   /** What the stock panels hand each other through the window; never in `panelProps`, which also goes to the core as plain data. */
   const panelLinks = (id: string): Record<string, unknown> =>
     id === "diff" && filled.has("files") && session?.root !== undefined
       ? { onOpenFile: (path: string) => { setFileAsk((a) => ({ session: session.id, path: `${session.root!.replace(/\/+$/, "")}/${path}`, n: (a?.n ?? 0) + 1 })); openPanelTab("files", { person: true }); } }
+      : PROJECT_PANELS.includes(id) && session?.project !== undefined ? { project: session.project.id, onOpenSession: openOfProject(session.project.id), onEditProject: () => navigate({ route: "projects", params: { edit: session.project!.id } }) }
       : id === "files" && fileAsk !== undefined && fileAsk.session === tabSession ? { openFile: { path: fileAsk.path, n: fileAsk.n } } : {};
   const panelProps = (id: string): Record<string, unknown> =>
     id === "agent" && agentSession
@@ -595,7 +606,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     const icon = panelIconUrl(e.pluginId, e.fields?.icon);
     return { id, title: fieldText(e.fields?.title)!, pluginId: e.pluginId, pluginName: e.pluginName, ...(icon !== undefined ? { icon } : {}) };
   });
-  const filled = new Set<string>([...(filledList[0] ? ["session"] : []), ...PANEL_KEYS.filter((_, i) => filledList[i + 1]), ...ownById.keys()]);
+  const filled = new Set<string>([...(filledList[0] ? ["session"] : []), ...PANEL_KEYS.filter((id, i) => filledList[i + 1] && (session?.project !== undefined || !PROJECT_PANELS.includes(id))), ...ownById.keys()]);
   // Not before the tab's session is known: its kind decides which panels fit it (`when.session`), and until then it is a guess.
   const settled = (shown?.route !== "agent" || session !== undefined) && (agent === undefined || agentSession !== undefined);
   // Nor before every spot has answered once: a window document that loads again (a plugin's layer first served) starts with empty
@@ -610,6 +621,9 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       setModel((m) => T.keepKinds(m, fits));
     }
   }, [closing.join("|"), key]);
+  // A project's main conversation has its sessions beside it from the first look; put away, they stay away.
+  const leads = kind === "coding" && session !== undefined && session.project?.id === session.id && filled.has("members");
+  useEffect(() => { if (leads && tabStates[key] === undefined) setModel((m) => T.openTab(m, "members")); }, [leads, key]); // eslint-disable-line react-hooks/exhaustive-deps
   // The browser's pages, as this panel's tabs: the one browser view told which page to show and reporting its pages back.
   const pages = usePageHost({ model, setModel, kind });
   // What each view's part says it shows (`useTabTitle`): its tab's title in place of the panel's name. A browser page's comes from the page.

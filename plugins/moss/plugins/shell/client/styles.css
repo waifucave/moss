@@ -1962,53 +1962,126 @@ button.cl-tab--start[data-selected] {
 .cl-first-project .day-model .day-options button { width:100%; }
 .cl-first-project .day-model button > svg { flex: none; align-self: center; }
 
-/* The roster stays above the conversation. Leave room for the canvas switch at the right. */
+/* The project's line stays above the conversation. Room for the corner's own control at the right. */
 .cl-window__content .cl-agent-tab[data-place="main"] > .cl-bot-tab:has(.cl-project) > .cl-bot-tab__conversation {
   --cl-inset-top: 0px;
 }
+
 .cl-project {
   display: flex;
   align-items: center;
-  gap: var(--moss-space-s);
+  gap: 8px;
+  box-sizing: border-box;
+  height: 40px;
   margin: 0 56px 0 16px;
-  min-height: 44px;
-  padding: 6px 0;
-  overflow-x: auto;
+  color: var(--moss-color-text);
+  font-size: var(--moss-font-size-control);
   white-space: nowrap;
-  font-size: var(--moss-font-size-caption);
+}
+
+.cl-project > strong {
+  font-weight: var(--moss-font-weight-regular);
+}
+
+.cl-project__note,
+.cl-project-confirm {
+  flex: 1 1 auto;
+  min-width: 0;
   color: var(--moss-color-text-muted);
 }
-.cl-project-members {
-  display: flex;
-  align-items: center;
-  flex: 1;
-  gap: var(--moss-space-s);
-  overflow-x: auto;
-  min-width: 0;
+
+.cl-project-confirm {
+  white-space: normal;
 }
-.cl-project-confirm { flex: 1; min-width: 140px; white-space: normal; }
-.cl-project button {
-  border: 1px solid var(--moss-color-hairline-raised);
-  background: var(--moss-color-surface);
+
+.cl-project > button,
+.cl-project__icon,
+.cl-hand-over button {
+  border: none;
   border-radius: var(--moss-radius-medium);
-  padding: 6px 10px;
-  font: inherit;
+  background: transparent;
   color: var(--moss-color-text);
+  font: inherit;
   cursor: pointer;
 }
-.cl-project button:hover { background: var(--moss-color-hover); }
-.cl-project-member {
-  display: grid;
+
+.cl-project > button {
+  display: inline-flex;
   align-items: center;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: 2px 6px;
-  text-align: left;
-  flex: 0 0 220px;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
 }
-.cl-project-member small {
-  grid-column: 2 / -1;
-  font-size: inherit;
+
+.cl-project > .cl-project__icon,
+.cl-project__icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+}
+
+.cl-project > button:hover,
+.cl-project__icon:hover,
+.cl-hand-over button:hover {
+  background: var(--moss-color-hover);
+}
+
+/* What a new project could hand over first: a box as wide as the composer it stands on. */
+.cl-hand-over {
+  box-sizing: border-box;
+  margin-bottom: 8px;
+  padding: 6px;
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: 12px;
+  color: var(--moss-color-text);
+  font-family: var(--moss-font-sans);
+  font-size: var(--moss-font-size-body);
+}
+
+.cl-hand-over > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-left: 8px;
+}
+
+.cl-hand-over h2 {
+  margin: 0;
   color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+  font-weight: var(--moss-font-weight-regular);
+}
+
+.cl-hand-over ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cl-hand-over li > button {
+  display: grid;
+  gap: 1px;
+  width: 100%;
+  padding: 7px 8px;
+  text-align: start;
+}
+
+.cl-hand-over li strong {
+  font-weight: var(--moss-font-weight-regular);
+}
+
+.cl-hand-over li span {
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+  line-height: 1.4;
+}
+
+:is(.cl-project, .cl-hand-over) button:focus-visible {
+  outline: var(--cl-ring-width, 2px) solid var(--cl-ring-color, var(--moss-color-text-secondary));
+  outline-offset: -1px;
 }
 
 /* Only the live main transcript borrows the composer's space. A sealed stack,

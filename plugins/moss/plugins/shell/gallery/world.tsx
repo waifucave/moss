@@ -8,7 +8,7 @@
 import { NOW } from "./clock";
 import { type TestEntry as UiEntry, type TestRuntime as UiRuntime, card, catalogSpot, computerView, deviceView, fakeApi, pluginDetail, pluginSummary, runtimeWith } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { ActivityView, BotView, CardMeta, ComputerView, DeviceView, PluginApi, PluginSummary, PointEntry, SessionView } from "@waifucave/moss-plugin-sdk";
-import type { CoreClient } from "@waifucave/moss-plugin-sdk/ui";
+import type { CoreClient, ProjectView } from "@waifucave/moss-plugin-sdk/ui";
 import type { EntryComponent } from "../client/local";
 
 /** A running plugin's UI as `plugin.ui` lists it: its themes and string tables, the rest left plain. */
@@ -308,6 +308,9 @@ export interface WorldOptions {
   /** The pages the Browser panel's browser holds, instead of one empty tab (a screen's own titles and site icons). */
   browserTabs?: Parameters<typeof tabView>[1][];
   /** Plugins beyond MOSS's own: their entries and components. */
+  /** The projects the core lists, and what one of them could hand over first. */
+  projects?: readonly ProjectView[];
+  suggestions?: readonly { title: string; text: string }[];
   extra?: { pluginId: string; entries: Omit<UiEntry, "pluginId" | "source" | "enabledAt">[]; components: Record<string, EntryComponent>; capabilities?: string[] }[];
 }
 
@@ -408,11 +411,15 @@ export function world(options: WorldOptions = {}): UiRuntime {
   const waitingCards = (id: string) => (options.cards ?? []).filter((c) => c.session === id).length;
   const sessions = [...SESSIONS, ...(options.extraSessions ?? [])].map((s) => (transcripts[s.id]?.running ? { ...s, status: "prompting" as const } : s)).map((s) => (waitingCards(s.id) > 0 ? { ...s, needsYou: { cards: waitingCards(s.id), questions: 0 } } : s));
 
+  const answers: Handlers = {
+    "projects.list": () => ({ projects: options.projects ?? [] }),
+    "projects.get": ({ id }) => ({ project: options.projects?.find((p) => p.id === id), sessions: sessions.filter((s) => s.project?.id === id && s.id !== id), suggestions: options.suggestions ?? [] }),
+  };
   const core: CoreClient = {
     call(method, params) {
       const handler = (method === "account.status" && options.accountName !== undefined
         ? () => ({ signedIn: true, provider: "email", user: { id: "u1", name: options.accountName } })
-        : coreHandlers[method]) as ((p: unknown) => unknown) | undefined;
+        : answers[method] ?? coreHandlers[method]) as ((p: unknown) => unknown) | undefined;
       if (!handler) return fail(`no such method: ${method}`, method);
       try {
         const result = handler(params) as { applied?: boolean; card?: string };

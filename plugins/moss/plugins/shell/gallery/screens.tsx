@@ -28,7 +28,9 @@ import browserManifest from "../../browser-view/moss.json";
 import { BrowserPanel } from "../../browser-view/client/BrowserPanel";
 import "../../browser-view/client/styles.css";
 import { NewSessionSample } from "../../canvas/gallery/new-session";
+import { ProjectsSample, SAMPLE_PROJECTS, type ProjectsAt } from "../../canvas/gallery/projects";
 import "../../canvas/client/new-session.css";
+import "../../canvas/client/projects.css";
 import type { Story } from "./story";
 import { TestLayer, computerView } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { NOW, waitingCard, world, type WorldOptions } from "./world";
@@ -683,16 +685,37 @@ const projectSessions = ["Storefront", "Checkout", "Inventory", "Design"].map((t
   status: i === 1 || i === 2 ? "prompting" : "idle", ...(i === 2 ? { needsYou: { cards: 1, questions: 0 } } : {}),
   ...(i ? { startedBy: { kind: "session", session: project.id } } : {}),
 }));
+/** A project's own page, and the Projects page (the canvas plugin's, over sample data: ../../canvas/gallery/projects.tsx). */
+const inProject = (panels: string[], more: Partial<NonNullable<ScreenConfig["world"]>> = {}): ScreenConfig => ({
+  start: { route: { route: "agent", params: { session: project.id } }, panels },
+  world: { extraSessions: projectSessions, projects: SAMPLE_PROJECTS, transcripts: {
+    store: { items: [user(at(0, 15, 2), "Prepare the new checkout and check inventory sync."), bot(at(0, 15, 3), "Design finished the order summary. Checkout is updating the form. Inventory needs your approval to run the sync check.")] },
+    "store-1": { items: [user(at(0, 15, 2), "Update the checkout form")] },
+    "store-2": { items: [user(at(0, 15, 2), "Check inventory sync")] },
+    "store-3": { items: [bot(at(0, 15, 3), "Order summary ready")] },
+  }, ...more },
+});
+const projectsPage = (is: ProjectsAt): ScreenConfig => ({
+  start: { route: { route: "projects", params: {} }, tabs: ["session-panels", "session-docs"] },
+  world: { projects: SAMPLE_PROJECTS, extra: [{ pluginId: `canvas-projects-${is}`, entries: [{ id: "projects", spot: "main", key: "projects", component: "ProjectsStart" }], components: { ProjectsStart: () => <ProjectsSample at={is} /> } }] },
+});
+const PROJECT: { id: string; title: string; notes: string; subject: string[]; config: ScreenConfig }[] = [
+  { id: "project", title: "Inside a project", notes: "The main conversation under the project's own line, and beside it its sessions with search and filter.", subject: [".cl-project", ".cl-members__row"], config: inProject(["members", "project"]) },
+  { id: "project-context", title: "What the person said about it", notes: "The goal, the folders with their environments, and the instructions.", subject: [".cl-members--about"], config: inProject(["project"]) },
+  { id: "project-begin", title: "A project just made", notes: "Nothing said yet: what it could hand over first stands on the composer.", subject: [".cl-hand-over", ".cl-members__none"], config: inProject(["members"], {
+    extraSessions: projectSessions.slice(0, 1), transcripts: { store: { items: [] } }, suggestions: [
+      { title: "Look at the checkout", text: "Have a session read the checkout and list the steps a buyer takes on a phone, with what makes each one slow." },
+      { title: "Write the missing tests", text: "Hand the payment form to a session that writes tests for what it does today, before anything changes." },
+      { title: "Compare three layouts", text: "Start three sessions, each drawing one layout of the order summary, and tell me how they differ." },
+    ] }) },
+  { id: "projects", title: "The Projects page", notes: "Pinned ones first; each card says how the project stands, what needs the person, and where it runs.", subject: [".cv-projects__card[data-needs-you]", ".cv-projects__card[data-off]"], config: projectsPage("page") },
+  { id: "projects-menu", title: "A project's menu", notes: "Edit and pin.", subject: [".cv-start__menu"], config: projectsPage("menu") },
+  { id: "projects-none", title: "No project yet", notes: "What a project is, and the button that makes one.", subject: [".cv-projects__none"], config: projectsPage("none") },
+  { id: "projects-new", title: "A new project", notes: "Its name with icon and colour, its goal, its folders on any environment, its instructions, and the main agent.", subject: [".cv-project"], config: projectsPage("new") },
+  { id: "projects-edit", title: "A project changed", notes: "The same, with the icons and colours open. The main folder and agent stay as they were.", subject: [".cv-project__looks"], config: projectsPage("edit") },
+];
 export const screenStories: Story[] = [
-  { id: "screen/project", title: "Storefront project", width: 1240, height: 800, desktop: true, subject: [".cl-project-member"], render: () => <Screen config={{
-    start: { route: { route: "agent", params: { session: project.id } }, panels: [] },
-    world: { extraSessions: projectSessions, transcripts: {
-      store: { items: [user(at(0, 15, 2), "Prepare the new checkout and check inventory sync."), bot(at(0, 15, 3), "Design finished the order summary. Checkout is updating the form. Inventory needs your approval to run the sync check.")] },
-      "store-1": { items: [user(at(0, 15, 2), "Update the checkout form")] },
-      "store-2": { items: [user(at(0, 15, 2), "Check inventory sync")] },
-      "store-3": { items: [bot(at(0, 15, 3), "Order summary ready")] },
-    } },
-  }} /> },
+  ...PROJECT.map((x) => ({ id: `screen/${x.id}`, title: x.title, notes: x.notes, width: 1440, height: 900, desktop: true, subject: x.subject, render: () => <Screen config={x.config} /> })),
   ...TAB_TITLES.map((s) => ({ id: `screen/${s.id}`, title: `${s.title} (${s.width} × ${s.height})`, notes: s.notes, width: s.width, height: s.height, desktop: true, subject: [".cl-window__panel .cl-panel-tabs [role=tab]", '.cl-window__panel [data-doc-area="Sheets"]'], render: () => <Screen config={s.config} /> })),
   ...POLISH.flatMap((s) =>
     SIZES.map((size) => ({

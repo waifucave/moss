@@ -1,0 +1,118 @@
+// The Projects page and its dialog over a pretend door: what is listed, what a press opens, what a project is made with, and what a change sends.
+import { afterEach, expect, test } from "bun:test";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
+import { ProjectsPage } from "../client/ProjectsPage";
+import { agoOf, projectSource, projectsShown } from "../client/project-source";
+import { startSource } from "../client/start";
+import { NOW, SAMPLE_PROJECTS } from "../gallery/projects";
+import { SAMPLE_DOOR } from "../gallery/new-session";
+
+afterEach(() => cleanup());
+const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+
+function show(answers: Record<string, (p: any) => unknown> = {}, projects = SAMPLE_PROJECTS) {
+  const calls: { method: string; params: any }[] = [], opened: string[] = [];
+  const call = async (method: string, params: unknown) => { calls.push({ method, params }); return method.startsWith("projects.") ? answers[method]?.(params) ?? {} : (answers[method]?.(params) ?? SAMPLE_DOOR(method, params)); };
+  function Page() {
+    const [source] = useState(() => startSource(call));
+    const [dialog, setDialog] = useState<{ edit?: string } | undefined>();
+    return <ProjectsPage projects={projects} source={source} calls={projectSource(call)} now={NOW} here="Studio" dialog={dialog} onDialog={setDialog} onOpen={(id) => opened.push(id)} />;
+  }
+  render(<Page />);
+  return { opened, of: (m: string) => calls.filter((c) => c.method === m).map((c) => c.params) };
+}
+const names = () => [...document.querySelectorAll(".cv-projects__name")].map((e) => e.textContent);
+const card = (name: string) => screen.getByRole("button", { name: `Open ${name}` }).closest("li")!;
+
+test("the pinned ones first, then what needs the person and the latest; each says how it stands and where it is", () => {
+  show();
+  expect(names()).toEqual(["Storefront", "Garden planner", "Photo sorter", "Meeting notes", "Radio archive"]);
+  expect(card("Storefront").textContent).toContain("Needs you · 2 working");
+  expect(card("Photo sorter").textContent).toContain("3 sessionsLaptop3h");
+  expect(card("Meeting notes").textContent).toContain("No sessions yet");
+  expect(card("Radio archive").textContent).toContain("Workshop PC is off");
+  fireEvent.click(screen.getByRole("button", { name: "Finished" }));
+  expect(names()).toEqual(["Recipes"]);
+  fireEvent.click(screen.getByRole("button", { name: "Finished" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Search projects" }), { target: { value: "laptop" } });
+  expect(names()).toEqual(["Photo sorter"]);
+  fireEvent.change(screen.getByRole("textbox", { name: "Search projects" }), { target: { value: "zebra" } });
+  expect(screen.getByRole("status").textContent).toBe("No project by that name");
+});
+
+test("a press opens it; one kept elsewhere is brought here first, and one whose environment is off says so and can be changed", async () => {
+  const projects = SAMPLE_PROJECTS.map((p) => (p.id === "photos" || p.id === "radio" ? { ...p, here: false } : p));
+  const h = show({ "projects.openSession": ({ project }) => (project === "radio" ? { refused: { about: "environment", why: "Workshop PC can't be reached now." } } : { ok: true }), "projects.edit": () => ({ ok: true }) }, projects);
+  fireEvent.click(screen.getByRole("button", { name: "Open Storefront" }));
+  fireEvent.click(screen.getByRole("button", { name: "Open Photo sorter" }));
+  await waitFor(() => expect(h.opened).toEqual(["store", "photos"]));
+  await settle();
+  fireEvent.click(screen.getByRole("button", { name: "Open Radio archive" }));
+  expect((await within(card("Radio archive")).findByRole("alert")).textContent).toBe("Workshop PC can't be reached now.");
+  expect(h.opened).toEqual(["store", "photos"]);
+  expect(h.of("projects.openSession")).toEqual([{ project: "photos", session: "photos" }, { project: "radio", session: "radio" }]);
+  fireEvent.click(screen.getByRole("button", { name: "More for Radio archive" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Pin" }));
+  await waitFor(() => expect(h.of("projects.edit")).toEqual([{ id: "radio", patch: { pinned: true } }]));
+});
+
+test("a new project is made with its look, goal, folders and instructions, and opens", async () => {
+  const h = show({ "projects.create": () => ({ project: "agent_new" }) }, []);
+  fireEvent.click(screen.getByRole("button", { name: "New project" }));
+  const dialog = screen.getByRole("dialog", { name: "New project" });
+  const create = within(dialog).getByRole("button", { name: "Create project" }) as HTMLButtonElement;
+  await within(dialog).findByRole("button", { name: /^Model/ });
+  expect(create.disabled).toBe(true);
+  fireEvent.change(within(dialog).getByRole("textbox", { name: "Project name" }), { target: { value: " Shop " } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Icon and colour" }));
+  fireEvent.click(within(dialog).getByRole("radio", { name: "Purple" }));
+  fireEvent.click(within(dialog).getByRole("radio", { name: "leaf" }));
+  fireEvent.change(within(dialog).getByRole("textbox", { name: "Goal" }), { target: { value: "Sell chairs" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "docs-site" }));
+  expect(create.disabled).toBe(false);
+  fireEvent.click(create);
+  await waitFor(() => expect(h.opened).toEqual(["agent_new"]));
+  const { root, folders, model, effort, ...said } = h.of("projects.create")[0];
+  expect(said).toEqual({ name: "Shop", icon: "leaf", colour: "purple", goal: "Sell chairs", backend: "moss-code", computer: "Studio" });
+  expect([typeof root, folders.length, typeof model, typeof effort]).toEqual(["string", 1, "string", "string"]);
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("a refusal is said in the dialog, and what was written stays", async () => {
+  show({ "projects.create": () => ({ refused: { about: "environment", why: "Laptop can't be reached now." } }) }, []);
+  fireEvent.click(screen.getByRole("button", { name: "New project" }));
+  await screen.findByRole("button", { name: /^Model/ });
+  fireEvent.change(screen.getByRole("textbox", { name: "Project name" }), { target: { value: "Shop" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create project" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("Laptop can't be reached now.");
+  expect((screen.getByRole("textbox", { name: "Project name" }) as HTMLInputElement).value).toBe("Shop");
+});
+
+test("a change sends only what changed; an emptied field is taken out, and a folder can be left out", async () => {
+  const h = show({ "projects.edit": () => ({ ok: true }) });
+  fireEvent.click(screen.getByRole("button", { name: "More for Storefront" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
+  const dialog = screen.getByRole("dialog", { name: "Edit project" });
+  expect(within(dialog).queryByRole("button", { name: /^(Model|Agent)/ })).toBeNull();
+  fireEvent.change(within(dialog).getByRole("textbox", { name: "Goal" }), { target: { value: "" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Leave out photos" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(h.of("projects.edit")).toEqual([{ id: "store", patch: { goal: null, folders: [] } }]));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(h.opened).toEqual([]);
+});
+
+test("with no project the page says what one is, and Escape closes the dialog", async () => {
+  show({}, []);
+  expect(screen.getByRole("heading", { name: "Work that needs more than one session" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "New project" }));
+  fireEvent.keyDown(screen.getByRole("textbox", { name: "Project name" }), { key: "Escape" });
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await settle();
+});
+
+test("the order by name, and how long ago in a few letters", () => {
+  expect(projectsShown(SAMPLE_PROJECTS, { find: "", sort: "name", finished: false }).rest.map((p) => p.name)).toEqual(["Meeting notes", "Photo sorter", "Radio archive"]);
+  expect([10_000, 5 * 60_000, 3 * 3_600_000, 2 * 86_400_000].map((ms) => agoOf(NOW - ms, NOW))).toEqual(["now", "5m", "3h", "2d"]);
+});
