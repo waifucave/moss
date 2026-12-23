@@ -112,6 +112,8 @@ async function checkInputEdges(page, name) {
   const pattern = await page.addStyleTag({ content: `
     .messages, .cl-conv__viewport { background: repeating-linear-gradient(90deg, black 0 3px, white 3px 6px) }
     .messages > *, .cl-conv__column > * { visibility: hidden !important }
+    /* The round button to the end stands on the edge, in the middle, where the fade is read. */
+    .cl-conv__jump { visibility: hidden !important }
   ` });
   const control = await page.addStyleTag({ content: "/* Edge comparison */" });
   try {
