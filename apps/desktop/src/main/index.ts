@@ -37,7 +37,7 @@ import { appIdentity, daemonHome, parseLaunchArgs, resolveAppProfile, SMOKE_PREF
 import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, locateDaemonBinary, engineAnswered, prepareHomeEngine, preparedNoLoginUnit, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "./pair/login";
 import { appRelease, bundlePathOf, createRelease, writeOwnRecord } from "./release";
 import { Pair, type PairState } from "./pair/pair";
-import { mayLeave, quitQuestion, type QuitChoice } from "./pair/quit";
+import { mayLeave, quitQuestion, systemEnds, type QuitChoice } from "./pair/quit";
 import { appHello, devOverridesAllowed, pairEnv, readAppToken, readStartInfo } from "./pair/start";
 import { requestUserSend } from "./ui/engine-send";
 import { daemonEndpoint, dial as dialDaemon, RpcCallError, type DaemonClient } from "./protocol/client";
@@ -307,6 +307,8 @@ let leaving = false;
 let shuttingDown = false;
 /** A TERM, INT or HUP arrived: nobody is at a card (`mayLeave` never asks for source `signal`). */
 let signalled = false;
+/** When the Mac said it is shutting down or logging out while a panel held unsaved work (0: it didn't). */
+let systemEndsAt = 0;
 let updater: Updater | undefined;
 // One release for everything (spec §3.1; release.ts). This app's release, its bundle (what its record names), and the two
 // things it can be told: it is behind the engine (it updates itself before it connects), or ahead of it (it asks for its
@@ -407,7 +409,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on("window-all-closed", () => {
     // Closing a window only closes it: the app stays in the menu bar. The preview has no menu-bar icon: closing its window ends it
     // (and the command that started it ends the engine and the fakes it started, and removes its folders).
-    if (preview && !signalled) void requestQuit("window");
+    if (preview) void requestQuit("window");
   });
   // The app's guards on every webContents but the MOSS Browser's (its tabs, the windows its pages open and its
   // viewport pages), which lane L's own policy covers (ruling R11); `isBrowserContents` holds from creation on.
@@ -503,22 +505,18 @@ async function ready(): Promise<void> {
     // macOS: an app with unsaved work holds a logout and asks (the quit the system then asks for goes through `requestQuit`, whose Keep
     // open stops it, and the system says the app stopped the logout). The question is shown even with no window (the native dialog).
     // Linux: the system gives a delay lock of seconds, not time to answer, so no block there: it goes through as before.
-    if (process.platform === "darwin" && unsavedPanels().length > 0) return;
+    if (process.platform === "darwin" && unsavedPanels().length > 0) { systemEndsAt = Date.now(); return; }
     shuttingDown = true;
   });
-  // A plain TERM or INT (a kill, a terminal) is no person at a card: it quits through the same path and never asks.
+  // A TERM, INT or HUP (a logout on Linux, a kill, a terminal) is no person at a card: the app leaves at once, asks nothing and doesn't tell the engine to quit.
+  // Linux ends every process of the app together at a logout, the one that draws with them: an app that stayed had Chromium start that one again, and crashed.
   for (const sig of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
     process.on(sig, () => {
       // A second one while the first is still being handled ends the app at once, as a TERM would have.
       if (signalled) { app.exit(0); return; }
       signalled = true;
+      shuttingDown = true;
       gpuGuard.leaves();
-      // Linux ends every process of the app together at a logout, the one that draws with them. A window left open would have Chromium start it again while the
-      // engine is told, and after a few tries that fail it crashes the app: nothing is left to draw.
-      if (process.platform === "linux") {
-        shuttingDown = true;
-        for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.destroy();
-      }
       void requestQuit("signal");
     });
   }
@@ -1125,6 +1123,18 @@ async function ready(): Promise<void> {
   // `display-metrics-changed` emit those events, `suspend`, `resume` and `unlock-screen` the power monitor's; `front` and `back` are
   // the engine's word that a window is or is no longer in front (the host's island steps aside and comes back). Each is emitted on
   // the real module, so every listener the program has runs as it would.
+  // The app's own tests (run from the sources, headless): once the named file is there, the system ends the session as it does on this one: it says so, then has
+  // the app quit. (Linux needs none: there it is a signal.)
+  if (!app.isPackaged && headless && process.env.MOSS_SMOKE_SYSTEM_ENDS !== undefined) {
+    const file = process.env.MOSS_SMOKE_SYSTEM_ENDS;
+    const wait = setInterval(() => {
+      if (!existsSync(file)) return;
+      clearInterval(wait);
+      if (process.platform === "win32") (BrowserWindow.getAllWindows()[0] as unknown as NodeJS.EventEmitter | undefined)?.emit("session-end");
+      else (powerMonitor as unknown as NodeJS.EventEmitter).emit("shutdown");
+      app.quit();
+    }, 100);
+  }
   // The quit seam (test and acceptance builds, headless): a file the harness writes `cancel` or `quit` to asks for one Quit with that answer
   // to the unsaved-work question (a Keep open or a Quit anyway press); the app's log says what it asked and what came of it.
   if ((typeof __MOSS_TEST_BUILD__ === "string" || typeof __MOSS_ACCEPTANCE_BUILD__ === "string") && headless && process.env.MOSS_TEST_QUIT_FILE) {
@@ -2675,12 +2685,16 @@ async function unsavedAllowed(source: string): Promise<boolean> {
 
 async function requestQuit(source: string): Promise<void> {
   if (leaving) return;
-  if (!(await unsavedAllowed(source))) return;
+  const ends = systemEnds({ source, saidAt: systemEndsAt, now: Date.now() });
+  if (!(await unsavedAllowed(source))) { systemEndsAt = 0; return; }
   // lane HS: the host never quits the pair: the OS's quit (a logout) is a leave on purpose, the menu's is "stop everything".
+  // (at a signal the engine has one second to hear it: the host's own drawing process is gone already)
+  if (program === "host" && source === "signal") setTimeout(() => { if (!leaving) hostDeps().leave(); }, 1_000);
   if (program === "host") { if (source === "tray") await hostStopEverything(); else await leaveFor(hostDeps(), "quit-everything"); return; }
   // lane HS: with a background host owning the screen, quitting MOSS Code quits this window's program alone: the engine,
   // the host and the bots keep working (spec §3.1). Stand-in until the pair is retired (lanes RT, RL, then HS).
   if (program === "code" && mountNow.tray === "none" && pair?.client !== undefined) { log(`quit (${source}): MOSS Code only (the engine and the host keep working)`); exitApp(); return; }
+  if (ends) { log(`quit (${source}): the system ends the app (the engine is not told to quit)`); exitApp(); return; }
   const client = pair?.client;
   let status: unknown;
   try {
@@ -2919,9 +2933,6 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
     if (unsavedPanels().length === 0) return;
     event.preventDefault();
     void unsavedAllowed("session").then((go) => { if (go) { shuttingDown = true; app.quit(); } });
-  });
-  win.on("session-end", () => {
-    shuttingDown = true;
   });
   win.on("focus", () => { appWindowFocused(MAIN_WINDOW); runtime.focusReturned(id); });
   win.webContents.on("before-input-event", (event, input) => shortcut(event, input, win));
@@ -3443,6 +3454,8 @@ const isSurfaceWindow = (id: number): boolean => [...surfaces.values()].some((x)
 app.on("browser-window-focus", (_e, w) => focusBack.focused(w.id, isSurfaceWindow(w.id)));
 app.on("browser-window-blur", (_e, w) => focusBack.blurred(w.id, isSurfaceWindow(w.id)));
 app.on("browser-window-created", (_e, w) => { const id = w.id; w.once("closed", () => focusBack.closed(id)); });
+// Windows ends the session (a logoff, a restart): any window hears it, the main one may be closed. Nothing is asked from here on.
+app.on("browser-window-created", (_e, w) => { w.on("session-end", () => { shuttingDown = true; }); });
 /** Hides a surface's window; one that is key and took key from a window of this program at a press gives it back to that
  *  window (a press never focuses anything by itself, and nothing the person did not have in front is raised). */
 function hideSurface(s: Surface): void {
