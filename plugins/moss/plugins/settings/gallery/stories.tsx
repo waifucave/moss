@@ -6,7 +6,7 @@ import { LanguageChooser } from "../client/LanguageChooser";
 import { SettingsModal } from "../client/SettingsModal";
 import type { SettingsPairing, SettingsSection, ToolsView } from "../client/types";
 import { LANGUAGES, LOG_LINES, VALUES } from "./fixtures";
-import { PairCardFrame } from "./pair-card";
+import { OwnCardPicture, PairCardFrame } from "./pair-card";
 import type { Story } from "./story";
 import { keysStories } from "./keys-stories";
 
@@ -173,6 +173,8 @@ export const settingsStories: Story[] = [
   { id: "settings/pairing", title: "Settings: pairing a device", notes: "Another device is in: a card on this environment draws the four words, and the person compares them with the other screen. The page never has them. Make main asks on a card too.", width: 1060, height: 820, render: () => <SettingsDemo start="devices" pairing={{ checking: true, peerName: "Pixel" }} /> },
   { id: "settings/pairing-card-short", title: "Settings: a pairing, the card over it (a short name)", notes: "Settings stays open on Devices with one line saying what to do; the card with the four words, numbered, and the other device's name and kind in view, sits over the page's body, inside Settings.", width: 1060, height: 820, render: () => <SettingsDemo start="devices" pairing={{ checking: true, peerName: "Pixel" }} cards={<PairCardFrame name="Pixel" />} /> },
   { id: "settings/pairing-card-long", title: "Settings: a pairing, the card over it (a long name)", notes: "The same with a name that wraps: it stays in its own element, and the words keep their size.", width: 1060, height: 820, render: () => <SettingsDemo start="devices" pairing={{ checking: true, peerName: "Anastasia's travelling phone" }} cards={<PairCardFrame name="Anastasia's travelling phone with the cracked blue case, the old one" />} /> },
+  { id: "settings/card-main", title: "Settings: another main environment, the card over it", notes: "The card stands in the middle over the window, in the shape of a permission card; its button says what the row's button said.", width: 1060, height: 820, render: () => <SettingsDemo start="devices" cards={<OwnCardPicture of="main" />} /> },
+  { id: "settings/card-plugin", title: "Settings: a plugin being removed, the card over it", notes: "Which plugin stands on a row of its own under the question, never in the question.", width: 1060, height: 820, render: () => <SettingsDemo start="plugins" cards={<OwnCardPicture of="plugin" />} /> },
   { id: "settings/paired", title: "Settings: the device is paired", notes: "After the words matched and the card was answered: the page says so and the device is in the list.", width: 1060, height: 820, render: () => <SettingsDemo start="devices" pairing={{ ended: "The device was added." }} paired /> },
   { id: "settings/pairing-code", title: "Settings: a code to scan", notes: "The code (and its picture for a phone to scan) with the time it stops working.", width: 1060, height: 820, render: () => <SettingsDemo start="devices" pairing={{ code: "KQ7-M2P", qr: "clover-pair:1:AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8wMTIzNDU2Nzg5Ojs8PT4_QA", expiresAt: Date.now() + 9 * 60_000 }} /> },
   {

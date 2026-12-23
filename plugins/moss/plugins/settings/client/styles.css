@@ -829,7 +829,8 @@
 /* The cards this page's own changes raised: over the body, full width, under the head. Nothing here filters, fades or covers a sealed frame. */
 .cl-settings__cards { padding: var(--moss-space-m) var(--moss-space-l); border-bottom: var(--moss-line-width) solid var(--moss-color-hairline); display: flex; flex-direction: column; gap: var(--moss-space-m); flex: none; max-height: 60%; overflow-y: auto }
 .cl-settings__card { display: flex; flex-direction: column; gap: var(--moss-space-s); max-width: 520px }
-.cl-settings__card-buttons { display: flex; flex-wrap: wrap; gap: var(--moss-space-s); justify-content: flex-end }
+.cl-settings__card-body { display: flex; flex-direction: column; gap: var(--moss-space-m) }
+.cl-settings__card-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; justify-content: flex-end }
 
 .cl-settings.cl-settings__join {
   width: min(100%, 480px);
@@ -1201,4 +1202,30 @@ li:first-child > .cl-settings__group {
   padding: var(--moss-space-xl);
   border: none;
   background: var(--moss-plugin-moss-scrim);
+}
+
+/* The permission card's shape and measures (the conversation's code-look.css): a quiet frame, a strip 48 high for the question. */
+[data-code-settings] > .cl-settings__cards .cl-settings__card {
+  flex: none;
+  gap: 0;
+  box-sizing: border-box;
+  width: 440px;
+  max-width: 100%;
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: var(--cl-menu-radius, var(--moss-radius-large));
+  background: var(--moss-color-surface);
+}
+
+[data-code-settings] > .cl-settings__cards .cl-settings__card-head {
+  padding: 14px 16px;
+  border-radius: calc(var(--cl-menu-radius, var(--moss-radius-large)) - 1px) calc(var(--cl-menu-radius, var(--moss-radius-large)) - 1px) 0 0;
+  background: var(--moss-color-raised);
+}
+
+[data-code-settings] > .cl-settings__cards .cl-settings__card-body {
+  padding: 14px 16px 4px;
+}
+
+[data-code-settings] > .cl-settings__cards .cl-settings__card-buttons {
+  padding: 12px 16px 14px;
 }

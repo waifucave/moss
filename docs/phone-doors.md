@@ -193,10 +193,10 @@ What the person does about a lost phone: **remove the phone, both of its apps, i
 computer. A phone cannot block it.** A phone with MOSS and MOSS Code both paired is TWO devices (one for each app), each in the devices list
 of Settings as its own entry, and both must be removed, one after the other: take out only one and the other still holds the phone's
 doors. The list shows each entry by the name the phone gave it and "Phone · MOSS" or "Phone · MOSS Code" (the app it paired as, from the
-registry's record; a phone that recorded none shows "Phone" alone), and the "Revoke this device?" card has the same app as its own row,
+registry's record; a phone that recorded none shows "Phone" alone), and the "Remove this device?" card has the same app as its own row,
 "The app", built by the engine from the registry and never from the device's own text. So the person recognises the two as the entries
 that carry the lost phone's name, one of each app, and removes both. Settings' devices list calls
-`device.revoke`; Settings closes while the card waits. Removing raises the engine's "Revoke this device?" card, which the person answers at
+`device.revoke`; Settings closes while the card waits. Removing raises the engine's "Remove this device?" card, which the person answers at
 that computer, in the app's own window.
 
 **The card is answered at a computer, never on a phone** (PH4, `packages/core/src/approvals/broker.ts`, `ApprovalRequest.computersOnly` and

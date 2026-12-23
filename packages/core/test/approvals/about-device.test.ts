@@ -1,4 +1,4 @@
-// A card about a paired device (the "Revoke this device?" card, a removal's cosign) never reaches that device and can't be answered by it:
+// A card about a paired device (the "Remove this device?" card, a removal's cosign) never reaches that device and can't be answered by it:
 // not listed, not read, not sent as an event (nor replayed to a connection that subscribes late), and refused at the engine by the answering
 // device's id. Another device sees and answers it as before.
 import { describe, expect, test } from "bun:test";
@@ -20,7 +20,7 @@ const MINE = "mine-phone-device-01";
 
 const revoke = (about?: string): ApprovalRequest => ({
   kind: "change", origin: "user", computers: [], effect: "other", change: "device-revoke", ...(about === undefined ? {} : { aboutDevice: about }),
-  fields: { title: { type: "text", text: "Revoke this device?" } },
+  fields: { title: { type: "text", text: "Remove this device?" } },
 });
 const conn = (role: MossRole, caller: Caller, areas = ["approvals"]): MossConn & { got: unknown[] } => {
   const got: unknown[] = [];
