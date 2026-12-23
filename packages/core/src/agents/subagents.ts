@@ -35,6 +35,18 @@ export function metaToolName(quirk: SubagentQuirk | null | undefined, update: Re
   return typeof at === "string" && at !== "" ? at.slice(0, 64) : undefined;
 }
 
+/** The call that started the subagent a call belongs to, where the agent says it: beside the tool's name in the update's
+ *  `_meta` (`<agent>.parentToolUseId`). */
+export function metaParentCall(quirk: SubagentQuirk | null | undefined, update: Record<string, unknown> | undefined): string | undefined {
+  if (quirk === undefined || quirk === null || !quirk.toolNameAt.includes(".")) return undefined;
+  let at: unknown = update?.["_meta"];
+  for (const key of [...quirk.toolNameAt.split(".").slice(0, -1), "parentToolUseId"]) {
+    if (at === null || typeof at !== "object") return undefined;
+    at = (at as Record<string, unknown>)[key];
+  }
+  return typeof at === "string" && at !== "" && at.length <= 128 ? at : undefined;
+}
+
 /** The subagent a call starts, by the quirk: its name and model; undefined for any other call. */
 export function subagentOf(quirk: SubagentQuirk | null | undefined, call: CallSeen): { name: string; model?: string } | undefined {
   if (quirk === undefined || quirk === null) return undefined;

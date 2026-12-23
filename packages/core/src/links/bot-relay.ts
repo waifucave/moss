@@ -145,7 +145,7 @@ function relayParams(session: string, p: { message: RelayParams["message"]; devi
 }
 
 /** The receiving transport's own answer that it serves no `method` (links/transport.ts `serve`). */
-function servesNo(err: unknown, method: string): boolean {
+export function servesNo(err: unknown, method: string): boolean {
   return err instanceof ContractError && err.code === "not_found" && err.message.includes(`serves no \`${method}\``);
 }
 
@@ -365,7 +365,7 @@ export function botSenderCheck(
 
 /** The request's own fields, checked as every link request of a session is: from a paired computer running moss-core,
  *  naming the link's own peer as its computer, with no earlier lease's fence. Returns the peer's tree name. */
-function peerComputer(registry: Pick<FileDeviceRegistry, "get">, from: string, named: string, raw: unknown, isStale?: (epoch: number, scope?: string) => boolean): string {
+export function peerComputer(registry: Pick<FileDeviceRegistry, "get">, from: string, named: string, raw: unknown, isStale?: (epoch: number, scope?: string) => boolean): string {
   const d = registry.get(from);
   if (!d || d.revokedAt !== undefined || !d.runsCore) throw new ContractError("refused", "only a paired environment delivers a session's message");
   if (d.computer === undefined || d.computer.toLowerCase() !== named.toLowerCase()) {

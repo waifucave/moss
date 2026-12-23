@@ -10,6 +10,7 @@ import {
   IconArchive,
   IconArrow,
   IconBranch,
+  IconPullRequest,
   IconChart,
   IconChevronDown,
   IconChevronRight,
@@ -81,6 +82,18 @@ function Fade({ className, children }: { className: string; children: ReactNode 
   return <span className={className} ref={ref}>{children}</span>;
 }
 
+/** The session's pull requests: the one that is still open says the state, else the newest; the count where there are several. */
+function PullRequests({ prs }: { prs: NonNullable<SidebarSession["prs"]> }) {
+  const lead = prs.find((p) => p.state === "open" || p.state === "draft") ?? prs[0]!;
+  const label = S.prs(prs.length, lead.state, lead.checks);
+  return (
+    <span className="cl-sidebar__branch cl-sidebar__prs" data-state={lead.state} data-checks={lead.checks} role="img" aria-label={label} title={label}>
+      <IconPullRequest />
+      {prs.length > 1 && <span>{prs.length}</span>}
+    </span>
+  );
+}
+
 function SessionRow({ session, props }: { session: SidebarSession; props: SidebarProps }) {
   const target: SidebarRoute = { kind: "agent", agentId: session.id };
   const selected = sameRoute(props.route, target);
@@ -122,10 +135,11 @@ function SessionRow({ session, props }: { session: SidebarSession; props: Sideba
             <IconOwnWindow />
           </span>
         )}
+        {session.prs?.length ? <PullRequests prs={session.prs} /> : null}
         {session.branch && (
-          <span className="cl-sidebar__branch" aria-label={S.branch(session.branch, session.changes)} title={S.branch(session.branch, session.changes)}>
+          <span className="cl-sidebar__branch" aria-label={S.branch(session.branch, session.changes, session.added, session.removed)} title={S.branch(session.branch, session.changes, session.added, session.removed)}>
             <IconBranch />
-            {session.changes !== undefined && <span>{session.changes}</span>}
+            {session.changes !== undefined && <span>{session.added || session.removed ? `+${session.added ?? 0} −${session.removed ?? 0}` : session.changes}</span>}
           </span>
         )}
         <Count count={needsYouCount(session.needsYou)} label={S.needsYou} />
