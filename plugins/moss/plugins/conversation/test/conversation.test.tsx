@@ -7,6 +7,7 @@ import { ConversationView, workingText, type ConversationViewProps } from "../cl
 import { QuestionMessage } from "../client/messages/QuestionMessage";
 import { thinkingLabel } from "../client/messages/ThinkingRow";
 import { MAX_OUTPUT_LINES, outputPreview } from "../client/messages/ToolRun";
+import { formatTokens } from "../client/format";
 import { project } from "../client/project";
 import { buildTimeline } from "../client/timeline";
 import type { ConversationItem } from "../client/types";
@@ -566,6 +567,19 @@ describe("thinking", () => {
     let opened = 0;
     rerenderWith({ items, now: NOW, turn: { running: true, phase: "working", startedAt: NOW - 72_000 }, background: { agents: 2, commands: 1 }, onOpenTasks: () => { opened++; } });
     fireEvent.click(screen.getByRole("button", { name: "3 tasks running" }));
+    rerenderWith({ items, now: NOW, turn: { running: true, phase: "working", startedAt: NOW - 72_000 }, turnTokens: 5_240 });
+    expect(line()!.textContent).toBe("1m 12s5.2k tokens");
+    // What its model has written, once its agent says so.
+    expect([formatTokens(840), formatTokens(5_240), formatTokens(2_000), formatTokens(120_400)]).toEqual(["840 tokens", "5.2k tokens", "2k tokens", "120k tokens"]);
+    // Between two counts it goes on by what is being written, four letters to a token, and never back when the next one comes.
+    const said = (text: string, turnTokens?: number) => {
+      rerenderWith({ items: [...items, { id: "now", kind: "bot", at: NOW, text, streaming: true }], now: NOW, turn: { running: true, phase: "working", startedAt: NOW - 72_000 }, ...(turnTokens === undefined ? {} : { turnTokens }) });
+      return line()?.querySelector(".cl-conv-working__tokens")?.textContent;
+    };
+    expect([said("a".repeat(400), 5_300), said("a".repeat(2_400), 5_300), said("a".repeat(2_400), 5_600), said("a".repeat(2_800), 5_600), said("a".repeat(8_000), 5_600)])
+      .toEqual(["5.3k tokens", "5.8k tokens", "5.8k tokens", "5.8k tokens", "7k tokens"]);
+    // An agent that tells no count gets none, and no line under an answer that is being written.
+    expect([said("a".repeat(9_000)), line()]).toEqual([undefined, null]);
     expect(opened).toBe(1);
     // Said once in words for a screen reader, never the count of seconds.
     expect(screen.getByRole("status").textContent).toBe("Alpha is working");

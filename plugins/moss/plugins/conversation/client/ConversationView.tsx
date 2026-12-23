@@ -16,6 +16,7 @@ import { KeepPlace, nearTop } from "./earlier";
 import { afterContentChange, distanceFromBottom, isAtBottom } from "./follow";
 import { CodeColours } from "@waifucave/moss-plugin-sdk/code-colours";
 import { IconArrowDown } from "./icons";
+import { formatTokens } from "./format";
 import { Elapsed, RunningDots } from "./Running";
 import { TurnNavigator } from "./TurnNavigator";
 import { AgentReport } from "./messages/AgentReport";
@@ -35,7 +36,7 @@ import { AccentContext } from "./openui/block-context";
 import type { ReplyAccent } from "./openui/palette";
 import { VisualPressContext } from "./openui/press";
 import { S } from "./strings";
-import { buildTimeline, keepUnchanged, sameData, shortened, streamingText, withEdits, type MessageItem, type Unit } from "./timeline";
+import { buildTimeline, keepUnchanged, sameData, shortened, streamingText, withEdits, type MessageItem, type Unit, countOn, type TokenCount, writtenSince } from "./timeline";
 import type {
   AgentReportItem,
   ApprovalItem,
@@ -95,6 +96,8 @@ export interface ConversationViewProps extends ConversationActions {
   bot: { id: string; name: string };
   items: readonly ConversationItem[];
   turn?: TurnState;
+  /** The tokens the running turn's model has written so far. */
+  turnTokens?: number;
   /** The session tab already names a waiting turn above its composer. */
   waitingStatus?: boolean;
   /** The shared clock's now, for deadlines and day labels. */
@@ -603,6 +606,12 @@ export function ConversationView(props: ConversationViewProps) {
   // A step that runs now is its own running line: it carries the dots and the seconds.
   const stepRuns = lastUnit?.type === "tools" && lastUnit.since !== undefined;
   const plain = turn?.running === true && turn.startedAt !== undefined && (turn.phase === "thinking" || turn.phase === "working" || turn.phase === undefined);
+  // Kept over the moments the line isn't there (a step has the clock), so the count goes on where it was.
+  const counted = useRef<TokenCount | undefined>(undefined);
+  if (turn?.running === true && turn.startedAt !== undefined && props.turnTokens !== undefined) counted.current = countOn(counted.current, turn.startedAt, props.turnTokens, writtenSince(items, turn.startedAt));
+  const tokens = props.turnTokens === undefined ? undefined : counted.current?.shown;
+  // An answer being written shows by itself that work goes on; with a count to tell, the line stays under it, so the count is seen to go on.
+  const counts = plain && tokens !== undefined && lastUnit?.type === "message" && lastUnit.item.kind === "bot";
   const agentsOn = props.background?.agents ?? 0;
   const commandsOn = props.background?.commands ?? 0;
   const beside = turn?.running === true
@@ -695,10 +704,11 @@ export function ConversationView(props: ConversationViewProps) {
               {beside !== undefined && besideShown}
             </div>
           )}
-          {status && !asks && !stepRuns && !(turn?.phase === "waiting" && props.waitingStatus) && (
+          {(status || counts) && !asks && !stepRuns && !(turn?.phase === "waiting" && props.waitingStatus) && (
             <div className="cl-conv-working" data-phase={turn?.phase ?? "thinking"}>
               <RunningDots />
               {plain ? <Elapsed key={turn!.startedAt} since={turn!.startedAt!} now={now} /> : <span className="cl-conv-working__text">{status}</span>}
+              {plain && tokens !== undefined && <span className="cl-conv-working__tokens" aria-hidden="true">{formatTokens(tokens)}</span>}
               {beside !== undefined && besideShown}
             </div>
           )}

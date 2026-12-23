@@ -1,6 +1,6 @@
 // Settings' door to what MOSS's coding agent is told and what it noted (`moss-code/project-texts.ts`).
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { memoryDirFor } from "../../agent/memory-dir";
@@ -43,6 +43,22 @@ test("a change goes into the file that counts, a first one into MOSS.md; a note 
   expect([join(s.web, "AGENTS.md"), join(s.notes, "MOSS.md"), join(s.home, "sdk", "MOSS.md"), note].map((p) => readFileSync(p, "utf8"))).toEqual(["new", "first", "mine", "better"]);
   await s.texts.set({ project: s.web, note: "a.md" }, null);
   expect([existsSync(note), existsSync(join(s.web, "MOSS.md")), s.changed()]).toEqual([false, false, 5]);
+});
+
+test.skipIf(process.platform === "win32")("a changed file keeps its mode; a project's first one gets the ordinary mode, the person's own is theirs alone", async () => {
+  const s = setUp();
+  const file = join(s.web, "AGENTS.md"), ordinary = join(s.other, "any.txt");
+  const mode = (p: string): string => (statSync(p).mode & 0o777).toString(8);
+  put(ordinary, "");
+  put(file, "old");
+  for (const m of [0o644, 0o664, 0o755, 0o600]) {
+    chmodSync(file, m);
+    await s.texts.set({ project: s.web }, `rules ${m}`);
+    expect([mode(file), readFileSync(file, "utf8")]).toEqual([m.toString(8), `rules ${m}`]);
+  }
+  await s.texts.set({ project: s.notes }, "first");
+  await s.texts.set({}, "mine");
+  expect([mode(join(s.notes, "MOSS.md")), mode(join(s.home, "sdk", "MOSS.md"))]).toEqual([mode(ordinary), "600"]);
 });
 
 test("only those projects and their notes are reached, and only a note is removed", async () => {

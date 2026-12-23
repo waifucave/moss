@@ -425,8 +425,8 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
       await s.call("ui.set", { patch: { globalTheme: value } });
     });
   }
-  const keys = self.os === "macos" ? "Command, Option and Shift" : "Ctrl, Alt and Shift";
-  put({ id: "ui.newSessionKey", section: "appearance", title: "Key for a new session", help: `Hold ${keys} and press the letter, wherever you are. MOSS Code opens on a new session.`, apps: CODE, kind: "choice", choices: [{ value: "off", title: "Off" }, ...[..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].map((k) => ({ value: k, title: k }))], value: ui?.newSessionKey ?? "N", belongs: "computer", rule: "open" }, async (value) => {
+  const mac = self.os === "macos", keys = mac ? "Command, Option and Shift" : "Ctrl, Alt and Shift";
+  put({ id: "ui.newSessionKey", section: "appearance", title: "Key for a new session", help: `Hold ${keys} and press the letter, wherever you are. MOSS Code opens on a new session.${mac ? " A Mac doesn't say when another program has the same key; then both hear it." : ""}`, apps: CODE, kind: "choice", choices: [{ value: "off", title: "Off" }, ...[..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].map((k) => ({ value: k, title: k }))], value: ui?.newSessionKey ?? (mac ? "off" : "N"), belongs: "computer", rule: "open" }, async (value) => {
     await s.call("ui.set", { patch: { newSessionKey: value } });
   });
   if (state.keyTaken && ui?.newSessionKey !== "off") put({ id: "ui.newSessionKeyTaken", section: "appearance", title: "Another program has this key", apps: CODE, kind: "state", value: "Pick another letter", belongs: "computer", rule: "no" });

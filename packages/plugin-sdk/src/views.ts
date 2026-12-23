@@ -75,6 +75,7 @@ export type SessionView = {
   pins?: number;
   unread?: true;
   awake?: true;
+  turnTokens?: number;
   startedBy?: {
     kind: "user";
   } | {

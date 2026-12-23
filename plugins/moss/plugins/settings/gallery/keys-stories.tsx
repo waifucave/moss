@@ -25,7 +25,7 @@ function KeysDemo({ start, item }: { start: SettingsSection; item?: string }) {
     <SettingsModal
       section={section} onSection={setSection} onClose={noop} values={VALUES} onChange={noop} onOpenLanguage={noop}
       terminalCall={async (m: string, p: unknown) => ({ available: true, on: m === "cli.path.set" ? (p as { on: boolean }).on : false, say: "New terminal windows see the change; windows already open don't." })}
-      keys={KEY_ROWS} onKeySave={said} onKeySignIn={said} onKeyRemove={said} onOpenSetup={noop} onDeleteAccount={noop} onEraseEverything={noop}
+      keys={KEY_ROWS} onKeySave={said} onKeySignIn={said} onKeyRemove={said} onOpenSetup={noop} onOpenFile={noop} onDeleteAccount={noop} onEraseEverything={noop}
       {...(item !== undefined ? { item } : {})}
     />
   );

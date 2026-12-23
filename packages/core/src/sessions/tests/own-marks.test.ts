@@ -7,6 +7,7 @@ import type { SessionView } from "@waifucave/moss-protocol";
 import { FakeClock } from "../../contracts/fakes/clock";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import { DurableSessionHost, PINS_MAX } from "../durable-host";
+import type { SessionDriver, TurnControl } from "../../contracts/session-host";
 import { markUnread } from "../unread";
 
 let home: string | undefined;
@@ -74,4 +75,21 @@ test("answers are pinned in their order with their first line; not a question, n
   expect(() => host.pin("s_side", 0, true)).toThrow("A side chat has no pins.");
   for (const seq of host.pins("s_branch").map((p) => p.seq)) host.pin("s_branch", seq, false);
   expect([host.get("s_branch")!.pins, typeof host.get("s_code")!.pins]).toEqual([undefined, "number"]);
+});
+
+test("a running turn's view says how many tokens its model has written, and a finished one nothing", async () => {
+  home = mkdtempSync(join(tmpdir(), "moss-marks-"));
+  const host = new DurableSessionHost({ home, clock: new FakeClock(), computer: "Studio" } as never);
+  const seen: (number | undefined)[] = [];
+  host.watch((v) => { if (v.turnTokens !== seen.at(-1)) seen.push(v.turnTokens); });
+  const driver: SessionDriver = {
+    canFold: false,
+    turn: async (_input: unknown, ctl: TurnControl) => { for (const n of [0, 40, 40, 75]) ctl.written?.(n); return { reason: "end_turn", text: "done" }; },
+    interrupt: async () => undefined, release: async () => undefined,
+  } as never;
+  host.open({ id: "s_code", kind: "coding", computer: "Studio" }, driver);
+  await host.sendUser("s_code", { text: "go", device: "d", clientMessageId: "m1", sentAt: 1 });
+  for (let i = 0; i < 50 && host.get("s_code")?.status !== "idle"; i++) await Bun.sleep(5);
+  expect([seen, host.get("s_code")?.turnTokens]).toEqual([[40, 75, undefined], undefined]);
+  expect(JSON.stringify(host.history("s_code"))).not.toContain("75");
 });
