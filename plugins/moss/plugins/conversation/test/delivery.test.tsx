@@ -70,6 +70,27 @@ describe("a queued message", () => {
   });
 });
 
+describe("where the person's waiting messages stand over the box", () => {
+  const words = (events: CoreEvent[]) => project(events, { waitingAbove: true }).items.map((i) => (i as { text?: string }).text);
+  const said = ev("assistant_message", 3, { text: "Still at it." });
+  const waits = queued(MESSAGES[0]!, 2);
+
+  test("the conversation has one only once a turn takes it, and then where that was", () => {
+    expect(words([waits, said])).toEqual(["Still at it."]);
+    expect(words([waits, said, ev("turn_started", 4, { messages: [2] })])).toEqual(["Still at it.", "Also check the logs"]);
+    expect(words([waits, said, ev("message_delivery", 4, { messages: [2], state: "taken" })])).toEqual(["Still at it.", "Also check the logs"]);
+  });
+
+  test("one another session sent keeps its place and its mark", () => {
+    expect(words([queued(MESSAGES[2]!, 2), said])).toEqual(["A word from another session.", "Still at it."]);
+  });
+});
+
+test("a message the person took back leaves the conversation", () => {
+  const events = [queued(MESSAGES[0]!, 2), ev("message_delivery", 3, { messages: [2], state: "not_delivered", why: "you took it back", takenBack: true })];
+  expect(project(events).items).toEqual([]);
+});
+
 describe("not delivered", () => {
   test("a message_delivery with not_delivered marks the named message with its reason", () => {
     const events = [queued(MESSAGES[1]!, 2), ev("message_delivery", 3, { messages: [2], state: "not_delivered", why: "its turn failed" })];

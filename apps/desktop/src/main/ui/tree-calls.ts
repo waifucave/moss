@@ -27,6 +27,7 @@ import { resend } from "./resend";
 import { messageAction } from "./message-action";
 import { startCall, START_CALLS } from "./start-calls";
 import { sessionExport } from "./session-export";
+import { startOver } from "./start-over";
 import { BESIDE_CALLS, besideCall } from "./beside-calls";
 import { MOVE_CALLS, moveCall } from "./move-calls";
 import { statSync } from "node:fs";
@@ -39,7 +40,7 @@ const MOSS_TREE = "moss";
  *  (the level, keys, tools, the relay), so the list is the app's own Settings page's alone. */
 export const SETTINGS_PART = "moss/settings";
 /** The one settings list's calls (G1): served to the settings part only. */
-export const SETTINGS_LIST_CALLS: ReadonlySet<string> = new Set(["settings.list", "settings.choices", "settings.icon", "settings.set", "settings.openFile", "reads.list", "reads.deny", "reads.remove", "coding.list", "coding.get", "coding.set"]);
+export const SETTINGS_LIST_CALLS: ReadonlySet<string> = new Set(["settings.list", "settings.choices", "settings.icon", "settings.set", "settings.openFile", "reads.list", "reads.deny", "reads.remove", "coding.list", "coding.get", "coding.set", "others.look", "others.take"]);
 
 export type Disposition = "read" | "gesture" | "card" | "unserved";
 
@@ -100,7 +101,7 @@ export function uiSetShape(params: unknown): "lists" | "look" {
 }
 
 /** The pick uses each capability gives. */
-export type PickUse = "plugin.install" | "plugin.dev.add" | "agent.start";
+export type PickUse = "plugin.install" | "plugin.dev.add" | "agent.start" | "session.addFolder";
 const PICK_USES: Readonly<Record<string, readonly PickUse[]>> = {
   [PLUGINS_MANAGE]: ["plugin.install", "plugin.dev.add"],
   // A new session's folder (spec §9.4): the person picks it in main's own dialog; the page holds only the token.
@@ -155,6 +156,8 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.pins": SESSION_READ,
   "session.nextMessages": { disposition: READ, needs: SESSIONS_WORK },
   "session.connectors": SESSION_READ,
+  // What the session's message box can do: its agent's commands, whether a message joins the running turn, what still waits.
+  "session.offers": SESSION_READ,
   // And its folder's and its tasks': what it changed, its branches, the lines between the changes, what runs beside it.
   "session.changes": SESSION_READ,
   "session.diffLines": SESSION_READ,
@@ -163,12 +166,27 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.tasks": SESSION_READ,
   "session.taskSteps": SESSION_READ,
   "session.taskOutput": SESSION_READ,
+  // The messages its files can go back to, and what one does to each file, before the person says yes.
+  "session.points": SESSION_READ,
+  "session.pointLook": SESSION_READ,
   "session.servers": SESSION_READ,
   // What the person does with them, each their own press: another branch, a pull request with their own GitHub sign-in, a task
   // stopped or cleared (`sessions.work`). A file marked as seen is only the person's place: a reader of the session may.
   "session.switchBranch": press(SESSIONS_WORK),
   "session.createPr": press(SESSIONS_WORK),
   "session.stopTask": press(SESSIONS_WORK),
+  // The conversation made short, a waiting message of theirs taken back or sent now: each their own press.
+  "session.compact": press(SESSIONS_WORK),
+  "session.takeBack": press(SESSIONS_WORK),
+  "session.sendWaiting": press(SESSIONS_WORK),
+  // Another folder for the session to work in, picked in main's own dialog (`addFolder`); and one of those taken back.
+  "session.addFolder": press(SESSIONS_WORK),
+  // How its agent answers, by the name of a style there is.
+  "session.setStyle": press(SESSIONS_WORK),
+  "session.setCompactAt": press(SESSIONS_WORK),
+  // The folder's files back to before one of their messages, after the box showed what that does.
+  "session.goBack": press(SESSIONS_WORK),
+  "session.removeFolder": press(SESSIONS_WORK),
   "session.clearTasks": press(SESSIONS_WORK),
   // The person's own list: a session renamed, pinned, archived or taken back.
   "session.organize": press(SESSIONS_WORK),
@@ -188,6 +206,8 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.programs": read(SESSIONS_WORK),
   // The session as a file, where the person puts it in main's own save dialog (`session-export.ts`): what a reader of it sees.
   "session.export": { ...press(SESSIONS_READ), chat: NOT_A_SETTING.session },
+  // A fresh session beside this one, with its agent, model and folder (`start-over.ts`).
+  "session.startOver": { ...press(SESSIONS_WORK), chat: NOT_A_SETTING.session },
   // A session moved to another of the person's environments (`move-calls.ts`): begun, chosen for and given up by the person's own
   // press; what may go along comes as names and ids of this door's, never paths. MOSS's own parts' only.
   "session.move": press(SESSIONS_WORK),
@@ -214,7 +234,7 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "agent.start": press(SESSIONS_START),
   // Where it starts (`start-calls.ts`): the folders of an environment and the person's GitHub repositories, as tokens and
   // names, never paths; a clone begun or stopped by the person's own press, and how it goes.
-  "agent.folders": read(SESSIONS_START),
+  "agent.folders": read((p) => (obj(p).for === "session.addFolder" ? SESSIONS_WORK : SESSIONS_START)),
   "agent.repositories": read(SESSIONS_START),
   "agent.clone": press(SESSIONS_START),
   "agent.cloneStatus": read(SESSIONS_START),
@@ -314,6 +334,9 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "coding.list": read(APP_SETTINGS),
   "coding.get": read(APP_SETTINGS),
   "coding.set": press(APP_SETTINGS),
+  // Nothing of another agent is read before the person's own press.
+  "others.look": press(APP_SETTINGS),
+  "others.take": press(APP_SETTINGS),
   // "Use moss in the terminal" (protocol/src/sessions.ts; the set is role app, userOnly and windowOnly): the state is a read of a few files,
   // and the switch, which writes a line in the person's shell startup file (Windows: their Path), is the person's own press in Settings.
   "cli.path.get": read(APP_SETTINGS),
@@ -782,6 +805,8 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
     return moveCall(r);
   }
   if (r.method === "session.export") return sessionExport(r, c.windowId);
+  if (r.method === "session.startOver") return startOver(r, c.windowId);
+  if (r.method === "session.addFolder") return addFolder(r, part, c.windowId);
   if (r.method === "agent.recent") return agentRecent(r);
   if (r.method === "app.openIn") return openIn(r, part, has);
   if (r.method === "app.openSetup") {
@@ -1096,6 +1121,35 @@ export async function startParams(r: TreeRoute, c: TreeCaller, raw: Record<strin
   };
 }
 
+/** `session.addFolder` from a part names its session: the folder is the person's pick in main's own dialog, asked for here inside the one
+ *  press, and only its name goes back. It is a folder of this environment's home, as a new session's is. For a session that runs on
+ *  another environment it is one of that one's, as the token `agent.folders` gave this part for it. */
+async function addFolder(r: TreeRoute, part: string, windowId: number): Promise<{ name: string } | { cancelled: true }> {
+  const p = obj(r.params);
+  if (typeof p.id !== "string" || p.id === "" || Object.keys(p).some((k) => k !== "id" && k !== "folder")) throw r.refuse("adding a folder names its session only: the person picks the folder");
+  if (p.folder !== undefined) {
+    const root = r.tokens?.redeem(p.folder, part, "session.addFolder");
+    if (root === undefined) throw r.refuse("the person picks the folder: choose it again");
+    await r.request("session.addFolder", { id: p.id, folder: root });
+    return { name: pickedName(root) };
+  }
+  if (r.pick === undefined) throw r.refuse("this app has no picker for a part");
+  const path = await r.pick(windowId, "folder", undefined, "session.addFolder");
+  if (path === undefined) return { cancelled: true };
+  await r.request("session.addFolder", { id: p.id, folder: await folderHere(r, path) });
+  return { name: pickedName(path) };
+}
+
+/** A picked folder as this environment's tree path. */
+async function folderHere(r: TreeRoute, path: string): Promise<string> {
+  const listed = obj(await r.request("computer.list", {}));
+  const self = (Array.isArray(listed.computers) ? listed.computers : []).map(obj).find((c) => c.link === "self");
+  if (typeof self?.name !== "string") throw r.refuse("this environment isn't known yet");
+  const root = homeTreePathOf(path, self.name);
+  if (root === undefined) throw r.refuse("a session works in a folder of this environment's home: pick one inside it");
+  return root;
+}
+
 /** `agent.start` from a part: a backend and a folder pick, optionally with a model, effort, prompt or project name.
  *  The token is the one `ui.pick` issued this part for this use, spent here; the folder is the person's pick in
  *  main's dialog, inside their home, never a path from the page; the computer is this one (main's own listing). The
@@ -1107,12 +1161,8 @@ async function agentStart(r: TreeRoute, part: string, c: TreeCaller): Promise<{ 
   const params = await startParams(r, c, raw);
   const path = (r.tokens ?? new PickTokens()).redeem(raw.root, part, "agent.start");
   if (path === undefined) throw r.refuse("pick the session's folder first");
-  const listed = obj(await r.request("computer.list", {}));
-  const self = (Array.isArray(listed.computers) ? listed.computers : []).map(obj).find((c) => c.link === "self");
-  if (typeof self?.name !== "string") throw r.refuse("this environment isn't known yet");
-  const root = homeTreePathOf(path, self.name);
-  if (root === undefined) throw r.refuse("a session works in a folder of this environment's home: pick one inside it");
-  const got = obj(await r.request("agent.start", { ...params, computer: self.name, root }));
+  const root = await folderHere(r, path);
+  const got = obj(await r.request("agent.start", { ...params, computer: root.split("/")[1], root }));
   if (typeof got.session !== "string") throw r.refuse("the session didn't start");
   r.openSession?.(c.windowId, got.session);
   return { session: got.session };

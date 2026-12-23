@@ -258,6 +258,9 @@ export function toEvents(items: readonly ConversationItem[], running = false): C
         push("card_pending", it.at, { card: { id: it.cardId, kind: it.cardKind ?? "tool", computer: it.computer ?? null, options: it.options ?? [], issuedAt: it.at } });
         if (it.state !== "pending") push("card_resolved", it.at, { id: it.cardId, outcome: it.state });
         break;
+      case "question":
+        push("question_asked", it.at, { callId: it.callId, questions: it.questions });
+        break;
       case "note":
         push("note", it.at, { text: it.text, ...(it.from?.kind === "plugin" ? { from: { kind: "plugin", pluginId: it.from.id } } : {}) });
         break;

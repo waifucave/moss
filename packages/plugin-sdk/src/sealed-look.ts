@@ -328,10 +328,12 @@ const TITLE_SCRIPT = `addEventListener("DOMContentLoaded", () => {
     const folded = innerHeight > 0 && innerHeight < height && innerHeight < 2 * parseFloat(getComputedStyle(title).lineHeight);
     document.body.style.height = folded ? height + "px" : "";
     document.documentElement.style.overflow = folded ? "hidden" : "";
-    if (folded) title.style.whiteSpace = "nowrap";
+    title.style.maskImage = "";
+    if (!folded) return;
+    title.style.whiteSpace = "nowrap";
+    if (title.scrollWidth > title.clientWidth + 1) title.style.maskImage = "linear-gradient(to right, #000 calc(100% - 32px), transparent)";
   };
   title.style.overflow = "hidden";
-  title.style.textOverflow = "ellipsis";
   title.title = title.textContent;
   addEventListener("resize", fit);
   fit();

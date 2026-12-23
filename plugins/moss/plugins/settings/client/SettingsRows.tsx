@@ -3,7 +3,7 @@
 // shows, and the rows are handed over, again whenever a setting changed.
 import { useCore, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
 import type { WindowAction } from "@waifucave/moss-plugin-sdk/choice-menu";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ListedSetting } from "./door";
 import { SECTION_ICONS } from "./icons";
 import { fieldText } from "./local";
@@ -11,6 +11,27 @@ import { placeOf } from "./places";
 import { INDEX, SECTIONS } from "./SettingsModal";
 import { S } from "./strings";
 import { IconMoon, IconSun } from "./icons";
+
+// The system's look, listened to once for the page and told to all its rows together: a browser says a change to each listener by itself, so
+// a page of many windows (the gallery's) would draw once for each of them, one after another, until React stops it.
+const DARK = "(prefers-color-scheme: dark)";
+const rowsTold = new Set<() => void>();
+let system: MediaQueryList | undefined;
+const tellRows = () => { for (const tell of [...rowsTold]) tell(); };
+const systemDark = (): boolean => globalThis.matchMedia?.(DARK).matches === true;
+function onSystem(tell: () => void): () => void {
+  if (rowsTold.size === 0) {
+    system = globalThis.matchMedia?.(DARK);
+    system?.addEventListener?.("change", tellRows);
+  }
+  rowsTold.add(tell);
+  return () => {
+    rowsTold.delete(tell);
+    if (rowsTold.size > 0) return;
+    system?.removeEventListener?.("change", tellRows);
+    system = undefined;
+  };
+}
 
 type Go = (route: { route: string; params: Record<string, string> }) => void;
 
@@ -52,13 +73,7 @@ export function SettingsRows({ navigate, onActions }: { navigate?: Go; onActions
     return () => { live = false; };
   }, [core, n]);
   // Where the look is the system's, it changes with it.
-  const [darkNow, setDarkNow] = useState(() => globalThis.matchMedia?.("(prefers-color-scheme: dark)").matches === true);
-  useEffect(() => {
-    const system = globalThis.matchMedia?.("(prefers-color-scheme: dark)");
-    const heard = () => setDarkNow(system.matches);
-    system?.addEventListener?.("change", heard);
-    return () => system?.removeEventListener?.("change", heard);
-  }, []);
+  const darkNow = useSyncExternalStore(onSystem, systemDark);
   const latest = useRef({ navigate, onActions });
   latest.current = { navigate, onActions };
   const key = JSON.stringify([entries, added, look, darkNow]);
