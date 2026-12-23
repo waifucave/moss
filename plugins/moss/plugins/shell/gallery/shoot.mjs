@@ -491,7 +491,9 @@ async function checkBarBacking(page, id, keep) {
   // Two photographs that differ by the line alone. For each the window is put away, the line laid in it (the page's own colour, then the text's), and
   // the window shown: the line is there from the first drawing on, and nothing is added, moved or coloured under a blur that is already drawn. (It
   // was recoloured in the window on show: in about one reading of 160 the picture had a tenth of the sharp line over a blur that was right.)
-  // Not cured by this, nor by the browser's whole frames (below): one of 591 readings still had it, gone at the next. Not explained either.
+  // Not cured by this, nor by the browser's whole frames (below), and not explained. What is known (12-23): a red one has a piece of another part of
+  // the window under the bar (the panel's tab row, moved) beside the sharp line, the same byte for byte each time it comes. Redrawing something small
+  // under or in the bar never brought it about (1,440 pictures), nor did one window shown again and again: 1,142 times here, 1,707 on a Mac's graphics.
   // Read once two pictures in a row are the same, and the second only once it is another than the first: it is never the window before.
   const settled = async (clip, not) => {
     let last = await page.screenshot({ clip, caret: "hide" });
