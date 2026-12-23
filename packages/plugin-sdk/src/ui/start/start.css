@@ -1,6 +1,6 @@
 /* The page an app window opens on (index.ts): in the window's own HTML, so it is there from the first paint, before any script. */
 .start {
-  --start-page:light-dark(#fff,#121212); --start-ink:light-dark(#1f1f1f,#ededed); --start-text:light-dark(#111,#f2f2f2);
+  --start-page:light-dark(#fff,#000); --start-ink:light-dark(#1f1f1f,#ededed); --start-text:light-dark(#111,#f2f2f2);
   --start-soft:light-dark(#626262,#a3a3a3); --start-card:var(--moss-color-float,light-dark(#fff,#1f1f1f));
   --start-pill:light-dark(#f0f0f0,#2f2f2f); --start-line:light-dark(#0000001c,#ffffff24);
   --start-shadow:light-dark(#00000024,#0009);

@@ -39,6 +39,9 @@ public protocol EngineClient: AnyObject, Sendable {
     func searchPage(bot: String, cursor: Int64?) async throws -> (messages: [ChatMessage], next: Int64?)
     /// `bot.markRead`.
     func markRead(bot: String) async throws
+    /// `bot.order` and `bot.setOrder`: the person's own order of their bots; `nil` from an environment that keeps none.
+    func botOrder() async throws -> BotOrder?
+    func setBotOrder(_ order: BotOrder) async throws -> BotOrder?
 
     /// `session.list`.
     func sessionConnections() async throws -> [SessionConnection]
@@ -208,6 +211,8 @@ public extension EngineClient {
     func finishProject(session: String) async throws { throw SessionEditUnavailable() }
     func memberActivity(session: String) async throws -> String? { nil }
     func botMoods() async -> [String: String] { [:] }
+    func botOrder() async throws -> BotOrder? { nil }
+    func setBotOrder(_ order: BotOrder) async throws -> BotOrder? { nil }
     func sessionConnections() async throws -> [SessionConnection] { [] }
     func environmentStates() async throws -> [CodeEnvironment] { [] }
     func changes(session: String) async throws -> SessionChanges { throw SessionPanelUnavailable() }

@@ -295,6 +295,7 @@ async function openRow(s: Ctx): Promise<string> {
   // A press is a down and an up on the same element: a page that redraws under a stalled runner between them (the run's harness ran
   // 6.8 s late at its start, load average 92) turns it into no click, and the page said nothing (run 45384059255). The press is made
   // again, the button found anew, until the guide shows.
+  await s.moss.click("[data-person]");
   await s.moss.click(".nav-item.account");
   const guideShown = () => s.moss.eval<boolean>(`!!document.querySelector('${MOSS_STEP("providers")}')`).catch(() => false);
   const opened = await pressUntilShown({ press: () => s.moss.click("[data-open-setup]"), shown: guideShown, tries: 3, waitMs: scaled(8_000), sleep: async (ms) => { await sleep(ms); }, now: Date.now });

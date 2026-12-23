@@ -321,9 +321,10 @@ function sandboxDenies(path: string): boolean {
 }
 
 async function runTurn(params: Record<string, unknown>): Promise<unknown> {
-  const prompt = (params["prompt"] as { type: string; text?: string }[] | undefined) ?? [];
+  const prompt = (params["prompt"] as { type: string; text?: string; data?: string }[] | undefined) ?? [];
   const promptText = prompt.map((b) => b.text ?? "").join("");
-  report({ type: "prompt", text: promptText });
+  const pictures = prompt.filter((b) => b.type === "image").map((b) => b.data ?? "");
+  report({ type: "prompt", text: promptText, ...(pictures.length === 0 ? {} : { pictures }) });
   const steps = script.shift() ?? [];
   const t: TurnState = { cancelled: false };
   turn = t;

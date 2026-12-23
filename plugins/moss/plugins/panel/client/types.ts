@@ -21,6 +21,8 @@ export interface SessionTaskRow {
   canStop?: boolean;
   /** It has a transcript of its own to open. */
   opens?: boolean;
+  /** The page it serves: its address as shown, and where it is when that isn't this one's: another environment, or inside the session alone (it opens only there). */
+  server?: { url: string; elsewhere?: string; inside?: boolean };
   /** The session that is it, its id among the session's tasks where that differs, and what can be read of it. */
   session?: string;
   task?: string;
@@ -46,6 +48,8 @@ export interface TasksPanelProps {
   /** Takes the finished ones out of the list. */
   onClear?: () => void;
   onTranscript?: (session: string, title: string) => void;
+  /** Opens the page a command serves, in the panel's browser. */
+  onOpenAddress?: (url: string) => void;
   /** The gallery's pictures only. */
   initiallyOpen?: string;
 }
@@ -74,6 +78,8 @@ export interface SessionViewProps {
   failedTasks?: number;
   onStopTask?: (task: SessionTaskRow) => void;
   onOpenTasks?: () => void;
+  /** Opens the page one of them serves, in the panel's browser. */
+  onOpenAddress?: (url: string) => void;
   /** Opens one in the panel: its transcript, with a composer of its own. */
   onOpenAgent?: (id: string) => void;
   /** The agent open in the panel now. */

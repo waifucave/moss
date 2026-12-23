@@ -112,6 +112,8 @@ export function keptRouteOf(r: ShellRoute | null | undefined): ShellRoute | unde
   return BOT_ROUTES.has(r.route) || (r.params !== null && typeof r.params === "object" && typeof r.params.bot === "string") ? undefined : r;
 }
 
+/** The server an address is on: `http://localhost:5173`; undefined for none. */
+const originOf = (url: string): string | undefined => { try { const o = new URL(url).origin; return o === "null" ? undefined : o; } catch { return undefined; } };
 const tabKey = (r: ShellRoute | undefined) => (r ? `${r.route}:${r.params.session ?? ""}` : "");
 
 function NothingHere({ title }: { title: string }) {
@@ -295,7 +297,10 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const tabSession = sessions === undefined ? (shown?.route === "agent" ? shown.params.session : undefined) : session?.id;
   const key = tabKey(shown);
   const column = (panels[key] ?? []).includes("session");
-  const model = useMemo(() => T.sanitize(tabStates[key]), [tabStates[key]]); // eslint-disable-line react-hooks/exhaustive-deps
+  // What this window made itself keeps the ask for the address line's focus; what a reload gives back doesn't (`T.sanitize`).
+  const made = useRef(new WeakSet<object>());
+  const tabsOf = (raw: unknown): PanelTabs => T.sanitize(raw, typeof raw === "object" && raw !== null && made.current.has(raw));
+  const model = useMemo(() => tabsOf(tabStates[key]), [tabStates[key]]); // eslint-disable-line react-hooks/exhaustive-deps
   // The panels open, as a plugin reads them (`shell.state`): the column and the kind of every tab, while the panel shows.
   const open = [...(column ? ["session"] : []), ...(model.shown ? T.kindsOpen(model) : [])];
   /** The drawn views that could hold unsaved work (the column, and each tab's view: a browser's pages share one): what a tab switch or a close asks about. */
@@ -362,7 +367,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   };
   const closeDialog = () => setRoute(under ?? null);
   const setColumn = (on: boolean) => setPanels((p) => ({ ...p, [key]: on ? ["session"] : [] }));
-  const setModel = (f: (m: PanelTabs) => PanelTabs) => setTabStates((p) => ({ ...p, [key]: f(T.sanitize(p[key])) }));
+  const setModel = (f: (m: PanelTabs) => PanelTabs) => setTabStates((p) => { const next = f(tabsOf(p[key])); made.current.add(next); return { ...p, [key]: next }; });
   // A panel whose frame (or one under it) holds unsaved work isn't closed without asking: closing by its toggle, by a
   // third view pushing it out, or by a plugin's request goes through here (the panel's own close button asks in the host).
   const guard = useCloseGuard();
@@ -631,7 +636,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
                 {...(inTasks !== undefined && inTasks.of === tabSession ? { open: inTasks } : {})} onBack={() => setInTasks(undefined)}
                 navigate={(to) => (to.route === "agent" && to.params.session !== undefined ? setInTasks({ of: tabSession!, session: to.params.session, title: sessions?.find((x) => x.id === to.params.session)?.title?.trim() || S.untitled }) : navigate(to))}
               >
-                <Spot name="panel" spotKey="tasks" props={{ ...panelProps(tabKind), setTitle: tabTitles.setterFor(id), onTranscript: (of: string, title: string) => setInTasks({ of: tabSession!, session: of, title }) }} fallback={empty} />
+                <Spot name="panel" spotKey="tasks" props={{ ...panelProps(tabKind), setTitle: tabTitles.setterFor(id), onTranscript: (of: string, title: string) => setInTasks({ of: tabSession!, session: of, title }), ...(filled.has("browser") ? { onOpenAddress: openAddress } : {}) }} fallback={empty} />
               </TasksView>
             ) : (
               <Spot name="panel" spotKey={tabKind} props={{ ...panelProps(tabKind), ...panelLinks(tabKind), header, usedLast, ...(browser ? { pages: pages.hostFor(usedLast) } : { setTitle: tabTitles.setterFor(id) }), ...(terminal ? { single: { control: termControl(id) } } : {}) }} fallback={empty} />
@@ -672,8 +677,15 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     else setColumn(on);
   };
 
+  /** An address in the session's browser: the tab already on that server comes forward, else a new one opens it. */
+  const openAddress = (url: string) => {
+    const at = originOf(url);
+    const page = at === undefined ? undefined : Object.keys(pages.info).find((id) => originOf(pages.info[id]!.url) === at);
+    setModel((m) => (page !== undefined && m.tabs.some((t) => t.page === page) ? T.openTab(m, "browser", { page }) : T.openTab(m, "browser", { fresh: true, address: url })));
+  };
+
   const side: ReactNode = kind && column
-    ? <div data-side-panel="" style={{ display: "contents" }}><Spot name="panel" spotKey="session" props={{ app: "session", session: tabSession, sessionKind: kind, navigate, onOpenAgent: (id: string) => navigate({ route: "agent", params: { session: id } }), ...(filled.has("diff") || filled.has("tasks") ? { onOpenPanel: (id: string) => openPanelTab(id, { person: true }) } : {}) }} /></div>
+    ? <div data-side-panel="" style={{ display: "contents" }}><Spot name="panel" spotKey="session" props={{ app: "session", session: tabSession, sessionKind: kind, navigate, onOpenAgent: (id: string) => navigate({ route: "agent", params: { session: id } }), ...(filled.has("diff") || filled.has("tasks") ? { onOpenPanel: (id: string) => openPanelTab(id, { person: true }) } : {}), ...(filled.has("browser") ? { onOpenAddress: openAddress } : {}) }} /></div>
     : undefined;
 
   // What a panel holds now, as the session's own row says it.

@@ -234,7 +234,8 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       // On the computer that holds the session: a bot's conversation where its bot runs, any other session here.
       if (v.kind === "bot" && v.bot !== undefined && bots.mainSession(v.bot) === id) {
         if (!bots.botsRunHere().includes(v.bot)) throw new ContractError("refused", `${v.bot}'s conversation runs on another environment; stage the image there`);
-      } else if (v.computer !== deps.computer) {
+      } else if (v.computer !== deps.computer && host.runsElsewhere(id)) {
+        // (A session this computer keeps while its agent runs elsewhere takes its pictures here: they go there with the message.)
         throw new ContractError("refused", `${id} runs on ${v.computer}; stage the image there`);
       }
       const path = stagePictureFor(id, mediaType, dataBase64);
