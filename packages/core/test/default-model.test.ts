@@ -12,10 +12,12 @@ const rec = (p: string) => recommended(catalog, p);
 const recM = (p: string) => recommendedModel(catalog, p);
 
 describe("the recommended default: the family's one default, as the provider serves it", () => {
-  test("the owner's: Claude Opus 5.5 at medium, GPT-6.2 Sol at medium", () => {
-    expect(rec("anthropic")).toEqual({ model: "anthropic/claude-opus-5-5", effort: "medium" });
+  test("the owner's: Claude Opus 5.6 at medium (2026-12-23; Opus 5.5 where a provider doesn't serve it), GPT-6.2 Sol at medium", () => {
+    expect(rec("anthropic")).toEqual({ model: "anthropic/claude-opus-5-6", effort: "medium" });
+    const older = { families: catalog.families, models: catalog.models.filter((m) => m.canonicalModelId !== "claude-opus-5.6") };
+    expect(recommended(older, "anthropic")).toEqual({ model: "anthropic/claude-opus-5-5", effort: "medium" });
     expect(rec("console")?.effort).toBe("medium");
-    expect(catalog.models.find((m) => m.key === recM("console"))?.canonicalModelId).toBe("claude-opus-5.5");
+    expect(catalog.models.find((m) => m.key === recM("console"))?.canonicalModelId).toBe("claude-opus-5.6");
     for (const p of ["codex-oauth", "openai"]) {
       expect(catalog.models.find((m) => m.key === recM(p))?.canonicalModelId).toBe("gpt-6.2-sol");
       expect(rec(p)?.effort).toBe("medium");
@@ -86,8 +88,8 @@ describe("the recommended default: the family's one default, as the provider ser
     // packages/provider-runtime/src/adapters/google/thinking-forms.test.ts.
   });
   test("a weak row is never recommended, whatever the table says; a row with no class is weak", () => {
-    const row = catalog.models.find((m) => m.key === recM("anthropic"))!;
-    const weakCatalog = { families: catalog.families, models: catalog.models.map((m) => (m.key === row.key ? { ...m, strength: "weak" as const } : m)) };
+    const named = choicesOf(FAMILY_DEFAULTS.claude!).map((c) => c.model);
+    const weakCatalog = { families: catalog.families, models: catalog.models.map((m) => (named.includes(m.canonicalModelId ?? "") ? { ...m, strength: "weak" as const } : m)) };
     expect(recommended(weakCatalog, "anthropic")).toBeUndefined();
     expect(isWeak({})).toBe(true);
     expect(isWeak({ strength: "medium" })).toBe(false);
@@ -99,8 +101,8 @@ describe("the recommended default: the family's one default, as the provider ser
       return { pluginId: modelPluginId(id), entry: manifest.contributes.models[0]!, catalog: await Bun.file(join(dir, "catalog.json")).json(), trusted: true };
     }));
     const built = catalogFromModelPlugins(inputs, { families: catalog.families, catalogVersion: "default-model-test" }).catalog;
-    expect(built.models.find((m) => m.key === "anthropic/claude-opus-5-5")?.strength).toBe("strong");
-    expect(recommended(built, "anthropic")).toEqual({ model: "anthropic/claude-opus-5-5", effort: "medium" });
+    expect(built.models.find((m) => m.key === "anthropic/claude-opus-5-6")?.strength).toBe("strong");
+    expect(recommended(built, "anthropic")).toEqual({ model: "anthropic/claude-opus-5-6", effort: "medium" });
     expect(recommended(built, "google")?.model).toBe("google/gemini-4-hydrogen");
     expect(recommended(built, "deepseek")?.model).toBeDefined();
     expect(recommended(built, "deepinfra")).toBeUndefined(); // Llama, whose vendors serve only weak models

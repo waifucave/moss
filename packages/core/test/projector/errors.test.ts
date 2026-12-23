@@ -302,6 +302,11 @@ describe("status-less provider failures are classed by the runtime's own code (a
     expect(c.message).not.toContain("error frame");
   });
 
+  test("a model that needs data retention, for an organisation that allows none: what is wrong and which model works, not the raw refusal", () => {
+    const c = classifyResult(midStream("bad_request", "invalid_request_error", "In order to access this model, your organization or workspace must have data retention enabled."));
+    expect(c).toEqual({ code: "data_retention", message: "this model needs 30-day data retention, which your organisation doesn't allow. Claude Opus 5.5 works without it: pick it as the model" });
+  });
+
   const cases: Array<[string, string, AgentErrorCode, string]> = [
     ["bad_request", "invalid_request_error", "bad_request", CLASS_MESSAGE.bad_request],
     ["bad_request", "not_found_error", "bad_request", CLASS_MESSAGE.bad_request],

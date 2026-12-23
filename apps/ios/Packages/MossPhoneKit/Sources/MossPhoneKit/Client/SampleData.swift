@@ -404,6 +404,12 @@ public enum SampleData {
              issuedAt: ago(20), expiresAt: .max, hash: String(repeating: "f", count: 64),
              fields: ["title": .text("No internet. Use the local model instead?"), "what": .text("LFM3-VL 2B answers until the connection is back.")],
              options: [CardOption(id: "wait", kind: .deny, label: "Wait"), CardOption(id: "allow", kind: .approve, label: "Allow")])
+    /// Claude Opus 5.6 refused for want of data retention, as the engine makes it (core/src/model-retention.ts).
+    public static let modelRefusedCard = Card(id: "card_ret0001", kind: "change", session: "s_alpha", bot: "alpha", origin: "user",
+             issuedAt: ago(20), expiresAt: .max, hash: String(repeating: "e", count: 64),
+             fields: ["title": .text("Use Claude Opus 5.5 instead?"),
+                      "what": .text("Claude Opus 5.6 needs 30-day data retention, which your organisation doesn't allow. Claude Opus 5.5 works without it and becomes your default.")],
+             options: [CardOption(id: "keep", kind: .deny, label: "Not now"), CardOption(id: "use", kind: .approve, label: "Use Opus 5.5")])
     /// Whether a bot may use an app (`approvals/app-access.ts`), one that can run commands, and the mouse and keyboard.
     public static func accessCard(_ n: Int, app: String, row: String, note: String? = nil, access: String = "app") -> Card {
         let ask = "Allow Alpha to use \(app)?"

@@ -95,7 +95,7 @@ describe("session.setModel — the P8c-14 handoff outcome gate", () => {
           // WS-20 (review round 2, M4 fix — R1): `resolveModelSelection` now CANONICALIZES a
           // `<providerId>/<facingName>` request to its real catalog row key — the stored value is
           // never the facing form as sent.
-          expect(store.meta(sessionId).model).toBe("anthropic/claude-sonnet-5-5");
+          expect(store.meta(sessionId).model).toBe("anthropic/claude-sonnet-5-6");
         } else {
           expect(res.error).toBeDefined();
           expect(res.error.data?.code).toBe(c.expectedCode);
@@ -181,7 +181,7 @@ describe("session.setModel — the P8c-14 handoff outcome gate", () => {
         // WS-20 (review round 2, M4 fix — R1): `resolveModelSelection` now CANONICALIZES a
           // `<providerId>/<facingName>` request to its real catalog row key — the stored value is
           // never the facing form as sent.
-          expect(store.meta(sessionId).model).toBe("anthropic/claude-sonnet-5-5");
+          expect(store.meta(sessionId).model).toBe("anthropic/claude-sonnet-5-6");
       } finally {
         c.close();
         server.stop();
@@ -206,7 +206,7 @@ describe("session.setModel — the P8c-14 handoff outcome gate", () => {
       // WS-20 (review round 2, M4 fix — R1): `resolveModelSelection` now CANONICALIZES a
           // `<providerId>/<facingName>` request to its real catalog row key — the stored value is
           // never the facing form as sent.
-          expect(store.meta(sessionId).model).toBe("anthropic/claude-sonnet-5-5");
+          expect(store.meta(sessionId).model).toBe("anthropic/claude-sonnet-5-6");
     } finally {
       c.close();
       server.stop();

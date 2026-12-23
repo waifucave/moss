@@ -84,7 +84,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "maxOutputTokens": {
         "value": 128000,
         "source": "official-doc",
@@ -115,6 +115,163 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "canonicalModelId": "longcat-2.0",
+      "modelFamily": "other",
+      "strength": "medium"
+    },
+    {
+      "key": "longcat/LongCat-2.5",
+      "providerId": "longcat",
+      "upstreamId": "LongCat-2.5",
+      "displayName": "LongCat 2.5",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://longcat.chat/platform/docs/ (read 2026-12-23) — \"LongCat-2.5: 1M token context window with a maximum output length of 256K tokens\"; stated as 1M, recorded as the 1,048,576 the LongCat-2.0 row has.",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://longcat.chat/platform/docs/image-video-understanding (read 2026-12-23) and https://longcat.chat/platform/docs/change-log: image understanding.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "open-sse/config/providers/registry/longcat/index.ts#LongCat-2.0 — WINTER DEFAULT: upstream declares no output modality for any model; \"text\" is Winter's inference for a chat registry, NOT an upstream statement",
+        "observedAt": "2026-09-05T00:00:00Z",
+        "confidence": "unknown"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://longcat.chat/platform/docs/api/chat (read 2026-12-23) — tools and tool_calls documented for LongCat-2.5 and LongCat-2.6-Flash-Preview.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://longcat.chat/platform/docs/api/chat (read 2026-12-23) — tools and tool_calls documented for LongCat-2.5 and LongCat-2.6-Flash-Preview.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "maxOutputTokens": {
+        "value": 256000,
+        "source": "official-doc",
+        "sourceRef": "https://longcat.chat/platform/docs/ (read 2026-12-23) — \"a maximum output length of 256K tokens\".",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://longcat.chat/platform/docs/api/chat (read 2026-12-23) — the optional `thinking` object: \"Whether to enable thinking.\"; reasoning_content in the response.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 0.3,
+          "outputPerMTokUsd": 1.2,
+          "cacheReadPerMTokUsd": 0.006
+        },
+        "source": "official-doc",
+        "sourceRef": "https://longcat.chat/platform/docs/pricing/longcat-2.5 (read 2026-12-23) — uncached input $0.30, cached input $0.006, output $1.20 per 1M tokens (\"Discounted Price\", limited-time; no other price is shown).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "longcat-2.5",
+      "modelFamily": "other",
+      "strength": "medium"
+    },
+    {
+      "key": "longcat/LongCat-2.6-Flash-Preview",
+      "providerId": "longcat",
+      "upstreamId": "LongCat-2.6-Flash-Preview",
+      "displayName": "LongCat 2.6 Flash Preview",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://longcat.chat/platform/docs/ (read 2026-12-23) — \"LongCat-2.6-Flash-Preview: 1M token context window with a maximum output length of 256K tokens\"; stated as 1M, recorded as the 1,048,576 the LongCat-2.0 row has.",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://longcat.chat/platform/docs/image-video-understanding (read 2026-12-23) and https://longcat.chat/platform/docs/change-log: image understanding.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "open-sse/config/providers/registry/longcat/index.ts#LongCat-2.0 — WINTER DEFAULT: upstream declares no output modality for any model; \"text\" is Winter's inference for a chat registry, NOT an upstream statement",
+        "observedAt": "2026-09-05T00:00:00Z",
+        "confidence": "unknown"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://longcat.chat/platform/docs/api/chat (read 2026-12-23) — tools and tool_calls documented for LongCat-2.5 and LongCat-2.6-Flash-Preview.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://longcat.chat/platform/docs/api/chat (read 2026-12-23) — tools and tool_calls documented for LongCat-2.5 and LongCat-2.6-Flash-Preview.",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "maxOutputTokens": {
+        "value": 256000,
+        "source": "official-doc",
+        "sourceRef": "https://longcat.chat/platform/docs/ (read 2026-12-23) — \"a maximum output length of 256K tokens\".",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://longcat.chat/platform/docs/api/chat (read 2026-12-23) — the optional `thinking` object: \"Whether to enable thinking.\"; reasoning_content in the response.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "canonicalModelId": "longcat-2.6-flash-preview",
       "modelFamily": "other",
       "strength": "medium"
     }
