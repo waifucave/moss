@@ -468,13 +468,15 @@ async function checkBarBacking(page, id, keep) {
     }
     line.style.cssText = `position:absolute;z-index:0;pointer-events:none;left:45%;width:25%;top:6px;height:14px;background:${colour}`;
   }, [id, colour]);
-  await lay("var(--moss-color-surface)");
-  const without = await settled();
-  await lay("var(--moss-color-text)");
-  const withLine = await settled(without);
-  await page.evaluate(() => document.querySelectorAll("[data-bar-probe]").forEach((e) => e.remove()));
+  const pair = async () => {
+    await lay("var(--moss-color-surface)");
+    const without = await settled();
+    await lay("var(--moss-color-text)");
+    return [without, await settled(without)];
+  };
+  const [without, withLine] = await pair();
   const frost = await bar.evaluate((e) => getComputedStyle(e).backdropFilter);
-  const { worst, most, step, at, ground, x: atX, y: atY, w: pxWide } = await page.evaluate(async ([a, b]) => {
+  const read = (shots) => page.evaluate(async ([a, b]) => {
     const load = async (b64) => {
       const img = new Image();
       await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:image/png;base64,${b64}`; });
@@ -507,14 +509,20 @@ async function checkBarBacking(page, id, keep) {
       if (by > max) { max = by; most = `${(i / 4) % width},${Math.floor(i / 4 / width)} of ${width}`; }
     }
     return { worst: max, most, step, at, ground, x: where % width, y: Math.floor(where / width), w: width };
-  }, [without.toString("base64"), withLine.toString("base64")]);
-  if (step <= BAR_STEP && worst <= BAR_TRACE) return { has: true, worst, most, step, at, frost, ground };
+  }, shots.map((shot) => shot.toString("base64")));
+  const { worst, most, step, at, ground, x: atX, y: atY, w: pxWide } = await read([without, withLine]);
+  const away = () => page.evaluate(() => document.querySelectorAll("[data-bar-probe]").forEach((e) => e.remove()));
+  if (step <= BAR_STEP && worst <= BAR_TRACE) { await away(); return { has: true, worst, most, step, at, frost, ground }; }
+  // It has failed. Photographed once more a second later, only to say whether the bar or its photograph was at fault: the first reading counts.
+  await page.waitForTimeout(1000);
+  const again = await read(await pair());
+  await away();
   // What stands at the edge, and both photographs, so the cause can be read off the run.
   keep?.("without", without);
   keep?.("with", withLine);
   const css = box.width / pxWide;
   const stack = await page.evaluate(([x, y]) => document.elementsFromPoint(x, y).slice(0, 8).map((e) => { const r = e.getBoundingClientRect(); return `${e.className?.baseVal ?? e.className}[${Math.round(r.left)}-${Math.round(r.right)},${Math.round(r.top)}-${Math.round(r.bottom)}]`; }), [box.x + atX * css, box.y + atY * css]);
-  return { has: true, worst, most, step, at: `${at}; there: ${stack.join(" < ")}`, frost, ground };
+  return { has: true, worst, most, step, at: `${at}; there: ${stack.join(" < ")}; a second later ${again.worst} of 255 by steps of ${again.step}`, frost, ground };
 }
 /** The most a line under the bar may change the bar's pixels, of 255. It was 8 while the bar let next to nothing through. The owner wanted the
  *  bar frosted (12-22), and frosted glass shows a soft patch of what lies beneath, so it is 20. What the 8 held, that nothing under the bar can
@@ -1291,7 +1299,7 @@ if (bars.length > 0) {
         continue;
       }
       if (!backing.has) continue;
-      if (backing.worst > BAR_TRACE) problems.push(`${theme}/${id}: a heavy line under the bar shows through it (${backing.worst} of 255 at most ${BAR_TRACE}; at ${backing.most})`);
+      if (backing.worst > BAR_TRACE) problems.push(`${theme}/${id}: a heavy line under the bar shows through it (${backing.worst} of 255 at most ${BAR_TRACE}; at ${backing.most}; ${backing.at})`);
       else if (backing.step > BAR_STEP) problems.push(`${theme}/${id}: an edge of what lies under the bar can be seen through it (a step of ${backing.step}, at most ${BAR_STEP}; ${backing.at})`);
       else console.log(`  ${theme}/${id}: bar backing, a line under the bar changes at most ${backing.worst} of 255, by ${backing.step} from pixel to pixel (backdrop-filter: ${backing.frost})`);
       if (!/blur/.test(backing.frost)) problems.push(`${theme}/${id}: the bar has no backdrop blur (${backing.frost})`);
