@@ -169,7 +169,7 @@ describe("the session column", () => {
     CONNECTOR_WAIT.ms = 10;
     try {
       let note = "1 of 3";
-      const { of } = mount(() => <SessionTasks props={{ session: "code-1", sessionKind: "coding" }} />, SESSIONS, {
+      const { of } = mount(() => <SessionTasks props={{ session: "code-1" }} />, SESSIONS, {
         "session.tasks": () => ({ tasks: [{ id: "connector-1", kind: "command", connector: true, title: "Video studio", state: "running", startedAt: Date.now(), failed: 0, canStop: true, note }], running: 1, finished: 0 }), "session.stopTask": () => ({ stopped: 1 }),
       });
       await act(() => settle());
