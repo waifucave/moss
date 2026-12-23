@@ -788,7 +788,7 @@ describe("a session's empty page and a page's menu", () => {
     expect(screen.getByRole("button", { name: "Give back" })).toBeDefined();
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "More" })); });
     await flush();
-    expect((bridgeCalls("menu").at(-1) as { args: [{ label: string; enabled?: boolean }[]] }).args[0]).toEqual([
+    expect(bridgeCalls("menu").at(-1)!.args[0]).toEqual([
       { id: "copy", label: "Copy address" }, { label: "Copy: not possible from a page on Notebook", enabled: false }] as never);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Reload" })); });
     await flush();
