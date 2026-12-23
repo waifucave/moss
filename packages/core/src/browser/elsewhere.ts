@@ -156,7 +156,7 @@ export class TabsElsewhere {
       if (first < 0) return;
       events = events.slice(first);
       a.taking = this.#take(a);
-      a.taking.catch(() => { a.taking = undefined; });
+      a.taking.catch((e: unknown) => { a.taking = undefined; this.o.log?.(`a tab on ${a.computer} wasn't taken over: ${said(e)}`); });
     }
     const link = await a.taking;
     for (const e of events) {
