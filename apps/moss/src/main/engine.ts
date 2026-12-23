@@ -513,7 +513,7 @@ export class MossEngine {
   /** Whether the person is currently holding talk (mic button or shortcut). */
   private speaking = false;
   private talkSeq = 0;
-  private saidOfTalk: { bot: string; why: string; words?: string; n: number } | undefined;
+  private saidOfTalk: { bot: string; why: string; words?: string; settings?: true; n: number } | undefined;
 
   /** The three lists the window draws (bots, summaries, activity) and whether each was read on this connection. A list
    *  whose first read failed, timed out or wasn't served yet is read again (`rereadUnlisted`) until it answers. */
@@ -913,9 +913,9 @@ export class MossEngine {
     this.changed();
   }
 
-  /** What became of a hold, shown at the message box of its bot: why it came to nothing (`words`: what he said, put into the box when it couldn't be sent), that it is
-   *  being written down; none, once it was sent. */
-  talkSaid(said: { bot: string; why: string; words?: string } | undefined): void {
+  /** What became of a hold, shown at the message box of its bot: why it came to nothing (`words`: what he said, put into the box when it couldn't be sent; `settings`: the system lets MOSS have no microphone, and its page of that can be
+   *  opened), that it is being written down; none, once it was sent. */
+  talkSaid(said: { bot: string; why: string; words?: string; settings?: true } | undefined): void {
     if (said === undefined && this.saidOfTalk === undefined) return;
     if (said !== undefined && said.words === undefined && this.saidOfTalk?.bot === said.bot && this.saidOfTalk.why === said.why) return;
     this.saidOfTalk = said === undefined ? undefined : { ...said, n: ++this.talkSeq };

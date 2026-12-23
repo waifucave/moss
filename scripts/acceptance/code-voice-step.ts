@@ -11,7 +11,9 @@ import { openSettingsSection } from "./window-open";
 export const CODE_VOICE_STEP = "the microphone in MOSS Code: a click in a coding session's box dictates, the words appear where the cursor is and nothing is sent, Escape stops it; held, the words are sent to the session and its answer is said aloud; a listener that writes down live has its words shown by the button while they are spoken, on the page a session is started from too, which starts none; Settings, Voice lists who can write it down with what each says of itself, and what the providers without a key need";
 
 const VOICE = "acceptance-voice";
-const BUTTON = ".cl-voice-talk__button";
+const BUTTON = ".cl-voice-talk:not([data-voice-talk=off]) .cl-voice-talk__button";
+/** It, dimmed, where nobody writes it down. */
+const DIMMED = ".cl-voice-talk[data-voice-talk=off] .cl-voice-talk__button";
 const BOX = ".cl-composer textarea";
 /** The page a session is started from. */
 const START_BOX = ".cv-start__field";
@@ -66,7 +68,7 @@ export async function codeVoiceStep(ctx: ExampleCtx): Promise<string> {
     await until("the session's box", 30_000, () => find(BOX));
     // Only a Mac has a listener of its own; elsewhere nobody writes it down yet: the microphone stands dimmed, a press says why, the next opens Settings, Voice.
     if (process.platform !== "darwin") {
-      const off = await until("the dimmed microphone", 30_000, async () => { const at = await find(BUTTON); return at !== undefined && (await cdp.evaluate(at.doc, "document.querySelector('.cl-voice-talk')?.dataset.voiceTalk")) === "off" ? at : undefined; });
+      const off = await until("the dimmed microphone", 30_000, () => find(DIMMED));
       await mouse(off, "mousePressed");
       await mouse(off, "mouseReleased");
       await until("why nobody writes it down", 10_000, async () => ((await cdp.evaluate(off.doc, "document.querySelector('.cl-voice-talk__note')?.textContent")) === "Pick who writes down what you say." ? true : undefined), async () => String(await cdp.evaluate(off.doc, "document.querySelector('.cl-voice-talk')?.outerHTML")));

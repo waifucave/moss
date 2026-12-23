@@ -284,7 +284,8 @@ describe("MOSS Voice's host half", () => {
   describe("a hold that names its bot (MOSS's own microphone)", () => {
     const mac = { pluginId: "mac", entryId: "mac", value: { name: "mac", listen: "listen", ready: "ready", fallback: true } };
     /** The background part's side: it begins the recording it is told of, and hands it over when it is told he let go. */
-    const part = (f: ReturnType<typeof fake>, piece: Uint8Array | undefined = new Uint8Array(3_200)) => {
+    const part = (f: ReturnType<typeof fake>, o: { asks?: true } = {}) => {
+      const piece = o.asks ? undefined : new Uint8Array(3_200);
       let end: (() => void) | undefined;
       const send = f.api.ui.send;
       f.api.ui.send = (name: string, data: unknown) => {
@@ -295,6 +296,7 @@ describe("MOSS Voice's host half", () => {
           const over = new Promise<void>((r) => { end = r; });
           f.accepted.get("talk")!({ getReader: () => ({ read: async () => queue.shift() ?? (await over, { done: true, value: undefined }), cancel: async () => undefined }), cancel: async () => undefined }, { bot, utterance: id });
         }
+        if (name === "bot-down" && !o.asks) host.ui.botHoldOpened({ id });
         if (name === "bot-up") end?.();
       };
     };
@@ -334,13 +336,32 @@ describe("MOSS Voice's host half", () => {
       expect(f.sent.some(([name]) => name.startsWith("talk-"))).toBe(false);
     });
 
+    const idOf = (f: ReturnType<typeof fake>): string => (f.sent.findLast(([name]) => name === "bot-down")![1] as { id: string }).id;
+
+    test("that ends because the system asks for the microphone waits for his answer: allowed, he is told to hold again; refused, that and where to change it", async () => {
+      for (const key of ["up", "cancel"]) {
+        let f = fake({ providers: [mac] });
+        part(f, { asks: true });
+        await host.pushToTalk({ key: "down", bot: "luna" });
+        expect(await host.pushToTalk({ key, bot: "luna" })).toEqual({ ok: true, waiting: true, why: "Allow the microphone, then hold to talk." });
+        const answer = host.pushToTalk({ key, bot: "luna" });
+        host.ui.botHoldOpened({ id: idOf(f) });
+        expect({ key, ...(await answer) }).toEqual({ key, ok: false, why: "The microphone is ready now. Hold to talk." });
+        f = fake({ providers: [mac] });
+        part(f, { asks: true });
+        await host.pushToTalk({ key: "down", bot: "luna" });
+        host.ui.botHoldFailed({ id: idOf(f), why: "MOSS may not use the microphone.", denied: true });
+        expect({ key, ...(await host.pushToTalk({ key, bot: "luna" })) }).toEqual({ key, ok: false, why: "MOSS may not use the microphone.", settings: "microphone" });
+        expect(f.asked.filter((a) => a.point.endsWith("#listen"))).toEqual([]);
+      }
+    });
+
     test("answers with the background part's own reason when the microphone didn't open, and a cancelled one with nothing", async () => {
       let f = fake({ providers: [mac] });
       part(f);
       await host.pushToTalk({ key: "down", bot: "luna" });
-      const { id } = f.sent.find(([name]) => name === "bot-down")![1] as { id: string };
-      host.ui.botHoldFailed({ id, why: "MOSS may not use the microphone." });
-      expect(await host.pushToTalk({ key: "up", bot: "luna" })).toEqual({ ok: false, why: "MOSS may not use the microphone." });
+      host.ui.botHoldFailed({ id: idOf(f), why: "The recording stopped." });
+      expect(await host.pushToTalk({ key: "up", bot: "luna" })).toEqual({ ok: false, why: "The recording stopped." });
       await settle();
       f = fake({ providers: [mac] });
       part(f);

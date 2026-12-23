@@ -15,11 +15,13 @@ import { resolve } from "node:path";
 import { fail, sleep, treeDocs, until, type ExampleCtx, toAlphasTab } from "./example-steps";
 import { VOICE_MODE_CLAUSE, voiceModeClause, type Talk } from "./voice-mode-step";
 
-export const LISTEN_STEP = `push-to-talk: MOSS Voice's talk button shows only where the bot's voice listens, with no window focus needed; held, it records a generated clip (never the microphone) and the recording reaches the voice whole, and its words are sent as the user's message, not put in the box; Ctrl+Shift+Space held with real key events (MOSS Voice's held key binding) holds it the same way, the words sent once, and the chord never types; ${VOICE_MODE_CLAUSE}`;
+export const LISTEN_STEP = `push-to-talk: MOSS Voice's talk button works only where somebody writes down what is said to the bot, dimmed elsewhere, with no window focus needed; held, it records a generated clip (never the microphone) and the recording reaches the voice whole, and its words are sent as the user's message, not put in the box; Ctrl+Shift+Space held with real key events (MOSS Voice's held key binding) holds it the same way, the words sent once, and the chord never types; ${VOICE_MODE_CLAUSE}`;
 
 const VOICE_DIR = resolve(import.meta.dir, "fixtures", "acceptance-voice");
 const VOICE_ID = "acceptance-voice";
-const BUTTON = ".cl-voice-talk__button";
+const BUTTON = ".cl-voice-talk:not([data-voice-talk=off]) .cl-voice-talk__button";
+/** It, dimmed, where nobody writes it down. */
+const DIMMED = ".cl-voice-talk[data-voice-talk=off] .cl-voice-talk__button";
 const BOX = ".cl-composer textarea";
 /** What the fixture's `listen` answers for the clip: 1.2 s of 16 kHz 16-bit PCM. */
 const HEARD = "heard 38400 bytes of pcm16-16k";
@@ -49,9 +51,9 @@ export async function listenStep(ctx: ExampleCtx, session: string): Promise<stri
     return undefined;
   };
   /** The talk button's document and place, if it shows. */
-  const button = async (): Promise<{ session: string; c: { x: number; y: number } } | undefined> => {
+  const button = async (which = BUTTON): Promise<{ session: string; c: { x: number; y: number } } | undefined> => {
     for (const d of await treeDocs(cdp)) {
-      const c = await cdp.centerOf(d.session, BUTTON).catch(() => undefined);
+      const c = await cdp.centerOf(d.session, which).catch(() => undefined);
       if (c !== undefined) return { session: d.session, c };
     }
     return undefined;
@@ -62,7 +64,7 @@ export async function listenStep(ctx: ExampleCtx, session: string): Promise<stri
   /** Holds the talk button with real mouse events (main sees the press and the release) while the clip plays, and waits for
    *  the user's message with `words` in Alpha's conversation. */
   const talk: Talk = async (words) => {
-    const at = await until("the talk button", 30_000, button, async () => "no talk button in the composer");
+    const at = await until("the talk button", 30_000, () => button(), async () => "no talk button in the composer");
     const before = await sentWith(words);
     await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.c.x, y: at.c.y }, at.session);
     await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x: at.c.x, y: at.c.y, button: "left", clickCount: 1, buttons: 1 }, at.session);
@@ -78,10 +80,11 @@ export async function listenStep(ctx: ExampleCtx, session: string): Promise<stri
   };
   try {
     await until("the composer's text box", 30_000, () => inTree<boolean>(`!!document.querySelector('${BOX}')`));
-    // Alpha has no voice yet: text-only, so no talk button (MOSS Voice's host half says her voice doesn't listen).
-    await sleep(1_000);
-    if ((await button()) !== undefined) fail("the composer shows a talk button for a bot with no voice");
-    done.push("with no voice, the composer has no talk button");
+    // Alpha has no voice yet, and only a Mac has a listener of its own: elsewhere nobody writes it down, and the button stands dimmed.
+    if (process.platform !== "darwin") {
+      await until("the dimmed talk button", 30_000, () => button(DIMMED));
+      done.push("while nobody writes it down, the talk button stands dimmed");
+    }
 
     // The fixture voice, installed from its folder the user's way (its OK card pressed in the window), then Alpha's voice.
     const r = await rpc.request<{ id: string }>("plugin.install", { source: { from: "folder", path: VOICE_DIR } }, 60_000);
@@ -93,7 +96,7 @@ export async function listenStep(ctx: ExampleCtx, session: string): Promise<stri
     voiced = true;
 
     // The talk button appears by itself: it reads MOSS Voice's own settings as they change (no window focus given).
-    await until("the talk button", 30_000, button, async () => "no talk button in the composer");
+    await until("the talk button", 30_000, () => button(), async () => "no talk button in the composer");
     done.push("with a listening voice set, the talk button shows, with no window focus given");
 
     // A counter on the real device's door that only counts: it never reaches the real getUserMedia, so even a wrong source

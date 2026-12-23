@@ -650,11 +650,12 @@ export function pushToTalk(args: unknown): { ok: boolean } | Promise<BotHoldAnsw
 }
 
 /** What a hold for a bot answers: `why` it came to nothing, in a sentence he is shown; on its release the words (`text`), which MOSS sends as his message, or
- *  `waiting` while they are still being written down (MOSS asks again with another `up`). */
-export type BotHoldAnswer = { ok: true; text?: string; waiting?: true } | { ok: false; why?: string };
+ *  `waiting` while they are still being written down, or while the system still asks him for the microphone (`why` says so): MOSS asks again, with the same key.
+ *  `settings`: the system lets MOSS have no microphone, and its settings are where he can change that. */
+export type BotHoldAnswer = { ok: true; text?: string; waiting?: true; why?: string } | { ok: false; why?: string; settings?: "microphone" };
 /** The hold that is on, or whose words are being written down: one at a time. `begun`: why it can't be recorded, once that is known;
- *  `words`: what it was heard as, once he let go; `over`: thrown away. */
-let botHold: { id: string; bot: string; begun: Promise<string | undefined>; words?: Promise<BotHoldAnswer>; over: boolean } | undefined;
+ *  `mic`: the microphone opened (`open`: while he held), or why it didn't; `words`: what it was heard as, once he let go; `over`: thrown away. */
+let botHold: { id: string; bot: string; begun: Promise<string | undefined>; mic: Promise<{ why?: string; denied?: true }>; heardOfMic(m: { why?: string; denied?: true }): void; open?: true; told?: true; words?: Promise<BotHoldAnswer>; over: boolean } | undefined;
 let holdSeq = 0;
 /** Who waits for a hold's recording to begin, by its id. */
 const beginnings = new Map<string, () => void>();
@@ -676,7 +677,9 @@ const tellHold = (key: "down" | "up" | "cancel", hold: { id: string; bot: string
 async function wordsOf(hold: NonNullable<typeof botHold>): Promise<BotHoldAnswer> {
   const why = await hold.begun;
   if (why !== undefined) return { ok: false, why };
+  const held = hold.open === true;
   tellHold("up", hold);
+  if (!held) return afterAsking(hold);
   for (;;) {
     const got = await ui.heard({ utterance: hold.id });
     if ("waiting" in got) continue;
@@ -686,13 +689,24 @@ async function wordsOf(hold: NonNullable<typeof botHold>): Promise<BotHoldAnswer
   }
 }
 
+/** He let go before the microphone was open, most likely to answer the system's question about it: nothing was recorded, and once it is open he is told to hold
+ *  again. */
+async function afterAsking(hold: NonNullable<typeof botHold>): Promise<BotHoldAnswer> {
+  const { why, denied } = await hold.mic;
+  return { ok: false, why: why ?? "The microphone is ready now. Hold to talk.", ...(denied ? { settings: "microphone" as const } : {}) };
+}
+
 /** `answer`, or `late` when it takes longer than a call may. */
-const inTime = (answer: Promise<BotHoldAnswer>, late: BotHoldAnswer): Promise<BotHoldAnswer> => Promise.race([answer, new Promise<BotHoldAnswer>((done) => setTimeout(() => done(late), answerWithin))]);
+const inTime = (answer: Promise<BotHoldAnswer>, late: BotHoldAnswer, ms = answerWithin): Promise<BotHoldAnswer> => Promise.race([answer, new Promise<BotHoldAnswer>((done) => setTimeout(() => done(late), ms))]);
+/** A microphone that isn't open this long after he let go is one the system asks him about. */
+const ASKED_MS = 500;
 
 async function holdForBot(key: "down" | "up" | "cancel", bot: string): Promise<BotHoldAnswer> {
   if (key === "down") {
     if (botHold !== undefined && botHold.words === undefined) { botHold.over = true; tellHold("cancel", botHold); }
-    const mine: NonNullable<typeof botHold> = { id: `hold-${Date.now().toString(36)}-${++holdSeq}`, bot, over: false, begun: Promise.resolve(undefined) };
+    let heardOfMic!: (m: { why?: string; denied?: true }) => void;
+    const mic = new Promise<{ why?: string; denied?: true }>((r) => { heardOfMic = r; });
+    const mine: NonNullable<typeof botHold> = { id: `hold-${Date.now().toString(36)}-${++holdSeq}`, bot, over: false, begun: Promise.resolve(undefined), mic, heardOfMic };
     botHold = mine;
     mine.begun = (async () => {
       const by = await writerFor(bot);
@@ -709,15 +723,19 @@ async function holdForBot(key: "down" | "up" | "cancel", bot: string): Promise<B
   }
   const mine = botHold;
   if (mine === undefined || mine.bot !== bot || mine.over) return { ok: false };
-  if (key === "cancel") {
-    botHold = undefined;
+  if (key === "cancel" && (mine.open === true || (await inTime(mine.begun.then((why): BotHoldAnswer => ({ ok: why === undefined })), { ok: false })).ok === false)) {
+    if (botHold === mine) botHold = undefined;
     mine.over = true;
     tellHold("cancel", mine);
     talks.delete(mine.id);
     return { ok: true };
   }
-  mine.words ??= wordsOf(mine);
-  const answer = await inTime(mine.words, { ok: true, waiting: true });
+  // The window that asks for the microphone takes the focus, which cancels the hold: that isn't his giving up.
+  if (key === "cancel" && mine.words === undefined) tellHold("cancel", mine);
+  mine.words ??= key === "cancel" ? afterAsking(mine) : wordsOf(mine);
+  const answer = mine.open === true ? await inTime(mine.words, { ok: true, waiting: true })
+    : await inTime(mine.words, { ok: true, waiting: true, why: "Allow the microphone, then hold to talk." }, mine.told === true ? undefined : ASKED_MS);
+  mine.told = true;
   if (!("waiting" in answer) && botHold === mine) botHold = undefined;
   return answer;
 }
@@ -792,10 +810,23 @@ export const ui = {
     talks.delete(utterance as string);
     return h.ok ? { text: h.text } : { note: h.note };
   },
+  /** The microphone is open for the hold `id`. */
+  botHoldOpened(args: unknown): { ok: true } {
+    const hold = botHold;
+    if (hold !== undefined && hold.id === (args as { id?: unknown } | null)?.id) {
+      if (hold.words === undefined) hold.open = true;
+      hold.heardOfMic({});
+    }
+    return { ok: true };
+  },
   /** The background part couldn't record the hold `id`: `why`, in place of its words. */
   botHoldFailed(args: unknown): { ok: true } {
-    const p = args as { id?: unknown; why?: unknown } | null;
-    if (typeof p?.id === "string" && p.id === botHold?.id && typeof p.why === "string") talks.set(p.id, Promise.resolve({ ok: false, note: p.why.slice(0, 300) }));
+    const p = args as { id?: unknown; why?: unknown; denied?: unknown } | null;
+    if (typeof p?.id === "string" && p.id === botHold?.id && typeof p.why === "string") {
+      const note = p.why.slice(0, 300);
+      talks.set(p.id, Promise.resolve({ ok: false, note }));
+      botHold.heardOfMic({ why: note, ...(p.denied === true ? { denied: true as const } : {}) });
+    }
     beginnings.get(String(p?.id))?.();
     return { ok: true };
   },
