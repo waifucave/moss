@@ -1210,7 +1210,17 @@ if (bars.length > 0) {
           else a.finish();
         }
       }, id);
-      const backing = await checkBarBacking(real, id, (name, png) => writeFileSync(join(out, theme, `edge-${name}--${id.replaceAll("/", "--")}.png`), png));
+      const bar = real.locator(`[data-story="${id}"] .cl-window__bar`).first();
+      if ((await bar.count()) === 0) continue;
+      let backing;
+      try {
+        // The page's own headings stand above the window even with the others put away: a photograph is taken of what is in view only.
+        await bar.scrollIntoViewIfNeeded({ timeout: 5000 });
+        backing = await checkBarBacking(real, id, (name, png) => writeFileSync(join(out, theme, `edge-${name}--${id.replaceAll("/", "--")}.png`), png));
+      } catch (error) {
+        problems.push(`${theme}/${id}: the bar could not be photographed (${String(error.message).split("\n")[0]}; its place ${JSON.stringify(await bar.boundingBox().catch(() => null))})`);
+        continue;
+      }
       if (!backing.has) continue;
       if (backing.worst > BAR_TRACE) problems.push(`${theme}/${id}: a heavy line under the bar shows through it (${backing.worst} of 255 at most ${BAR_TRACE}; at ${backing.most})`);
       else if (backing.step > BAR_STEP) problems.push(`${theme}/${id}: an edge of what lies under the bar can be seen through it (a step of ${backing.step}, at most ${BAR_STEP}; ${backing.at})`);
