@@ -1202,13 +1202,6 @@ if (bars.length > 0) {
       await real.evaluate((shown) => {
         document.body.dataset.oneWindow = "";
         for (const e of document.querySelectorAll("[data-story]")) e.toggleAttribute("data-shown", e.getAttribute("data-story") === shown);
-        // A window shown again starts its motion anew. It stands still at its first frame, as at the page's start, so the two photographs differ by
-        // the line alone.
-        for (const a of document.getAnimations()) {
-          if (a.timeline !== document.timeline) continue;
-          if (a.effect?.getTiming().iterations === Infinity) { a.pause(); a.currentTime = 0; }
-          else a.finish();
-        }
       }, id);
       const bar = real.locator(`[data-story="${id}"] .cl-window__bar`).first();
       if ((await bar.count()) === 0) continue;
@@ -1216,6 +1209,16 @@ if (bars.length > 0) {
       try {
         // The page's own headings stand above the window even with the others put away: a photograph is taken of what is in view only.
         await bar.scrollIntoViewIfNeeded({ timeout: 5000 });
+        // A shard moves only while it is in view, so its motion starts now. It is held at its first frame once it has: the two photographs then
+        // differ by the line alone.
+        await real.waitForTimeout(250);
+        await real.evaluate(() => {
+          for (const a of document.getAnimations()) {
+            if (a.timeline !== document.timeline) continue;
+            if (a.effect?.getTiming().iterations === Infinity) { a.pause(); a.currentTime = 0; }
+            else a.finish();
+          }
+        });
         backing = await checkBarBacking(real, id, (name, png) => writeFileSync(join(out, theme, `edge-${name}--${id.replaceAll("/", "--")}.png`), png));
       } catch (error) {
         problems.push(`${theme}/${id}: the bar could not be photographed (${String(error.message).split("\n")[0]}; its place ${JSON.stringify(await bar.boundingBox().catch(() => null))})`);
