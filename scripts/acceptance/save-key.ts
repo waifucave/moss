@@ -68,6 +68,8 @@ export async function savedByKey(ctx: ExampleCtx, k: KeySaved): Promise<string> 
       if (picked) await k.asked?.();
       await until(`${basename(to)} written after ${key}`, 60_000, async () => (existsSync(to) && sha(to) !== was ? true : undefined), async () => `the panel's note: ${(await k.note()) || "none"}`);
       await until(`the unsaved dot gone after ${key}`, 45_000, async () => ((await k.dirty()) ? undefined : true));
+      // The panel says it, and only then is it done: until then the tab may still be taking the file's name.
+      await until(`the panel saying that it saved after ${key}`, 30_000, async () => ((await k.note()).startsWith("Saved") ? true : undefined), async () => `the panel's note: ${(await k.note()) || "none"}`);
       k.out(`save_key ${k.label} ${key} ${basename(to)} ${was} -> ${sha(to)} note=${await k.note()}`);
       return key;
     } finally {
