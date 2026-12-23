@@ -20,6 +20,7 @@ import { filesStories } from "../../panel-files/gallery/stories";
 import { terminalStories } from "../../panel-terminal/gallery/stories";
 import { panelStories } from "../../panel/gallery/stories";
 import { settingsStories } from "../../settings/gallery/stories";
+import { settingsPages } from "../gallery/settings-pages";
 import { voiceStories } from "../gallery/voice-stories";
 import { stories as sidebarStories } from "../../sidebar/gallery/stories";
 import { pluginIndexStories } from "../../plugin-index/gallery/stories";
@@ -98,7 +99,7 @@ afterAll(async () => {
 describe("the gallery", () => {
   const all = [
     ...screenStories, ...conversationStories, ...composerStories, ...sidebarStories, ...panelStories,
-    ...terminalStories, ...diffStories, ...filesStories, ...settingsStories, ...voiceStories, ...pluginIndexStories,
+    ...terminalStories, ...diffStories, ...filesStories, ...settingsStories, ...settingsPages, ...voiceStories, ...pluginIndexStories,
     ...archiveStories, ...shellStories, ...startStories,
   ];
   /** The screens of a tab (a bot's, an agent's, a coding session's), not a page of its own. */
