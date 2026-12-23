@@ -89,6 +89,7 @@ export function Composer(props: ComposerProps) {
     place,
     context,
     branches,
+    folder,
   } = props;
   const field = useRef<HTMLTextAreaElement>(null);
   const modelPill = useRef<HTMLButtonElement>(null);
@@ -100,11 +101,12 @@ export function Composer(props: ComposerProps) {
   const [allModels, setAllModels] = useState(false);
   const [find, setFind] = useState("");
   const optionPills = useRef(new Map<string, HTMLButtonElement | null>());
-  const [menu, setMenu] = useState<"add" | "model" | "level" | "attached" | "branch" | "context" | `option:${string}` | null>(() =>
+  const [menu, setMenu] = useState<"add" | "model" | "level" | "attached" | "folder" | "branch" | "context" | `option:${string}` | null>(() =>
     initialMenu === "model" && model ? "model" : initialMenu === "level" && level ? "level" : null,
   );
   const closeMenu = useCallback(() => { setMenu(null); setFind(""); }, []);
   const addButton = useRef<HTMLButtonElement>(null);
+  const folderPill = useRef<HTMLButtonElement>(null);
   const branchPill = useRef<HTMLButtonElement>(null);
   const contextPill = useRef<HTMLButtonElement>(null);
   const micBox = useRef<HTMLSpanElement>(null);
@@ -406,12 +408,18 @@ export function Composer(props: ComposerProps) {
   // stands in place of the second.
   const placeItems = place && (
     <>
-      {place.folder && (
+      {place.folder && (folder === undefined ? (
         <span className="cl-composer__pill cl-composer__pill--static" data-place="folder" title={place.folder.path} aria-label={S.folder(place.folder.name)}>
           <IconFolder />
           <span className="cl-composer__pill-label" data-drop-order="2">{place.folder.name}</span>
         </span>
-      )}
+      ) : (
+        <button ref={folderPill} type="button" className="cl-composer__pill" data-place="folder" title={place.folder.path} aria-label={S.folder(place.folder.name)} aria-haspopup="menu" aria-expanded={menu === "folder"} disabled={cardPending}
+          onClick={() => setMenu((m) => (m === "folder" ? null : "folder"))}>
+          <IconFolder />
+          <span className="cl-composer__pill-label" data-drop-order="2">{place.folder.name}</span>
+        </button>
+      ))}
       {place.computer && !attached && (
         <span className="cl-composer__pill cl-composer__pill--static" data-place="environment" title={place.computer.name} aria-label={S.environment(place.computer.name)}>
           {kindIcon(place.computer)}
@@ -534,6 +542,15 @@ export function Composer(props: ComposerProps) {
           },
         ]}
       />
+    ) : menu === "folder" && folder && place?.folder ? (
+      <ChoiceMenu label={S.folder(place.folder.name)} side="start" opener={folderPill} onClose={closeMenu} sections={[
+        { items: [
+          ...(folder.onShow ? [{ id: "show", label: S.showFolder, action: true, onPick: folder.onShow }] : []),
+          ...(folder.repository ? [{ id: "repository", label: S.openRepository, detail: folder.repository.name, action: true, onPick: folder.repository.onOpen }] : []),
+        ] },
+        { items: folder.onCopyPath ? [{ id: "copy", label: S.copyPath, action: true, onPick: folder.onCopyPath }] : [] },
+        { items: folder.onTerminal ? [{ id: "terminal", label: S.openTerminal, action: true, onPick: folder.onTerminal }] : [] },
+      ].filter((s) => s.items.length > 0)} />
     ) : menu === "branch" && branches && place?.branch !== undefined ? (
       <ChoiceMenu label={S.branch(place.branch)} side="start" opener={branchPill} onClose={closeMenu} sections={[{ items: [
         { id: "switch", label: S.switchBranch, submenu: {

@@ -36,7 +36,7 @@ export function AgentStatus({ session, quiet = false }: { session: SessionView; 
 
 /** An agent's live tab: watch it, type to it (spec §9.3). Its interrupt and stop buttons are hidden until the host callbacks cover them (backlog: agent-tab controls). In `main` for an agent or a coding
  *  session; in the panel for a bot's coding agent, without a column or code panels of its own (item 90). */
-export function AgentTab({ props }: Pick<EntryProps<{ route?: string; params?: { session?: string }; app?: string; session?: string; navigate?: (route: { route: string; params: Record<string, string> }) => void }>, "props">) {
+export function AgentTab({ props }: Pick<EntryProps<{ route?: string; params?: { session?: string }; app?: string; session?: string; navigate?: (route: { route: string; params: Record<string, string> }) => void; onOpenPanel?: (id: string) => void }>, "props">) {
   const id = props.params?.session ?? props.session;
   const api = usePluginApi();
   const nameOf = useBackendNames();
@@ -63,7 +63,7 @@ export function AgentTab({ props }: Pick<EntryProps<{ route?: string; params?: {
         composer={
           <>
             {status}
-            <Spot name="composer" props={at} />
+            <Spot name="composer" props={{ ...at, ...(props.onOpenPanel !== undefined ? { onOpenPanel: props.onOpenPanel } : {}) }} />
           </>
         }
       />

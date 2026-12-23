@@ -2984,6 +2984,44 @@
         "additionalProperties": false
       }
     },
+    "session.folderOpen": {
+      "doc": "The person's own app shows a session's folder in this computer's file manager. Refused for a session whose folder is on another computer.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
     "session.outputOpen": {
       "doc": "The person's own app opens one of the files `session.outputs` lists (`output`: its id there) in its usual app, or shows it in its folder, on this computer. Only a file that stands in that session's outputs folder itself.",
       "owner": "D",

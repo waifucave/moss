@@ -772,7 +772,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     {below !== null && createPortal(<Waiting sessions={waiting} open={openedRequest} onOpen={openRequest} onSession={(id) => navigate({ route: "agent", params: { session: id } })} />, below)}
     </>
   ) : (
-    <Spot key="page" name="main" spotKey={shown.route} props={{ route: shown.route, params: shown.params, navigate, ...underBar }} fallback={<NothingHere title={S.nothingHere} />} />
+    <Spot key="page" name="main" spotKey={shown.route} props={{ route: shown.route, params: shown.params, navigate, ...underBar, ...(shown.route === "agent" && kind && filled.has("terminal") ? { onOpenPanel: (id: string) => openPanelTab(id, { person: true }) } : {}) }} fallback={<NothingHere title={S.nothingHere} />} />
   );
 
   const tokens = useTokens();

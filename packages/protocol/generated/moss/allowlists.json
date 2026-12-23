@@ -186,6 +186,7 @@
       "session.detach",
       "session.diff",
       "session.diffLines",
+      "session.folderOpen",
       "session.get",
       "session.history",
       "session.interrupt",

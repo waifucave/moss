@@ -479,7 +479,7 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   // The deletion lane: each a press that asks; the engine's sealed card decides.
   "session.delete": { needs: ["sessions.delete"], gesture: true },
   ...Object.fromEntries(["session.changes", "session.diffLines", "session.branches", "session.tasks", "session.taskSteps", "session.taskOutput"].map((m) => [m, { needs: ["sessions.read", "conversation.read"], gesture: false }])),
-  ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.stopTask", "session.clearTasks", "session.outputOpen", "session.organize"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
+  ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.stopTask", "session.clearTasks", "session.outputOpen", "session.folderOpen", "session.organize"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
   "session.markSeen": { needs: ["sessions.read"], gesture: true },
   "account.delete": { needs: ["data.delete"], gesture: true },
   "account.signIn": { needs: ["data.delete"], gesture: true },
@@ -570,6 +570,7 @@ const WORST: Record<string, Worst> = {
   "session.stopTask": "harmless change", // stops a background command or an agent the session started; the session goes on
   "session.clearTasks": "harmless change", // takes finished tasks out of a list; nothing is deleted
   "session.outputOpen": "user's permission press", // opens a file the session delivered in its usual app, as a double-click would: their own press on its name
+  "session.folderOpen": "user's permission press", // shows the session's own folder in this computer's file manager, as opening it by hand would
   "session.organize": "harmless change", // a session's name and place in the person's list; it goes on as it was, and archiving is taken back the same way
   "session.markSeen": "harmless change", // the person's own place in the list of changed files
   "ui.set": "harmless change", // appearance and notification choices, the settings part's own, nothing that runs code

@@ -252,6 +252,20 @@ describe("the session panels' reads", () => {
   test("session.connectors: the counts the daemon gives", async () => {
     expect(await methods()["session.connectors"]!({ id: "s_code" }, USER)).toEqual({ total: 3, needSignIn: 1 });
   });
+  test("session.folderOpen: the session's folder is shown here; one that is on another computer, or gone, is refused, and so is another device", async () => {
+    const dir = temp("folder");
+    const did: [string, boolean][] = [];
+    let where: { path: string } | { reason: string } = { path: dir };
+    const m = sessionPanelMethods({ home: temp("home"), view: (id) => (id === "s_code" ? view() : undefined), history: () => [], length: () => 0, localFolder: () => where, open: async (path, reveal) => { did.push([path, reveal]); } }) as Record<string, (params: unknown, ctx: unknown) => Promise<unknown>>;
+    const call = (ctx: unknown = USER) => m["session.folderOpen"]!({ id: "s_code" }, ctx);
+    expect(await call()).toEqual({ ok: true });
+    await expect(call({ caller: { ...(USER as { caller: object }).caller, device: "a-phone" } })).rejects.toMatchObject({ message: "a session's folder is opened from the app on this computer" });
+    where = { path: join(dir, "gone") };
+    await expect(call()).rejects.toMatchObject({ message: "This session's folder isn't there any more." });
+    where = { reason: "another computer's" };
+    await expect(call()).rejects.toMatchObject({ message: "This session's folder isn't on this computer." });
+    expect(did).toEqual([[dir, false]]);
+  });
   test("session.outputOpen: a file the list gives is opened, or shown in its folder; any other name is refused, and so is another device", async () => {
     const home = temp("home"), dir = join(home, "outputs", "s_code");
     mkdirSync(dir, { recursive: true });

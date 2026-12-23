@@ -4,7 +4,7 @@ import type { BotView, ComputerView, SessionView } from "@waifucave/moss-plugin-
 import type { EntryComponent } from "../client/local";
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { ComposerEntry } from "../client/entry";
+import { ComposerEntry, writtenPath } from "../client/entry";
 import type { SlashCommand } from "../client/slash";
 
 afterEach(cleanup);
@@ -388,6 +388,19 @@ describe("the composer entry", () => {
     cleanup();
     await mount(CODING, { calls: { "session.context": () => ({ reported: false }) } });
     expect(screen.queryByRole("button", { name: /^Context/ })).toBeNull();
+  });
+
+  test("the folder's menu: shown here, its repository, its path; on another environment there is no file manager to show it in", async () => {
+    const calls = { "session.context": () => null, "session.folderOpen": () => ({ ok: true }), "session.changes": () => ({ label: "main", repository: "acme/moss", added: 0, removed: 0, files: 0, uncommitted: 0, prs: [], canCreatePr: false }) } as never;
+    const { core } = await mount(CODING, { calls });
+    const rows = () => { fireEvent.click(screen.getByRole("button", { name: "Folder: moss" })); return [...document.querySelectorAll("[role=menuitem] .cl-menu__label")].map((e) => e.textContent); };
+    expect(rows()).toEqual(["Show the folder", "Open repository on GitHub", "Copy path"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Show the folder" }));
+    expect(core.calls.filter((c) => c.method === "session.folderOpen").map((c) => c.params)).toEqual([{ id: "code-1" }]);
+    cleanup();
+    await mount({ ...CODING, computer: "Laptop", root: "home/Laptop/projects/moss" }, { calls, computers: [STUDIO, computerView("Laptop", { device: "d2", level: "ask-risky", link: "direct" })] });
+    expect(rows()).toEqual(["Open repository on GitHub", "Copy path"]);
+    expect([writtenPath("home/Studio/projects/moss"), writtenPath("home/Studio"), writtenPath("disk/x")]).toEqual(["~/projects/moss", "~", "disk/x"]);
   });
 
   test("the branch's menu: another branch, one that is open elsewhere can't be taken, a name nobody has makes one; a refusal shows", async () => {

@@ -24,13 +24,13 @@
 // didn't run, shows as a row above the box, here only: it isn't added to the conversation, so neither the bot nor any
 // other plugin reads it.
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
-import { Spot, useApprovals, useComposerHost, useKept, usePluginApi, useSpotEntries, useTokens, useUserSend, useCore } from "@waifucave/moss-plugin-sdk/ui";
+import { Spot, useApprovals, useComposerHost, useKept, usePluginApi, useSpotEntries, useTokens, useUserSend, useCore, useOpenLink } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Composer } from "./Composer";
 import { argsFor, inScope, refusalText, resultText, type SlashCommand } from "./slash";
 import { MOSS_LEVELS } from "./levels";
 import { S } from "./strings";
-import type { ComposerActionId, ComposerBranches, ComposerModel, ComposerModelChoice, ComposerSlash } from "./types";
+import type { ComposerActionId, ComposerBranches, ComposerModel, ComposerModelChoice, ComposerProps, ComposerSlash } from "./types";
 
 type SessionKind = "bot" | "side-thread" | "agent" | "coding";
 
@@ -38,6 +38,8 @@ export interface ComposerEntryProps {
   bot: { id: string; name: string };
   session: string;
   sessionKind?: SessionKind;
+  /** Opens a panel beside the conversation (the shell's). */
+  onOpenPanel?: (id: string) => void;
 }
 
 /** A failed read is tried again after these waits (ms), then left: a read that fails while the window's document reloads, or
@@ -145,6 +147,9 @@ interface HeldPicture {
   /** The picture's bytes, read when it was attached (the send itself stays inside its key press or click). */
   bytes: Promise<Uint8Array>;
 }
+
+/** A session's folder as the person writes it: `~/projects/moss` for one in its computer's home. */
+export const writtenPath = (root: string): string => (root.startsWith("home/") ? `~/${root.split("/").slice(2).join("/")}`.replace(/\/$/, "") : root);
 
 export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const api = usePluginApi();
@@ -356,6 +361,17 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
     onCopy: (branch) => void globalThis.navigator?.clipboard?.writeText(branch).catch(() => undefined),
   } : undefined;
 
+  // The folder's menu: on this computer it opens in the file manager; its repository is what the session's changes name.
+  const openLink = useOpenLink();
+  const here = computer?.link === "self";
+  const repository = useLoad(() => (kind === "coding" && root !== undefined ? core?.call("session.changes", { id: props.session }).then((c) => c?.repository) : undefined), [core, props.session, kind, root]);
+  const folder: ComposerProps["folder"] = core && kind === "coding" && root !== undefined ? {
+    ...(here ? { onShow: () => { setNotice(undefined); core.call("session.folderOpen", { id: props.session }).catch((err: unknown) => setNotice(refusalText(err))); } } : {}),
+    ...(repository !== undefined && /^[\w.-]+\/[\w.-]+$/.test(repository) ? { repository: { name: repository, onOpen: () => void openLink(`https://github.com/${repository}`).catch(() => false) } } : {}),
+    onCopyPath: () => void globalThis.navigator?.clipboard?.writeText(writtenPath(root)).catch(() => undefined),
+    ...(props.onOpenPanel !== undefined ? { onTerminal: () => props.onOpenPanel!("terminal") } : {}),
+  } : undefined;
+
   // The theme can set the row under the text inside the box (`composer.controls.inside`).
   const tokens = useTokens();
   const controlsInside = Number(tokens["composer.controls.inside"] ?? 0) === 1;
@@ -423,6 +439,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       {...(place ? { place } : {})}
       {...(full && "used" in full ? { context: full } : {})}
       {...(branches ? { branches } : {})}
+      {...(folder ? { folder } : {})}
       {...(slash ? { placeholder: S.placeholderCommands } : {})}
       renderAction={(id: ComposerActionId, standard: ReactNode) => (
         <Spot name="composer.action" spotKey={id} props={{ bot: props.bot, session: props.session }} fallback={standard} />

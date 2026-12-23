@@ -140,6 +140,8 @@ export interface ComposerProps {
   context?: { used: number; tokens: number; window: number };
   /** What the branch's name can do; none: the name alone. */
   branches?: ComposerBranches;
+  /** What the folder's name can do; each part left out has no row. */
+  folder?: { onShow?: () => void; onTerminal?: () => void; repository?: { name: string; onOpen: () => void }; onCopyPath?: () => void };
   place?: { folder?: { name: string; path: string }; branch?: string; computer?: { name: string; kind?: string; hasDisplay?: boolean } };
   /** A sealed approval card waits in the conversation: menus close and the pills wait, so nothing of
    *  the composer's competes with the card (review item 1). */

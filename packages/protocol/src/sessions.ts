@@ -685,6 +685,11 @@ export const SESSIONS_METHODS = {
     result: z.object({ items: z.array(z.object({ id: utf16(255, 1), name: utf16(255, 1), kind: z.enum(["page", "file", "image"]) })).max(100), more: z.number().int().nonnegative() }),
     doc: "The files a session delivered to its outputs folder (`<home>/outputs/<session>`), newest first: names and kinds only, never their content.",
   }),
+  sessionFolderOpen: defineMethod({
+    name: "session.folderOpen", owner: "D", roles: ["app"], userOnly: true,
+    params: SessionParams, result: Ok,
+    doc: "The person's own app shows a session's folder in this computer's file manager. Refused for a session whose folder is on another computer.",
+  }),
   sessionOutputOpen: defineMethod({
     name: "session.outputOpen", owner: "D", roles: ["app"], userOnly: true,
     params: z.object({ id: SessionId, output: utf16(255, 1), action: z.enum(["open", "reveal"]) }), result: Ok,

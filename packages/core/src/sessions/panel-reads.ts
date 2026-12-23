@@ -95,6 +95,19 @@ export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWo
       return { items: files.slice(0, max).map((f) => ({ id: f.n, name: f.n, kind: kindOf(f.n) })), more: Math.max(0, files.length - max) };
     }),
 
+    [M.sessionFolderOpen.name]: handler(M.sessionFolderOpen, async ({ id }, ctx) => {
+      const caller = requireUser(ctx, "open a folder");
+      if (caller.device !== undefined && caller.device !== deps.localDevice) throw new ContractError("refused", "a session's folder is opened from the app on this computer");
+      const root = viewOf(id).root;
+      const at = root === undefined ? undefined : deps.localFolder(root);
+      if (at === undefined || !("path" in at)) throw new ContractError("refused", "This session's folder isn't on this computer.");
+      let folder = false;
+      try { folder = statSync(at.path).isDirectory(); } catch { /* gone */ }
+      if (!folder) throw new ContractError("not_found", "This session's folder isn't there any more.");
+      try { await (deps.open ?? osOpen)(at.path, false); } catch { throw new ContractError("refused", "MOSS couldn't open this folder here."); }
+      return { ok: true as const };
+    }),
+
     // A file the session delivered, opened at the person's press in their own app here. The name is one the list above gives: a plain
     // file of that folder itself, never a path.
     [M.sessionOutputOpen.name]: handler(M.sessionOutputOpen, async ({ id, output, action }, ctx) => {
