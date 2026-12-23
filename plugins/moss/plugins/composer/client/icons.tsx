@@ -2,7 +2,7 @@ import { iconComponent, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 
 export const IconPlus = iconComponent("plus", 18, "cl-composer-icon");
 export const IconArrowUp = iconComponent("arrow-up", 16, "cl-composer-icon");
-export const IconStop = () => <MossIcon name="stop" className="cl-composer-icon" size={12} selected />;
+export const IconStop = () => <MossIcon name="stop" className="cl-composer-icon" size={19} selected />;
 export const IconMic = iconComponent("microphone", 18, "cl-composer-icon");
 export const IconCross = iconComponent("close", 12, "cl-composer-icon");
 export const IconFile = iconComponent("file", 16, "cl-composer-icon");
