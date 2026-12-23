@@ -762,7 +762,7 @@ export const SESSIONS_METHODS = {
     doc: "What one of a session's background commands printed so far, its last 200,000 characters (`cut`: there is more before them).",
   }),
   sessionServers: defineMethod({
-    name: "session.servers", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.*",
+    name: "session.servers", owner: "D", roles: ["app", "cli", "layer"], capability: "conversation.*",
     params: SessionParams,
     result: z.object({ servers: z.array(SessionServer).max(SESSION_SERVERS_MAX), /** Why none could be looked for. */ notice: Text.optional() }),
     doc: "The web servers of a coding session on the computer that runs it, looked for now: what its running commands said they serve, and the programs that work in its folder, listen on a port and answer as a web server does.",
