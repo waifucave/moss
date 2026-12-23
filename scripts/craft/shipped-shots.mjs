@@ -7,7 +7,7 @@
 // middle when `from` is "middle"), a button of the strip or its menu ({press}), a key, words to type ({type}), an editor command
 // ({run}), a word to its control door ({ask}), or a command whose file is kept beside the pictures ({file}).
 // In PDF also: a control by its name, pressed with the mouse ({at}), names that may not show ({gone}), and a save as MOSS asks
-// for it, whose file has to be a PDF ({save}). A scene with `scan` opens a scanned page in place of the sample.
+// for it, whose file has to be a PDF ({save}, with `then` for the answer to what it asks first). A scene with `scan` opens a scanned page in place of the sample.
 //
 //   node scripts/craft/shipped-shots.mjs <client folder> <build folder> <out folder> <before|after>
 import { createHash } from "node:crypto";
@@ -120,15 +120,21 @@ async function step(page, size, s, base) {
     return;
   }
   if (s.save) {
-    const data = await page.evaluate(id => new Promise((done, failed) => {
-      const late = setTimeout(() => failed(new Error("nothing was saved in 30 s")), 30000);
-      document.querySelector("canvas").addEventListener(`${id}:save`, e => {
-        clearTimeout(late);
-        let text = ""; for (const b of new Uint8Array(e.detail.bytes)) text += String.fromCharCode(b);
-        done(btoa(text));
-      }, { once: true });
-      globalThis[id].request("ui.command", { id: "file.save" }).catch(failed);
-    }), id);
+    await page.evaluate(id => {
+      globalThis.saved = new Promise((done, failed) => {
+        const late = setTimeout(() => failed(new Error("nothing was saved in 30 s")), 30000);
+        document.querySelector("canvas").addEventListener(`${id}:save`, e => {
+          clearTimeout(late);
+          let text = ""; for (const b of new Uint8Array(e.detail.bytes)) text += String.fromCharCode(b);
+          done(btoa(text));
+        }, { once: true });
+      });
+      globalThis.saved.catch(() => {});
+      return globalThis[id].request("ui.command", { id: "file.save" });
+    }, id);
+    // What the editor asks before it saves is answered with the mouse.
+    if (s.save.then) { await settle(page); await step(page, size, s.save.then, base); }
+    const data = await page.evaluate(() => globalThis.saved);
     const bytes = Buffer.from(data, "base64");
     if (bytes.subarray(0, 5).toString() !== "%PDF-") throw new Error("what was saved is no PDF");
     writeFileSync(join(out, `${base}.pdf`), bytes);
