@@ -60,7 +60,7 @@ import { readFile as readSettingsFile } from "node:fs/promises";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { launchApp } from "./host/world";
 import { DIST_BUILD, isCompiledBinary, missingProcessHolder } from "./build-kind";
-import { devCopyNoIsland } from "./dev-copy";
+import { devCopyNoIsland, engineAbout } from "./dev-copy";
 import { randomBytes } from "node:crypto";
 import { bootstrapMossDir, resolveMossHome, isDefaultMossHome } from "./moss-dir";
 import { assertNotOtherInstallHome, realPathOf } from "./other-installs";
@@ -4387,7 +4387,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let releaseRestartNow: () => void = () => {};
   const releaseRestart = new Promise<void>((resolve) => { releaseRestartNow = resolve; });
   const releaseService = new ReleaseService({
-    home: releaseHome, engine: { release: engineRelease, ...(ENGINE_BUILD !== undefined ? { build: ENGINE_BUILD } : {}), path: process.execPath }, gate: updateGate, policy: releasePolicy, homeDir: dirs.home,
+    home: releaseHome, engine: { release: engineRelease, ...(ENGINE_BUILD !== undefined ? { build: ENGINE_BUILD } : {}), path: process.execPath,
+      ...engineAbout({ ...(ENGINE_BUILD !== undefined ? { build: ENGINE_BUILD } : {}), env: process.env, devCopy: devCopyNoIsland(process.env, resolveMossProfile(), DIST_BUILD), binary: process.execPath }) }, gate: updateGate, policy: releasePolicy, homeDir: dirs.home,
     // lane HS: the background host's supervisor: stopped for the swap, and started again after one that failed.
     host: { stop: (reason) => hostSupervision?.supervisor.stop(reason), boot: async () => hostSupervision?.boot() },
     emit: (event) => void mossServer?.coreEvent({ ...event }), restart: () => releaseRestartNow(), log: (line) => console.error(line),

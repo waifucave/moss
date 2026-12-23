@@ -36,8 +36,6 @@ class TabWatchModel(
     sealed class State {
         data object Starting : State()
         data object Live : State()
-        /** The computer encoded the tab in a form this phone can't decode (VP8, or H.264 on a phone with no decoder). */
-        data object Unsupported : State()
         /** The watch ended: the words to show. */
         data class Ended(val words: String) : State()
         /** It didn't start: the words to show. */
@@ -57,6 +55,9 @@ class TabWatchModel(
         private set
     /** The link goes through a slow relay: the computer sends pictures at a low rate, no video. */
     var relayed by mutableStateOf(false)
+        private set
+    /** This phone can't decode the video: whole pictures were asked for instead ([picturesWords] is shown). */
+    var pictures by mutableStateOf(false)
         private set
     /** The person holds the tab: the bot waits, and touches and typing go to the tab. */
     var held by mutableStateOf(false)
@@ -254,7 +255,7 @@ class TabWatchModel(
     }
 
     private suspend fun run(g: Int) {
-        val w = try { client.watchTab(tab.id) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+        val w = try { if (pictures) client.watchTabPictures(tab.id) else client.watchTab(tab.id) } catch (e: CancellationException) { throw e } catch (e: Exception) {
             if (g == generation) { state = State.Failed("This tab can't be watched right now."); job = null }
             return
         }
@@ -269,8 +270,8 @@ class TabWatchModel(
                 is TabPiece.Config -> {
                     codec = piece.codec
                     if (piece.codec == TabVideoCodec.vp8) {
-                        // No decoder for it here, and none is added: said plainly, and the stream is let go.
-                        state = State.Unsupported
+                        // No decoder for it here, and none is added: only an older MOSS sends it.
+                        state = State.Failed(updateWords(tab.computer))
                         w.stop(); finish()
                         return
                     }
@@ -283,8 +284,11 @@ class TabWatchModel(
                     // Shown or dropped, it is answered: the computer sends no more than a few frames ahead of these.
                     w.ack(piece.timestamp)
                     if (unsupported) {
-                        state = State.Unsupported
-                        w.stop(); finish()
+                        w.stop()
+                        if (pictures) { state = State.Failed(updateWords(tab.computer)); finish(); return }
+                        // The same tab once more, as pictures.
+                        watch = null; showsVideo = false; pictures = true
+                        run(g)
                         return
                     }
                 }
@@ -340,6 +344,9 @@ class TabWatchModel(
     }
 
     companion object {
+        /** Said above the picture while the phone gets pictures because it can't decode the video. */
+        const val picturesWords = "Pictures only: this phone can't play the video"
+        fun updateWords(environment: String) = "Update MOSS on $environment to watch this here."
         /** How long the computer's sentence about refused input stays. */
         const val INPUT_NOTE_SECONDS = 5
         /** The most characters of one text event (the engine takes 1024). */

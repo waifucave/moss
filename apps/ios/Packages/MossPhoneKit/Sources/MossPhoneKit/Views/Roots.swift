@@ -256,7 +256,7 @@ public struct MossRoot: View {
         if !real, launch.screen == .conversation, let id = launch.openID, let bot = Fake.bots.first(where: { $0.id == id }) {
             if launch.settingsTab == "bot" || launch.settingsTab == "bot-glow" { _settingsBot = State(initialValue: bot) }
             if launch.settingsTab == "files" { _botTab = State(initialValue: .files) }
-            if launch.settingsTab == "routines" { _botTab = State(initialValue: .routines) }
+            if launch.settingsTab == "routines" || launch.settingsTab == "routine-edit" { _botTab = State(initialValue: .routines) }
         }
         #endif
     }

@@ -828,6 +828,8 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       }
       // Pairing and removing a device, as the engine answers them for the app's own press: a code, the words, and a sealed card
       // for the add and the removal (`applied: false`).
+      case "release.status":
+        return { engine: { release: "0.124.0", path: "/x/moss-core", builtAt: 1_797_987_249_000, mark: "lane/x · abc1234" }, apps: [], state: "current" };
       case "cli.path.get":
         return cliPath;
       case "cli.path.set":

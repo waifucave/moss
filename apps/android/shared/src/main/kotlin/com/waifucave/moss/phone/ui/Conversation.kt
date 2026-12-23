@@ -828,15 +828,18 @@ private fun ReplySurface(segments: List<MarkdownParser.Segment>, message: ChatMe
  * phone's own line saying how it ended. An open one is answered in the composer's place; this row takes no answer.
  */
 @Composable
-private fun AskedQuestionRow(question: AskedQuestion, asker: String, modifier: Modifier = Modifier) {
+internal fun AskedQuestionRow(question: AskedQuestion, asker: String, modifier: Modifier = Modifier) {
     val c = MossTheme.colors
     val shape = RoundedCornerShape(14.dp)
     val status = question.state.status
     val parts = question.parts.ifEmpty { if (question.text.isNotEmpty()) listOf(AskedQuestion.Part(question.header, question.text, question.options)) else emptyList() }
     val said = status?.let { s -> s.detail?.let { "${s.title}: $it" } ?: s.title } ?: "Waiting for your answer"
     val spokenText = parts.joinToString(" ") { it.text }.ifEmpty { question.text }
+    // A long one is kept short in the conversation; a press shows the rest of it.
+    var whole by rememberSaveable(question.callId) { mutableStateOf(false) }
     Column(
-        modifier.fillMaxWidth().padding(end = 32.dp).clip(shape).border(0.5.dp, c.stroke, shape)
+        modifier.fillMaxWidth().padding(end = 32.dp).clip(shape).border(0.5.dp, c.stroke, shape).testTag("asked-question")
+            .clickable(onClickLabel = if (whole) "Show less" else "Show all of it") { whole = !whole }
             .semantics(mergeDescendants = true) { contentDescription = "$asker asked: $spokenText. $said" },
     ) {
         if (parts.isNotEmpty()) {
@@ -845,9 +848,9 @@ private fun AskedQuestionRow(question: AskedQuestion, asker: String, modifier: M
                 parts.forEach { part ->
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         part.header?.let { Text(it, style = MossType.caption, fontWeight = FontWeight.SemiBold, color = c.secondary) }
-                        FadingText(part.text, MossType.body, c.text, maxLines = 6)
+                        FadingText(part.text, MossType.body, c.text, maxLines = if (whole) Int.MAX_VALUE else 6)
                         if (part.options.isNotEmpty()) {
-                            FadingText(part.options.joinToString(" · "), MossType.footnote, c.secondary, maxLines = 3)
+                            FadingText(part.options.joinToString(" · "), MossType.footnote, c.secondary, maxLines = if (whole) Int.MAX_VALUE else 3)
                         }
                     }
                 }

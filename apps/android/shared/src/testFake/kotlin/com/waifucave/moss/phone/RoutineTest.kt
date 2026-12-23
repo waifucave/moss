@@ -1,0 +1,108 @@
+package com.waifucave.moss.phone
+
+import com.waifucave.moss.phone.client.FakeEngineClient
+import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
+import com.waifucave.moss.phone.client.SampleData
+import com.waifucave.moss.phone.model.RoutinePatch
+import com.waifucave.moss.phone.model.RoutineSchedule
+import com.waifucave.moss.phone.ui.builtLine
+import com.waifucave.moss.phone.vm.RoutineEditModel
+import com.waifucave.moss.phone.vm.RoutinesModel
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.util.Locale
+
+/** A bot's routines on the phone: read, run, paused and edited by the engine's own calls. The iPhone's `RoutineTests` has the same rows. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class RoutineTest {
+    private val bot = SampleData.bots.first { it.id == "alpha" }
+    private suspend fun loaded(fake: FakeEngineClient) = RoutinesModel(bot, fake).also { it.load() }
+
+    @Test fun aScheduleIsReadInWordsAndWrittenBackAsTheSameLine() {
+        for ((line, words) in listOf("every 6h" to "Every 6 hours", "every 1h" to "Every hour", "every 15m" to "Every 15 minutes", "every 1d" to "Every day",
+            "0 9 * * *" to "Every day at 09:00", "30 16 * * 1-5" to "Weekdays at 16:30", "0 8 * * 0,6" to "Weekends at 08:00", "5 7 * * 1,3" to "Mon, Wed at 07:05")) {
+            val s = RoutineSchedule.of(line)
+            assertEquals(line, words, s.words(Locale.UK))
+            assertEquals(line, s, RoutineSchedule.of(s.spec))
+            assertTrue(s.complete)
+        }
+        // Any other line is shown and kept as it is written.
+        for (line in listOf("*/15 * * * *", "0 9 1 * *", "every 30s", "0 9 * * 1-5/2", "Fridays at four", "0 9 * *", "61 9 * * *")) {
+            val s = RoutineSchedule.of(line)
+            assertEquals(RoutineSchedule.Written(line), s); assertEquals(line, s.words()); assertEquals(line, s.spec)
+        }
+        assertEquals("7 is Sunday too", RoutineSchedule.At(9, 0, setOf(0)), RoutineSchedule.of("0 9 * * 7"))
+        assertFalse(RoutineSchedule.At(9, 0, emptySet()).complete)
+    }
+
+    @Test fun runPauseAndResumeAreTheEnginesOwnCalls() = runTest {
+        val m = loaded(FakeEngineClient(Scenario.quiet))
+        assertEquals(listOf("Morning brief", "Weekly review"), m.routines!!.map { it.name })
+        m.run(m.routines!![0])
+        assertEquals("Running now. Alpha tells you when it's done.", m.notes["morning"])
+        m.pause(m.routines!![0], true)
+        assertEquals("paused", m.routines!![0].state); assertNull(m.notes["morning"])
+        m.pause(m.routines!![0], false)
+        assertEquals("active", m.routines!![0].state)
+        // The engine's own words where it refuses.
+        m.run(m.routines!![1])
+        assertEquals("the routine is paused", m.notes["week"])
+    }
+
+    @Test fun onlyWhatWasChangedIsSent() = runTest {
+        val m = loaded(FakeEngineClient(Scenario.quiet))
+        val e = RoutineEditModel(m.routines!![0], m).also { it.load() }
+        val said = "Read my calendar and the unread mail.\nWrite five lines: what is due today and what can wait."
+        assertEquals(said, e.instructions)
+        assertEquals(RoutineSchedule.At(9, 0, RoutineSchedule.WEEKDAYS), e.schedule)
+        assertFalse("nothing is changed", e.canSave)
+        e.form = RoutineEditModel.Form.every; e.count = 2; e.unit = RoutineSchedule.Unit.hours
+        e.instructions += "\nBe brief."
+        assertEquals(RoutinePatch(schedule = "every 2h", instructions = "$said\nBe brief."), e.patch)
+        assertTrue(e.save())
+        assertEquals("every 2h", m.routines!![0].schedule)
+        // A model of its own, then the bot's again.
+        val again = RoutineEditModel(m.routines!![0], m).also { it.load() }
+        val model = again.models.first().id
+        again.model = model
+        assertEquals(RoutinePatch(model = RoutinePatch.Pick(model)), again.patch)
+        assertTrue(again.save())
+        assertEquals(model, m.routines!![0].model)
+        val back = RoutineEditModel(m.routines!![0], m).also { it.load() }
+        back.model = null
+        assertEquals(RoutinePatch(model = RoutinePatch.Pick(null)), back.patch)
+        assertEquals("""{"model":null}""", back.patch.json.toString())
+        assertTrue(back.save())
+        assertNull(m.routines!![0].model)
+    }
+
+    @Test fun aRefusedEditKeepsWhatWasTypedAndSaysWhy() = runTest {
+        val m = loaded(FakeEngineClient(Scenario.quiet))
+        val e = RoutineEditModel(m.routines!![0], m).also { it.load() }
+        e.form = RoutineEditModel.Form.written; e.line = "whenever"
+        assertFalse(e.save())
+        assertEquals("the schedule \u201Cwhenever\u201D doesn't read", e.why); assertEquals("whenever", e.line)
+        assertEquals("0 9 * * 1-5", m.routines!![0].schedule)
+    }
+
+    @Test fun anOlderEnvironmentIsAskedThroughTheBot() = runTest {
+        val fake = FakeEngineClient(Scenario.quiet).also { it.offersHostPages = false }
+        val m = loaded(fake)
+        m.pause(m.routines!![0], true)
+        assertTrue(m.asks)
+        assertEquals("Update MOSS on ${bot.computer} to do this here. Until then, ask Alpha.", m.notes["morning"])
+        assertTrue(m.ask(m.routines!![0], "pause"))
+        assertEquals("Please pause the routine named \"Morning brief\".", fake.sent.last().second)
+    }
+
+    @Test fun settingsSaysWhenTheAppWasBuiltAndFromWhichCommit() {
+        assertTrue(builtLine(1_797_987_249, "83e38dfb")!!.endsWith(" \u00B7 83e38dfb"))
+        assertEquals("83e38dfb", builtLine(null, "83e38dfb"))
+        assertNull(builtLine(null, ""))
+    }
+}

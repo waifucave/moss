@@ -62,7 +62,7 @@ final class CodeLayoutPictures: XCTestCase {
         display.tap()
         let picture = identified("screen-picture"), keyboard = app.buttons["Keyboard"]
         try capture("screen-watch-upright", when: keyboard)
-        XCTAssertTrue(app.buttons["Display"].exists, "the computer has two displays")
+        XCTAssertTrue(app.buttons["Display"].exists, "the environment has two displays")
         app.buttons["Turn the picture"].tap()
         let wide = NSPredicate { _, _ in self.app.frame.width > self.app.frame.height }
         XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: wide, evaluatedWith: nil)], timeout: 15), .completed)

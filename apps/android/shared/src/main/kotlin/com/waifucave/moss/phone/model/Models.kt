@@ -32,7 +32,16 @@ internal fun Bot.withLook(entry: SettingsEntry, text: String? = entry.value?.edi
 }
 
 data class PhoneRoutine(val id: String, val bot: String, val name: String, val state: String,
-    val schedules: List<String>, val nextRunAt: Long? = null, val pausedWhy: String? = null, val lastRunAt: Long? = null)
+    val schedules: List<String>, val nextRunAt: Long? = null, val pausedWhy: String? = null, val lastRunAt: Long? = null,
+    /** The schedule it has, as the engine keeps it; null for a routine something else starts. */
+    val schedule: String? = null,
+    /** The model its runs go on and its effort; null: its bot's own. */
+    val model: String? = null, val effort: String? = null) {
+    /** What starts it, in words where it is a schedule of a plain form ("Weekdays at 9:00"), else as the engine says it. */
+    val whens: List<String> get() = schedules.map { if (it == schedule) RoutineSchedule.of(it).words() else it }
+    /** It can be changed: not a copy with another's id, nor one whose bot is gone. */
+    val editable: Boolean get() = state != "duplicate" && state != "bot-removed"
+}
 
 enum class BotMood { idle, listening, thinking, working, asking, stuck, done, asleep }
 data class BotActivity(val id: String, val mood: BotMood, val since: Long)

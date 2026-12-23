@@ -2,7 +2,6 @@ package com.waifucave.moss.phone.ui
 
 import android.graphics.BitmapFactory
 import android.util.Base64
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -29,6 +28,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -49,6 +49,23 @@ import com.waifucave.moss.phone.vm.CardsModel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+
+/**
+ * An answer's look on every card, the iPhone's: the first in the bot's full colour, the others that say yes in the same colour softly,
+ * the refusal grey. A bot with no colour wears the text's own.
+ */
+@Composable
+internal fun answerColours(tint: Color?, first: Boolean, quiet: Boolean): ButtonColors {
+    val c = MossTheme.colors
+    return ButtonDefaults.filledTonalButtonColors(
+        containerColor = when {
+            quiet -> c.text.copy(alpha = 0.05f)
+            first -> tint ?: c.text
+            else -> (tint ?: c.text).copy(alpha = if (tint != null) (if (c.dark) 0.34f else 0.2f) else if (c.dark) 0.22f else 0.12f)
+        },
+        contentColor = when { quiet -> c.secondary; first -> CardPalette.inkFor(tint ?: c.text); else -> c.text },
+    )
+}
 
 /**
  * What a card draws: the sealed text with control characters and bidirectional marks made visible as escapes (`\u{202E}`), so
@@ -413,29 +430,17 @@ fun CardView(
                 // An answer of a kind of its own looks and waits like an approval: only a refusal is quiet.
                 val approve = option.kind != CardOption.Kind.deny
                 val does = when (option.kind) { CardOption.Kind.approve -> "Approves this request"; CardOption.Kind.deny -> "Refuses this request"; else -> "Answers this request" }
-                // With two plain approvals the first ("Just this change") keeps the filled look; the other approval is outlined and
-                // the refusal stays quiet and grey: no two buttons look alike, and the narrow answer leads (the engine's order).
-                // This mirrors `isSecondaryApprove` in packages/protocol/src/card-order.ts; a change there does not reach the phone by itself.
+                // With two plain approvals the first ("Just this change") stands out in the bot's full colour, as on the iPhone; the other
+                // answers wear it softly and the refusal stays quiet and grey (the engine's order).
                 val plain = options.filter { it.kind == CardOption.Kind.approve && !it.rememberAlways }
-                val secondary = option.kind == CardOption.Kind.approve && !option.rememberAlways && plain.size > 1 && option.id != plain.first().id
                 val label = Sealed.visible(option.label)
                 Column(m, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                if (secondary) OutlinedButton(
-                    onClick = { if (ready(option)) onAnswer(option) }, enabled = !busy && ready(option), modifier = Modifier.fillMaxWidth().semantics {
-                        contentDescription = option.label
-                        stateDescription = does
-                    },
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = c.text),
-                    border = tint?.let { BorderStroke(1.dp, it) } ?: ButtonDefaults.outlinedButtonBorder(true),
-                ) { Text(label) } else FilledTonalButton(
+                FilledTonalButton(
                     onClick = { if (ready(option)) onAnswer(option) }, enabled = !busy && ready(option), modifier = Modifier.fillMaxWidth().semantics {
                         contentDescription = if (option.rememberAlways) "${option.label}, and remember" else option.label
                         stateDescription = does
                     },
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = if (approve) (tint ?: c.text).copy(alpha = if (tint != null) (if (c.dark) 0.34f else 0.2f) else if (c.dark) 0.22f else 0.12f) else c.text.copy(alpha = 0.05f),
-                        contentColor = if (approve) c.text else c.secondary,
-                    ),
+                    colors = answerColours(tint, first = plain.size > 1 && option.id == plain.first().id, quiet = !approve),
                 ) { Text(label) }
                 // What "Always" keeps belongs to that answer: one plain line right under it.
                 if (option.rememberAlways && always != null) Text(Sealed.visible(always), style = MossType.footnote, color = c.secondary, modifier = Modifier.padding(horizontal = 4.dp))

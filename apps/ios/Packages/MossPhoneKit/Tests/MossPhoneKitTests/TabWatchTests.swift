@@ -102,7 +102,7 @@ final class TabWatchTests: XCTestCase {
         await until("one picture shown") { m.framesShown == 1 }
         let w = await c.watches
         await until("both acks") { w[0].acked.count == 2 }
-        XCTAssertEqual(w[0].acked, [10, 20], "a dropped frame is answered too, or the computer stops sending")
+        XCTAssertEqual(w[0].acked, [10, 20], "a dropped frame is answered too, or the environment stops sending")
         m.stop()
     }
 
@@ -280,7 +280,7 @@ final class TabWatchTests: XCTestCase {
         let w = await c.watches
         w[0].end(.closed)
         await until("ended") { m.state == .ended("The tab was closed.") }
-        XCTAssertFalse(m.held, "the computer gives the tab back when the watch ends")
+        XCTAssertFalse(m.held, "the environment gives the tab back when the watch ends")
     }
 
     func testVP8IsSaidPlainlyAndTheStreamIsLetGo() async {
@@ -288,7 +288,7 @@ final class TabWatchTests: XCTestCase {
         await c.setTabScript([.config(codec: .vp8, width: 1280, height: 800, codecString: "vp8"), .frame(key: true, timestamp: 1, data: Data([0]))])
         let m = TabWatchModel(tab: SampleData.alphaTab, client: c)
         m.start()
-        await until("the unsupported state") { m.state == .unsupported }
+        await until("the words that say how to go on") { m.state == .failed("Update MOSS on \(m.tab.computer) to watch this here.") }
         let w = await c.watches
         XCTAssertTrue(w[0].stopped)
         XCTAssertEqual(m.framesShown, 0)
