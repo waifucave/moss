@@ -412,6 +412,12 @@ export interface ConversationActions {
   onCopy?: (text: string) => void;
   /** Runs a plugin's message action for one message from the log (its `seq`), by the user's click. */
   onMessageAction?: (action: MessageAction, item: { seq?: number }) => Promise<ActionOutcome | void>;
+  /** Asks about a reply, by its words, beside the session (a side chat). */
+  onSideChat?: (text: string) => void;
+  /** Goes on from a reply, by its `seq`, in a new session. */
+  onBranch?: (seq: number) => void;
+  /** In a side chat: puts words of it into the session it stands beside, as the person's message. Rejects with the reason. */
+  onSendOn?: (text: string) => Promise<unknown>;
   /** Send the message that began the failed turn again (the host checks all of it and refuses what it can't). It rejects
    *  with the host's reason, a short plain sentence. */
   onTryAgain?: () => Promise<unknown>;

@@ -162,6 +162,17 @@
   visibility: hidden;
 }
 
+/* The way from a side chat to the main conversation keeps its words and is always there. */
+.cl-conv__column .cl-conv-bot .cl-conv-bot__actions .cl-conv-action.cl-conv-send-on {
+  width: auto;
+  padding: 0 6px;
+  color: var(--moss-color-text-muted);
+}
+
+.cl-conv__column .cl-conv-bot .cl-conv-bot__actions .cl-conv-action.cl-conv-send-on:hover {
+  color: var(--moss-color-text);
+}
+
 /* What was just copied says so, wherever the pointer went. */
 .cl-conv__column :is(.cl-conv-user, .cl-conv-bot) .cl-conv-copy[data-copied] {
   color: var(--moss-color-text);

@@ -31,6 +31,7 @@ import "../../../../../packages/plugin-sdk/src/ui/choice-menu/choice-menu.css";
 import "../client/styles.css";
 import "../client/panel-tabs.css";
 import "../client/waiting.css";
+import "../client/beside.css";
 import "./stories.css";
 import "./theme.css";
 import "./page.css";
