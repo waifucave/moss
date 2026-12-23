@@ -8,7 +8,7 @@ import { isContractError } from "../../src/contracts/common";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import { FakeComputerRegistry } from "../../src/contracts/fakes/computer-registry";
 import type { SettingsSources } from "../../src/settings-list/entries";
-import { agentsPerBotFrom, Settings, toolTypeFrom } from "../../src/settings";
+import { agentsPerBotFrom, scriptToolFrom, Settings, toolTypeFrom } from "../../src/settings";
 import { SettingsList, recordEntries, type SettingsComputer, type StoredSettingsRecord } from "../../src/settings-list/service";
 import { settingsListWiring } from "../../src/settings-list/wiring";
 import type { SettingsCaller } from "../../src/settings-list/who";
@@ -421,6 +421,21 @@ describe("settings.set on this environment", () => {
     });
     expect((await refusal(w.list.set(phone, { computer: "Studio", id: "bot:alpha.toolType", value: "attached" }))).code).toBe("invalid");
     expect(w.sources.attach()).toBeUndefined();
+  });
+
+  test("the script tool on Windows: the choice stays the person's, a turn there keeps the normal tools, and Settings says so on that environment only", async () => {
+    const settings = Settings.parse({ schemaVersion: 3, toolTypes: { coding: "script", bots: { alpha: "script", juniper: "normal" } } });
+    expect((["darwin", "linux", "win32"] as const).map((os) => [scriptToolFrom(settings, undefined, os), scriptToolFrom(settings, "alpha", os), scriptToolFrom(settings, "juniper", os)]))
+      .toEqual([[true, true, false], [true, true, false], [false, false, false]]);
+    for (const os of ["macos", "windows"] as const) {
+      const w = world();
+      const self = w.sources.self;
+      w.sources.self = () => ({ ...self(), os });
+      w.sources.toolType = (bot) => toolTypeFrom(settings, bot);
+      w.sources.setToolType = async () => {};
+      const row = (await w.list.list(phone, "Studio"))[0]!.entries.find((e) => e.id === "coding.toolType")!;
+      expect([os, row.value, row.help?.includes("On Windows the script tool isn't available yet")]).toEqual([os, "script", os === "windows"]);
+    }
   });
 
   test("Agents per bot: 6 until changed, a whole number from 1 to 20, from the desktop and a phone alike", async () => {

@@ -181,6 +181,7 @@ import { DISTRUST, OLD_HALF_STATE_STEPS, answerKeyFileFor, keepStateProblem, old
 import { FAKE_ARTICLE_TEXT, FAKE_HIT_PATH, FAKE_PRIVATE_ADDRESS, FAKE_PRIVATE_SITE, FAKE_PUBLIC_SITE, FAKE_SEARCH_HIT, serveOutsideWorld, type OutsideWorld } from "./fake-exa";
 import { FAKE_LINKED_PATH, FAKE_LINKS_PATH } from "./fake-exa";
 import { KeyHandover, sessionLockPid } from "./key-handover";
+import { MOVE_SESSION_STEP, MOVE_SESSION_STEPS, moveSessionStep } from "./move-session-step";
 import { KEYS_ARRIVE_STEP, KEYS_REVOKE_STEP, KEYS_SIGN_IN_STEP, KEYS_SYNC_STEPS, keysArriveStep, keysRevokeStep, keysSignInStep, type AuthEntryView, type KeysDeps } from "./keys-sync-step";
 import { ENV_SHELL_BASH_STEP, ENV_SHELL_NO_BASH_STEP, ENV_SHELL_PS_REFUSED_STEP, ENV_SHELL_PS_STEP, ENV_SHELL_STEPS, envShellBashStep, envShellNoBashStep, envShellPsRefusedStep, envShellPsStep, type EnvShellDeps } from "./env-shell-step";
 import { hostLiveMountLines, hostLiveMounts, LIVE_FOLDERS_NOT_SET_UP, liveFoldersExpected, MOUNT_CD_STEP, MOUNT_GIT_ROUTED_STEP, PACKAGED_COMPUTERS_STEPS, packagedComputers, MOUNT_END_STEP, MOUNT_FILES_STEP, MOUNT_LIFE_STEP, MOUNT_NONE_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_SLOW_STEP, MOUNT_STEPS, MOUNT_TOOLS_STEP, MOUNT_BIG_STEP, MOUNT_DROP_STEP, MOUNT_OFF_STEP, MOUNT_WRITE_FG_STEP, MOUNT_WRITE_BG_STEP, MOUNT_WRITE_PROG_STEP, MOUNT_WRITE_TOOLS_STEP, MOUNT_WRITE_TRACKED_STEP, startDiskWatch } from "./mount-step";
@@ -4664,7 +4665,7 @@ async function computersRun(): Promise<void> {
   // its link sidecar and its mount helper by its own layout, takes its link through the test build's variables
   // (packages/core/src/ipc/test-build-links.ts) and lets this run say hello as the app (MOSS_TEST_APP_PEER_PID).
   const packaged = packagedComputers();
-  const unitSteps: readonly string[] = packaged === undefined ? [...COMPUTERS_STEPS, ...MOUNT_STEPS, ...COMPUTERS_LAST_STEPS, ...ENV_SHELL_STEPS, ...KEYS_SYNC_STEPS] : PACKAGED_COMPUTERS_STEPS;
+  const unitSteps: readonly string[] = packaged === undefined ? [...COMPUTERS_STEPS, ...MOUNT_STEPS, ...COMPUTERS_LAST_STEPS, ...ENV_SHELL_STEPS, ...MOVE_SESSION_STEPS, ...KEYS_SYNC_STEPS] : PACKAGED_COMPUTERS_STEPS;
   const runs = (name: string) => unitSteps.includes(name);
   if (packaged !== undefined && "problem" in packaged) {
     for (const s of unitSteps) record(row(s), "BLOCKED", packaged.problem);
@@ -6606,6 +6607,37 @@ async function computersRun(): Promise<void> {
       }
       return (await betaWindow.request<{ notices: { kind: string }[] }>("notices.list", {})).notices;
     };
+    // ── a coding session moved from Alpha to Beta (move-session-step.ts): before the key rows, whose last one unpairs Beta. ──
+    await step(MOVE_SESSION_STEP, () => moveSessionStep({
+      request: (who, method, params, ms) => (who === "Alpha" ? c : betaApp).request(method, params, ms),
+      home: (who) => (who === "Alpha" ? userHome : betaUser),
+      git: (dir, ...args) => {
+        const r = spawnSync("git", args, { cwd: dir, encoding: "utf8", env: { ...process.env, HOME: root, GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "acceptance", GIT_AUTHOR_EMAIL: "acceptance@example.invalid", GIT_COMMITTER_NAME: "acceptance", GIT_COMMITTER_EMAIL: "acceptance@example.invalid" } });
+        if (r.status !== 0) fail(`git ${args[0]}: ${(r.stderr ?? "").trim().slice(0, 200)}`);
+        return r.stdout;
+      },
+      sent: () => fake!.requests.map((r) => ({ said: r.lastUserText, get whole() { return JSON.stringify(r.body ?? ""); } })),
+      prepareBeta: keysDeps.prepareBeta,
+      stopAlpha: async () => {
+        alpha.proc.kill("SIGTERM");
+        await until("Alpha's engine to stop", 30_000, () => (alive(alpha.proc) ? undefined : true));
+      },
+      startAlpha: async () => {
+        try {
+          alpha = await startAlpha();
+          c = (await appDriver(appRelease)).client;
+          ta = await terminal(home);
+          await until("Beta online on Alpha again", 120_000, async () => {
+            const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
+            return got !== undefined && (got.computer.online === true || got.computer.state === "online") ? true : undefined;
+          }).catch(async (e: unknown) => fail(`${why(e)} (${await linkState()})`));
+        } catch (err) {
+          engineLost ??= `Alpha was stopped in the move row and did not come back (${why(err).slice(0, 300)})`;
+          throw err;
+        }
+      },
+      until, fail,
+    }));
     await step(KEYS_ARRIVE_STEP, () => keysArriveStep(keysDeps));
     await step(KEYS_SIGN_IN_STEP, () => keysSignInStep(keysDeps, plantSignIn));
     // The unit's last row: it unpairs Beta.

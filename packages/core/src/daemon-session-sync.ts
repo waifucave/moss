@@ -52,6 +52,7 @@ export function hostForSync(host: SessionHostForSync): SessionHostForSync {
     list: () => host.list(),
     get: (id) => host.get(id),
     ...(host.watch === undefined ? {} : { watch: (fn: Parameters<NonNullable<SessionHostForSync["watch"]>>[0]) => host.watch!(fn) }),
+    ...(host.handed === undefined ? {} : { handed: (id: string) => host.handed!(id) }),
     head: sink.head,
     ingest: sink.ingest,
     setAside: sink.setAside,

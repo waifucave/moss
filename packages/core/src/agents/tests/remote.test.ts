@@ -59,7 +59,7 @@ describe("an agent on another environment", () => {
   });
 
   test("a picture sent to a session whose agent runs there lies there too, and an agent that takes none in its prompt is told where", async () => {
-    const p = make({ a: { durableHost: true }, b: { noPictures: true, script: [[{ say: "Hi." }], [{ say: "A dot." }]] } });
+    const p = make({ a: { durableHost: true }, b: { noPictures: true, script: [[{ say: "Hi." }], [{ say: "A dot." }], [{ say: "A photo." }]] } });
     const { sessionId } = await p.a.manager.start({ caller: { kind: "user", device: STUDIO, clientMessageId: "c1" }, backend: "fake", computer: "Laptop", root: "home/Laptop/project1", prompt: "Hello" });
     const host = p.a.host as unknown as DurableSessionHost;
     const ended = () => host.history(sessionId).filter((r) => r.type === "turn_ended").length;
@@ -71,6 +71,14 @@ describe("an agent on another environment", () => {
     const heard = String(p.b.report("prompt").at(-1)!["text"]);
     const there = /\[Image #1: ([^\]]+)\]/.exec(heard)?.[1];
     expect([there?.includes(`${p.b.mossHome}-received/${sessionId}/images/`), readFileSync(there!).toString("base64")]).toEqual([true, png]);
+    // An iPhone's photo goes along too, and one that is gone is said to be.
+    const heic = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftypheic"), Buffer.alloc(40)]);
+    const photo = stageSessionImage({ sessionId, mediaType: "image/heic", dataBase64: heic.toString("base64") }, { folder: join(receivedRootOf(p.a.mossHome), sessionId) });
+    await host.sendUser(sessionId, { text: "And [Image #1] and [Image #2]?", device: STUDIO, clientMessageId: "c3", sentAt: p.a.clock.now(), images: [{ n: 1, path: photo }, { n: 2, path: `${photo}.gone.png` }] });
+    await waitFor(() => ended() === 3, "the photo's turn");
+    const then = String(p.b.report("prompt").at(-1)!["text"]);
+    expect(readFileSync(/\[Image #1: ([^\]]+)\]/.exec(then)![1]!).equals(heic)).toBe(true);
+    expect(then).toContain("[Image #2 couldn't be read, so it isn't with this message.]");
   });
 
   test("a bot's start of an agent on another environment raises no card there: the start is judged on the bot's environment", async () => {
