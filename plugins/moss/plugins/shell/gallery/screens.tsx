@@ -819,13 +819,15 @@ const WITH_FILES: WorldOptions = {
   extra: [{ pluginId: "library-sample", entries: [{ id: "library", spot: "main", key: "library", component: "Page" }], components: { Page: () => null } }],
 };
 const ComposeSample: EntryComponent = ({ props }) => <NewSessionSample compose={props.compose as { words: string; onWords: (words: string) => void }} />;
+/** The page a new session is started from: with it the search offers Compose. */
+const WITH_NEW: NonNullable<WorldOptions["extra"]>[number] = { pluginId: "compose-sample", entries: [{ id: "new", spot: "main", key: "new", component: "Compose" }], components: { Compose: ComposeSample } };
 const FOUND_SESSIONS: SessionView[] = ["Panel tabs in one row", "Lantern colours", "Old panel notes"].map((title, i): SessionView => ({
   id: `found-${i}`, kind: "coding", computer: "Studio", backend: "Codex", root: "home/Studio/code/lantern", title, status: "idle", startedAt: NOW - (i + 2) * 86_400_000, updatedAt: NOW - (i * 4 + 1) * 86_400_000,
   ...(i === 2 ? { archived: true } : {}),
 }));
 const searchOver = (start: Partial<ShellStart>, world: WorldOptions = {}): ScreenConfig => ({
   start: { route: CODE_TAB, panels: [], places: [{ route: "start", params: {} }, CODE_TAB], search: true, ...start },
-  world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, extraSessions: FOUND_SESSIONS, answers: FOUND_ANSWERS, ...world },
+  world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, extraSessions: FOUND_SESSIONS, answers: FOUND_ANSWERS, ...world, extra: [WITH_NEW, ...(world.extra ?? [])] },
 });
 const LAPTOP_OFF = [
   computerView("Studio", { device: "dev_studio", level: "ask-risky", link: "self", isMain: true, agents: ["codex"] }),
@@ -841,7 +843,7 @@ const SEARCH: { id: string; title: string; notes: string; width?: number; height
   { id: "search-filters", title: "Search: what to narrow by", notes: "A slash in the empty field: what waits, runs or was put away, the environments, the projects.", config: { ...searchOver({}), find: "/" } },
   { id: "search-beside", title: "Search: the marked file's picture", notes: "Files stand among the latest sessions; the marked one's picture beside the window, level with its row.", width: 1512, height: 950, config: searchOver({}, WITH_FILES) },
   { id: "search-files", title: "Search: files", notes: "Pictures side by side, from the library's own previews; a text shows its first lines.", config: searchOver({ search: "file" }, WITH_FILES) },
-  { id: "search-compose", title: "Search: a message instead", notes: "Tab turns the window into the box a new session starts from; it says where it starts, and Tab goes back.", config: searchOver({ composing: true }, { extra: [{ pluginId: "compose-sample", entries: [{ id: "new", spot: "main", key: "new", component: "Compose" }], components: { Compose: ComposeSample } }] }) },
+  { id: "search-compose", title: "Search: a message instead", notes: "Tab turns the window into the box a new session starts from; it says where it starts, and Tab goes back.", config: searchOver({ composing: true }) },
   { id: "search-narrow", title: "Search in a narrow window", notes: "The window's width less a margin; the words fade at their row's end.", width: 640, height: 640, config: { ...searchOver({ sidebarHidden: true }), find: "panel" } },
   { id: "places-hidden", title: "Back and forward with the sidebar hidden", notes: "The two buttons stand in the bar, after the one that shows the sidebar.", width: 900, height: 600, config: { ...searchOver({ sidebarHidden: true }), start: { route: CODE_TAB, panels: [], sidebarHidden: true, places: [{ route: "start", params: {} }, CODE_TAB] } } },
 ];
