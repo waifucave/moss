@@ -241,7 +241,7 @@ export interface AgentSessionHooks {
   setAgentLevel?(id: string, level: Level | null): Promise<"now" | "at-turn-end">;
   /** The level a coding session follows with none of its own: its environment's. */
   followedLevel?(id: string): Level | undefined;
-  reattach(views: SessionView[]): void;
+  reattach(views: SessionView[]): void | Promise<void>;
 }
 
 /** Who asks for an agent: a bot from one of its sessions, or the user (a coding session, `moss code`). */
@@ -296,6 +296,8 @@ interface Entry {
   backend: AgentBackend;
   /** The on-demand tools this session has loaded through the bridge's Glossary (their bridge names; `exposure: "list"`). */
   loaded?: Set<string>;
+  /** The plugin texts this session has had (`plugin-texts.ts`). */
+  told?: Set<string>;
   /** Its title (the bot's description, or its definition's name): how its cards name it. */
   title?: string;
   bot?: string;
@@ -393,6 +395,8 @@ export function toolsSignature(v: { tools: readonly BridgeToolDef[]; instruction
 
 /** How long the plugins' changes settle before the running sessions' parts are placed again. */
 const PARTS_SETTLE_MS = 250;
+/** How long sessions are given their agents again before the engine does something else. */
+const REATTACH_SLICE_MS = 40;
 /** How often a session whose backend or root wasn't there at the reattach is tried again. */
 export const REATTACH_RETRY_MS = 60_000;
 /** How long a send waits to learn whether an idle agent's program is installed. */
@@ -481,11 +485,16 @@ export class AgentManager {
     });
   }
 
+  /** A session's runtime compacted its conversation: a plugin's text comes again with the next use of its tools. */
+  compacted(id: string): void {
+    this.#entries.get(id)?.told?.clear();
+  }
+
   /** What decides which plugins reach the session, and where its calls are judged. */
   #facts(e: Entry): AgentSessionFacts {
     return {
       id: e.id, kind: e.bot === undefined ? "coding" : "agent", backend: e.backend.id, ...(e.bot === undefined ? {} : { bot: e.bot }), computer: e.computer, root: e.rootPath,
-      exposure: exposureOf(e.backend.quirks), loaded: e.loaded ?? new Set<string>(),
+      exposure: exposureOf(e.backend.quirks), loaded: e.loaded ?? new Set<string>(), told: (e.told ??= new Set<string>()),
     };
   }
 
@@ -1151,7 +1160,11 @@ export class AgentManager {
   /** The agent of a session let go of for a hand-over that didn't come about, opened where it was. */
   reopen(id: string): boolean {
     const view = this.#o.host.get(id);
-    return view !== undefined && this.reattach(view, true);
+    if (view === undefined) return false;
+    if (view.computer === this.#o.computer) return this.reattach(view, true);
+    // One that another computer runs: away, it waits for a message, which opens it there.
+    void this.#resumeRemote(view).catch((err: unknown) => this.#o.log?.(`agents: ${id} waits for a message to go on on ${view.computer}: ${err instanceof Error ? err.message : String(err)}`));
+    return true;
   }
 
   /** The record of a session's copy (`DurableSessionHost.duplicate`), its agent going on from `agentSessionId`. */
@@ -1511,6 +1524,16 @@ export class AgentManager {
         // A card the failed turn left pending has no turn left to answer (the broker's rule 7).
         this.#o.approvals.cancelSession(id);
         entry.session = undefined;
+      },
+      // Its model has ended: set to the one that takes its place, in its records and its view alike.
+      moved: (to) => {
+        entry.model = to.model;
+        if (to.effort === undefined) delete entry.effort;
+        else entry.effort = to.effort;
+        const { effort: _was, ...record } = entry.record;
+        entry.record = { ...record, model: to.model, ...(to.effort === undefined ? {} : { effort: to.effort }) };
+        entry.transcript.writeRecord(entry.record);
+        if (entry.peer === undefined) this.#o.host.update?.(id, { model: to.model, effort: to.effort ?? null });
       },
       // A raise of the session's own level that waited for the running turn takes effect as it ends.
       turnEnded: () => {
@@ -2358,12 +2381,22 @@ export class AgentManager {
   }
 
   /** Reattaches every agent and coding session a restart left dormant (lane D's `reattach` hook). */
-  reattachAll(views: readonly SessionView[]): void {
-    for (const v of views) {
+  async reattachAll(views: readonly SessionView[]): Promise<void> {
+    // Each takes some milliseconds: with many, the engine answers in between.
+    let until = performance.now() + REATTACH_SLICE_MS;
+    let later = false;
+    for (const was of views) {
+      if (performance.now() > until) {
+        await new Promise<void>((r) => setTimeout(r, 0));
+        if (this.#closed) return;
+        until = performance.now() + REATTACH_SLICE_MS;
+        later = true;
+      }
       try {
-        this.reattach(v);
+        // (What was done with it in between holds.)
+        this.reattach(later ? this.#o.host.get(was.id) ?? was : was);
       } catch (err) {
-        this.#o.log?.(`agents: reattaching ${v.id} failed: ${err instanceof Error ? err.message : String(err)}`);
+        this.#o.log?.(`agents: reattaching ${was.id} failed: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
   }
@@ -2466,9 +2499,12 @@ export class AgentManager {
     e.transcript.writeRecord(e.record);
   }
 
+  #closed = false;
+
   /** The daemon is closing: every agent's process ends and its token goes, and the daemon's records stay, so the
    *  next daemon reattaches the sessions the host restores. */
   async close(): Promise<void> {
+    this.#closed = true;
     this.#unpause?.();
     this.#unwatchLevels?.();
     this.#unwatchCards?.();

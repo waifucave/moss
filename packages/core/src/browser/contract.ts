@@ -42,6 +42,8 @@ export interface TabView {
   view?: string;
   /** The site's own icon as a `data:` URL (the protocol's `TabIcon`): the one the page declares, once it loaded. */
   icon?: string;
+  /** Why the page the tab was sent to didn't load (`ERR_CONNECTION_REFUSED`), while it stands on that failure. */
+  failed?: string;
 }
 
 export type Screenshot = ProtocolScreenshot;

@@ -73,7 +73,7 @@ function pictureUrl(e: CoreEvent): string | undefined {
 const COMMAND_MAX = 8_000;
 
 /** What a call's own arguments say of it: which known tool it is under an agent's name for it, what it is for, and its command. */
-export function toolFacts(name: string, argsJson: string | undefined): Pick<ToolCall, "tool" | "about" | "command"> {
+export function toolFacts(name: string, argsJson: string | undefined): Pick<ToolCall, "tool" | "about" | "command" | "loads"> {
   let args: Record<string, unknown> = {};
   try {
     const parsed: unknown = JSON.parse(argsJson ?? "{}");
@@ -87,6 +87,7 @@ export function toolFacts(name: string, argsJson: string | undefined): Pick<Tool
   const about = shell ? oneLine(args.description, 120) : undefined;
   return {
     ...(known !== undefined && known !== name ? { tool: known } : {}),
+    ...((known ?? name) === "Glossary" && args.load !== undefined ? { loads: true as const } : {}),
     ...(about ? { about } : {}),
     ...(shell && command !== undefined && command.trim() !== "" ? { command: command.slice(0, COMMAND_MAX) } : {}),
   };
@@ -416,7 +417,7 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
       case "continuity_warning": {
         // No internet: the model MOSS runs itself answered, or the message waits. The runtime's other notices aren't shown here.
         const text = str(e.text)?.trim();
-        if ((e.warning === "local_model" || e.warning === "waiting_for_internet") && text) add<NoteItem>({ id: `n${key}`, kind: "note", at, text, tone: "info" });
+        if ((e.warning === "local_model" || e.warning === "waiting_for_internet" || e.warning === "model_ended") && text) add<NoteItem>({ id: `n${key}`, kind: "note", at, text, tone: "info" });
         break;
       }
       case "hook_notice": {

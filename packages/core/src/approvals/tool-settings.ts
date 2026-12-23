@@ -112,6 +112,34 @@ export function toolOffMessage(tool: string): string {
   return `The user turned the tool ${tool} off in Settings, so it isn't available. Do not retry it; tell the user if you need it.`;
 }
 
+/** What a call to an on-demand tool is told when the tool was turned off since the session loaded it. */
+export function loadAgainMessage(tool: string): string {
+  return `${tool} was turned off and on again, so it has not been loaded for this conversation: load it with Glossary, then call it.`;
+}
+
+/** Turning a tool off forgets its earlier loads: back on demand, a session loads it through `Glossary` before it calls it, so what
+ *  it is offered and what runs are the same. The runtime keeps what a conversation loaded, so the engine keeps this beside it:
+ *  for each tool turned off, the sessions that have loaded it since. Names are the served ones (`mcp__<server>__<tool>`). */
+export class LoadsForgotten {
+  readonly #off = new Map<string, Set<string>>();
+
+  /** A tool's setting as the person just made it. Always on is offered to every session again, with no load. */
+  set(row: Pick<ToolSettingRow, "server" | "tool" | "availability">): void {
+    const name = `mcp__${row.server}__${row.tool}`;
+    if (row.availability === "off") this.#off.set(name, new Set());
+    else if (row.availability === "always") this.#off.delete(name);
+  }
+
+  loaded(session: string, names: readonly string[]): void {
+    for (const n of names) this.#off.get(n)?.add(session);
+  }
+
+  mustLoad(session: string, name: string): boolean {
+    const since = this.#off.get(name);
+    return since !== undefined && !since.has(session);
+  }
+}
+
 /** The real `ToolSettings`: reads and writes `settings.mcp`, and tells the daemon's event stream. */
 export class EngineToolSettings implements ToolSettings {
   readonly #d: EngineToolSettingsDeps;

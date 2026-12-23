@@ -1414,6 +1414,20 @@
       "unsupportedParameters": [
         "thinking.type.adaptive"
       ],
+      "successor": {
+        "value": "claude-opus-5-6",
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/about-claude/model-deprecations — retirement January 22, 2027; recommended replacement `claude-opus-5-6` or `claude-opus-5-5`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
+      "endsOn": {
+        "value": "2027-01-22",
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/about-claude/model-deprecations — retirement January 22, 2027; recommended replacement `claude-opus-5-6` or `claude-opus-5-5`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "candidate",
       "deferredToolLoading": {
         "value": true,
@@ -2961,6 +2975,13 @@
       "unsupportedParameters": [
         "thinking.type.adaptive"
       ],
+      "successor": {
+        "value": "claude-sonnet-5-6",
+        "source": "official-doc",
+        "sourceRef": "https://platform.claude.com/docs/en/about-claude/model-deprecations — retired November 30, 2026; recommended replacement `claude-sonnet-5-6`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "deprecated",
       "deferredToolLoading": {
         "value": true,

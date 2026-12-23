@@ -2,7 +2,7 @@
 // brings, MOSS's own `moss-code` among them), and a folder in their own computer's home, and starts it; the window then
 // shows its live tab. The folder is chosen in the app's own dialog (`ui.pick`, use `agent.start`): the page holds only a
 // token and the folder's name, never a path; `agent.start` is the person's press (`sessions.start`, one call per press).
-import { projectLeadHint } from "@waifucave/moss-plugin-sdk/session-words";
+import { modelEnds, projectLeadHint } from "@waifucave/moss-plugin-sdk/session-words";
 import { AgentMark, ModelChoice, SessionShard, useCore, type AgentMarkProps } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useState } from "react";
 import { plain } from "./local";
@@ -40,7 +40,7 @@ export function agentsHere(backends: readonly { id: string; name: unknown; userS
 export interface StartOptions {
   known?: boolean;
   source?: string;
-  models?: { id: string; name: unknown; efforts?: string[]; defaultEffort?: string }[];
+  models?: { id: string; name: unknown; efforts?: string[]; defaultEffort?: string; endsOn?: string }[];
   default?: { model?: string; effort?: string };
 }
 export interface RecentChoices {
@@ -227,7 +227,7 @@ export function ModelRow({ agent, options, value, onChange }: { agent: string; o
           onChange({ model: m.id, ...(keep !== undefined ? { effort: keep } : {}) });
         }}>
           {options?.source !== "catalog" && <option value="">{S.agentsOwnDefault(agent)}</option>}
-          {models.map((m) => <option key={m.id} value={m.id}>{plain(m.name as never) || m.id}</option>)}
+          {models.map((m) => <option key={m.id} value={m.id}>{plain(m.name as never) || m.id}{m.endsOn && ` · ${modelEnds(m.endsOn)}`}</option>)}
         </select>
         {efforts.length > 0 && (
           <select className="cl-new-session__select" aria-label={S.pickEffort} value={value.effort ?? ""} onChange={(e) => onChange({ ...(value.model !== undefined ? { model: value.model } : {}), ...(e.target.value !== "" ? { effort: e.target.value } : {}) })}>

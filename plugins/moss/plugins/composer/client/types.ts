@@ -118,6 +118,10 @@ export interface ComposerProps {
   attachments?: ComposerAttachment[];
   onAttach?: () => void;
   onRemoveAttachment?: (id: string) => void;
+  /** Any file goes with a message here, not only pictures (a coding session): the menu says so. */
+  takesFiles?: boolean;
+  /** A message with something attached is on its way: Send waits until it has landed. */
+  sending?: boolean;
   /** Files pasted or dropped into the composer. */
   onAddFiles?: (files: File[]) => void;
   /** The bot's main conversation has a turn running: a message sent now interrupts it (spec §6.4). */
@@ -136,6 +140,8 @@ export interface ComposerProps {
   /** Where the session works, at the start of the row under the box: its folder, and the environment it runs on. */
   /** How full the model's context is: a small meter at the row's end, and its card. */
   context?: { used: number; tokens: number; window: number };
+  /** The meter comes with the session's first answer: its room is kept until then, so nothing in the row moves under the pointer. */
+  contextLater?: boolean;
   /** What the branch's name can do; none: the name alone. */
   branches?: ComposerBranches;
   /** The plugins this session has, in the + menu; a press opens one's page, or all of them. */

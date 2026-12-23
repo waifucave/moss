@@ -38,6 +38,8 @@ import { MOCHI_MAKER_STEP } from "./mochi-maker-step";
 import { OUTSIDE_SERVERS_STEP } from "./outside-servers-step";
 import { OUTSIDE_SPAWNS_STEP } from "./outside-spawns-step";
 import { CODE_VOICE_STEP } from "./code-voice-step";
+import { SESSION_FILES_STEP } from "./session-files-step";
+import { SESSION_LEVEL_STEP } from "./session-level-step";
 import { CONVERSATION_COPY_STEP } from "./conversation-copy-step";
 import { STAGE_COPY_STEP } from "./stage-copy-step";
 import { API_AREAS_STEP } from "./api-areas-step";
@@ -55,6 +57,7 @@ import { CREATIVE_STEPS } from "./creative-step";
 import { MEDIA_STEPS } from "./media-step";
 import { EDITOR_STEPS } from "./editor-step";
 import { PREVIEW_DEVICE_STEPS } from "./preview-device-step";
+import { BOT_HOLD_STEP } from "./bot-hold-step";
 import { BROWSER_HOST_STEP, HOST_GAVE_UP_STEP, HOST_IDLE_STEP, HOST_STEP, SURFACE_COPY_HOST_STEP } from "./host-step";
 
 export type Status = "PASS" | "FAIL" | "BLOCKED";
@@ -163,6 +166,7 @@ export const FULL_STEPS = [
   HOST_STEP,
   HOST_GAVE_UP_STEP,
   HOST_IDLE_STEP,
+  BOT_HOLD_STEP,
   BROWSER_HOST_STEP,
   SURFACE_COPY_HOST_STEP,
   // Lane SG's rows: the setup guide in both apps on a fresh home (the `setup` unit, setup-step.ts).
@@ -206,6 +210,10 @@ export const FULL_STEPS = [
   ...ENV_SHELL_STEPS,
   // A coding session moved between the two engines (move-session-step.ts; the `computers` unit, before its key rows): here for the same reason.
   ...MOVE_SESSION_STEPS,
+  // A coding session's own approval level (session-level-step.ts; the `plugin-app` unit): here for the same reason.
+  SESSION_LEVEL_STEP,
+  // Files with a message (session-files-step.ts; the `plugin-app` unit): likewise.
+  SESSION_FILES_STEP,
   // The upgrade pair's old half leaves a bot's memory note, a routine on a schedule and a pairing (upgrade-kept-step.ts; the
   // chain's, recorded "not run" in any run but --keep-state): just before the idle row, which stays last.
   ...KEEP_STEPS,

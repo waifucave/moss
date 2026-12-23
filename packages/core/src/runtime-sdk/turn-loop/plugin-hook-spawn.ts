@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { hookPlaceholderEnv, hookReadsStdinAsScript, interpolate, parseInterpolation } from "@waifucave/moss-plugin-sdk";
 import type { PluginSettings } from "../../plugin-host/api/settings";
 import { runCommand, windowsHookShell, type FencedRun, type FencedRunResult, type FencedSpawner, type RunShell } from "../../fence/spawn";
+import { lookAtShellsHere } from "../../fence/git-bash";
 import { fencedCommand, pluginFenceAvailable, toolFence, type ProjectAccess } from "../../registry/plugin-fence";
 import { mossSharedRoots, guardedPluginEnv, type PluginRunGuard } from "../../registry/plugin-run";
 import { hookOptionEnvName } from "@waifucave/moss-plugin-sdk";
@@ -130,6 +131,7 @@ export function pluginHookSpawner(o: PluginHookSpawnerOptions): FencedSpawner {
       } catch (err) {
         return refused(`the plugin's fence couldn't be set up (${err instanceof Error ? err.message : String(err)})`);
       }
+      if (platform === "win32") await lookAtShellsHere();
       const win = platform === "win32" ? windowsHookShell() : undefined;
       let how: ReturnType<typeof hookArgv>;
       try {

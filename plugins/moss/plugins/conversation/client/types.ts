@@ -140,6 +140,8 @@ export interface ToolCall {
   /** The known tool it is, when its name says it another way (a coding agent names a call with what it touches: "Read /a/b.ts",
    *  or by the command itself). */
   tool?: string;
+  /** It only made a tool callable (`Glossary` with a name to load): the way to the work, no step of it. */
+  loads?: true;
   /** What the agent said the call is for, in its own few words (a command's description). */
   about?: string;
   /** A command, whole. */

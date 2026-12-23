@@ -43,7 +43,7 @@
           "WEATHER_KEY_FILE": "${secretFile:WEATHER_KEY}"
         },
         "tools": {
-          "*": "preload"
+          "*": "on-demand"
         },
         "readOnly": [
           "forecast"

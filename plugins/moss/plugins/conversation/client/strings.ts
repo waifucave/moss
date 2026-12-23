@@ -40,6 +40,7 @@ export const S = {
   openAttachment: (name: string) => `Open ${name}`,
   showInFolder: "Show in folder",
   fileNotFound: "not found",
+  fileGone: "That file isn't there any more.",
   arrivedLate: "arrived late",
   interrupted: "Interrupted",
   copy: "Copy",

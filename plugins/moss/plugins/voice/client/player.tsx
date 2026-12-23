@@ -110,11 +110,18 @@ export function Player() {
     const offHolds = api.host.on("holds", holds);
     const offStops = api.host.on("stops", (d) => stops(d));
     const botHold = new BotHold({
-      source: (sink) => (from ?? defaultSource())(sink),
+      source: (sink) => {
+        // A run waits for the whole of its generated clip.
+        let bytes = 0;
+        const mark = (n: number): void => { bytes += n; if (marked && typeof document !== "undefined") document.documentElement.dataset.voiceHoldBytes = String(bytes); };
+        mark(0);
+        return (from ?? defaultSource())({ chunk: (pcm) => { mark(pcm.length); sink.chunk(pcm); }, end: () => sink.end() });
+      },
       take: (bot) => api.turns.take(MICROPHONE, { limitMs: 70_000, note: bot }),
       open: async (id, bot) => (await api.streams.open("talk", { meta: { bot, utterance: id } })).getWriter(),
-      failed: (id, why) => void Promise.resolve(api.host.call("botHoldFailed", { id, why })).catch(() => undefined),
-      words: { refused: S.dictationRefused, denied: S.holdDenied, cut: S.talkCut, tooLong: S.talkTooLong },
+      opened: (id) => void Promise.resolve(api.host.call("botHoldOpened", { id })).catch(() => undefined),
+      failed: (id, why, denied) => void Promise.resolve(api.host.call("botHoldFailed", { id, why, ...(denied ? { denied } : {}) })).catch(() => undefined),
+      words: { refused: S.dictationRefused, denied: S.holdDenied, cut: S.talkCut, tooLong: S.talkTooLong, stopped: S.talkStopped },
       limitMs: HOLD_LIMIT_MS,
     });
     const holdOf = (d: unknown): { id: string; bot: string } | undefined => {

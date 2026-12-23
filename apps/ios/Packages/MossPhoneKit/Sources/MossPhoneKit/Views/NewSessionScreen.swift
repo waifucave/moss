@@ -48,7 +48,7 @@ public struct NewSessionScreen: View {
                             let groups = model.modelGroups
                             let group = ModelGroup.group(of: model.model, in: groups)
                             Picker("Model", selection: Binding(get: { group.map { Optional($0.base.id) } ?? model.model }, set: { model.model = $0 })) {
-                                ForEach(groups) { g in Text(g.title).tag(Optional(g.base.id)) }
+                                ForEach(groups) { g in Text(g.row).tag(Optional(g.base.id)) }
                             }
                             if let g = group, g.hasModes {
                                 Picker("Speed", selection: $model.model) {

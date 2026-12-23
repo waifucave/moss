@@ -75,6 +75,8 @@ export abstract class BrowserTab {
   private icon: string | undefined;
   private iconAsked: string | undefined;
   private iconRound = 0;
+  /** Why the page it was sent to didn't load (`TabView.failed`). */
+  private failed: string | undefined;
 
   /** Whether the person's mouse reaches the page as touch (the device preview's `Emulation.setEmitTouchEventsForMouse`):
    *  the viewport then sends it as touch events itself (`viewport.ts`). */
@@ -97,7 +99,14 @@ export abstract class BrowserTab {
     c.setWindowOpenHandler((details) => this.env.windowOpen(this, details));
     c.on("did-create-window", (child, details) => this.env.windowCreated(this, child, details));
     // Another document (not a move within the page): its site icon is the new page's to declare; until then, none.
-    c.on("did-navigate", () => this.forgetIcon());
+    c.on("did-navigate", () => { this.failed = undefined; this.forgetIcon(); });
+    // A page that didn't load: Chromium shows an error page with nothing on it, so whoever reads the tab needs the reason. (An aborted load, -3, leaves the page that
+    // was there: a download, or another navigation that took over.)
+    c.on("did-fail-load", (_e, code, description, _url, isMainFrame) => {
+      if (!isMainFrame || code === -3) return;
+      this.failed = (description || `error ${code}`).slice(0, 200);
+      this.changed();
+    });
     c.on("page-favicon-updated", (_e, favicons) => this.loadIcon(favicons));
     for (const ev of ["did-start-loading", "did-stop-loading", "page-title-updated", "did-navigate", "did-navigate-in-page"] as const) {
       c.on(ev as "did-start-loading", () => this.changed());
@@ -142,6 +151,7 @@ export abstract class BrowserTab {
       // lane HS: the view it is shown in, so a report never takes it away (the window half of the browser follows it).
       ...(this.place === "shown" && this.view !== undefined ? { view: this.view } : {}),
       ...(!destroyed && this.icon !== undefined ? { icon: this.icon } : {}),
+      ...(!destroyed && this.failed !== undefined ? { failed: this.failed } : {}),
     };
   }
 
