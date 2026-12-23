@@ -507,6 +507,56 @@ index b58f22c..774e5b5 100644
  }
  
  /// The pad's answer: Apply stores the slot and selects its Fill & Sign tool; Cancel changes nothing.
+diff --git a/crates/ui-egui/src/fonts.rs b/crates/ui-egui/src/fonts.rs
+index 6fcbe11..80d875f 100644
+--- a/crates/ui-egui/src/fonts.rs
++++ b/crates/ui-egui/src/fonts.rs
+@@ -58,13 +58,17 @@ pub fn ui_fonts(lang: Lang) -> UiFonts<'static> {
+     let monospace = FontRef::monospace();
+     let medium = FontRef::named(MEDIUM);
+     let semibold = FontRef::named(SEMIBOLD);
++    // MOSS: a typed signature shows in the pad as it lands on the page, in the page's handwriting face, with Inter
++    // behind it for the letters that face lacks.
++    let signature = FontRef::signature();
+     let codes: Vec<&str> = LANGUAGES.iter().map(|l| l.code).collect();
+     let system_fonts_off = std::env::var_os("PDFCRAFT_SYSTEM_FONTS").is_some_and(|v| v == "0");
+     let mut emoji = Emoji::default();
+     emoji.monochrome = noto_emoji();
+     let fonts = UiFonts::new(&SCRIPTS)
+         .app_face("JetBrainsMono", own_face(platform, "JetBrainsMono", JETBRAINS_MONO), std::slice::from_ref(&monospace))
+-        .app_face("Inter", own_face(platform, "Inter", pdfcraft_fonts::INTER_REGULAR), &[proportional.clone(), monospace.clone()])
++        .app_face("DancingScript", own_face(platform, "DancingScript", DANCING_SCRIPT), std::slice::from_ref(&signature))
++        .app_face("Inter", own_face(platform, "Inter", pdfcraft_fonts::INTER_REGULAR), &[proportional.clone(), monospace.clone(), signature])
+         .app_face("Inter-Medium", own_face(platform, "Inter-Medium", INTER_MEDIUM), std::slice::from_ref(&medium))
+         .app_face("Inter-SemiBold", own_face(platform, "Inter-SemiBold", INTER_SEMIBOLD), std::slice::from_ref(&semibold))
+         .family(Family::named(MEDIUM).weight(500))
+@@ -85,6 +89,8 @@ pub fn ui_fonts(lang: Lang) -> UiFonts<'static> {
+     if system_fonts_off { fonts.on_demand(Arc::new(NoCandidates)) } else { fonts.on_demand(Arc::new(SystemCandidates)) }
+ }
+ 
++/// The face `pdfcraft_fonts` draws a typed signature with on the page.
++const DANCING_SCRIPT: &[u8] = include_bytes!("../../../assets/fonts/DancingScript.ttf");
+ const INTER_MEDIUM: &[u8] = include_bytes!("../../../assets/fonts/Inter-Medium.ttf");
+ const INTER_SEMIBOLD: &[u8] = include_bytes!("../../../assets/fonts/Inter-SemiBold.ttf");
+ const JETBRAINS_MONO: &[u8] = include_bytes!("../../../assets/fonts/JetBrainsMono-Regular.ttf");
+@@ -146,6 +152,17 @@ mod tests {
+         assert_eq!(on_interface_baseline(FontData::from_static(dancing)).tweak.fallback_align, FallbackAlign::Baseline);
+     }
+ 
++    /// MOSS: the signature pad draws a typed name with [`FontRef::signature`]: the handwriting it gets on the page, not
++    /// the interface face, which only stands in for letters the handwriting lacks. The interface keeps its own face.
++    #[test]
++    fn quiet_a_typed_signature_previews_in_the_handwriting_it_gets_on_the_page() {
++        let stack = ui_fonts(Lang::EN).stack();
++        assert_eq!(stack.chain(&FontRef::signature()).iter().take(2).collect::<Vec<_>>(), ["DancingScript", "Inter"]);
++        for family in [FontRef::proportional(), FontRef::monospace(), FontRef::named(MEDIUM), FontRef::named(SEMIBOLD)] {
++            assert!(!stack.chain(&family).iter().any(|face| face == "DancingScript"), "{family:?}");
++        }
++    }
++
+     #[test]
+     fn windows_hinting_changes_only_the_jetbrains_symmetric_rendering_field() {
+         for name in ["Inter", "Inter-Medium", "Inter-SemiBold", "JetBrainsMono"] {
 diff --git a/crates/ui-egui/src/hotbar.rs b/crates/ui-egui/src/hotbar.rs
 index f55f9d9..4d781ad 100644
 --- a/crates/ui-egui/src/hotbar.rs
