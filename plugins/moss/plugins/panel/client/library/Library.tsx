@@ -1,12 +1,15 @@
-// The library: one page with what every coding session made, newest first. Its kinds are the filters; a file picked shows beside the
-// list, with the ways to open it and to its session. It draws what it is given (`entry.tsx` reads it from the engine).
-import { ChoiceMenu } from "@waifucave/moss-plugin-sdk/choice-menu";
+// The library: one page with what every coding session made and the person's own files, newest first; the coloured tiles make new ones. A
+// file picked shows beside the list, with the ways to open it and to its session. It draws what it is given (`entry.tsx` reads it from the engine).
+import { MakeMark, MakeTiles, Page, PageKinds, PageLooks, PageMenu, PageRow, PageSearch } from "@waifucave/moss-plugin-sdk/page";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { L, sizeOf, when } from "./strings";
-import type { LibraryFilter, LibraryItem, LibraryKind, LibraryPreview, LibraryProps, LibraryShown } from "./types";
+import type { LibraryFilter, LibraryFrom, LibraryItem, LibraryKind, LibraryPreview, LibraryProps, LibraryShown, LibrarySort } from "./types";
 
 export const FILTERS: readonly LibraryFilter[] = ["all", "page", "document", "sheet", "slides", "picture", "video", "other"];
+const FROM: readonly LibraryFrom[] = ["all", "sessions", "own"];
+const SORTS: readonly LibrarySort[] = ["newest", "oldest", "name"];
+const FIND = typeof navigator !== "undefined" && /mac/i.test(navigator.platform) ? ["\u2318", "F"] : ["Ctrl", "F"];
 const ICONS: Record<LibraryKind, "browser" | "file-text" | "sheet" | "presenter-view" | "image" | "file-video" | "file-audio" | "file"> = {
   page: "browser", document: "file-text", sheet: "sheet", slides: "presenter-view", picture: "image", video: "file-video", sound: "file-audio", file: "file",
 };
@@ -107,10 +110,8 @@ function Beside({ item, props }: { item: LibraryItem; props: LibraryProps }) {
 }
 
 export function Library(props: LibraryProps) {
-  const { items, selected } = props;
+  const { items, selected, news = [] } = props;
   const field = useRef<HTMLInputElement>(null);
-  const create = useRef<HTMLButtonElement>(null);
-  const [menu, setMenu] = useState(props.menuOpen === true);
   const [end, nearEnd] = [useRef<HTMLDivElement>(null), props.onMore];
   // The next ones come as the end of the list comes near; the button is for whoever gets there by the keyboard.
   const next = useRef(nearEnd);
@@ -130,39 +131,28 @@ export function Library(props: LibraryProps) {
   const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && selected !== undefined) { e.preventDefault(); props.onSelect(undefined); } };
   return (
     <div className="cl-library" data-beside={selected !== undefined || undefined} onKeyDown={onKey}>
-      <div className="cl-library__page">
-        <div className="cl-library__column">
-          <header className="cl-library__head">
-            <h1 className="cl-library__title">{L.title}</h1>
-            <label className="cl-library__search">
-              <Icon name="search" />
-              <input ref={field} className="cl-library__field" type="search" aria-label={L.search} placeholder={L.search} value={props.query} onChange={(e) => props.onQuery(e.target.value)} />
-            </label>
-            {props.news !== undefined && props.news.length > 0 && (
-              <span className="cl-library__new">
-                <button ref={create} type="button" className="cl-library__act" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((m) => !m)}><Icon name="plus" />{L.create}</button>
-                {menu && <div className="cl-library__menu"><ChoiceMenu label={L.create} side="end" place="below" opener={create} onClose={() => setMenu(false)} sections={[{ items: props.news.map((n) => ({ id: n.id, label: n.title, action: true, onPick: () => { setMenu(false); props.onNew?.(n.id); } })) }]} /></div>}
-              </span>
-            )}
-          </header>
-          <div className="cl-library__bar">
-            <div className="cl-library__filters" role="group" aria-label={L.filters}>
-              {FILTERS.map((f) => <button key={f} type="button" className="cl-library__filter" aria-pressed={props.filter === f} onClick={() => props.onFilter(f)}>{L.filter[f]}</button>)}
-            </div>
-            <div className="cl-library__looks" role="group" aria-label={L.look}>
-              {(["grid", "list"] as const).map((l) => <button key={l} type="button" className="cl-library__look" aria-pressed={props.look === l} aria-label={L[l]} title={L[l]} onClick={() => props.onLook(l)}><Icon name={l === "grid" ? "grid" : "list"} /></button>)}
-            </div>
-          </div>
-          {items.length === 0 ? (
-            <p className="cl-library__empty" role="status">{props.loading ? L.loading : props.query.trim() !== "" || props.filter !== "all" ? L.noMatch : L.none}</p>
-          ) : (
-            <ul className="cl-library__files" data-look={props.look} aria-label={L.files}>
-              {items.map((i) => <File key={i.id} item={i} look={props.look} on={selected?.id === i.id} props={props} />)}
-            </ul>
-          )}
-          {props.more && <div className="cl-library__end" ref={end}><button type="button" className="cl-library__act" onClick={props.onMore}>{L.more}</button></div>}
-        </div>
-      </div>
+      <Page className="cl-library__page" title={L.title} actions={<PageSearch inputRef={field} label={L.search} value={props.query} onChange={props.onQuery} keys={FIND} />}>
+        <PageRow start={<PageKinds label={L.whose} kinds={FROM.map((id) => ({ id, title: L.from[id] }))} on={props.from} onPick={props.onFrom} />}>
+          <PageMenu label={L.filters} startOpen={props.menuOpen === "type"} sections={[{ items: FILTERS.map((f) => ({ id: f, label: L.filter[f], checked: f === props.filter, onPick: () => props.onFilter(f) })) }]}>{props.filter === "all" ? L.filters : L.filter[props.filter]}</PageMenu>
+          <PageLooks label={L.look} looks={[{ id: "grid", label: L.grid, icon: <Icon name="grid" /> }, { id: "list", label: L.list, icon: <Icon name="list" /> }]} on={props.look} onPick={props.onLook} />
+          <PageMenu label={L.sort} icon={<Icon name="filter-lines" />} startOpen={props.menuOpen === "sort"} sections={[{ items: SORTS.map((x) => ({ id: x, label: L.sorts[x], checked: x === props.sort, onPick: () => props.onSort(x) })) }]} />
+          {news.length > 0 && <PageMenu main label={L.create} startOpen={props.menuOpen === "new"} sections={[
+            { items: news.map((n) => ({ id: n.id, label: n.title, icon: <MakeMark makes={n.makes} />, action: true, onPick: () => props.onNew?.(n.id) })) },
+            ...(props.onPlugins === undefined ? [] : [{ items: [{ id: "plugins", label: L.plugins, icon: <Icon name="plugin" />, action: true, onPick: props.onPlugins }] }]),
+          ]} />}
+        </PageRow>
+        {news.length > 0 && selected === undefined && props.query.trim() === "" && props.filter === "all" && props.from !== "sessions" && (
+          <MakeTiles title={L.makeNew} makes={news} onMake={(id) => props.onNew?.(id)} {...(props.onPlugins === undefined ? {} : { end: { label: L.plugins, icon: <Icon name="plus" />, onPick: props.onPlugins } })} />
+        )}
+        {items.length === 0 ? (
+          <p className="cl-library__empty" role="status">{props.loading ? L.loading : props.query.trim() !== "" || props.filter !== "all" || props.from !== "all" ? L.noMatch : L.none}</p>
+        ) : (
+          <ul className="cl-library__files" data-look={props.look} aria-label={L.files}>
+            {items.map((i) => <File key={i.id} item={i} look={props.look} on={selected?.id === i.id} props={props} />)}
+          </ul>
+        )}
+        {props.more && <div className="cl-library__end" ref={end}><button type="button" className="cl-library__act" onClick={props.onMore}>{L.more}</button></div>}
+      </Page>
       {selected !== undefined && <Beside item={selected} props={props} />}
     </div>
   );

@@ -19,8 +19,8 @@ const LEAVES: string[] = [
 ];
 
 /** Nothing in the panel leaves the flow. */
-/** Create PR's menu and the library's New hang under their buttons, inside their column. */
-const POSITIONED: string[] = [".cl-session__create-menu", ".cl-library__menu"];
+/** Create PR's menu hangs under its button, inside the column. */
+const POSITIONED: string[] = [".cl-session__create-menu"];
 
 describe("the panel stylesheet", () => {
   test("uses exactly the tokens tokens.ts names", () => {

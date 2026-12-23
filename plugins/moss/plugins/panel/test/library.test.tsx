@@ -23,12 +23,12 @@ function Viewer({ props: p }: { props: { id: string; name: string; piece?: { id:
 function Editor({ props: p }: { props: { id: string; path?: string; place?: { ask: number; path?: string }; onPlace(id: string, ask: number, ext: string): void; onState(id: string, s: { dirty: boolean }): void } }) {
   const at = p.path ?? p.place?.path;
   useEffect(() => { if (p.place?.path !== undefined) p.onState(p.id, { dirty: false }); }, [p.place?.ask]);
-  return <div data-editor={at ?? "new"}><button onClick={() => p.onState(p.id, { dirty: true })}>Type</button><button onClick={() => (at === undefined ? p.onPlace(p.id, 7, "xlsx") : p.onState(p.id, { dirty: false }))}>Save it</button></div>;
+  return <div data-editor={at ?? "new"}><button onClick={() => p.onState(p.id, { dirty: true })}>Write in it</button><button onClick={() => (at === undefined ? p.onPlace(p.id, 7, "xlsx") : p.onState(p.id, { dirty: false }))}>Save it</button></div>;
 }
 
 function mount(calls: Record<string, (p: any) => unknown> = {}, params: { item?: string } = {}, viewer = false) {
   const core = fakeCore({
-    "library.list": (p: { query?: string; kinds?: string[]; session?: string }) => ({ items: ALL.filter((i) => (p.query === undefined || i.name.includes(p.query)) && (p.kinds === undefined || p.kinds.includes(i.kind)) && (p.session === undefined || i.session === p.session)), more: false, asking: false }),
+    "library.list": (p: { query?: string; kinds?: string[]; session?: string; from?: string }) => ({ items: ALL.filter((i) => p.from !== "own" && (p.query === undefined || i.name.includes(p.query)) && (p.kinds === undefined || p.kinds.includes(i.kind)) && (p.session === undefined || i.session === p.session)), more: false, asking: false }),
     "library.preview": ({ id }: { id: string }) => (id.endsWith(".md") ? { text: "# The plan" } : {}),
     "library.read": ({ id }: { id: string }) => (id.endsWith(".md") ? { name: "plan.md", text: "# The plan\nall of it" } : { name: "tree.png", why: "tree.png isn't there any more." }),
     "library.open": () => ({ name: "plan.md", exists: true }),
@@ -43,6 +43,8 @@ function mount(calls: Record<string, (p: any) => unknown> = {}, params: { item?:
 }
 const ready = () => act(() => settle());
 const press = async (name: string | RegExp) => { await act(async () => void fireEvent.click(screen.getByRole("button", { name }))); await ready(); };
+/** A choice in a menu of the page. */
+const type = async (menu: string, choice: string) => { await press(menu); await act(async () => void fireEvent.click(screen.getByRole("menuitemradio", { name: choice }))); await ready(); };
 const names = () => [...document.querySelectorAll(".cl-library__name")].map((e) => e.textContent);
 
 describe("the library", () => {
@@ -51,11 +53,19 @@ describe("the library", () => {
     await ready();
     expect(names()).toEqual(["plan.md", "tree.png", "film.mp4"]);
     expect(document.querySelector("[data-off]")!.textContent).toContain("Laptop is off");
-    await press("Pictures");
+    await type("Type", "Pictures");
     expect(names()).toEqual(["tree.png"]);
-    await press("Other");
+    await type("Pictures", "Other");
     expect([names(), screen.getByText("Nothing matches.") !== null, w.of("library.list").at(-1)]).toEqual([[], true, { kinds: ["sound", "file"], limit: 60 }]);
+    await type("Other", "All types");
+    await press("From sessions");
+    expect([names().length, w.of("library.list").at(-1)]).toEqual([3, { from: "sessions", limit: 60 }]);
+    await press("Yours");
+    expect([names(), w.of("library.list").at(-1)]).toEqual([[], { from: "own", limit: 60 }]);
     await press("All");
+    await type("Sort", "By name");
+    expect(w.of("library.list").at(-1)).toEqual({ sort: "name", limit: 60 });
+    await type("Sort", "Newest first");
     await act(async () => void fireEvent.change(screen.getByRole("searchbox"), { target: { value: "plan" } }));
     await ready();
     expect(names()).toEqual(["plan.md"]);
@@ -150,12 +160,12 @@ describe("the library", () => {
     const w = mount({ "library.list": () => ({ items: there ? [own, ...ALL] : ALL, more: false, asking: false }), "library.place": () => { there = true; return { id: own.id, name: "Budget.xlsx", path: own.own!.path, folder: "MOSS/Library" }; } }, {}, true);
     await ready();
     await press("New");
-    expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Sheets"]);
+    expect(screen.getAllByRole("menuitem").map((m) => m.textContent)).toEqual(["Sheets", "Add plugins"]);
     await act(async () => void fireEvent.click(screen.getByRole("menuitem", { name: "Sheets" })));
     await ready();
     expect([document.querySelector("[data-editor]")!.getAttribute("data-editor"), document.querySelector(".cl-library__facts")!.textContent, w.of("library.place")]).toEqual(["new", "Not saved yet", []]);
     await act(async () => void fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: "Budget" } }));
-    await press("Type");
+    await press("Write in it");
     await press("Save it");
     await ready();
     expect(w.of("library.place")).toEqual([{ name: "Budget", extension: "xlsx" }]);
@@ -166,13 +176,27 @@ describe("the library", () => {
     expect([w.of("library.open"), w.routes]).toEqual([[{ id: "p.Studio/Budget.xlsx", action: "reveal" }], [{ route: "new", params: { library: "Budget.xlsx" } }]]);
   });
 
+  test("the coloured tiles make new files too, and lead to the plugins that make more; they go while something is looked for or shown", async () => {
+    const w = mount({}, {}, true);
+    await ready();
+    const tiles = () => [...document.querySelectorAll(".cl-page__make")].map((e) => e.textContent);
+    expect([tiles(), screen.getByRole("region", { name: "Make something new" }) !== null]).toEqual([["Sheets"], true]);
+    await press("Add plugins");
+    expect(w.routes).toEqual([{ route: "plugins", params: { tab: "find" } }]);
+    await press("From sessions");
+    expect(tiles()).toEqual([]);
+    await press("All");
+    await press("Sheets");
+    expect([document.querySelector("[data-editor]")!.getAttribute("data-editor"), tiles()]).toEqual(["new", []]);
+  });
+
   test("changes that aren't saved are asked about before another file is picked; one that can't be saved says why", async () => {
     const w = mount({ "library.place": () => { throw new Error("The folder MOSS/Library couldn't be made in your home."); } }, {}, true);
     await ready();
     await press("New");
     await act(async () => void fireEvent.click(screen.getByRole("menuitem", { name: "Sheets" })));
     await ready();
-    await press("Type");
+    await press("Write in it");
     await press("Save it");
     expect(screen.getByRole("alert").textContent).toBe("The folder MOSS/Library couldn't be made in your home.");
     await press(/^plan\.md/);

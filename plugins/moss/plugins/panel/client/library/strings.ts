@@ -1,13 +1,18 @@
-import type { LibraryFilter, LibraryKind } from "./types";
+import type { LibraryFilter, LibraryFrom, LibraryKind, LibrarySort } from "./types";
 
-const FILTERS: Record<LibraryFilter, string> = { all: "All", page: "Pages", document: "Documents", sheet: "Sheets", slides: "Slides", picture: "Pictures", video: "Videos", other: "Other" };
+const FROM: Record<LibraryFrom, string> = { all: "All", sessions: "From sessions", own: "Yours" };
+const SORTS: Record<LibrarySort, string> = { newest: "Newest first", oldest: "Oldest first", name: "By name" };
+const FILTERS: Record<LibraryFilter, string> = { all: "All types", page: "Pages", document: "Documents", sheet: "Sheets", slides: "Slides", picture: "Pictures", video: "Videos", other: "Other" };
 const KINDS: Record<LibraryKind, string> = { page: "Page", document: "Document", sheet: "Sheet", slides: "Slides", picture: "Picture", video: "Video", sound: "Sound", file: "File" };
 
 export const L = {
   title: "Library",
   search: "Search",
-  clear: "Clear search",
-  filters: "Kinds",
+  from: FROM,
+  whose: "Whose",
+  sort: "Sort",
+  sorts: SORTS,
+  filters: "Type",
   filter: FILTERS,
   kind: KINDS,
   look: "Layout",
@@ -28,6 +33,8 @@ export const L = {
   reveal: "Show in folder",
   session: "Go to session",
   create: "New",
+  makeNew: "Make something new",
+  plugins: "Add plugins",
   yours: "Yours",
   yourHome: (folder: string) => `In your home, ${folder}`,
   start: "Start a session with it",

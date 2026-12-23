@@ -3,7 +3,7 @@
   "owner": "D (with A)",
   "methods": {
     "library.list": {
-      "doc": "What the person's coding sessions made, newest first: the files in a session's outputs folder those shown in its conversation, and those the person made in the library itself, never their content. Answered from memory; `asking` while the list is still being brought up to date.",
+      "doc": "What the person's coding sessions made, newest first unless `sort` says otherwise: the files in a session's outputs folder those shown in its conversation, and those the person made in the library itself, never their content. Answered from memory; `asking` while the list is still being brought up to date.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
@@ -34,6 +34,21 @@
                 "file"
               ]
             }
+          },
+          "from": {
+            "type": "string",
+            "enum": [
+              "sessions",
+              "own"
+            ]
+          },
+          "sort": {
+            "type": "string",
+            "enum": [
+              "newest",
+              "oldest",
+              "name"
+            ]
           },
           "session": {
             "type": "string",

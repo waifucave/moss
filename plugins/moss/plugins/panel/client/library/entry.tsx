@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fieldText } from "./local";
 import { Library } from "./Library";
 import { L } from "./strings";
-import type { LibraryFilter, LibraryItem, LibraryKind, LibraryLook, LibraryPreview, LibraryShown } from "./types";
+import type { LibraryFilter, LibraryFrom, LibraryItem, LibraryKind, LibraryLook, LibraryPreview, LibraryShown, LibrarySort } from "./types";
 
 export interface LibraryEntryProps {
   route?: string;
@@ -33,6 +33,8 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
   const core = useCore();
   const [query, setQuery] = useKept<string>("library.query", "");
   const [filter, setFilter] = useKept<LibraryFilter>("library.filter", "all");
+  const [from, setFrom] = useKept<LibraryFrom>("library.from", "all");
+  const [sort, setSort] = useKept<LibrarySort>("library.sort", "newest");
   const [look, setLook] = useKept<LibraryLook>("library.look", "grid");
   const [page, setPage] = useState<{ of: string; items: LibraryItem[]; more: boolean; cursor?: string; asking: boolean } | undefined>(undefined);
   const [selected, setSelected] = useState<LibraryItem | undefined>(undefined);
@@ -53,7 +55,7 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
   /** Goes on at once, or after the person says so when the file edited here has changes that aren't saved. */
   const leave = (go: () => void) => { const then = () => { setLeaving(undefined); setDirty(false); setPlace(undefined); setDraft(undefined); go(); }; if (dirty) setLeaving(() => then); else then(); };
   const words = query.trim();
-  const ask = useMemo(() => ({ ...(words === "" ? {} : { query: words.slice(0, 200) }), ...(kindsOf(filter) === undefined ? {} : { kinds: kindsOf(filter) }) }), [words, filter]);
+  const ask = useMemo(() => ({ ...(words === "" ? {} : { query: words.slice(0, 200) }), ...(kindsOf(filter) === undefined ? {} : { kinds: kindsOf(filter) }), ...(from === "all" ? {} : { from }), ...(sort === "newest" ? {} : { sort }) }), [words, filter, from, sort]);
   const of = JSON.stringify(ask);
 
   // The first files, asked again while the page is open; what was scrolled to stays under them.
@@ -67,8 +69,9 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
         if (!live) return;
         setPage((was) => {
           if (was === undefined || was.of !== of || was.items.length <= PAGE) return { of, ...p };
-          const first = new Set(p.items.map((i) => i.id)), last = p.items.at(-1);
-          return { ...was, asking: p.asking, items: [...p.items, ...was.items.filter((i) => !first.has(i.id) && last !== undefined && i.at <= last.at)] };
+          // What follows, under them, the last one both know.
+          const first = new Set(p.items.map((i) => i.id)), known = new Map(was.items.map((i, n) => [i.id, n])), end = p.items.findLast((i) => known.has(i.id));
+          return { ...was, asking: p.asking, items: [...p.items, ...was.items.slice(end === undefined ? PAGE : known.get(end.id)! + 1).filter((i) => !first.has(i.id))] };
         });
         again(p.asking ? AGAIN.asking : AGAIN.open);
       }, () => { if (live) setPage((was) => was ?? { of, items: [], more: false, asking: false }); again(AGAIN.open); });
@@ -176,9 +179,9 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
     <Library
       {...(view === undefined ? {} : { viewer: view })} {...(now?.kind === "page" ? { source: { on: source, onChange: setSource } } : {})}
       items={mine?.items ?? []} loading={mine === undefined || (mine.items.length === 0 && mine.asking)} more={mine?.more ?? false} onMore={onMore}
-      query={query} onQuery={setQuery} filter={filter} onFilter={setFilter} look={look} onLook={setLook} preview={preview}
+      query={query} onQuery={setQuery} filter={filter} onFilter={setFilter} from={from} onFrom={setFrom} sort={sort} onSort={setSort} look={look} onLook={setLook} preview={preview}
       {...(beside === undefined ? {} : { selected: beside })} {...(shown !== undefined && draft === undefined && shown.id === now?.id ? { shown: shown.is } : {})}
-      news={editors.flatMap((e) => { const title = fieldText(e.fields.title); return typeof e.fields.makes === "string" && title !== undefined ? [{ id: e.ref, title }] : []; })}
+      news={editors.flatMap((e) => { const title = fieldText(e.fields.title); return typeof e.fields.makes === "string" && title !== undefined ? [{ id: e.ref, title, makes: e.fields.makes }] : []; })}
       onNew={(entry) => leave(() => {
         const e = editors.find((x) => x.ref === entry), ext = String(e?.fields.makes ?? "");
         setSelected(undefined); setProblem(undefined);
@@ -186,6 +189,7 @@ export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
       })}
       {...(edited === undefined ? {} : { editing: { ...(draft === undefined || draft.placed === true ? {} : { name: draft.name }), onName: (name: string) => setDraft((d) => (d === undefined ? d : { ...d, name })) } })}
       {...(leaving === undefined ? {} : { leaving: { onStay: () => setLeaving(undefined), onLeave: leaving } })}
+      onPlugins={() => leave(() => props.navigate?.({ route: "plugins", params: { tab: "find" } }))}
       onStart={(i) => props.navigate?.({ route: "new", params: { library: i.name } })}
       onSelect={(i) => { if (i === undefined || i.id !== beside?.id) leave(() => setSelected(i)); }}
       onOpen={(action) => {

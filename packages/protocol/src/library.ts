@@ -42,11 +42,15 @@ export const LIBRARY_METHODS = {
     params: z.object({
       /** Words of the name, in any order. */
       query: utf16(200).optional(), kinds: z.array(LibraryKind).max(LIBRARY_KINDS.length).optional(),
+      /** Only what sessions made, or only the person's own. */
+      from: z.enum(["sessions", "own"]).optional(),
+      /** Absent: newest first. */
+      sort: z.enum(["newest", "oldest", "name"]).optional(),
       session: SessionId.optional(), project: utf16(256, 1).optional(), computer: ComputerName.optional(),
       limit: z.number().int().min(1).max(LIBRARY_LIST_MAX).optional(), cursor: utf16(800, 1).optional(),
     }),
     result: z.object({ items: z.array(LibraryItem).max(LIBRARY_LIST_MAX), more: z.boolean(), cursor: utf16(800, 1).optional(), asking: z.boolean() }),
-    doc: "What the person's coding sessions made, newest first: the files in a session's outputs folder those shown in its conversation, and those the person made in the library itself, never their content. Answered from memory; `asking` while the list is still being brought up to date.",
+    doc: "What the person's coding sessions made, newest first unless `sort` says otherwise: the files in a session's outputs folder those shown in its conversation, and those the person made in the library itself, never their content. Answered from memory; `asking` while the list is still being brought up to date.",
   }),
   libraryPreview: defineMethod({
     name: "library.preview", ...only, chat: NOT_A_SETTING.session,

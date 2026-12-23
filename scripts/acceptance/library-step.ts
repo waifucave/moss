@@ -77,7 +77,7 @@ export async function showsInLibrary(ctx: ExampleCtx, session: string, plugin: s
 export async function makesInLibrary(ctx: ExampleCtx): Promise<string> {
   const own = `${ctx.home}-library`;
   if (existsSync(own)) fail(`${own} is there before anything was saved`);
-  await press(ctx, "New", ".cl-library__new button", "New");
+  await press(ctx, "New", ".cl-library .cl-page__button[data-main]", "New");
   await press(ctx, "Sheets in the New menu", "[role=menuitem]", "Sheets");
   const editor = await until("the new sheet's editor", 240_000, async () => {
     for (const d of await layerDocs(ctx.cdp, "office")) if ((await ctx.cdp.evaluate(d.session, "!!document.querySelector('[data-office-panel=gridcraft][data-office-state=ready] [data-office-save]:not([disabled])')").catch(() => false)) === true) return d.session;

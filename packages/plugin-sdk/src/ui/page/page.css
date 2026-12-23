@@ -2,7 +2,7 @@
    below the window's top, the row under it 42 lower, controls 28 high. The app puts this sheet in its layer beside the choice menu's. */
 .cl-page {
   box-sizing: border-box;
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
   min-height: 0;
   /* The window's bar stands over the page; the title row is 28 high. */
@@ -210,6 +210,106 @@
   border-radius: 4px;
   font-family: inherit;
   font-size: var(--moss-font-size-tiny);
+}
+
+/* What the person can make new (makes.tsx), as measured on 127: tiles of 120 by 84, 8 apart, their colours in the component. */
+.cl-page__makes {
+  margin-top: 28px;
+}
+
+.cl-page__makes-title {
+  margin: 0;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-label);
+  font-weight: var(--moss-font-weight-regular);
+}
+
+.cl-page__tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px 8px;
+  margin-top: 13px;
+}
+
+.cl-page button.cl-page__make {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--moss-color-text);
+  text-align: left;
+}
+
+.cl-page__tile {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 120px;
+  height: 84px;
+  overflow: hidden;
+  border-radius: var(--moss-radius-large);
+}
+
+.cl-page__tile-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  opacity: 0.16;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 4;
+}
+
+.cl-page button.cl-page__make:hover .cl-page__tile {
+  filter: brightness(1.12);
+}
+
+.cl-page button.cl-page__tile[data-end] {
+  width: 40px;
+  padding: 0;
+  border: none;
+  background: var(--moss-color-raised);
+  color: var(--moss-color-text-muted);
+}
+
+.cl-page button.cl-page__tile[data-end]:hover {
+  background: var(--moss-color-hover);
+}
+
+.cl-page__make-name {
+  padding-left: 2px;
+}
+
+/* A menu under the button that opens it. */
+.cl-page__menu-place {
+  position: relative;
+  flex: none;
+}
+
+.cl-page__menu {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 240px;
+}
+
+/* Two or three ways to look at the page, one of them on. */
+.cl-page__looks {
+  display: flex;
+  flex: none;
+  border-radius: var(--moss-radius-medium);
+  background: var(--moss-color-raised);
+}
+
+.cl-page__looks button.cl-page__icon-button[aria-pressed="true"] {
+  background: var(--moss-color-selected);
 }
 
 /* A narrow window: the controls go under the title. */

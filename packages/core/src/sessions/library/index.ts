@@ -55,7 +55,8 @@ export interface LibraryDeps {
 }
 
 interface Row { id: string; /** Absent: the person's own, on this environment. */ session?: string; on?: string; name: string; low: string; kind: LibraryKind; at: number; size?: number; shown?: Shown }
-export interface ListAsk { query?: string; kinds?: LibraryKind[]; session?: string; project?: string; computer?: string; limit?: number; cursor?: string }
+type Sort = "newest" | "oldest" | "name";
+export interface ListAsk { query?: string; kinds?: LibraryKind[]; from?: "sessions" | "own"; sort?: Sort; session?: string; project?: string; computer?: string; limit?: number; cursor?: string }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
@@ -116,13 +117,17 @@ export class Library {
     const words = (q.query ?? "").toLowerCase().split(/\s+/).filter((w) => w !== "");
     const kinds = q.kinds === undefined || q.kinds.length === 0 ? undefined : new Set(q.kinds);
     const after = q.cursor === undefined ? undefined : /^(-?[\d.e+]+) (.+)$/s.exec(q.cursor);
+    const by = ORDERS[q.sort ?? "newest"], rows = q.sort === undefined || q.sort === "newest" ? this.#sorted() : [...this.#sorted()].sort(by);
+    // Where the last answer ended; by name, that file's name as it is listed now.
+    const from = after == null ? undefined : { at: Number(after[1]), id: after[2]!, low: q.sort === "name" ? rows.find((r) => r.id === after[2])?.low ?? "" : "" };
     const limit = q.limit ?? 60, items: LibraryItem[] = [];
     let more = false, last: Row | undefined;
-    for (const r of this.#sorted()) {
+    for (const r of rows) {
       const v = r.session === undefined ? undefined : views.get(r.session);
       if (r.session === undefined ? q.session !== undefined || q.project !== undefined : v === undefined) continue;
+      if (q.from !== undefined && (q.from === "own") !== (r.session === undefined)) continue;
       if ((kinds !== undefined && !kinds.has(r.kind)) || (q.session !== undefined && r.session !== q.session) || (q.project !== undefined && v?.project?.id !== q.project)) continue;
-      if (!words.every((w) => r.low.includes(w)) || (after != null && order(r, { at: Number(after[1]), id: after[2]! }) <= 0)) continue;
+      if (!words.every((w) => r.low.includes(w)) || (from !== undefined && by(r, from) <= 0)) continue;
       const places = v === undefined ? [r.on!] : this.#places(v, r);
       const reached = places.find((c) => same(c, this.o.self()) || this.o.up(c)), computer = reached ?? places[0]!;
       if (q.computer !== undefined && !same(q.computer, computer)) continue;
@@ -363,3 +368,9 @@ export class Library {
 }
 
 const order = (a: { at: number; id: string }, b: { at: number; id: string }): number => b.at - a.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+type Placed = { at: number; id: string; low: string };
+const ORDERS: Record<Sort, (a: Placed, b: Placed) => number> = {
+  newest: order,
+  oldest: (a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  name: (a, b) => (a.low < b.low ? -1 : a.low > b.low ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+};

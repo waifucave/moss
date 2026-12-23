@@ -61,6 +61,20 @@ test("the person's own files lie in their home; another MOSS home has a folder o
   await expect(makeOwnFolder(ownFolder({ mossHome: join(home, "taken"), userHome: home }))).rejects.toThrow("couldn't be made in your home");
 });
 
+test("oldest first and by name come in pages too, and only the person's own can be asked for", async () => {
+  const t = set(["s0"]);
+  writeFileSync(t.log("s0"), t.shows("/Beans.txt", 3) + t.shows("/apples.txt", 1) + t.shows("/Corn.txt", 2));
+  const l = t.library();
+  await settled(l);
+  const all = async (q: { sort?: "oldest" | "name" }) => {
+    const names: string[] = [];
+    for (let cursor: string | undefined, more = true; more;) { const p = await l.list({ ...q, limit: 1, ...(cursor === undefined ? {} : { cursor }) }); names.push(...p.items.map((f) => f.name)); cursor = p.cursor; more = p.more; }
+    return names;
+  };
+  expect([await all({}), await all({ sort: "oldest" }), await all({ sort: "name" })]).toEqual([["Beans.txt", "Corn.txt", "apples.txt"], ["apples.txt", "Corn.txt", "Beans.txt"], ["apples.txt", "Beans.txt", "Corn.txt"]]);
+  expect([(await l.list({ from: "own" })).items, (await l.list({ from: "sessions" })).items.length]).toEqual([[], 3]);
+});
+
 test("only the new end of a record is read, a half-written record waits, and a record written anew is read from its start", async () => {
   const t = set(["s0"]);
   const a = t.shows("/a.txt", 1), b = t.shows("/b.txt", 2);
