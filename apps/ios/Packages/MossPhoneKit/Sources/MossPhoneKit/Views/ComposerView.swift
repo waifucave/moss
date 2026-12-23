@@ -539,8 +539,8 @@ struct ComposerView: View {
             Button(action: send) {
                 // In the bot's colour, as the person's own bubbles beside it; a coding session's stays plain.
                 // With a keyboard attached Return sends, and the button wears its sign.
-                darkCircle(accent.map { CardPalette.color($0) }) {
-                    let ink = accent.map { CardPalette.ink(on: $0) } ?? Color(uiColor: .systemBackground)
+                darkCircle(accent.map { CardPalette.bubble($0) }) {
+                    let ink = accent.map { CardPalette.bubbleInk($0) } ?? Color(uiColor: .systemBackground)
                     if attached { ReturnSign(size: 22, color: ink) } else { MossGlyph(.arrowUp, size: ComposerMetrics.actionSize).foregroundStyle(ink) }
                 }
                     .dynamicTypeSize(...ComposerMetrics.iconCap)

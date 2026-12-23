@@ -71,8 +71,8 @@ app.whenReady().then(async () => {
   await Promise.all([win.loadURL(page), over.loadURL(page)]);
   await win.webContents.insertCSS("[data-glass] .conversation[data-floating] .composer__box { background: none !important; backdrop-filter: none !important; box-shadow: none !important; height: var(--glass-box, 46px) } [data-glass] .composer__box > * { visibility: hidden } [data-glass] { --glass: 1 } [data-on-glass] { background: none !important; backdrop-filter: none !important; box-shadow: none !important } [data-on-glass] > * { visibility: hidden } .round-button[data-on-glass]:hover { background: var(--hover) !important }");
   await over.webContents.insertCSS("html, body, #mock, .window, .middle { background: transparent !important; box-shadow: none !important } body * { visibility: hidden } .composer__box, .composer__box * { visibility: visible } .conversation[data-floating] .composer__box { position: fixed !important; inset: 0; background: none !important; backdrop-filter: none !important; box-shadow: none !important } textarea:placeholder-shown { height: 46px !important }");
-  win.show();
-  app.focus({ steal: true });
+  // It never takes the keyboard from what the person is doing; --front is for when they asked to see it.
+  if (process.argv.includes("--front")) { win.show(); app.focus({ steal: true }); } else win.showInactive();
   lay();
   setTimeout(() => { if (bot) over.webContents.send("bot", bot); lay(); console.log("window", win.getMediaSourceId()); }, 1500);
   // GLASS_FOCUS: wakes the small window as the system does, then a Tab as the person would, and says what holds the keyboard each time.
