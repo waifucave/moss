@@ -12,12 +12,12 @@ const RETURN = <Key><IconReturn /></Key>;
 /** What the box shows, its keys drawn as signs, and the whole sentence a screen reader says instead. */
 const hints = (mac: boolean): Readonly<Record<HintId, { shows: ReactNode; says: string }>> => ({
   commands: { shows: <>Type / for commands</>, says: "Type a slash for commands." },
-  attach: { shows: <><Key>{mac ? "\u2318" : "Ctrl"}</Key><Key>U</Key> to attach files</>, says: `Press ${mac ? "Command" : "Control"} U to attach files.` },
+  attach: { shows: <><Key>{mac ? "\u2318" : "Ctrl+"}</Key><Key>U</Key> to attach files</>, says: `Press ${mac ? "Command" : "Control"} U to attach files.` },
   rewind: { shows: <>/rewind to take files back</>, says: "Type /rewind to take the files back to how they were before a message." },
   diff: { shows: <>/diff to see the changes</>, says: "Type /diff to see what changed in the files." },
   "add-dir": { shows: <>/add-dir for another folder</>, says: "Type /add-dir to let the session work in another folder too." },
   compact: { shows: <>/compact to make room</>, says: "The context is nearly full. Type /compact to summarize the conversation and make room." },
-  queue: { shows: <><Key>{mac ? "\u2318" : "Ctrl"}</Key>{RETURN} to queue</>, says: `The agent is working. Return sends a message in after its next step, ${mac ? "Command" : "Control"} Return queues it until the turn is over.` },
+  queue: { shows: <><Key>{mac ? "\u2318" : "Ctrl+"}</Key>{RETURN} to queue</>, says: `The agent is working. Return sends a message in after its next step, ${mac ? "Command" : "Control"} Return queues it until the turn is over.` },
   "queue-only": { shows: <>{RETURN} to queue</>, says: "The agent is working. Return queues a message until the turn is over." },
   btw: { shows: <>/btw to ask on the side</>, says: "Type /btw to ask something on the side while the agent works." },
   stop: { shows: <><Key>Esc</Key> to stop</>, says: "Press Escape to stop the agent." },

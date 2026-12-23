@@ -593,7 +593,7 @@ describe("the composer entry", () => {
 
     test("Return goes into the running turn, Return with Cmd or Ctrl waits for its end: the empty box shows the key, and no line stands under it", async () => {
       const { sends } = await mount(WORKS, { calls: agent({ joins: true }) });
-      expect(hint()).toMatch(/^(Ctrl|⌘) to queue$/);
+      expect(hint()).toMatch(/^(Ctrl\+|⌘) to queue$/);
       expect(said()).toMatch(/^The agent is working\. Return sends a message in after its next step, (Control|Command) Return queues it until the turn is over\.$/);
       expect(box().getAttribute("aria-label")).toStartWith("Message to ");
       write("the logs too");

@@ -659,11 +659,11 @@
 }
 
 .cl-composer__key {
-  margin-right: 2px;
   font: inherit;
 }
 
 .cl-composer__return {
+  margin: 0 -1px 0 1px;
   vertical-align: -2px;
 }
 
