@@ -674,7 +674,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       return { ok: true as const };
     }),
 
-    [M.sessionOffers.name]: handler(M.sessionOffers, async ({ id }, ctx) => {
+    [M.sessionOffers.name]: acts(M.sessionOffers, "id", async ({ id }, ctx) => {
       requireUser(ctx, "read what a session's message box can do");
       const v = view(id);
       if (v.kind !== "coding") throw new ContractError("refused", "only a coding session has these");

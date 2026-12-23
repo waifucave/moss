@@ -1,0 +1,57 @@
+// The message box's own doors on a coding session: what it can do (`session.offers`), a message told to wait (`session.send`'s `wait`), and
+// a waiting one taken back or sent now. A session another environment keeps answers there. Throwaway homes only.
+import { afterEach, expect, test } from "bun:test";
+import { SESSIONS_METHODS as M, type Caller, type MethodSpec } from "@waifucave/moss-protocol";
+import { FakeClock } from "../../contracts/fakes/clock";
+import { FakeSessionDriver } from "../../contracts/fakes/session-host";
+import { sessionsMethods } from "../rpc";
+import { ALPHA_FOLDER, boot, pluginFromFolder, removeTemps, tempDir } from "./fixtures";
+
+afterEach(removeTemps);
+
+const theApp: Caller = { kind: "user", client: "app" };
+
+async function setup() {
+  const home = tempDir();
+  const clock = new FakeClock();
+  const b = await boot({ home, clock, plugins: (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs });
+  const driver = Object.assign(new FakeSessionDriver(), { canFold: false });
+  b.host.open({ id: "c_one", kind: "coding", computer: "Studio" }, driver);
+  const there: unknown[] = [];
+  const methods = sessionsMethods({
+    home, computer: "Studio", bots: b.bots, host: b.host, clock, localDevice: "studio0000000000000",
+    agentOffers: async () => ({ joins: true, compacts: true, commands: [{ name: "review", description: "Review", kind: "command" }] }),
+    actThere: async (computer, act) => { there.push([computer, act]); return { joins: false, compacts: false, commands: [], waiting: [] }; },
+  });
+  const call = async (spec: MethodSpec, params: unknown, caller = theApp) => spec.result.parse(await methods[spec.name]!(params, { caller }));
+  const send = (text: string, wait?: true) => call(M.sessionSend, { id: "c_one", message: { text, clientMessageId: `m-${text}`, ...(wait ? { wait } : {}) } }) as Promise<{ seq: number }>;
+  return { b, call, send, there };
+}
+
+test("what the box can do, with the messages that wait; one taken back is gone, and its words come back", async () => {
+  const s = await setup();
+  await s.send("start");
+  const { seq } = await s.send("and then this", true);
+  expect(await s.call(M.sessionOffers, { id: "c_one" })).toEqual({ joins: true, compacts: true, commands: [{ name: "review", description: "Review", kind: "command" }], waiting: [{ seq, text: "and then this", images: 0, files: 0 }] });
+  expect(s.b.host.get("c_one")?.queued).toBe(1);
+  expect(await s.call(M.sessionTakeBack, { id: "c_one", seq })).toEqual({ text: "and then this" });
+  expect(s.b.host.get("c_one")?.queued).toBeUndefined();
+  expect(s.call(M.sessionTakeBack, { id: "c_one", seq })).rejects.toThrow("isn't waiting any more");
+  await s.b.shutdown();
+});
+
+test("a bot's conversation has none of these, and only the person has them", async () => {
+  const s = await setup();
+  expect(s.call(M.sessionOffers, { id: s.b.bots.mainSession("alpha") })).rejects.toThrow("only a coding session");
+  for (const spec of [M.sessionOffers, M.sessionTakeBack, M.sessionSendWaiting]) expect(s.call(spec, { id: "c_one", ...(spec === M.sessionOffers ? {} : { seq: 0 }) }, { kind: "plugin", pluginId: "weather" } as Caller)).rejects.toThrow();
+  await s.b.shutdown();
+});
+
+test("a session another environment keeps is asked there", async () => {
+  const s = await setup();
+  const id = "c_there0001";
+  s.b.host.ingest({ id, kind: "coding", computer: "Laptop", status: "idle", startedAt: 1, updatedAt: 1, needsYou: { cards: 0, questions: 0 } } as never, [{ type: "status", status: "idle", seq: 0, sessionId: id, ts: 1, epoch: 0 }] as never, { from: "laptop", late: false });
+  expect(await s.call(M.sessionOffers, { id })).toMatchObject({ joins: false });
+  expect(s.there).toEqual([["Laptop", { method: "session.offers", params: { id } }]]);
+  await s.b.shutdown();
+});
