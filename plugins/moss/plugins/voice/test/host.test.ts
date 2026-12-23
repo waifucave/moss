@@ -799,3 +799,24 @@ describe("a bot's turn is said while it is written", () => {
     expect(f.asked.map((a) => (a.args as { text: string }).text)).toEqual(["At `nine`."]);
   });
 });
+
+describe("the voice models of a bot's provider", () => {
+  const eleven = { pluginId: "moss/elevenlabs", entryId: "elevenlabs", value: { name: "ElevenLabs", speak: "speak", ownVoice: true, models: [{ id: "flash", title: "Flash", detail: "$40", help: "32 languages." }, { id: "v4", title: "v4" }, { title: "no id" }] } };
+
+  test("are what its person chooses from, each with its price and its sentence; one it has that isn't among them stays", async () => {
+    fake({ providers: [eleven], settings: { "provider@alpha": "elevenlabs" } });
+    const choices = [{ value: "", title: "The provider's default" }, { value: "flash", title: "Flash", detail: "$40", help: "32 languages." }, { value: "v4", title: "v4" }];
+    expect(await host.ui.modelChoices({ bot: "alpha" })).toEqual(choices);
+    fake({ providers: [eleven], settings: { "provider@alpha": "elevenlabs", "model@alpha": "old" } });
+    expect(await host.ui.modelChoices({ bot: "alpha" })).toEqual([...choices, { value: "old", title: "old" }]);
+    expect(await host.ui.modelChoices({})).toEqual([choices[0]!]);
+  });
+
+  test("a bot with a provider and no voice named speaks in the provider's own, where it has one; else it stays text-only", async () => {
+    let f = fake({ providers: [eleven], settings: { "provider@alpha": "elevenlabs" } });
+    expect(await host.say({ bot: "alpha", session: "b_alpha", text: "Hello.", asked: true })).toEqual({ speaking: true });
+    expect(f.asked).toEqual([{ point: `${host.PROVIDERS}#speak`, args: { text: "Hello.", format: "pcm16-24k" }, plugin: "moss/elevenlabs" }]);
+    f = fake({ settings: { "provider@alpha": "acceptance-voice" } });
+    expect(await host.say({ bot: "alpha", session: "b_alpha", text: "Hello.", asked: true })).toMatchObject({ speaking: false });
+  });
+});

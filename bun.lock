@@ -459,6 +459,19 @@
         "react-dom": "^19.3.0",
       },
     },
+    "plugins/moss/plugins/elevenlabs": {
+      "name": "@waifucave/moss-plugin-elevenlabs",
+      "version": "0.0.0",
+      "dependencies": {
+        "@waifucave/clover-provider-catalog": "0.0.132",
+        "@waifucave/clover-provider-runtime": "0.0.132",
+      },
+      "devDependencies": {
+        "@types/bun": "1.4.4",
+        "@waifucave/moss-plugin-sdk": "workspace:*",
+        "typescript": "5.9.3",
+      },
+    },
     "plugins/moss/plugins/fish-audio": {
       "name": "@waifucave/moss-plugin-fish-audio",
       "version": "0.0.0",
@@ -1735,6 +1748,8 @@
     "@waifucave/moss-plugin-delegation": ["@waifucave/moss-plugin-delegation@workspace:plugins/moss/plugins/delegation"],
 
     "@waifucave/moss-plugin-devices": ["@waifucave/moss-plugin-devices@workspace:plugins/moss/plugins/devices"],
+
+    "@waifucave/moss-plugin-elevenlabs": ["@waifucave/moss-plugin-elevenlabs@workspace:plugins/moss/plugins/elevenlabs"],
 
     "@waifucave/moss-plugin-fish-audio": ["@waifucave/moss-plugin-fish-audio@workspace:plugins/moss/plugins/fish-audio"],
 

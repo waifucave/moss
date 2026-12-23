@@ -1,8 +1,7 @@
 // MOSS Voice's host half (spec §6.6), built on general capabilities only:
-// * It hears the bots' replies through its `message.out` hook, an observer (it changes nothing and the replies keep
-//   streaming), and each turn's end through `turn.end`: when a bot's main conversation ends a turn with a reply, that
-//   reply is spoken in the bot's voice, unless its "Speak replies" setting is off (as the core did before: at the turn's
-//   end, the last reply).
+// * It is told of a bot's turn by its `replies` hook, an observer (it changes nothing and the replies keep streaming), follows the conversation from the turn's
+//   first word and says the answer while it is written (`src/aloud.ts`), unless its "Speak replies" setting is off. A voice of another plugin's is handed the
+//   last reply at the turn's end instead.
 // * A bot's voice is the user's choice, this plugin's own setting for that bot (`provider`, `voice`, `model`, bot
 //   scope); else the default the plugin that brings the bot gives on this plugin's point `moss.voice.defaults` (only for its own
 //   bot; the user's choice always wins). A default voice speaks only when its provider says it is set up (its
@@ -45,7 +44,7 @@ export const READY_TTL_MS = 60_000;
 
 /** A bot's voice: the user's choice (`user`), or the default from the plugin that brings it (`bot`). `plugin`: the
  *  provider entry's plugin, when it was named. */
-export interface BotVoice { provider: string; plugin?: string; voice: string; model?: string; from: "user" | "bot" }
+export interface BotVoice { provider: string; plugin?: string; /** Empty: the provider's own. */ voice: string; model?: string; from: "user" | "bot" }
 
 /** MOSS's own bot, whose voice coding sessions answer in while the person chose none for them. */
 const MOSS_BOT = "alpha";
@@ -112,7 +111,8 @@ export async function voiceChoice(bot: string): Promise<BotVoice | undefined> {
   const [provider, plugin, voice, model] = await Promise.all([
     a.settings.get<string>("provider", { bot }), a.settings.get<string>("providerPlugin", { bot }), a.settings.get<string>("voice", { bot }), a.settings.get<string>("model", { bot }),
   ]);
-  if (named(provider) !== undefined && named(voice) !== undefined) {
+  const ownVoice = async (): Promise<boolean> => (await a.points.entries<{ ownVoice?: unknown }>(PROVIDERS).catch(() => [])).some((e) => e.entryId === provider && (named(plugin) === undefined || e.pluginId === plugin) && e.value.ownVoice === true);
+  if (named(provider) !== undefined && (named(voice) !== undefined || (await ownVoice()))) {
     // A pick is tied to the plugin whose entry it named, recorded the first time it is read (a settings watch doesn't
     // say which bot changed): later, another plugin's entry of the same id never takes it over.
     let tied = named(plugin);
@@ -123,7 +123,7 @@ export async function voiceChoice(bot: string): Promise<BotVoice | undefined> {
         await a.settings.set("providerPlugin", tied, { bot }).catch(() => undefined);
       }
     }
-    return { provider: provider!, ...(tied !== undefined ? { plugin: tied } : {}), voice: voice!, ...(named(model) ? { model: model! } : {}), from: "user" };
+    return { provider: provider!, ...(tied !== undefined ? { plugin: tied } : {}), voice: named(voice) ?? "", ...(named(model) ? { model: model! } : {}), from: "user" };
   }
   // Only the bot's own plugin (its tree) speaks for its default.
   const own = (await a.points.entries<{ provider?: unknown; plugin?: unknown; voice?: unknown; model?: unknown }>(DEFAULTS).catch(() => [])).find((e) => topOf(e.pluginId) === topOf(bot));
@@ -144,8 +144,8 @@ export async function voiceOf(bot: string): Promise<BotVoice | undefined> {
 
 /** The provider entry a voice names: by its plugin when named, else the one entry with that id (two plugins' entries of
  *  the same id and no plugin named: none, so the text never goes to the wrong one). */
-export async function providerOf(v: BotVoice): Promise<{ entry?: PointEntry<{ name?: string; speak?: unknown; ready?: unknown }>; note?: string }> {
-  const all = (await need().points.entries<{ name?: string; speak?: unknown; ready?: unknown }>(PROVIDERS).catch(() => [])).filter((e) => e.entryId === v.provider && (v.plugin === undefined || e.pluginId === v.plugin));
+export async function providerOf(v: BotVoice): Promise<{ entry?: PointEntry<{ name?: string; speak?: unknown; ready?: unknown; models?: unknown }>; note?: string }> {
+  const all = (await need().points.entries<{ name?: string; speak?: unknown; ready?: unknown; models?: unknown }>(PROVIDERS).catch(() => [])).filter((e) => e.entryId === v.provider && (v.plugin === undefined || e.pluginId === v.plugin));
   if (all.length === 1) return { entry: all[0]! };
   if (all.length === 0) return { note: "Its voice plugin isn't installed or is turned off." };
   return { note: `More than one plugin offers a voice provider "${v.provider}"; choose which in the bot's voice.` };
@@ -584,7 +584,7 @@ export async function say(o: { bot: string; session: string; text: string | Sent
   mine.add(abort);
   const utterance = `cv_${Date.now().toString(36)}_${(++count).toString(36)}`;
   try {
-    const soundOf = async (text: string) => (await a.points.stream(PROVIDERS, provider, "speak", { text, voice: voice.voice, ...(voice.model === undefined ? {} : { model: voice.model }), format: "pcm16-24k" }, { signal: abort.signal })).getReader();
+    const soundOf = async (text: string) => (await a.points.stream(PROVIDERS, provider, "speak", { text, ...(voice.voice !== "" ? { voice: voice.voice } : {}), ...(voice.model === undefined ? {} : { model: voice.model }), format: "pcm16-24k" }, { signal: abort.signal })).getReader();
     const texts = typeof o.text === "string" ? undefined : o.text[Symbol.asyncIterator]();
     const first = typeof o.text === "string" ? o.text : (await texts!.next()).value as string | undefined;
     if (first === undefined) { mine.delete(abort); return { speaking: true }; }
@@ -892,6 +892,16 @@ export const ui = {
     const all = (await need().points.entries<Provider["value"]>(PROVIDERS).catch(() => [])).filter((e) => e.value.speak !== undefined);
     // Two plugins' entries of one id can't be told apart by it.
     return all.filter((e) => all.filter((x) => x.entryId === e.entryId).length === 1).map((e) => ({ value: e.entryId, title: e.value.name ?? e.entryId }));
+  },
+  /** The choices of a bot's `model` setting: the voice models of the provider that bot speaks with. One it has that isn't among them stays its choice. */
+  async modelChoices(args: unknown): Promise<Choice[]> {
+    const bot = named((args as { bot?: unknown } | null)?.bot);
+    const v = bot === undefined ? undefined : await voiceChoice(bot);
+    const models = v === undefined ? undefined : (await providerOf(v)).entry?.value.models;
+    const all = (Array.isArray(models) ? models : []).flatMap((m: { id?: unknown; title?: unknown; detail?: unknown; help?: unknown }) => (typeof m?.id === "string" && typeof m.title === "string"
+      ? [{ value: m.id, title: m.title, ...(typeof m.detail === "string" ? { detail: m.detail } : {}), ...(typeof m.help === "string" ? { help: m.help } : {}) }] : []));
+    const has = v?.from === "user" ? v.model : undefined;
+    return [{ value: "", title: "The provider's default" }, ...all, ...(has !== undefined && !all.some((m) => m.value === has) ? [{ value: has, title: has }] : [])];
   },
   /** The voices a coding session can answer in, for Settings, Voice: MOSS's own (`""`) where it speaks, and each provider with a voice of its own; `now` is the one it answers in. */
   async speakers(): Promise<{ now?: string; choices: { id: string; name: string }[] }> {

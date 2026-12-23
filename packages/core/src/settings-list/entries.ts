@@ -79,7 +79,7 @@ export interface SettingsSources {
   /** The plugins that are on and declare settings, by id. */
   pluginsWithSettings(): string[];
   /** The choices a plugin names for one of its fields now (its manifest's `choices`), as it answers them. */
-  pluginChoices?(pluginId: string, key: string): Promise<unknown>;
+  pluginChoices?(pluginId: string, key: string, bot?: string): Promise<unknown>;
   /** The api-key sign-ins with a key stored: the plugin, the entry's index and the plugin's name. */
   storedKeys(failed?: () => void): Promise<{ pluginId: string; index: number; name: string }[]>;
   /** The bots this environment runs. */
@@ -161,19 +161,19 @@ export function checkValue(entry: Pick<SettingsRecordEntry, "title" | "kind" | "
 }
 
 /** The kind and choices of a plugin's declared field, or undefined when the list can't show it. */
-/** The list a plugin's field asks its choices by, and what it names. */
-export const pluginChoiceList = (pluginId: string, key: string): string => `plugin:${pluginId}.${key}`;
-export const pluginOfChoiceList = (list: string): { pluginId: string; key: string } | undefined => {
-  const m = /^plugin:([^.]+)\.(.+)$/.exec(list);
-  return m === null ? undefined : { pluginId: m[1]!, key: m[2]! };
+/** The list a plugin's field asks its choices by, and what it names; a bot's own field names the bot too. */
+export const pluginChoiceList = (pluginId: string, key: string, bot?: string): string => `plugin:${pluginId}.${key}${bot !== undefined ? `@${bot}` : ""}`;
+export const pluginOfChoiceList = (list: string): { pluginId: string; key: string; bot?: string } | undefined => {
+  const m = /^plugin:([^.]+)\.([^@]+)(?:@(.+))?$/.exec(list);
+  return m === null ? undefined : { pluginId: m[1]!, key: m[2]!, ...(m[3] !== undefined ? { bot: m[3] } : {}) };
 };
 
-function pluginField(pluginId: string, v: PluginSettingView): Pick<SettingsRecordEntry, "kind" | "choices" | "choicesFrom" | "min" | "max"> | undefined {
+function pluginField(pluginId: string, v: PluginSettingView, bot?: string): Pick<SettingsRecordEntry, "kind" | "choices" | "choicesFrom" | "min" | "max"> | undefined {
   switch (v.type) {
     case "boolean": return { kind: "toggle" };
     case "number": return { kind: "number", ...(v.min !== undefined ? { min: v.min } : {}), ...(v.max !== undefined ? { max: v.max } : {}) };
     case "string": {
-      const list = pluginChoiceList(pluginId, v.key);
+      const list = pluginChoiceList(pluginId, v.key, bot);
       return v.choices === true && list.length <= 64 ? { kind: "choice", choicesFrom: list } : { kind: "text" };
     }
     case "color": return { kind: "text" };
@@ -572,7 +572,7 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     for (const { pluginId, bots: per } of parts.botFields) {
       for (const v of per[bot.id] ?? []) {
         if (v.scope !== "bot" || v.hidden === true || v.asks === true) continue;
-        const field = pluginField(pluginId, v);
+        const field = pluginField(pluginId, v, bot.id);
         const value = v.type === "secret" ? undefined : shownValue(v);
         if (field === undefined || (v.type !== "secret" && v.value !== undefined && value === undefined)) continue;
         put({

@@ -1,0 +1,24 @@
+{
+  "name": "@waifucave/moss-plugin-elevenlabs",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "moss/elevenlabs: ElevenLabs' voices for bots (spec §6.6).",
+  "type": "module",
+  "exports": {
+    ".": "./host/index.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@waifucave/clover-provider-catalog": "0.0.132",
+    "@waifucave/clover-provider-runtime": "0.0.132"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.4",
+    "@waifucave/moss-plugin-sdk": "workspace:*",
+    "typescript": "5.9.3"
+  }
+}

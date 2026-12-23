@@ -34,7 +34,7 @@ export const S = {
   listensNot: ({ name, why = "it isn't set up" }: { name: string; why?: string }) => `${why.startsWith(`${name} `) ? "" : `${name}${why.startsWith("set to ") ? " is " : ": "}`}${why}.`,
   listensKey: "add your key",
   answers: "Coding sessions answer in",
-  answersDetail: "When you talk to a coding session, its answer to that is said aloud, without its code and tables.",
+  answersDetail: "When you talk to a coding session, its answer to that is said aloud while it is written. Code and tables are only named.",
   language: "The language you speak",
   languageDetail: "What is written down when you dictate or talk.",
   languageChange: "Change",

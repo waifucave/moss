@@ -2,7 +2,7 @@
 // with the key its models use, to the one host its manifest names; and its models stay when MOSS Voice isn't there.
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { SPEECH_MODELS } from "@waifucave/clover-provider-catalog";
+import { SPEECH_MODELS, VOICE_MODELS } from "@waifucave/clover-provider-catalog";
 import { catalogPointDecl } from "@waifucave/moss-plugin-sdk";
 import type { PluginRecord } from "../../../src/contracts/plugin-registry";
 import { FakePluginRegistry } from "../../../src/contracts/fakes/plugin-registry";
@@ -84,8 +84,10 @@ describe("a provider's plugin as a listener", () => {
       expect(entry).toMatchObject({ id, name: l.name, ready: "ready", listen: "listen" });
       expect(entry!.about).toContain(`$${price} an hour on your own ${l.name} account`);
       expect(entry!.about.match(/\./g)!.length).toBe(2);
-      // It never speaks and never stands in unasked.
-      expect(Object.keys(entry!).sort()).toEqual(["about", "id", "listen", "name", "price", "ready"]);
+      // It never stands in unasked. Where it speaks too, each of its voice models says the price the SDK's list has.
+      const speaks = VOICE_MODELS.filter((m) => m.provider === id && m.built);
+      expect(Object.keys(entry!).sort()).toEqual(speaks.length > 0 ? ["about", "id", "listen", "models", "name", "ownVoice", "price", "ready", "speak"] : ["about", "id", "listen", "name", "price", "ready"]);
+      for (const m of speaks) for (const p of m.price) expect((entry!.models as unknown as { id: string; detail: string }[]).find((x) => x.id === m.upstreamId)?.detail).toContain(`$${p.per === "hour" ? p.usd.toFixed(2) : p.usd}`);
       expect(entry!.price).toBe(`${estimated === true ? "About " : ""}$${price} an hour`);
     });
   }
