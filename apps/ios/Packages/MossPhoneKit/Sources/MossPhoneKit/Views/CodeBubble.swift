@@ -16,11 +16,10 @@ struct CodeBubble: View {
                     MossGlyph(.code, size: 17)
                     Text(verbatim: CodeColours.name(language)).font(.footnote.weight(.medium)).fadesWhenLong(alwaysFade: true)
                 }
-                // To VoiceOver the language is as high as its row: made of its parts it was only as high as its letters.
+                // To VoiceOver the language is as high as its row, not as its letters.
                 .frame(minHeight: 44)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(CodeColours.name(language))
-                .accessibilityAddTraits(.isStaticText)
+                .contentShape(.accessibility, Rectangle())
+                .accessibilityElement(children: .combine)
                 // However short the code, its language and the button stand well apart.
                 Spacer(minLength: 24)
                 Button {
