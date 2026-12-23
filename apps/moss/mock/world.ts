@@ -1,0 +1,99 @@
+// The mockup's sample data: the made-up engine of MOSS's own tests, with a longer conversation or two, behind the real seam the
+// window's main process uses (MossEngine). A bot answers what is written to it with words from here.
+import { MossEngine } from "../src/main/engine";
+import { daemonEndpoint, dial } from "../src/main/client";
+import { mossHello } from "../src/main/connection";
+import { SealedFrames } from "../src/main/sealed";
+import { settingsParams } from "../src/main/settings-calls";
+import type { MossBridge } from "../src/shared/view";
+import { startFakeEngine, type FakeEngine } from "../test/fake-engine/engine";
+
+const MORE: Record<string, [who: "user" | "bot", text: string][]> = {
+  luna: [
+    ["user", "The hotel was the 2nd. I'll look for the other one."],
+    ["bot", "Thanks, the hotel is filed under **December 2**. That leaves one receipt."],
+    ["user", "What did we spend in all?"],
+    ["bot", "**$412.60** so far.\n\n| Kind | Receipts | Total |\n|---|---|---|\n| Travel | 5 | $238.10 |\n| Food | 7 | $131.50 |\n| Office | 2 | $43.00 |"],
+  ],
+  juniper: [
+    ["user", "Which one would you take?"],
+    ["bot", "The 8:05. It is direct, and you are there before lunch."],
+    ["user", "Book it, please."],
+    ["bot", "It's held until six this evening. Shall I use the same card as last time?"],
+  ],
+  tansy: [
+    ["user", "Is there parking nearby?"],
+    ["bot", "Yes, a garage two streets away. It stays open until midnight."],
+  ],
+};
+const ANSWERS = [
+  "Done. I'll keep an eye on it and tell you if anything changes.",
+  "Yes. Two things first:\n\n- The date is still open\n- I need the address\n\nThe rest is ready.",
+  "I looked it up: it's open until seven today.",
+];
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export async function sampleEngine(home: string): Promise<{ fake: FakeEngine; engine: MossEngine }> {
+  const fake = await startFakeEngine({ home, world: "strip", noCards: true, peerPid: () => process.pid });
+  for (const [bot, talk] of Object.entries(MORE)) {
+    for (const [who, text] of talk) fake.say(bot, who === "user" ? { type: "user_message", text, clientName: "MOSS" } : { type: "assistant_message", text });
+  }
+  const client = await dial(daemonEndpoint(home));
+  if (client === undefined) throw new Error("the made-up engine doesn't answer");
+  await client.request("protocol.prove", { nonce: "mock" });
+  await client.request("protocol.hello", mossHello(fake.token, "0.124.0", 1));
+  const engine = new MossEngine(new SealedFrames("moss"));
+  client.onNotification((method, params) => engine.notification(method, params));
+  engine.setConnection("connected");
+  await engine.attach(client);
+  return { fake, engine };
+}
+
+/** The window's bridge over that engine, as the main process wires it; what needs a real computer (a file dialog, a browser, the
+ *  microphone) does nothing here. */
+export function bridgeOver(engine: MossEngine, fake: FakeEngine): MossBridge {
+  let turn = 0;
+  const answerSoon = async (bot: string): Promise<void> => {
+    const name = engine.view().bots.find((b) => b.id === bot)?.name ?? bot;
+    const mood = (state: "thinking" | "working" | "done", tool?: string): void => fake.feed.set({ subject: { kind: "bots", id: bot }, state, name, ...(tool !== undefined ? { tool } : {}), since: Date.now() });
+    const mine = ++turn;
+    await wait(500);
+    mood("thinking");
+    await wait(1_600);
+    mood("working", "Read");
+    await wait(1_800);
+    fake.say(bot, { type: "assistant_message", text: ANSWERS[mine % ANSWERS.length]! });
+    mood("done");
+  };
+  const none = () => () => {};
+  return {
+    view: async () => engine.view(), onView: (fn) => engine.onView(fn), showing: () => {}, pendingShow: async () => undefined, onShow: none,
+    conversation: (bot, before) => engine.conversation(bot, before), onMessage: (fn) => engine.onMessage(fn), onConversationReset: (fn) => engine.onConversationReset(fn),
+    send: async (bot, text) => {
+      const sent = await engine.send(bot, text.trim() === "" ? "(a file)" : text, crypto.randomUUID());
+      if (sent.ok) void answerSoon(bot);
+      return sent;
+    },
+    pickAttachments: async () => [{ id: crypto.randomUUID(), name: "Receipts.pdf", kind: "file" }], dropAttachments: async () => [], releaseAttachments: () => {},
+    createBot: (name, model, face, effort, instructions) => engine.createBot(name, model, face, effort, instructions),
+    markRead: (bot) => engine.markRead(bot, Date.now()), placeBot: (bot, to) => engine.placeBot(bot, to), pinBot: (bot, pinned) => engine.pinBot(bot, pinned),
+    routines: (bot) => engine.routines(bot), routineInstructions: (bot, id) => engine.routineInstructions(bot, id), runRoutine: (id) => engine.runRoutine(id), editRoutine: (bot, id, patch) => engine.editRoutine(bot, id, patch),
+    botHome: (bot, path) => engine.botHome(bot, path), memory: (bot) => engine.memory(bot), memoryFile: (bot, path) => engine.memoryFile(bot, path),
+    pictures: (bot) => engine.pictures(bot), openPicture: (id) => engine.openPicture(id), closePicture: (id) => engine.closePicture(id), onPictureFrame: none,
+    cardFrame: async () => undefined, onCardHeight: none, onCardSaid: none, talk: () => {}, pictureInput: () => {},
+    plugins: () => engine.plugins(), setAvailability: (server, tool, to) => engine.setAvailability(server, tool, to), setPermission: (server, tool, to) => engine.setPermission(server, tool, to), addPlugin: async () => ({ ok: false, why: "The mockup adds no plugins." }),
+    settings: () => engine.settings(), settingsCall: (method, params) => engine.settingsCall(method, settingsParams(method, params)), botSettings: (bot) => engine.botSettings(bot), setBotSetting: (bot, plugin, key, value) => engine.setBotSetting(bot, plugin, key, value),
+    retryEngine: async () => {}, appearance: () => engine.appearance(), setAppearance: (theme) => engine.setAppearance(theme), appIcon: async () => "auto", setAppIcon: async () => true,
+    notifications: () => engine.notifications(), setNotification: (key, on) => engine.setNotification(key, on), setLevel: (computer, level) => engine.setLevel(computer, level), setAttachMode: (mode) => engine.setAttachMode(mode), setBotToolType: (bot, value) => engine.setBotToolType(bot, value),
+    submitSecret: async () => false, pairBegin: async () => ({ ok: false, why: "The mockup pairs nothing." }), pairJoin: async () => ({ ok: false, why: "The mockup pairs nothing." }), pairCancel: async () => true, removeDevice: async () => false,
+    signIn: async () => ({ ok: false, why: "The mockup signs in nowhere." }), signOut: async () => false, accountSignIn: async () => ({ ok: false, why: "The mockup signs in nowhere." }), accountSignOut: async () => ({ ok: false, why: "The mockup signs in nowhere." }),
+    botRecord: (id) => engine.botRecord(id), botInstructions: (id) => engine.botInstructions(id), editBot: (id, patch) => engine.editBot(id, patch), archiveBot: (id) => engine.archiveBot(id), archivedBots: () => engine.archivedBots(), restoreBot: (id) => engine.restoreBot(id),
+    deleteBot: async () => false, deleteConversation: async () => false, deleteAccount: async () => false, eraseEverything: async () => false,
+    retry: (bot) => engine.retry(bot), stop: (bot) => engine.stop(bot), answer: (bot, call, answers, notes) => engine.answerQuestion(bot, call, answers, notes), skipQuestion: (bot, call) => engine.answerQuestion(bot, call, {}, undefined, true),
+    openLink: async () => true, codingSessions: (ids) => engine.codingSessions(ids), openCodingSession: async () => false,
+    models: () => engine.models(), setup: () => engine.setup(), setupProviders: () => engine.setupProviders(), openTerms: async () => false, setDefaultModel: (model) => engine.setDefaultModel(model), skipSetup: () => engine.skipSetup(),
+    sandbox: () => engine.sandbox(), setUpSandbox: () => engine.sandbox(), screenGrants: () => engine.screenGrants(), askScreenGrants: () => engine.screenGrants(), cliPath: () => engine.cliPath(), setCliPath: () => engine.cliPath(),
+    version: () => engine.version(), relay: () => engine.relay(), setRelay: (choice) => engine.setRelay(choice), noticesSeen: (id) => engine.noticesSeen(id), noticesDismiss: (id) => engine.noticesDismiss(id),
+  };
+}

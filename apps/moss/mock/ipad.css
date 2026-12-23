@@ -1,0 +1,30 @@
+/* The iPad's own rules in the mockup, after every sheet of the desktop's window: what differs from the Mac, and nothing else. */
+:root { --safe-top: 0px; --safe-bottom: 0px; --keyboard: 0px; }
+:root[data-mode="full"], :root[data-mode="third"] { --safe-top: 32px; --safe-bottom: 20px; }
+/* A window that isn't the whole screen has the system's three dots at its top left. */
+:root:not([data-mode="full"]) { --controls: 26px; }
+
+* { cursor: default !important; }
+#mock { height: calc(100% - var(--keyboard)); }
+.list__top { padding-top: calc(var(--safe-top) + var(--controls, 6px)); }
+.list__bottom { padding-bottom: calc(12px + var(--safe-bottom)); }
+.middle, .bot-tabs { padding-top: var(--safe-top); }
+.middle { padding-bottom: var(--safe-bottom); }
+.beside--top { top: calc(var(--safe-top) + var(--controls, 6px)); max-height: calc(100vh - var(--keyboard) - var(--safe-top) - 40px); }
+.beside--bottom { bottom: calc(12px + var(--safe-bottom) + var(--keyboard)); max-height: calc(100vh - var(--keyboard) - var(--safe-top) - var(--safe-bottom) - 24px); }
+
+/* The on-screen keyboard: as high as the iPad's, plain keys, only to see what room is left. */
+:root[data-typing] { --keyboard: 330px; --safe-bottom: 0px; }
+.mock-keyboard { position: fixed; z-index: 90; inset: auto 0 0; height: var(--keyboard); box-sizing: border-box; padding: 12px 8px 28px; display: grid; gap: 9px; background: light-dark(#D6D6D6, #2A2A2A); color: light-dark(#111111, #F2F2F2); font-size: 20px; user-select: none; }
+.mock-keyboard > div { display: flex; justify-content: center; gap: 7px; }
+.mock-keyboard :is(span, button) { flex: 1; max-width: 92px; display: grid; place-items: center; border: 0; border-radius: 8px; background: light-dark(#FFFFFF, #6A6A6A); color: inherit; font: inherit; }
+.mock-keyboard .is-wide { max-width: 130px; font-size: 15px; background: light-dark(#BEBEBE, #474747); }
+.mock-keyboard .is-space { flex: 5; max-width: none; }
+
+/* The shortcuts, while Command is held. */
+.mock-shortcuts { position: fixed; z-index: 95; left: 50%; bottom: calc(28px + var(--safe-bottom)); translate: -50% 0; box-sizing: border-box; width: max-content; max-width: calc(100vw - 32px); max-height: calc(100vh - 80px); overflow-y: auto; display: flex; flex-wrap: wrap; gap: 18px 36px; padding: 20px 24px; border: 1px solid var(--line-strong); border-radius: 22px; background: var(--float); color: var(--text); box-shadow: var(--float-shadow); }
+.mock-shortcuts section { flex: 1 1 200px; }
+.mock-shortcuts h2 { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.mock-shortcuts dl { margin: 0; display: grid; gap: 7px; }
+.mock-shortcuts dl > div { display: flex; justify-content: space-between; gap: 24px; }
+.mock-shortcuts dd { margin: 0; color: var(--muted); white-space: nowrap; }
