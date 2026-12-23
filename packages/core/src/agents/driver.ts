@@ -122,7 +122,8 @@ export type AgentLogEvent =
   /** The live half of a thought (TRANSIENT: the host broadcasts it and never stores it); the wire shows the stored
    *  `agent_thought` as the block's `thinking_block`. */
   | { type: "thinking_delta"; [key: string]: unknown }
-  | { type: "agent_tool_call"; id: string; parentCallId?: string; kind: string; title: string; status: string; rawInput?: unknown; displayTitle?: string }
+  /** `subagent`: the call that started the subagent this call is a step of. */
+  | { type: "agent_tool_call"; id: string; parentCallId?: string; subagent?: string; kind: string; title: string; status: string; rawInput?: unknown; displayTitle?: string }
   | { type: "agent_tool_call_update"; id: string; parentCallId?: string; status: string; refused?: boolean; closedByMoss?: boolean; output?: string; display?: ToolDisplay; app?: ToolApp }
   | { type: "agent_usage"; inputTokens: number; outputTokens: number }
   /** The call `id` started a subagent of the agent's own (§9.5): the session's view lists it as a row (the host's
@@ -130,7 +131,7 @@ export type AgentLogEvent =
   | { type: "agent_subagent"; id: string; name: string; model?: string }
   | { type: "agent_started"; agentSessionId: string }
   /** MOSS's own word to the person about this agent, not the agent's (`hook_notice` on the wire). */
-  | { type: "agent_notice"; text: string };
+  | { type: "agent_notice"; text: string; warning?: string };
 
 /** A turn's usage as the session records it: the agent's counts, and the context it says it uses (`contextTokens`, which
  *  the session's context reads), either alone. */
@@ -383,12 +384,13 @@ export class AgentDriver implements SessionDriver {
       // Stopped while the prompt was made: nothing is sent (the cancel above found no prompt to cancel).
       if (this.#stopping) return { reason: "stopped" };
       if (ctl.signal.aborted) return { reason: "interrupted" };
-      const end = await session.prompt(prompt);
+      const end = await session.prompt(input.from === "user" ? { ...prompt, byUser: true } : prompt);
       flusher.flush();
       if (this.#stalled) return await this.#failStalled();
       if (this.#stopping) return { reason: "stopped", text: end.text };
       switch (end.stopReason) {
         case "cancelled":
+          if (end.held === true && !ctl.signal.aborted) return { reason: "interrupted", held: true };
           return ctl.signal.aborted ? { reason: "interrupted", text: end.text } : { reason: "cancelled", text: end.text, ...usageOf(end) };
         case "refusal":
           return { reason: "refusal", text: end.text, ...usageOf(end) };
@@ -582,10 +584,10 @@ class TextRuns {
       return;
     }
     // Only what the person reads in order closes a reply: a tool call or its end, a subagent. Usage and progress don't.
-    if (e.type === "tool_call" || e.type === "tool_call_update" || e.type === "subagent") this.flush();
+    if (e.type === "tool_call" || e.type === "tool_call_update" || e.type === "subagent" || e.type === "notice") this.flush();
     switch (e.type) {
       case "tool_call":
-        this.record({ type: "agent_tool_call", id: e.id, ...(e.parentCallId ? { parentCallId: e.parentCallId } : {}), kind: e.kind, title: e.title, status: e.status, ...(e.rawInput === undefined ? {} : { rawInput: e.rawInput }) });
+        this.record({ type: "agent_tool_call", id: e.id, ...(e.parentCallId ? { parentCallId: e.parentCallId } : {}), kind: e.kind, title: e.title, status: e.status, ...(e.rawInput === undefined ? {} : { rawInput: e.rawInput }), ...(e.subagent === undefined ? {} : { subagent: e.subagent }) });
         return;
       case "tool_call_update":
         this.record({ type: "agent_tool_call_update", id: e.id, ...(e.parentCallId ? { parentCallId: e.parentCallId } : {}), status: e.status, ...(e.refused ? { refused: true } : {}), ...(e.closedByMoss ? { closedByMoss: true } : {}), ...(e.output !== undefined ? { output: e.output } : {}) });
@@ -595,6 +597,9 @@ class TextRuns {
         return;
       case "subagent":
         this.record({ type: "agent_subagent", id: e.id, name: e.name, ...(e.model === undefined ? {} : { model: e.model }) });
+        return;
+      case "notice":
+        this.record({ type: "agent_notice", text: e.text, warning: e.warning });
         return;
       default:
         return;

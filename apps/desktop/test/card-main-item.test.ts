@@ -3,7 +3,8 @@
 // The "Always allow" sentence stays beside its button, in plain words (card-summary.ts `mainFieldNames`, `mainView`; sealed-pages.ts `ownCardPage`).
 import { describe, expect, test } from "bun:test";
 import { alwaysSentence, mainFieldNames, ruleSentence, summarize } from "../src/main/card-summary";
-import { ownCardPage } from "../src/main/sealed-pages";
+import { fieldPage, ownCardPage } from "../src/main/sealed-pages";
+import { noInternetCard } from "../../../packages/core/src/local-model/card";
 
 const LONG = "/private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/clv-ui-opFplT/user/.acceptance/story_of_egypt.md";
 const options = [
@@ -207,4 +208,21 @@ describe("the \"Always allow\" sentence is plain", () => {
   test("the sentence keeps the shape the acceptance run reads", () => {
     expect(ruleSentence(rule("tool", "Read", "", "Delta"))).toMatch(/Always allow: .* for \S.* on .* only\./);
   });
+});
+
+test("the no-internet card is its title, one plain sentence with no label, Wait and Allow, with nothing behind a control", () => {
+  const card = noInternetCard("bot:juniper", "juniper", "LFM3-VL 2B");
+  const page = ownCardPage({ ...base, fields: card.fields, options: card.options!, sentence: true });
+  expect(page).toContain('<p class="ask">No internet. Use the local model instead?</p><p class="sub">LFM3-VL 2B answers until the connection is back.</p>');
+  expect(page).not.toContain("<details");
+  expect(page).not.toContain('class="fname"');
+  expect(page.indexOf(">Wait<")).toBeLessThan(page.indexOf(">Allow<"));
+});
+
+test("where a part places the no-internet card's fields, its title reads first and its sentence is a step quieter", () => {
+  const value = { type: "text" as const, text: "LFM3-VL 2B answers until the connection is back." };
+  const page = (titled?: boolean) => fieldPage({ cardId: "card_x", token: "se_1", field: "what", value, ...(titled === undefined ? {} : { titled }) });
+  expect(page(true)).toContain(".seal-what .text { font-size: 0.9em; color: var(--moss-card-muted");
+  expect(page(true)).toContain(".seal-title body { font-size: 1em; color: var(--moss-card-text");
+  expect(page(true).replace(/<style>\.seal-title[^<]*<\/style>\n/, "")).toBe(page());
 });

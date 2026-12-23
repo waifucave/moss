@@ -7,11 +7,13 @@ import { replyExamples, replyFence } from "../../desktop/scripts/reply-examples"
 //
 // Headless and silent: a test build of MOSS in a background-only Electron (MOSS_UI_LOCAL_ELECTRON on macOS, made by
 // scripts/background-electron.ts), its window offscreen and never shown, a temp home and user data.
+import { ANSWERS as TABLES, backends, SESSIONS, sessions } from "./bot-tables";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { WAITING_TEXT } from "../../../packages/core/src/local-model/offline";
 import { startFakeEngine } from "../test/fake-engine/engine";
 import { README_QUESTION } from "../test/fake-engine/fixtures";
 import { pagePng } from "../test/picture";
@@ -48,8 +50,10 @@ let pid: number | undefined;
 // MOSS_RENDER_SCENES=readme-: the README's pictures, in a world of their own (natural words, the catalog's models, one card).
 const basic = process.env.MOSS_RENDER_SCENES === "bot-blocks";
 const visual = process.env.MOSS_RENDER_SCENES === "openui-transcript";
-const screens = process.env.MOSS_RENDER_SCENES?.startsWith("environment-screen") === true;
+const tables = process.env.MOSS_RENDER_SCENES === "bot-tables";
+const screens = tables || process.env.MOSS_RENDER_SCENES?.startsWith("environment-screen") === true;
 const neutral = process.env.MOSS_RENDER_SCENES === "face-ink";
+const steps = process.env.MOSS_RENDER_SCENES === "bot-steps";
 const meals = [
   "Can you plan three quick dinners for two? I have about $40 for groceries.",
   [
@@ -69,11 +73,11 @@ const engine = readme
   ? await startFakeEngine({ home, world: "readme", signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), peerPid: () => pid,
     // Maple reads the grocery list. The spoken status includes the file name.
     running: { maple: { name: "Read", argsJson: JSON.stringify({ file_path: "/Users/sam/Documents/Groceries.xlsx" }) } } })
-  : await startFakeEngine({ home, signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), longModelsWhileFile: join(resolve(out), LONG_MODELS_FILE), noCards: basic || visual || neutral || screens || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("question-") || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-"), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-") ? { pairCard: true, pairScanWhileFile: join(resolve(out), PAIR_SCAN_FILE) } : {}), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("polish-") ? { names: { onyx: "Onyx, who keeps the weekend errands and the paperwork" } } : {}), ...(screens ? { screenPicture: readFileSync(join(import.meta.dir, "../../../services/site/public/pictures/moss-code-canvas-dark.png")) } : {}), picturePng: await pagePng(), frameMs: 400, peerPid: () => pid, longTalk: visual ? { bot: "maple", messages: 2, text: i => meals[i]! } : process.env.MOSS_RENDER_SCENES?.startsWith("menu-bar") ? { bot: "fern", messages: 0 } : { bot: "maple", messages: 60, text: longText },
+  : await startFakeEngine({ home, signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), longModelsWhileFile: join(resolve(out), LONG_MODELS_FILE), noCards: basic || visual || neutral || screens || steps || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("question-") || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-"), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-") ? { pairCard: true, pairScanWhileFile: join(resolve(out), PAIR_SCAN_FILE) } : {}), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("polish-") ? { names: { onyx: "Onyx, who keeps the weekend errands and the paperwork" } } : {}), ...(screens ? { screenPicture: readFileSync(join(import.meta.dir, "../../../services/site/public/pictures/moss-code-canvas-dark.png")) } : {}), picturePng: await pagePng(), frameMs: 400, peerPid: () => pid, longTalk: visual ? { bot: "maple", messages: 2, text: i => meals[i]! } : process.env.MOSS_RENDER_SCENES?.startsWith("menu-bar") ? { bot: "fern", messages: 0 } : { bot: "maple", messages: 60, text: longText },
+  ...(steps ? { steps: { brook: { at: [[5000, "Thinking"], [6700, "Listing OpenCode's models"], [9600, "Starting OpenCode"]], answer: { at: 12500, text: "OpenCode is running on Beta with Muse Ember 1.1. I'll tell you when it's done." } } } } : {}),
   // Two more working faces, reading a file and a site.
-  running: basic || visual || neutral ? {} : {
+  running: basic || visual || neutral || steps ? {} : {
     juniper: { name: "mcp__moss__Browser", argsJson: "{}" },
-    ...(process.env.MOSS_RENDER_SCENES === "tool-icons" ? { fern: { name: "attach_environment", argsJson: "{}" } } : {}),
     brook: { name: "Read", argsJson: JSON.stringify({ file_path: "/Users/someone/Documents/Budget 2026.xlsx" }) },
     ...(process.env.MOSS_RENDER_SCENES === "question" ? {} : { ada: { name: "WebFetch", argsJson: JSON.stringify({ url: "https://www.example.com/lisbon?q=private" }) } }),
   },
@@ -88,6 +92,7 @@ if (process.env.MOSS_RENDER_SCENES === "face-capsule") {
 }
 // A scene with its own set of waiting cards writes the marker (test-runs.ts); the engine raises and resolves cards to match.
 let cardSet: CardSet = "default";
+let offlineSaid = false;
 let turnMarker = "";
 let leaseMarker = "";
 const cardSetWatch = setInterval(() => {
@@ -115,17 +120,21 @@ const cardSetWatch = setInterval(() => {
   let want = "default";
   try { want = readFileSync(join(resolve(out), CARD_SET_FILE), "utf8").trim() || "default"; } catch { /* none written: the default */ }
   const set = CARD_SETS.find((x) => x === want);
-  if (set !== undefined && set !== cardSet) { cardSet = set; engine.setCardSet(set); }
+  if (set !== undefined && set !== cardSet) {
+    cardSet = set;
+    engine.setCardSet(set);
+    if (set === "offline" && !offlineSaid) {
+      offlineSaid = true;
+      engine.say("juniper", { type: "user_message", text: "Is seat 14A by the window?", disposition: "queued", clientMessageId: "offline-1" });
+      engine.say("juniper", { type: "continuity_warning", warning: "waiting_for_internet", text: WAITING_TEXT });
+    }
+  }
 }, 100);
 if (readme) {
   // Maple's open question: a small card, the status line still running under it.
   engine.say("maple", { type: "question_asked", callId: "call_readme_tuesday", questions: [{ question: README_QUESTION.question, header: README_QUESTION.header, multiSelect: false, options: README_QUESTION.options.map((label) => ({ label, description: "" })) }] });
 } else {
-  engine.feed.set({ subject: { kind: "bots", id: "brook" }, state: "working", name: "Brook", tool: "Read", since: Date.now() - 20_000 });
-  if (process.env.MOSS_RENDER_SCENES === "tool-icons") {
-    engine.say("fern", { type: "user_message", text: "Copy the notes to the Studio environment.", clientName: "MOSS" });
-    engine.feed.set({ subject: { kind: "bots", id: "fern" }, state: "working", name: "Fern", tool: "attach_environment", since: Date.now() });
-  }
+  if (!steps) engine.feed.set({ subject: { kind: "bots", id: "brook" }, state: "working", name: "Brook", tool: "Read", since: Date.now() - 20_000 });
   if (process.env.MOSS_RENDER_SCENES !== "question") engine.feed.set({ subject: { kind: "bots", id: "ada" }, state: "working", name: "Ada", tool: "WebFetch", since: Date.now() - 20_000 });
   // Kite's conversation ends with a reply in Markdown and a question she is waiting on (the question scene).
   engine.say("kite", { type: "user_message", text: "Start a Codex agent on a new project and use terra.", clientName: "MOSS" });
@@ -189,6 +198,7 @@ if (visual || neutral) {
 if (basic) {
   const scenes = [
     ["maple", "When could we meet tomorrow?", { type: "choices", items: ["Before lunch", "After 3 pm", "Friday instead"] }],
+    ["brook", "What should we cook on Friday?", { type: "choices", items: ["Something quick", "Vegetable curry with rice and yoghurt, and enough left over for Saturday lunch", "Surprise me"] }],
     ["fern", "Where can I read about the train and metro?", { type: "links", items: [
       { title: "National rail", caption: "Routes and tickets", url: "https://www.cp.pt/" },
       { title: "Lisbon Metro", caption: "Lines and service updates", url: "https://www.metrolisboa.pt/" },
@@ -203,16 +213,77 @@ if (basic) {
       { file: 1, title: "MOSS", caption: "The gold ball on a light tile" },
       { file: 2, title: "MOSS Code", caption: "The faceted gem on a dark tile" },
     ] }],
+    // A message with words and components in it: its bubbles, and the components between them.
+    ["juniper", "Are you a good cook", [
+      "Ha, I'm named Cook, but I don't have hands or a stove, so I can't claim any kitchen skills of my own. I can help with the thinking side of it, though: recipes, meal plans, substitutions, scaling quantities, timing a big dinner, or working out what to make from what's in your fridge.",
+      "What are you in the mood for?",
+      { type: "choices", items: ["Dinner idea", "Use my leftovers", "Meal plan", "Baking help"] },
+    ]],
+    // An answer of three paragraphs, one with a list and one with a table: each paragraph in its own bubble.
+    ["sage", "What can I cook with eggs and rice?", [
+      "Egg fried rice. It takes ten minutes and one pan, and cold rice from yesterday works even better than fresh.",
+      "Beat two eggs, scramble them quickly in a hot pan and take them out. Fry the rice with a little oil until it starts to jump, then add the eggs back with soy sauce and a spring onion.",
+      "Want me to turn it into a shopping list?",
+    ]],
+    ["basil", "What do I need for it?", [
+      "Not much, and you may have most of it at home.",
+      "For two people:\n\n- 300 g cooked rice\n- 3 eggs\n- 2 spring onions\n- Soy sauce",
+      "Shall I add the onions to your list?",
+    ]],
+    ["clove", "Which train should I take on Friday?", [
+      "There are three good ones.",
+      "All of them are direct:\n\n| Leaves | Arrives | Price |\n|---|---|---|\n| 8:05 | 11:10 | €24 |\n| 9:35 | 12:40 | €31 |\n| 12:05 | 15:10 | €19 |",
+      "I'd take the one at 9:35: you arrive before lunch.",
+    ]],
+    ["ada", "Can you show all the moss-bot stuff you have", [
+      "Here are the five forms I can use. I've shown the three I can demo right now.",
+      "**1. Choices.** Tap a button and it sends those exact words.",
+      { type: "choices", items: ["Morning", "Afternoon", "Evening"] },
+      "**2. Links.** Tap to open a real public web page.",
+      { type: "links", items: [
+        { title: "Serious Eats", caption: "Recipes and kitchen science", url: "https://www.seriouseats.com/" },
+        { title: "BBC Good Food", caption: "Everyday recipes", url: "https://www.bbcgoodfood.com/" },
+      ] },
+      "**3. Map.** Pins for places I know.",
+      { type: "map", items: [
+        { title: "Mercato Centrale", caption: "Florence", lat: 43.7765, lon: 11.2532 },
+        { title: "Borough Market", caption: "London", lat: 51.5055, lon: -0.091 },
+      ] },
+      "Photos and a coding session are the other two: I need a picture or a session to show them.",
+    ]],
   ] as const;
+  // The person's answers to a bot's questions: several in one bubble, one alone, one skipped.
+  const asked = [["q1", { "Which folder should I use?": "Delta", "What should the agent do once it is running?": "Anything" }], ["q2", { "Which model?": "The usual one" }], ["q3", { "Should I tell you when it is done?": "" }]] as const;
+  await engine.bots.create({ name: "Wren", face: { shape: "tile", color: "orchid", eyes: "round" } }, { kind: "user" });
+  for (const name of ["Sage", "Basil", "Clove"]) await engine.bots.create({ name, face: { shape: "tile", color: "orchid", eyes: "round" } }, { kind: "user" });
+  engine.setTalk("wren", []);
+  engine.say("wren", { type: "user_message", text: "Start an agent for me", clientName: "MOSS" });
+  for (const [callId, answers] of asked) {
+    engine.say("wren", { type: "question_asked", callId, questions: Object.keys(answers).map((question) => ({ question, header: "Agent", multiSelect: false, options: [] })) });
+    engine.say("wren", { type: "question_resolved", callId, answers: callId === "q3" ? {} : answers, by: "user", toBot: true, ...(callId === "q3" ? { skipped: true } : {}) });
+    engine.say("wren", { type: "user_message", text: "My answers to your questions:", answersQuestion: callId, clientName: "MOSS" });
+  }
+  const fenced = (block: unknown): string => ["```moss-bot", JSON.stringify(block), "```"].join("\n");
   for (const [bot, phrase, block] of scenes) {
-    await engine.bots.edit(bot, { face: { shape: "tile", color: bot === "fern" ? "mint" : "coral", eyes: "round" } });
+    await engine.bots.edit(bot, { face: { shape: "tile", color: bot === "fern" ? "mint" : ["juniper", "ada", "sage", "basil", "clove"].includes(bot) ? "orchid" : "coral", eyes: "round" } });
     engine.feed.set({ subject: { kind: "bots", id: bot }, state: "idle", name: bot[0]!.toUpperCase()+bot.slice(1), since: Date.now() });
     engine.setTalk(bot, []);
     engine.say(bot, { type: "user_message", text: phrase, clientName: "MOSS" });
-    const files = block.type === "photos" ? ["moss/build/icons/256x256.png", "desktop/build/icons/256x256.png"].map((file, i) => ({
+    const files = "type" in block && block.type === "photos" ? ["moss/build/icons/256x256.png", "desktop/build/icons/256x256.png"].map((file, i) => ({
       n: i + 1, name: "Icon " + (i + 1), kind: "picture", state: "ok", preview: readFileSync(join(import.meta.dir, "../..", file)).toString("base64"),
     })) : undefined;
-    engine.say(bot, { type: "assistant_message", text: ["```moss-bot", JSON.stringify(block), "```"].join("\n"), files });
+    engine.say(bot, { type: "assistant_message", text: "type" in block ? fenced(block) : block.map((x) => typeof x === "string" ? x : fenced(x)).join("\n\n"), files });
+  }
+}
+if (tables) {
+  Object.assign(engine.coding, { sessions, backends: backends(join(root, "../..")) });
+  for (const name of ["Sage", "Basil", "Clove"]) await engine.bots.create({ name }, { kind: "user" });
+  for (const { bot, asks, says } of [...Object.values(TABLES), ...Object.values(SESSIONS)]) {
+    await engine.bots.edit(bot, { face: { shape: "tile", color: "orchid", eyes: "round" } });
+    engine.feed.set({ subject: { kind: "bots", id: bot }, state: "idle", name: bot[0]!.toUpperCase() + bot.slice(1), since: Date.now() });
+    engine.setTalk(bot, []);
+    engine.say(bot, { type: "user_message", text: asks, clientName: "MOSS" });
+    engine.say(bot, { type: "assistant_message", text: says });
   }
 }
 const env: NodeJS.ProcessEnv = { ...process.env, MOSS_HOME: home, MOSS_USER_DATA: join(home, "user-data"), MOSS_TEST_FRONT: "1" };

@@ -4,6 +4,7 @@ import type { SyncConfigModel } from "@waifucave/moss-protocol";
 import { facingNameOf, type ModelTag } from "../runtime-sdk/model-tag";
 import { effortVocabularyFor, imagesAcceptedBy, toolsRefusedFor } from "../runtime-sdk/provider-selection";
 import { credentialPresentProbe } from "../runtime-sdk/keychain";
+import { LOCAL_PROVIDER_ID, localModel } from "../local-model/address";
 import { accountTiersNow, variantOfRow, type AccountTiers } from "../runtime-sdk/models-list";
 
 // Mirrors `ipc/sync.ts`'s own `effortsForModel` EXACTLY (never imported from there — `sync.ts`
@@ -44,6 +45,9 @@ function effortsForModel(tag: string): string[] {
  * SESSION picks a model, with no per-client change. `models.catalog`
  * (`providers/model-catalog-wire.ts`) is a DIFFERENT listing on purpose and is left unfiltered — see
  * that module's own note on why.
+ *
+ * The model MOSS runs itself needs no credential: its row (`localModel()`) is offered while this computer has it, as
+ * `models.list` offers it. The compiled catalog holds its provider and no row of it.
  */
 export function pickerModels(deps: { credentials: CredentialPresence; home: string; accountTiers?: AccountTiers }): SyncConfigModel[] {
   const catalog = loadCatalog();
@@ -52,10 +56,12 @@ export function pickerModels(deps: { credentials: CredentialPresence; home: stri
   // This list can't wait on a read; `models.list` makes them.
   const accountTiers = deps.accountTiers ?? accountTiersNow();
   const credentialPresent = credentialPresentProbe(deps);
+  const own = localModel()?.catalog.models ?? [];
   const out: SyncConfigModel[] = [];
   for (const provider of catalog.providers) {
-    if (!credentialPresent(provider.id)) continue;
-    for (const row of catalog.models) {
+    const local = provider.id === LOCAL_PROVIDER_ID;
+    if (local ? own.length === 0 : !credentialPresent(provider.id)) continue;
+    for (const row of local ? own : catalog.models) {
       if (row.providerId !== provider.id) continue;
       // A vendor-retired row (`deprecated`, SDK 0.0.23) still resolves for a stored tag but is never offered.
       if (row.status === "blocked" || row.status === "deprecated") continue;

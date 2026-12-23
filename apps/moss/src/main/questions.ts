@@ -10,6 +10,9 @@ import type { Message, QuestionView } from "../shared/view";
 
 /** `seq` is the resolving event's place in the log: a question asked AGAIN after it (an engine stop withdrew an older one that comes back as an open card) reads
  *  open, because the resolution is older than that asking. */
+/** The person's answer to a bot's question, as their own bubble shows it. */
+export interface AnswerBubble { text: string; answered: { question: string; answer: string }[]; quoted?: string; call?: string }
+
 type Outcome = { state: "answered" | "skipped" | "expired" | "withdrawn"; answers?: Record<string, string>; notes?: Record<string, string>; seq?: number; toBot?: true };
 
 /** Entries kept in each table: the newest; a conversation's old questions are read from its pages again. */
@@ -119,10 +122,11 @@ export class QuestionLog {
   }
 
   /** The person's own bubble for a user message that answers or skips a question (the event's `answersQuestion`), drawn from that question's
-   *  record (what was chosen, or skipped), never by reading the message's words back. Its text is one "Q: <question>" line over one
-   *  "A: <answer>" line for each question ("A: Skipped" for a skip); `quoted` (the first question) marks it as an answer for the window.
+   *  record (what was chosen, or skipped), never by reading the message's words back: `answered` has each question with its answer (the
+   *  person's note under it, "Skipped" for a skip), and the text is the answer alone, or several each under its question. `quoted` (the
+   *  first question) marks it as an answer for the window.
    *  Undefined when the log has no such outcome. What the bot reads is `answerText`, not this. */
-  bubbleOf(e: Record<string, unknown>): { text: string; quoted?: string; call?: string } | undefined {
+  bubbleOf(e: Record<string, unknown>): AnswerBubble | undefined {
     const call = str(e.answersQuestion, 200);
     if (call === undefined) return undefined;
     const id = `${String(e.sessionId ?? "s")}:q${call}`;
@@ -132,10 +136,14 @@ export class QuestionLog {
     const questions = this.asked.get(id)?.question?.questions.map((q) => q.question) ?? [];
     const quoted = questions[0];
     const answers = out.answers ?? {};
-    const lines = out.state === "skipped"
-      ? (questions.length > 0 ? questions.flatMap((q) => [`Q: ${q}`, "A: Skipped"]) : ["A: Skipped"])
-      : questions.length > 0 ? questions.flatMap((q) => [`Q: ${q}`, `A: ${answers[q] ?? "No answer"}`]) : Object.values(answers).map((v) => `A: ${v}`);
-    return { text: lines.join("\n"), ...(quoted !== undefined ? { quoted } : {}), call };
+    const asked = questions.length > 0 ? questions : out.state === "skipped" ? [""] : Object.keys(answers);
+    const answered = asked.map((question) => {
+      const note = out.notes?.[question]?.trim();
+      return { question, answer: out.state === "skipped" ? "Skipped" : `${answers[question] ?? "No answer"}${note ? `\n${note}` : ""}` };
+    });
+    if (answered.length === 0) return undefined;
+    const text = answered.length === 1 ? answered[0]!.answer : answered.map((a) => `${a.question}\n${a.answer}`).join("\n\n");
+    return { text, answered, ...(quoted !== undefined ? { quoted } : {}), call };
   }
 
   /** Whether `callId` waits in `session` (the person may answer it now), and the texts it asks. */

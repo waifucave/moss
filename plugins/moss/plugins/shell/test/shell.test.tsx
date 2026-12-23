@@ -71,6 +71,14 @@ const COMPONENTS: Record<string, EntryComponent> = {
   Column: stub("panel:session"),
   // A plugin frame (its mount is how the core tells the shell it holds unsaved work).
   Terminal: (p) => <>{stub("panel:terminal")(p)}<iframe data-moss-mount="m-term" title="terminal frame" /></>,
+  Changes: ({ props }) => <button type="button" onClick={() => (props.onOpenFile as ((p: string) => void) | undefined)?.("src/a.ts")}>open the file</button>,
+  Files: stub("panel:files"),
+  LinkedColumn: ({ props }) => (
+    <>
+      <button type="button" onClick={() => (props.onOpenPanel as (k: string) => void)("diff")}>open the changes</button>
+      <button type="button" onClick={() => (props.onOpenAgent as (id: string) => void)("agent-1")}>open the agent</button>
+    </>
+  ),
   Settings: stub("main:settings"),
   Browser: stub("panel:browser"),
   // A browser view that tells the shell's page host which pages the session's browser holds (a bot opened two).
@@ -787,6 +795,25 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     await act(() => settle(20));
     expect(stubText("panel:session")).toContain('"sessionKind":"coding"');
     expect(tabRow()).toEqual([]);
+  });
+
+  test("the column opens the changes and an agent's own conversation; a changed file opens in the files panel, the same one again too", async () => {
+    await mount({ route: { route: "agent", params: { session: "code-1" } }, panels: ["session"] }, [
+      entry("moss/panel-diff", "panel", "Changes", { key: "diff", when: { session: "coding" } }), entry("moss/panel-files", "panel", "Files", { key: "files", when: { session: "coding" } }),
+      entry("moss/linked", "panel", "LinkedColumn", { key: "session", when: { session: "coding" }, enabledAt: 5, source: "installed" }),
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "open the changes" }));
+    await act(() => settle(20));
+    expect(frontView()).toBe("diff");
+    for (const n of [1, 2]) {
+      fireEvent.click(screen.getByRole("button", { name: "open the file", hidden: true }));
+      await act(() => settle(20));
+      expect(frontView()).toBe("files");
+      expect(stubText("panel:files")).toContain(`"openFile":{"path":"${SESSIONS.find((x) => x.id === "code-1")!.root}/src/a.ts","n":${n}}`);
+    }
+    fireEvent.click(screen.getByRole("button", { name: "open the agent" }));
+    await act(() => settle(20));
+    expect(document.querySelector('.cl-agent-tab[data-place="main"]')).not.toBeNull();
   });
 
   test("a panel whose part draws nothing shows the host's placeholder", async () => {

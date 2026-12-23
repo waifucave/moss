@@ -8,7 +8,7 @@
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  width: 264px;
+  width: 323px;
   height: 100%;
   min-height: 0;
   padding: 0 var(--moss-space-s);
@@ -93,7 +93,7 @@
   flex: none;
   flex-direction: column;
   gap: 2px;
-  margin-top: 11px;
+  margin-top: 4px;
 }
 
 .cl-sidebar__row {
@@ -114,13 +114,16 @@
 }
 
 .cl-sidebar__row:hover {
-  --moss-shard-ring: var(--moss-color-hover);
-  background: var(--moss-color-hover);
+  --cl-row-hover: color-mix(in srgb, var(--moss-color-text) 6%, transparent);
+  --moss-shard-ring: var(--cl-row-hover);
+  background: var(--cl-row-hover);
 }
 
+/* The selected row is a wash of the text over the sidebar's own ground, so it keeps its step on either ground. */
 .cl-sidebar__row[aria-current="page"] {
-  --moss-shard-ring: var(--moss-color-selected);
-  background: var(--moss-color-selected);
+  --cl-row-selected: light-dark(color-mix(in srgb, var(--moss-color-text) 11%, transparent), color-mix(in srgb, var(--moss-color-text) 16%, transparent));
+  --moss-shard-ring: var(--cl-row-selected);
+  background: var(--cl-row-selected);
 }
 
 .cl-sidebar__title {
@@ -158,7 +161,7 @@
   flex-direction: column;
   gap: 18px;
   min-height: 0;
-  margin: 18px calc(-1 * var(--moss-space-s)) 0;
+  margin: 20px calc(-1 * var(--moss-space-s)) 0;
   padding: 0 var(--moss-space-s) var(--moss-space-s);
   overflow-y: auto;
   /* More below: the list fades into the account row over its last --cl-fade, so a row half under it never shows a hard edge. On the
@@ -191,9 +194,20 @@
   min-height: 32px;
   margin: 0;
   padding: 0 10px;
-  color: var(--moss-color-text);
-  font-size: var(--moss-font-size-label);
-  font-weight: var(--moss-font-weight-regular);
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-caption);
+  font-weight: var(--moss-font-weight-medium);
+}
+
+/* Looking for sessions started outside MOSS: after the folders, quiet. */
+.cl-sidebar__find {
+  color: var(--moss-color-text-muted);
+}
+
+/* A folder on another environment says so beside its name. */
+.cl-sidebar__elsewhere {
+  display: inline-flex;
+  flex: none;
 }
 
 .cl-sidebar__list {
@@ -313,24 +327,39 @@
   gap: 2px;
 }
 
-/* A folder's sessions sit one step in from the folder's name (the owner, 2026-12-20: "add some indentation to the sessions in
-   the folder"); the row's highlight still spans the full width. */
-.cl-sidebar__sessions .cl-sidebar__row {
-  padding-left: 24px;
-}
+/* A folder's sessions start where the folder's name starts (the look reference of 2026-12-22; it takes the place of the step in
+   of 2026-12-20). */
 
 .cl-sidebar__agent {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center;
-  gap: 2px;
 }
 
-/* The row takes what Close leaves it. */
+/* The row spans its button too, so its fill is one shape from edge to edge; its own content keeps clear of the button. */
 .cl-sidebar__agent > .cl-sidebar__row {
-  flex: 1 1 auto;
-  width: auto;
+  grid-area: 1 / 1 / 2 / -1;
   min-width: 0;
 }
+
+/* A session started by the one above it. */
+.cl-sidebar__agent[data-child] > .cl-sidebar__row {
+  padding-left: 30px;
+}
+
+.cl-sidebar__agent > .cl-sidebar__close {
+  grid-row: 1;
+  z-index: 1;
+  margin-right: 5px;
+}
+
+.cl-sidebar__agent > .cl-sidebar__close:nth-last-child(1) { grid-column: 3; }
+.cl-sidebar__agent > .cl-sidebar__close:nth-last-child(2) { grid-column: 2; margin-right: 0; }
+
+/* At rest a row's end holds its state; with the pointer on it, and on the selected row, the menu's three dots take that place. */
+.cl-sidebar__agent:is(:hover, :focus-within, :has(> [aria-current="page"])):has(> .cl-sidebar__close) > .cl-sidebar__row { padding-right: 34px; }
+.cl-sidebar__agent:is(:hover, :focus-within, :has(> [aria-current="page"])):has(> .cl-sidebar__close + .cl-sidebar__close) > .cl-sidebar__row { padding-right: 58px; }
+.cl-sidebar__agent:is(:hover, :focus-within, :has(> [aria-current="page"])):has(> .cl-sidebar__close) .cl-sidebar__state:not([data-status]) { display: none; }
 
 .cl-sidebar__agents .cl-sidebar__row--nested {
   padding-left: 30px;
@@ -345,24 +374,26 @@
   min-width: 0;
 }
 
+/* Its agent and environment: in the row's tooltip, and read with the row; a row is one line, whatever the pointer does. */
 .cl-sidebar__where {
   display: grid;
   grid-template-rows: 0fr;
   min-width: 0;
-  color: var(--moss-color-text-muted);
-  font-size: var(--moss-font-size-caption);
-  transition: grid-template-rows 160ms ease;
 }
 
 .cl-sidebar__where > * {
   min-height: 0;
 }
 
-.cl-sidebar__row:hover .cl-sidebar__where,
-.cl-sidebar__row:focus-visible .cl-sidebar__where {
-  grid-template-rows: 1fr;
-  transition-delay: 450ms;
+/* Its environment can't be reached: a quiet mark in the state's place. */
+.cl-sidebar__offline {
+  display: inline-flex;
+  flex: none;
+  margin-right: -2px;
+  color: var(--moss-color-text-muted);
 }
+
+.cl-sidebar__agent:is(:hover, :focus-within, :has(> [aria-current="page"])):has(> .cl-sidebar__close) .cl-sidebar__offline { display: none; }
 
 /* The state: nothing at rest; a dot while it works, the attention colour when it waits on the person, a hollow
    danger ring when it stalled or failed. */
@@ -481,7 +512,6 @@
 }
 
 .cl-sidebar__close:hover {
-  background: var(--moss-color-hover);
   color: var(--moss-color-text);
 }
 
@@ -497,6 +527,23 @@
   margin-bottom: 2px;
 }
 
+/* A folder's + and a row's ... wait for the pointer (or the keyboard): drawn in no colour at rest, still there to press and to reach. */
+.cl-sidebar__project-head > .cl-sidebar__icon-button,
+.cl-sidebar__agent > .cl-sidebar__close {
+  color: transparent;
+}
+
+.cl-sidebar__project-head:is(:hover, :focus-within) > .cl-sidebar__icon-button,
+.cl-sidebar__agent:is(:hover, :focus-within) > .cl-sidebar__close,
+.cl-sidebar__agent:has(> [aria-current="page"]) > .cl-sidebar__close {
+  color: var(--moss-color-text-muted);
+}
+
+.cl-sidebar__project-head > .cl-sidebar__icon-button:hover,
+.cl-sidebar__agent > .cl-sidebar__close.cl-sidebar__close:hover {
+  color: var(--moss-color-text);
+}
+
 .cl-sidebar__project-toggle {
   display: inline-flex;
   flex: 1 1 auto;
@@ -508,13 +555,15 @@
   border: none;
   border-radius: var(--moss-radius-medium);
   background: transparent;
-  color: var(--moss-color-text);
-  font-size: var(--moss-font-size-label);
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-caption);
+  font-weight: var(--moss-font-weight-medium);
+  text-align: left;
   cursor: pointer;
 }
 
 .cl-sidebar__project-toggle:hover {
-  background: var(--moss-color-hover);
+  color: var(--moss-color-text);
 }
 
 .cl-sidebar__project-name {
@@ -531,6 +580,20 @@
   gap: 3px;
   color: var(--moss-plugin-moss-branch);
   font-size: var(--moss-font-size-label);
+}
+
+/* Its pull requests: open is lit, over is quiet, a failed check is the one that asks for a look. */
+.cl-sidebar__prs[data-state="open"] {
+  color: var(--moss-color-success);
+}
+
+.cl-sidebar__prs[data-state="draft"],
+.cl-sidebar__prs[data-state="closed"] {
+  color: var(--moss-color-text-muted);
+}
+
+.cl-sidebar__prs[data-checks="failed"]:not([data-state="merged"], [data-state="closed"]) {
+  color: var(--moss-color-danger);
 }
 
 /* A session in a window of its own: a small mark in the muted text colour (a click on the row brings that window forward). */
@@ -594,20 +657,25 @@
   cursor: pointer;
 }
 
-/* The account and the settings gear, at the bottom. */
+/* The account and the settings gear, at the bottom, under a line across the whole sidebar. */
 .cl-sidebar__footer {
+  box-sizing: border-box;
   display: flex;
   flex: none;
   align-items: center;
   align-self: stretch;
   gap: var(--moss-space-xs);
-  padding: var(--moss-space-xs) 0 var(--moss-space-s);
+  height: 44px;
+  margin: 0 calc(-1 * var(--moss-space-s));
+  padding: 0 var(--moss-space-s);
+  border-top: 1px solid var(--moss-color-hairline);
 }
 
 .cl-sidebar__account {
   flex: 1 1 auto;
   min-width: 0;
-  padding-left: 6px;
+  min-height: 28px;
+  padding-left: var(--moss-space-s);
 }
 
 .cl-sidebar__avatar {
@@ -625,10 +693,15 @@
 
 .cl-sidebar__account-names {
   display: flex;
+  flex: 1 1 auto;
   min-width: 0;
   align-items: center;
   gap: 4px;
-  font-size: var(--moss-font-size-label);
+}
+
+.cl-sidebar__account-names > .cl-sidebar-icon {
+  margin-left: auto;
+  color: var(--moss-color-text-muted);
 }
 
 .cl-sidebar__account-names > .cl-sidebar__title {
@@ -642,6 +715,7 @@
   min-width: 0;
   overflow: hidden;
   color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-caption);
   white-space: nowrap;
 }
 
@@ -655,10 +729,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cl-sidebar__where {
-    transition: none;
-  }
-
   .cl-sidebar * {
     transition: none;
   }

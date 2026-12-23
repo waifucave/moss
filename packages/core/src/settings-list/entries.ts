@@ -14,6 +14,7 @@ import { APP_ACCESS_ANSWERS, APP_ACCESS_SECTION, BOT_FACE_COLORS, BOT_FACE_EYES,
 import { blocking, during, point } from "../loop-watch";
 import { ContractError } from "../contracts/common";
 import { AGENTS_PER_BOT_MAX, AGENTS_PER_BOT_MIN, AGENTS_PER_BOT_TITLE } from "../settings";
+import { ROUTINES_OFFLINE, WHEN_OFFLINE, type RoutineOffline, type WhenOffline } from "../local-model/offline";
 
 /** How a setter was reached: the person's terminal on this environment, or a press that carried its confirmation. */
 export interface SetHow {
@@ -41,6 +42,12 @@ export interface SettingsSources {
   setToolType?(type: "normal" | "script", bot?: string): Promise<void>;
   appearance?(): AppearancePlugin[];
   defaultModel?(): string | undefined;
+  /** The model MOSS runs itself: its state in words, whether it is on, and the switch. */
+  localModel?(): { state: "ready" | "off" | "unavailable"; name?: string; reason?: string };
+  setLocalModel?(on: boolean): Promise<void>;
+  /** What a turn and a routine do with no internet (`local-model/offline.ts`). */
+  offline?(): { when: WhenOffline; routines: RoutineOffline };
+  setOffline?(patch: { whenOffline?: WhenOffline; routines?: RoutineOffline }): Promise<void>;
   /** The apps the person answered a card about, with the mouse and keyboard and their own browser (approvals/app-access.ts):
    *  empty until the first answer; how one is changed, and an app's icon by its entry's id. */
   apps?(): { row: string; name: string; answer: AppAccessAnswer; at: number; help?: string }[];
@@ -182,14 +189,16 @@ export async function readSettingsState(s: SettingsSources, failed: () => void) 
   const model = defaultModel ? await quiet(async () => blocking("settings list: default model", defaultModel)) : undefined;
   const tools = toolRows ? await quiet(async () => blocking("settings list: tool permissions", toolRows)) : undefined;
   const apps = s.apps ? await quiet(async () => s.apps!()) : undefined;
-  return { self, apps, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), relay, screen, sandbox, model, tools };
+  const localModel = s.localModel ? await quiet(async () => s.localModel!()) : undefined;
+  const offline = s.offline ? await quiet(async () => s.offline!()) : undefined;
+  return { self, apps, localModel, offline, alerts: s.alerts && { ready: s.alerts.ready(), values: s.alerts.values(), sessions: s.alerts.sessions?.() }, main: s.mainName(), attach: s.attach(), agentsPerBot: s.agentsPerBot?.(), relay, screen, sandbox, model, tools };
 }
 
 export type SettingsState = Awaited<ReturnType<typeof readSettingsState>>;
 export type SettingsParts = Awaited<ReturnType<typeof gatherSettings>>;
 /** The sources without what they read: what the entries' own building gets, so a value it would show that isn't in the state or the parts
  *  (and whose change nobody would then notice) doesn't compile. */
-export type SettingsSetters = Pick<SettingsSources, "call" | "setLevel" | "setAttach" | "setToolType" | "setApp" | "setAgentsPerBot"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set"> };
+export type SettingsSetters = Pick<SettingsSources, "call" | "setLevel" | "setAttach" | "setToolType" | "setApp" | "setLocalModel" | "setOffline" | "setAgentsPerBot"> & { alerts?: Pick<NonNullable<SettingsSources["alerts"]>, "set"> };
 
 /** A turn of the event loop given back once this much of it is used, never one per plugin: on a busy engine each costs a wait in line. */
 const TURN_MS = 8;
@@ -307,6 +316,38 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
     if (typeof value !== "string" || value === "") throw new ContractError("invalid", "Default model takes one of its choices");
     await s.call("models.setDefault", { model: value });
   });
+
+  const own = state.localModel;
+  if (own !== undefined && own.state !== "unavailable" && s.setLocalModel !== undefined) {
+    put({ id: "model.local", section: "models", title: "Local model", help: `${own.name ?? "A small model"} runs on this environment. It answers when no provider is set up, and with no internet as you choose below. It is small: good for questions, notes and files, not for big jobs. What you write to it stays here.`, apps: BOTH, kind: "toggle", value: own.state === "ready", belongs: "computer", rule: "open" }, async (value) => {
+      if (typeof value !== "boolean") throw new ContractError("invalid", "Choose on or off.");
+      await s.setLocalModel!(value);
+    });
+  } else if (own?.reason !== undefined && own.name !== undefined) {
+    // This computer can't run it: said, never tried.
+    put({ id: "model.local", section: "models", title: "Local model", help: "A small model that answers when no provider is set up or there is no internet.", apps: BOTH, kind: "state", value: cut(own.reason, 8192), belongs: "computer", rule: "no" });
+  }
+
+  const without = state.offline;
+  if (without !== undefined && s.setOffline !== undefined) {
+    const here = own?.state === "ready";
+    if (here) {
+      put({ id: "model.offline", section: "models", title: "When there is no internet", help: "Ask shows one card for all your chats. Never keeps your messages and sends them when the connection is back.", apps: BOTH, kind: "choice", choices: [
+        { value: "ask", title: "Ask" }, { value: "always", title: "Always use the local model" }, { value: "never", title: "Never" },
+      ], value: without.when, belongs: "computer", rule: "open" }, async (value) => {
+        const when = WHEN_OFFLINE.find((v) => v === value);
+        if (when === undefined) throw new ContractError("invalid", "Choose ask, always or never.");
+        await s.setOffline!({ whenOffline: when });
+      });
+    }
+    put({ id: "model.routinesOffline", section: "models", title: "Routines with no internet", help: "A run that waits runs once when the connection is back. A routine can have its own choice.", apps: MOSS, kind: "choice", choices: [
+      { value: "wait", title: "Wait until the internet is back" }, ...(here ? [{ value: "local", title: "Run on the local model" }] : []), { value: "skip", title: "Skip" },
+    ], value: without.routines === "local" && !here ? "wait" : without.routines, belongs: "computer", rule: "open" }, async (value) => {
+      const routines = ROUTINES_OFFLINE.find((v) => v === value);
+      if (routines === undefined) throw new ContractError("invalid", "Choose wait, local or skip.");
+      await s.setOffline!({ routines });
+    });
+  }
 
   // ---- Devices
   if (relay !== undefined) {

@@ -1638,8 +1638,6 @@
   font-size: var(--moss-font-size-caption);
 }
 
-.cl-conv-thinking[data-running] .cl-conv-thinking__glyph,
-.cl-conv-working__glyph:not(:has([data-shard])),
 .cl-conv-working__text {
   animation: cl-conv-breathe 2s ease-in-out infinite;
 }
@@ -1762,21 +1760,6 @@
   white-space: nowrap;
 }
 
-.cl-conv-tools__failure {
-  margin: 2px 0 0 22px;
-  color: var(--moss-color-text);
-  font-family: var(--moss-font-mono);
-  font-size: var(--moss-font-size-caption);
-  overflow-wrap: anywhere;
-}
-
-.cl-conv-tools__diffs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin: 4px 0 0 22px;
-}
-
 .cl-conv-call__children {
   margin-inline-start: var(--moss-space-l);
   border-inline-start: 1px solid var(--moss-color-hairline-raised);
@@ -1880,10 +1863,6 @@
   color: var(--moss-color-text);
   font-family: var(--moss-font-mono);
   font-size: var(--moss-font-size-caption);
-}
-
-.cl-conv-tools__diffs .cl-conv-diff {
-  margin-top: 0;
 }
 
 button.cl-conv-diff {

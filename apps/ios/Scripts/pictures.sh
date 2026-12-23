@@ -150,9 +150,22 @@ for AP in light dark; do
     record $AP moss $MOSS daybreak-connect-film 13 -screen home -scenario quiet -settingsTab daybreak-connect
     record $AP code $CODE daybreak-connect-film 13 -screen home -scenario quiet -settingsTab daybreak-connect
   fi
-  for part in choices links session photos map; do
+  for part in choices choices-long answers links session photos map; do
     shoot "$AP" moss "$MOSS" "basic-$part" -screen conversation -scenario quiet -open alpha -settingsTab "basic-$part"
   done
+  for part in two five taken held; do
+    shoot "$AP" moss "$MOSS" "basic-options-$part" -screen conversation -scenario quiet -open alpha -settingsTab "basic-options-$part"
+  done
+  for part in choices all paragraphs list table; do
+    shoot "$AP" moss "$MOSS" "basic-words-$part" -screen conversation -scenario quiet -open alpha -settingsTab "basic-words-$part"
+  done
+  for part in table-two table-four table-seven table-seven-end table-words table-words-end table-writing table-card sessions-one sessions-three sessions-gone; do
+    shoot "$AP" moss "$MOSS" "basic-$part" -screen conversation -scenario quiet -open alpha -settingsTab "basic-$part"
+  done
+  shoot "$AP" moss "$MOSS" basic-table-thirty -screen conversation -scenario quiet -open alpha -settingsTab basic-table-thirty -scrollTop
+  shoot "$AP" moss "$MOSS" basic-table-thirty-middle -screen conversation -scenario quiet -open alpha -settingsTab basic-table-thirty -scrollBy -120
+  shoot "$AP" moss "$MOSS" basic-table-largest -screen conversation -scenario quiet -open alpha -settingsTab basic-table-four -scrollBy -1060 -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot "$AP" moss "$MOSS" basic-words-all-top -screen conversation -scenario quiet -open alpha -settingsTab basic-words-all -scrollTop
   if [ "$LABEL" = after ]; then
     for part in controls progress calculator discovery draft mail study functions physics flow breakdown scatter markets time weather tracking places offers media reservation routes table compare gallery; do
       shoot "$AP" code "$CODE" "widgets-$part" -screen session -scenario quiet -open c2 -settingsTab "widgets-$part"
@@ -257,6 +270,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS conversation-top -screen conversation -scrollTop
   shoot $AP moss $MOSS conversation-top-reconnecting -screen conversation -scrollTop -reconnecting
   shoot $AP moss $MOSS conversation-midturn -screen conversation -scenario midTurn
+  record $AP moss $MOSS bot-steps 13 -screen conversation -open alpha -scenario botSteps
   shoot $AP moss $MOSS tool-activity -screen conversation -open alpha -scenario toolActivity
   shoot $AP moss $MOSS conversation-question -screen conversation -scenario questionSwitch
   shoot $AP moss $MOSS conversation-card-inline -screen conversation -scenario longCardChat
@@ -265,6 +279,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS needs-you -screen cards
   shoot $AP moss $MOSS needs-you-states -screen cards -scenario cardStates
   shoot $AP moss $MOSS needs-you-provider -screen cards -scenario providerConsent
+  shoot $AP moss $MOSS no-internet -screen conversation -open alpha -scenario noInternet
   shoot $AP moss $MOSS card-start-old -screen conversation -scenario startAgentOld
   if [ "$LABEL" = after ]; then
     shoot $AP moss $MOSS card-start -screen conversation -scenario startAgent
@@ -309,6 +324,8 @@ for AP in light dark; do
   shoot $AP moss $MOSS settings-look-glow -screen conversation -open alpha -settingsTab bot-glow
   shoot $AP moss $MOSS bot-routines -screen conversation -open alpha -settingsTab routines
   shoot $AP moss $MOSS new-bot -screen home -newBot
+  shoot $AP moss $MOSS new-bot-task -screen home -newBot -newBotTask "Plan our meals for the week and write the shopping list. We don't eat fish."
+  shoot $AP moss $MOSS bot-instructions -screen conversation -open alpha -settingsTab bot -botTab instructions
   shoot $AP moss $MOSS new-bot-try -screen home -newBotTry
   # Replies with interface (openui-lang blocks): the phone's own choice (also at the largest text size), the desktop
   # gallery's table and chart, form, calculator, and a block that can't be drawn (shown as its code).

@@ -1,6 +1,6 @@
 // A paired phone may start a coding session on the computer it is linked to (the owner's decision of 2026-11-24), read what its
 // new-session sheet offers (`agent.backends`, `agent.options`, `agent.recent`, the three the desktop's own start panel reads), make a
-// bot (`bot.create`: a name and a model, five a day), send a file (`session.stageFile`) or a picture (`session.stagePicture`) to a bot or a coding session and read what a conversation's composer offers
+// bot (`bot.create`: a name, a model and what it should do, five a day), change a bot's instructions (`bot.instructions.set`), send a file (`session.stageFile`) or a picture (`session.stagePicture`) to a bot or a coding session and read what a conversation's composer offers
 // (`session.composerOffers`), and may do nothing more than before. The remote role's calls are pinned: the 47 it had before (the frozen
 // list below), the four of the start (PH2), the four of PH3 and `browser.watchable` (the viewer's read of the tabs it may watch), exactly. A call that is added or taken away breaks this until its
 // author says so here and in the report.
@@ -31,6 +31,12 @@ const SETTINGS_BY_HAND = [
   "reads.list", "reads.deny", "reads.remove", "secret.saved", "secret.save", "secret.remove", "plugin.auth.list", "plugin.auth.signIn",
 ];
 
+/** What a paired phone reads and presses about a coding session's work, beside `session.diff`: the reads as that one, each act the person's own. */
+const SESSION_WORK = [
+  "session.diffLines", "session.markSeen", "session.changes", "session.branches", "session.switchBranch", "session.createPr",
+  "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks",
+];
+
 describe("the remote role's calls", () => {
   test("phone.push is a versioned state exchange for a paired phone only", () => {
     const method = MOSS_METHODS.get("phone.push")!;
@@ -40,10 +46,18 @@ describe("the remote role's calls", () => {
     expect(method.params.safeParse({ v: 2 }).success).toBe(false);
     expect(method.params.safeParse({ v: 1, registration: { app: "code" } }).success).toBe(false);
   });
-  test("are the 47 they were, plus agent.start and the three reads of its sheet, bot.create, session.stageFile, session.stagePicture, session.composerOffers, session.openQuestions, session.setIcon (the person picks a session's icon), session.setConfig (a listed mode), session.setLevel (the person picks an agent's or coding session's approval level), browser.watchable (the list of tabs a viewer may watch, beside browser.stream), browser.take and browser.giveBack (the person takes a tab they watch over, and gives it back), and the three of screen control (`screen.displays`, `screen.watch`, `screen.stop`), and the engine's notices (`notices.list`, `notices.seen`, `notices.dismiss`), and `computers.mountStatus` (whether another computer's folder is reached), and the one settings list's four (`settings.list`, `settings.choices`, `settings.icon`, `settings.set`, G1), and `session.replyFile` (fetching a file a reply listed), session.organize and session.files, and the 18 calls of Settings' own pages", () => {
+  test("are the 47 they were, plus agent.start and the three reads of its sheet, bot.create, session.stageFile, session.stagePicture, session.composerOffers, session.openQuestions, session.setIcon (the person picks a session's icon), session.setConfig (a listed mode), session.setLevel (the person picks an agent's or coding session's approval level), browser.watchable (the list of tabs a viewer may watch, beside browser.stream), browser.take and browser.giveBack (the person takes a tab they watch over, and gives it back), and the three of screen control (`screen.displays`, `screen.watch`, `screen.stop`), and the engine's notices (`notices.list`, `notices.seen`, `notices.dismiss`), and `computers.mountStatus` (whether another computer's folder is reached), and the one settings list's four (`settings.list`, `settings.choices`, `settings.icon`, `settings.set`, G1), and `session.replyFile` (fetching a file a reply listed), session.organize and session.files, and a coding session's work (its branch, changes, pull request and background tasks), and the 18 calls of Settings' own pages, and `bot.instructions.set` (the person changes what a bot should do, the owner, 2026-12-22)", () => {
     expect(BEFORE).toHaveLength(47);
-    expect([...allowedMethods("remote")].sort()).toEqual([...BEFORE, "agent.finishProject", "agent.backends", "agent.options", "agent.recent", "agent.start", "bot.create", "session.stageFile", "session.stagePicture", "session.composerOffers", "session.openQuestions", "session.setIcon", "session.setLevel", "session.setConfig", "browser.watchable", "browser.take", "browser.giveBack", "screen.displays", "screen.watch", "screen.stop", "notices.list", "notices.seen", "notices.dismiss", "computers.mountStatus", "settings.list", "settings.choices", "settings.icon", "settings.set", "session.replyFile", "session.organize", "session.files", "secret.pending", "secret.submit", "phone.push", ...SETTINGS_BY_HAND].sort());
-    expect(allowedMethods("remote").size).toBe(98);
+    expect([...allowedMethods("remote")].sort()).toEqual([...BEFORE, "agent.finishProject", "agent.backends", "agent.options", "agent.recent", "agent.start", "bot.create", "bot.instructions.set", "session.stageFile", "session.stagePicture", "session.composerOffers", "session.openQuestions", "session.setIcon", "session.setLevel", "session.setConfig", "browser.watchable", "browser.take", "browser.giveBack", "screen.displays", "screen.watch", "screen.stop", "notices.list", "notices.seen", "notices.dismiss", "computers.mountStatus", "settings.list", "settings.choices", "settings.icon", "settings.set", "session.replyFile", "session.organize", "session.files", ...SESSION_WORK, "secret.pending", "secret.submit", "phone.push", ...SETTINGS_BY_HAND].sort());
+    expect(allowedMethods("remote").size).toBe(110);
+  });
+
+  test("bot.instructions.set is the person's own call from a paired phone: one bot's instructions, nothing else, no longer than the desktop's", () => {
+    const m = BOTS_METHODS.botInstructionsSet;
+    expect([[...m.roles], m.userOnly]).toEqual([["remote"], true]);
+    expect(m.params.safeParse({ id: "nova", text: "x".repeat(200_000) }).success).toBe(true);
+    expect(m.params.safeParse({ id: "nova", text: "x".repeat(200_001) }).success).toBe(false);
+    expect(m.params.safeParse({ id: "nova", text: "x", name: "Other" }).success).toBe(false);
   });
 
   test("bot.create, session.stageFile, session.stagePicture and session.composerOffers are the person's own calls (userOnly) with no `change` class; the file and picture doors and the offers are the phone's alone", () => {

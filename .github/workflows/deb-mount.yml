@@ -58,7 +58,8 @@ jobs:
         run: |
           set -e
           bash scripts/ci/bun-install-retry.sh --frozen-lockfile
-          bun scripts/build-packages.ts --arch x64 --formats deb
+          # The mount is what is looked at here, so the local model (1.2 GB, minutes to pack) is left out.
+          MOSS_LOCAL_MODEL=off bun scripts/build-packages.ts --arch x64 --formats deb
           ls -la apps/desktop/out/dist/*.deb
           # The newest glibc symbol version the launcher asks of the system it runs on (an older system than this runner's
           # 24.04 must offer it).

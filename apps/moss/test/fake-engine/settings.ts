@@ -1,5 +1,6 @@
 // The fake engine's settings list: the entries the real one gives MOSS (packages/core/src/settings-list/entries.ts), here and on
 // one other environment, with the lists beside it (the read rules, the saved secrets, the muted plugins). A change is kept.
+import { MOSS_LOCAL_MODEL } from "../../../../packages/core/src/local-model/model";
 type Value = string | number | boolean | null;
 export interface FakeEntry {
   id: string; section: string; title: string; help?: string; apps: string[]; kind: string; choices?: { value: Value; title: string; confirm?: true }[]; choicesFrom?: string;
@@ -44,6 +45,9 @@ export class FakeSettings {
   constructor(private readonly o: { bots(): { id: string; name: string }[]; mode(): string; model: string; tools(): { pluginId: string; name: string; server: string; tools: { permission: string }[] }[] }) {
     this.here = [
       { id: "model.default", section: "models", title: "Default model", help: "What a bot or a session with no model of its own runs on.", apps: BOTH, kind: "choice", choicesFrom: "models", value: o.model, belongs: "person", change: "yes" },
+      toggle("model.local", "models", "Local model", true, { help: `${MOSS_LOCAL_MODEL.displayName} runs on this environment. It answers when no provider is set up, and with no internet as you choose below. It is small: good for questions, notes and files, not for big jobs. What you write to it stays here.` }),
+      { id: "model.offline", section: "models", title: "When there is no internet", help: "Ask shows one card for all your chats. Never keeps your messages and sends them when the connection is back.", apps: BOTH, kind: "choice", choices: [{ value: "ask", title: "Ask" }, { value: "always", title: "Always use the local model" }, { value: "never", title: "Never" }], value: "ask", belongs: "computer", change: "yes" },
+      { id: "model.routinesOffline", section: "models", title: "Routines with no internet", help: "A run that waits runs once when the connection is back. A routine can have its own choice.", apps: MOSS, kind: "choice", choices: [{ value: "wait", title: "Wait until the internet is back" }, { value: "local", title: "Run on the local model" }, { value: "skip", title: "Skip" }], value: "wait", belongs: "computer", change: "yes" },
       ...own("Studio", "ask-risky"),
       { id: "bots.agentsPerBot", section: "levels", title: "Agents per bot", help: "How many agents one of your bots may have working at once, and start in one turn or one routine.", apps: MOSS, kind: "number", min: 1, max: 20, value: 6, belongs: "computer", change: "yes" },
       app("foreground", "Your mouse and keyboard", "ask"), app("browser-extension", "Your own browser", "ask"),

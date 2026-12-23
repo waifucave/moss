@@ -10,9 +10,9 @@ on:
   push:
     # The integration branch (lane-int/moss) runs this twice a day from nightly-lane-int.yml (workflow_dispatch); a push to it does not start it.
     branches: ["lane/ia-**", "lane/iw-**"]
-    paths: ["apps/ios/**", "packages/protocol/generated/**", "packages/core/test/approvals/engine-cards.json", "packages/plugin-sdk/src/ui/faces/**", "packages/plugin-sdk/src/ui/session-icons/**", "plugins/moss/plugins/conversation/openui-spec.json", "plugins/moss/plugins/conversation/link-cases.json", "apps/moss/src/main/engine.ts", ".github/workflows/ios.yml"]
+    paths: ["apps/ios/**", "packages/protocol/generated/**", "packages/core/test/approvals/engine-cards.json", "packages/plugin-sdk/src/ui/faces/**", "packages/plugin-sdk/src/ui/session-icons/**", "plugins/moss/plugins/conversation/openui-spec.json", "plugins/moss/plugins/conversation/link-cases.json", "plugins/moss/plugins/conversation/bubble-cases.json", "apps/moss/src/main/engine.ts", ".github/workflows/ios.yml"]
   pull_request:
-    paths: ["apps/ios/**", "packages/protocol/generated/**", "packages/core/test/approvals/engine-cards.json", "packages/plugin-sdk/src/ui/faces/**", "packages/plugin-sdk/src/ui/session-icons/**", "plugins/moss/plugins/conversation/openui-spec.json", "plugins/moss/plugins/conversation/link-cases.json", "apps/moss/src/main/engine.ts", ".github/workflows/ios.yml"]
+    paths: ["apps/ios/**", "packages/protocol/generated/**", "packages/core/test/approvals/engine-cards.json", "packages/plugin-sdk/src/ui/faces/**", "packages/plugin-sdk/src/ui/session-icons/**", "plugins/moss/plugins/conversation/openui-spec.json", "plugins/moss/plugins/conversation/link-cases.json", "plugins/moss/plugins/conversation/bubble-cases.json", "apps/moss/src/main/engine.ts", ".github/workflows/ios.yml"]
   workflow_dispatch:
     inputs:
       quick:
@@ -199,7 +199,7 @@ jobs:
           FOUND=0
           for APP in "$RUNNER_TEMP"/dd-rel/Build/Products/Release-iphonesimulator/*.app; do
             BIN="$APP/$(basename "$APP" .app)"
-            python3 -I Scripts/release_doors.py "$BIN" "$APP"/*.debug.dylib -- -newBotTry -newBot -scenario -screen -confirmUnpair -startNew -scrollTop -scrollTo -draft -picker -focus -controls -stillMotion || FOUND=1
+            python3 -I Scripts/release_doors.py "$BIN" "$APP"/*.debug.dylib -- -newBotTry -newBot -scenario -screen -confirmUnpair -startNew -scrollTop -scrollTo -draft -picker -focus -controls -stillMotion -keyboardWindow || FOUND=1
           done
           # Nor the fake engine client or its sample data: a scenario name, a sample bot, the sample pairing code.
           for APP in "$RUNNER_TEMP"/dd-rel/Build/Products/Release-iphonesimulator/*.app; do

@@ -1,13 +1,13 @@
 import type { MessageContext } from "../context";
 import { formatTime } from "../format";
-import { IconAgent, IconMessage, IconPlug } from "../icons";
 import { MarkdownText } from "../Markdown";
 import { S } from "../strings";
 import type { AgentReportItem } from "../types";
 import { DeliveryMark } from "./DeliveryMark";
+import { Folded } from "./Folded";
 
-/** A message another session sent this bot: a background agent's report while it works, or another
- *  bot's message, folded into the turn (spec §6.4, §9.3). Never drawn as the user's. */
+/** A message another session sent this one: a background agent's report while it works, or another
+ *  bot's message, folded into the turn (spec §6.4, §9.3). Never drawn as the user's: one quiet row that opens. */
 export function AgentReport({ item, ctx }: { item: AgentReportItem; ctx: MessageContext }) {
   const { from } = item;
   const role =
@@ -25,30 +25,21 @@ export function AgentReport({ item, ctx }: { item: AgentReportItem; ctx: Message
   if (item.app) facts.push(S.reportFromApp);
   const openAgent = from.kind === "agent" || from.kind === "session" ? ctx.actions.onOpenAgent : undefined;
   return (
-    <section className="cl-conv-event" data-kind="agent-report" data-from={from.kind}>
-      <header className="cl-conv-event__head">
-        {from.kind === "agent" ? <IconAgent /> : from.kind === "plugin" ? <IconPlug /> : <IconMessage />}
-        {openAgent ? (
-          <button type="button" className="cl-conv-event__title cl-conv-link-button" onClick={() => openAgent(from.id)}>
-            {S.reportFrom}{" "}
-            <bdi>{from.name}</bdi>
-          </button>
+    <section className="cl-conv-report" data-kind="agent-report" data-from={from.kind}>
+      <Folded
+        title={<>{S.messageFrom[from.kind]} <bdi className="cl-conv-folded__name">{from.name}</bdi></>}
+        facts={facts.join(" · ")}
+        {...(openAgent ? { foot: <button type="button" className="cl-conv-link-button" onClick={() => openAgent(from.id)}>{S.taskOpenTab}</button> } : {})}
+      >
+        {from.kind === "plugin" ? (
+          // A plugin wrote it, so it shows as the plain text it is, as a plugin's note does.
+          <div className="cl-conv-event__plain">{item.text}</div>
         ) : (
-          <span className="cl-conv-event__title">
-            {S.reportFrom}{" "}
-            <bdi>{from.name}</bdi>
-          </span>
+          <div className="cl-conv-md">
+            <MarkdownText text={item.text} onOpenLink={ctx.actions.onOpenLink} onCopy={ctx.actions.onCopy} />
+          </div>
         )}
-        <span className="cl-conv-event__facts">{facts.join(" · ")}</span>
-      </header>
-      {from.kind === "plugin" ? (
-        // A plugin wrote it, so it shows as the plain text it is, as a plugin's note does.
-        <div className="cl-conv-event__body cl-conv-event__plain">{item.text}</div>
-      ) : (
-        <div className="cl-conv-md cl-conv-event__body">
-          <MarkdownText text={item.text} onOpenLink={ctx.actions.onOpenLink} onCopy={ctx.actions.onCopy} />
-        </div>
-      )}
+      </Folded>
       <DeliveryMark delivery={item.delivery} />
     </section>
   );

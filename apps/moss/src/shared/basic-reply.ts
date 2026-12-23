@@ -1,10 +1,12 @@
 /** Bot blocks are plain data. No executable expressions, styles or implicit actions. */
 export type Place = { title: string; caption?: string; lat: number; lon: number };
 export type Photo = { file: number; title?: string; caption?: string };
+/** A coding session a bot points to: its id, and what the bot calls it. */
+export type SessionRef = { id: string; title: string };
 export type BasicReply =
   | { type: "choices"; items: string[] }
   | { type: "links"; items: { title: string; caption?: string; url: string }[] }
-  | { type: "session"; id: string; title: string }
+  | { type: "session"; items: SessionRef[] }
   | { type: "photos"; items: Photo[] }
   | { type: "map"; items: Place[] };
 
@@ -20,13 +22,22 @@ function website(raw: unknown) {
   } catch { return false; }
 }
 
+/** One session (`id`, `title`), and `more` when there are several: an app from before `more` still shows the first one. A list in
+ *  `items`, as the other forms have it, reads the same. */
+function sessionsOf(r: { id?: unknown; title?: unknown; more?: unknown; items?: unknown }): BasicReply | undefined {
+  const all = [...(r.id !== undefined || r.title !== undefined ? [r] : []), ...[r.more, r.items].flatMap((list) => list === undefined ? [] : Array.isArray(list) ? list : [undefined])] as (SessionRef | null | undefined)[];
+  if (all.length === 0 || all.length > 8 || !all.every((s) => s && typeof s === "object" && sessionKey(s.id) && words(s.title))) return;
+  const items = (all as SessionRef[]).filter((s, i) => all.findIndex((x) => x!.id === s.id) === i).map(({ id, title }) => ({ id, title }));
+  return { type: "session", items };
+}
+
 export function parseBasicReply(source: string): BasicReply | undefined {
   if (source.length > 24000) return;
   let parsed: unknown;
   try { parsed = JSON.parse(source); } catch { return; }
   if (!parsed || typeof parsed !== "object") return;
   const reply = parsed as BasicReply;
-  if (reply.type === "session") return sessionKey(reply.id) && words(reply.title) ? reply : undefined;
+  if (reply.type === "session") return sessionsOf(parsed as { id?: unknown; title?: unknown; more?: unknown; items?: unknown });
   if (!Array.isArray(reply.items) || !reply.items.length || reply.items.length > 8) return;
   if (reply.type === "choices") return reply.items.length <= 6 && reply.items.every(s => words(s, 80)) ? reply : undefined;
   if (!reply.items.every(i => i && typeof i === "object" && (i.caption === undefined || words(i.caption, 240)))) return;

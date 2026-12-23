@@ -252,11 +252,23 @@ struct VAListItem: View {
 @OpenUIComponent
 struct VATable: View {
     @Environment(\.visualInset) private var inset
+    @Environment(\.replyStyle) private var style
     var headers: [String]
     var rows: [OpenUIValue]
     var body: some View {
         let cells = rows.compactMap(\.arrayValue)
         let columns = max(headers.count, cells.map(\.count).max() ?? 0)
+        // In a bot's card it is the table of the bot's answers.
+        if style.hasBubble {
+            BotTable(words: BotTableWords(head: headers.map { AttributedString($0) },
+                                          rows: cells.map { $0.map { cell in cell.stringValue.map { VisualInline.attributed($0) } ?? AttributedString(VisualWords.of(cell)) } },
+                                          own: Array(repeating: nil, count: columns)))
+        } else {
+            grid(cells, columns)
+        }
+    }
+
+    private func grid(_ cells: [[OpenUIValue]], _ columns: Int) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 9) {
                 if !headers.isEmpty {
@@ -758,7 +770,11 @@ struct VisualFlow: Layout {
             var size = subviews[i].sizeThatFits(.unspecified)
             // Whole points up, so a control's last words never lose a fraction of a point to rounding (clipped text).
             size.width = size.width.rounded(.up)
-            if width.isFinite { size.width = Swift.min(size.width, width) }
+            if width.isFinite, size.width > width {
+                // Wider than the row: its words wrap, and it is as high as they then need.
+                size = subviews[i].sizeThatFits(ProposedViewSize(width: width, height: nil))
+                size.width = Swift.min(size.width.rounded(.up), width)
+            }
             if !row.items.isEmpty, row.width + spacing + size.width > width {
                 rows.append(row); row = Row()
             }

@@ -18,6 +18,9 @@ const APP_CHOICES = [{ value: "always", title: "Always allow" }, { value: "ask",
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const ENTRIES: ListedSetting[] = [
   entry("model.default", { title: "Default model", kind: "choice", choicesFrom: "models", value: "a/one", belongs: "person" }),
+  entry("model.local", { title: "Local model", kind: "toggle", value: true, belongs: "computer" }),
+  entry("model.offline", { title: "When there is no internet", kind: "choice", choices: [{ value: "ask", title: "Ask" }, { value: "never", title: "Never" }], value: "ask", belongs: "computer" }),
+  entry("model.routinesOffline", { title: "Routines with no internet", kind: "choice", choices: [{ value: "wait", title: "Wait" }, { value: "skip", title: "Skip" }], value: "wait", belongs: "computer", apps: ["moss"] }),
   entry("push.setup", { title: "Notifications need a set-up step", kind: "state", value: "Open the paired app.", change: "no" }),
   RELAY,
   entry("bots.agentsPerBot", { title: "Agents per bot", help: "How many at once.", kind: "number", min: 1, max: 20, value: 6 }),
@@ -154,7 +157,7 @@ describe("the rows", () => {
     const row = document.querySelector<HTMLElement>("[data-item='model.default']")!;
     expect(row.textContent).toContain("One · Alpha");
     fireEvent.click(within(row).getByRole("button", { name: "Change" }));
-    expect(screen.getAllByRole("radio")).toHaveLength(12);
+    expect(within(screen.getByRole("radiogroup", { name: "Default model" })).getAllByRole("radio")).toHaveLength(12);
     expect(screen.getByText("8 more: type to find one.")).toBeTruthy();
     fireEvent.change(screen.getByRole("searchbox", { name: "Find: Default model" }), { target: { value: "beta 17" } });
     fireEvent.click(screen.getByRole("radio", { name: "Model 17 · Beta" }));
@@ -166,7 +169,7 @@ describe("the rows", () => {
     mount("models", { answers: { "settings.choices": () => ({ choices: [{ value: "a/one", title: "One · Alpha" }, { value: "a/two-1", title: "Two · Alpha" }, { value: "a/two-2", title: "Two · Alpha" }] }) } });
     await settle();
     fireEvent.click(screen.getByRole("button", { name: "Change" }));
-    expect(screen.getAllByRole("radio").map((r) => r.textContent)).toEqual(["One · Alpha", "Two · Alphatwo-1", "Two · Alphatwo-2"]);
+    expect(within(screen.getByRole("radiogroup", { name: "Default model" })).getAllByRole("radio").map((r) => r.textContent)).toEqual(["One · Alpha", "Two · Alphatwo-1", "Two · Alphatwo-2"]);
   });
 
   test("a change that isn't taken goes back to what holds and says so", async () => {

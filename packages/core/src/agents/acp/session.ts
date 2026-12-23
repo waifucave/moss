@@ -41,7 +41,7 @@ import { RPC_METHOD_NOT_FOUND, RpcError, RpcPeer, type JsonRpcMessage } from "@w
 import { listOutside, type OutsideSession, type OutsideHistory } from "./outside";
 import { UserSelections } from "./selections";
 import { ownedByMoss } from "../session-options";
-import { metaToolName, subagentOf } from "../subagents";
+import { metaParentCall, metaToolName, subagentOf } from "../subagents";
 import {
   ACP_PROTOCOL_VERSION, type AgentCaps, type ConfigOption, type StdioMcpServer, at, isAuthRequired, obj, pathsOf, readCaps,
   readConfigOptions, readPermissionOptions, readToolStatus, str, textOf, type Obj, type ToolStatus,
@@ -863,7 +863,8 @@ export class AcpAgentSession implements AgentSession {
           turn.text = "";
           turn.toolIds.add(id);
         }
-        this.#emit({ type: "tool_call", id, kind: r.kind, title: r.title, status: r.status, ...(r.rawInput === undefined ? {} : { rawInput: r.rawInput }) });
+        const subagent = metaParentCall(this.#quirks.subagents, update);
+        this.#emit({ type: "tool_call", id, kind: r.kind, title: r.title, status: r.status, ...(r.rawInput === undefined ? {} : { rawInput: r.rawInput }), ...(subagent === undefined ? {} : { subagent }) });
         this.#saySubagent(r);
         return;
       }

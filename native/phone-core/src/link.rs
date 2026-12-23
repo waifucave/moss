@@ -1880,9 +1880,9 @@ impl Connection {
     pub async fn models(&self, session: Option<String>) -> Result<crate::engine::ModelsList, CoreError> {
         typed!(self, |i| crate::engine::models_list(&*i, session))
     }
-    /// `bot.create` from a phone: a name and a model only.
-    pub async fn create_bot(&self, name: String, model: Option<String>) -> Result<crate::engine::Bot, CoreError> {
-        typed!(self, |i| crate::engine::create_bot(&*i, &name, model))
+    /// `bot.create` from a phone: a name, a model and what the bot should do (blank: not sent).
+    pub async fn create_bot(&self, name: String, model: Option<String>, instructions: Option<String>) -> Result<crate::engine::Bot, CoreError> {
+        typed!(self, |i| crate::engine::create_bot(&*i, &name, model, instructions))
     }
     /// `command.list`.
     pub async fn commands(&self) -> Result<Vec<crate::engine::PluginCommand>, CoreError> {

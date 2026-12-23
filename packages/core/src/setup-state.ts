@@ -11,6 +11,7 @@
 // nothing.
 import { SESSIONS_METHODS, type SetupState } from "@waifucave/moss-protocol";
 import { ContractError } from "./contracts/common";
+import { isLocalModel } from "./local-model/address";
 import { effectiveDefault, hasProviderOf, settledDefault, setupMissing, type DefaultAnswer, type ProvidersRead, type Recommendation } from "./default-model";
 import { handler, type MethodHandler } from "./rpc/handler";
 import type { CredentialPresence } from "./runtime-sdk/host/selection/runtime-selection";
@@ -76,6 +77,8 @@ export interface SetupDeps {
   writeModel(model: string, effort: string | undefined): void;
   /** Takes the default model (and its effort) out of the settings. */
   clearModel(): void;
+  /** The model MOSS runs itself, where this computer has it: what answers with nothing set up. */
+  localModel?(): { model: string; name: string } | undefined;
   dismissed(): boolean;
   writeDismissed(dismissed: boolean): void;
   /** Whether a model is one a picker offers (`models.list`'s rows), for `models.setDefault`; `not-running`: a local
@@ -127,6 +130,11 @@ export class SetupService {
     return this.#answer().model;
   }
 
+  /** The named default kept while its provider isn't there: the person hears of that, and no other model takes its place. */
+  signedOut(): string | undefined {
+    return this.#answer().signedOut;
+  }
+
   /** Whether the last read was complete. */
   complete(): boolean {
     return this.#read.complete;
@@ -150,6 +158,7 @@ export class SetupService {
       ...(answer.signedOut !== undefined && this.deps.isLocalServer?.(answer.signedOut.slice(0, Math.max(0, answer.signedOut.indexOf("/")))) === true ? { signedOutWhy: "not-running" as const } : {}),
       ...(Object.keys(recommended).length > 0 ? { recommended } : {}),
       ...(this.#read.local !== undefined && Object.keys(this.#read.local).length > 0 ? { local: Object.fromEntries(Object.entries(this.#read.local).filter(([p]) => this.#present.has(p))) } : {}),
+      ...((own) => (own === undefined ? {} : { localModel: { model: own.model, name: own.name } }))(this.deps.localModel?.()),
       dismissed: this.deps.dismissed(),
     };
   }
@@ -239,7 +248,7 @@ export class SetupService {
     const offered = this.deps.offered(model);
     if (offered === "not-running") throw new ContractError("invalid", notRunningReason(model));
     if (!offered && !model.startsWith("winter-test/")) throw new ContractError("invalid", `${model} isn't a model MOSS offers: pick another`);
-    if (!hasProviderOf(model, this.#present)) throw new ContractError("invalid", `add ${model.slice(0, model.indexOf("/"))} first (a key or a sign-in), then pick its model`);
+    if (!isLocalModel(model) && !hasProviderOf(model, this.#present)) throw new ContractError("invalid", `add ${model.slice(0, model.indexOf("/"))} first (a key or a sign-in), then pick its model`);
     this.deps.writeModel(model, this.deps.effortFor(model));
     this.#announce();
     return this.state();

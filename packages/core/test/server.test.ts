@@ -1762,7 +1762,7 @@ describe("daemon IPC", () => {
   describe("plugin.restart", () => {
     async function bootRestartServer(): Promise<{
       store: SessionStore; socketPath: string; harnessToken: string; adminToken: string;
-      supervisor: PluginSupervisor; stop: () => void;
+      supervisor: PluginSupervisor; spawned: () => number; stop: () => void;
     }> {
       const home = mkdtempSync(join(tmpdir(), "moss-plugin-restart-"));
       const store = new SessionStore(home);
@@ -1784,7 +1784,7 @@ describe("daemon IPC", () => {
       });
       const server = startIpcServer({ socketPath, serverVersion: "test", tokens: authority, store, supervisor });
       return {
-        store, socketPath, harnessToken: tokens.harness, adminToken: tokens.admin, supervisor,
+        store, socketPath, harnessToken: tokens.harness, adminToken: tokens.admin, supervisor, spawned: () => nextPid - 7000,
         stop: () => { supervisor.stopAll(); server.stop(); store.close(); },
       };
     }
@@ -1795,12 +1795,14 @@ describe("daemon IPC", () => {
       srv.supervisor.startAll([{ id: pluginId, dir: `/plugins/${pluginId}`, entry: { command: "bun" } }]);
       await new Promise((r) => setTimeout(r, 50));
       expect(srv.supervisor.status(pluginId)).toBe("circuit-open");
+      expect(srv.spawned()).toBe(1);
 
       const harness = await TestClient.connect(srv.socketPath);
       await harness.hello(srv.harnessToken, "cli-plugin-restart");
       const res = await harness.request(METHODS.pluginRestart, { pluginId });
       expect(res.result).toEqual({ ok: true });
-      expect(srv.supervisor.status(pluginId)).toBe("starting"); // respawned — no longer stuck
+      // Respawned: a second process. Its status says "starting" for the 10 ms this server gives a plugin to register, which the answer may outlast.
+      expect(srv.spawned()).toBe(2);
 
       harness.close(); srv.stop();
     });

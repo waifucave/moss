@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { advanceAuthorityRevision } from "./authority-revision";
 import { legacyImportOn } from "./migration/legacy-imports";
 import { z } from "zod";
+import { ROUTINES_OFFLINE, WHEN_OFFLINE, type RoutineOffline, type WhenOffline } from "./local-model/offline";
 import { activeCatalog, activeCatalogGeneration } from "./runtime-sdk/model-plugins/catalog-source";
 import { familyOfModel, lightModelForJob, type LightChoice } from "./runtime-sdk/model-plugins/light-model";
 import { choicesOf, FAMILY_LIGHT_MODELS } from "./runtime-sdk/model-plugins/family-defaults";
@@ -657,6 +658,14 @@ export const Settings = z.object({
    *  number on purpose: a value outside the range never makes this file invalid, and is read as the nearest one in it. */
   botAgents: z.object({ perBot: z.number().optional() }).optional(),
   phoneAlerts: z.record(z.string(), z.boolean()).optional(),
+  /** The model MOSS runs itself (`local-model/service.ts`): on unless the person turned it off, on this computer. Live. */
+  localModel: z.object({
+    enabled: z.boolean().optional(),
+    /** With no internet: ask on a card (the default), always answer on the local model, or never (`local-model/offline.ts`). */
+    whenOffline: z.enum(WHEN_OFFLINE).optional(),
+    /** What a routine does then, unless its own file says (`offline:`): wait for the connection (the default), run on the local model, skip the run. */
+    routines: z.enum(ROUTINES_OFFLINE).optional(),
+  }).optional(),
   toolTypes: z.object({
     coding: z.enum(["normal", "script"]).optional(),
     bots: z.record(z.string(), z.enum(["normal", "script"])).optional(),
@@ -914,7 +923,7 @@ export type Settings = z.infer<typeof Settings>;
  * plugin list is lane KS3's), `mcpServers`/`outputStyle`/`memory` (moved to the runtime home), `computerUse` (app grants and
  * screenshot size are this computer's), `runtimes`/`lsp`/`hooks`/`routines`/`subagents`/`peripheral` (paths, executables, hardware
  * limits, programs run here), `updates` (this install's channel), `usage` (tracking switches), `links` (relay choice),
- * `providers` (a base URL decides where a key is sent: moves only with the person's yes on this computer), `legacy`.
+ * `localModel` (whether THIS computer runs a model of its own), `providers` (a base URL decides where a key is sent: moves only with the person's yes on this computer), `legacy`.
  */
 export const SYNCED_SETTINGS_KEYS = [
   "provider",
@@ -941,6 +950,7 @@ export const SYNCED_SETTINGS_KEYS = [
 
 /** The top-level keys that never sync (see `SYNCED_SETTINGS_KEYS`). */
 export const DEVICE_LOCAL_SETTINGS_KEYS = [
+  "localModel",
   "phoneAlerts",
   "schemaVersion",
   "permissions",
@@ -1526,6 +1536,11 @@ export function agentsPerBotFrom(s: Settings | null | undefined): number {
   const n = s?.botAgents?.perBot;
   return n === undefined || !Number.isFinite(n) ? AGENTS_PER_BOT_DEFAULT : Math.min(AGENTS_PER_BOT_MAX, Math.max(AGENTS_PER_BOT_MIN, Math.trunc(n)));
 }
+/** Whether MOSS may run its own local model on this computer. The ONE reader; default on. */
+export const localModelEnabledFrom = (s: Settings | null | undefined): boolean => s?.localModel?.enabled !== false;
+/** What a turn does with no internet, and a routine with no choice of its own. The ONE reader of each. */
+export const whenOfflineFrom = (s: Settings | null | undefined): WhenOffline => s?.localModel?.whenOffline ?? "ask";
+export const routinesOfflineFrom = (s: Settings | null | undefined): RoutineOffline => s?.localModel?.routines ?? "wait";
 
 /** The tool surface is independent of the recorded environment routing mode. */
 export function toolTypeFrom(s: Settings | null | undefined, bot?: string): "normal" | "script" {

@@ -2489,16 +2489,14 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # OpenSky's runtime and helper, for the units whose rows drive the built-in browser through js
+      # OpenSky's runtime, for the units whose rows drive the built-in browser through js
       # (browser, browser-host, host, chain): these engines run from the checkout, so without the fetched
-      # runtime the plugin's launcher finds nothing, and without the built helper app the registry calls
-      # the plugin invalid and offers no js at all (as the release stages both, plugin-staging.ts; the
-      # helper is ad hoc here, as no live app control is exercised).
-      - name: OpenSky's runtime and helper, for the js units
+      # runtime the plugin's launcher finds nothing (the release stages it, plugin-staging.ts). Its Mac half
+      # is a part of MOSS Screen, which these engines have none of: no live app control is exercised.
+      - name: OpenSky's runtime, for the js units
         if: contains(fromJSON('["browser", "browser-host", "host", "chain"]'), matrix.unit)
         run: |
           bun plugins/moss/plugins/opensky/scripts/fetch-runtime.ts
-          bun plugins/moss/plugins/opensky/scripts/build-helper.ts
 
       # The `computers` unit (lane XC): two engines over the real link, so it needs the built link sidecar, cached as the
       # link job caches it; every other unit runs on the in-memory wire and skips these.

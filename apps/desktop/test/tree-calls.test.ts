@@ -112,7 +112,7 @@ describe("the door for parts: by capability, never by id (F2)", () => {
   });
 
   test("what the daemon doesn't serve is refused", () => {
-    for (const m of ["models.catalog", "session.changes", "session.createPr"]) {
+    for (const m of ["models.catalog"]) {
       expect(verdict("moss/panel", m)).toMatchObject({ ok: false, owned: true });
     }
   });
@@ -478,6 +478,9 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "device.relay.set": { needs: ["devices.relay"], gesture: true },
   // The deletion lane: each a press that asks; the engine's sealed card decides.
   "session.delete": { needs: ["sessions.delete"], gesture: true },
+  ...Object.fromEntries(["session.changes", "session.diffLines", "session.branches", "session.tasks", "session.taskSteps", "session.taskOutput"].map((m) => [m, { needs: ["sessions.read", "conversation.read"], gesture: false }])),
+  ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.stopTask", "session.clearTasks"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
+  "session.markSeen": { needs: ["sessions.read"], gesture: true },
   "account.delete": { needs: ["data.delete"], gesture: true },
   "account.signIn": { needs: ["data.delete"], gesture: true },
   "account.signOut": { needs: ["data.delete"], gesture: true },
@@ -556,6 +559,17 @@ const WORST: Record<string, Worst> = {
   "session.outputs": "read", // the names of the files in a session's outputs folder
   "session.context": "read", // a session's last measured prompt size against its model's window
   "session.connectors": "read", // counts of the plugin MCP servers a session gets and of those waiting for a sign-in
+  "session.changes": "read", // counts of what a session changed, its repository's name and its pull requests
+  "session.diffLines": "read", // unchanged lines of a file the diff lists, never another file's
+  "session.branches": "read", // the branch names of a session's repository
+  "session.tasks": "read", // what runs beside a session: names, times and states
+  "session.taskSteps": "read", // the titles of one task's tool calls and how each ended
+  "session.taskOutput": "read", // what one background command printed
+  "session.switchBranch": "user's permission press", // git's own switch in the session's folder, which loses nothing: refused where it can't carry the changes, and while an agent works there
+  "session.createPr": "user's permission press", // pushes the session's branch and makes its pull request with the person's GitHub sign-in: their own press on Create PR
+  "session.stopTask": "harmless change", // stops a background command or an agent the session started; the session goes on
+  "session.clearTasks": "harmless change", // takes finished tasks out of a list; nothing is deleted
+  "session.markSeen": "harmless change", // the person's own place in the list of changed files
   "ui.set": "harmless change", // appearance and notification choices, the settings part's own, nothing that runs code
   "plugin.settings.get": "read", // a key's value never: only whether one is set
   "plugin.settings.set": "sealed card", // a setting a host, env, args, hook or backend takes from cards; a key is refused (noSecret, and main looks the kind up); the rest are plain
@@ -696,6 +710,12 @@ function paramsFor(method: string, part: string, tokens: PickTokens, cap = ""): 
     case "session.outputs":
     case "session.context":
     case "session.connectors":
+    case "session.changes":
+    case "session.diffLines":
+    case "session.branches":
+    case "session.tasks":
+    case "session.taskSteps":
+    case "session.taskOutput":
       // A bot's conversation for a holder of conversation.read, a code session for any other.
       return { id: cap === "conversation.read" ? "b_alpha" : "s_code" };
     default:
@@ -854,8 +874,8 @@ describe("the door, table by table: what each entry needs, with what press", () 
       [CONVERSATION_PART]: ["archive.history", "session.resend", "conversation.messageAction"],
       [SHELL_PART]: ["account.status", "computer.list", "agent.backends", "agent.start", "ui.pick"],
       "moss/sidebar": ["agent.listOutside", "agent.adoptOutside", "account.status", "computer.list", "session.delete"],
-      "moss/panel": ["session.outputs", "session.context", "session.connectors", "computer.list"],
-      "moss/panel-diff": ["session.diff"],
+      "moss/panel": ["session.outputs", "session.context", "session.connectors", "computer.list", "session.changes", "session.branches", "session.switchBranch", "session.createPr", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks"],
+      "moss/panel-diff": ["session.diff", "session.diffLines", "session.markSeen"],
       "moss/archive": ["archive.list", "archive.history"],
     };
     for (const [part, methods] of Object.entries(makes)) for (const m of methods) expect([part, m, verdict(part, m, paramsFor(m, part, new PickTokens(), part === BOT_EDITOR_PART ? "bots.edit" : part === SHELL_PART ? "sessions.start" : "")).ok]).toEqual([part, m, true]);

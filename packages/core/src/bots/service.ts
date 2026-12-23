@@ -340,6 +340,14 @@ function summaryLine(text: string): string {
   return (one.length <= 200 ? one : `${one.slice(0, 199)}…`).toWellFormed();
 }
 
+/** The person's answer to a bot's question as one line: what they answered, or that they skipped it, from the question's own record. The
+ *  message itself is written for the bot. */
+function answerLine(before: readonly unknown[], callId: string): string {
+  const e = before.findLast((x) => (x as { type?: unknown }).type === "question_resolved" && (x as { callId?: unknown }).callId === callId) as { answers?: Record<string, string>; skipped?: boolean } | undefined;
+  if (e?.skipped === true) return "Skipped a question";
+  return Object.values(e?.answers ?? {}).join(" · ") || "Answered a question";
+}
+
 /** How many times a turn checks its bot's provider again when the plugin changes it while the user is asked. */
 const SETTLE_ROUNDS = 5;
 /** How long the person's message to a record bot waits for the runner's copy of its conversation (`awaitConversation`),
@@ -785,6 +793,8 @@ export class BotService {
     run.onSession?.(session);
     const ended = new Promise<TurnEnd>((resolve) => {
       const off = host.subscribe(session, (r) => {
+        // Lost its connection and waits for it (`local-model/offline.ts`): the run isn't over, it goes on when the connection is back.
+        if (r.type === "turn_ended" && r.end.held === true) return;
         if (r.type === "turn_ended") {
           off();
           resolve(r.end);
@@ -1352,7 +1362,8 @@ export class BotService {
         const e = events[i] as { type: string; text?: unknown; ts?: unknown };
         const from = SUMMARY_FROM[e.type];
         if (from === undefined || typeof e.text !== "string" || e.text.trim() === "") continue;
-        last = { text: summaryLine(e.text), from, at: typeof e.ts === "number" ? e.ts : 0 };
+        const answers = (e as { answersQuestion?: unknown }).answersQuestion;
+        last = { text: summaryLine(typeof answers === "string" ? answerLine(events.slice(0, i), answers) : e.text), from, at: typeof e.ts === "number" ? e.ts : 0 };
       }
     }
     const read = (readJsonFile(readMarkFile(this.#o.home, live.id)) as { at?: unknown } | undefined)?.at;

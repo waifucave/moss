@@ -16,6 +16,7 @@ import { personsBrowserCard } from "../../src/browser/service";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import { ACCOUNT_DELETE_CARD } from "../../src/deletion/account-rpc";
 import { deletionCard } from "../../src/deletion/person";
+import { noInternetCard } from "../../src/local-model/card";
 import { markFresh } from "../../src/migration/old-home/choice";
 import { runOldHomeOffer } from "../../src/migration/old-home/offer";
 import { underWish, withWish } from "../../src/approvals/wanted-by";
@@ -75,6 +76,7 @@ async function direct(): Promise<{ site: string; card: AnyCard }[]> {
   add("approvals/bot-check.ts", await called("mcp__browser__Browser", { action: "click", ref: "e1" }, { bundledTool: () => "browser" as never, toolPlugin: () => "browser", browserHost: async () => "example.com" }));
   add("browser/service.ts", raised({ kind: "confirm", session: "s_cook", bot: "cook", ...personsBrowserCard("Beta") }));
   add("deletion/person.ts", raised(deletionCard(ACCOUNT_DELETE_CARD)));
+  add("local-model/card.ts", raised(noInternetCard("s_cook", "cook", "LFM3-VL 2B")));
   for (const change of ["session-delete", "bot-delete", "home-erase"] as const) add("deletion/person.ts", raised(deletionCard({ change, title: "Delete this for good?", what: "It can't be brought back.", rows: [{ label: "Name", value: "Cook" }] })));
   await confirmChange({ request: async (r: MossApprovalRequest) => { add("settings-list/bot-tools.ts", raised(r)); return false; }, origin: () => "user", session: "s_cook", bot: "cook", granted: () => true } as never, "Change this setting?", { Setting: "Theme", "New value": "Dark" });
   // The same in a turn another bot started, and two of the engine's own cards raised for it: each says who wanted it.
