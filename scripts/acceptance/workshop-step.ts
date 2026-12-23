@@ -239,6 +239,12 @@ export async function ok(ctx: ExampleCtx, session: string, tool: string, input: 
 /** The plugin's tool, called once by Alpha; its card (the tool is on neither no-card list) pressed in the window. */
 const greet = (ctx: ExampleCtx, session: string) => ok(ctx, session, WORKSHOP_TOOL, { name: "Acceptance" }, () => true);
 
+/** Her plugin was off for a while (paused, stopped) and runs again: its tool is back on demand, so she loads it before she calls it, as a bot does. */
+const greetAgain = async (ctx: ExampleCtx, session: string) => {
+  await ok(ctx, session, "Glossary", { load: WORKSHOP_ID });
+  return greet(ctx, session);
+};
+
 /** Whether `file` sits in `dir`, both by their real paths (a Windows home may be spelled with 8.3 short names, and its separator is a backslash). */
 function underFolder(file: string, dir: string): boolean {
   try { return realpathSync.native(file).startsWith(realpathSync.native(dir) + sep); } catch { return file.startsWith(dir + sep); }
@@ -387,7 +393,7 @@ async function run(ctx: ExampleCtx, session: string): Promise<string> {
     if (p?.capabilities.includes("notify") !== true) fail(`after the OK its grants are ${JSON.stringify(p?.capabilities)}, without notify`);
     const s = await ok(ctx, session, "PluginStatus", { id: WORKSHOP_ID });
     if (!/: running\b/.test(s.result.text.split("\n")[0] ?? "")) fail(`after the OK PluginStatus's first line is "${s.result.text.split("\n")[0]}"`);
-    const g = await greet(ctx, session);
+    const g = await greetAgain(ctx, session);
     if (!g.result.text.includes(answerFor(GREETING.second))) fail(`after the OK its tool answered "${g.result.text.slice(0, 200)}"`);
     done.push("5 +notify paused it behind its OK card (line named, not granted; Glossary lists it to her as waiting, with where its log is); OK'd: running, granted, PluginStatus running, tool answered");
   }));
@@ -413,7 +419,7 @@ async function run(ctx: ExampleCtx, session: string): Promise<string> {
       lastState = (await pluginOf(ctx, WORKSHOP_ID))?.state;
       return lastState === "running" ? true : undefined;
     }, async () => `it is ${lastState ?? "gone"}`);
-    const g = await greet(ctx, session);
+    const g = await greetAgain(ctx, session);
     if (!g.result.text.includes(answerFor(GREETING.second))) fail(`back on, its tool answered "${g.result.text.slice(0, 200)}"`);
     done.push(`5b +devices.read answered No: ${off?.state ?? "off"}; taken back out: running, no card, tool answered`);
   }));
@@ -504,6 +510,7 @@ async function run(ctx: ExampleCtx, session: string): Promise<string> {
       state = (await pluginOf(ctx, WORKSHOP_ID))?.state;
       return state === "running" ? true : undefined;
     }, async () => `it is ${state ?? "gone"}`);
+    await ok(ctx, session, "Glossary", { load: WORKSHOP_ID });
     // Its host half restarts from the changed tree a moment after the registry applies it: a few tries.
     let answer = "";
     for (let i = 0; i < 4; i++) {

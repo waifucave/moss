@@ -20,7 +20,7 @@ import { instructionsEditRule, LEVELS, programCardAnswerSigningInput } from "../
 import { answerKeyStatement } from "../../packages/core/src/devices/registry";
 import { Cdp } from "./cdp";
 import type { MossClient } from "./client";
-import type { FakeProvider } from "./fake-anthropic";
+import type { FakeProvider, FakeRequest } from "./fake-anthropic";
 import type { Status } from "./steps";
 
 export const MOSS_LIST_STEP = "MOSS (the bots app) on a fresh home where only MOSS has run (no MOSS Code, no single answer key) and the bots are engine data: its list shows MOSS, the default bot (her record made by default, her face pinned to the coral tile with round eyes), with her face drawn from those pins and her mood in words, and only the engine's bots";
@@ -813,6 +813,15 @@ async function ticksRow(s: UnitState): Promise<string> {
   return `the OK card placed ${placeWords(place)} with its three boxes drawn ticked; one unticked by a click and Approve pressed in MOSS: the engine runs ${installed.id} (${states.parent}), alpha (${states.alpha}) and gamma (${states.gamma}) and keeps beta ${states.beta}`;
 }
 
+/** Whether the model may call the tool whose name ends in `tool` in this request: it has it, and not as one held back that nothing in the conversation has loaded. */
+function usableIn(r: FakeRequest, tool: string): boolean {
+  const name = r.tools.find((n) => n.endsWith(tool));
+  if (name === undefined) return false;
+  const body = r.body as { tools?: { name?: string; defer_loading?: boolean }[]; messages?: unknown } | undefined;
+  if (body?.tools?.find((t) => t.name === name)?.defer_loading !== true) return true;
+  return new RegExp(`"type":"tool_reference","(tool_)?name":${JSON.stringify(name)}`).test(JSON.stringify(body.messages ?? []));
+}
+
 async function toolsRow(s: UnitState): Promise<string> {
   const plugin = s.feedPlugin;
   if (plugin === undefined) s.x.fail("the panel row added no plugin to set a tool of");
@@ -820,13 +829,14 @@ async function toolsRow(s: UnitState): Promise<string> {
   const toolOf = async (): Promise<{ availability?: string; declared?: string } | undefined> => (await s.c.request<Perms>("tool.permissions", {})).plugins.filter((p) => p.pluginId === plugin).flatMap((p) => p.tools).find((t) => t.name === "FeedProbe");
   const was = await toolOf();
   if (was === undefined) s.x.fail("tool.permissions doesn't list the plugin's FeedProbe");
+  const feedProbe = `mcp__${(await s.c.request<Perms>("tool.permissions", {})).plugins.find((p) => p.pluginId === plugin && p.tools.some((t) => t.name === "FeedProbe"))!.server}__FeedProbe`;
   // Offered before: a turn's request carries it.
   const asked0 = s.x.fake.requests.length;
   await openBot(s, "alpha", "MOSS");
   const t0 = tag("TOOLA");
   await sendInMoss(s, "MOSS", t0);
   await botSaid(s, `ACCEPTANCE-REPLY-OK ${t0}`);
-  const offered = s.x.fake.requests.slice(asked0).some((r) => r.tools.some((n) => n.endsWith("FeedProbe")));
+  const offered = s.x.fake.requests.slice(asked0).some((r) => usableIn(r, "FeedProbe"));
   // The Plugins page: FeedProbe's "Bots get it" set to Off.
   await s.w.click("[data-person]");
   await s.w.click(".list__bottom .nav-item", "Plugins");
@@ -836,7 +846,7 @@ async function toolsRow(s: UnitState): Promise<string> {
   const now = await s.x.until("tool.permissions to say FeedProbe is off", 15_000, async () => ((await toolOf())?.availability === "off" ? "off" : undefined), 300)
     .catch(async () => s.x.fail(`after the press on Off, tool.permissions says FeedProbe is ${JSON.stringify(await toolOf())}`));
   const drawnOn = await s.w.waitFor<string>("the page showing Off chosen", `document.querySelector(${JSON.stringify(off)})?.getAttribute('aria-checked') === 'true' ? 'yes' : null`, 10_000);
-  // Her next turn isn't offered it.
+  // Her next turn can't use it: a tool held back stays in the request marked as not loaded, so what counts is that none has it loaded, and that a call to it is refused.
   await openBot(s, "alpha", "MOSS");
   const asked1 = s.x.fake.requests.length;
   const t1 = tag("TOOLB");
@@ -844,8 +854,13 @@ async function toolsRow(s: UnitState): Promise<string> {
   await botSaid(s, `ACCEPTANCE-REPLY-OK ${t1}`);
   const after = s.x.fake.requests.slice(asked1);
   if (after.length === 0) s.x.fail("her turn after the change reached no model");
-  if (after.some((r) => r.tools.some((n) => n.endsWith("FeedProbe")))) s.x.fail("her turn after the change was still offered FeedProbe");
-  return `FeedProbe was ${was!.availability ?? was!.declared ?? "?"} and ${offered ? "offered" : "not offered (deferred)"} in her turn; Off pressed on MOSS's Plugins page (drawn chosen: ${drawnOn}): tool.permissions says ${now}, and her next turn (${after.length} request(s)) wasn't offered it`;
+  if (after.some((r) => usableIn(r, "FeedProbe"))) s.x.fail("her turn after the change could still use FeedProbe");
+  const asked2 = s.x.fake.requests.length;
+  await sendInMoss(s, "MOSS", `ACCEPTANCE-FORCE ${feedProbe} {}`);
+  const refused = await s.x.until("the answer to her call of FeedProbe while it is off", 60_000, () => s.x.fake.requests.slice(asked2).find((r) => r.toolResult !== undefined)?.toolResult, 300);
+  if (!refused.isError || refused.text.includes("acceptance-feed-pong")) s.x.fail(`her call of FeedProbe while it is off wasn't refused: ${refused.text.slice(0, 200)}`);
+  await botSaid(s, "ACCEPTANCE-DONE");
+  return `FeedProbe was ${was!.availability ?? was!.declared ?? "?"} and ${offered ? "offered" : "not offered (deferred)"} in her turn; Off pressed on MOSS's Plugins page (drawn chosen: ${drawnOn}): tool.permissions says ${now}, her next turn (${after.length} request(s)) didn't have it loaded, and her call of it was refused ("${refused.text.slice(0, 80)}")`;
 }
 
 async function instructionsRow(s: UnitState): Promise<string> {
@@ -1539,7 +1554,8 @@ async function glassRow(s: UnitState): Promise<string> {
     // clear of it.
     const tops = await w.eval<{ first: number; bar: number }>(`(() => { const m = document.querySelector('.messages'); m.scrollTop = 0; return { first: m.firstElementChild.getBoundingClientRect().top, bar: document.querySelector('.conversation__head').getBoundingClientRect().bottom }; })()`);
     if (tops.first < tops.bar - 0.5) x.fail(`the conversation's first line (top ${tops.first}) is born under the bar (its bottom ${tops.bar})`);
-    await w.eval(`(() => { const m = document.querySelector('.messages'); const b = [...m.querySelectorAll('.bubble-row--user')].find((e) => e.hasAttribute('data-glass-filler')); const bar = document.querySelector('.conversation__head').getBoundingClientRect(); const r = b.getBoundingClientRect(); m.scrollTop += (r.top + r.height / 2) - bar.bottom; b.setAttribute('data-glass-under', ''); return true; })()`);
+    // The shortest of the person's: half of one taller than two bars can't be under the bar.
+    await w.eval(`(() => { const m = document.querySelector('.messages'); const bar = document.querySelector('.conversation__head').getBoundingClientRect(); const fillers = [...m.querySelectorAll('.bubble-row--user')].filter((e) => e.hasAttribute('data-glass-filler')); const b = fillers.reduce((a, e) => (e.getBoundingClientRect().height < a.getBoundingClientRect().height ? e : a)); const r = b.getBoundingClientRect(); m.scrollTop += (r.top + r.height / 2) - bar.bottom; b.setAttribute('data-glass-under', ''); return true; })()`);
     await sleep(400);
     for (const which of ["light", "dark"] as const) {
       await scheme(which);

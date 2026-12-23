@@ -13,7 +13,7 @@ const ALPHA: BotView = { id: "alpha", name: "Alpha", model: "openai/gpt-6", effo
 const STUDIO: ComputerView = computerView("Studio", { device: "d1", level: "ask-risky", link: "self", isMain: true });
 const session = (extra: Partial<SessionView>): SessionView => ({ id: "s_alpha", kind: "bot", bot: "alpha", computer: "Studio", status: "idle", startedAt: 0, updatedAt: 0, ...extra });
 
-async function mount(s: SessionView = session({}), opts: { options?: unknown[]; refuseOption?: boolean; level?: "applied" | "card"; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; refuse?: string; kept?: Map<string, string>; models?: { id: string; name: string; providerName: string; plugin?: string; signedIn?: boolean; efforts?: string[]; defaultEffort?: string }[]; modelsRead?: () => Promise<unknown>; commands?: SlashCommand[]; run?: (name: string, args: unknown) => unknown; tokens?: Record<string, number>; calls?: Parameters<typeof fakeCore>[0]; onOpenPlugins?: (id?: string) => void; computers?: ComputerView[]; files?: Parameters<typeof fakeFiles>[0] } = {}) {
+async function mount(s: SessionView = session({}), opts: { options?: unknown[]; refuseOption?: boolean; refuseLevel?: string; level?: "applied" | "card"; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; refuse?: string; kept?: Map<string, string>; models?: { id: string; name: string; providerName: string; plugin?: string; signedIn?: boolean; efforts?: string[]; defaultEffort?: string }[]; modelsRead?: () => Promise<unknown>; commands?: SlashCommand[]; run?: (name: string, args: unknown) => unknown; tokens?: Record<string, number>; calls?: Parameters<typeof fakeCore>[0]; onOpenPlugins?: (id?: string) => void; computers?: ComputerView[]; files?: Parameters<typeof fakeFiles>[0] } = {}) {
   const core = fakeCore({ "computer.setLevel": () => (opts.level === "applied" ? { applied: true } : { applied: false, card: "card-level" }), ...opts.calls });
   // The composer spot's host callbacks: the core decides what each one is (a bot's user layer, a session's model).
   const host: string[][] = [];
@@ -21,6 +21,7 @@ async function mount(s: SessionView = session({}), opts: { options?: unknown[]; 
   const composerHost = {
     models: opts.modelsRead ?? (async () => ({ models: opts.models ?? [{ id: "openai/gpt-6", name: "GPT-6", providerName: "OpenAI" }, { id: "xai/grok-5", name: "Grok 5", providerName: "xAI" }], ...(opts.options ? { options: opts.options } : {}) })),
     setOption: async (option: string, value: string) => { host.push(["setOption", option, value]); if (opts.refuseOption) throw new Error("refused"); },
+    setLevel: async (level: unknown) => { host.push(["setLevel", String(level)]); if (opts.refuseLevel !== undefined) throw new Error(opts.refuseLevel); },
     setModel: async (model: string, effort?: string) => { host.push(["setModel", model, effort ?? ""]); held = { ...held, model, ...(effort !== undefined ? { effort } : {}) }; },
     interrupt: async () => { host.push(["interrupt"]); },
     stop: async () => { host.push(["stop"]); },
@@ -277,6 +278,29 @@ describe("the composer entry", () => {
     fireEvent.click(label);
     expect(screen.queryByRole("menuitemradio")).toBeNull();
     expect(core.calls.some((c) => c.method === "computer.setLevel")).toBe(false);
+  });
+
+  test("a coding session's level is set through the host; the cross follows the environment again; a bot's level is words", async () => {
+    const coding = await mount(session({ id: "code-9", kind: "coding", bot: undefined, level: "accept-edits" }));
+    fireEvent.click(screen.getByRole("button", { name: "Same as Studio" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Approval level: / }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Read only/ }));
+    await act(() => settle());
+    expect(coding.host).toEqual([["setLevel", "null"], ["setLevel", "read-only"]]);
+    expect(screen.queryByRole("alert")).toBeNull();
+    cleanup();
+    await mount();
+    expect(screen.queryByRole("button", { name: /^Approval level/ })).toBeNull();
+  });
+
+  test("a level the engine refuses is said; a no in MOSS's own question is not", async () => {
+    for (const [refuseLevel, said] of [["the engine said: closed", true], ["Fully automatic wasn't confirmed: nothing changed", false]] as const) {
+      cleanup();
+      await mount(session({ id: "code-9", kind: "coding", bot: undefined, level: "ask" }), { refuseLevel });
+      fireEvent.click(screen.getByRole("button", { name: "Same as Studio" }));
+      await act(() => settle());
+      expect([refuseLevel, screen.queryByRole("alert") !== null]).toEqual([refuseLevel, said]);
+    }
   });
 
   test("a card in this session holds the pills", async () => {

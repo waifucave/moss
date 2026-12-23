@@ -84,6 +84,8 @@ export interface ShellProps {
   start?: ShellStart;
   /** An act of the window a plugin asked for through `shell.*` (main checked the capability and the user's press): applied once per `n`. */
   act?: { n: number; act: ShellAct };
+  /** A place the app asked for (Settings from the menu or a plugin's part, a session from the tray): gone to once per `n`, over what the window shows. */
+  asked?: { n: number; route: ShellRoute };
   /** The essential handles a plugin's own controls offer (`shell.provide`). */
   provides?: { sidebar: boolean; drag: boolean };
   /** Where the window is, for the plugin frames that read it (`shell.state`); the app's own layer hands it to the core. */
@@ -889,6 +891,13 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       }
     }
   }, [act]);
+  const askedDone = useRef(0);
+  const asked = props.asked;
+  useEffect(() => {
+    if (asked === undefined || asked.n === askedDone.current) return;
+    askedDone.current = asked.n;
+    latest.current.navigate(asked.route);
+  }, [asked]);
 
   // Escape puts the split back while the panel fills the area, unless something in the page took the key (a field, a menu, the terminal, a dialog).
   useEffect(() => {

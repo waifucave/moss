@@ -247,7 +247,7 @@ export const SessionView = z.object({
    *  takeover. Absent: the computer running the session. A plain string: an id no computer here has (it is no longer paired)
    *  still parses, and the session starts on its own computer and says so. */
   attachedComputer: utf16(200).optional(),
-  /** A coding session's own approval level, the one the person chose in its composer (`session.setLevel`); its
+  /** A coding session's own approval level: its environment's when it began, or the one the person chose since (`session.setLevel`); its
    *  value is one of `LEVELS`. Absent: it follows its computer's level (a session saved before this field, an older engine, and
    *  every bot, side thread and bot's agent, which keep their computer's level from Settings). A plain string and not an enum on purpose: a value
    *  a later release records must still parse here, and reads as the computer's level. */
@@ -841,9 +841,9 @@ export const SESSIONS_METHODS = {
   sessionSetLevel: defineMethod({
     name: "session.setLevel", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
     chat: NOT_A_SETTING.session,
-    params: z.object({ id: SessionId, level: Level, confirmed: z.literal(true).optional() }),
+    params: z.object({ id: SessionId, level: Level.nullable(), confirmed: z.literal(true).optional() }),
     result: z.object({ ok: z.literal(true), applies: z.enum(["now", "at-turn-end"]) }),
-    doc: "Sets the approval level of a coding session (a bot, its side threads and its agents use their computer's level, set in Settings): the person's own app, terminal or phone only. `automatic` needs `confirmed: true`. Lowering applies at once (`now`); raising applies when the running turn ends (`at-turn-end`), or at once when the session is idle. The session's view (`level`) shows the new level at once, and `session_changed` carries it.",
+    doc: "Sets the approval level of a coding session, or takes it back to following its environment's (`level: null`: it has none of its own again, and a later change of the environment's level reaches it) (a bot, its side threads and its agents use their computer's level, set in Settings): the person's own app, terminal or phone only. `automatic`, and following an environment that is at `automatic`, need `confirmed: true`. Lowering applies at once (`now`); raising applies when the running turn ends (`at-turn-end`), or at once when the session is idle. The session's view (`level`) shows the new level at once, and `session_changed` carries it.",
   }),
   sessionOrganize: defineMethod({
     name: "session.organize", owner: "D", roles: ["app", "remote"], userOnly: true,

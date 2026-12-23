@@ -1,8 +1,8 @@
 // The tool setting (spec §6.7, G10), end to end over the real `PluginMcp`, the real store and the bridge's real listing: a tool
 // the user turned OFF is in no model's tool list (a bot, a side thread, MOSS's own agent, an ACP agent through the bridge, the
 // Glossary's index) and a call to it is refused with a plain reason, also by a session already running that cached its name;
-// ON DEMAND is found through Glossary and not preloaded; ALWAYS ON is preloaded; the default is what the plugin declares and
-// survives an update; the setting changes nothing about what raises a card; and only the user's own client sets it.
+// ON DEMAND is found through Glossary and not preloaded; ALWAYS ON is preloaded; the default is on demand, but for a tool of
+// MOSS's own tree that asks to be preloaded, and survives an update; the setting changes nothing about what raises a card; and only the user's own client sets it.
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -94,6 +94,10 @@ async function world(declared: { web: Record<string, string>; blender: Record<st
       if (listed !== undefined) blenderTools = listed;
       await mcp.relist("acme", ["blender"]);
     },
+    redeclareWeb: async (web: Record<string, string>) => {
+      (entries[0]!.value as { tools: unknown }).tools = web;
+      await mcp.relist("moss", ["web"]);
+    },
     loads: (kind: (typeof KINDS)[number], server = ACME) => Object.fromEntries((mcp.servers(kind).find((s) => s.server === server)?.tools ?? []).map((t) => [t.name, t.load])),
     close: () => mcp.close(),
   };
@@ -182,8 +186,8 @@ describe("on demand and always on", () => {
   test("on demand is behind Glossary and not preloaded; always on is preloaded; each follows the user, whatever the plugin declared", async () => {
     const w = await world();
     try {
-      // Declared: Render preload, Export on demand: the defaults.
-      for (const kind of KINDS) expect(w.loads(kind)).toEqual({ Render: "preload", Export: "on-demand" });
+      // The defaults: on demand both, though the plugin asks for Render to be preloaded.
+      for (const kind of KINDS) expect(w.loads(kind)).toEqual({ Render: "on-demand", Export: "on-demand" });
       w.store.setAvailability(ACME, "Render", "on-demand");
       w.store.setAvailability(ACME, "Export", "always");
       for (const kind of KINDS) expect(w.loads(kind)).toEqual({ Render: "on-demand", Export: "preload" });
@@ -200,7 +204,7 @@ describe("on demand and always on", () => {
     }
   });
 
-  test("a whole server's value covers the tools it lists now; one the plugin adds later starts at its own declared default", async () => {
+  test("a whole server's value covers the tools it lists now; one the plugin adds later starts on demand", async () => {
     const w = await world();
     try {
       w.store.setAvailability(ACME, undefined, "off");
@@ -208,24 +212,24 @@ describe("on demand and always on", () => {
       // Every tool off: the server itself is not offered.
       for (const kind of KINDS) expect(w.mcp.servers(kind).map((s) => s.server)).toEqual(["web"]);
       await w.redeclare({ Render: "preload", Export: "on-demand", Bake: "preload" }, ["Render", "Export", "Bake"]);
-      expect(w.store.list().filter((r) => r.server === ACME).map((r) => [r.tool, r.availability])).toEqual([["Bake", "always"], ["Export", "off"], ["Render", "off"]]);
-      expect(w.loads("bot")).toEqual({ Bake: "preload" });
+      expect(w.store.list().filter((r) => r.server === ACME).map((r) => [r.tool, r.availability])).toEqual([["Bake", "on-demand"], ["Export", "off"], ["Render", "off"]]);
+      expect(w.loads("bot")).toEqual({ Bake: "on-demand" });
     } finally {
       w.close();
     }
   });
 });
 
-describe("the default is what the plugin declares, and it survives an update", () => {
-  test("with nothing stored the tool follows its declaration, and a changed declaration moves it", async () => {
+describe("the default, and what the user chose, survive an update", () => {
+  test("with nothing stored a tool is on demand whatever its plugin declares; one of MOSS's own follows its declaration, and a changed one moves it", async () => {
     const w = await world();
     try {
-      expect(w.store.row(ACME, "Render")).toMatchObject({ declared: "preload", availability: "always", permission: "ask" });
-      expect(w.store.row(ACME, "Export")).toMatchObject({ declared: "on-demand", availability: "on-demand" });
-      await w.redeclare({ Render: "on-demand", Export: "preload" });
-      expect(w.store.row(ACME, "Render")).toMatchObject({ declared: "on-demand", availability: "on-demand" });
-      expect(w.store.row(ACME, "Export")).toMatchObject({ declared: "preload", availability: "always" });
-      expect(w.loads("bot")).toEqual({ Render: "on-demand", Export: "preload" });
+      for (const t of ["Render", "Export"]) expect(w.store.row(ACME, t)).toMatchObject({ declared: "on-demand", availability: "on-demand", permission: "ask" });
+      expect(w.loads("bot", "web")).toEqual({ WebSearch: "preload", WebFetch: "preload" });
+      expect(w.store.row("web", "WebFetch")).toMatchObject({ declared: "preload", availability: "always" });
+      await w.redeclareWeb({ WebSearch: "preload", WebFetch: "on-demand" });
+      expect(w.store.row("web", "WebFetch")).toMatchObject({ declared: "on-demand", availability: "on-demand" });
+      expect(w.loads("bot", "web")).toEqual({ WebSearch: "preload", WebFetch: "on-demand" });
       expect(w.settings().mcp?.toolAvailability).toBeUndefined();
     } finally {
       w.close();
@@ -238,8 +242,8 @@ describe("the default is what the plugin declares, and it survives an update", (
       w.store.setAvailability(ACME, "Render", "off");
       w.store.setAvailability(ACME, "Export", "always");
       await w.redeclare({ Render: "preload", Export: "preload" });
-      expect(w.store.row(ACME, "Render")).toMatchObject({ declared: "preload", availability: "off" });
-      expect(w.store.row(ACME, "Export")).toMatchObject({ declared: "preload", availability: "always" });
+      expect(w.store.row(ACME, "Render")).toMatchObject({ availability: "off" });
+      expect(w.store.row(ACME, "Export")).toMatchObject({ availability: "always" });
       // The listing the Tools tab prunes by still names both: nothing is dropped.
       expect(pruneDroppedTools(w.settings(), w.mcp.toolListing())).toBeUndefined();
       // A tool the plugin stops listing takes its value with it; listed again it starts at its declared default.
@@ -344,7 +348,7 @@ describe("only the user's own client sets it", () => {
       // The Settings rows carry both values, each its own.
       const rows = (await methods["tool.permissions"]!({}, USER)) as { plugins: { server: string; tools: { name: string; permission: string; availability: string; declared: string }[] }[] };
       expect(rows.plugins.find((p) => p.server === ACME)!.tools).toEqual([
-        expect.objectContaining({ name: "Render", permission: "ask", availability: "always", declared: "preload" }),
+        expect.objectContaining({ name: "Render", permission: "ask", availability: "on-demand", declared: "on-demand" }),
         expect.objectContaining({ name: "Export", permission: "ask", availability: "always", declared: "on-demand" }),
       ]);
     } finally {
@@ -366,7 +370,7 @@ describe("set, then send at once: the next turn's list has the new value", () =>
       w.setLive({ ...w.saves[0]! }); // the watcher catches up to the press
       w.store.setAvailability(ACME, "Export", "on-demand");
       w.setLive({ ...w.saves[0]! }); // a late reload again, of the state before the second press
-      expect(w.loads("bot")).toEqual({ Render: "preload", Export: "on-demand" });
+      expect(w.loads("bot")).toEqual({ Render: "on-demand", Export: "on-demand" });
     } finally {
       w.close();
     }

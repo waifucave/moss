@@ -441,8 +441,11 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
               // A coding session's own level; without one it follows its computer's.
               level: session?.level ?? computer.level,
               levels: MOSS_LEVELS,
-              // No onRequest: the core's way to ask for a level change through a sealed card isn't there yet, so the
-              // level is a label (computer.setLevel is never called around a card).
+              ...(kind === "coding" && host !== undefined ? {
+                follows: computer.level,
+                // The session's view brings the new level; a no in MOSS's own question changes nothing and needs no words.
+                onRequest: (level: string | null) => { setNotice(undefined); host.setLevel(level).catch((err: unknown) => { if (!/wasn't confirmed/.test(refusalText(err))) setNotice(S.levelRefused); }); },
+              } : {}),
             },
           }
         : {})}

@@ -62,6 +62,16 @@ export function unsavedQuitQuestion(titles: readonly string[], source?: string):
   return { ask: true, message: "Quit MOSS?", detail: `${which} ${has} changes that aren't saved. Quitting loses them.`, buttons: [{ id: "cancel", label: "Keep open" }, { id: "quit", label: "Quit anyway" }] };
 }
 
+/** How long after the Mac said it is shutting down or logging out a quit still counts as the system's: it asks every app to quit right after it said so. */
+export const SYSTEM_ENDS_MS = 60_000;
+
+/** Whether a quit the Mac asks for is the system ending the app (a logout, a restart, a shutdown) and not the person's (the Dock's Quit): nobody is at a question
+ *  about the bots then, and the engine isn't told to quit. It gets the system's own signal where it ends with the session, and runs on where it is meant to.
+ *  `saidAt`: when the Mac said it (0: it didn't). */
+export function systemEnds(saidAt: number, now: number): boolean {
+  return saidAt > 0 && now - saidAt < SYSTEM_ENDS_MS;
+}
+
 /** Whether the app may go on to quit or restart, asking once first when a panel holds unsaved work. `ask` shows the question (a native
  *  dialog, or a test's answer) and answers the button's id. A logout or shutdown, and a quit another process asked for (`launcher`,
  *  `smoke`), never ask: no person is at a card, and a system waiting on one only kills the app. */

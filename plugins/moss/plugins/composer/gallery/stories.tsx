@@ -142,19 +142,19 @@ export const stories: Story[] = [
     ),
   },
   {
-    id: "composer/level-asked",
-    title: "A level change asked for",
-    notes: "The pill names the environment the level belongs to. A pick is a request: the old level stands, with the asked-for one beside it, until the sealed card is answered (spec §5.5).",
+    id: "composer/level-own",
+    title: "A session with a level of its own",
+    notes: "The words stand in a box in the warning colour, with a cross that follows the environment again; the menu's last row does the same. Without one of its own the level is plain words.",
     render: () => (
       <Bottom>
-        <Demo level={{ ...LEVEL, requested: "automatic" }} initialMenu="level" />
+        <Demo level={{ ...LEVEL, level: "accept-edits", follows: "ask-risky", onRequest: noop }} initialMenu="level" />
       </Bottom>
     ),
   },
   {
     id: "composer/level-menu",
     title: "Picking the approval level",
-    notes: "MOSS's five levels (spec §9.1) on Studio, ask-when-risky the default; a pick raises a card first.",
+    notes: "MOSS's five levels (spec §9.1) on Studio, ask-when-risky the default; MOSS asks before Fully automatic.",
     render: () => (
       <Bottom>
         <Demo initialMenu="level" />
