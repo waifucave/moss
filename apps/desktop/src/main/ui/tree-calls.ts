@@ -160,6 +160,7 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.tasks": SESSION_READ,
   "session.taskSteps": SESSION_READ,
   "session.taskOutput": SESSION_READ,
+  "session.servers": SESSION_READ,
   // What the person does with them, each their own press: another branch, a pull request with their own GitHub sign-in, a task
   // stopped or cleared (`sessions.work`). A file marked as seen is only the person's place: a reader of the session may.
   "session.switchBranch": press(SESSIONS_WORK),
@@ -192,6 +193,9 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // A side chat beside a session, and a new session that goes on from one of its answers (`beside-calls.ts`): each the person's press.
   "session.sideChat": press(SESSIONS_WORK),
   "session.branch": press(SESSIONS_WORK),
+  // The question a session's agent waits on, skipped by the person's own press (the engine's `session.answer` with `skipped`, which takes it from the
+  // person alone). MOSS's own parts' only.
+  "session.skipQuestion": { ...press(SESSIONS_WORK), chat: NOT_A_SETTING.talk },
   "archive.history": ARCHIVE_READ,
   "archive.list": ARCHIVE_READ,
   // The account MOSS is signed in with: its name and email.
@@ -761,6 +765,12 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
   if (BESIDE_CALLS.has(r.method)) {
     if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Side chats and branches are MOSS Code's own.");
     return besideCall(r, has);
+  }
+  if (r.method === "session.skipQuestion") {
+    if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Skipping a question is MOSS Code's own.");
+    const { id, callId } = obj(r.params);
+    if (typeof id !== "string" || id === "" || typeof callId !== "string" || callId === "") throw r.refuse("which question?");
+    return r.request("session.answer", { id, callId, answers: {}, skipped: true });
   }
   if (MOVE_CALLS.has(r.method)) {
     if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Moving a session is MOSS Code's own.");

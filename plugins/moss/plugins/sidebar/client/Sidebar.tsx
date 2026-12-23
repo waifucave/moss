@@ -82,7 +82,7 @@ export function drawnRows(sessions: readonly SidebarSession[], folded: (id: stri
 
 /** A name that fades out at its end when it does not fit (docs/brand.md, "the fade"; never an "…"): measured, so one that fits never fades.
  *  The fade's length is the window's `--cl-fade`. */
-function Fade({ className, children }: { className: string; children: ReactNode }) {
+export function Fade({ className, children }: { className: string; children: ReactNode }) {
   const ref = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const e = ref.current;
@@ -194,6 +194,7 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
           {session.backend && <small className="cl-sidebar__where">
             <Fade className="cl-sidebar__title">{[backend.name, session.computer].filter(Boolean).join(" · ")}</Fade>
           </small>}
+          {session.why !== undefined && <small className="cl-sidebar__why" title={session.why}><Fade className="cl-sidebar__title">{session.why}</Fade></small>}
         </span>
         {fold !== undefined && <span className="cl-sidebar__fold-room" aria-hidden="true" />}
         {own && (
@@ -230,7 +231,9 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
           {...(does.onOpenPr && pr !== undefined ? { onOpenPr: () => does.onOpenPr!(session.id, pr.url) } : {})}
           {...(does.onWindow && !session.archived ? { onWindow: () => does.onWindow!(session.id) } : {})}
           {...(does.onFolder && session.here ? { onFolder: () => does.onFolder!(session.id), onProgram: (program: string) => does.onFolder!(session.id, program), ...(does.programs ? { programs: does.programs } : {}) } : {})}
-          {...(does.onLevel && !session.archived ? { onLevel: does.onLevel } : {})}
+          {...(does.onLevel && !session.archived ? { onLevel: () => does.onLevel!(session.id) } : {})}
+          {...(does.onBranchOff && session.branches ? { onBranchOff: () => does.onBranchOff!(session.id) } : {})}
+          {...(does.onMove && session.moveTo?.length ? { moveTo: session.moveTo, onMove: (to: string) => does.onMove!(session.id, session.title, to) } : {})}
           {...(does.onOrganize ? {
             ...(session.archived ? {} : { onPin: () => does.onOrganize!(session.id, { pinned: !session.pinned }), onRename: () => setNaming(true), onTranscript: (transcript: TranscriptView) => does.onOrganize!(session.id, { transcript }), ...(session.unread ? {} : { onUnread: () => does.onOrganize!(session.id, { unread: true }) }) }),
             onArchive: () => does.onOrganize!(session.id, { archived: !session.archived }),
