@@ -116,12 +116,14 @@ private fun rowKey(item: Item): String = when (item) {
     Item.Status -> "status"
 }
 
-/** Where the first message on the screen stands while earlier ones go in above it (`at` right before, `put` with the rows that hold them). */
+/** Where a message on the screen stands while earlier ones go in above it (`at` right before, `put` with the rows that hold them). The second one on the screen: the first
+ *  of all has nothing above it, and gets the gap to the one before it inside its own row once there is one, so its words would move although its row stayed. */
 private class KeptPlace {
     private var row: Pair<Any, Int>? = null
 
     fun at(list: LazyListState) {
-        row = list.layoutInfo.visibleItemsInfo.firstOrNull { (it.key as? String)?.startsWith("m-") == true }?.let { it.key to it.offset }
+        val shown = list.layoutInfo.visibleItemsInfo.filter { (it.key as? String)?.startsWith("m-") == true }
+        row = (shown.getOrNull(1) ?: shown.firstOrNull())?.let { it.key to it.offset }
     }
 
     fun put(list: LazyListState, rows: List<Item>, before: Int) {
@@ -254,7 +256,7 @@ fun ConversationScreen(
     val cardPlaces = rows.withIndex().filter { it.value is Item.CardItem }.associate { (it.value as Item.CardItem).card.id to it.index }
     var lastPlaces by remember(model) { mutableStateOf(cardPlaces) }
     val latest = rememberUpdatedState(itemCount)
-    // Earlier messages went in above: the one that was first on the screen is put back where it stood, in the same layout that shows them. Without it the list
+    // Earlier messages went in above: one that was on the screen is put back where it stood, in the same layout that shows them. Without it the list
     // stays at its topmost item, the button, and the reader is at the start of what came in.
     val keep = remember(model) { KeptPlace() }
     SideEffect { keep.put(list, rows, before = if (model.hasEarlier) 1 else 0) }
