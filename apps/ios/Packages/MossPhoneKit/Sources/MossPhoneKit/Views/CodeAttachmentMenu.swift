@@ -103,7 +103,8 @@ struct CodeAttachmentCard: View {
     private func row(_ title: String, _ icon: MossIcon?, detail: String? = nil, opens: Bool = false, label: String? = nil, action: @escaping () -> Void) -> some View {
         CardRow(action: action) {
             HStack(spacing: 14) {
-                Group { if let icon { MossGlyph(icon, size: 20) } else { Color.clear.frame(width: 20, height: 20) } }.frame(minWidth: 20)
+                // With no icon its room stays, at every text size: the names stand in one column.
+                MossGlyph(icon ?? .check, size: 20).opacity(icon == nil ? 0 : 1).accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(title).font(.body).fadesWhenLong()
                     if let detail { Text(detail).font(.footnote).foregroundStyle(.secondary) }
