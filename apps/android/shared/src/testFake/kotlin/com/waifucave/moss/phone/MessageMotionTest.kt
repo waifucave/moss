@@ -163,6 +163,9 @@ class ComingAnswerTest {
         assertEquals(3, model.messages.last().stood)
         assertEquals(4, com.waifucave.moss.phone.ui.bubblesOf(model.messages.last()))
         assertNotNull(model.messages.last().cameAt)
+        model.apply(EngineEvent.ReplyBubble(s, "```sh\nnpm test\n```\n\n", false))
+        assertEquals("code is one more bubble", 4, model.messages.last().stood)
+        assertEquals(5, com.waifucave.moss.phone.ui.bubblesOf(model.messages.last()))
         // The first bar of a table is no bubble of its own yet; its heads are.
         val counts = listOf("The fares:\n\n|", "The fares:\n\n| Train | Price |", "The fares:\n\n$table")
             .map { com.waifucave.moss.phone.ui.bubblesOf(ChatMessage("t", MessageRole.bot, it, 1)) }
