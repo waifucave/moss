@@ -9,8 +9,8 @@ import openrouter from "../../model-openrouter/moss.json" with { type: "json" };
 import xai from "../../model-xai/moss.json" with { type: "json" };
 import mac from "../../system-voice/moss.json" with { type: "json" };
 import { VoiceSection } from "../../voice/client/section";
-import { SettingsModal } from "../client/SettingsModal";
-import { VALUES } from "./fixtures";
+import { SettingsModal } from "../../settings/client/SettingsModal";
+import { VALUES } from "../../settings/gallery/fixtures";
 import type { Story } from "./story";
 
 const noop = () => undefined;
