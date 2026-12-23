@@ -255,6 +255,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     const full = { sessionId: v.mainSession, threadId: "main", ...e };
     for (const k of conns.values()) if (k.attached.has(v.mainSession)) write(k, { jsonrpc: "2.0", method: "event", params: full });
   };
+  let order: { pinned: string[]; others?: string[] } = { pinned: [] };
   const summaries = new Map<string, { id: string; last?: { text: string; from: "user" | "bot" | "note"; at: number }; unread: boolean }>();
   for (const b of readme ? README_BOTS : BOTS) {
     const v = await bots.create({ name: b.name, ...(b.face !== undefined ? { face: b.face } : {}), ...(b.model !== undefined ? { model: b.model } : {}), ...(b.effort !== undefined ? { effort: b.effort } : {}), ...(b.instructions !== undefined ? { instructions: b.instructions } : {}) }, { kind: "user" });
@@ -414,6 +415,12 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         feed.set({ subject: { kind: "bots", id: v.id }, state: "idle", name: String(params.name), since: Date.now() });
         event("bots", { type: "bot_record_changed", bot: v });
         return { bot: v };
+      }
+      case "bot.order": return { order };
+      case "bot.setOrder": {
+        order = params.order as typeof order;
+        event("bots", { type: "bot_order_changed", order });
+        return { order };
       }
       case "bot.markRead": {
         piece("bots", method);

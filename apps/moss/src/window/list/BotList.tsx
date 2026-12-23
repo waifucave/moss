@@ -2,13 +2,14 @@
 // up (so its first turn has a credential), one row per bot (its living face, its
 // name, the last line of its activity, the time and an unread dot), and at the bottom the Plugins page and the person's
 // account (MOSS's Settings). Every word a bot wrote is drawn as text, never as markup.
-import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { MossIcon, UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { HelpMark } from "@waifucave/moss-plugin-sdk/ui/help-mark";
-import { Face, MoodWords } from "../faces/Face";
-import { bridge, shortTime } from "../bridge";
+import { Face } from "../faces/Face";
+import { bridge } from "../bridge";
 import { MaterialPicker, type Material } from "../faces/MaterialPicker";
 import { Notices } from "./Notices";
+import { Rows } from "./Rows";
 import type { BotRow, ModelRow, MossView } from "../../shared/view";
 
 export type Page = { bot: string } | { page: "plugins" | "settings" };
@@ -94,15 +95,14 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
           {why !== undefined ? <p className="new-bot__why" role="status">{why}</p> : null}
         </div>
       ) : null}
-      <ul className="rows">
-        {bots.map((b) => <BotItem key={b.id} bot={b} selected={b.id === selected} onOpen={() => props.onPage({ bot: b.id })} onMenu={(x, y) => setMenu({ bot: b.id, x, y })} />)}
-      </ul>
+      <Rows bots={bots} selected={selected} fixed={q !== ""} onOpen={(bot) => props.onPage({ bot })} onMenu={(bot, x, y) => setMenu({ bot, x, y })} />
       {menu !== undefined ? (
         <BotMenu
           bot={props.view.bots.find((b) => b.id === menu.bot)} x={menu.x} y={menu.y}
           onClose={() => { const id = menu.bot; setMenu(undefined); document.querySelector<HTMLElement>(`[data-bot-row="${CSS.escape(id)}"]`)?.focus(); }}
           onSettings={() => { const id = menu.bot; setMenu(undefined); props.onBotSettings?.(id); }}
           onOpen={() => { const id = menu.bot; setMenu(undefined); props.onPage({ bot: id }); }}
+          onPin={(pinned) => { const id = menu.bot; setMenu(undefined); bridge().pinBot(id, pinned); }}
         />
       ) : null}
       {bots.length > 0 && props.view.botsLoading === true ? <p className="list__empty" data-bots-loading>Loading your other bots…</p> : null}
@@ -124,7 +124,7 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
 }
 
 /** A bot's small menu: its settings first, then its conversation. The arrow keys move between the items; Escape or a press outside closes it. */
-function BotMenu(props: { bot: BotRow | undefined; x: number; y: number; onClose: () => void; onSettings: () => void; onOpen: () => void }) {
+function BotMenu(props: { bot: BotRow | undefined; x: number; y: number; onClose: () => void; onSettings: () => void; onOpen: () => void; onPin: (pinned: boolean) => void }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => { box.current?.querySelector<HTMLElement>("[role=menuitem]")?.focus(); }, []);
   useEffect(() => {
@@ -144,37 +144,7 @@ function BotMenu(props: { bot: BotRow | undefined; x: number; y: number; onClose
     <div className="bot-menu" role="menu" aria-label={`${props.bot.name}'s menu`} ref={box} style={{ left: props.x, top: props.y }} onKeyDown={onKey} data-bot-menu={props.bot.id}>
       <button type="button" role="menuitem" className="bot-menu__item" data-bot-menu-settings onClick={props.onSettings}>{`${props.bot.name}'s settings`}</button>
       <button type="button" role="menuitem" className="bot-menu__item" data-bot-menu-open onClick={props.onOpen}>Open conversation</button>
+      <button type="button" role="menuitem" className="bot-menu__item" data-bot-menu-pin onClick={() => props.onPin(props.bot!.pinned !== true)}>{props.bot.pinned === true ? "Unpin" : "Pin"}</button>
     </div>
-  );
-}
-
-function BotItem(props: { bot: BotRow; selected: boolean; onOpen: () => void; onMenu: (x: number, y: number) => void }) {
-  const b = props.bot;
-  const line = b.last === undefined ? undefined : `${b.last.from === "user" ? "You: " : ""}${b.last.text}`;
-  return (
-    <li>
-      <button type="button" className={`row${props.selected ? " is-on" : ""}${b.unread ? " is-unread" : ""}`} data-bot-row={b.id} onClick={props.onOpen} aria-current={props.selected ? "true" : undefined} aria-haspopup="menu"
-        onContextMenu={(e: MouseEvent<HTMLButtonElement>) => { e.preventDefault(); props.onMenu(e.clientX, e.clientY); }}
-        onKeyDown={(e) => {
-          if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
-            e.preventDefault();
-            const r = e.currentTarget.getBoundingClientRect();
-            props.onMenu(r.left + 24, r.bottom - 8);
-          }
-        }}>
-        <Face name={b.name} {...(b.face !== undefined ? { face: b.face } : {})} mood={b.mood} size={44} />
-        <span className="row__text">
-          <span className="row__head">
-            <span className="row__name">{b.name}</span>
-            {b.last !== undefined ? <span className="row__time">{shortTime(b.last.at)}</span> : null}
-          </span>
-          <span className="row__line">
-            <MoodWords mood={b.mood} {...(b.tool !== undefined ? { tool: b.tool } : {})} />
-            {line !== undefined ? <span className="row__last">{line}</span> : null}
-          </span>
-        </span>
-        {b.unread ? <span className="row__unread" aria-label="Unread" /> : null}
-      </button>
-    </li>
   );
 }

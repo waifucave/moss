@@ -209,6 +209,15 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .text-button--solid { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
 
 .rows { list-style: none; margin: 0; padding: 0 8px; overflow-y: auto; flex: 1; min-height: 0; }
+.rows__line { height: 1px; margin: 4px 10px; background: var(--line); }
+.rows.is-moving { cursor: grabbing; }
+.rows.is-moving > li { transition: transform 0.16s ease; }
+.rows.is-moving .row { pointer-events: none; }
+.rows.is-moving > li:not(.is-held) .row:not(.is-on) { background: transparent; }
+.rows > li.is-held { position: relative; z-index: 1; transition: none; }
+.rows > li.is-held .row { background: var(--float); box-shadow: var(--float-shadow); }
+.rows > li.is-dropped { transition: transform 0.15s ease; }
+@media (prefers-reduced-motion: reduce) { .rows.is-moving > li, .rows > li.is-dropped { transition: none; } }
 .row { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 12px; width: 100%; padding: 9px 10px; border: 0; border-radius: 12px; background: transparent; text-align: left; position: relative; }
 .row:hover { background: var(--hover); }
 .row.is-on { background: var(--selected); }
