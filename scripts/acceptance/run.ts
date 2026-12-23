@@ -4447,8 +4447,9 @@ async function canvasRun(app: { exe: string; args: string[] }): Promise<void> {
     home, requests: () => fake?.requests ?? [],
     root, logs, userHome, launchDir, keyedModel: KEYED_MODEL,
     driver: async () => (await appDriver()).client,
-    installFixture: (c) => installFixture(c, "acceptance-canvas"),
-    removeFixture: (c) => removeFixture(c, "acceptance-canvas"),
+    // Where the app's window is really shown, its cards are its own: the engine takes their answer from there and from nowhere else, so they are pressed in it.
+    installFixture: (c, cdp, appLog) => installFixture(c, "acceptance-canvas", pressedInApp(cdp, appLog)),
+    removeFixture: (c, cdp, appLog) => removeFixture(c, "acceptance-canvas", pressedInApp(cdp, appLog)),
     startCodeApp: (port, appearance) => startChild("canvas-code-app", app.exe, [...app.args, "--moss-headless", "--use-mock-keychain", `--remote-debugging-port=${port}`], {
       ...baseEnv(), ...shownWindow(), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_APPEARANCE_FILE: appearance, MOSS_DEV_DEBUG: "1", MOSS_TEST_MAIN_FRONT_FILE: codeFront,
     }),
@@ -4473,32 +4474,40 @@ async function canvasRun(app: { exe: string; args: string[] }): Promise<void> {
   });
 }
 
+/** A card answered over the run's own connection, as a sealed frame's press is: for a unit's setup, where no app's window draws the card. */
+async function answerOverRpc(c: MossClient, card: Card, option: string, what: string): Promise<void> {
+  const frame = await c.request<{ channel: string }>("card.frame", { id: card.id });
+  const r = await c.request<{ accepted: boolean; reason?: string }>("card.answer", { id: card.id, hash: card.hash, option, proof: { via: "sealed-frame", frame: frame.channel, input: "click", at: Date.now() } });
+  if (!r.accepted) fail(`card.answer refused ${what}: ${r.reason ?? "no reason"}`);
+}
+
+/** The press on a card in the app itself, where its window is really shown (`shownWindow`); undefined where it isn't, and the card is answered over RPC. */
+const pressedInApp = (cdp: Cdp, appLog: string): ((card: Card) => Promise<unknown>) | undefined => (Object.keys(shownWindow()).length > 0 ? (card) => pressInHerTab(cdp, card, appLog) : undefined);
+
 /** A fixture plugin of the run's removed again, its card (if it shows one) answered over RPC as `installFixture` answers its OK. */
-async function removeFixture(c: MossClient, id: string): Promise<void> {
+async function removeFixture(c: MossClient, id: string, press?: (card: Card) => Promise<unknown>): Promise<void> {
   const r = await c.request<{ card?: string }>("plugin.remove", { id }, 60_000);
   if (r.card !== undefined) {
     const card = await until(`${id}'s removal card`, 30_000, async () => (await cards(c)).find((k) => k.id === r.card));
     const option = card.options.find((x) => x.kind === "approve");
     if (option === undefined) fail(`${id}'s removal card has no approve option`);
-    const frame = await c.request<{ channel: string }>("card.frame", { id: card.id });
-    const a = await c.request<{ accepted: boolean; reason?: string }>("card.answer", { id: card.id, hash: card.hash, option: option!.id, proof: { via: "sealed-frame", frame: frame.channel, input: "click", at: Date.now() } });
-    if (!a.accepted) fail(`card.answer refused ${id}'s removal: ${a.reason ?? "no reason"}`);
+    if (press !== undefined) await press(card);
+    else await answerOverRpc(c, card, option!.id, `${id}'s removal`);
   }
   await until(`${id} removed`, 60_000, async () => ((await c.request<{ plugin?: unknown }>("plugin.get", { id }).catch(() => ({ plugin: undefined }))).plugin === undefined ? true : undefined));
 }
 
 /** A fixture plugin of the run's (scripts/acceptance/fixtures/<id>) installed from a copy of its folder and OK'd over RPC, as `installEcho`
  *  does for step 4's: for a unit whose app is already running over the home (the OK is the unit's setup, not a row). */
-async function installFixture(c: MossClient, id: string): Promise<void> {
+async function installFixture(c: MossClient, id: string, press?: (card: Card) => Promise<unknown>): Promise<void> {
   const folder = join(root, "plugin-src", id);
   cpSync(join(import.meta.dir, "fixtures", id), folder, { recursive: true });
   const installed = await c.request<{ id: string; state: string; card?: string }>("plugin.install", { source: { from: "folder", path: folder } }, 60_000);
   const card = await until(`${id}'s OK card`, 30_000, async () => (await cards(c)).find((k) => (installed.card !== undefined && k.id === installed.card) || k.pluginId === installed.id));
   const option = card.options.find((x) => x.kind === "approve");
   if (option === undefined) fail(`${id}'s OK card has no approve option`);
-  const frame = await c.request<{ channel: string }>("card.frame", { id: card.id });
-  const r = await c.request<{ accepted: boolean; reason?: string }>("card.answer", { id: card.id, hash: card.hash, option: option!.id, proof: { via: "sealed-frame", frame: frame.channel, input: "click", at: Date.now() } });
-  if (!r.accepted) fail(`card.answer refused ${id}'s OK: ${r.reason ?? "no reason"}`);
+  if (press !== undefined) await press(card);
+  else await answerOverRpc(c, card, option!.id, `${id}'s OK`);
   const state = await until(`${id} to be enabled after its OK`, 60_000, async () => {
     const st = (await c.request<{ plugin?: { state?: string } }>("plugin.get", { id: installed.id }).catch(() => undefined))?.plugin?.state;
     return st !== undefined && st !== "found" && st !== "installing" ? st : undefined;
