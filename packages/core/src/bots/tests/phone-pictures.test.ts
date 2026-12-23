@@ -36,7 +36,7 @@ const png = (size: number): Uint8Array => {
   return out;
 };
 
-async function setup(o: { limits?: Partial<StageLimits>; relay?: BotRelay; pictureThere?: SessionsMethodsDeps["pictureThere"] } = {}) {
+async function setup(o: { limits?: Partial<StageLimits>; relay?: BotRelay; pictureThere?: SessionsMethodsDeps["pictureThere"]; actThere?: SessionsMethodsDeps["actThere"] } = {}) {
   const clock = new FakeClock();
   const userHome = tempDir();
   // A picture is staged in the session's own temp folder: this test's is inside its own temp home.
@@ -46,7 +46,7 @@ async function setup(o: { limits?: Partial<StageLimits>; relay?: BotRelay; pictu
   mkdirSync(home, { recursive: true });
   const phone = await pairedPhone(clock);
   const b = await boot({ home, userHome, clock, plugins: [], botSource: "records", computer: "Studio", ...(o.relay === undefined ? {} : { relay: o.relay }) });
-  const all = b.side.methods({ localDevice: "studio0000000000000", phoneMay: phone.mayStart, ...(o.pictureThere === undefined ? {} : { pictureThere: o.pictureThere }), ...(o.limits === undefined ? {} : { stageLimits: o.limits }) });
+  const all = b.side.methods({ localDevice: "studio0000000000000", phoneMay: phone.mayStart, ...(o.pictureThere === undefined ? {} : { pictureThere: o.pictureThere }), ...(o.actThere === undefined ? {} : { actThere: o.actThere, composer: { models: async () => ({ models: [] }), commands: () => [] } }), ...(o.limits === undefined ? {} : { stageLimits: o.limits }) });
   /** Every request a call makes, measured as the phone link would carry it. */
   const frames: number[] = [];
   const call = (method: string, params: unknown, caller: Caller = phone.caller()) => {
@@ -93,6 +93,26 @@ describe("a picture for a session another environment keeps", () => {
     expect(existsSync(kept) ? readdirSync(kept) : []).toEqual([]);
     // A phone still names only what it staged itself.
     expect(await fail(s.call("session.send", { id: "c_there0001", message: { text: "[Image #1]", clientMessageId: "m3", images: [{ n: 1, path: "/laptop/other.jpg" }] } }))).toContain("isn't an image this device staged");
+    await s.b.shutdown();
+  });
+});
+
+describe("what a phone's composer offers in a session another environment keeps", () => {
+  const FAR = "c_there0001";
+  const offers = { kind: "coding" as const, pictures: true, pictureChunks: { maxBytes: 1_000, chunkBytes: 100 }, files: { maxBytes: 1_000, perMessage: 4, chunkBytes: 100 }, commands: [], models: [{ id: "acme/one", name: "One", efforts: ["low"] }], model: "acme/one", efforts: ["low"], modes: [{ option: "work-mode", id: "plan", name: "Plan", selected: false }] };
+  const far = (s: S) => s.b.host.ingest({ id: FAR, kind: "coding", computer: "Laptop", status: "idle", startedAt: 1, updatedAt: 1, needsYou: { cards: 0, questions: 0 } } as never, [{ type: "status", status: "idle", seq: 0, sessionId: FAR, ts: 1, epoch: 0 }] as never, { from: "laptop", late: false });
+
+  test("its models, modes and pictures as that environment has them; a file not yet; that one away, the words alone", async () => {
+    let away = false;
+    const asked: unknown[] = [];
+    const s = await setup({ actThere: async (computer, act) => { asked.push([computer, act]); if (away) throw new Error("away"); return offers; } });
+    far(s);
+    const { files: _files, ...without } = offers;
+    expect(await s.call("session.composerOffers", { id: FAR })).toEqual(without);
+    expect(asked).toEqual([["Laptop", { method: "session.composerOffers", params: { id: FAR }, phone: true }]]);
+    away = true;
+    expect(await s.call("session.composerOffers", { id: FAR })).toMatchObject({ kind: "coding", pictures: false, models: [] });
+    await s.b.shutdown();
   });
 });
 

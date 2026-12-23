@@ -260,6 +260,8 @@ export interface SessionMeta {
   archived?: boolean;
   /** Why MOSS put it in the archive itself, for the person. */
   archivedWhy?: string;
+  /** When its name, pin and archive were last changed: of a session on two computers, the last change wins (`hearTold`). */
+  organizedAt?: { title?: number; pinned?: number; archived?: number };
   /** This computer's records set aside when its copy forked from the computer running the session (`setAside`). */
   earlier?: EarlierLog[];
   /** Set when the session ends, so a start needn't read its log. */
@@ -278,8 +280,14 @@ export interface SessionMeta {
 
 export interface SessionHanding { to: string; move: string; copy?: string }
 /** What of a session's settings goes with it when it is handed over; the rest is its computer's own. */
-export const HANDED_META = ["title", "titleBy", "pinned", "backend", "model", "effort", "definition", "shellMode", "attachedComputer", "level", "workBranches", "tasksClearedAt", "startedBy", "wroteBy"] as const;
+export const HANDED_META = ["title", "titleBy", "pinned", "archived", "archivedWhy", "organizedAt", "backend", "model", "effort", "definition", "shellMode", "attachedComputer", "level", "workBranches", "tasksClearedAt", "startedBy", "wroteBy"] as const;
 export type HandedMeta = Partial<Pick<SessionMeta, (typeof HANDED_META)[number]>>;
+/** What the computers that have a handed-over session tell each other of it (`kept-there.ts`); `settings` only from its keeper. */
+export interface ToldSession {
+  id: string; title?: string; titleBy?: TitleSource; pinned?: boolean; archived?: boolean; archivedWhy?: string;
+  at: NonNullable<SessionMeta["organizedAt"]>;
+  settings?: { model?: string; effort?: string; level?: string };
+}
 
 /** The fields `update` and a reattaching `open` may change; who the session is (kind, bot, parent) never changes.
  *  `undefined` leaves a field as it is, and `null` clears it (the session's `computer` can't be cleared). */
@@ -2018,6 +2026,7 @@ export class DurableSessionHost implements SessionHost {
       delete next.archivedWhy;
       if (edit.archived && edit.why !== undefined) next.archivedWhy = edit.why.slice(0, 300);
     }
+    next.organizedAt = { ...next.organizedAt, ["title" in edit ? "title" : "pinned" in edit ? "pinned" : "archived"]: this.#clock.now() };
     writeJsonAtomic(sessionMetaPath(this.#home, next.bot, id), next);
     s.meta = next;
     s.view = viewOfMeta(next, s.view.status, s.view.updatedAt, s.view.failure);
@@ -2470,6 +2479,37 @@ export class DurableSessionHost implements SessionHost {
 
   /** Whether this computer keeps it: its log is the one that goes on. */
   keptHere(id: string): boolean { const s = this.#sessions.get(id); return s !== undefined && !s.copy && s.meta.arriving === undefined; }
+
+  told(id: string): ToldSession {
+    const { meta } = this.#must(id);
+    const { title, titleBy, pinned, archived, archivedWhy, model, effort, level } = meta;
+    const plain = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
+    return { id, ...plain({ title, titleBy, pinned, archived, archivedWhy }), at: { ...meta.organizedAt }, ...(this.keptHere(id) ? { settings: plain({ model, effort, level }) } : {}) };
+  }
+
+  /** What `from` told of a session both have: the keeper's settings on its copy, and each of name, pin and archive that was changed
+   *  later there (at the same time, or never by the person, the keeper's). */
+  hearTold(t: ToldSession, from: string): void {
+    const s = this.#sessions.get(t.id);
+    const by = s?.meta.kept?.by;
+    if (s === undefined || by === undefined) return;
+    const keeper = s.copy && by.toLowerCase() === from.toLowerCase();
+    if (!keeper && !this.keptHere(t.id)) return;
+    const now = s.meta.organizedAt ?? {};
+    const later = (k: "title" | "pinned" | "archived"): boolean => { const a = t.at[k] ?? 0, b = now[k] ?? 0; return keeper ? a >= b : a > b; };
+    const patch: Partial<SessionMeta> = {};
+    const at = { ...now };
+    const take = (k: "title" | "pinned" | "archived", p: Partial<SessionMeta>) => { if (!later(k)) return; Object.assign(patch, p); if (t.at[k] !== undefined) at[k] = t.at[k]; };
+    const title = t.title === undefined ? undefined : titleText(t.title, 200) || undefined;
+    if (title !== undefined) take("title", { title, titleBy: t.titleBy });
+    take("pinned", { pinned: t.pinned });
+    take("archived", { archived: t.archived, archivedWhy: t.archivedWhy });
+    if (Object.keys(at).length > 0) patch.organizedAt = at;
+    if (keeper && t.settings !== undefined) Object.assign(patch, { model: t.settings.model, effort: t.settings.effort, level: t.settings.level });
+    if (Object.entries(patch).every(([k, v]) => Bun.deepEquals(s.meta[k as keyof SessionMeta], v))) return;
+    this.#writeMeta(s, patch);
+    this.#emitView(s);
+  }
 
   handing(id: string): SessionHanding | undefined { return this.#sessions.get(id)?.meta.handing; }
 
