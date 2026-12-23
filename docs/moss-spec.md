@@ -1003,14 +1003,14 @@ interface Ui {
 * **[P] One voice at a time on the device.** Every plugin that speaks takes `device/speech` before it sounds (behind `audio`), so two never talk at once, whichever plugins they are. MOSS Voice's own queue: a bot's new reply replaces its reply that is playing (in the same turn); anything else waits its turn, first come first served across bots; push-to-talk stops whatever it sounds at once, and nothing starts until the user lets go.
   * **Which voice:** MOSS Voice's own point `moss.voice.modes` takes one filler at a time (§5.4 "One at a time", titled "Voice"): the user's pick in Settings, else MOSS Voice, which fills it itself, and the user is told when their pick stops. When it is another plugin's, that entry is handed each reply (`reply`: `{ bot, session, text, asked }`) and says it its own way, and MOSS Voice says nothing; push-to-talk's recording goes to its `hear` (`{ bot, audio, format }` → `{ text }`), and with no `hear` the button doesn't show.
   * **A bot's default voice:** a default voice for a bot used to be given by the plugin that brought the bot, on MOSS Voice's point `moss.voice.defaults` (`{ provider, voice, model? }`); with no plugin-made bots (item 101), a default voice is the voice plugin's own default, and the default bot's is set the same way, as that plugin's setting for that bot (item 113); the point has no bot-giving filler. The user's own choice in the bot's voice setting always wins. A default speaks only through a provider that says the user set it up (its key or sign-in in its own plugin's settings, which its `ready` handler reports; a provider with no `ready` doesn't count for a default, though the user's own pick may use it); otherwise it stays silent and the bot's Voice section says why. No separate consent card: that plugin's OK card says it (MOSS Voice's caution on `moss.voice.defaults`, its `fills`), and so do a voice mode's and a provider's (what they are given). A provider is found by its plugin and its entry id, so another plugin's entry of the same id never gets the text. The user can also say "no voice" for one bot in its Voice section (MOSS Voice's bot setting `silent`): nothing of it is spoken or heard.
-* **[D] Alpha ships with a Fish Audio voice.** Fish Audio's API is pay-as-you-go, with no subscription or monthly minimum. Prices from docs.fish.audio, November 2, 2026:
+* **[D] Alpha ships with a Fish Audio voice.** Fish Audio's API is pay-as-you-go, with no subscription or monthly minimum. Prices from docs.fish.audio, November 2, 2026, the listening ones from December 23, 2026:
 
   | Use | Model | Price |
   | :- | :- | :- |
   | Speaking | `s2.1-pro` | $15 per million bytes of text (about a million English characters) |
   | Speaking | `s2.1-pro-free` | **$0** |
-  | Listening (real time, preview) | `transcribe-stream-1` | $0.36 per hour of session |
-  | Listening (recordings) | `transcribe-1` | $0.36 per hour of audio |
+  | Listening (real time, preview) | `transcribe-stream-2` | $0.12 per hour of session, $0.26 from January 1, 2027 |
+  | Listening (recordings) | `transcribe-2-pro` | $0.06 per hour of audio, $0.16 from January 1, 2027 |
 
 * **[P] Defaults for Alpha:**
   * Alpha speaks with `s2.1-pro-free` by default if its quality and limits hold up, with `s2.1-pro` one switch away. Fish lists the free model with "No TTFA or DPA guarantees".
