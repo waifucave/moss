@@ -202,6 +202,7 @@ function FileRow({ file, open, onToggle, layout, onOpenFile, onSeen, readLines }
           )}
           {hidden && <span className="cl-diff-file__warning">{S.hiddenWarning}</span>}
           {file.tooLarge && <span className="cl-diff-file__note">{S.tooLarge}</span>}
+          {file.note && <span className="cl-diff-file__note">{file.note}</span>}
           {file.binary && <span className="cl-diff-file__note">{S.binary}</span>}
           <span className="cl-diff-file__push" />
           {file.added > 0 && <span className="cl-diff-file__added">+{file.added}</span>}
@@ -226,6 +227,7 @@ function FileRow({ file, open, onToggle, layout, onOpenFile, onSeen, readLines }
           {file.hunks!.map((hunk, i) => (
             <Fragment key={i}>
               {unfold(gaps?.[i])}
+              {gaps === undefined && i > 0 && hunk.header === "" && <div className="cl-diff-part" aria-hidden="true" />}
               {layout === "split" ? <Split hunk={hunk} parted={gaps !== undefined} /> : <Unified hunk={hunk} parted={gaps !== undefined} />}
             </Fragment>
           ))}

@@ -21,9 +21,17 @@ const ENTRIES: ListedSetting[] = [
   entry("model.local", { title: "Local model", kind: "toggle", value: true, belongs: "computer" }),
   entry("model.offline", { title: "When there is no internet", kind: "choice", choices: [{ value: "ask", title: "Ask" }, { value: "never", title: "Never" }], value: "ask", belongs: "computer" }),
   entry("model.routinesOffline", { title: "Routines with no internet", kind: "choice", choices: [{ value: "wait", title: "Wait" }, { value: "skip", title: "Skip" }], value: "wait", belongs: "computer", apps: ["moss"] }),
+  entry("plugin:moss/composer.nextMessages", { title: "Suggested messages", kind: "toggle", value: true, belongs: "person" }),
   entry("push.setup", { title: "Notifications need a set-up step", kind: "state", value: "Open the paired app.", change: "no" }),
   RELAY,
   entry("bots.agentsPerBot", { title: "Agents per bot", help: "How many at once.", kind: "number", min: 1, max: 20, value: 6 }),
+  entry("coding.instructions", { title: "Instructions for every project", kind: "text", value: "Be brief.\nUse metres." }),
+  entry("ui.newSessionKey", { title: "Key for a new session", kind: "choice", choices: [{ value: "off", title: "Off" }, { value: "N", title: "N" }], value: "N" }),
+  entry("ui.newSessionKeyTaken", { title: "Another program has this key", kind: "state", value: "Pick another letter" }),
+  entry("ui.codeTheme", { title: "Colours of code", kind: "choice", choices: [{ value: "theme", title: "The theme's" }, { value: "warm", title: "Warm" }], value: "theme" }),
+  entry("ui.codeFont", { title: "Font of code", kind: "text", value: "" }),
+  entry("coding.memory", { title: "Memory", kind: "toggle", value: true }),
+  entry("coding.branchPrefix", { title: "New branches start with", kind: "text", value: "moss/", belongs: "person" }),
   entry("plugin:moss/web.blockedDomains", { title: "Blocked domains", kind: "text", value: "example.test", belongs: "person" }),
   entry("plugin:moss/web.maxVideoMB", { title: "Largest video", kind: "number", min: 0, max: 100, value: 5, belongs: "person" }),
   entry("plugin:weather.token", { title: "Token", kind: "secret", value: undefined, set: true, belongs: "person" }),
@@ -43,6 +51,7 @@ function mount(section: string, o: { app?: SettingsAppName; entries?: ListedSett
   let rules = ["Read(~/Private/**)"];
   let secrets = [{ name: "calendar", purpose: "Read the calendar", lastUsedHere: null as number | null }];
   let muted: string[] = [];
+  let notes = ["MEMORY.md", "tests.md"];
   const answers: Record<string, (p: any) => unknown> = {
     "settings.set": () => ({ applied: true }),
     "settings.icon": ({ id }) => ({ png: id === "opensky:com.example.notebook" ? PNG : null }),
@@ -53,6 +62,9 @@ function mount(section: string, o: { app?: SettingsAppName; entries?: ListedSett
     "notify.setMuted": (p) => { muted = p.muted ? [p.pluginId] : []; return { ok: true }; },
     "device.rename": () => ({ applied: true }),
     "reads.list": () => ({ rules }),
+    "coding.list": () => ({ projects: [{ project: "/p/web", name: "web", file: "AGENTS.md", notes }, { project: "/p/notes", name: "notes", notes: [] }] }),
+    "coding.get": ({ note }) => ({ text: note === undefined ? "Run make check." : `about ${note}` }),
+    "coding.set": ({ note, text }) => { if (text === null) notes = notes.filter((n) => n !== note); return { ok: true }; },
     "reads.deny": ({ rule }) => { if (!rule.startsWith("~")) throw new Error("bad"); rules = [...rules, `Read(${rule})`]; return { rules }; },
     "reads.remove": ({ rule }) => { rules = rules.filter((r) => r !== rule); return { rules }; },
     "secret.saved": () => ({ secrets }),
@@ -90,7 +102,7 @@ describe("every place is a row", () => {
     "plugin:*": () => screen.queryByRole("button", { name: "Web's settings" }),
     "opensky:*": () => document.querySelector("[data-item='opensky:com.example.notebook']"),
   };
-  const push = (app: SettingsAppName) => ["enabled", "message", "agent-finished", "attention", "routine-result", app === "moss" ? "bot.pip" : "session.s_1"].map((k) => ({ id: `push.${k}`, title: `Phone alerts for ${k}`, value: true }));
+  const push = (app: SettingsAppName) => ["enabled", "message", "agent-finished", "attention", "approvals", "routine-result", app === "moss" ? "bot.pip" : "session.s_1"].map((k) => ({ id: `push.${k}`, title: `Phone alerts for ${k}`, value: true }));
   const { DEFAULT_SHARD } = require("@waifucave/moss-plugin-sdk/ui") as typeof import("@waifucave/moss-plugin-sdk/ui");
   const mode = { title: "How agents reach your other environments", value: "attached", choices: [{ value: "attached", title: "Attached" }], change: "yes" };
   // The bots' panel, and the pages other plugins (or MOSS alone) draw, have their own tests.
@@ -120,6 +132,45 @@ describe("every place is a row", () => {
       });
     }
   }
+});
+
+describe("the Coding agent page", () => {
+  test("the person's instructions keep their lines; Save shows once they changed", async () => {
+    const { of } = mount("coding");
+    await settle();
+    const box = screen.getByRole("textbox", { name: "Instructions for every project" }) as HTMLTextAreaElement;
+    expect([box.value, screen.queryByRole("button", { name: "Save" })]).toEqual(["Be brief.\nUse metres.", null]);
+    fireEvent.change(box, { target: { value: "Be brief.\nUse feet." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await settle();
+    expect(of("settings.set")).toEqual([{ computer: "Studio", id: "coding.instructions", value: "Be brief.\nUse feet." }]);
+  });
+
+  test("a project opens on the file that counts and its notes; the file is changed, a note is read and removed", async () => {
+    const { of } = mount("coding");
+    await settle();
+    expect(document.querySelector("[data-item='coding.projects']")!.textContent).toMatch(/web.*AGENTS\.md · 2 notes.*notes.*No instructions yet/s);
+    fireEvent.click(screen.getByRole("button", { name: "Open: web" }));
+    await settle();
+    const box = screen.getByRole("textbox", { name: "web: AGENTS.md" }) as HTMLTextAreaElement;
+    expect(box.value).toBe("Run make check.");
+    fireEvent.change(box, { target: { value: "Run make quick." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Open: tests.md" }));
+    await settle();
+    expect((screen.getByRole("textbox", { name: "tests.md" }) as HTMLTextAreaElement).value).toBe("about tests.md");
+    fireEvent.click(screen.getByRole("button", { name: "Remove tests.md" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove for good" }));
+    await settle();
+    expect(of("coding.set")).toEqual([{ project: "/p/web", text: "Run make quick." }, { project: "/p/web", note: "tests.md", text: null }]);
+    expect(screen.queryByRole("button", { name: "Open: tests.md" })).toBeNull();
+  });
+
+  test("MOSS's window has no such page", () => {
+    mount("account", { app: "moss" });
+    expect(screen.queryByRole("button", { name: "Coding agent" })).toBeNull();
+  });
 });
 
 describe("OpenSky's apps", () => {
@@ -163,6 +214,20 @@ describe("the rows", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Model 17 · Beta" }));
     await settle();
     expect(of("settings.set")).toEqual([{ computer: "Studio", id: "model.default", value: "a/m17" }]);
+  });
+
+  test("a choice with many of its own opens the same search: a letter is found and picked", async () => {
+    const letters = ["off", ..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].map((k) => ({ value: k, title: k === "off" ? "Off" : k }));
+    const { of } = mount("appearance", { entries: [entry("ui.newSessionKey", { title: "Key for a new session", kind: "choice", choices: letters, value: "N" })] });
+    await settle();
+    const row = document.querySelector<HTMLElement>("[data-item='ui.newSessionKey']")!;
+    expect(row.textContent).toContain("N");
+    fireEvent.click(within(row).getByRole("button", { name: "Change" }));
+    fireEvent.change(screen.getByRole("searchbox", { name: "Find: Key for a new session" }), { target: { value: "j" } });
+    fireEvent.click(screen.getByRole("radio", { name: "J" }));
+    await settle();
+    expect(of("settings.set")).toEqual([{ computer: "Studio", id: "ui.newSessionKey", value: "J" }]);
+    expect(of("settings.choices")).toEqual([]);
   });
 
   test("two models of one name each say their id; the others don't", async () => {

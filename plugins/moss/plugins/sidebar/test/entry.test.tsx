@@ -3,7 +3,7 @@
 import { computerView, fakeApi, fakeCore, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { ComputerView, SessionView } from "@waifucave/moss-plugin-sdk";
 import type { EntryComponent } from "../client/local";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { agentStatus, LISTING, SidebarEntry, type SidebarEntryProps, toShellRoute, toSidebarRoute, type ShellRoute } from "../client/entry";
 
@@ -24,7 +24,7 @@ async function mount(route: ShellRoute = { route: "agent", params: { session: "c
     "agent.listOutside": () => ({ sessions: [{ title: "Budget", token: "row1", folder: "projects/moss", updatedAt: 1760000000000 },
       { title: "Review", token: "row2", folder: "work/studio" }] }),
     "agent.adoptOutside": () => ({ session: "adopted" }),
-  } : {}), "account.status": () => ({ signedIn: true, user: { id: "u1", name: "Sam" } }), "session.delete": () => ({ applied: false, card: "card-del" }) });
+  } : {}), "account.status": () => ({ signedIn: true, user: { id: "u1", name: "Sam" } }), "session.delete": () => ({ applied: false, card: "card-del" }), "session.programs": () => ({ programs: [{ id: "zed", name: "Zed" }] }) });
   const api = fakeApi({
     sessions: { list: opts.list ?? (async () => SESSIONS), get: async (id) => SESSIONS.find((x) => x.id === id)!, watch: (l) => { opts.onWatch?.(l); return opts.watch ? opts.watch(l) : () => undefined; }, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined },
     computers: { list: async () => { await opts.listGate; return opts.computers ?? [computerView("Studio", { device: "d1", level: "ask", link: "self", isMain: true })]; }, watch: (l) => { opts.onComputers?.(l); return () => undefined; } },
@@ -190,7 +190,7 @@ describe("the sidebar entry", () => {
     const { core } = await mount(undefined, { list: async () => [row, s("old-1", { kind: "coding", root: "home/Studio/projects/moss", title: "Put away", archived: true })] });
     fireEvent.contextMenu(document.querySelector(`[data-session="${row.id}"]`)!);
     await act(() => settle());
-    expect([...document.querySelectorAll("[role=menuitem]")].map((e) => e.querySelector(".cl-menu__label")!.textContent)).toEqual(["Open pull request", "Open in", "Pin", "Rename", "Permissions", "Copy", "Archive", "Delete…"]);
+    expect([...document.querySelectorAll("[role=menuitem]")].map((e) => e.querySelector(".cl-menu__label")!.textContent)).toEqual(["Open pull request", "Open in", "Pin", "Mark as unread", "Rename", "Permissions", "Copy", "Transcript", "Archive", "Delete…"]);
     // A row with more to it has a menu of its own.
     fireEvent.click(screen.getByRole("menuitem", { name: "Copy" }));
     expect([...document.querySelectorAll("[data-second] [role=menuitem]")].map((e) => e.textContent)).toEqual(["Session ID", "Branch name"]);
@@ -213,6 +213,18 @@ describe("the sidebar entry", () => {
     ]);
   });
 
+  test("a row's menu says how much of its work a session shows, and a pick asks the engine for another", async () => {
+    const { core } = await mount(undefined, { list: async () => [s("code-1", { kind: "coding", root: "home/Studio/projects/moss", title: "Cart", transcript: "short" })] });
+    await openMenu("code-1");
+    const item = () => screen.getByRole("menuitem", { name: /^Transcript/ });
+    expect(item().querySelector(".cl-menu__value")?.textContent).toBe("Short");
+    fireEvent.click(item());
+    const choices = [...document.querySelectorAll<HTMLElement>("[data-second] [role=menuitemradio]")];
+    expect(choices.map((c) => [c.querySelector(".cl-menu__label")!.textContent, c.getAttribute("aria-checked")])).toEqual([["Short", "true"], ["Standard", "false"], ["Every step", "false"]]);
+    fireEvent.click(choices[2]!);
+    expect(asked(core)).toEqual([["session.organize", { id: "code-1", edit: { transcript: "all" } }]]);
+  });
+
   test("a row's menu names the session's own level, else its computer's, and shows its folder here; it lies over the conversation only while nothing waits there", async () => {
     const root = "home/Studio/projects/moss";
     const list = [s("own", { kind: "coding", root, title: "Own", level: "automatic" }), s("plain", { kind: "coding", root, title: "Plain" }), s("asks", { kind: "coding", root, title: "Asks", needsYou: { cards: 1, questions: 0 } })];
@@ -231,6 +243,26 @@ describe("the sidebar entry", () => {
     await mount({ route: "agent", params: { session: "asks" } }, { list: async () => list });
     await openMenu("own");
     expect(document.querySelector(".cl-sidebar__menu")!.hasAttribute("data-over")).toBe(false);
+  });
+
+  test("a session whose turn ended has a dot until it is open; the menu marks one as unread and opens its folder in a program", async () => {
+    const root = "home/Studio/projects/moss";
+    const list = [s("shown", { kind: "coding", root, title: "Shown", unread: true }), s("done", { kind: "coding", root, title: "Done", unread: true }), s("old", { kind: "coding", root, title: "Old" })];
+    const focus = spyOn(document, "hasFocus").mockReturnValue(true);
+    const { core } = await mount({ route: "agent", params: { session: "shown" } }, { list: async () => list });
+    focus.mockRestore();
+    expect(core.calls.filter((c) => (c.method as string) === "session.read").map((c) => c.params)[0]).toEqual({ id: "shown" });
+    expect([...document.querySelectorAll("[data-session]")].filter((r) => r.querySelector("[data-unread]")).map((r) => r.getAttribute("data-session"))).toEqual(["done"]);
+    await openMenu("done");
+    expect(screen.queryByRole("menuitem", { name: /Mark as unread/ })).toBeNull();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    await openMenu("old");
+    fireEvent.keyDown(document.activeElement!, { key: "u" });
+    await openMenu("old");
+    await act(() => settle());
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open in" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Zed" }));
+    expect(core.calls.filter((c) => ["session.organize", "session.folderOpen"].includes(c.method as string)).map((c) => c.params)).toEqual([{ id: "old", edit: { unread: true } }, { id: "old", program: "zed" }]);
   });
 
   test("an archived session is in a folded group at the end, and its menu puts it back", async () => {

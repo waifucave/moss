@@ -16,8 +16,10 @@ import { ContractError } from "../contracts/common";
 import { sessionFolder, type PanelAccess } from "./session-folder";
 import { handler, requireUser, type MethodHandler } from "../rpc/handler";
 import { outdirPath } from "./outdir";
+import { openWith, programsHere, type OpenWithDeps } from "./open-with";
 import { osOpen } from "./reply-file-door";
 import type { SessionRecord } from "../contracts/session-host";
+import type { NextMessages } from "./next-messages";
 import { projectRecords } from "./wire";
 import { sessionWork, type SessionWorkService } from "./work/rpc";
 
@@ -46,9 +48,15 @@ export interface SessionPanelDeps {
   /** A model tag's context window, when the catalog knows it. */
   contextWindowOf?(model: string): number | undefined;
   /** The plugin MCP servers a session gets, with whether each one's plugin waits for a sign-in. */
-  connectorsOf?(view: SessionView): Promise<{ total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean }[] }>;
+  connectorsOf?(view: SessionView): Promise<{ total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean; off?: true }[] }>;
+  /** The same read on the computer that keeps the session; none: it is kept here. */
+  connectorsThere?(view: SessionView): Promise<unknown> | undefined;
+  /** What the person might write next (`next-messages.ts`); absent, none. */
+  nextMessages?: Pick<NextMessages, "of">;
   /** Opens a file of this computer in its usual app, or shows it in its folder (`osOpen` unless given). */
   open?(path: string, reveal: boolean): Promise<void>;
+  /** Where the programs a folder opens in are looked for, and how one is started; a test's own. */
+  programs?: OpenWithDeps;
   /** What a plugin's OK grants now (the registry's `grantsInForce`), for `session.diff`'s second capability. Absent: a
    *  plugin caller holds nothing, so `session.diff` refuses every plugin. */
   grantsOf?(pluginId: string): readonly string[];
@@ -96,7 +104,12 @@ export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWo
       return { items: files.slice(0, max).map((f) => ({ id: f.n, name: f.n, kind: kindOf(f.n) })), more: Math.max(0, files.length - max) };
     }),
 
-    [M.sessionFolderOpen.name]: handler(M.sessionFolderOpen, async ({ id }, ctx) => {
+    [M.sessionPrograms.name]: handler(M.sessionPrograms, async (_p, ctx) => {
+      requireUser(ctx, "open a folder");
+      return { programs: await programsHere(deps.programs) };
+    }),
+
+    [M.sessionFolderOpen.name]: handler(M.sessionFolderOpen, async ({ id, program }, ctx) => {
       const caller = requireUser(ctx, "open a folder");
       if (caller.device !== undefined && caller.device !== deps.localDevice) throw new ContractError("refused", "a session's folder is opened from the app on this computer");
       const root = viewOf(id).root;
@@ -105,7 +118,9 @@ export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWo
       let folder = false;
       try { folder = (await stat(at.path)).isDirectory(); } catch { /* gone */ }
       if (!folder) throw new ContractError("not_found", "This session's folder isn't there any more.");
-      try { await (deps.open ?? osOpen)(at.path, false); } catch { throw new ContractError("refused", "MOSS couldn't open this folder here."); }
+      let opened = true;
+      try { if (program === undefined) await (deps.open ?? osOpen)(at.path, false); else opened = await openWith(program, at.path, deps.programs); } catch { throw new ContractError("refused", "MOSS couldn't open this folder here."); }
+      if (!opened) throw new ContractError("not_found", "That program isn't installed here any more.");
       return { ok: true as const };
     }),
 
@@ -121,6 +136,11 @@ export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWo
       if (!listed) throw new ContractError("not_found", `${output} isn't there any more.`);
       try { await (deps.open ?? osOpen)(join(dir, output), action === "reveal"); } catch { throw new ContractError("refused", `MOSS couldn't open ${output} here.`); }
       return { ok: true as const };
+    }),
+
+    [M.sessionNextMessages.name]: handler(M.sessionNextMessages, async ({ id }, ctx) => {
+      requireUser(ctx, "ask for next messages");
+      return { messages: waiting(id) ? [] : await deps.nextMessages?.of(id) ?? [] };
     }),
 
     [M.sessionContext.name]: handler(M.sessionContext, async ({ id }) => {
@@ -149,6 +169,9 @@ export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWo
     [M.sessionConnectors.name]: handler(M.sessionConnectors, async ({ id }) => {
       if (waiting(id)) return { total: 0, needSignIn: 0 };
       const v = viewOf(id);
+      // Away or older: what this environment knows.
+      const there = await deps.connectorsThere?.(v)?.catch(() => undefined);
+      if (there !== undefined) return there as Awaited<ReturnType<NonNullable<SessionPanelDeps["connectorsOf"]>>>;
       return deps.connectorsOf === undefined ? { total: 0, needSignIn: 0 } : deps.connectorsOf(v);
     }),
   };

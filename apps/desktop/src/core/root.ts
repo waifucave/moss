@@ -136,10 +136,11 @@ let strings: StringTable = EMPTY_STRINGS;
 /** The core's own text, in the app's language (`moss.core.…`, core-strings.ts). */
 const t = (key: string, params?: Record<string, string | number>) => translate(strings, `moss.core.${key}`, params);
 
-function frameFor(item: { mount: string; url: string; ref: string; layer: string; isolated?: true; autoplay?: true; microphone?: true }): HTMLIFrameElement {
+function frameFor(item: { mount: string; url: string; ref: string; name?: string; layer: string; isolated?: true; autoplay?: true; microphone?: true }): HTMLIFrameElement {
   const frame = document.createElement("iframe");
   frame.src = item.url;
-  frame.title = item.ref;
+  // Its name, for a screen reader only: a `title` would come up as a tooltip wherever the pointer rests in the window.
+  frame.setAttribute("aria-label", item.name ?? "MOSS Code");
   frame.dataset.mossEntry = item.ref;
   frame.dataset.mossLayer = item.layer;
   frame.dataset.mossMount = item.mount;
@@ -167,7 +168,7 @@ const rendered = new Map<string, () => void>();
  *  sends after its first render), so the window never shows an empty stage or a first page that isn't the user's (the
  *  parts keep their place with `useKept`). The old one is inert meanwhile: main let it go already. After 5 s the new
  *  one takes the place anyway, but never before it has loaded (a document that hasn't is the blank one). */
-function reloadIn(item: { mount: string; url: string; ref: string; layer: string; isolated?: true; autoplay?: true; microphone?: true }): void {
+function reloadIn(item: { mount: string; url: string; ref: string; name?: string; layer: string; isolated?: true; autoplay?: true; microphone?: true }): void {
   const frames = Array.from(stage.querySelectorAll("iframe")).filter((f) => f.dataset.mossMount === item.mount);
   // A load still pending from an earlier reload is for a token main has spent: it goes, and the frame showing stays.
   for (const f of frames) if (f.dataset.mossPending !== undefined) f.remove();
@@ -207,7 +208,7 @@ function reloadIn(item: { mount: string; url: string; ref: string; layer: string
   shown = { mount: item.mount, url: item.url };
 }
 
-function mount(item: { mount: string; url: string; ref: string; layer: string; isolated?: true; autoplay?: true; microphone?: true }): void {
+function mount(item: { mount: string; url: string; ref: string; name?: string; layer: string; isolated?: true; autoplay?: true; microphone?: true }): void {
   if (shown?.mount === item.mount && shown.url === item.url && stage.querySelector("iframe") !== null) return;
   const frame = frameFor(item);
   if (afterConnection) frame.addEventListener("load", () => {

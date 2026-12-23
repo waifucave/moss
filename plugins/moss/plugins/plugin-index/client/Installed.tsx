@@ -24,13 +24,20 @@ export function stateText(state: InstalledPlugin["state"], reason: string | unde
   return reason && reason.trim().toLowerCase() !== words.toLowerCase() ? `${words}: ${reason}` : words;
 }
 
-/** The plugins that match a search (name or id, any case), by group, each group by name. */
-export function groupInstalled(plugins: readonly InstalledPlugin[], query: string): { group: InstalledGroup; plugins: InstalledPlugin[] }[] {
+/** What the plugins here bring, most common first: what the page can be narrowed to. */
+export function kindsOf(plugins: readonly InstalledPlugin[]): string[] {
+  const count = new Map<string, number>();
+  for (const p of plugins) for (const l of p.labels ?? []) count.set(l, (count.get(l) ?? 0) + 1);
+  return [...count].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([l]) => l);
+}
+
+/** The plugins that match a search (name or id, any case) and bring `kind`, by group; in each, what the person added first, then by name. */
+export function groupInstalled(plugins: readonly InstalledPlugin[], query: string, kind?: string): { group: InstalledGroup; plugins: InstalledPlugin[] }[] {
   const q = query.trim().toLowerCase();
-  const hit = (p: InstalledPlugin) => q === "" || p.name.toLowerCase().includes(q) || p.id.toLowerCase().includes(q) || p.children.some((c) => c.toLowerCase().includes(q));
+  const hit = (p: InstalledPlugin) => (kind === undefined || p.labels?.includes(kind) === true) && (q === "" || p.name.toLowerCase().includes(q) || p.id.toLowerCase().includes(q) || p.children.some((c) => c.toLowerCase().includes(q)));
   return GROUPS.map((group) => ({
     group,
-    plugins: plugins.filter((p) => GROUP_OF[p.state] === group && hit(p)).sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)),
+    plugins: plugins.filter((p) => GROUP_OF[p.state] === group && hit(p)).sort((a, b) => Number(a.bundled === true) - Number(b.bundled === true) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id)),
   })).filter((g) => g.plugins.length > 0);
 }
 
@@ -129,13 +136,24 @@ function Row({ p, onOpen, onAppParts }: { p: InstalledPlugin; onOpen: () => void
 }
 
 export function Installed(props: InstalledProps) {
-  const groups = groupInstalled(props.plugins, props.query);
+  const [picked, setPicked] = useState<string | undefined>(undefined);
+  const kinds = kindsOf(props.plugins);
+  // One that nothing here brings any more (its plugin was removed) narrows nothing.
+  const kind = picked !== undefined && kinds.includes(picked) ? picked : undefined;
+  const groups = groupInstalled(props.plugins, props.query, kind);
   return (
     <>
       <form className="cl-plugin-index__search" role="search" onSubmit={(e) => e.preventDefault()}>
         <IconSearch />
         <input className="cl-plugin-index__search-input" type="search" aria-label={S.installedSearch} placeholder={S.installedSearch} value={props.query} onChange={(e) => props.onQuery(e.target.value)} />
       </form>
+      {kinds.length > 1 && (
+        <div className="cl-plugin-index__kinds" role="radiogroup" aria-label={S.kinds} onKeyDown={moveAmong}>
+          {[undefined, ...kinds].map((k) => (
+            <button key={k ?? ""} type="button" role="radio" aria-checked={k === kind} className="cl-plugin-index__option" onClick={() => setPicked(k)}>{k ?? S.kindAll}</button>
+          ))}
+        </div>
+      )}
       {props.loading ? (
         <p className="cl-plugin-index__note" role="status">
           {S.loading}
@@ -143,7 +161,7 @@ export function Installed(props: InstalledProps) {
       ) : props.plugins.length === 0 ? (
         <p className="cl-plugin-index__note">{S.installedEmpty}</p>
       ) : groups.length === 0 ? (
-        <p className="cl-plugin-index__note">{S.installedNone(props.query.trim())}</p>
+        <p className="cl-plugin-index__note">{S.installedNone(props.query.trim() || kind!)}</p>
       ) : (
         groups.map((g) => (
           <section key={g.group} aria-label={S.groups[g.group]}>

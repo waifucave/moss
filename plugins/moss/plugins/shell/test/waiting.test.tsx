@@ -30,7 +30,7 @@ describe("which sessions wait", () => {
 });
 
 // As in the window: the part that draws the line hears the cards itself, so a line is there only once its cards are known, and its request then
-// opens inside the press. (A card's id is one of a kind, in these rows too: one that was answered never comes back.)
+// opens inside the press. (A card's id is one of a kind over all the files of a run, too: one that was answered is never drawn again.)
 describe("the line", () => {
   async function mount(first: WaitingSession[]) {
     const approvals = fakeApprovals();
@@ -51,7 +51,7 @@ describe("the line", () => {
     await lines(first.length);
     return { went, give: async (s: WaitingSession[]) => { act(() => { approvals.set(s.flatMap((x) => [...x.cards])); give(s); }); await lines(s.length); } };
   }
-  const one = (id = "c1", more: Partial<CardMeta> = {}): WaitingSession => ({ id: "s1", title: "Rate limiter", cards: [ask(id, "s1", more)], questions: 0 });
+  const one = (id = "line-1", more: Partial<CardMeta> = {}): WaitingSession => ({ id: "s1", title: "Rate limiter", cards: [ask(id, "s1", more)], questions: 0 });
   const sealed = () => [...document.querySelectorAll("[data-moss-sealed]")].map((e) => e.getAttribute("data-moss-sealed"));
   const drawn = () => [...document.querySelectorAll("[data-moss-card]")].map((e) => e.getAttribute("data-moss-card"));
   /** The request's buttons: each is a page of the app's own, there once the app has made it. */
@@ -65,31 +65,31 @@ describe("the line", () => {
     fireEvent.click(button);
     // Inside the press, with no waiting.
     expect(button.getAttribute("aria-expanded")).toBe("true");
-    expect(drawn()).toEqual(["c1"]);
+    expect(drawn()).toEqual(["line-1"]);
     await buttons("no", "always", "once");
-    await waitFor(() => expect(sealedTextOf(document.querySelector('[data-moss-sealed="field:summary"]')!)).toBe("c1 field:summary"));
+    await waitFor(() => expect(sealedTextOf(document.querySelector('[data-moss-sealed="field:summary"]')!)).toBe("line-1 field:summary"));
     fireEvent.click(screen.getByRole("button", { name: "Open session" }));
     expect(went).toEqual(["s1"]);
   });
 
   test("answered anywhere, it is gone; the next request of the session has its own line, folded", async () => {
-    const { give } = await mount([one("c2")]);
+    const { give } = await mount([one("line-2")]);
     fireEvent.click(screen.getByRole("button", { name: /^Needs permission/ }));
-    expect(drawn()).toEqual(["c2"]);
+    expect(drawn()).toEqual(["line-2"]);
     await give([]);
     expect(screen.queryByRole("group")).toBeNull();
-    await give([one("c3")]);
+    await give([one("line-3")]);
     expect(screen.getByRole("button", { name: /^Needs permission/ }).getAttribute("aria-expanded")).toBe("false");
   });
 
   test("a press or the focus elsewhere folds it, and Escape", async () => {
-    await mount([one("c4")]);
+    await mount([one("line-4")]);
     const button = screen.getByRole("button", { name: /^Needs permission/ });
     for (const leave of [() => fireEvent.pointerDown(screen.getByText("Elsewhere")), () => act(() => screen.getByText("Elsewhere").focus()), () => fireEvent.keyDown(document.body, { key: "Escape" })]) {
       act(() => button.focus());
       fireEvent.click(button);
       expect(button.getAttribute("aria-expanded")).toBe("true");
-      expect(drawn()).toEqual(["c4"]);
+      expect(drawn()).toEqual(["line-4"]);
       leave();
       expect(button.getAttribute("aria-expanded")).toBe("false");
       expect(drawn()).toEqual([]);
@@ -97,15 +97,15 @@ describe("the line", () => {
   });
 
   test("the cross puts this request away, not the ones after it", async () => {
-    const { give } = await mount([one("c5")]);
+    const { give } = await mount([one("line-5")]);
     fireEvent.click(screen.getByRole("button", { name: "Put away: Rate limiter" }));
     expect(screen.queryByRole("group")).toBeNull();
-    await give([one("c6")]);
+    await give([one("line-6")]);
     expect(screen.getByRole("button", { name: /^Needs permission/ })).toBeTruthy();
   });
 
   test("a question, and a request that is not a tool's call, are answered in the session: the button goes there", async () => {
-    const { went } = await mount([{ id: "s2", title: "Docs", cards: [], questions: 1 }, { ...one("c7", { kind: "plugin-ok" }), id: "s3" }]);
+    const { went } = await mount([{ id: "s2", title: "Docs", cards: [], questions: 1 }, { ...one("line-7", { kind: "plugin-ok" }), id: "s3" }]);
     fireEvent.click(screen.getByRole("button", { name: "Asks a question: Docs" }));
     fireEvent.click(screen.getByRole("button", { name: /^Needs permission/ }));
     expect(went).toEqual(["s2", "s3"]);
@@ -113,7 +113,7 @@ describe("the line", () => {
   });
 
   test("what the engine keeps behind More options is there too", async () => {
-    await mount([one("c8", { access: "app", options: [{ id: "always", kind: "approve", remember: "always" }, { id: "once", kind: "approve", more: true }, { id: "no", kind: "deny", more: true }] })]);
+    await mount([one("line-8", { access: "app", options: [{ id: "always", kind: "approve", remember: "always" }, { id: "once", kind: "approve", more: true }, { id: "no", kind: "deny", more: true }] })]);
     fireEvent.click(screen.getByRole("button", { name: /^Needs permission/ }));
     await buttons("always");
     fireEvent.click(screen.getByRole("button", { name: "More options" }));

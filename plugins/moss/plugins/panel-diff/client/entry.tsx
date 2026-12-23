@@ -2,12 +2,14 @@
 // reads the session's diff from the core (`session.diff`: its branch against the one it left, or what the person picks in
 // the header row; read only and bounded, from the computer that runs the session), and again as the session's changes move.
 // A refusal shows as a line saying why, and an empty list as "No changes" with the core's notice (not a repository, another
-// computer that can't be reached).
+// computer that can't be reached). Asked for from the transcript, it shows what those very steps changed instead, as each edit
+// was made (`session.turnChanges`), with the way over to the session's; where nothing of them is kept, the session's at once.
 import { useCore, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { DiffLayoutSwitch, DiffPanel, DiffTitle } from "./DiffPanel";
 import { S } from "./strings";
+import { turnFiles, type KeptEdit, type MadeEdit } from "./turn";
 import type { DiffFile, DiffLayout } from "./types";
 
 export interface DiffEntryProps {
@@ -15,8 +17,21 @@ export interface DiffEntryProps {
   header?: HTMLElement | null;
   onOpenFile?: (path: string) => void;
   /** Files asked for from the transcript, by their paths in the session's folder: they stand open, `file` (or the topmost of them) in sight.
-   *  `n` counts the asks, so the same ones can be asked for again. */
-  openChanges?: { files: string[]; file?: string; n: number };
+   *  `made`: their edits one by one, by the calls that made them. `n` counts the asks, so the same ones can be asked for again. */
+  openChanges?: { files: string[]; file?: string; made?: readonly MadeEdit[]; n: number };
+}
+
+/** The most calls one read names. */
+const CALLS_MAX = 500;
+
+function ShowSwitch({ whole, onChange }: { whole: boolean; onChange: (whole: boolean) => void }) {
+  return (
+    <div className="cl-diff-switch" role="radiogroup" aria-label={S.shows}>
+      {[false, true].map((w) => (
+        <button key={String(w)} type="button" role="radio" aria-checked={whole === w} className="cl-diff-switch__option" onClick={() => onChange(w)}>{w ? S.showSession : S.showTurn}</button>
+      ))}
+    </div>
+  );
 }
 
 /** The most of the files asked for that open at once. */
@@ -53,6 +68,30 @@ export function DiffEntry({ props }: { props: DiffEntryProps }) {
     setTarget(undefined);
   }, [ask?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // One turn's own changes, for the ask they were read for: `false` when nothing of them is kept, or this engine can't say.
+  const [turn, setTurn] = useState<{ n: number; files: DiffFile[]; notice?: string } | { n: number; files: false } | undefined>(undefined);
+  const [whole, setWhole] = useState(false);
+  useEffect(() => {
+    setWhole(false);
+    const made = ask?.made ?? [];
+    if (ask === undefined || !core || !props.session || made.length === 0) return;
+    let live = true;
+    const calls = [...new Set(made.map((m) => m.call))];
+    const reads: Promise<{ edits: KeptEdit[]; dropped: boolean }>[] = [];
+    for (let i = 0; i < calls.length; i += CALLS_MAX) reads.push(core.call("session.turnChanges", { id: props.session, calls: calls.slice(i, i + CALLS_MAX) }) as never);
+    Promise.all(reads).then(
+      (all) => {
+        if (!live) return;
+        const edits = all.flatMap((r) => r.edits);
+        if (edits.length === 0) return setTurn({ n: ask.n, files: false });
+        const read = turnFiles(made, edits);
+        setTurn({ n: ask.n, files: read.files, ...(read.missing && all.some((r) => r.dropped) ? { notice: S.dropped } : {}) });
+      },
+      () => live && setTurn({ n: ask.n, files: false }),
+    );
+    return () => { live = false; };
+  }, [core, props.session, ask?.n]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     if (!core || !props.session) return;
     let live = true;
@@ -69,6 +108,33 @@ export function DiffEntry({ props }: { props: DiffEntryProps }) {
     };
   }, [core, props.session, base, target, moved, ask?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const asksTurn = ask !== undefined && (ask.made?.length ?? 0) > 0;
+  const its = asksTurn && turn?.n === ask.n ? turn : undefined;
+  // Its own changes are on their way: nothing else is drawn in their place for a moment.
+  if (asksTurn && its === undefined) return null;
+  const which = its !== undefined && its.files !== false ? <ShowSwitch whole={whole} onChange={setWhole} /> : null;
+  if (its !== undefined && its.files !== false && !whole) {
+    const at = ask!;
+    return (
+      <>
+        <Header slot={props.header}>
+          <span className="cl-diff-title__what" title={S.turnLong}>{S.turn}</span>
+          <span className="cl-diff-title__push" />
+          {which}
+          <DiffLayoutSwitch layout={layout} onChange={setLayout} />
+        </Header>
+        <DiffPanel
+          key={`turn:${at.n}`}
+          files={its.files}
+          layout={layout}
+          initialOpen={at.file !== undefined ? [at.file] : its.files.slice(0, OPENED_MAX).map((f) => f.path)}
+          {...(at.file !== undefined ? { inSight: at.file } : {})}
+          {...(props.onOpenFile ? { onOpenFile: props.onOpenFile } : {})}
+          {...(its.notice ? { notice: its.notice } : {})}
+        />
+      </>
+    );
+  }
   if (refused !== undefined && !diff) {
     return (
       <div className="cl-diff">
@@ -99,6 +165,7 @@ export function DiffEntry({ props }: { props: DiffEntryProps }) {
       <Header slot={props.header}>
         <span className="cl-diff-title__what" title={S.whatLong}>{S.what}</span>
         {diff.base !== "" && <DiffTitle base={diff.base} bases={diff.bases ?? []} onBase={setBase} target={diff.target} targets={diff.targets} onTarget={setTarget} />}
+        {which}
         <DiffLayoutSwitch layout={layout} onChange={setLayout} />
       </Header>
       <DiffPanel

@@ -58,6 +58,12 @@ export const MAX_PART_CHILDREN = 4096;
 const INSTANCE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 export const isInstanceId = (v: unknown): v is string => typeof v === "string" && INSTANCE_ID.test(v);
 
+/** A field's words: plain, or by language (the English ones). */
+const wordsOf = (v: unknown): string | undefined => {
+  const said = typeof v === "string" ? v : typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>).en : undefined;
+  return typeof said === "string" && said.trim() !== "" ? displayText(said, 64) : undefined;
+};
+
 /** A place under a part: which `<Spot>` instance drew it (none: a caller that sends no instance, the core's root and a client built
  *  before instances, all of whom share one place per entry as before), the spot, its key and the entry. JSON, so a spot, key or entry
  *  that holds any character can never read as another place's (page-given text sits in all three). */
@@ -857,14 +863,9 @@ export class UiRuntime {
    *  sidebar can offer every button the stock one does. Only the sidebar part declares the spot; the main process reads it for the window. */
   appButtons(): { id: string; title: string; icon?: string }[] {
     const cell = resolveCell({ plugins: this.plugins, choices: this.choices, ctx: { os: this.opts.os, safeMode: this.safeModeValue }, tree: this.tree }, "sidebar.app");
-    const text = (v: unknown): string | undefined => {
-      if (typeof v === "string") return displayText(v, 64);
-      const t = typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
-      return typeof t?.en === "string" ? displayText(t.en, 64) : undefined;
-    };
     return cell.shown.flatMap((c) => {
       const f = c.entry.fields ?? {};
-      const title = text(f.title);
+      const title = wordsOf(f.title);
       return typeof f.opens === "string" && title !== undefined ? [{ id: f.opens, title, ...(typeof f.icon === "string" && f.icon.length <= 512 ? { icon: f.icon } : {}) }] : [];
     });
   }
@@ -1028,11 +1029,17 @@ export class UiRuntime {
     };
   }
 
+  /** What the person calls a part in a frame of its own: the app for its window, a panel's or a page's title, else its plugin's name. */
+  private nameOf(m: Mount): string {
+    if (m.spot === "app.root") return "MOSS Code";
+    return wordsOf(m.plugin?.entries.find((e) => e.id === m.entryId)?.fields?.title) ?? wordsOf(m.plugin?.name) ?? "Plugin";
+  }
+
   private item(m: Mount, parent: Mount): SpotItem {
     const ref = `${m.plugin!.id}#${m.entryId}`;
     if (m.kind === "web") return { kind: "web", mount: m.id, ref, pluginId: m.plugin!.id, entryId: m.entryId };
     if (m.kind === "frame") {
-      const isolated = this.frameFlags(m);
+      const isolated = { name: this.nameOf(m), ...this.frameFlags(m) };
       if (m.tokenState === "asleep") return { kind: "frame", mount: m.id, ref, pluginId: m.plugin!.id, entryId: m.entryId, layer: m.layer, url: "", asleep: true, ...isolated };
       return { kind: "frame", mount: m.id, ref, pluginId: m.plugin!.id, entryId: m.entryId, layer: m.layer, url: this.frameUrl(m), ...isolated };
     }
@@ -1943,7 +1950,7 @@ export class UiRuntime {
   }
 
   /** The frame mount a document's mount token names, for the protocol handler's document. */
-  mountForDocument(m: Mount): { pluginId: string; layer: string; assets: { module?: string; css: string[] }; layers: readonly string[] } {
-    return { pluginId: m.plugin?.id ?? "core", layer: m.layer, assets: this.assets(m), layers: m.allowedLayers ?? this.layerLabels() };
+  mountForDocument(m: Mount): { pluginId: string; name: string; layer: string; assets: { module?: string; css: string[] }; layers: readonly string[] } {
+    return { pluginId: m.plugin?.id ?? "core", name: this.nameOf(m), layer: m.layer, assets: this.assets(m), layers: m.allowedLayers ?? this.layerLabels() };
   }
 }

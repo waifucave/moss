@@ -127,7 +127,7 @@ export function toInstalled(plugins: readonly PluginSummary[], lang = "en", icon
     ...(p.id === "moss" && p.source === "bundled" ? { icon: "moss" as const }
       : url !== undefined ? { icon: { url } }
       : typeof (p as { icon?: unknown }).icon === "string" ? { icon: { url: `/_icon/${encodeURIComponent(p.id)}${p.treeHash !== undefined ? `?v=${encodeURIComponent(p.treeHash)}` : ""}`, mayFail: true as const } } : {}),
-    source: SOURCES[p.source] ?? p.source,
+    source: SOURCES[p.source] ?? p.source, ...(p.source === "bundled" ? { bundled: true } : {}),
     state: p.state,
     ...(p.reason ? { reason: p.reason } : {}),
     enabled: p.enabled,
