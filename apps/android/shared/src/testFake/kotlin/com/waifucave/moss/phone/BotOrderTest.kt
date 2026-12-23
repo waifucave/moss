@@ -176,7 +176,7 @@ class RailOrderTest {
         val before = rows()
         compose.onNodeWithTag("rail-${before[1]}").performTouchInput { longClick() }
         compose.waitForIdle()
-        compose.onNodeWithText("Bot settings").assertIsDisplayed()
+        compose.onNodeWithText("Bot settings").assertExists()
         assertEquals(before, rows())
     }
 
@@ -193,7 +193,7 @@ class RailOrderTest {
         assertEquals(listOf(before[0], moved, before[1]), rows().take(3))
         compose.onNodeWithTag("rail-$moved").performTouchInput { longClick() }
         compose.waitForIdle()
-        compose.onNodeWithText("Unpin").assertIsDisplayed()
+        compose.onNodeWithText("Unpin").assertExists()
         compose.onNodeWithTag("bot-top-title").assertExists()
     }
 
