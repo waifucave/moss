@@ -479,7 +479,7 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   // The deletion lane: each a press that asks; the engine's sealed card decides.
   "session.delete": { needs: ["sessions.delete"], gesture: true },
   ...Object.fromEntries(["session.changes", "session.diffLines", "session.branches", "session.tasks", "session.taskSteps", "session.taskOutput"].map((m) => [m, { needs: ["sessions.read", "conversation.read"], gesture: false }])),
-  ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.stopTask", "session.clearTasks"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
+  ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.stopTask", "session.clearTasks", "session.outputOpen", "session.replyFileOpen", "session.folderOpen", "session.organize"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
   "session.markSeen": { needs: ["sessions.read"], gesture: true },
   "account.delete": { needs: ["data.delete"], gesture: true },
   "account.signIn": { needs: ["data.delete"], gesture: true },
@@ -520,6 +520,13 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "agent.finishProject": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
   "agent.folders": { needs: ["sessions.start"], gesture: false },
   "session.export": { needs: ["sessions.read"], gesture: true },
+  "session.move": { needs: ["sessions.work"], gesture: true },
+  "session.moveStatus": { needs: ["sessions.read"], gesture: false },
+  "session.moveGo": { needs: ["sessions.work"], gesture: true },
+  "session.moveStop": { needs: ["sessions.work"], gesture: true },
+  "session.moveCopy": { needs: ["sessions.work"], gesture: true },
+  "session.sideChat": { needs: ["sessions.work"], gesture: true },
+  "session.branch": { needs: ["sessions.work"], gesture: true },
   "agent.repositories": { needs: ["sessions.start"], gesture: false },
   "agent.clone": { needs: ["sessions.start"], gesture: true },
   "agent.cloneStatus": { needs: ["sessions.start"], gesture: false },
@@ -576,6 +583,10 @@ const WORST: Record<string, Worst> = {
   "session.createPr": "user's permission press", // pushes the session's branch and makes its pull request with the person's GitHub sign-in: their own press on Create PR
   "session.stopTask": "harmless change", // stops a background command or an agent the session started; the session goes on
   "session.clearTasks": "harmless change", // takes finished tasks out of a list; nothing is deleted
+  "session.outputOpen": "user's permission press", // opens a file the session delivered in its usual app, as a double-click would: their own press on its name
+  "session.replyFileOpen": "user's permission press", // opens a file a reply listed in its usual app, as a double-click would; the engine checks the entry and the read rules again
+  "session.folderOpen": "user's permission press", // shows the session's own folder in this computer's file manager, as opening it by hand would
+  "session.organize": "harmless change", // a session's name and place in the person's list; it goes on as it was, and archiving is taken back the same way
   "session.markSeen": "harmless change", // the person's own place in the list of changed files
   "ui.set": "harmless change", // appearance and notification choices, the settings part's own, nothing that runs code
   "plugin.settings.get": "read", // a key's value never: only whether one is set
@@ -639,6 +650,13 @@ const WORST: Record<string, Worst> = {
   "agent.listOutside": "user's permission press",
   "agent.folders": "read", // folder names of one of the person's environments, as tokens; MOSS's own parts only
   "agent.repositories": "read", // the names of their GitHub repositories
+  "session.move": "starts a model turn", // its agent gets ready in a turn of its own; nothing is copied before moveGo
+  "session.moveStatus": "read",
+  "session.moveGo": "user's permission press", // copies its folder and what the person ticked to another of their environments; the old folder stays
+  "session.moveStop": "harmless change",
+  "session.moveCopy": "harmless change",
+  "session.sideChat": "harmless change",
+  "session.branch": "harmless change",
   "session.export": "main-owned dialog", // main's own save dialog says where; the file holds what a reader of the session sees
   "agent.clone": "harmless change", // a new folder in the person's MOSS folder; never over one that is there
   "agent.cloneStatus": "read",
@@ -854,6 +872,14 @@ describe("the door, table by table: what each entry needs, with what press", () 
           const ok = gesture || !want.gesture;
           const got = await routeCall(r).then(() => "ok", (e: Error) => e.message);
           // Another environment's folders and the person's repositories are MOSS's own page's, whatever an installed part holds.
+          if (["session.move", "session.moveStatus", "session.moveGo", "session.moveStop", "session.moveCopy"].includes(method)) {
+            expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, ok ? "Moving a session is MOSS Code's own." : expect.stringContaining("only right after the user's own"), []]);
+            continue;
+          }
+          if (["session.sideChat", "session.branch"].includes(method)) {
+            expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, ok ? "Side chats and branches are MOSS Code's own." : expect.stringContaining("only right after the user's own"), []]);
+            continue;
+          }
           if (["agent.folders", "agent.repositories", "agent.clone", "agent.cloneStatus", "agent.cloneStop"].includes(method)) {
             expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, ok ? "Choosing an environment's folders is MOSS Code's own new session page's." : expect.stringContaining("only right after the user's own"), []]);
             continue;
@@ -891,10 +917,10 @@ describe("the door, table by table: what each entry needs, with what press", () 
       [SETTINGS_PART]: ["settings.list", "settings.choices", "settings.icon", "settings.set", "reads.list", "reads.deny", "reads.remove", "device.rename", "ui.settings", "ui.set", "plugin.setEnabled", "plugin.logs", "plugin.list", "plugin.ui", "account.status", "tool.permissions", "tool.setPermission", "tool.setAvailability", "point.active.list", "point.active.set", "computer.list", "account.delete", "home.erase", "account.signIn", "account.signOut", "screen.permissions", "screen.ask", "cli.path.get", "cli.path.set", "release.status"],
       [PLUGINS_PART]: ["plugin.install", "plugin.remove", "plugin.get", "plugin.settings.get", "plugin.settings.set", "ui.pick", "ui.secret", "plugin.logs", "notify.setMuted", "computer.list", "command.list"],
       [BOT_EDITOR_PART]: ["bot.setUserLayer", "models.list", "plugin.list", "plugin.ui", "ui.secret", "ui.settings"],
-      [CONVERSATION_PART]: ["archive.history", "session.resend", "conversation.messageAction"],
+      [CONVERSATION_PART]: ["archive.history", "session.resend", "conversation.messageAction", "session.replyFileOpen"],
       [SHELL_PART]: ["account.status", "computer.list", "agent.backends", "agent.start", "ui.pick"],
-      "moss/sidebar": ["agent.listOutside", "agent.adoptOutside", "account.status", "computer.list", "session.delete"],
-      "moss/panel": ["session.outputs", "session.context", "session.connectors", "computer.list", "session.changes", "session.branches", "session.switchBranch", "session.createPr", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks"],
+      "moss/sidebar": ["agent.listOutside", "agent.adoptOutside", "account.status", "computer.list", "session.delete", "session.organize"],
+      "moss/panel": ["session.outputs", "session.context", "session.connectors", "computer.list", "session.changes", "session.branches", "session.switchBranch", "session.createPr", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks", "session.outputOpen"],
       "moss/panel-diff": ["session.diff", "session.diffLines", "session.markSeen"],
       "moss/archive": ["archive.list", "archive.history"],
     };
@@ -1434,6 +1460,14 @@ describe("Try again on the conversation: main forwards the session to the daemon
     expect(err?.message).not.toContain("/Users");
     expect([...(err?.message ?? "")].length).toBeLessThanOrEqual(300);
     expect(t.sent.map((c) => c.method)).toEqual(["session.resend"]);
+  });
+
+  test("a file a reply listed opens at the person's press; asking whether it is still there needs none", async () => {
+    const call = (action: string, gesture: boolean) => route({ tree: { windowId: 1, pluginId: CONVERSATION_PART }, method: "session.replyFileOpen", params: { id: "s_code", seq: 1, n: 1, action }, gesture });
+    expect(await routeCall(call("open", true).r)).toBe("app");
+    expect(await routeCall(call("stat", false).r)).toBe("app");
+    await expect(routeCall(call("open", false).r)).rejects.toThrow("only right after the user's own key press or click");
+    await expect(routeCall(call("reveal", false).r)).rejects.toThrow("only right after the user's own key press or click");
   });
 
   test("a call for a session while one is under way is refused; one gesture, one call", async () => {

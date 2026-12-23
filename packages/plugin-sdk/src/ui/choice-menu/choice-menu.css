@@ -1,0 +1,198 @@
+/* The menu of choices (ChoiceMenu.tsx) as MOSS Code's composer and its new session page draw it. The app puts this sheet in its layer beside
+   the shared material, so a plugin that draws the menu brings no copy of its look. */
+/* A menu: in the flow, above the box, lined up with its pill. A row's own menu stands beside it, both on one foot; where there is no
+   room for two, above it. */
+.cl-menus {
+  display: flex;
+  flex-wrap: wrap-reverse;
+  align-items: flex-end;
+  gap: var(--moss-space-xs);
+  max-width: 100%;
+}
+
+/* Under what opened it, where the page has room there (a new session's): the row and its own menu hang from one line. */
+.cl-menus[data-place="below"] {
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+
+.cl-menus[data-side="end"] {
+  flex-direction: row-reverse;
+  align-self: flex-end;
+}
+
+.cl-menus[data-side="start"] {
+  align-self: flex-start;
+}
+
+.cl-menu {
+  /* A row under the pointer, one step from the menu's own ground in either scheme. */
+  --cl-menu-row: light-dark(color-mix(in srgb, var(--moss-color-text) 7%, transparent), color-mix(in srgb, var(--moss-color-text) 16%, transparent));
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 280px;
+  max-width: 100%;
+  /* The catalog is more than a thousand models: the list scrolls inside the menu instead of growing the window. */
+  max-height: min(60vh, 420px, var(--cl-menu-room, 420px));
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--moss-color-hairline-raised);
+  border-radius: var(--cl-menu-radius, var(--moss-radius-large));
+  background: var(--moss-composer-background);
+}
+
+.cl-menu[data-second] {
+  width: 320px;
+}
+
+.cl-menu__section + .cl-menu__section {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
+}
+
+.cl-menu__title,
+.cl-menu__intro {
+  margin: 0;
+  padding: var(--moss-space-xs) 10px;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+}
+
+.cl-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 28px;
+  padding: 3px 10px;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: var(--moss-color-text);
+  font-size: var(--moss-font-size-body);
+  text-align: left;
+  cursor: pointer;
+}
+
+.cl-menu__item:hover,
+.cl-menu__item[aria-expanded="true"],
+.cl-menu__item:focus-visible {
+  background: var(--cl-menu-row);
+}
+
+.cl-menu__item[data-danger] {
+  color: var(--moss-color-danger);
+}
+
+.cl-menu__item[aria-disabled] {
+  color: var(--moss-color-text-muted);
+  cursor: default;
+}
+
+.cl-menu__icon,
+.cl-menu__end {
+  display: inline-flex;
+  flex: none;
+}
+
+.cl-menu__end {
+  justify-content: flex-end;
+  min-width: 14px;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+}
+
+.cl-menu__item[aria-checked="true"] > .cl-menu__end {
+  color: var(--cl-person-line, var(--moss-color-text));
+}
+
+.cl-menu__words {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.cl-menu__line {
+  display: flex;
+  align-items: baseline;
+  gap: var(--moss-space-s);
+  min-width: 0;
+}
+
+.cl-menu__label {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
+  white-space: nowrap;
+}
+
+.cl-menu__detail {
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+}
+
+.cl-menu__value {
+  flex: none;
+  color: var(--moss-color-text-muted);
+}
+
+.cl-menu__tag {
+  flex: none;
+  padding: 0 7px;
+  border-radius: var(--moss-radius-round);
+  background: var(--cl-menu-row);
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-caption);
+}
+
+.cl-menu__tag[data-waits] {
+  color: var(--moss-color-attention-text);
+}
+
+.cl-menu__find {
+  flex: none;
+  margin: 0 0 var(--moss-space-xs);
+  padding: 5px 10px;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--moss-color-text);
+  font: inherit;
+}
+
+/* The field of a menu's own first line: a rule closes it. */
+.cl-menu__find[data-first] {
+  margin: -6px -6px 5px;
+  padding: 9px 16px;
+  border-bottom: var(--moss-line-width) solid var(--moss-color-hairline);
+}
+
+.cl-menu__find:focus-visible {
+  outline: none;
+}
+
+.cl-menu__find::placeholder {
+  color: var(--moss-composer-placeholder);
+}
+
+.cl-menu__note {
+  margin: 5px 0 0;
+  padding: var(--moss-space-xs) 10px 2px;
+  border-top: var(--moss-line-width) solid var(--moss-color-hairline);
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-caption);
+}
+
+@keyframes cl-fade-end {
+  from,
+  to {
+    -webkit-mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+    mask-image: linear-gradient(to right, var(--moss-color-text) calc(100% - var(--cl-fade, 24px)), transparent);
+  }
+}

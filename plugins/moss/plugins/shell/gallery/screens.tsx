@@ -8,13 +8,13 @@
 // L's, so the host's placeholder for now). A bot's tab has its slim column and the browser; one of its coding agents
 // opens in the panel as a live tab of its own (the owner's item 90).
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
-import { Spot, useTabTitle } from "@waifucave/moss-plugin-sdk/ui";
+import { Spot, useTabTitle, type ShardDesign } from "@waifucave/moss-plugin-sdk/ui";
 import type { EntryComponent } from "../client/local";
 import { startStill, type StartState } from "@waifucave/moss-plugin-sdk/start";
 import "../../../../../packages/plugin-sdk/src/ui/start/start.css";
 import { useEffect, useRef, useState } from "react";
-import type { ConversationItem } from "../../conversation/client/types";
-import { APPROVAL_PENDING, APPROVAL_PENDING_CARD, LONG_CARD, THIRD_CARD, approval, at, bot, openuiBlock, tool, user } from "../../conversation/gallery/fixtures";
+import type { ConversationItem, FileEdit, ToolCall } from "../../conversation/client/types";
+import { APPROVAL_PENDING, APPROVAL_PENDING_CARD, LONG_CARD, THIRD_CARD, WAITING_CARD, approval, at, bot, openuiBlock, tool, user } from "../../conversation/gallery/fixtures";
 import type { ShellStart } from "../client/Shell";
 import creativeManifest from "../../../../creative/moss.json";
 import mediaManifest from "../../../../media/moss.json";
@@ -27,6 +27,8 @@ import screenViewManifest from "../../screen-view/moss.json";
 import browserManifest from "../../browser-view/moss.json";
 import { BrowserPanel } from "../../browser-view/client/BrowserPanel";
 import "../../browser-view/client/styles.css";
+import { NewSessionSample } from "../../canvas/gallery/new-session";
+import "../../canvas/client/new-session.css";
 import type { Story } from "./story";
 import { TestLayer, computerView } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { NOW, waitingCard, world, type WorldOptions } from "./world";
@@ -44,6 +46,64 @@ const CODE_ITEMS: ConversationItem[] = [
     at(0, 15, 6),
     "Done. The host now holds at most two views, one above the other, and each panel is a plugin of its own:\n\n- **Terminal**, **Changes** and **Files** each fill the `panel` spot, keyed by their name.\n- The session column stays beside the conversation, apart from the two.\n\nThe panel's tests pass. Want me to open a pull request?",
   ),
+];
+
+/** Two small pictures an agent looked at: a box with a word in it, empty and filled. */
+const SHOTS = [
+  "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//2wBDAQ4ODhMREyYVFSZPNS01T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0//wAARCABsAMADASIAAhEBAxEB/8QAGwABAQACAwEAAAAAAAAAAAAAAAMBBQIEBgf/xAA2EAEAAQIEBQIDBAoDAAAAAAAAAQIDBBESEwVUY6GiITEGQVEVFyJSFCMkQmFlcYGSpNLi8P/EABQBAQAAAAAAAAAAAAAAAAAAAAD/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwD6WAAAAAAAAAAAAAAAAAAAAAAAATMRGc+kCWKmYw9eX/vUGIm7enO3MUW/lVMZzP8AZy2b3MeELUxFNMUx7RGUNVx3jNrhuBv1WL+GqxdvTlZrriZ9Zj92Jz9pzB39m9zHhBs3uY8IcsPibGKomvDX7d6iJymq3XFURP09Hl+OfGv2Rxe/gPs7e2tP49/TnnTE+2mfqD02ze5jwg2b3MeEPFfeP/KP9n/q2/w38Wfb3ELmF/QdjRam5q3dWeUxGWWmPqDfbN7mPCDZvcx4QuAhs3uY8INm9zHhC4CGze5jwg2b3MeELgIbN7mPCDZvcx4QuAhs3uY8INm9zHhC4CGze5jwg2b3MeELgIbN7mPCGKov2vxTVFyiPf0ymHYATpqiqmKqZziWUcPGUXKY9qa5iP4LAJYmJnD1xH9VQHKiqK6Iqp9phreMcFwvE8Leo27NrEXNP7RtRVXGUx8/SfaMvd29u5RVnZqiI/JV7M6sT0e4OWHw1jC0TRhrFuzRM5zTboimJn6+jRcV+DuHcV4jdx2IvYqm7dy1RRXTFPpER86Z+jd6sT0e5qxPR7g8z933COZx3+dH/FseCfC2B4JjK8VhLuJrrrtzbmLtVMxlMxPyiPo2urE9HuasT0e4LiGrE9HuasT0e4LiGrE9HuasT0e4LiGrE9HuasT0e4LiGrE9HuasT0e4LiGrE9HuasT0e4LiGrE9HuasT0e4LkzERnM5RCGrE9HuxNF65P62uIp/LR8wYw050115elVczCxEREZR6QAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA//9k=",
+  "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAA0JCgsKCA0LCgsODg0PEyAVExISEyccHhcgLikxMC4pLSwzOko+MzZGNywtQFdBRkxOUlNSMj5aYVpQYEpRUk//2wBDAQ4ODhMREyYVFSZPNS01T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT0//wAARCABsAMADASIAAhEBAxEB/8QAGwABAAMAAwEAAAAAAAAAAAAAAAMEBgECBQf/xAA5EAACAQIDBwAGCQMFAAAAAAAAAQIDBAURExIhMVNUkqIGFRciQVEHNEJhZYGk0uIUc7EkUnGh8P/EABQBAQAAAAAAAAAAAAAAAAAAAAD/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwD6WAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAG0lm9yBFdNq3nl/7eBwnVrPOm1Cn8JNZt/kdtGt1HgiaKUYqK4JZI8rHcZpYbY15UK9tK7p7OVGc03va+ynnweYF/RrdR4IaNbqPBHa3uaF1Bztq9OtBPJypzUkn8txl8c9NfVGL17D1draWz7+vs55xT4bL+YGm0a3UeCGjW6jwRivaP8AhH6n+I9o/wCEfqf4gbXRrdR4IaNbqPBGK9o/4R+p/iab0bxv19h9S6/p9DYquns7e1nkk888l8wL+jW6jwQ0a3UeCJwBBo1uo8ENGt1HgicAQaNbqPBDRrdR4InAEGjW6jwQ0a3UeCJwBBo1uo8ENGt1HgicAQaNbqPBHElXpe85KpBcd2TRYAEcZKUVKLzTOSG3WSqRXCM2l9xMAIrr6vP8v8kpFdfV5/l/kCweZjGC2uJ2taGnRpXFTZ/1GkpTWTXx3PgsuJ6YAit7ahawcLahTowbzcacFFN/PceFivodh2K4jVvritdRq1ctpQnFR3JL4xfyNEAMl7PsI6m+74ftHs+wjqb7vh+01oAyXs+wjqb7vh+09zBMHtsEs52tpOrOE6jqN1Wm82kvgl8j0QAAAAAAAAAAAAHzD6SfSO89aTwa0rVKNvRgtfZ911ZSjnk2nvjsyW7dvbzz3GQwfGb/AAW7jcWFeUHtJzptvYqZZ7pL4re/+M92TA+/AhsrqF7Y293SUlTuKUasVLilJZrP795MBXocav8AcZKRUONX+4yUAdK8HUoyiuL4HcAKNRVIJ8JfaXyZ3IJ0Yzltb4y/3ReTONF86t3AWAV9F86t3DRfOrdwFgFfRfOrdw0Xzq3cBYBX0Xzq3cNF86t3AWAV9F86t3DRfOrdwFgFfRfOrdw0Xzq3cBYBX0Xzq3cNF86t3AWAV9F86t3DRfOrdwGF+kD0RvL69eL4VR1pShlcUov324rdJZvfuSWS37lknm8srg/oZjeJ3caVSzrWdFSWpWuKbgorfvSeTk93BfdnlxPsmi+dW7hovnVu4CS2oUrW2pW1COxSowVOEc28opZJZv7jtOcacHKTyS/7IdF86t3CNCKntScpyXByeeQC3jJQcprKU5OTXyJQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP/Z",
+];
+const edited = (minute: number, files: FileEdit[], more: Partial<ToolCall> = {}): ConversationItem =>
+  tool(at(0, 15, minute), { name: "Edit", detail: `/Users/me/projects/moss/${files[0]!.path}`, computer: "Studio", edits: files, ...more });
+
+/** Steps that changed files, laid out like the owner's picture of 2026-12-23: the lines in the row, two pictures at its end, the box. */
+const EDIT_ITEMS: ConversationItem[] = [
+  user(at(0, 15, 30), "The box on the start page grows by one word at a time. Let it grow by whole lines, on the Mac and on the phone."),
+  edited(31, [{ path: "plugins/moss/panel/client/PanelToggles.tsx", added: 2, removed: 3 }]),
+  edited(31, [{ path: "plugins/moss/shell/client/window.css", added: 2, removed: 3 }]),
+  edited(32, [{ path: "apps/phone/Sources/ComposerView.swift", added: 4, removed: 3 }]),
+  edited(32, [{ path: "apps/phone/Sources/PhoneKeys.swift", added: 2, removed: 2 }]),
+  tool(at(0, 15, 32), { name: "Read", detail: `/Users/me/projects/moss/shots/empty.jpg`, computer: "Studio", picture: { name: "empty.jpg", url: SHOTS[0]! } }),
+  tool(at(0, 15, 33), { name: "Read", detail: `/Users/me/projects/moss/shots/two-lines.jpg`, computer: "Studio", picture: { name: "two-lines.jpg", url: SHOTS[1]! } }),
+  tool(at(0, 15, 33), { name: "Bash", detail: "bun test plugins/moss/panel", computer: "Studio", output: "16 pass\n0 fail" }),
+  bot(at(0, 15, 34), "The box now grows by whole lines in both places. Its height is taken from the text once a line is full, so nothing moves while you type inside one."),
+];
+
+/** A larger turn: files new, gone and renamed, two of one name, one with a long name, one too large to count, and more than the box shows. */
+const MANY_EDIT_ITEMS: ConversationItem[] = [
+  user(at(0, 15, 40), "Now move the phone's words into one table, and take the old one out."),
+  edited(41, [{ path: "apps/phone/Sources/Words.swift", added: 214, removed: 0, change: "added" }], { name: "Write" }),
+  edited(41, [{ path: "apps/phone/Sources/ConversationListWithEveryEnvironmentTogether.swift", added: 38, removed: 61 }]),
+  edited(42, [
+    { path: "plugins/moss/panel/client/index.tsx", added: 1, removed: 0 },
+    { path: "plugins/moss/shell/client/index.tsx", added: 0, removed: 9 },
+    { path: "apps/phone/Sources/OldWords.swift", added: 0, removed: 187, change: "deleted" },
+    { path: "apps/phone/fixtures/words-in-every-language.json" },
+    { path: "docs/phone-words.md", added: 12, removed: 2 },
+    { path: "apps/phone/Sources/PhoneKeys.swift", added: 3, removed: 3 },
+    { path: "apps/phone/Tests/WordsTests.swift", added: 46, removed: 0, change: "added" },
+    { path: "plugins/moss/panel/client/PanelToggles.tsx", added: 1, removed: 1 },
+  ], { name: "Editing files" }),
+  tool(at(0, 15, 44), { name: "Bash", detail: "bun run check:words", computer: "Studio", output: "0 missing" }),
+  bot(at(0, 15, 45), "Every word of the phone app is in `Words.swift` now, and the old table is gone."),
+];
+
+/** The session's own changes, the files of both turns among them: the panel stands at those of the box it was opened from. */
+const EDIT_CHANGES: NonNullable<WorldOptions["changes"]> = [
+  { path: "apps/phone/Sources/ConversationListWithEveryEnvironmentTogether.swift", status: "modified", added: 38, removed: 61, hunks: [{ header: "@@ -12,6 +12,6 @@ struct ConversationList", lines: [
+    { kind: "context", old: 12, new: 12, text: "  var body: some View {" }, { kind: "del", old: 13, text: "    Text(\"Nothing here yet\")" }, { kind: "add", new: 13, text: "    Text(Words.emptyList)" }, { kind: "context", old: 14, new: 14, text: "  }" },
+  ] }] },
+  { path: "apps/phone/Sources/ComposerView.swift", status: "modified", added: 4, removed: 3, hunks: [{ header: "@@ -40,4 +40,5 @@", lines: [{ kind: "context", old: 40, new: 40, text: "  let lines = text.lines" }, { kind: "add", new: 41, text: "  let height = lines * lineHeight" }] }] },
+  { path: "apps/phone/Sources/OldWords.swift", status: "deleted", added: 0, removed: 187, hunks: [{ header: "@@ -1,187 +0,0 @@", lines: [{ kind: "del", old: 1, text: "enum OldWords {" }] }] },
+  { path: "apps/phone/Sources/PhoneKeys.swift", status: "modified", added: 5, removed: 5, hunks: [{ header: "@@ -8,1 +8,1 @@", lines: [{ kind: "del", old: 8, text: "  static let send = \"Send\"" }, { kind: "add", new: 8, text: "  static let send = Words.send" }] }] },
+  { path: "apps/phone/Sources/Words.swift", status: "added", added: 214, removed: 0, hunks: [{ header: "@@ -0,0 +1,214 @@", lines: [{ kind: "add", new: 1, text: "enum Words {" }, { kind: "add", new: 2, text: "  static let emptyList = \"Nothing here yet\"" }, { kind: "add", new: 3, text: "  static let send = \"Send\"" }] }] },
+  { path: "apps/phone/Tests/WordsTests.swift", status: "added", added: 46, removed: 0, hunks: [{ header: "@@ -0,0 +1,46 @@", lines: [{ kind: "add", new: 1, text: "import Testing" }] }] },
+  { path: "apps/phone/fixtures/words-in-every-language.json", status: "modified", added: 9_120, removed: 0, tooLarge: true },
+  { path: "docs/phone-words.md", status: "modified", added: 12, removed: 2, hunks: [{ header: "@@ -1,2 +1,2 @@", lines: [{ kind: "del", old: 1, text: "# Words" }, { kind: "add", new: 1, text: "# The phone's words" }] }] },
+  { path: "plugins/moss/panel/client/PanelToggles.tsx", status: "modified", added: 3, removed: 4, hunks: [{ header: "@@ -21,1 +21,1 @@", lines: [{ kind: "del", old: 21, text: "  return (" }, { kind: "add", new: 21, text: "  return available && (" }] }] },
+  { path: "plugins/moss/panel/client/index.tsx", status: "modified", added: 1, removed: 0, hunks: [{ header: "@@ -4,0 +5,1 @@", lines: [{ kind: "add", new: 5, text: "export * from \"./words\";" }] }] },
+  { path: "plugins/moss/shell/client/index.tsx", status: "modified", added: 0, removed: 9, hunks: [{ header: "@@ -30,1 +29,0 @@", lines: [{ kind: "del", old: 30, text: "export { oldWords } from \"./old-words\";" }] }] },
+  { path: "plugins/moss/shell/client/window.css", status: "modified", added: 2, removed: 3, hunks: [{ header: "@@ -9,1 +9,1 @@", lines: [{ kind: "del", old: 9, text: "  min-height: 52px;" }, { kind: "add", new: 9, text: "  min-height: 1lh;" }] }] },
 ];
 
 /** A coding session whose last reply carries a choice in OpenUI (two buttons): a press sends the button's words. */
@@ -67,6 +127,24 @@ const LONG_ITEMS: ConversationItem[] = [
   bot(at(0, 13, 45), "Fixed, and the files tests pass. The panels next: I'll keep each one a plugin of its own, so the browser can arrive later from [its own plugin](https://github.com/waifucave/moss/pulls) without the host changing."),
   ...CODE_ITEMS,
 ];
+
+/** A side chat beside that session: asked about its answer, while its agent goes on. */
+const SIDE_ITEMS: ConversationItem[] = [
+  user(at(0, 15, 8), "\u201cThe session column stays beside the conversation, apart from the two.\u201d\n\nWhy isn't it a panel like the others?"),
+  tool(at(0, 15, 8), { name: "Read", detail: "plugins/moss/shell/client/Window.tsx", computer: "Studio" }),
+  bot(at(0, 15, 9), "Because it is about the session, not about its files. It says where the session runs and what it changed, so it is of use whichever panel is open.\n\nAs a panel it would have to give way to the terminal."),
+  user(at(0, 15, 10), "And if I want it away?"),
+  bot(at(0, 15, 10), "Its button in the bar hides it. The panels keep their places."),
+];
+const sideChat = (id: string, title: string, ago: number): SessionView => ({ id, kind: "coding", computer: "Studio", backend: "Codex", root: "home/Studio/projects/moss", title, model: "openai/gpt-6", effort: "high", level: "read-only", sideOf: "session-panels", status: "idle", startedAt: NOW - ago, updatedAt: NOW - ago });
+const beside = (start: Partial<ShellStart>, more: Partial<ScreenConfig> = {}): ScreenConfig => ({
+  start: { route: CODE_TAB, ...start },
+  world: {
+    transcripts: { "session-panels": { items: CODE_ITEMS }, "side-column": { items: SIDE_ITEMS } }, beside: { branches: "answer", sideChats: true },
+    extraSessions: [sideChat("side-column", "Why the column stays apart", 60_000), sideChat("side-names", "What the spots are called", 900_000), sideChat("side-tests", "Which tests cover two panels, one above the other", 1_800_000)],
+  },
+  ...more,
+});
 
 /** The coding agent's own transcript: Alpha's ask, its run, its answer. */
 const AGENT_ITEMS: ConversationItem[] = [
@@ -121,7 +199,7 @@ const CARD_LONG_ITEMS: ConversationItem[] = [
 const CARDS_TWO_ITEMS: ConversationItem[] = [
   ...LONG_ITEMS,
   ...APPROVAL_PENDING,
-  approval(at(0, 16, 2), { cardId: LONG_CARD, computer: "Studio", options: LONG_OPTIONS }),
+  approval(at(0, 16, 2), { cardId: THIRD_CARD, computer: "Studio", options: LONG_OPTIONS }),
   ...AFTER_CARDS,
 ];
 const CARDS_THREE_ITEMS: ConversationItem[] = [
@@ -180,6 +258,8 @@ interface ScreenConfig {
   /** Words typed into the composer and sent with its Send button once the screen has drawn: the screen then shows what the real
    *  composer does with the refusal the world gives (the page that takes the pictures can't press anything itself). */
   pressSend?: string;
+  /** Words typed into the composer the same way and left there: the send button wears the colour of the person's shard. */
+  draft?: string;
   /** The label of a button in a reply's interface that the picture-taker presses with a real click before the shot (shoot.mjs; a reply's
    *  button acts only on the person's own input, which the page itself can't make): the screen then shows what the real conversation
    *  does with the refusal the world gives. Named on the screen's holder as `data-press-choice`. */
@@ -189,16 +269,31 @@ interface ScreenConfig {
   /** The panel's edge (its drag handle) has the keyboard focus when the picture is taken (shoot.mjs focuses it just before the shot; one focus at a
    *  time on a page). Named on the holder as `data-focus-edge`. */
   focusEdge?: boolean;
-  /** What the pointer (or the keyboard) does just before the picture is taken (shoot.mjs, a real mouse): rest on something, or press and drag it.
+  /** What the pointer (or the keyboard) does just before the picture is taken (shoot.mjs, a real mouse): rest on something, press it, or press and drag it.
    *  `target` is a selector inside the story; `y` is where on it, as a share of its height (a divider is the window's height); `dx` drags that far.
    *  Named on the holder as `data-act`. */
-  act?: { kind: "hover" | "drag" | "focus"; target: string; y?: number; dx?: number };
+  act?: { kind: "hover" | "press" | "drag" | "focus" | "tab" | "mark"; target: string; y?: number; dx?: number };
   /** A session window (`app.root`'s `session`): the window shows this one session. */
   windowSession?: string;
   /** The sessions in windows of their own, as the app tells the main window's shell. */
   elsewhere?: string[];
 }
 
+const PanelStub: EntryComponent = () => <div style={{ padding: 16 }}>A plugin's panel</div>;
+// The plugins' panels are read from their real manifests (id, name, each panel's key, title and icon), so the bar here draws what the app does.
+type PanelManifest = { id?: string; name: string; contributes: { ui: { spot: string; key?: string; title?: string; icon?: string }[] } };
+const addedPanels = (pluginId: string, manifest: PanelManifest, order: number): NonNullable<WorldOptions["extra"]>[number] => ({
+  pluginId,
+  components: { PanelStub },
+  entries: manifest.contributes.ui.filter((e) => e.spot === "panel" && e.key !== undefined && e.title !== undefined).map((e) => ({ id: `panel-${e.key}`, key: e.key!, spot: "panel", component: "PanelStub", pluginName: manifest.name, order, fields: { title: e.title!, ...(e.icon !== undefined ? { icon: e.icon } : {}) }, when: { session: ["coding"] } })),
+});
+/** The window has the browser plugin's panel, as the app has (a stand-in under the stock `browser` key): its button is in the bar, and the picker and
+ *  the + menu list it. */
+const BROWSER_PLUGIN: NonNullable<WorldOptions["extra"]>[number] = {
+  pluginId: "moss/browser-view",
+  components: { PanelStub },
+  entries: [{ id: "panel-browser", key: "browser", spot: "panel", component: "PanelStub", fields: { title: "Browser" } }],
+};
 const CODE_TAB = { route: "agent", params: { session: "session-panels" } };
 const code = (panels: string[], items: readonly ConversationItem[] = CODE_ITEMS): ScreenConfig => ({ start: { route: CODE_TAB, panels }, world: { transcripts: { "session-panels": { items } } } });
 export function CodeConversation({ items }: { items: ConversationItem[] }) {
@@ -208,7 +303,9 @@ export function CodeConversation({ items }: { items: ConversationItem[] }) {
 function Screen({ config, backdrop }: { config: ScreenConfig; backdrop?: boolean }) {
   // One world per screen for its life: a new one each render would start every part's loads again.
   const [runtime] = useState(() => {
-    const runtime = world(config.world);
+    // Every window has a browser panel, as the app has: the stand-in where the screen brings none of its own.
+    const extra = config.world?.extra ?? [];
+    const runtime = world(extra.some((x) => x.entries.some((e) => e.key === "browser")) ? config.world : { ...config.world, extra: [BROWSER_PLUGIN, ...extra] });
     if (backdrop) runtime.context = { ...runtime.context, material: "vibrancy" };
     return runtime;
   });
@@ -222,8 +319,8 @@ function Screen({ config, backdrop }: { config: ScreenConfig; backdrop?: boolean
     }, ms));
     return () => timers.forEach(clearTimeout);
   }, [config.scrollTabs]);
+  const words = config.pressSend ?? config.draft, send = config.pressSend !== undefined;
   useEffect(() => {
-    const words = config.pressSend;
     if (words === undefined) return;
     let press: ReturnType<typeof setTimeout> | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -235,12 +332,12 @@ function Screen({ config, backdrop }: { config: ScreenConfig; backdrop?: boolean
         // The same typing and the same click a person makes: React hears the input event, and Send is the composer's own button.
         Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(box, words);
         box.dispatchEvent(new Event("input", { bubbles: true }));
-        press = setTimeout(() => holder.current?.querySelector<HTMLButtonElement>('.cl-composer button[aria-label="Send"]')?.click(), 50);
+        if (send) press = setTimeout(() => holder.current?.querySelector<HTMLButtonElement>('.cl-composer button[aria-label="Send"]')?.click(), 50);
       }, 200);
     };
     attempt(50);
     return () => { if (timer !== undefined) clearTimeout(timer); if (press !== undefined) clearTimeout(press); };
-  }, [config.pressSend]);
+  }, [words, send]);
   return (
     <div ref={holder} style={{ display: "contents" }} {...(config.pressChoice !== undefined ? { "data-press-choice": config.pressChoice } : {})} {...(config.focusEdge ? { "data-focus-edge": "" } : {})} {...(config.act !== undefined ? { "data-act": JSON.stringify(config.act) } : {})}>
       <TestLayer runtime={runtime}>
@@ -253,6 +350,7 @@ function Screen({ config, backdrop }: { config: ScreenConfig; backdrop?: boolean
 /** What each screen is about: the selector(s) of its subject inside the story. shoot.mjs fails a screen whose subject element is missing, has no size or draws
  *  nothing; a screen listed nowhere here fails the gallery's build, so every screen names one. */
 const SUBJECTS: Record<string, string | readonly string[]> = {
+  "browser-did-not-load": ".cl-browser__placeholder",
   "polish-panel-closed": ".cl-window__toggles",
   "polish-panel-open": ".cl-window__panel .cl-panel-tabs",
   "polish-panel-full": ".cl-window__panel .cl-panel-tabs",
@@ -278,10 +376,10 @@ const SUBJECTS: Record<string, string | readonly string[]> = {
   "polish-long-names-files": ".cl-files",
   "polish-sidebar-kept": ".cl-sidebar",
   "polish-frames": ".cl-window__panel",
-  code: ".cl-session", "agent-ends": ".cl-session", terminal: ".cl-term", diff: ".cl-diff", browser: ".cl-browser-panel", files: ".cl-files", "two-panels": ".cl-window__panel .cl-panel-tabs",
+  code: ".cl-session__section:first-child", "agent-ends": ".cl-session__section:last-child", tasks: ".cl-tasks", "session-menu": ".cl-sidebar__scroll", terminal: ".cl-term", diff: ".cl-diff", browser: ".cl-browser-panel", files: ".cl-files", "two-panels": ".cl-window__panel .cl-panel-tabs",
   settings: ".cl-settings", "settings-pending-card": ".cl-conv__unit[data-pending]", languages: ".cl-languages",
   "approval-answered": ".cl-conv__viewport", approval: ".cl-conv__unit[data-pending]", "cards-two": ".cl-conv__unit[data-pending]", "cards-three": ".cl-conv__unit[data-pending]", "card-long": ".cl-conv__unit[data-pending]",
-  "owner-session": ".cl-session", "owner-files": ".cl-files", "card-under-bar": ".cl-conv__unit[data-pending]",
+  "owner-session": ".cl-session", "owner-files": ".cl-files", "look-tabs": ".cl-window__panel .cl-panel-tabs", "look-answer": ".cl-conv-bot", "look-edits": ".cl-conv-edits", "look-edits-many": ".cl-conv-edits", "look-edits-panel": ".cl-conv-edits", "look-ring": ".cl-tab[data-selected]", "look-level": ".cl-composer__level[data-own]", "side-chat": ".cl-side .cl-conv-send-on", "side-chat-marked": ".cl-side .cl-conv-md", "side-chat-new": ".cl-conv__viewport", "side-chat-answer": ".cl-conv-bot", "side-chat-options": "[data-panel-option=side-chat]", "branch-place": ".cl-conv-bot", "look-shard-own": ".cl-composer__box", "look-shard-gold": ".cl-composer__box", "card-under-bar": ".cl-conv__unit[data-pending]",
   "settings-plugins": ".cl-settings", "settings-keys": ".cl-settings", "settings-levels": ".cl-settings", "settings-devices": ".cl-settings", "settings-screen": ".cl-settings", "settings-device-item": ".cl-settings",
   "plugins-installed": ".cl-plugin-index", "plugins-detail": ".cl-plugin-index", "plugin-index": ".cl-plugin-index", "plugin-index-for-panel": ".cl-plugin-index",
   archive: ".cl-archive", "archive-session": ".cl-conv__viewport", "agent-tab": ".cl-conv__viewport",
@@ -290,6 +388,7 @@ const SUBJECTS: Record<string, string | readonly string[]> = {
   "own-panels-menu-1440": ".cl-panel-toggles--own", "own-panels-corner-office-1024": ".cl-panel-toggles--own", "own-panels-corner-creative-1024": ".cl-panel-toggles--own",
   "tabs-one": ".cl-tabs__scroll", "tabs-five": ".cl-tabs__scroll", "tabs-many": ".cl-tabs__scroll", "tabs-many-rest": ".cl-tabs__scroll", "tabs-many-middle": ".cl-tabs__scroll", "tabs-many-end": ".cl-tabs__scroll",
   "tabs-canvas": ".cl-new-session",
+  "new-session": ".cv-start__box", "new-session-waiting": ".cl-waiting__card", "new-session-folder": ".cv-start__menu", "new-session-where": ".cv-start__menu", "new-session-environment": ".cv-start__menu", "new-session-model": ".cv-start__menu",
   "session-window": ".cl-tabs", "session-window-main": ".cl-sidebar",
   "panel-edge-rest": ".cl-files", "panel-edge-focused": ".cl-files", "panel-edge-kept": ".cl-files", "panel-edge-narrow-680": ".cl-files",
 };
@@ -306,9 +405,9 @@ const SIZES = [
 
 /** The M1 screens, now through the runtime. */
 const SCREENS: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
-  { id: "card-long", title: "The longest waiting card, the transcript scrolled past it", notes: "The longest card the stock card draws, pinned below the bar. Its height is its words' up to the room under the bar; past that it scrolls inside itself. The gallery job checks that its buttons are inside its box, that its edge is a fade in the surface token, and that a line under the bar does not read through the bar.", config: { start: { route: CODE_TAB, panels: ["session"] }, world: { transcripts: { "session-panels": { items: CARD_LONG_ITEMS, running: true } }, cards: [waitingCard(LONG_CARD, "session-panels")] } } },
+  { id: "card-long", title: "The longest waiting card", notes: "The longest card the stock card draws, at the conversation's end. Its height is its words' up to the room under the bar; past that it scrolls inside itself. The gallery job checks that its buttons are inside its box, that its edge is a fade in the surface token, and that a line under the bar does not read through the bar.", config: { start: { route: CODE_TAB, panels: ["session"] }, world: { transcripts: { "session-panels": { items: CARD_LONG_ITEMS, running: true } }, cards: [waitingCard(LONG_CARD, "session-panels")] } } },
   { id: "cards-three", title: "Three waiting cards: the oldest keeps its words, the others fold", notes: "Three cards wait at once. The oldest shows its title, what it asks and its buttons; when the room cannot hold every card whole, the later ones fold to their title, their buttons and a press, Show what it asks, that gives that card the words and folds the first. The gallery job presses it.", config: { start: { route: CODE_TAB, panels: ["session"] }, world: { transcripts: { "session-panels": { items: CARDS_THREE_ITEMS, running: true } }, cards: [waitingCard(APPROVAL_PENDING_CARD, "session-panels"), waitingCard(LONG_CARD, "session-panels"), waitingCard(THIRD_CARD, "session-panels")] } } },
-  { id: "cards-two", title: "Two waiting cards, the transcript scrolled past them", notes: "Two cards wait at once, each pinned below the bar as the transcript scrolls under it; each shows its buttons and a faded edge.", config: { start: { route: CODE_TAB, panels: ["session"] }, world: { transcripts: { "session-panels": { items: CARDS_TWO_ITEMS, running: true } }, cards: [waitingCard(APPROVAL_PENDING_CARD, "session-panels"), waitingCard(LONG_CARD, "session-panels")] } } },
+  { id: "cards-two", title: "Two waiting cards", notes: "Two cards wait at once, one after the other at the conversation's end; each shows its buttons, and the transcript fades under the first.", config: { start: { route: CODE_TAB, panels: ["session"] }, world: { transcripts: { "session-panels": { items: CARDS_TWO_ITEMS, running: true } }, cards: [waitingCard(APPROVAL_PENDING_CARD, "session-panels"), waitingCard(THIRD_CARD, "session-panels")] } } },
   { id: "code", title: "The code side, a run folded into one line", notes: "A coding session with the session column open: where it runs (the environment and its level), context, connectors, outputs, changes.", config: code(["session"]) },
   {
     id: "agent-ends",
@@ -331,9 +430,24 @@ const SCREENS: { id: string; title: string; notes: string; config: ScreenConfig 
       },
     },
   },
+  { id: "session-menu", title: "A session's menu", notes: "From the row's three dots, within the sidebar: its pull request, pin and rename, what can be copied, archive and delete, each with the letter that does it.", config: { ...code([]), act: { kind: "press", target: '[data-session-menu="session-docs"]' } } },
+  { id: "tasks", title: "The background tasks", notes: "In a tab of the side panel: what runs with its count, one press that stops it all, and what finished.", config: code(["tasks"]) },
   { id: "terminal", title: "The terminal panel open", notes: "panel-terminal fills the panel spot keyed terminal; its tabs sit in the panel's header.", config: code(["terminal"]) },
   { id: "diff", title: "The changes panel open", notes: "panel-diff: main → working tree, the first file open, unified.", config: code(["diff"]) },
   { id: "browser", title: "The browser panel", notes: "The Browser plugin's panel open beside the conversation: its tab row, address line and the frame the live view fills (a placeholder here: no browser runs in the gallery).", config: { ...code(["browser"]), world: { ...code(["browser"]).world, extra: [REAL_BROWSER_PLUGIN] } } },
+  {
+    id: "browser-did-not-load",
+    title: "The browser panel, a page that didn't load",
+    notes: "In the look of a tab with no page: that it didn't load, the reason in plain words, and a button that asks for the page again.",
+    config: {
+      start: { route: CODE_TAB, panels: ["browser"] },
+      world: {
+        transcripts: { "session-panels": { items: CODE_ITEMS } },
+        browserTabs: [{ url: "https://docs.moss.dev/start", failed: "ERR_NAME_NOT_RESOLVED" }],
+        extra: [REAL_BROWSER_PLUGIN],
+      },
+    },
+  },
   { id: "files", title: "The files panel open", notes: "panel-files: the session's folder, read from the environment that holds it.", config: code(["files"]) },
   { id: "two-panels", title: "Two panel tabs in the one panel", notes: "The changes and the terminal as two tabs of the side panel (one panel, one tab shown at a time), the tab row naming both.", config: code(["diff", "terminal"]) },
   { id: "settings", title: "Settings", notes: "The settings window over the app: MOSS's own sections on the left, Appearance on the right.", config: { start: { route: { route: "settings", params: {} }, under: CODE_TAB, panels: ["session"] }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } } } },
@@ -353,14 +467,36 @@ const SCREENS: { id: string; title: string; notes: string; config: ScreenConfig 
   },
 ];
 
+/** A running session with words in the box, in the colour of the person's shard. */
+const shardScreen = (shard: ShardDesign): ScreenConfig => ({
+  draft: "Now the empty room too",
+  start: { route: CODE_TAB, tabs: ["session-panels"] },
+  world: { transcripts: { "session-panels": { items: CODE_ITEMS, running: true } }, settings: { "appearance.shard": JSON.stringify(shard) } },
+});
+
 /** At the reference shots' window size: two laid out like them, and the card under the bar. */
 const OWNER: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
   { id: "owner-session", title: "Like the first reference shot: a session with its column", notes: "1512 × 950, the reference shots' window. The code side, a long session scrolled to its end under the title bar, and the session column.", config: code(["session"], LONG_ITEMS) },
   { id: "owner-files", title: "Like the annotated shot: the files panel open", notes: "1512 × 950. The conversation beside the files panel, no file open; the sidebar's material and the title bar's blur are what the annotations point at.", config: code(["files"], LONG_ITEMS) },
+  { id: "look-tabs", title: "Three session tabs and a panel of three", notes: "1512 × 950. The open tab alone has a ground, a rim and its cross, among the sessions as in the panel's row; the others are an icon and a name.", config: { start: { route: { route: "agent", params: { session: "session-hub" } }, tabs: ["session-panels", "session-hub", "session-docs"], panels: ["browser", "files", "diff"] }, world: { transcripts: { "session-hub": { items: CODE_ITEMS } } } } },
+  { id: "look-shard-own", title: "A shard the person made in the creator", notes: "1512 × 950. Shuffled, then its shape and pieces chosen, no ready colour picked: the running marks and the send button wear the colour that came with it.", config: shardScreen({ seed: "2f9d61c4-8b07-4e5a-b3d2-9c1e70a54f83", shape: "pebble", pieces: 5 }) },
+  { id: "look-shard-gold", title: "A shard in the creator's gold", notes: "1512 × 950. The same window with one of the creator's ready colours: the arrow on the light colour is dark, so it reads.", config: shardScreen({ seed: "2f9d61c4-8b07-4e5a-b3d2-9c1e70a54f83", shape: "egg", pieces: 3, seam: "#E5A72E" }) },
+  { id: "look-answer", title: "The pointer on an answer", notes: "1512 × 950. Under the answer the pointer rests on: copy, read aloud and the time. They are there with the pointer or the keyboard's focus only.", config: { ...code([]), act: { kind: "hover", target: ".cl-conv-bot:has(.cl-conv-bot__actions) .cl-conv-bot__actions" } } },
+  { id: "look-edits", title: "Files the steps changed", notes: "1512 × 950. The lines added and removed in the row of steps, two of its pictures at its end, and under it one box over the text's width: a head line and a row per file, whose bars are by one measure everywhere.", config: code([], EDIT_ITEMS) },
+  { id: "look-edits-many", title: "More files than the box shows", notes: "1512 × 950. A new, a deleted and a renamed file say so; two of one name carry their folder; a long name gives way in its middle; a file whose lines couldn't be counted has no bars.", config: code([], [...EDIT_ITEMS, ...MANY_EDIT_ITEMS]) },
+  { id: "look-edits-panel", title: "The changes, opened from the box", notes: "1512 × 950. View changes was pressed: the panel stands at the files these steps changed, says in its head that it shows the session's changes, with the first of them in sight. Beside it the conversation is narrow.", config: { start: { route: CODE_TAB, panels: [] }, world: { transcripts: { "session-panels": { items: MANY_EDIT_ITEMS } }, changes: EDIT_CHANGES }, act: { kind: "press", target: ".cl-conv-edits__view" } } },
+  { id: "look-ring", title: "Moving with the keyboard", notes: "1512 × 950. After a Tab: a thin ring in the person's colour on the control the keyboard is on. A press of the mouse shows none.", config: { start: { route: CODE_TAB, tabs: ["session-panels", "session-docs"] }, world: { transcripts: { "session-panels": { items: CODE_ITEMS } } }, act: { kind: "tab", target: ".cl-tab--start" } } },
+  { id: "look-level", title: "A session with a level of its own", notes: "1512 × 950. Its environment is at Ask before risky actions, the session at Edits allowed: the words stand in a box in the warning colour, with the cross that follows the environment again.", config: { start: { route: { route: "agent", params: { session: "session-own" } }, tabs: ["session-own"] }, world: { transcripts: { "session-own": { items: CODE_ITEMS } }, extraSessions: [{ id: "session-own", kind: "coding", computer: "Studio", backend: "Codex", title: "Orders page", status: "idle", startedAt: NOW - 60_000, updatedAt: NOW - 30_000, root: "home/Studio/projects/shop", branch: "main", model: "anthropic/claude-opus-5-5", effort: "medium", level: "accept-edits" }] } } },
+  { id: "side-chat", title: "A side chat beside a session", notes: "1512 × 950. In a tab of the side panel, under its name and the way back to all of them: what was asked beside the session and the answers. Under each answer stands the one way to the main conversation, which only a press takes.", config: beside({ chat: "side-column" }) },
+  { id: "side-chat-marked", title: "Words marked in a side chat", notes: "1512 × 950. Under the mark: send just these to the main conversation.", config: beside({ chat: "side-column" }, { act: { kind: "mark", target: ".cl-side .cl-conv-bot p" } }) },
+  { id: "side-chat-new", title: "A side chat about an answer", notes: "1512 × 950. The side chat's button under the answer was pressed: a new tab with the answer quoted over the question, and the session's earlier side chats, closed ones too.", config: beside({}, { act: { kind: "press", target: '[data-beside="side"]' } }) },
+  { id: "side-chat-answer", title: "What stands under an answer", notes: "1512 × 950. The pointer rests on the answer: copy, go on from here in a new session, read aloud, ask in a side chat, the time.", config: beside({}, { act: { kind: "hover", target: ".cl-conv-bot:has(.cl-conv-bot__actions) .cl-conv-bot__actions" } }) },
+  { id: "side-chat-options", title: "The panel's list with the side chat", notes: "1512 × 950. The tab types with their keys, the side chat among them.", config: beside({ panels: [], options: true }) },
+  { id: "branch-place", title: "Going on from an answer in a new session", notes: "1512 × 950. Where the new session works: in the same folder, or in a worktree of its own from the last commit.", config: beside({}, { act: { kind: "press", target: '[data-beside="branch"]' } }) },
   {
     id: "card-under-bar",
-    title: "A waiting card, the transcript scrolled past it",
-    notes: "1512 × 950. The card pins just below the translucent title bar instead of scrolling under it. The gallery job scrolls this transcript and checks that the card's top stays at or below the bar and that every sealed button is what a click at its centre reaches.",
+    title: "A waiting card, the transcript read back to its start",
+    notes: "1512 × 950. The card stands at the conversation's end; read back, it stays at the view's lower edge, whole, and the transcript scrolls under it. The gallery job scrolls this transcript and checks that the card is never under the bar and that every sealed button is what a click at its centre reaches.",
     config: { start: { route: CODE_TAB, panels: ["session"] }, world: { transcripts: { "session-panels": { items: CARD_UNDER_BAR_ITEMS, running: true } }, cards: [waitingCard(APPROVAL_PENDING_CARD, "session-panels")] } },
   },
 ];
@@ -424,14 +560,6 @@ const M2: { id: string; title: string; notes: string; config: ScreenConfig }[] =
 ];
 
 // The panels plugins add (the single-panel plugins first, then Creative, then Office, so in a narrow bar the several-panel ones are the ones in Other panels), as the real plugins list them on a coding tab: nine panels from six plugins (Office 3, Creative 2, four with one), beside the Avatar the world already has.
-const PanelStub: EntryComponent = () => <div style={{ padding: 16 }}>A plugin's panel</div>;
-// The plugins' panels are read from their real manifests (id, name, each panel's key, title and icon), so the bar here draws what the app does.
-type PanelManifest = { id?: string; name: string; contributes: { ui: { spot: string; key?: string; title?: string; icon?: string }[] } };
-const addedPanels = (pluginId: string, manifest: PanelManifest, order: number): NonNullable<WorldOptions["extra"]>[number] => ({
-  pluginId,
-  components: { PanelStub },
-  entries: manifest.contributes.ui.filter((e) => e.spot === "panel" && e.key !== undefined && e.title !== undefined).map((e) => ({ id: `panel-${e.key}`, key: e.key!, spot: "panel", component: "PanelStub", pluginName: manifest.name, order, fields: { title: e.title!, ...(e.icon !== undefined ? { icon: e.icon } : {}) }, when: { session: ["coding"] } })),
-});
 const OWN_PANEL_PLUGINS = [
   addedPanels("office", officeManifest, 300),
   addedPanels("creative", creativeManifest, 200),
@@ -494,6 +622,32 @@ const TAB_SCREENS: { id: string; title: string; notes: string; config: ScreenCon
   { id: "session-window-main", title: "The main window while a session is in a window of its own", notes: "One place at a time: the session in its own window has no tab here, and its row in the list wears a small window mark; a click on the row brings its window forward.", config: { ...tabbed(FIVE, "session-hub", { "session-hub": { items: CODE_ITEMS } }), elsewhere: ["session-docs"] } },
   { id: "tabs-canvas", title: "The start page's tab selected", notes: "The fixed first tab (the canvas mark) is the selected one; no session tab is. (The gallery's world has no canvas plugin, so the page itself is the shell's own new-session page.)", config: tabbed(FIVE, undefined, {}) },
 ];
+// The page a session is started from (the canvas plugin's, over sample data: ../../canvas/gallery/new-session.tsx), at rest and with each menu.
+const starting = (menu?: "folder" | "where" | "environment" | "model", words?: string): ScreenConfig => ({
+  start: { route: { route: "new", params: {} }, tabs: ["session-panels", "session-docs"] },
+  // An id of its own per screen: the gallery's screens share one register of components.
+  world: { extra: [{ pluginId: `canvas-${menu ?? "rest"}`, entries: [{ id: "new", spot: "main", key: "new", component: "NewSessionStart" }], components: { NewSessionStart: () => <NewSessionSample {...(menu !== undefined ? { menu } : {})} {...(words !== undefined ? { words } : {})} /> } }] },
+});
+/** The page with another session's request opened from its line, as a press on "Needs permission" does. */
+function WaitingSample({ props }: { props: { belowRef?: (el: HTMLElement | null) => void } }) {
+  useEffect(() => {
+    // Kept open: every screen of the gallery shares one document, and another page taking the focus folds it.
+    const timer = setInterval(() => document.querySelector<HTMLElement>('.cl-waiting__open[aria-expanded="false"]')?.click(), 50);
+    return () => clearInterval(timer);
+  }, []);
+  return <NewSessionSample belowRef={props.belowRef} />;
+}
+const NEW_SESSION: { id: string; title: string; notes: string; config: ScreenConfig }[] = [
+  { id: "new-session", title: "A new session", notes: "A greeting, the person's shard on the box, room for two lines, and under it where the session works. Everything is preselected from the last start.", config: starting() },
+  { id: "new-session-folder", title: "Choosing the folder", notes: "The recent folders, then every folder of the environment, the person's repositories and the app's own dialog.", config: starting("folder") },
+  { id: "new-session-where", title: "The folder itself or a worktree", notes: "Only for a folder in a repository.", config: starting("where") },
+  { id: "new-session-environment", title: "Choosing the environment", notes: "This one, the paired ones (one that is off can't be chosen), and adding another.", config: starting("environment") },
+  { id: "new-session-model", title: "Choosing the model", notes: "The composer's own menu, with words in the box: send wears the person's colour.", config: starting("model", "Add a search field to the orders page") },
+  { id: "new-session-waiting", title: "Another session waits", notes: "A line under the row says which session waits and for what; its button opens the request there, with the same choices, and a way to the session.", config: {
+    start: { route: { route: "new", params: {} }, tabs: ["session-panels", "session-docs"] },
+    world: { cards: [waitingCard(WAITING_CARD, "session-docs")], extra: [{ pluginId: "canvas-waiting", entries: [{ id: "new", spot: "main", key: "new", component: "NewSessionStart" }], components: { NewSessionStart: WaitingSample } }] },
+  } },
+];
 const TAB_SIZES = [
   { tag: "1440", width: 1440, height: 900 },
   { tag: "900", width: 900, height: 700 },
@@ -526,14 +680,6 @@ const longTabs = (act?: ScreenConfig["act"]): ScreenConfig => ({
 const withAct = (c: ScreenConfig, act: ScreenConfig["act"]): ScreenConfig => ({ ...c, ...(act !== undefined ? { act } : {}) });
 const SIDEBAR_EDGE = ".cl-sidebar-resizer";
 const PANEL_EDGE_SEL = ".cl-panel-resizer";
-/** The polish screens have the browser plugin's panel too (a stand-in under the stock `browser` key), as the app has: the picker and the
- *  + menu list Terminal, Changes, Files and Browser. */
-const BROWSER_PLUGIN: NonNullable<WorldOptions["extra"]>[number] = {
-  pluginId: "moss/browser-view",
-  components: { PanelStub },
-  entries: [{ id: "panel-browser", key: "browser", spot: "panel", component: "PanelStub", fields: { title: "Browser" } }],
-};
-const withBrowser = (c: ScreenConfig): ScreenConfig => ({ ...c, world: { ...c.world, extra: [BROWSER_PLUGIN, ...(c.world?.extra ?? [])] } });
 /** The long-names screen (the room rules, docs/brand.md): a coding session whose title, computer and model are all long, with the session column
  *  open beside it so its cards are narrow. */
 const LONG_COMPUTER = "Studio Mac mini in the back office";
@@ -656,11 +802,11 @@ export const screenStories: Story[] = [
       height: size.height,
       desktop: true,
       subject: subjectOf(s.id),
-      render: () => <Screen config={withBrowser(s.config)} />,
+      render: () => <Screen config={(s.config)} />,
     })),
   ),
   // The frame series: the pointer moves down the panel's edge (6 frames), then presses and drags it 120 px (6 frames). shoot.mjs writes them as frames/.
-  { id: "screen/polish-frames-1440", title: "The handle, frame by frame (1440 × 900)", notes: "shoot.mjs moves the pointer down the panel's edge and drags it, and writes twelve numbered frames.", width: 1440, height: 900, desktop: true, subject: subjectOf("polish-frames"), render: () => <Screen config={withBrowser(code(["files"]))} /> },
+  { id: "screen/polish-frames-1440", title: "The handle, frame by frame (1440 × 900)", notes: "shoot.mjs moves the pointer down the panel's edge and drags it, and writes twelve numbered frames.", width: 1440, height: 900, desktop: true, subject: subjectOf("polish-frames"), render: () => <Screen config={(code(["files"]))} /> },
   // Under 720 px wide the column is an overlay drawer over the conversation, with the same handle (320 px up to 92% of the window).
   { id: "screen/panel-edge-narrow-680", title: "The panel in a narrow window, an overlay drawer (680 × 700)", notes: "Under 720 px wide the panel covers the conversation's right side as a drawer; its edge still resizes it, 320 px up to 92% of the window.", width: 680, height: 700, desktop: true, subject: subjectOf("panel-edge-narrow-680"), render: () => <Screen config={panelEdge(true)} /> },
   ...PANEL_EDGE.flatMap((s) =>
@@ -687,6 +833,7 @@ export const screenStories: Story[] = [
   ),
   ...OWNER.map((s) => ({ id: `screen/${s.id}-1512`, title: `${s.title} (1512 × 950)`, notes: s.notes, width: 1512, height: 950, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> })),
   ...PANEL_BAR.map((s) => ({ id: `screen/${s.id}`, title: `${s.title} (${s.width} × ${s.height})`, notes: s.notes, width: s.width, height: s.height, desktop: true, subject: s.id.startsWith("own-panels") ? subjectOf(s.id) : s.id.startsWith("panel-options") ? ".cl-window__panel [data-panel-options] [data-panel-option]" : s.id.startsWith("files-long") ? ".cl-window__panel .cl-files-title" : ".cl-window__panel .cl-panel-tabs [role=tab]", render: () => <Screen config={s.config} /> })),
+  ...NEW_SESSION.map((s) => ({ id: `screen/${s.id}-1440`, title: s.title, notes: s.notes, width: 1440, height: 900, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> })),
   ...TAB_SCREENS.flatMap((s) => TAB_SIZES.map((size) => ({ id: `screen/${s.id}-${size.tag}`, title: `${s.title} (${size.width} × ${size.height})`, notes: s.notes, width: size.width, height: size.height, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> }))),
   ...M2.map((s) => ({ id: `screen/${s.id}-1440`, title: `${s.title} (1440 × 900)`, notes: s.notes, width: 1440, height: 900, desktop: true, subject: subjectOf(s.id), render: () => <Screen config={s.config} /> })),
 ];

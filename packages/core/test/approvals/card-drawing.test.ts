@@ -12,14 +12,16 @@ import { join } from "node:path";
 import { CARD_FIELD_NAMES, Card, OkCheckboxId, SealedValue, ChangeSubject, drawnFields, fieldLabel, readableInput, type ReadableValue } from "@waifucave/moss-protocol";
 import { MossApprovalBroker, type MossApprovalRequest } from "../../src/approvals/broker";
 import { AGENT_START_KEY, botApprovalCheck, type AgentStartModel } from "../../src/approvals/bot-check";
+import { editCard } from "../../src/bots/edit-bot";
 import { personsBrowserCard } from "../../src/browser/service";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import { ACCOUNT_DELETE_CARD } from "../../src/deletion/account-rpc";
 import { deletionCard } from "../../src/deletion/person";
 import { noInternetCard } from "../../src/local-model/card";
+import { retentionCard } from "../../src/model-retention";
 import { markFresh } from "../../src/migration/old-home/choice";
 import { runOldHomeOffer } from "../../src/migration/old-home/offer";
-import { underWish, withWish } from "../../src/approvals/wanted-by";
+import { underWish, wantedBy, withWish } from "../../src/approvals/wanted-by";
 import { confirmChange } from "../../src/settings-list/bot-tools";
 
 const FILE = join(import.meta.dir, "engine-cards.json");
@@ -75,9 +77,18 @@ async function direct(): Promise<{ site: string; card: AnyCard }[]> {
   add("approvals/bot-check.ts", await called("Edit", { file_path: "/tmp/cook/a.md", old_string: "one", new_string: "two" }, {}, { ruleKey: undefined }));
   add("approvals/bot-check.ts", await called("mcp__notes__add", { title: "Pasta", tags: ["food", "fast"], when: { day: 3, repeat: true } }));
   add("approvals/bot-check.ts", await called("mcp__browser__Browser", { action: "click", ref: "e1" }, { bundledTool: () => "browser" as never, toolPlugin: () => "browser", browserHost: async () => "example.com" }));
+  add("bots/edit-bot.ts", raised({ bot: "cook", session: "s_cook", computers: [], effect: "other", ...editCard({
+    editor: "cook", target: { id: "luna", name: "Luna" }, byRule: true, instructions: "You are Moon, Ada's night owl.\n\nYou answer briefly and you like tea.",
+    lines: [{ label: "Name", was: "Luna", now: "Moon" }, { label: "Shape", was: "drop", now: "dome" }, { label: "Colour", was: "coral", now: "violet" }],
+  }) }));
+  // A bot's own instructions with a look another bot wanted: the settings' card, with the instructions on it.
+  add("bots/edit-bot.ts", raised(wantedBy({ bot: "cook", session: "s_cook", computers: [], effect: "other", ...editCard({
+    editor: "cook", target: { id: "cook", name: "Cook" }, byRule: false, instructions: "You are Cook.", lines: [{ label: "Colour", was: "gold", now: "sky" }],
+  }) }, "The bot Luna")));
   add("browser/service.ts", raised({ kind: "confirm", session: "s_cook", bot: "cook", ...personsBrowserCard("Beta") }));
   add("deletion/person.ts", raised(deletionCard(ACCOUNT_DELETE_CARD)));
   add("local-model/card.ts", raised(noInternetCard("s_cook", "cook", "LFM3-VL 2B")));
+  add("model-retention.ts", raised(retentionCard("s_cook", "cook", "Claude Opus 5.6", "Claude Opus 5.5")));
   for (const change of ["session-delete", "bot-delete", "home-erase"] as const) add("deletion/person.ts", raised(deletionCard({ change, title: "Delete this for good?", what: "It can't be brought back.", rows: [{ label: "Name", value: "Cook" }] })));
   await confirmChange({ request: async (r: MossApprovalRequest) => { add("settings-list/bot-tools.ts", raised(r)); return false; }, origin: () => "user", session: "s_cook", bot: "cook", granted: () => true } as never, "Change this setting?", { Setting: "Theme", "New value": "Dark" });
   // The same in a turn another bot started, and two of the engine's own cards raised for it: each says who wanted it.

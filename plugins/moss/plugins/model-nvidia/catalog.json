@@ -366,7 +366,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "contextWindow": {
         "value": 262144,
         "source": "official-doc",
@@ -845,7 +845,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "contextWindow": {
         "value": 163840,
         "source": "official-doc",
@@ -932,7 +932,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "reasoning": {
         "supported": {
           "value": true,
@@ -1365,7 +1365,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "contextWindow": {
         "value": 131072,
         "source": "official-doc",
@@ -1659,7 +1659,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "reasoning": {
         "supported": {
           "value": true,
@@ -2516,7 +2516,7 @@
         "continuation": "none"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "canonicalModelId": "nemotron-3-super-120b-a12b",
       "modelFamily": "nemotron",
       "strength": "medium"
@@ -3213,7 +3213,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "contextWindow": {
         "value": 131072,
         "source": "official-doc",
@@ -3541,6 +3541,79 @@
       "strength": "medium"
     },
     {
+      "key": "nvidia/qwen/qwen4-35b-a3b",
+      "providerId": "nvidia",
+      "upstreamId": "qwen/qwen4-35b-a3b",
+      "displayName": "Qwen4 35B A3B",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://build.nvidia.com/qwen/qwen4-35b-a3b (read 2026-12-23): \"contextLength\":1048576",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://build.nvidia.com/qwen/qwen4-35b-a3b (read 2026-12-23): \"inputModalities\":[\"Text\",\"Image\"]",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://build.nvidia.com/qwen/qwen4-35b-a3b (read 2026-12-23): \"outputModalities\":[\"Text\"]",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://build.nvidia.com/qwen/qwen4-35b-a3b (read 2026-12-23): \"modelCapability\":{\"functionCalling\":true}",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://build.nvidia.com/qwen/qwen4-35b-a3b (read 2026-12-23): \"functionCalling\":true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://build.nvidia.com/qwen/qwen4-35b-a3b (read 2026-12-23): \"modelCapability\":{\"reasoning\":true}; the page lists no effort values.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://build.nvidia.com/qwen/qwen4-35b-a3b (read 2026-12-23): \"structuredOutput\":true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "qwen4-35b-a3b",
+      "modelFamily": "qwen",
+      "strength": "weak"
+    },
+    {
       "key": "nvidia/sarvamai/sarvam-m",
       "providerId": "nvidia",
       "upstreamId": "sarvamai/sarvam-m",
@@ -3823,6 +3896,79 @@
       "strength": "weak"
     },
     {
+      "key": "nvidia/thinkingmachines/inkling-2-small",
+      "providerId": "nvidia",
+      "upstreamId": "thinkingmachines/inkling-2-small",
+      "displayName": "Inkling 2 Small",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://build.nvidia.com/thinkingmachines/inkling-2-small (read 2026-12-23): \"contextLength\":1048576",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://build.nvidia.com/thinkingmachines/inkling-2-small (read 2026-12-23): \"inputModalities\":[\"Text\",\"Image\"]",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://build.nvidia.com/thinkingmachines/inkling-2-small (read 2026-12-23): \"outputModalities\":[\"Text\"]",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://build.nvidia.com/thinkingmachines/inkling-2-small (read 2026-12-23): \"modelCapability\":{\"functionCalling\":true}",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://build.nvidia.com/thinkingmachines/inkling-2-small (read 2026-12-23): \"functionCalling\":true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [],
+      "status": "candidate",
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://build.nvidia.com/thinkingmachines/inkling-2-small (read 2026-12-23): \"modelCapability\":{\"reasoning\":true}; the page lists no effort values.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [],
+        "continuation": "none"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://build.nvidia.com/thinkingmachines/inkling-2-small (read 2026-12-23): \"structuredOutput\":true",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "canonicalModelId": "thinkingmachines/inkling-2-small",
+      "modelFamily": "other",
+      "strength": "medium"
+    },
+    {
       "key": "nvidia/upstage/solar-10.7b-instruct",
       "providerId": "nvidia",
       "upstreamId": "upstage/solar-10.7b-instruct",
@@ -4008,7 +4154,7 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "status": "deprecated",
       "reasoning": {
         "supported": {
           "value": true,

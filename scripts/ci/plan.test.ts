@@ -6,6 +6,7 @@ import { acceptanceUnits, areasFor, CI_AREA_NAMES, ownScopeOf, queueAreasFor, TI
 import { ON_GITHUB } from "./acceptance-units";
 import { allReads, asChange, tracked } from "./test-reads";
 import { coreReadsTests, evaluate, ownTests, planFor, planForFiles, planForOwn, readWorkflow } from "./plan";
+import { TARGETS } from "./full-run";
 
 const ids = (files: string[] | undefined, event: "workflow_dispatch" | "push" | "pull_request" | "merge_group" = "workflow_dispatch", only = "all"): string[] =>
   planForFiles(files, event, only).jobs.map((j) => j.id);
@@ -89,7 +90,7 @@ describe("planFor: the checks and macOS runners a run starts", () => {
     expect(has(planForOwn(["scripts/acceptance/upgrade-kept-step.ts"], { parked: "all" }))).toBe(false);
     for (const event of ["push", "pull_request", "merge_group"] as const) expect([event, has(planForFiles(undefined, event))]).toEqual([event, false]);
     // The twice-a-day workflow dispatches its own list of runs, and this is not one of them.
-    expect(readFileSync(join(import.meta.dir, "..", "..", ".github", "workflows", "nightly-lane-int.yml"), "utf8")).not.toContain("acceptance-upgrade");
+    expect(JSON.stringify(TARGETS)).not.toContain("acceptance-upgrade");
   });
 
   test("a document starts the names-and-layout check and the gates, and no runner but Linux's", () => {
@@ -220,6 +221,30 @@ describe("own: a lane's own checks", () => {
     const ws = own(["plugins/moss/plugins/shell/test/styles.test.ts"]);
     expect(jobIds(ws)).toContain("workspaces-pr");
     for (const id of ["machine", "machine-windows", "gallery", "acceptance"]) expect([id, jobIds(ws).includes(id)]).toEqual([id, false]);
+  });
+
+  test("own: the app's window tests run on Linux when their diff holds code too: a helper beside them, or a source", () => {
+    // Lane ctl-machine-job-hang's run 51319176294: the browser tests with their fixtures were "code", and every app step was skipped under a green run.
+    const test = "apps/desktop/test/browser.test.ts", fixture = "apps/desktop/test/browser/fixture-main.ts";
+    const t = { [test]: 'join(import.meta.dir, "browser", "fixture-main.ts")\n' };
+    for (const files of [[test, fixture], [fixture], [test, "apps/desktop/src/main/index.ts"]]) {
+      const p = own(files, t);
+      expect(p.own.mode).toBe("code");
+      expect([files.join(" "), p.own.areas.app]).toEqual([files.join(" "), true]);
+      // No Mac: it is for the app's build. Windows only for a test that a Windows step names (this one, at two display scales).
+      expect(p.jobs.find((j) => j.id === "machine")).toMatchObject({ checks: 2, macos: 0 });
+      expect([files.join(" "), jobIds(p).includes("machine-windows")]).toEqual([files.join(" "), files.includes(test)]);
+    }
+    // An import names it without its ending.
+    const fake = "apps/moss/test/fake-engine/engine.ts";
+    expect(own([fake], { "apps/moss/test/ui.test.ts": 'import { startFakeEngine } from "./fake-engine/engine";\n' }).own.areas.app).toBe(true);
+    // The app's other tests and its sources start no window test by themselves, as before.
+    expect(own(["apps/desktop/test/quit-order.test.ts", "apps/desktop/src/main/index.ts"]).own.areas.app).toBe(false);
+    // A changed build file, or the area named, takes every machine, as before.
+    for (const p of [own([fixture, "apps/desktop/electron-builder.yml"], t), own([fixture], t, { force: ["app"] })]) {
+      expect(jobIds(p)).toContain("machine-windows");
+      expect(p.jobs.find((j) => j.id === "machine")).toMatchObject({ checks: 3, macos: 1 });
+    }
   });
 
   test("own: a darwin test starts the macOS leg", () => {
@@ -500,8 +525,6 @@ describe("ios.yml", () => {
     expect(wf.jobs["pictures-before"]!.if).toBe("github.event_name == 'workflow_dispatch' && inputs.pictures");
     expect(wf.jobs["pictures-after"]!.if).toBe("github.event_name == 'workflow_dispatch' && inputs.pictures");
     // The twice-a-day run still dispatches ios.yml and android.yml without quick (full run).
-    const nightly = readFileSync(join(import.meta.dir, "..", "..", ".github", "workflows", "nightly-lane-int.yml"), "utf8");
-    expect(nightly).toContain('start ios.yml ""');
-    expect(nightly).toContain('start android.yml ""');
+    for (const file of ["ios.yml", "android.yml"]) expect([file, TARGETS.filter((t) => t.file === file).map((t) => t.inputs)]).toEqual([file, [undefined]]);
   });
 });

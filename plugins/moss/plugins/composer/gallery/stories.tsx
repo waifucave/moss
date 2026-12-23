@@ -5,6 +5,7 @@ import { IconMic } from "../client/icons";
 import { MOSS_LEVELS, DEFAULT_LEVEL } from "../client/levels";
 import type { SlashCommand } from "../client/slash";
 import type { ComposerAttachment, ComposerLevel, ComposerModelChoice, ComposerProps, ComposerSlash } from "../client/types";
+import { CURRENT_MODELS } from "./current-models";
 import type { Story } from "./story";
 
 const noop = () => undefined;
@@ -78,8 +79,8 @@ export const stories: Story[] = [
   { id: "composer/empty", title: "Empty", render: () => <Demo /> },
   {
     id: "composer/microphone",
-    title: "Nothing typed: the microphone stands where Send stands",
-    notes: "A voice plugin's button, handed to the composer as its microphone: with nothing to send it stands in Send's place, and the first word or picture brings Send back.",
+    title: "Nothing typed: the microphone alone",
+    notes: "A voice plugin's button, handed to the composer as its microphone: with nothing to send it stands alone, and the first word or picture brings Send beside it.",
     render: () => (
       <Demo
         mic={
@@ -107,7 +108,7 @@ export const stories: Story[] = [
   },
   { id: "composer/attachments", title: "Images and a file attached", render: () => <Demo initial="Which of these reads better?" attachments={ATTACHMENTS} /> },
   { id: "composer/too-many", title: "Too many attachments", render: () => <Demo attachments={many} /> },
-  { id: "composer/running", title: "While the bot works, nothing typed", notes: "The round button stops the turn.", render: () => <Demo running /> },
+  { id: "composer/running", title: "While the bot works, nothing typed", notes: "The square stops the turn.", render: () => <Demo running /> },
   {
     id: "composer/running-draft",
     title: "While the bot works, with a draft",
@@ -131,22 +132,42 @@ export const stories: Story[] = [
     ),
   },
   {
-    id: "composer/level-asked",
-    title: "A level change asked for",
-    notes: "The pill names the environment the level belongs to. A pick is a request: the old level stands, with the asked-for one beside it, until the sealed card is answered (spec §5.5).",
+    id: "composer/model-menu-today",
+    title: "Picking among the models of today",
+    notes: "Each family's current models first, in its own order, then the older ones by version.",
     render: () => (
       <Bottom>
-        <Demo level={{ ...LEVEL, requested: "automatic" }} initialMenu="level" />
+        <Demo initialMenu="model" model={{ model: "anthropic/claude-opus-5-6", effort: "medium", models: CURRENT_MODELS, efforts: ["low", "medium", "high", "xhigh", "max"], defaultEffort: "medium", onChange: noop }} />
+      </Bottom>
+    ),
+  },
+  {
+    id: "composer/level-own",
+    title: "A session with a level of its own",
+    notes: "The words stand in a box in the warning colour, with a cross that follows the environment again; the menu's last row does the same. Without one of its own the level is plain words.",
+    render: () => (
+      <Bottom>
+        <Demo level={{ ...LEVEL, level: "accept-edits", follows: "ask-risky", onRequest: noop }} initialMenu="level" />
       </Bottom>
     ),
   },
   {
     id: "composer/level-menu",
     title: "Picking the approval level",
-    notes: "MOSS's five levels (spec §9.1) on Studio, ask-when-risky the default; a pick raises a card first.",
+    notes: "MOSS's five levels (spec §9.1) on Studio, ask-when-risky the default; MOSS asks before Fully automatic.",
     render: () => (
       <Bottom>
         <Demo initialMenu="level" />
+      </Bottom>
+    ),
+  },
+  {
+    id: "composer/place",
+    title: "Where the session works",
+    notes: "The folder and the environment stand at the start of the row under the box, the model and the level at its end.",
+    render: () => (
+      <Bottom>
+        <Demo place={{ folder: { name: "web-app", path: "home/Studio/work/web-app" }, computer: { name: "Studio" } }} attachments={ATTACHMENTS} initial="Which of these reads better?" />
       </Bottom>
     ),
   },

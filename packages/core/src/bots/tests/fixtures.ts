@@ -114,6 +114,8 @@ export async function boot(opts: {
   home: string; plugins: FakePluginInput[]; clock?: FakeClock; hasKeyFor?: (model: string) => boolean; computer?: string;
   modelOffer?: (model: string) => "offered" | "starting" | "absent" | "not-running";
   refreshModels?: () => Promise<void>;
+  movedOn?: BotSideOptions["movedOn"];
+  endedName?: BotSideOptions["endedName"];
   main?: MainComputer; relay?: BotRelay; compaction?: BotSideOptions["compaction"]; approvals?: BotSideOptions["approvals"];
   reattach?: BotSideOptions["reattach"];
   userHome?: string;
@@ -131,6 +133,7 @@ export async function boot(opts: {
    *  plugin path keep plugins as the source unless they ask. */
   botSource?: BotSideOptions["botSource"];
   pluginSettings?: BotSideOptions["pluginSettings"];
+  settingsList?: BotSideOptions["settingsList"];
   /** The default bot (Alpha) offered by the move with records as the source; off unless a test asks for it. */
   defaultBot?: boolean;
 }): Promise<Boot & { side: BotSide; shutdown(): Promise<void> }> {
@@ -143,11 +146,14 @@ export async function boot(opts: {
     defaultModel: () => ({ model: "fireworks/kimi-k3" }),
     ...(opts.hasKeyFor === undefined ? {} : { hasKeyFor: opts.hasKeyFor }),
     ...(opts.modelOffer === undefined ? {} : { modelOffer: opts.modelOffer }),
+    ...(opts.movedOn === undefined ? {} : { movedOn: opts.movedOn }),
+    ...(opts.endedName === undefined ? {} : { endedName: opts.endedName }),
     ...(opts.refreshModels === undefined ? {} : { refreshModels: opts.refreshModels }),
     ...(opts.bundledChoice === undefined ? {} : { bundledChoice: opts.bundledChoice }),
     botSource: opts.botSource ?? "plugins",
     defaultBot: opts.defaultBot ?? false,
     ...(opts.pluginSettings === undefined ? {} : { pluginSettings: opts.pluginSettings }),
+    ...(opts.settingsList === undefined ? {} : { settingsList: opts.settingsList }),
     ...(opts.main === undefined ? {} : { main: opts.main }),
     ...(opts.relay === undefined ? {} : { relay: opts.relay }),
     ...(opts.compaction === undefined ? {} : { compaction: opts.compaction }),

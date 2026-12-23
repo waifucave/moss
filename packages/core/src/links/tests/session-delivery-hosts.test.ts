@@ -22,6 +22,10 @@ import { readdirSync } from "node:fs";
 import { projectRecords } from "../../sessions/wire";
 import { botToolDefs } from "../../bots/tools";
 import { makeLinkCluster } from "../testing";
+import { BrowserService } from "../../browser";
+import { ownerTold, tabGivenBackText, tabHandback, tabTakenText } from "../../browser/handback";
+import { VisitingSessions } from "../../browser/visitors";
+import { FakeApp } from "../../../test/browser/fakes";
 
 const wall = new SystemClock();
 let stops: (() => unknown)[] = [];
@@ -187,6 +191,49 @@ describe("a session's message to a session another environment runs", () => {
     const got = w.laptop.host.history("b_alpha").filter((x) => x.type === "input" && x.input.from === "notice");
     expect(got.map((x) => (x.type === "input" ? (x.input as { text: string }).text : ""))).toEqual(["Your message to c_gone was not delivered: it ended."]);
     expect(w.studio.host.history("b_alpha").some((x) => x.type === "input" && x.input.from === "notice")).toBe(false);
+  });
+
+  test("a tab opened here by a session attached from the other environment: taken over and given back here, its session is told there", async () => {
+    const w = await twoComputers();
+    // Alpha's conversation runs on Laptop, with a copy on Studio; her agent's session is Laptop's alone.
+    const agent = new FakeSessionDriver();
+    w.laptop.host.open({ id: "agent_tabs01", kind: "agent", bot: "alpha", parent: "b_alpha", computer: "Laptop", title: "tabs", backend: "fake" }, agent);
+    w.laptop.host.open({ id: "agent_code01", kind: "agent", computer: "Laptop", title: "code", backend: "fake" }, new FakeSessionDriver());
+    const visiting = new VisitingSessions({
+      known: (id) => w.studio.host.get(id) !== undefined,
+      who: async (device, id) => { const v = device === w.laptop.dev.id ? w.laptop.host.get(id) : undefined; return v === undefined ? undefined : { ...(v.bot === undefined ? {} : { bot: v.bot }) }; },
+    });
+    for (const id of ["b_alpha", "agent_tabs01", "agent_code01"]) await visiting.meet({ kind: "peer", device: w.laptop.dev.id, sessionId: id } as Caller, id);
+    const botOf = (id: string) => w.studio.host.get(id)?.bot ?? visiting.get(id)?.bot;
+    expect(["b_alpha", "agent_tabs01", "agent_code01"].map(botOf)).toEqual(["alpha", "alpha", undefined]);
+
+    const app = new FakeApp();
+    const handback = tabHandback({
+      computer: "Studio",
+      deliver: ownerTold({
+        bots: w.studio.bots, host: w.studio.host, away: () => w.studio.outbox,
+        keeperOf: (id) => { const v = visiting.get(id); return v === undefined ? undefined : w.studio.dev.registry.get(v.device)?.computer; },
+      }),
+    });
+    const service = new BrowserService({ computer: "Studio", app: () => app, emit: (e) => handback.tabEvent(e) });
+    const told = (id: string) => w.laptop.host.history(id).flatMap((x) => (x.type === "input" && (x.input.from === "note" || x.input.from === "notice") ? [[x.input.from, x.input.text]] : []));
+    const tab = { title: "", url: "https://shop.example/" };
+
+    // Her agent's tab is hers, with her sign-ins, and she is told, as at home.
+    const hers = await service.open({ kind: "agent", bot: "alpha", session: "agent_tabs01" }, { owner: { kind: "bot", bot: botOf("agent_tabs01")! }, url: tab.url });
+    expect(hers.partition).toBe("persist:bot-alpha");
+    service.hold(hers.id, true);
+    service.hold(hers.id, false);
+    await handback.settled();
+    expect(told("b_alpha")).toEqual([["note", tabTakenText(tab)], ["notice", tabGivenBackText(tab)]]);
+
+    // A coding agent's tab is its session's own, and that session is told where it is.
+    const its = await service.open({ kind: "agent", session: "agent_code01" }, { owner: { kind: "session", session: "agent_code01" }, url: tab.url });
+    service.hold(its.id, true);
+    service.hold(its.id, false);
+    await handback.settled();
+    expect(told("agent_code01")).toEqual([["note", tabTakenText(tab)], ["notice", tabGivenBackText(tab)]]);
+    expect(w.studio.outbox.waiting).toBe(0);
   });
 
   test("an agent this environment keeps, run on the other environment, messages a session there: that environment's own record of the agent vouches for it", async () => {

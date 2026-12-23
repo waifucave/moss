@@ -1,8 +1,9 @@
+import { arrangeBots, pinBot, placeBot, type OrderedBot, type OrderOfBots } from "@waifucave/moss-protocol/bot-order";
 import { changePolicy, PERSONS_TURN_ONLY } from "./change-policy";
 import { underWish, wantedBy } from "../approvals/wanted-by";
 import { ACTION_ASKS, changeWords, engineAsks, said } from "./change-words";
 import type { TurnInput } from "../contracts/session-host";
-import { SettingValue, SESSIONS_METHODS, type BotRecordView, type SettingsEntry, type TurnOrigin, type WindowSetting } from "@waifucave/moss-protocol";
+import { BotOrder, SettingValue, SESSIONS_METHODS, type BotRecordView, type SettingsEntry, type TurnOrigin, type WindowSetting } from "@waifucave/moss-protocol";
 import { BY_HAND, type ByHand } from "./by-hand";
 import { z } from "zod";
 import type { ApprovalRequest } from "../contracts/approval-broker";
@@ -42,10 +43,12 @@ export interface SettingsTools {
 export const SETTINGS_ACTIONS = {
   "bot.records": "List bots and their session IDs",
   "bot.create": "name, optional instructions, model, effort and face. Undo with bot.remove",
-  "bot.edit": "id, patch with name, model, effort, face or visualAnswers. Restore previous fields with bot.edit",
+  "bot.edit": "id, patch with name, model, effort, face or visualAnswers. EditBot does it all in one call, instructions too. Restore previous fields with bot.edit",
   "bot.remove": "id. Archive, undo with bot.restore",
   "bot.restore": "id. Undo with bot.remove",
   "bot.delete": "id. Permanently delete, no undo",
+  "bot.order": "The bots as the person's list shows them, the pinned ones on top. byLastMessage: they moved none yet",
+  "bot.setOrder": "id with at first or last (of its own group), before or after another bot's id, pinned boolean, or pinned with a place. Or order as undo gave it, whole; without others the rest stand by their last message again",
   "session.delete": "id. Permanently delete conversation, no undo",
   "home.erase": "Erase everything here, no undo",
   "account.signOut": "Sign out here. Sign in again to reconnect",
@@ -141,14 +144,18 @@ const page = (rows: unknown[], offset: number) => ({ rows: rows.slice(offset, of
 const matches = (text: string, query: string) => query.toLowerCase().split(/\s+/).every(word => text.toLowerCase().includes(word));
 const denied = { text: "No change made.", isError: true };
 const byHand = (h: ByHand) => `The person does this by hand: ${h.title}. Where: ${h.where}. ${h.why}`;
+export const ONLY_MOSS = "Only MOSS changes settings and uses saved secrets. No other bot can be given that, by anyone.";
 /** The list's rows that stand for a step of the person's own. */
-const ONLY_MOSS = "Only MOSS changes settings and uses saved secrets. No other bot can be given that, by anyone.";
 const HAND_ROWS: Readonly<Record<string, ByHand>> = { "sandbox.bash": BY_HAND.sandboxSetup, "screen.permissions": BY_HAND.screenPermission, "push.setup": BY_HAND.phoneAlerts };
 const url = z.string().url().max(2048).startsWith("https://");
 /** The newer actions' params: no other field reaches the engine as the person's. */
 const STRICT: Partial<Record<Action, z.ZodType<Params>>> = {
   "account.delete": z.strictObject({}),
   "routine.runNow": z.strictObject({ id: key }),
+  "bot.order": z.strictObject({}),
+  "bot.setOrder": z.union([z.strictObject({ order: BotOrder }),
+    z.strictObject({ id: key, pinned: z.boolean().optional(), at: z.enum(["first", "last"]).optional(), before: key.optional(), after: key.optional() })
+      .refine((p) => { const places = [p.at, p.before, p.after].filter((x) => x !== undefined).length; return places === 1 || (places === 0 && p.pinned !== undefined); })]),
   "plugin.setEnabled": z.strictObject({ id: key, enabled: z.boolean(), part: z.literal("app").optional() }),
   "plugin.remove": z.strictObject({ id: key, deleteData: z.literal(true).optional() }),
   "plugin.confirmAdult": z.strictObject({}),
@@ -197,6 +204,34 @@ async function runAction(d: SettingsTools, a: Action, p: Params, signal?: AbortS
   });
 }
 
+/** The person's own order of their bots: the one they drag in their list, by the same rules (protocol `bot-order.ts`). */
+async function orderBots(d: SettingsTools, p?: Params) {
+  const [{ order }, { bots }, { summaries }] = await Promise.all([d.dispatch("bot.order", {}), d.dispatch("bot.records", {}), d.dispatch("bot.summaries", {})]) as
+    [{ order: BotOrder }, { bots: { id: string; name: string | { en: string } }[] }, { summaries: { id: string; last?: { at: number } }[] }];
+  const at = new Map(summaries.map((s) => [s.id, s.last?.at] as const));
+  const rows = bots.map((b): OrderedBot => { const lastAt = at.get(b.id); return { id: b.id, name: typeof b.name === "string" ? b.name : b.name.en, ...(lastAt === undefined ? {} : { lastAt }) }; });
+  const seen = (o: OrderOfBots) => { const now = arrangeBots(rows, o), line = ({ id, name }: OrderedBot) => ({ id, name }); return { pinned: now.pinned.map(line), others: now.others.map(line), ...(o.others === undefined ? { byLastMessage: true } : {}) }; };
+  if (p === undefined) return show(seen(order));
+  let next: OrderOfBots;
+  if (p.order !== undefined) next = p.order as OrderOfBots;
+  else {
+    const q = p as { id: string; pinned?: boolean; at?: "first" | "last"; before?: string; after?: string };
+    const beside = q.before ?? q.after, now = arrangeBots(rows, order);
+    if (![q.id, ...(beside === undefined ? [] : [beside])].every((id) => rows.some((b) => b.id === id)) || beside === q.id) return { text: "No change made. No such bot: read bot.order.", isError: true };
+    if (q.at === undefined && beside === undefined) next = pinBot(rows, order, q.id, q.pinned!);
+    else {
+      const stands = (id: string) => now.pinned.some((b) => b.id === id);
+      const pinned = beside === undefined ? q.pinned ?? stands(q.id) : stands(beside);
+      if (q.pinned !== undefined && q.pinned !== pinned) return { text: `No change made. ${beside} is ${pinned ? "pinned" : "not pinned"}, and so is a bot beside it.`, isError: true };
+      const group = (pinned ? now.pinned : now.others).filter((b) => b.id !== q.id);
+      const index = beside === undefined ? (q.at === "first" ? 0 : group.length) : group.findIndex((b) => b.id === beside) + (q.after === undefined ? 0 : 1);
+      next = placeBot(rows, order, q.id, { pinned, index });
+    }
+  }
+  const kept = (await d.dispatch("bot.setOrder", { order: next }) as { order: BotOrder }).order;
+  return show({ ...seen(kept), undo: { action: "bot.setOrder", params: { order } } });
+}
+
 async function act(d: SettingsTools, a: Action, p: Params, signal?: AbortSignal, mayI?: () => Promise<boolean>) {
   // Do not accept RPC control fields, card answers, grants, or credential material from the model.
   if (["key", "card", "confirm", "confirmed", ...(a === "plugin.remove" ? [] : ["deleteData"])].some(k => k in p)) return denied;
@@ -216,6 +251,7 @@ async function act(d: SettingsTools, a: Action, p: Params, signal?: AbortSignal,
     z.union([z.object({ from: z.enum(["index", "npm"]) }), z.strictObject({ from: z.literal("wrap"), kind: z.literal("mcp-url"), value: url })]).parse(p.source);
   }
   if (mayI !== undefined && !await mayI()) return denied;
+  if (a === "bot.order" || a === "bot.setOrder") return orderBots(d, a === "bot.order" ? undefined : p);
   if (a === "cli.path.get" || a === "cli.path.set") {
     if (d.terminal === undefined) return denied;
     const r = await (a === "cli.path.get" ? d.terminal.get() : d.terminal.set(p.on as boolean));

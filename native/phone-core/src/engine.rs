@@ -478,6 +478,9 @@ pub enum ItemKind {
     /// What a bot is doing right now, in the engine's plain words, while its turn runs (`turn_step`, live only); none: it
     /// has answered, and there is no line until the next step.
     TurnStep { text: Option<String> },
+    /// The next whole bubbles of the answer a bot is writing (`reply_bubble`, live only): Markdown that follows what came before
+    /// it, or, with `first`, begins the answer. The answer itself (`Assistant`) begins with the same words and takes its place.
+    ReplyBubble { text: String, first: bool },
     Other { kind: String },
 }
 
@@ -844,7 +847,7 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
         "routine_result" => ItemKind::Routine { name: text(v, "name", 200), text: msg("text").unwrap_or_default(), failed: boolean(v, "failed").unwrap_or(false) },
         "note" => ItemKind::Note { label: text(v, "label", 200).filter(|l| !l.trim().is_empty()), text: msg("text").unwrap_or_default(), approval: command_approval(v) },
         // The model MOSS runs itself answered, for want of a connection: said in the conversation. Its other notices stay as they were.
-        "continuity_warning" if matches!(raw_str(v, "warning"), Some("local_model" | "waiting_for_internet")) => ItemKind::Note { label: None, text: msg("text")?, approval: None },
+        "continuity_warning" if matches!(raw_str(v, "warning"), Some("local_model" | "waiting_for_internet" | "model_ended")) => ItemKind::Note { label: None, text: msg("text")?, approval: None },
         "agent_error" => ItemKind::TurnError { text: text(v, "message", 2000).unwrap_or_default() },
         "turn_completed" => ItemKind::TurnEnded { reason: raw_str(v, "stopReason").map(other).unwrap_or_default() },
         "question_asked" => ItemKind::QuestionAsked { question: ask(v, seq, int(v, "ts").unwrap_or(0))? },
@@ -880,6 +883,10 @@ pub fn session_item(v: &Value) -> Option<SessionItem> {
                 Some(text) => ItemKind::TurnStep { text: Some(text) },
                 None => return other_item(v, kind_name, session, seq),
             },
+        },
+        "reply_bubble" => match (msg("text").filter(|t| !t.is_empty()), boolean(v, "first")) {
+            (Some(text), Some(first)) => ItemKind::ReplyBubble { text, first },
+            _ => return other_item(v, kind_name, session, seq),
         },
         "thinking_delta" | "thinking_block" => match thinking(v, kind_name == "thinking_delta") {
             Some(k) => k,
@@ -989,6 +996,11 @@ fn variant_of(m: &Value) -> Option<VariantOf> {
     Some(VariantOf { model: value(v, "model", 200)?, label: value(v, "label", 32).filter(|l| !l.trim().is_empty())? })
 }
 
+/// The day a model's provider ends it (`YYYY-MM-DD`); anything else is none.
+fn ends_on(m: &Value) -> Option<String> {
+    value(m, "endsOn", 10).filter(|d| d.len() == 10 && d.bytes().enumerate().all(|(i, b)| if i == 4 || i == 7 { b == b'-' } else { b.is_ascii_digit() }))
+}
+
 /// A model on offer, with its effort levels.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 pub struct ModelOption {
@@ -1000,6 +1012,8 @@ pub struct ModelOption {
     pub default_effort: Option<String>,
     /// Set when this row is a faster mode of another model.
     pub variant_of: Option<VariantOf>,
+    /// The day its provider ends it (`YYYY-MM-DD`), from a month before.
+    pub ends_on: Option<String>,
 }
 
 fn model_option(m: &Value) -> Option<ModelOption> {
@@ -1010,7 +1024,7 @@ fn model_option(m: &Value) -> Option<ModelOption> {
         name: text(m, "name", 200).unwrap_or_else(|| id.clone()),
         efforts: strings(m, "efforts", 32),
         default_effort: value(m, "defaultEffort", 32),
-        variant_of: variant_of(m),
+        variant_of: variant_of(m), ends_on: ends_on(m),
         id,
     })
 }
@@ -1094,6 +1108,8 @@ pub struct ModelEntry {
     pub signed_in: bool,
     /// Set when this row is a faster mode of another model.
     pub variant_of: Option<VariantOf>,
+    /// The day its provider ends it (`YYYY-MM-DD`), from a month before.
+    pub ends_on: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
@@ -1116,7 +1132,7 @@ pub fn models(r: &Value) -> ModelsList {
                 default_effort: value(m, "defaultEffort", 32),
                 images: boolean(m, "images").unwrap_or(false),
                 signed_in: boolean(m, "signedIn").unwrap_or(false),
-                variant_of: variant_of(m),
+                variant_of: variant_of(m), ends_on: ends_on(m),
                 id,
             })
         })
@@ -2344,6 +2360,7 @@ impl SessionItem {
             ItemKind::AgentStartRefused { backend, reason } => backend.len() + reason.len(),
             ItemKind::Thinking { block_id, title, text, .. } => block_id.len() + opt(title) + text.len() + 16,
             ItemKind::TurnStep { text } => opt(text),
+            ItemKind::ReplyBubble { text, .. } => text.len() + 1,
             ItemKind::Other { kind } => kind.len(),
         };
         self.id.len() + self.session.len() + 32 + kind

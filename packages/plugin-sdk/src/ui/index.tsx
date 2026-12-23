@@ -20,7 +20,7 @@ import { fetchUntilReady, importFromDownload } from "../api/downloads";
 import type { HostMessageCall, PluginApi, ShellAccount, ShellApp, ShellState, Unsubscribe } from "../api/plugin-api";
 import type { StreamMeta, StreamOpenEvent, StreamOpenOptions, StreamReadEvent } from "../api/plugin-api";
 import { acceptStreams, openFromEngine, openIntoEngine, openPicture, openStream, pointStream, type StreamsTransport } from "../api/streams";
-import type {
+import type { UserSendMessage,
   AppViewProps, CardButtonProps, CardComponents, CardElementProps, CardFieldProps, EntryProps, SpotElementProps, UiApi, UiComponent,
 } from "../api/ui-api";
 import { CALLBACK_KEY, type DragOffer, type LayerBridge, type LayerMessage, type MenuItem, type MountContext, type MountInfo, type OpenTarget, type SpotItem, type SpotView, type SurfaceEnvironment, type SurfaceRequest, type ThemeSheet, type StringTable, type SpotEntryView, type PendingQuestion, type UserSendTarget, type ShellMethod, type ShellTrailView, type ShellTabCounts, type SessionWindowAsk } from "./bridge";
@@ -47,8 +47,9 @@ export { faceAccentPaint, FaceCanvas, makeBot, MOODS, faceMotion, type FaceCanva
 export { UltraThinMaterial, type UltraThinMaterialProps } from "./UltraThinMaterial";
 export { conversationChrome, ConversationEdge, useConversationDock } from "./conversation-chrome";
 export { ModelChoice } from "./daybreak/choices";
+export { placeWords, useWordsAtCursor } from "./words-at-cursor";
 export { ShardCreator } from "./shards/ShardCreator";
-export { SessionShard, sessionShardState, shardMotion, ShardProvider, useShard, readShard, SHARD_KEY, SHARD_ID, DEFAULT_SHARD, type ShardDesign, type SessionShardProps, type SessionShardStateInput, type ShardAttention, type ShardMood } from "./shards";
+export { SessionShard, sessionShardState, shardMotion, ShardProvider, useShard, readShard, shardBot, SHARD_KEY, SHARD_ID, DEFAULT_SHARD, type ShardDesign, type SessionShardProps, type SessionShardStateInput, type ShardAttention, type ShardMood } from "./shards";
 // Mouth levels from speech (./mouth), for any part that moves a mouth: the five vowel weights from a speech feed, and
 // `TimedSpeech` (./speech), a feed made from mouth levels stamped in epoch milliseconds.
 export { TimedSpeech, type TimedSpeechClock, type TimedSpeechStats } from "./speech";
@@ -1704,15 +1705,18 @@ export function useShellReport(): (report: { state: ShellState; apps: readonly S
 }
 
 /** The window's shell only (the part in `app.root`): sessions in windows of their own. `ask` sends one ask to the app
- *  (`SessionWindowAsk`); `elsewhere` is the sessions in windows of their own now, as the app last said (`session-windows`). */
-export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; elsewhere: readonly string[] } {
+ *  (`SessionWindowAsk`); `elsewhere` is the sessions in windows of their own now, as the app last said (`session-windows`);
+ *  `notices`: the engine has notices for the person, whose bell the app draws in the window's first row (`notices`). */
+export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; elsewhere: readonly string[]; notices: boolean } {
   const part = usePart();
   const [elsewhere, setElsewhere] = useState<readonly string[]>([]);
+  const [notices, setNotices] = useState(false);
   useLayerMessage((m) => {
+    if (m.type === "notices") setNotices(m.any);
     if (m.type === "session-windows") setElsewhere((was) => (was.length === m.sessions.length && was.every((s, i) => s === m.sessions[i]) ? was : [...m.sessions]));
   });
   const ask = useCallback((a: SessionWindowAsk) => rt().bridge.sessionWindow?.(part.mount, a), [part.mount]);
-  return { ask, elsewhere };
+  return { ask, elsewhere, notices };
 }
 
 /** The user's own words, sent from inside the key press or click that sends them (lane B's `useUserSend`; the
@@ -1721,10 +1725,11 @@ export function useSessionWindows(): { ask: (ask: SessionWindowAsk) => void; els
  *  send of a part without it. A send counts only inside a press or click (the frame's own activation, and the app saw that input
  *  come to the window within a second: one send for one press), or after a hold: a press and its release the app itself saw in
  *  this frame give it one send within 30 s of the release, its activation no longer needed (hold-to-talk: the words come after
- *  the release and the transcription). A page's own events give neither; any other send is refused and sends nothing. */
-export function useUserSend(): ((to: UserSendTarget, message: string | { text: string; images?: readonly { mediaType: "image/png" | "image/jpeg" | "image/webp"; data: Uint8Array }[] }) => Promise<void>) | undefined {
+ *  the release and the transcription). A page's own events give neither; any other send is refused and sends nothing. `files`, with what they hold, go to a coding session
+ *  only and are placed where its agent runs. */
+export function useUserSend(): ((to: UserSendTarget, message: UserSendMessage) => Promise<void>) | undefined {
   const part = usePart();
-  const send = useCallback(async (to: UserSendTarget, message: string | { text: string; images?: readonly { mediaType: "image/png" | "image/jpeg" | "image/webp"; data: Uint8Array }[] }) => {
+  const send = useCallback(async (to: UserSendTarget, message: UserSendMessage) => {
     // Whether this is the user's own words is the app's to say, not the page's: a send inside a press or click (the frame's own
     // activation, and the press seen by the app within a second), or after a hold the app saw released (once, within 30 s of the
     // release, with no activation needed). Any other send is refused there.
@@ -1744,6 +1749,9 @@ export interface ComposerHost {
   /** Sets one of the session agent's other selectable options (`models()`'s `options`) to one of its values: the person's
    *  own press only, the engine's `session.setConfig`; the agent may refuse it. */
   setOption(option: string, value: string): Promise<unknown>;
+  /** The session's own approval level, or `null` to follow its environment's again: the person's own press only, and a step to Fully
+   *  automatic is confirmed in the app's own dialog. MOSS's own composer only (another plugin's entry is refused). */
+  setLevel(level: string | null): Promise<unknown>;
   interrupt(): Promise<void>;
   stop(): Promise<void>;
   /** The slash menu's commands: those of plugins that are on, OK'd and running, the bot's own plugin's first. The
@@ -1782,11 +1790,12 @@ export function useComposerHost(): ComposerHost | undefined {
   const inSpot = part.entry.spot === "composer";
   return useMemo(() => {
     if (!inSpot) return undefined;
-    const ask = (op: "models" | "setModel" | "setOption" | "interrupt" | "stop" | "commands" | "runCommand", args?: unknown) => rt().bridge.composer(part.mount, op, args);
+    const ask = (op: "models" | "setModel" | "setOption" | "setLevel" | "interrupt" | "stop" | "commands" | "runCommand", args?: unknown) => rt().bridge.composer(part.mount, op, args);
     return {
       models: () => ask("models") as ReturnType<ComposerHost["models"]>,
       setModel: (model, effort) => ask("setModel", { model, ...(effort !== undefined ? { effort } : {}) }),
       setOption: (option, value) => ask("setOption", { option, value }),
+      setLevel: (level) => ask("setLevel", { level }),
       interrupt: () => ask("interrupt").then(() => undefined),
       stop: () => ask("stop").then(() => undefined),
       commands: () => ask("commands") as ReturnType<ComposerHost["commands"]>,

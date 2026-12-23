@@ -1,7 +1,7 @@
 // The model MOSS runs itself: when it is there, who is answered by it, and what it is given. The rows that start the
 // engine run a stand-in for it (`fake-llama-server.mjs`), never a model.
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadCatalog } from "@waifucave/clover-provider-catalog";
 import type { BotSessionContext, EffectiveBot } from "../../src/bots/service";
@@ -17,6 +17,7 @@ import { Offline } from "../../src/local-model/offline";
 import { keptMeanwhile, meanwhilePath } from "../../src/local-model/meanwhile";
 import { earlierBlock, earlierMessages, fittedResult, SMALL_RESULT_CHARS, SMALL_TOOLS, smallPrompt } from "../../src/local-model/profile";
 import { readingDir, readingPaths } from "../../src/local-model/reading";
+import { LocalModelService } from "../../src/local-model/service";
 import { smallSession } from "../../src/local-model/small-session";
 import { botDriverFactory, type BotDriverDeps } from "../../src/runtime-sdk/turn-loop/driver";
 import { activeCatalog } from "../../src/runtime-sdk/model-plugins/catalog-source";
@@ -26,7 +27,7 @@ import { providerFor } from "../../src/runtime-sdk/provider-selection";
 import { canonicalizeModelTag, runtimeModelId, type ModelTag } from "../../src/runtime-sdk/model-tag";
 import { pickerModels } from "../../src/ipc/picker-models";
 import { describeWithEmbeddedRuntime } from "../helpers/embedded-runtime";
-import { cleanUp, cleanUpWith, fakeLocalModel, temp } from "./helpers";
+import { cleanUp, cleanUpWith, fakeLocalModel, stagedFolder, temp } from "./helpers";
 
 afterEach(async () => { await cleanUp(); setLocalModel(undefined); });
 
@@ -344,6 +345,25 @@ describe("the local model on this computer", () => {
     on = true;
     await f.service.apply();
     expect(listed()).toHaveLength(1);
+  });
+
+  test("asked before the files are looked at: an answer at once, and the files are looked at beside it", async () => {
+    const service = new LocalModelService({ dir: stagedFolder(), home: temp(), enabled: () => true, engine: { memory: () => ({ totalBytes: 16 * 1024 ** 3, freeBytes: 8 * 1024 ** 3 }) } });
+    cleanUpWith(() => service.close());
+    expect(service.state()).toEqual({ state: "unavailable", reason: "MOSS is still starting." });
+    await service.apply();
+    expect(service.state().state).toBe("ready");
+  });
+
+  test("files that come after the engine started are found, with no restart", async () => {
+    const dir = temp();
+    const service = new LocalModelService({ dir, home: temp(), enabled: () => true, engine: { memory: () => ({ totalBytes: 16 * 1024 ** 3, freeBytes: 8 * 1024 ** 3 }) } });
+    cleanUpWith(() => service.close());
+    await service.apply();
+    expect(service.state()).toEqual({ state: "unavailable", reason: "This build of MOSS has no local model." });
+    cpSync(stagedFolder(), dir, { recursive: true });
+    await service.apply();
+    expect(service.state().state).toBe("ready");
   });
 
   test("a computer with too little memory: never offered, and the reason in plain words", async () => {

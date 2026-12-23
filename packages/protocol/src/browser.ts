@@ -10,6 +10,7 @@
 import { z } from "zod";
 import { utf16 } from "./strings";
 import { AnyPluginId, BotId, ComputerName, Ok, SessionId, Timestamp } from "./common";
+import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 
 /** DevTools domains the API never passes (§12.1). */
@@ -112,6 +113,8 @@ export const TabView = z.object({
   /** The site's own icon, once the page has declared one and it loaded (`TabIcon`); absent until then, after a navigation
    *  to another document, and for a site with none. A client draws the tab's type icon meanwhile. */
   icon: TabIcon.optional(),
+  /** Why the page the tab was sent to didn't load (`ERR_CONNECTION_REFUSED`), while it stands on that failure; absent once a page loads. */
+  failed: utf16(200).optional(),
 });
 export type TabView = z.infer<typeof TabView>;
 
@@ -164,9 +167,11 @@ export type StreamChunkWire = z.infer<typeof StreamChunkWire>;
 export const PHONE_BROWSER_LABEL = "browser.phone";
 export const PHONE_BROWSER_FRAME_BYTES = 512 * 1024;
 export const PHONE_BROWSER_MESSAGE_BYTES = 8 * 1024 * 1024;
-/** What the Browser tool tells a bot (and the person) about a tab on the phone, plainly. */
+/** What a bot is told about a click in a tab on the phone, plainly. */
+export const PHONE_BROWSER_CLICKS = "Clicks and typing there are JavaScript events, so pages see them as untrusted, and a few pages refuse them.";
+/** The same with where the tab runs. */
 export const PHONE_BROWSER_LIMITS =
-  "A tab on the phone runs in the phone's own web view, only while MOSS is open on the phone. Its clicks and typing are JavaScript events, so pages see them as untrusted, and a few pages refuse them.";
+  `A tab on the phone runs in the phone's own web view, only while MOSS is open on the phone. ${PHONE_BROWSER_CLICKS}`;
 /** What a call on a phone that isn't serving says. */
 export const PHONE_BROWSER_ASLEEP = "the phone's browser is asleep: MOSS isn't open on it";
 
@@ -253,6 +258,7 @@ export const BROWSER_METHODS = {
     /** From the app only: its main process sees the user's gesture in the view (§5.5's rule for sends, applied to
      *  taking a tab). */
     name: "browser.hold", owner: "L", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.looking,
     params: z.object({ id: utf16(128, 1), held: z.boolean() }), result: Ok,
     doc: "The user takes or gives back a tab in the view; an agent's commands on it are refused while held.",
   }),

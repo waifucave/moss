@@ -169,6 +169,11 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
   if (!paths.includes("/") || !paths.includes("/second")) fail(`the fixture saw ${paths.join(", ") || "nothing"}: the page was not loaded by the app's browser`);
   if (!fixture.seen.some((s) => /Chrome|Electron/.test(s.agent))) fail(`no request came from a browser (${fixture.seen.map((s) => s.agent.slice(0, 30)).join(" | ")})`);
   lines.push(`the fixture saw ${paths.length} request(s) from the browser`);
+  // A page that doesn't load: the bot is told so with the reason, at the opening and when it reads the tab again, never handed an empty page; then the site that is there.
+  const nowhere = await jsCall(`try { await fixtureTab.goto("http://nowhere.invalid/"); nodeRepl.write("LOADED"); } catch (e) { nodeRepl.write("SAID:" + e.message); }\ntry { nodeRepl.write("READ:" + await fixtureTab.snapshot()); } catch (e) { nodeRepl.write("AGAIN:" + e.message); }\nawait fixtureTab.goto(${JSON.stringify(`${fixture.url}second`)}); nodeRepl.write(await fixtureTab.snapshot());`);
+  noCards("a page that doesn't load", nowhere);
+  if (nowhere.isError || !/SAID:The page http:\/\/nowhere\.invalid\/ didn't load: ERR_NAME_NOT_RESOLVED/.test(nowhere.text) || !/AGAIN:The page http:\/\/nowhere\.invalid\/ didn't load/.test(nowhere.text) || !/Browser fixture second page/.test(nowhere.text)) fail(`a page that doesn't load: ${nowhere.text.slice(0, 500)}`);
+  lines.push(`a page that doesn't load is told with its reason (${/ERR_\w+/.exec(nowhere.text)?.[0]})`);
   // 6. Loopback, by the tab's owner (browser/network.ts): refused to a bot's tab, whatever the name; a code session's tab
   //    reaches it (its dev servers, SESSION_POLICY), as the filter's rule says.
   const before = fixture.seen.length;
@@ -349,7 +354,11 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
     let placed = await ownRow();
     for (let i = 0; i < 40 && placed.branch === undefined; i++) { await new Promise((r) => setTimeout(r, 250)); placed = await ownRow(); }
     if (!placed.root?.startsWith(`home/${computerName}/MOSS/worktrees/diff-work/`) || !placed.branch?.startsWith("moss/") || placed.worktree !== true) fail(`a session in a worktree of its own said ${JSON.stringify([placed.root, placed.branch, placed.worktree])}`);
-    if (readFileSync(join(ctx.userHome, ...placed.root!.split("/").slice(2), "notes.txt"), "utf8") !== "first line\nsecond line\n") fail("the worktree isn't the last commit's files");
+    // The last commit's text, with the line ends the person's own git writes there (Git for Windows: \r\n), and nothing in it read as changed.
+    const ownNotes = readFileSync(join(ctx.userHome, ...placed.root!.split("/").slice(2), "notes.txt"), "utf8");
+    if (ownNotes.replaceAll("\r\n", "\n") !== "first line\nsecond line\n") fail(`the worktree isn't the last commit's files: notes.txt holds ${JSON.stringify(ownNotes.slice(0, 200))}`);
+    const ownChanges = (await ctx.rpc.request<{ files: { path: string; added: number; removed: number }[] }>("session.diff", { id: own })).files;
+    if (ownChanges.length > 0) fail(`a worktree nobody touched reads as changed: ${JSON.stringify(ownChanges.map((f) => [f.path, f.added, f.removed])).slice(0, 300)} (notes.txt holds ${JSON.stringify(ownNotes.slice(0, 200))})`);
     await ctx.rpc.request("session.stop", { id: own });
     lines.push(`start: a session in a worktree of its own (${placed.branch}), beside the folder it came from`);
     const coding = (await ctx.rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer: computerName, root: `home/${computerName}/diff-work` }, 60_000)).session;

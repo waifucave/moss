@@ -32,7 +32,7 @@ describe("the session column", () => {
   });
 
   test("context use is a meter; connectors say how many need signing in again", () => {
-    render(<SessionView {...SESSION} />);
+    render(<SessionView {...SESSION} connectors={{ total: 7, needSignIn: 2 }} />);
     const meter = screen.getByRole("meter", { name: "14% of the context used" });
     expect(meter.getAttribute("aria-valuenow")).toBe("14");
     expect(screen.getByRole("button", { name: "2 to sign in again" })).toBeTruthy();
@@ -60,8 +60,8 @@ describe("the session column", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create PR" }));
     expect(onCreatePr).toHaveBeenCalledTimes(1);
     const prs = screen.getByText("F-M1: the conversation parts").closest("ul") as HTMLElement;
-    expect(within(prs).getByText("moss #155 · Open")).toBeTruthy();
-    expect(within(prs).getByText("moss #152 · Merged")).toBeTruthy();
+    expect(within(prs).getByText("moss #155")).toBeTruthy();
+    expect(within(prs).getByText("moss #152")).toBeTruthy();
   });
 
   test("there is no Save: a session's setup isn't kept from here", () => {

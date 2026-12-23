@@ -15,6 +15,7 @@ import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import {
   AGENTS_METHODS, DEVICES_METHODS, RECENT_FOLDERS_MAX, SESSIONS_METHODS, START_FOLDERS_MAX, type AgentBackendOptions, type AgentBackendView, type AgentPlaceCall, type CloneState, type StartAbout, type StartFolder, type StartFolders, type StartRepository,
 } from "@waifucave/moss-protocol";
+import type { StageImageMediaType } from "../agent/stage-image";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
 import type { FileDeviceRegistry } from "../devices/registry";
@@ -22,6 +23,7 @@ import { deviceOfComputer, peerComputer, servesNo } from "../links/bot-relay";
 import { personGit } from "../sessions/work/git";
 import type { GhRunner } from "../sessions/work/github";
 import type { SentFiles } from "./sent-files";
+import type { MoveHalves } from "./move-halves";
 import { branchesOf, githubRemotesOf, repoOf, repositoryName } from "../sessions/work/repo";
 
 const CLONE_TIMEOUT_MS = 30 * 60_000;
@@ -306,16 +308,23 @@ export function cloneRefusal(said: string, repo: string, signedIn: boolean): str
 
 const PLACE = DEVICES_METHODS.linkAgentPlace;
 /** What changes something on the computer asked. */
-const CHANGES: ReadonlySet<AgentPlaceCall> = new Set(["agent.clone", "worktree.make", "worktree.drop", "file.put"]);
+const CHANGES: ReadonlySet<AgentPlaceCall> = new Set(["agent.clone", "worktree.make", "worktree.drop", "file.put", "picture.put", "move.begin", "move.write", "move.place", "move.session", "move.take"]);
 
 /** A large repository's worktree takes a while to write: longer than git is given there (`personGit`), so the answer comes
  *  before the wait ends and a refused start's `worktree.drop` never meets one still being written. */
 const WORKTREE_WAIT_MS = 4 * 60_000;
+/** What reads or writes a whole folder. */
+const LONG_CALLS: ReadonlySet<AgentPlaceCall> = new Set(["picture.put", "move.look", "move.pack", "move.same", "move.place", "move.take", "move.settle", "session.act", "session.begin"]);
 
 export interface AnyPlaceOptions {
+  /** Stages a picture of the person's next message to a session this computer keeps; answers its path here. */
+  picture?(p: { id: string; mediaType: StageImageMediaType; dataBase64: string }): string;
+  /** A session this computer keeps, from another that has its copy (sessions/kept-there.ts): the person's act on it, and what is told. */
+  kept?: { act(raw: unknown): Promise<unknown>; told(from: string, raw: unknown): unknown; /** A session the person starts here from there. */ begin(raw: unknown): Promise<unknown>; /** What lies here of a file its conversation names (sessions/named-files.ts). */ file(raw: unknown): Promise<unknown> };
   here: StartPlaces;
   self(): string;
   files: SentFiles;
+  moves: MoveHalves;
   link?: {
     transport: Pick<LinkTransport, "handle" | "connect">;
     registry: Pick<FileDeviceRegistry, "get" | "list">;
@@ -330,6 +339,10 @@ export interface PlaceAgents {
 }
 
 /** Each question answered by the environment it is about. */
+/** That computer's MOSS doesn't know the question yet. */
+export class OlderPlace extends ContractError {}
+const NOT_ASKED = "not a question about where a session starts";
+
 export class AnyPlace {
   #agents: PlaceAgents | undefined;
   constructor(private readonly o: AnyPlaceOptions) {}
@@ -348,10 +361,11 @@ export class AnyPlace {
     if (link === undefined || device === undefined) throw new ContractError("computer_offline", `${computer} isn't one of your environments now.`, { about: "environment" });
     try {
       const peer = await link.transport.connect(device);
-      const r = await peer.request<{ result: unknown }>(PLACE.name, { computer: this.o.self(), call, params }, { timeoutMs: call === "worktree.make" ? WORKTREE_WAIT_MS : 60_000 });
+      const r = await peer.request<{ result: unknown }>(PLACE.name, { computer: this.o.self(), call, params }, { timeoutMs: call === "worktree.make" ? WORKTREE_WAIT_MS : LONG_CALLS.has(call) ? 30 * 60_000 : 60_000 });
       return r?.result as T;
     } catch (err) {
-      if (servesNo(err, PLACE.name)) throw refuse("environment", `${computer}'s MOSS is older, so a session can't be set up on it from here. Update MOSS there.`);
+      if (servesNo(err, PLACE.name)) throw new OlderPlace("refused", `${computer}'s MOSS is older, so a session can't be set up on it from here. Update MOSS there.`, { about: "environment" });
+      if (err instanceof ContractError && err.code === "invalid" && err.message.endsWith(NOT_ASKED)) throw new OlderPlace("refused", `${computer}'s MOSS is older, so this can't be done on it from here. Update MOSS there.`, { about: "environment" });
       if (err instanceof ContractError && ["offline", "timeout", "closed"].includes(err.code)) throw new ContractError("computer_offline", `${computer} can't be reached now.`, { about: "environment" });
       throw err;
     }
@@ -360,6 +374,7 @@ export class AnyPlace {
   close(): void {
     this.o.here.close();
     void this.o.files.close();
+    void this.o.moves.close();
   }
 
   /** This computer's door for the person's others. */
@@ -368,14 +383,14 @@ export class AnyPlace {
     if (link === undefined) return () => {};
     return link.transport.handle(PLACE.name, async (raw, from) => {
       const p = PLACE.params.safeParse(raw);
-      if (!p.success) throw new ContractError("invalid", "not a question about where a session starts");
+      if (!p.success) throw new ContractError("invalid", NOT_ASKED);
       peerComputer(link.registry, from, p.data.computer, raw, link.isStale);
       if (CHANGES.has(p.data.call) && link.level() === "read-only") throw refuse("environment", `${this.o.self()} is set to read only, so nothing is made there from another environment.`);
-      return { result: await this.#answer(p.data.call, p.data.params) };
+      return { result: await this.#answer(p.data.call, p.data.params, p.data.computer) };
     });
   }
 
-  async #answer(call: AgentPlaceCall, params: Record<string, unknown>): Promise<unknown> {
+  async #answer(call: AgentPlaceCall, params: Record<string, unknown>, from = this.o.self()): Promise<unknown> {
     const { here } = this.o;
     const text = (k: string): string => { const v = params[k]; if (typeof v !== "string" || v === "" || v.length > 4096) throw new ContractError("invalid", `${call}: ${k}?`); return v; };
     const maybe = (k: string): string | undefined => (params[k] === undefined ? undefined : text(k));
@@ -390,6 +405,30 @@ export class AnyPlace {
       case "agent.cloneStatus": return here.cloneStatus(text("clone"));
       case "agent.cloneStop": here.cloneStop(text("clone")); return { ok: true };
       case "file.put": return this.o.files.put(SESSIONS_METHODS.sessionPutFile.params.parse(params));
+      case "picture.put": {
+        if (this.o.picture === undefined) throw new ContractError("refused", "This environment isn't ready to take a picture yet. Try again in a moment.");
+        const p = SESSIONS_METHODS.sessionStageImage.params.parse(params);
+        return { path: this.o.picture(p) };
+      }
+      case "session.begin":
+      case "session.file":
+      case "session.act":
+      case "session.told":
+        if (this.o.kept === undefined) throw new ContractError("refused", "This environment isn't ready yet. Try again in a moment.");
+        return call === "session.act" ? this.o.kept.act(params) : call === "session.begin" ? this.o.kept.begin(params) : call === "session.file" ? this.o.kept.file(params) : this.o.kept.told(from, params);
+      case "move.look": return this.o.moves.look(params);
+      case "move.pack": return this.o.moves.pack(params);
+      case "move.read": return this.o.moves.read(params);
+      case "move.same": return this.o.moves.same(params);
+      case "move.plan": return this.o.moves.plan(params);
+      case "move.begin": return this.o.moves.begin(params);
+      case "move.write": return this.o.moves.write(params);
+      case "move.place": return this.o.moves.place(params);
+      case "move.keep": return this.o.moves.keep(params);
+      case "move.drop": return this.o.moves.drop(params);
+      case "move.session": return this.o.moves.session(params);
+      case "move.take": return this.o.moves.take(params);
+      case "move.settle": return this.o.moves.settle(params);
       case "worktree.make": return here.makeWorktree(text("root"), maybe("base"));
       case "worktree.drop": await here.dropWorktree({ root: text("root"), branch: text("branch") }); return { ok: true };
     }

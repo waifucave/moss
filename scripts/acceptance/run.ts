@@ -95,6 +95,7 @@ import { recordPluginEnds } from "./plugin-ends";
 import { MossClient, RpcError, hello, watchSlowRequests, watchTimeouts } from "./client";
 import { procState } from "./proc-state";
 import { writeOut } from "./write-out";
+import { installElectron } from "./electron-install";
 import { RUN_ROOT_FILE, ROWS_JOURNAL, describeEnd, installExitLine, lastLinesOf, noteWritten, stepDone, stepStarts, watchLoop, writeSyncAll } from "./exit-line";
 import { engineLogTailsIn } from "./log-tail";
 import { coreEndpoint, killTree } from "./win";
@@ -134,13 +135,13 @@ import { ACP_BACKEND_STEP, acpBackendStep } from "./acp-backend-step";
 import { CANVAS_PROJECT_STEP, canvasProjectStep, CANVAS_BOT_REACH_STEP, canvasBotReachStep, CANVAS_CROSS_SESSION_STEP, canvasCrossSessionStep, CANVAS_CHILD_STEP, CANVAS_SUBAGENT_STEP, CANVAS_TITLE_STEP, CANVAS_WAITING_STEP, canvasChildStep, canvasSubagentStep, canvasTitleStep, canvasWaitingStep } from "./canvas-step";
 import { BUILDER_EXAMPLES_STEP, builderExamplesStep } from "./builder-examples-step";
 import { WORKSHOP_POINTS_STEP, workshopPointsStep } from "./workshop-points-step";
-import { OFFICE_BIG_SAVE_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, officeGuardStep, officeSaveAsStep, OFFICE_OPEN_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_REOPEN_STEP, officeOpenSaveStep, officeReopenEarlyStep, officePicturesStep, officeReopenStep, OFFICE_DOCS_STEP, OFFICE_EXPORT_STEP, OFFICE_FETCH_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_SAVE_STEP, officeBigSaveStep, officeDocsStep, officeExportStep, officeFetchStep, officePanelSaveStep, officeSaveStep, UNIT_FILE_PICKS, UNIT_QUIT_FILE, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP, officeHeadlessNoStep, officeHeadlessSheetsStep, officeHeadlessDocsDeckStep, OFFICE_UPDATE_STEP, officeUpdateStep } from "./office-step";
-import { CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_BROKEN_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_RESTART_STEP, creativeLibraryAddStep, creativeLibraryBackupStep, creativeLibraryBrokenStep, creativeLibraryCloseStep, creativeLibraryExportStep, creativeLibraryOpenStep, creativeLibraryRestartStep, CREATIVE_CLOSE_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, creativePhotoAskStep, creativePhotoInvertStep, creativePhotoConvertStep, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PDF_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_VECTOR_STEP, creativeCloseStep, creativeDesignDiscardStep, creativeDesignFigStep, creativeDesignKeyStep, creativeDesignOpenStep, creativeDesignStep, creativeDiscardStep, creativePdfStep, creativePreviewStep, creativeRefusalStep, creativeSvgStep, creativeVectorStep } from "./creative-step";
+import { OFFICE_KEY_STEP, officeKeyStep, OFFICE_BIG_SAVE_STEP, OFFICE_GUARD_STEP, OFFICE_SAVE_AS_STEP, officeGuardStep, officeSaveAsStep, OFFICE_OPEN_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_REOPEN_EARLY_STEP, OFFICE_REOPEN_STEP, officeOpenSaveStep, officeReopenEarlyStep, officePicturesStep, officeReopenStep, OFFICE_DOCS_STEP, OFFICE_EXPORT_STEP, OFFICE_FETCH_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_SAVE_STEP, officeBigSaveStep, officeDocsStep, officeExportStep, officeFetchStep, officePanelSaveStep, officeSaveStep, UNIT_FILE_PICKS, UNIT_QUIT_FILE, OFFICE_HEADLESS_NO_STEP, OFFICE_HEADLESS_SHEETS_STEP, OFFICE_HEADLESS_DOCS_DECK_STEP, officeHeadlessNoStep, officeHeadlessSheetsStep, officeHeadlessDocsDeckStep, OFFICE_UPDATE_STEP, officeUpdateStep } from "./office-step";
+import { CREATIVE_KEY_STEP, creativeKeyStep, CREATIVE_LIBRARY_ADD_STEP, CREATIVE_LIBRARY_BACKUP_STEP, CREATIVE_LIBRARY_BROKEN_STEP, CREATIVE_LIBRARY_CLOSE_STEP, CREATIVE_LIBRARY_EXPORT_STEP, CREATIVE_LIBRARY_OPEN_STEP, CREATIVE_LIBRARY_RESTART_STEP, creativeLibraryAddStep, creativeLibraryBackupStep, creativeLibraryBrokenStep, creativeLibraryCloseStep, creativeLibraryExportStep, creativeLibraryOpenStep, creativeLibraryRestartStep, CREATIVE_CLOSE_STEP, CREATIVE_DESIGN_DISCARD_STEP, CREATIVE_PHOTO_ASK_STEP, CREATIVE_PHOTO_INVERT_STEP, CREATIVE_PHOTO_CONVERT_STEP, creativePhotoAskStep, creativePhotoInvertStep, creativePhotoConvertStep, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PDF_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_VECTOR_STEP, creativeCloseStep, creativeDesignDiscardStep, creativeDesignFigStep, creativeDesignKeyStep, creativeDesignOpenStep, creativeDesignStep, creativeDiscardStep, creativePdfStep, creativePreviewStep, creativeRefusalStep, creativeSvgStep, creativeVectorStep } from "./creative-step";
 import { EDITOR_EDIT_STEP, EDITOR_FOLDER_STEP, EDITOR_OPEN_STEP, EDITOR_STATE_BACK_STEP, EDITOR_STATE_BACKUP_STEP, EDITOR_STATE_SET_STEP, editorEditStep, editorFolderStep, editorOpenStep } from "./editor-step";
 import { editorStateBackStep, editorStateBackupStep, editorStateSetStep } from "./editor-state-step";
 import { PANEL_CLOSE_HANG_STEP, panelCloseHangStep } from "./panel-close-hang-step";
 import { EDITOR_LOOK_STEP, editorLookStep } from "./editor-look-step";
-import { MEDIA_DEFERRED_STEP, MEDIA_DISCARD_STEP, MEDIA_EXPORT_STEP, MEDIA_FENCE_STEP, MEDIA_MOTION_DISCARD_STEP, MEDIA_MOTION_GUARD_STEP, MEDIA_MOTION_OPEN_STEP, MEDIA_MOTION_RENDER_STEP, MEDIA_OPEN_SAVE_STEP, mediaDeferredOpenStep, mediaDiscardStep, mediaExportStep, mediaFenceStep, mediaMotionDiscardStep, mediaMotionGuardStep, mediaMotionOpenStep, mediaMotionRenderStep, mediaOpenSaveStep } from "./media-step";
+import { MEDIA_KEY_STEP, mediaKeyStep, MEDIA_DEFERRED_STEP, MEDIA_DISCARD_STEP, MEDIA_EXPORT_STEP, MEDIA_FENCE_STEP, MEDIA_MOTION_DISCARD_STEP, MEDIA_MOTION_GUARD_STEP, MEDIA_MOTION_OPEN_STEP, MEDIA_MOTION_RENDER_STEP, MEDIA_OPEN_SAVE_STEP, mediaDeferredOpenStep, mediaDiscardStep, mediaExportStep, mediaFenceStep, mediaMotionDiscardStep, mediaMotionGuardStep, mediaMotionOpenStep, mediaMotionRenderStep, mediaOpenSaveStep } from "./media-step";
 import { PREVIEW_CARD_STEP, PREVIEW_DOWNLOAD_STEP, previewCardStep, previewDownloadStep, previewHardwareUnit } from "./preview-device-step";
 import { callText, WORKSHOP_STEP, workshopStep } from "./workshop-step";
 import { BOT_RECORDS_ENV, BOT_RECORDS_STEP, botRecordsWrong } from "./bot-records-step";
@@ -165,6 +166,7 @@ import { parseOnlyUi, UI_FIRST_ROW, uiRowNumbers } from "./steps";
 import { bundleCode, downloadVerdict, FEED_DOWNLOAD_STEP, FEED_FIND_STEP, FEED_INSTALL_STEP, FEED_NOT_PROVEN, FEED_STEPS, foundVerdict, installVerdict, serveFeed, updateFailure } from "./feed-update-step";
 import { shipItRefusal } from "../try/ship-it";
 import { CHILD_STEP, NOTIFY_STEP, childStep, notifyStep } from "./child-notify-step";
+import { BOT_HOLD_STEP, botHoldStep } from "./bot-hold-step";
 import { LISTEN_STEP, listenStep } from "./listen-step";
 import { WEB_STEP, webStep } from "./web-step";
 import { DRAG_STEP, dragStep } from "./drag-step";
@@ -173,6 +175,9 @@ import { SURFACE_COPY_STEP, surfaceCopyStep } from "./surface-copy-step";
 import { MOCHI_MAKER_STEP, mochiMakerStep } from "./mochi-maker-step";
 import { OUTSIDE_SERVERS_STEP, outsideServersStep } from "./outside-servers-step";
 import { OUTSIDE_SPAWNS_STEP, outsideSpawnsStep } from "./outside-spawns-step";
+import { CODE_VOICE_STEP, codeVoiceStep } from "./code-voice-step";
+import { SESSION_FILES_STEP, sessionFilesStep } from "./session-files-step";
+import { SESSION_LEVEL_STEP, sessionLevelStep, UNIT_QUESTION_FILE } from "./session-level-step";
 import { CONVERSATION_COPY_STEP, conversationCopyStep } from "./conversation-copy-step";
 import { STAGE_COPY_STEP, stageCopyStep } from "./stage-copy-step";
 import { AGENT_STEP, COLD_START_STEP, COPY_UPGRADE_STEPS, FULL_STEPS, IDLE_STEP, OUTSIDE_STEP, REOPEN_STEPS, SHELL_STEP, STAGE_STEP, UPGRADE_STEPS, finishTable, stepNumber, type Row, type Status } from "./steps";
@@ -180,6 +185,7 @@ import { DISTRUST, OLD_HALF_STATE_STEPS, answerKeyFileFor, keepStateProblem, old
 import { FAKE_ARTICLE_TEXT, FAKE_HIT_PATH, FAKE_PRIVATE_ADDRESS, FAKE_PRIVATE_SITE, FAKE_PUBLIC_SITE, FAKE_SEARCH_HIT, serveOutsideWorld, type OutsideWorld } from "./fake-exa";
 import { FAKE_LINKED_PATH, FAKE_LINKS_PATH } from "./fake-exa";
 import { KeyHandover, sessionLockPid } from "./key-handover";
+import { MOVE_SESSION_STEP, MOVE_SESSION_STEPS, moveSessionStep } from "./move-session-step";
 import { KEYS_ARRIVE_STEP, KEYS_REVOKE_STEP, KEYS_SIGN_IN_STEP, KEYS_SYNC_STEPS, keysArriveStep, keysRevokeStep, keysSignInStep, type AuthEntryView, type KeysDeps } from "./keys-sync-step";
 import { ENV_SHELL_BASH_STEP, ENV_SHELL_NO_BASH_STEP, ENV_SHELL_PS_REFUSED_STEP, ENV_SHELL_PS_STEP, ENV_SHELL_STEPS, envShellBashStep, envShellNoBashStep, envShellPsRefusedStep, envShellPsStep, type EnvShellDeps } from "./env-shell-step";
 import { hostLiveMountLines, hostLiveMounts, LIVE_FOLDERS_NOT_SET_UP, liveFoldersExpected, MOUNT_CD_STEP, MOUNT_GIT_ROUTED_STEP, PACKAGED_COMPUTERS_STEPS, packagedComputers, MOUNT_END_STEP, MOUNT_FILES_STEP, MOUNT_LIFE_STEP, MOUNT_NONE_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_SLOW_STEP, MOUNT_STEPS, MOUNT_TOOLS_STEP, MOUNT_BIG_STEP, MOUNT_DROP_STEP, MOUNT_OFF_STEP, MOUNT_WRITE_FG_STEP, MOUNT_WRITE_BG_STEP, MOUNT_WRITE_PROG_STEP, MOUNT_WRITE_TOOLS_STEP, MOUNT_WRITE_TRACKED_STEP, startDiskWatch } from "./mount-step";
@@ -765,6 +771,13 @@ async function endChild(proc: ChildProcess, graceMs = 10_000): Promise<boolean> 
   const t = setTimeout(() => { alone = false; try { process.kill(-proc.pid!, "SIGKILL"); } catch { /* gone */ } }, graceMs);
   await Promise.race([exited, new Promise((r) => setTimeout(r, graceMs + 2_000))]);
   clearTimeout(t);
+  // A crash while it was leaving is said with its own words: the rows go on, and nobody would see it.
+  const c = children.find((x) => x.proc === proc);
+  if (c !== undefined && proc.signalCode !== null && proc.signalCode !== "SIGTERM" && proc.signalCode !== "SIGKILL") {
+    const said = readLog(join(logs, `${c.name}.log`)).trim().split("\n");
+    const fatal = said.filter((l) => /FATAL|Check failed/.test(l));
+    say(`${c.name} crashed while it was leaving (${proc.signalCode}): ${(fatal.length > 0 ? fatal : said).slice(-5).join(" | ").slice(0, 1_500)}`);
+  }
   // Anything the child left in its group.
   try { process.kill(-proc.pid, "SIGKILL"); } catch { /* none */ }
   return alone;
@@ -1035,6 +1048,10 @@ async function cleanup(): Promise<ReapResult | undefined> {
     for (const f of ["app.log", "app.log.1"]) {
       try { cpSync(join(home, "logs", f), join(keepLogs, f)); } catch { /* not written, or best effort */ }
     }
+    // The engine's own log, each line with its time (daemon-N.log above are the same lines without): under a name the verdict doesn't read twice.
+    for (const [f, as] of [["daemon.log.1", "engine-times.log.1"], ["daemon.log", "engine-times.log"]] as const) {
+      try { cpSync(join(home, "logs", f), join(keepLogs, as)); } catch { /* not written, or best effort */ }
+    }
     // The plugins' own logs (a stdio server's stderr: why it crashed), from the same temp home.
     try { cpSync(join(home, "logs", "plugins"), join(keepLogs, "plugins"), { recursive: true }); } catch { /* none, or best effort */ }
     // The sessions' records, in the kept logs (keep-tree.ts: file by file, no SQLite file, a cap, what could not be copied said): the
@@ -1203,10 +1220,7 @@ function sourceApp(): { exe: string; args: string[] } {
   if (!existsSync(join(pkgDir, "path.txt"))) {
     // bun's install doesn't run electron's postinstall, which fetches the binary (or takes it from electron's cache).
     say("fetching the Electron binary (electron/install.js)");
-    let r = spawnSync(process.execPath, [join(pkgDir, "install.js")], { cwd: pkgDir, encoding: "utf8", timeout: 600_000 });
-    // GitHub's release host answers 503 now and then on a shared runner (the Windows runs lost four units to it): the download is tried three times.
-    for (let again = 0; again < 2 && (r.status !== 0 || !existsSync(join(pkgDir, "path.txt"))); again++) r = spawnSync(process.execPath, [join(pkgDir, "install.js")], { cwd: pkgDir, encoding: "utf8", timeout: 600_000 });
-    if (r.status !== 0 || !existsSync(join(pkgDir, "path.txt"))) throw new Error(`electron's install.js failed: ${(r.stderr ?? "").trim().slice(0, 300)}`);
+    installElectron(pkgDir, say);
   }
   const exe = join(pkgDir, "dist", readFileSync(join(pkgDir, "path.txt"), "utf8").trim());
   return { exe, args: [DESKTOP, "--mute-audio", ...SOFTWARE_GL] };
@@ -1470,7 +1484,8 @@ let fetchOutcome: { status: Status; detail: string } | undefined;
 let shellOutcome: { status: Status; detail: string } | undefined;
 
 /** Stage 2's turns: a command in the bot's own folder runs with no card; one writing an ordinary folder outside it is
- *  stopped by the sandbox, the bot asks with RequestAccess, its card is approved and the turn goes on, and the same
+ *  stopped by the sandbox, the folder is asked for (on a Mac by MOSS itself, elsewhere by the bot with RequestAccess), its
+ *  card is approved and the turn goes on, and the same
  *  command lands; a network request is refused with no card (the runtime's sandbox can't let only some hosts
  *  through, and the whole network is never given). */
 async function shellTurns(c: MossClient, session: string): Promise<{ status: Status; detail: string }> {
@@ -1489,15 +1504,18 @@ async function shellTurns(c: MossClient, session: string): Promise<{ status: Sta
     const outside = await run(`ACCEPTANCE-SHELL-OUTSIDE ${shellOutsidePath}`);
     const first = outside.results[0];
     if (first === undefined) fail(`the command outside the bot's folders gave no result (calls: ${outside.calls.join(", ") || "none"}; stop ${stopOf(outside.events)})`);
-    if (!outside.calls.includes("RequestAccess")) fail(`the bot never asked with RequestAccess (calls: ${outside.calls.join(", ")}; results: ${JSON.stringify(outside.results).slice(0, 300)})`);
+    const mac = process.platform === "darwin";
+    if (outside.calls.includes("RequestAccess") === mac) fail(mac ? `the bot asked with RequestAccess on a Mac, where MOSS asks itself (calls: ${outside.calls.join(", ")})` : `the bot never asked with RequestAccess (calls: ${outside.calls.join(", ")}; results: ${JSON.stringify(outside.results).slice(0, 300)})`);
     if (first!.text.includes("ACCEPTANCE-SHELL-LANDED")) fail(`the first command outside the bot's folders wasn't stopped by the sandbox: ${first!.text.slice(0, 200)}`);
-    if (outside.cards.length === 0) fail("RequestAccess for an ordinary folder raised no card");
+    if (outside.cards.length === 0) fail("a command stopped at an ordinary folder raised no card");
     if (outside.calls.filter((t) => t === "Bash").length < 2) fail(`the turn didn't go on after the grant (calls: ${outside.calls.join(", ")}; results: ${JSON.stringify(outside.results).slice(0, 300)}) [packages/core/src/runtime-sdk/turn-loop/driver.ts endTurn]`);
     if (!existsSync(shellOutsidePath) || readFileSync(shellOutsidePath, "utf8") !== "ACCEPTANCE-SHELL-LANDED") fail(`the retry after the grant didn't land the file: ${JSON.stringify(outside.results).slice(0, 400)}`);
+    const landed = `a command in its folder ran with no card; outside it the sandbox stopped it (${first!.text.replace(/\s+/g, " ").slice(0, 80)}), the folder's card ${outside.cards.join("; ")}, and the retry landed`;
+    if (mac) return { status: "PASS", detail: landed };
     const net = await run("ACCEPTANCE-SHELL-NETWORK pkg.acceptance-site.com");
     if (net.cards.length > 0) fail(`a network request raised ${net.cards.join("; ")} (nothing can be granted: it should be refused with no card)`);
     if (!net.results.some((r) => r.isError && r.text.includes("can't reach the network"))) fail(`a network request wasn't refused: ${JSON.stringify(net.results).slice(0, 300)}`);
-    return { status: "PASS", detail: `a command in its folder ran with no card; outside it the sandbox stopped it (${first!.text.replace(/\s+/g, " ").slice(0, 80)}), RequestAccess raised ${outside.cards.join("; ")}, and the retry landed; a network request was refused with no card` };
+    return { status: "PASS", detail: `${landed}; a network request was refused with no card` };
   } catch (err) {
     return { status: statusOf(err), detail: why(err) };
   }
@@ -4292,10 +4310,7 @@ function mossApp(): { exe: string; args: string[] } {
   const req = createRequire(join(MOSS_APP, "package.json"));
   const pkgDir = dirname(req.resolve("electron/package.json"));
   if (!existsSync(join(pkgDir, "path.txt"))) {
-    let r = spawnSync(process.execPath, [join(pkgDir, "install.js")], { cwd: pkgDir, encoding: "utf8", timeout: 600_000 });
-    // GitHub's release host answers 503 now and then on a shared runner (the Windows runs lost four units to it): the download is tried three times.
-    for (let again = 0; again < 2 && (r.status !== 0 || !existsSync(join(pkgDir, "path.txt"))); again++) r = spawnSync(process.execPath, [join(pkgDir, "install.js")], { cwd: pkgDir, encoding: "utf8", timeout: 600_000 });
-    if (r.status !== 0 || !existsSync(join(pkgDir, "path.txt"))) throw new Error(`electron's install.js failed: ${(r.stderr ?? "").trim().slice(0, 300)}`);
+    installElectron(pkgDir, say);
   }
   return { exe: join(pkgDir, "dist", readFileSync(join(pkgDir, "path.txt"), "utf8").trim()), args: [MOSS_APP, ...SOFTWARE_GL] };
 }
@@ -4659,7 +4674,7 @@ async function computersRun(): Promise<void> {
   // its link sidecar and its mount helper by its own layout, takes its link through the test build's variables
   // (packages/core/src/ipc/test-build-links.ts) and lets this run say hello as the app (MOSS_TEST_APP_PEER_PID).
   const packaged = packagedComputers();
-  const unitSteps: readonly string[] = packaged === undefined ? [...COMPUTERS_STEPS, ...MOUNT_STEPS, ...COMPUTERS_LAST_STEPS, ...ENV_SHELL_STEPS, ...KEYS_SYNC_STEPS] : PACKAGED_COMPUTERS_STEPS;
+  const unitSteps: readonly string[] = packaged === undefined ? [...COMPUTERS_STEPS, ...MOUNT_STEPS, ...COMPUTERS_LAST_STEPS, ...ENV_SHELL_STEPS, ...MOVE_SESSION_STEPS, ...KEYS_SYNC_STEPS] : PACKAGED_COMPUTERS_STEPS;
   const runs = (name: string) => unitSteps.includes(name);
   if (packaged !== undefined && "problem" in packaged) {
     for (const s of unitSteps) record(row(s), "BLOCKED", packaged.problem);
@@ -6601,6 +6616,37 @@ async function computersRun(): Promise<void> {
       }
       return (await betaWindow.request<{ notices: { kind: string }[] }>("notices.list", {})).notices;
     };
+    // ── a coding session moved from Alpha to Beta (move-session-step.ts): before the key rows, whose last one unpairs Beta. ──
+    await step(MOVE_SESSION_STEP, () => moveSessionStep({
+      request: (who, method, params, ms) => (who === "Alpha" ? c : betaApp).request(method, params, ms),
+      home: (who) => (who === "Alpha" ? userHome : betaUser),
+      git: (dir, ...args) => {
+        const r = spawnSync("git", args, { cwd: dir, encoding: "utf8", env: { ...process.env, HOME: root, GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "acceptance", GIT_AUTHOR_EMAIL: "acceptance@example.invalid", GIT_COMMITTER_NAME: "acceptance", GIT_COMMITTER_EMAIL: "acceptance@example.invalid" } });
+        if (r.status !== 0) fail(`git ${args[0]}: ${(r.stderr ?? "").trim().slice(0, 200)}`);
+        return r.stdout;
+      },
+      sent: () => fake!.requests.map((r) => ({ said: r.lastUserText, get whole() { return JSON.stringify(r.body ?? ""); } })),
+      prepareBeta: keysDeps.prepareBeta,
+      stopAlpha: async () => {
+        alpha.proc.kill("SIGTERM");
+        await until("Alpha's engine to stop", 30_000, () => (alive(alpha.proc) ? undefined : true));
+      },
+      startAlpha: async () => {
+        try {
+          alpha = await startAlpha();
+          c = (await appDriver(appRelease)).client;
+          ta = await terminal(home);
+          await until("Beta online on Alpha again", 120_000, async () => {
+            const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
+            return got !== undefined && (got.computer.online === true || got.computer.state === "online") ? true : undefined;
+          }).catch(async (e: unknown) => fail(`${why(e)} (${await linkState()})`));
+        } catch (err) {
+          engineLost ??= `Alpha was stopped in the move row and did not come back (${why(err).slice(0, 300)})`;
+          throw err;
+        }
+      },
+      until, fail,
+    }));
     await step(KEYS_ARRIVE_STEP, () => keysArriveStep(keysDeps));
     await step(KEYS_SIGN_IN_STEP, () => keysSignInStep(keysDeps, plantSignIn));
     // The unit's last row: it unpairs Beta.
@@ -6765,7 +6811,7 @@ async function otherUnitsRun(app: { exe: string; args: string[] }, ids: readonly
   let bot: string | undefined;
   let c: MossClient | undefined;
   // lane HS: the host unit runs alone (its own daemon starts the host).
-  if (ids.includes("host")) { await hostOnlyRun(app); await hostGaveUpRun(app); await hostIdleRun(app); return; }
+  if (ids.includes("host")) { await hostOnlyRun(app); await hostGaveUpRun(app); await hostIdleRun(app); await botHoldRun(app); return; }
   if (ids.includes("browser-host")) { await browserOnlyRun(app, { withHost: true }); return; }
   if (ids.includes("computers")) { await computersRun(); return; }
   if (ids.includes("surface-copy-host")) { await browserOnlyRun(app, { withHost: true, row: "surface-copy" }); return; }
@@ -6919,7 +6965,10 @@ async function unitWindow(app: { exe: string; args: string[] }, ids: readonly Un
     // The quit seam's file (MOSS_TEST_QUIT_FILE): the office rows ask for one Quit with an answer to the unsaved-work question.
     const unitQuit = join(root, UNIT_QUIT_FILE);
     writeFileSync(unitQuit, "");
-    const env = { ...baseEnv(), MOSS_TEST_QUIT_FILE: unitQuit, ...(browserFixture !== undefined ? { MOSS_TEST_BROWSER_NAMES: browserFixture.names } : {}), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_SEALED_PRESS: "1", MOSS_TEST_APPEARANCE_FILE: unitAppearance, MOSS_TEST_PICK: pickFile, MOSS_TEST_PICK_FILES: unitFilePicks, MOSS_TEST_MAIN_FRONT_FILE: frontFile, MOSS_TEST_WINDOW_FILE: join(root, "unit-main-window"), MOSS_TEST_KEY_FILE: unitKeys, ...(custom !== undefined ? { MOSS_TEST_WINDOW_SIZE_FILE: unitSize } : {}), ...(target === "source" ? { MOSS_DEV_DEBUG: "1" } : { MOSS_TEST_DEBUG: "1" }) };
+    // What the unit's app answers main's own question before "Fully automatic" (MOSS_TEST_QUESTION_FILE): the level row writes it; empty is Cancel.
+    const unitQuestion = join(root, UNIT_QUESTION_FILE);
+    writeFileSync(unitQuestion, "");
+    const env = { ...baseEnv(), MOSS_TEST_QUIT_FILE: unitQuit, MOSS_TEST_QUESTION_FILE: unitQuestion, ...(browserFixture !== undefined ? { MOSS_TEST_BROWSER_NAMES: browserFixture.names } : {}), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_SEALED_PRESS: "1", MOSS_TEST_APPEARANCE_FILE: unitAppearance, MOSS_TEST_PICK: pickFile, MOSS_TEST_PICK_FILES: unitFilePicks, MOSS_TEST_MAIN_FRONT_FILE: frontFile, MOSS_TEST_WINDOW_FILE: join(root, "unit-main-window"), MOSS_TEST_KEY_FILE: unitKeys, ...(custom !== undefined ? { MOSS_TEST_WINDOW_SIZE_FILE: unitSize } : {}), ...(target === "source" ? { MOSS_DEV_DEBUG: "1" } : { MOSS_TEST_DEBUG: "1" }) };
     let launches = 0;
     const openApp = async (): Promise<void> => {
       const port = freePort();
@@ -7102,6 +7151,7 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [OFFICE_REOPEN_STEP, () => officeReopenStep(ctx)],
     [OFFICE_GUARD_STEP, () => officeGuardStep(ctx)],
     [OFFICE_SAVE_AS_STEP, () => officeSaveAsStep(ctx)],
+    [OFFICE_KEY_STEP, () => officeKeyStep(ctx)],
     // The Creative plugin: its PDF and Vector panels (the engine's downloads on the runner), the save rules, the preview, the close question.
     [CREATIVE_PDF_STEP, () => creativePdfStep(ctx)],
     [CREATIVE_VECTOR_STEP, () => creativeVectorStep(ctx)],
@@ -7110,6 +7160,7 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [CREATIVE_DISCARD_STEP, () => creativeDiscardStep(ctx)],
     [CREATIVE_PREVIEW_STEP, () => creativePreviewStep(ctx)],
     [CREATIVE_CLOSE_STEP, () => creativeCloseStep(ctx)],
+    [CREATIVE_KEY_STEP, () => creativeKeyStep(ctx)],
     [OFFICE_HEADLESS_NO_STEP, () => officeHeadlessNoStep(ctx)],
     [OFFICE_HEADLESS_SHEETS_STEP, () => officeHeadlessSheetsStep(ctx)],
     [OFFICE_HEADLESS_DOCS_DECK_STEP, () => officeHeadlessDocsDeckStep(ctx)],
@@ -7133,6 +7184,7 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [MEDIA_MOTION_GUARD_STEP, () => mediaMotionGuardStep(ctx)],
     [MEDIA_MOTION_RENDER_STEP, () => mediaMotionRenderStep(ctx)],
     [MEDIA_MOTION_DISCARD_STEP, () => mediaMotionDiscardStep(ctx)],
+    [MEDIA_KEY_STEP, () => mediaKeyStep(ctx)],
     // MOSS Editor: opened with the server the build ships (no fetch), a file edited and saved; the server's folder unchanged.
     [EDITOR_OPEN_STEP, () => editorOpenStep(ctx)],
     [EDITOR_EDIT_STEP, () => editorEditStep(ctx)],
@@ -7173,6 +7225,12 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [OUTSIDE_SERVERS_STEP, () => outsideServersStep(ctx)],
     // A plugin's own spawned program (host.outside.spawns, outside.spawn): a marker through its input and output, a stop, a clean end.
     [OUTSIDE_SPAWNS_STEP, () => outsideSpawnsStep(ctx)],
+    // The microphone in a coding session's box and on the page a session is started from (a generated clip, never the microphone).
+    [CODE_VOICE_STEP, () => codeVoiceStep(ctx)],
+    // A coding session's own approval level, under its box.
+    [SESSION_LEVEL_STEP, () => sessionLevelStep(ctx)],
+    // A file and a picture with a message, from a session's box and from the new session page.
+    [SESSION_FILES_STEP, () => sessionFilesStep(ctx)],
   ] as const;
 }
 
@@ -7992,6 +8050,58 @@ async function hostIdleRun(app: { exe: string; args: string[] }): Promise<void> 
   }
 }
 
+/** What is said to a bot in MOSS (bot-hold-step.ts): the engine with the bots as its data and the host it starts, MOSS Code and MOSS from source. */
+async function botHoldRun(app: { exe: string; args: string[] }): Promise<void> {
+  const n = stepNumber(FULL_STEPS, BOT_HOLD_STEP);
+  let hostCdp: Cdp | undefined;
+  let c: MossClient | undefined;
+  try {
+    if (target !== "source") fail("talking to a bot with the host needs the engine's source seam (MOSS_HOST_COMMAND)");
+    mossApp();
+    await endStartedHosts();
+    const hostApp = hostAppCopy(app);
+    const hostPort = freePort();
+    const hostCommand = hostCommandOf([hostApp.exe, ...hostApp.args, "--moss-program=host", "--moss-headless", "--use-mock-keychain", `--remote-debugging-port=${hostPort}`]);
+    const d = await startDaemonProc({ ...MOSS_ENV, MOSS_HOST_COMMAND: hostCommand, MOSS_TEST_SEALED_PRESS: "1", MOSS_DEV_DEBUG: "1" });
+    await until("the host the engine started, ready", 120_000, () => { const p = hostLockPid(home); if (p !== undefined) startedHosts.add(p); return readyCount(readLog(d.log)) > 0 ? true : undefined; }, 500, () => hostWhy(d.log));
+    hostCdp = await until("the host's DevTools port", 60_000, async () => { try { return await Cdp.connect(hostPort); } catch { return undefined; } }, 250);
+    const host = hostCdp;
+    await until("the island's window in the host", 60_000, () => islandTarget(host), 300);
+    const driver = (await appDriver()).client;
+    c = driver;
+    await signInKey(driver);
+    // With the host running and no window open the fixture's OK card stands on the island, and is pressed there.
+    const installVoice = async (): Promise<void> => {
+      const { id } = await driver.request<{ id: string }>("plugin.install", { source: { from: "folder", path: join(import.meta.dir, "fixtures", "acceptance-voice") } }, 60_000);
+      const ok = await until("the fixture voice's OK card", 30_000, async () => (await cards(driver)).find((k) => k.kind === "plugin-ok" && k.pluginId === id), 500);
+      await pressOnIsland(host, ok, join(home, "logs", "host.out.log"));
+      await until(`${id} running`, 60_000, async () => ((await driver.request<{ plugin: { state: string } }>("plugin.get", { id }).catch(() => undefined))?.plugin.state === "running" ? true : undefined));
+    };
+    const front = join(root, "bot-hold-moss-front");
+    writeFileSync(front, "front");
+    const codeFront = join(root, "bot-hold-code-front");
+    writeFileSync(codeFront, "back");
+    record(n, "PASS", await botHoldStep({
+      c: driver, hostCdp, session: await keyedCodeSession(driver, "bot-hold"), installVoice, connect: (port) => Cdp.connect(port),
+      startCodeApp: (port) => startChild("bot-hold-code-app", app.exe, [...app.args, "--moss-headless", "--use-mock-keychain", `--remote-debugging-port=${port}`], { ...baseEnv(), MOSS_DAEMON_BIN: stubBin, MOSS_DEV_DEBUG: "1", MOSS_TEST_MAIN_FRONT_FILE: codeFront }),
+      startMossApp: (port) => {
+        const built = mossApp();
+        return startChild("bot-hold-moss-app", built.exe, [...built.args, "--mute-audio", "--moss-headless", `--remote-debugging-port=${port}`], {
+          ...baseEnv(), MOSS_USER_DATA: join(root, "bot-hold-moss-user-data"), MOSS_TEST_DEBUG: "1", MOSS_TEST_ANSWER_KEY: join(root, "bot-hold-moss-answer-key"), MOSS_TEST_MAIN_FRONT_FILE: front,
+        });
+      },
+      freePort, endChild: (p) => endChild(p), alive, readLog, until, fail,
+    }));
+  } catch (err) {
+    record(n, statusOf(err), why(err));
+  } finally {
+    c?.close();
+    hostCdp?.close();
+    await endStartedHosts();
+    unregisterRunApps();
+  }
+}
+
 async function hostGaveUpRun(app: { exe: string; args: string[] }): Promise<void> {
   const n = stepNumber(FULL_STEPS, HOST_GAVE_UP_STEP);
   let c: MossClient | undefined;
@@ -8378,17 +8488,17 @@ function freePort(): number {
 /** An app as the owner starts it (headless here, with a DevTools port), the launcher stand-in its daemon binary. */
 function openApp(app: { exe: string; args: string[] }, label: string): { proc: ChildProcess; log: string; port: number; screen?: string } {
   const port = freePort();
-  // Windows: the app's quit is a line in its screen seam's file (a signal ends a Windows process without letting it answer).
-  const screen = process.platform === "win32" ? join(root, `${label}.screen`) : undefined;
-  const env = { ...baseEnv(), ...(screen !== undefined ? { MOSS_TEST_SCREEN_FILE: screen } : {}), MOSS_DAEMON_BIN: standInBin, ...(target === "source" ? { MOSS_DEV_DEBUG: "1" } : { MOSS_TEST_DEBUG: "1" }) };
+  // The person's Quit is a line in its screen seam's file (a signal is the system ending the app: it tells the engine nothing, and Windows has none).
+  const screen = join(root, `${label}.screen`);
+  const env = { ...baseEnv(), MOSS_TEST_SCREEN_FILE: screen, MOSS_DAEMON_BIN: standInBin, ...(target === "source" ? { MOSS_DEV_DEBUG: "1" } : { MOSS_TEST_DEBUG: "1" }) };
   const p = startChild(label, app.exe, [...app.args, "--moss-headless", `--moss-capture=${join(root, "capture.png")}`, "--use-mock-keychain", `--remote-debugging-port=${port}`], env);
-  return { ...p, port, ...(screen !== undefined ? { screen } : {}) };
+  return { ...p, port, screen };
 }
 
-/** The owner's quit of an app: SIGTERM where an app answers it; on Windows the seam's "quit" line (the Quit menu's own path), given `graceMs`
+/** The owner's quit of an app: the seam's "quit" line (the Quit menu's own path), given `graceMs`
  *  to end. True when the app quit by itself, false when it had to be killed. */
 async function quitApp(app: { proc: ChildProcess; screen?: string }, graceMs: number): Promise<boolean> {
-  if (process.platform !== "win32" || app.screen === undefined) return endChild(app.proc, graceMs);
+  if (app.screen === undefined) return endChild(app.proc, graceMs);
   if (!alive(app.proc)) return true;
   const exited = new Promise<boolean>((r) => app.proc.once("exit", () => r(true)));
   writeFileSync(app.screen, "1 quit\n");
@@ -8824,7 +8934,7 @@ async function reopenSteps(app: { exe: string; args: string[] }): Promise<void> 
           c.close();
           const quitAt = Date.now();
           const oldLogAt = readLog(old.log).length;
-          // The owner's quit (the tray's Quit, which the app's SIGTERM handler runs): the app is given 20 s (a hot
+          // The owner's quit (the tray's Quit): the app is given 20 s (a hot
           // machine's Electron is slow to go), and the old daemon must take the quit (its pair stops) before the reopen.
           // An app that had to be killed never quit: the step didn't test what it names. An app that quit while its
           // daemon never took it is the bug the step exists for.

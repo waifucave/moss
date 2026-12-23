@@ -141,6 +141,8 @@ mac:
   # A menu-bar app (spec §3.1: the pair is always on, with no window until the user opens one): no Dock icon.
   extendInfo:
     LSUIElement: true
+    # What macOS shows when it asks for the microphone, the first time it is used. The host helper's Info.plist is made from this one.
+    NSMicrophoneUsageDescription: Writes down what you say when you use the microphone button.
 win:
   # The per-user installer, x64 only. Unsigned at first (spec §13): with a certificate (electron-builder's
   # WIN_CSC_LINK and WIN_CSC_KEY_PASSWORD, at the owner's release) `scripts/release/build.ts --sign` signs the app and

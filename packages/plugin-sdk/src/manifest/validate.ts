@@ -270,13 +270,15 @@ function checkInterpolated(f: Findings, path: Seg[], value: unknown, secrets: bo
   return true;
 }
 
-function checkSetting(f: Findings, key: string, s: Record<string, unknown>): void {
+function checkSetting(f: Findings, key: string, s: Record<string, unknown>, hasHost: boolean): void {
   const at = ["settings", key];
   const type = s.type as string;
   const options = Array.isArray(s.options) ? s.options.map((o) => (typeof o === "string" ? o : isObject(o) ? String(o.value) : "")) : undefined;
   if (type === "enum" && (!options || options.length === 0)) f.error("plugin", "setting_options", at, "an `enum` setting needs `options`");
   if (type === "secret" && s.hidden === true) f.error("plugin", "setting_hidden_secret", [...at, "hidden"], "a secret can't be hidden: the person enters it in the key dialog, so Settings must list it");
   if (type !== "enum" && s.options !== undefined) f.warn("setting_options", at, "`options` applies only to an `enum` setting");
+  if (s.choices !== undefined && type !== "string") f.warn("setting_options", at, "`choices` applies only to a `string` setting");
+  if (s.choices !== undefined && !hasHost) f.error("plugin", "handler_needs_host", [...at, "choices"], "`choices` names a handler of `host.entry`, and the plugin has no `host`");
   if (type !== "number" && (s.min !== undefined || s.max !== undefined)) f.warn("setting_range", at, "`min` and `max` apply only to a `number` setting");
   if (s.default === undefined) return;
   if (type === "secret") {
@@ -597,7 +599,7 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
     else if (capabilities.indexOf(c) !== i) f.warn("capability_duplicate", ["capabilities", i], `"${c}" is listed twice`);
   });
 
-  if (isObject(top.settings)) for (const [k, s] of Object.entries(top.settings)) if (isObject(s)) checkSetting(f, k, s);
+  if (isObject(top.settings)) for (const [k, s] of Object.entries(top.settings)) if (isObject(s)) checkSetting(f, k, s, isObject(top.host));
   // A helper (§5.2): a macOS app in the plugin's tree that the engine starts through Launch Services and supervises,
   // which holds the OS permissions its plugin's programs need. macOS only, top-level only, and spoken to over the socket
   // the engine names (`--socket`): an app Launch Services starts has no pipes to anyone.

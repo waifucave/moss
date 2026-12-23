@@ -56,6 +56,8 @@ class FakeEngineClient(
         inventedCard,
         /** Paired; a change another bot wanted, and a plugin's OK card it wanted (no bot's, MOSS Code's). */
         wantedBy,
+        /** Paired; Alpha wants to change another bot: its look and its instructions on one card. */
+        editBot,
         /** Paired; Alpha asks to use an app: the small card; and all three such cards (an app, one that can run commands, the mouse and keyboard). */
         appAccess,
         appAccessAll,
@@ -228,6 +230,7 @@ class FakeEngineClient(
             Scenario.startAgentModel -> cardList = mutableListOf(SampleData.startAgentModelCard)
             Scenario.inventedCard -> cardList = mutableListOf(SampleData.inventedCard)
             Scenario.wantedBy -> cardList = SampleData.wantedCards.toMutableList()
+            Scenario.editBot -> cardList = mutableListOf(SampleData.editBotCard)
             Scenario.appAccess -> cardList = mutableListOf(SampleData.accessCards[0])
             Scenario.appAccessAll -> cardList = SampleData.accessCards.toMutableList()
             Scenario.tallCard -> cardList = mutableListOf(SampleData.tallCard)
@@ -993,6 +996,9 @@ class FakeEngineClient(
 
     /** What a bot is doing right now; `null` once it answered. */
     fun step(session: String, text: String?) = emit(EngineEvent.TurnStep(session, text))
+
+    /** The next whole bubbles of the answer it is writing. */
+    fun bubble(session: String, text: String, first: Boolean = false) = emit(EngineEvent.ReplyBubble(session, text, first))
 
     /** A reply in the middle of a turn, which goes on. */
     fun reply(session: String, text: String) {

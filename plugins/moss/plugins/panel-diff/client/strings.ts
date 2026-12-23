@@ -21,9 +21,12 @@ export const S = {
   base: "Base",
   seen: "Seen",
   markSeen: (path: string, seen: boolean) => (seen ? `Mark ${path} as not seen` : `Mark ${path} as seen`),
-  more: (count: number) => n(count, "Show 1 unchanged line", "Show # unchanged lines"),
+  more: (count: number) => n(count, "1 unchanged line", "# unchanged lines"),
   rest: "Show the rest of the file",
   target: "Compare with",
   none: "No changes",
+  what: "Session's changes",
+  whatLong: "Everything this session changed so far, not one turn alone",
+  without: (paths: readonly string[]) => paths.length === 1 ? `${paths[0]!.split("/").pop()} isn't among this session's changes` : `${paths.length} of these files aren't among this session's changes`,
   refused: (why: string) => `The changes couldn't be read: ${why.slice(0, 300)}`,
 };

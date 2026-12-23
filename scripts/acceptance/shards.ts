@@ -52,6 +52,9 @@ import { SURFACE_COPY_STEP } from "./surface-copy-step";
 import { MOCHI_MAKER_STEP } from "./mochi-maker-step";
 import { OUTSIDE_SERVERS_STEP } from "./outside-servers-step";
 import { OUTSIDE_SPAWNS_STEP } from "./outside-spawns-step";
+import { CODE_VOICE_STEP } from "./code-voice-step";
+import { SESSION_FILES_STEP } from "./session-files-step";
+import { SESSION_LEVEL_STEP } from "./session-level-step";
 import { CONVERSATION_COPY_STEP } from "./conversation-copy-step";
 import { STAGE_COPY_STEP } from "./stage-copy-step";
 import { ADDONS_STEP } from "./addons-step";
@@ -78,7 +81,9 @@ import { CANVAS_APP_STEPS } from "./canvas-app-step";
 import { COMPUTERS_LAST_STEPS, COMPUTERS_STEPS } from "./computers-step";
 import { KEYS_SYNC_STEPS } from "./keys-sync-step";
 import { ENV_SHELL_STEPS } from "./env-shell-step";
+import { MOVE_SESSION_STEPS } from "./move-session-step";
 import { MOUNT_STEPS } from "./mount-step";
+import { BOT_HOLD_STEP } from "./bot-hold-step";
 import { BROWSER_HOST_STEP, HOST_GAVE_UP_STEP, HOST_IDLE_STEP, HOST_STEP, SURFACE_COPY_HOST_STEP } from "./host-step";
 import { ROWS_ELSEWHERE } from "./elsewhere";
 
@@ -140,7 +145,7 @@ const OTHERS: readonly Unit[] = [
   { id: "builder-examples", rows: [BUILDER_EXAMPLES_STEP], phase: "parallel", estimate: 150 },
   { id: "workshop-points", rows: [WORKSHOP_POINTS_STEP], phase: "parallel", estimate: 60 },
   { id: "release", rows: [RELEASE_INSTALL_STEP, RELEASE_BEHIND_STEP, RELEASE_AHEAD_STEP], phase: "parallel", estimate: 150 },
-  { id: "plugin-app", rows: [CHILD_STEP, NOTIFY_STEP, LISTEN_STEP, WEB_STEP, DRAG_STEP, REVIEW_STEP, SURFACE_COPY_STEP, CONVERSATION_COPY_STEP, STAGE_COPY_STEP, MOCHI_MAKER_STEP, OUTSIDE_SERVERS_STEP, OUTSIDE_SPAWNS_STEP], phase: "parallel", estimate: 520 },
+  { id: "plugin-app", rows: [CHILD_STEP, NOTIFY_STEP, LISTEN_STEP, WEB_STEP, DRAG_STEP, REVIEW_STEP, SURFACE_COPY_STEP, CONVERSATION_COPY_STEP, STAGE_COPY_STEP, MOCHI_MAKER_STEP, OUTSIDE_SERVERS_STEP, OUTSIDE_SPAWNS_STEP, CODE_VOICE_STEP, SESSION_LEVEL_STEP, SESSION_FILES_STEP], phase: "parallel", estimate: 610 },
   { id: "browser", rows: [BROWSER_STEP, APP_ACCESS_STEP, DEVICE_STEP], phase: "parallel", estimate: 150 },
   { id: "models", rows: [CODE_ADAPTER_STEP, THIRD_PARTY_MODEL_STEP, OAUTH_SIGN_IN_STEP, SCHEDULED_ROUTINE_STEP], phase: "parallel", estimate: 90 },
   // MOSS, the bots app (moss-step.ts): its own app from source over the shard's engine, the bots as engine data.
@@ -153,7 +158,7 @@ const OTHERS: readonly Unit[] = [
   // Lane CA's canvas rows (canvas-app-step.ts): MOSS Code from source with a plugin's start page, and a MOSS it starts when a part asks "Open in MOSS"; a home of its own.
   { id: "canvas-app", rows: CANVAS_APP_STEPS, phase: "parallel", estimate: 180, ownHome: true },
   // Lane XC: two engines of their own (Alpha on the unit's home, Beta beside it), each with its link sidecar.
-  { id: "computers", rows: [...COMPUTERS_STEPS, ...MOUNT_STEPS, ...COMPUTERS_LAST_STEPS, ...ENV_SHELL_STEPS, ...KEYS_SYNC_STEPS], phase: "parallel", estimate: 150, ownHome: true },
+  { id: "computers", rows: [...COMPUTERS_STEPS, ...MOUNT_STEPS, ...COMPUTERS_LAST_STEPS, ...ENV_SHELL_STEPS, ...MOVE_SESSION_STEPS, ...KEYS_SYNC_STEPS], phase: "parallel", estimate: 150, ownHome: true },
   // The Office plugin (office-step.ts): the engine downloads its three editors on the runner, so it keeps to a unit of its own.
   // Measured at 520 s over rows 177 to 184 (run 48898670614, the second-open and picture rows failing early), and the row for a
   // second file over an edited one and the two for a panel opened again add to it: 650. The two rows of the save guard (a file
@@ -178,7 +183,7 @@ const OTHERS: readonly Unit[] = [
   // lane HS: the background host's rows start their own daemon (and the host) on a home no other unit has used: beside other
   // units each is a run of its own (`ownHome`), so a set that names them with others runs every unit, not just the first of them.
   // lane HS: the background host's row, alone (its own daemon starts the host, host-step.ts).
-  { id: "host", rows: [HOST_STEP, HOST_GAVE_UP_STEP, HOST_IDLE_STEP], phase: "serial", estimate: 330, ownHome: true },
+  { id: "host", rows: [HOST_STEP, HOST_GAVE_UP_STEP, HOST_IDLE_STEP, BOT_HOLD_STEP], phase: "serial", estimate: 400, ownHome: true },
   // …and the Browser rows with that host running (the controller's ruling: every browser row passes with a host too).
   { id: "browser-host", rows: [BROWSER_HOST_STEP], phase: "serial", estimate: 90, ownHome: true },
   // lane HS: row 65 (the island and pill copies) with the background host drawing the screen (the controller's R12 ruling).

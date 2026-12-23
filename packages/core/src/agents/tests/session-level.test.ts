@@ -86,6 +86,28 @@ describe("a session's own approval level", () => {
     expect(((await w.manager.setLevel("coding_nobody0001", "ask").catch((e: unknown) => e)) as { code?: string }).code).toBe("not_found");
   });
 
+  test("following the environment again: no level of its own is left, on disk either, and the environment's later change reaches it", async () => {
+    const w = make({ level: "ask" });
+    const r = await personStart(w);
+    await w.manager.setLevel(r.sessionId, "read-only");
+    expect(await w.manager.setLevel(r.sessionId, null)).toBe("now");
+    expect(w.host.get(r.sessionId)?.level).toBeUndefined();
+    expect(JSON.parse(readFileSync(sessionMetaPath(w.mossHome, undefined, r.sessionId), "utf8"))).not.toHaveProperty("level");
+    w.changeLevel("accept-edits");
+    expect(w.manager.sessionHooks().followedLevel?.(r.sessionId)).toBe("accept-edits");
+  });
+
+  test("following a higher environment during a turn waits for the turn's end, a lower one applies now", async () => {
+    const w = make({ level: "ask", script: [[{ exec: { seconds: 3 } }, { say: "done" }]] });
+    const r = await personStart(w, "go");
+    await waitFor(() => w.host.get(r.sessionId)?.status === "prompting" || undefined, "a running turn");
+    expect(await w.manager.setLevel(r.sessionId, "read-only")).toBe("now");
+    expect(await w.manager.setLevel(r.sessionId, null)).toBe("at-turn-end");
+    expect(w.host.get(r.sessionId)?.level).toBeUndefined();
+    w.changeLevel("read-only");
+    expect(await w.manager.setLevel(r.sessionId, null)).toBe("now");
+  });
+
   test("an unknown session is not found, and nothing is recorded", async () => {
     const w = make();
     const err = await w.manager.setLevel("agent_nobody0000", "ask").catch((e: unknown) => e);

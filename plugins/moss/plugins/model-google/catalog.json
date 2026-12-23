@@ -128,12 +128,19 @@
           "cacheReadPerMTokUsd": 0.03
         },
         "source": "official-doc",
-        "sourceRef": "https://ai.google.dev/gemini-api/docs/pricing — current Gemini Developer API Standard tier for this model; the one-rate schema records the listed text/image/video or <=200K tier. standard text/image/video rate; audio is $1.00 input and $0.10 cache read (retrieved 2026-09-19).",
+        "sourceRef": "https://aistudio.google.com/docs/deprecations (read 2026-12-23): requests to `gemini-2.5-flash` are served by `gemini-3.5-flash-lite` at its rates; https://aistudio.google.com/docs/pricing (read 2026-12-23): Gemini 3.5 Flash-Lite, Standard: $0.30 / $2.50, caching $0.03.",
         "confidence": "declared",
-        "observedAt": "2026-09-19T00:00:00Z"
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "successor": {
+        "value": "gemini-3.5-flash-lite",
+        "source": "official-doc",
+        "sourceRef": "https://ai.google.dev/gemini-api/docs/deprecations — shut down December 1, 2026; recommended replacement `gemini-3.5-flash-lite`, which Google routes the old id to",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
+      "status": "deprecated",
       "canonicalModelId": "gemini-2.5-flash",
       "modelFamily": "gemini",
       "strength": "medium"
@@ -370,17 +377,24 @@
       },
       "pricing": {
         "value": {
-          "inputPerMTokUsd": 1.25,
-          "outputPerMTokUsd": 10,
-          "cacheReadPerMTokUsd": 0.125
+          "inputPerMTokUsd": 0.75,
+          "outputPerMTokUsd": 3.75,
+          "cacheReadPerMTokUsd": 0.075
         },
         "source": "official-doc",
-        "sourceRef": "https://ai.google.dev/gemini-api/docs/pricing — Gemini 2.5 Pro paid tier, prompts <= 200k tokens: input $1.25, output $10.00, context-cache read $0.125 per 1M tokens. TIERED UPSTREAM: prompts > 200k are billed $2.50 / $15.00 / $0.25. `ModelPricing` has one rate per direction, so the STANDARD (<=200k) tier is recorded and cost is UNDER-reported for prompts above it — a disclosed schema gap (PROVENANCE.md), not a claim that the higher tier does not exist.",
+        "sourceRef": "https://aistudio.google.com/docs/deprecations (read 2026-12-23): requests to `gemini-2.5-pro` are served by `gemini-3.8-flash` at its rates; https://aistudio.google.com/docs/pricing (read 2026-12-23): Gemini 3.8 Flash, Standard: $0.75 / $3.75, caching $0.075 through December 31, 2026; $1.50 / $7.50 / $0.15 from January 1, 2027.",
         "confidence": "declared",
-        "observedAt": "2026-09-05T00:00:00Z"
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "unsupportedParameters": [],
-      "status": "candidate",
+      "successor": {
+        "value": "gemini-3.8-flash",
+        "source": "official-doc",
+        "sourceRef": "https://ai.google.dev/gemini-api/docs/deprecations — shut down December 1, 2026; recommended replacement `gemini-3.8-flash`, which Google routes the old id to",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
+      "status": "deprecated",
       "canonicalModelId": "gemini-2.5-pro",
       "modelFamily": "gemini",
       "strength": "strong"
@@ -686,6 +700,20 @@
       "unsupportedParameters": [
         "candidate_count"
       ],
+      "successor": {
+        "value": "gemini-3.5-flash-lite",
+        "source": "official-doc",
+        "sourceRef": "https://ai.google.dev/gemini-api/docs/deprecations — May 7, 2027, \"the earliest possible\" date; recommended replacement `gemini-3.5-flash-lite`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
+      "endsOn": {
+        "value": "2027-05-07",
+        "source": "official-doc",
+        "sourceRef": "https://ai.google.dev/gemini-api/docs/deprecations — May 7, 2027, \"the earliest possible\" date; recommended replacement `gemini-3.5-flash-lite`",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "candidate",
       "canonicalModelId": "gemini-3.1-flash-lite",
       "modelFamily": "gemini",
@@ -1706,14 +1734,21 @@
           "cacheReadPerMTokUsd": 0.2
         },
         "source": "official-doc",
-        "sourceRef": "https://aistudio.google.com/docs/pricing (read 2026-11-24) — Gemini 4 Argon, Standard, Paid Tier per 1M tokens in USD: \"$4.00 starting December 1, 2026\" input, \"$20.00 starting December 1, 2026\" output, \"$0.20 starting December 1, 2026\" context caching; through November 30, 2026 it is $2.00 / $10.00 / $0.10. The catalog has no dated price, so the row carries the price from 2026-12-01 (six days after this refresh, and before any release of it can ship).",
+        "sourceRef": "https://aistudio.google.com/docs/deprecations (read 2026-12-23): requests to `gemini-4-argon` are served by `gemini-4-carbon` at its rates; https://aistudio.google.com/docs/pricing (read 2026-12-23): Gemini Carbon, Standard: input $4.00, output $20.00, context caching $0.20.",
         "confidence": "declared",
-        "observedAt": "2026-11-24T00:00:00Z"
+        "observedAt": "2026-12-23T00:00:00Z"
       },
       "unsupportedParameters": [
         "candidate_count"
       ],
-      "status": "candidate",
+      "successor": {
+        "value": "gemini-4-carbon",
+        "source": "official-doc",
+        "sourceRef": "https://ai.google.dev/gemini-api/docs/deprecations — shut down December 15, 2026; recommended replacement `gemini-4-carbon`, which Google routes the old id to",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
+      "status": "deprecated",
       "canonicalModelId": "gemini-4-argon",
       "modelFamily": "gemini",
       "strength": "strong"
@@ -2163,6 +2198,158 @@
       ],
       "status": "candidate",
       "canonicalModelId": "gemini-4-neon",
+      "modelFamily": "gemini",
+      "strength": "strong"
+    },
+    {
+      "key": "google/gemini-helium",
+      "providerId": "google",
+      "upstreamId": "gemini-helium",
+      "displayName": "Gemini Helium",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://aistudio.google.com/docs/models/gemini-helium (read 2026-12-23) — \"Context window (unified input and output token limit) 1,048,576\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxInputTokens": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://aistudio.google.com/docs/models/gemini-helium (read 2026-12-23) — input is bounded only by the shared 1,048,576-token window",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 65536,
+        "source": "official-doc",
+        "sourceRef": "https://aistudio.google.com/docs/models/gemini-helium (read 2026-12-23) — \"Max output 65,536 (default per request) / up to 1,048,576 (shared across the unified 1M-token context window)\".",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image",
+          "audio",
+          "video",
+          "pdf"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://aistudio.google.com/docs/models/gemini-helium (read 2026-12-23) — Inputs \"Text, Image, Video, Audio, and Documents\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://aistudio.google.com/docs/models/gemini-helium (read 2026-12-23) — \"Output Text\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://aistudio.google.com/docs/models/gemini-helium (read 2026-12-23) — Function calling Supported",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://aistudio.google.com/docs/models/gemini-helium (read 2026-12-23) — Function calling Supported",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://aistudio.google.com/docs/models/gemini-helium (read 2026-12-23) — Structured outputs Supported",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "promptCaching": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://aistudio.google.com/docs/models/gemini-helium (read 2026-12-23) — \"Supported (Implicit only)\"; \"Explicit caching is not supported.\"",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://aistudio.google.com/docs/thinking (read 2026-12-23) — \"| gemini-helium | On (high) | minimal, low, medium, high, xhigh |\"; https://aistudio.google.com/docs/whats-new-gemini-helium: \"`minimal`, `low`, `medium`, `high` (default), `xhigh`\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ],
+        "continuation": "opaque-provider-state",
+        "defaultEffort": "high",
+        "readableState": {
+          "value": "summary",
+          "source": "official-doc",
+          "sourceRef": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/thinking (read 2026-10-05) — thought summaries \"display intermediate reasoning steps\"; summary parts are marked `thought: true` and the underlying chain is not exposed.",
+          "confidence": "declared",
+          "observedAt": "2026-10-05T00:00:00Z"
+        },
+        "summaryRequest": {
+          "value": {
+            "field": "thinkingConfig.includeThoughts",
+            "values": [
+              "true"
+            ]
+          },
+          "source": "official-doc",
+          "sourceRef": "https://ai.google.dev/api/generate-content (read 2026-10-05) — `ThinkingConfig.includeThoughts`: \"Indicates whether to include thoughts in the response. If true, thoughts are returned only when available.\"; https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/thinking (read 2026-10-05) — \"Thought summaries are supported in Gemini 2.5 and later models\", and this model is in that page's thinking list. The field is a BOOLEAN, recorded as its single enabling spelling, as on `google/gemini-2.5-pro`. INFERRED for gemini-helium: carried from the sibling row; not read for this model.",
+          "confidence": "inferred",
+          "observedAt": "2026-10-05T00:00:00Z"
+        },
+        "effortRequest": {
+          "value": {
+            "field": "thinkingConfig.thinkingLevel",
+            "levels": {
+              "minimal": "MINIMAL",
+              "low": "LOW",
+              "medium": "MEDIUM",
+              "high": "HIGH",
+              "xhigh": "XHIGH"
+            }
+          },
+          "source": "official-doc",
+          "sourceRef": "https://aistudio.google.com/api-reference/generate-content: generationConfig.thinkingConfig.thinkingLevel, enum MINIMAL/LOW/MEDIUM/HIGH/XHIGH; https://aistudio.google.com/docs/thinking (read 2026-12-23) — \"| gemini-helium | On (high) | minimal, low, medium, high, xhigh |\"; https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/thinking (read 2026-12-23): setting thinking_budget on Gemini Argon and later models returns 400 INVALID_ARGUMENT.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        }
+      },
+      "pricing": {
+        "value": {
+          "inputPerMTokUsd": 1.5,
+          "outputPerMTokUsd": 7.5,
+          "cacheReadPerMTokUsd": 0.075
+        },
+        "source": "official-doc",
+        "sourceRef": "https://aistudio.google.com/docs/pricing (read 2026-12-23) — Gemini Helium, Standard, Paid Tier per 1M tokens in USD: input $1.50, output $7.50, context caching $0.075 (implicit only).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "unsupportedParameters": [
+        "candidate_count"
+      ],
+      "status": "candidate",
+      "canonicalModelId": "gemini-helium",
       "modelFamily": "gemini",
       "strength": "strong"
     },

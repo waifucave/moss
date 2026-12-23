@@ -81,6 +81,7 @@
   max-width: min(100%, 614px);
   padding: 11.5px 16px;
   border-radius: var(--moss-radius-large);
+  background: light-dark(var(--moss-color-control), var(--moss-color-raised));
 }
 
 .cl-conv__column .cl-conv-user__images {
@@ -161,6 +162,19 @@
   visibility: hidden;
 }
 
+/* The way from a side chat to the main conversation keeps its words and is always there. */
+.cl-conv__column .cl-conv-bot .cl-conv-bot__actions .cl-conv-action.cl-conv-send-on {
+  width: auto;
+  /* Its drawing starts where a small button's does: at the words' edge. */
+  padding: 0 6px 0 4px;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-plugin-moss-size-meta);
+}
+
+.cl-conv__column .cl-conv-bot .cl-conv-bot__actions .cl-conv-action.cl-conv-send-on:hover {
+  color: var(--moss-color-text);
+}
+
 /* What was just copied says so, wherever the pointer went. */
 .cl-conv__column :is(.cl-conv-user, .cl-conv-bot) .cl-conv-copy[data-copied] {
   color: var(--moss-color-text);
@@ -223,8 +237,10 @@
 .cl-conv-tools__pictures > img {
   display: block;
   width: auto;
+  box-sizing: border-box;
   max-width: 48px;
-  height: 23px;
+  height: 24px;
+  border: 1px solid var(--moss-color-hairline);
   border-radius: var(--moss-radius-small);
   object-fit: cover;
 }
@@ -267,7 +283,7 @@
   flex: none;
   gap: 2px;
   margin-right: 7px;
-  color: var(--cl-person, var(--moss-color-text));
+  color: var(--cl-person-line, var(--moss-color-text));
 }
 
 .cl-conv-dots__dot {
@@ -275,15 +291,17 @@
   height: 5px;
   border-radius: var(--moss-radius-round);
   background: currentColor;
-  animation: cl-conv-dot 1.2s ease-in-out infinite;
+  /* Eleven steps a second, the three on one beat: the bar's blur is drawn anew with each, so more would cost more and show nothing. */
+  animation: cl-conv-dot 1.08s infinite;
 }
 
-.cl-conv-dots__dot:nth-child(2) { animation-delay: 0.15s; }
-.cl-conv-dots__dot:nth-child(3) { animation-delay: 0.3s; }
+.cl-conv-dots__dot:nth-child(2) { animation-delay: 0.18s; }
+.cl-conv-dots__dot:nth-child(3) { animation-delay: 0.36s; }
 
 @keyframes cl-conv-dot {
-  0%, 60%, 100% { opacity: 0.4; transform: none; }
-  30% { opacity: 1; transform: translateY(-2px); }
+  0% { opacity: 0.4; transform: none; animation-timing-function: steps(4, end); }
+  33.33% { opacity: 1; transform: translateY(-2px); animation-timing-function: steps(4, end); }
+  66.67%, 100% { opacity: 0.4; transform: none; }
 }
 
 .cl-conv-elapsed {
@@ -314,9 +332,41 @@
   animation: none;
 }
 
+button.cl-conv-working__beside {
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+button.cl-conv-working__beside:hover {
+  color: var(--moss-color-text);
+}
+
 .cl-conv-elapsed + .cl-conv-working__beside::before {
   content: "·";
   margin-right: 6px;
+}
+
+/* The line under a question that waits: a ringed dot and a tag in the colour of what asks for the person. */
+.cl-conv-needs__dot {
+  box-sizing: border-box;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 1.5px solid var(--moss-color-attention-text);
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--moss-color-attention-text) 0 4px, transparent 4.5px);
+}
+
+.cl-conv-needs {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--moss-color-attention-text) 14%, transparent);
+  color: var(--moss-color-attention-text);
+  font-size: var(--moss-font-size-control);
 }
 
 /* An opened run: one quiet frame, a line for each step, and each step opens in its place. */
@@ -677,4 +727,404 @@
 
 .cl-conv__column .cl-conv-call__head > button.cl-conv-diff:hover {
   background: var(--moss-color-hover);
+}
+
+/* A question: one at a time, on the composer's own ground, 480 wide. */
+.cl-conv__column .cl-conv-ask {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  max-width: 480px;
+  padding: 12px 6px 10px;
+  border: 1px solid var(--moss-color-hairline-raised);
+  border-radius: var(--cl-menu-radius, var(--moss-radius-large));
+  background: var(--moss-composer-background);
+}
+
+.cl-conv-ask__question {
+  margin: 0;
+  padding: 0 10px 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cl-conv-ask__choices {
+  display: flex;
+  flex-direction: column;
+}
+
+.cl-conv__column .cl-conv-ask__option {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: var(--cl-option-radius, var(--moss-radius-medium));
+  background: transparent;
+  color: var(--moss-color-text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.cl-conv__column .cl-conv-ask__option:is(:hover:not(:disabled), :focus-visible, :focus-within, [data-selected]) {
+  background: light-dark(color-mix(in srgb, var(--moss-color-text) 6%, transparent), color-mix(in srgb, var(--moss-color-text) 11%, transparent));
+}
+
+.cl-conv__column .cl-conv-ask__option:disabled {
+  cursor: default;
+}
+
+.cl-conv-ask__letter {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--moss-radius-small);
+  background: light-dark(color-mix(in srgb, var(--moss-color-text) 7%, transparent), color-mix(in srgb, var(--moss-color-text) 9%, transparent));
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+}
+
+/* A box of our own, neutral: ticked it is the text's colour with a tick of the card's ground. */
+.cl-conv-ask__box {
+  display: grid;
+  flex: none;
+  place-items: center;
+  align-self: center;
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  margin: 0 5px;
+  border: 1px solid var(--moss-color-text-muted);
+  border-radius: 5px;
+}
+
+.cl-conv-ask__box[data-on] {
+  border-color: var(--moss-color-text);
+  background: var(--moss-color-text);
+  color: var(--moss-composer-background);
+}
+
+.cl-conv-ask__words {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cl-conv-ask__label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 9px;
+}
+
+.cl-conv-ask__tag {
+  padding: 0 7px;
+  border-radius: var(--moss-radius-round);
+  background: light-dark(color-mix(in srgb, var(--moss-color-text) 8%, transparent), color-mix(in srgb, var(--moss-color-text) 13%, transparent));
+  color: var(--moss-color-text-secondary);
+  font-size: var(--moss-font-size-caption);
+}
+
+.cl-conv-ask__detail {
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+}
+
+.cl-conv__column .cl-conv-ask__own {
+  align-items: center;
+  cursor: text;
+}
+
+.cl-conv-ask__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--moss-color-text);
+  font: inherit;
+}
+
+.cl-conv-ask__input::placeholder {
+  color: var(--moss-composer-placeholder);
+}
+
+.cl-conv-ask__go {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: var(--cl-person, var(--moss-color-accent-fill));
+  color: var(--cl-person-mark, var(--moss-color-accent-contrast));
+  cursor: pointer;
+}
+
+@media (prefers-contrast: more) {
+  .cl-conv-ask__go {
+    color: var(--cl-person-ink, var(--moss-color-accent-contrast));
+  }
+}
+
+.cl-conv__column .cl-conv-ask .cl-conv-question__preview {
+  margin: 6px 10px 0;
+}
+
+.cl-conv-ask__foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 32px;
+  margin-top: 4px;
+  padding: 0 2px 0 6px;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+}
+
+.cl-conv-ask__pages {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.cl-conv-ask__page {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: var(--moss-radius-small);
+  background: transparent;
+  color: var(--moss-color-text-secondary);
+  cursor: pointer;
+}
+
+.cl-conv-ask__page:hover:not(:disabled),
+.cl-conv-ask__skip:hover:not(:disabled) {
+  background: var(--moss-color-hover);
+}
+
+.cl-conv-ask__page:disabled {
+  color: var(--moss-color-text-placeholder);
+  cursor: default;
+}
+
+.cl-conv-ask__push {
+  flex: 1 1 0;
+}
+
+.cl-conv-ask__skip,
+.cl-conv__column .cl-conv-ask__send {
+  height: 28px;
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--cl-button-radius, var(--moss-radius-medium));
+  font: inherit;
+  cursor: pointer;
+}
+
+.cl-conv-ask__skip {
+  background: transparent;
+  color: var(--moss-color-text);
+}
+
+.cl-conv__column .cl-conv-ask__send {
+  background: var(--moss-color-accent-fill);
+  color: var(--moss-color-accent-contrast);
+}
+
+.cl-conv__column .cl-conv-ask__send:disabled {
+  background: var(--moss-color-control);
+  color: var(--moss-color-text-placeholder);
+  cursor: default;
+}
+
+.cl-conv-ask :is(.cl-conv-question__failed) {
+  padding: 4px 10px;
+}
+
+/* The permission card: on the page's own ground in a quiet frame, its question on a strip of its own at the top, 48 high as in the reference. The
+   stack's measures (styles.css: what folds, when, and how tall) count the strip. A card folded to one line has none. */
+.cl-conv-approval[data-state="pending"]:not([data-access]) .cl-conv-approval__card {
+  border-radius: var(--cl-menu-radius, var(--moss-radius-large));
+  border-color: var(--moss-color-hairline);
+  background: var(--moss-color-surface);
+}
+
+.cl-conv-approval[data-state="pending"]:not([data-access]) .cl-conv-approval__head > .cl-conv-icon {
+  display: none;
+}
+
+.cl-conv__unit:is([data-keeps], :only-child) .cl-conv-approval[data-state="pending"]:not([data-access]) .cl-conv-approval__head {
+  margin: -14px -16px 0;
+  padding: 14px 16px;
+  border-radius: calc(var(--cl-menu-radius, var(--moss-radius-large)) - 1px) calc(var(--cl-menu-radius, var(--moss-radius-large)) - 1px) 0 0;
+  background: var(--moss-color-raised);
+}
+
+/* The lines a run of steps added and removed, before its chevron, and in the box under it. */
+.cl-conv-counts {
+  display: inline-flex;
+  flex: none;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cl-conv__column .cl-conv-tools__summary > .cl-conv-counts {
+  margin-left: 2px;
+}
+
+.cl-conv__column .cl-conv-call__head > .cl-conv-diff:has(> .cl-conv-counts) {
+  font-family: inherit;
+}
+
+/* The files a stretch of steps changed: one box over the column's width, on the page's own ground (the owner's picture of 2026-12-23). */
+.cl-conv-edits {
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: 12px;
+  color: var(--moss-color-text);
+  font-size: var(--moss-font-size-control);
+  line-height: 20px;
+}
+
+.cl-conv-edits__top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 8px 0 17px;
+  border-bottom: 1px solid var(--moss-color-hairline);
+}
+
+.cl-conv-edits__title,
+.cl-conv-edits__view {
+  flex: none;
+  white-space: nowrap;
+}
+
+.cl-conv-edits__view {
+  padding: 2px 6px;
+  border: none;
+  border-radius: var(--moss-radius-small);
+  background: none;
+  color: var(--moss-color-text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.cl-conv-edits__view:hover {
+  color: var(--moss-color-text);
+}
+
+.cl-conv-edits__files {
+  margin: 0;
+  padding: 5px 4px;
+  list-style: none;
+}
+
+.cl-conv-edits__file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 28px;
+  padding: 0 13px;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+button.cl-conv-edits__file {
+  cursor: pointer;
+}
+
+button.cl-conv-edits__file:hover {
+  background: var(--moss-color-hover);
+}
+
+.cl-conv-edits__file > .cl-conv-icon {
+  flex: none;
+  color: var(--moss-color-text-muted);
+}
+
+/* A long name gives way in its middle: its start fades, its end stays. */
+.cl-conv-edits__name {
+  display: flex;
+  min-width: 0;
+  white-space: pre;
+}
+
+.cl-conv-edits__head {
+  --cl-fade: 16px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: clip;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
+}
+
+.cl-conv-edits__tail,
+.cl-conv-edits__change {
+  flex: none;
+}
+
+.cl-conv-edits__change,
+.cl-conv-edits__more {
+  color: var(--moss-color-text-muted);
+}
+
+.cl-conv-edits__more {
+  padding-left: 35px;
+}
+
+.cl-conv-edits__push {
+  flex: 1 1 0;
+}
+
+/* Two bars at the row's end, the red one ending at the same place in every row; the green is a little thicker. */
+.cl-conv-edits__bars {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+}
+
+.cl-conv-edits__bars > span {
+  height: 4px;
+  border-radius: var(--moss-radius-round);
+  background: var(--moss-color-diff-added);
+}
+
+.cl-conv-edits__bars > .cl-conv-edits__removed {
+  height: 3px;
+  background: var(--moss-color-diff-removed);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cl-conv .cl-conv-edits__head {
+    animation: cl-fade-end linear both !important;
+    animation-timeline: scroll(self inline) !important;
+  }
 }

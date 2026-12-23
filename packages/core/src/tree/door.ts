@@ -4,9 +4,9 @@
 // computer judges what a call does on its own disk. It never waits on a disk, a link or a process on the engine's main
 // thread: what it reads is in memory and every wait is a promise.
 import { posix } from "node:path";
-import type { Level, ReplyFile, SessionKind } from "@waifucave/moss-protocol";
+import { REPLY_FILE_SEND_TOOL_MAX, type Level, type ReplyFile, type SessionKind } from "@waifucave/moss-protocol";
 import { isPictureName, writtenPlace, type ReplyFilesDeps } from "../sessions/reply-files";
-import { sendFileTool } from "../sessions/send-file-tool";
+import { sendFileTool, showFiles, type SendFileToolDeps } from "../sessions/send-file-tool";
 import type { TurnOrigin } from "@waifucave/moss-protocol";
 import { strictestLevel } from "../contracts/approval-broker";
 import type { BotSessionContext } from "../bots/service";
@@ -448,14 +448,32 @@ export class TreeDoor {
   /** `send_file` for this session (`sessions/send-file-tool.ts`), or undefined where the host gave it no checks
    *  or no way to record: offered in attached and by-folder sessions alike, unlike the environment tools below. */
   sendFileTool(): CoreToolDef | undefined {
+    const files = this.#files();
+    return files === undefined ? undefined : sendFileTool(files);
+  }
+
+  #files(): SendFileToolDeps | undefined {
     const checks = this.#h.replyFiles?.();
     if (checks === undefined || this.#h.recordReplyFiles === undefined || this.#router === undefined) return undefined;
     const host = this.#h;
-    return sendFileTool({
+    return {
       checks,
       record: (entries, caption) => host.recordReplyFiles!(entries, caption),
       resolve: async (given) => this.#resolveSendFile(given),
-    });
+    };
+  }
+
+  /** The files a bot named in its message (`bots/file-forms.ts`), shown as `send_file` shows them: a line for each that was not. */
+  async showFiles(givens: readonly string[], caption?: string): Promise<string[]> {
+    const files = this.#files();
+    if (files === undefined) return givens.map((g) => `${g}: files can't be shown in this conversation.`);
+    const missed: string[] = [];
+    for (let i = 0; i < givens.length; i += REPLY_FILE_SEND_TOOL_MAX) {
+      const some = givens.slice(i, i + REPLY_FILE_SEND_TOOL_MAX);
+      const r = await showFiles(files, some, i === 0 ? caption : undefined);
+      missed.push(...(r.unrecorded === undefined ? r.notShown : some.map((g) => `${g}: it could not be shown right now.`)));
+    }
+    return missed;
   }
 
   /** One `send_file` path as this session's file tools would read it: routed exactly as a Read is (`route`), then
@@ -502,11 +520,11 @@ export class TreeDoor {
   }
 
   /** An attached session's own tools (`list_environments`, `attach_environment`, `transfer_files`): none in a by-folder one.
-   *  `send_file` rides along in both: showing a file is not an environment act. */
-  computerTools(o: { builtIns?: true; otherToolsOn?: (computer: string) => number } = {}): readonly CoreToolDef[] {
+   *  `send_file` rides along in both: showing a file is not an environment act. `sendFile: false`: a bot, which names files in its message. */
+  computerTools(o: { sendFile?: false; builtIns?: true; otherToolsOn?: (computer: string) => number } = {}): readonly CoreToolDef[] {
     const router = this.#router;
     const tree = this.#tree;
-    const sendFile = this.sendFileTool();
+    const sendFile = o.sendFile === false ? undefined : this.sendFileTool();
     if (router === undefined || tree === undefined || router.shell !== "attached") return sendFile === undefined ? [] : [sendFile];
     return [...computerTools({
       router, directory: tree.directory, names: () => tree.names?.() ?? [tree.directory.self()],

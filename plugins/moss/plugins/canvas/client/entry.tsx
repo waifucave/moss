@@ -7,11 +7,13 @@
 // * + asks for the last start and the recent folders (`agent.recent`, `ui.pick` with `recent`), the agent's models and
 //   efforts (`agent.options`), the folder dialog (`ui.pick`) and starts the session (`agent.start`), then opens its tab.
 // Until lanes CA and CG serve them, the calls that aren't served yet fail soft: the agent's own default, the dialog.
-import { MossIcon, SessionShard, useKept, usePluginApi, useCore, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
+import { MossIcon, SessionShard, Spot, useKept, usePluginApi, useCore, useSpotEntries, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
 import { barLink, useBar, type BarLink } from "./bar";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, type CanvasProps, type View } from "./Canvas";
 import type { Point } from "./layout";
+import { NewSessionPage } from "./NewSessionPage";
+import { startSource } from "./start";
 import type { FolderToken } from "./preselect";
 import { decodePlaces, encodePlaces, readLastLine, useSessionGraph } from "./source";
 import { coalesced, type CoalescedSetting } from "./writes";
@@ -35,6 +37,8 @@ export interface CanvasStartProps {
   navigate?: (route: ShellRoute) => void;
   /** The window's bar's height (the shell's, since this plugin fills `page.bar`): the page runs up under it. */
   barHeight?: number;
+  /** The new session page's empty place under its box, for what the window says there (sessions that wait). */
+  belowRef?: (el: HTMLElement | null) => void;
   /** The gallery's pictures only. */
   initial?: CanvasProps["initial"];
 }
@@ -151,6 +155,32 @@ export function CanvasStart({ props }: { props: CanvasStartProps }) {
       onView={setKept}
       {...(props.barHeight !== undefined ? { barHeight: props.barHeight } : {})}
       {...(props.initial !== undefined ? { initial: props.initial } : {})}
+    />
+  );
+}
+
+/** The page a session is started from (`main` keyed `new`). The words typed there are the window's to keep. */
+export function NewSessionStart({ props }: { props: CanvasStartProps }) {
+  const core = useCore();
+  const coreRef = useRef(core);
+  coreRef.current = core;
+  const send = useUserSend();
+  const [draft, setDraft] = useKept<string>("new.draft", "");
+  const source = useMemo(() => startSource((method, params) => (coreRef.current === undefined ? Promise.reject(new Error("MOSS isn't running")) : Promise.resolve(coreRef.current.call(method, params)))), []);
+  // The voice plugin's button, as the composer has it (its `voice` key): dictation works before there is a session.
+  const mics = useSpotEntries("composer.action", "*", {}).entries.filter((e) => e.key === "voice");
+  return (
+    <NewSessionPage
+      {...(mics.length > 0
+        ? { mic: (insert: (words: string) => void) => mics.map((e) => <Spot key={`${e.pluginId}#${e.id}`} name="composer.action" spotKey={e.key} entry={`${e.pluginId}#${e.id}`} props={{ insert }} />) }
+        : {})}
+      source={source} draft={draft} onDraft={setDraft} firstChoice={props.firstChoice} belowRef={props.belowRef}
+      onStarted={(session) => {
+        if (props.firstChoice) props.clearFirstChoice?.();
+        props.navigate?.({ route: "agent", params: { session } });
+      }}
+      onSend={(session, text, images, files) => (send === undefined ? Promise.reject(new Error("This page can't send")) : send({ session }, { text, ...(images.length > 0 ? { images: images.map((x) => ({ mediaType: x.mediaType as "image/png" | "image/jpeg" | "image/webp", data: x.data })) } : {}), ...(files.length > 0 ? { files } : {}) }))}
+      {...(props.navigate !== undefined ? { onAddEnvironment: () => props.navigate!({ route: "settings", params: { section: "devices" } }) } : {})}
     />
   );
 }

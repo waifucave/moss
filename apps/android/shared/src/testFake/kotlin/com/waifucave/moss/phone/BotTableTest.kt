@@ -60,13 +60,20 @@ internal val tablePages: Map<String, List<ChatMessage>> = run {
     val words = said("What changed in the three packages?", "The short version:", WORDS)
     val thirty = said("List every stop with its times", "Here is the whole list.", THIRTY, "That's all of them.")
     val four = said("How do the three new models compare?", "Here are their results side by side.", FOUR, "Sol reasons best, Ember is the better deal for code.")
+    val sessions = said("What are the agents doing?", "Three are open for you.", block("""{"type":"session","id":"c3","title":"CI log","more":[{"id":"c2","title":"Settings page"},{"id":"c4","title":"Tag colour"}]}"""), "The last one needs an answer from you.")
+    val code = said("How do I call it from the site?", "Put this in `prices.ts`:", "```ts\n// The prices of one city, newest first.\nimport { client } from \"./client\";\n\nexport async function prices(city: string, days = 7) {\n  const rows = await client.get<Price[]>(`/v1/cities/\${encodeURIComponent(city)}/prices?days=\${days}`);\n  if (rows.length === 0) throw new Error(\"No prices for \" + city);\n  return rows.sort((a, b) => b.at - a.at);\n}\n```", "It throws when a city has none, so catch that on the page.")
     mapOf(
         "two" to said("What does each plan cost?", "Two of them fit what you need.", "Per month:", table(listOf("Plan", "Price"), listOf("Starter", "€9"), listOf("Family", "€14.50"), listOf("Studio", "€120")), "I'd take Family."),
         "four" to four, "largest" to four, "seven" to seven, "sevenend" to seven, "words" to words, "wordsend" to words, "thirty" to thirty, "thirtymiddle" to thirty,
         "writing" to said(trains, "All of these run on Friday.", SEVEN.substringBefore("| 15:48")),
         "card" to said("Show the prices in a card", "Here they are.", "```openui-lang\nroot = Card([title, prices])\ntitle = CardHeader(\"Rooms\", \"Two nights\")\nprices = Table([\"Room\", \"Nights\", \"Total\"], [[\"Garden\", 2, 320], [\"Sea view\", 2, 380], [\"Attic\", 2, 95.5]])\n```"),
         "session" to said("Where is the agent with the settings?", "Here it is:", block("""{"type":"session","id":"c2","title":"Settings page"}""")),
-        "sessions" to said("What are the agents doing?", "Three are open for you.", block("""{"type":"session","id":"c1","title":"Pairing test","more":[{"id":"c3","title":"The other one"},{"id":"c2","title":"Settings page"}]}"""), "The last one needs an answer from you."),
+        "sessions" to sessions, "sessionslargest" to sessions,
+        "codelinks" to said("What does the extra usage cost?", "## Extra paid usage\n\n- Default: 50 credits a minute\n- Fastest: 500 credits a minute", "Both are on [their price page](https://example.org/prices), which I read today.",
+            table(listOf("Plan", "A week", "Read more"), listOf("Pro", "5 h", "[Pro plan](https://example.org/pro)"), listOf("Business", "10 h", "[Business plan](https://example.org/business)"))),
+        "codeshort" to said("What's the JSON you used for that?", "It's this one:", "```json\n{\n  \"question\": \"Which theme?\",\n  \"many\": false,\n  \"options\": [\n    \"Plain\",\n    \"Soft pastel\",\n    \"Classic\"\n  ]\n}\n```", "Same picker as before."),
+        "codelong" to code, "codelargest" to code,
+        "codesteps" to said("How do I start the site here?", "Three steps:", "1. Get the packages:\n\n   ```sh\n   bun install\n   ```\n\n2. Start it:\n\n   ```sh\n   PORT=4000 bun run dev --open\n   ```\n\n3. Open the page it names."),
         "sessiongone" to said("Open last week's session", "It was this one:", block("""{"type":"session","id":"c99","title":"Release notes for October"}""")),
     )
 }
@@ -222,7 +229,7 @@ class BotTableTest {
         compose.waitForIdle()
         for ((ink, bubble, page) in seen) {
             assertTrue(ratio(ink.copy(alpha = TABLE_HEAD).compositeOver(bubble), bubble) >= 4.5f && ratio(ink.copy(alpha = SESSION_LINE).compositeOver(bubble), bubble) >= 4.5f)
-            val rim = ink.copy(alpha = SESSION_RIM).compositeOver(bubble)
+            val rim = ink.copy(alpha = RIM_STRENGTH).compositeOver(bubble)
             assertTrue("a step from the block and from the page", abs(rim.red - bubble.red) > .08f && abs(rim.red - page.red) > .08f)
         }
     }
@@ -244,11 +251,11 @@ class BotTableTest {
         sessions(FakeEngineClient(FakeEngineClient.Scenario.quiet), "sessions") { opened.add(it) }
         val blocks = compose.onAllNodesWithTag("session-block").fetchSemanticsNodes()
         assertEquals(3, blocks.size)
-        assertEquals("all of one width", 1, blocks.map { it.size.width }.toSet().size)
+        assertEquals("all of one width and one height", 1, blocks.map { it.size }.toSet().size)
         val words = blocks.map { it.config.getOrNull(SemanticsProperties.Text).orEmpty().map { t -> t.text } }
         val rows = SampleData.sessions.associateBy { it.id }
-        assertEquals(listOf("c1", "c3", "c2").map { rows.getValue(it).title }, words.map { it.first() })
-        for ((id, said) in listOf("c1", "c3", "c2").zip(words)) assertEquals(listOfNotNull(rows.getValue(id).computer, rows.getValue(id).word).joinToString(" · "), said[1])
+        assertEquals(listOf("c3", "c2", "c4").map { rows.getValue(it).title }, words.map { it.first() })
+        for ((id, said) in listOf("c3", "c2", "c4").zip(words)) assertEquals(listOfNotNull(rows.getValue(id).computer, rows.getValue(id).word).joinToString(" · "), said.drop(1).joinToString(""))
         compose.onNodeWithText(rows.getValue("c2").title!!).performClick()
         compose.waitForIdle()
         assertEquals(listOf("c2"), opened)
@@ -257,12 +264,12 @@ class BotTableTest {
     @Test fun oneThatIsGoneAndOneThatCantBeReachedSaySo() {
         sessions(FakeEngineClient(FakeEngineClient.Scenario.quiet), "sessiongone")
         compose.onNodeWithText("Release notes for October").assertExists()
-        compose.onNodeWithText("This session can’t be found.").assertExists()
+        compose.onNodeWithText("Can’t be found.").assertExists()
     }
 
     @Test fun withoutTheLinkASessionSaysItCantBeReached() {
         sessions(FakeEngineClient(FakeEngineClient.Scenario.unreachable), "session")
-        compose.onNodeWithText("Can’t be reached right now.").assertExists()
+        compose.onNodeWithText("Can’t be reached.").assertExists()
     }
 
     @Test fun onlyABotsConversationKeepsTheSessionsItPointsTo() {

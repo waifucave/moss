@@ -1935,7 +1935,8 @@
                       "session-delete",
                       "bot-delete",
                       "home-erase",
-                      "local-model"
+                      "local-model",
+                      "default-model"
                     ]
                   },
                   "access": {
@@ -2059,7 +2060,8 @@
                       "session-delete",
                       "bot-delete",
                       "home-erase",
-                      "local-model"
+                      "local-model",
+                      "default-model"
                     ]
                   },
                   "binds": {
@@ -2608,6 +2610,44 @@
                 "properties": {
                   "from": {
                     "type": "string",
+                    "const": "note"
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 1000000
+                  },
+                  "by": {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "core"
+                      }
+                    },
+                    "required": [
+                      "kind"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "from",
+                  "label",
+                  "text",
+                  "by"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string",
                     "const": "routine"
                   },
                   "routine": {
@@ -2833,7 +2873,25 @@
               "agent.cloneStop",
               "worktree.make",
               "worktree.drop",
-              "file.put"
+              "file.put",
+              "picture.put",
+              "move.look",
+              "move.pack",
+              "move.read",
+              "move.same",
+              "move.plan",
+              "move.begin",
+              "move.write",
+              "move.place",
+              "move.keep",
+              "move.drop",
+              "move.session",
+              "move.take",
+              "move.settle",
+              "session.act",
+              "session.told",
+              "session.begin",
+              "session.file"
             ]
           },
           "params": {
@@ -3088,6 +3146,41 @@
                               "passed",
                               "failed"
                             ]
+                          },
+                          "counts": {
+                            "type": "object",
+                            "properties": {
+                              "total": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "done": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
+                              "failed": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "total",
+                              "done",
+                              "failed"
+                            ]
+                          },
+                          "added": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          "removed": {
+                            "type": "integer",
+                            "minimum": 0,
+                            "maximum": 9007199254740991
                           }
                         },
                         "required": [

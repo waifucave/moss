@@ -125,7 +125,7 @@ struct NewBotSheet: View {
                         let current = model.model ?? o.defaultModel ?? ""
                         let group = ModelGroup.group(of: current, in: groups)
                         Picker("Model", selection: Binding(get: { group?.base.id ?? current }, set: { model.model = $0 })) {
-                            ForEach(groups) { g in Text(g.title).tag(g.base.id) }
+                            ForEach(groups) { g in Text(g.row).tag(g.base.id) }
                         }
                         .pickerStyle(.menu)
                         if let g = group, g.hasModes {

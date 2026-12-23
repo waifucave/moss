@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { noInternetCard } from "../../../../packages/core/src/local-model/card";
+import { retentionCard } from "../../../../packages/core/src/model-retention";
 import { MOSS_LOCAL_MODEL } from "../../../../packages/core/src/local-model/model";
 import { cardHashInput, type ActivityState, type BotFace, type Card, type RoutineView } from "@waifucave/moss-protocol";
 
@@ -108,6 +109,12 @@ export function noInternetCardAt(now: number): Card {
   return sealedCard({ id: "card_no_internet", kind, ...(change === undefined ? {} : { change, subject: change }), computer: null, session: "bot:juniper", bot: "juniper", origin: "user", issuedAt: now, expiresAt: null, fields, options: options! });
 }
 
+/** Claude Opus 5.6 refused for want of data retention, as the engine makes the card, in Juniper's conversation. */
+export function retentionCardAt(now: number): Card {
+  const { kind, change, fields, options } = retentionCard("bot:juniper", "juniper", "Claude Opus 5.6", "Claude Opus 5.5");
+  return sealedCard({ id: "card_retention", kind, ...(change === undefined ? {} : { change, subject: change }), computer: null, session: "bot:juniper", bot: "juniper", origin: "user", issuedAt: now, expiresAt: null, fields, options: options! });
+}
+
 /** The app-access scenes' cards: whether a bot may use an app (one with its icon, one that can run commands), and the mouse and keyboard. */
 export function appCardsAt(now: number): Card[] {
   const ask = (bot: string, row: string, title: string, over: Record<string, unknown> = {}, note?: string): Card => sealedCard({
@@ -142,6 +149,12 @@ export function wantedCard(now: number, which: "wanted" | "wanted-plugin"): Card
   const kind = which === "wanted" ? "change" : "plugin-ok";
   const { hash: _, ...card } = made.engine.map((e) => e.card).find((c) => c.kind === kind && c.fields.reason?.type === "rows" && (kind === "plugin-ok" || c.bot !== undefined))!;
   return sealedCard({ ...card, id: `card_${which}`, issuedAt: now - 30_000, ...(which === "wanted" ? { session: "bot:juniper", bot: "juniper", ownedBy: undefined } : {}) } as Omit<Card, "hash">);
+}
+
+/** Another bot changed in one call, its look and its instructions, as the engine's own card asks it in Juniper's conversation. */
+export function editBotCard(now: number): Card {
+  const { hash: _, ...card } = madeByEngine().engine.map((e) => e.card).find((c) => c.fields.title?.type === "text" && c.fields.title.text === "Change another bot?")!;
+  return sealedCard({ ...card, id: "card_edit_bot", issuedAt: now - 30_000, session: "bot:juniper", bot: "juniper", ownedBy: undefined, fields: { ...card.fields, source: { type: "code", code: "juniper" } } } as Omit<Card, "hash">);
 }
 
 const START_TASK = "Write a short, fun file called hello_kitchen.md in the current folder containing a 5-line poem about cooking pasta, then reply with one sentence confirming it's done and which model you are.";
@@ -241,7 +254,7 @@ export function cardsAt(now: number, third = false, long = false): Card[] {
 export const MODELS = [
   { id: "anthropic/claude-sonnet", name: "Claude Sonnet", provider: "anthropic", providerName: "Anthropic", plugin: "moss/model-anthropic", efforts: ["low", "medium", "high"], defaultEffort: "medium", images: true, signedIn: true },
   { id: "anthropic/claude-haiku", name: "Claude Haiku", provider: "anthropic", providerName: "Anthropic", plugin: "moss/model-anthropic", efforts: [], images: true, signedIn: true },
-  { id: "openai/gpt-5.4-mini", name: "GPT-5.4 mini", provider: "openai", providerName: "OpenAI", plugin: "moss/model-openai", efforts: ["low", "high"], images: true, signedIn: false },
+  { id: "openai/gpt-5.4-mini", name: "GPT-5.4 mini", provider: "openai", providerName: "OpenAI", plugin: "moss/model-openai", efforts: ["low", "high"], images: true, signedIn: false, endsOn: "2027-02-18" },
 ];
 
 /** A model title of about 140 characters (the renders' long-model scene): a provider's catalogue can name a model this long. */
@@ -302,7 +315,7 @@ export const PAGE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1280" he
 
 export const README_BOTS: readonly FixtureBot[] = [
   {
-    name: "Juniper", mood: "asking", ago: 1, model: "anthropic/claude-opus-5-5",
+    name: "Juniper", mood: "asking", ago: 1, model: "anthropic/claude-opus-5-6",
     instructions: "You plan trips. Book nothing without asking, keep receipts in the Travel folder, prefer window seats.", talk: [
       ["user", "Find me a morning flight to Lisbon on the 12th. Window seat, under $350."],
       ["bot", "On it. I'll compare three airlines and come back with the best two."],
@@ -347,11 +360,12 @@ const README_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
 const anthropic = { provider: "anthropic", providerName: "Anthropic", plugin: "moss/model-anthropic", images: true, signedIn: true } as const;
 /** The README's models (the catalog's ids and names), all signed in; Opus 5.5's fast mode as `models.list` sends it. */
 export const README_MODELS = [
+  { id: "anthropic/claude-opus-5-6", name: "Claude Opus 5.6", ...anthropic, efforts: README_EFFORTS, defaultEffort: "medium" },
+  { id: "anthropic/claude-sonnet-5-6", name: "Claude Sonnet 5.6", ...anthropic, efforts: README_EFFORTS, defaultEffort: "medium" },
   { id: "anthropic/claude-opus-5-5", name: "Claude Opus 5.5", ...anthropic, efforts: README_EFFORTS, defaultEffort: "medium" },
   { id: "anthropic/claude-opus-5-5-fast", name: "Claude Opus 5.5 (fast)", ...anthropic, efforts: README_EFFORTS, defaultEffort: "medium", variantOf: { model: "anthropic/claude-opus-5-5", label: "fast" } },
-  { id: "anthropic/claude-sonnet-5-5", name: "Claude Sonnet 5.5", ...anthropic, efforts: README_EFFORTS, defaultEffort: "high" },
   { id: "anthropic/claude-haiku-5-5", name: "Claude Haiku 5.5", ...anthropic, efforts: README_EFFORTS, defaultEffort: "medium" },
   { id: "openai/gpt-6.2-sol", name: "GPT-6.2 Sol", provider: "openai", providerName: "OpenAI", plugin: "moss/model-openai", efforts: README_EFFORTS, defaultEffort: "medium", images: true, signedIn: true },
 ];
 /** The README world's default model (`models.list`'s `default`), as the default bot's. */
-export const README_DEFAULT_MODEL = "anthropic/claude-sonnet-5-5";
+export const README_DEFAULT_MODEL = "anthropic/claude-opus-5-6";

@@ -52,7 +52,7 @@ export const CANVAS_PLUS_STEP = "the canvas is MOSS Code's start page under one 
 export const CANVAS_BACK_STEP = "the fixed canvas tab returns to the canvas with the active session's block in view";
 export const CANVAS_LINE_STEP = "a message between two code sessions shows on the line joining their blocks: the message's light on that line and both blocks' rings reacting, drawn when its session_link is heard; the line is still there after the canvas is closed and opened again (from the engine's session.links)";
 export const CANVAS_BLOCK_STEP = "after a real drag of one block, one press on another opens it, and Enter on a focused block opens it; a block's composer sends as the user (a user_message in that session), and a bot's block opens \"Open in MOSS\" (MOSS shows that bot's conversation)";
-export const CANVAS_GLASS_STEP = "the window's glass: a block panned half under the top bar passes beneath it, frosted, and a vivid colour under the window's documents (where the window's material is) shows through the top of the sidebar in light and dark, enough to read as glass, is gone from its first folders down, and never shows through the main column";
+export const CANVAS_GLASS_STEP = "the window's glass: a block panned half under the top bar passes beneath it, frosted, and a vivid colour under the window's documents (where the window's material is) shows through the sidebar in light and dark, enough to read as glass, and never through the main column";
 // The 3D panel drawn in the real app (scene-step.ts), last: it opens row 5's session's tab and the bundled 3D plugin's panel in it.
 export const CANVAS_APP_STEPS: readonly string[] = [CANVAS_START_STEP, CANVAS_START_SESSION_STEP, CANVAS_CORNER_STEP, CANVAS_OPEN_IN_STEP, CANVAS_PLUS_STEP, CANVAS_BACK_STEP, CANVAS_LINE_STEP, CANVAS_BLOCK_STEP, CANVAS_GLASS_STEP, SCENE_PANEL_STEP];
 
@@ -226,6 +226,14 @@ async function startRow(s: Ctx): Promise<string> {
   const canvasNote = checkMarks(s, "the canvas's + panel", canvasMarks);
   const pictures = await picture(s, canvas, "canvas-plus-panel", "moss-code-canvas-plus");
   await canvas.eval("document.querySelector('.cv-panel')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) ?? true");
+  // The sidebar's New session opens the page a session is started from, the canvas plugin's own too; the start tab leads back to the canvas.
+  const toStart = async (what: string) => { const tabs = await waitDoc(s, what, "button.cl-tab--start", 30_000); await tabs.click("button.cl-tab--start"); };
+  const list = await waitDoc(s, "the sidebar's New session", ".cl-sidebar__action", 30_000);
+  await list.click(".cl-sidebar__action", "New session");
+  await waitDoc(s, "the new session page", ".cv-start__field", 30_000);
+  if (await anyDoc(s, "section.cv") !== undefined) s.x.fail("the canvas shows beside the new session page");
+  await toStart("the start tab");
+  await waitDoc(s, "the canvas again", "section.cv", 30_000);
   // The canvas switched off (the real plugin.setEnabled) and no other plugin filling `start`: the shell's own new-session
   // page is the start page, a mark on each agent row, and a session starts from it (a last start first, for its folder).
   const computer = await computerOf(s.c);
@@ -242,11 +250,12 @@ async function startRow(s: Ctx): Promise<string> {
   const started = await s.x.until("the session the shell's page started", 60_000, async () => (await s.c.request<{ sessions: SessionView[] }>("session.list", {})).sessions.find((v) => !before.has(v.id) && v.kind === "coding"), 400);
   if (!(started.root ?? "").endsWith("/shell-work")) s.x.fail(`the shell page's session is in ${started.root}, not shell-work`);
   await waitDoc(s, "the shell page's session's tab", ".cl-agent-tab", 60_000);
-  // Back to the start page by the sidebar's New session: the shell's own page again.
+  // The sidebar's New session: with the canvas plugin off, the shell's own page again.
   const side = await waitDoc(s, "the sidebar's New session", ".cl-sidebar__action", 30_000);
   await side.click(".cl-sidebar__action", "New session");
   await waitDoc(s, "the shell's own new-session page again", ".cl-new-session__agent", 30_000);
-  // The fixture plugin installed: its entry keyed `start` is the start page (CA's rows drive it).
+  // The fixture plugin installed: its entry keyed `start` is the start page (CA's rows drive it), one press on the start tab away.
+  await toStart("the start tab, before the fixture");
   await s.x.installFixture(s.c);
   const page = await waitDoc(s, "the plugin's start page", "[data-canvas-start]", 90_000);
   if (await anyDoc(s, "section.cv") !== undefined) s.x.fail("the canvas still shows beside the installed plugin's start page");
@@ -261,7 +270,7 @@ async function startRow(s: Ctx): Promise<string> {
   // A bot's face drawn by BotFace in MOSS Code (its own drawing of the same name, as MOSS draws hers: a canvas).
   const face = await page.eval<boolean>("!!document.querySelector('[data-canvas-bot-face] canvas')");
   if (!face) s.x.fail("BotFace drew no face in MOSS Code");
-  return `a fresh home: the canvas is the start page and the shell's own page shows nowhere, its + panel ${canvasNote}; the canvas switched off: the shell's own new-session page, ${shellNote}, started ${started.id} in shell-work and the sidebar's New session came back to it; the fixture plugin's start entry installed: it is the start page, ${pluginNote}; an agent with no icon is the letter mark; BotFace drew a face${pictures.length > 0 ? `; pictures: ${pictures.length}` : ""}`;
+  return `a fresh home: the canvas is the start page and the shell's own page shows nowhere, its + panel ${canvasNote}; the sidebar's New session opened the new session page and the start tab led back to the canvas; the canvas switched off: the shell's own new-session page, ${shellNote}, started ${started.id} in shell-work and the sidebar's New session came back to it; the fixture plugin's start entry installed: it is the start page, ${pluginNote}; an agent with no icon is the letter mark; BotFace drew a face${pictures.length > 0 ? `; pictures: ${pictures.length}` : ""}`;
 }
 
 /** A render of the window in light and dark (a picture, never a check). */
@@ -571,10 +580,6 @@ async function blockRow(s: Ctx, cp: CpState): Promise<string> {
  *  tint (the base theme's before the owner's try 21, which read as solid) gives about 76; the 40% and 35% tints read 113 to
  *  166 (a source run here, a headless probe), so the bar sits between. */
 export const GLASS_MIN = 95;
-/** Where the sidebar's glass is measured, in px from its top: the glass lies at the top and is the sidebar's own ground from `GLASS_ENDS` down
- *  (the owner's pictures of 2026-12-22; the shell's `--cl-material-fill`). */
-const GLASS_FROM = 14;
-const GLASS_ENDS = 300;
 /** And the main column none of it (it paints its own surface). */
 export const MAIN_MAX = 8;
 /** With nothing painted, the sidebar's alpha where the capture keeps it: at most this (a 70% tint is 179; 40% is 102, 35% 89). */
@@ -642,13 +647,11 @@ async function glassRow(s: Ctx, cp: CpState): Promise<string> {
       const img = readPng(Buffer.from((await s.cdp.send<{ data: string }>("Page.captureScreenshot", { format: "png" }, rootSession)).data, "base64"));
       if (img.bpp !== 4) { notes.push(`${scheme} unpainted: the capture keeps no alpha here`); continue; }
       const alpha = (px0: number, py0: number) => img.rows[Math.round(py0 * box.dpr)]![Math.round(px0 * box.dpr) * 4 + 3]!;
-      const side = alpha(box.sidebar.x + 3, box.sidebar.y + GLASS_FROM);
-      const below = alpha(box.sidebar.x + 3, box.sidebar.y + Math.max(GLASS_ENDS + 10, box.sidebar.h * 0.6));
+      const side = alpha(box.sidebar.x + 3, box.sidebar.y + box.sidebar.h * 0.6);
       const main = alpha(box.main.x + box.main.w - 6, box.main.y + box.main.h * 0.5);
       if (side > GLASS_ALPHA_MAX) x.fail(`in ${scheme}, with nothing painted, the sidebar is ${side === 255 ? "opaque" : "too nearly opaque"} (alpha ${side}, at most ${GLASS_ALPHA_MAX}): something under it hides the window's material`);
-      if (below !== 255) x.fail(`in ${scheme}, the sidebar's lower part isn't its own plain ground (alpha ${below})`);
       if (main !== 255) x.fail(`in ${scheme}, the main column isn't opaque (alpha ${main})`);
-      notes.push(`${scheme} unpainted: sidebar alpha ${side} at its top and ${below} below, main column ${main}`);
+      notes.push(`${scheme} unpainted: sidebar alpha ${side}, main column ${main}`);
     }
     await root.eval("(() => { document.body.style.setProperty('background', '#FF00FF', 'important'); return true; })()");
     for (const scheme of ["light", "dark"] as const) {
@@ -663,18 +666,16 @@ async function glassRow(s: Ctx, cp: CpState): Promise<string> {
       const img = readPng(png);
       const px = (px0: number, py0: number) => { const row = img.rows[Math.round(py0 * box.dpr)]!; const i = Math.round(px0 * box.dpr) * img.bpp; return [row[i]!, row[i + 1]!, row[i + 2]!]; };
       const median = (v: number[]) => v.sort((a, b) => a - b)[Math.floor(v.length / 2)]!;
-      // The sidebar's left margin (no row is drawn there), at its top and again below the glass; the main column at its right edge, mid-height.
-      const side = median(Array.from({ length: 15 }, (_, i) => magentaOf(px(box.sidebar.x + 3, box.sidebar.y + GLASS_FROM + i))));
-      const below = median(Array.from({ length: 9 }, (_, i) => Math.abs(magentaOf(px(box.sidebar.x + 3, box.sidebar.y + GLASS_ENDS + 10 + i * 20)))));
+      // The sidebar's left margin (no row is drawn there), down its lower two thirds; the main column at its right edge, mid-height.
+      const side = median(Array.from({ length: 15 }, (_, i) => magentaOf(px(box.sidebar.x + 3, box.sidebar.y + box.sidebar.h * (0.33 + i * 0.04)))));
       const main = median(Array.from({ length: 9 }, (_, i) => Math.abs(magentaOf(px(box.main.x + box.main.w - 6, box.main.y + box.main.h * (0.3 + i * 0.05))))));
       if (side < GLASS_MIN) x.fail(`in ${scheme}, the sidebar lets too little of what is behind the window through (magenta ${side.toFixed(0)}, at least ${GLASS_MIN}; picture: logs/canvas-glass-${scheme}.png)`);
-      if (below > MAIN_MAX) x.fail(`in ${scheme}, what is behind the window still shows through the sidebar's lower part (magenta ${below.toFixed(0)}; picture: logs/canvas-glass-${scheme}.png)`);
       if (main > MAIN_MAX) x.fail(`in ${scheme}, what is behind the window shows through the main column (magenta ${main.toFixed(0)}; picture: logs/canvas-glass-${scheme}.png)`);
-      notes.push(`${scheme}: sidebar ${side.toFixed(0)} at its top and ${below.toFixed(0)} below, main column ${main.toFixed(0)}`);
+      notes.push(`${scheme}: sidebar ${side.toFixed(0)}, main column ${main.toFixed(0)}`);
     }
   } finally {
     await root.eval("(() => { document.body.style.removeProperty('background'); return true; })()").catch(() => undefined);
     writeFileSync(s.appearance, "");
   }
-  return `${cp.made}'s block panned ${u!.over}% under the bar ran on beneath it (the bar on top, ${u!.frost}, ${u!.tint}); a magenta ground under the window's documents showed through the sidebar's top and not the main column (${notes.join("; ")}; at least ${GLASS_MIN} and at most ${MAIN_MAX})`;
+  return `${cp.made}'s block panned ${u!.over}% under the bar ran on beneath it (the bar on top, ${u!.frost}, ${u!.tint}); a magenta ground under the window's documents showed through the sidebar and not the main column (${notes.join("; ")}; at least ${GLASS_MIN} and at most ${MAIN_MAX})`;
 }

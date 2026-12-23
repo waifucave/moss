@@ -5,6 +5,8 @@ import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.*
 import androidx.compose.ui.unit.width
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import com.waifucave.moss.phone.client.*
@@ -12,7 +14,9 @@ import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.ui.*
 import com.waifucave.moss.phone.vm.*
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.*
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -161,13 +165,19 @@ class ChatInteractionTest {
         val page = compose.onNodeWithTag("conversation-list").fetchSemanticsNode().size.width
         for (step in listOf("Listing OpenCode's models", "Comparing every train and every flight between two towns", "Thinking")) {
             compose.runOnIdle { c.step("s_alpha", step) }
-            compose.waitForIdle()
+            later(ThinkingLine.READS + 4_000)
             assertEquals(step, start.height, size().height)
             assertTrue(step, size().width <= page * .75f)
         }
     }
 
-    /** The answer, and a card, stand instead of the line at once; work after the answer has its line again. */
+    /** The clock what comes is timed by goes with the test's own. */
+    private fun later(ms: Long) { compose.mainClock.advanceTimeBy(ms + 100); compose.waitForIdle() }
+    private val clock = Uptime.now
+    @Before fun ownClock() { Uptime.now = { compose.mainClock.currentTime } }
+    @After fun clockBack() { Uptime.now = clock }
+
+    /** The answer, and a card, stand instead of the thinking bubble at once; work after the answer has its bubble again, a moment later. */
     @Test fun theAnswerTakesTheLinesPlaceAtOnce() {
         val c = chat(top = false)
         compose.runOnIdle { c.startTurn("s_alpha"); c.step("s_alpha", "Starting OpenCode") }
@@ -178,6 +188,7 @@ class ChatInteractionTest {
         compose.runOnIdle { c.step("s_alpha", null) }
         compose.onNodeWithTag("thinking-bubble").assertDoesNotExist()
         compose.runOnIdle { c.step("s_alpha", "Checking the environments") }
+        later(ThinkingLine.SOON)
         compose.onNodeWithTag("thinking-bubble").assertIsDisplayed()
     }
 
@@ -187,6 +198,31 @@ class ChatInteractionTest {
         compose.onNodeWithTag("reply-preview").assertIsDisplayed()
         compose.onNodeWithContentDescription("Cancel reply").performClick()
         compose.onNodeWithTag("reply-preview").assertDoesNotExist()
+    }
+
+    /** The bubble stays where it is as the swipe is recognised and goes with the finger from there; how far counts from the touch. */
+    @Test fun aSwipedMessageGoesWithTheFingerWithoutAJump() {
+        chat()
+        val message = compose.onNodeWithContentDescription("You: Can you ship the docs fix tonight?")
+        fun left() = message.fetchSemanticsNode().boundsInRoot.left
+        val stood = left()
+        var recognised = 0f
+        var far = 0f
+        message.performTouchInput {
+            recognised = viewConfiguration.touchSlop + 1f
+            far = 60.dp.toPx()
+            down(center)
+            moveBy(Offset(-recognised, 0f))
+        }
+        compose.waitForIdle()
+        assertEquals("nothing jumps as the swipe is recognised", stood, left(), 1f)
+        message.performTouchInput { moveBy(Offset(-20f, 0f)) }
+        compose.waitForIdle()
+        assertEquals("it goes with the finger", stood - 20f, left(), 1f)
+        message.performTouchInput { moveBy(Offset(-(far - recognised - 20f) - 1f, 0f)); up() }
+        compose.waitForIdle()
+        compose.onNodeWithTag("reply-preview").assertIsDisplayed()
+        assertEquals("and stands where it was afterwards", stood, left(), 1f)
     }
 
     @Test fun holdingAMessageOffersNativeTextActions() {

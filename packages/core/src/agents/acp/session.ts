@@ -29,9 +29,9 @@
 //
 // The client advertises neither `fs` nor `terminal`: agents use their own tools, inside their own sandbox (§9.3).
 // Reaching the folder tree and Bash under the fence through those doors comes with Gemini CLI, which uses them (M2).
-import type { Level } from "@waifucave/moss-protocol";
+import type { FileEdit, Level } from "@waifucave/moss-protocol";
 import type {
-  AgentEvent, AgentPermissionAnswer, AgentPermissionAsk, AgentQuirks, AgentSession, AgentSessionState, AgentTurnEnd, SteerOutcome,
+  AgentEvent, AgentPermissionAnswer, AgentPermissionAsk, AgentQuirks, AgentSession, AgentSessionState, AgentTurnEnd, AnswerPoint, SessionFork, SteerOutcome,
 } from "../../contracts/agent-backend";
 import { AGENT_CANCEL_WAIT_MS } from "../../contracts/agent-backend";
 import type { AgentPermissionOption } from "../../contracts/approval-broker";
@@ -40,6 +40,7 @@ import { ContractError, Listeners, type Unsubscribe } from "../../contracts/comm
 import { RPC_METHOD_NOT_FOUND, RpcError, RpcPeer, type JsonRpcMessage } from "@waifucave/clover-agent-sdk/acp";
 import { listOutside, type OutsideSession, type OutsideHistory } from "./outside";
 import { UserSelections } from "./selections";
+import { editsOfCall } from "../edits";
 import { ownedByMoss } from "../session-options";
 import { metaParentCall, metaToolName, subagentOf } from "../subagents";
 import {
@@ -76,7 +77,15 @@ export interface ToolCallRecord {
   toolName?: string;
   /** The subagent this call started, as last said (§9.5 "Subagents"). */
   subagent?: { name: string; model?: string };
+  /** The files it changed, as last said, and its output with them. */
+  edits?: FileEdit[];
+  output?: string;
 }
+
+/** The kinds of picture a prompt carries. */
+const IN_PROMPT: ReadonlySet<string> = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+/** A picture of the person's message: its data for an agent that takes pictures, and where it lies for one that doesn't. */
+export interface PromptPicture { mimeType: string; data: string; n?: number; path?: string }
 
 export interface OpenOptions {
   listing?: OutsideSession[];
@@ -92,6 +101,8 @@ export interface OpenOptions {
   /** More `_meta` for `session/new`, `load` and `resume`: a sandbox writer's (the Claude adapter's options). */
   meta?: Obj;
   reattach?: { agentSessionId: string };
+  /** Start on a copy of another of the agent's sessions. */
+  fork?: SessionFork;
   model?: string;
   effort?: string;
   tap?: WireTap;
@@ -117,6 +128,8 @@ export interface OpenOptions {
    *  (moss-code, in the daemon, gives a plugin tool on its own bridge, from the runtime's real tool name). */
   mcpCallOf?: (toolCallId: string, asked: { title?: string; kind?: string }) => { server: string; tool: string } | undefined;
   scripts?: import("../../projector/script-calls").ScriptCalls;
+  /** What a finished call did to files, for an agent whose updates hold no diff (MOSS's own, `EditWatch`). */
+  editsOf?: (toolCallId: string, call: { kind: string; rawInput?: unknown }) => FileEdit[] | undefined;
   /** Names each step of the start that ends (`initialize`, `session/new`, ...), for the start's timing line. */
   mark?: (step: string) => void;
 }
@@ -191,6 +204,8 @@ export class AcpAgentSession implements AgentSession {
   readonly #modeConfirmMs: number;
   readonly #mcpCallOf: OpenOptions["mcpCallOf"];
   readonly #scripts: OpenOptions["scripts"];
+  readonly #editsOf: OpenOptions["editsOf"];
+  readonly #root: string;
   /** Waiting on the agent's `current_mode_update`. */
   readonly #modeWaiters = new Set<() => void>();
   #readOnly = false;
@@ -224,6 +239,8 @@ export class AcpAgentSession implements AgentSession {
     this.#modeConfirmMs = opts.modeConfirmMs ?? MODE_CONFIRM_MS;
     this.#mcpCallOf = opts.mcpCallOf;
     this.#scripts = opts.scripts;
+    this.#editsOf = opts.editsOf;
+    this.#root = opts.cwd;
     const tap = opts.tap;
     this.#peer = new RpcPeer({
       write: (line) => this.#proc.write(line),
@@ -387,12 +404,17 @@ export class AcpAgentSession implements AgentSession {
       opts.importHistory?.check();
       if (!opts.importHistory) this.#preamble = undefined;
     } else {
-      result = await this.#call("session/new", base, timeoutMs);
+      const { fork } = opts;
+      if (fork !== undefined && (this.#quirks.sessions.fork === undefined || !obj(obj(obj(obj(init)?.["agentCapabilities"])?.["sessionCapabilities"])?.["fork"]))) {
+        throw new ContractError("refused", "The installed version of this agent can't copy a conversation. Update it, then try again.");
+      }
+      const method = fork === undefined ? "session/new" : "session/fork";
+      result = await this.#call(method, fork === undefined ? base : { ...base, sessionId: fork.from, ...(fork.at === undefined ? {} : { _meta: mergeMeta(meta ?? {}, forkPointMeta(fork.at)) }) }, timeoutMs);
       const id = str(obj(result)?.["sessionId"]);
-      if (!id) throw new ContractError("failed", "the agent answered session/new without a session id");
+      if (!id) throw new ContractError("failed", `the agent answered ${method} without a session id`);
       this.#agentSessionId = id;
     }
-    opts.mark?.(opts.reattach ? "acp.session-resume" : "acp.session-new");
+    opts.mark?.(opts.reattach ? "acp.session-resume" : opts.fork ? "acp.session-fork" : "acp.session-new");
     this.#takeConfig(obj(result)?.["configOptions"]);
     const modes = obj(obj(result)?.["modes"]);
     if (modes) {
@@ -440,7 +462,7 @@ export class AcpAgentSession implements AgentSession {
     }
   }
 
-  async prompt(input: { text: string; images?: { mimeType: string; data: string }[] }): Promise<AgentTurnEnd> {
+  async prompt(input: { text: string; images?: PromptPicture[] }): Promise<AgentTurnEnd> {
     if (this.#state === "stopped" || this.#state === "failed") throw new ContractError("closed", "the agent's session has ended");
     if (this.#state === "prompting" || this.#state === "cancelling") throw new ContractError("conflict", "a turn is running; the host queues the next prompt");
     if (this.#state === "starting") throw new ContractError("conflict", "the agent is still starting");
@@ -449,10 +471,11 @@ export class AcpAgentSession implements AgentSession {
     const turn: Turn = { text: "", abort: new AbortController(), toolIds: new Set(), endedOnRefusal: false };
     this.#turn = turn;
     this.#state = "prompting";
-    const text = this.#preamble ? `${this.#preamble}\n\n---\n\n${input.text}` : input.text;
+    const said = this.#withPictures(input);
+    const text = this.#preamble ? `${this.#preamble}\n\n---\n\n${said}` : said;
     this.#preamble = undefined;
     const blocks: Obj[] = [{ type: "text", text }];
-    if (this.#caps?.image) for (const img of input.images ?? []) blocks.push({ type: "image", mimeType: img.mimeType, data: img.data });
+    if (this.#caps?.image) for (const img of input.images ?? []) if (IN_PROMPT.has(img.mimeType)) blocks.push({ type: "image", mimeType: img.mimeType, data: img.data });
     const run = (async (): Promise<AgentTurnEnd> => {
       let stopReason: AgentTurnEnd["stopReason"];
       let errorText: string | undefined;
@@ -503,11 +526,18 @@ export class AcpAgentSession implements AgentSession {
     return this.#quirks.turns.steering !== undefined && this.#state === "prompting" && this.#turn !== undefined && !this.#peer.closed;
   }
 
-  async steer(input: { text: string; images?: { mimeType: string; data: string }[] }): Promise<SteerOutcome> {
+  /** The words, and where each picture lies for an agent that takes none in its prompt: it opens them with its own tools, as a
+   *  bot does. One of a kind no prompt carries (an iPhone's HEIC) is named for any agent. */
+  #withPictures(input: { text: string; images?: PromptPicture[] }): string {
+    const named = (input.images ?? []).flatMap((img, i) => (this.#caps?.image && IN_PROMPT.has(img.mimeType) ? [] : [img.path === undefined ? `[Image #${img.n ?? i + 1} couldn't be put where you can open it.]` : `[Image #${img.n ?? i + 1}: ${img.path}]`]));
+    return named.length === 0 ? input.text : `${input.text}\n\n${named.join("\n")}`;
+  }
+
+  async steer(input: { text: string; images?: PromptPicture[] }): Promise<SteerOutcome> {
     const method = this.#quirks.turns.steering;
     if (method === undefined || !this.canSteer()) return "refused";
-    const blocks: Obj[] = [{ type: "text", text: input.text }];
-    if (this.#caps?.image) for (const img of input.images ?? []) blocks.push({ type: "image", mimeType: img.mimeType, data: img.data });
+    const blocks: Obj[] = [{ type: "text", text: this.#withPictures(input) }];
+    if (this.#caps?.image) for (const img of input.images ?? []) if (IN_PROMPT.has(img.mimeType)) blocks.push({ type: "image", mimeType: img.mimeType, data: img.data });
     const gaveUp = new AbortController();
     const timer = this.#clock.setTimeout(() => gaveUp.abort(new Error("no answer in time")), STEER_TIMEOUT_MS);
     try {
@@ -880,8 +910,19 @@ export class AcpAgentSession implements AgentSession {
         if (status && status !== before) {
           const ended = status === "completed" || status === "failed";
           const refused = r.decision === "refused" && ended;
-          const output = ended ? (toolOutputOf(r.fields["content"]) ?? rawOutputText(r.fields["rawOutput"])) : undefined;
-          this.#emit({ type: "tool_call_update", id, status, ...(refused ? { refused: true } : {}), ...(output ? { output } : {}) });
+          if (status === "completed" && !refused) r.edits = this.#editsOf === undefined ? editsOfCall(r, this.#root) : this.#editsOf(id, r);
+          // A diff that was counted is not also said as its kind (`[diff]`): the call's own words are its output.
+          const content = r.edits !== undefined && Array.isArray(r.fields["content"]) ? r.fields["content"].filter((c) => obj(c)?.["type"] !== "diff") : r.fields["content"];
+          const output = ended ? (toolOutputOf(content) ?? rawOutputText(r.fields["rawOutput"])) : undefined;
+          if (output && r.edits !== undefined) r.output = output;
+          this.#emit({ type: "tool_call_update", id, status, ...(refused ? { refused: true } : {}), ...(output ? { output } : {}), ...(r.edits?.length ? { edits: r.edits } : {}) });
+        } else if (before === "completed" && r.edits !== undefined && this.#editsOf === undefined && update?.["content"] !== undefined) {
+          // What the edit did, after the call's end (Claude Code's adapter sends it on its own): until now its numbers were of what was asked.
+          const edits = editsOfCall(r, this.#root) ?? [];
+          if (JSON.stringify(edits) !== JSON.stringify(r.edits)) {
+            r.edits = edits;
+            this.#emit({ type: "tool_call_update", id, status: "completed", late: true, ...(r.output === undefined ? {} : { output: r.output }), ...(edits.length > 0 ? { edits } : {}) });
+          }
         }
         return;
       }
@@ -964,6 +1005,12 @@ export class AcpAgentSession implements AgentSession {
 }
 
 /** A deep merge of two `_meta` objects; the second wins on a clash of plain values. */
+/** The answer a copied conversation stops at, as the Claude Code and Codex adapters both take it: by its words, where the id isn't
+ *  one of theirs. */
+function forkPointMeta(at: AnswerPoint): Obj {
+  return { jetbrains: { air: { fork: { version: 1, messageId: "moss-answer", messageFingerprint: `sha256:${at.sha256}`, messageOccurrence: at.nth } } } };
+}
+
 function mergeMeta(a: Obj, b: Obj): Obj {
   const out: Obj = { ...a };
   for (const [k, v] of Object.entries(b)) out[k] = obj(v) && obj(out[k]) ? mergeMeta(out[k] as Obj, v as Obj) : v;

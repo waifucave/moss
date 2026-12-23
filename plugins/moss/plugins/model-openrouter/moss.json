@@ -1,7 +1,17 @@
 {
   "manifest": 1,
   "name": "OpenRouter",
-  "description": "OpenRouter's models, on its openai-chat endpoint. Generated from the SDK's catalog.",
+  "description": "OpenRouter's models, on its openai-chat endpoint, and a listener for MOSS Voice. Generated from the SDK's catalog; its host module is hand-written.",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "host": {
+    "entry": "host/index.ts",
+    "runtime": "bun"
+  },
+  "capabilities": [
+    "network:openrouter.ai"
+  ],
   "contributes": {
     "models": [
       {
@@ -19,6 +29,16 @@
           "protocol": "openai-chat",
           "baseUrl": "https://openrouter.ai/api/v1"
         }
+      }
+    ],
+    "moss.voice.providers": [
+      {
+        "id": "openrouter",
+        "name": "OpenRouter",
+        "ready": "ready",
+        "listen": "listen",
+        "price": "$0.27 an hour",
+        "about": "It costs $0.27 an hour on your own OpenRouter account, and what you say goes to OpenRouter, which passes it on to OpenAI."
       }
     ]
   }

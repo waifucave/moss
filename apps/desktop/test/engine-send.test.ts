@@ -1,7 +1,7 @@
 // What reaches the composer when the engine refuses the user's words: an engine refusal with a sentence for the person arrives marked as
 // the engine's; the app's own refusals and every other failure do not.
 import { describe, expect, test } from "bun:test";
-import { ENGINE_SAID, engineSentence, requestUserSend } from "../src/main/ui/engine-send";
+import { ENGINE_SAID, engineSentence, requestSendWith, requestUserSend } from "../src/main/ui/engine-send";
 import { LayerError } from "../src/main/ui/runtime";
 import { RpcCallError } from "../src/main/protocol/client";
 
@@ -59,5 +59,30 @@ describe("the engine's refusal of a send", () => {
   test("a send the engine takes answers as it does", async () => {
     const ok = { request: async <T,>(): Promise<T> => ({ seq: 4 }) as T };
     expect(await requestUserSend(ok, {}, () => undefined, () => "x")).toEqual({ seq: 4 });
+  });
+});
+
+describe("files with the user's words to a coding session", () => {
+  const files = [{ name: "plan.txt", data: new Uint8Array([1, 2]) }, { name: "big.bin", data: new Uint8Array(3 * 1024 * 1024 + 1) }];
+  const engine = (no?: string) => {
+    const calls: [string, any][] = [];
+    return { calls, request: async <T,>(method: string, p?: any): Promise<T> => {
+      calls.push([method, p]);
+      if (method === no) throw new RpcCallError(-32600, OFF, { code: "computer_offline" });
+      return (method === "session.putFile" ? { upload: p.upload ?? "u1", ...(p.last ? { path: `home/Studio/${p.name ?? "big.bin"}` } : {}) } : method === "session.stageImage" ? { path: "/staged/1.png" } : { seq: 7 }) as T;
+    } };
+  };
+
+  test("go there a piece at a time, a picture too, and then the words, naming them", async () => {
+    const e = engine();
+    expect(await requestSendWith(e, "agent_1", "See [File #1]", [{ mediaType: "image/png", data: "AQ==" }], files, () => {}, () => "")).toEqual({ seq: 7 });
+    expect(e.calls.map(([m]) => m)).toEqual(["session.stageImage", "session.putFile", "session.putFile", "session.putFile", "session.send"]);
+    expect(e.calls.at(-1)![1]).toEqual({ id: "agent_1", message: { text: "See [File #1] [Image #1] [File #2]", clientMessageId: expect.any(String), images: [{ n: 1, path: "/staged/1.png" }], files: [{ n: 1, path: "home/Studio/plan.txt" }, { n: 2, path: "home/Studio/big.bin" }] } });
+  });
+
+  test("one that doesn't get there: no words are sent, and the person reads why", async () => {
+    const e = engine("session.putFile");
+    await expect(requestSendWith(e, "agent_1", "See", [], files, () => {}, () => "RpcCallError")).rejects.toThrow(`${ENGINE_SAID}${OFF}`);
+    expect(e.calls.map(([m]) => m)).toEqual(["session.putFile"]);
   });
 });

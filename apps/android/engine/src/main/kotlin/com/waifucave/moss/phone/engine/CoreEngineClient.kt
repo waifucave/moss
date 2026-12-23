@@ -548,6 +548,7 @@ class CoreEngineClient(
                 feedback.turn(bot?.id ?: i.session, i.session, i.seq.toLong())) events.tryEmit(EngineEvent.AnswerFinished)
         }
         (i.kind as? ItemKind.TurnStep)?.let { events.tryEmit(EngineEvent.TurnStep(i.session, it.text)) }
+        (i.kind as? ItemKind.ReplyBubble)?.let { events.tryEmit(EngineEvent.ReplyBubble(i.session, it.text, it.first)) }
         val changes = observe(i)
         message(i)?.let { if (thinkingChanged(it)) events.tryEmit(EngineEvent.Message(i.session, it)) }
         for (c in changes) events.tryEmit(EngineEvent.Delivered(i.session, "${i.session}#${c.seq}", c.mark))
@@ -598,10 +599,14 @@ class CoreEngineClient(
         return synchronized(this) { devices }?.firstOrNull { it.id == id }?.name ?: "another device"
     }
 
-    /** Follows a session live, before its page is handed over; at most [FollowSet.MAX_FOLLOWED] at once (the least recently used that the bar does not keep is let go). */
-    private suspend fun follow(session: String, lastSeq: Long?) {
-        val drop = synchronized(this) { followed.follow(session, lastSeq) }
-        try { calls.sessionAttach(session, null) } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w(tag, "following a session failed: ${e.javaClass.simpleName}") }
+    /**
+     * Follows a session live, before its page is handed over; at most [FollowSet.MAX_FOLLOWED] at once (the least recently used that the bar does not keep is let go).
+     * `newest`: behind its newest page, so from the last event read or heard of it ([FollowSet.since]). Followed from now, what was written while that
+     * page was on its way came neither with it nor after it.
+     */
+    private suspend fun follow(session: String, lastSeq: Long?, newest: Boolean) {
+        val (drop, since) = synchronized(this) { followed.follow(session, lastSeq) to if (newest) followed.since(session, lastSeq) else null }
+        try { calls.sessionAttach(session, since) } catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w(tag, "following a session failed: ${e.javaClass.simpleName}") }
         for (old in drop) scope.launch { runCatching { calls.sessionDetach(old) } }
     }
 
@@ -611,7 +616,13 @@ class CoreEngineClient(
         return synchronized(this) { seqAt[session]?.get(before) ?: seqAt[session]?.ceilingEntry(before)?.value }
     }
 
-    private suspend fun page(p: com.waifucave.moss.phonecore.MessagePage): MessagePage {
+    /** `again`: this is the newest page, and that reads it once more: an empty one has no event to follow from, so it is followed from now and read again. */
+    private suspend fun page(p: com.waifucave.moss.phonecore.MessagePage, again: (suspend () -> com.waifucave.moss.phonecore.MessagePage)? = null): MessagePage {
+        if (again != null && p.items.isEmpty()) {
+            follow(p.session, null, newest = false)
+            val second = again()
+            if (second.items.isNotEmpty()) return page(second, again)
+        }
         // The whole page's delivery events first (oldest first), so each message shows its mark as of the page's end.
         for (item in p.items) observe(item)
         var msgs = p.items.mapNotNull { message(it) }
@@ -620,7 +631,7 @@ class CoreEngineClient(
             findQuestions(p.session, p.items.minOfOrNull { it.seq.toLong() }, missing)
             msgs = msgs.map(questions::answered)
         }
-        follow(p.session, p.items.lastOrNull()?.seq?.toLong())
+        follow(p.session, p.items.lastOrNull()?.seq?.toLong(), newest = again != null && p.items.isNotEmpty())
         return MessagePage(p.session, msgs, p.hasMore)
     }
 
@@ -1023,9 +1034,10 @@ class CoreEngineClient(
     override suspend fun conversation(bot: String, before: Long?, limit: Int): MessagePage = io {
         val main = synchronized(this) { bots[bot]?.mainSession }
         main?.let { synchronized(this) { sessionKinds[it] = "bot" } }
-        val p = c().conversation(bot, beforeSeq(main, before), limit.coerceIn(1, 500).toUInt())
+        val read = suspend { c().conversation(bot, beforeSeq(main, before), limit.coerceIn(1, 500).toUInt()) }
+        val p = read()
         synchronized(this) { sessionKinds[p.session] = "bot" }
-        page(p)
+        page(p, if (before == null) read else null)
     }
 
     override suspend fun botOrder(): BotOrder? = io { c().botOrder()?.let(Typed::order) }
@@ -1125,7 +1137,10 @@ class CoreEngineClient(
     override suspend fun codeDirectory(): CodeDirectory = io { calls.codeDirectory() }
     override suspend fun sessions(): List<SessionRow> = io { c().sessions().map { Typed.session(it).also(::remember) } }
     override suspend fun history(session: String, before: Long?, limit: Int): MessagePage =
-        io { page(c().history(session, beforeSeq(session, before), limit.coerceIn(1, 500).toUInt())) }
+        io {
+            val read = suspend { c().history(session, beforeSeq(session, before), limit.coerceIn(1, 500).toUInt()) }
+            page(read(), if (before == null) read else null)
+        }
 
     override suspend fun send(session: String, text: String, clientMessageId: String, images: List<String>, files: List<String>): Unit = io {
         // Signed by the core with this phone's answer key. The same client id makes a resend the same message, so a retry

@@ -67,34 +67,37 @@ body { font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: v
    waits. Even a corner overlay can otherwise invalidate the whole shell frame. */
 #moss-notices { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; padding: 5px 8px; -webkit-app-region: no-drag; }
 #moss-notices[hidden] { display: none; }
-#moss-notices[data-floating] { position: fixed; right: 16px; bottom: 10px; z-index: 12; padding: 0; pointer-events: none; }
-.moss-notices__pill, .moss-notices__panel {
-  pointer-events: auto;
-  box-sizing: border-box;
+/* The bell's place: the shell's first row (`--moss-stage-top`: under a banner), after the window's own controls and the sidebar's button; the
+   shell leaves it that room. Over the drag strip, so it takes its press with one of the core's pages open too. */
+#moss-notices[data-floating] { position: fixed; top: calc(var(--moss-stage-top, 0px) + 8.5px); left: calc(var(--moss-frame-window-controls, 80px) + 40px); z-index: 21; flex-direction: column-reverse; align-items: flex-start; padding: 0; pointer-events: none; }
+.moss-notices__pill, .moss-notices__panel { pointer-events: auto; box-sizing: border-box; color: var(--moss-color-text, CanvasText); }
+.moss-notices__panel {
   background: var(--moss-color-float, Canvas);
   border: 1px solid var(--moss-color-hairline-raised, color-mix(in srgb, CanvasText 18%, transparent));
-  color: var(--moss-color-text, CanvasText);
 }
-#moss-notices[data-floating] > :is(.moss-notices__pill, .moss-notices__panel) {
-  background: color-mix(in srgb, var(--moss-color-float, Canvas) 78%, transparent);
-  backdrop-filter: blur(12px);
-  box-shadow: 0 2px 9px color-mix(in srgb, CanvasText 10%, transparent);
+#moss-notices[data-floating] > .moss-notices__panel {
+  /* The window's other menus: their ground, and the soft shadow the box has in light. */
+  background: var(--moss-composer-background, var(--moss-color-float, Canvas));
+  box-shadow: 0 6px 16px light-dark(color-mix(in srgb, var(--moss-color-text, CanvasText) 6%, transparent), transparent);
 }
-@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
-  #moss-notices[data-floating] > :is(.moss-notices__pill, .moss-notices__panel) {
+/* It lets nothing through, so only a wish for contrast changes it. */
+@media (prefers-contrast: more), (forced-colors: active) {
+  #moss-notices[data-floating] > .moss-notices__panel {
     background: var(--moss-color-float, Canvas);
     border-color: currentColor;
-    backdrop-filter: none;
     box-shadow: none;
   }
 }
-.moss-notices__pill { position: relative; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border-radius: 50%; cursor: pointer; }
-.moss-notices__pill svg { width: 17px; height: 17px; }
-.moss-notices__pill:hover { border-color: currentColor; }
-.moss-notices__count { position: absolute; right: -3px; top: -4px; min-width: 10px; padding: 0 3px; border-radius: 9px; background: var(--moss-color-text, CanvasText); color: var(--moss-color-canvas, Canvas); font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; }
-.moss-notices__panel { width: min(360px, 100vw - 24px); max-height: min(300px, 40vh); overflow: auto; overscroll-behavior: contain; padding: 8px; border-radius: 16px; }
+/* The sidebar's button beside it, once more: its size, grey and hover. What is new is a dot at the bell's edge in the person's own colour; the bell
+   is cut out round it, so whatever the ground is (glass too) shows as the dot's rim. */
+.moss-notices__pill { position: relative; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: none; border-radius: var(--moss-radius-medium, 8px); background: transparent; color: var(--moss-color-text-muted, GrayText); cursor: pointer; }
+.moss-notices__pill:hover, .moss-notices__pill[aria-expanded="true"] { background: var(--moss-color-hover, color-mix(in srgb, CanvasText 8%, transparent)); color: var(--moss-color-text, CanvasText); }
+.moss-notices__pill[data-new] svg { mask-image: radial-gradient(circle at 15.5px 3px, transparent 4.25px, CanvasText 4.75px); }
+.moss-notices__pill[data-new]::after { content: ""; position: absolute; left: 17.5px; top: 5px; width: 6px; height: 6px; border-radius: 50%; background: var(--moss-notices-new, var(--moss-color-accent, CanvasText)); }
+.moss-notices__panel { width: min(360px, 100vw - 24px); max-height: min(300px, 40vh); overflow: auto; overscroll-behavior: contain; padding: 6px; border-radius: 14px; }
 .moss-notices__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 2px 4px 8px; }
 .moss-notices__head h2 { margin: 0; font-size: 13px; font-weight: 600; }
+.moss-notices__many { color: var(--moss-color-text-muted, GrayText); font-weight: 400; }
 .moss-notices__head button { font: inherit; padding: 3px 9px; border-radius: 6px; border: 1px solid var(--moss-color-hairline, GrayText); background: transparent; color: inherit; cursor: default; }
 .moss-notices__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .moss-notices__item { position: relative; padding: 7px 28px 7px 8px; border-radius: 8px; }

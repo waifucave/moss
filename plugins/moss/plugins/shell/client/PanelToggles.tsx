@@ -5,13 +5,13 @@
 // files; a bot's tab has its slim column and the browser; an agent's has its column and the browser. The terminal,
 // the changes and the files work on a coding session's folder, so no other tab offers them, whatever the host asks.
 import { useRef, type ReactNode } from "react";
-import { IconAgent, IconDiff, IconFolder, IconGlobe, IconPanel, IconSession, IconTerminal } from "./icons";
+import { IconAgent, IconDiff, IconFolder, IconGlobe, IconPanel, IconSession, IconSideChat, IconTasks, IconTerminal } from "./icons";
 import { S } from "./strings";
 import type { PanelTogglesProps, PanelView, PanelViewId, SessionKind } from "./panel-types";
 
 /** The views each kind of tab offers, in the order their toggles show. */
 export const VIEWS_BY_KIND: Readonly<Record<SessionKind, readonly PanelViewId[]>> = {
-  coding: ["session", "terminal", "diff", "browser", "files"],
+  coding: ["session", "terminal", "diff", "browser", "files", "side-chat", "tasks"],
   bot: ["session", "browser"],
   agent: ["session", "browser"],
   "side-thread": ["browser"],
@@ -21,7 +21,7 @@ export const VIEWS_BY_KIND: Readonly<Record<SessionKind, readonly PanelViewId[]>
 export const PANEL_VIEWS: readonly PanelViewId[] = VIEWS_BY_KIND.coding;
 
 /** The panels that work on a coding session's folder: never anywhere else (`when.session: "coding"`). */
-export const CODE_ONLY: readonly string[] = ["terminal", "diff", "files"];
+export const CODE_ONLY: readonly string[] = ["terminal", "diff", "files", "side-chat", "tasks"];
 
 /** Whether a view may show in this kind of tab. A code-only panel shows only in a coding session, even if a plugin
  *  says otherwise; otherwise the view's own `sessions` (its entry's `when.session`) decide, and absent, it may. */
@@ -36,6 +36,8 @@ export const VIEW_ICONS: Record<PanelViewId, () => ReactNode> = {
   diff: IconDiff,
   browser: IconGlobe,
   files: IconFolder,
+  "side-chat": IconSideChat,
+  tasks: IconTasks,
   agent: IconAgent,
 };
 

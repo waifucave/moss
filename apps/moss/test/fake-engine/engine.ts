@@ -19,8 +19,8 @@ import { FakeActivityFeed, FakeBotRecords, FakeCardRouter, FakeLivePictures, Fak
 import type { Clock, TimerHandle } from "@waifucave/moss-core/contracts";
 import { daemonEndpoint } from "../../src/main/client";
 import type { CardSet } from "../../src/main/render-marker";
-import { appCardsAt, askingCard, startModelCard, wantedCard, BOTS, botId, cardsAt, noInternetCardAt, sealedCard, LONG_MODELS, MEMORY, MODELS, PLUGINS, README_BOTS, STRIP_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES } from "./fixtures";
-import { FAKE_APP_ICONS, FakeSettings } from "./settings";
+import { appCardsAt, askingCard, editBotCard, startModelCard, wantedCard, BOTS, botId, cardsAt, noInternetCardAt, sealedCard, LONG_MODELS, MEMORY, MODELS, PLUGINS, README_BOTS, STRIP_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES, retentionCardAt } from "./fixtures";
+import { FAKE_APP_ICONS, FakeSettings, listenerChoices } from "./settings";
 
 export const FAKE_DEVICE = "devstudio0000000001";
 
@@ -68,6 +68,8 @@ export interface FakeEngineOptions {
   updateIdle?: () => boolean;
   /** What `release.bring` answers (default: `waiting`, or `switching` with `now`). */
   bring?: (p: { release: string; bundlePath: string; now?: boolean }) => "waiting" | "switching";
+  /** The setup guide's world (the website's pictures of it): the model plugins the person can choose from, and the provider he added, whose default is chosen. */
+  guide?: { plugins: readonly { id: string; name: string; provider: string; auth: readonly string[] }[]; added: string; model: string; effort: string };
   /** What `models.list` lists instead of the fixture's models. */
   models?: readonly unknown[];
   /** A PNG for the live picture's frames; none: no picture. */
@@ -78,8 +80,6 @@ export interface FakeEngineOptions {
    *  read here). Default: this process's, for a client in the same process. */
   peerPid?: () => number | undefined;
   /** A bot whose conversation is this many generated messages instead of its fixture's (paging back through it). */
-  /** A bot's turn as its steps (`turn_step`) at their times after the conversation is followed, and its answer. */
-  steps?: Record<string, { at: readonly (readonly [number, string])[]; answer: { at: number; text: string } }>;
   /** A tool call running on a bot's main session: sent as a `tool_call` event when MOSS attaches to that session (the
    *  status line takes a file's base name or a site's host from its input; the conversation never draws it). */
   running?: Record<string, { name: string; argsJson: string; displayTitle?: string }>;
@@ -108,6 +108,8 @@ export interface FakeEngineOptions {
   leaseWhileFile?: string;
   /** What `host.status` answers (the background host's state). */
   host?: { state: string; crashes: number; since: number; gaveUp?: boolean };
+  /** What the engine has to tell the person (`notices.list`); without it the method is unknown, as an older engine's. */
+  notices?: readonly { id: string; kind: string; text: string; first: number; at: number; count: number; seen: boolean }[];
   /** Which made-up world it serves: the tests' (default) or the README pictures' (`README_BOTS`, its one card, the catalog's
    *  current models, no plugin that isn't in this build). */
   world?: "test" | "readme" | "strip";
@@ -192,6 +194,8 @@ export interface FakeEngine {
 }
 
 export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine> {
+  /** The plugins a key was given for (never the key). */
+  const keyed = new Set<string>();
   const drop = new Set(o.drop ?? []);
   const run = join(o.home, "run");
   mkdirSync(run, { recursive: true });
@@ -394,6 +398,13 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     }
     if (!c.authed) throw new RpcError(-32002, "say hello first");
     // An app ahead of the engine: the release door and nothing else (the real engine's rule, RELEASE_DOOR_METHODS).
+    if (o.guide !== undefined) {
+      const own = o.guide.plugins.find((p) => p.id === params.id);
+      if (method === "setup.state") return { ready: true, missing: [], providers: [o.guide.added], default: { model: o.guide.model, source: "chosen", effort: o.guide.effort }, dismissed: false };
+      if (method === "point.list") return { points: [{ name: "models", occupants: o.guide.plugins.map((p) => ({ pluginId: p.id })) }] };
+      if (method === "plugin.get" && own !== undefined) return { plugin: { id: own.id, name: own.name, manifest: { contributes: { models: [{ name: own.name, provider: own.provider, auth: own.auth.map(() => ({})) }] } } } };
+      if (method === "plugin.auth.list" && own !== undefined) return { auth: own.auth.map((m, index) => ({ index, method: m, state: own.provider === o.guide!.added ? "signed-in" : "signed-out" })) };
+    }
     if (c.ahead === true && !(RELEASE_DOOR_METHODS as readonly string[]).includes(method)) throw new RpcError(MOSS_ERR.RELEASE_REFUSED, `${method}: an app ahead of the engine has the release door only`);
     if (method === "update.status") {
       const idle = o.updateIdle?.() ?? true;
@@ -637,16 +648,6 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
             for (const ev of evs) if ((ev.seq as number) > params.since) write(c, { jsonrpc: "2.0", method: "event", params: ev });
           }
         }
-        // A turn's steps at their times, then its answer: from the moment the conversation is followed.
-        for (const [bot, turn] of Object.entries(o.steps ?? {})) {
-          if (bots.get(bot)?.mainSession !== String(params.id)) continue;
-          const mood = (state: "idle" | "thinking") => feed.set({ subject: { kind: "bots", id: bot }, state, name: String(bots.get(bot)!.name), since: Date.now() });
-          mood("idle");
-          setTimeout(() => mood("thinking"), turn.at[0]![0]);
-          for (const [at, text] of turn.at) setTimeout(() => hear(bot, { type: "turn_step", seq: talk.get(bot)?.length ?? 0, ts: Date.now(), text }), at);
-          setTimeout(() => say(bot, { type: "assistant_message", text: turn.answer.text }), turn.answer.at);
-          setTimeout(() => mood("idle"), turn.answer.at + 200);
-        }
         for (const [bot, call] of Object.entries(o.running ?? {})) {
           const v = bots.get(bot);
           if (v === undefined || v.mainSession !== String(params.id)) continue;
@@ -685,6 +686,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         tools.setPermission(String(params.server), typeof params.tool === "string" ? params.tool : undefined, params.permission as never);
         return { ok: true };
       case "plugin.auth.signIn":
+        if (typeof params.key === "string") keyed.add(String(params.id));
         return { state: typeof params.key === "string" ? "signed-in" : "signed-out", ...(typeof params.key === "string" ? {} : { authorizeUrl: "https://example.test/authorize" }) };
       case "plugin.auth.signOut":
         return { applied: false, card: "card_signout_000001" };
@@ -722,6 +724,9 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       }
       case "pair.quit":
         return { ok: true };
+      case "notices.list":
+        if (o.notices === undefined) throw notServed(method);
+        return { notices: o.notices, unseen: o.notices.filter((n) => !n.seen).length };
       case "host.status":
         return o.host ?? { state: "running", crashes: 0, since: now };
       case "models.list":
@@ -740,6 +745,9 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "settings.icon":
         return { png: FAKE_APP_ICONS[String(params.id)] ?? null };
       case "settings.choices":
+        if (params.list === "plugin:moss/voice.listener") return { choices: listenerChoices(settings.here.find((e) => e.id === params.list)?.value, keyed) };
+        if (params.list === "plugin:moss/voice.language") return { choices: [{ value: "", title: "This environment's", now: true }, { value: "de", title: "Deutsch" }, { value: "en", title: "English" }, { value: "fr", title: "Français" }] };
+        if (params.list === "plugin:moss/voice.provider") return { choices: [{ value: "system", title: "This Mac" }, { value: "fish-audio", title: "Fish Audio" }] };
         return { choices: ((o.models ?? MODELS) as typeof MODELS).filter((m) => m.signedIn !== false).map((m) => ({ value: m.id, title: `${m.name} · ${m.providerName}` })) };
       case "settings.set": {
         const said = (entry: unknown): unknown => {
@@ -882,6 +890,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "bot.pluginSettings":
         piece("bots", method);
         return { plugins: [{ pluginId: "moss/voice", name: "MOSS Voice", settings: [
+          { key: "provider", type: "string", title: "Voice provider", scope: "bot", required: false, choices: true, value: "fish-audio", set: true },
           { key: "voice", type: "enum", title: "Voice", scope: "bot", required: false, options: [{ value: "fish:river", title: "River (Fish Audio)" }, { value: "fish:sol", title: "Sol (Fish Audio)" }], value: "fish:river", set: true },
           { key: "silent", type: "boolean", title: "No voice for this bot", scope: "bot", required: false, value: false, set: false },
         ] }] };
@@ -937,7 +946,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     placements: () => router.list(),
     setActing: (acting) => { actingNow = acting; },
     setCardSet: (set) => {
-      const want = new Map((set === "offline" ? [noInternetCardAt(now)] : set === "app" ? appCardsAt(now) : set === "wanted" || set === "wanted-plugin" ? [wantedCard(now, set)] : set === "start-model" ? [startModelCard(now)] : set === "start" || set === "start-old" || set === "invented" ? [askingCard(now, set)] : cardsAt(now, set === "three", set === "long")).map((c) => [c.id, c]));
+      const want = new Map((set === "offline" ? [noInternetCardAt(now)] : set === "retention" ? [retentionCardAt(now)] : set === "app" ? appCardsAt(now) : set === "wanted" || set === "wanted-plugin" ? [wantedCard(now, set)] : set === "start-model" ? [startModelCard(now)] : set === "edit-bot" ? [editBotCard(now)] : set === "start" || set === "start-old" || set === "invented" ? [askingCard(now, set)] : cardsAt(now, set === "three", set === "long")).map((c) => [c.id, c]));
       // A card that was resolved and is wanted again comes back under a new id (the window keeps the ids it has seen answered).
       for (const [base, id] of [...cardNow]) {
         if (want.has(base)) continue;

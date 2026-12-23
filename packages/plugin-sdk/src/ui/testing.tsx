@@ -17,7 +17,7 @@ import { spotInfo, STOCK_KEYS } from "../catalogs/spots";
 import type { EntryProps, UiComponent } from "../api/ui-api";
 import type { PluginApi, PointEntry, Unsubscribe } from "../api/plugin-api";
 import { configureLayer, LayerRoot, type ClientModule } from "./index";
-import { TITLED_STYLE, ACCESS_CARD_CSS, accessCardHtml, accessCardOf, esc, sealedEscape, SIZE_SCRIPT, sealedPage } from "../sealed-look";
+import { CUT_LOOK, QUESTION_STYLE, TITLED_STYLE, ACCESS_CARD_CSS, accessCardHtml, accessCardOf, commandLineHtml, esc, sealedEscape, SIZE_SCRIPT, sealedPage } from "../sealed-look";
 import type { LayerBridge, LayerMessage, MountContext, MountInfo, SpotEntryView, SpotItem, SpotView, UserSendTarget } from "./bridge";
 import type { StringTable } from "./strings";
 
@@ -64,7 +64,7 @@ export interface TestCore {
 }
 
 /** The composer spot's host (`useComposerHost`), each member optional. */
-export type TestComposerHost = Partial<Record<"models" | "setModel" | "setOption" | "interrupt" | "stop" | "commands" | "runCommand" | "listenStatus" | "listenStart" | "listenStop", (...args: any[]) => Promise<unknown>>>;
+export type TestComposerHost = Partial<Record<"models" | "setModel" | "setOption" | "setLevel" | "interrupt" | "stop" | "commands" | "runCommand" | "listenStatus" | "listenStart" | "listenStop", (...args: any[]) => Promise<unknown>>>;
 
 /** Everything the fake layer answers from. Every member but `spot`, `entries` and `component` is optional. */
 export interface TestRuntime {
@@ -310,7 +310,8 @@ export function sealedTextOf(frame: Element): string | undefined {
   const html = decodeURIComponent(src.slice(src.indexOf(",") + 1));
   const body = /<body[^>]*>([\s\S]*)<\/body>/.exec(html)?.[1] ?? "";
   // The page is the app's own (`sealed-look.ts`): a field's words are in its text paragraph, a button's in its label, a card's about an app in its question and its lines.
-  const words = /<p class="text">([\s\S]*?)<\/p>/.exec(body)?.[1] ?? ([...body.matchAll(/<p class="access-(?:ask|note)">([\s\S]*?)<\/p>/g)].map((m) => m[1]).join(" ") || undefined) ?? /<span class="label">([\s\S]*?)<\/span>/.exec(body)?.[1] ?? (/<[a-z]/i.test(body) ? "" : body);
+  const command = /<div class="codeblock">([\s\S]*)<\/div>/.exec(body)?.[1]?.replace(/<[^>]*>/g, "");
+  const words = command ?? /<p class="(?:text|ask|always)">([\s\S]*?)<\/p>/.exec(body)?.[1] ?? ([...body.matchAll(/<p class="access-(?:ask|note)">([\s\S]*?)<\/p>/g)].map((m) => m[1]).join(" ") || undefined) ?? /<span class="label">([\s\S]*?)<\/span>/.exec(body)?.[1] ?? (/<[a-z]/i.test(body) ? "" : body);
   return words.replace(/&#(\d+);/g, (_m, n: string) => String.fromCharCode(Number(n))).replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
 }
 
@@ -594,6 +595,7 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
       const a = args as Record<string, unknown> | undefined;
       if (op === "setModel") return fn(a?.model, a?.effort);
       if (op === "setOption") return fn(a?.option, a?.value);
+      if (op === "setLevel") return fn((args as { level?: unknown } | undefined)?.level);
       if (op === "runCommand") return fn(a?.name, a?.args);
       return fn();
     },
@@ -623,7 +625,7 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
       note("userSend", mount, [to, message]);
       const send = runtime.userSend?.(pluginOf(mount));
       if (send === undefined) throw new Error("the test gives no userSend");
-      await send(to, { text: message.text, ...(message.images !== undefined ? { images: message.images } : {}) });
+      await send(to, { text: message.text, ...(message.images !== undefined ? { images: message.images } : {}), ...(message.files !== undefined ? { files: message.files } : {}) });
       return {};
     },
     dragOffer: async () => ({ error: "no drags in a test layer" }),
@@ -634,7 +636,10 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
     },
     sealedFrame: async (mount, cardId, element, look, tokens) => {
       note("sealedFrame", mount, [cardId, element, look]);
-      const text = runtime.sealedText?.(cardId, element) ?? "";
+      const given = runtime.sealedText?.(cardId, element);
+      // A field the card doesn't have draws nothing, as in the app.
+      if (runtime.sealedText !== undefined && given === undefined && element.startsWith("field:")) return "";
+      const text = given ?? "";
       // The page the app draws (`sealed-look.ts`: its tokens, its stylesheet, the field's size script), so a test or a gallery shows a sealed frame as the app does.
       const input = { cardId, token: "test", ...(tokens !== undefined ? { tokens } : {}) };
       // Whether an app may be used: the app draws the icon, the question, the note and how far Always allow reaches in its one frame.
@@ -646,7 +651,14 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
         const said = accessCardOf({ access: about.access, ...(reach === undefined ? {} : { say: { always: reach } }), fields: { title: { type: "text", text }, ...(note === undefined ? {} : { reason: { type: "text", text: note } }) } });
         return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `<style>${ACCESS_CARD_CSS}</style>${accessCardHtml(said!, { escape: sealedEscape, esc, ...(icon === undefined ? {} : { icon }) })}`, "seal-summary", true, SIZE_SCRIPT))}`;
       }
-      if (element.startsWith("field:")) return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `${runtime.titledCards?.includes(cardId) === true ? TITLED_STYLE : ""}<p class="text">${esc(text)}</p>`, `seal-${element.slice(6)}`, true, SIZE_SCRIPT))}`;
+      // A command stands in its own box in code's colours, as the app's preview of one does.
+      if (element === "field:preview" && text !== "" && runtime.sealedText?.(cardId, "field:command")?.startsWith(text) === true) {
+        return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `${CUT_LOOK}<div class="codeblock"><div class="line"><span class="text">${commandLineHtml(text)}</span></div></div>`, "seal-preview", true, SIZE_SCRIPT))}`;
+      }
+      // The question and the line for "Always allow", in the app's own type for each.
+      if (element === "field:summary") return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `${CUT_LOOK}${QUESTION_STYLE}<p class="ask">${esc(text)}</p>`, "seal-summary", true, SIZE_SCRIPT))}`;
+      if (element === "field:always") return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `<p class="always">${esc(text)}</p>`, "seal-always", true, SIZE_SCRIPT))}`;
+      if (element.startsWith("field:")) return `data:text/html;charset=utf-8,${encodeURIComponent(sealedPage(input, `${element === "field:reason" ? CUT_LOOK : ""}${runtime.titledCards?.includes(cardId) === true ? TITLED_STYLE : ""}<p class="text">${esc(text)}</p>`, `seal-${element.slice(6)}`, true, SIZE_SCRIPT))}`;
       // A button: the approve or deny shape of the card's own option (the app's `buttonPage` says its size to the frame as below).
       const option = element.slice(7);
       const offered = runtime.approvals?.cards().find((c) => c.id === cardId)?.options.find((o) => o.id === option);

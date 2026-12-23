@@ -20,13 +20,15 @@
 // `card.answer` and `card.confirm` are on no list: a card is answered only on the sealed path. A part's OWN plugin's
 // settings are not here: every part reads and writes them through the plugin API (`settings.get`/`set`, the core's
 // `plugin.layer.call`), at every scope, as its host half does.
-import { RECENT_FOLDERS_MAX, TopPluginId, allowedMethods, dataKindOfSession, kindCapability, type SessionKind } from "@waifucave/moss-protocol";
+import { NOT_A_SETTING, RECENT_FOLDERS_MAX, TopPluginId, allowedMethods, dataKindOfSession, kindCapability, type ChatReach, type SessionKind } from "@waifucave/moss-protocol";
 import { withImplied } from "@waifucave/moss-plugin-sdk";
 import { displayText } from "@waifucave/moss-plugin-sdk/plain";
 import { resend } from "./resend";
 import { messageAction } from "./message-action";
 import { startCall, START_CALLS } from "./start-calls";
 import { sessionExport } from "./session-export";
+import { BESIDE_CALLS, besideCall } from "./beside-calls";
+import { MOVE_CALLS, moveCall } from "./move-calls";
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, relative, resolve as resolvePath, sep } from "node:path";
@@ -73,6 +75,9 @@ export interface TreeCall {
    *  conversation. Main asks the core for the session on its own connection; `needs` lists both, so only a holder of
    *  one of them gets that far. */
   byKind?: true;
+  /** How MOSS's own agent does the same when asked in a chat: for a call this app answers itself. One of the engine's says it in the protocol
+   *  (`defineMethod`'s `chat`). A change with neither fails packages/core/test/settings-list/chat-reach.test.ts. */
+  chat?: ChatReach;
 }
 
 const READ: Disposition = "read";
@@ -138,7 +143,7 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   // A plugin's small button in a message's row: no capability. Main finds the entry among the active entries of the
   // `conversation.message.action` spot THE CALLING PART DECLARES (none: refused) and runs that plugin's own handler, which
   // chose to contribute it, with `{ session, seq }` only (`message-action.ts`).
-  "conversation.messageAction": { disposition: GESTURE },
+  "conversation.messageAction": { disposition: GESTURE, chat: NOT_A_SETTING.talk },
   // A session's reads, by the kind of the session named (`byKind`): its changes, outputs, context use and connectors.
   // The archive (the previous app's sessions, whose kind isn't kept): both kinds' capabilities.
   "session.diff": SESSION_READ,
@@ -158,9 +163,26 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.createPr": press(SESSIONS_WORK),
   "session.stopTask": press(SESSIONS_WORK),
   "session.clearTasks": press(SESSIONS_WORK),
+  // The person's own list: a session renamed, pinned, archived or taken back.
+  "session.organize": press(SESSIONS_WORK),
   "session.markSeen": press(SESSIONS_READ),
+  // A file the session delivered, opened in its usual app or shown in its folder: the person's own press.
+  "session.outputOpen": press(SESSIONS_WORK),
+  // A file a reply listed: opened or shown in its folder at the press; whether it is still there is a read (`listing` below).
+  "session.replyFileOpen": press(SESSIONS_WORK),
+  "session.folderOpen": press(SESSIONS_WORK),
   // The session as a file, where the person puts it in main's own save dialog (`session-export.ts`): what a reader of it sees.
-  "session.export": press(SESSIONS_READ),
+  "session.export": { ...press(SESSIONS_READ), chat: NOT_A_SETTING.session },
+  // A session moved to another of the person's environments (`move-calls.ts`): begun, chosen for and given up by the person's own
+  // press; what may go along comes as names and ids of this door's, never paths. MOSS's own parts' only.
+  "session.move": press(SESSIONS_WORK),
+  "session.moveStatus": read(SESSIONS_READ),
+  "session.moveGo": press(SESSIONS_WORK),
+  "session.moveStop": press(SESSIONS_WORK),
+  "session.moveCopy": press(SESSIONS_WORK),
+  // A side chat beside a session, and a new session that goes on from one of its answers (`beside-calls.ts`): each the person's press.
+  "session.sideChat": press(SESSIONS_WORK),
+  "session.branch": press(SESSIONS_WORK),
   "archive.history": ARCHIVE_READ,
   "archive.list": ARCHIVE_READ,
   // The account MOSS is signed in with: its name and email.
@@ -190,7 +212,7 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "app.openIn": press("shell.control"),
   // The setup guide again, from Settings (MOSS Code has no other door on Windows and Linux): the person's press, from a holder of
   // `app.settings`. It opens the app's own core page; the part is told nothing.
-  "app.openSetup": press(APP_SETTINGS),
+  "app.openSetup": { ...press(APP_SETTINGS), chat: NOT_A_SETTING.opens },
   "agent.options": read(SESSIONS_START),
   "agent.recent": read(SESSIONS_START),
   "plugin.logs": read("logs.read"),
@@ -202,10 +224,10 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "tool.setAvailability": press(TOOLS_PERMISSIONS),
   "tool.takeBackRule": press(TOOLS_PERMISSIONS),
   // Main's own dialog, for the use the page names: `plugins.manage`'s folders (an install, a development folder). The token is redeemable by that one use only.
-  "ui.pick": press((p) => PICK_USES_FOR(obj(p).use)),
+  "ui.pick": { ...press((p) => PICK_USES_FOR(obj(p).use)), chat: { hand: "pluginFromFile" } },
   // The app's own key dialog for one plugin's one secret setting or `api-key` sign-in: any plugin's with
   // `plugins.manage`, the edited bot's own plugin's settings with `bots.edit` (`secret`). The key never passes the part.
-  "ui.secret": press([PLUGINS_MANAGE, BOTS_EDIT]),
+  "ui.secret": { ...press([PLUGINS_MANAGE, BOTS_EDIT]), chat: { tool: "Secrets" } },
   ...Object.fromEntries(PLUGINS_READS.map((m) => [m, read(PLUGINS_READ)])),
   // What the user does to plugins, each by their own press; a removal, an update, a sign-out and a renewal stay on a
   // sealed card for every holder (`pageParams` sets `card`), and an install lands behind the installed plugin's own OK card.
@@ -275,7 +297,7 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "release.status": read(APP_SETTINGS),
   "cli.path.set": press(APP_SETTINGS),
   // Not served by the daemon.
-  "models.catalog": { disposition: "unserved" },
+  "models.catalog": { disposition: "unserved", chat: { not: "The engine serves no such call." } },
   // Session control isn't this door's: it goes through the composer spot's callbacks (composer-calls.ts).
   "session.setModel": { disposition: "unserved" },
   "session.setConfig": { disposition: "unserved" },
@@ -371,11 +393,12 @@ export class PickTokens {
 }
 
 /** The `ui.set` keys the Settings page's controls write, each with the check on its value: nothing else of the core's
- *  UiSettings (picks, lists, the base theme, overrides with their CSS, the text size, packs) comes from this page. */
-const SETTINGS_PATCH: Readonly<Record<string, (v: unknown) => boolean>> = {
-  appearance: (v) => v === "light" || v === "dark" || v === "system",
-  globalTheme: (v) => typeof v === "string" && v.length <= 200 && /^[a-z][a-z0-9-]*(\/[a-z][a-z0-9-]*)?#[A-Za-z0-9._-]+$/.test(v),
-  language: (v) => typeof v === "string" && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$/.test(v),
+ *  UiSettings (picks, lists, the base theme, overrides with their CSS, the text size, packs) comes from this page. `setting`: the entry of the
+ *  settings list with the same value, so a chat changes it too. */
+export const SETTINGS_PATCH: Readonly<Record<string, { setting: string; ok: (v: unknown) => boolean }>> = {
+  appearance: { setting: "ui.appearance", ok: (v) => v === "light" || v === "dark" || v === "system" },
+  globalTheme: { setting: "ui.theme", ok: (v) => typeof v === "string" && v.length <= 200 && /^[a-z][a-z0-9-]*(\/[a-z][a-z0-9-]*)?#[A-Za-z0-9._-]+$/.test(v) },
+  language: { setting: "ui.language", ok: (v) => typeof v === "string" && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}$/.test(v) },
 };
 
 /** The Settings page's `ui.set` as main sends it, or a refusal: only `patch`, only the keys above (any other key is
@@ -385,7 +408,7 @@ export function settingsParams(params: unknown): { params: { patch: Record<strin
   if (patch === null || typeof patch !== "object" || Array.isArray(patch)) return { why: "what should change?" };
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(patch)) {
-    const check = Object.hasOwn(SETTINGS_PATCH, k) ? SETTINGS_PATCH[k] : undefined;
+    const check = Object.hasOwn(SETTINGS_PATCH, k) ? SETTINGS_PATCH[k]!.ok : undefined;
     if (check === undefined) continue;
     if (!check(v)) return { why: `${k} isn't a value the Settings page sets` };
     out[k] = v;
@@ -676,7 +699,9 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
   // Only listing what is newer is a read; applying one is the user's press.
   // The recent folders as tokens, with no dialog, is a read too: it opens nothing and only offers what the person already picked.
   const recentOnly = r.method === "ui.pick" && obj(r.params).recent === true && obj(r.params).dialog === false;
-  const listing = recentOnly || (r.method === "plugin.update" && (r.params as { list?: unknown } | null | undefined)?.list === true);
+  // Whether a file a reply listed is still there opens nothing: a read as well.
+  const stillThere = r.method === "session.replyFileOpen" && obj(r.params).action === "stat";
+  const listing = recentOnly || stillThere || (r.method === "plugin.update" && (r.params as { list?: unknown } | null | undefined)?.list === true);
   // A call refused for what it says spends nobody's press: the shapes that can be checked without the core first.
   if (r.method === "bot.setUserLayer") {
     const why = userLayerWhy(r.params);
@@ -718,6 +743,14 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
   if (START_CALLS.has(r.method) && obj(r.params).computer !== undefined && part.startsWith(MOSS_TREE + "/")) return startCall(r, part, c, has);
   if (START_CALLS.has(r.method) && !["agent.start", "agent.backends", "agent.options"].includes(r.method)) throw r.refuse(part.startsWith(MOSS_TREE + "/") ? "which environment?" : "Choosing an environment's folders is MOSS Code's own new session page's.");
   if (r.method === "agent.start") return agentStart(r, part, c);
+  if (BESIDE_CALLS.has(r.method)) {
+    if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Side chats and branches are MOSS Code's own.");
+    return besideCall(r, has);
+  }
+  if (MOVE_CALLS.has(r.method)) {
+    if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Moving a session is MOSS Code's own.");
+    return moveCall(r);
+  }
   if (r.method === "session.export") return sessionExport(r, c.windowId);
   if (r.method === "agent.recent") return agentRecent(r);
   if (r.method === "app.openIn") return openIn(r, part, has);

@@ -382,7 +382,14 @@
         }
       },
       "unsupportedParameters": [],
-      "status": "experimental",
+      "successor": {
+        "value": "gemini-3.8-flash",
+        "source": "official-doc",
+        "sourceRef": "https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions — retired October 20, 2026; replacement `gemini-3.8-flash or gemini-3.5-flash-lite`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
+      "status": "deprecated",
       "canonicalModelId": "gemini-2.5-flash",
       "modelFamily": "gemini",
       "strength": "medium"
@@ -490,7 +497,14 @@
         }
       },
       "unsupportedParameters": [],
-      "status": "experimental",
+      "successor": {
+        "value": "gemini-3.5-flash-lite",
+        "source": "official-doc",
+        "sourceRef": "https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions — retired October 20, 2026; replacement `gemini-3.8-flash or gemini-3.5-flash-lite or Gemma 4`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
+      "status": "deprecated",
       "canonicalModelId": "gemini-2.5-flash-lite",
       "modelFamily": "gemini",
       "strength": "weak"
@@ -589,7 +603,14 @@
         }
       },
       "unsupportedParameters": [],
-      "status": "experimental",
+      "successor": {
+        "value": "gemini-3.8-flash",
+        "source": "official-doc",
+        "sourceRef": "https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions — retired October 20, 2026; replacement `gemini-3.8-flash or gemini-3.5-flash`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
+      "status": "deprecated",
       "canonicalModelId": "gemini-2.5-pro",
       "modelFamily": "gemini",
       "strength": "strong"
@@ -1430,6 +1451,20 @@
         }
       },
       "unsupportedParameters": [],
+      "successor": {
+        "value": "gemini-4-hydrogen",
+        "source": "official-doc",
+        "sourceRef": "https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions — retirement January 28, 2027; replacement `gemini-4-hydrogen`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
+      "endsOn": {
+        "value": "2027-01-28",
+        "source": "official-doc",
+        "sourceRef": "https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions — retirement January 28, 2027; replacement `gemini-4-hydrogen`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "experimental",
       "canonicalModelId": "gemini-3.6-flash",
       "modelFamily": "gemini",
@@ -1564,6 +1599,20 @@
         }
       },
       "unsupportedParameters": [],
+      "successor": {
+        "value": "gemini-4-hydrogen",
+        "source": "official-doc",
+        "sourceRef": "https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions — retirement January 28, 2027; replacement `gemini-4-hydrogen`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
+      "endsOn": {
+        "value": "2027-01-28",
+        "source": "official-doc",
+        "sourceRef": "https://docs.cloud.google.com/vertex-ai/generative-ai/docs/learn/model-versions — retirement January 28, 2027; replacement `gemini-4-hydrogen`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "experimental",
       "canonicalModelId": "gemini-3.7-flash",
       "modelFamily": "gemini",
@@ -1982,6 +2031,148 @@
       "strength": "strong"
     },
     {
+      "key": "vertex/gemini-4-carbon",
+      "providerId": "vertex",
+      "upstreamId": "gemini-4-carbon",
+      "displayName": "Gemini Carbon (Vertex)",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/4-carbon — \"Context window 1,048,576\" (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 65536,
+        "source": "official-doc",
+        "sourceRef": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/4-carbon (read 2026-12-23) states \"Maximum output tokens 1,048,576\" (long decode); https://aistudio.google.com/docs/models/gemini-4-carbon (read 2026-12-23): 65,536 is the per-request default and cap of a single synchronous request, which this row records.",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image",
+          "audio",
+          "video"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/4-carbon — Text input and output; Image / Audio / Video input only (read 2026-12-23)",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: this LLM adapter normalizes text only; image generation is not surfaced through its turn event contract.",
+        "confidence": "unknown"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/4-carbon — Function calling Supported (read 2026-12-23)",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/4-carbon — Function calling Supported (read 2026-12-23)",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/4-carbon — Structured output Supported (read 2026-12-23)",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/4-carbon (read 2026-12-23) — Thinking Supported; https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/thinking (read 2026-12-23), \"Supported thinking levels by model\": Gemini Carbon LOW, MEDIUM, HIGH, default MEDIUM.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "defaultEffort": "medium",
+        "readableState": {
+          "value": "summary",
+          "source": "official-doc",
+          "sourceRef": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/thinking (read 2026-10-05) — thought summaries \"display intermediate reasoning steps\"; summary parts are marked `thought: true` and the underlying chain is not exposed.",
+          "confidence": "declared",
+          "observedAt": "2026-10-05T00:00:00Z"
+        },
+        "summaryRequest": {
+          "value": {
+            "field": "thinkingConfig.includeThoughts",
+            "values": [
+              "true"
+            ]
+          },
+          "source": "official-doc",
+          "sourceRef": "https://docs.cloud.google.com/vertex-ai/generative-ai/docs/reference/rest/v1/GenerationConfig (read 2026-10-05) — `ThinkingConfig.includeThoughts`: \"If true, the model will include its thoughts in the response ... If this is true, thoughts are returned only when available.\"; https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/thinking (read 2026-10-05) — \"Thought summaries are supported in Gemini 2.5 and later models\", and this model is in that page's thinking list. The field is a BOOLEAN, recorded as its single enabling spelling, as on `vertex/gemini-2.5-pro`. INFERRED for gemini-4-carbon: carried from the sibling row; not read for this model.",
+          "confidence": "inferred",
+          "observedAt": "2026-10-05T00:00:00Z"
+        },
+        "continuation": "opaque-provider-state",
+        "continuationDomain": {
+          "value": [
+            "vertex/gemini-4-carbon"
+          ],
+          "source": "official-doc",
+          "sourceRef": "BOTH halves. Own-state acceptance: https://docs.cloud.google.com/vertex-ai/generative-ai/docs/thought-signatures (read 2026-12-23): Vertex returns `thoughtSignature` on response parts and documents passing it back on the exact part; \"Gemini 3 models enforce stricter validation ... If a required thought signature is not returned when using Gemini 3 models, the model will return a 400 error.\" https://ai.google.dev/gemini-api/docs/generate-content/thought-signatures (read 2026-12-23): Gemini 2.5 signatures are optional to return, Gemini 3 and 4 mandatory on function calls. The GenerateContent adapter (shared by the Gemini API and Vertex) captures each signature and replays it on its part; same-model only -- a Vertex signature is never sent to the Gemini API or the reverse. Why the domain is NARROW: the state is valid only for the model that produced it on this route -- a different model, or the same model at another provider (a different credential and account), never receives it, and the history renderer strips it there.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "replayScope": {
+          "value": "current-turn",
+          "source": "official-doc",
+          "sourceRef": "https://ai.google.dev/gemini-api/docs/generate-content/thought-signatures (read 2026-10-29): \"Strict validation is enforced for all function calls within the current turn. (Only current turn is required; we don't validate on previous turns)\"",
+          "confidence": "declared",
+          "observedAt": "2026-10-29T20:00:00Z"
+        },
+        "toolLoopRequirement": {
+          "value": "hard-error",
+          "source": "official-doc",
+          "sourceRef": "https://ai.google.dev/gemini-api/docs/generate-content/thought-signatures (read 2026-10-29): \"When using Gemini 4 and Gemini 3 models, you must pass back thought signatures during function calling, otherwise you will get a validation error (4xx status code)\"; \"Function call `FC1` in the `1.` content block is missing a `thought_signature`\"",
+          "confidence": "declared",
+          "observedAt": "2026-10-29T20:00:00Z"
+        },
+        "effortRequest": {
+          "value": {
+            "field": "thinkingConfig.thinkingLevel",
+            "levels": {
+              "low": "LOW",
+              "medium": "MEDIUM",
+              "high": "HIGH"
+            }
+          },
+          "source": "official-doc",
+          "sourceRef": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/thinking (read 2026-12-23) — \"Supported thinking levels by model\": Gemini Carbon LOW, MEDIUM, HIGH, default MEDIUM; \"Setting thinking_budget on Gemini Argon and later models returns a 400: INVALID_ARGUMENT error\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        }
+      },
+      "unsupportedParameters": [],
+      "status": "experimental",
+      "canonicalModelId": "gemini-4-carbon",
+      "modelFamily": "gemini",
+      "strength": "strong"
+    },
+    {
       "key": "vertex/gemini-4-hydrogen",
       "providerId": "vertex",
       "upstreamId": "gemini-4-hydrogen",
@@ -2122,6 +2313,296 @@
       "unsupportedParameters": [],
       "status": "experimental",
       "canonicalModelId": "gemini-4-hydrogen",
+      "modelFamily": "gemini",
+      "strength": "strong"
+    },
+    {
+      "key": "vertex/gemini-4-neon",
+      "providerId": "vertex",
+      "upstreamId": "gemini-4-neon",
+      "displayName": "Gemini Neon (Vertex)",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/4-neon — \"Context window 1,048,576\" (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 65536,
+        "source": "official-doc",
+        "sourceRef": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/4-neon (read 2026-12-23) states \"Maximum output tokens 1,048,576\" (long decode); https://aistudio.google.com/docs/models/gemini-4-neon (read 2026-12-23): 65,536 is the per-request default and cap of a single synchronous request, which this row records.",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image",
+          "audio",
+          "video"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/4-neon — Text input and output; Image / Audio / Video input only (read 2026-12-23)",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: this LLM adapter normalizes text only; image generation is not surfaced through its turn event contract.",
+        "confidence": "unknown"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/4-neon — Function calling Supported (read 2026-12-23)",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/4-neon — Function calling Supported (read 2026-12-23)",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/4-neon — Structured output Supported (read 2026-12-23)",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/4-neon (read 2026-12-23) — Thinking Supported; https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/thinking (read 2026-12-23), \"Supported thinking levels by model\": Gemini Neon LOW, MEDIUM, HIGH, XHIGH, default HIGH.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ],
+        "defaultEffort": "high",
+        "readableState": {
+          "value": "summary",
+          "source": "official-doc",
+          "sourceRef": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/thinking (read 2026-10-05) — thought summaries \"display intermediate reasoning steps\"; summary parts are marked `thought: true` and the underlying chain is not exposed.",
+          "confidence": "declared",
+          "observedAt": "2026-10-05T00:00:00Z"
+        },
+        "summaryRequest": {
+          "value": {
+            "field": "thinkingConfig.includeThoughts",
+            "values": [
+              "true"
+            ]
+          },
+          "source": "official-doc",
+          "sourceRef": "https://docs.cloud.google.com/vertex-ai/generative-ai/docs/reference/rest/v1/GenerationConfig (read 2026-10-05) — `ThinkingConfig.includeThoughts`: \"If true, the model will include its thoughts in the response ... If this is true, thoughts are returned only when available.\"; https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/thinking (read 2026-10-05) — \"Thought summaries are supported in Gemini 2.5 and later models\", and this model is in that page's thinking list. The field is a BOOLEAN, recorded as its single enabling spelling, as on `vertex/gemini-2.5-pro`. INFERRED for gemini-4-neon: carried from the sibling row; not read for this model.",
+          "confidence": "inferred",
+          "observedAt": "2026-10-05T00:00:00Z"
+        },
+        "continuation": "opaque-provider-state",
+        "continuationDomain": {
+          "value": [
+            "vertex/gemini-4-neon"
+          ],
+          "source": "official-doc",
+          "sourceRef": "BOTH halves. Own-state acceptance: https://docs.cloud.google.com/vertex-ai/generative-ai/docs/thought-signatures (read 2026-12-23): Vertex returns `thoughtSignature` on response parts and documents passing it back on the exact part; \"Gemini 3 models enforce stricter validation ... If a required thought signature is not returned when using Gemini 3 models, the model will return a 400 error.\" https://ai.google.dev/gemini-api/docs/generate-content/thought-signatures (read 2026-12-23): Gemini 2.5 signatures are optional to return, Gemini 3 and 4 mandatory on function calls. The GenerateContent adapter (shared by the Gemini API and Vertex) captures each signature and replays it on its part; same-model only -- a Vertex signature is never sent to the Gemini API or the reverse. Why the domain is NARROW: the state is valid only for the model that produced it on this route -- a different model, or the same model at another provider (a different credential and account), never receives it, and the history renderer strips it there.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "replayScope": {
+          "value": "current-turn",
+          "source": "official-doc",
+          "sourceRef": "https://ai.google.dev/gemini-api/docs/generate-content/thought-signatures (read 2026-10-29): \"Strict validation is enforced for all function calls within the current turn. (Only current turn is required; we don't validate on previous turns)\"",
+          "confidence": "declared",
+          "observedAt": "2026-10-29T20:00:00Z"
+        },
+        "toolLoopRequirement": {
+          "value": "hard-error",
+          "source": "official-doc",
+          "sourceRef": "https://ai.google.dev/gemini-api/docs/generate-content/thought-signatures (read 2026-10-29): \"When using Gemini 4 and Gemini 3 models, you must pass back thought signatures during function calling, otherwise you will get a validation error (4xx status code)\"; \"Function call `FC1` in the `1.` content block is missing a `thought_signature`\"",
+          "confidence": "declared",
+          "observedAt": "2026-10-29T20:00:00Z"
+        },
+        "effortRequest": {
+          "value": {
+            "field": "thinkingConfig.thinkingLevel",
+            "levels": {
+              "low": "LOW",
+              "medium": "MEDIUM",
+              "high": "HIGH",
+              "xhigh": "XHIGH"
+            }
+          },
+          "source": "official-doc",
+          "sourceRef": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/thinking (read 2026-12-23) — \"Supported thinking levels by model\": Gemini Neon LOW, MEDIUM, HIGH, XHIGH, default HIGH; \"Setting thinking_budget on Gemini Argon and later models returns a 400: INVALID_ARGUMENT error\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        }
+      },
+      "unsupportedParameters": [],
+      "status": "experimental",
+      "canonicalModelId": "gemini-4-neon",
+      "modelFamily": "gemini",
+      "strength": "strong"
+    },
+    {
+      "key": "vertex/gemini-helium",
+      "providerId": "vertex",
+      "upstreamId": "gemini-helium",
+      "displayName": "Gemini Helium (Vertex)",
+      "aliases": [],
+      "endpoints": [
+        "chat"
+      ],
+      "contextWindow": {
+        "value": 1048576,
+        "source": "official-doc",
+        "sourceRef": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/helium — \"Context window 1,048,576\" (read 2026-12-23).",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "maxOutputTokens": {
+        "value": 65536,
+        "source": "official-doc",
+        "sourceRef": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/helium (read 2026-12-23) states \"Maximum output tokens 1,048,576\" (long decode); https://aistudio.google.com/docs/models/gemini-helium (read 2026-12-23): 65,536 is the per-request default and cap of a single synchronous request, which this row records.",
+        "confidence": "inferred",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "inputModalities": {
+        "value": [
+          "text",
+          "image",
+          "audio",
+          "video"
+        ],
+        "source": "official-doc",
+        "sourceRef": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/helium — Text input and output; Image / Audio / Video input only (read 2026-12-23)",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "outputModalities": {
+        "value": [
+          "text"
+        ],
+        "source": "winter-default",
+        "sourceRef": "WINTER DEFAULT: this LLM adapter normalizes text only; image generation is not surfaced through its turn event contract.",
+        "confidence": "unknown"
+      },
+      "toolCalling": {
+        "value": "native",
+        "source": "official-doc",
+        "sourceRef": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/helium — Function calling Supported (read 2026-12-23)",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "nativeTools": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/helium — Function calling Supported (read 2026-12-23)",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "structuredOutput": {
+        "value": true,
+        "source": "official-doc",
+        "sourceRef": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/helium — Structured output Supported (read 2026-12-23)",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T00:00:00Z"
+      },
+      "reasoning": {
+        "supported": {
+          "value": true,
+          "source": "official-doc",
+          "sourceRef": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/gemini/helium (read 2026-12-23) — Thinking Supported; https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/thinking (read 2026-12-23), \"Supported thinking levels by model\": Gemini Helium MINIMAL, LOW, MEDIUM, HIGH, XHIGH, default HIGH.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "efforts": [
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "xhigh"
+        ],
+        "defaultEffort": "high",
+        "readableState": {
+          "value": "summary",
+          "source": "official-doc",
+          "sourceRef": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/thinking (read 2026-10-05) — thought summaries \"display intermediate reasoning steps\"; summary parts are marked `thought: true` and the underlying chain is not exposed.",
+          "confidence": "declared",
+          "observedAt": "2026-10-05T00:00:00Z"
+        },
+        "summaryRequest": {
+          "value": {
+            "field": "thinkingConfig.includeThoughts",
+            "values": [
+              "true"
+            ]
+          },
+          "source": "official-doc",
+          "sourceRef": "https://docs.cloud.google.com/vertex-ai/generative-ai/docs/reference/rest/v1/GenerationConfig (read 2026-10-05) — `ThinkingConfig.includeThoughts`: \"If true, the model will include its thoughts in the response ... If this is true, thoughts are returned only when available.\"; https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/thinking (read 2026-10-05) — \"Thought summaries are supported in Gemini 2.5 and later models\", and this model is in that page's thinking list. The field is a BOOLEAN, recorded as its single enabling spelling, as on `vertex/gemini-2.5-pro`. INFERRED for gemini-helium: carried from the sibling row; not read for this model.",
+          "confidence": "inferred",
+          "observedAt": "2026-10-05T00:00:00Z"
+        },
+        "continuation": "opaque-provider-state",
+        "continuationDomain": {
+          "value": [
+            "vertex/gemini-helium"
+          ],
+          "source": "official-doc",
+          "sourceRef": "BOTH halves. Own-state acceptance: https://docs.cloud.google.com/vertex-ai/generative-ai/docs/thought-signatures (read 2026-12-23): Vertex returns `thoughtSignature` on response parts and documents passing it back on the exact part; \"Gemini 3 models enforce stricter validation ... If a required thought signature is not returned when using Gemini 3 models, the model will return a 400 error.\" https://ai.google.dev/gemini-api/docs/generate-content/thought-signatures (read 2026-12-23): Gemini 2.5 signatures are optional to return, Gemini 3 and 4 mandatory on function calls. The GenerateContent adapter (shared by the Gemini API and Vertex) captures each signature and replays it on its part; same-model only -- a Vertex signature is never sent to the Gemini API or the reverse. Why the domain is NARROW: the state is valid only for the model that produced it on this route -- a different model, or the same model at another provider (a different credential and account), never receives it, and the history renderer strips it there.",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        },
+        "replayScope": {
+          "value": "current-turn",
+          "source": "official-doc",
+          "sourceRef": "https://ai.google.dev/gemini-api/docs/generate-content/thought-signatures (read 2026-10-29): \"Strict validation is enforced for all function calls within the current turn. (Only current turn is required; we don't validate on previous turns)\"",
+          "confidence": "declared",
+          "observedAt": "2026-10-29T20:00:00Z"
+        },
+        "toolLoopRequirement": {
+          "value": "hard-error",
+          "source": "official-doc",
+          "sourceRef": "https://ai.google.dev/gemini-api/docs/generate-content/thought-signatures (read 2026-10-29): \"When using Gemini 4 and Gemini 3 models, you must pass back thought signatures during function calling, otherwise you will get a validation error (4xx status code)\"; \"Function call `FC1` in the `1.` content block is missing a `thought_signature`\"",
+          "confidence": "declared",
+          "observedAt": "2026-10-29T20:00:00Z"
+        },
+        "effortRequest": {
+          "value": {
+            "field": "thinkingConfig.thinkingLevel",
+            "levels": {
+              "minimal": "MINIMAL",
+              "low": "LOW",
+              "medium": "MEDIUM",
+              "high": "HIGH",
+              "xhigh": "XHIGH"
+            }
+          },
+          "source": "official-doc",
+          "sourceRef": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/thinking (read 2026-12-23) — \"Supported thinking levels by model\": Gemini Helium MINIMAL, LOW, MEDIUM, HIGH, XHIGH, default HIGH; \"Setting thinking_budget on Gemini Argon and later models returns a 400: INVALID_ARGUMENT error\".",
+          "confidence": "declared",
+          "observedAt": "2026-12-23T00:00:00Z"
+        }
+      },
+      "unsupportedParameters": [],
+      "status": "experimental",
+      "canonicalModelId": "gemini-helium",
       "modelFamily": "gemini",
       "strength": "strong"
     },

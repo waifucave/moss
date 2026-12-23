@@ -125,6 +125,14 @@ export class FakePdf extends FakeBase {
   inputs = 0;
   /** A name the editor's Save event carries whatever document is shown (a stale or confused editor). */
   saveName?: string;
+  /** The editor asks before it saves (whether to lock a placed signature): the save waits until `answer`. */
+  asks = false;
+  #waiting?: () => void;
+  answer(save: boolean): void {
+    const go = this.#waiting;
+    this.#waiting = undefined;
+    if (save) go?.();
+  }
   /** An entry shape without an unsaved flag of its own (the `dirty` event says it). */
   noFlag = false;
   /** An editor whose `ui.state` reads `active: null` though it lists its documents (seen on CI). */
@@ -171,7 +179,7 @@ export class FakePdf extends FakeBase {
     switch (method) {
       case "ui.state":
         this.#applyClose();
-        return { active: this.active === 0 || this.activeNull ? null : this.activeUnlisted ? { doc: 999 } : { doc: this.active }, close_prompt: this.prompt, documents: this.docs.map((d) => (this.noFlag ? { id: d.id, name: d.title } : { id: d.id, name: d.title, dirty: d.dirty })), pending_opens: [] };
+        return { active: this.active === 0 || this.activeNull ? null : this.activeUnlisted ? { doc: 999 } : { doc: this.active }, close_prompt: this.prompt, save_waits: this.#waiting !== undefined, documents: this.docs.map((d) => (this.noFlag ? { id: d.id, name: d.title } : { id: d.id, name: d.title, dirty: d.dirty })), pending_opens: [] };
       case "document.inspect": {
         if (this.inspect !== "flag") throw new Error("unknown method document.inspect");
         const d = this.shown;
@@ -199,11 +207,15 @@ export class FakePdf extends FakeBase {
         const d = this.shown;
         if (id === "file.save") {
           if (d === undefined) throw new Error("no document");
-          this.saveEvents++;
-          const name = this.saveName ?? d.title;
-          d.dirty = false;
-          this.canvas.dispatchEvent(new CustomEvent(`${this.app.id}:dirty`, { detail: { dirty: false } }));
-          this.canvas.dispatchEvent(new CustomEvent(`${this.app.id}:save`, { detail: { name, saveAs: false, bytes: pdfFile(d.content).buffer } }));
+          const save = () => {
+            this.saveEvents++;
+            const name = this.saveName ?? d.title;
+            d.dirty = false;
+            this.canvas.dispatchEvent(new CustomEvent(`${this.app.id}:dirty`, { detail: { dirty: false } }));
+            this.canvas.dispatchEvent(new CustomEvent(`${this.app.id}:save`, { detail: { name, saveAs: false, bytes: pdfFile(d.content).buffer } }));
+          };
+          if (this.asks) this.#waiting = save;
+          else save();
         } else if (id === "file.close") {
           if (d === undefined) throw new Error("no document");
           if (this.refuseClose) return { ran: id, kept: true };

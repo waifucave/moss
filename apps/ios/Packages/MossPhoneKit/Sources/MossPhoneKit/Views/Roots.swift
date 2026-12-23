@@ -34,6 +34,8 @@ public struct AppLaunch {
             case "toolActivity": l.scenario = .toolActivity
             case "codeNested": l.scenario = .codeNested
             case "botSteps": l.scenario = .botSteps
+            case "botStepsLong": l.scenario = .botStepsLong
+            case "botStepStands": l.scenario = .botStepStands
             case "unpaired": l.scenario = .unpaired
             case "sharedPhone": l.scenario = .unpaired; l.sharedPhone = true
             case "unreachable": l.scenario = .unreachable
@@ -54,6 +56,7 @@ public struct AppLaunch {
             case "hugeCardChat": l.scenario = .hugeCardChat
             case "providerConsent": l.scenario = .providerConsent
             case "noInternet": l.scenario = .noInternet
+            case "modelRefused": l.scenario = .modelRefused
             case "botLimit": l.scenario = .botLimit
             case "questionSwitch": l.scenario = .questionSwitch
             case "pluginOK": l.scenario = .pluginOK
@@ -68,6 +71,7 @@ public struct AppLaunch {
             case "projects": l.scenario = .projects
             case "longNames": l.scenario = .longNames
             case "composerControls": l.scenario = .composerControls
+            case "newModels": l.scenario = .newModels
             case "tabBarMany": l.scenario = .tabBarMany
             case "thinking": l.scenario = .thinking
             case "multiHost": l.scenario = .multiHost
@@ -94,13 +98,14 @@ public struct AppLaunch {
         l.newBotTry = args.contains("-newBotTry")
         l.composer.file = args.contains("-file")
         if let i = args.firstIndex(of: "-controls"), i + 1 < args.count { l.composer.controls = args[i + 1] }
+        if let i = args.firstIndex(of: "-dictation"), i + 1 < args.count { l.composer.dictation = args[i + 1] }
         l.composer.focus = args.contains("-focus"); l.composer.picker = args.contains("-picker")
         if let i = args.firstIndex(of: "-scrollTo"), i + 1 < args.count { l.scrollTo = args[i + 1] }
         if let i = args.firstIndex(of: "-scrollBy"), i + 1 < args.count, let by = Double(args[i + 1]) { l.scrollBy = CGFloat(by) }
         l.dark = args.contains("-dark")
         if l.screen == .pairScan || l.screen == .pairWords { l.scenario = .unpaired }
         // Any of these asks for a picture or a test: the app then runs on the fake (and the real client never sees one).
-        l.explicit = args.contains { ["-screen", "-scenario", "-newBot", "-newBotTry", "-startNew", "-confirmUnpair", "-scrollTop", "-open", "-draft", "-file", "-focus", "-picker", "-scrollTo", "-scrollBy", "-dark", "-pairLink", "-pairLinkOther", "-controls", "-thinkingOpen", "-sidebar", "-rail", "-cycleTabs", "-cycleDrawer", "-searchOpen", "-settingsTab", "-environmentScreen"].contains($0) }
+        l.explicit = args.contains { ["-screen", "-scenario", "-newBot", "-newBotTry", "-startNew", "-confirmUnpair", "-scrollTop", "-open", "-draft", "-file", "-focus", "-picker", "-scrollTo", "-scrollBy", "-dark", "-pairLink", "-pairLinkOther", "-controls", "-dictation", "-thinkingOpen", "-sidebar", "-rail", "-cycleTabs", "-cycleDrawer", "-searchOpen", "-settingsTab", "-environmentScreen"].contains($0) }
         return l
         #else
         return AppLaunch()
@@ -492,6 +497,9 @@ public struct MossRoot: View {
                 PairingScreen(model: pairing, appName: "MOSS", simulatedCamera: !real, welcome: launch.screen != .pairScan) { switchToHost($0) }
             }
         }
+        #if DEBUG
+        .modifier(AuditBox(page: real ? nil : launch.settingsTab))
+        #endif
         .modifier(DaybreakArrival(destination: PhoneDestination(app: .moss, client: client, host: paired, simulated: !real,
                                                                 change: { switchToHost($0) }),
                                   preview: launch.daybreakPreview, previewGone: launch.daybreakGone, opening: launch.daybreakOpening))
@@ -523,6 +531,7 @@ public struct MossRoot: View {
         .environment(\.settingsOpensAt, launch.settingsTab)
         .environment(\.conversationScrollBy, launch.scrollBy)
         .environment(\.composerPreset, launch.composer)
+        .environment(\.dictationEar, launch.composer.ear)
         .task {
             if real || (launch.unpaired && launch.screen == .home) {
                 if let p = await pairing.restore(), paired == nil { switchToHost(p) }
@@ -960,6 +969,7 @@ public struct MossCodeRoot: View {
         .environment(\.settingsOpensAt, launch.settingsTab)
         .environment(\.conversationScrollBy, launch.scrollBy)
         .environment(\.composerPreset, launch.composer)
+        .environment(\.dictationEar, launch.composer.ear)
         .task {
             if real || (launch.unpaired && launch.screen == .home) {
                 if let p = await pairing.restore(), paired == nil { switchToHost(p) }

@@ -140,7 +140,8 @@ export const panelFacts = (title: string, panelId?: string) => `(() => {
   const matches = id !== null ? tabs.filter(tab => key(tab) === id || (key(tab).startsWith(id + ':') && /^\\d+$/.test(key(tab).slice(id.length + 1))))
     : typed.length ? typed : tabs.filter(tab => tab.title === title);
   const tab = matches.find(tab => tab.getAttribute('aria-selected') === 'true') ?? matches[0];
-  const option = [...document.querySelectorAll('[data-panel-option]')].find((e) => (e.innerText || '').trim() === ${JSON.stringify(title)});
+  // A row says its panel's name on a line of its own; what the panel holds and its keys may stand after it.
+  const option = [...document.querySelectorAll('[data-panel-option]')].find((e) => (e.innerText || '').split('\\n').some((l) => l.trim() === title));
   return JSON.stringify({ tab: tab && key(tab), front: !!tab && tab.getAttribute('aria-selected') === 'true', panel: !!q('.cl-panel'), button: !!q('button[data-panel-button]'), options: !!q('[data-panel-options]'), more: !!q('[data-more-panels]'), plus: !!q('button[aria-label="New tab"]'), option: !!option });
 })()`;
 type PanelFacts = { tab?: string; front: boolean; panel: boolean; button: boolean; options: boolean; more: boolean; plus: boolean; option: boolean };
@@ -487,6 +488,9 @@ async function notesSteps(ctx: ExampleCtx, session: string): Promise<string> {
   // 3. Its tools, in the code session: contained and readOnly with no card, the third with a card; the tool rows' titles
   //    and a result's display (the core's display seam).
   // (Unfenced, the two tools are not contained or read-only by the registry's own predicates, so each asks.)
+  // A turn waits a few seconds at its start for a plugin just switched on (PluginMcp.settled) and then goes ahead; on a slow runner its worker
+  // takes longer (run 51232156656), and this row is about the tools, not that wait.
+  await waitToolListed(ctx, "add_note");
   const added = await callTurn(ctx, session, "add_note", { text: "Buy oat milk" });
   if (fenced && added.cards.length > 0) fail(`add_note (contained) raised ${added.cards.join("; ")} at the default level`);
   if (!fenced && added.cards.length === 0) fail("add_note ran with no card, where its host code is not fenced");

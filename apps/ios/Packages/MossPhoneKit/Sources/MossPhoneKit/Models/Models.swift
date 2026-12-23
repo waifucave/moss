@@ -182,6 +182,19 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     /// A reasoning block (`role == .thinking`): its row's title, state and text.
     public var thinking: ThinkingBlock?
     public var markdownOnly = false
+    /// The whole bubbles there are of an answer the bot is still writing.
+    public var coming = false
+    /// Its row's own identity, when the answer took the place of its first bubbles: the row, and what stands in it, stay.
+    var row: String?
+    public var rowID: String { row ?? id }
+    /// When it came, or last gained bubbles, while the person was here (seconds, the system's uptime): it moves in (`MessageMotion`).
+    var cameAt: Double?
+    /// How many of its bubbles stood there before that.
+    var stood = 0
+    /// What the thinking bubble said that the first new one was.
+    var became: String?
+    /// The person sent it from this phone, just now.
+    var sent = false
 
     public static func report(id: String, title: String, text: String, at: Int64) -> ChatMessage {
         var message = ChatMessage(id: id, role: .agent, text: text, at: at, title: title)
@@ -376,6 +389,8 @@ public enum EngineEvent: Hashable, Sendable {
     case statusLine(subject: String, line: String?)
     /// What a bot is doing right now, in the engine's words, while its turn runs (`turn_step`); `nil`: it has answered.
     case turnStep(subject: String, text: String?)
+    /// The next whole bubbles of the answer a bot is writing (`reply_bubble`); `first`: they begin it.
+    case replyBubble(subject: String, text: String, first: Bool)
     case toolActivity(subject: String, callId: String, icon: MossIcon?)
     case message(subject: String, ChatMessage)
     /// A message already shown changed how it stands (`message_delivery`, or a `turn_started` naming it): its mark now, `nil` for none.
@@ -484,11 +499,13 @@ public struct ModelOption: Identifiable, Hashable, Sendable {
     public var defaultEffort: String?
     /// Set when this row is a faster mode of another of the backend's models (`variantOf`).
     public var variantOf: ModelVariant?
-    public init(id: String, name: String, efforts: [String] = [], defaultEffort: String? = nil, variantOf: ModelVariant? = nil) {
-        self.id = id; self.name = name; self.efforts = efforts; self.defaultEffort = defaultEffort; self.variantOf = variantOf
+    /// The day its provider ends it (`YYYY-MM-DD`), from a month before.
+    public var endsOn: String?
+    public init(id: String, name: String, efforts: [String] = [], defaultEffort: String? = nil, variantOf: ModelVariant? = nil, endsOn: String? = nil) {
+        self.id = id; self.name = name; self.efforts = efforts; self.defaultEffort = defaultEffort; self.variantOf = variantOf; self.endsOn = endsOn
     }
     /// The same row for the pickers' grouping.
-    public var choice: ModelChoice { ModelChoice(id: id, name: name, efforts: efforts, variantOf: variantOf) }
+    public var choice: ModelChoice { ModelChoice(id: id, name: name, efforts: efforts, variantOf: variantOf, endsOn: endsOn) }
 }
 
 /// What a backend offers to start with (`AgentBackendOptions`). `known: false` means unknown until it starts.
@@ -557,10 +574,12 @@ public struct ModelChoice: Identifiable, Hashable, Sendable {
     public var efforts: [String]
     /// Set when this row is a faster mode of another listed model (`variantOf`, never read from the id or the name).
     public var variantOf: ModelVariant?
-    public init(id: String, name: String, efforts: [String] = [], variantOf: ModelVariant? = nil, shortName: String? = nil, usual: Bool? = nil) {
+    /// The day its provider ends it (`YYYY-MM-DD`), from a month before.
+    public var endsOn: String?
+    public init(id: String, name: String, efforts: [String] = [], variantOf: ModelVariant? = nil, shortName: String? = nil, usual: Bool? = nil, endsOn: String? = nil) {
         self.shortName = shortName
         self.usual = usual
-        self.id = id; self.name = name; self.efforts = efforts; self.variantOf = variantOf
+        self.id = id; self.name = name; self.efforts = efforts; self.variantOf = variantOf; self.endsOn = endsOn
     }
 }
 
@@ -590,6 +609,13 @@ public struct ModelGroup: Identifiable, Hashable, Sendable {
     public var title: String {
         guard let v = base.variantOf, !base.name.localizedCaseInsensitiveContains(v.label) else { return base.name }
         return "\(base.name) \u{00B7} \(ModelGroup.shown(v.label))"
+    }
+    /// The row in a list to pick from: the title, and the day its provider ends the model when that is near.
+    public var row: String {
+        guard let day = base.endsOn, let date = try? Date(day, strategy: .iso8601.year().month().day()) else { return title }
+        var style = Date.FormatStyle.dateTime.day().month(.abbreviated)
+        style.timeZone = .gmt
+        return "\(title) \u{00B7} ends \(date.formatted(style))"
     }
     public var hasModes: Bool { !modes.isEmpty }
     /// The model is this group's base or one of its modes.

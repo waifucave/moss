@@ -10,7 +10,7 @@
 import { homedir } from "node:os";
 import { composerOffersMethods, type ComposerOffersDeps } from "../sessions/composer-offers";
 import { stageTargetOf } from "./staged-files";
-import { BUNDLED_ROOT_PLUGIN, topPluginIdOf, type Level, type SessionView } from "@waifucave/moss-protocol";
+import { SESSIONS_METHODS, BUNDLED_ROOT_PLUGIN, topPluginIdOf, type Level, type SessionView } from "@waifucave/moss-protocol";
 import type { ApprovalBroker } from "../contracts/approval-broker";
 import type { Clock } from "../contracts/clock";
 import { ContractError } from "../contracts/common";
@@ -47,7 +47,7 @@ import { pendingPluginBots } from "./move";
 import type { PluginBotSettings } from "./plugin-bot-settings";
 import { BotRecordStore, type BotPluginSettingsPort } from "./records";
 import { botRecordMethods } from "./records-rpc";
-import { recordToolDefs } from "./records-tools";
+import { recordToolDefs, type RecordToolsDeps } from "./records-tools";
 import { botSource, type BotSource } from "./source";
 import { DEFAULT_BOT_ID } from "./default-bot";
 import { registerBotOwnership } from "../runtime-sdk/turn-loop/only-backends";
@@ -81,7 +81,9 @@ export interface AgentHooks {
   /** `session.setConfig` on an agent or coding session. */
   setAgentOption?(id: string, option: string, value: string): Promise<void>;
   /** `session.setLevel` on an agent or coding session: says when the new level applies. */
-  setAgentLevel?(id: string, level: Level): Promise<"now" | "at-turn-end">;
+  setAgentLevel?(id: string, level: Level | null): Promise<"now" | "at-turn-end">;
+  /** The level a coding session follows with none of its own: its environment's. */
+  followedLevel?(id: string): Level | undefined;
   /** A restart's dormant agent and coding sessions, reattached. */
   reattach(views: readonly SessionView[]): void | Promise<void>;
 }
@@ -101,6 +103,8 @@ export interface BotSideOptions {
   defaultBot?: boolean;
   /** The plugins' bot-scoped settings, for the records' `bot.pluginSettings` (lane BT). */
   pluginSettings?: BotPluginSettingsPort & Partial<Pick<PluginBotSettings, "views">>;
+  /** The one settings list, for what `EditBot` changes of a bot's settings page beside its record. */
+  settingsList?: RecordToolsDeps["settings"];
   /** This computer's name in the folder tree. */
   computer: string;
   /** Whether a bot's shell here has the other computers' files as a live folder (lane XC's mount). */
@@ -160,10 +164,14 @@ export interface BotSideOptions {
   defaultModel: BotServiceOptions["defaultModel"];
   hasKeyFor?: BotServiceOptions["hasKeyFor"];
   modelOffer?: BotServiceOptions["modelOffer"];
+  movedOn?: BotServiceOptions["movedOn"];
+  endedName?: BotServiceOptions["endedName"];
   refreshModels?: BotServiceOptions["refreshModels"];
   bundledChoice?: BotServiceOptions["bundledChoice"];
   assetUrl?: BotServiceOptions["assetUrl"];
   warn?: (message: string) => void;
+  /** A line for the engine's log that warns of nothing: a bot's turn in numbers. */
+  log?: (message: string) => void;
 }
 
 /** What the daemon gives the composer's offers beyond the bot side's own: the model list of a session and the plugins' commands. */
@@ -191,7 +199,7 @@ export interface BotSide {
   /** `SendMessage` and `ListAgents` for one bot's session (or an agent's, through the bridge), with K's agent rows. */
   tools(sessionId: string): CoreToolDef[];
   /** Lane D's sessions methods, with K's `setAgentModel`. */
-  methods(deps: Pick<SessionsMethodsDeps, "localDevice"> & Partial<Pick<SessionsMethodsDeps, "clock" | "phoneMay" | "stageLimits">> & { composer?: ComposerSources }): Record<string, MethodHandler>;
+  methods(deps: Pick<SessionsMethodsDeps, "localDevice"> & Partial<Pick<SessionsMethodsDeps, "clock" | "phoneMay" | "stageLimits" | "pictureThere" | "fileThere" | "actThere" | "askFile" | "settled" | "opened">> & { composer?: ComposerSources }): Record<string, MethodHandler>;
   /** Starts the bots (`BotService.start`). */
   start(): Promise<void>;
   /** Detaches everything, leaving it dormant on disk (a shutdown). */
@@ -376,6 +384,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
     ...(o.titles === undefined ? {} : { titles: o.titles }),
     ...(o.replyFiles === undefined ? {} : { replyFiles: o.replyFiles }),
     ...(o.icons === undefined ? {} : { icons: o.icons }),
+    ...(o.log === undefined ? {} : { log: o.log }),
     // An update's restart holds every turn (lane M's gate); what waits starts on its reopen, below.
     // No internet: what waits for the connection isn't started again before it is back, or the local model may answer.
     mayStart: (view) => gate.mayStart(view) && turnMayStart(updates) && o.offline?.mayStart(view.id) !== false,
@@ -473,6 +482,8 @@ export function createBotSide(o: BotSideOptions): BotSide {
     ...(o.userHome === undefined ? {} : { userHome: o.userHome }),
     ...(o.hasKeyFor === undefined ? {} : { hasKeyFor: o.hasKeyFor }),
     ...(o.modelOffer === undefined ? {} : { modelOffer: o.modelOffer }),
+    ...(o.movedOn === undefined ? {} : { movedOn: o.movedOn }),
+    ...(o.endedName === undefined ? {} : { endedName: o.endedName }),
     ...(o.refreshModels === undefined ? {} : { refreshModels: o.refreshModels }),
     ...(o.bundledChoice === undefined ? {} : { bundledChoice: o.bundledChoice }),
     ...(o.assetUrl === undefined ? {} : { assetUrl: o.assetUrl }),
@@ -554,7 +565,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
       }
       // A look at this computer's app, for the same sessions (the bot builds and fixes what the user sees).
       if (o.appScreenshot !== undefined && bot !== undefined && host.get(sessionId)?.kind !== "agent") defs.push(appScreenshotToolDef(o.appScreenshot, { bot }));
-      // Bots as engine data (lane BT): `MakeBot` and `EditBotInstructions` in a record bot's own sessions.
+      // Bots as engine data (lane BT): `MakeBot` and `EditBot` in a record bot's own sessions.
       if (records !== undefined && bot !== undefined && records.has(bot) && host.get(sessionId)?.kind !== "agent") {
         defs.push(...recordToolDefs({
           bots, host, ...(o.approvals?.request === undefined ? {} : { approvals: { request: o.approvals.request.bind(o.approvals) } }),
@@ -565,6 +576,11 @@ export function createBotSide(o: BotSideOptions): BotSide {
             return localModelOffer(activeCatalog(), model) === "offered" || (o.hasKeyFor?.(model) ?? true);
           },
           ...(o.refreshModels === undefined ? {} : { refreshModels: o.refreshModels }),
+          ...(o.settingsList === undefined ? {} : { settings: o.settingsList }),
+          nameOf: (kind, id) => {
+            const n = kind === "bot" ? records.get(id)?.name : kind === "plugin" ? o.registry.get(id)?.name : host.get(id)?.title;
+            return (typeof n === "string" ? n.trim() : n?.en) || undefined;
+          },
           unavailable: (model) => (o.modelOffer?.(model) === "not-running" ? notRunningReason(model) : undefined),
           // As the approval check reads it: a computer whose level isn't known is read-only.
           readOnly: () => {
@@ -580,11 +596,13 @@ export function createBotSide(o: BotSideOptions): BotSide {
         ...(deps.composer ? { composerModels: deps.composer.models } : {}),
         home: o.home, computer: o.computer, bots, host, clock: deps.clock ?? o.clock, localDevice: deps.localDevice,
         ...(updates === undefined ? {} : { updateGate: updates }),
-        ...(hooks === undefined ? {} : { setAgentModel: (id: string, model: string, effort?: string) => hooks.setAgentModel(id, model, effort), ...(hooks.setAgentOption === undefined ? {} : { setAgentOption: (id: string, option: string, value: string) => hooks.setAgentOption!(id, option, value) }), ...(hooks.setAgentLevel === undefined ? {} : { setAgentLevel: (id: string, level: Level) => hooks.setAgentLevel!(id, level) }) }),
+        ...(hooks === undefined ? {} : { setAgentModel: (id: string, model: string, effort?: string) => hooks.setAgentModel(id, model, effort), ...(hooks.setAgentOption === undefined ? {} : { setAgentOption: (id: string, option: string, value: string) => hooks.setAgentOption!(id, option, value) }), ...(hooks.setAgentLevel === undefined ? {} : { setAgentLevel: (id: string, level: Level | null) => hooks.setAgentLevel!(id, level) }), ...(hooks.followedLevel === undefined ? {} : { followedLevel: (id: string) => hooks.followedLevel!(id) }) }),
         questions,
         capabilitiesOf: (pluginId: string) => grantsInForce(o.registry.get(pluginId)),
         ...(deps.phoneMay === undefined ? {} : { phoneMay: deps.phoneMay }),
         ...(deps.stageLimits === undefined ? {} : { stageLimits: deps.stageLimits }),
+        ...(deps.pictureThere === undefined ? {} : { pictureThere: deps.pictureThere }), ...(deps.fileThere === undefined ? {} : { fileThere: deps.fileThere }),
+        ...(deps.actThere === undefined ? {} : { actThere: deps.actThere }), ...(deps.settled === undefined ? {} : { settled: deps.settled }), ...(deps.askFile === undefined ? {} : { askFile: deps.askFile }), ...(deps.opened === undefined ? {} : { opened: deps.opened }),
         // Only what the folder tree calls `home/<Computer>/` (to name a file). Nothing is written there: the folder a phone's files for a
         // coding session go in is beside MOSS's own home (`receivedRootOf`), so a throwaway home never writes the person's real one.
         userHome: o.userHome ?? homedir(),
@@ -601,6 +619,8 @@ export function createBotSide(o: BotSideOptions): BotSide {
         botModel: (bot) => bots.get(bot)?.model,
         models: deps.composer.models, commands: deps.composer.commands,
         filesOpen: true, ...(deps.phoneMay === undefined ? {} : { phoneMay: deps.phoneMay }),
+        there: (v, phone) => (deps.actThere === undefined || v.kind !== "coding" || !host.runsElsewhere(v.id) ? undefined
+          : deps.actThere(v.computer, { method: SESSIONS_METHODS.sessionComposerOffers.name, params: { id: v.id }, ...(phone ? { phone: true as const } : {}) })),
       })),
       // Lane G's `user.send`: the Dispatch pill's words go through the same session.send as the composer's, and to a
       // `pill.target` entry's handler through the plugin host, when there is one.

@@ -67,8 +67,10 @@ object ComposerRules {
         draft.isNotEmpty() -> Primary.send
         else -> Primary.microphone
     }
-    /** The microphone occupies the empty input’s trailing slot. */
-    fun showsMic(running: Boolean, draft: String) = draft.isEmpty() && !running
+    /** The microphone stands in the empty input's trailing slot, and beside Send while the person is at the box (`open`), so they can
+     *  speak on where the cursor is. Never on a phone that can't write speech down by itself; while it listens, always. */
+    fun showsMic(running: Boolean, draft: String, here: Boolean = true, open: Boolean = false, listening: Boolean = false) =
+        here && (listening || (!running && (draft.isEmpty() || open)))
     /** The picker's rows, in the iPhone's order; a row only when this conversation offers it. */
     fun rows(offers: ComposerOffers, camera: Boolean): List<String> = buildList {
         if (offers.pictures && camera) add("Camera")
@@ -110,6 +112,12 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
     val offers = model.offers ?: ComposerOffers()
     val hasRows = if (twoRow) offers.pictures || offers.files || offers.modes.isNotEmpty() || offers.commands.isNotEmpty() else ComposerRules.rows(offers, true).isNotEmpty()
     val primary = ComposerRules.primary(model.isRunning, model.draft)
+    val box = rememberBoxText(model, { model.draft }, { model.draft = it })
+    val dictation = rememberDictation(model, covered = pickerOpen)
+    // Spoken words in the box: the microphone stays beside Send until it is empty again.
+    var spoken by remember(model) { mutableStateOf(false) }
+    if (dictation.isOn) spoken = true else if (model.draft.isEmpty()) spoken = false
+    val hint = dictationHint(dictation, model.placeholder)
 
     LaunchedEffect(presetOpen) { if (presetOpen) { withFrameNanos { }; focus.requestFocus() } }
 
@@ -122,10 +130,10 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
     }
     val field: @Composable (Modifier) -> Unit = { m ->
         Box(m, contentAlignment = Alignment.CenterStart) {
-            if (model.draft.isEmpty()) FadingText(model.placeholder, style = MossType.body, color = c.secondary, maxLines = 2, modifier = Modifier.fillMaxWidth().testTag("composer-hint"),
+            if (model.draft.isEmpty()) FadingText(hint, style = MossType.body, color = c.secondary, maxLines = 2, modifier = Modifier.fillMaxWidth().testTag("composer-hint"),
                 textAlign = if (expanded) androidx.compose.ui.text.style.TextAlign.Start else androidx.compose.ui.text.style.TextAlign.Center)
             BasicTextField(
-                model.draft, { model.draft = it }, textStyle = MossType.body.copy(color = c.text), cursorBrush = SolidColor(if (twoRow) codeAccent() else c.text),
+                box.value, { if (it.text != box.value.text) dictation.off(); box.value = it }, textStyle = MossType.body.copy(color = c.text), cursorBrush = SolidColor(if (twoRow) codeAccent() else c.text),
                 maxLines = 5, keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                 modifier = Modifier.fillMaxWidth().testTag("composer-input").focusRequester(focus).onFocusChanged {
                     focused = it.isFocused
@@ -136,6 +144,8 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
     }
     val trailing: @Composable () -> Unit = {
         Row(Modifier.testTag("composer-trailing"), verticalAlignment = Alignment.CenterVertically) {
+            val mic = ComposerRules.showsMic(model.isRunning, model.draft, dictation.here, focused || spoken, dictation.isOn)
+            if (mic) DictationButton(dictation, box, focused)
             when (primary) {
                 ComposerRules.Primary.stop -> InverseCircle(36.dp, "Stop", onClick = { scope.launch { model.stop() } }) {
                     if (model.isInterrupting) CircularProgressIndicator(Modifier.size(18.dp), color = c.onInverse, strokeWidth = 2.dp)
@@ -143,10 +153,11 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
                 }
                 ComposerRules.Primary.send -> InverseCircle(36.dp, "Send", enabled = model.canSend, onClick = {
                     // The keyboard and the field's focus stay as they are (the owner, 2026-12-22: "sending a message shouldnt close the keyboard").
+                    dictation.off()
                     scope.launch { model.send() }
                 }) { Icon(MossIcon.ArrowUp.vector, null, tint = c.onInverse, modifier = Modifier.size(20.dp)) }
-                ComposerRules.Primary.microphone -> Icon(MossIcon.Microphone.vector, null, tint = c.text,
-                    modifier = Modifier.size(44.dp).padding(10.dp).clearAndSetSemantics {})
+                // Nothing to press on a phone without it: the slot stays, so the hint keeps its place.
+                ComposerRules.Primary.microphone -> if (!mic) Spacer(Modifier.size(44.dp))
             }
         }
     }
@@ -162,8 +173,8 @@ fun Composer(model: ConversationModel, preset: ComposerPreset, pickerOpen: Boole
         ComposerFrame(tall, field, { if (hasRows || twoRow) plus() else Spacer(Modifier.width(44.dp)) }, trailing) {
             val group = ModelGroup.groupOf(offers.model, ModelGroup.groups(offers.models))
             ModelEffortChip(group?.base?.shortName ?: group?.title ?: "Model and effort", offers.effort,
-                onClick = { onControls(if (offers.efforts.size > 1) Controls.SLIDER else Controls.MODEL) }, modifier = Modifier.weight(1f))
-            LevelButton(PermissionLevel.of(model.level), model.computerName, onClick = { onControls(Controls.LEVEL) })
+                onClick = { dictation.end(); onControls(if (offers.efforts.size > 1) Controls.SLIDER else Controls.MODEL) }, modifier = Modifier.weight(1f))
+            LevelButton(PermissionLevel.of(model.level), model.computerName, onClick = { dictation.end(); onControls(Controls.LEVEL) })
         }
     }
 }
@@ -350,7 +361,7 @@ fun ComposerPicker(model: ConversationModel, open: Boolean = true, onClose: () -
                     // Each model once; a model with faster modes offers them as a choice under its row, once it is the one in use.
                     ModelGroup.groups(offers.models).forEach { group ->
                         val here = group.contains(offers.model)
-                        PickerRow(group.title, MossIcon.Chip.vector, selected = here) {
+                        PickerRow(group.row, MossIcon.Chip.vector, selected = here) {
                             if (group.hasModes) { if (!here) scope.launch { model.setModel(group.base) } }
                             else { scope.launch { model.setModel(group.base) }; onClose() }
                         }

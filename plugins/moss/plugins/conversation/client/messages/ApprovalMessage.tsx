@@ -57,11 +57,13 @@ function Buttons({ options, lead, asGiven }: { options: readonly ApprovalOption[
     return (
       <div className="cl-conv-approval__buttons">
         {lead}
-        <span className="cl-conv-approval__button">
-          <Card.Deny />
-        </span>
-        <span className="cl-conv-approval__button">
-          <Card.Approve />
+        <span className="cl-conv-approval__answers">
+          <span className="cl-conv-approval__button" data-kind="deny">
+            <Card.Deny />
+          </span>
+          <span className="cl-conv-approval__button" data-kind="approve">
+            <Card.Approve />
+          </span>
         </span>
       </div>
     );
@@ -74,17 +76,24 @@ function Buttons({ options, lead, asGiven }: { options: readonly ApprovalOption[
   return (
     <div className="cl-conv-approval__buttons">
       {lead}
-      {ordered.map((o) => (
-        <span key={o.id} className="cl-conv-approval__button" data-kind={o.kind} data-always={o.remember === "always" || undefined}>
-          {o.kind === "approve" ? <Card.Approve option={o.id} /> : <Card.Deny option={o.id} />}
-        </span>
-      ))}
+      {/* The answers stay together: in a narrow card the whole row of them goes under what shows the rest. */}
+      <span className="cl-conv-approval__answers">
+        {ordered.map((o) => (
+          <span key={o.id} className="cl-conv-approval__button" data-kind={o.kind} data-always={o.remember === "always" || undefined}>
+            {o.kind === "approve" ? <Card.Approve option={o.id} /> : <Card.Deny option={o.id} />}
+          </span>
+        ))}
+      </span>
     </div>
   );
 }
 
 /** A card the app says in a line and a preview of its own (each app's card-summary.ts): a bot's tool call, and a coding agent's
  *  (`agent-permission`, which has the same shape). Its fields sit behind one control. */
+/** The most lines of a tool card's reason shown at once: it gives way before what is run does. The whole of it is one press away. */
+const REASON_LINES = 3;
+/** A folded card's subject: one line in its frame (a command, the start of a change). */
+const SUBJECT_LINES = 2;
 /** The most lines of a start card's `detail` shown at once. */
 const DETAIL_LINES = 12;
 
@@ -107,13 +116,16 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
     const snap = () => {
       el.style.maxHeight = "";
       const room = el.clientHeight;
-      if (el.scrollHeight <= room + 1) return;
+      const over = el.scrollHeight > room + 1;
+      // Where not everything has room, what is run comes first, then a warning, then the rest (the stylesheet's order): nobody answers without having
+      // seen what about. The sum of the heights is the same in either order, so this never goes back and forth.
+      el.toggleAttribute("data-tight", over);
+      if (!over) return;
       const top = el.getBoundingClientRect().top;
       const lh = (Number.parseFloat(getComputedStyle(el).fontSize) || 14) * 1.38;
       let end = 0;
       let first = true;
-      for (const child of Array.from(el.children)) {
-        const r = child.getBoundingClientRect();
+      for (const r of Array.from(el.children, (child) => child.getBoundingClientRect()).sort((a, b) => a.top - b.top)) {
         if (r.height === 0) continue;
         const bottom = r.bottom - top + el.scrollTop;
         if (first) { end = Math.min(bottom, room); first = false; continue; }
@@ -206,7 +218,7 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
   }
   const tool = summarised(item.cardKind);
   // The core's rows for a start card's rest, one press away (never a tool call's input). The no-internet card has none: it is whole as it is.
-  const withDetail = item.cardKind === "change" && item.subject !== "local-model";
+  const withDetail = item.cardKind === "change" && item.subject !== "local-model" && item.subject !== "default-model";
   return (
     <section
       className="cl-conv-approval"
@@ -221,14 +233,27 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
           <div className="cl-conv-approval__head">
             <IconShield />
             <div className="cl-conv-approval__title">
-              <Card.Field name="title" lines={folded ? 1 : undefined} />
+              {/* A tool card asks one question, which says who, what and where; folded it is the same question on one line. */}
+              <Card.Field name={tool ? "summary" : "title"} lines={folded ? 1 : undefined} />
             </div>
           </div>
+          {/* Folded with its answers still in sight, a card shows the start of what they are about. */}
+          {folded ? (
+            <div className="cl-conv-approval__subject">
+              {tool ? <Card.Field name="preview" lines={SUBJECT_LINES} /> : <Card.Field name={item.cardKind === "elicitation" ? "host" : "what"} lines={SUBJECT_LINES} />}
+            </div>
+          ) : null}
           <div className="cl-conv-approval__body" ref={bodyRef}>
           {tool ? (
             <>
-              <Slot name="summary" />
+              {/* Why it is asked, and a warning where the card has one, stand over what is run: neither is ever behind the control. */}
+              <Slot name="reason" lines={all ? undefined : REASON_LINES} />
+              <Slot name="risk" />
               <Slot name="preview" />
+              {/* What "Always allow" would keep, read before it is pressed. */}
+              <Slot name="always" />
+              {/* A card that is denied when nobody answers says when; that it waits, the card itself says. */}
+              {item.expiresAt !== undefined ? <Slot name="expires" /> : null}
               {/* The rest of what the card holds, one press away (never the call's raw input: that stays in the app's own card). */}
               {all ? (
                 <div className="cl-conv-approval__more" id={moreId}>
@@ -236,6 +261,8 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
                   <Slot name="what" />
                   <Slot name="paths" />
                   <Slot name="command" />
+                  <Slot name="computer" />
+                  {item.expiresAt === undefined ? <Slot name="expires" /> : null}
                 </div>
               ) : null}
             </>
@@ -244,6 +271,7 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
               <Slot name="source" />
               <Slot name="what" />
               <Slot name="host" />
+              <Slot name="reason" />
               <Slot name="command" />
               <Slot name="paths" />
               {withDetail && all ? (
@@ -251,15 +279,14 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
                   <Slot name="detail" lines={DETAIL_LINES} />
                 </div>
               ) : null}
+              <div className="cl-conv-approval__facts">
+                <Slot name="computer" />
+                <Slot name="risk" />
+              </div>
+              <Slot name="always" />
+              <Slot name="expires" />
             </>
           )}
-          <div className="cl-conv-approval__facts">
-            <Slot name="computer" />
-            <Slot name="risk" />
-          </div>
-          <Slot name="reason" />
-          <Slot name="always" />
-          <Slot name="expires" />
           </div>
           <Buttons
             options={item.options}
@@ -268,8 +295,8 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
                 {S.approvalOpen}
               </button>
               {tool || withDetail ? (
-                <button type="button" className="cl-conv-link-button cl-conv-approval__show-all" aria-expanded={all} aria-controls={all ? moreId : undefined} onClick={() => setAll((v) => !v)}>
-                  {all ? S.showLess : S.approvalShowAll}
+                <button type="button" className="cl-conv-link-button cl-conv-approval__show-all" aria-expanded={all} aria-controls={all ? moreId : undefined} {...(all ? {} : { "aria-label": S.approvalShowAll, title: S.approvalShowAll })} onClick={() => setAll((v) => !v)}>
+                  {all ? S.showLess : S.approvalShowAllShort}
                 </button>
               ) : null}
             </>}

@@ -30,6 +30,7 @@
 // `agent.interrupt`, `agent.stop`, `agent.setModel`, `agent.turnState` (requests) and `agent.pause` (a notice); B → A
 // `agent.event`, `agent.transcript`, `agent.turnEnded`, `agent.truncated`, `agent.late` (notices) and `agent.message` (a
 // request). A turn's notices carry the run (the opener's daemon) that sent it.
+import type { PromptPicture } from "./acp/session";
 import { randomBytes } from "node:crypto";
 import { closeSync, constants, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
 import { join } from "node:path";
@@ -75,7 +76,7 @@ const AgentId = SessionId.regex(/^agent_[A-Za-z0-9_-]{6,64}$/);
 const Model = z.string().min(1).max(256);
 const Prompt = z.object({
   text: z.string().max(MAX_PROMPT),
-  images: z.array(z.object({ mimeType: z.string().min(1).max(128), data: z.string().max(MAX_PROMPT) })).max(64).optional(),
+  images: z.array(z.object({ mimeType: z.string().min(1).max(128), data: z.string().max(MAX_PROMPT), n: z.number().int().positive().optional() })).max(64).optional(),
 }).refine((p) => p.text.length + (p.images ?? []).reduce((n, i) => n + i.data.length, 0) <= MAX_PROMPT, "the prompt is too large");
 
 const OpenParams = z.object({
@@ -104,7 +105,8 @@ const TruncatedParams = z.object({ id: AgentId, turn: z.number().int().positive(
  *  (B keeps each agent's last end), or unknown (B no longer has the agent or that turn: it restarted). */
 const TurnStateParams = z.object({ id: AgentId, turn: z.number().int().positive(), ...Run, ...Fence });
 const ModelParams = z.object({ id: AgentId, model: Model, effort: Model.optional(), ...Fence });
-const LevelParams = z.object({ id: AgentId, level: Level, ...Fence });
+/** `level: null`: none of its own, it follows this computer's level. */
+const LevelParams = z.object({ id: AgentId, level: Level.nullable(), ...Fence });
 const PauseParams = z.object({ paused: z.boolean(), epoch: z.string().min(1).max(64), ...Fence });
 const StateReply = z.object({ paused: z.boolean(), epoch: z.string().min(1).max(64) });
 const EventParams = z.object({ id: AgentId, turn: z.number().int().positive(), event: z.record(z.string(), z.unknown()), ...Run, ...Fence });
@@ -140,11 +142,11 @@ function parse<T>(schema: z.ZodType<T>, raw: unknown, what: string): T {
 /** What B's driver is handed for a turn: the prompt A built from the turn's input (its images read on A). */
 interface PeerPromptInput {
   from: "peer-prompt";
-  prompt: { text: string; images?: { mimeType: string; data: string }[] };
+  prompt: { text: string; images?: PromptPicture[] };
 }
 
 /** The prompt of a turn A sent, or undefined for any other input (the manager's `promptOf` then applies). */
-export function peerPromptOf(input: TurnInput): { text: string; images?: { mimeType: string; data: string }[] } | undefined {
+export function peerPromptOf(input: TurnInput): { text: string; images?: PromptPicture[] } | undefined {
   const i = input as unknown as Partial<PeerPromptInput>;
   return i.from === "peer-prompt" && i.prompt !== undefined ? i.prompt : undefined;
 }
@@ -1225,7 +1227,10 @@ export class RemoteAgentDriver implements SessionDriver {
     if (!(await holdWhilePaused(this.#peers.pauseGate(), ctl.signal))) return { reason: "interrupted" };
     let prompt: PeerPromptInput["prompt"];
     try {
-      prompt = await this.#e.promptOf(input);
+      const { text, images } = await this.#e.promptOf(input);
+      // Its pictures go as they are; where they lie here says nothing there.
+      const carried = images?.map(({ path: _here, ...i }) => i) ?? [];
+      prompt = { text, ...(carried.length === 0 ? {} : { images: carried }) };
     } catch (err) {
       return { reason: "failed", failure: "error", text: err instanceof Error ? err.message : String(err) };
     }
@@ -1490,7 +1495,7 @@ export class RemoteAgentDriver implements SessionDriver {
   }
 
   /** The approval level the person chose: judged where the agent runs, which says when it applies. */
-  async setLevel(level: Level): Promise<"now" | "at-turn-end"> {
+  async setLevel(level: Level | null): Promise<"now" | "at-turn-end"> {
     const reply = await this.#peers.request<{ applies?: unknown }>(this.device, "agent.setLevel", { id: this.#e.id, level });
     return reply?.applies === "at-turn-end" ? "at-turn-end" : "now";
   }

@@ -5,7 +5,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { findGitBash, installPathOf, gitBashSourcesFor, LIVE_GIT_BASH_SOURCES, NO_GIT_BASH_SOURCES } from "../../src/fence/git-bash";
+import { findGitBash, installPathOf, gitBashSourcesFor, LIVE_GIT_BASH_SOURCES, lookAtShells, NO_GIT_BASH_SOURCES, thereAtLastLook } from "../../src/fence/git-bash";
 import { windowsHookShell } from "../../src/fence/spawn";
 import { windowsShells } from "../../src/fence/win-fenced";
 import { gitBashPathFrom, Settings } from "../../src/settings";
@@ -13,6 +13,40 @@ import { gitBashPathFrom, Settings } from "../../src/settings";
 const std = "C:\\Program Files\\Git\\bin\\bash.exe";
 const has = (...places: string[]) => (p: string) => places.includes(p);
 const none = { setting: () => undefined, registry: () => [] as string[] };
+
+describe("the last look", () => {
+  // Folders of these rows' own names: what was seen is kept for the process.
+  const env = { ProgramFiles: "C:\\last-look\\Program Files", SystemRoot: "C:\\last-look\\Windows" };
+  const bash = "C:\\last-look\\Program Files\\Git\\bin\\bash.exe";
+  const ps = "C:\\last-look\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
+
+  test("a disk that doesn't answer holds nobody up: the answer is the last look's, and the new one is taken when it comes", async () => {
+    await lookAtShells(env, none, async (p) => p === bash || p === ps);
+    let answer: (is: boolean) => void = () => {};
+    let asked = 0;
+    const stuck = (_p: string) => { asked++; return new Promise<boolean>((r) => { answer = r; }); };
+    expect(findGitBash(env, (p) => thereAtLastLook(p, stuck), none)).toBe(bash);
+    // Asked again meanwhile: the look on its way is shared.
+    expect(thereAtLastLook(bash, stuck)).toBe(true);
+    expect(asked).toBe(1);
+    answer(false);
+    await Bun.sleep(0);
+    expect(findGitBash(env, (p) => thereAtLastLook(p, async () => false), none)).toBeNull();
+  });
+
+  test("a command's start looks anew first: a Git installed or removed since is seen", async () => {
+    await lookAtShells(env, none, async (p) => p === ps);
+    await lookAtShells(env, none, async () => true);
+    expect(findGitBash(env, (p) => thereAtLastLook(p, async () => true), none)).toBe(bash);
+    // A look that began before it and answers after it changes nothing.
+    let late: (is: boolean) => void = () => {};
+    thereAtLastLook(ps, () => new Promise<boolean>((r) => { late = r; }));
+    await lookAtShells(env, none, async () => false);
+    late(true);
+    await Bun.sleep(0);
+    expect(windowsShells(env, (p) => thereAtLastLook(p, async () => false), none)).toEqual({ bash: null, powershell: null });
+  });
+});
 
 describe("findGitBash", () => {
   test("the standard places as before: all users first, then this user; PATH is never looked in", () => {

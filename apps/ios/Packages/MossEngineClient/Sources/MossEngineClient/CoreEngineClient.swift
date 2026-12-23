@@ -502,6 +502,8 @@ public actor CoreEngineClient: EngineClient {
             emitDelivered(session) { $0.turnStarted(seqs, at: seq) }
         case .turnStep(let text):
             emit(.turnStep(subject: session, text: text))
+        case .replyBubble(let text, let first):
+            emit(.replyBubble(subject: session, text: text, first: first))
         case .turnEnded:
             emit(.statusLine(subject: session, line: nil))
             // Older hosts have no activity feed. Only use the numbered end event
@@ -1116,10 +1118,14 @@ public actor CoreEngineClient: EngineClient {
         let beforeSeq = before == nil ? nil : oldestSeq[session]
         if before != nil, beforeSeq == nil { return MessagePage(session: session, messages: [], hasMore: false) }
         let n = UInt32(max(1, min(limit, 500)))
-        let p: LinkPage
+        var p: LinkPage
         if let bot { p = try await c.conversation(bot: bot, beforeSeq: beforeSeq, limit: n) } else { p = try await c.history(session: session, beforeSeq: beforeSeq, limit: n) }
         let sid = p.session
-        if bot != nil, sid != session { await follow(c, sid) }
+        if let bot, sid != session {
+            await follow(c, sid)
+            // Its session was known only now: read once more behind the follow, so nothing falls between here either.
+            if before == nil { p = try await c.conversation(bot: bot, beforeSeq: nil, limit: n) }
+        }
         // The page goes on before the oldest place in the log (a record shown as set aside has none).
         let placed = p.items.map(\.seq).filter { !EarlierShown.isShown($0) }
         if let low = placed.min() {

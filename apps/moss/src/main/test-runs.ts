@@ -289,9 +289,9 @@ function turnMotion(name: string, mood: "thinking" | "working" | "asking"): stri
       moved, connected: faces.map(c => c.isConnected), paused: document.documentElement.hasAttribute("data-moss-paused"),
       reduced: matchMedia("(prefers-reduced-motion: reduce)").matches, visibility: document.visibilityState
     }));
-    // The step is written out by now, on one line inside its bubble.
+    // The step stands on one line inside its bubble.
     if ("${mood}" !== "asking") {
-      const words = line.querySelector("[data-step-words]");
+      const words = line.querySelector("[data-step]");
       for (let i = 0; i < 40 && !line.querySelector("[role=status]").textContent.startsWith(words?.textContent || "-"); i++) await new Promise((resolve) => setTimeout(resolve, 50));
       if (!words?.textContent || words.getClientRects().length !== 1) throw new Error("No step on one line: " + words?.textContent);
     }
@@ -623,6 +623,8 @@ export const SCENES: readonly Scene[] = [
   { name: "approval-invented", cards: "invented", go: { bot: "juniper", panel: false, strip: false } },
   // A change another bot wanted, on MOSS's own card and on the engine's for a plugin: who wanted it is seen with nothing opened.
   { name: "approval-wanted", cards: "wanted", go: { bot: "juniper", panel: false, strip: false } },
+  // Another bot's instructions and look changed in one call: all of it on the one card.
+  { name: "approval-edit-bot", cards: "edit-bot", go: { bot: "juniper", panel: false, strip: false } },
   { name: "approval-wanted-plugin", cards: "wanted-plugin", go: { bot: "juniper", panel: false } },
   { name: "strip", go: { bot: "kite", panel: false }, run: STRIP_CHECK },
   // Two cards in the strip at once (a bot with none of its own: Maple), the strip at its fullest.
@@ -681,6 +683,9 @@ export const SCENES: readonly Scene[] = [
   { name: "settings-tab-models-open", go: { page: "settings", section: "models", strip: false }, run: SETTINGS_PRESS("[data-item='model.default'] [data-pick-open]") },
   { name: "settings-tab-menu-bar", go: { page: "settings", section: "menu-bar", strip: false } },
   { name: "settings-tab-voice", go: { page: "settings", section: "voice", strip: false } },
+  // The provider that waits for its key, pressed: its key is typed under its line.
+  { name: "settings-tab-voice-key", go: { page: "settings", section: "voice", strip: false }, run: SETTINGS_PRESS(".cl-voice-choice:last-of-type .cl-voice-choice__pick[data-off]") },
+  { name: "settings-tab-voice-language", go: { page: "settings", section: "voice", strip: false }, run: SETTINGS_PRESS("[data-item='plugin:moss/voice.language'] [data-pick-open]") },
   { name: "settings-tab-plugins", go: { page: "settings", section: "plugins", strip: false } },
   { name: "settings-tab-plugins-one", go: { page: "settings", section: "plugins", strip: false }, run: SETTINGS_PRESS("[data-plugin-settings='moss/web']") },
   { name: "settings-tab-plugins-added", go: { page: "settings", section: "plugins", strip: false }, run: SETTINGS_PRESS("[data-plugin-settings='weather-notes']") },
@@ -713,6 +718,8 @@ export const SCENES: readonly Scene[] = [
   { name: "long-scrolled", go: { bot: "maple", panel: false, strip: false }, run: `(() => { const m = document.querySelector(".messages"); m.scrollTop = Math.round(m.scrollHeight * 0.4); })()` },
   // No internet: the one card, in the chat that asked, under the line that says his message waits (MOSS_RENDER_SCENES=no-internet).
   { name: "no-internet", cards: "offline", go: { bot: "juniper", panel: false, strip: false }, run: `new Promise((r) => setTimeout(r, 1500))` },
+  // Claude Opus 5.6 refused for want of data retention: one card offers Opus 5.5 (MOSS_RENDER_SCENES=model-refused).
+  { name: "model-refused", cards: "retention", go: { bot: "juniper", panel: false, strip: false }, run: `new Promise((r) => setTimeout(r, 1500))` },
   { name: "no-internet-settings", go: { page: "settings", section: "models", strip: false } },
   { name: "no-internet-settings-help", go: { page: "settings", section: "models", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); const m = document.querySelector("[data-item='model.local'] [data-help-mark] button"); if (!m) throw new Error("no question mark on the Local model row"); m.click(); })()` },
   { name: "no-internet-routine", go: { bot: "juniper", panel: true, strip: false }, run: `document.querySelector("[data-panel-tab=routines] [role=tab]").click(); document.querySelector("[data-routine-edit]").click()` },
@@ -739,6 +746,9 @@ export const SCENES: readonly Scene[] = [
   { name: "polish-list-width", go: { bot: "juniper", panel: false, strip: false }, run: POLISH_WIDTH },
   // The README's pictures (MOSS_RENDER_SCENES=readme-, the fake engine's README world): light, the usual size, `<scene>.png`
   // with the words of every frame beside it in `<scene>.txt`. A run with no prefix leaves them out.
+  // The website's pictures of the setup guide (MOSS_RENDER_SCENES=site-setup-, a fake engine that serves the guide).
+  { name: "site-setup-provider", go: { bot: "juniper", panel: false, strip: false, guide: "providers" }, run: `(async () => { await new Promise((r) => setTimeout(r, 1500)); if (!/Anthropic/.test(document.querySelector(".setup")?.textContent ?? "")) throw new Error("the guide lists no provider"); })()` },
+  { name: "site-setup-model", go: { bot: "juniper", panel: false, strip: false, guide: "model" }, run: `(async () => { await new Promise((r) => setTimeout(r, 1500)); if (!/Claude Opus 5\\.6/.test(document.querySelector(".setup")?.textContent ?? "")) throw new Error("the guide shows no default model"); })()` },
   { name: "readme-conversation", go: { bot: "maple", panel: false, strip: false }, run: README_CONVERSATION },
   { name: "readme-bot-settings", go: { page: "settings", bot: "juniper", botTab: "model", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); if (!document.querySelector("[data-settings=effort]")) throw new Error("no Effort on Juniper's page"); })()` },
   { name: "readme-plugins", go: { page: "plugins", strip: false } },
@@ -758,26 +768,6 @@ export function partOf<T>(scenes: readonly T[], part: string | undefined): reado
 export function scenesFor(only: string | undefined): readonly Scene[] {
   // The bot in the neutral colour: in the list between the others, over its conversation with a card in its colour, in its own
   // settings, and in the menu bar's panel.
-  // A bot's steps as one strip: the line as it stood at each of these moments of the same turn, then the answer under them.
-  if (only === "bot-steps") return [{ name: "bot-steps", go: { bot: "brook", panel: false, strip: false, calm: false }, run: `(async () => {
-    const wanted = ["Think", "Thinking", "Thin", "Listing Open", "Listing OpenCode's models", "Listing", "Starting OpenCode"];
-    const kept = [];
-    for (let i = 0; i < 4000 && kept.length < wanted.length; i++) {
-      const line = document.querySelector(".messages [data-status-line]");
-      const words = line?.querySelector("[data-step-words]")?.textContent ?? "";
-      const want = wanted[kept.length];
-      const whole = ["Thinking", "Listing OpenCode's models", "Starting OpenCode"].includes(want);
-      if (line && (whole ? words === want : words.startsWith(want.slice(0, 3)) && Math.abs(words.length - want.length) <= 2)) kept.push(line.cloneNode(true));
-      await new Promise((r) => setTimeout(r, 4));
-    }
-    if (kept.length < wanted.length) throw new Error("Only " + kept.length + " moments of the line were seen");
-    for (let i = 0; i < 200 && document.querySelector(".messages [data-status-line]"); i++) await new Promise((r) => setTimeout(r, 50));
-    if (document.querySelector(".messages [data-status-line]")) throw new Error("The line stayed under the answer");
-    const answer = [...document.querySelectorAll(".messages .bubble-row--bot")].at(-1);
-    // Only this turn: what was said before it goes.
-    for (let old = answer.previousElementSibling; old; old = old.previousElementSibling) old.style.display = "none";
-    for (const k of kept) answer.before(k);
-  })()` }];
   if (only === "face-ink") return [
     { name: "face-ink-card", go: { bot: "fern", panel: false, strip: false } },
     { name: "face-ink-settings", go: { bot: "fern", botPanel: "fern", panel: false, strip: false }, run: `(async () => {
@@ -815,6 +805,22 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
   if (only?.startsWith("start-")) return ["starting", "slow", "failed", 300, 480, 580, 720, 920].map((start) => ({
     name: `start-${start}`, go: { bot: "juniper", panel: false, strip: false, start },
   }));
+  // What the engine has to tell the person (the fake engine has such a thing then, render.ts): the row with its bell and the dot of something new,
+  // and its list.
+  // The row is in the menu of the person's button. A window that already has the menu or the list open is left as it is there.
+  const notices = (list: boolean) => `new Promise((ok, no) => {
+    const row = () => document.querySelector("[data-notices-row]");
+    if (!row()) document.querySelector("[data-person]").click();
+    setTimeout(() => {
+      if (!row()) return no(new Error("no row of notices"));
+      if ((document.querySelector("[data-notices-list]") !== null) !== ${list}) row().click();
+      ok(true);
+    }, 400);
+  })`;
+  if (only === "notices") return [
+    { name: "notices", go: { bot: "juniper", panel: false, strip: false }, run: notices(false) },
+    { name: "notices-open", go: { bot: "juniper", panel: false, strip: false }, run: notices(true) },
+  ];
   if (only === "pair-one") return ["scan", "words", "done", "cancelled"].map(stage => ({
     name: "pair-one-" + stage, go: { bot: "fern", panel: false },
   }));
@@ -885,6 +891,8 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
       scene("bot-tables-card", "juniper", ".messages .cl-conv-ui__table td"),
       ...([["one", "sage"], ["three", "basil"]] as const).map(([name, bot]) => scene(`bot-sessions-${name}`, bot, ".basic-session [data-agent-mark]")),
       scene("bot-sessions-gone", "clove", ".basic-session[data-missing]"),
+      ...([["short", "hazel"], ["long", "linden"], ["steps", "rowan"]] as const).map(([name, bot]) => scene(`bot-code-${name}`, bot, ".bubble--code [data-code]")),
+      scene("bot-code-links", "olive", TABLE),
     ];
   }
   if (only === "openui-transcript") return [{
@@ -933,7 +941,7 @@ export function scenesFor(only: string | undefined): readonly Scene[] {
       if (!document.querySelector("[data-bot-panel] [data-eyes=capsule][aria-checked=true]")) throw new Error("Capsule eyes were not selected");
     })()`,
   }];
-  return only === undefined || only === "" ? SCENES.filter((x) => !x.name.startsWith("readme-") && !x.name.startsWith("pair-")) : SCENES.filter((x) => x.name.startsWith(only));
+  return only === undefined || only === "" ? SCENES.filter((x) => !x.name.startsWith("readme-") && !x.name.startsWith("pair-") && !x.name.startsWith("site-")) : SCENES.filter((x) => x.name.startsWith(only));
 }
 
 /** Words that must never be in a README picture: the test world's phrases, temp and home paths, a runner's or a machine's name,

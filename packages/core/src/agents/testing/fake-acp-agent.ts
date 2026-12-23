@@ -82,6 +82,8 @@ export interface FakeAcpConfig {
   /** How a steer into a running turn is answered, where the quirks name a way (`turns.steering`): `injected` by default,
    *  `failed`, or `hang` (never answered). With no turn running it answers `promptRequired`, as asked. */
   steer?: "injected" | "startedNewTurn" | "failed" | "hang";
+  /** It takes no pictures in a prompt, as MOSS's own agent doesn't. */
+  noPictures?: true;
   /** Variables every MCP server it starts gets, whatever its quirks pass on. A run on a test-marked core gives the
    *  test's keychain file's variable here: that core refuses to start (as the bridge too) without it, and an agent's
    *  own environment never carries a MOSS_ variable (buildAgentEnv). */
@@ -206,9 +208,10 @@ function caps(): Record<string, unknown> {
   if (q.sessions.load.supported) sessionCaps["load"] = {};
   if (q.sessions.resume.supported) sessionCaps["resume"] = {};
   if (q.sessions.close) sessionCaps["close"] = {};
+  if (q.sessions.fork) sessionCaps["fork"] = {};
   const c: Record<string, unknown> = {
     loadSession: q.sessions.load.supported,
-    promptCapabilities: { image: true, audio: false, embeddedContext: false },
+    promptCapabilities: { image: cfg.noPictures !== true, audio: false, embeddedContext: false },
     sessionCapabilities: sessionCaps,
   };
   if (!q.capabilities.httpMcpUnadvertised) c["mcpCapabilities"] = { http: q.mcp.transports.includes("http"), sse: q.mcp.transports.includes("sse") };
@@ -235,6 +238,13 @@ async function handle(method: string, params: Record<string, unknown>): Promise<
       report({ type: "session", how: "new", sessionId, meta: params["_meta"] ?? null, servers: names(params["mcpServers"]), cwd: params["cwd"] ?? null });
       startMcpServers(params["mcpServers"]);
       return { sessionId, configOptions: configOptions(), ...(cfg.acpModes?.length ? { modes: { currentModeId: acpMode, availableModes: cfg.acpModes.map((id) => ({ id, name: id })) } } : {}) };
+    }
+    case "session/fork": {
+      if (!q.sessions.fork) throw new RpcError(-32601, `fake agent: no ${method}`);
+      sessionId = `fake-fork-${++sessionSeq}`;
+      report({ type: "session", how: "fork", from: params["sessionId"], sessionId, meta: params["_meta"] ?? null, servers: names(params["mcpServers"]), cwd: params["cwd"] ?? null });
+      startMcpServers(params["mcpServers"]);
+      return { sessionId, configOptions: configOptions() };
     }
     case "session/set_mode": {
       const id = String(params["modeId"]);

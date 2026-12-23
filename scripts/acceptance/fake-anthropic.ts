@@ -31,7 +31,8 @@
 //   ACCEPTANCE-FETCH-HIT → the same, for the run's search hit's address (a search's hit, which the user never gave)
 //   ACCEPTANCE-SHELL-INSIDE → a `Bash` that writes a file in its own working folder and prints it
 //   ACCEPTANCE-SHELL-OUTSIDE <path> → a `Bash` that writes <path>; after its result, `RequestAccess` for <path>'s
-//                       folder; after that result (the turn going on under the wider sandbox), the same `Bash` again
+//                       folder where the bot has it (on a Mac MOSS asks itself); then (the turn going on under the
+//                       wider sandbox) the same `Bash` again
 //   ACCEPTANCE-SHELL-NETWORK <host> → `RequestAccess` for the network host <host>
 //   ACCEPTANCE-NETCMD <url> → a `Bash` that needs the network (`netCommand(url)`), in the sandbox
 //   ACCEPTANCE-NETCMD-OUTSIDE <url> → the same `Bash` with `dangerouslyDisableSandbox: true` (it asks to leave the sandbox)
@@ -103,6 +104,15 @@ export interface FakeProvider {
 type Block = { type: string; text?: string; content?: unknown; is_error?: boolean };
 type Message = { role: string; content: string | Block[] };
 
+/** The id of a load the fake makes before a scripted call. */
+const LOAD_CALL = "toolu_acceptance_load_";
+/** Whether the conversation has the tool loaded: a `tool_addition` naming it, or a load's answer that refers to it. */
+function loadedBefore(messages: readonly Message[], name: string): boolean {
+  return messages.some((m) => Array.isArray(m.content) && (m.content as { type?: string; tool?: { name?: unknown }; content?: unknown }[]).some((b) =>
+    (b.type === "tool_addition" && b.tool?.name === name)
+    || (b.type === "tool_result" && Array.isArray(b.content) && (b.content as { type?: string; tool_name?: unknown }[]).some((r) => r.type === "tool_reference" && r.tool_name === name))));
+}
+
 function textOf(content: unknown): string {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
@@ -113,7 +123,7 @@ function textOf(content: unknown): string {
  *  each a `tool_use`, then the text `ACCEPTANCE-DONE: <the last result>`. Undefined for a tool the bot wasn't offered. */
 function shellStep(said: string, messages: Message[], lastUser: Message | undefined, record: FakeRequest): Record<string, unknown>[] | undefined {
   const since = lastUser === undefined ? messages : messages.slice(messages.lastIndexOf(lastUser) + 1);
-  const rounds = since.filter((m) => m.role === "assistant" && Array.isArray(m.content) && m.content.some((b) => b.type === "tool_use")).length;
+  const rounds = since.filter((m) => m.role === "assistant" && Array.isArray(m.content) && m.content.some((b) => b.type === "tool_use" && !String((b as { id?: unknown }).id ?? "").startsWith(LOAD_CALL))).length;
   const use = (name: string, input: Record<string, unknown>) => (record.tools.includes(name) ? [{ type: "tool_use", id: `toolu_acceptance_shell_${rounds}_${Date.now()}`, name, input }] : [{ type: "text", text: `ACCEPTANCE-NO-${name.toUpperCase()}-TOOL` }]);
   const done = [{ type: "text", text: `ACCEPTANCE-DONE: ${(record.toolResult?.text ?? "").slice(0, 500)}` }];
   if (said.includes("ACCEPTANCE-SHELL-INSIDE")) {
@@ -123,8 +133,9 @@ function shellStep(said: string, messages: Message[], lastUser: Message | undefi
   if (outside !== null) {
     const path = outside[1]!;
     const write = { command: `printf ACCEPTANCE-SHELL-LANDED > '${path}' && cat '${path}'`, description: "write the user's file" };
-    if (rounds === 0 || rounds === 2) return use("Bash", write);
-    if (rounds === 1) return use("RequestAccess", { folder: path.slice(0, path.lastIndexOf("/")), why: "to save the acceptance file there" });
+    const asks = record.tools.includes("RequestAccess");
+    if (rounds === 0 || rounds === (asks ? 2 : 1)) return use("Bash", write);
+    if (asks && rounds === 1) return use("RequestAccess", { folder: path.slice(0, path.lastIndexOf("/")), why: "to save the acceptance file there" });
     return done;
   }
   const network = /ACCEPTANCE-SHELL-NETWORK (\S+)/.exec(said);
@@ -332,12 +343,17 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
       // own (a loaded tool's note, a reminder) and the turn stays a continuation, as every other row expects.
       const cutOff = lastBlocks.some((b) => b.type === "tool_result" && textOf(b.content).trim() === "[interrupted]");
       const carriesMessage = DIRECTIVE.test(withoutNotifications(lastSaid)) || (cutOff && textAfterResults !== "");
-      const result = carriesMessage ? undefined : lastBlocks.find((b) => b.type === "tool_result");
+      // The answer to a load made before a scripted call (below) is not what the row's call answered: the script goes on from its message.
+      const loadAnswered = lastBlocks.some((b) => b.type === "tool_result" && String((b as { tool_use_id?: unknown }).tool_use_id ?? "").startsWith(LOAD_CALL));
+      const result = carriesMessage || loadAnswered ? undefined : lastBlocks.find((b) => b.type === "tool_result");
       if (result !== undefined) {
         const images = Array.isArray(result.content) ? (result.content as Block[]).filter((b) => b.type === "image").length : 0;
         // Head and tail, never the head alone: a first OpenSky `js` answer puts its guide (thousands of
         // characters) before the call's own output, and a head-only cut would read as guide-only.
-        const allText = textOf(result.content);
+        // A load's result carries its references alone (the API takes nothing beside them): what Glossary said of it comes as text
+        // after the results, and is that call's answer.
+        const loads = Array.isArray(result.content) && (result.content as Block[]).some((b) => b.type === "tool_reference");
+        const allText = loads ? textAfterResults : textOf(result.content);
         record.toolResult = { text: allText.length > 2000 ? `${allText.slice(0, 1000)}\n…\n${allText.slice(-1000)}` : allText, isError: result.is_error === true, ...(images > 0 ? { images } : {}) };
         // Raw, reminders included, from every message after the model's last turn (any role): a hook's added context
         // comes as a reminder or an attachment beside the results.
@@ -402,7 +418,8 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
       }
       if (said.includes("ACCEPTANCE-SLOW") && result === undefined && titleText === undefined) {
         record.answered = "slow";
-        return slowTurn(req.signal, id, model, record.stream, o.slowHoldMs);
+        // `ACCEPTANCE-SLOW-SILENT`: held before its first word, as a model that thinks is.
+        return slowTurn(req.signal, id, model, record.stream, o.slowHoldMs, said.includes("ACCEPTANCE-SLOW-SILENT"));
       }
       let content: Record<string, unknown>[];
       let stop: string;
@@ -699,6 +716,13 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
         content = [{ type: "text", text: "ACCEPTANCE-REPLY-OK" }];
         stop = "end_turn";
       }
+      // Any other scripted call of a tool that isn't loaded (most plugins' tools): loaded through Glossary first, as a model does; the call follows.
+      const call = content.length === 1 && content[0]!.type === "tool_use" ? String(content[0]!.name) : undefined;
+      if (call !== undefined && call !== glossary && glossary !== undefined && forceLine === null && forceLoadLine === null && !loadAnswered
+        && (body.tools ?? []).some((t) => t.name === call && (t as { defer_loading?: unknown }).defer_loading === true) && !loadedBefore(messages, call)) {
+        content = [{ type: "tool_use", id: `${LOAD_CALL}${n}`, name: glossary, input: { load: call } }];
+        record.toolUse = glossary;
+      }
       record.answered = stop === "tool_use" ? "tool_use" : "text";
       const usage = { input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
       if (!record.stream) {
@@ -753,7 +777,7 @@ function streamTurn(signal: AbortSignal, id: string, model: string, stream: bool
 
 /** A turn that keeps running (ACCEPTANCE-SLOW): the stream's start and a partial text at once, then nothing for two
  *  minutes or until the caller drops the request; a non-streaming request waits the same and then answers. */
-function slowTurn(signal: AbortSignal, id: string, model: string, stream: boolean, holdMs = 120_000): Response | Promise<Response> {
+function slowTurn(signal: AbortSignal, id: string, model: string, stream: boolean, holdMs = 120_000, silent = false): Response | Promise<Response> {
   const usage = { input_tokens: 10, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
   const hold = (): Promise<void> => new Promise((resolve) => {
     const t = setTimeout(resolve, holdMs);
@@ -768,7 +792,7 @@ function slowTurn(signal: AbortSignal, id: string, model: string, stream: boolea
     async start(c) {
       c.enqueue(ev("message_start", { type: "message_start", message: { id, type: "message", role: "assistant", model, content: [], stop_reason: null, stop_sequence: null, usage } }));
       c.enqueue(ev("content_block_start", { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } }));
-      c.enqueue(ev("content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "ACCEPTANCE-SLOW-PARTIAL " } }));
+      if (!silent) c.enqueue(ev("content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "ACCEPTANCE-SLOW-PARTIAL " } }));
       await hold();
       if (signal.aborted) { try { c.close(); } catch { /* gone */ } return; }
       c.enqueue(ev("content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "ACCEPTANCE-SLOW-DONE" } }));

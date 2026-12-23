@@ -9,6 +9,7 @@ import CryptoKit
 /// over the keyboard's top rows (PlusMenuKeyboardUITests has that menu's own rows).
 /// Frames are printed with the prefix `IW ` (the one the workflow's log filter keeps), and the three menus open are printed as small
 /// pictures in the picture flow's format (`IW @@BEGIN`, `IW @@D`, `IW @@END`), since a menu can only be opened by a touch.
+@MainActor
 final class ComposerShapeUITests: XCTestCase {
     private var running: XCUIApplication?
     override func setUp() { continueAfterFailure = false }
@@ -41,7 +42,8 @@ final class ComposerShapeUITests: XCTestCase {
         let b = bar(app)
         return b.textViews.firstMatch.exists ? b.textViews.firstMatch : b.textFields.firstMatch
     }
-    private func words(_ e: XCUIElement) -> String { "\(e.label) \((e.value as? String) ?? "")" }
+    /// In one look: every question goes through the whole screen again, which on a busy runner took the system up to half a minute.
+    private func words(_ e: XCUIElement) -> String { (try? e.snapshot()).map { "\($0.label) \(($0.value as? String) ?? "")" } ?? "" }
     private func steady(_ e: XCUIElement) -> CGRect {
         var last = CGRect.zero
         for _ in 0..<20 { if e.frame == last { break }; last = e.frame; Thread.sleep(forTimeInterval: 0.3) }
@@ -49,29 +51,36 @@ final class ComposerShapeUITests: XCTestCase {
     }
     /// Taps into the field: the composer opens with its second row.
     private func open(_ app: XCUIApplication) {
-        field(app).tap()
+        // There before it can be touched: a tap sent then goes beside the screen, and nothing opens.
+        let box = field(app), end = Date().addingTimeInterval(10)
+        while !box.isHittable && Date() < end { Thread.sleep(forTimeInterval: 0.25) }
+        XCTAssertTrue(box.isHittable, "the field can be touched")
+        box.tap()
         XCTAssertTrue(app.buttons["composer-model"].waitForExistence(timeout: 10), "the model and effort label shows once it is open")
         _ = steady(bar(app))
     }
     /// A row of the model and effort sheet: by its identifier, else by its label (the word alone, or the word and its value).
     private func sheetRow(_ app: XCUIApplication, _ id: String, _ word: String) -> XCUIElement {
-        let sheet = any(app, "composer-model-sheet")
-        let byID = sheet.buttons[id]
+        let byID = app.buttons[id]
         if byID.waitForExistence(timeout: 5) { return byID }
-        return sheet.buttons.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", word, word + ",")).firstMatch
+        return any(app, "composer-model-sheet").buttons.matching(NSPredicate(format: "label == %@ OR label BEGINSWITH %@", word, word + ",")).firstMatch
     }
     /// An item of an open menu.
     private func menuItem(_ app: XCUIApplication, _ title: String) -> XCUIElement {
-        let item = app.menuItems[title]
-        if item.waitForExistence(timeout: 3) { return item }
-        let button = app.buttons[title]
-        XCTAssertTrue(button.waitForExistence(timeout: 5), "the menu offers \(title)")
+        // The system says one or the other.
+        let item = app.menuItems[title], button = app.buttons[title], end = Date().addingTimeInterval(8)
+        repeat {
+            if button.exists { return button }
+            if item.exists { return item }
+            Thread.sleep(forTimeInterval: 0.25)
+        } while Date() < end
+        XCTFail("the menu offers \(title)")
         return button
     }
     /// Waits until the element's label or value says `text`.
     private func waitFor(_ e: XCUIElement, toSay text: String, timeout: TimeInterval = 10) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline { if e.exists && words(e).contains(text) { return true }; Thread.sleep(forTimeInterval: 0.25) }
+        while Date() < deadline { if words(e).contains(text) { return true }; Thread.sleep(forTimeInterval: 0.25) }
         return false
     }
 

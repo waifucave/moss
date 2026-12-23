@@ -2,7 +2,7 @@
 // pressing Create at once works: the agent, then its model and effort, then the folder. Creating starts the session
 // (`agent.start` from the part, the person's press) and opens its tab.
 import { useEffect, useRef, useState } from "react";
-import { projectLeadHint } from "@waifucave/moss-plugin-sdk/session-words";
+import { modelEnds, projectLeadHint } from "@waifucave/moss-plugin-sdk/session-words";
 import { MossIcon, AgentMark } from "@waifucave/moss-plugin-sdk/ui";
 import { agentChoices, effortsFor, modelName, pickAgent, pickFolder, pickModel, startParams, type AgentChoice, type AgentOptions, type BackendRow, type FolderToken, type ModelPick, type RecentStart } from "./preselect";
 import { byPerson } from "./Block";
@@ -184,7 +184,7 @@ export function NewSessionPanel(p: NewSessionPanelProps) {
             <span>{S.model}</span>
             <select value={pick.model ?? ""} onChange={(e) => { const m = e.target.value; if (m === "") { setPick({ from: pick.from }); return; } const efforts = effortsFor(opts, m); setPick({ model: m, ...(pick.effort !== undefined && efforts.includes(pick.effort) ? { effort: pick.effort } : opts.models.find((x) => x.id === m)?.defaultEffort !== undefined ? { effort: opts.models.find((x) => x.id === m)!.defaultEffort! } : {}), from: pick.from }); }}>
               {chosen !== undefined && opts.source !== "catalog" && <option value="">{S.agentsDefault(chosen.name)}</option>}
-              {opts.models.map((m) => <option key={m.id} value={m.id}>{modelName(opts, m.id)}</option>)}
+              {opts.models.map((m) => <option key={m.id} value={m.id}>{modelName(opts, m.id)}{m.endsOn !== undefined && ` · ${modelEnds(m.endsOn)}`}</option>)}
             </select>
           </label>
           {effortsFor(opts, pick.model).length > 0 && (

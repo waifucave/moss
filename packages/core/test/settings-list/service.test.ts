@@ -8,7 +8,7 @@ import { isContractError } from "../../src/contracts/common";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import { FakeComputerRegistry } from "../../src/contracts/fakes/computer-registry";
 import type { SettingsSources } from "../../src/settings-list/entries";
-import { agentsPerBotFrom, Settings, toolTypeFrom } from "../../src/settings";
+import { agentsPerBotFrom, scriptToolFrom, Settings, toolTypeFrom } from "../../src/settings";
 import { SettingsList, recordEntries, type SettingsComputer, type StoredSettingsRecord } from "../../src/settings-list/service";
 import { settingsListWiring } from "../../src/settings-list/wiring";
 import type { SettingsCaller } from "../../src/settings-list/who";
@@ -42,6 +42,7 @@ function world(o: { betaOnline?: boolean; betaFeatures?: string[] | undefined } 
         case "plugin.settings.get": return { settings: [
           { key: "speakReplies", type: "boolean", title: "Speak replies", scope: "account", required: false, value: true, set: false },
           { key: "token", type: "secret", title: "Token", scope: "account", required: false, set: true },
+          { key: "listener", type: "string", title: "Writes down what you say", scope: "account", required: false, value: "", set: false, choices: true },
         ] };
         case "tool.permissions": return { plugins: [] };
         default: return {};
@@ -51,6 +52,10 @@ function world(o: { betaOnline?: boolean; betaFeatures?: string[] | undefined } 
     attach: () => attach,
     async setAttach(m) { attach = m; },
     pluginsWithSettings: () => ["moss/voice"],
+    pluginChoices: async (pluginId, key) => (pluginId === "moss/voice" && key === "listener" ? [
+      { value: "a#mac", title: "This Mac", detail: "free", now: true }, { value: "b#cloud", title: "Cloud", detail: "$1 an hour", help: "Your words go to Cloud." },
+      { value: "c#later", title: "Later", off: "add your Later key in Settings first" }, { title: "no value" }, "not a choice",
+    ] : undefined),
     storedKeys: async () => [{ pluginId: "moss/model-anthropic", index: 0, name: "Anthropic" }],
     botsHere: async () => [],
   };
@@ -423,6 +428,21 @@ describe("settings.set on this environment", () => {
     expect(w.sources.attach()).toBeUndefined();
   });
 
+  test("the script tool on Windows: the choice stays the person's, a turn there keeps the normal tools, and Settings says so on that environment only", async () => {
+    const settings = Settings.parse({ schemaVersion: 3, toolTypes: { coding: "script", bots: { alpha: "script", juniper: "normal" } } });
+    expect((["darwin", "linux", "win32"] as const).map((os) => [scriptToolFrom(settings, undefined, os), scriptToolFrom(settings, "alpha", os), scriptToolFrom(settings, "juniper", os)]))
+      .toEqual([[true, true, false], [true, true, false], [false, false, false]]);
+    for (const os of ["macos", "windows"] as const) {
+      const w = world();
+      const self = w.sources.self;
+      w.sources.self = () => ({ ...self(), os });
+      w.sources.toolType = (bot) => toolTypeFrom(settings, bot);
+      w.sources.setToolType = async () => {};
+      const row = (await w.list.list(phone, "Studio"))[0]!.entries.find((e) => e.id === "coding.toolType")!;
+      expect([os, row.value, row.help?.includes("On Windows the script tool isn't available yet")]).toEqual([os, "script", os === "windows"]);
+    }
+  });
+
   test("Agents per bot: 6 until changed, a whole number from 1 to 20, from the desktop and a phone alike", async () => {
     const w = world();
     let settings = Settings.parse({ schemaVersion: 3 });
@@ -589,6 +609,24 @@ describe("settings.choices", () => {
       { id: "a/one", name: "One", providerName: "Alpha", signedIn: true }, { id: "b/two", name: "Two", providerName: "Beta", signedIn: false }, { id: "c/three", name: "Three" },
     ] }) } } as never);
     expect(await list.choicesHere("models")).toEqual([{ value: "a/one", title: "One · Alpha" }, { value: "c/three", title: "Three" }]);
+  });
+
+  test("a plugin's own field asks the plugin for its choices; one of them is taken, one that can't be chosen now says why, anything else is refused", async () => {
+    const w = world();
+    const id = "plugin:moss/voice.listener";
+    const here = (await w.list.list(app)).find((c) => c.self)!;
+    expect(here.entries.find((e) => e.id === id)).toMatchObject({ kind: "choice", choicesFrom: id, value: "", change: "yes" });
+    expect(await w.list.choices({ computer: "Studio", list: id })).toEqual([
+      { value: "a#mac", title: "This Mac", detail: "free", now: true }, { value: "b#cloud", title: "Cloud", detail: "$1 an hour", help: "Your words go to Cloud." },
+      { value: "c#later", title: "Later", off: "add your Later key in Settings first" },
+    ]);
+    const set = (value: string | null) => w.list.set(app, { computer: "Studio", id, value });
+    expect(await set("b#cloud")).toMatchObject({ applied: true });
+    expect((await refusal(set("c#later"))).message).toBe("Later: add your Later key in Settings first");
+    expect((await refusal(set("nobody"))).code).toBe("invalid");
+    // Back to the plugin's default.
+    expect(await set("")).toMatchObject({ applied: true });
+    expect((await refusal(w.list.choices({ computer: "Studio", list: "plugin:moss/voice.speakReplies" }))).code).toBe("not_found");
   });
 
   test("an environment that is off is refused at once", async () => {

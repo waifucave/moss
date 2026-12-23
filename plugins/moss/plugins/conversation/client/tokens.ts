@@ -26,6 +26,8 @@ export const CATALOG_TOKENS = [
   "color.text.muted",
   "color.text.placeholder",
   "color.text.secondary",
+  "composer.background",
+  "composer.placeholder",
   "font.display",
   "font.line.body",
   "font.line.tight",

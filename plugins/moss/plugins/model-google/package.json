@@ -13,8 +13,9 @@
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
-    "@waifucave/clover-provider-catalog": "0.0.125",
-    "@waifucave/clover-provider-runtime": "0.0.125"
+    "@waifucave/clover-provider-catalog": "0.0.129",
+    "@waifucave/clover-provider-runtime": "0.0.129",
+    "@waifucave/moss-plugin-sdk": "workspace:*"
   },
   "devDependencies": {
     "@types/bun": "1.4.4",

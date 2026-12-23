@@ -111,7 +111,8 @@ test("a host server's tools are listed with their loading and instructions, plac
     // An agents-only, per-computer server: placed here, never a bot's.
     expect(mcp.servers("agent").map((s) => s.server)).toEqual(["web", "acme-blender"]);
     expect(mcp.placement("acme-blender")).toEqual({ name: "acme-blender", kind: "local", computers: ["Studio"] });
-    expect(mcp.servers("agent")[1]!.tools.every((t) => t.load === "preload")).toBe(true);
+    // Only MOSS's own tree is followed when it asks to be loaded always.
+    expect(mcp.servers("agent")[1]!.tools.every((t) => t.load === "on-demand")).toBe(true);
     // stdio and waiting entries aren't served here.
     expect(mcp.placement("files")).toBeUndefined();
     expect(mcp.placement("off")).toBeUndefined();
@@ -248,7 +249,7 @@ test("remote servers fill only names this environment doesn't list; listing() gi
     expect(pluginMcpServerKey(listing[0]!.plugin, listing[0]!.name)).toBe(listing[0]!.server);
     expect(listing[0]!.scope).toBe("agents");
     expect(listing[0]!.scope).toBe("agents");
-    expect(listing[0]!.tools.map((t) => [t.name, t.load])).toEqual([["WebSearch", "preload"], ["WebFetch", "on-demand"], ["Later", "on-demand"]]);
+    expect(listing[0]!.tools.map((t) => [t.name, t.load])).toEqual([["WebSearch", "on-demand"], ["WebFetch", "on-demand"], ["Later", "on-demand"]]);
     expect(Object.keys(listing[0]!.tools[0]!.inputSchema.properties ?? {})).not.toContain("computer");
   } finally {
     mcp.close();
@@ -543,7 +544,7 @@ test("stdio servers: opened through the launcher, local (ticked), framed like ho
     expect(host.opened.map((o) => o.server)).toEqual(["web"]);
     expect(mcp.placement("acme-files")).toEqual({ name: "acme-files", kind: "local", computers: ["Studio"] });
     expect(mcp.localServers()).toEqual([{ server: "acme-files", plugin: "acme", bundled: false }]);
-    expect(mcp.servers("agent").find((s) => s.server === "acme-files")!.tools.every((t) => t.load === "preload")).toBe(true);
+    expect(mcp.servers("agent").find((s) => s.server === "acme-files")!.tools.every((t) => t.load === "on-demand")).toBe(true);
     expect(await mcp.call({ server: "acme-files", tool: "WebSearch", input: {}, as: BOT, session: "b_alpha" })).toEqual({ content: [{ type: "text", text: "ran WebSearch" }] });
     // It crashed too often: the launcher refuses with the reason. The listing stays, and a call answers the reason.
     launcher.opened[0]!.channel.kill();
@@ -1507,10 +1508,12 @@ test("the first turn after a start waits for a bundled plugin whose tools list l
   try {
     // No refresh has run (the engine has just started): nothing is listed or listing.
     expect(names(mcp)).toEqual([]);
+    expect(mcp.stillStarting().map((p) => p.id)).toEqual(["moss/web"]);
     const t0 = Date.now();
     // Every bundled plugin listed inside the bound: nothing is still loading, so the turn carries no line.
     await mcp.settled(5_000);
     expect(mcp.takeFirstTurnLeft()).toEqual([]);
+    expect(mcp.stillStarting()).toEqual([]);
     const took = Date.now() - t0;
     expect(took).toBeGreaterThanOrEqual(600);
     expect(took).toBeLessThan(MCP_FIRST_TURN_BUNDLED_WAIT_MS);

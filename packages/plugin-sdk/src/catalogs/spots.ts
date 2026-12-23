@@ -114,8 +114,8 @@ export const SPOTS: readonly SpotInfo[] = [
     props: z.object({ bot: BotRef, session: z.string() }),
     doc: "The composer; a send counts as the user's only on a real key press or click (§5.5). Its entry also gets the host callbacks (`useComposerHost`): the models its session can switch to, a model switch, interrupt and stop; each acting one needs the user's own key press or click, and a model switch on a bot's main conversation is a sealed card unless it is the default composer's. The default composer also lists the running plugins' commands and runs one as the user (its slash menu); another plugin's entry doesn't get those." },
   { name: "composer.action", shape: "keyed", declaredBy: "composer", botsOffer: true, context: ["bot"], fields: titledOpt,
-    props: z.object({ bot: BotRef, session: z.string() }),
-    doc: "The composer's buttons, keyed by action id: an entry keyed `attach`, `model`, `level`, `send` or `stop` draws that button another way (or hides it); one with any other key adds a button of its own, drawn among the buttons plugins add, in the spot's order (`order`, then plugin and id)." },
+    props: z.object({ bot: BotRef.optional(), session: z.string().optional() }),
+    doc: "The composer's buttons, keyed by action id: an entry keyed `attach`, `model`, `level`, `send` or `stop` draws that button another way (or hides it); one with any other key adds a button of its own, drawn among the buttons plugins add, in the spot's order (`order`, then plugin and id). Each also gets `insert(words)`, which puts words where the cursor is in the box, as if the person had typed them there: nothing of his is replaced and nothing is sent; with no words it only puts the cursor into the box. MOSS Code's new session page draws the microphone (key `voice`) the same way, before there is a session: it then gets `insert` and no `session`." },
   { name: "conversation.message", shape: "keyed", declaredBy: "conversation", botsOffer: true, keys: MESSAGE_KINDS, keep: ["approval"],
     needs: ["sessions.read"], context: ["bot"], fields: none, props: z.object(inConversation),
     doc: "One message, keyed by kind; the `approval` cell can't be hidden. The `tool` cell gets a run of calls." },
@@ -157,7 +157,7 @@ export const BOTS_OFFER: ReadonlyMap<string, true | readonly string[]> = new Map
 
 /** The stock right panels, each a `panel` entry's key (the session column included): a `panel` entry with one of these
  *  keys replaces that panel; with any other key it adds a panel of its own (§5.5). */
-export const STOCK_PANEL_KEYS: readonly string[] = ["session", "terminal", "diff", "browser", "files", "agent"];
+export const STOCK_PANEL_KEYS: readonly string[] = ["session", "terminal", "diff", "browser", "files", "tasks", "agent"];
 
 /** What an added panel's key looks like: lower-case words and digits with hyphens, as an id in the shell's state. */
 export const OWN_PANEL_KEY_RE = /^[a-z][a-z0-9-]{0,31}$/;

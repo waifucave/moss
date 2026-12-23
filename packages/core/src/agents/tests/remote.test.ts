@@ -9,6 +9,9 @@ import { join } from "node:path";
 import { S5_CURSOR_QUIRKS } from "../../contracts/fakes/agent-backend";
 import { isContractError } from "../../contracts/common";
 import { readAgentRecord } from "../records";
+import { stageSessionImage } from "../../agent/stage-image";
+import { receivedRootOf } from "../../bots/staged-files";
+import type { DurableSessionHost } from "../../sessions/durable-host";
 import { AgentPeers, bootFiles, MAX_BOOT_COUNTER, MAX_STREAM_LINE, nextBootBase, peerLevel, STATE_TIMEOUT_MS } from "../remote";
 import { FakeClock } from "../../contracts/fakes/clock";
 import type { LinkTransport } from "../../contracts/link-transport";
@@ -18,6 +21,7 @@ import { bridgeCommand } from "../bridge/main";
 import { StallWatchdog } from "../watchdog";
 import { FakeSessionDriver, FakeSessionHost } from "../../contracts/fakes/session-host";
 import { AgentTranscript, REDACTED_TOKEN } from "../transcript";
+import { projectRecords } from "../../sessions/wire";
 import { waitFor } from "./world";
 import type { SessionView } from "@waifucave/moss-protocol";
 import { peerAgentsOf, sessionDeliveryCheck } from "../../links/bot-relay";
@@ -53,6 +57,42 @@ describe("an agent on another environment", () => {
     expect(log).toEqual(expect.arrayContaining(["agent_started", "agent_text", "agent_tool_call", "agent_tool_call_update"]));
     // ListAgents on Studio lists it.
     expect(p.a.manager.list().map((v) => v.id)).toContain(r.sessionId);
+  });
+
+  test("what its edits did stands in the session's record here, each file by its place in the folder there", async () => {
+    const p = make({ b: { script: [[{ raw: [
+      { sessionUpdate: "tool_call", toolCallId: "e1", title: "Editing files", kind: "edit", status: "in_progress", content: [
+        { type: "diff", path: "src/cart.ts", oldText: "a\nb\n", newText: "a\nc\nd\n" }, { type: "diff", path: "src/old.ts", oldText: "x\n", newText: "", _meta: { kind: "delete" } },
+      ] },
+      { sessionUpdate: "tool_call_update", toolCallId: "e1", status: "completed" },
+    ] }, { say: "Done." }]] } });
+    const r = await delegate(p);
+    await waitFor(() => notification(p.a), "the task notification");
+    const results = projectRecords(p.a.host.history(r.sessionId), { kind: "agent" }).filter((e) => e.type === "tool_result");
+    expect(results.map((e) => e["edits"])).toEqual([[{ path: "src/cart.ts", added: 2, removed: 1 }, { path: "src/old.ts", added: 0, removed: 1, change: "deleted" }]]);
+  });
+
+  test("a picture sent to a session whose agent runs there lies there too, and an agent that takes none in its prompt is told where", async () => {
+    const p = make({ a: { durableHost: true }, b: { noPictures: true, script: [[{ say: "Hi." }], [{ say: "A dot." }], [{ say: "A photo." }]] } });
+    const { sessionId } = await p.a.manager.start({ caller: { kind: "user", device: STUDIO, clientMessageId: "c1" }, backend: "fake", computer: "Laptop", root: "home/Laptop/project1", prompt: "Hello" });
+    const host = p.a.host as unknown as DurableSessionHost;
+    const ended = () => host.history(sessionId).filter((r) => r.type === "turn_ended").length;
+    await waitFor(() => ended() === 1 && host.get(sessionId)?.status === "idle", "the first turn");
+    const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+    const path = stageSessionImage({ sessionId, mediaType: "image/png", dataBase64: png }, { folder: join(receivedRootOf(p.a.mossHome), sessionId) });
+    await host.sendUser(sessionId, { text: "What is in [Image #1]?", device: STUDIO, clientMessageId: "c2", sentAt: p.a.clock.now(), images: [{ n: 1, path }] });
+    await waitFor(() => ended() === 2, "its turn");
+    const heard = String(p.b.report("prompt").at(-1)!["text"]);
+    const there = /\[Image #1: ([^\]]+)\]/.exec(heard)?.[1];
+    expect([there?.includes(`${p.b.mossHome}-received/${sessionId}/images/`), readFileSync(there!).toString("base64")]).toEqual([true, png]);
+    // An iPhone's photo goes along too, and one that is gone is said to be.
+    const heic = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftypheic"), Buffer.alloc(40)]);
+    const photo = stageSessionImage({ sessionId, mediaType: "image/heic", dataBase64: heic.toString("base64") }, { folder: join(receivedRootOf(p.a.mossHome), sessionId) });
+    await host.sendUser(sessionId, { text: "And [Image #1] and [Image #2]?", device: STUDIO, clientMessageId: "c3", sentAt: p.a.clock.now(), images: [{ n: 1, path: photo }, { n: 2, path: `${photo}.gone.png` }] });
+    await waitFor(() => ended() === 3, "the photo's turn");
+    const then = String(p.b.report("prompt").at(-1)!["text"]);
+    expect(readFileSync(/\[Image #1: ([^\]]+)\]/.exec(then)![1]!).equals(heic)).toBe(true);
+    expect(then).toContain("[Image #2 couldn't be read, so it isn't with this message.]");
   });
 
   test("a bot's start of an agent on another environment raises no card there: the start is judged on the bot's environment", async () => {

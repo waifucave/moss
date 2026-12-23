@@ -10,6 +10,7 @@ import {
   AnyPluginId, BotId, KeyFromView, KeyRenewsOnView, SignInRecordId, Caller, MAX_CHILD_PLUGINS, CardId, ChangeResult, ComputerName, Empty, HostProcess, Ok, Scope, SemverVersion, Text,
   SessionId, SessionKind, Timestamp, TopPluginId, TreeHash,
 } from "./common";
+import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 
 // -------------------------------------------------------------------------------------------------
@@ -219,6 +220,8 @@ export const PluginSettingView = z.object({
   hidden: z.literal(true).optional(),
   /** An `enum` field's choices, as the manifest lists them: a value, or a value with its title (lane F's ask). */
   options: z.array(z.union([utf16(256, 1), z.object({ value: utf16(256, 1), title: Text })])).max(256).optional(),
+  /** A `string` field whose choices the plugin names when asked: `settings.choices` with the list `plugin:<id>.<key>`. */
+  choices: z.literal(true).optional(),
   /** A `number` field's bounds, as the manifest sets them. */
   min: z.number().optional(),
   max: z.number().optional(),
@@ -430,6 +433,7 @@ export const PLUGINS_METHODS = {
      *  OK'd and only switched off applies at once. Refused for a refused or invalid plugin, and for switching
      *  the bundled `moss` plugin off (it would turn off Settings itself). */
     name: "plugin.setEnabled", owner: "B", roles: ["app", "cli", "remote", "layer"], userOnly: true, change: "core",
+    chat: { action: "plugin.setEnabled" },
     params: z.object({
       id: AnyPluginId, enabled: z.boolean(),
       /** For a plugin that dresses parts of bots' tabs: which bots, replacing its `when.bot` (§5.5). */
@@ -445,11 +449,13 @@ export const PLUGINS_METHODS = {
   }),
   pluginSetScope: defineMethod({
     name: "plugin.setScope", owner: "B", roles: ["app", "cli", "layer"], userOnly: true, change: "core",
+    chat: NOT_A_SETTING.noControl,
     params: z.object({ id: AnyPluginId, scope: Scope.nullable() }), result: ChangeResult,
     doc: "The user's override of a plugin's scope; null goes back to the manifest's (§5.1).",
   }),
   pluginSetComputers: defineMethod({
     name: "plugin.setComputers", owner: "B", roles: ["app", "cli", "layer"], userOnly: true, change: "core",
+    chat: NOT_A_SETTING.noControl,
     params: z.object({
       id: AnyPluginId,
       /** A local server's name, or `*` for the host half's `chosen` computers. */
@@ -461,12 +467,14 @@ export const PLUGINS_METHODS = {
   }),
   pluginSetOptedOut: defineMethod({
     name: "plugin.setOptedOut", owner: "B", roles: ["app", "cli", "layer"], userOnly: true, change: "core",
+    chat: NOT_A_SETTING.noControl,
     params: z.object({ id: AnyPluginId, computer: ComputerName, out: z.boolean() }),
     result: ChangeResult,
     doc: "Leaves a plugin off one computer (or brings it back); the synced list carries it (§8.5).",
   }),
   pluginRestart: defineMethod({
     name: "plugin.restart", owner: "B", roles: ["app", "cli"], userOnly: true,
+    chat: { action: "plugin.restart" },
     params: IdParams, result: Ok,
     doc: "Restarts a plugin that stopped after crashes (§5.1).",
   }),
@@ -484,6 +492,7 @@ export const PLUGINS_METHODS = {
   }),
   pluginSettingsSet: defineMethod({
     name: "plugin.settings.set", owner: "B", roles: ["app", "cli", "remote", "layer"], userOnly: true, change: "core",
+    chat: { action: "plugin.field" },
     params: z.object({
       id: AnyPluginId, key: utf16(128, 1),
       /** Null goes back to the default. A `secret` field's value goes into the credential store and never comes back. */
@@ -500,12 +509,14 @@ export const PLUGINS_METHODS = {
   }),
   pluginGrantAdd: defineMethod({
     name: "plugin.grant.add", owner: "A", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.programs,
     params: z.object({ pluginId: AnyPluginId, token: GrantToken, path: utf16(4096, 1), kind: GrantKind, access: GrantAccess }),
     result: z.object({ grant: PluginGrantView }),
     doc: "The app's main process registers a file or folder the user picked in a plugin's page (lane G's pickers), before the page gets its token: that plugin alone then reaches exactly it (§5.4). Refused, with a sentence to show, for the whole disk or home folder, MOSS's own folder, a secret place, a fenced place, or a folder holding one.",
   }),
   pluginGrantRemove: defineMethod({
     name: "plugin.grant.remove", owner: "A", roles: ["app"], userOnly: true,
+    chat: { action: "plugin.grant.remove" },
     params: z.object({ pluginId: AnyPluginId, token: GrantToken }),
     result: z.object({ removed: z.boolean() }),
     doc: "The user removes a picked file or folder from a plugin (its page in Settings): the plugin no longer reaches it.",
@@ -518,6 +529,7 @@ export const PLUGINS_METHODS = {
   }),
   toolPermissions: defineMethod({
     name: "tool.permissions", owner: "A", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: "reads",
     params: Empty,
     result: z.object({
       plugins: z.array(z.object({
@@ -547,6 +559,7 @@ export const PLUGINS_METHODS = {
   }),
   toolSetPermission: defineMethod({
     name: "tool.setPermission", owner: "A", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: { action: "tool.setPermission" },
     params: z.object({
       server: utf16(256, 1),
       /** One tool, or absent for every tool the plugin lists now (a tool added later starts at Ask). */
@@ -558,6 +571,7 @@ export const PLUGINS_METHODS = {
   }),
   toolSetAvailability: defineMethod({
     name: "tool.setAvailability", owner: "TS", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: { action: "tool.setAvailability" },
     params: z.object({
       server: utf16(256, 1),
       /** One tool, or absent for every tool the plugin lists now (a tool added later starts at its declared default). */
@@ -569,6 +583,7 @@ export const PLUGINS_METHODS = {
   }),
   toolTakeBackRule: defineMethod({
     name: "tool.takeBackRule", owner: "A", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: { action: "tool.takeBackRule" },
     params: z.object({ server: utf16(256, 1), tool: utf16(256, 1), bot: BotId }),
     result: z.object({ removed: z.number().int().nonnegative() }),
     doc: "Takes back what a card's \"Always allow\" saved for one bot's use of one tool.",
@@ -584,6 +599,7 @@ export const PLUGINS_METHODS = {
   }),
   pluginAuthSignIn: defineMethod({
     name: "plugin.auth.signIn", owner: "A", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: { action: "plugin.auth.signIn" },
     params: z.object({
       id: AnyPluginId, index: z.number().int().min(0).max(31),
       /** An `api-key` entry's key, which goes into the credential store and never comes back. */
@@ -596,6 +612,7 @@ export const PLUGINS_METHODS = {
   }),
   pluginAuthSignOut: defineMethod({
     name: "plugin.auth.signOut", owner: "A", roles: ["app", "cli"], userOnly: true,
+    chat: { action: "plugin.auth.signOut" },
     params: z.object({
       id: AnyPluginId, index: z.number().int().min(0).max(31),
       /** Ask first, on a sealed card (the app sets it for its Plugins page). */
@@ -608,6 +625,7 @@ export const PLUGINS_METHODS = {
     /** The person's "Renew here instead" on a sign-in row whose renewing computer is off (`renewsOn.waiting: "off"`):
      *  the app or CLI of the person alone, never a bot's session, a plugin's layer or another computer. */
     name: "signins.renewHere", owner: "A", roles: ["app", "cli"], userOnly: true,
+    chat: { action: "signins.renewHere" },
     params: z.object({ id: SignInRecordId }),
     result: z.object({ state: z.enum(["renewed", "sign-in", "failed"]) }),
     doc: "Renews one synced sign-in on this computer, which renews it from then on, when the computer that renewed it is off. `sign-in`: its token is dead; sign in again. `failed`: nothing changed.",
@@ -618,6 +636,7 @@ export const PLUGINS_METHODS = {
      *  the hosts, the Windows and Linux warning and a checkbox per child. Its code runs only after the user's yes on
      *  that card; no install is its OK. */
     name: "plugin.install", owner: "B", roles: ["app", "cli", "layer"], userOnly: true, capability: "plugins.install",
+    chat: { action: "plugin.install" },
     params: z.object({ source: InstallSource }),
     /** A layer installs from an index or npm only, never a folder on disk or a wrapped item (#179's review, check 2). */
     roleParams: { layer: z.object({ source: z.discriminatedUnion("from", [IndexSource, NpmSource]) }) },
@@ -630,6 +649,7 @@ export const PLUGINS_METHODS = {
   }),
   pluginRemove: defineMethod({
     name: "plugin.remove", owner: "B", roles: ["app", "cli", "remote"], userOnly: true,
+    chat: { action: "plugin.remove" },
     params: z.object({
       id: TopPluginId,
       /** Ask first, on a sealed card (the app sets it for a part of its own tree: a part's page shows plugin text, so a
@@ -645,6 +665,7 @@ export const PLUGINS_METHODS = {
   }),
   pluginReview: defineMethod({
     name: "plugin.review", owner: "B", roles: ["app", "cli"], userOnly: true,
+    chat: NOT_A_SETTING.programs,
     params: z.object({
       card: CardId,
       /** Only say where a review would go (`idle` and the model, or the review already there), starting nothing. */
@@ -666,6 +687,7 @@ export const PLUGINS_METHODS = {
   }),
   pluginUpdate: defineMethod({
     name: "plugin.update", owner: "B", roles: ["app", "cli"], userOnly: true,
+    chat: { action: "plugin.update" },
     params: z.object({
       id: TopPluginId.optional(),
       /** Only list what is newer (each `offered`, with why), applying nothing. */
@@ -686,16 +708,19 @@ export const PLUGINS_METHODS = {
   }),
   pluginPin: defineMethod({
     name: "plugin.pin", owner: "B", roles: ["app", "cli", "layer"], userOnly: true, change: "core",
+    chat: { action: "plugin.pin" },
     params: z.object({ id: TopPluginId, pinned: z.boolean() }), result: ChangeResult,
     doc: "Pins an index or npm plugin to its version on this computer (never synced): it isn't offered updates. Unpinned, it is offered them again.",
   }),
   pluginRenameFolder: defineMethod({
     name: "plugin.renameFolder", owner: "B", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.programs,
     params: z.object({ folder: utf16(255, 1) }), result: z.object({ id: TopPluginId }),
     doc: "The one-click rename of a folder whose name isn't its manifest's id (§5.1).",
   }),
   pluginConfirmAdult: defineMethod({
     name: "plugin.confirmAdult", owner: "B", roles: ["app", "cli"], userOnly: true,
+    chat: { action: "plugin.confirmAdult" },
     params: z.object({
       /** Ask on a sealed card first (the app sets it for every part's call, F2: one press in a plugin's frame never
        *  declares the user's age). */
@@ -711,16 +736,19 @@ export const PLUGINS_METHODS = {
   }),
   pluginDevAdd: defineMethod({
     name: "plugin.dev.add", owner: "B", roles: ["app", "cli"], userOnly: true, change: "sensitive",
+    chat: { hand: "devFolder" },
     params: z.object({ path: utf16(4096, 1) }), result: ChangeResult,
     doc: "Adds a development folder: a sealed card unless the user adds it in their own terminal (§5.6).",
   }),
   pluginDevRemove: defineMethod({
     name: "plugin.dev.remove", owner: "B", roles: ["app", "cli"], userOnly: true,
+    chat: { action: "plugin.dev.remove" },
     params: z.object({ path: utf16(4096, 1) }), result: Ok,
     doc: "Removes a development folder.",
   }),
   pluginDevRenew: defineMethod({
     name: "plugin.dev.renew", owner: "B", roles: ["app", "cli"], userOnly: true,
+    chat: { action: "plugin.dev.renew" },
     params: z.object({
       path: utf16(4096, 1),
       /** Ask first, on a sealed card (the app sets it for its Plugins page): another 24 hours of code that reloads. */
@@ -736,11 +764,13 @@ export const PLUGINS_METHODS = {
   }),
   pluginIndexAdd: defineMethod({
     name: "plugin.index.add", owner: "B", roles: ["app", "cli"], userOnly: true, change: "core",
+    chat: { action: "plugin.index.add" },
     params: z.object({ url: z.string().url() }), result: ChangeResult,
     doc: "Adds an index by its https URL (§5.1). It runs nothing, so it asks nothing: each plugin installed from it asks for its OK.",
   }),
   pluginIndexRemove: defineMethod({
     name: "plugin.index.remove", owner: "B", roles: ["app", "cli"], userOnly: true,
+    chat: { action: "plugin.index.remove" },
     params: z.object({
       url: z.string().url(),
       /** Ask first, on a sealed card, when a plugin installed from it is still here (the app sets it for its Plugins page). */
@@ -836,11 +866,13 @@ export const PLUGINS_METHODS = {
   }),
   pointActiveList: defineMethod({
     name: "point.active.list", owner: "B", roles: ["app", "cli"], userOnly: true,
+    chat: "reads",
     params: Empty, result: z.object({ points: z.array(OneAtATimeView).max(256) }),
     doc: "Every point that takes one filler at a time (§5.4 \"One at a time\"), with its fillers, the active one and the user's choice: Settings draws a picker for each with two or more fillers, titled by the point's own title. The user's own view.",
   }),
   pointActiveSet: defineMethod({
     name: "point.active.set", owner: "B", roles: ["app", "cli"], userOnly: true,
+    chat: { action: "point.active.set" },
     params: z.object({ point: utf16(128, 1), entry: ActiveFillerRef }),
     result: Ok,
     doc: "The user picks which filler of a one-at-a-time point is active (Settings' picker): one of its fillers running now. Kept with the registry's records; when it stops, the default stands in until it runs again. Only the user sets it: no plugin's call or setting does.",
@@ -855,7 +887,8 @@ export const PLUGINS_METHODS = {
     /** A plugin caller needs `call:<the target's top-level id>`, which its OK lists (§5.4). */
     capability: "call:*",
     /** `held`: a held key binding's down, release or cancel (§5.4 `hold`), the app's own alone (main sends it from the key). */
-    params: z.object({ name: utf16(128, 3), args: z.unknown().optional(), held: z.enum(["down", "up", "cancel"]).optional() }),
+    /** `bot`, with `held`: whose conversation it was held in (MOSS's window). What the handler does with the hold is for that bot alone. */
+    params: z.object({ name: utf16(128, 3), args: z.unknown().optional(), held: z.enum(["down", "up", "cancel"]).optional(), bot: BotId.optional() }),
     result: z.object({ result: z.unknown() }),
     doc: "Runs `<namespace>.<name>` at once, with no model turn; the handler is told who called (§5.4).",
   }),

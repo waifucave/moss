@@ -67,7 +67,7 @@ function smoke(executable: string, args: string[], registry: string, extra: Reco
   // Every run records a net log: what it sent off the machine is asserted (none of it beyond loopback).
   const netlog = join(h, "net.json");
   const began = Date.now();
-  const r = spawnSync(executable, [...args, "--moss-smoke", `--log-net-log=${netlog}`], { env: env(h, registry, { MOSS_SMOKE_OUT: out, ...extra }), encoding: "utf8", timeout: 100_000 });
+  const r = spawnSync(executable, [...args, "--moss-smoke", `--log-net-log=${netlog}`], { env: env(h, registry, { MOSS_SMOKE_OUT: out, ...extra }), encoding: "utf8", timeout: 100_000, killSignal: "SIGKILL" });
   const facts = existsSync(out) ? (JSON.parse(readFileSync(out, "utf8")) as Smoke) : undefined;
   const all = `${r.stdout ?? ""}${r.stderr ?? ""}${r.error ? `\n${r.error.message}` : ""}`;
   // A run a signal ended has no status: which signal, how far it had come and the system's own crash report say why.
@@ -185,6 +185,9 @@ beforeAll(() => {
   registries.default = join(work, "default.json");
   registries.fixture = join(work, "fixture.json");
   writeFileSync(registries.default, JSON.stringify({ plugins: base }));
+  // An engine with a bot at work: a person's Quit asks first.
+  registries.working = join(work, "working.json");
+  writeFileSync(registries.working, JSON.stringify({ plugins: base, status: { bots: ["Luna"] } }));
   writeFileSync(registries.fixture, JSON.stringify({ plugins: [...base, folderView(join(FIXTURES, "fixture-composer")), folderView(join(FIXTURES, "fixture-surface"), 1001)] }));
   registries.media = join(work, "media.json");
   writeFileSync(registries.media, JSON.stringify({ plugins: [...base, folderView(join(FIXTURES, "fixture-media"), 1006)] }));
@@ -529,6 +532,44 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
     expectQuiet(r);
   }, 120_000);
 
+  // The system ends the app as each one does it: Linux tells every process of it to end together, a Mac says so and then has the app quit, Windows says it to the
+  // window. Nobody is at a question then: with a bot at work the app asks nothing, goes at once, and leaves the engine to the system. The harness would answer Cancel.
+  test("a logout or a restart with a bot at work: the app asks nothing, leaves at once with no crash, and doesn't tell the engine to quit", async () => {
+    const h = home();
+    const netlog = join(h, "net.json");
+    const ends = join(h, "system-ends");
+    const began = Date.now();
+    // Its own process group on Linux, so the signal reaches the app and its helpers and nothing else.
+    const linux = process.platform === "linux";
+    const app: ChildProcess = spawn(electron(), [root, "--moss-headless", `--log-net-log=${netlog}`], { env: env(h, "working", { MOSS_TEST_QUIT_CHOICE: "cancel", MOSS_SMOKE_SYSTEM_ENDS: ends }), stdio: ["ignore", "pipe", "pipe"], detached: linux });
+    let output = "";
+    app.stdout?.on("data", (d) => (output += d));
+    app.stderr?.on("data", (d) => (output += d));
+    const exited = new Promise<{ status: number | null; signal: NodeJS.Signals | null }>((resolve) => app.on("exit", (status, signal) => resolve({ status, signal })));
+    const events = () => readCalls(h).map((c) => (c.event === "request" ? `request ${String(c.method)}` : c.event));
+    try {
+      const until = Date.now() + 40_000;
+      while (!events().includes("request plugin.ui") && Date.now() < until) await new Promise((r) => setTimeout(r, 200));
+      expect(events(), output.slice(-4000)).toContain("request plugin.ui");
+      await new Promise((r) => setTimeout(r, 2_000));
+      const told = Date.now();
+      if (linux) process.kill(-app.pid!, "SIGTERM"); else writeFileSync(ends, "now");
+      const end = await Promise.race([exited, new Promise<undefined>((r) => setTimeout(() => r(undefined), 20_000))]);
+      expect(end, `still running 20 s after the system's word\n${output.slice(-4000)}`).toBeDefined();
+      // On Linux its helpers ended with it, so it ended itself on the spot (SIGKILL, by its own hand); a crash is another signal.
+      expect(end, howItEnded({ ...end!, pid: app.pid!, began, home: h, all: output })).toEqual(linux ? { status: null, signal: "SIGKILL" } : { status: 0, signal: null });
+      expect(output).not.toContain("GPU process isn't usable");
+      console.log(`the app left ${Date.now() - told} ms after the system's word`);
+      expect(events()).not.toContain("request pair.quit");
+      expect(events()).not.toContain("daemon-quit");
+      // The next start draws as before: a drawing process that ended with the app is no sign of a broken one.
+      expect(output).not.toContain("the next start draws in software");
+    } finally {
+      try { if (linux) process.kill(-app.pid!, "SIGKILL"); else if (app.exitCode === null) app.kill("SIGKILL"); } catch { /* already gone */ }
+      try { process.kill(Number(readFileSync(join(h, "fake", "daemon.pid"), "utf8")), "SIGKILL"); } catch { /* already gone */ }
+    }
+  }, 90_000);
+
   test("the pair: a crashed daemon is started again, and the launcher's Quit stops both", async () => {
     const h = home();
     const e = env(h, "default");
@@ -557,7 +598,7 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
       const second = Number(readFileSync(pidFile, "utf8"));
       expect(second).not.toBe(first);
       // The launcher's Quit: a second instance with --quit.
-      spawnSync(electron(), [root, "--moss-headless", "--quit"], { env: e, timeout: 30_000 });
+      spawnSync(electron(), [root, "--moss-headless", "--quit"], { env: e, timeout: 30_000, killSignal: "SIGKILL" });
       const code = await Promise.race([exited, new Promise<"timeout">((r) => setTimeout(() => r("timeout"), 20_000))]);
       expect(code, output.slice(-4000)).toBe(0);
       await until(() => events().includes("daemon-quit"), 10_000, "the daemon stopped");

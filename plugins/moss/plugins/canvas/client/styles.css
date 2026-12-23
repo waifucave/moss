@@ -90,7 +90,7 @@
   margin-left: auto;
   padding: 0;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--moss-radius-medium);
   background: none;
   color: var(--moss-color-text-secondary);
   cursor: pointer;
@@ -225,7 +225,7 @@
 }
 
 .cv-node[data-type="bot"] .cv-card {
-  border-radius: 14px;
+  border-radius: var(--moss-radius-large);
 }
 
 .cv-node[data-open] .cv-card {
@@ -600,13 +600,13 @@
 .cv-react {
   position: absolute;
   inset: -2px;
-  border-radius: calc(var(--moss-radius-large) + 2px);
+  border-radius: var(--moss-radius-large);
   pointer-events: none;
   --f: var(--from, var(--c1));
 }
 
 .cv-node[data-type="bot"] .cv-react {
-  border-radius: 16px;
+  border-radius: var(--moss-radius-large);
 }
 
 .cv-react__from,
@@ -754,7 +754,7 @@
   margin: 0;
   padding: 6px 8px;
   overflow: hidden;
-  border-radius: 7px;
+  border-radius: var(--moss-radius-medium);
   background: var(--moss-color-raised);
   color: var(--moss-color-text-secondary);
   font-family: var(--moss-font-mono);
@@ -773,12 +773,12 @@
   gap: 6px;
   padding: 6px 6px 6px 10px;
   border: 1px solid var(--moss-color-hairline-raised);
-  border-radius: 9px;
+  border-radius: var(--moss-radius-large);
   background: var(--moss-color-surface);
 }
 
 .cv-composer:focus-within {
-  border-color: var(--moss-color-hairline-raised);
+  border-color: var(--cl-field-edge, var(--moss-color-hairline-raised));
 }
 
 .cv .cv-composer__field {
@@ -799,7 +799,7 @@
 .cv-send {
   padding: 3px 9px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--moss-radius-medium);
   background: var(--moss-color-text);
   font-size: var(--moss-font-size-caption);
   cursor: pointer;
@@ -822,7 +822,7 @@
 .cv-button {
   padding: 3px 9px;
   border: 1px solid var(--moss-color-hairline-raised);
-  border-radius: 7px;
+  border-radius: var(--moss-radius-medium);
   background: var(--moss-color-surface);
   font-size: var(--moss-font-size-caption);
   cursor: pointer;
@@ -852,7 +852,7 @@
   padding: 14px;
   overflow: auto;
   border: 1px solid var(--moss-color-hairline-raised);
-  border-radius: 14px;
+  border-radius: var(--moss-radius-large);
   background: var(--moss-color-float);
   box-shadow: var(--moss-shadow-float);
   cursor: default;
@@ -901,7 +901,7 @@
   gap: 7px;
   padding: 4px 9px 4px 4px;
   border: 1px solid var(--moss-color-hairline-raised);
-  border-radius: 9px;
+  border-radius: var(--moss-radius-medium);
   background: var(--moss-color-surface);
   font-size: var(--moss-font-size-caption);
   cursor: pointer;
@@ -934,7 +934,7 @@
   gap: var(--moss-space-s);
   padding: 8px 11px;
   border: 1px solid var(--moss-color-hairline-raised);
-  border-radius: 10px;
+  border-radius: var(--moss-radius-medium);
 }
 
 .cv-step__value {
@@ -997,7 +997,7 @@
 .cv-field select {
   padding: 5px 6px;
   border: 1px solid var(--moss-color-hairline-raised);
-  border-radius: 7px;
+  border-radius: var(--moss-radius-medium);
   background: var(--moss-color-surface);
 }
 
@@ -1028,7 +1028,7 @@
   margin-top: 12px;
   padding: 8px;
   border: 0;
-  border-radius: 9px;
+  border-radius: var(--moss-radius-medium);
   background: var(--moss-color-text);
   font-weight: var(--moss-font-weight-semibold);
   cursor: pointer;

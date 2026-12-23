@@ -161,8 +161,10 @@ describe("a bot's own choices", () => {
     const { engine } = await setup();
     const rows = await engine.botSettings("juniper");
     if ("waiting" in rows) throw new Error("waiting");
-    expect(rows.map((r) => `${r.pluginId}/${r.key}:${r.type}`)).toEqual(["moss/voice/voice:enum", "moss/voice/silent:boolean"]);
-    expect(rows[0]?.options?.[0]).toEqual({ value: "fish:river", title: "River (Fish Audio)" });
+    expect(rows.map((r) => `${r.pluginId}/${r.key}:${r.type}`)).toEqual(["moss/voice/provider:enum", "moss/voice/voice:enum", "moss/voice/silent:boolean"]);
+    // A field whose choices its plugin names is a choice of those names.
+    expect(rows[0]?.options).toEqual([{ value: "system", title: "This Mac" }, { value: "fish-audio", title: "Fish Audio" }]);
+    expect(rows[1]?.options?.[0]).toEqual({ value: "fish:river", title: "River (Fish Audio)" });
   });
 });
 
@@ -366,6 +368,33 @@ describe("placements: an event always wins over a snapshot", () => {
   });
 });
 
+describe("opening a conversation misses nothing", () => {
+  test("an empty one is followed first and read once more: a first message written in between is in the page", async () => {
+    const calls: string[] = [];
+    const nova = { id: "nova", name: "Nova", mainSession: "b_nova", madeBy: { kind: "user" }, createdAt: 1, instructionsBytes: 0 };
+    let events: Record<string, unknown>[] = [];
+    const client = {
+      request: async <T,>(method: string, params?: unknown): Promise<T> => {
+        if (method === "session.attach") {
+          calls.push(`attach ${String((params as { since?: number }).since ?? "from now")}`);
+          // Written after the first read and before the follow: neither would have it.
+          if (events.length === 0) events = [{ type: "assistant_message", text: "Hello.", seq: 0, ts: 1, sessionId: "b_nova" }];
+          return { lastSeq: 0 } as T;
+        }
+        if (method === "bot.conversation") { calls.push(`read ${events.length}`); return { session: "b_nova", events, hasMore: false } as T; }
+        const plain: Record<string, unknown> = { "bot.records": { bots: [nova] }, "bot.summaries": { summaries: [] }, "activity.list": { activity: [] }, "card.list": { cards: [] }, "card.placement": { placements: [] } };
+        return (plain[method] ?? {}) as T;
+      },
+    };
+    const engine = new MossEngine(new SealedFrames("moss"));
+    await engine.attach(client);
+    const page = await engine.conversation("nova");
+    if ("waiting" in page) throw new Error("waiting");
+    expect(page.messages.map((m) => m.text)).toEqual(["Hello."]);
+    expect(calls).toEqual(["read 0", "attach from now", "read 1", "attach 0"]);
+  });
+});
+
 describe("a bot's record: an event always wins over an answer taken before it", () => {
   function heldRecords() {
     const answers: ((v: unknown) => void)[] = [];
@@ -531,6 +560,29 @@ describe("the status line's inputs", () => {
     await until(() => step() === undefined);
     expect(JSON.stringify(engine.view())).not.toContain("secret");
     expect(messages).toEqual([]);
+  });
+
+  test("an answer is one message that grows by whole bubbles, and its own message takes its place", async () => {
+    const { e, engine } = await setup();
+    await engine.conversation("juniper");
+    const heard: Record<string, unknown>[] = [];
+    engine.onMessage((_b, m) => heard.push({ text: m.text, coming: m.coming, came: m.came, stood: m.stood, id: m.id }));
+    const bubble = (text: string, first: boolean) => e.hear("juniper", { type: "reply_bubble", seq: 9, ts: 1, text, first });
+    bubble("Cut off before it began.", false);
+    // Heard before anything of the turn: there already when this window came.
+    await until(() => { if (heard.length === 0) bubble("One.\n\n", true); return heard.length > 0; });
+    expect(heard[0]).toMatchObject({ text: "One.\n\n", coming: true, stood: true });
+    bubble("Two.\n\n", false);
+    await until(() => heard.at(-1)!.text === "One.\n\nTwo.\n\n");
+    expect(heard.at(-1)).toMatchObject({ coming: true, stood: true, id: heard[0]!.id });
+    e.hear("juniper", { type: "assistant_message", seq: 10, ts: 2, threadId: "main", text: "One.\n\nTwo.\n\nThree." });
+    await until(() => heard.at(-1)!.came === true);
+    expect(heard.at(-1)).toMatchObject({ text: "One.\n\nTwo.\n\nThree.", came: true, coming: undefined });
+    // The next turn's answer comes while the person is here.
+    e.hear("juniper", { type: "turn_step", seq: 11, ts: 3, text: "Thinking" });
+    bubble("Four.\n\n", true);
+    await until(() => heard.at(-1)!.text === "Four.\n\n");
+    expect(heard.at(-1)).toMatchObject({ text: "Four.\n\n", coming: true, stood: undefined });
   });
 });
 

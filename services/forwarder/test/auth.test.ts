@@ -216,11 +216,19 @@ describe("a connection and its token", () => {
     const account = uniqueAccount();
     const pc = await registerComputer(account, "pc");
     const { key, url } = await registeredRoutine(pc, "late");
-    const expiresAt = now() + 2;
-    const short = await accountToken({ account, device: "pc", exp: expiresAt });
-    const ticket = (await (await apiCall(short, "POST", "/v1/tickets")).json()) as { url: string; expiresAt: number };
-    expect(ticket.expiresAt).toBeLessThanOrEqual(expiresAt * 1000);
-    const response = await upgrade(ticket.url);
+    // The clock stands still until the connection does (the worker reads this same one): a slow machine took longer than the token's 2 s.
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
+    let expiresAt: number;
+    let response: Response;
+    try {
+      expiresAt = now() + 2;
+      const short = await accountToken({ account, device: "pc", exp: expiresAt });
+      const ticket = (await (await apiCall(short, "POST", "/v1/tickets")).json()) as { url: string; expiresAt: number };
+      expect(ticket.expiresAt).toBeLessThanOrEqual(expiresAt * 1000);
+      response = await upgrade(ticket.url);
+    } finally {
+      clock.mockRestore();
+    }
     expect(response.status).toBe(101);
     response.webSocket!.accept();
     const socket = new Socket(response.webSocket!);

@@ -161,6 +161,20 @@ describe("the figure in its panel", () => {
   });
 });
 
+test("a turn that ends right after another plays its happy picture too, however short it was; a new title plays nothing", async () => {
+  const view = (state: string, since: number, more = {}) => ({ subject: { kind: "sessions", id: "s1" }, state, since, ...more });
+  const m = await mount({ packs: [pack("p", "a", "/_t/p/a.model3.json", "live2d")], formats: [format("moss/live2d", "live2d", ["expressions", "pace"])], activity: [view("done", 1)] });
+  const mountId = m.drawn()!.mount as string;
+  await act(async () => { m.api.deliver(RENDERER, "moss/live2d", { mount: mountId, names: { expressions: ["Happy"], motions: [], outfits: [] } }); await settle(4); });
+  const happy = () => m.api.sent.filter((s) => s.point === RENDERER && JSON.stringify((s.value as { cue?: unknown }).cue) === '{"type":"expression","name":"Happy"}').length;
+  const before = happy();
+  expect(before).toBeGreaterThan(0);
+  await act(async () => { m.activity(view("working", 2)); m.activity(view("done", 3)); await settle(4); });
+  expect(happy()).toBe(before + 1);
+  await act(async () => { m.activity(view("done", 4, { name: "A title" })); await settle(4); });
+  expect(happy()).toBe(before + 1);
+});
+
 describe("a figure that renders again plays nothing again (a loop that starved the format switch)", () => {
   test("renders caused by other sessions' activity, a renderer's box reports and a settings read send no cue: a state's cues play once, not once per render", async () => {
     const m = await mount({ packs: [pack("p", "a", "/_t/p/a.model3.json", "live2d")], formats: [format("moss/live2d", "live2d", ["expressions", "pace"])], activity: [{ subject: { kind: "sessions", id: "s1" }, state: "idle", since: 1 }] });

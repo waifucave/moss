@@ -77,6 +77,23 @@ describe("the sealed page numbers its trusted presses", () => {
     window.dispatchEvent(new Event("pagehide"));
   });
 
+  test("a menu was open, a card arrives in its place, the press that was on its way answers nothing; once the card has been in view, a press answers", async () => {
+    const calls: Call[] = [];
+    load(buttonPage({ cardId: "c1", token: "t", option: "approve", label: "Approve", kind: "approve" }), calls);
+    const btn = document.querySelector(".seal-button")!;
+    for (const later of [0, 150, 200]) {
+      await wait(later);
+      fire(btn, true);
+    }
+    await wait(FRESH_SETTLE_MS + 60);
+    expect(calls.map((c) => c.what)).toEqual(["pressed:opening", "pressed:opening", "pressed:opening"]);
+    await wait(400);
+    calls.length = 0;
+    fire(btn, true);
+    await wait(FRESH_SETTLE_MS + 60);
+    expect(calls.map((c) => c.what)).toEqual(["pressed:received", "fresh:true", "answer:approve"]);
+  });
+
   test("another page load has its own id: two loads' presses are never one", async () => {
     const loads: string[] = [];
     for (let i = 0; i < 2; i++) {

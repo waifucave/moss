@@ -1,0 +1,131 @@
+/* The line about a session that waits, under the new session page's box (Waiting.tsx), measured from the owner's reference of 2026-12-22: a
+   strip of 36, 32 under the row of choices, and the request 6 under it. Everything stands in the flow: nothing here lies over anything, and
+   nothing fades, clips or moves an element that holds a sealed frame. */
+.cl-waiting {
+  display: flex;
+  flex-direction: column;
+  gap: var(--moss-space-s);
+  margin-top: 28px;
+  color: var(--moss-color-text);
+  font-family: var(--moss-font-sans);
+  font-size: var(--moss-font-size-body);
+}
+
+.cl-waiting__one {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.cl-waiting__line {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--moss-space-s);
+  width: 100%;
+  min-height: 36px;
+  padding: 4px 6px 4px 14px;
+  border-radius: var(--moss-radius-medium);
+  background: var(--moss-color-control);
+}
+
+.cl-waiting__line > svg {
+  flex: none;
+}
+
+.cl-waiting__what {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: clip;
+  white-space: nowrap;
+}
+
+.cl-waiting__word {
+  color: var(--moss-color-attention-text);
+}
+
+.cl-waiting__open,
+.cl-waiting__away,
+.cl-waiting__plain {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.cl-waiting__open {
+  background: var(--moss-color-selected);
+}
+
+.cl-waiting__away {
+  justify-content: center;
+  width: 28px;
+  padding: 0;
+}
+
+.cl-waiting__plain {
+  margin-left: -10px;
+}
+
+.cl-waiting__plain + .cl-waiting__plain {
+  margin-left: 0;
+}
+
+.cl-waiting :is(.cl-waiting__open, .cl-waiting__away, .cl-waiting__plain):hover {
+  background: var(--moss-color-hover);
+}
+
+.cl-waiting :is(.cl-waiting__open, .cl-waiting__away, .cl-waiting__plain):focus-visible {
+  outline: var(--moss-focus-ring-width) solid var(--moss-focus-ring-color);
+  outline-offset: var(--moss-focus-ring-offset);
+}
+
+.cl-waiting__card {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--moss-space-s);
+  width: min(100%, 480px);
+  padding: 14px 16px;
+  border: var(--moss-line-width) solid var(--moss-color-hairline);
+  border-radius: var(--cl-menu-radius, var(--moss-radius-large));
+  background: var(--moss-color-surface);
+}
+
+.cl-waiting__field:empty {
+  display: none;
+}
+
+.cl-waiting__choices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--moss-space-s);
+}
+
+.cl-waiting__push {
+  flex: 1 1 0;
+}
+
+.cl-waiting__choice {
+  display: inline-flex;
+  min-width: 24px;
+  min-height: 24px;
+}
+
+/* Under the shell's own page, when no plugin fills it. */
+.cl-waiting-place {
+  width: min(100% - 2 * var(--moss-space-l), 656px);
+  margin: 0 auto;
+}

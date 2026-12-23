@@ -31,6 +31,7 @@ import {
   setDescriptionArgs,
   getDescriptionArgs,
   descriptionMatches,
+  principalOwner,
   parseWhoamiSid,
   isTemporaryProfile,
   icaclsDenyArgs,
@@ -655,6 +656,18 @@ describe("the owner-SID description check (Addendum 9)", () => {
     expect(descriptionMatches("S-1-5-21-2049286435-129160171-2159440921-1002", sid)).toBe(false);
     expect(descriptionMatches(null, sid)).toBe(false);
     expect(descriptionMatches("", sid)).toBe(false);
+  });
+  test("whose a principal is: a question Windows fails, or an account that names nobody yet, is asked again; one that never says is \"unread\", not another user's", async () => {
+    const sid = "S-1-5-21-2049286435-129160171-2159440921-1001";
+    const answers = (...a: { code: number; out: string }[]) => { let n = 0; return { ask: async () => a[Math.min(n++, a.length - 1)]!, asked: () => n }; };
+    const failed = { code: 1, out: "" }, mine = { code: 0, out: `${sid}\r\n` }, other = { code: 0, out: "S-1-5-21-1-2-3-1002" };
+    const owner = async (a: ReturnType<typeof answers>) => [await principalOwner(a.ask, sid, async () => {}), a.asked()];
+    expect(await owner(answers(mine))).toEqual(["mine", 1]);
+    expect(await owner(answers(other))).toEqual(["another", 1]);
+    expect(await owner(answers(failed, mine))).toEqual(["mine", 2]);
+    expect(await owner(answers({ code: 0, out: "sandbox-runtime sandboxed-child account" }, { code: 0, out: "" }, other))).toEqual(["another", 3]);
+    expect(await owner(answers(failed))).toEqual(["unread", 6]);
+    expect(await owner(answers({ code: 0, out: "sandbox-runtime sandboxed-child account" }))).toEqual(["unread", 6]);
   });
   test("whoami csv output parses to the SID", () => {
     expect(parseWhoamiSid(`"test-vm\\testuser","${sid}"\r\n`)).toBe(sid);

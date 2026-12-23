@@ -21,18 +21,18 @@ describe("the composer stylesheet", () => {
     expect(offenders).toEqual([]);
   });
 
-  test("only the input box blurs its backdrop and only icons and labels fade", () => {
-    expect(parseCss(css).filter(r => r.declarations.some(d => d.property === "backdrop-filter")).map(r => r.prelude.trim())).toEqual([".cl-composer__box::before"]);
-    expect(frameUnsafeRules(css, [".cl-composer__box::before", ".cl-composer-icon", ".cl-composer__pill-label", ".cl-composer__pill-detail", ".cl-composer__slash-plugin", ".cl-composer__attachment-name"])).toEqual([]);
+  test("nothing blurs its backdrop and only icons and labels fade", () => {
+    expect(parseCss(css).filter(r => r.declarations.some(d => d.property === "backdrop-filter")).map(r => r.prelude.trim())).toEqual([]);
+    expect(frameUnsafeRules(css, [".cl-composer-icon", ".cl-composer__pill-label", ".cl-composer__pill-detail", ".cl-menu__label", ".cl-composer__slash-plugin", ".cl-voice-talk__status", ".cl-voice-talk__note", ".cl-composer__attachment-name"])).toEqual([]);
   });
 
-  test("nothing leaves the part: only the backdrop and drop hint sit inside the box (review item 1)", () => {
+  test("only an open menu leaves the part; the backdrop and drop hint sit inside the box (review item 1: no menu is open while a card waits, composer.test.tsx)", () => {
     const positioned = positionedRules(css);
-    expect(positioned.map((p) => p.selector)).toEqual([".cl-composer__box::before", ".cl-composer__drop"]);
-    expect(positioned.filter((p) => p.escapes)).toEqual([]);
-    // The box casts no shadow over the conversation above it.
+    expect(positioned.map((p) => p.selector)).toEqual([".cl-composer__box::before", ".cl-composer__menu-place", ".cl-composer__drop"]);
+    expect(positioned.filter((p) => p.escapes).map((p) => p.selector)).toEqual([".cl-composer__menu-place"]);
+    // The box's only shadow is the window's own, which it leaves out beside a waiting card (the shell's styles.test.ts).
     const box = parseCss(css).filter((r) => r.prelude.trim().startsWith(".cl-composer__box"));
-    expect(box.flatMap((r) => r.declarations).filter((d) => d.property === "box-shadow")).toEqual([]);
+    expect(box.flatMap((r) => r.declarations).filter((d) => d.property === "box-shadow").map((d) => d.value)).toEqual(["var(--cl-box-shadow, none)"]);
   });
 });
 
@@ -60,8 +60,10 @@ describe("the footer row stays on one line", () => {
     expect(onButtons).toEqual([":where(.cl-composer) button"]);
   });
 
-  test("the effort word gives way whole first, then the environment's name", () => {
-    expect(decl('.cl-composer__under[data-drop="1"] [data-drop-order="1"]', "display")).toBe("none");
-    expect(decl('.cl-composer__under[data-drop="2"] [data-drop-order]', "display")).toBe("none");
+  test("the effort word goes first, then the places are icons, then the cross goes, then the level's word, and last the model", () => {
+    for (const s of ['.cl-composer__under:not([data-drop="0"]) [data-drop-order="1"]', '.cl-composer__under:is([data-drop="2"], [data-drop="3"], [data-drop="4"], [data-drop="5"]) [data-drop-order="2"]',
+      '.cl-composer__under:is([data-drop="3"], [data-drop="4"], [data-drop="5"]) .cl-composer__follow', '.cl-composer__under:is([data-drop="4"], [data-drop="5"]) [data-level] [data-short]', '.cl-composer__under[data-drop="5"] [data-model]'])
+      expect([s, rules.find((r) => r.context.length === 0 && r.prelude.includes(s))?.declarations.find((d) => d.property === "display")?.value]).toEqual([s, "none"]);
+    expect(rules.find((r) => r.prelude.includes('[data-drop="5"] .cl-composer__pill-icon'))?.declarations.find((d) => d.property === "display")?.value).toBe("inline-flex");
   });
 });

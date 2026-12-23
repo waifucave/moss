@@ -24,7 +24,7 @@ extension SessionRow {
     var word: String? { badge == .none ? (status == .idle ? "Done" : nil) : badge.rawValue }
 }
 
-/// The coding sessions a bot points to: each a block of its own, one under the other as bubbles are and all of one width.
+/// The coding sessions a bot points to: each a block of its own, one under the other as bubbles are, all of one width and one height.
 struct SessionBlocks: View {
     let sessions: [BasicPart.SessionRef]
     let open: (@MainActor (String) async -> Bool)?
@@ -33,26 +33,26 @@ struct SessionBlocks: View {
         VStack(spacing: ChatRhythm.sameSpeaker) {
             ForEach(sessions, id: \.id) { SessionBlock(session: $0, open: open) }
         }
-        // As wide as a bubble of the bot's words may be.
-        .frame(width: bounds.isEmpty ? 280 : bounds.width * 0.70)
+        // As wide as code and a wide table: there is room for a name on its one line.
+        .frame(width: bounds.isEmpty ? 345 : min(420, bounds.width - 2 * ComposerMetrics.chatSide))
     }
 }
 
 /// One session: the bubble's grey and corners with a thin rim, the agent's mark, its name, and where it runs and what it is doing as far as
-/// that is known. The whole block opens it; its id is never shown.
+/// that is known. Both are one line, so every block is as high as the next; at the largest text sizes each has the room of two. The whole
+/// block opens it; its id is never shown.
 struct SessionBlock: View {
     let session: BasicPart.SessionRef
     let open: (@MainActor (String) async -> Bool)?
     @Environment(\.linkedSessions) private var known
+    @Environment(\.dynamicTypeSize) private var size
+    @ScaledMetric(relativeTo: .body) private var marksHigh: CGFloat = 26
     @State private var opening = false
     @State private var failed = false
 
-    /// How much of the text's colour the rim takes: a step darker than the block on light, lighter on dark.
-    static let rim = 0.16
-
     static func line(_ row: SessionRow?, known: SessionsListModel?, failed: Bool) -> String? {
-        if let known, known.loaded, row == nil { return known.loadFailed ? "Can’t be reached right now." : "This session can’t be found." }
-        if failed { return "Couldn’t open it. Try again." }
+        if let known, known.loaded, row == nil { return known.loadFailed ? "Can’t be reached." : "Can’t be found." }
+        if failed { return "Couldn’t open it." }
         guard let row else { return nil }
         let said = [row.computer, row.word ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
         return said.isEmpty ? nil : said
@@ -70,19 +70,35 @@ struct SessionBlock: View {
                 opening = false
             }
         } label: {
-            HStack(spacing: 12) {
-                if let row { AgentMarkView(backend: row.backend, size: 26) }
-                else { MossGlyph(.terminal, size: 22).foregroundStyle(Theme.subtle).opacity(missing ? 1 : 0).frame(width: 26) }
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(verbatim: name).font(.body.weight(.medium)).foregroundStyle(missing ? Theme.subtle : Color.primary)
-                    // Its place is kept while nothing is known yet, so the block doesn't grow.
-                    Text(verbatim: line ?? " ").font(.footnote).foregroundStyle(Theme.subtle)
+            Group {
+                if size.isAccessibilitySize {
+                    // The marks grow with the words: they stand above them, so a name has the whole width.
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack { mark(row, missing); Spacer(); if !missing { opens } }.frame(height: marksHigh)
+                        Text(verbatim: name).font(.body.weight(.medium)).foregroundStyle(missing ? Theme.subtle : Color.primary).lineLimit(2, reservesSpace: true)
+                        Text(verbatim: line ?? " ").font(.footnote).foregroundStyle(Theme.subtle).lineLimit(2, reservesSpace: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    HStack(spacing: 12) {
+                        mark(row, missing)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(verbatim: name).font(.body.weight(.medium)).foregroundStyle(missing ? Theme.subtle : Color.primary).fadesWhenLong()
+                            // Its place is kept while nothing is known yet. What the session is doing is always read whole: a long environment's name gives way.
+                            HStack(spacing: 0) {
+                                if let row, !failed, let word = row.word {
+                                    Text(verbatim: row.computer).fadesWhenLong()
+                                    Text(verbatim: (row.computer.isEmpty ? "" : " · ") + word).lineLimit(1).fixedSize().layoutPriority(1)
+                                } else { Text(verbatim: line ?? " ").fadesWhenLong() }
+                            }
+                            .font(.footnote).foregroundStyle(Theme.subtle)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        if !missing { opens }
+                    }
                 }
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if !missing { MossGlyph(.open, size: 17).foregroundStyle(Theme.subtle) }
             }
+            .multilineTextAlignment(.leading)
             .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, 11)
             .frame(minHeight: 60)
         }
@@ -94,6 +110,12 @@ struct SessionBlock: View {
         .accessibilityHint(missing ? "" : "Opens the session")
         .accessibilityIdentifier("session-block")
     }
+
+    @ViewBuilder private func mark(_ row: SessionRow?, _ missing: Bool) -> some View {
+        if let row { AgentMarkView(backend: row.backend, size: 26) }
+        else { MossGlyph(.terminal, size: 22).foregroundStyle(Theme.subtle).opacity(missing ? 1 : 0).frame(minWidth: 26) }
+    }
+    private var opens: some View { MossGlyph(.open, size: 17).foregroundStyle(Theme.subtle) }
 }
 
 extension View {
@@ -109,7 +131,7 @@ private struct SessionBlockStyle: ButtonStyle {
         configuration.label
             .background(Color.primary.opacity(configuration.isPressed ? 0.1 : 0), in: shape)
             .background(Theme.botBubble, in: shape)
-            .overlay(shape.strokeBorder(Color.primary.opacity(SessionBlock.rim), lineWidth: 1))
+            .bubbleRim()
             .contentShape(shape)
     }
 }

@@ -58,7 +58,7 @@ import { pathWithin } from "./fold";
 import { foldedSpelling, insideFolded, UNJUDGEABLE, type SpellingOptions } from "./spelling";
 import { randomBytes } from "node:crypto";
 import { type Stats, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { mkdir as mkdirAsync, open as openAsync, readFile as readFileAsync, rm as rmAsync, stat as statAsync } from "node:fs/promises";
+import { lstat as lstatAsync, mkdir as mkdirAsync, open as openAsync, readFile as readFileAsync, rm as rmAsync, stat as statAsync } from "node:fs/promises";
 import { dirname, join, win32 } from "node:path";
 import { CWD_UNUSABLE_LINE, explainLauncherCwd, launcherNeverStarted } from "./win-launch-errors";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
@@ -90,7 +90,7 @@ import { mossHomeItems, mossHomesRegistryDirWin, mossHomesRegistryFile, registry
 import { ffiLib, ffiPtr } from "../platform/ffi";
 import { windowsAccountHome } from "../startup-guard";
 import { launcherProblemLater } from "./windows-launcher";
-import { findGitBash, gitBashSourcesFor, type GitBashSources } from "./git-bash";
+import { findGitBash, gitBashSourcesFor, lookAtShellsHere, powershellPath, thereAtLastLook, type GitBashSources } from "./git-bash";
 import { blocking, during, point } from "../loop-watch";
 import { runHelper, runProfile } from "./win-profile";
 /** Whether the person (this process) can change a file's permissions (WRITE_DAC): the test for a moved store's credential file a
@@ -136,9 +136,9 @@ export type WinShell = "bash" | "powershell";
 /** Where the shells are: Git Bash by the one lookup (`findGitBash`: the setting, the two standard installs, the registry's
  *  install folder, Scoop) and Windows PowerShell from System32, never found through PATH (which a command could change).
  *  Null where it isn't installed. */
-export function windowsShells(env: Readonly<Record<string, string | undefined>> = process.env, exists: (p: string) => boolean = existsSync, sources?: GitBashSources): { bash: string | null; powershell: string | null } {
+export function windowsShells(env: Readonly<Record<string, string | undefined>> = process.env, exists: (p: string) => boolean = thereAtLastLook, sources?: GitBashSources): { bash: string | null; powershell: string | null } {
   const bash = findGitBash(env, exists, sources);
-  const ps = env.SystemRoot ? win32.join(env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe") : null;
+  const ps = powershellPath(env);
   return { bash, powershell: ps !== null && exists(ps) ? ps : null };
 }
 
@@ -365,6 +365,8 @@ export const UNWALKED_DENY_LIMIT = 256;
 export function existingDenies(paths: readonly string[], o: WalkOptions = {}): string[] {
   return existingDeniesOf(paths, o).paths;
 }
+
+const diskAnswers = (paths: readonly string[]): Promise<unknown> => Promise.all(paths.map((p) => lstatAsync(p).catch(() => undefined)));
 
 /** Rule 8c's decision at one look (lane WS8): a new protected root ends the command; new paths its read denies match
  *  are stamped for its account (`sid`), live, or end it when its account's SID isn't known; nothing new, nothing. */
@@ -645,6 +647,8 @@ export interface WinFencedDeps {
   readonly programData: string | null;
   readonly systemRoot: string;
   readonly shells: { bash: string | null; powershell: string | null };
+  /** Looks anew where the shells are, off the main thread, before a command starts (`shells` answers from the last look). None: `shells` is asked as it is. */
+  readonly lookAtShells?: () => Promise<void>;
   readonly leases: () => LeaseStore;
   /** The pool's state folder (`poolStateDir`): the leases' locks and each principal's generation and used record. */
   readonly leasesDir: string;
@@ -702,6 +706,8 @@ export interface WinFencedDeps {
   readonly profileHeldPollMs?: number;
   /** Rule 8c: how often a long command's fenced set is looked at again (`FencedRun.onFenceGrew`). */
   readonly fenceWatchMs?: number;
+  /** Resolves once the disk answers for these paths: what the watch of a running command waits for before each look. Absent, an `lstat` of each. */
+  readonly diskAnswers?: (paths: readonly string[]) => Promise<unknown>;
   /** Rule 8d: how the containers of the profile read grant are looked at (tests), and how long a refresh may take. */
   readonly childrenFs?: ChildrenFs;
   /** Rule 8d's guard: this user's list of MOSS homes (`registryStateWin`), its homes or why there are none to read. A test's stand-in. */
@@ -740,6 +746,8 @@ export function windowsDeps(mossHome: string, o: { ownerSid: string | null; prog
   const programFiles = process.env.ProgramFiles ?? "C:\\Program Files";
   const override = typeof __MOSS_TEST_BUILD__ === "boolean" ? undefined : process.env.MOSS_SRT_WIN;
   const launcher = override ?? (o.ownerSid === null ? srtWinPath() : win32.join(programFiles, "MOSS Sandbox", o.ownerSid, "srt-win.exe"));
+  // The shells' first look, off the main thread: what asks for them later has an answer.
+  void lookAtShellsHere(mossHome).catch(() => undefined);
   return {
     launcher,
     ...(profileDir ? { profileDir } : {}),
@@ -748,8 +756,9 @@ export function windowsDeps(mossHome: string, o: { ownerSid: string | null; prog
     ownerSid: o.ownerSid,
     programData: o.programData,
     systemRoot: process.env.SystemRoot ?? "C:\\Windows",
-    // Looked up at each command (the setting and a Git installed meanwhile apply without a restart).
-    get shells() { return windowsShells(process.env, existsSync, process.platform === "win32" ? gitBashSourcesFor(mossHome) : undefined); },
+    // Looked up at each command (the setting and a Git installed meanwhile apply without a restart): the command's start waits for `lookAtShells`.
+    lookAtShells: () => lookAtShellsHere(mossHome),
+    get shells() { return windowsShells(process.env, thereAtLastLook, process.platform === "win32" ? gitBashSourcesFor(mossHome) : undefined); },
     leases: () => (store ??= createWindowsLockStore(leasesDir, { poolState: o.ownerSid !== null && o.programData !== null })),
     leasesDir,
     sddlOf,
@@ -1449,6 +1458,9 @@ function launcherIdentity(st: Stats): string | null {
   return st.isFile() ? `${st.size}:${st.mtimeMs}:${st.ctimeMs}:${st.birthtimeMs}:${st.ino}:${st.dev}` : null;
 }
 
+/** Whether the launcher and the install were in order at the last look, by launcher and install marker: what `available` answers with. */
+const installSeen = new Map<string, boolean>();
+
 export function winFencedSpawner(o: {
   fence: MossFence; deps: WinFencedDeps; bots?: () => readonly string[]; grantAhead?: boolean;
   /** A Windows peer folder (peer-folder-windows.ts): the caller walks this root itself, before the run (`stamped`, the held
@@ -1461,8 +1473,7 @@ export function winFencedSpawner(o: {
   let groupNow: string | null | undefined; // the sandbox group's SID, looked up once per engine start (`comBlockProblem`)
   let comChecked: { at: number; problem: string | null } | null = null; // the COM block's last look (`comBlockProblem`)
   const refuse = (reason: string): FencedRunResult => ({ kind: "refused", reason: `a fenced process can't be started here: ${reason}` });
-  /** The launcher's digest check as the synchronous looks have it (the sandbox's status, a lift at the stop, another engine's
-   *  holds): the verdict of the last full read while the file is the same one (`launcherIdentity`), else a full read here. */
+  /** The launcher's digest check as a synchronous look has it (`available` before anything was seen): the verdict of the last full read while the file is the same one (`launcherIdentity`), else a full read here. */
   const launcherNow = (): string | null => {
     if (deps.launcherProblemLater === undefined) return deps.launcherProblem();
     let key: string | null;
@@ -1497,17 +1508,41 @@ export function winFencedSpawner(o: {
     if (marker.members.some((m) => m.principalSid === null)) return { why: setupBashRefusal("a principal's SID isn't recorded") };
     return { marker };
   };
+  const seenKey = (): string => `${deps.launcher}\0${installMarkerAt() ?? ""}`;
+  const noted = <T extends { marker: InstallMarker } | { why: string }>(got: T): T => { installSeen.set(seenKey(), !("why" in got)); return got; };
   /** Rule 1's first half: the pinned launcher and this owner's install. */
   const install = (): { marker: InstallMarker } | { why: string } => {
     const problem = launcherNow();
     const at = problem === null ? installMarkerAt() : null;
-    return installOf(problem, at === null ? null : deps.readFile(at));
+    return noted(installOf(problem, at === null ? null : deps.readFile(at)));
   };
   /** `install` with the files read off the event loop, the launcher's digest read in full (a launch, a start duty, the reset watches). */
   const installLater = async (): Promise<{ marker: InstallMarker } | { why: string }> => {
     const problem = await launcherFresh();
     const at = problem === null ? installMarkerAt() : null;
-    return installOf(problem, at === null ? null : deps.readFileLater !== undefined ? await deps.readFileLater(at).catch(() => null) : deps.readFile(at));
+    return noted(installOf(problem, at === null ? null : deps.readFileLater !== undefined ? await deps.readFileLater(at).catch(() => null) : deps.readFile(at)));
+  };
+  /** `install` off the event loop: the last full digest verdict while the file is the same one, else a full read; the marker read every time. For
+   *  what starts nothing (`available`, another engine's holds): a launch calls `installLater`, which hashes the launcher every time. */
+  const installSoon = async (): Promise<{ marker: InstallMarker } | { why: string }> => {
+    if (deps.launcherProblemLater === undefined) return install();
+    const key = await during("win fence: launcher identity", () => statAsync(deps.launcher).then(launcherIdentity).catch(() => null));
+    const seen = launcherSeen.get(deps.launcher);
+    if (key === null || seen?.key !== key) return installLater();
+    const at = seen.problem === null ? installMarkerAt() : null;
+    return noted(installOf(seen.problem, at === null ? null : deps.readFileLater !== undefined ? await deps.readFileLater(at).catch(() => null) : deps.readFile(at)));
+  };
+  let looking: Promise<unknown> | undefined;
+  /** One look at a time, off the event loop; what it finds is the next answer of `available`. */
+  const lookAgain = (): Promise<unknown> => (looking ??= installSoon().catch(() => undefined).finally(() => { looking = undefined; }));
+  /** Whether a fenced process can be started here, as last seen, and looked at again meanwhile. Asked at every permission check: the launcher's
+   *  metadata alone once took 8.5 s there on a busy disk, with the engine standing still. It only decides whether to try or to ask the person;
+   *  `run` checks the launcher and the install in full before every start, so a sandbox removed since is refused there. */
+  const availableNow = (): boolean => {
+    const seen = deps.launcherProblemLater === undefined ? undefined : installSeen.get(seenKey());
+    if (seen === undefined) return !("why" in install());
+    void lookAgain();
+    return seen;
   };
   // Reset polls only need to know whether the installation is still there.
   // Never reuse a failure to release anything. Recheck the marker every time,
@@ -1773,8 +1808,8 @@ export function winFencedSpawner(o: {
    *  are not: the reset ends every process of the account before it remakes it). Each lock taken without waiting and let go
    *  at once; an account whose lock file can't be opened is skipped (nobody can lease it); none when the pool or its locks
    *  can't be read (no command of any engine runs then). */
-  const otherEngineHolds = (): string[] => {
-    const got = install();
+  const otherEngineHolds = async (): Promise<string[]> => {
+    const got = await installSoon();
     if ("why" in got) return [];
     let store: LeaseStore;
     try { store = deps.leases(); } catch { return []; }
@@ -1873,7 +1908,7 @@ export function winFencedSpawner(o: {
       // The security reviewer's other-engine gap: a command of ANOTHER engine on this Windows account (a second MOSS home)
       // can't be stamped for, so while any pool account is locked by a process other than this one, nothing is granted:
       // the names stay owed (no try counted) and are granted at a later command's start, once the lock is free.
-      const busy = otherEngineHolds();
+      const busy = await otherEngineHolds();
       if (busy.length > 0) {
         state.watch.defer(fresh);
         const unsaid = fresh.filter((f) => !state.toldWaiting.has(f.toLowerCase()));
@@ -2295,7 +2330,9 @@ export function winFencedSpawner(o: {
     (t as { unref?: () => void }).unref?.();
   };
   return {
-    get available() { return !("why" in install()); },
+    get available() { return availableNow(); },
+    // A look of its own: one under way may have read before what the caller waits to see.
+    look: async () => { await looking; await lookAgain(); },
     // Rule 8b's count: every command of this process from its exclusions' check to its end, so a fresh grant waits
     // until none is between that check and its own session grant.
     run: async (r: FencedRun): Promise<FencedRunResult> => {
@@ -2359,6 +2396,7 @@ export function winFencedSpawner(o: {
    *  as a script file in a folder made here for it and removed after. */
   async function runAsPerson(r: FencedRun): Promise<FencedRunResult> {
     const shell: WinShell = r.shell ?? "bash";
+    await deps.lookAtShells?.();
     const exe = shell === "powershell" ? deps.shells.powershell : deps.shells.bash;
     if (exe === null) return { kind: "refused", reason: shell === "powershell" ? "Windows PowerShell isn't in System32" : "Git for Windows' bash isn't installed (Program Files\\Git, or this user's Programs\\Git)" };
     const folder = missingFolderNote(r.cwd);
@@ -2403,6 +2441,7 @@ export function winFencedSpawner(o: {
       if (readNote === null) await refreshExcludes();
       point("win fence: profile grant");
       let shell: WinShell = r.shell ?? "bash";
+      if (deps.lookAtShells !== undefined) await during("win fence: the shells looked at", () => deps.lookAtShells!());
       let exe = shell === "powershell" ? deps.shells.powershell : deps.shells.bash;
       // Another computer's command on a Windows environment with no Git Bash here, sent with no shell named (an
       // older MOSS, or a by-folder command), runs in PowerShell instead of being refused (the answer says so, below);
@@ -2825,6 +2864,7 @@ export function winFencedSpawner(o: {
           // such paths itself (a `git clone` makes `.git\hooks`), dealt with after it as for any command (rule 4's belt).
           // A foreground command has no watch: it lives at most its 10-minute limit, and the next one is planned anew.
           const memberSid = got.marker.members.find((m) => m.principal === lease.principal)?.principalSid ?? null;
+          let watchOver = false;
           const fenceWatch = r.onFenceGrew === undefined ? null : (() => {
             const had = blocking("win fence: running command's fence look", () => new Set(watchedReadDenies(plan.denyRead).map(fold)));
             const aboveDone = new Set(personAbove.map(fold));
@@ -2834,6 +2874,10 @@ export function winFencedSpawner(o: {
               if (busy || done) return;
               busy = true;
               void (async () => {
+                // Windows now and then writes its own records for seconds, and every file call waits meanwhile (two runs: 3 to 5 s each, the engine
+                // standing still). So the disk is waited for off the event loop; the look after it is the same as ever.
+                await during("win fence: the disk answers", () => (deps.diskAnswers ?? diskAnswers)([fence.home, fence.mossHome, r.cwd]));
+                if (done || watchOver) return;
                 const granted = grantedExcludes.get(grantKey);
                 const step = blocking("win fence: running command's fence look", () => lateFenceStep({
                   freshReads: watchedReadDenies(plan.denyRead).filter((x) => !had.has(fold(x)) && !running!.lateStamped.has(fold(x))),
@@ -2863,7 +2907,7 @@ export function winFencedSpawner(o: {
           const mountLease = memberSid === null ? null : await (deps.mountLease ?? windowsMountLease)(r.who.caller, memberSid, r.command);
           point("win fence: command spawned");
           const ran = await runCommand({ ...r, env: minimalChildEnv() }, { shell: runShell, argv })
-            .finally(async () => { point("win fence: command ended"); if (fenceWatch !== null) clearInterval(fenceWatch); await mountLease?.(); point("win fence: live folder lease let go"); });
+            .finally(async () => { point("win fence: command ended"); watchOver = true; if (fenceWatch !== null) clearInterval(fenceWatch); await mountLease?.(); point("win fence: live folder lease let go"); });
           // A command ended from outside (a stop, a time limit) had its
           // launcher killed with its job, which never takes them off: its journal stays and the account is READ (and healed only if a deny
           // for it is found) at its next lease. Why a launcher is ever refused entering its folder (`cwd_unusable`, exit 27) is NOT

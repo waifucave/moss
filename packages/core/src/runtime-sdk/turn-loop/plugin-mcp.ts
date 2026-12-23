@@ -131,6 +131,12 @@ interface HostServerEntry {
   scope?: "bots" | "agents" | "both";
 }
 
+/** How a tool is loaded when the person chose nothing for it: on demand, unless a plugin of MOSS's own tree says `preload` (computer use and the web search,
+ *  which most conversations need). Any other plugin's `preload` is not followed: its tools would go with every message of every bot. */
+function declaredLoad(bundled: boolean, loads: Record<string, "preload" | "on-demand">, tool: string): "preload" | "on-demand" {
+  return bundled ? loads[tool] ?? loads["*"] ?? "on-demand" : "on-demand";
+}
+
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** What this side of a channel answers when the server asks it something (`appAccess`): the capability it declares for it,
@@ -139,6 +145,30 @@ interface ChannelAsks {
   meta: string;
   version: number;
   answer(question: unknown): Promise<"accept" | "decline" | "cancel">;
+}
+
+/** The answer to a question about an app: the person's, or a refusal of the engine's own with the sentence the model reads for it
+ *  (the interface's answer carries no words, so the sentence goes into the call's result: `withRefusals`). */
+export type AppAccessReply = "accept" | "decline" | "cancel" | { refused: string };
+
+/** The server's own words for a refusal, which name the person and their settings. */
+const PERSON_REFUSED = /The person does not allow OpenSky to use [^\n]*? Nothing was done\. Go on without it, or tell them; they can change this in settings\./g;
+
+/** A call's result with the engine's own refusals said as they are: in place of the server's words, which would blame the person;
+ *  at the end when those words aren't in the result (a script may have caught them). */
+export function withRefusals(result: McpResult, refusals: ReadonlySet<string>): McpResult {
+  if (refusals.size === 0) return result;
+  const line = [...refusals].join(" ");
+  let said = false;
+  const content = result.content.map((c) => {
+    const text = (c as { type?: unknown; text?: unknown }).type === "text" ? (c as { text?: unknown }).text : undefined;
+    if (typeof text !== "string") return c;
+    const now = text.replace(PERSON_REFUSED, () => line);
+    if (now === text) return c;
+    said = true;
+    return { ...c, text: now };
+  }) as McpResult["content"];
+  return { ...result, content: said ? content : [...content, { type: "text", text: line }] as McpResult["content"] };
 }
 
 /** A JSON-RPC client over one `McpChannel`, opened (and opened again after it closes) on demand. */
@@ -319,7 +349,7 @@ export interface PluginMcpOptions {
   appAccess?: {
     meta: string;
     version: number;
-    answer(question: unknown, call: { as: Caller; session: string; icon(id: string): Promise<string | null> }): Promise<"accept" | "decline" | "cancel">;
+    answer(question: unknown, call: { as: Caller; session: string; icon(id: string): Promise<string | null> }): Promise<AppAccessReply>;
   };
   /** Yields one event-loop turn between starting or publishing servers (default `setTimeout(..., 0)`). */
   turn?(): Promise<void>;
@@ -520,12 +550,15 @@ export class PluginMcp {
         answer: async (question) => {
           // The session is one the server heard from this side; the caller is this side's own record of the call that runs for it now.
           const session = isObject(question) && typeof question.session === "string" ? question.session : undefined;
-          const as = session === undefined ? undefined : this.#calling.get(key)?.get(session)?.as;
-          if (session === undefined || as === undefined) return "cancel";
-          return access.answer(question, { as, session, icon: async (id) => {
+          const running = session === undefined ? undefined : this.#calling.get(key)?.get(session);
+          if (session === undefined || running === undefined) return "cancel";
+          const said = await access.answer(question, { as: running.as, session, icon: async (id) => {
             const r = await client.request("opensky/icon", { id }, { timeoutMs: 5_000 });
             return isObject(r) && typeof r.png === "string" ? r.png : null;
           } });
+          if (typeof said === "string") return said;
+          running.refusals.add(said.refused);
+          return "decline";
         },
       });
       c = { plugin, name, client };
@@ -1077,6 +1110,16 @@ export class PluginMcp {
     }
   }
 
+  /** The plugins with a server here that has not listed its tools yet and has not failed: starting, or listing now. In memory. */
+  stillStarting(): { id: string; name: string }[] {
+    const ids = new Set(this.#bundledLeft());
+    for (const [key, c] of this.#want) if (!this.#listed.has(key) && (!this.#failed.has(key) || this.#relisting.has(key))) ids.add(c.pluginId);
+    return [...ids].map((id) => {
+      const name = this.#o.registry.get(id)?.manifest?.name;
+      return { id, name: typeof name === "string" ? name : name?.en ?? id };
+    });
+  }
+
   /** The display names of the bundled plugins the first turn went ahead without that are still unlisted now, handed out once:
    *  a session's turn takes them, and a second call (or a turn after they are all listed) gets none. */
   takeFirstTurnLeft(): string[] {
@@ -1377,7 +1420,7 @@ export class PluginMcp {
           name: t.name,
           ...(description === undefined ? {} : { description }),
           inputSchema: t.inputSchema,
-          load: loads[t.name] ?? loads["*"] ?? "on-demand",
+          load: declaredLoad(l.bundled, loads, t.name),
           ...(t.title === undefined ? {} : { title: t.title }),
           ...(t.ui === undefined ? {} : { ui: t.ui }),
           ...(follows ? { followsAttach: true as const } : {}),
@@ -1526,7 +1569,7 @@ export class PluginMcp {
       return {
         server: this.#exposed(key, l.bundled), plugin: l.plugin, name: l.name,
         // `declared`: what the manifest says, which is the tool setting's default.
-        tools: l.tools.map((t) => ({ name: t.name, ...(t.title === undefined ? {} : { title: t.title }), declared: loads[t.name] ?? loads["*"] ?? "on-demand" })),
+        tools: l.tools.map((t) => ({ name: t.name, ...(t.title === undefined ? {} : { title: t.title }), declared: declaredLoad(l.bundled, loads, t.name) })),
       };
     });
   }
@@ -1544,7 +1587,7 @@ export class PluginMcp {
       out.push({
         server, plugin: l.plugin, name: l.name, exposed: this.#exposed(server, l.bundled),
         // The by-level texts are this computer's own: the wire carries the plain description alone.
-        tools: l.tools.map(({ descriptionByLevel: _texts, ...t }) => ({ ...t, load: loads[t.name] ?? loads["*"] ?? "on-demand" })),
+        tools: l.tools.map(({ descriptionByLevel: _texts, ...t }) => ({ ...t, load: declaredLoad(l.bundled, loads, t.name) })),
         ...(l.instructions === undefined ? {} : { instructions: l.instructions }),
         // Always stated: a remote listing with no scope serves no one (lane J's node).
         scope,
@@ -1572,16 +1615,20 @@ export class PluginMcp {
   }
 
   /** The calls that run on each server now, by session: whose question a server's own request is. */
-  readonly #calling = new Map<string, Map<string, { as: Caller; n: number }>>();
-  #calls(server: string, session: string, as: Caller): () => void {
+  readonly #calling = new Map<string, Map<string, { as: Caller; n: number; refusals: Set<string> }>>();
+  /** `refusals`: what the engine itself refused the session's calls there (`AppAccessReply`), for their results. */
+  #calls(server: string, session: string, as: Caller): { refusals: ReadonlySet<string>; over(): void } {
     let of = this.#calling.get(server);
     if (of === undefined) this.#calling.set(server, of = new Map());
-    const at = of.get(session);
-    if (at === undefined) of.set(session, { as, n: 1 });
+    let at = of.get(session);
+    if (at === undefined) of.set(session, at = { as, n: 1, refusals: new Set() });
     else { at.n++; at.as = as; }
-    return () => {
-      const now = of.get(session);
-      if (now !== undefined && --now.n <= 0) of.delete(session);
+    return {
+      refusals: at.refusals,
+      over: () => {
+        const now = of.get(session);
+        if (now !== undefined && --now.n <= 0) of.delete(session);
+      },
     };
   }
 
@@ -1603,15 +1650,16 @@ export class PluginMcp {
     // cached list, a bridge's, a remote computer's call), read now and not as the session's list had it.
     if (this.#o.availability?.(this.#exposed(server, l.bundled), tool) === "off") throw new ContractError("refused", toolOffMessage(mcpToolName(this.#exposed(server, l.bundled), tool)));
     const meta = { ...(sessionLevel === undefined ? {} : { [LEVEL_META]: sessionLevel }), ...(session ? { [SESSION_META]: session } : {}) };
-    const over = session ? this.#calls(server, session, as) : undefined;
+    const running = session ? this.#calls(server, session, as) : undefined;
     let r: unknown;
     try {
       r = await this.#client(server, l.plugin, l.name, l.entry.type).request("tools/call", { name: tool, arguments: input, ...(Object.keys(meta).length === 0 ? {} : { _meta: meta }) }, { as, ...(signal === undefined ? {} : { signal }), timeoutMs: CALL_TIMEOUT_MS });
     } finally {
-      over?.();
+      running?.over();
     }
     if (!isObject(r)) return { content: [{ type: "text", text: "" }], isError: true };
-    const capped = capResult({ ...(r as McpResult), content: Array.isArray(r.content) ? r.content as McpResult["content"] : [] });
+    const answered: McpResult = { ...(r as McpResult), content: Array.isArray(r.content) ? r.content as McpResult["content"] : [] };
+    const capped = capResult(running === undefined ? answered : withRefusals(answered, running.refusals));
     // A file handed back by path (a `resource_link` to a `file:` address) is checked here, where the plugin and its temp
     // folder are known; only a `host` half's own process's folder counts. The router (or `localMcpRunner`) moves what passed.
     const tmp = l.entry.type === "host" ? (this.#o.host as { tempFolderOf?(pluginId: string): string | undefined }).tempFolderOf?.(l.plugin) : undefined;

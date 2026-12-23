@@ -183,7 +183,20 @@ data class ChatMessage(
     /** What the person answered (or that they skipped), from the question's own record: drawn instead of the words written for the bot. */
     val answers: List<QuestionAnswer>? = null,
     val markdownOnly: Boolean = false,
+    /** The whole bubbles there are of an answer the bot is still writing. */
+    val coming: Boolean = false,
+    /** Its row's own identity, when the answer took the place of its first bubbles: the row, and what stands in it, stay. */
+    val row: String? = null,
+    /** When it came, or last gained bubbles, while the person was here (ms, a clock of its own): it moves in (`MessageMotion`). */
+    val cameAt: Long? = null,
+    /** How many of its bubbles stood there before that, and what the thinking bubble said that the first new one was. */
+    val stood: Int = 0,
+    val became: String? = null,
+    /** The person sent it from this phone, just now. */
+    val sent: Boolean = false,
 ) {
+    val rowId: String get() = row ?: id
+
     companion object {
         fun report(id: String, title: String, text: String, at: Long) =
             ChatMessage(id, MessageRole.agent, text, at, title = title, markdownOnly = true)
@@ -481,6 +494,8 @@ sealed class EngineEvent {
     data class StatusLine(val subject: String, val line: String?) : EngineEvent()
     /** What a bot is doing right now, in the engine's words, while its turn runs (`turn_step`); `null`: it has answered. */
     data class TurnStep(val subject: String, val text: String?) : EngineEvent()
+    /** The next whole bubbles of the answer a bot is writing (`reply_bubble`); `first`: they begin it. */
+    data class ReplyBubble(val subject: String, val text: String, val first: Boolean) : EngineEvent()
     data class Message(val subject: String, val message: ChatMessage) : EngineEvent()
     /** A message already shown changed how it stands (`message_delivery`, or a `turn_started` naming it): its mark now, `null` for none. */
     data class Delivered(val subject: String, val id: String, val mark: Delivery?) : EngineEvent()
@@ -527,9 +542,11 @@ data class ModelOption(
     val id: String, val name: String, val efforts: List<String> = emptyList(), val defaultEffort: String? = null,
     /** Set when this row is a faster mode of another of the backend's models (`variantOf`). */
     val variantOf: ModelVariant? = null,
+    /** The day its provider ends it (`YYYY-MM-DD`), from a month before. */
+    val endsOn: String? = null,
 ) {
     /** The same row for the pickers' grouping. */
-    val choice: ModelChoice get() = ModelChoice(id, name, efforts, variantOf)
+    val choice: ModelChoice get() = ModelChoice(id, name, efforts, variantOf, endsOn = endsOn)
 }
 
 /** What a backend offers to start with (`AgentBackendOptions`). `known: false` means unknown until it starts. */
@@ -564,7 +581,8 @@ data class PluginCommand(val id: String, val title: String)
 
 /** A model a session lets the person switch to (`models.list {session}`, `session.setModel`). */
 data class ModelChoice(val id: String, val name: String, val efforts: List<String> = emptyList(), val variantOf: ModelVariant? = null,
-                       val shortName: String? = null, val usual: Boolean? = null)
+                       val shortName: String? = null, val usual: Boolean? = null,
+                       /** The day its provider ends it (`YYYY-MM-DD`), from a month before. */ val endsOn: String? = null)
 
 data class ComposerMode(val option: String, val id: String, val name: String, val selected: Boolean)
 
@@ -591,6 +609,18 @@ data class ModelGroup(
         get() {
             val v = base.variantOf ?: return base.name
             return if (base.name.contains(v.label, ignoreCase = true)) base.name else "${base.name} \u00B7 ${shown(v.label)}"
+        }
+
+    /** The row in a list to pick from: the title, and the day its provider ends the model when that is near. */
+    val row: String get() = title + ends
+
+    /** The same with the short name, where the list is narrow. */
+    val shortRow: String get() = (base.shortName ?: title) + ends
+
+    private val ends: String
+        get() {
+            val day = base.endsOn?.let { runCatching { java.time.LocalDate.parse(it) }.getOrNull() } ?: return ""
+            return " \u00B7 ends ${day.format(java.time.format.DateTimeFormatter.ofPattern("d MMM"))}"
         }
 
     /** The model is this group's base or one of its modes. */

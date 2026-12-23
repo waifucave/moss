@@ -5,15 +5,16 @@
 // - In a bot's tab, the slim column: its agents and tasks, its context and its outputs. Nothing about a
 //   folder: no changes, files or terminal. One of its coding agents opens in the panel (`onOpenAgent`).
 // Every device already sees every bot live (spec §6.4), so nothing here switches a device on.
-import { useState, type ReactNode } from "react";
+import { ChoiceMenu } from "@waifucave/moss-plugin-sdk/choice-menu";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import { BranchMenu } from "./BranchMenu";
 import { Elapsed } from "./Elapsed";
+import { Server } from "./Server";
 import {
   IconAgent,
   IconBranch,
   IconCommand,
   IconRepository,
-  IconStop,
   IconChevronDown,
   IconChevronRight,
   IconComputer,
@@ -24,9 +25,11 @@ import {
   IconLevel,
   IconPage,
   IconPullRequest,
+  IconStop,
+  IconTasks,
 } from "./icons";
 import { S } from "./strings";
-import type { SessionViewProps } from "./types";
+import type { SessionPr, SessionTaskRow, SessionViewProps } from "./types";
 
 function Section({
   title,
@@ -63,8 +66,49 @@ function Section({
   );
 }
 
-/** An address as a person says it: `localhost:5173`. */
-const addressOf = (url: string): string => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
+/** The rows drawn before "Show more". */
+const FEW = 3;
+const FEW_TASKS = 4;
+
+/** The first few of a list, and the rest behind one press. */
+function Some<T>({ items, few, row }: { items: readonly T[]; few: number; row: (item: T) => ReactNode }) {
+  const [all, setAll] = useState(false);
+  const left = items.length - few;
+  return (
+    <>
+      <ul className="cl-session__list">{(all || left <= 0 ? items : items.slice(0, few)).map(row)}</ul>
+      {!all && left > 0 && <button type="button" className="cl-session__more" onClick={() => setAll(true)}>{S.showMore(left)}</button>}
+    </>
+  );
+}
+
+/** How a pull request's checks stand: the ones that failed, else how many are over while they run; all passed says nothing. */
+function PrChecks({ pr }: { pr: SessionPr }) {
+  if (pr.state === "merged" || pr.state === "closed" || pr.checks === undefined || pr.checks === "passed") return null;
+  if (pr.checks === "failed") return <span data-checks="failed">{pr.counts?.failed ? S.failing(pr.counts.failed) : S.prChecks.failed}</span>;
+  return <span data-checks="running">{pr.counts ? `${pr.counts.done}/${pr.counts.total}` : S.prChecks.running}</span>;
+}
+
+/** Create PR, and the arrow beside it with the other way to make one. */
+function CreatePr({ creating, onCreate }: { creating: boolean; onCreate: (draft: boolean) => void }) {
+  const [open, setOpen] = useState(false);
+  const arrow = useRef<HTMLButtonElement>(null);
+  const close = useCallback(() => setOpen(false), []);
+  return (
+    <span className="cl-session__create">
+      <button type="button" className="cl-session__button" disabled={creating} onClick={() => onCreate(false)}>{creating ? S.creatingPr : S.createPr}</button>
+      <button ref={arrow} type="button" className="cl-session__button cl-session__button--arrow" disabled={creating} aria-label={S.howToCreate} title={S.howToCreate} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><IconChevronDown /></button>
+      {open && (
+        <span className="cl-session__create-menu">
+          <ChoiceMenu label={S.howToCreate} side="end" place="below" opener={arrow} onClose={close} sections={[{ items: [
+            { id: "pr", label: S.createPr, action: true, onPick: () => onCreate(false) },
+            { id: "draft", label: S.createDraft, action: true, onPick: () => onCreate(true) },
+          ] }]} />
+        </span>
+      )}
+    </span>
+  );
+}
 
 export function SessionView(props: SessionViewProps) {
   const { kind = "coding", agents, context, outputs } = props;
@@ -73,52 +117,29 @@ export function SessionView(props: SessionViewProps) {
   const environment = code ? props.environment : undefined;
   const connectors = code ? props.connectors : undefined;
   const changes = code ? props.changes : undefined;
+  const openTasks = code ? props.onOpenTasks : undefined;
   const pct = context && "used" in context ? Math.round(Math.min(1, Math.max(0, context.used)) * 100) : 0;
+  const task = (a: SessionTaskRow) => (
+    <li key={a.id} className="cl-session__task">
+      <button
+        type="button"
+        className="cl-session__row"
+        aria-current={props.openAgent === a.id || undefined}
+        disabled={a.opens === false && openTasks === undefined}
+        onClick={() => (a.opens === false ? openTasks?.() : props.onOpenAgent?.(a.session ?? a.id))}
+        title={[a.title, a.backend].filter(Boolean).join(" · ")}
+      >
+        {a.command ? <IconCommand /> : <IconAgent />}
+        <span className="cl-session__name">{a.title}</span>
+        {(a.status !== "running" || a.startedAt === undefined) && <span className="cl-session__meta" data-status={a.status}>{S.agentStatus[a.status]}</span>}
+        {a.startedAt !== undefined && <Elapsed from={a.startedAt} to={a.endedAt} brief />}
+      </button>
+      {a.canStop && props.onStopTask && <button type="button" className="cl-tasks__stop" aria-label={S.stopTask(a.title)} title={S.stopTask(a.title)} onClick={() => props.onStopTask?.(a)}><IconStop /></button>}
+      {a.server && <Server at={a.server} {...(props.onOpenAddress ? { onOpen: props.onOpenAddress } : {})} />}
+    </li>
+  );
   return (
     <div className="cl-session" data-kind={kind}>
-      {agents && agents.length > 0 && (
-        <Section
-          title={S.agents}
-          summary={(props.onStopTasks || props.onClearTasks) && (
-            <span className="cl-session__acts">
-              {props.onStopTasks && <button type="button" className="cl-session__link" onClick={props.onStopTasks}>{S.stopTasks}</button>}
-              {props.onClearTasks && <button type="button" className="cl-session__link" onClick={props.onClearTasks}>{S.clearTasks}</button>}
-            </span>
-          )}
-        >
-          <ul className="cl-session__list">
-            {agents.map((a) => (
-              <li key={a.id} className="cl-session__task">
-                <button
-                  type="button"
-                  className="cl-session__row"
-                  aria-current={props.openAgent === a.id || undefined}
-                  disabled={a.opens === false}
-                  onClick={() => props.onOpenAgent?.(a.id)}
-                  title={[a.title, a.backend].filter(Boolean).join(" · ")}
-                >
-                  {a.command ? <IconCommand /> : <IconAgent />}
-                  <span className="cl-session__name">{a.title}</span>
-                  {a.failed ? <span className="cl-session__meta" data-status="failed">{S.failedSteps(a.failed)}</span> : null}
-                  <span className="cl-session__meta" data-status={a.status}>
-                    {S.agentStatus[a.status]}
-                  </span>
-                  {a.startedAt !== undefined && <Elapsed from={a.startedAt} to={a.endedAt} />}
-                </button>
-                {a.server && (a.server.elsewhere === undefined && !a.server.inside && props.onOpenAddress
-                  ? <button type="button" className="cl-session__link" title={S.openServer(addressOf(a.server.url))} onClick={() => props.onOpenAddress!(a.server!.url)}>{addressOf(a.server.url)}</button>
-                  : <span className="cl-session__meta">{a.server.inside ? S.serverInside(addressOf(a.server.url)) : a.server.elsewhere === undefined ? addressOf(a.server.url) : S.serverElsewhere(addressOf(a.server.url), a.server.elsewhere)}</span>)}
-                {a.canStop && props.onStopTask && (
-                  <button type="button" className="cl-session__stop" aria-label={S.stopTask(a.title)} title={S.stopTask(a.title)} onClick={() => props.onStopTask?.(a.id)}>
-                    <IconStop />
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-        </Section>
-      )}
-
       {environment && (
         <Section title={S.environment}>
           <ul className="cl-session__list">
@@ -129,7 +150,7 @@ export function SessionView(props: SessionViewProps) {
             {environment.level && (
               <li className="cl-session__row cl-session__row--static" data-requested={environment.level.requested ? "" : undefined}>
                 <IconLevel />
-                <span className="cl-session__name">{S.level(environment.level.label)}</span>
+                <span className="cl-session__name" title={S.level(environment.level.label)}>{S.level(environment.level.short ?? environment.level.label)}</span>
                 {environment.level.requested ? (
                   <span className="cl-session__meta cl-session__requested" title={S.levelRequestedTitle(environment.level.requested)}>
                     {S.levelRequested(environment.level.requested)}
@@ -146,7 +167,7 @@ export function SessionView(props: SessionViewProps) {
             {environment.folders.map((f) => (
               <li key={f.path} className="cl-session__row cl-session__row--static" title={f.path}>
                 <IconFolderRow />
-                <span className="cl-session__name">{f.name}</span>
+                <span className="cl-session__name">{f.name}{f.at !== undefined && <span className="cl-session__at"> · {f.at}</span>}</span>
               </li>
             ))}
             {environment.repository && (
@@ -166,6 +187,12 @@ export function SessionView(props: SessionViewProps) {
               </li>
             ))}
           </ul>
+        </Section>
+      )}
+
+      {agents && agents.length > 0 && !openTasks && (
+        <Section title={S.agents}>
+          <ul className="cl-session__list">{agents.map(task)}</ul>
         </Section>
       )}
 
@@ -192,17 +219,25 @@ export function SessionView(props: SessionViewProps) {
         </Section>
       )}
 
-      {connectors && (
-        <Section
-          title={S.connectors}
-          initiallyOpen={false}
-          summary={
-            <button type="button" className="cl-session__link" data-attention={connectors.needSignIn > 0 || undefined} onClick={connectors.onOpen}>
-              {S.connectorsState(connectors.total, connectors.needSignIn)}
-            </button>
-          }
-        />
-      )}
+      {connectors && connectors.total > 0 && (connectors.items && connectors.items.length > 0 ? (
+        <Section title={S.connectors}>
+          <Some items={connectors.items} few={FEW} row={(c) => (
+            <li key={c.plugin}>
+              <button type="button" className="cl-session__row" onClick={() => connectors.onOpen?.(c.plugin)} title={c.name}>
+                <span className="cl-session__tile" aria-hidden="true">{[...c.name][0]?.toUpperCase()}</span>
+                <span className="cl-session__name">{c.name}</span>
+                {c.needSignIn && <span className="cl-session__meta" data-status="needs-you">{S.signIn}</span>}
+              </button>
+            </li>
+          )} />
+        </Section>
+      ) : (
+        <Section title={S.connectors} summary={
+          <button type="button" className="cl-session__link" data-attention={connectors.needSignIn > 0 || undefined} onClick={() => connectors.onOpen?.()}>
+            {S.connectorsState(connectors.total, connectors.needSignIn)}
+          </button>
+        } />
+      ))}
 
       {outputs && outputs.items.length > 0 && (
         <Section title={S.outputs}>
@@ -217,6 +252,7 @@ export function SessionView(props: SessionViewProps) {
               </li>
             ))}
           </ul>
+          {outputs.problem !== undefined && <p className="cl-session__note cl-session__problem" role="alert">{outputs.problem}</p>}
           {outputs.more && outputs.onShowMore ? (
             <button type="button" className="cl-session__more" onClick={outputs.onShowMore}>
               {S.showMore(outputs.more)}
@@ -228,38 +264,54 @@ export function SessionView(props: SessionViewProps) {
       {changes && (
         <Section title={S.changes}>
           <div className="cl-session__changes">
-            <button type="button" className="cl-session__row cl-session__diffstat" onClick={changes.onOpenDiff} aria-label={`${changes.label}: ${S.diffStatLabel(changes.files, changes.added, changes.removed)}`}>
+            <button type="button" className="cl-session__row cl-session__diffstat" onClick={changes.onOpenDiff} title={changes.label} aria-label={`${changes.label}: ${S.diffStatLabel(changes.files, changes.added, changes.removed)}`}>
               <IconDiffRow />
-              <span className="cl-session__name">{changes.label}</span>
-              <span className="cl-session__added">+{changes.added}</span>
-              <span className="cl-session__removed">−{changes.removed}</span>
+              {/* Beside Create PR there is no room for the branch's name: it is in the tooltip, and in its own row above. */}
+              {!changes.onCreatePr && <span className="cl-session__name">{changes.label}</span>}
+              <span className="cl-session__added">+{changes.added.toLocaleString("en-US")}</span>
+              <span className="cl-session__removed">−{changes.removed.toLocaleString("en-US")}</span>
             </button>
-            {changes.onCreatePr && (
-              <button type="button" className="cl-session__button" disabled={changes.creating} onClick={changes.onCreatePr}>
-                {changes.creating ? S.creatingPr : S.createPr}
-              </button>
-            )}
+            {changes.onCreatePr && <CreatePr creating={changes.creating === true} onCreate={changes.onCreatePr} />}
           </div>
           {changes.problem !== undefined && <p className="cl-session__note cl-session__problem" role="alert">{changes.problem}</p>}
           {changes.prs.length > 0 && (
             <ul className="cl-session__list">
               {changes.prs.map((pr) => (
                 <li key={pr.id}>
-                  <button type="button" className="cl-session__row cl-session__pr" onClick={() => changes.onOpenPr?.(pr.id)} title={pr.title}>
+                  <button type="button" className="cl-session__row cl-session__pr" onClick={() => changes.onOpenPr?.(pr.id)} title={`${pr.title} · ${S.prState[pr.state]}`} aria-label={`${pr.title}, ${S.pr(pr.repo, pr.number)}, ${S.prState[pr.state]}${pr.checks ? `, ${S.prChecks[pr.checks]}` : ""}`}>
                     <span className="cl-session__pr-icon" data-state={pr.state}>
                       <IconPullRequest />
                     </span>
                     <span className="cl-session__pr-text">
                       <span className="cl-session__name">{pr.title}</span>
                       <span className="cl-session__meta">
-                        {S.pr(pr.repo, pr.number)} · {S.prState[pr.state]}
-                        {pr.checks && <span data-checks={pr.checks}> · {S.prChecks[pr.checks]}</span>}
+                        <span className="cl-session__pr-where">{S.pr(pr.repo.split("/").pop()!, pr.number)}</span>
+                        {pr.added !== undefined && <span className="cl-session__added">+{pr.added.toLocaleString("en-US")}</span>}
+                        {pr.removed !== undefined && <span className="cl-session__removed">−{pr.removed.toLocaleString("en-US")}</span>}
+                        <span className="cl-session__push" />
+                        <PrChecks pr={pr} />
                       </span>
                     </span>
                   </button>
                 </li>
               ))}
             </ul>
+          )}
+        </Section>
+      )}
+
+      {agents && openTasks && (agents.length > 0 || (props.finishedTasks ?? 0) > 0) && (
+        <Section title={S.tasks}>
+          <ul className="cl-session__list">
+            {agents.slice(0, FEW_TASKS).map(task)}
+          </ul>
+          {agents.length > FEW_TASKS && <button type="button" className="cl-session__more" onClick={openTasks}>{S.showMore(agents.length - FEW_TASKS)}</button>}
+          {(props.finishedTasks ?? 0) > 0 && (
+            <button type="button" className="cl-session__row" onClick={openTasks}>
+              <IconTasks />
+              <span className="cl-session__name">{S.finishedSteps(props.finishedTasks!)}</span>
+              {props.failedTasks ? <span className="cl-session__meta" data-status="failed">{S.failedSteps(props.failedTasks)}</span> : null}
+            </button>
           )}
         </Section>
       )}

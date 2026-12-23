@@ -4,6 +4,7 @@
 // The whole-window screens run the default shell on the stand-in runtime over a pretend world (world.tsx), whose
 // fixtures sit on November 5, 2026: the page pins the clock there, so every render reads the same, and it says it
 // is ready only once the worlds' calls have all come back.
+import "./pinned-clock";
 import "../../conversation/client/styles.css";
 import "../../conversation/client/code-look.css";
 import "../../conversation/gallery/mock-runtime.css";
@@ -18,6 +19,7 @@ import "../../panel-diff/client/styles.css";
 import "../../panel-diff/gallery/stories.css";
 import "../../panel-files/client/styles.css";
 import "../../settings/client/styles.css";
+import "../../voice/client/styles.css";
 import "../../character/client/styles.css";
 import "../../plugin-index/client/styles.css";
 import "../../archive/client/styles.css";
@@ -26,8 +28,12 @@ import "../../sidebar/client/styles.css";
 import "../../sidebar/gallery/stories.css";
 import "../../browser-view/client/styles.css";
 import "../../../../../packages/plugin-sdk/src/ui/ultra-thin-material.css";
+import "../../../../../packages/plugin-sdk/src/ui/choice-menu/choice-menu.css";
 import "../client/styles.css";
 import "../client/panel-tabs.css";
+import "../client/waiting.css";
+import "../client/beside.css";
+import "../client/close-guard.css";
 import "./stories.css";
 import "./theme.css";
 import "./page.css";
@@ -50,11 +56,10 @@ import { installPluginAssetRewrite } from "./plugin-assets";
 import { screenStories, startStories } from "./screens";
 import { shellStories } from "./stories";
 import type { Story } from "./story";
+import { voiceStories } from "./voice-stories";
 import { ownsPosition, parseShard } from "./shard.mjs";
-import { NOW, whenIdle } from "./world";
+import { whenIdle } from "./world";
 
-// The fixtures' clock (see above).
-Date.now = () => NOW;
 // Still frames for the 280-story gallery page (shoot.mjs captures with animations disabled anyway); avoids injecting
 // `<style>` keyframes on every story scroll.
 shardMotion.calm = true;
@@ -73,7 +78,7 @@ export const GROUPS: { title: string; stories: Story[] }[] = [
   { title: "Terminal", stories: terminalStories },
   { title: "Changes", stories: diffStories },
   { title: "Files", stories: filesStories },
-  { title: "Settings", stories: settingsStories },
+  { title: "Settings", stories: [...settingsStories, ...voiceStories] },
   { title: "Plugin index", stories: pluginIndexStories },
   { title: "Archive", stories: archiveStories },
   { title: "The shell's own parts", stories: [...shellStories, ...startStories] },

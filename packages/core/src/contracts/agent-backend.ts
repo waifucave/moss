@@ -18,7 +18,7 @@
 // * Replays (updates between a `load` or `resume` request and its response) are dropped, never shown again (S5 edit 8).
 // * When a cancel leaves tool calls open, the session closes them itself; refused calls are recorded as refused
 //   whatever the agent reports (S5 edit 5).
-import type { BackendMark, Os } from "@waifucave/moss-protocol";
+import type { BackendMark, FileEdit, Os } from "@waifucave/moss-protocol";
 import type { AgentPermissionOption } from "./approval-broker";
 import type { Unsubscribe } from "./common";
 import type { SandboxPolicy } from "./fence";
@@ -77,6 +77,9 @@ export interface AgentQuirks {
     listFiltersHonestly: boolean;
     /** Opt into discovery and first-load history import over ACP. */
     list?: boolean;
+    /** It copies a saved conversation into a new session (ACP's `session/fork`). `point`: from any answer, named the way both
+     *  Claude Code's and Codex's adapters take it (`_meta.jetbrains.air.fork`); left out: only as it stands. Absent: it can't. */
+    fork?: { point?: "air" };
     close: boolean;
   };
   turns: {
@@ -184,7 +187,14 @@ export interface AgentStartSpec {
   fence: SandboxPolicy;
   /** Reattach after a daemon restart: an honest `resume`, otherwise `load` with the replay dropped. */
   reattach?: { agentSessionId: string };
+  /** Start on a copy of another of this agent's saved sessions (`quirks.sessions.fork`). */
+  fork?: SessionFork;
 }
+
+/** A new session's beginning in another: the agent's own session it copies, and the answer it stops at (absent: all of it). */
+export interface SessionFork { from: string; at?: AnswerPoint }
+/** An answer, by its words (SHA-256, hex) and its place among the answers with the same words, from 1. */
+export interface AnswerPoint { sha256: string; nth: number }
 
 export type AgentSessionState = "starting" | "ready" | "prompting" | "cancelling" | "idle" | "stopped" | "failed";
 
@@ -209,13 +219,14 @@ export type AgentEvent =
   | { type: "text"; text: string }
   | { type: "thought"; text: string }
   | { type: "tool_call"; id: string; parentCallId?: string; /** The call that started the subagent this one is a step of. */ subagent?: string; kind: string; title: string; status: "pending" | "in_progress" | "completed" | "failed"; rawInput?: unknown }
-  | { type: "tool_call_update"; id: string; parentCallId?: string; status: "pending" | "in_progress" | "completed" | "failed"; refused?: boolean; closedByMoss?: boolean; /** The call's text output, once it has ended (its `content`'s text, cut at `AGENT_TOOL_OUTPUT_MAX`). */ output?: string }
+  | { type: "tool_call_update"; id: string; parentCallId?: string; status: "pending" | "in_progress" | "completed" | "failed"; refused?: boolean; closedByMoss?: boolean; /** The call's text output, once it has ended (its `content`'s text, cut at `AGENT_TOOL_OUTPUT_MAX`). */ output?: string; /** The files it changed (`agents/edits.ts`). */ edits?: FileEdit[]; /** Said again after its end, only for its `edits`: it ends nothing. */ late?: true }
   | { type: "usage"; inputTokens: number; outputTokens: number }
   /** The call `id` started a subagent of the agent's own (its `subagents` quirk); said again when its name or model
    *  becomes known. Its end is the call's end. */
   | { type: "subagent"; id: string; name: string; model?: string }
-  /** MOSS's own word on this turn: the model MOSS runs itself answers it (`local-model/`). */
-  | { type: "notice"; warning: "local_model" | "waiting_for_internet"; text: string }
+  /** MOSS's own word on this turn: the model MOSS runs itself answers it (`local-model/`), or its model has ended and another
+   *  takes its place (`model-ended.ts`; `moved`: the session is set to that one from now on). */
+  | { type: "notice"; warning: "local_model" | "waiting_for_internet" | "model_ended"; text: string; moved?: { model: string; effort?: string } }
   | { type: "progress" };
 
 export interface AgentTurnEnd {

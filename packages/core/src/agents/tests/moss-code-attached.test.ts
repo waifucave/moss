@@ -47,13 +47,15 @@ function tree(a: TestComputer) {
 }
 
 /** The backend, opened as the manager opens a session, with the options its runtime was opened with. */
-async function started(a: TestComputer, routing: { shellMode?: string; attachedComputer?: string } | undefined, opts: { recorded?: string[] } = {}) {
+async function started(a: TestComputer, routing: { shellMode?: string; attachedComputer?: string } | undefined, opts: { recorded?: string[]; root?: string; during?: () => AsyncIterable<unknown> } = {}) {
   const opened: { options: Options }[] = [];
+  let turns = 0;
   const query = ((args: { prompt: AsyncIterable<string>; options: Options }) => {
     opened.push({ options: args.options });
     async function* run() {
       yield { type: "system", subtype: "init", model: MODEL, permissionMode: "default" };
       for await (const _ of args.prompt) {
+        if (opened.length === 1 && turns++ === 1 && opts.during !== undefined) yield* opts.during();
         yield { type: "assistant", message: { content: [{ type: "text", text: "ok" }] } };
         yield { type: "result", subtype: "success", is_error: false, result: "ok", usage: { input_tokens: 1, output_tokens: 1 } };
       }
@@ -67,7 +69,7 @@ async function started(a: TestComputer, routing: { shellMode?: string; attachedC
     query, routing: agentRouting({ tree: tree(a), home: join(root, ".moss"), os: hostOs() }),
   });
   const s = await backend.start({
-    sessionId: `s_code_${opened.length}`, root, bridge: { name: "moss_testbridge", command: "x", args: [], env: {}, tools: [] }, fence: fence.policy(),
+    sessionId: `s_code_${opened.length}`, root: opts.root ?? root, bridge: { name: "moss_testbridge", command: "x", args: [], env: {}, tools: [] }, fence: fence.policy(),
     inProcessBridge: { type: "sdk", name: "moss_testbridge", instance: {} } as never,
     ...(routing === undefined ? {} : { sessionRouting: { computer: "Alpha", kind: "coding" as const, ...routing, attachedChanged: (d: string) => { opts.recorded?.push(d); } } }),
   });
@@ -130,6 +132,44 @@ test("a coding session recorded as attached: its calls go to the attached enviro
     const moved = await server.callTool("transfer_files", { from: "home/Gamma/proj/who", to: "home/Beta/from-gamma" });
     expect(moved.isError).toBeFalsy();
     expect(readFileSync(join(beta.home, "from-gamma"), "utf8")).toBe("Gamma\n");
+  } finally {
+    await s.stop();
+  }
+}, 60_000);
+
+test("what an edit of an attached session did is counted: on this environment by the file, under its place in the folder; on another by the edit's own words", async () => {
+  if (process.platform === "win32") return;
+  const { alpha } = await computers();
+  const folder = join(alpha.home, "shop");
+  mkdirSync(folder, { recursive: true });
+  const file = join(folder, "cart.ts");
+  writeFileSync(file, "one\ntwo\n");
+  let options: Options | undefined;
+  const use = (id: string, input: Record<string, unknown>) => ({ type: "assistant", message: { content: [{ type: "tool_use", id, name: "Edit", input }] } });
+  const did = (id: string) => ({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content: "Edited." }] } });
+  const { s, options: opened } = await started(alpha, { shellMode: "attached" }, {
+    root: folder,
+    during: async function* () {
+      // Here, by its tree path: the runtime's own tool runs, between the hooks before and after it.
+      const here = { file_path: "home/Alpha/shop/cart.ts", old_string: "two", new_string: "2\n3" };
+      yield use("e1", here);
+      expect(await preTool(options!, "Edit", here, "e1")).toEqual({});
+      writeFileSync(file, "one\n2\n3\n");
+      for (const m of (options!.hooks as { PostToolUse: HookCallbackMatcher[] }).PostToolUse) for (const h of m.hooks) await h({ hook_event_name: "PostToolUse", tool_name: "Edit", tool_input: { ...here, file_path: file }, tool_use_id: "e1", tool_response: "Edited." } as never, "e1", { signal: new AbortController().signal } as never);
+      yield did("e1");
+      // On Beta: the call is answered there, and no file of this environment is read for it.
+      const there = { file_path: "home/Beta/proj/who", old_string: "Beta", new_string: "Gamma\nDelta" };
+      yield use("e2", there);
+      expect(toolResult(await preTool(options!, "Edit", there, "e2"))?.isError).toBeFalsy();
+      yield did("e2");
+    },
+  });
+  options = opened;
+  const edits: unknown[] = [];
+  s.onEvent((e) => { if (e.type === "tool_call_update" && e.status === "completed") edits.push(e.edits); });
+  try {
+    await s.prompt({ text: "edit" });
+    expect(edits).toEqual([[{ path: "cart.ts", added: 2, removed: 1 }], [{ path: "home/Beta/proj/who", added: 2, removed: 1 }]]);
   } finally {
     await s.stop();
   }

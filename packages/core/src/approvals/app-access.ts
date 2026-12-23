@@ -66,6 +66,12 @@ export type AccessQuestion = z.infer<typeof AccessQuestion>;
 /** What the asker is told: use it, don't, or no answer yet. */
 export type AccessAnswer = "accept" | "decline" | "cancel";
 
+/** What a session attached to a phone reads when it asks for an app, the screen or the person's own browser. The place refuses it,
+ *  not the person: no card shows, nothing is kept, and the answers it has count again once it is attached to a computer. */
+export function phoneAccessLine(phone: string): string {
+  return `Nothing was done: you are attached to ${phone}, a phone, where only MOSS's built-in browser works, so to use apps, the screen or the person's own browser, call attach_environment with a computer first.`;
+}
+
 /** The conversation whose call asks, as the engine knows it. */
 export interface AccessAsker {
   session: string;

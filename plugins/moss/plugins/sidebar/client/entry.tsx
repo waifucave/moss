@@ -9,11 +9,13 @@ import type { ActivityView, ComputerView, SessionView } from "@waifucave/moss-pl
 type ActivityState = ActivityView["state"];
 import { endOfSession } from "@waifucave/moss-plugin-sdk/session-words";
 import { fieldText } from "./local";
-import { type AgentMarkProps, sessionShardState, Spot, useCore, useMenu, useSpotEntries, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
-import { useEffect, useState } from "react";
+import { type AgentMarkProps, sessionShardState, Spot, useCore, useOpenLink, useSpotEntries, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { useEffect, useMemo, useState } from "react";
 import { Sidebar } from "./Sidebar";
 import { S } from "./strings";
-import { needsYouCount, type AgentStatus, type AppGlyph, type LinkState, type SidebarApp, type SidebarProject, type OutsideRow, type SidebarRoute } from "./types";
+import { LEVEL_WORDS } from "@waifucave/moss-plugin-sdk/choice-menu";
+import { fullest } from "./AccountMenu";
+import { needsYouCount, type AgentStatus, type AppGlyph, type LinkState, type SidebarApp, type SidebarProject, type PlanUse, type SidebarProps, type SidebarSession, type OutsideRow, type SidebarRoute } from "./types";
 
 /** `main`'s route, as the shell holds it. */
 export interface ShellRoute {
@@ -40,12 +42,15 @@ export interface SidebarEntryProps {
   onOpenWindow?: (id: string) => void;
 }
 
+const PLAN_MS = 300_000;
+
 /** The shell's route as the sidebar's, and back. */
 export function toSidebarRoute(r: ShellRoute): SidebarRoute {
   switch (r.route) {
     case "new":
-    case "start":
       return { kind: "new" };
+    case "start":
+      return { kind: "start" };
     case "agent":
       return { kind: "agent", agentId: r.params.session ?? "" };
     case "settings":
@@ -60,6 +65,8 @@ export function toSidebarRoute(r: ShellRoute): SidebarRoute {
 export function toShellRoute(r: SidebarRoute): ShellRoute {
   switch (r.kind) {
     case "new":
+      return { route: "new", params: {} };
+    case "start":
       return { route: "start", params: {} };
     case "agent":
       return { route: "agent", params: { session: r.agentId } };
@@ -116,7 +123,9 @@ export const LISTING = { tries: 5, delayMs: (attempt: number): number => 1_000 *
 
 export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   const api = usePluginApi();
-  const [sessions, setSessions] = useState<SessionView[]>([]);
+  const [every, setSessions] = useState<SessionView[]>([]);
+  // A side chat is its session's: no row, no count and no mark of its own.
+  const sessions = useMemo(() => every.filter((s) => s.sideOf === undefined), [every]);
   // The shell may hold the state (its own sidebar button toggles it); on its own it is local.
   const [ownCollapsed, setOwnCollapsed] = useState(false);
   const collapsed = props.collapsed ?? ownCollapsed;
@@ -128,9 +137,20 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   const [account, setAccount] = useState<{ name: string; detail?: string }>({ name: "" });
   const [link, setLink] = useState<LinkState | undefined>(undefined);
   const [here, setHere] = useState<string>();
+  const [levels, setLevels] = useState<ReadonlyMap<string, string>>(() => new Map());
   const [offlineComputers, setOfflineComputers] = useState<ReadonlySet<string>>(() => new Set());
   const [sessionActivity, setSessionActivity] = useState<ReadonlyMap<string, ActivityState>>(() => new Map());
   const core = useCore();
+  // What is used of the plans, as the person's own apps told MOSS: read as the window opens and every five minutes.
+  const [plan, setPlan] = useState<PlanUse | undefined>(undefined);
+  useEffect(() => {
+    if (!core) return;
+    let live = true;
+    const read = () => void core.call("usage.plans", {}).then((r) => { if (live) setPlan(fullest(r?.readings ?? [], Date.now())); }, () => undefined);
+    read();
+    const again = setInterval(read, PLAN_MS);
+    return () => { live = false; clearInterval(again); };
+  }, [core]);
   const [sources, setSources] = useState<{ id: string; name: string; computer: string }[]>([]);
   const [outside, setOutside] = useState<OutsideRow[]>([]);
   const [discovering, setDiscovering] = useState(false);
@@ -155,6 +175,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       const all = [...known.values()];
       setLink(linkOf(all));
       setHere(all.find((c) => c.link === "self")?.name);
+      setLevels(new Map(all.map((c) => [c.name, c.level])));
       setOfflineComputers(new Set(all.filter((c) => c.link !== "self" && c.state !== "online").map((c) => c.name)));
     };
     const listed = api.computers?.list?.().catch(() => [] as ComputerView[]);
@@ -232,6 +253,33 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     };
   }, [api, core]);
 
+  const rowOf = (s: SessionView, lead = false): SidebarSession => {
+    // A coding session's own level; without one it follows its computer's.
+    const level = s.level ?? levels.get(s.computer);
+    const { mood } = sessionShardState({
+      status: s.status,
+      failure: s.failure,
+      needsYou: s.needsYou,
+      activity: sessionActivity.get(s.id),
+      environmentOff: offlineComputers.has(s.computer),
+    });
+    return {
+      id: s.id,
+      title: lead ? "Main agent" : s.title !== undefined && s.title.trim() !== "" ? s.title : S.untitled,
+      status: s.status === "idle" && s.failure === undefined ? "idle" : agentStatus(s),
+      mood,
+      ...(s.branch ? { branch: s.branch } : {}),
+      // Nothing changed is no number.
+      ...(s.changes ? { changes: s.changes, added: s.added ?? 0, removed: s.removed ?? 0 } : {}),
+      ...(s.prs?.length ? { prs: s.prs } : {}),
+      ...(s.needsYou ? { needsYou: s.needsYou } : {}),
+      ...(s.backend ? { backend: s.backend, look: looks.get(s.backend) } : {}),
+      computer: s.computer,
+      ...(offlineComputers.has(s.computer) ? { offline: true } : {}),
+      ...(level !== undefined ? { level: LEVEL_WORDS[level]?.short ?? level } : {}), ...(s.computer === here && s.root !== undefined ? { here: true } : {}),
+      ...(s.pinned ? { pinned: true } : {}), ...(s.archived ? { archived: true } : {}),
+    };
+  };
   // Code sessions by project folder: a coding session the person started, and a bot's coding task (an agent), which is
   // a code session too.
   const projects: SidebarProject[] = [];
@@ -247,27 +295,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       else projects.push(project);
     }
     if (!s.pinned && s.id === project.lead) project.path = path;
-    const { mood } = sessionShardState({
-      status: s.status,
-      failure: s.failure,
-      needsYou: s.needsYou,
-      activity: sessionActivity.get(s.id),
-      environmentOff: offlineComputers.has(s.computer),
-    });
-    const row: SidebarProject["sessions"][number] = {
-      id: s.id,
-      title: project.lead === s.id ? "Main agent" : s.title !== undefined && s.title.trim() !== "" ? s.title : S.untitled,
-      status: s.status === "idle" && s.failure === undefined ? "idle" : agentStatus(s),
-      mood,
-      ...(s.branch ? { branch: s.branch } : {}),
-      // Nothing changed is no number.
-      ...(s.changes ? { changes: s.changes, added: s.added ?? 0, removed: s.removed ?? 0 } : {}),
-      ...(s.prs?.length ? { prs: s.prs } : {}),
-      ...(s.needsYou ? { needsYou: s.needsYou } : {}),
-      ...(s.backend ? { backend: s.backend, look: looks.get(s.backend) } : {}),
-      computer: s.computer,
-      ...(offlineComputers.has(s.computer) ? { offline: true } : {}),
-    };
+    const row = rowOf(s, project.lead === s.id);
     if (s.id === project.lead) project.sessions.unshift(row);
     else project.sessions.push(row);
   }
@@ -327,22 +355,18 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     props.navigate(app !== undefined ? { ...to, params: { ...to.params, title: app.title } } : to);
   };
 
-  // A row's menu: its session to a window of its own, or (one already there) its window brought forward.
-  const menu = useMenu();
+  // A row's menu. What asks the engine is the person's own press there; a refusal changes nothing in the list.
+  const openLink = useOpenLink();
   const windows = props.windows ?? [];
-  const sessionMenu = props.onOpenWindow === undefined && !core ? undefined : (id: string, at: { x: number; y: number }) => {
-    const own = windows.includes(id);
-    const items = [
-      ...(props.onOpenWindow !== undefined ? [{ id: "window", label: own ? S.showWindow : S.openInWindow }] : []),
-      ...(core ? [{ id: "delete", label: S.deleteSession }] : []),
-    ];
-    void Promise.resolve(menu(items, at)).then((picked) => {
-      if (picked === "delete") return void (core!.call as (m: string, p: unknown) => Promise<unknown>)("session.delete", { id }).catch(() => undefined);
-      if (picked !== "window") return;
-      if (own) go({ kind: "agent", agentId: id });
-      else props.onOpenWindow?.(id);
-    }, () => undefined);
+  const ask = (method: string, params: unknown) => void (core!.call as (m: string, p: unknown) => Promise<unknown>)(method, params).catch(() => undefined);
+  const sessionMenu: SidebarProps["sessionMenu"] = props.onOpenWindow === undefined && !core ? undefined : {
+    ...(props.onOpenWindow !== undefined ? { onWindow: (id: string) => (windows.includes(id) ? go({ kind: "agent", agentId: id }) : props.onOpenWindow?.(id)) } : {}),
+    onOpenPr: (_id: string, url: string) => void openLink(url).catch(() => false),
+    onCopy: (text: string) => void globalThis.navigator?.clipboard?.writeText(text).catch(() => undefined),
+    ...(core ? { onOrganize: (id: string, edit: object) => ask("session.organize", { id, edit }), onDelete: (id: string) => ask("session.delete", { id }), onFolder: (id: string) => ask("session.folderOpen", { id }) } : {}),
+    onLevel: () => props.navigate({ route: "settings", params: { section: "levels" } }),
   };
+  const archived = sessions.filter((x) => (x.kind === "coding" || x.kind === "agent") && x.archived === true).map((x) => rowOf(x));
 
   if (collapsed) return null;
   return (
@@ -383,11 +407,14 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       // Closing a tab drops the panels of the tab shown, so only its row has the button; another tab has nothing to drop.
       {...(props.onClose ? { canCloseAgent: (id: string) => props.route.route === "agent" && props.route.params.session === id, onCloseAgent: (id: string) => void Promise.resolve(props.onClose?.(id)).catch(() => undefined) } : {})}
       onOpenSettings={() => go({ kind: "settings" })}
+      onOpenUsage={() => props.navigate({ route: "settings", params: { section: "moss/usage#settings" } })}
+      {...(plan !== undefined ? { plan } : {})}
       onPlugins={() => go({ kind: "plugins" })}
       onToggleCollapsed={() => setCollapsed((c) => !c)}
       windows={windows}
       {...(props.onOpenWindow !== undefined ? { onOpenWindow: props.onOpenWindow } : {})}
-      {...(sessionMenu !== undefined ? { onSessionMenu: sessionMenu } : {})}
+      {...(sessionMenu !== undefined ? { sessionMenu } : {})}
+      archived={archived}
     />
   );
 }

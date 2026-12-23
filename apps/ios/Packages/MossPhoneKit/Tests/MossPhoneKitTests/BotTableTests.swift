@@ -163,11 +163,11 @@ final class BotTableTests: XCTestCase {
         over.waiting = nil
         XCTAssertEqual(SessionBlock.line(over, known: known, failed: false), over.computer + " · Done")
         let row = try XCTUnwrap(known.sessions.first { $0.id == "c2" })
-        XCTAssertEqual(SessionBlock.line(nil, known: known, failed: false), "This session can’t be found.")
-        XCTAssertEqual(SessionBlock.line(row, known: known, failed: true), "Couldn’t open it. Try again.")
+        XCTAssertEqual(SessionBlock.line(nil, known: known, failed: false), "Can’t be found.")
+        XCTAssertEqual(SessionBlock.line(row, known: known, failed: true), "Couldn’t open it.")
         let away = SessionsListModel(client: FakeEngineClient(scenario: .unreachable))
         await away.load()
-        XCTAssertEqual(SessionBlock.line(nil, known: away, failed: false), "Can’t be reached right now.")
+        XCTAssertEqual(SessionBlock.line(nil, known: away, failed: false), "Can’t be reached.")
         XCTAssertNil(ConversationModel(source: .session(row), client: FakeEngineClient(scenario: .quiet)).linkedSessions)
     }
 
@@ -176,7 +176,8 @@ final class BotTableTests: XCTestCase {
             let traits = UITraitCollection(userInterfaceStyle: dark ? .dark : .light)
             func grey(_ color: UIColor) -> CGFloat { var w: CGFloat = 0, a: CGFloat = 0; color.resolvedColor(with: traits).getWhite(&w, alpha: &a); return w }
             let bubble = grey(UIColor(Theme.botBubble)), ink = grey(.label), page = grey(.systemBackground)
-            let rim = bubble + (ink - bubble) * SessionBlock.rim
+            let rim = bubble + (ink - bubble) * BubbleRim.strength
+            XCTAssertEqual(grey(UIColor(BubbleRim.colour)), rim, accuracy: 0.01)
             XCTAssertTrue(abs(rim - bubble) > 0.08 && abs(rim - page) > 0.08, "dark \(dark)")
         }
     }

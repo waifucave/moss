@@ -1,8 +1,8 @@
 // MOSS Voice's part in the window: Settings › Voice ("Speak replies" in its own settings; which voice speaks is the
 // platform's one-at-a-time picker, not this section's).
-import { fakeApi, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { bridgeCalls, fakeApi, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { afterEach, describe, expect, test } from "bun:test";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { VoiceSection } from "../client";
 import type { PluginApi, PointEntry, TurnState } from "@waifucave/moss-plugin-sdk";
 
@@ -60,5 +60,114 @@ describe("Settings › Voice", () => {
     expect(a.stored.get("speakReplies")).toBe(false);
     expect(screen.getByRole("switch", { name: "Speak replies" }).getAttribute("aria-checked")).toBe("false");
   });
-});
 
+  /** What the host half says of coding sessions. */
+  const LANGUAGES = [{ value: "", title: "This environment's", now: true }, { value: "de", title: "Deutsch" }, { value: "gsw", title: "Schwiizertüütsch" }];
+  function coding(o: { listeners: unknown[]; speakers?: unknown; settings?: Record<string, unknown> }) {
+    const a = api({ ...(o.settings !== undefined ? { settings: o.settings } : {}) });
+    const call = a.host.call.bind(a.host);
+    a.host.call = (async (name: string, args: unknown) => (name === "listeners" ? o.listeners : name === "languageChoices" ? LANGUAGES : name === "speakers" ? (o.speakers ?? { choices: [] }) : call(name, args ?? {}))) as never;
+    return a;
+  }
+
+  test("coding sessions: who writes down what is said, chosen where two can; its language; the voice they answer in", async () => {
+    const a = coding({ listeners: [{ id: "f#f", name: "Fish Audio", ready: true, used: true, price: "$1 an hour", about: "It costs money.", languages: ["de", "gsw"] }, { id: "m#s", name: "This Mac", ready: true, price: "free", about: "Nothing leaves this Mac." }], speakers: { now: "", choices: [{ id: "", name: "MOSS's own" }, { id: "m#s", name: "This Mac" }] } });
+    mount(a, <VoiceSection />);
+    await act(() => settle(8));
+    const listens = within(screen.getByRole("radiogroup", { name: "Writes down what you say" }));
+    expect(listens.getAllByRole("radio").map((r) => [r.textContent, r.getAttribute("aria-checked")])).toEqual([["Fish Audio", "true"], ["This Mac", "false"]]);
+    // What each costs stands beside it before he picks, its own sentence behind its question mark; the languages are the used one's.
+    expect(listens.getAllByRole("radio").map((r) => document.getElementById(r.getAttribute("aria-describedby")!)?.textContent)).toEqual(["$1 an hour", "free"]);
+    expect(screen.queryByText("It costs money.")).toBeNull();
+    fireEvent.click(listens.getByRole("button", { name: "More about Fish Audio" }));
+    expect(screen.getByRole("tooltip").textContent).toBe("It costs money.");
+    expect(a.stored.get("listener")).toBeUndefined();
+    await act(async () => { fireEvent.click(listens.getByRole("radio", { name: "This Mac" })); await settle(4); });
+    expect(a.stored.get("listener")).toBe("m#s");
+    // The language, in the page as Settings' other long lists are: the one in force, and Change.
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.getByText("This environment's")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Change" }));
+    const languages = within(screen.getByRole("radiogroup", { name: "The language you speak" }));
+    expect(languages.getAllByRole("radio").map((x) => x.getAttribute("data-value"))).toEqual(["", "de", "gsw"]);
+    await act(async () => { fireEvent.click(languages.getByRole("radio", { name: "Deutsch" })); await settle(4); });
+    expect(a.stored.get("language")).toBe("de");
+    await act(async () => { fireEvent.click(within(screen.getByRole("radiogroup", { name: "Coding sessions answer in" })).getByRole("radio", { name: "This Mac" })); await settle(4); });
+    expect(a.stored.get("speaker")).toBe("m#s");
+  });
+
+  test("a voice plugin that doesn't say whether it is set up can be picked, alone too", async () => {
+    const a = coding({ listeners: [{ id: "q#q", name: "Quiet", ready: false, unsaid: true }] });
+    mount(a, <VoiceSection />);
+    await act(() => settle(8));
+    const radio = screen.getByRole("radio", { name: "Quiet" });
+    expect(radio.getAttribute("aria-checked")).toBe("false");
+    await act(async () => { fireEvent.click(radio); await settle(4); });
+    expect(a.stored.get("listener")).toBe("q#q");
+  });
+
+  test("one that is set up and not picked is offered and not used, one that can't stands there and can't be picked, and a language nobody writes down can be changed back", async () => {
+    const a = coding({ listeners: [{ id: "f#f", name: "Fish Audio", ready: true }, { id: "m#s", name: "This Mac", ready: false, why: "macOS doesn't write down this language" }], settings: { language: "gsw" } });
+    mount(a, <VoiceSection />);
+    await act(() => settle(8));
+    expect(screen.getAllByRole("radio").map((r) => [r.textContent, r.getAttribute("aria-checked")])).toEqual([["Fish Audio", "false"]]);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "This Mac" })); await settle(4); });
+    expect(a.stored.get("listener")).toBeUndefined();
+    expect(screen.getByText("Pick who writes it down. Until then there is no microphone.")).toBeTruthy();
+    expect(screen.getByText("This Mac: macOS doesn't write down this language.")).toBeTruthy();
+    expect(screen.getByText("Schwiizertüütsch")).toBeTruthy();
+  });
+
+  /** The places the page asked the app to open. */
+  const opened = () => bridgeCalls("open").map((c) => c.args[0]);
+  /** One used, one that waits for the person's key, one that can't for another reason. */
+  const offered = [
+    { id: "moss/mac#s", name: "This Mac", ready: true, used: true, price: "Free" },
+    { id: "moss/x#x", name: "xAI", ready: false, needs: "key", why: "add your xAI key in Settings first", price: "$0.10 an hour" },
+    { id: "moss/o#o", name: "OpenAI", ready: false, why: "set to an address of your own, which MOSS doesn't use for speech", price: "$0.27 an hour" },
+  ];
+
+  test("a press on one that waits for the person's key goes to where it is entered, and tells the host half which one he wants", async () => {
+    const a = coding({ listeners: offered });
+    const asked: unknown[] = [];
+    const call = a.host.call.bind(a.host);
+    a.host.call = (async (name: string, args: unknown) => {
+      if (name === "pickWithKey") { asked.push(args); return { ok: true }; }
+      return call(name, (args ?? {}) as never);
+    }) as never;
+    mount(a, <VoiceSection />);
+    await act(() => settle(8));
+    expect(screen.queryByText(/add your xAI key/)).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^xAI/ })); await settle(8); });
+    expect(asked).toEqual([{ id: "moss/x#x" }]);
+    expect(opened()).toEqual([{ kind: "settings", section: "key", item: expect.stringMatching(/^moss\/x \d+$/) }]);
+    expect(a.stored.get("listener")).toBeUndefined();
+  });
+
+  test("a press on one that can't for another reason says why, under it, and the next press puts that away", async () => {
+    const a = coding({ listeners: offered });
+    mount(a, <VoiceSection />);
+    await act(() => settle(8));
+    const openai = screen.getByRole("button", { name: "OpenAI" });
+    expect(screen.queryByRole("note")).toBeNull();
+    await act(async () => { fireEvent.click(openai); await settle(4); });
+    expect(screen.getByRole("note").textContent).toBe("OpenAI is set to an address of your own, which MOSS doesn't use for speech.");
+    await act(async () => { fireEvent.click(openai); await settle(4); });
+    expect(screen.queryByRole("note")).toBeNull();
+    expect(opened()).toEqual([]);
+    expect(a.stored.get("listener")).toBeUndefined();
+  });
+
+  test("when the one he picked can't any more, that is said unasked", async () => {
+    mount(coding({ listeners: [offered[0], { ...offered[1], chosen: true, needs: "new-key", why: "xAI didn't take your key" }] }), <VoiceSection />);
+    await act(() => settle(8));
+    expect(screen.getByText("xAI didn't take your key.")).toBeTruthy();
+  });
+
+  test("where nothing can listen it says why, with what to do, and offers no language", async () => {
+    mount(coding({ listeners: [{ id: "f#f", name: "Fish Audio", ready: false, why: "add your Fish Audio API key in the Fish Audio plugin's settings" }] }), <VoiceSection />);
+    await act(() => settle(8));
+    expect(screen.getByText("Fish Audio: add your Fish Audio API key in the Fish Audio plugin's settings.")).toBeTruthy();
+    expect(screen.queryByText("The language you speak")).toBeNull();
+  });
+});

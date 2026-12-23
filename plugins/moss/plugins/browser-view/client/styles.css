@@ -228,6 +228,7 @@
 }
 
 .cl-browser__address:focus-visible {
+  box-shadow: inset 0 0 0 1px var(--cl-field-line, transparent);
   text-align: left;
 }
 
@@ -407,6 +408,24 @@
 .cl-browser__placeholder-text {
   max-width: 300px;
   margin: 0;
+}
+
+/* A page that didn't load: asks for it again, on the panel's ground so it stands out from the frame's. */
+.cl-browser__retry {
+  flex: none;
+  height: 28px;
+  margin-top: var(--moss-space-m);
+  padding: 0 var(--moss-space-m);
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: var(--moss-color-hover);
+  color: var(--moss-color-text);
+  cursor: pointer;
+}
+
+.cl-browser__retry:disabled {
+  color: var(--moss-color-text-muted);
+  cursor: default;
 }
 
 /* The annotate tools: a strip of their own under the page, never over it. */

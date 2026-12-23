@@ -52,7 +52,7 @@
   align-items: center;
   margin-left: auto;
   padding: 0 6px;
-  color: var(--moss-plugin-moss-mark);
+  color: var(--moss-color-text);
 }
 
 /* Bots or code: two halves on a track. */
@@ -455,7 +455,7 @@
 }
 
 .cl-sidebar__dot[data-status="running"] {
-  background: var(--moss-color-accent);
+  background: var(--cl-person-line, var(--moss-color-accent));
 }
 
 .cl-sidebar__dot[data-status="needs-you"] {
@@ -515,6 +515,54 @@
   color: var(--moss-color-text);
 }
 
+/* A row's menu, hung from its row (SessionMenu.tsx places it): within the sidebar's own width. */
+.cl-sidebar__menu {
+  position: absolute;
+  z-index: 3;
+  max-width: 100%;
+}
+
+.cl-sidebar__menu .cl-menu {
+  width: 100%;
+  max-height: min(420px, calc(100vh - 16px));
+}
+
+/* A row's own menu beside it, past the sidebar: as wide as its longest line. */
+.cl-sidebar__menu[data-over] .cl-menus {
+  flex-wrap: nowrap;
+  max-width: none;
+}
+
+.cl-sidebar__menu[data-over] .cl-menu:not([data-second]) {
+  flex: none;
+}
+
+.cl-sidebar__menu[data-over] .cl-menu[data-second] {
+  flex: none;
+  width: max-content;
+  min-width: 180px;
+}
+
+/* A name written anew takes the row's place. */
+.cl-sidebar__agent:has(> .cl-sidebar__name-field) > .cl-sidebar__close {
+  display: none;
+}
+
+.cl-sidebar__name-field {
+  box-sizing: border-box;
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 0 9px;
+  border: var(--moss-line-width) solid var(--moss-color-hairline-raised);
+  border-radius: var(--moss-radius-medium);
+  outline: none;
+  background: var(--moss-color-surface);
+  color: var(--moss-color-text);
+  font: inherit;
+}
+
 /* Projects: a heading row with its fold and a +, then its sessions. */
 .cl-sidebar__projects {
   gap: 18px;
@@ -534,7 +582,7 @@
 }
 
 .cl-sidebar__project-head:is(:hover, :focus-within) > .cl-sidebar__icon-button,
-.cl-sidebar__agent:is(:hover, :focus-within) > .cl-sidebar__close,
+.cl-sidebar__agent:is(:hover, :focus-within, [data-menu]) > .cl-sidebar__close,
 .cl-sidebar__agent:has(> [aria-current="page"]) > .cl-sidebar__close {
   color: var(--moss-color-text-muted);
 }
@@ -717,6 +765,21 @@
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-caption);
   white-space: nowrap;
+}
+
+/* What is used of the plan: a ring of 13 that fills, in the attention colour near its end. */
+.cl-sidebar__plan circle {
+  fill: none;
+  stroke: var(--moss-color-control);
+  stroke-width: 2.5;
+}
+
+.cl-sidebar__plan .cl-sidebar__plan-part {
+  stroke: var(--cl-person-line, var(--moss-color-text-secondary));
+}
+
+.cl-sidebar__plan[data-full] .cl-sidebar__plan-part {
+  stroke: var(--moss-color-attention-text);
 }
 
 .cl-sidebar__count--corner {

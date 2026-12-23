@@ -1,6 +1,7 @@
 // The default shell on the runtime: routes, the panels each tab offers (the owner's item 90), the dialog layer and its
 // card rule, the tab it ships and its page that starts a session. MOSS Code's window has no bots (spec §9.4, G8): a
 // kept route that names a bot is dropped. The other parts stand in as stubs that show the props their spots got.
+import { onMac } from "../client/panel-keys";
 import { type TestEntry as UiEntry, card, emitLayerMessage, fakeApi, fakeApprovals, fakeCore, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import type { EntryComponent } from "../client/local";
@@ -11,6 +12,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { useEffect, useState } from "react";
 import { AgentStatus, AgentTab } from "../client/Tabs";
 import { LISTING } from "../client/data";
+import { WindowShell } from "../client/WindowShell";
 import { keptRouteOf, newestCoding, Shell, startRoute, type ShellStart } from "../client/Shell";
 import { agentsHere } from "../client/NewSession";
 import type { PageHost } from "../client/page-host";
@@ -33,6 +35,9 @@ const stub = (label: string): EntryComponent => ({ props }) => (
 const SidebarStub: EntryComponent = ({ props }) => (
   <nav data-stub="sidebar">
     {JSON.stringify(props.route)}
+    <button type="button" onClick={() => (props.navigate as (r: unknown) => void)({ route: "new", params: {} })}>
+      go start one
+    </button>
     <button type="button" onClick={() => (props.navigate as (r: unknown) => void)({ route: "agent", params: { session: "code-1" } })}>
       go code
     </button>
@@ -75,6 +80,17 @@ const COMPONENTS: Record<string, EntryComponent> = {
   Terminal: (p) => <>{stub("panel:terminal")(p)}<iframe data-moss-mount="m-term" title="terminal frame" /></>,
   Changes: ({ props }) => <button type="button" onClick={() => (props.onOpenFile as ((p: string) => void) | undefined)?.("src/a.ts")}>open the file</button>,
   Files: stub("panel:files"),
+  ChangesAsked: stub("panel:diff"),
+  /** A conversation whose steps changed two files, with the box's two presses. */
+  EditsConversation: ({ props }) => {
+    const open = props.onOpenChanges as ((files: string[], file?: string) => void) | undefined;
+    return open === undefined ? <span>no way to the changes</span> : (
+      <>
+        <button type="button" onClick={() => open(["src/a.ts", "src/b.ts"])}>View changes</button>
+        <button type="button" onClick={() => open(["src/a.ts", "src/b.ts"], "src/b.ts")}>b.ts</button>
+      </>
+    );
+  },
   LinkedColumn: ({ props }) => (
     <>
       <button type="button" onClick={() => (props.onOpenPanel as (k: string) => void)("diff")}>open the changes</button>
@@ -112,6 +128,7 @@ const COMPONENTS: Record<string, EntryComponent> = {
   },
   Notes: stub("panel:notes"),
   StartPage: stub("main:start"),
+  NewPage: stub("main:new"),
   PageBar: stub("page.bar:start"),
   // A start page that throws as it is first drawn, and one that throws later (on a press).
   StartThrows: () => { throw new Error("the start page broke"); },
@@ -326,6 +343,28 @@ describe("where the window starts, with no bots in it", () => {
     cleanup();
     await mount(undefined, [], []);
     expect(document.querySelector(".cl-new-session")).not.toBeNull();
+  });
+
+  test("the app's own asks go to their place in the window as it stands: Settings at a page over the open tab, a session to its tab", async () => {
+    const was = COMPONENTS.Shell!;
+    COMPONENTS.Shell = WindowShell as EntryComponent;
+    try {
+      await mount();
+      fireEvent.click(screen.getByRole("button", { name: "go older" }));
+      await act(() => settle(20));
+      const older = stubText("conversation");
+      const tabs = () => [...document.querySelectorAll(".cl-window__bar .cl-tab[data-tab]")].map((e) => e.getAttribute("data-tab"));
+      const strip = tabs();
+      await act(async () => { emitLayerMessage({ type: "command", name: "open-settings", args: { section: "moss/voice#settings" } }); await settle(20); });
+      expect(document.querySelector(".cl-window__dialog")?.textContent).toContain('"section":"moss/voice#settings"');
+      expect(stubText("conversation")).toBe(older);
+      await act(async () => { emitLayerMessage({ type: "command", name: "open-session", args: { session: "code-1" } }); await settle(20); });
+      expect(document.querySelector(".cl-window__dialog")).toBeNull();
+      expect(stubText("conversation")).toContain('"session":"code-1"');
+      expect(tabs()).toEqual(strip);
+    } finally {
+      COMPONENTS.Shell = was;
+    }
   });
 
   test("a route the window kept from before (a bot's tab, its editor) is dropped: the window starts as on a first start, and doesn't break", async () => {
@@ -589,10 +628,20 @@ describe("the start page and a session tab's corner (spec revision 20, §9.5)", 
     expect(document.querySelector(".cl-window__bar .cl-tab[data-selected] .cl-tab__title")?.textContent).toBe("The panels");
   });
 
-  test("a window that kept the route `new` (before the canvas) opens the start page", async () => {
-    expect(keptRouteOf({ route: "new", params: {} })).toEqual({ route: "start", params: {} });
-    await mount({ route: { route: "new", params: {} } }, [entry("canvas", "main", "StartPage", { key: "start", source: "installed" })]);
-    expect(stubText("main:start")).not.toBeNull();
+  test("New session has a page of its own: a plugin's under the key `new`, the shell's own with none; the start page stays the canvas", async () => {
+    const start = entry("canvas", "main", "StartPage", { id: "start", key: "start", source: "installed" });
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [start, entry("canvas", "main", "NewPage", { id: "new", key: "new", source: "installed" })]);
+    fireEvent.click(screen.getByRole("button", { name: "go start one" }));
+    await waitFor(() => expect(stubText("main:new")).toContain('"route":"new"'));
+    expect(stubText("main:start")).toBeNull();
+    expect(document.querySelector(".cl-new-session")).toBeNull();
+    // A window closed there opens there again (its words are kept).
+    expect(keptRouteOf({ route: "new", params: {} })).toEqual({ route: "new", params: {} });
+    cleanup();
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [start]);
+    fireEvent.click(screen.getByRole("button", { name: "go start one" }));
+    await waitFor(() => expect(document.querySelector(".cl-new-session")).not.toBeNull());
+    expect(stubText("main:start")).toBeNull();
   });
 
   test("a session tab has a corner for plugins' controls, given the session, its kind and navigate; a click takes the window to the start page", async () => {
@@ -664,6 +713,18 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     } finally {
       listGate = undefined;
     }
+  });
+
+  test("a panel's keys open it, bring it to the front, and put the panel away when it is there", async () => {
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [added("notes", "notes", "Notes")]);
+    const press = async () => { fireEvent.keyDown(document.body, { key: "j", ...(onMac() ? { metaKey: true } : { ctrlKey: true }) }); await act(() => settle()); };
+    await press();
+    expect(tabRow()).toEqual(["Terminal"]);
+    await openOption("notes#notes");
+    await press();
+    expect([tabRow(), screen.getByRole("tab", { name: "Terminal" }).getAttribute("aria-selected")]).toEqual([["Terminal", "Notes"], "true"]);
+    await press();
+    expect(document.querySelector(".cl-panel")).toBeNull();
   });
 
   test("the panel opens on the options page; a press opens a panel as a tab, right of the front one, and any number stay open", async () => {
@@ -819,6 +880,18 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     fireEvent.click(screen.getByRole("button", { name: "open the agent" }));
     await act(() => settle(20));
     expect(document.querySelector('.cl-agent-tab[data-place="main"]')).not.toBeNull();
+  });
+
+  test("the files the steps changed open in the changes panel, all of them or the one pressed", async () => {
+    const own = entry("moss/edits", "conversation", "EditsConversation", { enabledAt: 5, source: "installed" });
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [own, entry("moss/panel-diff", "panel", "ChangesAsked", { key: "diff", when: { session: "coding" }, enabledAt: 5, source: "installed" })]);
+    fireEvent.click(screen.getByRole("button", { name: "View changes" }));
+    await act(() => settle(20));
+    expect(frontView()).toBe("diff");
+    expect(stubText("panel:diff")).toContain('"openChanges":{"files":["src/a.ts","src/b.ts"],"n":1}');
+    fireEvent.click(screen.getByRole("button", { name: "b.ts" }));
+    await act(() => settle(20));
+    expect(stubText("panel:diff")).toContain('"openChanges":{"files":["src/a.ts","src/b.ts"],"file":"src/b.ts","n":2}');
   });
 
   test("a browser tab the person opens asks for its address line's focus, once; the ask doesn't outlive the window", async () => {
@@ -1064,6 +1137,44 @@ describe("the shell", () => {
     expect(screen.getByRole("status").textContent).toBe("");
   });
 
+  test("on the page that starts a session, a request another session waits with has its line; opened there it is a card this window draws, and gone once answered", async () => {
+    const { approvals } = await mount({ route: { route: "new", params: {} } });
+    await act(() => settle());
+    expect(document.querySelector(".cl-waiting")).toBeNull();
+    act(() => approvals.set([card("c-line", { kind: "tool", session: "code-1" })]));
+    await act(() => settle());
+    fireEvent.click(document.querySelector<HTMLElement>(".cl-waiting__open")!);
+    await act(() => settle());
+    expect(document.querySelector('.cl-waiting [data-moss-card="c-line"]')).toBeTruthy();
+    act(() => approvals.set([]));
+    await act(() => settle());
+    expect(document.querySelector(".cl-waiting")).toBeNull();
+  });
+
+  test("the background tasks' tab: a task's transcript opens in it with its own composer, and the way back finds the list as it was", async () => {
+    const Tasks: EntryComponent = ({ props }) => {
+      const [n, set] = useState(0);
+      return <div data-stub="tasks"><button type="button" onClick={() => set(n + 1)}>{`unfolded ${n}`}</button><button type="button" onClick={() => (props.onTranscript as (s: string, t: string) => void)("code-0", "Lint")}>transcript</button></div>;
+    };
+    COMPONENTS.TasksStub = Tasks;
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [entry("panel", "panel", "TasksStub", { id: "tasks", key: "tasks" })]);
+    fireEvent.click(screen.getByRole("button", { name: "Panel" }));
+    await act(() => settle());
+    fireEvent.click(document.querySelector<HTMLElement>('[data-panel-option="tasks"]')!);
+    await act(() => settle());
+    fireEvent.click(screen.getByRole("button", { name: "unfolded 0" }));
+    fireEvent.click(screen.getByRole("button", { name: "transcript" }));
+    await act(() => settle());
+    const one = document.querySelector(".cl-tasks-one")!;
+    expect(one.querySelector(".cl-tasks-one__title")!.textContent).toBe("Lint");
+    expect(one.textContent).toContain('"session":"code-0"');
+    expect(document.querySelector<HTMLElement>(".cl-tasks-list")!.hidden).toBe(true);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Back to the background tasks" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to the background tasks" }));
+    expect(document.querySelector(".cl-tasks-one")).toBeNull();
+    expect(screen.getByRole("button", { name: "unfolded 1" })).toBeTruthy();
+  });
+
   test("a card in a session this window doesn't show holds nothing", async () => {
     const { approvals } = await mount({ route: { route: "settings", params: {} }, under: { route: "agent", params: { session: "code-1" } } });
     act(() => approvals.set([card("c-other", { session: "code-0" })]));
@@ -1167,6 +1278,31 @@ describe("the session tabs in the top bar", () => {
     expect(document.querySelector(".cl-tab--start[data-selected]")).not.toBeNull();
   });
 
+  test("a page's tab wears a picture and closes back to the session last shown, else to the start page", async () => {
+    const opened = await mount({ route: { route: "start", params: {} } });
+    const page = () => document.querySelector(".cl-window__bar .cl-tab[data-page]");
+    await press("go code");
+    await press("go older");
+    await press("go code");
+    await opened.send({ tabKey: { n: 1, chord: "new" } });
+    await act(() => settle(20));
+    expect(page()?.querySelector(".cl-tab__shard")).not.toBeNull();
+    await press("Close New session");
+    expect(page()).toBeNull();
+    expect(selectedId()).toBe("code-1");
+    await press("go plugins");
+    expect(page()?.querySelector("svg")).not.toBeNull();
+    await opened.send({ tabKey: { n: 2, chord: "close" } });
+    await act(() => settle(20));
+    expect(selectedId()).toBe("code-1");
+    // With no session's tab open it goes to the start page.
+    await press("Close The panels");
+    await press("Close Older");
+    await press("go plugins");
+    await press("Close Plugins");
+    expect(document.querySelector(".cl-tab--start[data-selected]")).not.toBeNull();
+  });
+
   test("a middle click closes a tab; the start page's tab has no close and a middle click does nothing to it", async () => {
     await mount({ route: { route: "agent", params: { session: "code-1" } } });
     await press("go older");
@@ -1228,6 +1364,19 @@ describe("the session tabs in the top bar", () => {
       await settle();
     });
     expect(seeds()).toEqual(["Garden", "Garden"]);
+  });
+
+  test("the window wears the shard's colour, and changes with it at once", async () => {
+    const { api, changedShard } = await mount({ route: { route: "agent", params: { session: "code-1" } }, tabs: ["code-1"] });
+    const colour = () => document.querySelector<HTMLElement>(".cl-window")!.style.getPropertyValue("--cl-person");
+    const before = colour();
+    expect(before).toMatch(/^#[0-9A-F]{6}$/i);
+    await act(async () => {
+      await api.settings.set("appearance.shard", JSON.stringify({ seed: "Garden", seam: "#1AAAAB" }));
+      changedShard();
+      await settle();
+    });
+    expect([colour(), before === colour()]).toEqual(["#1AAAAB", false]);
   });
 
   test("a turn blocked on a card shows needs-you on the tab's mark, though the engine keeps it at prompting; after the answer the mark clears", async () => {
@@ -1302,12 +1451,12 @@ describe("the tab keys follow the row you are in (the app takes ⌘/Ctrl+T, ⌘/
     expect(route()).toContain('"route":"agent"');
   });
 
-  test("with the focus anywhere else the same keys act on the session strip: close closes the shown session's tab, new opens the start page", async () => {
+  test("with the focus anywhere else the same keys act on the session strip: close closes the shown session's tab, new opens the page a session is started from", async () => {
     const opened = await mount(OPEN);
     expect(sessionTabs()).toEqual(["code-1"]);
     (document.activeElement as HTMLElement | null)?.blur();
     await key(opened, 1, "new");
-    expect(route()).toContain('"route":"start"');
+    expect(route()).toContain('"route":"new"');
     fireEvent.click(screen.getByRole("button", { name: "go code" }));
     await act(() => settle(20));
     await key(opened, 2, "close");

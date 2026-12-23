@@ -8,13 +8,14 @@
 //
 // A plugin's own button (a `composer.action` entry under a key that isn't one of the composer's, hold-to-talk among them) is
 // drawn among the buttons plugins add, before stop and send, in the spot's order: the composer looks for no key of theirs. A
-// voice plugin's button is the exception: it is handed to the composer as its microphone, standing in Send's place while
-// there is nothing to send.
+// voice plugin's button is the exception: it is handed to the composer as its microphone, before Stop and Send whatever is
+// in the box. Each button also gets `insert`, which puts words where the cursor is.
 //
 // Attachments: the + button picks through the page's `files` door, and pictures dropped or pasted into the box are taken
-// the same way (a drop also arrives as grants, beside the composer's own files — one picture, once). Only PNG, JPEG and
-// WebP pictures ride a message to a session (`user.send`'s images), at most four; their bytes are read when attached, the
-// chips clear only when the send lands, and anything else is refused in a line by the box.
+// the same way (a drop also arrives as grants, beside the composer's own files — one picture, once). PNG, JPEG and WebP
+// pictures ride a message to a session (`user.send`'s images), at most four; in a coding session any other file goes too
+// (its files, at most eight). Their bytes are read when attached, the chips clear only when the send lands, and anything
+// else (a folder, a file over the bounds) is refused in a line by the box.
 //
 // The model list comes from the core's `models.list` (the models a session can switch to).
 //
@@ -24,13 +25,14 @@
 // didn't run, shows as a row above the box, here only: it isn't added to the conversation, so neither the bot nor any
 // other plugin reads it.
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
-import { Spot, useApprovals, useComposerHost, useKept, usePluginApi, useSpotEntries, useTokens, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
+import { modelName } from "@waifucave/moss-plugin-sdk/choice-menu";
+import { Spot, useApprovals, useComposerHost, useKept, usePluginApi, useSpotEntries, useTokens, useUserSend, useWordsAtCursor, useCore, useOpenLink } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Composer } from "./Composer";
 import { argsFor, inScope, refusalText, resultText, type SlashCommand } from "./slash";
 import { MOSS_LEVELS } from "./levels";
 import { S } from "./strings";
-import type { ComposerActionId, ComposerModel, ComposerModelChoice, ComposerSlash } from "./types";
+import type { ComposerActionId, ComposerBranches, ComposerModel, ComposerModelChoice, ComposerProps, ComposerSlash } from "./types";
 
 type SessionKind = "bot" | "side-thread" | "agent" | "coding";
 
@@ -38,6 +40,16 @@ export interface ComposerEntryProps {
   bot: { id: string; name: string };
   session: string;
   sessionKind?: SessionKind;
+  /** Opens the plugins' page, at one of them when it is named (the shell's). */
+  onOpenPlugins?: (id?: string) => void;
+  /** Opens a panel beside the conversation (the shell's). */
+  onOpenPanel?: (id: string) => void;
+  /** Asks something in a side chat, and goes on from here in a session of its own (the shell's); `…Off` says why this agent can't. With
+   *  neither, the command isn't listed. */
+  onSideChat?: (question: string) => void;
+  sideChatOff?: string;
+  onFork?: () => void;
+  forkOff?: string;
 }
 
 /** A failed read is tried again after these waits (ms), then left: a read that fails while the window's document reloads, or
@@ -90,9 +102,9 @@ function modelsOf(catalog: unknown): ComposerModel[] {
   const list = (catalog as { models?: unknown[] } | undefined)?.models;
   if (!Array.isArray(list)) return [];
   return list.flatMap((m) => {
-    const o = m as { id?: unknown; label?: unknown; name?: unknown; provider?: unknown; providerName?: unknown; plugin?: unknown; signedIn?: unknown; efforts?: unknown; defaultEffort?: unknown; variantOf?: unknown };
+    const o = m as { id?: unknown; label?: unknown; name?: unknown; provider?: unknown; providerName?: unknown; plugin?: unknown; signedIn?: unknown; efforts?: unknown; defaultEffort?: unknown; variantOf?: unknown; endsOn?: unknown };
     if (typeof o.id !== "string") return [];
-    const label = typeof o.label === "string" ? o.label : typeof o.name === "string" ? o.name : o.id;
+    const label = typeof o.label === "string" ? o.label : typeof o.name === "string" ? o.name : modelName(o.id);
     const provider = typeof o.providerName === "string" ? o.providerName : typeof o.provider === "string" ? o.provider : undefined;
     // A model a third-party plugin brings says which plugin it comes from; MOSS's own (the `moss` tree) don't.
     const from = typeof o.plugin === "string" && o.plugin.split("/")[0] !== "moss" ? o.plugin : undefined;
@@ -103,6 +115,7 @@ function modelsOf(catalog: unknown): ComposerModel[] {
       ...(efforts.length > 0 ? { efforts } : {}),
       ...(typeof o.defaultEffort === "string" && efforts.includes(o.defaultEffort) ? { defaultEffort: o.defaultEffort } : {}),
       ...variantOfListing(o.variantOf),
+      ...(typeof o.endsOn === "string" && /^\d{4}-\d{2}-\d{2}$/.test(o.endsOn) ? { endsOn: o.endsOn } : {}),
     }];
   });
 }
@@ -127,6 +140,11 @@ export const MAX_PICTURES = 4;
 /** One picture is at most this many bytes (the desktop app's `sendImages` bound). */
 export const MAX_PICTURE_BYTES = 7_500_000;
 
+/** A message to a coding session carries at most this many files beside its pictures, each at most this big (the protocol's
+ *  `PUT_FILES_MAX` and `PUT_FILE_MAX_BYTES`). */
+export const MAX_FILES = 8;
+export const MAX_FILE_BYTES = 20 * 1024 * 1024;
+
 export type PictureMediaType = "image/png" | "image/jpeg" | "image/webp";
 
 /** The picture type a name (and, when the picker or clipboard gives one, a MIME type) is, or undefined when it is not a
@@ -137,23 +155,28 @@ export function pictureMediaType(name: string, type?: string): PictureMediaType 
   return ext === "png" ? "image/png" : ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "webp" ? "image/webp" : undefined;
 }
 
-interface HeldPicture {
+interface HeldFile {
   id: string;
   name: string;
-  mediaType: PictureMediaType;
+  /** A picture's; any other file has none. */
+  mediaType?: PictureMediaType;
   previewUrl?: string;
-  /** The picture's bytes, read when it was attached (the send itself stays inside its key press or click). */
+  /** Its bytes, read when it was attached (the send itself stays inside its key press or click). */
   bytes: Promise<Uint8Array>;
 }
+
+/** A session's folder as the person writes it: `~/projects/moss` for one in its computer's home. */
+export const writtenPath = (root: string): string => (root.startsWith("home/") ? `~/${root.split("/").slice(2).join("/")}`.replace(/\/$/, "") : root);
 
 export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const api = usePluginApi();
   const host = useComposerHost();
+  const core = useCore();
   const send = useUserSend();
   const { cards } = useApprovals();
   // The buttons plugins add under keys of their own (the spot's `*`), in its order. A voice plugin's own button
-  // (its `voice` key, or a key naming talk) is the microphone: it stands in Send's place while there is nothing to
-  // send, as MOSS's built-in microphone does; every other added button keeps its place beside Send.
+  // (its `voice` key, or a key naming talk) is the microphone: it stands before Stop and Send
+  // whatever is in the box; every other added button keeps its place before it.
   const added = useSpotEntries("composer.action", "*", { bot: props.bot }).entries.filter((e) => e.key !== undefined);
   const isMicKey = (key: string): boolean => key === "voice" || key.includes("talk");
   const micEntries = added.filter((e) => e.key !== undefined && isMicKey(e.key));
@@ -176,50 +199,79 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   // its own layer loads it again), per conversation.
   const [draft, setDraft] = useKept<string>(`composer.draft:${props.session}`, "");
   const [notice, setNotice] = useState<string | undefined>(undefined);
-  // Pictures attached with +, dropped or pasted: held here (bytes read at attach time, so the send stays inside its
-  // own press), shown as chips by the composer, and sent with the words. Anything that is not a PNG, JPEG or WebP
-  // picture is refused with a line, as a picture over the size or count bounds is.
-  const [pictures, setPictures] = useState<HeldPicture[]>([]);
-  const heldPictures = useRef<HeldPicture[]>([]);
-  const pictureSeq = useRef(0);
+  // What each button gets: words of a plugin's (a dictation's) land where the cursor is.
+  const field = useRef<HTMLTextAreaElement>(null);
+  const insert = useWordsAtCursor(field, draft, setDraft);
+  // What is attached with +, dropped or pasted: held here (bytes read at attach time, so the send stays inside its
+  // own press), shown as chips by the composer, and sent with the words. Outside a coding session anything that is not a
+  // PNG, JPEG or WebP picture is refused with a line; what is over the size or count bounds always is.
+  const [heldFiles, setHeldFiles] = useState<HeldFile[]>([]);
+  const held = useRef<HeldFile[]>([]);
+  const heldSeq = useRef(0);
+  const takesFiles = kind === "coding";
+  const [sending, setSending] = useState(false);
+  const drop = useCallback((gone: (f: HeldFile) => boolean): void => {
+    held.current = held.current.filter((f) => !gone(f));
+    setHeldFiles(held.current);
+  }, []);
   // A real drop reaches this page twice: once as `File`s (the composer's own drop) and once as grants (the preload
   // reads the dropped files' paths in main and tells the page). The same picture arriving by both doors within a
   // moment is one picture.
   const handedOver = useRef(new Map<string, number>());
-  const takePictures = useCallback((items: { name: string; mediaType?: string; size?: number; previewUrl?: string; bytes: Promise<Uint8Array> }[]): void => {
+  const take = useCallback((items: { name: string; mediaType?: string; size?: number; previewUrl?: string; bytes: Promise<Uint8Array> }[]): void => {
     const said: string[] = [];
     const say = (line: string): void => { if (!said.includes(line)) said.push(line); };
-    let room = MAX_PICTURES - heldPictures.current.length;
-    const keep: HeldPicture[] = [];
+    const pictures = held.current.filter((f) => f.mediaType !== undefined).length;
+    let room = MAX_PICTURES - pictures;
+    let fileRoom = MAX_FILES - (held.current.length - pictures);
+    const keep: HeldFile[] = [];
     for (const item of items) {
       const mediaType = pictureMediaType(item.name, item.mediaType);
-      if (mediaType === undefined) { say(S.attachPicturesOnly); continue; }
+      if (mediaType === undefined && !takesFiles) { say(S.attachPicturesOnly); continue; }
+      const id = `attached-${heldSeq.current + 1}`;
+      if (mediaType === undefined) {
+        if (item.size === 0) { say(S.attachUnread(item.name)); continue; }
+        if (item.size !== undefined && item.size > MAX_FILE_BYTES) { say(S.attachFileTooBig); continue; }
+        if (fileRoom <= 0) { say(S.attachTooManyFiles); continue; }
+        fileRoom--;
+        heldSeq.current++;
+        keep.push({ id, name: item.name, bytes: item.bytes });
+        // A folder dropped on the box looks like a file until it is read.
+        item.bytes.then((b) => b.length > 0, () => false).then((ok) => {
+          if (ok || !held.current.some((f) => f.id === id)) return;
+          drop((f) => f.id === id);
+          setNotice(S.attachUnread(item.name));
+        });
+        continue;
+      }
       if (item.size !== undefined && item.size > MAX_PICTURE_BYTES) { say(S.attachPictureTooBig); continue; }
       if (room <= 0) { say(S.attachTooManyPictures); continue; }
       room--;
-      keep.push({ id: `picture-${++pictureSeq.current}`, name: item.name, mediaType, ...(item.previewUrl !== undefined ? { previewUrl: item.previewUrl } : {}), bytes: item.bytes });
+      heldSeq.current++;
+      keep.push({ id, name: item.name, mediaType, ...(item.previewUrl !== undefined ? { previewUrl: item.previewUrl } : {}), bytes: item.bytes });
     }
     if (keep.length > 0) {
-      heldPictures.current = [...heldPictures.current, ...keep];
-      setPictures(heldPictures.current);
+      held.current = [...held.current, ...keep];
+      setHeldFiles(held.current);
     }
     if (said.length > 0) setNotice(said.join(" "));
-  }, []);
+  }, [drop, takesFiles]);
   const addFiles = useCallback((files: File[]): void => {
     const now = Date.now();
     for (const f of files) handedOver.current.set(`${f.name}:${f.size}`, now + 2_000);
-    takePictures(files.map((f) => {
+    take(files.map((f) => {
       let previewUrl: string | undefined;
-      try { previewUrl = URL.createObjectURL(f); } catch { previewUrl = undefined; }
+      if (pictureMediaType(f.name, f.type) !== undefined) try { previewUrl = URL.createObjectURL(f); } catch { previewUrl = undefined; }
       return { name: f.name, mediaType: f.type, size: f.size, ...(previewUrl !== undefined ? { previewUrl } : {}), bytes: f.arrayBuffer().then((b) => new Uint8Array(b)) };
     }));
-  }, [takePictures]);
+  }, [take]);
   const addGrants = useCallback((grants: readonly unknown[]): void => {
     const now = Date.now();
     const items: { name: string; size?: number; previewUrl?: string; bytes: Promise<Uint8Array> }[] = [];
     for (const g of grants) {
       const grant = g as { token?: unknown; name?: unknown; kind?: unknown; size?: unknown };
-      if (typeof grant.token !== "string" || typeof grant.name !== "string" || grant.kind !== "file") continue;
+      if (typeof grant.token !== "string" || typeof grant.name !== "string") continue;
+      if (grant.kind !== "file") { if (takesFiles) setNotice(S.attachNoFolders); continue; }
       const size = typeof grant.size === "number" ? grant.size : undefined;
       const key = `${grant.name}:${size ?? ""}`;
       const until = handedOver.current.get(key);
@@ -228,22 +280,19 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       let url: string | undefined;
       try { url = api.files?.url?.(grant.token); } catch { url = undefined; }
       if (url === undefined) continue;
-      items.push({ name: grant.name, ...(size !== undefined ? { size } : {}), previewUrl: url, bytes: fetch(url).then((r) => { if (!r.ok) throw new Error("the picture couldn't be read"); return r.arrayBuffer(); }).then((b) => new Uint8Array(b)) });
+      items.push({ name: grant.name, ...(size !== undefined ? { size } : {}), previewUrl: url, bytes: fetch(url).then((r) => { if (!r.ok) throw new Error("the file couldn't be read"); return r.arrayBuffer(); }).then((b) => new Uint8Array(b)) });
     }
-    if (items.length > 0) takePictures(items);
-  }, [api, takePictures]);
+    if (items.length > 0) take(items);
+  }, [api, take, takesFiles]);
   // Files dropped on the page arrive as grants too (above): take those the composer's own drop didn't already bring.
   useEffect(() => api.files?.onDrop?.((grants) => addGrants(grants)), [api, addGrants]);
   const attach = useCallback((): void => {
     void Promise.resolve(api.files?.pickOpen?.({ multiple: true })).then(
       (r) => { if (r !== undefined && "grants" in r) addGrants(r.grants as unknown[]); },
-      () => setNotice(S.attachPicturesOnly),
+      () => { if (!takesFiles) setNotice(S.attachPicturesOnly); },
     );
-  }, [api, addGrants]);
-  const removePicture = useCallback((id: string): void => {
-    heldPictures.current = heldPictures.current.filter((p) => p.id !== id);
-    setPictures(heldPictures.current);
-  }, []);
+  }, [api, addGrants, takesFiles]);
+  const removeAttached = useCallback((id: string): void => drop((f) => f.id === id), [drop]);
   const where = session?.computer;
   const computer = computers?.find((c) => c.name === where);
   // Resolve the session's attachment by device, including a local attachment when there is a choice.
@@ -267,6 +316,16 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         })),
       }
     : undefined;
+  const root = session?.root;
+  const place = root !== undefined || where !== undefined
+    ? {
+        ...(root !== undefined ? { folder: { name: root.split("/").filter(Boolean).pop() ?? root, path: root } } : {}),
+        ...(session?.branch !== undefined ? { branch: session.branch } : {}),
+        ...(where !== undefined ? { computer: { name: where, ...(computer?.kind !== undefined ? { kind: computer.kind } : {}), ...(computer?.hasDisplay !== undefined ? { hasDisplay: computer.hasDisplay } : {}) } } : {}),
+      }
+    : undefined;
+  // A side chat only reads, where its session works: the session's composer has the level and the place.
+  const beside = session?.sideOf !== undefined;
   const running = session?.status === "prompting" || session?.status === "starting" || session?.status === "cancelling";
   const cardPending = cards.some((c) => c.session === props.session);
   const current = session?.model;
@@ -325,7 +384,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       ? {
           model: current ?? "",
           ...(effort ? { effort } : {}),
-          models: current === undefined || models.some((m) => m.id === current) ? models : [{ id: current, label: current }, ...models],
+          models: current === undefined || models.some((m) => m.id === current) ? models : [{ id: current, label: modelName(current) }, ...models],
           ...(currentModel?.efforts ? { efforts: currentModel.efforts } : {}),
           ...(currentModel?.defaultEffort ? { defaultEffort: currentModel.defaultEffort } : {}),
           onChange: ({ model: next, effort: asked }) => {
@@ -339,6 +398,28 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         }
       : undefined;
 
+  // How full the context is, read again as a turn begins and ends; an agent that reports none has no meter.
+  const full = useLoad<{ used: number; tokens: number; window: number } | { reported: false } | null>(() => (host && kind === "coding" ? core?.call("session.context", { id: props.session }) : undefined), [core, props.session, kind, session?.status]);
+  const branches: ComposerBranches | undefined = core && kind === "coding" && session?.branch !== undefined ? {
+    read: () => core.call("session.branches", { id: props.session }).then((b) => b.branches),
+    onSwitch: (branch, create) => { setNotice(undefined); core.call("session.switchBranch", { id: props.session, branch, ...(create ? { create } : {}) }).catch((err: unknown) => setNotice(refusalText(err))); },
+    onCopy: (branch) => void globalThis.navigator?.clipboard?.writeText(branch).catch(() => undefined),
+  } : undefined;
+
+  const connectors = useLoad(() => (kind === "coding" && props.onOpenPlugins !== undefined ? core?.call("session.connectors", { id: props.session }) : undefined), [core, props.session, kind]);
+  const plugins: ComposerProps["plugins"] = kind === "coding" && props.onOpenPlugins !== undefined ? { list: (connectors?.items ?? []).map((c: { plugin: string; name: string; needSignIn: boolean }) => ({ id: c.plugin, name: c.name, needSignIn: c.needSignIn })), onOpen: props.onOpenPlugins } : undefined;
+
+  // The folder's menu: on this computer it opens in the file manager; its repository is what the session's changes name.
+  const openLink = useOpenLink();
+  const here = computer?.link === "self";
+  const repository = useLoad(() => (kind === "coding" && root !== undefined ? core?.call("session.changes", { id: props.session }).then((c) => c?.repository) : undefined), [core, props.session, kind, root]);
+  const folder: ComposerProps["folder"] = core && kind === "coding" && root !== undefined ? {
+    ...(here ? { onShow: () => { setNotice(undefined); core.call("session.folderOpen", { id: props.session }).catch((err: unknown) => setNotice(refusalText(err))); } } : {}),
+    ...(repository !== undefined && /^[\w.-]+\/[\w.-]+$/.test(repository) ? { repository: { name: repository, onOpen: () => void openLink(`https://github.com/${repository}`).catch(() => false) } } : {}),
+    onCopyPath: () => void globalThis.navigator?.clipboard?.writeText(writtenPath(root)).catch(() => undefined),
+    ...(props.onOpenPanel !== undefined ? { onTerminal: () => props.onOpenPanel!("terminal") } : {}),
+  } : undefined;
+
   // The theme can set the row under the text inside the box (`composer.controls.inside`).
   const tokens = useTokens();
   const controlsInside = Number(tokens["composer.controls.inside"] ?? 0) === 1;
@@ -348,22 +429,27 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
       controlsInside={controlsInside}
       botName={props.bot.name}
       value={draft}
+      fieldRef={field}
       onChange={(v) => { setNotice(undefined); setDraft(v); }}
       onSend={(message) => {
         // The user's own words, from inside this key press or click: the app's one door for them (`pill.send`).
-        if (!send) return;
+        if (!send || sending) return;
         setNotice(undefined);
-        // The pictures' bytes were read when they were attached: this await is already settled by send time, so the
-        // send still rides this press. A refused send keeps the words and the pictures here.
-        const withPictures = (async (): Promise<{ mediaType: PictureMediaType; data: Uint8Array }[]> => {
+        // The bytes were read when they were attached: this await is already settled by send time, so the send still rides
+        // this press. A refused send keeps the words and what is attached here.
+        const going = held.current.filter((f) => message.attachments.some((a) => a.id === f.id));
+        const along = (async () => {
           const images: { mediaType: PictureMediaType; data: Uint8Array }[] = [];
-          for (const a of message.attachments) {
-            const held = heldPictures.current.find((p) => p.id === a.id);
-            if (held !== undefined) images.push({ mediaType: held.mediaType, data: await held.bytes });
+          const files: { name: string; data: Uint8Array }[] = [];
+          for (const f of going) {
+            if (f.mediaType !== undefined) images.push({ mediaType: f.mediaType, data: await f.bytes });
+            else files.push({ name: f.name, data: await f.bytes });
           }
-          return images;
+          return { ...(images.length > 0 ? { images } : {}), ...(files.length > 0 ? { files } : {}) };
         })();
-        void withPictures.then((images) => send({ session: props.session }, { text: message.text, ...(images.length > 0 ? { images } : {}) })).then(() => { setDraft(""); heldPictures.current = []; setPictures([]); }, (err: unknown) => {
+        // Files take a while to another environment: nothing is sent twice meanwhile, and what is typed or attached since stays.
+        if (going.length > 0) setSending(true);
+        void along.then((with_) => send({ session: props.session }, { text: message.text, ...with_ })).finally(() => setSending(false)).then(() => { setDraft((d) => (d === message.text ? "" : d)); drop((f) => going.includes(f)); }, (err: unknown) => {
           // The send was refused: the draft stays, and the person is told why in a few words (the reason is in the app's log).
           const text = err instanceof Error ? err.message : "";
           // The engine's own sentence, when the app marked one (a computer that is off, an older MOSS…): shown as it is. Anything else is
@@ -391,35 +477,47 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
             })),
           }
         : {})}
-      {...(computer
+      {...(computer && !beside
         ? {
             level: {
               computer: computer.name,
-              level: computer.level,
+              // A coding session's own level; without one it follows its computer's.
+              level: session?.level ?? computer.level,
               levels: MOSS_LEVELS,
-              // No onRequest: the core's way to ask for a level change through a sealed card isn't there yet, so the
-              // level is a label (computer.setLevel is never called around a card).
+              ...(kind === "coding" && host !== undefined ? {
+                follows: computer.level,
+                // The session's view brings the new level; a no in MOSS's own question changes nothing and needs no words.
+                onRequest: (level: string | null) => { setNotice(undefined); host.setLevel(level).catch((err: unknown) => { if (!/wasn't confirmed/.test(refusalText(err))) setNotice(S.levelRefused); }); },
+              } : {}),
             },
           }
         : {})}
       {...(attached ? { attached } : {})}
+      {...(place && !beside ? { place } : {})}
+      {...(full && "used" in full ? { context: full } : kind === "coding" && host ? { contextLater: true } : {})}
+      {...(branches && !beside ? { branches } : {})}
+      {...(folder && !beside ? { folder } : {})}
+      {...(plugins ? { plugins } : {})}
+      {...(slash ? { placeholder: S.placeholderCommands } : {})}
       renderAction={(id: ComposerActionId, standard: ReactNode) => (
-        <Spot name="composer.action" spotKey={id} props={{ bot: props.bot, session: props.session }} fallback={standard} />
+        <Spot name="composer.action" spotKey={id} props={{ bot: props.bot, session: props.session, insert }} fallback={standard} />
       )}
-      attachments={pictures.map((p) => ({ id: p.id, kind: "image" as const, name: p.name, ...(p.previewUrl !== undefined ? { previewUrl: p.previewUrl } : {}) }))}
-      maxAttachments={MAX_PICTURES}
+      attachments={heldFiles.map((p) => ({ id: p.id, kind: p.mediaType !== undefined ? "image" as const : "file" as const, name: p.name, ...(p.previewUrl !== undefined ? { previewUrl: p.previewUrl } : {}) }))}
+      maxAttachments={takesFiles ? MAX_PICTURES + MAX_FILES : MAX_PICTURES}
+      takesFiles={takesFiles}
+      sending={sending}
       onAttach={attach}
       onAddFiles={addFiles}
-      onRemoveAttachment={removePicture}
+      onRemoveAttachment={removeAttached}
       {...(micEntries.length > 0
         ? {
             mic: micEntries.map((e) => (
-              <Spot key={`${e.pluginId}#${e.id}`} name="composer.action" spotKey={e.key} entry={`${e.pluginId}#${e.id}`} props={{ bot: props.bot, session: props.session }} />
+              <Spot key={`${e.pluginId}#${e.id}`} name="composer.action" spotKey={e.key} entry={`${e.pluginId}#${e.id}`} props={{ bot: props.bot, session: props.session, insert }} />
             )),
           }
         : {})}
       added={addedEntries.map((e) => (
-        <Spot key={`${e.pluginId}#${e.id}`} name="composer.action" spotKey={e.key} entry={`${e.pluginId}#${e.id}`} props={{ bot: props.bot, session: props.session }} />
+        <Spot key={`${e.pluginId}#${e.id}`} name="composer.action" spotKey={e.key} entry={`${e.pluginId}#${e.id}`} props={{ bot: props.bot, session: props.session, insert }} />
       ))}
     />
   );
