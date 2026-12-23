@@ -20,6 +20,8 @@ export interface LibraryProps {
   /** What New offers. */
   news?: readonly { id: string; title: string }[];
   onNew?(id: string): void;
+  /** New's menu is open from the start (the gallery). */
+  menuOpen?: boolean;
   /** The file beside the list is edited there; `name`: a new one that isn't saved yet, called this. */
   editing?: { name?: string; onName(name: string): void };
   /** Another file was picked, or this one closed, with changes that aren't saved. */

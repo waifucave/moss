@@ -19,13 +19,13 @@ const Budget = <Sheet title="Planting budget"><p>Seeds 24.00 · Compost 31.50 ·
 const nothing = () => undefined;
 const shownOf = (i: LibraryItem): LibraryShown => (i.kind === "picture" ? { url: pictureUrl, mediaType: "image/jpeg" } : textOf(i.name) !== undefined ? { text: textOf(i.name)! } : i.kind === "page" ? { text: SOURCE } : {});
 
-function Demo({ items = FILES, look = "grid", filter = "all", query = "", pick, loading = false, viewer, source = false, naming, leaving = false }: { naming?: string; leaving?: boolean; viewer?: ReactNode; source?: boolean; items?: LibraryItem[]; look?: LibraryLook; filter?: LibraryFilter; query?: string; pick?: string; loading?: boolean }) {
+function Demo({ items = FILES, look = "grid", filter = "all", query = "", pick, loading = false, viewer, source = false, naming, leaving = false, menuOpen = false }: { menuOpen?: boolean; naming?: string; leaving?: boolean; viewer?: ReactNode; source?: boolean; items?: LibraryItem[]; look?: LibraryLook; filter?: LibraryFilter; query?: string; pick?: string; loading?: boolean }) {
   const [is, setLook] = useState(look);
   const [kind, setKind] = useState(filter);
   const [words, setWords] = useState(query);
   const [asSource, setAsSource] = useState(source);
   const [at, setAt] = useState(items.find((i) => i.name === pick));
-  return <div className="story-library"><Library news={NEWS} onNew={nothing} onStart={nothing} {...(at?.own === undefined ? {} : { editing: { onName: nothing, ...(naming === undefined ? {} : { name: naming }) } })} {...(leaving ? { leaving: { onStay: nothing, onLeave: nothing } } : {})} {...(viewer === undefined || at?.name !== pick || asSource ? {} : { viewer })} {...(at?.kind === "page" ? { source: { on: asSource, onChange: setAsSource } } : {})} items={items} loading={loading} more={false} onMore={nothing} query={words} onQuery={setWords} filter={kind} onFilter={setKind} look={is} onLook={setLook} preview={previewOf} {...(at === undefined ? {} : { selected: at, shown: shownOf(at) })} onSelect={setAt} onOpen={nothing} onSession={nothing} now={NOW} /></div>;
+  return <div className="story-library"><Library news={NEWS} menuOpen={menuOpen} onNew={nothing} onStart={nothing} {...(at?.own === undefined ? {} : { editing: { onName: nothing, ...(naming === undefined ? {} : { name: naming }) } })} {...(leaving ? { leaving: { onStay: nothing, onLeave: nothing } } : {})} {...(viewer === undefined || at?.name !== pick || asSource ? {} : { viewer })} {...(at?.kind === "page" ? { source: { on: asSource, onChange: setAsSource } } : {})} items={items} loading={loading} more={false} onMore={nothing} query={words} onQuery={setWords} filter={kind} onFilter={setKind} look={is} onLook={setLook} preview={previewOf} {...(at === undefined ? {} : { selected: at, shown: shownOf(at) })} onSelect={setAt} onOpen={nothing} onSession={nothing} now={NOW} /></div>;
 }
 
 export const libraryStories: Story[] = [
@@ -38,6 +38,7 @@ export const libraryStories: Story[] = [
   { id: "panel/library-picked-viewer", title: "Slides in their editor", notes: "The editor MOSS has for the kind, only looking.", width: 1180, height: 720, render: () => <Demo look="list" pick="harvest-talk.pptx" viewer={<Sheet title="Harvest talk"><p>What we grew, what we learned, what comes next.</p></Sheet>} /> },
   { id: "panel/library-picked-off", title: "One that is on an environment that is off", notes: "No way to open it: only to its session.", width: 1180, height: 520, render: () => <Demo look="list" pick="timelapse.mp4" /> },
   { id: "panel/library-picked-other", title: "A kind that isn't shown here", width: 1180, height: 520, render: () => <Demo look="list" pick="harvest-talk.pptx" /> },
+  { id: "panel/library-new-menu", title: "What New makes", width: 1180, height: 560, render: () => <Demo menuOpen /> },
   { id: "panel/library-new", title: "A new sheet", notes: "From New. It has a name to give and nothing on the disk until its first save.", width: 1180, height: 720, render: () => <Demo look="list" items={[{ ...OWN, id: "new", name: "Untitled sheet" }, ...FILES]} pick="Untitled sheet" naming="" viewer={Budget} /> },
   { id: "panel/library-own", title: "The person's own file", notes: "Where it lies, a session with it, and its editor.", width: 1180, height: 720, render: () => <Demo look="list" items={[OWN, ...FILES]} pick="Planting budget.xlsx" viewer={Budget} /> },
   { id: "panel/library-unsaved", title: "Another file picked with changes not saved", width: 1180, height: 720, render: () => <Demo look="list" items={[OWN, ...FILES]} pick="Planting budget.xlsx" leaving viewer={Budget} /> },
