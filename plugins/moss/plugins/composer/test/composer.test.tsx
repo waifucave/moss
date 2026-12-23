@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
-import { cleanup, createEvent, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, createEvent, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
-import { Composer } from "../client/Composer";
+import { Composer, newestOfEach } from "../client/Composer";
 import type { ComposerAttachment, ComposerProps } from "../client/types";
 import { ATTACHMENTS, LEVEL, MODELS } from "../gallery/stories";
 
@@ -271,17 +271,28 @@ describe("model, voice and actions", () => {
   });
 
   test("a long list keeps the first few and the one in use; the others are one row further, with a field to find them", () => {
-    const models = Array.from({ length: 20 }, (_, i) => ({ id: `m/${i}`, label: `Model ${i}`, signedIn: i < 12 }));
+    const models = Array.from({ length: 20 }, (_, i) => ({ id: `m/${i}`, label: `Model ${"ABCDEFGHIJKLMNOPQRST"[i]}`, signedIn: i < 12 }));
     const onChange = mock((_c: { model: string; effort?: string }) => undefined);
     setup({ model: { model: "m/9", models, onChange } });
     fireEvent.click(screen.getByRole("button", { name: /^Model:/ }));
     const names = () => screen.getAllByRole("menuitemradio").map((e) => e.querySelector(".cl-composer__menu-label")!.textContent);
-    expect(names()).toEqual(["Model 0", "Model 1", "Model 2", "Model 3", "Model 4", "Model 9"]);
+    expect(names()).toEqual(["Model A", "Model B", "Model C", "Model D", "Model E", "Model J"]);
     fireEvent.click(screen.getByRole("menuitem", { name: /More models/ }));
     expect(names()).toHaveLength(12);
-    fireEvent.change(screen.getByRole("textbox", { name: "Find a model" }), { target: { value: "model 17" } });
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "Model 17" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Find a model" }), { target: { value: "model r" } });
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Model R" }));
     expect(onChange).toHaveBeenCalledWith({ model: "m/17", effort: undefined });
+  });
+
+  test("the menu itself lists the newest of each model; a dated copy of one says its id under More models", () => {
+    const models = [["a/fable-5", "Claude Fable 5"], ["a/fable-5-2", "Claude Fable 5.2"], ["a/haiku-4-5-20251001", "Claude Haiku 4.5"], ["a/haiku-4-5", "Claude Haiku 4.5"], ["o/6-sol", "GPT-6 Sol"], ["o/6-2-sol", "GPT-6.2 Sol"], ["o/6-2", "GPT-6.2"], ["x/grok", "Grok"]]
+      .map(([id, label]) => ({ id: id!, label: label!, signedIn: true }));
+    expect([...newestOfEach(models)]).toEqual(["a/fable-5-2", "a/haiku-4-5", "o/6-2-sol", "o/6-2", "x/grok"]);
+    setup({ model: { model: "x/grok", models, onChange: () => undefined } });
+    fireEvent.click(screen.getByRole("button", { name: /^Model:/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: /More models/ }));
+    const more = within(screen.getByRole("menu", { name: "More models" })).getAllByRole("menuitemradio").map((e) => e.querySelector(".cl-composer__menu-words")!.textContent);
+    expect(more).toEqual(["Claude Fable 5", "Claude Haiku 4.5a/haiku-4-5-20251001", "GPT-6 Sol"]);
   });
 
   test("where it works stands at the row's start, the model and the level at its end", () => {

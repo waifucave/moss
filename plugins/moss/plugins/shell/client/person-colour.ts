@@ -19,7 +19,17 @@ export function personColour(bot: Bot | undefined): Record<string, string> {
   const { color } = botFaceLook(bot.name, face);
   const paint = faceAccentPaint(color);
   // The neutral bot's colour is a pair (black in light, white in dark): the surface is always its other end.
-  return { "--cl-person": color, "--cl-person-ink": paint?.ink ?? "var(--moss-color-surface)" };
+  const ink = paint?.ink ?? "var(--moss-color-surface)";
+  // A mark on it (the send button's arrow) needs 3:1 where words need 4.5:1: white wherever that reads.
+  return { "--cl-person": color, "--cl-person-ink": ink, "--cl-person-mark": whiteReads(color) ? "#FFFFFF" : ink };
+}
+
+/** Whether a white mark reads on a colour (3:1). */
+function whiteReads(color: string): boolean {
+  const hex = /^#([0-9a-f]{6})$/i.exec(color)?.[1];
+  if (hex === undefined) return false;
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)) as [number, number, number];
+  return 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05) >= 3;
 }
 
 /** How long a change of any bot waits before the records are read again: a working bot says it changes many times a minute. */

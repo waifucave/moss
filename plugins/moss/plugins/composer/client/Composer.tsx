@@ -53,6 +53,20 @@ function safeAsset(url: string | undefined): string | undefined {
 
 /** The most models the menu itself lists; the others are one row further ("More models"). */
 export const MAIN_MODELS = 6;
+/** The newest version of each model by its name ("Claude Opus 5.5" over "Claude Opus 5", "GPT-6.2 Sol" over "GPT-6 Sol"), by id. A name with
+ *  no number stands for itself; of two with one name the shorter id is the model, the other a dated copy of it. */
+export function newestOfEach(models: readonly { id: string; label: string; detail?: string }[]): Set<string> {
+  const best = new Map<string, { id: string; version: number[] }>();
+  for (const m of models) {
+    const at = /^(.*?)[\s-]?(\d+(?:\.\d+)*)(.*)$/.exec(m.label);
+    const key = `${m.detail ?? ""}|${at === null ? m.label : `${at[1]}|${at[3]}`}`;
+    const version = at === null ? [] : at[2]!.split(".").map(Number);
+    const was = best.get(key);
+    const newer = was === undefined ? 1 : version.map((v, i) => v - (was.version[i] ?? 0)).find((d) => d !== 0) ?? (version.length - was.version.length || was.id.length - m.id.length);
+    if (newer > 0) best.set(key, { id: m.id, version });
+  }
+  return new Set([...best.values()].map((b) => b.id));
+}
 /** The most matches the field of "More models" lists at once. */
 const FOUND_MODELS = 60;
 
@@ -443,16 +457,22 @@ export function Composer(props: ComposerProps) {
   const currentBase = model ? (model.models.find((m) => m.id === model.model)?.variantOf?.model ?? model.model) : "";
   const modes = model ? model.models.filter((m) => m.variantOf?.model === currentBase) : [];
   const known = baseModels.some((m) => m.signedIn === true);
+  // Of each model's versions the menu itself lists the newest; the older ones are under "More models". One name twice (a dated id beside
+  // its plain one) says its id there.
+  const makers = new Set(baseModels.filter((m) => !known || m.signedIn === true).map((m) => m.detail));
+  const twice = new Set(baseModels.filter((m, i) => baseModels.some((o, j) => j !== i && o.label === m.label && o.detail === m.detail)).map((m) => m.id));
   const ready = known ? baseModels.filter((m) => m.signedIn === true || m.id === currentBase) : baseModels;
+  const newest = newestOfEach(ready);
   // The menu lists the first few, the one in use always among them.
-  const first = ready.slice(0, MAIN_MODELS);
+  const first = ready.filter((m) => newest.has(m.id)).slice(0, MAIN_MODELS);
   const inUse = ready.find((m) => m.id === currentBase);
   if (inUse !== undefined && !first.includes(inUse)) first.splice(-1, 1, inUse);
   const modelItem = (m: (typeof baseModels)[number]) => ({
     id: m.id,
     label: m.label,
-    detail: undefined as string | undefined,
-    ...(m.detail !== undefined ? { tag: m.detail } : {}),
+    ...(twice.has(m.id) && !newest.has(m.id) ? { detail: m.id } : {}),
+    // Whose model it is, where the list has more than one maker's.
+    ...(m.detail !== undefined && makers.size > 1 ? { tag: m.detail } : {}),
     checked: m.id === currentBase,
     onPick: () => model!.onChange({ model: m.id, effort: model!.effort }),
   });
@@ -738,6 +758,7 @@ export function Composer(props: ComposerProps) {
               onAddFiles(files);
             }}
           />
+          <span className="cl-composer__push" />
           {added}
           {!controlsInside && mic}
           {!controlsInside && stopButton}

@@ -75,8 +75,14 @@
   padding: 7px 10px 3px;
 }
 
-.cl-composer__row[data-tall] > .cl-composer__field + * {
-  margin-left: auto;
+/* Between + and the buttons at the end. */
+.cl-composer__push {
+  display: none;
+}
+
+.cl-composer__row[data-tall] > .cl-composer__push {
+  display: block;
+  flex: 1 1 0;
 }
 
 .cl-composer__field {
@@ -136,7 +142,7 @@
   border: none;
   border-radius: var(--moss-radius-medium);
   background: var(--cl-person, var(--moss-color-accent-fill));
-  color: var(--cl-person-ink, var(--moss-color-accent-contrast));
+  color: var(--cl-person-mark, var(--moss-color-accent-contrast));
   cursor: pointer;
 }
 
@@ -308,6 +314,8 @@
 }
 
 .cl-composer__menu {
+  /* A row under the pointer, one step from the menu's own ground in either scheme. */
+  --cl-menu-row: light-dark(color-mix(in srgb, var(--moss-color-text) 7%, transparent), color-mix(in srgb, var(--moss-color-text) 16%, transparent));
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -318,7 +326,7 @@
   padding: 6px;
   border: 1px solid var(--moss-color-hairline-raised);
   border-radius: var(--moss-radius-large);
-  background: var(--moss-color-float);
+  background: var(--moss-composer-background);
 }
 
 .cl-composer__menu[data-second] {
@@ -358,7 +366,7 @@
 .cl-composer__menu-item:hover,
 .cl-composer__menu-item[aria-expanded="true"],
 .cl-composer__menu-item:focus-visible {
-  background: var(--moss-color-hover);
+  background: var(--cl-menu-row);
 }
 
 .cl-composer__menu-icon,
@@ -416,7 +424,7 @@
   flex: none;
   padding: 0 7px;
   border-radius: var(--moss-radius-round);
-  background: var(--moss-color-hover);
+  background: var(--cl-menu-row);
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-caption);
 }
@@ -451,6 +459,7 @@
 /* The slash menu: the running plugins' commands, in the flow above the box, as wide as it. A bot's theme styles it
    through the same tokens; each part has its own class (cl-composer__slash-*). */
 .cl-composer__slash {
+  --cl-menu-row: light-dark(color-mix(in srgb, var(--moss-color-text) 7%, transparent), color-mix(in srgb, var(--moss-color-text) 16%, transparent));
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -460,7 +469,7 @@
   padding: var(--moss-space-xs);
   border: 1px solid var(--moss-color-hairline-raised);
   border-radius: var(--moss-radius-large);
-  background: var(--moss-color-float);
+  background: var(--moss-composer-background);
 }
 
 .cl-composer__slash-item {
@@ -476,7 +485,7 @@
 }
 
 .cl-composer__slash-item[aria-selected="true"] {
-  background: var(--moss-color-hover);
+  background: var(--cl-menu-row);
 }
 
 .cl-composer__slash-name {
