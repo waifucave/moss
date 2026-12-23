@@ -13,11 +13,11 @@ import { S } from "./strings";
 export const SIDEBAR_WIDTH_KEY = "sidebarWidth";
 /** The sidebar's width when the person has set none (the owner judges it in the pictures: one line to change). */
 export const SIDEBAR_DEFAULT = 323;
-/** The room the default leaves the conversation in a smaller window, so that its overview still stands beside it; the default itself is
- *  never narrower than `SIDEBAR_DEFAULT_LEAST`. A width the person set is only held to the limits. */
-const DEFAULT_LEAVES = 760;
+/** What the default is in a window of 1280 and under, so that the conversation, its overview and a panel's own bars still fit; from there it
+ *  grows to `SIDEBAR_DEFAULT` at 1512. A width the person set is only held to the limits. */
 export const SIDEBAR_DEFAULT_LEAST = 264;
-export const defaultSidebarWidth = (win: number): number => (win > 0 ? Math.max(SIDEBAR_DEFAULT_LEAST, Math.min(SIDEBAR_DEFAULT, win - DEFAULT_LEAVES)) : SIDEBAR_DEFAULT);
+export const defaultSidebarWidth = (win: number): number =>
+  win > 0 ? Math.round(SIDEBAR_DEFAULT_LEAST + (SIDEBAR_DEFAULT - SIDEBAR_DEFAULT_LEAST) * Math.max(0, Math.min(1, (win - 1280) / (1512 - 1280)))) : SIDEBAR_DEFAULT;
 /** The least and the most a kept width may be (moss.json holds the same range), and the most the window's room allows. */
 export const SIDEBAR_MIN = 200;
 export const SIDEBAR_MAX = 480;

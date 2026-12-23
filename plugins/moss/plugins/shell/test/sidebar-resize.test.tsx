@@ -7,9 +7,9 @@ import { BotTab, Window, type WindowProps } from "../client/Window";
 
 const proto = HTMLElement.prototype as unknown as { getBoundingClientRect: () => DOMRect };
 const was = proto.getBoundingClientRect;
-let winWidth = 1440;
+let winWidth = 1512;
 beforeEach(() => {
-  winWidth = 1440;
+  winWidth = 1512;
   proto.getBoundingClientRect = function (this: HTMLElement) {
     const width = this.classList.contains("cl-window") ? winWidth : 0;
     return { width, height: 0, top: 0, left: 0, right: width, bottom: 0, x: 0, y: 0, toJSON: () => ({}) } as DOMRect;
@@ -42,8 +42,8 @@ describe("the sidebar's width", () => {
     expect(handle()!.getAttribute("aria-label")).toBe("Resize the sidebar");
   });
 
-  test("a smaller window's default leaves the conversation room for its overview", () => {
-    expect([1512, 1083, 1050, 1024, 900].map(defaultSidebarWidth)).toEqual([323, 323, 290, 264, 264]);
+  test("a smaller window's default leaves the conversation, its overview and a panel their room", () => {
+    expect([1920, 1512, 1440, 1280, 1024].map(defaultSidebarWidth)).toEqual([323, 323, 305, 264, 264]);
   });
 
   test("a kept width is drawn as it was kept", () => {
