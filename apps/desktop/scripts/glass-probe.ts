@@ -238,14 +238,22 @@ export async function run(ctx: { cdp: Cdp; rpc: MossClient; root: string; dummyK
     if (share === undefined || share > most) problems.push(`${name}: the graphics process takes ${share?.toFixed(1) ?? "an unknown share"}% of a core (at most ${most}%)`);
   };
   await idle("nothing running", 3);
+  // A runner's Mac may ask for less motion, and then nothing moves: this number is for a Mac that doesn't.
+  say(`the runner asks for less motion: ${await page<boolean>("matchMedia('(prefers-reduced-motion: reduce)').matches")}`);
+  await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] }, at.session);
+  await page("(() => { document.querySelectorAll('[data-filler]').forEach((e) => e.remove()); return true; })()");
   await rpc.request("session.send", { id, message: { text: "ACCEPTANCE-SLOW Take your time", clientMessageId: crypto.randomUUID() } }, 30_000);
   await until("the turn running", 30_000, async () => ((await page<boolean>("!!document.querySelector('.cl-conv-dots')")) ? true : undefined));
-  await page("(() => { document.querySelectorAll('[data-filler]').forEach((e) => e.remove()); const v = document.querySelector('.cl-conv__viewport'); v.scrollTop = v.scrollHeight; return true; })()");
+  // The transcript's end, where the dots are, also as the turn's words come: the window stays where a person who reads along has it.
+  const toEnd = () => page("(() => { const v = document.querySelector('.cl-conv__viewport'); v.scrollTop = v.scrollHeight; return true; })()");
+  await sleep(2_000);
+  await toEnd();
   // The number counts only while what moves is on the screen, before and after it is read.
   const moving = () => page<{ inView: number; running: number }>(`(() => { const v = document.querySelector('.cl-conv__viewport').getBoundingClientRect(); const dots = [...document.querySelectorAll('.cl-conv-dots')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.top >= v.top && r.bottom <= v.bottom; }); return { inView: dots.length, running: dots.flatMap((e) => e.getAnimations({ subtree: true })).filter((a) => a.playState === 'running').length }; })()`);
   const before = await moving();
   await idle("a turn running", 25);
   const after = await moving();
+  if (after.inView === 0) say(`at the end now: ${JSON.stringify(await page<string>("(document.querySelector('.cl-conv__viewport').innerText || '').slice(-300)"))}, dots in the page ${await page<number>("document.querySelectorAll('.cl-conv-dots').length")}`);
   say(`the running dots in view: ${before.inView} before, ${after.inView} after; animations running ${before.running}, ${after.running}`);
   if ([before, after].some((m) => m.inView === 0 || m.running === 0)) problems.push(`the running turn's cost was read with nothing moving in view (${JSON.stringify({ before, after })})`);
   await rpc.request("ui.set", { patch: { appearance: "system" } }).catch(() => undefined);
