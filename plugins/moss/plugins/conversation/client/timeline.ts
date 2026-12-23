@@ -110,7 +110,7 @@ export function shortened(units: readonly Unit[]): Unit[] {
     if (steps.length === 0) out.push(...turn.filter((u) => u.type !== "thinking"));
     else {
       const answer = turn.findLastIndex((u) => u.type === "message" && u.item.kind === "bot");
-      const folds = (u: Unit, i: number) => u.type !== "message" || FOLDS_AWAY.has(u.item.kind) || (u.item.kind === "bot" && i !== answer && u.item.files === undefined);
+      const folds = (u: Unit, i: number) => (u.type === "message" ? FOLDS_AWAY.has(u.item.kind) || (u.item.kind === "bot" && i !== answer && u.item.files === undefined) : u.type !== "session");
       out.push({ type: "work", key: `work:${steps[0]!.key}`, at: steps[0]!.at, calls: steps.flatMap((u) => u.calls), units: turn.filter(folds) }, ...turn.filter((u, i) => !folds(u, i)));
     }
     turn = [];

@@ -3,7 +3,7 @@ import { afterEach, expect, test } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { ConversationView } from "../client/ConversationView";
 import { project } from "../client/project";
-import { buildTimeline } from "../client/timeline";
+import { buildTimeline, shortened } from "../client/timeline";
 import type { ConversationItem } from "../client/types";
 
 afterEach(() => cleanup());
@@ -19,6 +19,12 @@ test("a started session is a row of its own, with its id once it is there; a sta
   const codex = { ...call, name: "Tool: moss_0123456789abcdef/ProjectCreate", argsJson: JSON.stringify({ invocation: { arguments: { role: "Read the shop" } } }) };
   expect(kinds([codex])).toEqual([{ type: "session", title: "Read the shop" }] as never);
   expect(kinds([call, answer("No project here.", true)]).map((u) => u.type)).toEqual(["tools"]);
+});
+
+test("in the short view it stays, as the answers do", () => {
+  const read = [{ ...call, seq: 3, callId: "c2", name: "Read", argsJson: "{}" }, { ...answer("text"), seq: 4, callId: "c2" }];
+  const units = shortened(buildTimeline(itemsOf([call, answer(JSON.stringify({ member: "agent_1" })), ...read]), T));
+  expect(units.map((u) => u.type).filter((t) => t !== "day")).toEqual(["work", "session"]);
 });
 
 test("the row says its name and what it does now, and a press opens it", () => {

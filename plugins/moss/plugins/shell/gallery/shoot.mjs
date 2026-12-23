@@ -446,7 +446,9 @@ async function checkBarBacking(page, id, keep) {
   if (!box) return { has: false };
   const clip = { x: box.x, y: box.y, width: box.width, height: box.height };
   // Both photographs are taken alike: the same strip lies there, first in the page's own colour, then in the text's, and each is read once two
-  // pictures in a row are the same (the bar is drawn anew in pieces, and a shard that was just stopped settles). So they differ by the line alone.
+  // pictures in a row are the same (a shard that was just stopped settles). Before each the whole page is drawn anew: laying the line redraws only what
+  // lies round it, and now and then a piece of the bar kept its old, unblurred drawing until something else touched it, long enough for two pictures.
+  // So they differ by the line alone.
   const settled = async (not) => {
     let last = await page.screenshot({ clip, caret: "hide" });
     for (let i = 0; i < 20; i++) {
@@ -469,10 +471,22 @@ async function checkBarBacking(page, id, keep) {
     }
     line.style.cssText = `position:absolute;z-index:0;pointer-events:none;left:45%;width:25%;top:6px;height:14px;background:${colour}`;
   }, [id, colour]);
-  await lay("var(--moss-color-surface)");
-  const without = await settled();
-  await lay("var(--moss-color-text)");
-  const withLine = await settled(without);
+  const redrawn = () => page.evaluate(async () => {
+    const root = document.documentElement, frames = () => new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok)));
+    root.style.opacity = "0.999";
+    await frames();
+    root.style.opacity = "";
+    await frames();
+  });
+  const pair = async () => {
+    await lay("var(--moss-color-surface)");
+    await redrawn();
+    const without = await settled();
+    await lay("var(--moss-color-text)");
+    await redrawn();
+    return [without, await settled(without)];
+  };
+  const [without, withLine] = await pair();
   await page.evaluate(() => document.querySelectorAll("[data-bar-probe]").forEach((e) => e.remove()));
   const frost = await bar.evaluate((e) => getComputedStyle(e).backdropFilter);
   const { worst, most, step, at, ground, x: atX, y: atY, w: pxWide } = await page.evaluate(async ([a, b]) => {

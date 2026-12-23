@@ -2068,7 +2068,7 @@ export class DurableSessionHost implements SessionHost {
     s.meta = next;
     s.view = viewOfMeta(next, s.view.status, s.view.updatedAt, s.view.failure);
     // A project is called and pinned as its main session is.
-    if (next.project?.id === id && !("archived" in edit)) this.projects.edit(id, "title" in edit ? { name: next.title! } : { pinned: edit.pinned }, this.#clock.now());
+    if (next.project?.id === id && ("title" in edit || "pinned" in edit)) this.projects.edit(id, "title" in edit ? { name: next.title! } : { pinned: edit.pinned }, this.#clock.now());
     this.#emitView(s);
     // Its side chats go into the archive and come back with it.
     if ("archived" in edit) for (const side of this.sideChats(id)) if ((side.archived ?? false) !== edit.archived) this.organize(side.id, edit);
