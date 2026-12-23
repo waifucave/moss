@@ -84,6 +84,17 @@ final class BotTableTests: XCTestCase {
         XCTAssertLessThanOrEqual(beside[0] + 26 + max(beside[1], beside[2]), 320.5, "a whole column of words is seen beside the first")
     }
 
+    /// Its edge never falls between two columns where a little room more or less lets it cut one.
+    func testAWideTableShowsThatThereIsMore() {
+        let gaps: [CGFloat] = [10, 9, 11, 8, 12, 7, 13, 14, 15]
+        XCTAssertEqual(BotTableWords.gap([100, 100, 100, 100], room: 330, edge: 16, gaps: gaps, seen: 34), 10, "it cuts one as it is")
+        let widths: [CGFloat] = [103, 43, 45, 56, 57, 56, 50], gap = BotTableWords.gap(widths, room: 352, edge: 16, gaps: gaps, seen: 34)
+        XCTAssertNotEqual(gap, 10)
+        var x: CGFloat = 16, cut = false
+        for w in widths { if x <= 352 - 34, x + w > 352 { cut = true }; x += w + 2 * gap }
+        XCTAssertTrue(cut, "\(gap)")
+    }
+
     @MainActor private func size<V: View>(_ view: V, _ type: DynamicTypeSize = .large) -> CGSize {
         UIHostingController(rootView: view.environment(\.dynamicTypeSize, type).environment(\.pageBounds, CGRect(x: 0, y: 60, width: 393, height: 700)))
             .sizeThatFits(in: CGSize(width: 345, height: 20_000))

@@ -90,6 +90,8 @@ private fun Modifier.keepsHeads(kept: KeptHeads): Modifier {
 }
 
 private val GAP = 10.dp
+/** What the room between columns may be so that the edge of a wide table cuts one (`MarkdownTables.gap`). */
+private val GAPS = listOf(10, 9, 11, 8, 12, 7, 13, 14, 15)
 private val HEAD = TextStyle(fontSize = MossType.footnote.fontSize, lineHeight = MossType.footnote.lineHeight, fontWeight = FontWeight.SemiBold)
 private val CELL = TextStyle(fontSize = MossType.line.fontSize, lineHeight = MossType.line.lineHeight, fontFeatureSettings = "tnum")
 private val NAME = CELL.copy(fontWeight = FontWeight.Medium)
@@ -133,7 +135,7 @@ internal fun BotTable(table: TableWords, edge: Dp = 0.dp, kept: KeptHeads? = nul
                 val child = measurable.measure(bounds)
                 layout(child.width, child.height) { child.place(0, 0) }
             }
-            .fadesAtTheEnd(scroll)
+            .fadesAtTheEnd(scroll, ink)
             .horizontalScroll(scroll, enabled = scroll.maxValue > 0),
         content = {
             // A row is read whole, each value after its head; its links are there to open.
@@ -161,12 +163,13 @@ internal fun BotTable(table: TableWords, edge: Dp = 0.dp, kept: KeptHeads? = nul
             Box(Modifier.background(ground).drawBehind { drawLine(ink.copy(alpha = .22f), Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) })
         },
     ) { measurables, _ ->
-        val gap = GAP.roundToPx(); val side = edge.roundToPx(); val shade = 14.dp.roundToPx()
+        var gap = GAP.roundToPx(); val side = edge.roundToPx(); val shade = 14.dp.roundToPx()
         fun before(col: Int) = if (col == 0) side else gap
         fun after(col: Int) = if (col == columns - 1) side else gap
         val pads = (0 until columns).sumOf { before(it) + after(it) }
         val ends = List(columns) { table.ends.getOrElse(it) { ColumnEnd.Start } }
         val widths = MarkdownTables.widths(sizes.first, sizes.second, ends.map { it == ColumnEnd.End }, (room - pads - columns).toFloat(), letter, (room - before(0) - after(0)).toFloat(), (gap + side).toFloat()).map { ceil(it).toInt() }
+        if (widths.sum() + pads > room) gap = MarkdownTables.gap(widths.map { it.toFloat() }, room.toFloat(), side.toFloat(), GAPS.map { it.dp.roundToPx().toFloat() }, 34.dp.toPx()).toInt()
         val count = rows.count()
         val cells = List(count) { r -> List(columns) { col -> measurables[count + r * columns + col].measure(Constraints.fixedWidth(widths[col])) } }
         val x = IntArray(columns); var at = 0
@@ -207,14 +210,17 @@ internal fun BotTable(table: TableWords, edge: Dp = 0.dp, kept: KeptHeads? = nul
     }
 }
 
-/** The far edge fades while there is more to see. */
-private fun Modifier.fadesAtTheEnd(scroll: ScrollState): Modifier = graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
+/** The far edge fades, with a soft shade, while there is more to see. */
+private fun Modifier.fadesAtTheEnd(scroll: ScrollState, ink: Color): Modifier = graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).drawWithContent {
     drawContent()
     val left = scroll.maxValue - scroll.value
     val fade = 28.dp.toPx()
-    if (left > 0 && scroll.maxValue != Int.MAX_VALUE) drawRect(
-        Brush.horizontalGradient(listOf(Color.Black, Color.Black.copy(alpha = 1 - (left / fade).coerceIn(0f, 1f))), size.width - fade, size.width),
-        Offset(size.width - fade, 0f), Size(fade, size.height), blendMode = BlendMode.DstIn)
+    if (left > 0 && scroll.maxValue != Int.MAX_VALUE) {
+        val more = (left / fade).coerceIn(0f, 1f)
+        val from = Offset(size.width - fade, 0f)
+        drawRect(Brush.horizontalGradient(listOf(Color.Black, Color.Black.copy(alpha = 1 - more)), from.x, size.width), from, Size(fade, size.height), blendMode = BlendMode.DstIn)
+        drawRect(Brush.horizontalGradient(listOf(ink.copy(alpha = 0f), ink.copy(alpha = .1f * more)), size.width - fade / 2, size.width), Offset(size.width - fade / 2, 0f), Size(fade / 2, size.height))
+    }
 }
 
 /** The words of a cell, each with its own look; a line may also end after a hyphen. */

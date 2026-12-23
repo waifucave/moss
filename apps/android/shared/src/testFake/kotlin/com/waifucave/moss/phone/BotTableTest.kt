@@ -148,6 +148,18 @@ class BotTableTest {
         assertTrue("a whole column of words is seen beside the first", beside[0] + 26f + maxOf(beside[1], beside[2]) <= 320.5f)
     }
 
+    /** Its edge never falls between two columns where a little room more or less lets it cut one. */
+    @Test fun aWideTableShowsThatThereIsMore() {
+        val gaps = listOf(10f, 9f, 11f, 8f, 12f, 7f, 13f, 14f, 15f)
+        assertEquals("it cuts one as it is", 10f, MarkdownTables.gap(listOf(100f, 100f, 100f, 100f), 330f, 16f, gaps, 34f))
+        val widths = listOf(103f, 43f, 45f, 56f, 57f, 56f, 50f)
+        val gap = MarkdownTables.gap(widths, 352f, 16f, gaps, 34f)
+        assertNotEquals(10f, gap)
+        var x = 16f; var cut = false
+        for (w in widths) { if (x <= 352f - 34f && x + w > 352f) cut = true; x += w + 2 * gap }
+        assertTrue("$gap", cut)
+    }
+
     private fun show(text: String, scale: Float = 1f, dark: Boolean = false) = compose.setContent {
         CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
             MossTheme(dark) { Column(Modifier.width(368.dp)) { drawn(text).second.forEach { TableBubble(it) } } }

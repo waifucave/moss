@@ -114,6 +114,13 @@ object MarkdownTables {
         return natural.indices.map { if (it == 0) first else if (numbers[it]) natural[it] else minOf(least(it, 18f), beside) }
     }
 
+    /** How far the columns of a table wider than its [room] stand apart, so that its edge cuts a column and one sees that there is more:
+     *  as near the usual ([gaps]' first) as does it. [edge]: the table's own sides; [seen]: how much of the cut column is to be seen. */
+    fun gap(widths: List<Float>, room: Float, edge: Float, gaps: List<Float>, seen: Float): Float = gaps.firstOrNull { gap ->
+        var x = edge
+        widths.withIndex().any { (i, w) -> val start = x; x += w + 2 * gap; i > 0 && start <= room - seen && start + w > room }
+    } ?: gaps.first()
+
     // The page a copied answer goes with.
 
     private fun escaped(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")

@@ -92,6 +92,19 @@ struct BotTableWords: Hashable {
         let view = view ?? room, first = min(natural[0], max(view * 0.42, min(word[0], room * 0.6))), beside = max(view - first - pad, 12 * letter)
         return natural.indices.map { $0 == 0 ? first : numbers[$0] ? natural[$0] : min(least($0, 18), beside) }
     }
+
+    /// How far the columns of a table wider than its `room` stand apart, so that its edge cuts a column and one sees that there is more: as
+    /// near the usual (`gaps`' first) as does it. `edge`: the table's own sides; `seen`: how much of the cut column is to be seen.
+    static func gap(_ widths: [CGFloat], room: CGFloat, edge: CGFloat, gaps: [CGFloat], seen: CGFloat) -> CGFloat {
+        gaps.first { gap in
+            var x = edge
+            return widths.indices.contains { i in
+                let start = x
+                x += widths[i] + 2 * gap
+                return i > 0 && start <= room - seen && start + widths[i] > room
+            }
+        } ?? gaps[0]
+    }
 }
 
 /// The columns of one table at one text size and room. Measured once: a table is drawn again as it moves.
@@ -192,7 +205,8 @@ struct BotTable: View {
     @State private var moved = false
     @State private var ended = false
 
-    static let gap: CGFloat = 10, shade: CGFloat = 10, fade: CGFloat = 28
+    /// The room beside a column; and what it may be so that the edge of a wide table cuts one (`BotTableWords.gap`).
+    static let gap: CGFloat = 10, gaps: [CGFloat] = [10, 9, 11, 8, 12, 7, 13, 14, 15], shade: CGFloat = 10, fade: CGFloat = 28
     /// From this many rows on the heads are kept in sight.
     static let long = 9
     /// Where a bot's name ends, on the page: what is kept in sight stands under it.
@@ -209,19 +223,21 @@ struct BotTable: View {
         if size.isAccessibilitySize { lists } else { columns }
     }
 
-    private func before(_ column: Int) -> CGFloat { column == 0 ? edge : Self.gap }
-    private func after(_ column: Int) -> CGFloat { column == words.columns - 1 ? edge : Self.gap }
+    private func before(_ column: Int, _ gap: CGFloat = BotTable.gap) -> CGFloat { column == 0 ? edge : gap }
+    private func after(_ column: Int, _ gap: CGFloat = BotTable.gap) -> CGFloat { column == words.columns - 1 ? edge : gap }
 
     private var columns: some View {
         let page = bounds.isEmpty ? 393 : bounds.width
         let room = max(120, page - 2 * ComposerMetrics.chatSide - (edge > 0 ? 0 : taken))
         let pads = (0..<words.columns).reduce(0) { $0 + before($1) + after($1) }
         let widths = TableMeasure.of(words, size: size, room: room - pads, view: room - before(0) - after(0), pad: Self.gap + edge).widths
-        let total = widths.reduce(pads, +), wider = total > room + 0.5
+        let wider = widths.reduce(pads, +) > room + 0.5
+        let gap = wider ? BotTableWords.gap(widths, room: room, edge: edge, gaps: Self.gaps, seen: 34) : Self.gap
+        let total = widths.indices.reduce(0) { $0 + before($1, gap) + widths[$1] + after($1, gap) }
         return ScrollView(.horizontal, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 0) {
-                if !words.head.isEmpty { heads(widths) }
-                ForEach(words.rows.indices, id: \.self) { row($0, widths) }
+                if !words.head.isEmpty { heads(widths, gap) }
+                ForEach(words.rows.indices, id: \.self) { row($0, widths, gap) }
             }
             .coordinateSpace(.named("bot-table"))
         }
@@ -238,11 +254,15 @@ struct BotTable: View {
                 LinearGradient(colors: [.black, .black.opacity(wider && !ended ? 0 : 1)], startPoint: .leading, endPoint: .trailing).frame(width: Self.fade)
             }
         }
+        .overlay(alignment: .trailing) {
+            LinearGradient(colors: [.primary.opacity(0), .primary.opacity(wider && !ended ? 0.1 : 0)], startPoint: .leading, endPoint: .trailing)
+                .frame(width: Self.fade / 2).allowsHitTesting(false).accessibilityHidden(true)
+        }
     }
 
-    private func heads(_ widths: [CGFloat]) -> some View {
+    private func heads(_ widths: [CGFloat], _ gap: CGFloat) -> some View {
         let limit = Self.top(bounds), keeps = keepsHeads
-        return line(words.head, widths, bottom: true) { cell, _ in
+        return line(words.head, widths, gap, bottom: true) { cell, _ in
             Text(cell).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle)
         }
         .padding(.top, 9).padding(.bottom, 7)
@@ -259,10 +279,10 @@ struct BotTable: View {
         .zIndex(2)
     }
 
-    private func row(_ at: Int, _ widths: [CGFloat]) -> some View {
+    private func row(_ at: Int, _ widths: [CGFloat], _ gap: CGFloat) -> some View {
         let cells = words.rows[at], last = at == words.rows.count - 1
         let links = cells.flatMap { $0.runs.compactMap(\.link) }
-        return line(cells, widths, bottom: false) { cell, column in
+        return line(cells, widths, gap, bottom: false) { cell, column in
             Text(cell).font(.subheadline.weight(column == 0 ? .medium : .regular)).monospacedDigit().foregroundStyle(.primary).tint(Theme.link)
         }
         .overlay(alignment: .bottom) { if !last { Color.primary.opacity(0.09).frame(height: 1) } }
@@ -273,7 +293,7 @@ struct BotTable: View {
     }
 
     /// The cells of a row side by side. The first stays where it is while the others go under it.
-    private func line<Cell: View>(_ cells: [AttributedString], _ widths: [CGFloat], bottom: Bool, @ViewBuilder cell: @escaping (AttributedString, Int) -> Cell) -> some View {
+    private func line<Cell: View>(_ cells: [AttributedString], _ widths: [CGFloat], _ gap: CGFloat, bottom: Bool, @ViewBuilder cell: @escaping (AttributedString, Int) -> Cell) -> some View {
         HStack(alignment: .top, spacing: 0) {
             ForEach(widths.indices, id: \.self) { column in
                 let end = words.ends[column]
@@ -282,7 +302,7 @@ struct BotTable: View {
                     .lineLimit(end == .end ? 1 : nil)
                     .fixedSize(horizontal: end == .end, vertical: true)
                     .frame(width: widths[column], alignment: end == .start ? .leading : end == .center ? .center : .trailing)
-                    .padding(.leading, before(column)).padding(.trailing, after(column))
+                    .padding(.leading, before(column, gap)).padding(.trailing, after(column, gap))
                     .padding(.vertical, bottom ? 0 : 9)
                     .frame(maxHeight: .infinity, alignment: bottom ? .bottom : .top)
                 if column == 0 {
