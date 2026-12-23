@@ -3,12 +3,12 @@
 # what it hears in a sentence the Mac itself says, how long that takes, and whether macOS wants a permission for it. No microphone is opened; the sentence is this
 # script's own. Run on a runner only: it has macOS fetch a language's model.
 set -u
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/.."
 T=$(mktemp -d)
 say() { echo "[voice] $1"; }
 say "macos=$(sw_vers -productVersion) xcode=$(xcodebuild -version | head -1)"
-swiftc -O -swift-version 5 -target arm64-apple-macos26.0 -o "$T/moss-voice" Sources/main.swift || exit 1
-V="$T/moss-voice"
+mkdir -p bin && xcrun swiftc -O -gnone -swift-version 5 -target arm64-apple-macosx26.0 -o bin/moss-voice mac/main.swift || exit 1
+V="$PWD/bin/moss-voice"
 say "ready_at_first=$("$V" ready --language en-US | cut -c1-600)"
 s=$(date +%s); say "install=$("$V" install --language en-US | cut -c1-600)"; say "install_seconds=$(($(date +%s) - s))"
 words="Please rename the function and run the tests again. The build takes four minutes."
@@ -42,4 +42,6 @@ done
 say "speech_allowed_before_on_this_runner=$(sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "select count(*) from access where service='kTCCServiceSpeechRecognition'" 2>&1 | head -1)"
 say "asked_macos_for_speech=$(log show --last 10m --style compact --predicate 'process == "tccd" AND eventMessage CONTAINS "kTCCServiceSpeechRecognition"' 2>/dev/null | grep -c kTCCServiceSpeechRecognition)"
 say "asked_macos_for_the_microphone=$(log show --last 10m --style compact --predicate 'process == "tccd" AND eventMessage CONTAINS "kTCCServiceMicrophone"' 2>/dev/null | grep -c voiceprobe)"
+# The plugin's own host half and its program inside the fence the engine puts around them: no network, none of the person's folders.
+bun test/fenced.proof.ts "$T/a.pcm" || exit 1
 say done
