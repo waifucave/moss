@@ -7,7 +7,7 @@ import { replyExamples, replyFence } from "../../desktop/scripts/reply-examples"
 //
 // Headless and silent: a test build of MOSS in a background-only Electron (MOSS_UI_LOCAL_ELECTRON on macOS, made by
 // scripts/background-electron.ts), its window offscreen and never shown, a temp home and user data.
-import { ANSWERS as TABLES, backends, SESSIONS, sessions } from "./bot-tables";
+import { ANSWERS as TABLES, backends, CODES, SESSIONS, sessions } from "./bot-tables";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -243,7 +243,7 @@ if (basic) {
   // The person's answers to a bot's questions: several in one bubble, one alone, one skipped.
   const asked = [["q1", { "Which folder should I use?": "Delta", "What should the agent do once it is running?": "Anything" }], ["q2", { "Which model?": "The usual one" }], ["q3", { "Should I tell you when it is done?": "" }]] as const;
   await engine.bots.create({ name: "Wren", face: { shape: "tile", color: "orchid", eyes: "round" } }, { kind: "user" });
-  for (const name of ["Sage", "Basil", "Clove"]) await engine.bots.create({ name, face: { shape: "tile", color: "orchid", eyes: "round" } }, { kind: "user" });
+  for (const name of ["Sage", "Basil", "Clove", "Hazel", "Linden", "Rowan", "Olive"]) await engine.bots.create({ name, face: { shape: "tile", color: "orchid", eyes: "round" } }, { kind: "user" });
   engine.setTalk("wren", []);
   engine.say("wren", { type: "user_message", text: "Start an agent for me", clientName: "MOSS" });
   for (const [callId, answers] of asked) {
@@ -266,7 +266,7 @@ if (basic) {
 if (tables) {
   Object.assign(engine.coding, { sessions, backends: backends(join(root, "../..")) });
   for (const name of ["Sage", "Basil", "Clove"]) await engine.bots.create({ name }, { kind: "user" });
-  for (const { bot, asks, says } of [...Object.values(TABLES), ...Object.values(SESSIONS)]) {
+  for (const { bot, asks, says } of [...Object.values(TABLES), ...Object.values(SESSIONS), ...Object.values(CODES)]) {
     await engine.bots.edit(bot, { face: { shape: "tile", color: "orchid", eyes: "round" } });
     engine.feed.set({ subject: { kind: "bots", id: bot }, state: "idle", name: bot[0]!.toUpperCase() + bot.slice(1), since: Date.now() });
     engine.setTalk(bot, []);
