@@ -101,7 +101,7 @@ const BRIDGE_ENGINE = `createBot editBot archiveBot restoreBot deleteBot deleteC
   setAttachMode setBotToolType pairBegin removeDevice signIn signOut renewHere accountSignOut setDefaultModel setCliPath setRelay runRoutine editRoutine submitSecret`.split(/\s+/);
 const BRIDGE_REST = `menuDraft menuAction view onView showing pendingShow onShow conversation onMessage onConversationReset send pickAttachments dropAttachments releaseAttachments markRead routines routineInstructions botHome
   memory memoryFile pictures openPicture closePicture onPictureFrame cardFrame onCardPaint onCardHeight onCardSaid talk plugins settings botSettings guideStep retryEngine appearance appIcon notifications botRecord botInstructions
-  archivedBots retry answer skipQuestion stop openLink openCodingSession showPlaces streetTiles openReplyFile pictureInput models setup setupProviders openTerms skipSetup sandbox screenGrants cliPath relay noticesSeen noticesDismiss`.split(/\s+/);
+  archivedBots retry answer skipQuestion stop openLink openCodingSession showPlaces streetTiles openReplyFile pictureInput models setup setupProviders openTerms skipSetup sandbox screenGrants cliPath version relay noticesSeen noticesDismiss`.split(/\s+/);
 
 describe("every control in Settings, against MOSS's own tools", () => {
   test("each change the pages' doors let through has a way from a chat", () => {

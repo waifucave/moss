@@ -272,7 +272,7 @@ class ScreenWatchTest {
 
     @Test fun aPhoneWithNoH264DecoderGetsPicturesAndVp8SaysSoAndIsLetGo() = runTest {
         val h264 = listOf<TabPiece>(TabPiece.Config(TabVideoCodec.h264, 1440, 900, "avc1.42001f"), TabPiece.Frame(true, 1, byteArrayOf(1)))
-        val none = ScreenRig(backgroundScope, h264, ScreenStubVideo(mutableListOf(DecodeResult.unsupported)))
+        val none = ScreenRig(backgroundScope, h264, ScreenStubVideo(mutableListOf(DecodeResult.unsupported))) { pictureScript = stillsScript(1000, 2000) }
         none.model.start(); testScheduler.runCurrent()
         assertEquals(1, none.client.pictureScreens)
         assertTrue("the video is let go", none.client.screens.watches.first().stopped)

@@ -1087,7 +1087,9 @@ class FakeEngineClient(
     /** How often a tab was asked for as pictures alone. */
     var pictureWatches = 0
         private set
-    override suspend fun watchTabPictures(id: String): TabWatching { pictureWatches += 1; tabScript = SampleData.tabPieces(); return watchTab(id) }
+    /** What a tab or a screen asked for as pictures sends; null: the sample's own. */
+    var pictureScript: List<TabPiece>? = null
+    override suspend fun watchTabPictures(id: String): TabWatching { pictureWatches += 1; tabScript = pictureScript; return watchTab(id) }
 
     // Watching the computer's screen (the scripts and the watches are in [screens])
 
@@ -1108,7 +1110,7 @@ class FakeEngineClient(
     /** How often a screen was asked for as pictures alone. */
     var pictureScreens = 0
         private set
-    override suspend fun watchScreenPictures(display: Long): ScreenWatching { pictureScreens += 1; screens.script = null; return watchScreen(display) }
+    override suspend fun watchScreenPictures(display: Long): ScreenWatching { pictureScreens += 1; screens.script = pictureScript; return watchScreen(display) }
 
     // Tab bar: icons, live sessions, the link dropping and coming back
 

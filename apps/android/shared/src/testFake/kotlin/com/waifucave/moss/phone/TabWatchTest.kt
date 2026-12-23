@@ -140,7 +140,7 @@ class TabWatchTest {
 
     @Test fun aPhoneWithNoH264DecoderGetsPicturesInstead() = runTest {
         val script = listOf<TabPiece>(TabPiece.Config(TabVideoCodec.h264, 800, 500, "avc1.42001f")) + frames(true, 1)
-        val r = Rig(backgroundScope, script, StubVideo(mutableListOf(DecodeResult.unsupported)))
+        val r = Rig(backgroundScope, script, StubVideo(mutableListOf(DecodeResult.unsupported))) { pictureScript = jpegScript(1000, 2000, 3000) }
         r.model.start(); testScheduler.runCurrent()
         assertEquals(1, r.client.pictureWatches)
         assertTrue("the video is let go", r.client.watches.first().stopped)
