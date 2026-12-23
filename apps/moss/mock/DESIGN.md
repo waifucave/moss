@@ -10,7 +10,7 @@ One bar across the window's top, in the bots' strip's own ground, so bar and str
 |---|---|
 | Height | 44, the whole width; it drags the window |
 | Ground | the strip's, `--list-bg`: `#F6F6F6` light, `#131313` dark; no line under it |
-| The window's buttons | the system's own, at x 9, y 15 (`trafficLightPosition`) |
+| The window's buttons | the system's own, at x 15, y 15 (`trafficLightPosition`), as far from the left edge as from the top |
 | Bell, sidebar button | at the right end: 28 x 28 each, 4 apart, 8 from the top and the right; signs 20; no glass, as nothing passes under them |
 | Under the pointer, or open | `--hover` behind the sign, a rounded square of 28 with corner 8, the same as on every sign of both strips; a row with its name is 32 high and wears it whole. The iPad's, for a finger: signs 22, the square 36 with corner 10 |
 | The right sidebar's signs | on one line with the sidebar's button: 22 from the window's right side; its strip is 44 wide while a page is open. The page's name and its expand button stand level with the first sign, the expand button under the bell (54 from the side) |

@@ -10,7 +10,7 @@ if (process.env.GLASS_DATA) app.setPath("userData", process.env.GLASS_DATA);
 app.whenReady().then(async () => {
   nativeTheme.themeSource = dark ? "dark" : "light";
   const prefs = { preload: join(__dirname, "preload.cjs"), sandbox: false, backgroundThrottling: false };
-  const win = new BrowserWindow({ x: 120, y: 60, width: 1180, height: 780, title: "MOSS glass test", show: false, titleBarStyle: "hiddenInset", trafficLightPosition: { x: 10, y: 15 }, backgroundColor: dark ? "#000000" : "#FFFFFF", webPreferences: prefs });
+  const win = new BrowserWindow({ x: 120, y: 60, width: 1180, height: 780, title: "MOSS glass test", show: false, titleBarStyle: "hiddenInset", trafficLightPosition: { x: 15, y: 15 }, backgroundColor: dark ? "#000000" : "#FFFFFF", webPreferences: prefs });
   // The words and buttons of the message box, in a see-through window of their own over the page's box.
   const over = new BrowserWindow({ parent: win, width: 768, height: 46, show: false, frame: false, transparent: true, hasShadow: false, resizable: false, movable: false, minimizable: false, fullscreenable: false, skipTaskbar: true, roundedCorners: false, type: "panel",
     webPreferences: { ...prefs, additionalArguments: ["--over"] } });
