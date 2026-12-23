@@ -13,7 +13,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import type { MessageContext, MessageSpotProps } from "./context";
 import { liveAgents, type AgentStatus } from "./agents";
 import { afterContentChange, distanceFromBottom, isAtBottom } from "./follow";
-import { CodeColours } from "./highlight";
+import { CodeColours } from "@waifucave/moss-plugin-sdk/code-colours";
 import { IconArrowDown } from "./icons";
 import { Elapsed, RunningDots } from "./Running";
 import { TurnNavigator } from "./TurnNavigator";
