@@ -259,6 +259,14 @@ function acceptTalk(stream: ReadableStream<Uint8Array>, meta: Record<string, unk
     return;
   }
   hold(utterance, true);
+  // A whole dictation: nothing is recorded here (its phrases are streams of their own), the player only holds until it ends.
+  if (meta.dictating === true) {
+    void (async () => {
+      const reader = stream.getReader();
+      while (!(await reader.read()).done);
+    })().catch(() => undefined).finally(() => hold(utterance, false));
+    return;
+  }
   const whom = whomOf(meta);
   const done = (async (): Promise<Hearing> => {
     const parts: Uint8Array[] = [];

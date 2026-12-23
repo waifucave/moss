@@ -296,6 +296,14 @@ describe("MOSS Voice's host half", () => {
     expect(f.sent).toEqual([["holds", { utterances: ["u1"] }], ["holds", { utterances: ["u1", "u2"] }], ["holds", { utterances: ["u2"] }]]);
     two.end();
     await host.ui.heard({ utterance: "u2" });
+    // A whole dictation holds it from the click to its end, and is no recording to write down.
+    const three = held();
+    f.accepted.get("talk")!(three.stream, { utterance: "u3", dictating: true });
+    expect((await host.ui.ready()).holds).toEqual(["u3"]);
+    three.end();
+    await settle();
+    expect((await host.ui.ready()).holds).toEqual([]);
+    expect(await host.ui.heard({ utterance: "u3" })).toEqual({ note: "That recording isn't here." });
   });
 
   test("a reply before the player's frame accepts speech waits for its ready, then goes to it", async () => {

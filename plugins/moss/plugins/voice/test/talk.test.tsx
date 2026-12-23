@@ -380,7 +380,8 @@ describe("in a coding session the same button dictates on a click and talks whil
     expect(button().title).toBe("Stop dictating");
     await act(async () => { mic.word(); await settle(10); });
     expect(w.box).toEqual(["", "hello from the clip"]);
-    expect(w.streams.map((s) => [s.name, s.meta.session, s.closed])).toEqual([["talk", "s_1", true]]);
+    // The first is open as long as he dictates (no voice speaks meanwhile), the second was the phrase.
+    expect(w.streams.map((s) => [s.meta.dictating, s.meta.session, s.closed])).toEqual([[true, undefined, false], [undefined, "s_1", true]]);
     expect(state()[0]).toBe("listening");
     await act(async () => { mic.half(); await settle(4); });
     await click();
@@ -388,6 +389,7 @@ describe("in a coding session the same button dictates on a click and talks whil
     expect(w.box).toEqual(["", "hello from the clip", "hello from the clip"]);
     expect(state()).toEqual(["idle", undefined]);
     expect(mic.stops()).toBe(1);
+    expect(w.streams[0]!.closed).toBe(true);
     expect(w.sent).toEqual([]);
   });
 
