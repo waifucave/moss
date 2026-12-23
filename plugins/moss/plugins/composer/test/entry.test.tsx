@@ -3,7 +3,7 @@ import { card, computerView, fakeApi, fakeApprovals, fakeCore, fakeFiles, settle
 import type { BotView, ComputerView, SessionView } from "@waifucave/moss-plugin-sdk";
 import type { EntryComponent } from "../client/local";
 import { afterEach, describe, expect, test } from "bun:test";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ComposerEntry } from "../client/entry";
 import type { SlashCommand } from "../client/slash";
 
@@ -292,7 +292,7 @@ describe("the composer entry", () => {
     expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
   });
 
-  test("a voice plugin's button is the microphone: it stands where Send stands while there is nothing to send, and Send takes its place back", async () => {
+  test("a voice plugin's button is the microphone: it stands alone while there is nothing to send, and beside Send after", async () => {
     const Talk: EntryComponent = ({ props }) => <button type="button">{`Talk to ${(props.bot as { name: string }).name}`}</button>;
     await mount(session({}), { component: Talk, entries: [{ pluginId: "any-voice", id: "talk", spot: "composer.action", key: "hold-to-talk", component: "Talk", source: "installed", enabledAt: 1 }] });
     expect(screen.getByRole("button", { name: "Talk to Alpha" })).toBeTruthy();
@@ -300,7 +300,7 @@ describe("the composer entry", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Message to Alpha" }), { target: { value: "Hello" } });
     await act(() => settle());
     expect(screen.getByRole("button", { name: "Send" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Talk to Alpha" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Talk to Alpha" })).toBeTruthy();
   });
 
   test("a plugin's own button that is not a voice button keeps its place beside Send, empty box or not", async () => {
@@ -310,7 +310,7 @@ describe("the composer entry", () => {
     expect(screen.getByRole("button", { name: "Send" })).toBeTruthy();
   });
 
-  test("the model menu lists the signed-in providers' models first; the rest are one press away", async () => {
+  test("the model menu lists the signed-in providers' models first; the rest are under More models", async () => {
     const { host } = await mount(session({}), {
       models: [
         { id: "openai/gpt-6", name: "GPT-6", providerName: "OpenAI", signedIn: true },
@@ -321,6 +321,7 @@ describe("the composer entry", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /^Model:/ }));
     expect(screen.getAllByRole("menuitemradio").map((e) => e.textContent)).toEqual([expect.stringContaining("GPT-6"), expect.stringContaining("GPT-6 mini")]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "More models" }));
     fireEvent.click(screen.getByRole("menuitem", { name: /Show all models \(2 more\)/ }));
     expect(screen.getAllByRole("menuitemradio")).toHaveLength(4);
     fireEvent.click(screen.getByRole("menuitemradio", { name: /Grok 5/ }));
@@ -336,9 +337,11 @@ describe("the composer entry", () => {
       ],
     });
     fireEvent.click(screen.getByRole("button", { name: /^Model:/ }));
-    const levels = () => screen.getAllByRole("menuitemradio").filter((e) => ["low", "medium", "high", "max"].includes((e.textContent ?? "").trim()));
-    expect(levels().map((e) => (e.textContent ?? "").trim())).toEqual(["low", "medium", "high"]);
-    expect(levels().find((e) => e.getAttribute("aria-checked") === "true")?.textContent?.trim()).toBe("medium");
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Effort/ }));
+    const levels = () => within(screen.getByRole("menu", { name: "Effort" })).getAllByRole("menuitemradio");
+    const name = (e: Element | undefined) => e?.querySelector(".cl-composer__menu-label")?.textContent;
+    expect(levels().map(name)).toEqual(["Low", "Medium", "High"]);
+    expect(name(levels().find((e) => e.getAttribute("aria-checked") === "true"))).toBe("Medium");
     fireEvent.click(levels()[2]!);
     expect(host).toEqual([["setModel", "openai/gpt-6", "high"]]);
     // Kimi K3 has no "high": it gets its own default, not a level it would refuse.
@@ -473,7 +476,8 @@ describe("the composer entry", () => {
       globalThis.fetch = (async () => ({ ok: true, arrayBuffer: async () => new Uint8Array([255, 216, 255, 217]).buffer })) as unknown as typeof fetch;
       try {
         const { sends } = await mount(session({}), { files: { pickOpen: async () => ({ grants: [grant] }), url: (t: string) => `/_g/${t.slice(6)}` } });
-        fireEvent.click(screen.getByRole("button", { name: "Attach files" }));
+        fireEvent.click(screen.getByRole("button", { name: "Add" }));
+        fireEvent.click(screen.getByRole("menuitem", { name: "Add pictures" }));
         await act(() => settle());
         expect(screen.getByRole("button", { name: "Remove picked.jpg" })).toBeTruthy();
         fireEvent.change(screen.getByRole("textbox", { name: "Message to Alpha" }), { target: { value: "picked" } });

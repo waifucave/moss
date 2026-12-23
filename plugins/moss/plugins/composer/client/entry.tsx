@@ -267,6 +267,13 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         })),
       }
     : undefined;
+  const root = session?.root;
+  const place = root !== undefined || where !== undefined
+    ? {
+        ...(root !== undefined ? { folder: { name: root.split("/").filter(Boolean).pop() ?? root, path: root } } : {}),
+        ...(where !== undefined ? { computer: { name: where, ...(computer?.kind !== undefined ? { kind: computer.kind } : {}), ...(computer?.hasDisplay !== undefined ? { hasDisplay: computer.hasDisplay } : {}) } } : {}),
+      }
+    : undefined;
   const running = session?.status === "prompting" || session?.status === "starting" || session?.status === "cancelling";
   const cardPending = cards.some((c) => c.session === props.session);
   const current = session?.model;
@@ -403,6 +410,8 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
           }
         : {})}
       {...(attached ? { attached } : {})}
+      {...(place ? { place } : {})}
+      {...(slash ? { placeholder: S.placeholderCommands } : {})}
       renderAction={(id: ComposerActionId, standard: ReactNode) => (
         <Spot name="composer.action" spotKey={id} props={{ bot: props.bot, session: props.session }} fallback={standard} />
       )}
