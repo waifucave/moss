@@ -27,7 +27,7 @@ export const IconEdit = iconComponent("edit", 18, "cl-panel-icon");
 /** The bar's one panel button: the whole side panel, shown or hidden. */
 export const IconPanel = iconComponent("show-panel", 18, "cl-panel-icon");
 /** The tab row's new-tab mark. */
-export const IconPlus = iconComponent("plus", 14, "cl-tab__icon");
+export const IconPlus = iconComponent("plus", 18, "cl-tab__icon");
 
 /** The fixed first tab's mark: the canvas (the same three blocks the canvas's own switch draws). */
 export const IconStart = iconComponent("canvas", 16, "cl-tab__icon");

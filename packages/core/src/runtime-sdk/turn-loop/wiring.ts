@@ -35,6 +35,12 @@ export interface BotCoreToolsOptions {
     definition?: AgentToolOptions["definition"];
     /** What an agent backend offers to start with (`agent.options`), for `Agent`'s model check and `AgentModels`. */
     modelsOf?: AgentToolOptions["modelsOf"];
+    /** How each start that was allowed ended (`AgentStarts.settled`), for the session that made it. */
+    settled?: (ctx: BotSessionContext, ...end: Parameters<NonNullable<AgentToolOptions["settled"]>>) => void;
+    /** Whether a start's own card named the key it uses (`AgentStarts.keyShown`). */
+    keyShown?: (ctx: BotSessionContext, start: Parameters<NonNullable<AgentToolOptions["keyShown"]>>[0]) => boolean;
+    /** A start's session is open (`AgentStarts.opened`). */
+    opened?: (ctx: BotSessionContext) => void;
   };
 }
 
@@ -50,6 +56,9 @@ export function botCoreTools(o: BotCoreToolsOptions): NonNullable<BotDriverDeps[
         ...(o.agents.backends === undefined ? {} : { backends: o.agents.backends }),
         ...(o.agents.definition === undefined ? {} : { definition: o.agents.definition }),
         ...(o.agents.modelsOf === undefined ? {} : { modelsOf: o.agents.modelsOf }),
+        ...(o.agents.settled === undefined ? {} : { settled: (start, end) => o.agents!.settled!(ctx, start, end) }),
+        ...(o.agents.keyShown === undefined ? {} : { keyShown: (start) => o.agents!.keyShown!(ctx, start) }),
+        ...(o.agents.opened === undefined ? {} : { opened: () => o.agents!.opened!(ctx) }),
         botModel: () => ctx.current().model,
         ...(o.stopTask === undefined ? {} : {
           stopRuntimeTask: async (id: string) => (await o.stopTask!(ctx, id)) ?? { text: `TaskStop: none of your background agents or commands has the id ${id}`, isError: true },

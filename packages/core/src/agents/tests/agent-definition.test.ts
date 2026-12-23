@@ -38,6 +38,9 @@ test("a definition brings its words only: its instructions before the brief; the
   expect(checked).toEqual([]);
   await agent.run({ agent: "alpha:study-buddy", prompt: "x", root: "home/Studio/b", worker: "codex/anthropic/claude-sonnet-5-5", computer: "Laptop" });
   expect(started[1]).toMatchObject({ backend: "codex", model: "anthropic/claude-sonnet-5-5", root: "home/Studio/b", computer: "Laptop" });
+  // Codex runs on its own sign-in, so no key of the person's is asked about; MOSS's own agent is given one, and asks.
+  expect(checked).toEqual([]);
+  await agent.run({ agent: "alpha:study-buddy", prompt: "x", root: "home/Studio/b", worker: "moss-code/anthropic/claude-sonnet-5-5" });
   expect(checked).toEqual(["anthropic/claude-sonnet-5-5"]);
 });
 

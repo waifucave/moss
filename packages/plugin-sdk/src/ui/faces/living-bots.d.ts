@@ -132,6 +132,8 @@ export interface MountOptions extends BotOptions {
   mood?: Mood;
   /** 1 leaves room to jump; about 1.25 fills an avatar slot. */
   scale?: number;
+  /** The size its eyes are drawn for (small pictures get larger eyes); its drawn square's by default. */
+  eyesAt?: number;
   dark?: boolean;
   surface?: string;
   eye?: string;

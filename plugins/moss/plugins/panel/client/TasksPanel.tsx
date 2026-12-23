@@ -4,6 +4,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Elapsed, lasted } from "./Elapsed";
 import { IconArrowRight, IconChevronDown, IconChevronRight, IconStop, IconTrash } from "./icons";
+import { Server } from "./Server";
 import { S } from "./strings";
 import { isOver } from "./tasks";
 import type { SessionTaskRow, TaskInside, TaskStep, TasksPanelProps } from "./types";
@@ -97,6 +98,7 @@ function Row({ row, props }: { row: SessionTaskRow; props: TasksPanelProps }) {
         </button>
         {row.canStop && props.onStop && <Stop title={row.title} onStop={() => props.onStop!(row)} />}
       </div>
+      {row.server && <Server at={row.server} {...(props.onOpenAddress ? { onOpen: props.onOpenAddress } : {})} />}
       {open && more && <div id={id}><Inside row={row} inside={inside} {...(props.onStop ? { onStop: props.onStop } : {})} {...(row.session !== undefined && props.onTranscript ? { onTranscript: () => props.onTranscript!(row.session!, row.title) } : {})} /></div>}
     </li>
   );

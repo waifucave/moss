@@ -52,6 +52,34 @@ describe("parseModelList: untrusted text gives models or nothing, never an error
   });
 });
 
+describe("a list printed as text", () => {
+  /** What each program's list command prints, in its own shape, and the reader MOSS's plugin declares for it. */
+  const PRINTS: Record<string, { text: string; want: [id: string, name: string][] }> = {
+    opencode: { text: "acme/one-2\nacme-go/muse-3.1\nrouter/acme/one\n\nPlugin loaded\n", want: [["acme/one-2", "acme/one-2"], ["acme-go/muse-3.1", "acme-go/muse-3.1"], ["router/acme/one", "router/acme/one"]] },
+    antigravity: { text: "Fetching available models...\none-high\tOne (High)\none-low\tOne (Low)\n", want: [["one-high", "One (High)"], ["one-low", "One (Low)"]] },
+    grok: { text: "You are not authenticated.\n\nDefault model: g-2\n\nAvailable models:\n  * g-2 (default)\n  - g-1\n", want: [["g-2", "g-2"], ["g-1", "g-1"]] },
+    devin: { text: "Available models (2 families)\n\nOne (one)\n  one                                Adaptive  [$0.5 / 1M Input]\n  \u001b[1mone-fast\u001b[0m     One Fast  [$1 / 1M Input]\n\nTwo (two)\n  two        Two\n", want: [["one", "Adaptive"], ["one-fast", "One Fast"], ["two", "Two"]] },
+  };
+  for (const [agent, { text, want }] of Object.entries(PRINTS)) {
+    test(`${agent}'s own list is read by what its plugin declares: a model a line, headings left out`, () => {
+      const file = JSON.parse(readFileSync(join(import.meta.dir, `../../../../../plugins/moss/plugins/agent-${agent}/quirks.json`), "utf8")) as { modelList: unknown };
+      const decl = ModelListDeclSchema.parse(file.modelList);
+      expect(parseModelList(text, decl.reader)!.map((m) => [m.id, m.name])).toEqual(want);
+      expect(parseModelList("nothing here\n", decl.reader)).toBeUndefined();
+    });
+  }
+  test("a pattern without an id, or that isn't one, is refused", () => {
+    const decl = (line: string) => ModelListDeclSchema.safeParse({ command: { program: "x", args: [] }, reader: { line } }).success;
+    expect([decl("^(?<id>\\S+)$"), decl("^(\\S+)$"), decl("(?<id>")]).toEqual([true, false, false]);
+  });
+  test("a model a session reported that the command doesn't print is in the list too", async () => {
+    const lists = new BackendModelLists({ home: fresh("both"), userHome: fresh("both-user"), runCommand: async () => "acme/one\n" });
+    lists.noteSession("x", [{ id: "acme/one", name: "One", efforts: [] }, { id: "acme/two", name: "Two", efforts: [] }]);
+    const got = await lists.get({ id: "x", bundled: true, ownProgram: { program: "x", identity: { versionArgs: [], versionPattern: "." } }, modelList: ModelListDeclSchema.parse({ command: { program: "x", args: ["models"] }, reader: { line: "^(?<id>\\S+/\\S+)$" } }) });
+    expect(got!.models.map((m) => m.id)).toEqual(["acme/one", "acme/two"]);
+  });
+});
+
 describe("the declaration is data with bounds", () => {
   const ok = { command: { program: "x", args: [], identity: { versionArgs: ["--version"], versionPattern: "." } }, reader: READER };
   test("a command, a file or both; neither is refused; a path leaving the folder is refused", () => {
@@ -272,6 +300,18 @@ describe("the service: declared list cached with its age, else what a session re
     const again = new BackendModelLists({ home, userHome: home });
     expect((await again.get({ id: "demo" }))).toMatchObject({ source: "session", models: [{ id: "s1", efforts: ["low"] }] });
     expect(await again.get({ id: "plain" })).toBeUndefined();
+  });
+  test("the model an agent's new session came up on is kept as its own default, until another says otherwise", async () => {
+    const home = fresh("svc-own");
+    const lists = new BackendModelLists({ home, userHome: home });
+    const models = [{ id: "acme/one", name: "One", efforts: [] }];
+    expect(lists.ownModel("demo")).toBeUndefined();
+    lists.noteSession("demo", models, "acme/one");
+    // A session taken up again doesn't say; the last known stays, for the next daemon too.
+    lists.noteSession("demo", [...models, { id: "acme/two", name: "Two", efforts: [] }]);
+    expect(new BackendModelLists({ home, userHome: home }).ownModel("demo")).toBe("acme/one");
+    lists.noteSession("demo", models, "acme/two");
+    expect(lists.ownModel("demo")).toBe("acme/two");
   });
   test("a malformed, oversized or foreign memory file is nothing yet; the memory is bounded; a prototype name finds nothing", async () => {
     const home = fresh("svc-3");

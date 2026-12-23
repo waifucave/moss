@@ -44,6 +44,8 @@ public actor FakeEngineClient: EngineClient {
         case startAgentOld
         /// The same, from an engine that says the card in words.
         case startAgent
+        /// The same on a model with no plain name, with a saved key.
+        case startAgentModel
         /// Paired; Alpha asks to use an app, the small card at the foot of its conversation; and all three such cards (an app, one that can
         /// run commands, the mouse and keyboard).
         case appAccess
@@ -329,6 +331,9 @@ public actor FakeEngineClient: EngineClient {
         case .startAgent:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.startAgentCard]
+        case .startAgentModel:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [SampleData.startAgentModelCard]
         case .appAccess, .appAccessAll:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = scenario == .appAccess ? [SampleData.accessCards[0]] : SampleData.accessCards
@@ -716,6 +721,21 @@ public actor FakeEngineClient: EngineClient {
             summaryList[i].unread = false
             emit(.botSummaryChanged(summaryList[i]))
         }
+    }
+
+    /// What this environment keeps of the person's order; `nil`, an older one that keeps none.
+    public private(set) var keptOrder: BotOrder? = BotOrder()
+    public private(set) var orderCalls: [BotOrder] = []
+    public func keepNoOrder() { keptOrder = nil }
+    /// The person moved a bot at their desk.
+    public func orderElsewhere(_ order: BotOrder) { keptOrder = order; emit(.botOrderChanged(order)) }
+    public func botOrder() async throws -> BotOrder? { try await maybeFail(); return keptOrder }
+    public func setBotOrder(_ order: BotOrder) async throws -> BotOrder? {
+        try await maybeFail()
+        guard keptOrder != nil else { return nil }
+        orderCalls.append(order)
+        orderElsewhere(order)
+        return order
     }
 
     // MARK: Notices

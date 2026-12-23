@@ -16,7 +16,7 @@ These are open to a paired phone today and were not changed by PH2 or PH3:
 - Answer every card (`card.answer`), including the cards a start from that same phone raises (a start in a new folder, an unsandboxed agent,
   a tool's OK). A card a phone answers is answered with that phone's own answer key, so a stolen phone holds the key that answers it.
 - Message every bot and every session on the computer (`session.send`, `session.answer`, `session.interrupt`, `session.stop`,
-  `bots.pause`, `bot.markRead`), and read every bot's conversation, every session's history, diffs, outputs and context
+  `bots.pause`, `bot.markRead`), put the bots in the person's own order (`bot.setOrder`), and read every bot's conversation, every session's history, diffs, outputs and context
   (`bot.conversation`, `session.history`, `session.diff`, `session.outputs`, `session.context`, …).
 - Run any plugin's command (`command.run`).
 - Watch the person's browser: `browser.stream` is on the phone's list, so a phone can have the computer send a browser tab to it live, as
