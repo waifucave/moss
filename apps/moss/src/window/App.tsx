@@ -237,7 +237,7 @@ export function App() {
           : bot !== undefined ? <Conversation
             pairing={pairing}
             onFiles={setReplyFiles} bot={bot} onNeedModel={guide !== "open" && shownView.setup?.ready === false && bot.id === defaultBot?.id && !shownView.setup.signedOut ?
-            () => { setGuideStep("providers"); setGuide("open"); } : undefined} cards={inConversation} strip={strip} panelOpen={panel} onPanel={() => setPanel((p) => !p)} onSettings={() => setBotPanel(bot.id)} onListening={onListening} {...(shownView.talk !== undefined ? { talk: shownView.talk } : {})} />
+            () => { setGuideStep("providers"); setGuide("open"); } : undefined} {...(shownView.setup?.localModel !== undefined ? { localModel: shownView.setup.localModel.name } : {})} cards={inConversation} strip={strip} panelOpen={panel} onPanel={() => setPanel((p) => !p)} onSettings={() => setBotPanel(bot.id)} onListening={onListening} {...(shownView.talk !== undefined ? { talk: shownView.talk } : {})} />
           : <main className="conversation conversation--empty" data-col="conversation">{strip}<p className="muted">{shownView.pieces.bots === "waiting" ? "Waiting for the engine's bots." : shownView.botsLoading === true ? "Loading your bots…" : "Make a bot with + to start."}</p></main>}
       </div>
       {guide === "open" ? (

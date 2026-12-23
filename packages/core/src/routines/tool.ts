@@ -15,6 +15,7 @@ import { botSegment } from "../sessions/ids";
 import type { CoreToolDef } from "../bots/tools";
 import { routineFilePath, WEBHOOKS_UNAVAILABLE, type RoutineEngine } from "./engine";
 import { mintRoutineId, parseRoutine, routineFileName, serializeRoutine } from "./file";
+import { ROUTINES_OFFLINE } from "../local-model/offline";
 import { parseSpec } from "./spec";
 import { isTimeZone } from "./zone";
 
@@ -58,6 +59,7 @@ export function routineToolDef(deps: RoutineToolDeps, caller: { bot: string }): 
         timezone: { type: "string", description: "An IANA time zone for the schedule; the user's by default." },
         level: { type: "string", enum: [...LEVELS], description: "Its approval level; the environment's by default. One above the environment's waits for the user's OK." },
         missed: { type: "string", enum: ["run-once", "skip"], description: "Runs missed while the environment was off: run once on wake (default) or skip." },
+        offline: { type: "string", enum: [...ROUTINES_OFFLINE], description: "A run with no internet: wait and run once when it is back, run on the small local model, or skip; the person's setting by default." },
         model: { type: "string", description: "The model its runs go on (its full tag, such as `anthropic/claude-sonnet-5-5`), stronger or weaker than yours; yours by default. If it isn't available, the run falls back to yours and says so." },
         effort: { type: "string", description: "The effort its runs go on at, with `model` (or at your own model when none is named)." },
       },
@@ -89,6 +91,7 @@ export function routineToolDef(deps: RoutineToolDeps, caller: { bot: string }): 
       const level = typeof i["level"] === "string" ? (i["level"] as Level) : undefined;
       if (level !== undefined && !(LEVELS as readonly string[]).includes(level)) return fail(`The level is one of ${LEVELS.join(", ")}.`);
       const missed = i["missed"] === "skip" ? "skip" : "run-once";
+      const offline = ROUTINES_OFFLINE.find((r) => r === i["offline"]);
       const model = typeof i["model"] === "string" ? i["model"].trim() : undefined;
       if (model !== undefined && (model === "" || model.length > 256)) return fail("The model is a model tag of at most 256 characters.");
       const effort = typeof i["effort"] === "string" ? i["effort"].trim() : undefined;
@@ -103,6 +106,7 @@ export function routineToolDef(deps: RoutineToolDeps, caller: { bot: string }): 
         id, name, missed, body: instructions,
         triggers: [...(schedule === undefined ? [] : [{ type: "schedule" as const, spec: schedule }]), ...(webhook ? [{ type: "webhook" as const }] : [])],
         ...(level === undefined ? {} : { level }), ...(timezone === undefined ? {} : { timezone }),
+        ...(offline === undefined ? {} : { offline }),
         ...(model === undefined ? {} : { model }), ...(effort === undefined ? {} : { effort }),
       });
       if (!parseRoutine(text, fileName).ok) return fail("The routine couldn't be written as a file.");

@@ -173,6 +173,8 @@ interface Control {
   /** When this viewer last pressed something, whether it takes what is copied here, and what of a paste has come. */
   pressedAt: number;
   clips: boolean;
+  /** This viewer wants to hear the computer. */
+  sound: boolean;
   clip: ClipReader;
   /** The one line that says control needs Accessibility has been written to this stream. */
   noticed: boolean;
@@ -307,6 +309,11 @@ const SLOW_SAID_MS = 5000;
 export const GRANTS_REREAD_MS = 2000;
 /** An answer about the grants kept for a caller that doesn't need the state of this moment (the settings list, read again and again). */
 export const GRANTS_KEPT_MS = 5 * 60_000;
+/** The sound's bitrate, and through a relay, where it is taken from the pictures' share; a viewer with more than this unwritten gets none meanwhile. */
+const SOUND_KBPS = 96;
+const SOUND_RELAY_KBPS = 48;
+const SOUND_BACKLOG_MAX = 256 * 1024;
+
 /** A clipboard that changes this soon after a viewer's press is taken for what the person copied by it. */
 const COPIED_WITHIN_MS = 3_000;
 const CLIP_ECHO_MS = 5_000;
@@ -351,6 +358,8 @@ export class ScreenHost {
   private clipId = 0;
   /** What last went over, either way, and when: the same coming back at once is an echo (Apple's clipboard shared between his Macs), not a new copy. */
   private clipLast: { data: string; at: number } | undefined;
+  /** What the helper was last told of the sound; 0: none. */
+  private soundKbps = 0;
 
   constructor(private readonly opts: ScreenHostOptions) {
     this.tuning = { ...DEFAULT_SCREEN_TUNING, ...opts.tuning };
@@ -629,7 +638,7 @@ export class ScreenHost {
     }
     const control: Control = {
       stream, backlog: 0, lines: new LineReader(SCREEN_CONTROL_LINE_MAX), offData: () => {}, offEnd: () => {},
-      buttons: new Map(), keys: new Map(), ignored: 0, noticed: false, said: new Map(), pressedAt: Number.NEGATIVE_INFINITY, clips: false, clip: new ClipReader(),
+      buttons: new Map(), keys: new Map(), ignored: 0, noticed: false, said: new Map(), pressedAt: Number.NEGATIVE_INFINITY, clips: false, sound: false, clip: new ClipReader(),
     };
     v.control = control;
     control.offData = stream.onData((bytes) => this.onControlData(v, control, bytes));
@@ -976,6 +985,9 @@ export class ScreenHost {
         const cap = this.capture;
         if (cap !== undefined) cap.restarting = false;
         if (cap !== undefined && cap.mode === "video" && ev.codec === "jpeg") cap.noEncoder = true;
+        // The sound ends with the stream it went with.
+        this.soundKbps = 0;
+        this.tuneSound();
         this.opts.log?.(`capture started: ${Number(ev.width) || 0}x${Number(ev.height) || 0}, ${typeof ev.codec === "string" ? ev.codec.slice(0, 16) : "video"}, encoder ${typeof ev.encoder === "string" ? ev.encoder.slice(0, 100) : "not named"}${ev.hardware === true ? " (hardware)" : ""}`);
         return;
       }
@@ -1111,6 +1123,10 @@ export class ScreenHost {
       case FRAME_KIND.frame:
         this.frame(cap, frame, head);
         return;
+      case FRAME_KIND.sound:
+        // Late sound is worth nothing: a viewer that is behind misses some.
+        for (const v of cap.viewers) if (v.control?.sound === true && v.configSent && v.backlog < SOUND_BACKLOG_MAX) this.send(v, frame, head);
+        return;
     }
   }
 
@@ -1189,6 +1205,7 @@ export class ScreenHost {
       v.bytes += bytes.byteLength;
       v.unacked.push({ ts: head.timestamp, at: this.now() });
     }
+    if (head.kind === FRAME_KIND.sound) v.bytes += bytes.byteLength;
     const size = bytes.byteLength;
     v.link.write(bytes).then(
       () => {
@@ -1267,7 +1284,8 @@ export class ScreenHost {
   /** The helper's bitrate ceiling is the lowest any viewer can take. */
   private syncKbps(cap: Capture): void {
     if (this.capture !== cap || cap.viewers.size === 0 || cap.mode === "stills") return;
-    const kbps = Math.min(...[...cap.viewers].map((v) => v.kbps));
+    // A relay's share is one for pictures and sound together.
+    const kbps = Math.min(...[...cap.viewers].map((v) => v.kbps - (v.relayed && v.control?.sound === true ? SOUND_RELAY_KBPS : 0)));
     if (kbps === cap.kbps) return;
     cap.kbps = kbps;
     this.helper?.send({ op: "bitrate", kbps });
@@ -1332,7 +1350,7 @@ export class ScreenHost {
       v.counted = { at: now, sent: v.sent };
       if (v.control === undefined || v.control.backlog > this.tuning.controlBacklogMax) continue;
       const limit = this.limitOf(cap, v, second);
-      this.writeLine(v.control, JSON.stringify({ ev: "stats", path: v.path, fps: Math.min(1000, fps), kbps: this.kbpsOf(cap, v), maxKbps: Math.round(v.maxKbps), ...(limit !== undefined ? { limit } : {}), ...(cap.locked === true ? { locked: true as const } : {}), ...(cap.otherUser === true ? { otherUser: true as const } : {}), ...(this.helper?.knowsClipboard === true && this.grants?.accessibility !== false ? { clip: true as const } : {}), ...(cap.encodeMs !== undefined ? { encodeMs: cap.encodeMs } : {}), ...(v.roundMs !== undefined ? { roundMs: v.roundMs } : {}) } satisfies ScreenControlStats));
+      this.writeLine(v.control, JSON.stringify({ ev: "stats", path: v.path, fps: Math.min(1000, fps), kbps: this.kbpsOf(cap, v), maxKbps: Math.round(v.maxKbps), ...(limit !== undefined ? { limit } : {}), ...(cap.locked === true ? { locked: true as const } : {}), ...(cap.otherUser === true ? { otherUser: true as const } : {}), ...(this.helper?.knowsClipboard === true && this.grants?.accessibility !== false ? { clip: true as const } : {}), ...(this.helper?.knowsSound === true && cap.mode === "video" ? { sound: true as const } : {}), ...(cap.encodeMs !== undefined ? { encodeMs: cap.encodeMs } : {}), ...(v.roundMs !== undefined ? { roundMs: v.roundMs } : {}) } satisfies ScreenControlStats));
     }
   }
 
@@ -1352,6 +1370,17 @@ export class ScreenHost {
     return undefined;
   }
 
+  /** The helper sends the computer's sound while a viewer wants it, and less of it where one goes through a relay. */
+  private tuneSound(): void {
+    if (this.helper?.knowsSound !== true || this.capture === undefined) return;
+    this.syncKbps(this.capture);
+    const wanting = this.capture.mode === "video" ? [...this.capture.viewers].filter((v) => v.control?.sound === true) : [];
+    const kbps = wanting.length === 0 ? 0 : wanting.some((v) => v.relayed) ? SOUND_RELAY_KBPS : SOUND_KBPS;
+    if (kbps === this.soundKbps) return;
+    this.soundKbps = kbps;
+    this.helper.send(kbps === 0 ? { op: "sound", on: false } : { op: "sound", on: true, kbps });
+  }
+
   /** A viewer's own line: a mark is answered with the stream's time now, a report goes to the log. */
   private onNote(v: Viewer, c: Control, note: ScreenViewerNote): void {
     if (note.kind === "report") {
@@ -1360,6 +1389,11 @@ export class ScreenHost {
       return;
     }
     if (note.kind === "clips") { c.clips = true; return; }
+    if (note.kind === "sound") {
+      c.sound = note.on;
+      this.tuneSound();
+      return;
+    }
     const clock = this.capture?.clockUs;
     if (clock === undefined) return;
     this.writeLine(c, JSON.stringify({ ev: "mark", id: note.id, at: Math.max(0, Math.round(this.now() * 1000 - clock)) } satisfies ScreenControlMark));
@@ -1551,6 +1585,7 @@ export class ScreenHost {
   private detachControl(v: Viewer, c: Control, end: boolean): void {
     if (v.control !== c) return;
     v.control = undefined;
+    if (c.sound) this.tuneSound();
     c.offData();
     c.offEnd();
     // Released whenever the helper is there, whether or not the capture still runs: a capture that ended on its own leaves a

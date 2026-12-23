@@ -237,6 +237,9 @@ fun ConversationScreen(
     val still = LocalStill.current || animationsOff()
     val room = remember(model) { ChatRoom() }.takeIf { bot != null && !still }
     if (bot != null) LaunchedEffect(model, model.thinkAt) { model.thinkAgain() }
+    // Bubbles come one after the other while they are looked at; whoever reads further up or leaves finds them all.
+    val watched = bot != null && following && inFront()
+    DisposableEffect(model, watched) { model.watched = watched; onDispose { model.watched = false } }
     if (room != null) {
         LaunchedEffect(room) { room.run() }
         var made by remember(model) { mutableLongStateOf(model.movedRevision) }

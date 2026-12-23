@@ -1,0 +1,180 @@
+// NO INTERNET: what a turn does whose own model can't be reached because this computer has no connection (the owner, 2026-12-22: ask, "allow/wait",
+// or decided once in Settings). One per engine, so he is asked once, whatever number of bots wait:
+//
+//   * **Ask** (the default): one card, "No internet. Use the local model instead?", in the chat that asked; it follows him to the chat he writes in
+//     next. Allow and Wait both count for the whole time without a connection, for every chat on this computer, a restart of the engine included.
+//   * **Always**: the local model answers, and the chat says so. **Never**: as Wait, unasked.
+//   * **Waiting** is done by the session host, not by a running turn: the turn ends `held`, its message goes back in line, and the session's start gate
+//     (`mayStart`) stays shut until the connection is back or the local model may answer. A restart finds the message in line as it left it.
+//   * **The connection back** closes the card, forgets the answer and lets everything go on, on the person's own model.
+//
+// It looks for the connection only while something waits for it or an answer stands (`link.ts` says how).
+import { readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { writeJsonAtomic } from "../sessions/atomic-file";
+import { needsInternet, onAnyNetwork, noConnectionTo, type LinkDeps } from "./link";
+
+export const WHEN_OFFLINE = ["ask", "always", "never"] as const;
+export type WhenOffline = (typeof WHEN_OFFLINE)[number];
+export const ROUTINES_OFFLINE = ["wait", "local", "skip"] as const;
+export type RoutineOffline = (typeof ROUTINES_OFFLINE)[number];
+
+/** The record that says a message waits for the connection (`continuity_warning`'s `warning`). */
+export const WAITING_NOTE = "waiting_for_internet";
+export const WAITING_TEXT = "No internet. This is sent when the connection is back.";
+
+const LOOK_MS = 5_000;
+
+export interface OfflineDeps {
+  home: string;
+  setting(): WhenOffline;
+  /** Whether the local model can answer now: without it nothing is asked. */
+  canAnswer(): boolean;
+  /** Shows the card in a session's chat; `answered`: true for Allow, false for Wait, undefined when it ended otherwise. */
+  ask(session: string, answered: (allow: boolean | undefined) => void): string | undefined;
+  withdraw(card: string): void;
+  /** Starts what waits in every session whose gate is open now. */
+  resume(): void;
+  /** Whether a held session still has something to run. */
+  stillWaits(session: string): boolean;
+  link?: LinkDeps;
+  /** A test's: how often the connection is looked for. */
+  lookMs?: number;
+  log?(line: string): void;
+}
+
+interface Outage {
+  endpoint: string | undefined;
+  answer?: "local" | "wait";
+  card?: { id: string; session: string };
+  timer: ReturnType<typeof setInterval>;
+}
+
+export class Offline {
+  readonly #d: OfflineDeps;
+  #outage: Outage | undefined;
+  /** The sessions whose message waits, and where each one's model is reached now (the person may pick another meanwhile). */
+  readonly #held = new Map<string, () => string | undefined>();
+  readonly #whenBack = new Set<() => void>();
+  #looking = false;
+  #closed = false;
+
+  constructor(d: OfflineDeps) { this.#d = d; }
+
+  /** Whether it is known without asking anyone: no network at all, or an outage that hasn't ended. */
+  likely(): boolean { return this.#outage !== undefined || !onAnyNetwork(this.#d.link?.interfaces?.()); }
+
+  /** Whether there is no way out to a model's provider now. */
+  none(endpoint: string | undefined): Promise<boolean> { return noConnectionTo(endpoint, this.#d.link); }
+
+  /** A turn found no connection: whether the local model answers it, or it waits. `asks`: the person wrote it here, so the card goes where he is. */
+  decide(o: { session: string; endpoint: () => string | undefined; asks: boolean }): "local" | "wait" {
+    const at = this.#begin(o.endpoint());
+    if (this.#allowed(at)) return "local";
+    this.#held.set(o.session, o.endpoint);
+    if (this.#d.setting() === "ask" && at.answer === undefined && (at.card === undefined || (o.asks && at.card.session !== o.session))) this.#ask(at, o.session);
+    return "wait";
+  }
+
+  /** A turn that asks nobody (a routine's): it waits for the connection. */
+  hold(session: string, endpoint: () => string | undefined): void {
+    this.#begin(endpoint());
+    this.#held.set(session, endpoint);
+  }
+
+  /** The host's start gate. */
+  mayStart(session: string): boolean { return !this.#held.has(session); }
+
+  /** Calls `fn` once, when the connection is back. */
+  whenBack(endpoint: string | undefined, fn: () => void): void {
+    this.#begin(endpoint);
+    this.#whenBack.add(fn);
+  }
+
+  close(): void {
+    this.#closed = true;
+    if (this.#outage !== undefined) clearInterval(this.#outage.timer);
+  }
+
+  #allowed(at: Outage): boolean {
+    const now = this.#d.setting();
+    return this.#d.canAnswer() && (now === "always" || (now === "ask" && at.answer === "local"));
+  }
+
+  #begin(endpoint: string | undefined): Outage {
+    if (this.#outage !== undefined) return this.#outage;
+    const answer = this.#kept();
+    const timer = setInterval(() => void this.look(), this.#d.lookMs ?? LOOK_MS);
+    timer.unref?.();
+    this.#d.log?.("no internet: the person's own models can't be reached");
+    return (this.#outage = { endpoint, timer, ...(answer === undefined ? {} : { answer }) });
+  }
+
+  #ask(at: Outage, session: string): void {
+    const old = at.card;
+    delete at.card;
+    if (old !== undefined) this.#d.withdraw(old.id);
+    let id: string | undefined;
+    id = this.#d.ask(session, (allow) => {
+      if (this.#outage !== at || at.card?.id !== id) return;
+      delete at.card;
+      if (allow === undefined) return;
+      at.answer = allow ? "local" : "wait";
+      try { writeJsonAtomic(this.#file(), { answer: at.answer }); } catch { /* asked again after a restart */ }
+      if (allow) this.#release();
+    });
+    if (id !== undefined) at.card = { id, session };
+  }
+
+  #release(): void {
+    this.#held.clear();
+    this.#d.resume();
+  }
+
+  /** One look: is the connection back, does anything still wait, has the setting changed? */
+  async look(): Promise<void> {
+    const at = this.#outage;
+    if (at === undefined || this.#looking || this.#closed) return;
+    this.#looking = true;
+    try {
+      if (!(await this.none(at.endpoint))) {
+        if (this.#outage !== at || this.#closed) return;
+        this.#d.log?.("the internet is back");
+        clearInterval(at.timer);
+        this.#outage = undefined;
+        rmSync(this.#file(), { force: true });
+        if (at.card !== undefined) this.#d.withdraw(at.card.id);
+        const back = [...this.#whenBack];
+        this.#whenBack.clear();
+        this.#release();
+        for (const fn of back) fn();
+        return;
+      }
+      let gone = false;
+      for (const [s, endpoint] of [...this.#held]) if (!this.#d.stillWaits(s) || !needsInternet(endpoint())) { this.#held.delete(s); gone = true; }
+      const setting = this.#d.setting();
+      if (at.card !== undefined && (setting !== "ask" || !this.#d.canAnswer() || this.#held.size === 0)) { const { id } = at.card; delete at.card; this.#d.withdraw(id); }
+      if (this.#allowed(at) && this.#held.size > 0) this.#release();
+      else if (gone) this.#d.resume();
+    } finally {
+      this.#looking = false;
+    }
+  }
+
+  #file(): string { return join(this.#d.home, "run", "no-internet.json"); }
+
+  /** The answer given before the engine started again, in the same time without a connection. */
+  #kept(): Outage["answer"] {
+    try {
+      const { answer } = JSON.parse(readFileSync(this.#file(), "utf8")) as { answer?: unknown };
+      return answer === "local" || answer === "wait" ? answer : undefined;
+    } catch { return undefined; }
+  }
+
+  /** At the engine's start: an answer kept from before counts only if there is still no connection. */
+  async start(endpoint: string | undefined): Promise<void> {
+    if (this.#kept() === undefined) return;
+    if (await this.none(endpoint)) this.#begin(endpoint);
+    else rmSync(this.#file(), { force: true });
+  }
+}

@@ -32,6 +32,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -195,6 +196,7 @@ val PICTURES = listOf(
     moss("30-pair-link", FakeLaunch.of(Screen.pairLink)),
     moss("31-pair-link-other", FakeLaunch.of(Screen.pairLinkOther)),
     moss("28-provider-consent", FakeLaunch.of(Screen.cards, scenario = Scenario.providerConsent)),
+    moss("48-no-internet", FakeLaunch.of(Screen.conversation, scenario = Scenario.noInternet, openID = "alpha")),
     moss("60-card-start-old", FakeLaunch.of(Screen.conversation, scenario = Scenario.startAgentOld)),
     moss("60-card-start", FakeLaunch.of(Screen.conversation, scenario = Scenario.startAgent)),
     moss("60-card-app", FakeLaunch.of(Screen.conversation, scenario = Scenario.appAccess)),
@@ -561,7 +563,11 @@ class PicturesTest(private val picture: Picture, private val dark: Boolean) {
                     compose.mainClock.advanceTimeBy(300)
                 }
                 "hold-face" -> compose.onNodeWithTag("bot-top-face", useUnmergedTree = true).performTouchInput { longClick() }
-                "New project", "Session actions", "Session list actions", "Open the side panel", "Files", "Canvas", "Environments" -> compose.onNodeWithContentDescription(it).performClick()
+                "New project", "Session actions", "Session list actions", "Open the side panel", "Files", "Canvas", "Environments" -> {
+                    // The page is there once the environment has answered, which idle doesn't wait for.
+                    compose.waitUntil(10_000) { compose.onAllNodesWithContentDescription(it).fetchSemanticsNodes().isNotEmpty() }
+                    compose.onNodeWithContentDescription(it).performClick()
+                }
                 else -> compose.onNodeWithText(it).performClick()
             }
             compose.waitForIdle()

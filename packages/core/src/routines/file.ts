@@ -14,6 +14,7 @@
 // level: ask-risky        # optional: the computer's level when left out
 // timezone: Europe/London # optional: the user's zone when left out
 // missed: run-once        # or skip: what to do about runs missed while the computer was off
+// offline: wait           # or local, skip: what a run does with no internet; the setting when left out
 // model: anthropic/claude-sonnet-5-5 # optional: the model its runs go on (and effort: its effort); its bot's own when left out
 // ---
 // Read my inbox and post a short brief.
@@ -25,6 +26,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { LEVELS, type Level } from "@waifucave/moss-protocol";
 import { joinFrontmatter, keyRange, splitFrontmatter } from "../runtime-sdk/host/run-home/frontmatter";
+import { ROUTINES_OFFLINE, type RoutineOffline } from "../local-model/offline";
 import { isTimeZone } from "./zone";
 import { parseSpec, type RoutineSpec } from "./spec";
 
@@ -44,6 +46,9 @@ export interface RoutineFile {
   level?: Level;
   timezone?: string;
   missed: MissedRule;
+  /** What a run does with no internet: it waits for the connection (and runs once), runs on the local model, or is skipped; absent: the setting
+   *  (`localModel.routines`). */
+  offline?: RoutineOffline;
   /** The model its runs go on, and its effort; absent: its bot's own model (and effort). Whether the model is
    *  available is the run's business (`BotService.runSideThread` falls back with a line in its notification). */
   model?: string;
@@ -122,6 +127,8 @@ export function parseRoutine(text: string, fallbackName: string): ParseResult {
   if (level !== undefined && !(LEVELS as readonly unknown[]).includes(level)) return { ok: false, reason: `its level must be one of ${LEVELS.join(", ")}` };
   const timezone = m["timezone"];
   if (timezone !== undefined && (typeof timezone !== "string" || !isTimeZone(timezone))) return { ok: false, reason: `its time zone "${String(timezone).slice(0, 60)}" isn't one this environment knows` };
+  const offline = m["offline"];
+  if (offline !== undefined && !(ROUTINES_OFFLINE as readonly unknown[]).includes(offline)) return { ok: false, reason: "`offline` is wait, local or skip" };
   const missed = m["missed"] ?? "run-once";
   if (missed !== "run-once" && missed !== "skip") return { ok: false, reason: "`missed` is run-once or skip" };
   const model = m["model"];
@@ -137,6 +144,7 @@ export function parseRoutine(text: string, fallbackName: string): ParseResult {
       id: id as string, name: name.trim(), triggers, missed,
       ...(level === undefined ? {} : { level: level as Level }),
       ...(timezone === undefined ? {} : { timezone: timezone as string }),
+      ...(offline === undefined ? {} : { offline: offline as RoutineOffline }),
       ...(model === undefined ? {} : { model: model as string }),
       ...(effort === undefined ? {} : { effort: effort as string }),
       ...(paused === true ? { paused: true } : {}),
@@ -164,6 +172,7 @@ export function serializeRoutine(r: Omit<RoutineFile, "triggers"> & { triggers: 
   if (r.model !== undefined) lines.push(`model: ${q(r.model)}`);
   if (r.effort !== undefined) lines.push(`effort: ${q(r.effort)}`);
   lines.push(`missed: ${r.missed}`);
+  if (r.offline !== undefined) lines.push(`offline: ${r.offline}`);
   if (r.paused === true) lines.push("paused: true");
   return joinFrontmatter({ lines, body: `\n${r.body.trimEnd()}\n`, newline: "\n" });
 }
@@ -177,6 +186,8 @@ export interface RoutinePatch {
   paused?: boolean;
   model?: string | null;
   effort?: string | null;
+  /** null: the setting's. */
+  offline?: RoutineOffline | null;
 }
 
 /** The file name a routine's name gives (the `Routine` tool's rule): lower-case letters, digits and dashes only, so it
@@ -225,7 +236,7 @@ export function patchRoutine(text: string, fallbackName: string, patch: RoutineP
     } else if (at !== undefined) lines.splice(at[0], at[1] - at[0]);
   }
   // The model and effort, set or taken out in place like `paused` above.
-  for (const [key, value, max] of [["model", patch.model, 256], ["effort", patch.effort, 128]] as const) {
+  for (const [key, value, max] of [["model", patch.model, 256], ["effort", patch.effort, 128], ["offline", patch.offline, 16]] as const) {
     if (value === undefined) continue;
     const at = keyRange(lines, key);
     if (value === null) {
@@ -272,12 +283,13 @@ export function patchRoutine(text: string, fallbackName: string, patch: RoutineP
     id: r.id, missed: r.missed, level: r.level, timezone: r.timezone,
     model: patch.model === undefined ? r.model : patch.model === null ? undefined : patch.model.trim(),
     effort: patch.effort === undefined ? r.effort : patch.effort === null ? undefined : patch.effort.trim(),
+    offline: patch.offline === undefined ? r.offline : patch.offline ?? undefined,
     name: patch.name === undefined ? r.name : patch.name.trim(),
     paused: patch.paused ?? r.paused === true,
     body: patch.instructions === undefined ? r.body : n.body,
     triggers: r.triggers.map((t) => (t.type === "schedule" && "spec" in t && patch.schedule !== undefined ? { type: "schedule", spec: patch.schedule.trim() } : triggerKey(t))),
   };
-  const got = { id: n.id, missed: n.missed, level: n.level, timezone: n.timezone, model: n.model, effort: n.effort, name: n.name, paused: n.paused === true, body: n.body, triggers: n.triggers.map(triggerKey) };
+  const got = { id: n.id, missed: n.missed, level: n.level, timezone: n.timezone, model: n.model, effort: n.effort, offline: n.offline, name: n.name, paused: n.paused === true, body: n.body, triggers: n.triggers.map(triggerKey) };
   if (patch.schedule !== undefined && !r.triggers.some((t) => t.type === "schedule")) want.triggers.unshift({ type: "schedule", spec: patch.schedule.trim() });
   if (JSON.stringify(want) !== JSON.stringify(got)) return { ok: false, reason: `the change would read as more than it says: ${editFile}` };
   if (patch.instructions !== undefined && n.body.trim() !== patch.instructions.trim()) return { ok: false, reason: `the instructions wouldn't read back as written: ${editFile}` };

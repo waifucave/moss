@@ -45,6 +45,7 @@ public struct ConversationScreen: View {
     @State private var sight = BlockSight()
     /// VoiceOver goes through every row there is: then all of them are.
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.scenePhase) private var scene
     @State private var replyTurn = ReplyTurn()
     /// An answer that finished while the person was reading further up.
     @State private var unseenAnswer = false
@@ -258,6 +259,9 @@ public struct ConversationScreen: View {
             } action: { _, now in sight.shows(now) }
             .onChange(of: blocks.map(\.id), initial: true) { sight.holds(blocks) }
             .onChange(of: typeSize) { sight.forget() }
+            // Bubbles come one after the other while they are looked at; whoever reads further up or leaves finds them all.
+            .onChange(of: topBot != nil && atEnd && scene == .active, initial: true) { _, now in model.watched = now }
+            .onDisappear { model.watched = false }
             // Keep the reading position through safe-area changes. Only scrolling can leave the end.
             .onScrollGeometryChange(for: Bool.self) { $0.chatAtEnd } action: { _, end in
                 guard end || userScrolling else { return }

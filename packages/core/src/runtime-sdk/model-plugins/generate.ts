@@ -9,6 +9,7 @@
 // stale; `--write` removes its two generated files.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { LOCAL_PROVIDER_ID } from "../../local-model/address";
 import { GENERIC_ENDPOINT_ADAPTERS, loadCatalog, modelPluginForProvider, settingKeysOfTemplate, type WinterCatalog } from "@waifucave/clover-provider-catalog";
 import { API_KEY_SECRET, BUNDLED_CHILDREN_DIR, CODE_PLUGINS, keyPlacementFor, modelPluginFolder, type AuthEntry } from "./bundled";
 
@@ -84,7 +85,8 @@ export function modelPluginFiles(catalog: WinterCatalog, providerId: string): Ge
 /** Every provider's plugin files, by folder name. */
 export function generateModelPlugins(catalog: WinterCatalog = loadCatalog()): Map<string, GeneratedFiles> {
   const out = new Map<string, GeneratedFiles>();
-  for (const p of catalog.providers) out.set(modelPluginFolder(p.id), modelPluginFiles(catalog, p.id));
+  // The model MOSS runs itself is the core's own (`local-model/`), never a plugin somebody could remove.
+  for (const p of catalog.providers) if (p.id !== LOCAL_PROVIDER_ID) out.set(modelPluginFolder(p.id), modelPluginFiles(catalog, p.id));
   return out;
 }
 

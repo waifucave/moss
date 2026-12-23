@@ -41,6 +41,8 @@ public actor FakeEngineClient: EngineClient {
         case sendFails
         /// Paired; the provider-consent card waits (its provider is in `host` only).
         case providerConsent
+        /// Paired; the one card waiting is the engine's with no internet.
+        case noInternet
         /// Paired; Alpha asks to start a coding agent on another environment, the card at the foot of its conversation: from an older
         /// engine (`startAgentOld`).
         case startAgentOld
@@ -330,6 +332,9 @@ public actor FakeEngineClient: EngineClient {
         case .providerConsent:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.providerConsentCard]
+        case .noInternet:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [SampleData.noInternetCard]
         case .startAgentOld:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.startAgentOldCard]
@@ -802,7 +807,16 @@ public actor FakeEngineClient: EngineClient {
 
     // MARK: Sending
 
+    /// A test holds the next message on its way: `sendIsOnItsWay` returns once it left the app, `letSendGo` lets it arrive.
+    private var holdsSend = false
+    private var held: CheckedContinuation<Void, Never>?
+    private var awaited: CheckedContinuation<Void, Never>?
+    public func holdSend() { holdsSend = true }
+    public func sendIsOnItsWay() async { if held == nil { await withCheckedContinuation { awaited = $0 } } }
+    public func letSendGo() { holdsSend = false; held?.resume(); held = nil }
+
     public func send(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws {
+        if holdsSend { await withCheckedContinuation { held = $0; awaited?.resume(); awaited = nil } }
         try await maybeFail()
         if scenario == .sendFails { throw Failure("send failed") }
         // A resend with the same client id is not a second message.
@@ -1505,6 +1519,7 @@ public actor FakeEngineClient: EngineClient {
 
     private static let wall: @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
     private var playing = false
+    private var coded = 0
     private func playSteps() async {
         if playing { return }
         playing = true
@@ -1523,11 +1538,26 @@ public actor FakeEngineClient: EngineClient {
             func say(_ words: String, first: Bool = false) { emit(.replyBubble(subject: session, text: words + "\n\n", first: first)) }
             let said = ["Good choice. Cut it small so it warms through quickly.", "The whole thing takes nine minutes.", "Anything you don't like in there?"]
             if scenario == .botStepStands {
-                emit(.turnStep(subject: session, text: "Thinking")); await wait(1.3)
-                emit(.turnStep(subject: session, text: "Searching for what goes with fried rice")); await wait(10)
-                emit(.turnStep(subject: session, text: "Reading what came back")); await wait(3.15)
-                finishTurn(session: session, reply: "Yes, and lots of it: cut it small so it warms through quickly.")
-                await wait(2)
+                // A phrase that stands, a new one, and an answer whose four bubbles are written in a tenth of a second.
+                emit(.turnStep(subject: session, text: "Thinking")); await wait(1.5)
+                emit(.turnStep(subject: session, text: "Searching for what goes with fried rice")); await wait(7)
+                emit(.turnStep(subject: session, text: "Reading what came back")); await wait(3.8)
+                let four = ["Good choice.", "Cut it small so it warms through quickly.", "The whole thing takes nine minutes.", "Anything you don't like in there?"]
+                for (i, words) in four.dropLast().enumerated() { say(words, first: i == 0); await wait(0.03) }
+                finishTurn(session: session, reply: four.joined(separator: "\n\n"))
+                await wait(3.5)
+                continue
+            }
+            if UserDefaults.standard.bool(forKey: "coded") {
+                // `-coded YES`: code and a table come in, below words that lead to them and then straight out of the thinking bubble.
+                let code = "```ts\nconst rows = await prices(\"Lisbon\");\nreturn rows.slice(0, 3);\n```", table = "| Pan | Minutes |\n|---|---|\n| Iron | 9 |\n| Steel | 11 |"
+                let parts = coded % 2 == 0 ? ["This gets the prices:", code, "And how long each pan takes:", table, "Iron wins."] : [code, table, "Same as before."]
+                coded += 1
+                emit(.turnStep(subject: session, text: "Thinking")); await wait(1.2)
+                emit(.turnStep(subject: session, text: "Writing the call")); await wait(1.8)
+                for (i, part) in parts.dropLast().enumerated() { say(part, first: i == 0); await wait(0.05) }
+                finishTurn(session: session, reply: parts.joined(separator: "\n\n"))
+                await wait(5)
                 continue
             }
             emit(.turnStep(subject: session, text: "Thinking")); await wait(0.9)

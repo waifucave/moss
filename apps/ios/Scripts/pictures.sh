@@ -310,6 +310,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS conversation-midturn -screen conversation -scenario midTurn
   record $AP moss $MOSS message-motion 14 -screen conversation -open alpha -scenario botSteps
   record $AP moss $MOSS message-motion-step 38 -screen conversation -open alpha -scenario botStepStands
+  record $AP moss $MOSS message-motion-code 24 -screen conversation -open alpha -scenario botSteps -coded YES
   record $AP moss $MOSS message-motion-long 14 -screen conversation -open alpha -scenario botStepsLong
   shoot $AP moss $MOSS tool-activity -screen conversation -open alpha -scenario toolActivity
   shoot $AP moss $MOSS conversation-question -screen conversation -scenario questionSwitch
@@ -319,6 +320,7 @@ for AP in light dark; do
   shoot $AP moss $MOSS needs-you -screen cards
   shoot $AP moss $MOSS needs-you-states -screen cards -scenario cardStates
   shoot $AP moss $MOSS needs-you-provider -screen cards -scenario providerConsent
+  shoot $AP moss $MOSS no-internet -screen conversation -open alpha -scenario noInternet
   shoot $AP moss $MOSS card-start-old -screen conversation -scenario startAgentOld
   if [ "$LABEL" = after ]; then
     shoot $AP moss $MOSS card-start -screen conversation -scenario startAgent

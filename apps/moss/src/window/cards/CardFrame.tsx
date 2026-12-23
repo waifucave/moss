@@ -8,9 +8,11 @@ import type { CardRow } from "../../shared/view";
 
 /** A card's frame before it reports anything: the height it is drawn at (the engine reports only a growth past it, so a card that never grows never reports). */
 export const CARD_DEFAULT_HEIGHT = 220;
+/** The same for a card that is a title and one sentence (`CardRow.short`): under what it needs, so its page grows it to its own height. */
+export const CARD_SHORT_HEIGHT = 120;
 /** The same for the small card about an app: under its shortest page, so it is never taller than what it says. */
 export const CARD_SMALL_HEIGHT = 96;
-export const startHeight = (card: { small?: true }): number => (card.small === true ? CARD_SMALL_HEIGHT : CARD_DEFAULT_HEIGHT);
+export const startHeight = (card: { small?: true; short?: true }): number => (card.small === true ? CARD_SMALL_HEIGHT : card.short === true ? CARD_SHORT_HEIGHT : CARD_DEFAULT_HEIGHT);
 
 export function CardFrame(props: { card: CardRow; room?: number; /** The frame's last known height: a card opened again draws at it (the engine reports a height only when it grows). */ height?: number }) {
   const [src, setSrc] = useState<string | undefined>(undefined);

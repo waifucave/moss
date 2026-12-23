@@ -12,6 +12,7 @@
   --line-strong: rgba(0, 0, 0, 0.16);
   --text: #111111;
   --muted: #626262;
+  --step-light: rgba(255, 255, 255, .62);
   --faint: #7F7F7F;
   --hover: rgba(0, 0, 0, 0.04);
   --selected: rgba(0, 0, 0, 0.075);
@@ -78,6 +79,7 @@
     --line-strong: rgba(255, 255, 255, 0.17);
     --text: #F2F2F2;
     --muted: #A3A3A3;
+    --step-light: #FFFFFF;
     --faint: #7C7C7C;
     --hover: rgba(255, 255, 255, 0.05);
     --selected: rgba(255, 255, 255, 0.1);
@@ -431,7 +433,9 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .routine__why, .routine__said { grid-column: 1 / -1; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .routine__form { grid-column: 1 / -1; display: grid; gap: 6px; margin-top: 6px; min-width: 0; }
 .routine__form label { display: grid; gap: 2px; font-size: 12px; color: var(--muted); min-width: 0; }
-.routine__form input, .routine__form textarea { font: inherit; font-size: 13px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; min-width: 0; width: 100%; box-sizing: border-box; resize: vertical; }
+.routine__form input, .routine__form select, .routine__form textarea { font: inherit; font-size: 13px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; min-width: 0; width: 100%; box-sizing: border-box; resize: vertical; }
+/* A list's own text sits 4px in from its padding: level with the fields' words. */
+.routine__form select { padding-left: 4px; }
 .chip { display: inline-block; padding: 2px 9px; border-radius: 99px; font-size: 11px; font-weight: 600; margin-left: 8px; }
 .chip--on { background: var(--chip-on); color: var(--chip-on-text); }
 .chip--paused { background: var(--chip-off); color: var(--muted); }
@@ -481,12 +485,18 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 
 /* A bot's step: one line, as wide as its words up to the bubble's widest. */
 .step { display: block; overflow: hidden; color: var(--muted); white-space: pre; animation: moss-fade-end linear both; animation-timeline: scroll(self inline); }
-/* Its words while they are deleted and written again (writtenStep.ts): the whole ones only hold the place, the letters have a box of
-   their own over them that nothing outside depends on, and the bubble is cut to their width. */
+/* Its words while they are written in place of the ones before (writtenStep.ts): the whole ones only hold the place, the letters have a
+   box of their own over them that nothing outside depends on, and the bubble is cut to their width. While they stand the same box is the
+   light that runs through them: the words once more, lighter, seen only where the light is. */
 .step__letters { display: none; }
-.status-line [data-written] { position: relative; }
+.status-line :is([data-written], [data-shines]) { position: relative; }
 .status-line [data-written] > [data-step] { visibility: hidden; }
-.status-line [data-written] > .step__letters { display: block; position: absolute; inset: 0; padding: var(--bubble-y, 9px) var(--bubble-x, 13px); contain: strict; }
+.status-line :is([data-written], [data-shines]) > .step__letters { display: block; position: absolute; inset: 0; padding: var(--bubble-y, 9px) var(--bubble-x, 13px); contain: strict; }
+.status-line [data-shines] > .step__letters {
+  color: var(--step-light); animation: none; mask-composite: intersect; mask-repeat: no-repeat;
+  mask-image: linear-gradient(90deg, transparent, #000 50%, transparent), linear-gradient(270deg, transparent var(--bubble-x, 13px), #000 calc(var(--bubble-x, 13px) + 16px));
+  mask-size: 50% 100%, 100% 100%; mask-position: calc(-100% + var(--shine, 0%) * 3) 0, 0 0;
+}
 
 /* The thinking bubble on its way to its next words or to the message it becomes (motion.ts): the ground it has on that way, and its old
    words. A component that follows it stands over the ground as it goes. */

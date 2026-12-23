@@ -47,34 +47,62 @@ export class FileHeld extends Error {
   }
 }
 
+/** Whether Windows refused a step because another program holds the file (nowhere else does that error mean it). */
+export const isHeldError = (e: unknown, platform: NodeJS.Platform = process.platform): boolean => platform === "win32" && HELD_CODES.has((e as NodeJS.ErrnoException)?.code ?? "");
+
+/** Work that may have to wait for a held file: it yields each wait's length in ms, and whoever runs it passes the time (`runHeld`, `runHeldAsync`). */
+export type Waits<T> = Generator<number, T, void>;
 /** Runs a step on `path`, again after a short wait while Windows says the file is held. */
+export type HeldSteps = <T>(path: string, step: () => T) => Waits<T>;
+/** The same, blocking. */
 export type HeldWait = <T>(path: string, step: () => T) => T;
-export interface HeldWaitOptions { platform?: NodeJS.Platform; budgetMs?: number; sleep?: (ms: number) => void }
+export interface HeldWaitOptions { platform?: NodeJS.Platform; budgetMs?: number }
 
 /**
  * The wait for the steps that remove, replace, rename or start a program's file on Windows: a file just written is held while a virus
- * scanner reads it, and one that just ran until Windows lets its image go. Every step run through the same `HeldWait` draws on ONE budget
+ * scanner reads it, and one that just ran until Windows lets its image go. Every step run through the same `HeldSteps` draws on ONE budget
  * (`HELD_BUDGET_MS`), so a set of many files is bounded as a whole; the waits double from 25 ms to 1 s. A file still held at the end is a
  * `FileHeld`; any other error stands at once. Anywhere but on Windows a step runs once: EPERM and EACCES are permission faults there.
- * Blocking, for the swaps that are synchronous so that nobody sees a half-placed set.
  */
-export function heldWait(o: HeldWaitOptions = {}): HeldWait {
-  if ((o.platform ?? process.platform) !== "win32") return (_path, step) => step();
-  const sleep = o.sleep ?? ((ms: number) => Bun.sleepSync(ms));
+export function heldSteps(o: HeldWaitOptions = {}): HeldSteps {
+  const platform = o.platform ?? process.platform;
   const budget = o.budgetMs ?? HELD_BUDGET_MS;
   let waited = 0;
-  return (path, step) => {
+  return function* (path, step) {
     for (let next = 25; ; next = Math.min(next * 2, 1000)) {
       try {
         return step();
       } catch (e) {
-        const code = (e as NodeJS.ErrnoException).code ?? "";
-        if (e instanceof FileHeld || !HELD_CODES.has(code)) throw e;
+        if (e instanceof FileHeld || !isHeldError(e, platform)) throw e;
         const ms = Math.min(next, budget - waited);
-        if (ms <= 0) throw new FileHeld(path, code, waited, e);
+        if (ms <= 0) throw new FileHeld(path, (e as NodeJS.ErrnoException).code!, waited, e);
         waited += ms;
-        sleep(ms);
+        yield ms;
       }
     }
   };
+}
+
+/** Runs such work to its end, sleeping through its waits: for a command or an app's own process, never on the engine's main thread. */
+export function runHeld<T>(work: Waits<T>, sleep: (ms: number) => void = (ms) => Bun.sleepSync(ms)): T {
+  for (;;) {
+    const r = work.next();
+    if (r.done === true) return r.value;
+    sleep(r.value);
+  }
+}
+
+/** The same with the thread free during the waits. With no file held it never waits, so the work is done before the first `await` returns. */
+export async function runHeldAsync<T>(work: Waits<T>, pause: (ms: number) => Promise<unknown> = (ms) => Bun.sleep(ms)): Promise<T> {
+  for (;;) {
+    const r = work.next();
+    if (r.done === true) return r.value;
+    await pause(r.value);
+  }
+}
+
+/** `heldSteps`, each step run to its end before the next line: blocking, for the CLI and the sandbox's first run. */
+export function heldWait(o: HeldWaitOptions & { sleep?: (ms: number) => void } = {}): HeldWait {
+  const steps = heldSteps(o);
+  return (path, step) => runHeld(steps(path, step), o.sleep);
 }

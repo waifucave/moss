@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { folderEntryVerifyArgs, builderEnv, builderIdentity, buildOsFor, devSigningIdentity, main as buildMain, NOTARIZE_ENV, SIGN_ONLY_OUT, signOnlyOutputs, TEST_BUILD_OUT, testBuildArtifacts, isMachO, machOFiles, nativeIdentifier, packedMachO, parseReleaseBuildArgs, releaseBuilderArgs, signingInputs, MOSS_APP_REQUIREMENT, MOSS_APP_DEV_SIGNED_REQUIREMENT } from "./build";
 import { checkoutCommit, dirtyEntries, pluginBunArtifacts, pluginsArtifacts, writePluginsAssets, tarballFilesOf,
-  channelsServed, checkCoreFeed, checkUpdateInfo, codesignArgs, coreArtifacts, CORE_TARGET, expectedArtifacts, FEED, feedFile, formatUpdateInfo, identityTeam, installers,
+  channelsServed, checkCoreFeed, checkUpdateInfo, measuresIn, codesignArgs, coreArtifacts, CORE_TARGET, expectedArtifacts, FEED, feedFile, formatUpdateInfo, identityTeam, installers,
   notarizeArgs, notarizeStep, notaryFailureLines, notaryLogArgs, NOTARY_WAIT, readNotaryLog, readNotarySubmit, electronNotaryFailure, firstJsonObject, parseCodesignDisplay, parseUpdateInfo, refreshEntry, RESOURCE_BINARIES, sha512Base64, signatureProblems, codesignDevArgs, teamRequirement, entitlementProblems, isFolderBinary,
   writeCoreAssets, writeServedCopies, authenticodeCommand, authenticodeProblems, buildCommitFile, parseEntitlementKeys, SIGN_ONLY_LABEL, signOnlyCommitProblem, testBuildCommitProblem, writeBuildCommit,
 } from "./lib";
@@ -136,7 +136,7 @@ describe("the feed and the channels", () => {
     expect(builder.mac.identity).toBeNull();
     expect(builder.mac.notarize).toBe(false);
     expect(builder.mac.hardenedRuntime).toBe(true);
-    expect(builder.mac.signIgnore).toEqual(["Contents/Resources/daemon/", "Contents/Resources/plugins/"]);
+    expect(builder.mac.signIgnore).toEqual(["Contents/Resources/daemon/", "Contents/Resources/plugins/", "Contents/Resources/local-model/"]);
     const ent = read("packaging/macos/entitlements.mac.plist");
     expect(ent).toContain("com.apple.security.cs.allow-jit");
     expect(ent).not.toContain("disable-library-validation");
@@ -167,6 +167,19 @@ describe("update files", () => {
     releaseDate: "2026-11-06T00:00:00.000Z",
   };
   const files = new Map([["MOSS-Code-1.2.3-mac.zip", zip], ["MOSS-Code-1.2.3.dmg", dmg]]);
+
+  test("an update file is held to the files on disk, each measured once, in pieces", () => {
+    const dir = mkdtempSync(join(tmpdir(), "measures-"));
+    const zip = new Uint8Array(8 * 1024 * 1024 + 5).fill(7); // more than one piece
+    writeFileSync(join(dir, "MOSS.zip"), zip);
+    const info = (sha512: string, size: number) => ({ version: "1.2.3", files: [{ url: "MOSS.zip", sha512, size }] });
+    const read = measuresIn(dir);
+    expect(checkUpdateInfo(info(sha512Base64(zip), zip.length), "1.2.3", read)).toEqual([]);
+    expect(checkUpdateInfo(info(sha512Base64(utf8("other")), 5), "1.2.3", read)).toEqual(["MOSS.zip's sha512 doesn't match", `MOSS.zip's size is ${zip.length}, not 5`]);
+    expect(read("MOSS.zip")).toBe(read("MOSS.zip")!);
+    expect(checkUpdateInfo({ version: "1.2.3", files: [{ url: "gone.zip", sha512: "x" }] }, "1.2.3", read)).toEqual(["gone.zip is missing"]);
+    rmSync(dir, { recursive: true, force: true });
+  });
 
   test("round-trip, and check against the files they name", () => {
     const back = parseUpdateInfo(formatUpdateInfo(info));

@@ -29,7 +29,7 @@ import { DeliveryMark } from "../../../../../plugins/moss/plugins/conversation/c
 import { QuestionMessage } from "../../../../../plugins/moss/plugins/conversation/client/messages/QuestionMessage";
 import type { MessageContext } from "../../../../../plugins/moss/plugins/conversation/client/context";
 import type { QuestionItem } from "../../../../../plugins/moss/plugins/conversation/client/types";
-import { Face, faceMotion } from "../faces/Face";
+import { ACTIVE_FPS, Face, faceMotion } from "../faces/Face";
 import { bridge, shortTime } from "../bridge";
 import { PairDevice } from "../settings/PairDevice";
 import { CardFrame } from "../cards/CardFrame";
@@ -38,7 +38,8 @@ import { MOOD_WORDS } from "../../shared/view";
 import { statusPhrase } from "@waifucave/moss-protocol/status-line";
 import { lineChanged, play, shoot, type Shot } from "./motion";
 import { ThinkingLine } from "./thinkingLine";
-import { WRITTEN, written, writtenWidth } from "./writtenStep";
+import { BubblePace } from "./bubblePace";
+import { shine, writing, written, writtenWidth } from "./writtenStep";
 
 /** How close to the top (in pixels) a scroll starts reading the page before. */
 const OLDER_AT = 600;
@@ -63,7 +64,7 @@ function updateGlass(el: HTMLDivElement) {
   el.toggleAttribute("data-at-end", el.scrollHeight - el.clientHeight - el.scrollTop <= 1);
 }
 
-export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (value: { bot: string; files: NonNullable<Message["files"]> }) => void; onNeedModel?: () => void; compact?: boolean; bot: BotRow; cards: CardRow[]; strip?: ReactNode; panelOpen: boolean; onPanel: () => void; talk?: MossView["talk"]; /** Opens the bot's own settings (its panel). */ onSettings?: () => void; /** Called when the person starts or stops typing or speaking to this bot. */ onListening?: (listening: boolean) => void }) {
+export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (value: { bot: string; files: NonNullable<Message["files"]> }) => void; /** The model MOSS runs itself, when it answers for want of a provider. */ localModel?: string; onNeedModel?: () => void; compact?: boolean; bot: BotRow; cards: CardRow[]; strip?: ReactNode; panelOpen: boolean; onPanel: () => void; talk?: MossView["talk"]; /** Opens the bot's own settings (its panel). */ onSettings?: () => void; /** Called when the person starts or stops typing or speaking to this bot. */ onListening?: (listening: boolean) => void }) {
   const [messages, setMessages] = useState<Shown[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "waiting">("loading");
   const [older, setOlder] = useState<"idle" | "loading" | "start">("idle");
@@ -100,6 +101,8 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
   const moved = useRef(false);
   /** From when on what comes moves in: the conversation was opened and drawn. */
   const settled = useRef(Infinity);
+  /** Shows at once what still waits for its turn (bubblePace.ts). */
+  const showAll = useRef<() => void>(() => undefined);
   /** Messages on their way out of the text field. */
   const leaving = useRef(0);
   const take = useCallback(() => {
@@ -164,8 +167,7 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
     };
     settled.current = Infinity;
     void readPage();
-    const off = bridge().onMessage((bot, m) => {
-      if (bot !== id) return;
+    const take = (m: Message): void => {
       if (!known.current.has(m.id)) {
         if (m.from === "user") {
           // The person reading further up is taken to the end; nothing makes room on that way.
@@ -186,9 +188,26 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
         if (old === undefined) return [...now, (m.from === "bot" || m.from === "user") && m.stood !== true ? { ...m, live: true, ...(sent ? { sent } : {}) } : m];
         return m.from === "question" || JSON.stringify(old.delivery) !== JSON.stringify(m.delivery) ? now.map((x) => x.id === m.id ? m : x) : now;
       });
+    };
+    // A bot's bubbles are shown one after the other (bubblePace.ts). The person's own message, and one who reads further up, waits for none.
+    const pace = new BubblePace<Message>();
+    let next: ReturnType<typeof setTimeout> | undefined, said = "";
+    const look = (): void => {
+      clearTimeout(next);
+      const { show, next: due } = pace.look(performance.now());
+      for (const m of show) take(m);
+      if (due !== undefined) next = setTimeout(look, due);
+    };
+    showAll.current = () => { clearTimeout(next); for (const m of pace.all()) take(m); };
+    const off = bridge().onMessage((bot, m) => {
+      if (bot !== id) return;
+      const text = m.from === "bot" && m.stood !== true ? m.text.trim() : "", more = text !== said;
+      pace.come(m, text === "" || !more ? 0 : Math.max(1, text.startsWith(said) ? text.length - said.length : text.length), performance.now());
+      if (text !== "") said = text;
+      if (m.from === "user" || !following.current || document.visibilityState === "hidden") showAll.current(); else look();
     });
     bridge().markRead(id);
-    return () => { live = false; clearTimeout(wake); off(); };
+    return () => { live = false; clearTimeout(wake); clearTimeout(next); showAll.current = () => undefined; off(); };
   }, [id, rereads]);
   /** Reads the page before the oldest message shown and puts it in above, keeping the scroll where it was. */
   const loadOlder = async (): Promise<void> => {
@@ -224,7 +243,7 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
     // actual move up leaves the end, not content growing under a stationary reader.
     const bottom = el.scrollHeight - el.clientHeight - el.scrollTop <= 12;
     if (bottom) following.current = true;
-    else if (el.scrollTop < lastTop.current) following.current = false;
+    else if (el.scrollTop < lastTop.current) { following.current = false; showAll.current(); }
     lastTop.current = el.scrollTop;
     if (el.scrollTop < OLDER_AT) void loadOlder();
   };
@@ -366,7 +385,9 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
         {older === "loading" ? <p className="messages__note" data-older-loading>Reading earlier messages…</p> : null}
         {older === "start" && messages.length > 0 ? <p className="messages__note" data-conversation-start>The start of your conversation with {props.bot.name}.</p> : null}
         {state === "waiting" ? <p role="status" className="messages__note">Waiting for the engine to serve {props.bot.name}'s conversation.</p> : null}
-        {state === "ready" && props.onNeedModel ? <p className="messages__note" data-setup-recovery>
+        {state === "ready" && props.onNeedModel && props.localModel !== undefined ? (messages.length === 0 ? <p className="messages__note" data-setup-local>
+          {props.localModel} on this environment answers until you <button className="text-button" type="button" onClick={props.onNeedModel}>choose a provider</button>
+        </p> : null) : state === "ready" && props.onNeedModel ? <p className="messages__note" data-setup-recovery>
           I need a model to reply. <button className="text-button" type="button" onClick={props.onNeedModel}>Choose a provider</button>
         </p> : state === "ready" && messages.length === 0 ? <p className="messages__note">Say hello to {props.bot.name}.</p> : null}
         <Before take={take}>{timeline}</Before>
@@ -616,54 +637,91 @@ function BotQuestion(props: { m: Message; bot: string; name: string }) {
   );
 }
 
-/** The step's words, deleted and written again while it stands, and the bubble's edge with them (writtenStep.ts). The whole words keep
- *  the place; the letters are drawn over them in a box of their own and the bubble is cut to its width, so nothing is laid out for it. Out of sight they stand. */
+/** Where a step's words are: what they were, how many letters stand and how wide the bubble is drawn, for the step that follows. */
+interface Words { words: string; there: string; widths: number[]; wide: number }
+
+/** The step's words: written once in place of the ones before, with the bubble's edge (writtenStep.ts), then a light runs through them.
+ *  The whole words keep the place; the letters, and the light, are drawn over them in a box of their own, so nothing is laid out for
+ *  either. Out of sight, and with less motion, they simply stand. */
 function WrittenStep({ words }: { words: string }) {
-  const bubble = useRef<HTMLDivElement>(null), letters = useRef<HTMLSpanElement>(null);
-  const seen = useRef(false);
+  const bubble = useRef<HTMLDivElement>(null), over = useRef<HTMLSpanElement>(null);
+  const seen = useRef(true), now = useRef<Words>({ words: "", there: "", widths: [0], wide: 0 });
   const run = useRef<() => void>(() => undefined);
   useLayoutEffect(() => {
-    const el = bubble.current, box = letters.current;
+    const el = bubble.current, box = over.current;
     if (el === null || box === null || typeof IntersectionObserver !== "function") return;
-    const text = box.firstChild as Text;
-    let all: string[] = [], widths: number[] = [], room = { full: 0, sides: 0, least: 0, round: "" };
-    let timer: ReturnType<typeof setTimeout> | undefined, frame = 0, since = 0, shown = "";
-    const show = (now: string): void => { if (now !== shown) { text.data = now; shown = now; } };
-    const measure = (): void => {
-      const whole = el.querySelector<HTMLElement>("[data-step]")!, line = whole.firstChild!, range = document.createRange(), style = getComputedStyle(el);
-      all = [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(words)].map((s) => s.segment);
-      widths = [0];
+    const text = box.firstChild as Text, line = el.querySelector<HTMLElement>("[data-step]")!;
+    let timer: ReturnType<typeof setTimeout> | undefined, frame = 0;
+    const show = (letters: string): void => { if (letters !== text.data) text.data = letters; };
+    const lettersOf = (s: string): string[] => [...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(s)].map((x) => x.segment);
+    /** How wide the first letters are. What is cut at the bubble's edge is not written: nobody would see it. */
+    const measure = (letters: string[]): number[] => {
+      const node = line.firstChild!, range = document.createRange(), widths = [0];
       let end = 0;
-      range.setStart(line, 0);
-      for (const letter of all) {
-        range.setEnd(line, end += letter.length);
+      range.setStart(node, 0);
+      for (const letter of letters) {
+        range.setEnd(node, end += letter.length);
         const width = range.getBoundingClientRect().width;
-        // What is cut at the bubble's edge is not written: nobody would see it.
-        if (width > whole.clientWidth + 1) { widths.push(whole.clientWidth); break; }
+        if (width > line.clientWidth + 1) { widths.push(line.clientWidth); break; }
         widths.push(width);
       }
-      room = { full: el.offsetWidth, sides: parseFloat(style.paddingLeft) + parseFloat(style.paddingRight), least: el.offsetHeight, round: style.borderRadius };
-    };
-    const step = (): void => {
-      const t = performance.now() - since, count = widths.length - 1, w = written(t, count);
-      show(w.letters >= count ? words : all.slice(0, w.letters).join(""));
-      const wide = w.rest > 0 ? room.full : Math.min(room.full, Math.max(room.least, writtenWidth(t, widths) + room.sides));
-      el.style.clipPath = wide >= room.full - 0.1 ? "" : `inset(0px ${(room.full - wide).toFixed(2)}px 0px 0px round ${room.round})`;
-      if (w.rest > 0) timer = setTimeout(step, w.rest); else frame = requestAnimationFrame(step);
+      return widths;
     };
     const stop = (): void => { clearTimeout(timer); cancelAnimationFrame(frame); };
+    const stand = (): void => {
+      el.removeAttribute("data-written");
+      el.style.clipPath = el.style.minWidth = "";
+      show(words);
+      now.current = { words, there: words, widths: now.current.words === words ? now.current.widths : [], wide: el.offsetWidth };
+    };
+    const calm = (): boolean => (faceMotion.calm ?? matchMedia("(prefers-reduced-motion: reduce)").matches) || !seen.current || document.visibilityState === "hidden";
+    /** The light is drawn in the frames the faces draw in, and there is none while it is away: it costs no picture of its own. */
+    const light = (): void => {
+      const since = performance.now(), stands = (at: number): void => box.style.setProperty("--shine", `${(at * 100).toFixed(1)}%`);
+      let slot = -1;
+      const next = (t: number): void => {
+        const { at, rest } = shine(t - since);
+        if (at === undefined) { stands(0); timer = setTimeout(() => { frame = requestAnimationFrame(next); }, rest); return; }
+        const s = Math.ceil(t * ACTIVE_FPS / 1000);
+        if (s !== slot) { slot = s; stands(at); }
+        frame = requestAnimationFrame(next);
+      };
+      stands(0);
+      el.setAttribute("data-shines", "");
+      frame = requestAnimationFrame(next);
+    };
+    const write = (was: Words): void => {
+      const style = getComputedStyle(el), sides = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight), least = el.offsetHeight, round = style.borderRadius;
+      const full = el.offsetWidth, letters = lettersOf(words), widths = measure(letters), to = widths.length - 1;
+      const before = lettersOf(was.there), all = before.length;
+      const had = was.widths.length > all ? was.widths.slice(0, all + 1) : Array.from({ length: all + 1 }, (_, n) => (was.wide - sides) * n / Math.max(1, all));
+      const from = had.length - 1;
+      const start = all === 0 ? 0 : was.wide - sides, over = writing(from, to), since = performance.now();
+      // Wide enough for the old words while they go; it stands at the conversation's edge, so nothing else moves.
+      const room = Math.max(full, (had[from] ?? 0) + sides);
+      if (room > full) el.style.minWidth = `${room}px`;
+      el.setAttribute("data-written", "");
+      const step = (): void => {
+        const t = performance.now() - since;
+        if (t >= over) { stand(); now.current.widths = widths; light(); return; }
+        const w = written(t, from, to), wide = Math.min(room, Math.max(least, writtenWidth(t, had, widths, start) + sides));
+        const there = w.old ? before.slice(0, w.letters).join("") : w.letters >= to ? words : letters.slice(0, w.letters).join("");
+        show(there);
+        el.style.clipPath = `inset(0px ${(room - wide).toFixed(2)}px 0px 0px round ${round})`;
+        now.current = w.old ? { words: was.words, there, widths: had, wide } : { words, there, widths, wide };
+        frame = requestAnimationFrame(step);
+      };
+      step();
+    };
     run.current = () => {
       stop();
-      const calm = faceMotion.calm ?? matchMedia("(prefers-reduced-motion: reduce)").matches;
-      el.toggleAttribute("data-written", !calm);
-      show(words);
-      el.style.clipPath = "";
-      if (calm || !seen.current || document.visibilityState === "hidden") return;
-      since = performance.now();
-      timer = setTimeout(() => { measure(); step(); }, WRITTEN.stand - WRITTEN.soft);
+      el.removeAttribute("data-shines");
+      const was = now.current;
+      if (calm()) { stand(); return; }
+      if (was.words === words && was.there === words) { stand(); light(); } else write(was);
     };
     run.current();
-    return stop;
+    return () => { stop(); el.removeAttribute("data-shines"); el.style.minWidth = ""; };
   }, [words]);
   useEffect(() => {
     const el = bubble.current;
@@ -679,7 +737,7 @@ function WrittenStep({ words }: { words: string }) {
   return (
     <div className="bubble bubble--bot" ref={bubble}>
       <span className="step" aria-hidden="true" data-step>{words}</span>
-      <span className="step step__letters" aria-hidden="true" ref={letters}>{" "}</span>
+      <span className="step step__letters" aria-hidden="true" ref={over}>{" "}</span>
     </div>
   );
 }
