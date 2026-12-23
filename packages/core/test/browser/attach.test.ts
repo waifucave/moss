@@ -7,12 +7,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BrowserService } from "../../src/browser/service";
 import { startBrowserAttach, type BrowserAttachGate, type BrowserAttachQuery } from "../../src/browser/attach";
+import type { TabView } from "../../src/browser/contract";
 import { FakeApp } from "./fakes";
 
 const bots: Record<string, string> = { "s-alpha": "alpha", "s-luna": "luna" };
 
 interface World {
   app: FakeApp;
+  page: Page;
   service: BrowserService;
   sock: string;
   server: Server;
@@ -27,12 +29,16 @@ let current: World | undefined;
 
 afterEach(async () => { await current?.close(); current = undefined; });
 
-async function world(gate?: BrowserAttachGate, opts: { actCacheMs?: number } = {}): Promise<World> {
+/** The document the tab shows, as the browser's DevTools say it. */
+interface Page { url: string; loader: string; state: "loading" | "complete"; unreachable?: string }
+
+async function world(gate?: BrowserAttachGate, opts: { actCacheMs?: number; pageWaitMs?: number } = {}): Promise<World> {
   const app = new FakeApp();
-  app.cdpAnswer = (method) =>
-    method === "Page.getFrameTree" ? { frameTree: { frame: { id: "f1", loaderId: "l1" } } }
+  const page: Page = { url: "https://example.com/", loader: "l1", state: "complete" };
+  app.cdpAnswer = (method, params) =>
+    method === "Page.getFrameTree" ? { frameTree: { frame: { id: "f1", loaderId: page.loader, url: page.url, ...(page.unreachable !== undefined ? { unreachableUrl: page.unreachable } : {}) } } }
     : method === "Page.createIsolatedWorld" ? { executionContextId: 7 }
-    : method === "Runtime.evaluate" ? { result: { value: "ready" } }
+    : method === "Runtime.evaluate" ? { result: { value: params?.expression === "document.readyState" && page.state !== "complete" ? page.state : params?.expression === "document.readyState" ? "complete" : "ready" } }
     : {};
   app.answers.screenshot = { format: "png", data: "AA==", width: 1280, height: 800, takenAt: 1_700_000_000_000 };
   const service = new BrowserService({ computer: "Studio", app: () => app });
@@ -46,6 +52,7 @@ async function world(gate?: BrowserAttachGate, opts: { actCacheMs?: number } = {
     botOf: (session) => bots[session],
     ...(gate !== undefined ? { gate } : {}),
     ...(opts.actCacheMs !== undefined ? { actCacheMs: opts.actCacheMs } : {}),
+    ...(opts.pageWaitMs !== undefined ? { pageWaitMs: opts.pageWaitMs } : {}),
     socketPaths: [sock],
     retryMs: 50,
   });
@@ -79,7 +86,7 @@ async function world(gate?: BrowserAttachGate, opts: { actCacheMs?: number } = {
     });
   };
   const w: World = {
-    app, service, sock, server, conn: plugin, send,
+    app, page, service, sock, server, conn: plugin, send,
     async reconnect() {
       const next = new Promise<Socket>((resolve) => server.once("connection", (s) => resolve(s)));
       plugin.destroy();
@@ -134,7 +141,7 @@ describe("the built-in browser attach", () => {
     const made = await w.send({ method: "create", session: "s-alpha", url: "https://example.com/" });
     expect(made.ok).toBe(true);
     const tab = made.result.tab as string;
-    const read = await w.send({ method: "eval", session: "s-alpha", tab, expression: "document.readyState" });
+    const read = await w.send({ method: "eval", session: "s-alpha", tab, expression: "document.title" });
     expect(read).toMatchObject({ ok: true, result: { value: "ready" } });
     const acted = await w.send({ method: "cdp", session: "s-alpha", tab, cdpMethod: "Input.insertText", params: { text: "hi" } });
     expect(acted.ok).toBe(false);
@@ -211,6 +218,71 @@ describe("the built-in browser attach", () => {
     const again = await w.send({ method: "cdp", session: "s-alpha", tab, act: 1, cdpMethod: "Input.dispatchMouseEvent", params: { type: "mousePressed", x: 1, y: 2 } });
     expect(actGates).toBe(2);
     expect(again.ok).toBe(false);
+  });
+
+  const settles = async (p: Promise<unknown>, ms: number) => Promise.race([p.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), ms))]);
+  const report = (w: World, id: string, over: Partial<TabView>) => w.service.report([{ kind: "changed", tab: { ...w.app.tabs.get(id)!, ...over } }]);
+
+  test("an opened page is answered once it is there: not while the tab still has the empty page it was made with, nor while the page loads", async () => {
+    const w = await world();
+    Object.assign(w.page, { url: "about:blank", loader: "l0" });
+    const made = w.send({ method: "create", session: "s-alpha", url: "https://example.com/" });
+    expect(await settles(made, 250)).toBe(false);
+    Object.assign(w.page, { url: "https://example.com/", loader: "l1", state: "loading" });
+    expect(await settles(made, 250)).toBe(false);
+    report(w, [...w.app.tabs.keys()][0]!, { title: "Example Domain" });
+    w.page.state = "complete";
+    expect(await made).toMatchObject({ ok: true, result: { url: "https://example.com/", title: "Example Domain" } });
+  });
+
+  test("a page the tab goes to is answered once it is there; one that never finishes at the limit, with what there is", async () => {
+    const w = await world(undefined, { pageWaitMs: 600 });
+    const tab = (await w.send({ method: "create", session: "s-alpha", url: "https://example.com/" })).result.tab as string;
+    const gone = w.send({ method: "navigate", session: "s-alpha", tab, url: "https://example.com/next" });
+    expect(await settles(gone, 250)).toBe(false);
+    Object.assign(w.page, { url: "https://example.com/next", loader: "l2" });
+    expect((await gone).ok).toBe(true);
+    // Never done: the limit answers it.
+    const at = Date.now();
+    expect((await w.send({ method: "navigate", session: "s-alpha", tab, url: "https://example.com/slow" })).ok).toBe(true);
+    expect(Date.now() - at).toBeGreaterThanOrEqual(550);
+  });
+
+  test("a move within the page brings no new document, and isn't waited for", async () => {
+    const w = await world(undefined, { pageWaitMs: 3_000 });
+    const tab = (await w.send({ method: "create", session: "s-alpha", url: "https://example.com/" })).result.tab as string;
+    const at = Date.now();
+    expect((await w.send({ method: "navigate", session: "s-alpha", tab, url: "https://example.com/#part" })).ok).toBe(true);
+    expect(Date.now() - at).toBeLessThan(1_500);
+  });
+
+  test("a page that didn't load is an error with its reason, never an empty page: opened, gone to, read, pictured; the next page that loads reads again", async () => {
+    const w = await world();
+    // Opened: the bot is told, and no tab is left behind.
+    Object.assign(w.page, { url: "chrome-error://chromewebdata/", loader: "l1", unreachable: "https://down.example/" });
+    const opening = w.send({ method: "create", session: "s-alpha", url: "https://down.example/" });
+    await new Promise((r) => setTimeout(r, 60));
+    report(w, [...w.app.tabs.keys()][0]!, { failed: "ERR_CONNECTION_REFUSED" });
+    expect(await opening).toMatchObject({ ok: false, error: { code: "page_failed", message: "The page https://down.example/ didn't load: ERR_CONNECTION_REFUSED. The tab shows nothing of it." } });
+    expect(w.app.tabs.size).toBe(0);
+    // Gone to: the tab stays, and says the same to whoever reads it or takes its picture.
+    Object.assign(w.page, { url: "https://example.com/", loader: "l2", unreachable: undefined });
+    const tab = (await w.send({ method: "create", session: "s-alpha", url: "https://example.com/" })).result.tab as string;
+    const going = w.send({ method: "navigate", session: "s-alpha", tab, url: "https://down.example/" });
+    await new Promise((r) => setTimeout(r, 60));
+    Object.assign(w.page, { url: "chrome-error://chromewebdata/", loader: "l3", unreachable: "https://down.example/" });
+    report(w, tab, { url: "https://down.example/", failed: "ERR_NAME_NOT_RESOLVED" });
+    expect((await going).error?.message).toContain("didn't load: ERR_NAME_NOT_RESOLVED");
+    expect(w.app.tabs.has(tab)).toBe(true);
+    expect((await w.send({ method: "eval", session: "s-alpha", tab, expression: "document.title" })).error?.code).toBe("page_failed");
+    expect((await w.send({ method: "screenshot", session: "s-alpha", tab })).error?.code).toBe("page_failed");
+    // The site is back: a reload brings it, and it reads as ever.
+    const again = w.send({ method: "reload", session: "s-alpha", tab });
+    await new Promise((r) => setTimeout(r, 60));
+    Object.assign(w.page, { url: "https://down.example/", loader: "l4", unreachable: undefined });
+    report(w, tab, { url: "https://down.example/", failed: undefined });
+    expect((await again).ok).toBe(true);
+    expect(await w.send({ method: "eval", session: "s-alpha", tab, expression: "document.title" })).toMatchObject({ ok: true, result: { value: "ready" } });
   });
 
   test("a request with no session is refused", async () => {

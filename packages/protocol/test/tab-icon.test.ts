@@ -28,3 +28,11 @@ describe("TabView.icon", () => {
     expect(p.events[0]).toMatchObject({ tab: { icon } });
   });
 });
+
+describe("TabView.failed", () => {
+  test("a view of a page that loaded has none; one that didn't says why, and the app's report carries it", () => {
+    expect(TabView.parse(view)).not.toHaveProperty("failed");
+    const p = BROWSER_METHODS.browserReport.params.parse({ events: [{ kind: "changed", tab: { ...view, failed: "ERR_CONNECTION_REFUSED" } }] });
+    expect(p.events[0]).toMatchObject({ tab: { failed: "ERR_CONNECTION_REFUSED" } });
+  });
+});

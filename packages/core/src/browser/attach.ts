@@ -44,6 +44,8 @@ export interface BrowserAttachDeps {
   retryMs?: number;
   /** How long one act's gate answer is kept for its remaining requests (tests scale it down). */
   actCacheMs?: number;
+  /** How long a page is waited for (tests scale it down). */
+  pageWaitMs?: number;
 }
 
 /** The pipe name a socket path maps to on Windows, hashed from the path string both ends compute
@@ -65,6 +67,10 @@ const INPUT_METHODS: ReadonlySet<string> = new Set([
 const WORLD_NAME = "moss-browser-attach";
 
 interface World { frameId: string; loaderId: string; contextId: number }
+interface Frame { id?: string; loaderId?: string; url?: string; unreachableUrl?: string }
+
+/** How long an opened page, or one the tab goes to, is waited for; a page that isn't done by then is answered with what there is. */
+const PAGE_WAIT_MS = 5_000;
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -75,6 +81,7 @@ export function startBrowserAttach(deps: BrowserAttachDeps): { close(): Promise<
   let socket: Socket | undefined;
   const worlds = new Map<string, World>();
   const retryMs = deps.retryMs ?? 1_000;
+  const pageWaitMs = deps.pageWaitMs ?? PAGE_WAIT_MS;
 
   const svc = () => {
     const service = deps.service();
@@ -141,6 +148,12 @@ export function startBrowserAttach(deps: BrowserAttachDeps): { close(): Promise<
 
   const facts = (view: TabView): { url: string; title: string } => ({ url: view.url, title: view.title });
 
+  const viewOf = (caller: BrowserCaller, id: string): TabView | undefined => {
+    if (caller.kind !== "agent") return undefined;
+    const owner: TabOwner | undefined = caller.bot !== undefined ? { kind: "bot", bot: caller.bot } : caller.session !== undefined ? { kind: "session", session: caller.session } : undefined;
+    return owner === undefined ? undefined : svc().ownTabs(caller, owner).find((t) => t.id === id);
+  };
+
   const ownView = (caller: BrowserCaller, owner: TabOwner, id: string): TabView => {
     const view = svc().ownTabs(caller, owner).find((t) => t.id === id);
     if (view === undefined) throw new BrowserError("no_tab", `Tab not found: ${id}.`);
@@ -153,10 +166,24 @@ export function startBrowserAttach(deps: BrowserAttachDeps): { close(): Promise<
   const contextGone = (e: unknown): boolean =>
     /Cannot find context|Execution context was destroyed|context with specified id|Inspected target navigated/i.test(e instanceof Error ? e.message : String(e));
 
+  const frameOf = async (caller: BrowserCaller, tab: string): Promise<Frame> =>
+    (await cdp<{ frameTree?: { frame?: Frame } }>(caller, tab, "Page.getFrameTree"))?.frameTree?.frame ?? {};
+
+  /** A tab that stands on a page that didn't load has an empty document in it: what reads it is told that it failed and why, never "an empty page". */
+  const failure = async (caller: BrowserCaller, tab: string, url: string): Promise<BrowserError> => {
+    // The app's report of the reason comes beside the document: given a moment.
+    let why: string | undefined;
+    for (let i = 0; i < 10 && why === undefined; i++) {
+      if (i > 0) await sleep(50);
+      why = viewOf(caller, tab)?.failed;
+    }
+    return new BrowserError("page_failed", `The page ${url.length > 200 ? `${url.slice(0, 200)}…` : url} didn't load${why !== undefined ? `: ${why}` : ""}. The tab shows nothing of it.`);
+  };
+
   const world = async (caller: BrowserCaller, tab: string): Promise<World> => {
-    const tree = await cdp<{ frameTree?: { frame?: { id?: string; loaderId?: string } } }>(caller, tab, "Page.getFrameTree");
-    const frame = tree?.frameTree?.frame;
-    if (typeof frame?.id !== "string") throw new BrowserError("no_tab", "The tab has no page loaded yet.");
+    const frame = await frameOf(caller, tab);
+    if (frame.unreachableUrl) throw await failure(caller, tab, frame.unreachableUrl);
+    if (typeof frame.id !== "string") throw new BrowserError("no_tab", "The tab has no page loaded yet.");
     const loaderId = typeof frame.loaderId === "string" ? frame.loaderId : "";
     const known = worlds.get(tab);
     if (known !== undefined && known.frameId === frame.id && known.loaderId === loaderId) return known;
@@ -188,18 +215,22 @@ export function startBrowserAttach(deps: BrowserAttachDeps): { close(): Promise<
     return reply.result?.value;
   };
 
-  const settle = async (caller: BrowserCaller, tab: string, before: string): Promise<void> => {
-    const until = Date.now() + 5_000;
+  /** Waits until the page that was asked for is there, or says that it failed. `arrived`: whether the tab's document is that page's, not the one before it. */
+  const settle = async (caller: BrowserCaller, tab: string, arrived: (frame: Frame) => boolean): Promise<void> => {
+    const until = Date.now() + pageWaitMs;
     for (;;) {
       try {
-        const ready = await evalIn(caller, tab, "document.readyState");
-        const loader = worlds.get(tab)?.loaderId ?? "";
-        if (ready === "complete" && (before === "" || loader !== before)) return;
-      } catch { /* between documents the page can't answer for a moment */ }
+        if (arrived(await frameOf(caller, tab)) && (await evalIn(caller, tab, "document.readyState")) === "complete") return;
+      } catch (e) {
+        if (e instanceof BrowserError && (e.code === "page_failed" || e.code === "tab_closed")) throw e;
+        // Between documents the page can't answer for a moment.
+      }
       if (Date.now() >= until) return;
       await sleep(100);
     }
   };
+  const loaderOf = async (caller: BrowserCaller, tab: string): Promise<string> => (await frameOf(caller, tab).catch(() => ({}) as Frame)).loaderId ?? "";
+  const anotherThan = (before: string) => (frame: Frame): boolean => before === "" || (frame.loaderId ?? "") !== before;
 
   const handle = async (req: Record<string, unknown>, pluginId: string | undefined): Promise<unknown> => {
     const method = typeof req.method === "string" ? req.method : "";
@@ -223,7 +254,17 @@ export function startBrowserAttach(deps: BrowserAttachDeps): { close(): Promise<
           ...(place !== svc().computerName ? { computer: place } : {}),
         });
         if (pluginId !== undefined) deps.drives?.(session, pluginId, view.id);
-        return { tab: view.id, ...facts(view), viewport: view.viewport };
+        if (url !== undefined && !url.startsWith("about:")) {
+          try {
+            // The tab's first document is the empty one it was made with.
+            await settle(caller, view.id, (f) => f.url === undefined || f.unreachableUrl !== undefined || (f.url !== "" && f.url !== "about:blank"));
+          } catch (e) {
+            // Nobody has its id: a tab left behind on a failed page would only pile up.
+            if (e instanceof BrowserError && e.code === "page_failed") await svc().close(caller, view.id).catch(() => undefined);
+            throw e;
+          }
+        }
+        return { tab: view.id, ...facts(viewOf(caller, view.id) ?? view), viewport: view.viewport };
       }
       case "list":
         return { tabs: svc().ownTabs(caller, owner).map((v) => ({ id: v.id, ...facts(v) })) };
@@ -241,9 +282,14 @@ export function startBrowserAttach(deps: BrowserAttachDeps): { close(): Promise<
         const url = typeof req.url === "string" ? req.url : "";
         dangerous(url);
         await gate(session, bot, "navigate", hostOf(url));
-        const view = await svc().navigate(caller, tabId ?? "", url);
+        const id = tabId ?? "";
+        const from = ownView(caller, owner, id).url;
+        const before = await loaderOf(caller, id);
+        const view = await svc().navigate(caller, id, url);
         if (pluginId !== undefined) deps.drives?.(session, pluginId, view.id);
-        return { tab: facts(view) };
+        // A move within the page it is on (only the part after # differs) brings no new document.
+        if (!(url.includes("#") && from.split("#")[0] === url.split("#")[0])) await settle(caller, id, anotherThan(before));
+        return { tab: facts(ownView(caller, owner, id)) };
       }
       case "back":
       case "forward": {
@@ -254,13 +300,14 @@ export function startBrowserAttach(deps: BrowserAttachDeps): { close(): Promise<
         if (entry.url !== undefined) dangerous(entry.url);
         const before = worlds.get(tabId ?? "")?.loaderId ?? "";
         await cdp(caller, tabId ?? "", "Page.navigateToHistoryEntry", { entryId: entry.id });
-        await settle(caller, tabId ?? "", before);
+        await settle(caller, tabId ?? "", anotherThan(before));
         return { tab: facts(ownView(caller, owner, tabId ?? "")) };
       }
       case "reload": {
-        const before = worlds.get(tabId ?? "")?.loaderId ?? "";
+        // Asked of the tab, not taken from the last read: a page that failed was never read.
+        const before = await loaderOf(caller, tabId ?? "");
         await cdp(caller, tabId ?? "", "Page.reload", {});
-        await settle(caller, tabId ?? "", before);
+        await settle(caller, tabId ?? "", anotherThan(before));
         return { tab: facts(ownView(caller, owner, tabId ?? "")) };
       }
       case "eval": {
@@ -292,6 +339,8 @@ export function startBrowserAttach(deps: BrowserAttachDeps): { close(): Promise<
       }
       case "screenshot": {
         if (pluginId !== undefined) deps.drives?.(session, pluginId, tabId ?? "");
+        const frame = await frameOf(caller, tabId ?? "").catch(() => ({}) as Frame);
+        if (frame.unreachableUrl) throw await failure(caller, tabId ?? "", frame.unreachableUrl);
         const shot = await svc().screenshot(caller, tabId ?? "", { format: "png" });
         return { data: shot.data, width: shot.width, height: shot.height, mimeType: "image/png" };
       }
