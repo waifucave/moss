@@ -78,8 +78,8 @@ export const stories: Story[] = [
   { id: "composer/empty", title: "Empty", render: () => <Demo /> },
   {
     id: "composer/microphone",
-    title: "Nothing typed: the microphone stands where Send stands",
-    notes: "A voice plugin's button, handed to the composer as its microphone: with nothing to send it stands in Send's place, and the first word or picture brings Send back.",
+    title: "Nothing typed: the microphone alone",
+    notes: "A voice plugin's button, handed to the composer as its microphone: with nothing to send it stands alone, and the first word or picture brings Send beside it.",
     render: () => (
       <Demo
         mic={
@@ -107,7 +107,7 @@ export const stories: Story[] = [
   },
   { id: "composer/attachments", title: "Images and a file attached", render: () => <Demo initial="Which of these reads better?" attachments={ATTACHMENTS} /> },
   { id: "composer/too-many", title: "Too many attachments", render: () => <Demo attachments={many} /> },
-  { id: "composer/running", title: "While the bot works, nothing typed", notes: "The round button stops the turn.", render: () => <Demo running /> },
+  { id: "composer/running", title: "While the bot works, nothing typed", notes: "The square stops the turn.", render: () => <Demo running /> },
   {
     id: "composer/running-draft",
     title: "While the bot works, with a draft",
@@ -147,6 +147,16 @@ export const stories: Story[] = [
     render: () => (
       <Bottom>
         <Demo initialMenu="level" />
+      </Bottom>
+    ),
+  },
+  {
+    id: "composer/place",
+    title: "Where the session works",
+    notes: "The folder and the environment stand at the start of the row under the box, the model and the level at its end.",
+    render: () => (
+      <Bottom>
+        <Demo place={{ folder: { name: "web-app", path: "home/Studio/work/web-app" }, computer: { name: "Studio" } }} attachments={ATTACHMENTS} initial="Which of these reads better?" />
       </Bottom>
     ),
   },

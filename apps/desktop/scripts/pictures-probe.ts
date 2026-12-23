@@ -981,6 +981,28 @@ export async function run(ctx: Ctx): Promise<void> {
     await run("[...document.querySelectorAll('.cl-conv-call__toggle')].find((e) => e.textContent.includes('cart.png')).click()"); await sleep(500);
     await shoot(cdp, "08", "look-picture-step", async () => void await run("const u = units.filter((e) => e.dataset.unit === 'tools').pop(); v.scrollTop += u.getBoundingClientRect().top - v.getBoundingClientRect().top - 160"), ...LOOK);
     await run("units.filter((e) => e.dataset.unit === 'tools').pop().querySelector('.cl-conv-tools__summary').click()");
+    // The box with words and two pictures, then its model menu and the effort beside it.
+    await run("v.scrollTop = v.scrollHeight");
+    const files = pictures.slice(0, 2).map((f) => readFileSync(join(OUT, `${f}.png`)).toString("base64"));
+    await cdp.evaluate(at.session, `(() => { const d = new DataTransfer(); ${J(files)}.forEach((b, i) => d.items.add(new File([Uint8Array.from(atob(b), (c) => c.charCodeAt(0))], 'page-' + (i + 1) + '.png', { type: 'image/png' })));
+      const f = document.querySelector('.cl-composer__field'); f.focus(); f.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: d })); return true; })()`);
+    await until("the pictures in the box", 10_000, () => docWith(cdp, ".cl-composer__thumb"));
+    await cdp.send("Input.insertText", { text: "Also change the header on these two pages, so that the search field keeps its place while the list loads" }, at.session);
+    await sleep(500);
+    await shoot(cdp, "08", "look-composer", async () => void await run("v.scrollTop = v.scrollHeight"), ...LOOK);
+    await press(cdp, "the model", ".cl-composer__under button[aria-label^='Model:']", undefined, 10_000);
+    await sleep(400);
+    await shoot(cdp, "08", "look-model-menu", undefined, ...LOOK);
+    if ((await docWith(cdp, "[data-menu-item=effort]")) !== undefined) {
+      await run("document.querySelector('[data-menu-item=effort]').click()"); await sleep(400);
+      await shoot(cdp, "08", "look-effort-menu", undefined, ...LOOK);
+      await run("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+    }
+    await run("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))");
+    await run("document.querySelectorAll('.cl-composer__remove').forEach((e) => e.click())"); await sleep(200);
+    await cdp.evaluate(at.session, "(() => { const f = document.querySelector('.cl-composer__field'); f.focus(); f.select(); return true; })()");
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 }, at.session);
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 }, at.session);
     // Another session's message, and the answer to it.
     const helper = table.find((t) => t.phrase === LOOK_HELPER)!;
     helper.directive = `ACCEPTANCE-CALLS ${J([{ tool: "SendMessage", input: { to: id, message: LOOK_MESSAGE } }])}`;
