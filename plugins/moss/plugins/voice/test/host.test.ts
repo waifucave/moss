@@ -333,6 +333,39 @@ describe("MOSS Voice's host half", () => {
   });
 });
 
+describe("what is said to a bot whose own voice doesn't listen", () => {
+  const listener = (pluginId: string, value: Record<string, unknown> = {}) => ({ pluginId, entryId: pluginId, value: { name: pluginId, listen: "listen", ready: "ready", ...value } });
+  const mac = listener("mac", { fallback: true }), cloud = listener("cloud", { price: "$1 an hour", about: "It goes to Cloud." });
+  const audio = new Uint8Array(10);
+  /** Who was handed the recording. */
+  const heardBy = async (o: Parameters<typeof fake>[0]) => {
+    const f = fake({ providers: [mac, cloud], ...o });
+    expect(await host.ui.listens({ bot: "alpha" })).toBe(true);
+    await host.transcribe({ bot: "alpha", audio });
+    return f.asked.filter((a) => a.point === `${host.PROVIDERS}#listen`).map((a) => a.plugin);
+  };
+
+  test("a bot with no voice, and one whose voice is off, is heard by this environment's own until the person picks another, then by that one", async () => {
+    expect(await heardBy({})).toEqual(["mac"]);
+    expect(await heardBy({ settings: { ...VOICED, "silent@alpha": true } })).toEqual(["mac"]);
+    expect(await heardBy({ settings: { listener: "cloud#cloud" } })).toEqual(["cloud"]);
+  });
+
+  test("a bot whose own voice listens keeps it, whoever is picked", async () => {
+    const own = listener("own", { speak: "speak" });
+    expect(await heardBy({ providers: [mac, cloud, own], settings: { "provider@alpha": "own", "voice@alpha": "v", listener: "cloud#cloud" } })).toEqual(["own"]);
+  });
+
+  test("the setting's choices are the same providers, with what each costs and why one can't be picked; a bot's voice provider is one that speaks, and none is asked", async () => {
+    const f = fake({ providers: [mac, cloud] });
+    expect(await host.ui.providerChoices()).toEqual([{ value: "acceptance-voice", title: "Tone" }]);
+    expect(f.readies).toEqual([]);
+    expect(await host.ui.listenerChoices()).toEqual([{ value: "mac#mac", title: "mac", now: true }, { value: "cloud#cloud", title: "cloud", detail: "$1 an hour", help: "It goes to Cloud." }]);
+    fake({ providers: [cloud], others: { cloud: { ready: false, why: "add your key" } } });
+    expect(await host.ui.listenerChoices()).toEqual([{ value: "cloud#cloud", title: "cloud", detail: "$1 an hour", help: "It goes to Cloud.", off: "add your key" }]);
+  });
+});
+
 describe("what is said to a coding session", () => {
   const listener = (pluginId: string, value: Record<string, unknown> = {}) => ({ pluginId, entryId: pluginId, value: { name: pluginId, listen: "listen", ready: "ready", ...value } });
   const mac = listener("mac", { fallback: true });

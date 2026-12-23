@@ -76,6 +76,8 @@ ${shellCss("panel-tabs.css")}
 // MOSS's Settings is MOSS Code's settings dialog (the settings plugin's SettingsModal): its stylesheet, copied as it is (settings.css),
 // before parts.css, which gives its tokens MOSS's values.
 cpSync(join(root, "..", "..", "plugins", "moss", "plugins", "settings", "client", "styles.css"), join(windowOut, "settings.css"));
+// Who writes down what the person says, on the Voice page, is MOSS Voice's own list: its stylesheet, copied as it is.
+cpSync(join(root, "..", "..", "plugins", "moss", "plugins", "voice", "client", "styles.css"), join(windowOut, "voice.css"));
 // Another environment's screen is MOSS Code's own view (the screen-view plugin's ScreenView): its stylesheet, copied as it is.
 cpSync(join(root, "..", "..", "plugins", "moss", "plugins", "screen-view", "client", "styles.css"), join(windowOut, "screen.css"));
 cpSync(join(root, "src", "window", "parts.css"), join(windowOut, "parts.css"));

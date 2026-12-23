@@ -108,7 +108,7 @@ describe("Settings › Voice", () => {
     expect(screen.getAllByRole("radio").map((r) => [r.textContent, r.getAttribute("aria-checked"), (r as HTMLButtonElement).disabled])).toEqual([["Fish Audio", "false", false], ["This Mac", "false", true]]);
     await act(async () => { fireEvent.click(screen.getByRole("radio", { name: "This Mac" })); await settle(4); });
     expect(a.stored.get("listener")).toBeUndefined();
-    expect(screen.getByText("Pick who writes it down. Until then coding sessions show no microphone.")).toBeTruthy();
+    expect(screen.getByText("Pick who writes it down. Until then there is no microphone.")).toBeTruthy();
     expect(screen.getByText("This Mac: macOS doesn't write down this language.")).toBeTruthy();
     expect((screen.getByRole("combobox") as HTMLSelectElement).value).toBe("gsw");
   });

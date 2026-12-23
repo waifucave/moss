@@ -166,7 +166,8 @@
     "provider": {
       "type": "string",
       "title": "Voice provider",
-      "description": "The provider of this bot's voice (an entry of MOSS Voice's providers, such as fish-audio). Empty: the bot is text-only.",
+      "description": "Who speaks this bot's replies. None: the bot is text-only.",
+      "choices": "providerChoices",
       "default": "",
       "scope": "bot"
     },
@@ -200,8 +201,9 @@
     },
     "listener": {
       "type": "string",
-      "title": "Listens to you in coding sessions",
-      "description": "Who writes down what you say to coding sessions (a voice provider's plugin and entry). Empty: this environment's own.",
+      "title": "Writes down what you say",
+      "description": "To your bots and your coding sessions; a bot whose own voice listens, as Fish Audio's does, keeps it. None: this environment's own.",
+      "choices": "listenerChoices",
       "default": "",
       "scope": "account"
     },

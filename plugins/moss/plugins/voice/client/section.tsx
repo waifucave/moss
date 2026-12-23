@@ -1,7 +1,7 @@
 // The Voice section of Settings (`settings.section`), filled by MOSS Voice: whether replies are spoken at all ("Speak
 // replies", this plugin's own `speakReplies`). Which voice speaks
 // isn't kept here: its own point `moss.voice.modes` takes one filler at a time (P4), and Settings draws its picker (titled "Voice")
-// and tells the user when the one they picked stops. Then what coding sessions use of it: who writes down what the person says there (or why nobody can), in
+// and tells the user when the one they picked stops. Then who writes down what the person says to his bots and coding sessions (or why nobody can), in
 // which language, and the voice they answer in. A choice shows only where there is one.
 import { HelpMark, MossIcon, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useId, useState } from "react";
@@ -20,7 +20,7 @@ function nameOf(language: string): string {
   }
 }
 
-interface Listener { id: string; name: string; ready: boolean; why?: string; unsaid?: true; languages?: string[]; about?: string; price?: string; used?: true }
+export interface Listener { id: string; name: string; ready: boolean; why?: string; unsaid?: true; languages?: string[]; about?: string; price?: string; used?: true }
 interface Speakers { now?: string; choices: { id: string; name: string }[] }
 
 function One({ label, help, choices, now, onPick }: { label: string; help: string; choices: readonly { id: string; name: string }[]; now: string | undefined; onPick: (id: string) => void }) {
@@ -74,6 +74,25 @@ function Listeners({ notes, choices, now, onPick }: { notes: readonly string[]; 
   );
 }
 
+/** Who writes down what is said, as the row both apps show (MOSS's own Settings page draws it too, apps/moss): the list, or one line where there is nothing to pick. */
+export function WhoListens({ listeners, onPick }: { listeners: readonly Listener[]; onPick: (id: string) => void }) {
+  const id = useId();
+  const used = listeners.find((l) => l.used === true);
+  const offered = listeners.filter(pickable);
+  // Why nobody listens yet, and why the others can't be picked.
+  const notes = [...(used === undefined && offered.length > 0 ? [S.listensPick] : []), ...whyNot(listeners.filter((l) => !pickable(l))), ...(listeners.length === 0 ? [S.listensNobody] : [])];
+  if (listeners.length >= 2 || (offered.length === 1 && used === undefined)) return <Listeners notes={notes} choices={listeners} now={used?.id} onPick={onPick} />;
+  return (
+    <div className="cl-settings__row" role="group" aria-labelledby={id}>
+      <div className="cl-settings__text">
+        <span className="cl-settings__label" id={id}>{S.listens}<HelpMark text={S.listensDetail} /></span>
+        {[...(used?.about !== undefined ? [used.about] : []), ...notes].map((n) => <span key={n} className="cl-settings__detail">{n}</span>)}
+      </div>
+      {used !== undefined && <div className="cl-settings__control"><span className="cl-settings__detail">{used.name}</span></div>}
+    </div>
+  );
+}
+
 function CodingRows() {
   const api = usePluginApi();
   const id = useId();
@@ -93,22 +112,11 @@ function CodingRows() {
   if (listeners === undefined) return null;
   const set = (key: string, value: string) => void Promise.resolve(api.settings.set(key, value)).then(load, load);
   const used = listeners.find((l) => l.used === true);
-  const offered = listeners.filter(pickable);
-  // Why nobody listens yet, and why the others can't be picked.
-  const notes = [...(used === undefined && offered.length > 0 ? [S.listensPick] : []), ...whyNot(listeners.filter((l) => !pickable(l))), ...(listeners.length === 0 ? [S.listensNobody] : [])];
   // The languages it says it writes down, else the usual ones.
   const languages = used?.languages ?? LANGUAGES;
   return (
     <>
-      {listeners.length >= 2 || (offered.length === 1 && used === undefined) ? <Listeners notes={notes} choices={listeners} now={used?.id} onPick={(v) => set("listener", v)} /> : (
-        <div className="cl-settings__row" role="group" aria-labelledby={id}>
-          <div className="cl-settings__text">
-            <span className="cl-settings__label" id={id}>{S.listens}<HelpMark text={S.listensDetail} /></span>
-            {[...(used?.about !== undefined ? [used.about] : []), ...notes].map((n) => <span key={n} className="cl-settings__detail">{n}</span>)}
-          </div>
-          {used !== undefined && <div className="cl-settings__control"><span className="cl-settings__detail">{used.name}</span></div>}
-        </div>
-      )}
+      <WhoListens listeners={listeners} onPick={(v) => set("listener", v)} />
       {(used !== undefined || language !== "") && (
         <div className="cl-settings__row">
           <label className="cl-settings__text" htmlFor={`${id}-language`}><span className="cl-settings__label">{S.language}<HelpMark text={S.languageDetail} /></span></label>

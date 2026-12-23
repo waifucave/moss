@@ -439,9 +439,21 @@ describe("Settings", () => {
     await until(() => find("[aria-label='Speak replies']") !== null);
     await click(find("[aria-label='Speak replies']"));
     await until(() => find("[aria-label='Speak replies']")!.getAttribute("aria-checked") === "false");
+    // Who writes down what the person says to his bots and coding sessions: MOSS Voice's own list; one that can't now can't be picked, and a line says why.
+    const listens = () => [...r.container.querySelectorAll<HTMLButtonElement>("[role=radiogroup][aria-label='Writes down what you say'] [role=radio]")];
+    await until(() => listens().length === 6);
+    expect(listens().map((b) => [b.textContent, b.getAttribute("aria-checked"), b.disabled])).toEqual([
+      ["This Mac", "false", false], ["Fish Audio", "true", false], ["Google", "false", false], ["OpenAI", "false", true], ["OpenRouter", "false", false], ["xAI", "false", true],
+    ]);
+    expect(r.container.textContent).toContain("For your bots and your coding sessions. What you say goes to the one you pick.");
+    expect(r.container.textContent).toContain("OpenAI: set to an address of your own, which MOSS doesn't use for speech.");
+    expect(r.container.textContent).toContain("xAI: add your xAI key in Settings first.");
+    await click(listens()[2]!);
+    await until(() => listens()[2]?.getAttribute("aria-checked") === "true");
     expect(callsOf(e, "settings.set")).toEqual([
       { computer: "Studio", id: "model.default", value: "anthropic/claude-haiku" },
       { computer: "Studio", id: "plugin:moss/voice.speakReplies", value: false },
+      { computer: "Studio", id: "plugin:moss/voice.listener", value: "moss/model-google#google" },
     ]);
 
     r.rerender(page("tools"));

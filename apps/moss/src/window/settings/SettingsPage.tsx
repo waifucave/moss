@@ -15,7 +15,8 @@ import { bridge } from "../bridge";
 import { ScreenCard } from "./ScreenCard";
 import { SettingsModal } from "../../../../../plugins/moss/plugins/settings/client/SettingsModal";
 import { type ListedEnvironment, pluginRow, settingsDoor, type SettingsCall } from "../../../../../plugins/moss/plugins/settings/client/door";
-import { EntryRows, ownEntry, ownEnvironment } from "../../../../../plugins/moss/plugins/settings/client/list";
+import { OwnRow, ownEntry, ownEnvironment } from "../../../../../plugins/moss/plugins/settings/client/list";
+import { WhoListens, type Listener } from "../../../../../plugins/moss/plugins/voice/client/section";
 import { isOn } from "../../../../../plugins/moss/plugins/settings/client/places";
 import { Row, Toggle } from "../../../../../plugins/moss/plugins/settings/client/rows";
 import type { ExtraSection, KeyRow, OneAtATimeView, RelayChoice, SettingsValues, ToolsView } from "../../../../../plugins/moss/plugins/settings/client/types";
@@ -378,7 +379,35 @@ function Voice({ listed, onSwitch }: { listed: Listed; onSwitch: (on: boolean) =
   return (
     <>
       <Row label="Voice" help="Each bot's own voice is in its settings."><Toggle label="Voice" on={plugin.enabled} path={VOICE_PATH} onChange={onSwitch} /></Row>
-      {ownEntry(listed.door, `plugin:${VOICE}.speakReplies`) !== undefined ? <EntryRows door={listed.door} app="moss" page="voice" /> : null}
+      <OwnRow door={listed.door} id={`plugin:${VOICE}.speakReplies`} />
+      <Heard door={listed.door} />
+    </>
+  );
+}
+
+/** Who writes down what the person says: MOSS Voice's own list (MOSS Code's Voice page draws the same), over the setting's choices in the settings list. */
+function Heard({ door }: { door: NonNullable<Listed["door"]> }) {
+  const entry = ownEntry(door, `plugin:${VOICE}.listener`);
+  const computer = ownEnvironment(door)?.computer;
+  const list = entry?.choicesFrom;
+  const [all, setAll] = useState<Listener[] | undefined>(undefined);
+  const [failed, setFailed] = useState(false);
+  // Read again with the list: a key added a moment ago counts at once.
+  useEffect(() => {
+    if (list === undefined || computer === undefined) return;
+    let live = true;
+    void door.choices(computer, list).then((cs) => {
+      if (live) setAll(cs.map((c) => ({
+        id: c.value, name: c.title, ready: c.off === undefined, ...(c.off !== undefined ? { why: c.off } : {}), ...(c.help !== undefined ? { about: c.help } : {}), ...(c.detail !== undefined ? { price: c.detail } : {}), ...(c.now === true ? { used: true as const } : {}),
+      })));
+    }, () => undefined);
+    return () => { live = false; };
+  }, [door, computer, list]);
+  if (entry === undefined || computer === undefined || all === undefined) return null;
+  return (
+    <>
+      <WhoListens listeners={all} onPick={(id) => { setFailed(false); void door.set(computer, entry.id, id).catch(() => setFailed(true)); }} />
+      {failed ? <span className="cl-settings__save-failed" role="alert">The choice wasn't kept. Try again.</span> : null}
     </>
   );
 }

@@ -220,6 +220,8 @@ export const PluginSettingView = z.object({
   hidden: z.literal(true).optional(),
   /** An `enum` field's choices, as the manifest lists them: a value, or a value with its title (lane F's ask). */
   options: z.array(z.union([utf16(256, 1), z.object({ value: utf16(256, 1), title: Text })])).max(256).optional(),
+  /** A `string` field whose choices the plugin names when asked: `settings.choices` with the list `plugin:<id>.<key>`. */
+  choices: z.literal(true).optional(),
   /** A `number` field's bounds, as the manifest sets them. */
   min: z.number().optional(),
   max: z.number().optional(),

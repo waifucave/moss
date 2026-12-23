@@ -737,6 +737,25 @@
                             "confirm": {
                               "type": "boolean",
                               "const": true
+                            },
+                            "detail": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "help": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 500
+                            },
+                            "off": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 300
+                            },
+                            "now": {
+                              "type": "boolean",
+                              "const": true
                             }
                           },
                           "required": [
@@ -914,6 +933,25 @@
                   "maxLength": 200
                 },
                 "confirm": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "detail": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "help": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 500
+                },
+                "off": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 300
+                },
+                "now": {
                   "type": "boolean",
                   "const": true
                 }
@@ -1113,6 +1151,25 @@
                       "maxLength": 200
                     },
                     "confirm": {
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "detail": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "help": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 500
+                    },
+                    "off": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 300
+                    },
+                    "now": {
                       "type": "boolean",
                       "const": true
                     }
