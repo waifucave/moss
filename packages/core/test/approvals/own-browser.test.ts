@@ -23,7 +23,7 @@ function world(o: Partial<OwnBrowserOptions> & { browsers?: string[] } = {}) {
   for (const b of o.browsers ?? ["Google/Chrome", "Microsoft Edge"]) mkdirSync(join(under, b), { recursive: true });
   const opened: string[][] = [], ran: string[][] = [], asked: unknown[] = [], changes: boolean[] = [];
   const own = new OwnBrowser({
-    on: true, platform, home, mossHome, store: fileOwnBrowserStore(mossHome), program: async () => PROGRAM,
+    stage: "published", platform, home, mossHome, store: fileOwnBrowserStore(mossHome), program: async () => PROGRAM,
     run: async (argv) => { ran.push(argv); return 0; }, open: (argv) => void opened.push(argv), connected: (yes) => void changes.push(yes), ...o,
   });
   const ask = async (_method: string, params: Record<string, unknown>) => { asked.push(params); return { version: 1, open: params.open, connected: false, extension: null, browser: null }; };
@@ -60,7 +60,7 @@ describe("connecting the person's own browser", () => {
     const w = world();
     await w.own.connect(CHROME);
     const later = new OwnBrowser({
-      on: true, platform: "darwin", home: w.home, mossHome: w.mossHome, store: fileOwnBrowserStore(w.mossHome), program: async () => ({ ...PROGRAM, bun: "/new/moss-plugin-bun" }),
+      stage: "published", platform: "darwin", home: w.home, mossHome: w.mossHome, store: fileOwnBrowserStore(w.mossHome), program: async () => ({ ...PROGRAM, bun: "/new/moss-plugin-bun" }),
       run: async () => 0, open: () => { throw new Error("no page is opened by itself"); }, connected: (yes) => void w.changes.push(yes),
     });
     await later.start();
@@ -101,7 +101,7 @@ describe("connecting the person's own browser", () => {
   });
 
   test("while the extension isn't in the stores there is nothing to see or press", async () => {
-    const w = world({ on: false });
+    const w = world({ stage: "none" });
     expect(await w.own.state()).toBeUndefined();
     expect([w.own.shown, w.own.offers(CHROME), w.own.takeOffer(CHROME)]).toEqual([false, false, false]);
     await expect(w.own.connect()).rejects.toThrow("isn't available yet");
@@ -155,6 +155,15 @@ describe("the cards that lead there", () => {
     const w = talk();
     expect(await w.choice.blocked(BlockedQuestion.parse({ ...w.said, kind: "blocked", why: "unavailable" }), who)).toBe("cancel");
     expect(w.seen()).toEqual(["Connect Chrome to MOSS?", "In this desktop session your agents can only use it through OpenSky for Chrome.", ["Connect Chrome", "Use MOSS's browser"], ["Not now"]]);
+  });
+
+  test("while the stores review it: the switch in Settings works and says so, and no card offers it", async () => {
+    const w = world({ stage: "review" });
+    w.own.heard(CLOSED, w.ask);
+    expect([w.own.shown, w.own.offers(CHROME), w.own.takeOffer(CHROME)]).toEqual([true, false, false]);
+    await w.own.connect();
+    expect(w.opened.length).toBe(1);
+    expect(await w.own.state()).toMatchObject({ on: true, review: true });
   });
 
   test("not in the stores yet: the cards are the ones without it", async () => {

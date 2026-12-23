@@ -44,7 +44,7 @@ import { botShellWriteRoots, grantsCover, hostShellHeldFolders } from "./agents/
 import { pathFolders, pathsClassOnDisk } from "./approvals/ordinary-paths";
 import { EditFolderGrants, editFolderOffer, endGrantsWhenSessionStops } from "./approvals/edit-folders";
 import { ACCESS_META, ACCESS_VERSION, AccessQuestion, AppAccess, fileAccessStore, fileIconStore, phoneAccessLine, type AccessAsker } from "./approvals/app-access";
-import { EXTENSION_PUBLISHED, OwnBrowser, connectionSaid, extensionName, fileOwnBrowserStore } from "./browser/own-browser";
+import { OwnBrowser, connectionSaid, extensionName, extensionStage, fileOwnBrowserStore } from "./browser/own-browser";
 import { BROWSER_CHOICE_TAKES, BlockedQuestion, BrowserChoice, BusyQuestion, FreeNotice } from "./approvals/browser-choice";
 import { AccessLink, callRunsOn, peerSession } from "./approvals/app-access-link";
 import { REQUEST_ACCESS_TOOL, requestAccessTool, type RequestAccessDeps } from "./approvals/request-access";
@@ -4145,7 +4145,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   /** The person's own browser, connected through its extension (browser/own-browser.ts), once they ask for that. */
   const openskyPlugin = process.platform === "darwin" ? "moss/opensky" : "moss/opensky-browser";
   const ownBrowser = new OwnBrowser({
-    on: EXTENSION_PUBLISHED || process.env.MOSS_CONNECT_BROWSER === "1", platform: process.platform, home: opts.parts?.userHome ?? homedir(), mossHome,
+    stage: extensionStage(process.env.MOSS_CONNECT_BROWSER), platform: process.platform, home: opts.parts?.userHome ?? homedir(), mossHome,
     store: fileOwnBrowserStore(mossHome),
     program: async () => {
       const folder = partsRegistry?.registry.get(openskyPlugin)?.folder;
@@ -4225,7 +4225,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     appIcon: (row) => appAccess.icon(row),
     ownBrowser: async () => {
       const state = await ownBrowser.state();
-      return state === undefined ? undefined : { name: state.browser.name, extension: extensionName(state.browser), on: state.on, connected: state.connected };
+      return state === undefined ? undefined : { name: state.browser.name, extension: extensionName(state.browser), on: state.on, connected: state.connected, review: state.review };
     },
     setOwnBrowser: async (on) => { await (on ? ownBrowser.connect() : ownBrowser.disconnect()); },
     home: mossHome,

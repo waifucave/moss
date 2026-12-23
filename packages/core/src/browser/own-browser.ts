@@ -8,15 +8,19 @@
 // * **Taken back** in Settings: OpenSky's door closes, and what was put in place goes, this engine's own files alone.
 // * **What the browser starts** is a file in this environment's `bin`, which nothing but the engine writes; it runs OpenSky's own host
 //   script, from the build, on MOSS's plugin Bun. It is written again at each start, as an update can move either.
-// * Until the extension is in the store (`EXTENSION_PUBLISHED`), none of it is shown.
+// * How far the extension is with the stores (`EXTENSION_STAGE`) says what is shown: nothing yet; the switch in Settings alone, which says that
+//   the extension is being reviewed (the stores' reviewers try it there, in a release); or everything, the cards that offer it included.
 import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { existsSync, readFileSync } from "node:fs";
 import { join, posix, win32 } from "node:path";
 import { z } from "zod";
 import { writeOwnerOnly } from "../approvals/app-access";
 
-/** Whether the version that speaks to MOSS is in the stores. The owner publishes it; then this turns true. */
-export const EXTENSION_PUBLISHED = false;
+/** How far the version that speaks to MOSS is: `review` in the release before it is handed in, `published` once the owner has published it. */
+export type ExtensionStage = "none" | "review" | "published";
+export const EXTENSION_STAGE: ExtensionStage = "none";
+/** Tests: `MOSS_CONNECT_BROWSER=1` is as if it were published. */
+export const extensionStage = (env: string | undefined): ExtensionStage => (env === "1" ? "published" : EXTENSION_STAGE);
 
 export const HOST_NAME = "com.opensky.browser";
 const CHROME_ID = "flfkppajaamjgfmdljlklfdffkdcmicc", EDGE_ID = "bapmmpefcbjabfdfeehimdhldpjaoemd";
@@ -60,8 +64,7 @@ export interface HostProgram { bun: string; script: string; socket: string }
 export interface OwnBrowserKept { on?: boolean; browser?: string; offered?: boolean }
 
 export interface OwnBrowserOptions {
-  /** Shown at all. */
-  on: boolean;
+  stage: ExtensionStage;
   platform: NodeJS.Platform;
   /** The person's home, and MOSS's. */
   home: string;
@@ -153,11 +156,11 @@ export class OwnBrowser {
   }
 
   /** Whether this environment has it at all. */
-  get shown(): boolean { return this.#o.on; }
+  get shown(): boolean { return this.#o.stage !== "none"; }
   get connected(): boolean { return this.#now.connected; }
 
   /** Whether it can be offered: it is in the store, the person hasn't connected it, and `app` (any, without one) is a browser of these. */
-  offers(app?: string): boolean { return this.#o.on && this.#kept.on !== true && (app === undefined || browserOfApp(app) !== undefined); }
+  offers(app?: string): boolean { return this.#o.stage === "published" && this.#kept.on !== true && (app === undefined || browserOfApp(app) !== undefined); }
   /** The one offer in passing: true the first time only. */
   takeOffer(app: string): boolean {
     if (!this.offers(app) || this.#kept.offered === true) return false;
@@ -166,17 +169,17 @@ export class OwnBrowser {
   }
 
   /** For Settings: none while it isn't shown, or no such browser is here. */
-  async state(): Promise<{ browser: BrowserKind; on: boolean; connected: boolean } | undefined> {
-    if (!this.#o.on) return undefined;
+  async state(): Promise<{ browser: BrowserKind; on: boolean; connected: boolean; review: boolean } | undefined> {
+    if (!this.shown) return undefined;
     const here = await this.here();
     const browser = here.find((b) => b.key === this.#kept.browser) ?? here[0];
-    return browser === undefined ? undefined : { browser, on: this.#kept.on === true, connected: this.#now.connected };
+    return browser === undefined ? undefined : { browser, on: this.#kept.on === true, connected: this.#now.connected, review: this.#o.stage === "review" };
   }
 
   /** The person's press: everything on this side, and the extension's page in their browser. */
   connect(app?: string): Promise<BrowserKind> {
     return this.#one(async () => {
-      if (!this.#o.on) throw new Error("This isn't available yet");
+      if (!this.shown) throw new Error("This isn't available yet");
       const here = await this.here();
       const browser = here.find((b) => b === (app === undefined ? undefined : browserOfApp(app))) ?? here[0];
       if (browser === undefined) throw new Error("There is no Chrome, Edge or Brave on this environment");
@@ -207,7 +210,7 @@ export class OwnBrowser {
 
   /** At the engine's start: what the browser starts names this build. */
   start(): Promise<void> {
-    return this.#one(async () => { if (this.#o.on && this.#kept.on === true) await this.#place(await this.here()); })
+    return this.#one(async () => { if (this.shown && this.#kept.on === true) await this.#place(await this.here()); })
       .catch((err: unknown) => this.#o.log?.(`[own browser] it wasn't put in place again: ${err instanceof Error ? err.message : String(err)}`));
   }
 
@@ -216,7 +219,7 @@ export class OwnBrowser {
     this.#sky = ask;
     const before = this.#now.connected;
     this.#now = said;
-    if (!said.open && this.#o.on && this.#kept.on === true) void this.#open(true).catch((err: unknown) => this.#o.log?.(`[own browser] the door didn't open: ${err instanceof Error ? err.message : String(err)}`));
+    if (!said.open && this.shown && this.#kept.on === true) void this.#open(true).catch((err: unknown) => this.#o.log?.(`[own browser] the door didn't open: ${err instanceof Error ? err.message : String(err)}`));
     if (before !== said.connected) { this.#o.connected?.(said.connected); this.#o.changed?.(); }
   }
 

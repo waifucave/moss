@@ -54,7 +54,7 @@ export interface SettingsSources {
   setApp?(row: string, answer: AppAccessAnswer): void;
   appIcon?(row: string): string | null | Promise<string | null>;
   /** Connecting the person's own browser (browser/own-browser.ts): none where it isn't offered. */
-  ownBrowser?(): Promise<{ name: string; extension: string; on: boolean; connected: boolean } | undefined>;
+  ownBrowser?(): Promise<{ name: string; extension: string; on: boolean; connected: boolean; review?: boolean } | undefined>;
   setOwnBrowser?(on: boolean): Promise<void>;
   toolRows?(): { pluginId: string; name: string; server: string; tools: { permission: "allow" | "ask" | "deny" }[] }[];
   /** "Agents per bot" here (settings.ts's one reader), and its writer. */
@@ -507,11 +507,11 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
   if (browser !== undefined) {
     put({
       id: `${APP_ACCESS_ID_PREFIX}connect`, section: APP_ACCESS_SECTION, title: `Connect ${browser.name}`, apps: BOTH, kind: "toggle", value: browser.on, belongs: "computer", rule: "open",
-      help: `Agents then work in ${browser.name} on ${self.name} in tabs of their own, behind your windows. Turning it on opens the page of ${browser.extension} there, where you add it.`,
+      help: `Agents then work in ${browser.name} on ${self.name} in tabs of their own, behind your windows. Turning it on opens the page of ${browser.extension} there, where you add it.${browser.review === true ? " The extension is being reviewed: until that is done, its page there shows the version before." : ""}`,
     }, async (value) => { await s.setOwnBrowser?.(value === true); });
     if (browser.on) put({
       id: `${APP_ACCESS_ID_PREFIX}connect.state`, section: APP_ACCESS_SECTION, title: browser.extension, apps: BOTH, kind: "state",
-      value: browser.connected ? "Connected" : `Waiting: add it in ${browser.name} on ${self.name}`, belongs: "computer", rule: "no",
+      value: browser.connected ? "Connected" : browser.review === true ? "The extension is being reviewed" : `Waiting: add it in ${browser.name} on ${self.name}`, belongs: "computer", rule: "no",
     });
   }
   const kept = new Set([...(state.apps ?? [])].sort((a, b) => b.at - a.at).slice(0, APP_ROWS_MAX).map((a) => a.row));

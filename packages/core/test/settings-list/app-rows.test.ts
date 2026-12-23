@@ -51,6 +51,9 @@ describe("the apps in the settings list", () => {
     await w.list.set({ kind: "phone", device: BETA } as never, { computer: "Studio", id: "opensky:connect", value: true });
     expect(set).toEqual([true]);
     expect((await w.shown())[1]).toMatchObject({ title: "OpenSky for Chrome", kind: "state", value: "Waiting: add it in Chrome on Studio" });
+    const review = { ...own, review: true };
+    const reviewed = await world([], { more: { ownBrowser: async () => review, setOwnBrowser: async () => {} } }).shown();
+    expect([reviewed[0]!.help, reviewed[1]!.value]).toEqual([expect.stringContaining("is being reviewed"), "The extension is being reviewed"]);
     own.connected = true;
     expect((await w.shown())[1]!.value).toBe("Connected");
     expect(await world([], { more: { ownBrowser: async () => undefined, setOwnBrowser: async () => {} } }).shown()).toEqual([]);
