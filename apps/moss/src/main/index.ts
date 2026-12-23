@@ -602,6 +602,9 @@ async function openWindow(): Promise<BrowserWindow> {
   windowMaterial = material;
   const win = new BrowserWindow({
     width: 1280, height: 820, minWidth: 640, minHeight: 480, show: false, title: devCopyTitle(identity.productName, devCopy),
+    // Below MOSS Code's window there, which stands in the screen's middle at the same size: a window that is covered whole stops drawing the parts of its page that run in
+    // other processes (a card's buttons, a plugin's panel), and with no window manager nothing brings it up again.
+    ...(onXvfb.on ? { x: 0, y: 160 } : {}),
     ...materialOptions(material, nativeTheme.shouldUseDarkColors ? "#000000" : "#FFFFFF"),
     ...(process.platform === "darwin" ? { titleBarStyle: "hiddenInset" as const, trafficLightPosition: { x: 9, y: 15 } } : {}),
     ...(headless ? { skipTaskbar: true, focusable: false } : {}),
