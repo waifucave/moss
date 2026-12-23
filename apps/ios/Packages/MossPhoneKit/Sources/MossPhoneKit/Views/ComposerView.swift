@@ -674,8 +674,8 @@ struct QuestionComposerView: View {
                     Button { draft.toggle(i, in: p) } label: {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(verbatim: q.options[i].label).font(.body).fadesWhenLong(wrapLines: 3)
-                                if let d = q.options[i].detail { Text(verbatim: d).font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 4) }
+                                Text(verbatim: q.options[i].label).font(.body).fixedSize(horizontal: false, vertical: true)
+                                if let d = q.options[i].detail { Text(verbatim: d).font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true) }
                                 if let pv = q.options[i].preview {
                                     ScrollView([.vertical, .horizontal]) { Text(verbatim: pv).font(.caption.monospaced()).fixedSize().padding(8) }
                                         .frame(maxHeight: 96).background(.background.secondary, in: RoundedRectangle(cornerRadius: 8))

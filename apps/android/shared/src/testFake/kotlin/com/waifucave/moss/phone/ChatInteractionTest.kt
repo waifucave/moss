@@ -234,6 +234,19 @@ class ChatInteractionTest {
         compose.onNodeWithText("Weekly review").assertIsDisplayed()
     }
 
+    @Test fun aLongAskedQuestionIsReadToItsEndByAPress() {
+        val long = (1..12).joinToString("\n") { "Line $it of the question" }
+        compose.setContent { MossTheme(false) { AskedQuestionRow(AskedQuestion("ask_long", text = long, state = QuestionState.Answered), "Luna") } }
+        val row = compose.onNodeWithTag("asked-question")
+        val short = row.fetchSemanticsNode().size.height
+        row.performClick()
+        compose.waitForIdle()
+        assertTrue("the rest of it shows", row.fetchSemanticsNode().size.height > short * 1.4)
+        row.performClick()
+        compose.waitForIdle()
+        assertEquals(short, row.fetchSemanticsNode().size.height)
+    }
+
     @Test fun materialSwatchesFollowAllSixOfferedChoices() {
         val choices = (1..6).map { SettingChoice(SettingValue.Text("finish-$it"), "Finish $it") }
         var chosen: SettingChoice? = null

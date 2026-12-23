@@ -29,6 +29,7 @@ import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -128,6 +129,9 @@ class MossEndToEndTest {
             assertEquals(beforeJoin, Runner.text("/phones"))
             duplicate.unpair()
             other.unpair()
+
+            // The app says when it was built and from which commit.
+            assertNotNull(com.waifucave.moss.phone.ui.appBuilt(androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext))
 
             // Settings' own pages of this environment, read and changed through the engine's phone doors.
             val hostPages = com.waifucave.moss.phone.vm.HostSettingsModel(client, PhoneApp.moss)
