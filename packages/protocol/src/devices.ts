@@ -448,6 +448,9 @@ export const DEVICES_METHODS = {
         /** The engine's own word to a session that runs on the receiving computer (a message it sent wasn't delivered):
          *  never the person's; it starts a turn as the engine's notice does. */
         z.strictObject({ from: z.literal("notice"), label: utf16(120, 1), text: utf16(1_000_000), approval: CommandApprovalNote.optional() }),
+        /** The engine's own note, which starts no turn (the person took over the session's browser tab): never a plugin's or a
+         *  hook's. An older receiver refuses it, and the session hears the notice that follows. */
+        z.strictObject({ from: z.literal("note"), label: utf16(120, 1), text: utf16(1_000_000), by: z.strictObject({ kind: z.literal("core") }) }),
         z.strictObject({ from: z.literal("routine"), routine: utf16(128, 1), name: utf16(200), sideThread: SessionId, text: utf16(1_000_000), failed: z.boolean().optional() }),
         /** An agent's final report reaching its bot. */
         z.strictObject({

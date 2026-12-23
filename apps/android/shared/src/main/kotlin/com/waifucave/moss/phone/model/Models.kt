@@ -183,7 +183,20 @@ data class ChatMessage(
     /** What the person answered (or that they skipped), from the question's own record: drawn instead of the words written for the bot. */
     val answers: List<QuestionAnswer>? = null,
     val markdownOnly: Boolean = false,
+    /** The whole bubbles there are of an answer the bot is still writing. */
+    val coming: Boolean = false,
+    /** Its row's own identity, when the answer took the place of its first bubbles: the row, and what stands in it, stay. */
+    val row: String? = null,
+    /** When it came, or last gained bubbles, while the person was here (ms, a clock of its own): it moves in (`MessageMotion`). */
+    val cameAt: Long? = null,
+    /** How many of its bubbles stood there before that, and what the thinking bubble said that the first new one was. */
+    val stood: Int = 0,
+    val became: String? = null,
+    /** The person sent it from this phone, just now. */
+    val sent: Boolean = false,
 ) {
+    val rowId: String get() = row ?: id
+
     companion object {
         fun report(id: String, title: String, text: String, at: Long) =
             ChatMessage(id, MessageRole.agent, text, at, title = title, markdownOnly = true)
@@ -481,6 +494,8 @@ sealed class EngineEvent {
     data class StatusLine(val subject: String, val line: String?) : EngineEvent()
     /** What a bot is doing right now, in the engine's words, while its turn runs (`turn_step`); `null`: it has answered. */
     data class TurnStep(val subject: String, val text: String?) : EngineEvent()
+    /** The next whole bubbles of the answer a bot is writing (`reply_bubble`); `first`: they begin it. */
+    data class ReplyBubble(val subject: String, val text: String, val first: Boolean) : EngineEvent()
     data class Message(val subject: String, val message: ChatMessage) : EngineEvent()
     /** A message already shown changed how it stands (`message_delivery`, or a `turn_started` naming it): its mark now, `null` for none. */
     data class Delivered(val subject: String, val id: String, val mark: Delivery?) : EngineEvent()

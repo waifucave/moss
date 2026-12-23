@@ -13,6 +13,7 @@ const LEAVES = [
   // The fade (docs/brand.md): a mask over a text's end, on the text itself, which holds nothing.
   ".cv-summary", ".cv-title", ".cv-meta", ".cv-status__text", ".cv-last", ".cv-step__value",
   ".cv-ring::before", // the light round a running block (rotates)
+  ".cl-voice-talk__status", ".cl-voice-talk__note", // the microphone's short line on the new session page, a text's end too
   ".cv-dot", // the status dot (breathes while waiting)
   ".cv-card", // an ended block, dimmed
   ".cv-ring[data-handover]::before", // the running light taking over from an arriving message (appears at its point)

@@ -322,7 +322,7 @@ public final class TabBarModel {
             iconOverride[id] = nil; iconConfirmed.remove(id)
         default: break
         }
-        for m in models.values { m.apply(event) }
+        for m in models.values { m.hears(event) }
         reconcile()
     }
 

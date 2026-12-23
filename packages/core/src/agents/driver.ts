@@ -15,6 +15,7 @@
 // * The user's interrupt is ACP's `session/cancel`; `stop` cancels, then ends the agent's process group.
 // * Everything recorded and the turn's final text pass `redact` first (review 9): the bridge's token must not reach the
 //   session's log through the agent's own words or a tool call's input.
+import type { PromptPicture } from "./acp/session";
 import { AGENT_STALL_MS, type AgentEvent, type AgentSession, type AgentTurnEnd, type SteerOutcome } from "../contracts/agent-backend";
 import { isContractError } from "../contracts/common";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../contracts/session-host";
@@ -56,7 +57,7 @@ export interface AgentDriverOptions {
    *  was opened and nobody has typed yet, so a start that would ask the person anything fails instead of asking). */
   start(o?: { warm?: boolean }): Promise<AgentSession>;
   /** The prompt a turn's input becomes. */
-  promptOf(input: TurnInput): Promise<{ text: string; images?: { mimeType: string; data: string }[] }>;
+  promptOf(input: TurnInput): Promise<{ text: string; images?: PromptPicture[] }>;
   /** The agent started (each time it does): what it reported of itself, for the per-agent memory of its models. */
   started?(session: AgentSession): void;
   /** Called once the agent's process is gone for good: revoke the token, stop watching. */

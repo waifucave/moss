@@ -65,10 +65,12 @@ final class ViewModelTests: XCTestCase {
         let m = ConversationModel(source: .bot(SampleData.bots[0]), client: c)
         await m.load()
         m.draft = "Hello"
+        await c.holdSend()
         let sending = Task { await m.send() }
-        await Task.yield()
+        await c.sendIsOnItsWay()
         XCTAssertEqual(m.draft, "Hello", "still on its way")
         m.draft += " and the next"
+        await c.letSendGo()
         let went = await sending.value
         XCTAssertTrue(went)
         XCTAssertEqual(m.draft, " and the next")

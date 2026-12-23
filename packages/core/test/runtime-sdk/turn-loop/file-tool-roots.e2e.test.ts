@@ -5,6 +5,8 @@
 //
 // The SDK's own swap seam is internal to its bundle, so the races here are driven from MOSS's side: a link put in
 // place inside the `canUseTool` answer, after MOSS's check judged the path and before the runtime writes.
+import { stageSessionImage } from "../../../src/agent/stage-image";
+import { receivedRootOf } from "../../../src/bots/staged-files";
 import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -144,6 +146,25 @@ describeWithEmbeddedRuntime("the bot driver's file tools on agent SDK 0.0.77", (
         expect(r.content).not.toContain("CACHED-DECISIONS");
       }
       expect(results(end).find((r) => r.name === "Bash")?.content).toContain("done");
+    } finally {
+      await driver.stop();
+    }
+  }, 60_000);
+
+  darwinTest("a picture the person sent a bot opens with its Read tool from the folder it is kept in beside the home", async () => {
+    const home = join(realpathSync(temp("moss-sent-")), "home");
+    mkdirSync(home, { recursive: true });
+    const ctx = context(home, "winter-test/calls");
+    mkdirSync(ctx.paths.scratch, { recursive: true });
+    const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+    const picture = stageSessionImage({ sessionId: ctx.sessionId, mediaType: "image/png", dataBase64: png }, { folder: join(receivedRootOf(home), ctx.sessionId) });
+    const fence = new MossFence({ home: dirname(home), mossHome: home, temp: join(dirname(home), "fence-temp") });
+    const driver = new BotSessionDriver(ctx, { home, spawn, canUseTool: allow, sandbox: () => ({}), stopGraceMs: 5_000, log: () => {}, fileFence: botFileFence(fence, home) });
+    try {
+      const calls = [picture, join(dirname(picture), "image_9.png")].map((file_path) => `CALL Read ${JSON.stringify({ file_path })}`).join("\n");
+      const end = await driver.turn(user(calls), control());
+      // The picture opens (an image has no words of its own); one that isn't there says so.
+      expect(results(end).filter((r) => r.name === "Read").map((r) => r.isError)).toEqual([false, true]);
     } finally {
       await driver.stop();
     }
