@@ -587,7 +587,7 @@ index cd429c1..2f7f6ae 100644
      } else {
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..7f7bf61
+index 0000000..d70c9b6
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
 @@ -0,0 +1,1229 @@
@@ -825,7 +825,7 @@ index 0000000..7f7bf61
 +    ui.painter().rect_filled(full, 0.0, p.ground);
 +    let under = Rect::from_min_max(pos2(full.min.x, full.min.y + parts::TOP), full.max);
 +    // The first mark between the pages being organized stands before the first page: it needs room too.
-+    let room = if organizing(app) { under.shrink2(vec2(28.0, 0.0)) } else { under };
++    let room = if organizing(app) { under.shrink2(vec2(20.0, 0.0)) } else { under };
 +    let mut page = ui.new_child(egui::UiBuilder::new().id_salt("quiet_page").max_rect(room));
 +    side_panels::document_view(app, &mut page, room);
 +    // The strip is written on the ground, not on a page that scrolled under it.

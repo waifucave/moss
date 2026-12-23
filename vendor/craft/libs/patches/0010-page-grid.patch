@@ -1,3 +1,16 @@
+diff --git a/crates/ui-widgets/src/tile_grid/grid.rs b/crates/ui-widgets/src/tile_grid/grid.rs
+index dfd8cb6..a4c083e 100644
+--- a/crates/ui-widgets/src/tile_grid/grid.rs
++++ b/crates/ui-widgets/src/tile_grid/grid.rs
+@@ -590,6 +590,8 @@ impl<'a, K: Clone + Eq + Hash + Send + Sync + 'static> TileGrid<'a, K> {
+                 .chain(end)
+                 .filter_map(|at| layout.gap(at, offset, width).map(|gap| (at, Self::group_rect(gap.translate(view.min.to_vec2()), view, rtl))))
+                 .filter(|(_, rect)| rect.intersects(clip))
++                // MOSS: the first gap lies on the grid's edge; its mark stays whole.
++                .map(|(at, rect)| (at, rect.translate(egui::vec2((clip.min.x - rect.min.x).max(0.0), 0.0))))
+                 .collect::<Vec<_>>()
+         };
+         let priority = HitPriority::new(HitLevel::Edge, 0);
 diff --git a/crates/ui-widgets/src/tile_grid/tile.rs b/crates/ui-widgets/src/tile_grid/tile.rs
 index 4cc69d9..65e8d18 100644
 --- a/crates/ui-widgets/src/tile_grid/tile.rs
