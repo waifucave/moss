@@ -337,7 +337,7 @@ struct ComposerView: View {
             spoken = true
             dictation?.start(text: model.draft, cursor: focused ? FieldCursor.range : nil) { text, cursor in
                 model.draft = text
-                if focused { FieldCursor.move(to: cursor) }
+                if focused { FieldCursor.move(to: cursor, in: text) }
             }
         }
     }

@@ -102,7 +102,7 @@ struct CodeHome: View {
                         spoken = true
                         dictation?.start(text: model.firstMessage, cursor: focused ? FieldCursor.range : nil) { text, cursor in
                             model.firstMessage = text
-                            if focused { FieldCursor.move(to: cursor) }
+                            if focused { FieldCursor.move(to: cursor, in: text) }
                         }
                     }
                 }

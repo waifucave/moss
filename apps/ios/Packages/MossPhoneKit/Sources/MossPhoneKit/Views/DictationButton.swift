@@ -105,11 +105,16 @@ struct Dictates: ViewModifier {
         guard let input = current, let r = input.selectedTextRange else { return nil }
         return NSRange(location: input.offset(from: input.beginningOfDocument, to: r.start), length: input.offset(from: r.start, to: r.end))
     }
-    /// Once the field drew its new text.
-    static func move(to offset: Int) {
-        DispatchQueue.main.async {
-            guard let input = current, let at = input.position(from: input.beginningOfDocument, offset: offset) else { return }
-            input.selectedTextRange = input.textRange(from: at, to: at)
+    /// Puts the cursor at `offset` once the field holds `text`: SwiftUI gives it the new text some frames later, and the cursor its end.
+    static func move(to offset: Int, in text: String) {
+        Task {
+            for _ in 0..<20 {
+                try? await Task.sleep(for: .milliseconds(16))
+                guard let input = current, let all = input.textRange(from: input.beginningOfDocument, to: input.endOfDocument) else { return }
+                guard input.text(in: all) == text else { continue }
+                if let at = input.position(from: input.beginningOfDocument, offset: offset) { input.selectedTextRange = input.textRange(from: at, to: at) }
+                return
+            }
         }
     }
     private static var current: (any UITextInput)? {

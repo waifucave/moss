@@ -13,6 +13,7 @@ import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureScreenRoboImage
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
+import com.waifucave.moss.phone.client.FakeLaunch
 import com.waifucave.moss.phone.client.SampleData
 import com.waifucave.moss.phone.model.PhoneApp
 import com.waifucave.moss.phone.ui.*
@@ -28,6 +29,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowSpeechRecognizer
 import java.util.Locale
 
 /** An ear with nothing behind it: a test says what it hears. */
@@ -117,8 +119,19 @@ class DictationTest {
         assertNull(SystemEar.pick(mine, listOf("ja-JP")))
     }
 
-    /** A phone without a recogniser of its own (as this JVM is) has none to offer. */
-    @Test fun aPhoneThatCantDoItItselfSaysSo() = assertFalse(SystemEar(compose.activity).here)
+    /** Whether there is a microphone at all is Android's word on its on-device recogniser, whatever else the phone has. */
+    @Test fun aPhoneThatCantDoItItselfSaysSo() {
+        try {
+            ShadowSpeechRecognizer.setIsOnDeviceRecognitionAvailable(false)
+            assertFalse(SystemEar(compose.activity).here)
+            val said = mutableListOf<DictationHeard>()
+            SystemEar(compose.activity).begin { said += it }
+            assertEquals(listOf<DictationHeard>(DictationHeard.Refused(DictationRefusal.language)), said)
+            assertNull("no recogniser is made", ShadowSpeechRecognizer.getLatestSpeechRecognizer())
+            ShadowSpeechRecognizer.setIsOnDeviceRecognitionAvailable(true)
+            assertTrue(SystemEar(compose.activity).here)
+        } finally { ShadowSpeechRecognizer.reset() }
+    }
 
     // MARK: The box
 
@@ -219,6 +232,27 @@ class DictationTest {
         assertEquals("nothing listens before the person said yes", 0, ear.begun)
         val asked = shadowOf(compose.activity).nextStartedActivity ?: shadowOf(compose.activity).lastRequestedPermission
         assertNotNull(asked)
+    }
+
+    @OptIn(ExperimentalRoborazziApi::class)
+    @Test fun theNewSessionPageHasItToo() {
+        shadowOf(compose.activity.application).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        compose.runOnUiThread { compose.activity.actionBar?.hide() }
+        val launch = FakeLaunch.of(scenario = Scenario.quiet).still()
+        val client = launch.client()
+        compose.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides compose.activity, LocalDictationEar provides { ear }) { MossCodeApp(client, launch.launch, false) }
+        }
+        compose.waitUntil(20_000) { compose.onAllNodesWithTag("composer-microphone").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        tap()
+        hear { say(DictationHeard.Listening); say(DictationHeard.Level(0.6f)); words("Move the settings page", "to the new form") }
+        compose.onNodeWithTag("new-prompt", useUnmergedTree = true).assertTextEquals("Move the settings page to the new form")
+        captureScreenRoboImage("build/outputs/roborazzi/code-dictation-new-session-light.png")
+        tap(); hear { say(DictationHeard.Done) }
+        microphone.assertContentDescriptionEquals("Dictate")
+        compose.onNodeWithContentDescription("Start and send").assertIsDisplayed()
+        assertTrue("nothing starts by itself", client.started.isEmpty())
     }
 
     // MARK: Pictures
