@@ -1205,6 +1205,10 @@ if (bars.length > 0) {
   // The bar is read bare, over its whole length: what stands in it covers what lies beneath, and the rim of a tab's small round mark is smoothed a
   // little differently from one drawing to the next (four pixels, up to 24 of 255, hundreds of pixels from the line), which says nothing about the bar.
   await real.addStyleTag({ content: ".cl-window__bar * { visibility: hidden !important; }" });
+  // Every photograph paints the whole view, in software, and only the bar's 45 px are read: a lower view shows the same bar with room to spare round
+  // it (the windows keep their own sizes) and paints a third of it. At the full 1100 the pass took four to six of a leg's 18 minutes.
+  await real.setViewportSize({ width: 1600, height: 360 });
+  const barsFrom = Date.now();
   /** The appearances in which the bar without its blur was seen to fail the check, as it must. */
   const seen = new Set();
   for (const theme of themes) {
@@ -1220,7 +1224,8 @@ if (bars.length > 0) {
       let backing;
       try {
         // The page's own headings stand above the window even with the others put away: a photograph is taken of what is in view only.
-        await bar.scrollIntoViewIfNeeded({ timeout: 5000 });
+        // In the middle, so the blur has what lies above and below the bar to work with.
+        await bar.evaluate((e) => e.scrollIntoView({ block: "center", behavior: "instant" }), undefined, { timeout: 5000 });
         // A shard moves only while it is in view, so its motion starts now. It is held at its first frame once it has: the two photographs then
         // differ by the line alone.
         await real.waitForTimeout(250);
@@ -1255,6 +1260,7 @@ if (bars.length > 0) {
     }
     if (!seen.has(theme) && bars.some(([t]) => t === theme)) problems.push(`${theme}: no window showed the line under its bar, so the bar's check proved nothing`);
   }
+  console.log(`the bar's pass: ${bars.length} windows in ${((Date.now() - barsFrom) / 60000).toFixed(1)} minutes`);
   await graphics.close();
 }
 const expected = Array.from({ length: themes.length * ids.length }, (_, i) => i).filter(i => ownsPosition(shard, i)).length;
