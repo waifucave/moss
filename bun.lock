@@ -569,6 +569,7 @@
       "dependencies": {
         "@waifucave/clover-provider-catalog": "0.0.129",
         "@waifucave/clover-provider-runtime": "0.0.129",
+        "@waifucave/moss-plugin-sdk": "workspace:*",
       },
       "devDependencies": {
         "@types/bun": "1.4.4",
@@ -580,6 +581,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@waifucave/clover-provider-runtime": "0.0.129",
+        "@waifucave/moss-plugin-sdk": "workspace:*",
       },
       "devDependencies": {
         "@types/bun": "1.4.4",
@@ -591,6 +593,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@waifucave/clover-provider-runtime": "0.0.129",
+        "@waifucave/moss-plugin-sdk": "workspace:*",
       },
       "devDependencies": {
         "@types/bun": "1.4.4",
@@ -614,6 +617,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@waifucave/clover-provider-runtime": "0.0.129",
+        "@waifucave/moss-plugin-sdk": "workspace:*",
       },
       "devDependencies": {
         "@types/bun": "1.4.4",

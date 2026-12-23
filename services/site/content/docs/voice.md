@@ -13,7 +13,7 @@ MOSS Voice speaks and listens through voice providers. A plugin can add others; 
 
 - **Fish Audio** needs a Fish Audio key of your own: add it in Settings, under **Keys and sign-ins**.
 - **This Mac**, on a Mac, needs nothing: it is what macOS itself offers, offline. [MOSS Code](#in-moss-code) uses it until you pick another. Windows and Linux have nothing like it in MOSS yet.
-- **OpenAI**, **Google**, **xAI** and **OpenRouter** write down what you say in MOSS Code, and don't speak. They use the API key their models use, from **Keys and sign-ins**; signing in with a ChatGPT or Grok account isn't enough.
+- **OpenAI**, **Google**, **xAI** and **OpenRouter** write down what you say in MOSS Code, and don't speak. They use the API key their models use, from **Keys and sign-ins**; signing in with a ChatGPT or Grok account isn't enough. One you set to an address of your own can't be picked: its key goes to that address alone.
 
 ## Talking to a bot
 

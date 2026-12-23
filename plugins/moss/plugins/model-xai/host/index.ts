@@ -3,5 +3,6 @@
 // this code never sees it. It takes an API key alone: xAI's pages don't allow the
 // Grok account's sign-in (`moss/model-xai-oauth`) for it.
 import { speechListenerHandlers } from "@waifucave/clover-provider-runtime";
+import { heedingOwnAddress } from "@waifucave/moss-plugin-sdk/own-address";
 
-export const { listen, ready } = speechListenerHandlers({ model: "xai/grok-voice-transcribe-2.0", auth: "api-key", name: "xAI" });
+export const { listen, ready } = heedingOwnAddress("xAI", speechListenerHandlers({ model: "xai/grok-voice-transcribe-2.0", auth: "api-key", name: "xAI" }));

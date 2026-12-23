@@ -6,6 +6,7 @@ import { SPEECH_MODELS } from "@waifucave/clover-provider-catalog";
 import { catalogPointDecl } from "@waifucave/moss-plugin-sdk";
 import type { PluginRecord } from "../../../src/contracts/plugin-registry";
 import { FakePluginRegistry } from "../../../src/contracts/fakes/plugin-registry";
+import { fetchErrorFrom, fetchFailure } from "../../../src/plugin-host/fetch-wire";
 import { BUNDLED_CHILDREN_DIR, SPEECH_LISTENERS, modelPluginFolder, modelPluginId } from "../../../src/runtime-sdk/model-plugins/bundled";
 import { keychainModelPluginCredentials } from "../../../src/runtime-sdk/model-plugins/keychain-tokens";
 import { modelPluginApiHandlers } from "../../../src/runtime-sdk/model-plugins/plugin-api";
@@ -18,13 +19,14 @@ const manifestOf = (id: string) => Bun.file(join(BUNDLED_CHILDREN_DIR, modelPlug
 type Handlers = Record<"listen" | "ready", (args: unknown, ctx: unknown) => Promise<unknown>>;
 
 /** The plugin's record as the registry holds a bundled one, and a context whose `net.fetch` is the core's. */
-async function world(id: string, key: string | null) {
+async function world(id: string, key: string | null, ownAddress?: string) {
   const manifest = await manifestOf(id);
   const record = { id: modelPluginId(id), source: "bundled", capabilities: manifest.capabilities, granted: manifest.capabilities, manifest } as unknown as PluginRecord;
   const seen: { host: string; path: string; key: string | null }[] = [];
   const secrets = { get: async (name: string) => (key === null || name !== `${id}:default` ? null : JSON.stringify({ kind: "api-key", key })) };
   const api = modelPluginApiHandlers({
     registry: { get: () => record } as never,
+    userEndpoint: () => ownAddress,
     ...keychainModelPluginCredentials({ registry: { get: () => record }, secrets: secrets as never }),
     fetch: async (url, init) => {
       const u = new URL(url);
@@ -33,10 +35,12 @@ async function world(id: string, key: string | null) {
       return Response.json({ text: "Run the tests.", steps: [{ type: "model_output", content: [{ type: "text", text: "Run the tests." }] }] });
     },
   });
-  const ctx = {
-    signal: new AbortController().signal,
-    api: { net: { fetch: (...args: unknown[]) => api["net.fetch"]!({ pluginId: record.id, process: "moss", record, path: "net.fetch" } as never, args) } },
+  // A refusal reaches the host half as it crosses the link.
+  const fetch = async (...args: unknown[]) => {
+    try { return await api["net.fetch"]!({ pluginId: record.id, process: "moss", record, path: "net.fetch" } as never, args); }
+    catch (err) { throw fetchErrorFrom(JSON.parse(JSON.stringify(fetchFailure(err)))); }
   };
+  const ctx = { signal: new AbortController().signal, api: { net: { fetch } } };
   const host = (await import(join(BUNDLED_CHILDREN_DIR, modelPluginFolder(id), "host", "index.ts"))) as Handlers;
   return { manifest, seen, ctx, host };
 }
@@ -54,6 +58,13 @@ describe("a provider's plugin as a listener", () => {
       expect(await none.host.ready({}, none.ctx)).toMatchObject({ ready: false, why: `add your ${l.name} key in Settings first` });
       expect(await none.host.listen({ audio: new Uint8Array(32_000), format: "pcm16-16k" }, none.ctx)).toEqual({ note: `To write down what you say, add your ${l.name} key in Settings first.` });
       expect(none.seen).toEqual([]);
+    });
+
+    test(`${id}: set to an address of the person's own, it isn't asked and says so`, async () => {
+      const own = await world(id, KEY, "http://127.0.0.1:8080");
+      expect(await own.host.ready({}, own.ctx)).toEqual({ ready: false, why: "set to an address of your own, which MOSS doesn't use for speech" });
+      expect(await own.host.listen({ audio: new Uint8Array(32_000), format: "pcm16-16k" }, own.ctx)).toEqual({ note: `${l.name} is set to an address of your own, which MOSS doesn't use for speech.` });
+      expect(own.seen).toEqual([]);
     });
 
     test(`${id}: its choice says what it costs and where the words go, in one sentence`, async () => {

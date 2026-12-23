@@ -109,6 +109,7 @@ describe("Settings › Voice", () => {
   test("those that can't be picked for the same reason share a line", () => {
     const key = (name: string) => ({ name, why: `add your ${name} key in Settings first` });
     expect(whyNot([key("Google"), key("OpenAI"), { name: "xAI", why: "xAI didn't take your key" }, key("OpenRouter")])).toEqual(["Google, OpenAI and OpenRouter: add your key in Settings first.", "xAI: didn't take your key."]);
+    expect(whyNot([{ name: "OpenAI", why: "set to an address of your own, which MOSS doesn't use for speech" }])).toEqual(["OpenAI: set to an address of your own, which MOSS doesn't use for speech."]);
     expect(whyNot([key("Fish Audio")])).toEqual(["Fish Audio: add your Fish Audio key in Settings first."]);
   });
 
