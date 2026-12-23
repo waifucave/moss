@@ -1,8 +1,9 @@
 // The settings window's frame, shared by every dialog drawn as Settings is (MOSS Code's and MOSS's Settings, a bot's own panel in
 // MOSS): the header with its title and close button, the list of tabs on the left (each an icon and a name, groups split by a thin
 // line) and the chosen tab's page on the right. The list is a tablist: the arrow keys (and Home, End) move to the next tab and open it.
-import { useEffect, useId, useRef, type HTMLAttributes, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { useCallback, useEffect, useId, useRef, type HTMLAttributes, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { IconBack, IconClose } from "./icons";
+import { keptOpen } from "./unsaved";
 
 /** One tab in the list: its id (the page it opens), its name and icon; `groupEnd` draws the thin line under it. */
 export interface SettingsTab {
@@ -23,7 +24,7 @@ export function SettingsTabs({ tabs, current, onPick, label, panelId, idOf }: { 
   const focusable = selected >= 0 ? current : tabs[0]?.id;
   useEffect(() => {
     const el = list.current;
-    if (el && el.scrollHeight > el.clientHeight && selected >= 0 && tabs[selected]?.group) {
+    if (el && el.scrollHeight > el.clientHeight && selected >= 0) {
       el.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView?.({ block: "nearest" });
     }
   }, [selected, current]);
@@ -82,8 +83,8 @@ export interface SettingsFrameProps {
   onPick: (id: string) => void;
   /** In the list's column when no tab is listed (a search that matches nothing). */
   empty?: ReactNode;
-  /** The open page's title (its words, and a question mark beside them), and its name for assistive tech. */
-  pageTitle: ReactNode;
+  /** The open page's title (its words, and a question mark beside them; none: the page begins with its own rows), and its name for assistive tech. */
+  pageTitle?: ReactNode;
   pageLabel: string;
   pageRef?: Ref<HTMLElement>;
   children: ReactNode;
@@ -94,10 +95,29 @@ export function SettingsFrame(props: SettingsFrameProps) {
   const base = useId();
   const panelId = `${base}-page`;
   const idOf = (id: string): string => `${base}-tab-${id}`;
+  const own = useRef<HTMLDivElement | null>(null);
+  const { rootRef, onClose, backLabel } = props;
+  const setRoot = useCallback((el: HTMLDivElement | null) => {
+    own.current = el;
+    if (typeof rootRef === "function") rootRef(el);
+    else if (rootRef) (rootRef as { current: HTMLDivElement | null }).current = el;
+  }, [rootRef]);
+  const leave = useRef(onClose);
+  leave.current = () => { if (!keptOpen(own.current)) onClose(); };
+  // A press on the darkened app beside the window closes it. The full page has nothing beside it.
+  useEffect(() => {
+    if (backLabel) return;
+    const beside = (e: MouseEvent): void => {
+      const on = e.target as Element | null;
+      if (e.button === 0 && own.current !== null && on?.classList?.contains("cl-window__dialog") && on.contains(own.current)) leave.current();
+    };
+    document.addEventListener("mousedown", beside);
+    return () => document.removeEventListener("mousedown", beside);
+  }, [backLabel]);
   return (
     <div
       {...props.root}
-      ref={props.rootRef}
+      ref={setRoot}
       className={props.className ?? "cl-settings"}
       role="dialog"
       aria-modal="true"
@@ -108,7 +128,7 @@ export function SettingsFrame(props: SettingsFrameProps) {
         props.root?.onKeyDown?.(e);
         if (e.key === "Escape") {
           e.stopPropagation();
-          props.onClose();
+          leave.current();
         }
       }}
     >
@@ -131,7 +151,7 @@ export function SettingsFrame(props: SettingsFrameProps) {
           {props.tabs.length === 0 ? props.empty : null}
         </nav>
         <section className="cl-settings__page" role="tabpanel" id={panelId} aria-label={props.pageLabel} ref={props.pageRef}>
-          <h3 className="cl-settings__page-title">{props.pageTitle}</h3>
+          {props.pageTitle !== undefined && <h3 className="cl-settings__page-title">{props.pageTitle}</h3>}
           {props.children}
         </section>
       </div>

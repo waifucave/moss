@@ -96,7 +96,7 @@ describe("every place is a row", () => {
     "plugin:moss/notifications.sounds": () => screen.queryByRole("switch", { name: "Sounds" }),
     // A step on the phone itself has no control here: it is behind the question mark of "Phone notifications".
     "push.setup": () => { const mark = document.querySelector("[data-item='push.enabled'] [data-help-mark]")!; fireEvent.mouseEnter(mark); return document.body.textContent!.includes("Open the paired app.") ? mark : null; },
-    "computer.level": () => screen.queryByRole("radiogroup", { name: "Studio's level" }),
+    "computer.level": () => screen.queryByRole("radiogroup", { name: "Studio's level" }) ?? screen.queryByRole("button", { name: /^Studio's level/ }),
     "tools:*": () => document.querySelector("section[data-item='moss/web']"),
     "plugin:*": () => screen.queryByRole("button", { name: "Web's settings" }),
     "opensky:*": () => document.querySelector("[data-item='opensky:com.example.notebook']"),

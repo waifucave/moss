@@ -3,6 +3,7 @@
 import { HelpMark } from "@waifucave/moss-plugin-sdk/ui";
 import { createContext, useContext, useEffect, useId, useState, type KeyboardEvent, type ReactNode } from "react";
 import { S } from "./strings";
+import { unsaved } from "./unsaved";
 
 /** What marks the row a place opened Settings at. */
 export const marks = (item: string | undefined, id: string) =>
@@ -100,7 +101,7 @@ export function TextBox({ label, value, placeholder, onSave }: { label: string; 
   return (
     <div className="cl-settings__text-box">
       <textarea
-        className="cl-settings__area" aria-label={label} value={draft} spellCheck={false} rows={6} {...(placeholder === undefined ? {} : { placeholder })}
+        className="cl-settings__area" {...unsaved(changed)} aria-label={label} value={draft} spellCheck={false} rows={6} {...(placeholder === undefined ? {} : { placeholder })}
         onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape" && changed) { e.stopPropagation(); setDraft(value); } }}
       />
       {changed || state === "failed" ? (
