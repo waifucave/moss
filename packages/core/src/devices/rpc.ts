@@ -611,7 +611,7 @@ function mustMain(deps: Pick<DevicesMethodsDeps, "main">): NonNullable<DevicesMe
 const mainCard = (name: string): ApprovalRequest => ({
   kind: "change", origin: "user", computers: [], effect: "other", change: "main-computer", options: verbs("Make main"),
   // This computer's name is a row of its own, never a word inside the engine's title (the add card does the same).
-  fields: { title: { type: "text", text: "Make this environment the main environment?" }, detail: { type: "rows", rows: [{ label: "This environment", value: name, name: true }] } },
+  fields: { title: { type: "text", text: "Make this the main environment?" }, detail: { type: "rows", rows: [{ label: "This environment", value: name, name: true }] } },
 });
 
 /** Makes this computer the main one: at once from the user's terminal, otherwise once its card is approved. */

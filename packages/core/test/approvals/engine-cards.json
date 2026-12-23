@@ -5921,7 +5921,7 @@
     "fields": {
      "title": {
       "type": "text",
-      "text": "Remove this device from your devices?"
+      "text": "Remove this device?"
      },
      "what": {
       "type": "text",
@@ -5956,7 +5956,7 @@
      }
     ],
     "say": {
-     "ask": "Remove this device from your devices?",
+     "ask": "Remove this device?",
      "labels": {
       "title": "Request",
       "what": "What it asks",
@@ -5974,7 +5974,7 @@
      "label": "Request",
      "value": {
       "type": "text",
-      "text": "Remove this device from your devices?"
+      "text": "Remove this device?"
      }
     },
     {
@@ -6019,7 +6019,7 @@
     "fields": {
      "title": {
       "type": "text",
-      "text": "Make this environment the main environment?"
+      "text": "Make this the main environment?"
      },
      "detail": {
       "type": "rows",
@@ -6045,7 +6045,7 @@
      }
     ],
     "say": {
-     "ask": "Make this environment the main environment?",
+     "ask": "Make this the main environment?",
      "labels": {
       "title": "Request",
       "detail": "Details"
@@ -6062,7 +6062,7 @@
      "label": "Request",
      "value": {
       "type": "text",
-      "text": "Make this environment the main environment?"
+      "text": "Make this the main environment?"
      }
     },
     {
@@ -6094,7 +6094,7 @@
     "fields": {
      "title": {
       "type": "text",
-      "text": "This environment was made the main environment from a terminal on 2026-01-01"
+      "text": "Made the main environment from a terminal on 2026-01-01"
      },
      "detail": {
       "type": "rows",
@@ -6115,7 +6115,7 @@
      }
     ],
     "say": {
-     "ask": "This environment was made the main environment from a terminal on 2026-01-01",
+     "ask": "Made the main environment from a terminal on 2026-01-01",
      "labels": {
       "title": "Request",
       "detail": "Details"
@@ -6132,7 +6132,7 @@
      "label": "Request",
      "value": {
       "type": "text",
-      "text": "This environment was made the main environment from a terminal on 2026-01-01"
+      "text": "Made the main environment from a terminal on 2026-01-01"
      }
     },
     {

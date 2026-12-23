@@ -160,7 +160,7 @@ struct FakeHostSettings {
             guard let i = devices.firstIndex(where: { $0.id == id }), let name = p["name"] as? String else { throw Refused(words: "no such device") }
             devices[i].name = name
             return .json(done)
-        case "main.set": return .card(["title": .text("Make this environment the main environment?"), "detail": .rows([.init(label: "This environment", value: devices.first { $0.id == p["device"] as? String }?.name ?? "")])])
+        case "main.set": return .card(["title": .text("Make this the main environment?"), "detail": .rows([.init(label: "This environment", value: devices.first { $0.id == p["device"] as? String }?.name ?? "")])])
         case "device.revoke": return .card(["title": .text("Remove this device?"), "detail": .rows([.init(label: "The device", value: devices.first { $0.id == id }?.name ?? "")])])
         default: throw Refused(words: "no such method \(method)")
         }
