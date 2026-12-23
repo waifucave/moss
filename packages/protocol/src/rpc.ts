@@ -4,6 +4,7 @@
 // with `defineEvent`; moss.ts gathers them into one table, derives each role's allow list and generates the JSON
 // Schemas and fixtures (`pnpm protocol:generate`).
 import { z } from "zod";
+import type { ChatReach } from "./chat-reach";
 import { type Lane, Timestamp } from "./common";
 import type { MossRole } from "./roles";
 
@@ -48,11 +49,13 @@ export interface MethodSpec<P extends z.ZodType = z.ZodType, R extends z.ZodType
    *  `app` connections only; any other role the method lists is judged by the role list. */
   readonly windowOnly?: true;
   readonly change?: ChangeKind;
+  /** How MOSS's own agent does the same when asked in a chat (chat-reach.ts), or `reads`. */
+  readonly chat?: ChatReach | "reads";
   /** One line: what it does. */
   readonly doc: string;
 }
 
-export interface MethodInput<P extends z.ZodType, R extends z.ZodType> {
+interface MethodFields<P extends z.ZodType, R extends z.ZodType> {
   name: string;
   params: P;
   roleParams?: Partial<Record<MossRole, z.ZodType>>;
@@ -61,12 +64,17 @@ export interface MethodInput<P extends z.ZodType, R extends z.ZodType> {
   owner: Lane;
   direction?: Direction;
   capability?: string;
-  userOnly?: boolean;
   noSessions?: true;
   windowOnly?: true;
-  change?: ChangeKind;
   doc: string;
 }
+
+/** A call that is the person's alone, or that changes something, says how a chat does the same (`chat`): the type asks for it, so it can't be forgotten. */
+export type MethodInput<P extends z.ZodType, R extends z.ZodType> = MethodFields<P, R> & (
+  | { userOnly?: false; change?: undefined; chat?: ChatReach | "reads" }
+  | { userOnly: true; change?: ChangeKind; chat: ChatReach | "reads" }
+  | { userOnly?: boolean; change: ChangeKind; chat: ChatReach | "reads" }
+);
 
 /** The params schema a call from `role` is parsed with: that role's own (`roleParams`) where the method has one. Every
  *  server that takes a call (the daemon's endpoint, the link's peer side) parses with this. */
@@ -88,6 +96,7 @@ export function defineMethod<P extends z.ZodType, R extends z.ZodType>(m: Method
     ...(m.noSessions ? { noSessions: true as const } : {}),
     ...(m.windowOnly ? { windowOnly: true as const } : {}),
     ...(m.change !== undefined ? { change: m.change } : {}),
+    ...(m.chat !== undefined ? { chat: m.chat } : {}),
     doc: m.doc,
   };
 }

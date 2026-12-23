@@ -361,7 +361,8 @@ export function alwaysLineProblem(words: string, rule: { thing: string; bot: str
   if (!line.toLowerCase().startsWith(`always: ${who.toLowerCase()} may `)) return `it isn't for ${who}: ${end}`;
   const act = line.slice(`Always: ${who} may `.length);
   if (!act.startsWith("change ")) return `it doesn't say "change": ${end}`;
-  const tail = rule.thing.split("/").slice(-2).join("/");
+  // (A Windows path has backslashes; the card shortens it to the same "…/folder/name".)
+  const tail = rule.thing.split(/[\\/]/).slice(-2).join("/");
   const file = act.slice("change ".length).split(" on ")[0]!;
   if (file !== rule.thing && file !== `…/${tail}`) return `it names ${JSON.stringify(file)}, not ${tail}: ${end}`;
   const where = act.slice("change ".length + file.length);
@@ -3108,7 +3109,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
 
   await step(31, async () => {
     const id = "coding.toolType";
-    const settings = await rpc.request<{ computers: { self: boolean; computer: string; entries: { id: string; value: string }[] }[] }>("settings.list", {});
+    const settings = await rpc.request<{ computers: { self: boolean; computer: string; entries: { id: string; value: string; help?: string }[] }[] }>("settings.list", {});
     const local = settings.computers.find((c) => c.self) ?? fail("no local settings");
     const previous = local.entries.find((e) => e.id === id)?.value ?? fail("no coding tool type");
     const set = (value: string) => rpc.request("settings.set", { computer: local.computer, id, value });
@@ -3120,6 +3121,16 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       await until("the coding session's opening reply", 60_000, async () => (await history()).find((e) => e.type === "assistant_message" && String(e.text).includes("ACCEPTANCE-REPLY-OK")));
       const files = ["script-first.txt", "script-second.txt"];
       for (const file of files) writeFileSync(join(dirname(ctx.home!), "alpha-code-work", file), file);
+      // On Windows the runtime has no script tool: the same choice keeps the normal tools, one of them called here, and Settings says so.
+      if (process.platform === "win32") {
+        const help = local.entries.find((e) => e.id === id)?.help ?? "";
+        if (!help.includes("On Windows the script tool isn't available yet")) fail(`Settings doesn't say that the script tool isn't available here: ${help}`);
+        for (const file of files) {
+          const { result } = await f.callTool!(session, "Read", { file_path: join(dirname(ctx.home!), "alpha-code-work", file) });
+          if (result.isError || !result.text.includes(file)) fail(`with the script tool chosen, Read of ${file} gave: ${result.text.slice(0, 200)}`);
+        }
+        return "Windows has no script tool yet: the session kept its normal tools with the script tool chosen (both files read), and Settings says so";
+      }
       const code = files.map((path) => `text(await tools.read_file(${JSON.stringify({ path })}));`).join(" ");
       const { result } = await f.callTool!(session, "exec", { code });
       if (result.isError || !files.every((file) => result.text.includes(file))) fail("the script did not return both file contents");

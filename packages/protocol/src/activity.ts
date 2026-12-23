@@ -16,6 +16,7 @@
 import { z } from "zod";
 import { utf16 } from "./strings";
 import { AnyPluginId, BotId, Ok, SessionId, Timestamp, type SessionKind } from "./common";
+import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { linkSessionKinds } from "./session-graph";
 
@@ -248,12 +249,14 @@ export const ACTIVITY_METHODS = {
     /** A window's (role `app`): its frames come as `picture.frame` on this connection. A plugin reads a picture through
      *  the plugin API's `pictures.open` instead. */
     name: "picture.open", owner: "AF", roles: ["app"],
+    chat: NOT_A_SETTING.looking,
     params: z.object({ id: PictureId, maxFps: z.number().int().min(1).max(PICTURE_MAX_FPS).optional() }),
     result: z.object({ stream: utf16(64, 1) }),
     doc: "Follows one live picture: its frames come to this connection, latest wins, until it ends or is closed.",
   }),
   pictureClose: defineMethod({
     name: "picture.close", owner: "AF", roles: ["app"],
+    chat: NOT_A_SETTING.looking,
     params: z.object({ stream: utf16(64, 1) }),
     result: Ok,
     doc: "Stops following a live picture.",

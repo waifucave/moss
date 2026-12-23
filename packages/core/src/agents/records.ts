@@ -8,6 +8,7 @@
 // a routine's raised level. The root is resolved and checked again (`checkAgentRoot`) as if the agent were new.
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { z } from "zod";
 import { LEVELS, type Level } from "@waifucave/moss-protocol";
 
 export interface DaemonAgentRecord {
@@ -43,6 +44,13 @@ export interface DaemonAgentRecord {
   bridge?: string;
   startedAt: number;
 }
+
+/** What of it goes with a session handed to another computer (moves.ts): who its agent is, never a level, a folder or a computer. */
+export const HandedRecord = z.object({
+  backend: z.string().min(1).max(200), pluginId: z.string().max(200).optional(), definition: z.string().max(400).optional(), visual: z.literal(true).optional(),
+  bridge: z.string().regex(/^moss_[0-9a-f]{16}$/).optional(), agentSessionId: z.string().regex(/^[\w-]{1,128}$/).optional(), startedAt: z.number().finite(),
+});
+export type HandedRecord = z.infer<typeof HandedRecord>;
 
 /** A bridge server name as the manager mints it: `moss_` and 16 hex digits. */
 export const BRIDGE_NAME_RE = /^moss_[0-9a-f]{16}$/;
@@ -102,6 +110,23 @@ export function readAgentRecordFully(home: string, sessionId: string, read: (pat
   if (r.bridge !== undefined && !(typeof r.bridge === "string" && BRIDGE_NAME_RE.test(r.bridge))) delete r.bridge;
   if (r.visual !== undefined && r.visual !== true) delete r.visual;
   return { kind: "ok", record: r as DaemonAgentRecord };
+}
+
+const movingPath = (home: string, sessionId: string): string => `${agentRecordPath(home, sessionId)}.moving`;
+
+/** A session's move is about to change two records, the host's view and this one: both states are kept until both are written. */
+export function markMoving(home: string, before: DaemonAgentRecord, after: DaemonAgentRecord): void {
+  writeFileSync(movingPath(home, before.sessionId), JSON.stringify([before, after]), { mode: 0o600 });
+}
+export function unmarkMoving(home: string, sessionId: string): void { rmSync(movingPath(home, sessionId), { force: true }); }
+
+/** After a stop in between: the record follows the host's view, whichever of the two states that has. */
+export function settleMoving(home: string, view: { id: string; computer: string; root?: string }): void {
+  let states: DaemonAgentRecord[];
+  try { states = JSON.parse(readFileSync(movingPath(home, view.id), "utf8")) as DaemonAgentRecord[]; } catch { return; }
+  const now = states.find((r) => r.sessionId === view.id && r.computer === view.computer && r.root === view.root);
+  if (now !== undefined) writeAgentRecord(home, now);
+  unmarkMoving(home, view.id);
 }
 
 export function removeAgentRecord(home: string, sessionId: string): void {
