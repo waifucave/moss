@@ -308,3 +308,10 @@ describe("the window's title bar over the view", () => {
     expect(decl("overflow-y")).toBe("auto");
   });
 });
+
+test("a question's rows count their inner room in the card's width: the person's own answer, which is no button, stays inside the card", () => {
+  const look = readFileSync(join(import.meta.dir, "../client/code-look.css"), "utf8");
+  const rows = parseCss(look).filter((r) => r.prelude === ".cl-conv__column .cl-conv-ask__option").flatMap((r) => r.declarations);
+  expect(rows.find((d) => d.property === "width")?.value).toBe("100%");
+  expect(rows.find((d) => d.property === "box-sizing")?.value).toBe("border-box");
+});

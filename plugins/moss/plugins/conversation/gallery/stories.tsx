@@ -1,9 +1,9 @@
 // Every conversation state the gallery shows. Each story is plain data rendered through the real
 // components, with the mock runtime drawing what the core would (sealed frames, MCP Apps views).
-import { botFaceLook, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
+import { botFaceLook, faceAccentPaint, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { faceAccent } from "../client/openui/palette";
 import { TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ConversationView, type ConversationViewProps } from "../client/ConversationView";
 import type { MessageContext } from "../client/context";
 import { MarkdownText } from "../client/Markdown";
@@ -141,6 +141,9 @@ const QUESTION_OWN: QuestionItem = {
     ],
   }],
 };
+/** A person's own colour, which the window gives (shell/client/person-colour.ts): the arrow and the chip wear it. */
+const PERSON_PAINT = faceAccentPaint("#EF6B81")!;
+const PERSON = { "--cl-person": "#EF6B81", "--cl-person-mark": PERSON_PAINT.ink, "--cl-person-line": `light-dark(${PERSON_PAINT.rimLight}, ${PERSON_PAINT.rimDark})` } as CSSProperties;
 /** The same, sent with its first question skipped. */
 const QUESTION_OWN_SENT: QuestionItem = { ...QUESTION_OWN, id: `${QUESTION_OWN.id}-sent`, state: "answered", answers: { [QUESTION_OWN.questions[1]!.question]: "After the backup of the photos" } };
 
@@ -263,7 +266,7 @@ export const stories: Story[] = [
     id: "conversation/question-own",
     title: "The person's own answer, on several lines",
     notes: "The option the agent would take wears a chip; the last row grows with the words, the microphone and the arrow under them; the pages at the left, Skip at the right. Under it the same questions once sent, the first skipped.",
-    render: () => <Parts><div className="cl-conv__column"><CodeQuestion item={QUESTION_OWN} ctx={ASKING} initialPage={1} initialDraft={[{ selected: ["Studio"], other: "" }, { selected: [], other: "After the backup of the photos, and only on days when the laptop is at home. If the photos are not done by five, wait for the next night." }]} /><QuestionMessage item={QUESTION_OWN_SENT} ctx={ASKING} /></div></Parts>,
+    render: () => <Parts><div className="cl-conv__column" style={PERSON}><CodeQuestion item={QUESTION_OWN} ctx={ASKING} initialPage={1} initialDraft={[{ selected: ["Studio"], other: "" }, { selected: [], other: "After the backup of the photos, and only on days when the laptop is at home. If the photos are not done by five, wait for the next night." }]} /><QuestionMessage item={QUESTION_OWN_SENT} ctx={ASKING} /></div></Parts>,
   },
   {
     id: "conversation/question-states",
