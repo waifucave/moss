@@ -4245,7 +4245,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   settingsChangeListeners.add(() => settingsListWire.settingsChanged());
   settingsChangeListeners.add(() => void followLocalModel());
   void followLocalModel();
-  Object.assign(mossLaneHandlers, laneMethodHandlers(settingsListMethods(() => settingsListWire.list)));
+  Object.assign(mossLaneHandlers, laneMethodHandlers(settingsListMethods(() => settingsListWire.list, { path: dirs.settingsPath })));
   // D: which plugins may notify the user (Settings), the user's own choice, read at each `notify.send`.
   Object.assign(mossLaneHandlers, laneMethodHandlers(notifyMuteMethods({ home: mossHome, changed: () => listChanged("mutes") })));
   // The engine's notices for the person (`notices.*`, the person's window alone) and the door the engine's own sources call.

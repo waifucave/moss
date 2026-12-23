@@ -553,6 +553,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
         ? {
             // The setup guide is the app's own page over the window: Settings steps aside for it.
             onOpenSetup: () => void (core.call as (m: string, p: unknown) => Promise<unknown>)("app.openSetup", {}).then(() => props.close?.(), () => setFailure(S.setupGuideFailed)),
+            onOpenFile: () => void (core.call as (m: string, p: unknown) => Promise<unknown>)("settings.openFile", {}).catch((err: unknown) => setFailure(err instanceof Error ? err.message : S.settingsFileFailed)),
             // The deletion lane: the person's press asks; the engine's sealed card decides (Settings steps aside for it).
             ...(loaded?.account !== undefined ? { onDeleteAccount: () => void (core.call as (m: string, p: unknown) => Promise<unknown>)("account.delete", {}).then(() => props.close?.(), () => setFailure(S.deletionFailed)) } : {}),
             onEraseEverything: () => void (core.call as (m: string, p: unknown) => Promise<unknown>)("home.erase", {}).then(() => props.close?.(), () => setFailure(S.deletionFailed)),

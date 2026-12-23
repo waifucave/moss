@@ -94,6 +94,7 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
     "device.pair.cancel": () => ({ ok: true }),
     "device.relay.get": () => relayNow,
     "device.relay.set": (p) => { if (relaySetFails) throw new Error("refused"); relayNow = p as typeof relayNow; return relayNow; },
+    "settings.openFile": () => { if (setupFails) throw new Error("Nothing is set on this environment yet, so there is no file."); return { ok: true }; },
     "app.openSetup": () => { if (setupFails) throw new Error("refused"); return { opened: true }; },
     // The deletion lane: from a page each is the engine's card.
     "screen.permissions": () => { screenCalls.push("permissions"); if (screenNow === undefined) throw new Error("not served"); return screenNow; },
@@ -792,6 +793,18 @@ describe("settings on the runtime", () => {
     expect(document.querySelector("[data-account-sign-out]")).toBeNull();
     expect(document.querySelector("[data-delete-account]")).toBeNull();
     expect(document.body.textContent).toContain("Not signed in");
+  });
+
+  test("Account opens the settings file in the person's editor, and says why when it can't", async () => {
+    setupFails = false;
+    const { core } = await mount({ section: "account" });
+    const press = async () => { fireEvent.click(screen.getByRole("button", { name: "Open the file" })); await act(() => settle()); };
+    await press();
+    expect(core.calls.filter((c) => c.method === "settings.openFile")).toHaveLength(1);
+    setupFails = true;
+    await press();
+    setupFails = false;
+    expect(document.body.textContent).toContain("there is no file.");
   });
 
   test("Account has a way back to the setup guide (the app menu's item is macOS only): one press asks the app to open it, Settings steps aside; a refusal says so and stays", async () => {

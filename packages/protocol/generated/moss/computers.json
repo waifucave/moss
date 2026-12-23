@@ -987,6 +987,36 @@
         "additionalProperties": false
       }
     },
+    "settings.openFile": {
+      "doc": "Opens this environment's settings file in the person's usual editor. A change they save there counts at once.",
+      "owner": "J",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "windowOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
     "settings.set": {
       "doc": "Changes one setting on the environment that owns it, through the handler that owns the value. Refused at once when that environment is off or its MOSS is older, for an entry this caller may not change, and for a choice marked `confirm` without `confirmed: true` (but from the terminal on that environment).",
       "owner": "J",

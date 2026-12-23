@@ -231,6 +231,7 @@
       "settings.choices",
       "settings.icon",
       "settings.list",
+      "settings.openFile",
       "settings.set",
       "setup.dismiss",
       "setup.state",

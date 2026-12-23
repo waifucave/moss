@@ -675,6 +675,13 @@ function Page({ props }: { props: SettingsModalProps }) {
               </button>
             </Row>
           ) : null}
+          {props.onOpenFile ? (
+            <Row label={S.settingsFile} help={S.settingsFileHelp}>
+              <button type="button" className="cl-settings__button" data-open-file onClick={props.onOpenFile}>
+                {S.settingsFileOpen}
+              </button>
+            </Row>
+          ) : null}
           <SandboxRow call={props.sandboxCall} />
           <TerminalRow call={props.terminalCall} changes={props.changes} />
           {props.onDeleteAccount ? (

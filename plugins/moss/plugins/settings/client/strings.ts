@@ -73,6 +73,10 @@ export const S = {
   version: "Version",
   builtAt: (when: string) => `Built ${when}`,
   setupGuideOpen: "Open the setup guide",
+  settingsFile: "Settings file",
+  settingsFileHelp: "Everything you set on this environment, as a file you can edit. It counts when you save it.",
+  settingsFileOpen: "Open the file",
+  settingsFileFailed: "The settings file didn't open.",
   setupGuideFailed: "The setup guide didn't open. Try again.",
   // The waifucave account's sign-in and sign-out (the same words as MOSS's Account card).
   accountSignedOut: "Not signed in",

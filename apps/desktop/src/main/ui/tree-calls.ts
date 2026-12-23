@@ -38,7 +38,7 @@ const MOSS_TREE = "moss";
  *  (the level, keys, tools, the relay), so the list is the app's own Settings page's alone. */
 export const SETTINGS_PART = "moss/settings";
 /** The one settings list's calls (G1): served to the settings part only. */
-export const SETTINGS_LIST_CALLS: ReadonlySet<string> = new Set(["settings.list", "settings.choices", "settings.icon", "settings.set", "reads.list", "reads.deny", "reads.remove", "coding.list", "coding.get", "coding.set"]);
+export const SETTINGS_LIST_CALLS: ReadonlySet<string> = new Set(["settings.list", "settings.choices", "settings.icon", "settings.set", "settings.openFile", "reads.list", "reads.deny", "reads.remove", "coding.list", "coding.get", "coding.set"]);
 
 export type Disposition = "read" | "gesture" | "card" | "unserved";
 
@@ -289,6 +289,8 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "reads.list": read(APP_SETTINGS),
   "reads.deny": press(APP_SETTINGS),
   "reads.remove": press(APP_SETTINGS),
+  // The settings file in the person's own editor (Settings, Account): their press.
+  "settings.openFile": press(APP_SETTINGS),
   // What MOSS's coding agent is told of each project, and what it noted (Settings, Coding): the settings part's alone too.
   "coding.list": read(APP_SETTINGS),
   "coding.get": read(APP_SETTINGS),
