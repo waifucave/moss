@@ -129,7 +129,7 @@ export const ON_DEMAND_BUILTINS: readonly { name: string; description: string }[
 
 /** The core tools that start on-demand: what a bot doesn't need in an ordinary chat. Building a plugin, a picture of an app it built, making and changing
  *  bots, and running a tool only another environment has. The rest are loaded: talking to others, asking, settings, routines, environments. */
-export const ON_DEMAND_CORE_TOOLS: ReadonlySet<string> = new Set(["PluginInstall", "PluginStatus", "PluginValidate", "AppScreenshot", "MakeBot", "EditBot", "EditBotInstructions", RUN_TOOL_NAME]);
+export const ON_DEMAND_CORE_TOOLS: ReadonlySet<string> = new Set(["PluginInstall", "PluginStatus", "PluginValidate", "AppScreenshot", "MakeBot", "EditBot", RUN_TOOL_NAME]);
 
 /** The fields every hook and tool hook sees of a tool call. */
 interface ToolUseInput { tool_name?: string; tool_input?: unknown; tool_use_id?: string; tool_response?: unknown }

@@ -47,7 +47,7 @@ import { pendingPluginBots } from "./move";
 import type { PluginBotSettings } from "./plugin-bot-settings";
 import { BotRecordStore, type BotPluginSettingsPort } from "./records";
 import { botRecordMethods } from "./records-rpc";
-import { recordToolDefs } from "./records-tools";
+import { recordToolDefs, type RecordToolsDeps } from "./records-tools";
 import { botSource, type BotSource } from "./source";
 import { DEFAULT_BOT_ID } from "./default-bot";
 import { registerBotOwnership } from "../runtime-sdk/turn-loop/only-backends";
@@ -101,6 +101,8 @@ export interface BotSideOptions {
   defaultBot?: boolean;
   /** The plugins' bot-scoped settings, for the records' `bot.pluginSettings` (lane BT). */
   pluginSettings?: BotPluginSettingsPort & Partial<Pick<PluginBotSettings, "views">>;
+  /** The one settings list, for what `EditBot` changes of a bot's settings page beside its record. */
+  settingsList?: RecordToolsDeps["settings"];
   /** This computer's name in the folder tree. */
   computer: string;
   /** Whether a bot's shell here has the other computers' files as a live folder (lane XC's mount). */
@@ -561,7 +563,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
       }
       // A look at this computer's app, for the same sessions (the bot builds and fixes what the user sees).
       if (o.appScreenshot !== undefined && bot !== undefined && host.get(sessionId)?.kind !== "agent") defs.push(appScreenshotToolDef(o.appScreenshot, { bot }));
-      // Bots as engine data (lane BT): `MakeBot` and `EditBotInstructions` in a record bot's own sessions.
+      // Bots as engine data (lane BT): `MakeBot` and `EditBot` in a record bot's own sessions.
       if (records !== undefined && bot !== undefined && records.has(bot) && host.get(sessionId)?.kind !== "agent") {
         defs.push(...recordToolDefs({
           bots, host, ...(o.approvals?.request === undefined ? {} : { approvals: { request: o.approvals.request.bind(o.approvals) } }),
@@ -572,6 +574,11 @@ export function createBotSide(o: BotSideOptions): BotSide {
             return localModelOffer(activeCatalog(), model) === "offered" || (o.hasKeyFor?.(model) ?? true);
           },
           ...(o.refreshModels === undefined ? {} : { refreshModels: o.refreshModels }),
+          ...(o.settingsList === undefined ? {} : { settings: o.settingsList }),
+          nameOf: (kind, id) => {
+            const n = kind === "bot" ? records.get(id)?.name : kind === "plugin" ? o.registry.get(id)?.name : host.get(id)?.title;
+            return (typeof n === "string" ? n.trim() : n?.en) || undefined;
+          },
           unavailable: (model) => (o.modelOffer?.(model) === "not-running" ? notRunningReason(model) : undefined),
           // As the approval check reads it: a computer whose level isn't known is read-only.
           readOnly: () => {
