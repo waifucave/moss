@@ -11,6 +11,7 @@
 // plugin's `when.bot` override).
 // `plugin.auth.*` are lane A's.
 import { CORE_VERSION } from "../version";
+import { verbs } from "../approvals/verbs";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import { PLUGINS_METHODS, PluginDetail, PluginSummary, topPluginIdOf, type InstallSource, type PluginProvenance } from "@waifucave/moss-protocol";
@@ -465,7 +466,7 @@ export function pluginRegistryMethods(o: {
       }
       if (o.openCard === undefined) throw new ContractError("refused", "confirming your age from this page needs a sealed card, and this environment's approval broker isn't running");
       const opened = await o.openCard({
-        kind: "change", origin: "user", computers: [], effect: "other", change: "plugin-confirm-adult",
+        kind: "change", origin: "user", computers: [], effect: "other", change: "plugin-confirm-adult", options: verbs("Yes, I am", "No"),
         fields: {
           title: { type: "text", text: "Are you 18 or older?" },
           detail: { type: "list", items: ["Yes lets plugins marked for adults be switched on, on this environment."] },
@@ -512,7 +513,7 @@ export function pluginRegistryMethods(o: {
       // there never deletes a plugin's keys by itself; only the yes on this sealed card does.
       if (o.openCard === undefined) notServed("removing a plugin from this page", "this environment's approval broker isn't running");
       const opened = await o.openCard!({
-        kind: "change", origin: "user", computers: [], effect: "other", change: "plugin-remove",
+        kind: "change", origin: "user", computers: [], effect: "other", change: "plugin-remove", options: verbs("Remove", "Keep it"),
         fields: {
           // The plugin's name is its own text: a row of its own (a name), never a word of the engine's title.
           // Always the fixed title: a bundled plugin is never removed here (refused above), so the name is always a third party's.
@@ -552,7 +553,7 @@ export function pluginRegistryMethods(o: {
       if (o.openCard === undefined) notServed("adding a development folder from the app", "this environment's approval broker isn't running; `moss plugin dev <folder>` in your terminal adds it");
       const checked = devFolderCheck(path);
       const opened = await o.openCard!({
-        kind: "change", origin: "user", computers: [], effect: "other", change: "dev-folder",
+        kind: "change", origin: "user", computers: [], effect: "other", change: "dev-folder", options: verbs("Load it"),
         fields: {
           title: { type: "text", text: "Load a plugin you're developing?" },
           detail: { type: "list", items: [checked, "Its code runs on this environment as it is, reloading when it changes, for 24 hours unless you renew it."] },
@@ -582,7 +583,7 @@ export function pluginRegistryMethods(o: {
       if (d === undefined) throw new ContractError("not_found", `${path} isn't a development folder`);
       if (o.openCard === undefined) notServed("renewing a development folder from the app", "this environment's approval broker isn't running; `moss plugin dev renew <folder>` in your terminal renews it");
       const opened = await o.openCard!({
-        kind: "change", origin: "user", computers: [], effect: "other", change: "dev-folder",
+        kind: "change", origin: "user", computers: [], effect: "other", change: "dev-folder", options: verbs("Keep loading", "Let it end"),
         fields: {
           title: { type: "text", text: "Keep loading a plugin you're developing for another 24 hours?" },
           source: { type: "rows", rows: [{ label: "Its folder", value: d.path }] },
@@ -642,7 +643,7 @@ export function pluginRegistryMethods(o: {
           // Read now, for its Review: the staged folder goes once this answers.
           const tree = o.reviews !== undefined ? readReviewTree(c.root, { pluginId: c.id, treeHash: c.treeHash, okLines: folders.okText(c.id, o.os ?? "macos").lines }) : undefined;
           const opened = await o.openCard({
-            kind: "change", origin: "user", computers: [], effect: "other", change: "plugin-update",
+            kind: "change", origin: "user", computers: [], effect: "other", change: "plugin-update", options: verbs("Update", "Not now"),
             fields: {
               // The name, the versions and the source's name are the plugin's or its index's own text: rows, never words of the engine's title.
               // Where it comes from is said in the engine's own words (npm, or a plugin index); the name the index or package gives is a row.
@@ -762,7 +763,7 @@ export function pluginRegistryMethods(o: {
       if (o.openCard === undefined) throw new ContractError("refused", "removing this index from this page needs a sealed card, and this environment's approval broker isn't running");
       const names = from.map(plainName).join(", ");
       const opened = await o.openCard({
-        kind: "change", origin: "user", computers: [], effect: "other", change: "plugin-index-remove",
+        kind: "change", origin: "user", computers: [], effect: "other", change: "plugin-index-remove", options: verbs("Remove", "Keep it"),
         fields: {
           title: { type: "text", text: "Remove this index?" },
           detail: { type: "list", items: [checked, `${from.length} installed plugin${from.length === 1 ? "" : "s"} came from it and will get no more updates from it: ${names.length > 1000 ? `${names.slice(0, 999)}…` : names}.`] },

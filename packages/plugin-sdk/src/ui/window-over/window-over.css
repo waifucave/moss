@@ -1,0 +1,84 @@
+/* A window over MOSS Code's window (WindowOver.tsx), measured from the owner's reference of 2026-12-22 (115, 147): the ground of the menus, a title of
+   19 in bold, what stands in it 24 from every side, and no line under the head. */
+.cl-over {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: min(100%, var(--cl-over-width, 520px));
+  height: var(--cl-over-height, auto);
+  max-height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--moss-color-hairline-raised);
+  border-radius: var(--cl-over-radius, var(--moss-radius-large));
+  background: var(--moss-composer-background);
+  box-shadow: var(--moss-shadow-float);
+  color: var(--moss-color-text);
+  font-family: var(--moss-font-sans);
+  font-size: var(--moss-font-size-body);
+  line-height: var(--moss-font-line-tight);
+}
+
+.cl-over :where(button, input, select, textarea) {
+  font: inherit;
+}
+
+.cl-over__head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--moss-space-m);
+  padding: 18px 18px 0 24px;
+}
+
+.cl-over__title {
+  min-width: 0;
+  margin: 0;
+  font-size: 19px;
+  font-weight: var(--moss-font-weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.cl-over__close {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: var(--moss-color-text);
+  cursor: pointer;
+}
+
+.cl-over__close:hover {
+  background: var(--moss-color-hover);
+}
+
+.cl-over__form {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.cl-over__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  padding: 18px 24px 24px;
+  overflow-y: auto;
+}
+
+.cl-over__foot {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  gap: var(--moss-space-s);
+  padding: 0 24px 24px;
+}

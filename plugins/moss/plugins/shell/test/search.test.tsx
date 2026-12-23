@@ -38,7 +38,7 @@ const COMPONENTS: Record<string, EntryComponent> = {
     </nav>;
   },
   Tab: ({ props }) => <div data-stands="agent">{(props.params as { session: string }).session}</div>,
-  Start: Page("start"), Plugins: Page("plugins"), Archive: Page("archive"), Library: Page("library"),
+  Start: Page("start"), Plugins: Page("plugins"), Archive: Page("archive"), Library: Page("library"), Routines: Page("routines"),
   Settings: ({ props }) => {
     const hand = props.onActions as ((a: WindowAction[]) => void) | undefined;
     useEffect(() => hand?.([
@@ -81,7 +81,7 @@ describe("the search window", () => {
   test("its key opens it with the latest sessions and what is done most; Escape closes it", async () => {
     await mount();
     await key("k", mod());
-    expect(document.activeElement).toBe(field());
+    expect(document.activeElement === field()).toBe(true);
     expect(rows()).toEqual(["The panels", "Tide tables", "Lead", "New session", "Switch to dark", "Settings", "Hide the sidebar", "Open in its own window", "Plugins"]);
     await key("Escape");
     expect(box()).toBeNull();
@@ -107,6 +107,78 @@ describe("the search window", () => {
     await key("Enter");
     expect(box()).toBeNull();
     expect(shows()).toBe("agent:tides");
+  });
+
+  test("a slash in the empty field lists what to narrow by; one taken stands before the field, and Backspace takes it off", async () => {
+    await mount();
+    await key("k", mod());
+    await type("/");
+    expect(rows()).toEqual(["Archived", "Beta", "Studio", "harbour", "Harbour town", "old", "panels"]);
+    await type("/bet");
+    await key("Enter");
+    expect(field().value).toBe("");
+    // Its sessions alone: no action, no setting.
+    expect(rows()).toEqual(["Tide tables"]);
+    expect(screen.getByRole("button", { name: "Don't filter by Beta" }).textContent).toBe("Beta");
+    await type("panels");
+    expect(rows()).toEqual([]);
+    // One kept out of the latest is what its filter lists.
+    await type("");
+    await key("Backspace");
+    await type("/");
+    await key("Enter");
+    expect(rows()).toEqual(["Old colours"]);
+    await type("");
+    await key("Backspace");
+    expect(rows()).toHaveLength(9);
+    // Escape leaves the filters, then the window.
+    await type("/");
+    await key("Escape");
+    expect(box()).not.toBeNull();
+    await key("Escape");
+    expect(box()).toBeNull();
+  });
+
+  test("a row's own actions open with their keys or its dots; what they do is asked of the engine, and the search stays for the ones that change the list", async () => {
+    const asked: unknown[] = [];
+    await mount({ answers: { "session.organize": (p) => { asked.push(p); return {}; } } });
+    await key("k", mod());
+    await key("Enter", { altKey: true });
+    const items = () => screen.getAllByRole("menuitem").map((e) => e.textContent);
+    expect(items()).toEqual(["Open", "Open in its own window", "Pin", "Archive"]);
+    await act(async () => { fireEvent.click(screen.getByRole("menuitem", { name: "Pin" })); await settle(5); });
+    expect(asked).toEqual([{ id: "panels", edit: { pinned: true } }]);
+    expect(document.activeElement === field()).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Actions for The panels" }));
+    await key("Escape");
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(box()).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Actions for The panels" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Open in its own window" }));
+    expect(went).toContainEqual({ op: "open", session: "panels" });
+    expect(box()).toBeNull();
+  });
+
+  test("Tab turns what is typed into a new session's first message, in the window itself, and back", async () => {
+    let words: { words: string; onWords(w: string): void } | undefined;
+    COMPONENTS.New = ({ props }) => { words = props.compose as typeof words; return <textarea aria-label="message" value={words?.words} onChange={(e) => words!.onWords(e.target.value)} />; };
+    await mount({ entries: [entry("moss/canvas", "main", "New", "new")] });
+    await key("k", mod());
+    await type("Draw the harbour");
+    await key("Tab");
+    const message = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "message" });
+    expect(message.value).toBe("Draw the harbour");
+    expect(screen.queryByRole("combobox")).toBeNull();
+    fireEvent.change(message, { target: { value: "Draw the harbour at night" } });
+    message.focus();
+    await key("Tab");
+    expect(field().value).toBe("Draw the harbour at night");
+    expect(document.activeElement === field()).toBe(true);
+    // With nowhere to write it there is no such key.
+    cleanup(); sessionStorage.clear();
+    await mount();
+    await key("k", mod());
+    expect(box()!.textContent).not.toContain("Compose");
   });
 
   test("a Return that takes a word of an input method chooses nothing", async () => {
@@ -144,7 +216,7 @@ describe("the search window", () => {
     await key("ArrowRight");
     expect([on(), rows()]).toEqual(["Projects", ["Harbour town"]]);
     await type("panels");
-    expect(box()!.textContent).toContain("Nothing in Projects");
+    expect(box()!.textContent).toContain("No results in Projects");
     fireEvent.click(screen.getByText("Search all"));
     expect(rows()).toEqual(["The panels"]);
     await act(async () => { field().setSelectionRange(0, 0); });
@@ -166,7 +238,7 @@ describe("the search window", () => {
     expect(box()!.textContent).toContain("You: put the lantern by the water");
     expect(box()!.textContent).toContain("From before MOSS");
     await key("Enter");
-    expect(shows()).toBe('archive:{"session":"o1"}');
+    expect(shows()).toBe('archive:{"session":"o1","title":"Before it all"}');
   });
 
   test("words found in a session open it at that message, each press anew; from anywhere else it opens as ever", async () => {
@@ -210,6 +282,50 @@ describe("the search window", () => {
     expect(screen.getByRole("option").textContent).toContain("Yours");
     await key("Enter");
     expect(shows()).toBe('library:{"item":"f3","title":"Library"}');
+  });
+
+  test("files are pictures side by side on their own tab, and the marked one's picture stands beside the list elsewhere; each is asked for once", async () => {
+    PACE.typedMs = 1;
+    const items = Array.from({ length: 6 }, (_, i) => ({ id: `f${i}`, name: `tide-${i}.png`, kind: "picture", at: 100 - i, session: "tides", computer: "Studio" }));
+    const asked: string[] = [], opened: unknown[] = [];
+    await mount({ entries: [entry("moss/library", "main", "Library", "library")], answers: {
+      "library.list": () => ({ items, more: false, asking: false }),
+      "library.preview": ({ id }) => { asked.push(id); return id === "f1" ? { text: "first lines" } : { picture: "AAAA" }; },
+      "library.open": (p) => { opened.push(p); return {}; },
+    } });
+    await key("k", mod());
+    await act(() => settle(20));
+    expect(rows().slice(0, 2)).toEqual(["tide-0.png", "tide-1.png"]);
+    expect(document.querySelector(".cl-search__beside img")!.getAttribute("src")).toBe("data:image/jpeg;base64,AAAA");
+    await key("ArrowRight");
+    await act(() => settle(20));
+    const tiles = () => [...document.querySelectorAll(".cl-search__tile")];
+    expect(tiles()).toHaveLength(6);
+    expect(document.querySelector(".cl-search__beside")).toBeNull();
+    expect(tiles()[1]!.querySelector(".cl-search__text")!.textContent).toBe("first lines");
+    await key("ArrowDown");
+    expect(tiles().findIndex((t) => t.getAttribute("aria-selected") === "true")).toBe(4);
+    await key("Enter", { altKey: true });
+    fireEvent.click(screen.getByRole("menuitem", { name: "Show in its folder" }));
+    expect(opened).toEqual([{ id: "f4", action: "reveal" }]);
+    expect([...asked].sort()).toEqual(["f0", "f1", "f2", "f3", "f4", "f5"]);
+  });
+
+  test("what runs on a schedule has its own tab once its page is there, and leads to it", async () => {
+    await mount();
+    await key("k", mod());
+    expect(screen.queryByRole("button", { name: "Scheduled" })).toBeNull();
+    cleanup(); sessionStorage.clear();
+    await mount({ entries: [entry("moss/canvas", "main", "Routines", "routines")], answers: { "coderoutines.list": () => ({ routines: [
+      { id: "r1", name: "Morning report", computer: "Studio", state: "active" }, { id: "r2", name: "Weekly tidy", computer: "Beta", state: "paused" },
+    ] }) } });
+    await key("k", mod());
+    await act(() => settle(20));
+    fireEvent.click(screen.getByRole("button", { name: "Scheduled" }));
+    expect(rows()).toEqual(["Morning report", "Weekly tidy"]);
+    expect(box()!.textContent).toContain("Beta · Paused");
+    await key("Enter");
+    expect(shows()).toBe("routines:{}");
   });
 
   test("a card that waits in a session doesn't hold the search, which names the session; a question over the window does", async () => {
@@ -258,7 +374,7 @@ describe("back and forward", () => {
     await act(() => settle(20));
     expect(shows()).toContain("settings:");
     await key("k", mod());
-    expect(document.activeElement).toBe(field());
+    expect(document.activeElement === field()).toBe(true);
     await key("Escape");
     expect(box()).toBeNull();
     expect(shows()).toContain("settings:");

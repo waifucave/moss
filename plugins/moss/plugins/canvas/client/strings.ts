@@ -43,6 +43,10 @@ export const S = {
   // The new session page.
   greetings: ["What shall we build?", "Where do we start?", "What's next?", "What needs doing?", "What are we making today?"],
   task: "Describe a task or ask a question",
+  /** The box in the window's search. */
+  write: "Write a message",
+  startsIn: (folder: string, environment?: string) => (environment === undefined ? `in ${folder}` : `in ${folder} on ${environment}`),
+  needsFolder: "It needs a folder to work in.",
   startSession: "Start the session",
   sendMessage: "Send",
   add: "Add",
