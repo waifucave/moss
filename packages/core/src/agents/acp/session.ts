@@ -31,7 +31,7 @@
 // Reaching the folder tree and Bash under the fence through those doors comes with Gemini CLI, which uses them (M2).
 import type { FileEdit, Level } from "@waifucave/moss-protocol";
 import type {
-  AgentEvent, AgentPermissionAnswer, AgentPermissionAsk, AgentQuirks, AgentSession, AgentSessionState, AgentTurnEnd, SteerOutcome,
+  AgentEvent, AgentPermissionAnswer, AgentPermissionAsk, AgentQuirks, AgentSession, AgentSessionState, AgentTurnEnd, AnswerPoint, SessionFork, SteerOutcome,
 } from "../../contracts/agent-backend";
 import { AGENT_CANCEL_WAIT_MS } from "../../contracts/agent-backend";
 import type { AgentPermissionOption } from "../../contracts/approval-broker";
@@ -101,6 +101,8 @@ export interface OpenOptions {
   /** More `_meta` for `session/new`, `load` and `resume`: a sandbox writer's (the Claude adapter's options). */
   meta?: Obj;
   reattach?: { agentSessionId: string };
+  /** Start on a copy of another of the agent's sessions. */
+  fork?: SessionFork;
   model?: string;
   effort?: string;
   tap?: WireTap;
@@ -406,12 +408,17 @@ export class AcpAgentSession implements AgentSession {
       opts.importHistory?.check();
       if (!opts.importHistory) this.#preamble = undefined;
     } else {
-      result = await this.#call("session/new", base, timeoutMs);
+      const { fork } = opts;
+      if (fork !== undefined && (this.#quirks.sessions.fork === undefined || !obj(obj(obj(obj(init)?.["agentCapabilities"])?.["sessionCapabilities"])?.["fork"]))) {
+        throw new ContractError("refused", "The installed version of this agent can't copy a conversation. Update it, then try again.");
+      }
+      const method = fork === undefined ? "session/new" : "session/fork";
+      result = await this.#call(method, fork === undefined ? base : { ...base, sessionId: fork.from, ...(fork.at === undefined ? {} : { _meta: mergeMeta(meta ?? {}, forkPointMeta(fork.at)) }) }, timeoutMs);
       const id = str(obj(result)?.["sessionId"]);
-      if (!id) throw new ContractError("failed", "the agent answered session/new without a session id");
+      if (!id) throw new ContractError("failed", `the agent answered ${method} without a session id`);
       this.#agentSessionId = id;
     }
-    opts.mark?.(opts.reattach ? "acp.session-resume" : "acp.session-new");
+    opts.mark?.(opts.reattach ? "acp.session-resume" : opts.fork ? "acp.session-fork" : "acp.session-new");
     this.#takeConfig(obj(result)?.["configOptions"]);
     const modes = obj(obj(result)?.["modes"]);
     if (modes) {
@@ -1010,6 +1017,12 @@ export class AcpAgentSession implements AgentSession {
 }
 
 /** A deep merge of two `_meta` objects; the second wins on a clash of plain values. */
+/** The answer a copied conversation stops at, as the Claude Code and Codex adapters both take it: by its words, where the id isn't
+ *  one of theirs. */
+function forkPointMeta(at: AnswerPoint): Obj {
+  return { jetbrains: { air: { fork: { version: 1, messageId: "moss-answer", messageFingerprint: `sha256:${at.sha256}`, messageOccurrence: at.nth } } } };
+}
+
 function mergeMeta(a: Obj, b: Obj): Obj {
   const out: Obj = { ...a };
   for (const [k, v] of Object.entries(b)) out[k] = obj(v) && obj(out[k]) ? mergeMeta(out[k] as Obj, v as Obj) : v;

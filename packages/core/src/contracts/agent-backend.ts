@@ -77,6 +77,9 @@ export interface AgentQuirks {
     listFiltersHonestly: boolean;
     /** Opt into discovery and first-load history import over ACP. */
     list?: boolean;
+    /** It copies a saved conversation into a new session (ACP's `session/fork`). `point`: from any answer, named the way both
+     *  Claude Code's and Codex's adapters take it (`_meta.jetbrains.air.fork`); left out: only as it stands. Absent: it can't. */
+    fork?: { point?: "air" };
     close: boolean;
   };
   turns: {
@@ -184,7 +187,14 @@ export interface AgentStartSpec {
   fence: SandboxPolicy;
   /** Reattach after a daemon restart: an honest `resume`, otherwise `load` with the replay dropped. */
   reattach?: { agentSessionId: string };
+  /** Start on a copy of another of this agent's saved sessions (`quirks.sessions.fork`). */
+  fork?: SessionFork;
 }
+
+/** A new session's beginning in another: the agent's own session it copies, and the answer it stops at (absent: all of it). */
+export interface SessionFork { from: string; at?: AnswerPoint }
+/** An answer, by its words (SHA-256, hex) and its place among the answers with the same words, from 1. */
+export interface AnswerPoint { sha256: string; nth: number }
 
 export type AgentSessionState = "starting" | "ready" | "prompting" | "cancelling" | "idle" | "stopped" | "failed";
 

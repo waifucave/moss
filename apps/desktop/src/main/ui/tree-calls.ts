@@ -27,6 +27,7 @@ import { resend } from "./resend";
 import { messageAction } from "./message-action";
 import { startCall, START_CALLS } from "./start-calls";
 import { sessionExport } from "./session-export";
+import { BESIDE_CALLS, besideCall } from "./beside-calls";
 import { MOVE_CALLS, moveCall } from "./move-calls";
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -182,6 +183,9 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.moveGo": press(SESSIONS_WORK),
   "session.moveStop": press(SESSIONS_WORK),
   "session.moveCopy": press(SESSIONS_WORK),
+  // A side chat beside a session, and a new session that goes on from one of its answers (`beside-calls.ts`): each the person's press.
+  "session.sideChat": press(SESSIONS_WORK),
+  "session.branch": press(SESSIONS_WORK),
   "archive.history": ARCHIVE_READ,
   "archive.list": ARCHIVE_READ,
   // The account MOSS is signed in with: its name and email.
@@ -742,6 +746,10 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
   if (START_CALLS.has(r.method) && obj(r.params).computer !== undefined && part.startsWith(MOSS_TREE + "/")) return startCall(r, part, c, has);
   if (START_CALLS.has(r.method) && !["agent.start", "agent.backends", "agent.options"].includes(r.method)) throw r.refuse(part.startsWith(MOSS_TREE + "/") ? "which environment?" : "Choosing an environment's folders is MOSS Code's own new session page's.");
   if (r.method === "agent.start") return agentStart(r, part, c);
+  if (BESIDE_CALLS.has(r.method)) {
+    if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Side chats and branches are MOSS Code's own.");
+    return besideCall(r, has);
+  }
   if (MOVE_CALLS.has(r.method)) {
     if (!part.startsWith(MOSS_TREE + "/")) throw r.refuse("Moving a session is MOSS Code's own.");
     return moveCall(r);

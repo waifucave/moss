@@ -136,6 +136,8 @@ export function sendCoreEvent(r: CoreEventRouting, event: CoreEventInput, opts: 
     // frame that still holds a connection hears nothing of them).
     if (RUNNING_ONLY_EVENTS.has(spec.type) && PLUGIN_ROLES.includes(conn.role) && r.pluginRunning?.(pluginOf(conn)!) !== true) continue;
     if (opts.to !== undefined && !opts.to(conn)) continue;
+    // A side chat is shown in a window of MOSS Code only: a phone would list it as a session of its own.
+    if (spec.type === "session_changed" && conn.role === "remote" && (parsed.data as { session: { sideOf?: string } }).session.sideOf !== undefined) continue;
     if (opts.exceptDevice !== undefined) {
       const device = deviceOfConn(conn);
       if (device !== undefined && opts.exceptDevice(device)) continue;

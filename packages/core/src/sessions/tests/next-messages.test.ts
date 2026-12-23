@@ -42,9 +42,9 @@ describe("the messages suggested after an answer", () => {
     expect(w.asked[0]!.content).not.toContain("start");
   });
 
-  test("nothing is asked of a model while the agent works or waits, after a stop, for an old answer, without words, for a bot, or with a message after it", async () => {
+  test("nothing is asked of a model while the agent works or waits, after a stop, for an old answer, without words, for a bot, in a side chat, or with a message after it", async () => {
     const cases: ReturnType<typeof world>[] = [
-      world(TURN, { view: { status: "prompting" } }), world(TURN, { view: { needsYou: { cards: 1, questions: 0 } } }), world(TURN, { view: { kind: "bot" } }), world(TURN, { view: { archived: true } }),
+      world(TURN, { view: { status: "prompting" } }), world(TURN, { view: { needsYou: { cards: 1, questions: 0 } } }), world(TURN, { view: { kind: "bot" } }), world(TURN, { view: { sideOf: "s_main" } }), world(TURN, { view: { archived: true } }),
       world(TURN, { age: FRESH_MS + 1 }), world([user("Fix"), said("Half"), ended("interrupted")]), world([user("Fix"), ended()]), world([...TURN, user("Wait")]), world([]),
     ];
     for (const w of cases) expect([await w.next.of("s"), w.asked]).toEqual([[], []]);

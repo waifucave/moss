@@ -572,3 +572,73 @@ describe("the conversation entry", () => {
     }
   });
 });
+
+describe("a reply's own ways on", () => {
+  const WORDS = "Oak, because it lasts.";
+  const events = (running = false) => {
+    seq = 0;
+    return [ev("user_message", { text: "Which wood?" }), ev("turn_started"), ev("assistant_message", { text: WORDS }), ev("turn_completed", { stopReason: "end_turn" }),
+      ...(running ? [ev("user_message", { text: "And the legs?" }), ev("turn_started"), ev("assistant_message", { text: "Ash." }), ev("tool_call", { callId: "c1", name: "Bash", argsJson: "{}" }), ev("assistant_message", { text: "Ash again." })] : [])];
+  };
+  async function draw(props: Record<string, unknown>, o: { running?: boolean; refuse?: string } = {}) {
+    const sent: unknown[] = [];
+    const api = fakeApi({ sessions: { history: async () => ({ events: events(o.running), hasMore: false }), follow: () => () => undefined, list: async () => [], get: async () => ({ id: "side", kind: "coding" }), watch: () => () => undefined } as unknown as PluginApi["sessions"] });
+    const runtime = runtimeWith({ api: () => api, core: () => fakeCore({}), sessionKind: () => "coding", userSend: () => (to: unknown, message: unknown) => { sent.push([to, message]); if (o.refuse !== undefined) throw new Error(o.refuse); } } as never);
+    render(<TestLayer runtime={runtime}><ConversationEntry props={{ bot: { id: "b", name: "MOSS" }, session: "side", ...props } as never} /></TestLayer>);
+    await act(() => settle(20));
+    return sent;
+  }
+  const names = () => [...document.querySelectorAll("[data-beside]")].map((b) => b.getAttribute("aria-label"));
+
+  test("a side chat about it and a new session from it, by its words and its place; neither where the shell gives none", async () => {
+    const did: unknown[] = [];
+    await draw({ onSideChat: (about: string) => did.push(about), onBranch: (at: number) => did.push(at), branchFrom: "answer" });
+    expect(names()).toEqual(["Go on from here in a new session", "Ask about this in a side chat"]);
+    for (const b of document.querySelectorAll<HTMLElement>("[data-beside]")) fireEvent.click(b);
+    expect(did).toEqual([3, WORDS]);
+    cleanup();
+    await draw({});
+    expect(names()).toEqual([]);
+  });
+
+  test("while a turn runs only the finished answers can be gone on from; an agent that goes on from its last answer offers that one", async () => {
+    const branches = () => document.querySelectorAll('[data-beside="branch"]').length;
+    await draw({ onBranch: () => {}, branchFrom: "answer" }, { running: true });
+    expect(branches()).toBe(1);
+    cleanup();
+    await draw({ onBranch: () => {}, branchFrom: "end" }, { running: true });
+    expect(branches()).toBe(0);
+    cleanup();
+    await draw({ onBranch: () => {}, branchFrom: "end" });
+    expect(branches()).toBe(1);
+  });
+
+  test("in a side chat a press sends the answer to the main conversation as the person's message; a no says why", async () => {
+    const sent = await draw({ sendOnTo: "main" });
+    expect(sent).toEqual([]);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send to the main conversation" })); await settle(20); });
+    expect(sent).toEqual([[{ session: "main" }, { text: WORDS }]]);
+    expect(screen.getByRole("button", { name: "Sent to the main conversation" })).toBeTruthy();
+    cleanup();
+    await draw({ sendOnTo: "main" }, { refuse: "not sent: the engine said: Laptop is off." });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Send to the main conversation" })); await settle(20); });
+    expect(document.querySelector(".cl-conv-bot__note")?.textContent).toBe("Laptop is off.");
+  });
+
+  test("words marked in a side chat can be sent alone", async () => {
+    const sent = await draw({ sendOnTo: "main" });
+    const words = [...document.querySelectorAll(".cl-conv-md p")].at(-1)!.firstChild!;
+    await act(async () => {
+      const range = document.createRange();
+      range.setStart(words, 0);
+      range.setEnd(words, 3);
+      getSelection()!.removeAllRanges();
+      getSelection()!.addRange(range);
+      document.dispatchEvent(new Event("selectionchange"));
+      await settle(5);
+    });
+    await act(async () => { fireEvent.click(document.querySelector(".cl-conv-marked button")!); await settle(20); });
+    expect(sent).toEqual([[{ session: "main" }, { text: "Oak" }]]);
+    getSelection()!.removeAllRanges();
+  });
+});

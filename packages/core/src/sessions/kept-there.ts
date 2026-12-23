@@ -11,6 +11,7 @@ import { CONTRACT_ERROR_CODES, ContractError, type ContractErrorCode, type Unsub
 import { MethodError, type MethodHandler } from "../rpc/handler";
 import { composerModes, type ComposerOffersDeps } from "./composer-offers";
 import type { DurableSessionHost, ToldSession } from "./durable-host";
+import { besideCall, isBesideCall, type Besides } from "../agents/beside";
 import { isMoveCall, moveCall, type SessionMoves } from "../agents/moves";
 
 const M = SESSIONS_METHODS;
@@ -30,13 +31,18 @@ export const actThere = (ask: (computer: string, act: KeptAct) => Promise<unknow
   ask(computer, act).catch((err: unknown) => { throw err instanceof ContractError && err.code === "computer_offline" ? new ContractError("computer_offline", awayWords(computer)) : err; });
 
 /** The keeper's side: the act on this computer's own method. */
-export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptHere">; methods: Readonly<Record<string, MethodHandler>>; models?: ComposerOffersDeps["models"]; moves?: () => SessionMoves | undefined }, raw: unknown): Promise<unknown> {
+export async function actHere(o: { host: Pick<DurableSessionHost, "get" | "keptHere">; methods: Readonly<Record<string, MethodHandler>>; models?: ComposerOffersDeps["models"]; moves?: () => SessionMoves | undefined; besides?: () => Besides | undefined }, raw: unknown): Promise<unknown> {
   const { method, params, phone } = KeptAct.parse(raw);
   // Its move, on from here: asked about to its end, when another computer keeps it.
   if (isMoveCall(method) && phone === undefined) {
     const moves = o.moves?.();
     if (moves === undefined) throw new ContractError("refused", "This environment isn't ready yet. Try again in a moment.");
     return moveCall(moves, method, params);
+  }
+  if (isBesideCall(method) && phone === undefined) {
+    const besides = o.besides?.();
+    if (besides === undefined) throw new ContractError("refused", "This environment isn't ready yet. Try again in a moment.");
+    return besideCall(besides, method, params);
   }
   const key = Object.hasOwn(KEPT_ACTS, method) ? KEPT_ACTS[method]! : undefined;
   const id = key === undefined ? undefined : params[key];

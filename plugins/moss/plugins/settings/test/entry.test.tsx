@@ -855,6 +855,17 @@ describe("Keys and sign-ins on the runtime", () => {
     await act(async () => { await settle(); await new Promise((r) => setTimeout(r, 200)); await settle(); });
     expect(on.core.calls.slice(reads).map((c) => c.method)).toEqual([]);
   });
+  test("a place that asks for one plugin's key is its row on the keys' page: nothing opens by itself, and a press there opens MOSS's own key dialog", async () => {
+    const at = await mount({ section: "key", item: `moss ${Date.now()}` }, { keys: true });
+    await act(() => settle());
+    const dialogs = () => at.core.calls.filter((c) => c.method === "ui.secret").map((c) => c.params);
+    expect(document.querySelector("button.cl-settings__section[aria-current=page]")?.textContent).toBe("Keys and sign-ins");
+    const row = document.querySelector('[data-marked]')!;
+    expect(row.getAttribute("data-item")).toBe("moss#0");
+    expect(dialogs()).toEqual([]);
+    await act(async () => { fireEvent.click(row.querySelector("[data-key-edit]")!); await settle(); });
+    expect(dialogs()).toEqual([{ id: "moss", index: 0 }]);
+  });
   test("Keys answering after Tools is chosen leaves Tools open with its controls; the section list never moves; a Mac's own tools draw", async () => {
     let answer!: () => void;
     const held = new Promise<void>((r) => { answer = r; });

@@ -44,6 +44,12 @@ export interface ConversationEntryProps {
   onOpenAgent?: (agentId: string) => void;
   /** Opens the panel of background tasks (the shell's, in a coding session). */
   onOpenTasks?: () => void;
+  /** A reply's own ways on (the shell's, in a coding session): a side chat about it, and a new session from it; `branchFrom` says from which. */
+  onSideChat?: (about: string) => void;
+  onBranch?: (seq: number) => void;
+  branchFrom?: "answer" | "end";
+  /** This is a side chat: the session it stands beside, which the person may send words of it to. */
+  sendOnTo?: string;
   onOpenFile?: (path: string) => void;
   /** Open the session's changes at files its steps changed, or at one of them. */
   onOpenChanges?: (files: readonly string[], file?: string, made?: readonly MadeEdit[]) => void;
@@ -140,6 +146,14 @@ export function pressRefusal(err: unknown): string {
   const said = at < 0 ? "" : text.slice(at + ENGINE_SAID.length).trim();
   if (said !== "") return `${/[.!?…]$/.test(said) ? said : `${said}.`} ${PRESS_REFUSED.again}`;
   return /isn't running/.test(text) ? PRESS_REFUSED.stopped : /key press or click/.test(text) ? PRESS_REFUSED.gesture : PRESS_REFUSED.other;
+}
+
+/** Why words didn't go to the main conversation: the engine's own sentence, else a plain one. */
+export function sendOnRefusal(err: unknown): string {
+  const text = err instanceof Error ? err.message : "";
+  const at = text.indexOf(ENGINE_SAID);
+  const said = at < 0 ? "" : text.slice(at + ENGINE_SAID.length).trim();
+  return said !== "" ? said : "It wasn't sent. Press again.";
 }
 
 interface NamedFile { exists?: boolean; size?: number; why?: string }
@@ -453,6 +467,12 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         extraInline={extraInline}
         onAnswerQuestion={archived ? undefined : (callId: string, answer: QuestionAnswer) => api.conversation?.answer?.(props.session, callId, answer.answers)}
         onOpenAgent={props.onOpenAgent}
+        {...(archived || props.onSideChat === undefined ? {} : { onSideChat: props.onSideChat })}
+        {...(archived || props.onBranch === undefined ? {} : { onBranch: props.onBranch, ...(props.branchFrom === undefined ? {} : { branchFrom: props.branchFrom }) })}
+        {...(archived || props.sendOnTo === undefined || send === undefined ? {} : {
+          // The person's own words now: their press, through the one door for them.
+          onSendOn: (text: string) => send({ session: props.sendOnTo! }, { text }).catch((err: unknown) => { throw new Error(sendOnRefusal(err)); }),
+        })}
         onOpenFile={props.onOpenFile ?? (shownKind === "coding" && !archived && core !== undefined ? openPath : undefined)}
         show={show}
         showEdits={shownKind === "coding" || shownKind === "agent"}

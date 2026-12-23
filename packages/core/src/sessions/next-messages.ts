@@ -3,7 +3,7 @@
 // an answer and only when a window that shows it asks: an answer nobody looks at costs nothing.
 //
 // None while the agent works or waits for the person, after a turn that didn't end by itself, for an answer older than `FRESH_MS` (one
-// opened again days later isn't paid for), and wherever that light model can't be had. A session on the model MOSS runs itself gets none:
+// opened again days later isn't paid for), in a side chat (a question on the side, not work that goes on), and wherever that light model can't be had. A session on the model MOSS runs itself gets none:
 // what is written there goes to no provider.
 import type { SessionView } from "@waifucave/moss-protocol";
 import type { SessionRecord } from "../contracts/session-host";
@@ -80,7 +80,7 @@ export class NextMessages {
   /** The last answer, when nothing came after it. */
   #answer(id: string): { seq: number; view: SessionView; asked: string; answer: string } | undefined {
     const view = this.#d.view(id);
-    if (view === undefined || view.kind !== "coding" || view.status !== "idle" || view.failure !== undefined || view.archived === true) return undefined;
+    if (view === undefined || view.kind !== "coding" || view.sideOf !== undefined || view.status !== "idle" || view.failure !== undefined || view.archived === true) return undefined;
     if ((view.needsYou?.cards ?? 0) + (view.needsYou?.questions ?? 0) > 0) return undefined;
     const length = this.#d.length(id);
     const tail = this.#d.history(id, { afterSeq: Math.max(0, length - TAIL) - 1, limit: TAIL });

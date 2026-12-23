@@ -87,6 +87,7 @@ Each setting is a key, with:
 | `type` | `string`, `number`, `boolean`, `enum`, `color` or `secret`. A secret goes to MOSS's secret store only. |
 | `title`, `description` | What Settings shows. |
 | `default`, `options`, `min`, `max` | Its first value, an `enum`'s choices, and a number's bounds. |
+| `choices` | For a `string` whose choices aren't fixed: the function of your host file's `ui` table that names them, asked each time someone opens the list. |
 | `scope` | `account`, the default, the same on all your environments; `device`, for this environment only; or `bot`, one value per bot. |
 | `required` | The plugin waits until it has a value. |
 | `hidden` | The plugin's own state, never listed in Settings. Not for a secret. |

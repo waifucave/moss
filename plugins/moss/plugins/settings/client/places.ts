@@ -57,6 +57,8 @@ export const PLACES: Readonly<Record<string, Record<SettingsAppName, Place>>> = 
   "plugin:moss/notifications.sounds": both("notifications"),
   // MOSS Code's own Voice and Avatar pages are those plugins' (`settings.section`).
   "plugin:moss/voice.speakReplies": both("voice"),
+  "plugin:moss/voice.listener": both("voice"),
+  "plugin:moss/voice.language": both("voice"),
   "plugin:moss/character.figure": code("avatar", AVATAR),
   "plugin:moss/character.ownModels": code("avatar", AVATAR),
   "plugin:moss/character.onScreen": code("avatar", AVATAR),

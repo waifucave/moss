@@ -177,6 +177,14 @@ describe("the sidebar entry", () => {
     expect(routes).toEqual([]);
   });
 
+  test("a side chat has no row and marks nothing: it is its session's", async () => {
+    const one = s("code-1", { kind: "coding", root: "home/Studio/projects/moss", title: "The table" });
+    let emit: ((v: SessionView) => void) | undefined;
+    await mount(undefined, { list: async () => [one, s("side-1", { kind: "coding", root: "home/Studio/projects/moss", title: "Which wood", sideOf: "code-1", needsYou: { cards: 1, questions: 0 } })], onWatch: (l: (v: SessionView) => void) => { emit = l; } });
+    await act(async () => emit!(s("side-2", { kind: "coding", root: "home/Studio/projects/moss", title: "Which oil", sideOf: "code-1", status: "prompting" })));
+    expect([document.body.textContent!.includes("The table"), document.body.textContent!.includes("Which")]).toEqual([true, false]);
+  });
+
   test("a row's menu: only what can be done, each with its letter; pin, rename, archive and copy; a secondary click opens it too", async () => {
     const row = { ...SESSIONS[1]!, branch: "fix", prs: [{ number: 3, repo: "acme/moss", title: "Three", url: "https://github.com/acme/moss/pull/3", state: "open" as const }] };
     const { core } = await mount(undefined, { list: async () => [row, s("old-1", { kind: "coding", root: "home/Studio/projects/moss", title: "Put away", archived: true })] });
