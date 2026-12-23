@@ -409,6 +409,38 @@ describe("Settings", () => {
     r.unmount();
   });
 
+  test("Voice: a press on a provider that waits for its key takes the key right there, once, and the provider is picked", async () => {
+    const { e } = await setup();
+    const bridge = (window as unknown as { moss: MossBridge }).moss;
+    const row = { pluginId: "moss/model-xai", name: "xAI models", index: 0, method: "api-key" as const, state: "signed-out" };
+    (window as unknown as { moss: MossBridge }).moss = { ...bridge, settings: async () => ({ ...(await bridge.settings()), signIns: [row] }) as never };
+    const r = render(h(SettingsPage, { bots: [], section: "voice" }));
+    const xai = () => [...r.container.querySelectorAll<HTMLButtonElement>(".cl-voice-choice__pick")].find((b) => b.textContent!.startsWith("xAI"));
+    const field = () => r.container.querySelector<HTMLInputElement>("[data-key-field]");
+    await until(() => xai() !== undefined);
+    expect(field()).toBeNull();
+    await click(xai()!);
+    fireEvent.keyDown(field()!, { key: "Escape" });
+    await until(() => field() === null);
+    expect(callsOf(e, "plugin.auth.signIn")).toEqual([]);
+    await click(xai()!);
+    fireEvent.change(field()!, { target: { value: "dummy-key-123" } });
+    fireEvent.keyDown(field()!, { key: "Enter" });
+    await until(() => xai()?.getAttribute("aria-checked") === "true");
+    expect(field()).toBeNull();
+    expect(callsOf(e, "plugin.auth.signIn")).toEqual([{ id: "moss/model-xai", index: 0, key: "dummy-key-123" }]);
+    expect(callsOf(e, "settings.set")).toEqual([{ computer: "Studio", id: "plugin:moss/voice.listener", value: "moss/model-xai#xai" }]);
+    expect(r.container.innerHTML).not.toContain("dummy-key-123");
+    // The language he speaks, on the same page.
+    const language = () => r.container.querySelector("[data-item='plugin:moss/voice.language']");
+    await until(() => language()?.textContent?.includes("This environment's") === true);
+    await click(language()!.querySelector("[data-pick-open]")!);
+    await click(r.container.querySelector("[data-pick='plugin:moss/voice.language'] [data-value=de]")!);
+    await until(() => callsOf(e, "settings.set").length === 2);
+    expect(callsOf(e, "settings.set")[1]).toEqual({ computer: "Studio", id: "plugin:moss/voice.language", value: "de" });
+    r.unmount();
+  });
+
   test("Devices holds how agents reach other environments, from the one settings list, and a pick is kept there", async () => {
     const { e } = await setup();
     const r = render(h(SettingsPage, { bots: [], section: "devices" }));
@@ -439,9 +471,23 @@ describe("Settings", () => {
     await until(() => find("[aria-label='Speak replies']") !== null);
     await click(find("[aria-label='Speak replies']"));
     await until(() => find("[aria-label='Speak replies']")!.getAttribute("aria-checked") === "false");
+    // Who writes down what the person says to his bots and coding sessions: MOSS Voice's own list; one that can't now is no choice yet, and a press on it says why.
+    const listens = () => [...r.container.querySelectorAll<HTMLButtonElement>("[role=radiogroup][aria-label='Writes down what you say'] .cl-voice-choice__pick")];
+    await until(() => listens().length === 6);
+    expect(listens().map((b) => [b.textContent, b.getAttribute("aria-checked")])).toEqual([
+      ["This Mac", "false"], ["Fish Audio", "true"], ["Google", "false"], ["OpenAI", null], ["OpenRouter", "false"], ["xAIadd your key", null],
+    ]);
+    expect(r.container.textContent).toContain("For your bots and your coding sessions. What you say goes to the one you pick.");
+    await click(listens()[3]!);
+    expect(find("[role=note]")!.textContent).toBe("OpenAI is set to an address of your own, which MOSS doesn't use for speech.");
+    await click(listens()[3]!);
+    expect(find("[role=note]")).toBeNull();
+    await click(listens()[2]!);
+    await until(() => listens()[2]?.getAttribute("aria-checked") === "true");
     expect(callsOf(e, "settings.set")).toEqual([
       { computer: "Studio", id: "model.default", value: "anthropic/claude-haiku" },
       { computer: "Studio", id: "plugin:moss/voice.speakReplies", value: false },
+      { computer: "Studio", id: "plugin:moss/voice.listener", value: "moss/model-google#google" },
     ]);
 
     r.rerender(page("tools"));

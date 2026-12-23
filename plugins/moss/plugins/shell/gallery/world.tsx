@@ -291,6 +291,8 @@ export function toEvents(items: readonly ConversationItem[], running = false): C
 export interface WorldOptions {
   /** Each session's transcript, and whether its turn is still going. */
   transcripts?: Record<string, { items: readonly ConversationItem[]; running?: boolean }>;
+  /** What the sessions' agent (Codex) can do beside a session, as `agent.backends` says it: with none the window offers neither. */
+  beside?: { branches: "answer" | "end"; sideChats?: true };
   /** Cards waiting now. */
   cards?: CardMeta[];
   /** Sessions this world lists beyond the usual ones (a screen's own, so no other screen changes). */
@@ -417,6 +419,8 @@ export function world(options: WorldOptions = {}): UiRuntime {
     call(method, params) {
       const handler = (method === "account.status" && options.accountName !== undefined
         ? () => ({ signedIn: true, provider: "email", user: { id: "u1", name: options.accountName } })
+        : method === "agent.backends" && options.beside !== undefined
+          ? () => ({ backends: [{ id: "Codex", name: "Codex", computers: [], ...options.beside }] })
         : method === "session.diff" && options.changes !== undefined ? () => ({ ...(coreHandlers[method]!({}) as object), files: options.changes, notice: undefined })
         : options.answers?.[method] ?? coreHandlers[method]) as ((p: unknown) => unknown) | undefined;
       if (!handler) return fail(`no such method: ${method}`, method);

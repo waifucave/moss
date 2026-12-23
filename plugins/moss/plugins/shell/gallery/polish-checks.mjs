@@ -249,6 +249,12 @@ export async function perform(page, id, act) {
     await page.waitForTimeout(700);
     return { x, y, release: async () => { await page.mouse.move(0, 0); } };
   }
+  if (act.kind === "mark") {
+    // Its words marked, as a person drags over them.
+    await page.locator(`[data-story="${id}"] ${act.target}`).first().evaluate((e) => getSelection()?.selectAllChildren(e));
+    await page.waitForTimeout(300);
+    return { x, y, release: async () => { await page.evaluate(() => getSelection()?.removeAllRanges()); } };
+  }
   if (act.kind === "press") {
     // The control's own click, not the mouse's: every story is on this one page, and a press of the mouse outside them closes the others' open menus.
     const press = () => page.locator(`[data-story="${id}"] ${act.target}`).first().evaluate((e) => e.click());

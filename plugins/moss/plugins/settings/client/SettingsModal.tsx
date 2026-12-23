@@ -453,19 +453,28 @@ export function AttachRow({ entry, onPick, path }: { entry: NonNullable<Settings
 /** How many providers "Add a provider" lists before a search narrows them. */
 export const KEYS_SHOWN = 12;
 
+/** Where one provider's key is typed: Enter or Save hands it on, Escape or Cancel puts it away. MOSS's Voice page has the same one. */
+export function KeyField({ name, onSave, onCancel }: { name: string; onSave: (key: string) => void; onCancel: () => void }) {
+  const [draft, setDraft] = useState("");
+  const send = () => { const key = draft.trim(); setDraft(""); onSave(key); };
+  return (
+    <>
+      <input
+        className="cl-settings__input" type="password" placeholder={S.keysPaste} aria-label={S.keysKeyFor(name)} value={draft} autoFocus autoComplete="off" spellCheck={false} data-key-field
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); if (draft.trim() !== "") send(); } if (e.key === "Escape") { e.stopPropagation(); setDraft(""); onCancel(); } }}
+      />
+      <button type="button" className="cl-settings__button" disabled={draft.trim() === ""} onClick={send}>{S.keysSave}</button>
+      <button type="button" className="cl-settings__button" onClick={() => { setDraft(""); onCancel(); }}>{S.keysCancel}</button>
+    </>
+  );
+}
+
 /** One provider: its name and state, and its one control (a key's field opens in place; a browser sign-in starts from its button). */
 function KeyRowView({ row, props, item }: { row: KeyRow; props: SettingsModalProps; item: string | undefined }) {
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState("");
   const [note, setNote] = useState<string | undefined>(undefined);
   const say = (p: Promise<string | undefined> | undefined) => void p?.then((n) => setNote(n), () => setNote(S.choiceFailed(row.name)));
-  const send = () => {
-    const key = draft.trim();
-    setDraft("");
-    if (key === "" || !props.onKeySave) return;
-    setEditing(false);
-    say(props.onKeySave(row.id, key));
-  };
   const askKey = row.method === "api-key" && editing;
   return (
     <div className="cl-settings__row cl-settings__key" role="group" aria-label={row.name} data-key-row={row.id} data-connected={row.connected || undefined} data-method={row.method} {...marks(item, row.id)}>
@@ -479,15 +488,7 @@ function KeyRowView({ row, props, item }: { row: KeyRow; props: SettingsModalPro
       </div>
       <div className="cl-settings__control">
         {askKey ? (
-          <>
-            <input
-              className="cl-settings__input" type="password" placeholder={S.keysPaste} aria-label={S.keysKeyFor(row.name)} value={draft} autoFocus autoComplete="off" spellCheck={false} data-key-field
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); send(); } if (e.key === "Escape") { e.stopPropagation(); setDraft(""); setEditing(false); } }}
-            />
-            <button type="button" className="cl-settings__button" disabled={draft.trim() === ""} onClick={send}>{S.keysSave}</button>
-            <button type="button" className="cl-settings__button" onClick={() => { setDraft(""); setEditing(false); }}>{S.keysCancel}</button>
-          </>
+          <KeyField name={row.name} onCancel={() => setEditing(false)} onSave={(key) => { if (!props.onKeySave) return; setEditing(false); say(props.onKeySave(row.id, key)); }} />
         ) : row.method === "api-key" ? (
           <button type="button" className="cl-settings__button" data-key-edit onClick={() => { setNote(undefined); if (props.onKeyDialog) say(props.onKeyDialog(row.id)); else setEditing(true); }}>{row.connected ? S.keysReplace : S.keysAddKey}</button>
         ) : row.method !== "core" && !row.connected ? (

@@ -135,6 +135,9 @@ describe("session.setIcon", () => {
     const sent = sendCoreEvent({ connections: () => [conn("app", 1), conn("remote", 2)] }, { type: "session_changed", ts: 5, session: { ...base, id: "c_one", kind: "coding", icon: "rocket" } });
     expect(sent).toBe(2);
     for (const role of ["app", "remote"] as const) expect([role, (got[role][0] as { session: { icon?: string } }).session.icon]).toEqual([role, "rocket"]);
+    // A side chat's reaches the app alone.
+    expect(sendCoreEvent({ connections: () => [conn("app", 1), conn("remote", 2)] }, { type: "session_changed", ts: 6, session: { ...base, id: "agent_side", kind: "coding", sideOf: "c_one" } })).toBe(1);
+    expect([got.app.length, got.remote.length]).toEqual([2, 1]);
   });
 
   test("deleting a session clears its icon, so the other environments drop it too", async () => {

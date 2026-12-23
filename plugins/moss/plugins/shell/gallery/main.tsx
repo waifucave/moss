@@ -19,6 +19,7 @@ import "../../panel-diff/client/styles.css";
 import "../../panel-diff/gallery/stories.css";
 import "../../panel-files/client/styles.css";
 import "../../settings/client/styles.css";
+import "../../voice/client/styles.css";
 import "../../character/client/styles.css";
 import "../../plugin-index/client/styles.css";
 import "../../archive/client/styles.css";
@@ -33,6 +34,7 @@ import "../client/close-guard.css";
 import "../client/panel-tabs.css";
 import "../client/waiting.css";
 import "../client/search.css";
+import "../client/beside.css";
 import "./stories.css";
 import "./theme.css";
 import "./page.css";
@@ -55,6 +57,7 @@ import { installPluginAssetRewrite } from "./plugin-assets";
 import { screenStories, startStories } from "./screens";
 import { shellStories } from "./stories";
 import type { Story } from "./story";
+import { voiceStories } from "./voice-stories";
 import { ownsPosition, parseShard } from "./shard.mjs";
 import { whenIdle } from "./world";
 
@@ -76,7 +79,7 @@ export const GROUPS: { title: string; stories: Story[] }[] = [
   { title: "Terminal", stories: terminalStories },
   { title: "Changes", stories: diffStories },
   { title: "Files", stories: filesStories },
-  { title: "Settings", stories: settingsStories },
+  { title: "Settings", stories: [...settingsStories, ...voiceStories] },
   { title: "Plugin index", stories: pluginIndexStories },
   { title: "Archive", stories: archiveStories },
   { title: "The shell's own parts", stories: [...shellStories, ...startStories] },

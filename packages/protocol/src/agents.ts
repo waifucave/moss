@@ -73,6 +73,11 @@ export const AgentBackendView = z.object({
   userStartable: z.boolean().default(true),
   canOrchestrate: z.boolean().optional(),
   outsideSessions: z.boolean().optional(),
+  /** Whether a session of it can be gone on from in a new one (`session.branch`): from any `answer`, or only as it stands now
+   *  (`end`), and then in the same folder. Absent: it can't copy a conversation. */
+  branches: z.enum(["answer", "end"]).optional(),
+  /** Whether it holds a side chat (`session.sideChat`): it copies its conversation and has a mode in which it changes nothing. */
+  sideChats: z.boolean().optional(),
   /** Per computer: installed, its version, sandboxed there, and the marks that apply there. */
   computers: z.array(z.object({
     computer: ComputerName,
