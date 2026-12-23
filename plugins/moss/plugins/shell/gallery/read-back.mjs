@@ -6,19 +6,16 @@ const MOVES = 1;
 
 export async function checkReadBack(page, id, theme) {
   const got = await page.evaluate(async ({ id, MOVES }) => {
-    const view = () => [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id)?.querySelector(".cl-conv__viewport");
+    const story = [...document.querySelectorAll("[data-story]")].find((e) => e.getAttribute("data-story") === id);
+    const el = story?.querySelector(".cl-conv__viewport");
+    if (!el) return { problem: "no conversation" };
+    // One page shows a story in both themes when one leg has both: read back in the first, it stands at its beginning in the second, with nothing left to read.
+    if (story.dataset.readBack !== undefined) return { again: true };
     const frames = async (n) => { for (let i = 0; i < n; i++) await new Promise((done) => requestAnimationFrame(done)); };
-    // From its end each time: the other appearance's check may have read it back on this same page.
-    const before = view();
-    window.dispatchEvent(new Event("moss-gallery:read-back"));
-    for (let i = 0; i < 300 && (view() === before || !view()?.querySelector(".cl-conv__earlier")); i++) await frames(1);
-    const el = view();
-    if (!el || el === before) return { problem: "no conversation begun anew" };
-    await frames(30);
     const rows = () => [...el.querySelectorAll(".cl-conv__column > .cl-conv__unit")];
     const said = [];
     for (let pages = 0; pages < 20; pages++) {
-      if (!el.querySelector(".cl-conv__earlier")) return { pages, first: rows()[0]?.textContent?.slice(0, 60) ?? "", said };
+      if (!el.querySelector(".cl-conv__earlier")) { story.dataset.readBack = ""; return { pages, first: rows()[0]?.textContent?.slice(0, 60) ?? "", said }; }
       // Down a little and up again by the wheel's own way of scrolling: near enough to the top for the page before, and never at it.
       el.scrollTop = 120;
       await frames(4);
@@ -40,6 +37,7 @@ export async function checkReadBack(page, id, theme) {
     }
     return { problem: "it never came to the first message" };
   }, { id, MOVES });
+  if (got.again) { console.log(`  ${theme}/${id}: read back in the other theme on this page`); return []; }
   if (got.problem !== undefined) return [`${theme}/${id}: ${got.problem}`];
   console.log(`  ${theme}/${id}: ${got.pages} pages back to "${got.first}": ${got.said.join("; ")}`);
   return got.pages < 3 || !got.first.includes("The first message") ? [`${theme}/${id}: ${got.pages} pages, and the first row is "${got.first}"`] : [];

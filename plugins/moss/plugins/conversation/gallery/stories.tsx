@@ -3,7 +3,7 @@
 import { botFaceLook, faceAccentPaint, MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { faceAccent } from "../client/openui/palette";
 import { TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ConversationView, type ConversationViewProps } from "../client/ConversationView";
 import type { MessageContext } from "../client/context";
 import { MarkdownText } from "../client/Markdown";
@@ -96,17 +96,6 @@ function View(props: Partial<ConversationViewProps> & { items: readonly Conversa
 
 /** A long conversation of which the newest part is there, the rest a page at a time and a moment after it is asked for, as an engine gives it. */
 function ReadBack() {
-  // One page draws this story for light and for dark, and a check reads it back each time: it begins again at its end when the check says so.
-  const [round, setRound] = useState(0);
-  useEffect(() => {
-    const again = () => setRound((n) => n + 1);
-    window.addEventListener("moss-gallery:read-back", again);
-    return () => window.removeEventListener("moss-gallery:read-back", again);
-  }, []);
-  return <ReadBackOnce key={round} />;
-}
-
-function ReadBackOnce() {
   const [all] = useState(() => {
     // Answers of very different heights, with a table of steps or a piece of code in some: none is as tall as the view takes a row it hasn't drawn to be.
     const items = longConversation(32).map((item, i) => (item.kind === "bot" ? { ...item, text: item.text + ["", "\n\nThe steps were:\n\n- built\n- tested\n- shipped", "\n\n```ts\nconst step = 1;\nconst next = step + 1;\nrun(next);\n```", "\n\nMore on this one. ".repeat(6)][(i >> 1) % 4] } : item) as ConversationItem);
