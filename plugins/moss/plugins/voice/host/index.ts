@@ -241,6 +241,17 @@ export async function hears(whom: Whom): Promise<boolean> {
   return ("bot" in whom && (await listensFor(whom.bot))) || (await listeners()).some((l) => l.used === true);
 }
 
+/** Why nobody writes down what is said, in one sentence of its own: the one the person picked can't, or this environment's own can't, or he
+ *  hasn't picked any. */
+async function deafWhy(): Promise<string> {
+  if ((await activeMode()).other) return "The voice picked in Settings doesn't listen.";
+  const chosen = await need().settings.get<string>("listener").catch(() => undefined);
+  const all = await listeners();
+  const by = all.find((l) => l.id === chosen) ?? all.find((l) => l.entry.value.fallback === true);
+  if (by === undefined) return all.length > 0 ? "Pick who writes down what you say." : "Nothing here can write down what you say.";
+  return `${by.name} can't write it down: ${by.why ?? "it isn't set up"}.`;
+}
+
 /** Whether the bot's own voice would hear push-to-talk now: the voice picked hears (another plugin's mode offers `hear`), or
  *  MOSS Voice's own: the bot has a voice (not turned off) whose provider listens, and a default's provider is set up. */
 export async function listensFor(bot: string): Promise<boolean> {
@@ -683,11 +694,13 @@ async function holdForBot(key: "down" | "up" | "cancel", bot: string): Promise<B
  *  parts (`voiceOf`, `forget`): a page reads and changes only its plugin's plain settings, a bot's value is the host
  *  half's. */
 export const ui = {
-  /** Whether what is said with the button would be written down now (it shows only then): in a bot's own conversation, in a coding session, or in the new
-   *  session page (neither `bot` nor `session`); not in a side thread or an agent's tab. */
-  async listens(args: unknown): Promise<boolean> {
+  /** Whether what is said with the button would be written down now: in a bot's own conversation, in a coding session, or in the new session page (neither
+   *  `bot` nor `session`). Where nobody does, why: the button stands there dimmed and says it. False: no button (a side thread, an agent's tab). */
+  async listens(args: unknown): Promise<boolean | { why: string }> {
     const whom = await whomOf(args).catch(() => undefined);
-    return whom === undefined ? false : hears(whom).catch(() => false);
+    if (whom === undefined) return false;
+    if (await hears(whom).catch(() => false)) return true;
+    return { why: await deafWhy().catch(() => "Nothing here can write down what you say.") };
   },
   /** Who writes down what is said to coding sessions, for Settings, Voice: each provider that could, the one used now, why another can't, the languages it lists
    *  and its own sentence about itself. */
