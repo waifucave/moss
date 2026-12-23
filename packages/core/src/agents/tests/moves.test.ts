@@ -57,7 +57,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
   git(root, "commit", "-q", "-m", "first");
   put(root, { "a.txt": "changed\n", "new.txt": "new\n", ".env": "KEY=dummy", "node_modules/x.js": "x" });
   put(p.a.userHome, { "Downloads/chair.obj": "the chair", "Downloads/wood.png": "wood", "Downloads/other.txt": "other" });
-  const box: { broken?: Break | undefined; lost?: ((call: AgentPlaceCall) => boolean) | undefined; unsent?: boolean; refused?: string; unusedFor?: number; log: string[]; asked: string[]; opened: [string, string, string][]; cards: string[]; lostDelete?: boolean } = { log: [], asked: [], opened: [], cards: [] };
+  const box: { broken?: Break | undefined; lost?: ((call: AgentPlaceCall) => boolean) | undefined; unsent?: boolean; refused?: string; unusedFor?: number; log: string[]; asked: string[]; opened: [string, string, string][]; cards: string[]; lostDelete?: boolean; answer?: (yes: boolean) => void } = { log: [], asked: [], opened: [], cards: [] };
   const doors = new Map<string, (id: string, device: string, message: { text: string; clientMessageId: string; images?: { n: number; path: string }[]; files?: { n: number; path: string }[] }) => Promise<{ seq: number }>>();
   const memory = new Map<World, { projects: string; temp: string }>();
   const side = (w: World, self: string, peer: string) => {
@@ -87,7 +87,7 @@ function world(scripts: { a?: unknown[]; b?: unknown[] } = {}, more: Pick<WorldO
     closers.push(() => library.close());
     const filesOf = () => namedFilesDeps({ history: (id) => host.history(id), mossHome: w.mossHome, userHome: w.userHome, computer: w.computer, refusal, open: async (path, reveal) => { box.opened.push([w.computer, reveal ? "shown" : "opened", path]); } }, host, askFile);
     const deletion: SessionDeletionMethodsDeps = {
-      home: w.mossHome, host, computer: () => w.computer, openCard: async (card) => { box.cards.push((card as any).fields.what.text); return { card: "card-1", allowed: Promise.resolve(true) } as never; },
+      home: w.mossHome, host, computer: () => w.computer, openCard: async (card) => { box.cards.push((card as any).fields.what.text); return { card: "card-1", allowed: !box.cards.at(-1)!.includes("Nothing was deleted") ? Promise.resolve(true) : new Promise<boolean>((r) => { box.answer = r; }) } as never; },
       there: { up: isUp, delete: async (c, id) => { if (box.lostDelete === true) throw new ContractError("computer_offline", `${c} can't be reached now.`); await place.ask(c, "session.delete", { id }); } }, log: (l) => { box.log.push(l); }, gone: (ids) => { for (const id of ids) library.forget(id); },
     };
     const methods = sessionsMethods({
@@ -852,12 +852,16 @@ describe("what a moved session made", () => {
     expect(await w.there.place.ask("Studio", "session.made", { sessions: [id] })).toEqual({ made: {} });
   });
 
-  test("the link breaks after the person's yes: nothing is deleted on either, and the log says so", async () => {
+  test("the link breaks after the person's yes: nothing is deleted on either, a card says why, and a yes there deletes it", async () => {
     const { w, id } = await set();
     w.box.lostDelete = true;
     await w.press("session.delete", { id });
-    await waitFor(() => w.box.log.some((l) => l.includes("wasn't deleted")), "said in the log");
+    await waitFor(() => w.box.cards.length === 2, "asked again");
+    expect(w.box.cards[1]).toBe("Laptop couldn't be reached. Nothing was deleted on this environment. Deleting it removes it from Laptop, where it runs, and from here for good.");
     expect([w.host.get(id) !== undefined, w.there.host.get(id) !== undefined]).toEqual([true, true]);
+    w.box.lostDelete = false;
+    w.box.answer!(true);
+    await waitFor(() => w.host.get(id) === undefined && w.there.host.get(id) === undefined, "both gone");
   });
 
   test("deleted on Laptop first, Studio's copy can be deleted too", async () => {

@@ -118,12 +118,13 @@ export function sessionDeletionMethods(deps: SessionDeletionMethodsDeps): Record
         kept = v.computer;
       }
       const name = (v.title ?? "").trim() || (main ? (v.bot ?? p.id) : p.id);
-      const res = await byThePerson(ctx, {
+      /** `why`: it was asked before, and the environment that has the session didn't delete it. */
+      const ask = (why?: string): ReturnType<typeof byThePerson<object>> => byThePerson(ctx, {
         what: "delete a session", confirm: p.confirm, openCard: deps.openCard,
         card: {
           change: "session-delete",
-          title: main ? "Delete this conversation?" : "Delete this session?",
-          what: kept === undefined ? "This deletes it from this environment for good. It can't be undone." : `This deletes it from ${kept}, where it runs, and from this environment for good. It can't be undone.`,
+          title: main ? "Delete this conversation?" : why !== undefined ? "The session wasn't deleted. Try again?" : "Delete this session?",
+          what: why !== undefined ? why : kept === undefined ? "This deletes it from this environment for good. It can't be undone." : `This deletes it from ${kept}, where it runs, and from this environment for good. It can't be undone.`,
           rows: [
             { label: main ? "The conversation" : "The session", value: name },
             // A title is anyone's to write (a bot's too): the id beside it is the engine's own.
@@ -138,8 +139,15 @@ export function sessionDeletionMethods(deps: SessionDeletionMethodsDeps): Record
           await deleteSession(deps, p.id);
           return {};
         },
-        onError: (err) => deps.log?.(kept !== undefined && deps.host.get(p.id) !== undefined ? `[sessions] ${p.id} wasn't deleted: ${kept} didn't delete it (${err instanceof Error ? err.message : "error"})` : `[sessions] ${p.id}'s deletion didn't finish (${err instanceof Error ? err.name : "error"}): it is finished at the next start`),
+        onError: (err) => {
+          if (kept === undefined || deps.host.get(p.id) === undefined) return deps.log?.(`[sessions] ${p.id}'s deletion didn't finish (${err instanceof Error ? err.name : "error"}): it is finished at the next start`);
+          // Nothing is deleted here before the other environment says it did: the person hears why, on a card that can be answered again.
+          const said = err instanceof ContractError && err.code !== "computer_offline" ? err.message : `${kept} couldn't be reached.`;
+          deps.log?.(`[sessions] ${p.id} wasn't deleted: ${said}`);
+          ask(`${said} Nothing was deleted on this environment. Deleting it removes it from ${kept}, where it runs, and from here for good.`).catch((again: unknown) => deps.log?.(`[sessions] ${p.id}: it couldn't be asked about again (${again instanceof Error ? again.name : "error"})`));
+        },
       });
+      const res = await ask();
       return res.applied ? { applied: true as const } : res;
     }),
   };
