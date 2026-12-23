@@ -163,7 +163,7 @@ class ChatInteractionTest {
         val page = compose.onNodeWithTag("conversation-list").fetchSemanticsNode().size.width
         for (step in listOf("Listing OpenCode's models", "Comparing every train and every flight between two towns", "Thinking")) {
             compose.runOnIdle { c.step("s_alpha", step) }
-            later(ThinkingLine.READS)
+            later(ThinkingLine.READS + 4_000)
             assertEquals(step, start.height, size().height)
             assertTrue(step, size().width <= page * .75f)
         }
