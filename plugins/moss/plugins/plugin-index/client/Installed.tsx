@@ -55,7 +55,7 @@ export function PluginIcon({ icon }: { icon: InstalledPlugin["icon"] }) {
   const url = icon !== undefined && icon !== "moss" ? icon.url : undefined;
   const mayFail = icon !== undefined && icon !== "moss" && icon.mayFail === true;
   return (
-    <span className="cl-plugin-index__icon">
+    <span className="cl-plugin-index__icon" data-sign={icon !== "moss" && (url === undefined || failed === url) ? "" : undefined}>
       {icon === "moss" ? <MossMark /> : url !== undefined && failed !== url ? <img src={url} alt="" {...(mayFail ? { onError: () => setFailed(url) } : {})} /> : <IconPlugin />}
     </span>
   );
@@ -150,7 +150,7 @@ export const FEW = 4;
 const NAMED = 3;
 
 /** The head row's main button: where a plugin can come from. */
-function AddMenu({ onAdd }: { onAdd: (part: AddPart) => void }) {
+export function AddMenu({ onAdd }: { onAdd: (part: AddPart) => void }) {
   const item = (part: AddPart): MenuItem => ({ id: part, label: S.addFrom[part], action: true, onPick: () => onAdd(part) });
   return (
     <WithMenu label={S.addPlugin} sections={[{ items: [item("folder"), item("mcp"), item("npm"), item("index")] }, { items: [item("dev")] }]}>

@@ -1374,11 +1374,11 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       };
       const openAdd = async () => {
         await clickScrolled("the sidebar's Plugins entry", SIDEBAR_ITEMS, "Plugins");
-        await view("add");
+        await view("add:dev");
       };
       const said: string[] = [];
 
-      // (c) A development folder: Add tab → Choose a development folder… → Add as a development folder → its sealed card.
+      // (c) A development folder: Add → Make one → Choose a development folder… → Add as a development folder → its sealed card.
       const devId = "acceptance-dev";
       const devDir = makePlugin(devId, "Acceptance dev plugin", {}, {});
       ctx.setPick!(devDir);
@@ -1395,8 +1395,8 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       }
       if (!standing) {
         const text = (await treeText(cdp)).replace(/\s+/g, " ");
-        const at = text.indexOf("Development folders");
-        fail(`${addLabel}: never shown after 3 picks | ${text.slice(0, 200)} | its Development folders part: ${text.slice(Math.max(0, at), at + 400)}`);
+        const at = text.indexOf("again each time you save");
+        fail(`${addLabel}: never shown after 3 picks | ${text.slice(0, 200)} | its Make one page: ${text.slice(Math.max(0, at), at + 400)}`);
       }
       await clickScrolled(addLabel, "button", addLabel);
       // A click that met the window's document loading again raises no card: as a person would, press Add again (at most 3 clicks in all), each said in the log.
@@ -1422,9 +1422,9 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       }
       const devCard = await ctx.pressCard!("its development folder card", (c) => c.kind === "change" && c.change === "dev-folder").catch(async (err: unknown) => {
         const text = (await treeText(cdp).catch(() => "")).replace(/\s+/g, " ");
-        const at = text.indexOf("Development folders");
+        const at = text.indexOf("again each time you save");
         const lines = ctx.appLog().split("\n").filter((l) => /dev-folder|development folder|plugin\.dev/i.test(l)).slice(-6).join(" | ");
-        return fail(`${err instanceof Error ? err.message : String(err)} [its Development folders part: ${text.slice(Math.max(0, at), at + 300)}; the app's dev-folder lines: ${lines || "none"}]`);
+        return fail(`${err instanceof Error ? err.message : String(err)} [its Make one page: ${text.slice(Math.max(0, at), at + 300)}; the app's dev-folder lines: ${lines || "none"}]`);
       });
       const added = await until("the development folder listed", 30_000, async () => { const f = await mine(); return f?.pluginId === devId ? f : undefined; });
       const devState = await until(`${devId} running`, 30_000, async () => {
@@ -1432,7 +1432,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
         return r?.plugin.state === "running" ? r.plugin : undefined;
       });
       if (!devState.dev) fail("the development plugin isn't marked dev");
-      await waitText("the folder in the Development folders list", devDir);
+      await waitText("the folder in the list of those being written", devDir);
       // A saved file loads again with no card.
       const cardCount = async () => (await rpc.request<{ cards: { id: string }[] }>("card.list").catch(() => ({ cards: [] }))).cards.length;
       const cardsBefore = await cardCount();
@@ -1457,7 +1457,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
         return m?.lastReloadAt !== undefined ? m : undefined;
       });
       await view("installed");
-      await view("add");
+      await view("add:dev");
       await waitText("the list's Loaded again line", "Loaded again");
       const lineSaid = "its list says Loaded again";
       const savesSaid = "the one save was read";
@@ -1467,7 +1467,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       await until("expiresAt later", 30_000, async () => (((await mine())?.expiresAt ?? 0) > reloaded.expiresAt ? true : undefined));
       await clickScrolled("the folder's Remove", "[data-dev-folder] button", "Remove");
       await until("the folder gone from plugin.dev.list", 30_000, async () => ((await mine()) === undefined ? true : undefined));
-      said.push(`development folder: added through Add → Choose a development folder… on card ${devCard}, running as ${devId}, a saved file (its manifest) loaded it again with no card (plugin.get shows the new description, ${savesSaid}; ${lineSaid}), Keep on for 24 hours on card ${renewCard} moved expiresAt, Remove emptied plugin.dev.list`);
+      said.push(`development folder: added through Add → Make one → Choose a development folder… on card ${devCard}, running as ${devId}, a saved file (its manifest) loaded it again with no card (plugin.get shows the new description, ${savesSaid}; ${lineSaid}), Keep on for 24 hours on card ${renewCard} moved expiresAt, Remove emptied plugin.dev.list`);
 
       // (d) An adult plugin.
       const adultId = "acceptance-adult";

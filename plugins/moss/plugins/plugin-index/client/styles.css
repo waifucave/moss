@@ -284,7 +284,7 @@
   display: flex;
   flex: 1 1 0;
   align-items: center;
-  gap: 11px;
+  gap: 17px;
   align-self: stretch;
   min-width: 0;
   padding: 0;
@@ -296,9 +296,20 @@
 }
 
 .cl-plugin-index__open > .cl-plugin-index__icon {
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   background: none;
+}
+
+/* One with no picture of its own: its sign on a small tile, darker than the page in dark, as heavy as a picture. */
+.cl-plugin-index__open > .cl-plugin-index__icon[data-sign] {
+  border-radius: 6px;
+  background: light-dark(var(--moss-color-control), var(--moss-plugin-moss-scrim));
+}
+
+.cl-plugin-index__open > .cl-plugin-index__icon[data-sign] > svg {
+  width: 15px;
+  height: 15px;
 }
 
 .cl-plugin-index__open > .cl-plugin-index__text {
@@ -330,16 +341,20 @@
 
 .cl-plugin-index__chip {
   flex: none;
-  padding: 0 5px;
-  border-radius: 5px;
+  padding: 0 7px;
+  border-radius: var(--moss-radius-round);
   background: var(--moss-color-control);
   color: var(--moss-color-text-secondary);
   font-size: var(--moss-font-size-caption);
-  line-height: 16px;
+  line-height: 18px;
+}
+
+.cl-plugin-index__chip + .cl-plugin-index__line::before {
+  content: "· ";
 }
 
 .cl-plugin-index__rest {
-  margin: 14px 0 0 35px;
+  margin: 14px 0 0 43px;
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-label);
 }

@@ -1,7 +1,8 @@
 // The Plugins page's views, the way a person gets to them: the front page lists what is installed, "Add" and "…" at its head open menus that lead to
 // the others, and each of those has its way back.
 
-export type PluginsView = "installed" | "add" | "updates" | "find" | "indexes";
+/** `add`: from a folder; `add:dev`: the folder of a plugin being written ("Make one"). */
+export type PluginsView = "installed" | "add" | "add:dev" | "updates" | "find" | "indexes";
 
 /** The page, whichever of its views is on (a plugin opened is none of them). */
 export const PLUGINS_PAGE = "[data-plugins-view]";
@@ -13,6 +14,7 @@ export const pluginMenu = (id: string): string => `li[data-plugin=${JSON.stringi
 const ITEM = "[role=menu] .cl-menu__item";
 const WAYS: Record<Exclude<PluginsView, "installed">, { menu: string; text?: string; item: string }> = {
   add: { menu: ".cl-page__button[aria-haspopup=menu]", text: "Add", item: "From a folder" },
+  "add:dev": { menu: ".cl-page__button[aria-haspopup=menu]", text: "Add", item: "Make one" },
   updates: { menu: ".cl-page__head [aria-label=More]", item: "Updates" },
   find: { menu: ".cl-page__head [aria-label=More]", item: "Find plugins" },
   indexes: { menu: ".cl-page__head [aria-label=More]", item: "Indexes" },

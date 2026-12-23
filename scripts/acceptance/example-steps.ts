@@ -344,7 +344,7 @@ export async function installFromPage(ctx: ExampleCtx, folder: string, id: strin
     const page: string[] = [];
     for (const d of await treeDocs(cdp)) {
       const t = String(await cdp.evaluate(d.session, "document.body.innerText").catch(() => ""));
-      if (t.includes("Choose the folder")) page.push(`${t.includes(`Chosen: ${name}`) ? `still says "Chosen: ${name}"` : "no longer says what was chosen"}, ${(await cdp.evaluate(d.session, `[...document.querySelectorAll('button')].some((b) => (b.textContent || '').includes(${JSON.stringify(`Install ${name}`)}))`).catch(() => false)) === true ? `has its "Install ${name}" button` : `has no "Install ${name}" button`}`);
+      if (t.includes("the original stays as it is")) page.push(`${t.includes(`Chosen: ${name}`) ? `still says "Chosen: ${name}"` : "no longer says what was chosen"}, ${(await cdp.evaluate(d.session, `[...document.querySelectorAll('button')].some((b) => (b.textContent || '').includes(${JSON.stringify(`Install ${name}`)}))`).catch(() => false)) === true ? `has its "Install ${name}" button` : `has no "Install ${name}" button`}`);
     }
     const logged = cdp.console.filter((e) => e.level === "exception" || e.level === "error").slice(-4).map((e) => e.text.slice(0, 140)).join(" | ");
     throw new Error(`${(err as Error).message} (at the end of the wait: ${said}; its folder ${existsSync(join(ctx.home, "plugins", id)) ? "is" : "is not"} in the plugins folder; pending cards: ${cards}; the Add page ${page.join("; ") || "was not found"}; the page logged: ${logged || "nothing"})`);

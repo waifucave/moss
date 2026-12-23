@@ -1,12 +1,11 @@
-// The Plugins page's Add view, the place picked in the Add menu first: a plugin from a folder (main's own picker: the page holds a one-use token and the
-// folder's name, never its path), from npm, a pasted MCP server config or address, or an index (the Find tab). Every
-// install lands waiting for the plugin's OK, a sealed card the core raises; the page says so. A zip isn't opened here:
-// the page says to unzip it first and choose the folder.
-import { Fragment, useState, type ReactNode } from "react";
-import { useKept } from "@waifucave/moss-plugin-sdk/ui";
+// The Plugins page's Add view: the one way the person picked in the Add menu, with a sentence and the rest behind the question mark. A plugin
+// from a folder (main's own picker: the page holds a one-use token and the folder's name, never its path), from npm, an MCP server's address or
+// config, or the folder of one being written. Every install lands waiting for the plugin's OK, a sealed card the core raises; the page says so.
+import { useState, type ReactNode } from "react";
+import { HelpMark, useKept } from "@waifucave/moss-plugin-sdk/ui";
 import { Segments } from "./controls";
 import { S } from "./strings";
-import type { AddPart, AddProps, AddSource, PickKind } from "./types";
+import type { AddProps, AddSource, AddWay, PickKind } from "./types";
 
 function when(at: number, format: AddProps["format"]): string {
   return new Date(at).toLocaleString(format?.locale, { ...(format?.timeZone ? { timeZone: format.timeZone } : {}), dateStyle: "short", timeStyle: "short" });
@@ -19,9 +18,6 @@ const PICKS: { kind: PickKind; file: boolean }[] = [
   { kind: "agent-file", file: true },
 ];
 
-/** The places in the page's order. */
-const PLACES: readonly AddPart[] = ["folder", "npm", "mcp", "dev", "index"];
-
 export function Add(props: AddProps) {
   const [pickKind, setPickKind] = useState<PickKind>("folder");
   const [npm, setNpm] = useKept<string>("plugins.add.npm", "");
@@ -32,11 +28,9 @@ export function Add(props: AddProps) {
   const picked = props.picked;
   const busy = props.busy === true;
   const install = (s: AddSource) => props.onInstall(s);
-  const places: Record<AddPart, ReactNode> = {
+  const ways: Record<AddWay, ReactNode> = {
     folder: (
-      <section className="cl-plugin-index__section" aria-label={S.addFolder}>
-        <h2 className="cl-plugin-index__subhead">{S.addFolder}</h2>
-        <p className="cl-plugin-index__note">{S.addFolderDetail}</p>
+      <>
         <div className="cl-plugin-index__row">
           <Segments label={S.addWhat} options={PICKS.map((p) => ({ id: p.kind, title: S.pickKinds[p.kind] }))} on={pickKind} onPick={setPickKind} />
         </div>
@@ -53,38 +47,25 @@ export function Add(props: AddProps) {
             </>
           )}
         </div>
-        <p className="cl-plugin-index__note">{S.zip}</p>
-      </section>
+      </>
     ),
     npm: (
-      <section className="cl-plugin-index__section" aria-label={S.addNpm}>
-        <h2 className="cl-plugin-index__subhead">{S.addNpm}</h2>
-        <form
-          className="cl-plugin-index__row"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (npm.trim() !== "") install({ from: "npm", name: npm.trim(), ...(npmVersion.trim() ? { version: npmVersion.trim() } : {}) });
-          }}
-        >
-          <input className="cl-plugin-index__field" aria-label={S.npmName} placeholder={S.npmName} value={npm} onChange={(e) => setNpm(e.target.value)} />
-          <input className="cl-plugin-index__field cl-plugin-index__field--short" aria-label={S.npmVersion} placeholder={S.npmVersion} value={npmVersion} onChange={(e) => setNpmVersion(e.target.value)} />
-          <button type="submit" className="cl-plugin-index__install" disabled={busy || npm.trim() === ""}>
-            {S.install}
-          </button>
-        </form>
-        <p className="cl-plugin-index__note">{S.npmDetail}</p>
-      </section>
+      <form
+        className="cl-plugin-index__row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (npm.trim() !== "") install({ from: "npm", name: npm.trim(), ...(npmVersion.trim() ? { version: npmVersion.trim() } : {}) });
+        }}
+      >
+        <input className="cl-plugin-index__field" aria-label={S.npmName} placeholder={S.npmName} value={npm} onChange={(e) => setNpm(e.target.value)} />
+        <input className="cl-plugin-index__field cl-plugin-index__field--short" aria-label={S.npmVersion} placeholder={S.npmVersion} value={npmVersion} onChange={(e) => setNpmVersion(e.target.value)} />
+        <button type="submit" className="cl-plugin-index__install" disabled={busy || npm.trim() === ""}>
+          {S.install}
+        </button>
+      </form>
     ),
     mcp: (
-      <section className="cl-plugin-index__section" aria-label={S.addMcp}>
-        <h2 className="cl-plugin-index__subhead">{S.addMcp}</h2>
-        <p className="cl-plugin-index__note">{S.addMcpDetail}</p>
-        <textarea className="cl-plugin-index__paste" aria-label={S.mcpConfig} placeholder={S.mcpConfigPlaceholder} value={config} spellCheck={false} onChange={(e) => setConfig(e.target.value)} />
-        <div className="cl-plugin-index__row">
-          <button type="button" className="cl-plugin-index__install" disabled={busy || config.trim() === ""} onClick={() => install({ from: "wrap", kind: "mcp-config", value: config })}>
-            {S.addConfig}
-          </button>
-        </div>
+      <>
         <form
           className="cl-plugin-index__row"
           onSubmit={(e) => {
@@ -97,14 +78,18 @@ export function Add(props: AddProps) {
             {S.addUrl}
           </button>
         </form>
-      </section>
+        <textarea className="cl-plugin-index__paste" aria-label={S.mcpConfig} placeholder={S.mcpConfigPlaceholder} value={config} spellCheck={false} onChange={(e) => setConfig(e.target.value)} />
+        <div className="cl-plugin-index__row">
+          <button type="button" className="cl-plugin-index__install" disabled={busy || config.trim() === ""} onClick={() => install({ from: "wrap", kind: "mcp-config", value: config })}>
+            {S.addConfig}
+          </button>
+        </div>
+      </>
     ),
     dev: props.devFolders !== undefined && (
-        <section className="cl-plugin-index__section" aria-label={S.devFolders} data-dev-folders="">
-          <h2 className="cl-plugin-index__subhead">{S.devFolders}</h2>
-          <p className="cl-plugin-index__note">{S.devDetail}</p>
-          {props.devFolders.length === 0 ? <p className="cl-plugin-index__note">{S.devNone}</p> : (
-            <ul className="cl-plugin-index__indexes" aria-label={S.devFolders}>
+        <div data-dev-folders="">
+          {props.devFolders.length > 0 && (
+            <ul className="cl-plugin-index__indexes" aria-label={S.devList}>
               {props.devFolders.map((f) => {
                 const now = props.now ?? Date.now();
                 const live = f.expiresAt > now;
@@ -142,19 +127,10 @@ export function Add(props: AddProps) {
               </>
             )}
           </div>
-        </section>
+        </div>
       ),
-    index: (
-      <section className="cl-plugin-index__section" aria-label={S.addIndex}>
-        <h2 className="cl-plugin-index__subhead">{S.addIndex}</h2>
-        <p className="cl-plugin-index__note">{S.addIndexDetail}</p>
-        <button type="button" className="cl-plugin-index__button" onClick={props.onFind}>
-          {S.tabs.find}
-        </button>
-      </section>
-    ),
   };
-  const first = props.first ?? "folder";
+  const way = props.way ?? "folder";
   return (
     <div className="cl-plugin-index__add">
       {props.status && (
@@ -163,7 +139,10 @@ export function Add(props: AddProps) {
         </p>
       )}
 
-      {[first, ...PLACES.filter((p) => p !== first)].map((p) => <Fragment key={p}>{places[p]}</Fragment>)}
+      <section aria-label={S.addFrom[way]} data-add={way}>
+        <p className="cl-plugin-index__note">{S.addSaid[way]}<HelpMark text={S.addHelp[way]} /></p>
+        {ways[way]}
+      </section>
     </div>
   );
 }

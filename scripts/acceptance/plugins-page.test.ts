@@ -16,14 +16,14 @@ function page(view: PluginsView, folded: boolean) {
         if (selector.includes("All plugins")) view = "installed";
         else if (selector.includes("aria-haspopup") || selector.includes("More")) menu = selector;
         else if (selector.includes("show-all")) folded = false;
-        else if (menu !== "") { view = ({ "From a folder": "add", Updates: "updates", "Find plugins": "find", Indexes: "indexes" } as const)[text as "Updates"]; menu = ""; }
+        else if (menu !== "") { view = ({ "From a folder": "add", "Make one": "add:dev", Updates: "updates", "Find plugins": "find", Indexes: "indexes" } as const)[text as "Updates"]; menu = ""; }
       },
     },
   };
 }
 
 test("each view is reached from any other, and the front page is left with every plugin listed", async () => {
-  const views: PluginsView[] = ["installed", "add", "updates", "find", "indexes"];
+  const views: PluginsView[] = ["installed", "add", "add:dev", "updates", "find", "indexes"];
   for (const from of views) for (const to of views) {
     const p = page(from, true);
     await pluginsView(p.on, to);

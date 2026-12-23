@@ -139,16 +139,20 @@ describe("the plugin index", () => {
     await mount({});
     const title = () => screen.getByRole("heading", { level: 1 }).textContent;
     expect(title()).toBe("Plugins");
-    for (const [menu, item, view] of [["More", "Updates", "Updates"], ["More", "Find plugins", "Find plugins"], ["More", "Indexes", "Indexes"], ["Add", "From an index", "Find plugins"], ["Add", "From a folder", "Add a plugin"]] as const) {
+    for (const [menu, item, view] of [["More", "Updates", "Updates"], ["More", "Find plugins", "Find plugins"], ["More", "Indexes", "Indexes"], ["Add", "From an index", "Find plugins"], ["Add", "From a folder", "From a folder"], ["Add", "An MCP server", "An MCP server"], ["Add", "From npm", "From npm"], ["Add", "Make one", "Make one"]] as const) {
       await go(menu, item);
       expect(title()).toBe(view);
       fireEvent.click(screen.getByRole("button", { name: "All plugins" }));
       await act(() => settle());
       expect(title()).toBe("Plugins");
     }
-    // The place picked in the menu stands first.
+    // The way picked is alone on the page, with one sentence and the rest behind the question mark; another is a press away in the same menu.
     await go("Add", "An MCP server");
-    expect(screen.getAllByRole("region")[0]!.getAttribute("aria-label")).toBe("An MCP server");
+    expect([screen.getAllByRole("region").map((r) => r.getAttribute("aria-label")), screen.queryByText(/secret store/)]).toEqual([["An MCP server"], null]);
+    fireEvent.click(screen.getByRole("button", { name: "More about this" }));
+    expect(screen.getByRole("tooltip").textContent).toContain("secret store");
+    await go("Add", "From npm");
+    expect([title(), screen.getAllByRole("region").map((r) => r.getAttribute("aria-label"))]).toEqual(["From npm", ["From npm"]]);
   });
 });
 
@@ -548,7 +552,8 @@ describe("the Plugins page: what is installed", () => {
 describe("the Plugins page: adding one", () => {
   test("a folder from main's picker: the page holds a token and the name, installs with the token once, and says its card waits", async () => {
     const { core } = await mount({ tab: "add" });
-    expect(screen.getByText("Got a .zip? Unzip it first, then choose the folder.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "More about this" }));
+    expect(screen.getByRole("tooltip").textContent).toContain("Unzip a .zip first, then choose the folder.");
     fireEvent.click(screen.getByRole("button", { name: "Choose a folder…" }));
     await act(() => settle());
     expect(core.calls.find((c) => c.method === "ui.pick")?.params).toEqual({ kind: "folder", use: "plugin.install" });
@@ -572,11 +577,13 @@ describe("the Plugins page: adding one", () => {
   });
 
   test("npm, a pasted config (one card per server) and an address; a refusal says why", async () => {
-    const { core } = await mount({ tab: "add" });
+    const { core } = await mount({});
+    await go("Add", "From npm");
     fireEvent.change(screen.getByRole("textbox", { name: "Package name" }), { target: { value: "moss-tarot" } });
     fireEvent.change(screen.getByRole("textbox", { name: "Version (optional)" }), { target: { value: "1.2.0" } });
     fireEvent.click(within(screen.getByRole("region", { name: "From npm" })).getByRole("button", { name: "Install" }));
     await act(() => settle());
+    await go("Add", "An MCP server");
     fireEvent.change(screen.getByRole("textbox", { name: "MCP config" }), { target: { value: '{"mcpServers":{"a":{"command":"x"},"b":{"command":"y"}}}' } });
     fireEvent.click(screen.getByRole("button", { name: "Add the servers" }));
     await act(() => settle());
@@ -589,6 +596,7 @@ describe("the Plugins page: adding one", () => {
       { source: { from: "wrap", kind: "mcp-config", value: '{"mcpServers":{"a":{"command":"x"},"b":{"command":"y"}}}' } },
       { source: { from: "wrap", kind: "mcp-url", value: "https://mcp.example.com/mcp" } },
     ]);
+    await go("Add", "From npm");
     fireEvent.change(screen.getByRole("textbox", { name: "Package name" }), { target: { value: "bad" } });
     fireEvent.click(within(screen.getByRole("region", { name: "From npm" })).getByRole("button", { name: "Install" }));
     await act(() => settle());
@@ -758,7 +766,8 @@ describe("the Plugins page: updates and indexes", () => {
 
   test("development folders: listed with when they expire and reload; a folder from main's picker is added on a card; Renew asks on a card; Remove stops loading it", async () => {
     devFolders = [{ path: "/Users/me/dev/reel", pluginId: "reel", addedAt: NOW - 3_600_000, expiresAt: NOW + 3_600_000, lastReloadAt: NOW - 60_000 }];
-    const { core } = await mount({ tab: "add" });
+    const { core } = await mount({});
+    await go("Add", "Make one");
     const row = document.querySelector('[data-dev-folder="/Users/me/dev/reel"]')!;
     expect(row.textContent).toContain("Loads as reel");
     expect(row.textContent).toContain("Loaded again");

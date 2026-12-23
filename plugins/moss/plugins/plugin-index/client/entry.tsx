@@ -12,11 +12,11 @@ import { Add } from "./Add";
 import { WithMenu } from "./controls";
 import { IconBack, IconMore } from "./icons";
 import { Page, PageIconButton } from "@waifucave/moss-plugin-sdk/page";
-import { Detail, Installed } from "./Installed";
+import { AddMenu, Detail, Installed } from "./Installed";
 import { Indexes, Updates } from "./Manage";
 import { PluginIndex } from "./PluginIndex";
 import { S } from "./strings";
-import type { AddPart, AddSource, DetailSetting, DevRow, GrantRow, DetailStatus, IndexResult, IndexRow, InstalledPlugin, InstallState, PickKind, PluginDetailView, PluginsTab, SettingControl, UpdateRow } from "./types";
+import type { AddPart, AddSource, AddWay, DetailSetting, DevRow, GrantRow, DetailStatus, IndexResult, IndexRow, InstalledPlugin, InstallState, PickKind, PluginDetailView, PluginsTab, SettingControl, UpdateRow } from "./types";
 
 export interface PluginIndexEntryProps {
   route?: string;
@@ -287,12 +287,18 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
   // tab or plugin starts there, and the same route after a reload is where the user left it.
   const place = JSON.stringify(props.params ?? {});
   const [tab, setTab] = useKept<PluginsTab>(`plugins.tab:${place}`, () => (props.params?.spot ? "find" : TABS.find((t) => t === props.params?.tab) ?? "installed"));
-  const [addFirst, setAddFirst] = useKept<AddPart>(`plugins.add.first:${place}`, "folder");
+  const [addWay, setAddWay] = useKept<AddWay>(`plugins.add.way:${place}`, "folder");
   // A view the menus lead to, or the front page again: each reads what it shows when it is opened.
   const view = (to: PluginsTab) => {
     setTab(to);
     setStatus(undefined);
     setRevision((n) => n + 1);
+  };
+  const addFrom = (part: AddPart) => {
+    if (part === "index") return view("find");
+    setAddWay(part);
+    setAddStatus(undefined);
+    view("add");
   };
   const [updates, setUpdates] = useState<UpdateRow[]>([]);
   const [checking, setChecking] = useState(false);
@@ -626,14 +632,18 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
     <Page
       className="cl-plugin-index"
       {...(id !== undefined && core ? {} : {
-        title: S.tabs[tab],
+        title: tab === "add" ? S.addFrom[addWay] : S.tabs[tab],
         ...(tab === "installed" ? {
           actions: (
             <WithMenu label={S.moreViews} sections={[{ items: (["updates", "find", "indexes"] as const).map((t) => ({ id: t, label: S.tabs[t], action: true, onPick: () => view(t) })) }]}>
               {(opener) => <PageIconButton {...opener} label={S.moreViews} icon={<IconMore />} />}
             </WithMenu>
           ),
-        } : { mark: <PageIconButton label={S.back} icon={<IconBack />} onClick={() => view("installed")} /> }),
+        } : {
+          mark: <PageIconButton label={S.back} icon={<IconBack />} onClick={() => view("installed")} />,
+          // The other ways stay a press away.
+          ...(tab === "add" ? { actions: <AddMenu onAdd={addFrom} /> } : {}),
+        }),
       })}
     >
       {id !== undefined && detail === undefined && core ? (
@@ -681,7 +691,7 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
           {...(status ? { status } : {})}
         />
       ) : (
-        <div className="cl-plugin-index__view" data-plugins-view={tab}>
+        <div className="cl-plugin-index__view" data-plugins-view={tab === "add" && addWay !== "folder" ? `add:${addWay}` : tab}>
           {tab === "installed" ? (
             <Installed
               plugins={installed ?? []}
@@ -692,11 +702,7 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
               onSwitch={(pid, on) => act(() => core!.call("plugin.setEnabled", { id: pid, enabled: on }))}
               onAppParts={(pid, on) => act(() => core!.call("plugin.setEnabled", { id: pid, enabled: on, part: "app" }))}
               onRemove={(pid) => act(() => core!.call("plugin.remove", { id: pid }), S.removeAsked)}
-              onAdd={(part) => {
-                if (part === "index") return view("find");
-                setAddFirst(part);
-                view("add");
-              }}
+              onAdd={addFrom}
               {...(status ? { status } : {})}
             />
           ) : tab === "updates" ? (
@@ -704,7 +710,7 @@ export function PluginIndexEntry({ props }: { props: PluginIndexEntryProps }) {
           ) : tab === "indexes" ? (
             <Indexes indexes={indexRows} health={health} onAdd={(url) => indexChange(() => core!.call("plugin.index.add", { url }))} onRemove={(url) => indexChange(() => core!.call("plugin.index.remove", { url }))} {...(indexStatus ? { status: indexStatus } : {})} />
           ) : tab === "add" ? (
-            <Add first={addFirst} {...(picked ? { picked } : {})} onPick={pick} onInstall={add} onFind={() => view("find")} busy={adding} {...(addStatus ? { status: addStatus } : {})} {...(devFolders ? { devFolders } : {})} {...(devPicked ? { devPicked } : {})} onDevPick={devPick} onDevAdd={devAdd} onDevRemove={(path) => devChange(() => core!.call("plugin.dev.remove", { path }), "", "")} onDevRenew={(path) => devChange(() => core!.call("plugin.dev.renew", { path }), S.devRenewAsked)} now={props.now ?? Date.now()} />
+            <Add way={addWay} {...(picked ? { picked } : {})} onPick={pick} onInstall={add} busy={adding} {...(addStatus ? { status: addStatus } : {})} {...(devFolders ? { devFolders } : {})} {...(devPicked ? { devPicked } : {})} onDevPick={devPick} onDevAdd={devAdd} onDevRemove={(path) => devChange(() => core!.call("plugin.dev.remove", { path }), "", "")} onDevRenew={(path) => devChange(() => core!.call("plugin.dev.renew", { path }), S.devRenewAsked)} now={props.now ?? Date.now()} />
           ) : (
             find
           )}
