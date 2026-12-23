@@ -39,6 +39,7 @@ export const S = {
     needSignIn > 0 ? n(needSignIn, "1 to sign in again", "# to sign in again") : n(total, "1 connected", "# connected"),
   signIn: "Sign in",
   outputs: "Outputs",
+  outputsAway: (computer: string) => `${computer} can't be reached now: newer files may be missing.`,
   outputKind: { page: "Page", file: "File", image: "Image" } as const,
   showMore: (count: number) => n(count, "Show 1 more", "Show # more"),
   changes: "Changes",

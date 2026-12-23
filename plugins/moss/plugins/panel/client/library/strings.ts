@@ -1,0 +1,50 @@
+import type { LibraryFilter, LibraryKind } from "./types";
+
+const FILTERS: Record<LibraryFilter, string> = { all: "All", page: "Pages", document: "Documents", sheet: "Sheets", slides: "Slides", picture: "Pictures", video: "Videos", other: "Other" };
+const KINDS: Record<LibraryKind, string> = { page: "Page", document: "Document", sheet: "Sheet", slides: "Slides", picture: "Picture", video: "Video", sound: "Sound", file: "File" };
+
+export const L = {
+  title: "Library",
+  search: "Search",
+  clear: "Clear search",
+  filters: "Kinds",
+  filter: FILTERS,
+  kind: KINDS,
+  look: "Layout",
+  grid: "Grid",
+  list: "List",
+  files: "Files",
+  none: "What your sessions make shows here.",
+  noMatch: "Nothing matches.",
+  loading: "Loading",
+  more: "Show more",
+  off: (computer: string) => `${computer} is off`,
+  untitled: "Untitled session",
+  close: "Close",
+  open: "Open",
+  reveal: "Show in folder",
+  session: "Go to session",
+  offLong: (name: string, computer: string) => `${name} is on ${computer}, which can't be reached now.`,
+  noView: (kind: LibraryKind) => (kind === "file" ? "This file isn't shown here." : `This ${KINDS[kind].toLowerCase()} isn't shown here.`),
+  cut: "Only the beginning is shown.",
+  failed: "It couldn't be read.",
+};
+
+/** "just now", "5 min ago", "3 h ago", "4 d ago", then a date. */
+export function when(at: number, now: number): string {
+  const min = Math.floor((now - at) / 60_000);
+  if (min < 1) return "just now";
+  if (min < 60) return `${min} min ago`;
+  if (min < 24 * 60) return `${Math.floor(min / 60)} h ago`;
+  if (min < 7 * 24 * 60) return `${Math.floor(min / (24 * 60))} d ago`;
+  const year = new Date(at).getFullYear() === new Date(now).getFullYear();
+  return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", ...(year ? {} : { year: "numeric" }) }).format(at);
+}
+
+export function sizeOf(bytes: number): string {
+  if (bytes < 1_000) return `${bytes} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let n = bytes / 1_000, u = 0;
+  while (n >= 999.5 && u < units.length - 1) { n /= 1_000; u++; }
+  return `${n < 10 ? n.toFixed(1) : Math.round(n)} ${units[u]}`;
+}

@@ -1,0 +1,36 @@
+export type LibraryKind = "page" | "document" | "sheet" | "slides" | "picture" | "video" | "sound" | "file";
+/** One file, as the engine lists it (`library.list`). */
+export interface LibraryItem {
+  id: string; name: string; kind: LibraryKind; at: number; size?: number;
+  session: string; title?: string; computer: string; project?: { id: string; name: string };
+  /** On an environment that can't be reached now, and nowhere else. */
+  off?: true;
+}
+export type LibraryFilter = "all" | "page" | "document" | "sheet" | "slides" | "picture" | "video" | "other";
+export type LibraryLook = "grid" | "list";
+export interface LibraryPreview { picture?: string; text?: string }
+/** The file shown beside the list; undefined while it is read. */
+export interface LibraryShown { text?: string; cut?: boolean; url?: string; mediaType?: string; why?: string }
+
+export interface LibraryProps {
+  items: readonly LibraryItem[];
+  /** Nothing is known yet. */
+  loading: boolean;
+  more: boolean;
+  onMore(): void;
+  query: string;
+  onQuery(q: string): void;
+  filter: LibraryFilter;
+  onFilter(f: LibraryFilter): void;
+  look: LibraryLook;
+  onLook(l: LibraryLook): void;
+  preview(item: LibraryItem): Promise<LibraryPreview>;
+  selected?: LibraryItem;
+  shown?: LibraryShown;
+  onSelect(item: LibraryItem | undefined): void;
+  onOpen(action: "open" | "reveal"): void;
+  /** Why it wasn't opened. */
+  problem?: string;
+  onSession(id: string): void;
+  now: number;
+}

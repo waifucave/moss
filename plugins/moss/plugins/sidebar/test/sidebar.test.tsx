@@ -42,7 +42,7 @@ describe("the actions (no bots in MOSS Code's window)", () => {
     for (const [name, fn] of [
       ["New session", h.onNew],
       ["Search", h.onSearch],
-      ["Outputs", h.onOutputs],
+      ["Library", h.onOutputs],
       ["Plugins", h.onPlugins],
       ["More", h.onMore],
     ] as const) {

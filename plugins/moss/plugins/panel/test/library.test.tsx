@@ -1,0 +1,106 @@
+import { fakeApi, fakeCore, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { afterEach, describe, expect, test } from "bun:test";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { AGAIN, LibraryEntry } from "../client/library/entry";
+import { sizeOf, when } from "../client/library/strings";
+import type { LibraryItem } from "../client/library/types";
+
+afterEach(cleanup);
+
+const item = (n: number, name: string, more: Partial<LibraryItem> = {}): LibraryItem => ({ id: `o.s${n}.${name}`, name, kind: "document", at: 10_000 - n, session: `s${n}`, title: `Session ${n}`, computer: "Studio", ...more });
+const ALL = [item(1, "plan.md"), item(2, "tree.png", { kind: "picture" }), item(3, "film.mp4", { kind: "video", computer: "Laptop", off: true })];
+
+function mount(calls: Record<string, (p: any) => unknown> = {}, params: { item?: string } = {}) {
+  const core = fakeCore({
+    "library.list": (p: { query?: string; kinds?: string[]; session?: string }) => ({ items: ALL.filter((i) => (p.query === undefined || i.name.includes(p.query)) && (p.kinds === undefined || p.kinds.includes(i.kind)) && (p.session === undefined || i.session === p.session)), more: false, asking: false }),
+    "library.preview": ({ id }: { id: string }) => (id.endsWith(".md") ? { text: "# The plan" } : {}),
+    "library.read": ({ id }: { id: string }) => (id.endsWith(".md") ? { name: "plan.md", text: "# The plan\nall of it" } : { name: "tree.png", why: "tree.png isn't there any more." }),
+    "library.open": () => ({ name: "plan.md", exists: true }),
+    ...calls,
+  } as never);
+  const routes: unknown[] = [];
+  render(<TestLayer runtime={runtimeWith({ api: () => fakeApi({}), core: () => core })}><LibraryEntry props={{ params, navigate: (r) => routes.push(r), now: 20_000 }} /></TestLayer>);
+  return { core, routes, of: (m: string) => core.calls.filter((c) => c.method === m).map((c) => c.params) };
+}
+const ready = () => act(() => settle());
+const press = async (name: string | RegExp) => { await act(async () => void fireEvent.click(screen.getByRole("button", { name }))); await ready(); };
+const names = () => [...document.querySelectorAll(".cl-library__name")].map((e) => e.textContent);
+
+describe("the library", () => {
+  test("lists what the sessions made; kinds and words narrow it, and the layout changes", async () => {
+    const w = mount();
+    await ready();
+    expect(names()).toEqual(["plan.md", "tree.png", "film.mp4"]);
+    expect(document.querySelector("[data-off]")!.textContent).toContain("Laptop is off");
+    await press("Pictures");
+    expect(names()).toEqual(["tree.png"]);
+    await press("Other");
+    expect([names(), screen.getByText("Nothing matches.") !== null, w.of("library.list").at(-1)]).toEqual([[], true, { kinds: ["sound", "file"], limit: 60 }]);
+    await press("All");
+    await act(async () => void fireEvent.change(screen.getByRole("searchbox"), { target: { value: "plan" } }));
+    await ready();
+    expect(names()).toEqual(["plan.md"]);
+    await press("List");
+    expect(document.querySelector(".cl-library__files")!.getAttribute("data-look")).toBe("list");
+    await press("Grid");
+    await act(async () => void fireEvent.change(screen.getByRole("searchbox"), { target: { value: "" } }));
+  });
+
+  test("a file picked shows beside the list; from there it opens, and one gets to its session", async () => {
+    const w = mount();
+    await ready();
+    await press(/^plan\.md/);
+    expect(document.querySelector(".cl-library__text")!.textContent).toBe("# The plan\nall of it");
+    await press("Open");
+    await press("Show in folder");
+    expect(w.of("library.open")).toEqual([{ id: "o.s1.plan.md", action: "open" }, { id: "o.s1.plan.md", action: "reveal" }]);
+    await press("Go to session");
+    expect(w.routes).toEqual([{ route: "agent", params: { session: "s1" } }]);
+    await press(/^tree\.png/);
+    expect(screen.getByRole("alert").textContent).toBe("tree.png isn't there any more.");
+    await press("Close");
+    expect(document.querySelector(".cl-library__beside")).toBeNull();
+  });
+
+  test("one on an environment that is off says so, is not asked for, and still leads to its session", async () => {
+    const w = mount();
+    await ready();
+    await press(/^film\.mp4/);
+    expect(document.querySelector(".cl-library__say")!.textContent).toBe("film.mp4 is on Laptop, which can't be reached now.");
+    expect([screen.queryByRole("button", { name: "Open" }), w.of("library.read"), (w.of("library.preview") as { id: string }[]).some((p) => p.id.includes("film"))]).toEqual([null, [], false]);
+    await press("Go to session");
+    expect(w.routes).toEqual([{ route: "agent", params: { session: "s3" } }]);
+  });
+
+  test("why a file wasn't opened is said beside it", async () => {
+    mount({ "library.open": () => ({ name: "plan.md", why: "plan.md is on Studio, which can't be reached now. Try again when it is back." }) });
+    await ready();
+    await press(/^plan\.md/);
+    await press("Open");
+    expect(screen.getByRole("alert").textContent).toBe("plan.md is on Studio, which can't be reached now. Try again when it is back.");
+  });
+
+  test("the file another page asked for shows at once", async () => {
+    mount({}, { item: "o.s2.tree.png" });
+    await ready();
+    expect(document.querySelector(".cl-library__beside-name")!.textContent).toBe("tree.png");
+  });
+
+  test("while the engine is still looking it asks again; the next page joins under the first", async () => {
+    let asked = 0;
+    const w = mount({ "library.list": (p: { cursor?: string }) => (p.cursor === "c" ? { items: [item(9, "old.md")], more: false, asking: false } : ++asked === 1 ? { items: [], more: false, asking: true } : { items: ALL, more: true, cursor: "c", asking: false }) });
+    await ready();
+    expect(screen.getByText("Loading")).toBeTruthy();
+    await act(async () => { await Bun.sleep(AGAIN.asking + 50); });
+    await ready();
+    expect(names().slice(0, 3)).toEqual(["plan.md", "tree.png", "film.mp4"]);
+    if (names().length === 3) await press("Show more");
+    expect([names().at(-1), w.of("library.list").filter((p) => (p as { cursor?: string }).cursor === "c").length]).toEqual(["old.md", 1]);
+  });
+
+  test("times and sizes in few words", () => {
+    const now = Date.UTC(2026, 11, 23, 14, 0), ago = (ms: number) => when(now - ms, now);
+    expect([ago(5_000), ago(300_000), ago(7_200_000), ago(3 * 86_400_000), ago(40 * 86_400_000)]).toEqual(["just now", "5 min ago", "2 h ago", "3 d ago", "Nov 13"]);
+    expect([0, 999, 1_500, 25_000, 999_999, 3_200_000].map(sizeOf)).toEqual(["0 B", "999 B", "1.5 KB", "25 KB", "1.0 MB", "3.2 MB"]);
+  });
+});

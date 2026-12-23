@@ -11,6 +11,7 @@ import type { ComputerView, PluginApi, SessionView as Session } from "@waifucave
 import { type CoreClient, useBackendNames, useCore, useOpenLink, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SessionView } from "./SessionView";
+import { S } from "./strings";
 import { TasksPanel } from "./TasksPanel";
 import { GATHER, isOver, readInside, rowsOf, useTasks } from "./tasks";
 import type { SessionKind, SessionTaskRow, SessionViewProps } from "./types";
@@ -30,7 +31,7 @@ interface Loaded {
   session?: Session;
   computers: ComputerView[];
   changes?: Changes;
-  outputs?: { items: { id: string; name: string; kind: "page" | "file" | "image" }[]; more: number };
+  outputs?: { items: { id: string; name: string; kind: "page" | "file" | "image" }[]; more: number; /** The environment that has them, off now. */ away?: string };
   context?: { used: number; tokens?: number; window?: number } | { reported: false } | null;
   connectors?: { total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean }[] };
 }
@@ -164,7 +165,7 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
         outputs: {
           items: data.outputs.items,
           onOpen: (output: string) => void core?.call("session.outputOpen", { id: s.id, output, action: "open" }).then(() => setUnopened(undefined), (err: unknown) => setUnopened(err instanceof Error ? err.message : String(err))),
-          ...(unopened === undefined ? {} : { problem: unopened }),
+          ...(unopened !== undefined ? { problem: unopened } : data.outputs.away !== undefined ? { problem: S.outputsAway(data.outputs.away) } : {}),
           ...(data.outputs.more ? { more: data.outputs.more, onShowMore: () => moreOutputs(100) } : {}),
         },
       } : {})}

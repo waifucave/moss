@@ -36,7 +36,7 @@ export const S = {
   onEnvironment: (name: string) => `On ${name}`,
   outside: "Sessions started outside MOSS",
   search: "Search",
-  outputs: "Outputs",
+  outputs: "Library",
   plugins: "Plugins",
   more: "More",
   projects: "Sessions",

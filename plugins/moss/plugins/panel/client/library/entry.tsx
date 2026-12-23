@@ -1,0 +1,134 @@
+// The library on the runtime: `main` keyed `library`. The list, the previews and the file shown are the engine's (`library.*`); it
+// answers at once from memory and says when it is still looking (`asking`), so the page asks again until it isn't.
+import { useCore, useKept } from "@waifucave/moss-plugin-sdk/ui";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Library } from "./Library";
+import { L } from "./strings";
+import type { LibraryFilter, LibraryItem, LibraryKind, LibraryLook, LibraryPreview, LibraryShown } from "./types";
+
+export interface LibraryEntryProps {
+  route?: string;
+  /** `item`: the file to show at once (the search window's way in). */
+  params?: { item?: string };
+  navigate?: (to: { route: string; params: Record<string, string> }) => void;
+  now?: number;
+}
+interface Page { items: LibraryItem[]; more: boolean; cursor?: string; asking: boolean }
+
+const PAGE = 60;
+/** How soon it asks again: while the engine is still looking, and otherwise for what is made while the page is open. */
+export const AGAIN = { asking: 1_000, open: 10_000 };
+const kindsOf = (f: LibraryFilter): LibraryKind[] | undefined => (f === "all" ? undefined : f === "other" ? ["sound", "file"] : [f]);
+
+const PREVIEWS_KEPT = 400;
+const previews = new Map<string, Promise<LibraryPreview>>();
+
+export function LibraryEntry({ props }: { props: LibraryEntryProps }) {
+  const core = useCore();
+  const [query, setQuery] = useKept<string>("library.query", "");
+  const [filter, setFilter] = useKept<LibraryFilter>("library.filter", "all");
+  const [look, setLook] = useKept<LibraryLook>("library.look", "grid");
+  const [page, setPage] = useState<{ of: string; items: LibraryItem[]; more: boolean; cursor?: string; asking: boolean } | undefined>(undefined);
+  const [selected, setSelected] = useState<LibraryItem | undefined>(undefined);
+  const [shown, setShown] = useState<{ id: string; is: LibraryShown } | undefined>(undefined);
+  const [problem, setProblem] = useState<string | undefined>(undefined);
+  const words = query.trim();
+  const ask = useMemo(() => ({ ...(words === "" ? {} : { query: words.slice(0, 200) }), ...(kindsOf(filter) === undefined ? {} : { kinds: kindsOf(filter) }) }), [words, filter]);
+  const of = JSON.stringify(ask);
+
+  // The first files, asked again while the page is open; what was scrolled to stays under them.
+  useEffect(() => {
+    if (core === undefined) return;
+    let live = true, timer: ReturnType<typeof setTimeout> | undefined;
+    const read = () => {
+      const again = (ms: number) => { if (live) timer = setTimeout(read, ms); };
+      if (document.hidden) return again(AGAIN.open);
+      (core.call("library.list", { ...ask, limit: PAGE }) as Promise<Page>).then((p) => {
+        if (!live) return;
+        setPage((was) => {
+          if (was === undefined || was.of !== of || was.items.length <= PAGE) return { of, ...p };
+          const first = new Set(p.items.map((i) => i.id)), last = p.items.at(-1);
+          return { ...was, asking: p.asking, items: [...p.items, ...was.items.filter((i) => !first.has(i.id) && last !== undefined && i.at <= last.at)] };
+        });
+        again(p.asking ? AGAIN.asking : AGAIN.open);
+      }, () => { if (live) setPage((was) => was ?? { of, items: [], more: false, asking: false }); again(AGAIN.open); });
+    };
+    read();
+    return () => { live = false; if (timer !== undefined) clearTimeout(timer); };
+  }, [core, of]);
+
+  const reading = useRef<string | undefined>(undefined);
+  const onMore = () => {
+    if (core === undefined || page?.cursor === undefined || !page.more || reading.current === page.cursor) return;
+    const { cursor } = page;
+    reading.current = cursor;
+    (core.call("library.list", { ...ask, limit: PAGE, cursor }) as Promise<Page>).then((p) => setPage((was) => {
+      if (was === undefined || was.of !== of) return was;
+      const have = new Set(was.items.map((i) => i.id));
+      return { of, items: [...was.items, ...p.items.filter((i) => !have.has(i.id))], more: p.more, asking: p.asking, ...(p.cursor === undefined ? {} : { cursor: p.cursor }) };
+    }), () => { reading.current = undefined; });
+  };
+
+  const preview = useCallback((item: LibraryItem): Promise<LibraryPreview> => {
+    const key = `${item.id} ${item.at}`;
+    let p = previews.get(key);
+    if (p === undefined) {
+      p = core === undefined ? Promise.resolve({}) : (core.call("library.preview", { id: item.id }) as Promise<LibraryPreview>);
+      previews.set(key, p);
+      p.catch(() => previews.delete(key));
+      if (previews.size > PREVIEWS_KEPT) previews.delete(previews.keys().next().value!);
+    }
+    return p;
+  }, [core]);
+
+  // The file another page asked for.
+  const wanted = props.params?.item;
+  useEffect(() => {
+    if (core === undefined || wanted === undefined) return;
+    let live = true;
+    const session = /^[so]\.([A-Za-z0-9_-]+)\./.exec(wanted)?.[1];
+    const find = (cursor?: string): Promise<void> => (core.call("library.list", { ...(session === undefined ? {} : { session }), limit: 100, ...(cursor === undefined ? {} : { cursor }) }) as Promise<Page>).then((p) => {
+      const it = p.items.find((i) => i.id === wanted);
+      if (!live) return;
+      if (it !== undefined) setSelected(it);
+      else if (p.more && p.cursor !== undefined) return find(p.cursor);
+    });
+    find().catch(() => undefined);
+    return () => { live = false; };
+  }, [core, wanted]);
+
+  const at = selected === undefined || selected.off === true ? undefined : `${selected.id} ${selected.at}`;
+  useEffect(() => {
+    setProblem(undefined);
+    if (core === undefined || at === undefined) return;
+    const id = selected!.id;
+    let live = true, url: string | undefined;
+    (core.call("library.read", { id }) as Promise<{ text?: string; cut?: true; dataBase64?: string; mediaType?: string; why?: string }>).then((r) => {
+      if (!live) return;
+      if (r.dataBase64 !== undefined && r.mediaType !== undefined) url = URL.createObjectURL(new Blob([Uint8Array.from(atob(r.dataBase64), (c) => c.charCodeAt(0))], { type: r.mediaType }));
+      setShown({ id, is: { ...(r.text === undefined ? {} : { text: r.text }), ...(r.cut === undefined ? {} : { cut: true }), ...(url === undefined ? {} : { url, mediaType: r.mediaType! }), ...(r.why === undefined ? {} : { why: r.why }) } });
+    }, () => live && setShown({ id, is: { why: L.failed } }));
+    return () => { live = false; if (url !== undefined) URL.revokeObjectURL(url); };
+  }, [core, at]);
+
+  const mine = page?.of === of ? page : undefined;
+  // What is listed of it now, so an environment that came back is seen.
+  const now = selected === undefined ? undefined : mine?.items.find((i) => i.id === selected.id) ?? selected;
+  useEffect(() => { if (now !== undefined && selected !== undefined && (now.off !== selected.off || now.at !== selected.at)) setSelected(now); }, [now?.off, now?.at]);
+  return (
+    <Library
+      items={mine?.items ?? []} loading={mine === undefined || (mine.items.length === 0 && mine.asking)} more={mine?.more ?? false} onMore={onMore}
+      query={query} onQuery={setQuery} filter={filter} onFilter={setFilter} look={look} onLook={setLook} preview={preview}
+      {...(now === undefined ? {} : { selected: now })} {...(shown !== undefined && shown.id === now?.id ? { shown: shown.is } : {})}
+      onSelect={setSelected}
+      onOpen={(action) => {
+        if (core === undefined || now === undefined) return;
+        setProblem(undefined);
+        (core.call("library.open", { id: now.id, action }) as Promise<{ name: string; exists?: boolean; why?: string }>).then((r) => { if (r.exists !== true) setProblem(r.why ?? `${r.name} isn't there any more.`); }, () => setProblem(L.failed));
+      }}
+      {...(problem === undefined ? {} : { problem })}
+      onSession={(id) => props.navigate?.({ route: "agent", params: { session: id } })}
+      now={props.now ?? Date.now()}
+    />
+  );
+}

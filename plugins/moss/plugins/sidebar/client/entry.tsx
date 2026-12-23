@@ -407,6 +407,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       onOpenSettings={() => go({ kind: "settings" })}
       onOpenUsage={() => props.navigate({ route: "settings", params: { section: "moss/usage#settings" } })}
       {...(plan !== undefined ? { plan } : {})}
+      onOutputs={() => props.navigate({ route: "library", params: { title: S.outputs } })}
       onPlugins={() => go({ kind: "plugins" })}
       onToggleCollapsed={() => setCollapsed((c) => !c)}
       windows={windows}
