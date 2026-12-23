@@ -50,6 +50,7 @@ enum ComposerMetrics {
 /// visual only and hidden from VoiceOver until there is voice.
 ///
 /// The send contract: the field clears only when the send was accepted (`ConversationModel.send`); a refused prompt stays in it.
+/// Either way the keyboard stays as it was.
 struct ComposerView: View {
     /// Posted by the conversation when the person taps it.
     static let closeRequest = Notification.Name("moss.composer.close")
@@ -299,9 +300,7 @@ struct ComposerView: View {
         // At rest the hint sits in the pill's middle; once the composer opens it moves to where the text will start.
         ZStack(alignment: wide ? .leading : .center) {
             if model.draft.isEmpty {
-                Text(hint).font(.body).foregroundStyle(Theme.subtle)
-                    .fadesWhenLong(wrapLines: 2)
-                    .allowsHitTesting(false).accessibilityHidden(true)
+                FieldHint(text: hint)
             }
             TextField("", text: $model.draft, axis: .vertical)
                 .textFieldStyle(.plain)
@@ -477,14 +476,12 @@ struct ComposerView: View {
         Circle().fill(Theme.inverse).frame(width: diameter, height: diameter).overlay(content())
     }
 
+    /// Sending leaves the keyboard and the field's focus as they are (the owner, 2026-12-22: "sending a message shouldnt close the
+    /// keyboard"): up, the composer stays open and empty for the next message; down, nothing opens. The swipe down, a tap on the
+    /// conversation, or a sheet closes it.
     private func send() {
         guard canSend else { return }
-        Task {
-            if await model.send() {
-                focused = false
-                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-            }
-        }
+        Task { await model.send() }
     }
 
     // MARK: Pictures
@@ -614,11 +611,7 @@ struct QuestionComposerView: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { questionHeight = $0 }
             }
             .frame(maxHeight: min(questionHeight ?? 520, question.questions.count > 1 ? 420 : 520)).scrollBounceBehavior(.basedOnSize)
-            if !question.answerableHere {
-                // Two of its questions read the same: one answer would stand for both, so it is answered on the computer.
-                Label("Answer on another environment. Two questions read the same.", moss: .monitor)
-                    .font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
-            } else if question.questions.count > 1, draft.unanswered > 0 {
+            if question.questions.count > 1, draft.unanswered > 0 {
                 Text(draft.unanswered == 1 ? "1 question still needs an answer." : "\(draft.unanswered) questions still need an answer.")
                     .font(.footnote).foregroundStyle(Theme.subtle)
             }
@@ -665,12 +658,12 @@ struct QuestionComposerView: View {
         VStack(alignment: .leading, spacing: 10) {
             if let h = q.header { Text(verbatim: h).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle) }
             // A tall question scrolls in its box, so it can never push its options away or pass itself off as one.
-            ScrollView { Text(verbatim: q.text).font(.body).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true) }
+            ScrollView { Text(verbatim: Sealed.visible(q.text)).font(.body).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true) }
                 .frame(maxHeight: 140).scrollBounceBehavior(.basedOnSize)
                 // The box is the element, its label the whole question: VoiceOver reads every line, and the element's
                 // frame is the box (a tall text's own frame ran on under the options, where the audit read it).
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text(verbatim: q.text))
+                .accessibilityLabel(Text(verbatim: Sealed.visible(q.text)))
                 .accessibilityAddTraits(.isStaticText)
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(q.options.indices, id: \.self) { i in
@@ -702,6 +695,58 @@ struct QuestionComposerView: View {
             }
         }
         .accessibilityElement(children: .contain)
+    }
+}
+
+/// The field's hint as one drawing, as wide as its words: the field says it, so it is no text of its own (as a text under the
+/// empty field, beside a bot's name in the header, the system's check for clipped text never came to an end). One line, faded
+/// where it doesn't fit; at the accessibility sizes it goes on in a second.
+struct FieldHint: View {
+    let text: String
+    @Environment(\.dynamicTypeSize) private var size
+
+    var body: some View {
+        let font = UIFont.preferredFont(forTextStyle: .body, compatibleWith: UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size)))
+        let width = Self.width(text, font).rounded(.up) + 1
+        Room(width: width, line: font.lineHeight, wraps: size.isAccessibilitySize) {
+            Canvas { context, bounds in
+                let two = bounds.height > font.lineHeight * 1.5
+                let lines = two ? Self.broken(text, font: font, width: bounds.width) : [text]
+                for (i, line) in lines.enumerated() {
+                    let words = context.resolve(Text(line).font(.body).foregroundStyle(Theme.subtle))
+                    context.draw(words, at: CGPoint(x: 0, y: bounds.height * (CGFloat(i) + 0.5) / (two ? 2 : 1)), anchor: .leading)
+                }
+                guard let last = lines.last, Self.width(last, font) > bounds.width + 0.5 else { return }
+                let y = bounds.height * CGFloat(lines.count - 1) / (two ? 2 : 1)
+                let fade = CGRect(x: bounds.width - FadingName.fadeWidth, y: y, width: FadingName.fadeWidth, height: bounds.height - y)
+                context.blendMode = .destinationOut
+                context.fill(Path(fade), with: .linearGradient(Gradient(colors: [.black.opacity(0), .black]),
+                                                               startPoint: CGPoint(x: fade.minX, y: 0), endPoint: CGPoint(x: fade.maxX, y: 0)))
+            }
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    private static func width(_ text: String, _ font: UIFont) -> CGFloat { (text as NSString).size(withAttributes: [.font: font]).width }
+
+    /// The first line takes the whole words that fit it, the second the rest.
+    static func broken(_ text: String, font: UIFont, width: CGFloat) -> [String] {
+        let words = text.split(separator: " ")
+        let fit = words.indices.last { Self.width(words[...$0].joined(separator: " "), font) <= width }
+        guard let fit, fit < words.count - 1 else { return [text] }
+        return [words[...fit].joined(separator: " "), words[(fit + 1)...].joined(separator: " ")]
+    }
+
+    /// As wide as the words where there is room, and a second line high where there isn't and one may be taken.
+    private struct Room: Layout {
+        let width: CGFloat, line: CGFloat, wraps: Bool
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            let given = min(width, max(0, proposal.width ?? width))
+            return CGSize(width: given, height: (line * (wraps && given < width - 0.5 ? 2 : 1)).rounded(.up))
+        }
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            for view in subviews { view.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size)) }
+        }
     }
 }
 

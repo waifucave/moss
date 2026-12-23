@@ -69,6 +69,12 @@ describe("parseMcpList", () => {
     expect(parseMcpList({ servers: [{ ...entry("blender"), name: undefined }] }, ["blender"], known)).toEqual([]);
   });
 
+  test("the tools that ask the person themselves are kept; said in a shape this computer doesn't know, the server stays without it", () => {
+    const list = (asksPerApp: unknown) => parseMcpList({ servers: [entry("sky", { asksPerApp })] }, ["sky"], known).map((l) => l.asksPerApp);
+    expect(list(["Render"])).toEqual([["Render"]]);
+    expect(list({ Render: true })).toEqual([undefined]);
+  });
+
   test("a key two plugins claim in one listing is left out for both", () => {
     const raw = { servers: [entry("blender"), entry("blender", { plugin: "acme/other" }), entry("paint")] };
     expect(parseMcpList(raw, ["blender", "paint"], (_p, name) => ({ server: name })).map((l) => l.server)).toEqual(["paint"]);

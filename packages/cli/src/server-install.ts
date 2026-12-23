@@ -17,7 +17,7 @@
 // and plugin Bun beside it) has those removed at install and uninstall. On Windows the binary running the uninstall can't delete itself, and says so.
 import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { schtasksFallbackProblem, SERVER_RECORD, type InstallChannel, type InstallMarker, type LoginOsDeps, type LoginSpec, type Runner } from "@waifucave/moss-core";
+import { heldWait, schtasksFallbackProblem, SERVER_RECORD, type InstallChannel, type InstallMarker, type LoginOsDeps, type LoginSpec, type Runner } from "@waifucave/moss-core";
 import { homedir } from "node:os";
 import { syncDir, syncFile } from "./durable";
 import { serverPluginBun, type PluginBunResult } from "./plugin-bun-install";
@@ -128,7 +128,8 @@ export async function serverInstall(d: ServerDeps, channel: InstallChannel): Pro
     // A running server's binary is replaced by its own update, not here.
     if (existsSync(bin)) await d.stopDaemon({ ...spec, bin });
     else if (existsSync(earlier[0]!) && !same(spec.bin, earlier[0]!)) await d.stopDaemon({ ...spec, bin: earlier[0]! });
-    copyFileSync(spec.bin, bin);
+    // Windows holds a stopped server's file a moment longer (and a virus scanner a new one): waited for, bounded.
+    heldWait()(bin, () => copyFileSync(spec.bin, bin));
     if (spec.os !== "win32") chmodSync(bin, 0o755);
   }
   // Windows: the logon task falls back to `.old` when the binary is missing or won't start (self-update.ts's
@@ -192,18 +193,23 @@ export async function serverUninstall(d: ServerDeps): Promise<number> {
   d.removeMarker(spec.home);
   rmSync(join(spec.home, SERVER_RECORD), { force: true });
   let kept: string | undefined;
+  // One bounded wait for all of them: what the stopped daemon ran is let go a moment after it ends (Windows).
+  const held = heldWait();
   const bun = serverPluginBun(spec.home, spec.os);
   const plugins = serverPluginsDir(spec.home);
   for (const f of [`${bin}.new`, oldBinary(bin), badBinary(bin), `${bin}.heal`, bin, `${bun}.new`, `${bun}.old`, `${bun}.swap`, bun, ...earlierLayoutFiles(spec.home, spec.os)]) {
+    // The binary running this can't go while it runs, however long one waits.
+    const own = same(f, process.execPath);
     try {
-      rmSync(f, { force: true });
+      if (own) rmSync(f, { force: true });
+      else held(f, () => rmSync(f, { force: true }));
     } catch {
       kept = f;
     }
   }
   for (const dir of [plugins, `${plugins}.new`, `${plugins}.old`, `${plugins}.bad`]) {
     try {
-      rmSync(dir, { recursive: true, force: true });
+      held(dir, () => rmSync(dir, { recursive: true, force: true }));
     } catch {
       kept = dir;
     }
@@ -253,14 +259,15 @@ export async function migrateEarlierLayout(o: {
     const bin = serverBinary(o.home, o.os);
     mkdirSync(dirname(bin), { recursive: true });
     const staged = `${bin}.new`;
-    rmSync(staged, { force: true });
+    const held = heldWait();
+    held(staged, () => rmSync(staged, { force: true }));
     copyFileSync(oldBin, staged);
     if (o.os !== "win32") chmodSync(staged, 0o755);
     syncFile(staged);
-    renameSync(staged, bin);
+    held(staged, () => renameSync(staged, bin));
     syncDir(dirname(bin));
     const oldBun = earlier[4]!, bun = serverPluginBun(o.home, o.os);
-    if (existsSync(oldBun) && !existsSync(bun)) renameSync(oldBun, bun);
+    if (existsSync(oldBun) && !existsSync(bun)) held(oldBun, () => renameSync(oldBun, bun));
     syncDir(dirname(bin));
     if (o.os === "win32") {
       if (!(await o.reRegister(bin))) return { kind: "failed", why: "the logon task could not be registered for the new layout" };

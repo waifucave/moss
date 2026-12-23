@@ -793,14 +793,16 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
             const buttons = [...t.querySelectorAll('button')];
             const mod = /^mac/i.test(navigator.userAgentData?.platform || navigator.platform) ? 'Cmd' : 'Ctrl';
             return JSON.stringify({ headers: p.querySelectorAll('header').length, chrome: c.dataset.chrome,
-              count: buttons.length, fits: t.scrollWidth <= t.clientWidth && new Set(buttons.map(b => b.offsetTop)).size === 1,
-              shortcuts: ['S', 'Z', 'Shift+Z'].every(key => buttons.some(b => b.title.endsWith('(' + mod + '+' + key + ')'))) });
+              buttons: buttons.map(b => b.getAttribute('aria-label') || (b.hasAttribute('data-quiet-file') ? 'name' : b.textContent)).join(','),
+              fits: t.scrollWidth <= t.clientWidth && new Set(buttons.map(b => Math.round(b.getBoundingClientRect().top))).size === 1,
+              fills: Math.abs(c.getBoundingClientRect().height - p.getBoundingClientRect().height) < 1,
+              undo: buttons.some(b => b.title.endsWith('(' + mod + '+Z)')) });
           })()`);
           return result || undefined;
         });
         say(`${name} Design toolbar ${bar}`);
         const b = JSON.parse(bar);
-        if (b.headers !== 1 || b.chrome !== "none" || b.count !== 6 || !b.fits || !b.shortcuts) into.problems.push(`${name}: Design toolbar ${bar}`);
+        if (b.headers !== 1 || b.chrome !== "none" || b.buttons !== "Layers,name,Undo,All options,Share" || !b.fits || !b.fills || !b.undo) into.problems.push(`${name}: Design toolbar ${bar}`);
       }
       // Sheets' editor is told MOSS's look with each change (its theme message): the appearance it was last sent follows the switch.
       if (panel?.key === "sheets" && plugin !== undefined) {
@@ -875,14 +877,13 @@ async function pictureWidth(ctx: ExampleCtx, o: CraftOptions, panel: EditorSpec 
           const bar = toolBarFit(png, { x: rect.x * k, y: rect.y * k, w: rect.width * k, h: rect.height * k }, k);
           say(`${name} tool bar: ${bar.why} (its fill ${bar.fill})`);
           if (!bar.fits) into.problems.push(`${name}: Design's tool bar doesn't fit its panel: ${bar.why}`);
+          // The page is the document's own (like the Sheets grid of cells) and nothing is docked beside it: the look is judged on the bar.
+          if (!MOSS_FILLS[scheme].includes(bar.fill)) into.problems.push(`${name}: Design's tool bar isn't in a MOSS ${scheme} fill (${bar.fill})`);
         }
         const drawn = await editorColours(ctx, png, size.width, l.inner[0], scheme);
         say(`${name} drawn: ${drawn.line}`);
         // The fixture is neutral with a red rectangle. It contains no blue artwork.
         if (drawn.blue > 0.001) into.problems.push(`${name}: ${drawn.blue} of Design is blue`);
-        // The page is the document's own (like the Sheets grid of cells): the look is judged on Design's bars and chrome, the body's
-        // fills are printed in the line above.
-        if (drawn.barsOwn < 0.6) into.problems.push(`${name}: Design's bars lack MOSS ${scheme} fills (bars ${drawn.barsOwn}, body ${drawn.own})`);
         if (scheme === "dark" && designNote !== undefined && !designNote.said) {
           designNote.said = true;
           const page = await drawnPage(ctx, png, size.width, l.inner[0]);

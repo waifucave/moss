@@ -21,9 +21,9 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { inflateRawSync } from "node:zlib";
-import { PLUGIN_BUN_FILE as CORE_PLUGIN_BUN_FILE, PLUGIN_BUN_IDENTIFIER, PROCESS_HOLDER_FILE, PROCESS_HOLDER_IDENTIFIER, SCREEN_APP_FILE, SCREEN_IDENTIFIER } from "../packages/core/src/bundled-identities";
+import { MOSS_TEAM_ID, PLUGIN_BUN_FILE as CORE_PLUGIN_BUN_FILE, PLUGIN_BUN_IDENTIFIER, PROCESS_HOLDER_FILE, PROCESS_HOLDER_IDENTIFIER, SCREEN_APP_FILE, SCREEN_IDENTIFIER, GUIDE_FILE, GUIDE_IDENTIFIER } from "../packages/core/src/bundled-identities";
 import type { DaemonTarget } from "./build-daemon";
 import { fetchWithRetry } from "./fetch-retry";
 
@@ -75,9 +75,11 @@ export function bundledFolders(target: DaemonTarget): string[] {
 
 // ---- the screen helper's app ----
 
-export { SCREEN_APP_FILE, SCREEN_IDENTIFIER };
+export { GUIDE_FILE, GUIDE_IDENTIFIER, SCREEN_APP_FILE, SCREEN_IDENTIFIER };
 /** The helper's executable inside the app (`Contents/MacOS/<this>`): the product's own name. */
 export const SCREEN_EXECUTABLE = "moss-screen";
+/** The permission window's product, placed at `GUIDE_FILE` inside the app. */
+export const GUIDE_PRODUCT = "moss-guide";
 /** The Swift package the helper is built from (relative to the repository), and the product in it. */
 export const SCREEN_PACKAGE = "native/screen/macos";
 /** The macOS the app asks for (the package's own floor: `Package.swift`'s `.macOS(.v14)`). */
@@ -103,6 +105,7 @@ export function screenInfoPlist(version: string, kind: ScreenKind): string {
   <key>CFBundleName</key><string>${name}</string>
   <key>CFBundleDisplayName</key><string>${name}</string>
   <key>CFBundleExecutable</key><string>${SCREEN_EXECUTABLE}</string>
+  <key>CFBundleIconFile</key><string>icon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleShortVersionString</key><string>${version}</string>
@@ -118,9 +121,9 @@ export function screenInfoPlist(version: string, kind: ScreenKind): string {
  *  name scan rejects: no debug info from swiftc, and `-S -x` at the link (`scripts/cowork-native-lib.ts`'s `LAUNCHER_PATH_HYGIENE_FLAGS`, measured there). */
 const PATH_HYGIENE_FLAGS = ["-Xswiftc", "-gnone", "-Xlinker", "-S", "-Xlinker", "-x"] as const;
 
-/** The helper's build: release, Apple silicon only, the package's one product, no builder paths in it (run from the repository root). */
-export function screenBuildArgs(): string[] {
-  return ["swift", "build", "-c", "release", "--arch", "arm64", "--package-path", SCREEN_PACKAGE, "--product", SCREEN_EXECUTABLE, ...PATH_HYGIENE_FLAGS];
+/** The helper's build: release, Apple silicon only, one of the package's products, no builder paths in it (run from the repository root). */
+export function screenBuildArgs(product: string = SCREEN_EXECUTABLE): string[] {
+  return ["swift", "build", "-c", "release", "--arch", "arm64", "--package-path", SCREEN_PACKAGE, "--product", product, ...PATH_HYGIENE_FLAGS];
 }
 
 /** Where that build put its binaries (`--arch arm64` builds under `.build/arm64-apple-macosx/`, not `.build/release`): the same configuration and architecture. */
@@ -128,15 +131,23 @@ export function screenBinPathArgs(): string[] {
   return ["swift", "build", "-c", "release", "--arch", "arm64", "--package-path", SCREEN_PACKAGE, "--show-bin-path"];
 }
 
-/** Lays the app out at `app` around the built helper `exe`, replacing whatever was there: `Contents/MacOS/moss-screen` and `Contents/Info.plist`. */
-export function layOutScreenApp(app: string, exe: string, version: string, kind: ScreenKind): void {
+/** MOSS's own icon: the person looks for it in System Settings' lists, and drags it there from the guide. */
+export const SCREEN_ICON = "apps/moss/build/icon.icns";
+
+/** Lays the app out at `app` around the two built programs, replacing whatever was there: `Contents/MacOS/moss-screen`, `Contents/Helpers/moss-guide`,
+ *  `Contents/Info.plist` and, given one, `Contents/Resources/icon.icns`. */
+export function layOutScreenApp(app: string, built: { exe: string; guide: string }, version: string, kind: ScreenKind, icon?: string): void {
   const plist = screenInfoPlist(version, kind);
   rmSync(app, { recursive: true, force: true });
-  mkdirSync(join(app, "Contents", "MacOS"), { recursive: true });
-  const inside = join(app, "Contents", "MacOS", SCREEN_EXECUTABLE);
-  copyFileSync(exe, inside);
-  chmodSync(inside, 0o755);
+  for (const [from, to] of [[built.exe, join(app, "Contents", "MacOS", SCREEN_EXECUTABLE)], [built.guide, join(app, GUIDE_FILE)]] as const) {
+    mkdirSync(dirname(to), { recursive: true });
+    copyFileSync(from, to);
+    chmodSync(to, 0o755);
+  }
   writeFileSync(join(app, "Contents", "Info.plist"), plist);
+  if (icon === undefined) return;
+  mkdirSync(join(app, "Contents", "Resources"));
+  copyFileSync(icon, join(app, "Contents", "Resources", "icon.icns"));
 }
 
 /** The ad hoc signature a build leaves on the app (a release or the dev daemon signs it for real): the whole bundle at once, hardened, under
@@ -145,10 +156,24 @@ export function screenAdhocSignArgs(app: string, kind: ScreenKind): string[] {
   return ["codesign", "--force", "--options", "runtime", "--identifier", SCREEN_IDENTIFIER[kind], "--sign", "-", app];
 }
 
-/** The dev daemon's signature on its app: the dev identity (by its SHA-1), no secure timestamp, the dev identifier, no entitlements. */
+/** The same for the permission window's program inside it, signed before the app: codesign on the app leaves an inner program's signature alone. */
+export function guideAdhocSignArgs(app: string, kind: ScreenKind): string[] {
+  return ["codesign", "--force", "--options", "runtime", "--identifier", GUIDE_IDENTIFIER[kind], "--sign", "-", join(app, GUIDE_FILE)];
+}
+
+/** The dev daemon's signature on it, before the app's: it holds no permission, so codesign's own requirement does. */
+export function guideDevSignArgs(app: string, identityHash: string): string[] {
+  if (!/^[0-9A-F]{40}$/i.test(identityHash)) throw new Error("the dev signature names its identity by its SHA-1 hash");
+  return ["codesign", "--force", "--sign", identityHash, "--options", "runtime", "--timestamp=none", "--identifier", GUIDE_IDENTIFIER.dev, join(app, GUIDE_FILE)];
+}
+
+/** The dev daemon's signature on its app: the dev identity (by its SHA-1), no secure timestamp, the dev identifier, no entitlements, and a stated
+ *  requirement on MOSS's team. macOS keeps the person's permission against that requirement: codesign's own for an Apple Development certificate
+ *  names the certificate, so a copy signed with another one would lose it. */
 export function screenDevSignArgs(app: string, identityHash: string): string[] {
   if (!/^[0-9A-F]{40}$/i.test(identityHash)) throw new Error("the dev signature names its identity by its SHA-1 hash");
-  return ["codesign", "--force", "--sign", identityHash, "--options", "runtime", "--timestamp=none", "--identifier", SCREEN_IDENTIFIER.dev, app];
+  return ["codesign", "--force", "--sign", identityHash, "--options", "runtime", "--timestamp=none", "--identifier", SCREEN_IDENTIFIER.dev,
+    `-r=designated => identifier "${SCREEN_IDENTIFIER.dev}" and anchor apple generic and certificate leaf[subject.OU] = "${MOSS_TEAM_ID}"`, app];
 }
 
 export interface ScreenRun { status: number | null; stdout: string; stderr: string }
@@ -181,18 +206,23 @@ export function buildScreenApp(o: { root: string; out: string; version: string; 
   rmSync(o.out, { recursive: true, force: true });
   const swift = o.swift === undefined ? findSwift({ run }) : o.swift;
   if (swift === null) return { ok: false, reason: "swift isn't installed on this machine" };
-  const built = run(screenBuildArgs(), o.root);
-  if (built.status !== 0) throw new Error(`swift build failed (exit ${built.status ?? "signal"}): ${built.stderr.trim().slice(-600)}`);
+  for (const product of [SCREEN_EXECUTABLE, GUIDE_PRODUCT]) {
+    const built = run(screenBuildArgs(product), o.root);
+    if (built.status !== 0) throw new Error(`swift build failed (exit ${built.status ?? "signal"}): ${built.stderr.trim().slice(-600)}`);
+  }
   const where = run(screenBinPathArgs(), o.root);
   const bin = where.stdout.trim().split("\n").filter(Boolean).at(-1);
   if (where.status !== 0 || bin === undefined) throw new Error(`swift build --show-bin-path failed (exit ${where.status ?? "signal"}): ${where.stderr.trim().slice(-300)}`);
-  const exe = join(bin, SCREEN_EXECUTABLE);
-  if (!existsSync(exe)) throw new Error(`swift build left no ${SCREEN_EXECUTABLE} at ${bin}`);
-  layOutScreenApp(o.out, exe, o.version, o.kind);
-  const signed = run(screenAdhocSignArgs(o.out, o.kind), o.root);
-  if (signed.status !== 0) throw new Error(`codesign (ad hoc) of ${SCREEN_APP_FILE} failed: ${signed.stderr.trim()}`);
-  const bytes = new Uint8Array(readFileSync(exe));
-  return { ok: true, holdsBuilderPath: [o.root, homedir()].some((p) => holdsPath(bytes, p)) };
+  const exe = join(bin, SCREEN_EXECUTABLE), guide = join(bin, GUIDE_PRODUCT);
+  for (const f of [exe, guide]) if (!existsSync(f)) throw new Error(`swift build left no ${basename(f)} at ${bin}`);
+  const icon = join(o.root, SCREEN_ICON);
+  layOutScreenApp(o.out, { exe, guide }, o.version, o.kind, existsSync(icon) ? icon : undefined);
+  for (const args of [guideAdhocSignArgs(o.out, o.kind), screenAdhocSignArgs(o.out, o.kind)]) {
+    const signed = run(args, o.root);
+    if (signed.status !== 0) throw new Error(`codesign (ad hoc) of ${SCREEN_APP_FILE} failed: ${signed.stderr.trim()}`);
+  }
+  const holds = (f: string): boolean => { const bytes = new Uint8Array(readFileSync(f)); return [o.root, homedir()].some((p) => holdsPath(bytes, p)); };
+  return { ok: true, holdsBuilderPath: holds(exe) || holds(guide) };
 }
 
 /** Copies what a build left in `built` into the stage `staged`: each file the target ships (`bundledFiles`) and each folder (`bundledFolders`, links
@@ -237,9 +267,13 @@ function screenAppProblems(dir: string, kind: "dist" | "dev", identifierOf: (pat
   const app = join(dir, SCREEN_APP_FILE);
   if (!existsSync(app)) return [requiredScreenProblem(dir, "darwin-arm64")!];
   const problems: string[] = [];
-  const exeRel = `${SCREEN_APP_FILE}/Contents/MacOS/${SCREEN_EXECUTABLE}`;
-  if (!existsSync(join(dir, exeRel))) problems.push(`${exeRel} is missing`);
-  else if (!startsMachO(join(dir, exeRel))) problems.push(`${exeRel} is not a Mach-O executable`);
+  for (const rel of [`${SCREEN_APP_FILE}/Contents/MacOS/${SCREEN_EXECUTABLE}`, `${SCREEN_APP_FILE}/${GUIDE_FILE}`]) {
+    if (!existsSync(join(dir, rel))) problems.push(`${rel} is missing`);
+    else if (!startsMachO(join(dir, rel))) problems.push(`${rel} is not a Mach-O executable`);
+  }
+  // Under MOSS Screen's own identifier the window would be the program macOS asks to quit.
+  const guide = existsSync(join(app, GUIDE_FILE)) ? identifierOf(join(app, GUIDE_FILE)) : GUIDE_IDENTIFIER[kind];
+  if (guide !== GUIDE_IDENTIFIER[kind]) problems.push(`${SCREEN_APP_FILE}/${GUIDE_FILE} is ${guide === undefined ? "not signed" : `signed as ${guide}`}, not as ${GUIDE_IDENTIFIER[kind]}`);
   const plist = (() => { try { return readFileSync(join(app, "Contents", "Info.plist"), "utf8"); } catch { return undefined; } })();
   const named = plist === undefined ? undefined : /<key>CFBundleIdentifier<\/key>\s*<string>([^<]*)<\/string>/.exec(plist)?.[1];
   const want = SCREEN_IDENTIFIER[kind];

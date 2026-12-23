@@ -704,11 +704,76 @@ fn repeats_now(c: &Child) -> String {
     diag_value(c, "counts", "repeats")
 }
 
+/// Another program: Windows PowerShell, with what it says.
+fn powershell(script: &str) -> String {
+    let script = format!("[Console]::OutputEncoding = [Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms, System.Drawing; {script}");
+    let out = Command::new("powershell.exe").args(["-NoProfile", "-NonInteractive", "-Sta", "-Command", &script]).stdin(Stdio::null()).output();
+    out.map(|o| String::from_utf8_lossy(&o.stdout).trim_end().to_string()).unwrap_or_default()
+}
+
+/// The clipboard both ways while a stream runs, with another program at the other end.
+fn clipboard_rows(c: &Child) {
+    use moss_screen_core::clip::base64_decode;
+    use moss_screen_core::pictures::{base64_encode, png_decode, png_encode, Image, PixelFormat};
+    let read = || {
+        c.send(json!({"op": "clipboardRead"}));
+        c.wait_ev("clipboard", 5.0).unwrap_or(Value::Null)
+    };
+    let data = |v: &Value| v["data"].as_str().and_then(base64_decode).unwrap_or_default();
+    // A change before now is not one of these rows'.
+    let _ = c.wait_ev("clipboardChanged", 1.0);
+
+    powershell("Set-Clipboard -Value ('copied here, ' + [char]0x17E + 'lut' + [char]0xFD + [char]10 + 'b')");
+    let changed = c.wait_ev("clipboardChanged", 3.0).is_some();
+    let v = read();
+    let got = String::from_utf8_lossy(&data(&v)).to_string();
+    check("child_clipboard_a_copied_text_is_read", changed && v["type"] == "text" && got == "copied here, žlutý\nb", format!("changed={changed} type={} none={} {got:?}", v["type"], v["none"]));
+
+    powershell("$b = New-Object Drawing.Bitmap 5, 4; $b.SetPixel(1, 2, [Drawing.Color]::FromArgb(255, 10, 20, 30)); [Windows.Forms.Clipboard]::SetImage($b)");
+    let changed = c.wait_ev("clipboardChanged", 3.0).is_some();
+    let v = read();
+    let picture = png_decode(&data(&v));
+    let dot = picture.as_ref().filter(|p| (p.0, p.1) == (5, 4)).map(|p| p.2[(2 * 5 + 1) * 4..(2 * 5 + 2) * 4].to_vec());
+    check("child_clipboard_a_copied_picture_is_read", changed && v["type"] == "png" && dot.as_deref() == Some(&[10, 20, 30, 255][..]), format!("changed={changed} type={} none={} {:?} {dot:?}", v["type"], v["none"], picture.map(|p| (p.0, p.1))));
+
+    powershell("Set-Clipboard -Path $env:SystemRoot\\win.ini");
+    let _ = c.wait_ev("clipboardChanged", 3.0);
+    let v = read();
+    check("child_clipboard_files_are_not_read", v["none"] == "files" && v.get("data").is_none(), format!("{v}"));
+
+    c.send(json!({"op": "clipboard", "type": "text", "data": base64_encode("pasted from there, žlutý 🐎\nb".as_bytes())}));
+    let own = c.wait_ev("clipboardChanged", 1.5).is_none();
+    let there = powershell("Get-Clipboard -Raw");
+    check("child_clipboard_a_pasted_text_is_there", there == "pasted from there, žlutý 🐎\r\nb", format!("{there:?}"));
+    check("child_clipboard_a_paste_is_no_change", own, "its own paste was said to be a change");
+
+    let png = png_encode(&Image::tight(2, 3, PixelFormat::Rgba, &[[1, 2, 3, 255]; 6].concat())).unwrap_or_default();
+    c.send(json!({"op": "clipboard", "type": "png", "data": base64_encode(&png)}));
+    pump(500);
+    let there = powershell("$i = [Windows.Forms.Clipboard]::GetImage(); $p = $i.GetPixel(1, 2); \"$($i.Width)x$($i.Height) $($p.R),$($p.G),$($p.B)\"");
+    check("child_clipboard_a_pasted_picture_is_there", there == "2x3 1,2,3", format!("{there:?}"));
+
+    // What he copied on another computer, for this one: a process of its own, with no more than the engine gives it.
+    let copy = |kind: &str, bytes: &[u8]| {
+        let helper = find_helper()?;
+        let mut p = Command::new(helper).args(["--copy", kind]).env_clear().env("SystemRoot", std::env::var_os("SystemRoot")?).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().ok()?;
+        p.stdin.take()?.write_all(bytes).ok()?;
+        p.wait().ok()?.code()
+    };
+    let code = copy("text", "copied elsewhere, žlutý".as_bytes());
+    let there = powershell("Get-Clipboard -Raw");
+    check("copy_process_puts_a_text_on_the_clipboard", code == Some(0) && there == "copied elsewhere, žlutý", format!("exit {code:?}, {there:?}"));
+    let code = copy("png", &png);
+    let there = powershell("$i = [Windows.Forms.Clipboard]::GetImage(); \"$($i.Width)x$($i.Height)\"");
+    check("copy_process_puts_a_picture_on_the_clipboard", code == Some(0) && there == "2x3", format!("exit {code:?}, {there:?}"));
+}
+
 fn lifecycle(helper: &std::path::Path, screen: &Screen, colour: HWND) -> Option<()> {
     let mut c = Child::spawn(helper, &[])?;
     let ready = c.wait_ev("ready", 15.0);
     check("child_ready", ready.is_some(), "no ready event");
     let ready = ready?;
+    check("child_ready_says_the_clipboard", ready["clipboard"] == true, format!("{ready}"));
     check("child_ready_no_responsible", ready.get("responsible").is_none(), "ready carried responsible");
     check("child_ready_video_says_h264_mf", ready["video"]["encoder"] == "h264-mf" && ready["video"].get("note").is_none(), format!("{}", ready["video"]));
     row("child_ready_pid_and_version", format!("{} {}", ready["pid"], ready["version"]));
@@ -824,13 +889,24 @@ fn lifecycle(helper: &std::path::Path, screen: &Screen, colour: HWND) -> Option<
     row("child_stats", stats.as_ref().map_or("none".to_string(), |s| format!("kbps={} maxKbps={} sent={} bytes={} keyframes={} dropped={} lowered={} raised={}", s["kbps"], s["maxKbps"], s["sent"], s["bytes"], s["keyframes"], s["dropped"], s["lowered"], s["raised"])));
     check("child_set_max_in_stats", stats.as_ref().is_some_and(|s| s["maxKbps"] == 600 && s["kbps"].as_u64().unwrap_or(9999) <= 600), "maxKbps is not 600");
 
-    // A still screen costs nothing, and a keyframe on request still comes.
+    // A still screen has its last picture made sharp and then costs nothing, and a keyframe on request still comes.
+    let still_bytes = c.st(|s| s.wire_bytes);
     paint(colour, 255, 255, 255);
     pump(1800);
+    let sharp = Instant::now();
+    let mut quiet = false;
+    while !quiet && sharp.elapsed().as_secs() < 12 {
+        let n = c.st(|s| s.frames.len());
+        pump(1000);
+        quiet = c.st(|s| s.frames.len()) == n;
+    }
+    let spent = c.st(|s| s.wire_bytes) - still_bytes;
+    let most = u64::from(screen.px_w) * u64::from(screen.px_h) / 2;
+    row("child_still_screen_sharp_after_s", format!("{:.1}, {spent} bytes", 1.8 + sharp.elapsed().as_secs_f64()));
+    check("child_still_screen_is_sharp_soon", quiet && spent < most, format!("{spent} bytes, at most {most}"));
     let n0 = c.st(|s| s.frames.len());
     pump(3000);
     let still = c.st(|s| s.frames.len()) - n0;
-    // Counted after the first frame and after the change settled; the repeats an encoder needs are done by then.
     row("child_still_screen_wire_frames_3s", still);
     check("child_still_screen_costs_nothing", still == 0, format!("{still} frames while nothing changed"));
     let k0 = c.st(|s| s.frames.iter().filter(|f| f.key).count());
@@ -895,6 +971,7 @@ fn lifecycle(helper: &std::path::Path, screen: &Screen, colour: HWND) -> Option<
     c.send(json!({"op": "input", "kind": "text", "text": "aZ9\u{e9}"}));
     let t = pump_until(3.0, || window_text(edit) == "aZ9\u{e9}");
     check("child_input_text_unicode", t, format!("the edit holds {:?}", window_text(edit)));
+    clipboard_rows(&c);
     let (shapes, moves) = c.st(|s| (s.cursor_shapes, s.cursor_events));
     row("child_cursor_events", moves);
     row("child_cursor_shapes", shapes);

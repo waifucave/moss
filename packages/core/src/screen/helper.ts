@@ -3,6 +3,7 @@
 // It knows nothing of viewers or links.
 import { z } from "zod";
 import { ScreenDisplay, type ScreenOs } from "@waifucave/moss-protocol";
+import type { Clip } from "./clip";
 import type { DesktopSession } from "./desktop-session";
 import { PERMISSION_STOPPED, type ScreenGrants } from "./permissions";
 import type { RestoreTokenStore } from "./restore-token";
@@ -35,6 +36,13 @@ export interface ScreenHelperStart {
   spawn: SpawnHelper;
   /** The kind of computer; a choice without one is a Mac's. */
   os?: ScreenOs;
+  /** macOS: what is granted now, from a new process that says it and ends. Never a prompt. */
+  grants?: () => Promise<ScreenGrants>;
+  /** macOS: opens the guide, the small window that takes the person through macOS's permissions; the only place that asks macOS. It is a program of its own
+   *  (`moss-guide`), says each reading (`grants`) and each thing it does (`did`, for the log), and `ended` settles when its window is gone. */
+  guide?: (says: { grants(g: ScreenGrants): void; did(line: string): void }) => Promise<{ ended: Promise<void> }>;
+  /** Puts something on this computer's own clipboard (what the person copied on the one he watches). */
+  copy?: (clip: Clip) => Promise<void>;
   /** Linux: reads the desktop session now (the helper is started in it); `undefined` when no one is signed in to a desktop. */
   desktop?: () => Promise<DesktopSession | undefined>;
   /** Linux: where the Wayland portal's restore token is kept (the engine's home), sent back to the helper on `start`, `ask` and `permissions`. */
@@ -55,7 +63,8 @@ export interface HelperHandlers {
 }
 
 export class HelperError extends Error {
-  constructor(message: string) {
+  /** `silent`: the helper didn't answer at all in the time it has. */
+  constructor(message: string, readonly silent = false) {
     super(message);
     this.name = "HelperError";
   }
@@ -98,12 +107,14 @@ export class HelperClient {
   private readonly readyWait: Promise<void>;
   private responsible: boolean | undefined;
   private note: unknown;
+  private clips = false;
 
   constructor(spawn: SpawnHelper, private readonly handlers: HelperHandlers, private readonly timeouts: HelperTimeouts = DEFAULT_HELPER_TIMEOUTS) {
     // Waiting for `ready` starts before anything can arrive.
     this.readyWait = this.wait((ev) => (ev.ev === "ready" ? { value: ev } : undefined), timeouts.readyMs, "the screen helper didn't start").then((ev) => {
       const said = (ev as { responsible?: unknown }).responsible;
       this.responsible = typeof said === "boolean" ? said : undefined;
+      this.clips = (ev as { clipboard?: unknown }).clipboard === true;
       // A field the engine doesn't act on (the encoder the helper offers, say) is logged, never refused.
       const video = (ev as { video?: unknown }).video;
       const note = typeof video === "object" && video !== null ? (video as { note?: unknown }).note : undefined;
@@ -126,6 +137,11 @@ export class HelperClient {
    *  does. An older one is neither asked nor refused for want of a grant it cannot report. Known once `ready()` has resolved. */
   get knowsPermissions(): boolean {
     return this.responsible !== undefined;
+  }
+
+  /** Whether this helper reads and writes the clipboard (`clipboard`, `clipboardRead`). */
+  get knowsClipboard(): boolean {
+    return this.clips;
   }
 
   /** The plain line the helper's `ready` carried about its video (`video.note`: stills for want of an encoder, and what gives video), if any. */
@@ -173,14 +189,14 @@ export class HelperClient {
   private async grants(op: Record<string, unknown>, onTimeout: string, ms?: number): Promise<ScreenGrants> {
     const pending = this.wait((ev) => (ev.ev === "permissions" ? { value: ev } : undefined), ms ?? this.timeouts.permissionsMs ?? 5_000, onTimeout);
     this.send(op);
-    const ev = (await pending) as { screenRecording?: unknown; accessibility?: unknown };
-    return { screenRecording: ev.screenRecording === true, accessibility: ev.accessibility === true };
+    const ev = (await pending) as { screenRecording?: unknown; accessibility?: unknown; limited?: unknown };
+    return { screenRecording: ev.screenRecording === true, accessibility: ev.accessibility === true, ...(ev.limited === true ? { limited: true } : {}) };
   }
 
   /** Starts the stream; resolves with what the helper says it started, rejects with its error. Only one request of this kind should be in flight.
    *  A helper that says it is `waiting` (a Wayland desktop's dialog) gets `portalMs` from then, and `onWaiting` hears its line. */
   async start(
-    args: { display: number; maxKbps: number; fps: number; window: number; codec?: "jpeg"; scale?: number; quality?: number; restoreToken?: string },
+    args: { display: number; maxKbps: number; fps: number; window: number; codec?: "jpeg"; scale?: number; maxWidth?: number; quality?: number; restoreToken?: string },
     onWaiting?: (text: unknown) => void,
   ): Promise<StartedInfo> {
     const pending = this.wait((ev) => {
@@ -201,7 +217,7 @@ export class HelperClient {
     // The narrow-link options go only when asked for: a helper that doesn't know them is never sent them.
     this.send({
       op: "start", display: args.display, maxKbps: args.maxKbps, fps: args.fps, window: args.window,
-      ...(args.codec !== undefined ? { codec: args.codec } : {}), ...(args.scale !== undefined ? { scale: args.scale } : {}), ...(args.quality !== undefined ? { quality: args.quality } : {}),
+      ...(args.codec !== undefined ? { codec: args.codec } : {}), ...(args.scale !== undefined ? { scale: args.scale } : {}), ...(args.maxWidth !== undefined ? { maxWidth: args.maxWidth } : {}), ...(args.quality !== undefined ? { quality: args.quality } : {}),
       ...(args.restoreToken !== undefined ? { restoreToken: args.restoreToken } : {}),
     });
     return (await pending) as StartedInfo;
@@ -229,7 +245,7 @@ export class HelperClient {
       const arm = (after: number): ReturnType<typeof setTimeout> => {
         const t = setTimeout(() => {
           this.waiters.delete(w);
-          reject(new HelperError(onTimeout));
+          reject(new HelperError(onTimeout, true));
         }, after);
         (t as { unref?: () => void }).unref?.();
         return t;

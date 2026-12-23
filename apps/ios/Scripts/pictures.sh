@@ -78,6 +78,7 @@ shoot() { # appearance, prefix, bundle, name, args...
       layout-files) test=testFiles ;;
       composer-picker) test=testCompactPicker ;;
       composer-plus) test=testExpandedPicker ;;
+      screen-watch-*) test=testScreen ;;
     esac
     if [ -n "$test" ]; then
       picture_names+=("$name")
@@ -228,6 +229,12 @@ for AP in light dark; do
   shoot $AP code $CODE project-canvas -screen canvas -scenario projects
   shoot $AP code $CODE chat-canvas -screen canvas -scenario tabBar
   shoot $AP code $CODE chat-environments -screen environments
+  # An environment's screen: its row, one this phone isn't paired with, and which one when several are there.
+  shoot $AP code $CODE environment-screen-row -screen environments -scenario codeLayout -open Studio
+  for n in upright zoomed keys side side-keys; do shoot $AP code $CODE screen-watch-$n; done
+  shoot $AP code $CODE environment-screen-unpaired -screen environments -scenario codeLayout -environmentScreen Notebook
+  shoot $AP moss $MOSS environment-screen-row -screen conversation -scenario quiet -open alpha -settingsTab files
+  shoot $AP moss $MOSS environment-screen-which -screen conversation -scenario multiHost -open alpha -settingsTab files -environmentScreen '?'
   shoot $AP code $CODE chat-busy -screen session -open c1 -scenario midTurn
   record $AP moss $MOSS face-motion 8 -screen conversation
   record $AP code $CODE shard-motion 8 -screen session -open c1 -scenario tabBar
@@ -258,6 +265,18 @@ for AP in light dark; do
   shoot $AP moss $MOSS needs-you -screen cards
   shoot $AP moss $MOSS needs-you-states -screen cards -scenario cardStates
   shoot $AP moss $MOSS needs-you-provider -screen cards -scenario providerConsent
+  shoot $AP moss $MOSS card-start-old -screen conversation -scenario startAgentOld
+  if [ "$LABEL" = after ]; then
+    shoot $AP moss $MOSS card-start -screen conversation -scenario startAgent
+    shoot $AP moss $MOSS card-app -screen conversation -scenario appAccess
+    shoot $AP moss $MOSS card-app-more -screen conversation -scenario appAccess -moreOptions
+    shoot $AP moss $MOSS card-app-all -screen cards -scenario appAccessAll
+    shoot $AP moss $MOSS settings-opensky -screen settings -settingsTab opensky
+    shoot $AP moss $MOSS card-invented -screen conversation -scenario inventedCard
+    shoot $AP moss $MOSS card-invented-list -screen cards -scenario inventedCard
+    shoot $AP moss $MOSS card-wanted -screen conversation -scenario wantedBy
+    shoot $AP code $CODE card-wanted -screen cards -scenario wantedBy
+  fi
   shoot $AP moss $MOSS pair-scan -screen pairScan
   shoot $AP moss $MOSS pair-words -screen pairWords
   # The app opened by the phone's own Camera link (the same call as the system's open): the screen that asks first, then the other app's link.
