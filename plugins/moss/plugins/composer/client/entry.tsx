@@ -452,7 +452,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         : {})}
       {...(attached ? { attached } : {})}
       {...(place ? { place } : {})}
-      {...(full && "used" in full ? { context: full } : {})}
+      {...(full && "used" in full ? { context: full } : kind === "coding" && host ? { contextLater: true } : {})}
       {...(branches ? { branches } : {})}
       {...(folder ? { folder } : {})}
       {...(plugins ? { plugins } : {})}

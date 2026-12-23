@@ -219,6 +219,12 @@
   cursor: pointer;
 }
 
+/* Its room before the first answer: the meter's own width. */
+.cl-composer__meter-room {
+  flex: none;
+  width: 32px;
+}
+
 .cl-composer__meter:hover,
 .cl-composer__meter[aria-expanded="true"] {
   background: var(--moss-color-hover);
@@ -332,15 +338,15 @@
 }
 
 .cl-composer__under:not([data-drop="0"]) [data-drop-order="1"],
-.cl-composer__under:is([data-drop="2"], [data-drop="3"], [data-drop="4"]) [data-drop-order="2"],
-.cl-composer__under:is([data-drop="3"], [data-drop="4"]) [data-level] [data-short],
-.cl-composer__under[data-drop="4"] [data-model],
+.cl-composer__under:is([data-drop="2"], [data-drop="3"], [data-drop="4"], [data-drop="5"]) [data-drop-order="2"],
+.cl-composer__under:is([data-drop="4"], [data-drop="5"]) [data-level] [data-short],
+.cl-composer__under[data-drop="5"] [data-model],
 .cl-composer__pill-icon {
   display: none;
 }
 
-.cl-composer__under:is([data-drop="3"], [data-drop="4"]) [data-level] > .cl-composer__pill-icon,
-.cl-composer__under[data-drop="4"] .cl-composer__pill-icon {
+.cl-composer__under:is([data-drop="4"], [data-drop="5"]) [data-level] > .cl-composer__pill-icon,
+.cl-composer__under[data-drop="5"] .cl-composer__pill-icon {
   display: inline-flex;
 }
 
@@ -442,8 +448,8 @@
   cursor: default;
 }
 
-/* The cross goes before the word does. */
-.cl-composer__under:is([data-drop="2"], [data-drop="3"], [data-drop="4"]) .cl-composer__follow {
+/* The cross goes before the word does, and only where the row is still too narrow without the places' names. */
+.cl-composer__under:is([data-drop="3"], [data-drop="4"], [data-drop="5"]) .cl-composer__follow {
   display: none;
 }
 
