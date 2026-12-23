@@ -1267,6 +1267,10 @@ public actor CoreEngineClient: EngineClient {
     public func organize(session: String, edit: SessionEdit) async throws {
         try await link().organize(session: session, edit: edit)
     }
+    public func options(session: String) async throws -> SessionOptions { try await link().options(session: session) }
+    public func setOption(session: String, _ change: SessionOption) async throws {
+        try await link().setOption(session: session, change)
+    }
 
     public func sessions() async throws -> [SessionRow] { try await link().sessions() }
 

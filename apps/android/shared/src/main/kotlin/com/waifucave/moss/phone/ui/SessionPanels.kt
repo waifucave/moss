@@ -24,7 +24,7 @@ import kotlinx.coroutines.*
 import java.io.File
 import java.io.RandomAccessFile
 
-internal enum class CodeAction { Rename, Pin, Unpin, Archive, Changes, Files, FinishProject }
+internal enum class CodeAction { Rename, Pin, Unpin, Archive, Changes, Files, Options, FinishProject }
 
 @Composable
 internal fun SessionActionPanel(row: SessionRow, sessions: SessionsListModel, action: CodeAction?, archived: () -> Unit, close: () -> Unit) {
@@ -92,6 +92,7 @@ private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeActio
                     if (file) FilePreview(id, path, sessions)
                     else FolderBrowser(id, path, sessions) { child, isFile -> path = child; file = isFile }
                 }
+                action == CodeAction.Options -> OptionsPanel(id, sessions)
                 shown != null -> PatchView(shown)
                 else -> {
                     LaunchedEffect(id, retry) {
@@ -113,6 +114,46 @@ private fun ReadPanel(id: String, sessions: SessionsListModel, action: CodeActio
                     }
                 }
             }
+        }
+    }
+}
+
+/** The session's own switches. What the environment says after a press is what shows. */
+@Composable
+private fun OptionsPanel(id: String, sessions: SessionsListModel) {
+    var options by remember { mutableStateOf<SessionOptions?>(null) }
+    var retry by remember { mutableIntStateOf(0) }
+    var error by remember { mutableStateOf(false) }
+    var refused by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val c = MossTheme.colors
+    LaunchedEffect(id, retry) {
+        error = false
+        try { options = sessions.options(id) }
+        catch (e: CancellationException) { throw e } catch (_: Exception) { error = true }
+    }
+    fun set(change: SessionOption) {
+        scope.launch {
+            refused = false
+            try { sessions.setOption(id, change) }
+            catch (e: CancellationException) { throw e } catch (_: Exception) { refused = true }
+            try { options = sessions.options(id) }
+            catch (e: CancellationException) { throw e } catch (_: Exception) { }
+        }
+    }
+    val shown = options
+    if (shown == null) { if (error) RetryPanel { retry++ } else CircularProgressIndicator() }
+    else LazyColumn {
+        if (refused) item { Text("Couldn’t change this.", color = c.destructive) }
+        item {
+            ListItem(headlineContent = { Text("Keep awake") },
+                supportingContent = { Text("The environment doesn’t go to sleep until you archive this session or turn this off.") },
+                trailingContent = { SettingsSwitch(shown.awake, true, Modifier.testTag("session-awake")) { set(SessionOption.Awake(it)) } })
+        }
+        if (shown.connectors.isNotEmpty()) item { Text("Connectors", style = MossType.footnote, color = c.secondary, modifier = Modifier.padding(16.dp)) }
+        items(shown.connectors) { item ->
+            ListItem(headlineContent = { FadingText(item.name, MossType.body, c.text) },
+                trailingContent = { SettingsSwitch(item.on, true, Modifier.testTag("connector-" + item.id)) { set(SessionOption.Connector(item.id, it)) } })
         }
     }
 }
