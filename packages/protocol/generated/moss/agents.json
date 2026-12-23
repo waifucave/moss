@@ -2250,10 +2250,6 @@
                   "type": "boolean",
                   "const": true
                 },
-                "waitsForInternet": {
-                  "type": "boolean",
-                  "const": true
-                },
                 "offline": {
                   "type": "boolean",
                   "const": true
@@ -2424,10 +2420,6 @@
                 "pattern": "^[A-Za-z0-9._:-]+$"
               },
               "needsYou": {
-                "type": "boolean",
-                "const": true
-              },
-              "waitsForInternet": {
                 "type": "boolean",
                 "const": true
               },
@@ -2695,10 +2687,6 @@
                 "type": "boolean",
                 "const": true
               },
-              "waitsForInternet": {
-                "type": "boolean",
-                "const": true
-              },
               "offline": {
                 "type": "boolean",
                 "const": true
@@ -2929,10 +2917,6 @@
                 "pattern": "^[A-Za-z0-9._:-]+$"
               },
               "needsYou": {
-                "type": "boolean",
-                "const": true
-              },
-              "waitsForInternet": {
                 "type": "boolean",
                 "const": true
               },

@@ -5,8 +5,8 @@
 //   or any trigger but a schedule isn't loaded.
 // * **It runs where its folder is.** Another environment's routines are asked of it, and changed by it; that one away, the list has them as
 //   it last told them, and nothing can be changed.
-// * **A run** is a coding session at the environment's own level, started by the routine (`startedBy`), like any the person starts: what it
-//   needs an answer for waits for the person, and no other run starts meanwhile. It is written down as it begins, so one that MOSS's own
+// * **A run** is a coding session at the environment's own level, started by the routine (`startedBy`). What it needs an answer for shows as
+//   for any session, for the ten minutes a card of work nobody watches waits, and no other run starts meanwhile. It is written down as it begins, so one that MOSS's own
 //   restart cut off still ends in the list. Its agent rests afterwards; a message goes on from there.
 // * **Which session a run works in** is `#sessionFor`'s alone: a new one each time, told how the last run went.
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -34,7 +34,7 @@ const LAST_WORDS_MAX = 1_500;
 const EVERY_MIN_MS = 5 * 60_000;
 
 const Seen = z.record(z.string(), z.array(CodeRoutineView));
-const Going = z.record(z.string(), z.object({ session: z.string(), startedAt: z.number() }));
+const Going = z.record(z.string(), z.object({ session: z.string(), startedAt: z.number(), after: z.number() }));
 const Do = z.object({ op: z.enum(["create", "edit", "delete", "run"]), id: CodeRoutineId.optional(), details: z.unknown().optional(), patch: z.unknown().optional() });
 
 export type CodeRoutineCall = "coderoutines.list" | "coderoutines.get" | "coderoutines.do";
@@ -108,7 +108,7 @@ export class CodeRoutines {
 
   async start(): Promise<void> {
     // What was running when MOSS stopped is over, or goes on: either way its end is written down, and nothing starts beside it.
-    for (const [id, g] of Object.entries(this.#going)) this.#engine.adopt(id, this.#ended(id, g.session, g.startedAt));
+    for (const [id, g] of Object.entries(this.#going)) this.#engine.adopt(id, this.#ended(id, g));
     this.#offs.push(
       this.#engine.watch(() => this.#changed()),
       this.o.host.watch((v) => { if (Object.values(this.#going).some((g) => g.session === v.id)) this.#changed(); }),
@@ -190,7 +190,6 @@ export class CodeRoutines {
       state: r.paused === true ? "paused" : "active",
       ...(v.nextRunAt === undefined ? {} : { nextRunAt: v.nextRunAt }), ...(last === undefined ? {} : { last }),
       ...(going === undefined ? {} : { running: going }), ...((s?.needsYou?.cards ?? 0) + (s?.needsYou?.questions ?? 0) > 0 ? { needsYou: true as const } : {}),
-      ...(v.waitsForInternet ? { waitsForInternet: true as const } : {}),
     };
   }
 
@@ -256,34 +255,34 @@ export class CodeRoutines {
   // -- a run -----------------------------------------------------------------------------------------------------------------
 
   async #run(id: string, name: string, onSession?: (session: string) => void): Promise<RoutineRunView> {
-    const startedAt = this.o.clock.now(), session = await this.#sessionFor(id, name);
-    this.#going = { ...this.#going, [id]: { session, startedAt } };
+    const startedAt = this.o.clock.now(), { session, after } = await this.#sessionFor(id, name), going = { session, startedAt, after };
+    this.#going = { ...this.#going, [id]: going };
     this.#keep("going.json", this.#going);
     this.#changed();
     onSession?.(session);
-    return this.#ended(id, session, startedAt);
+    return this.#ended(id, going);
   }
 
-  /** The session a run works in, started on the routine's words: a new one for each run. (One lasting session instead would be found again and
-   *  spoken to here; the rest of MOSS only knows which session a run is in.) */
-  async #sessionFor(id: string, name: string): Promise<string> {
+  /** The session a run works in, started on the routine's words, and the last thing said there before (`after`): a new one for each run, so
+   *  nothing was. (One lasting session instead would be found again and spoken to here; the rest only knows which session a run is in.) */
+  async #sessionFor(id: string, name: string): Promise<{ session: string; after: number }> {
     const r = this.#engine.file(id)!, last = this.#engine.runs(id).runs.find((x) => x.outcome === "done" || x.outcome === "failed");
     const { sessionId } = await this.o.manager.start({
       caller: { kind: "routine", routine: id, name }, computer: this.o.self(), backend: r.agent!, root: r.folder!, title: name.slice(0, 120), prompt: runWords(r.body, last),
       ...(r.model === undefined ? {} : { model: r.model }), ...(r.effort === undefined ? {} : { effort: r.effort }),
     });
-    return sessionId;
+    return { session: sessionId, after: -1 };
   }
 
   /** How the run ended, once it has: nothing of it runs any more, and nothing it started is still awaited. */
-  async #ended(id: string, session: string, startedAt: number): Promise<RoutineRunView> {
+  async #ended(id: string, { session, startedAt, after }: { session: string; startedAt: number; after: number }): Promise<RoutineRunView> {
     const { host } = this.o;
     const over = (): TurnEnd | undefined => {
       const v = host.get(session);
       if (v === undefined) return { reason: "stopped" };
       const motion = sessionMotion(v);
       if (motion === "running" || motion === "waiting" || (motion !== "ended" && (v.needsYou?.cards ?? 0) + (v.needsYou?.questions ?? 0) > 0)) return undefined;
-      const end = host.history(session, { afterSeq: Math.max(-1, host.length(session) - 200) }).findLast((r) => r.type === "turn_ended")?.end;
+      const end = host.history(session, { afterSeq: Math.max(after, host.length(session) - 200) }).findLast((r) => r.type === "turn_ended")?.end;
       // Waiting for its connection, the turn isn't over: it goes on by itself.
       if (end?.held === true && motion !== "ended") return undefined;
       return end ?? (motion === "ended" ? { reason: v.status === "failed" ? "failed" : "stopped", ...(v.failure === undefined ? {} : { failure: v.failure }) } : undefined);
@@ -363,6 +362,6 @@ export class CodeRoutines {
 }
 
 /** A routine of an environment that is away: when it runs next, and what runs now, isn't known. */
-function lastTold({ nextRunAt: _next, running: _running, needsYou: _needs, waitsForInternet: _waits, ...r }: CodeRoutineView): CodeRoutineView {
+function lastTold({ nextRunAt: _next, running: _running, needsYou: _needs, ...r }: CodeRoutineView): CodeRoutineView {
   return { ...r, offline: true };
 }

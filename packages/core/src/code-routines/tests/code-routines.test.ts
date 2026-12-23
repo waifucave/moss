@@ -111,6 +111,17 @@ test("a run that needs an answer says so, no other starts meanwhile, and with th
   expect("running" in (await only(a))).toBe(false);
 });
 
+test("a card nobody answers goes after its ten minutes, as for any work nobody watches, and the run goes on to its end", async () => {
+  const { a } = await world([[{ tool: { id: "t1", kind: "other", title: "Send it", ask: true } }, { say: "It wasn't sent." }]]);
+  const { routine } = await a.call("create", here);
+  await a.call("runNow", { computer: "Studio", id: routine.id });
+  await waitFor(async () => (await only(a)).needsYou === true, "the routine to say so");
+  a.w.clock.advance(11 * 60_000);
+  const [run] = await ended(a, routine.id, 1);
+  expect(run).toMatchObject({ outcome: "done", summary: "It wasn't sent." });
+  expect("needsYou" in (await only(a))).toBe(false);
+});
+
 test("a run that MOSS's own restart cut off still ends in the list, and the next one starts", async () => {
   const { a } = await world([[{ wait: true }]]);
   const { routine } = await a.call("create", here);

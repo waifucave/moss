@@ -153,7 +153,7 @@ export const S = {
   deleteRoutine: "Delete this routine? The sessions of its runs stay.",
   routineName: "Routine name",
   routineTold: "What it should do",
-  routineToldHelp: "Every run starts a new session with these words, and is told how the last run went.",
+  routineToldHelp: "Every run starts a new session with these words, and is told how the last run went. A question it has waits ten minutes for you; then it goes on without.",
   routineToldHint: "Update the packages, run the tests, and say what broke",
   routineWhen: "When",
   routineEvery: "How often",

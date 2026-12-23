@@ -29,8 +29,6 @@ export const CodeRoutineView = CodeRoutineDetails.omit({ instructions: true }).e
   running: SessionId.optional(),
   /** That run waits for the person: no other starts until it goes on. */
   needsYou: z.literal(true).optional(),
-  /** A run waits for the internet. */
-  waitsForInternet: z.literal(true).optional(),
   /** Its environment can't be reached now: what is said here is what it last said, and nothing can be changed. */
   offline: z.literal(true).optional(),
 });

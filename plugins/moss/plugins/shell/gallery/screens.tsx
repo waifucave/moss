@@ -783,7 +783,7 @@ const routinesPage = (is: RoutinesAt): ScreenConfig => ({
 /** The runs of two routines, as sessions: only the one that waits comes forward in the sidebar. */
 const routineRuns = ([["r_packages1", 0, true], ["r_packages1", 1, false], ["r_packages1", 2, false], ["r_flaky0001", 0, false], ["r_flaky0001", 1, false]] as const).map(([routine, ago, waits]): SessionView => ({
   id: waits ? "agent_now" : `run-${routine}-${ago}`, kind: "coding", backend: "Codex", computer: "Studio", root: "home/Studio/code/web-app", title: SAMPLE_ROUTINES.find((r) => r.id === routine)!.name, startedBy: { kind: "routine", routine },
-  startedAt: NOW - ago * 86_400_000, updatedAt: NOW, status: waits ? "prompting" : "idle", ...(waits ? { needsYou: { cards: 1, questions: 0 } } : {}),
+  startedAt: NOW - ago * 86_400_000 - 100 * 60_000, updatedAt: NOW, status: waits ? "prompting" : "stopped", ...(waits ? { needsYou: { cards: 1, questions: 0 } } : {}),
 }));
 const PROJECT: { id: string; title: string; notes: string; subject: string[]; config: ScreenConfig }[] = [
   { id: "project", title: "Inside a project", notes: "The main conversation under the project's own line, and beside it its sessions with search and filter.", subject: [".cl-project", ".cl-members__row"], config: inProject(["project", "members"]) },

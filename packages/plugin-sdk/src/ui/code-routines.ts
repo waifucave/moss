@@ -60,7 +60,6 @@ export function routineStateWords(r: CodeRoutineView, now: number): string {
   if (r.offline) return `${r.computer} is off`;
   if (r.needsYou) return "Needs you";
   if (r.running !== undefined) return "Running";
-  if (r.waitsForInternet) return "Waits for the internet";
   if (r.state === "paused") return "Paused";
   return r.nextRunAt === undefined ? "" : `Next run: ${momentWords(r.nextRunAt, now)}`;
 }
