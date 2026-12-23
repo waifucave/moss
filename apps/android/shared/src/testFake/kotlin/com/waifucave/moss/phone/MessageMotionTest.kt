@@ -357,8 +357,16 @@ class MessageMotionFilm(private val dark: Boolean) {
         // They came together, and are shown one after the other.
         compose.onNodeWithText(four[0]).assertIsDisplayed()
         for (words in four.drop(1)) compose.onNodeWithText(words).assertDoesNotExist()
-        play(3_000) { }
-        for (words in four) compose.onNodeWithText(words).assertIsDisplayed()
+        play(330) { }
+        for (i in 1..3) {
+            compose.onNodeWithText(four[i]).assertIsDisplayed()
+            for (words in four.drop(i + 1)) compose.onNodeWithText(words).assertDoesNotExist()
+            // The end is followed: nothing hides under the text field.
+            compose.onNodeWithTag("jump-to-end").assertDoesNotExist()
+            play(540) { }
+        }
+        play(1_000) { }
+        assertTrue(compose.onNodeWithText(four[3]).fetchSemanticsNode().boundsInRoot.bottom <= stood.bottom + 1)
         bubble.assertDoesNotExist()
     }
 
