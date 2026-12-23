@@ -2820,7 +2820,7 @@ app.on?.("before-quit", () => { for (const w of renderWindows) if (!w.isDestroye
 async function openRenderWindow(size: { width: number; height: number }, deps: CaptureDeps, early?: (destroy: () => void) => void): Promise<RenderHandle> {
   const win = new BrowserWindow({
     show: false, width: size.width, height: size.height, useContentSize: true, frame: false, focusable: false, skipTaskbar: true,
-    paintWhenInitiallyHidden: true, backgroundColor: nativeTheme.shouldUseDarkColors ? "#202020" : "#F5F5F5",
+    paintWhenInitiallyHidden: true, backgroundColor: nativeTheme.shouldUseDarkColors ? "#262626" : "#ECECEC",
     webPreferences: webPreferences({ preload: join(here, "preload.cjs"), partition: UI_PARTITION, headless: true, offscreen: true }),
   });
   renderWindows.add(win);
@@ -2880,7 +2880,7 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
     acrylic: process.platform === "win32" && windowsHasAcrylic(osRelease()),
     title: previewBanner !== undefined ? `${identity.productName} · ${previewBanner}` : devCopyTitle(identity.productName, devCopy),
     dark,
-    solid: dark ? "#202020" : "#F5F5F5",
+    solid: dark ? "#262626" : "#ECECEC",
     symbol: dark ? "#F2F2F2" : "#1F1F1F",
     wayland: session_ === "wayland",
     webPreferences: webPreferences({ preload: join(here, "preload.cjs"), partition: UI_PARTITION, headless: headless && invisible === undefined, offscreen: args.capture !== undefined }),
@@ -3020,7 +3020,7 @@ async function openSessionWindow(session: string, bounds: Rect | undefined, focu
     acrylic: process.platform === "win32" && windowsHasAcrylic(osRelease()),
     title: sessionWindowTitle(undefined, identity.productName),
     dark,
-    solid: dark ? "#202020" : "#F5F5F5",
+    solid: dark ? "#262626" : "#ECECEC",
     symbol: dark ? "#F2F2F2" : "#1F1F1F",
     wayland: session_ === "wayland",
     webPreferences: webPreferences({ preload: join(here, "preload.cjs"), partition: UI_PARTITION, headless: headless && invisible === undefined, offscreen: args.capture !== undefined }),

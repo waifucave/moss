@@ -23,6 +23,7 @@ import { useTabTitles } from "./tab-titles";
 import type { ActivityView, ComputerView, EntryProps, SessionKind, SessionView } from "@waifucave/moss-plugin-sdk";
 type ActivityState = ActivityView["state"];
 import { DEFAULT_SHARD, readShard, SHARD_KEY, ShardProvider, sessionShardState, Spot, useApprovals, useCore, useKept, useMenu, usePluginApi, useSpotEntries, useTokens } from "@waifucave/moss-plugin-sdk/ui";
+import { usePersonColour } from "./person-colour";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ShellApp, ShellState } from "@waifucave/moss-plugin-sdk";
 import type { SessionWindowAsk, ShellAct } from "@waifucave/moss-plugin-sdk/ui/bridge";
@@ -74,7 +75,7 @@ export interface ShellProps {
   /** Only the first new session gets the model and effort just picked in setup. */
   clearFirstChoice?: () => void;
   firstChoice?: { model?: string; effort?: string };
-  /** The window has a system material behind it (lane E): the sidebar lets it through. */
+  /** The window has the Mac's own sidebar material behind it: the top of the sidebar lets it through. Elsewhere the ground is plain. */
   translucent?: boolean;
   start?: ShellStart;
   /** An act of the window a plugin asked for through `shell.*` (main checked the capability and the user's press): applied once per `n`. */
@@ -750,6 +751,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const appsOut: ShellApp[] = appEntries.flatMap((e) => (typeof e.fields?.opens === "string" && fieldText(e.fields?.title) !== undefined ? [{ id: e.fields.opens, title: fieldText(e.fields.title)!, ...(typeof e.fields?.icon === "string" ? { icon: e.fields.icon } : {}) }] : []));
   // The account row's data, as the stock sidebar reads it: who is signed in and which computer this is. Said only when a plugin's frame may read it.
   const core = useCore();
+  const person = usePersonColour();
   const [account, setAccount] = useState<{ name: string; detail?: string } | undefined>();
   useEffect(() => {
     if (props.report === undefined) return;
@@ -836,6 +838,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     <ShardProvider value={design} paused={dialog !== undefined}>
     <Window
       translucent={props.translucent}
+      person={person}
       panelWidth={panelWidth}
       onPanelWidth={keepPanelWidth}
       sidebarKept={sidebarKept}

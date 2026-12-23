@@ -96,6 +96,8 @@ export interface TestRuntime {
   os?: string;
   /** The rest of the mount context a part reads (`useMountContext`): the bot, the surface… */
   context?: Partial<MountContext>;
+  /** What the person picks from a menu a part opens (an item's id, null for nothing). Without it every menu closes unpicked. */
+  menu?(items: readonly { id: string }[]): string | null;
 }
 
 /** A well-known spot's declaration, from the SDK's spot catalog (its shape and the keys it keeps); undefined for a name
@@ -574,7 +576,7 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
     sleep: () => undefined,
     wake: async () => undefined,
     rectReply: () => undefined,
-    menu: async (mount, items, x, y) => { note("menu", mount, [items, x, y]); return null; },
+    menu: async (mount, items, x, y) => { note("menu", mount, [items, x, y]); return runtime.menu?.(items as readonly { id: string }[]) ?? null; },
     surface: (request) => note("surface", rootMount, [request]),
     surfaceEnvironment: async () => undefined,
     open: async (mount, target) => void note("open", mount, [target]),
