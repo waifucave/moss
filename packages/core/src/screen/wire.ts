@@ -16,7 +16,7 @@ export interface WireMessage {
 
 /** The stream's frame header (`packages/core/src/browser/stream.ts`): version, kind, flags, reserved, i64 timestamp (µs), u32 length. */
 export const FRAME_HEADER_BYTES = 16;
-export const FRAME_KIND = { config: 1, frame: 2, ended: 3 } as const;
+export const FRAME_KIND = { config: 1, frame: 2, ended: 3, sound: 7 } as const;
 
 const utf8 = new TextEncoder();
 
@@ -90,7 +90,7 @@ export class WireReader {
 
 /** What the engine reads of a frame it forwards untouched: its kind, whether it is a keyframe, its timestamp. */
 export interface FrameHead {
-  kind: 1 | 2 | 3;
+  kind: 1 | 2 | 3 | 7;
   key: boolean;
   timestamp: number;
 }
@@ -101,7 +101,7 @@ export function peekFrame(frame: Uint8Array): FrameHead | undefined {
   const view = new DataView(frame.buffer, frame.byteOffset, frame.byteLength);
   if (view.getUint8(0) !== 1) return undefined;
   const kind = view.getUint8(1);
-  if (kind !== FRAME_KIND.config && kind !== FRAME_KIND.frame && kind !== FRAME_KIND.ended) return undefined;
+  if (kind !== FRAME_KIND.config && kind !== FRAME_KIND.frame && kind !== FRAME_KIND.ended && kind !== FRAME_KIND.sound) return undefined;
   if (view.getUint32(12) !== frame.byteLength - FRAME_HEADER_BYTES) return undefined;
   return { kind, key: (view.getUint8(2) & 1) === 1, timestamp: Number(view.getBigInt64(4)) };
 }

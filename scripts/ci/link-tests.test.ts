@@ -4,11 +4,11 @@ import { describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { testFiles } from "../platform-tests";
 import { filesOf, LINK_TESTS, PART_NAMES } from "./link-tests";
-import { readWorkflow } from "./plan";
+import { fullInclude, readWorkflow } from "./plan";
 
 const root = resolve(import.meta.dir, "..", "..");
 type Step = { name?: string; run?: string; env?: Record<string, string> };
-type JobOf = { strategy: { matrix: { part?: string[]; runner?: string[]; include?: { parts: string; link?: string }[] } }; steps: Step[] };
+type JobOf = { strategy: { matrix: { part?: string[]; runner?: string[]; include?: unknown } }; steps: Step[] };
 const jobs = readWorkflow().jobs as unknown as Record<string, JobOf>;
 
 describe("the link tests' parts", () => {
@@ -27,7 +27,7 @@ describe("the link tests' parts", () => {
     expect(jobs.link!.strategy.matrix).toEqual({ runner: ["ubuntu-24.04", "ubuntu-24.04-arm"], part: [...PART_NAMES] });
     expect(jobs["link-windows"]!.strategy.matrix).toEqual({ runner: ["windows-latest"], part: ["all"] });
     for (const id of ["link", "link-windows"]) expect(jobs[id]!.steps.at(-1)!.run).toBe("bun scripts/ci/link-tests.ts ${{ matrix.part }}");
-    const legs = jobs.macos!.strategy.matrix.include!;
+    const legs = fullInclude(jobs.macos!.strategy.matrix.include) as unknown as { parts: string; link?: string }[];
     for (const l of legs) expect(l.parts.split(" ").includes("link"), l.parts).toBe(l.link !== undefined);
     expect(legs.flatMap((l) => l.link?.split(" ") ?? []).sort()).toEqual([...PART_NAMES].sort());
     expect(jobs.macos!.steps.filter((s) => s.run === "bun scripts/ci/link-tests.ts ${{ matrix.link }}")).toHaveLength(1);

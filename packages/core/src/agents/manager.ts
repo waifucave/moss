@@ -1071,6 +1071,12 @@ export class AgentManager {
     return { rebound: false, pluginId: backend.pluginId };
   }
 
+  /** B: a folder another computer names for a session it keeps and this one runs: held to what an agent's root here is
+   *  (`openForPeer`). Throws. */
+  async checkPeerRoot(root: string): Promise<void> {
+    await this.#rootPathAsync(root);
+  }
+
   /** B: whether this computer runs any agent for `device`. */
   peerHostedBy(device: string): boolean {
     for (const e of this.#entries.values()) if (e.peer?.device === device) return true;
