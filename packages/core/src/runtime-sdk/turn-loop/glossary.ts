@@ -62,6 +62,9 @@ export interface GlossaryDeps {
   others?(): readonly { name: string; description: string; body: string; searchText: string }[];
   /** The plugin texts the conversation has had (`plugin-texts.ts`), kept by the session: `change` runs on it and says what it answers. */
   told?<T>(change: (told: Set<string>) => T): T;
+  /** The plugins of this session whose tools aren't listed yet, after waiting a moment for them (`stillAfterWait`): named in the answer, never taken for
+   *  nothing found. */
+  starting?(): Promise<readonly { id: string; name: string }[]>;
   /** What to say of a name that was a tool once (`gone-tools.ts`). */
   gone?: Readonly<Record<string, string>>;
 }
@@ -408,6 +411,20 @@ export function resolveGlossary(items: readonly GlossaryItem[], input: { query?:
   return { empty: queries.length === 0 && loadNames.length === 0, searches, loads, toolNames: [...new Set(toolNames)] };
 }
 
+/** How long a search or a load waits for a plugin that is still starting. */
+export const STARTING_WAIT_MS = 5_000;
+
+/** The plugins still starting once they had `STARTING_WAIT_MS` to list their tools, of those the session gets. Returns at once when none is starting. */
+export async function stillAfterWait(mcp: { stillStarting(): { id: string; name: string }[]; settled(ms: number): Promise<void> }, serves: (pluginId: string) => boolean): Promise<{ id: string; name: string }[]> {
+  if (!mcp.stillStarting().some((p) => serves(p.id))) return [];
+  await mcp.settled(STARTING_WAIT_MS).catch(() => {});
+  return mcp.stillStarting().filter((p) => serves(p.id));
+}
+
+/** What an answer says of them. */
+export const startingLine = (still: readonly { id: string; name: string }[]): string | undefined => still.length === 0 ? undefined
+  : `Still starting: ${still.map((p) => (p.name === p.id ? p.id : `${p.name} (${p.id})`)).join(", ")}. What ${still.length === 1 ? "it brings" : "they bring"} isn't listed yet: ask again in a moment.`;
+
 /** The result key the agent runtime reads as "load these tools in this turn" (its `hostToolSearch` door); the bridge's Glossary sends the same. */
 export const RUNTIME_LOAD_KEY = "clover/load";
 
@@ -431,17 +448,21 @@ export function glossaryTool(deps: GlossaryDeps): CoreToolDef {
     },
     async run(input) {
       const rec = (input ?? {}) as { query?: unknown; load?: unknown };
+      const still = await deps.starting?.() ?? [];
       const asked = resolveGlossary(glossaryIndex(deps), { query: rec.query, load: rec.load });
       if (asked.empty) return { text: "Give a query to search, or names to load.", isError: true };
       const out: string[] = [];
       for (const s of asked.searches) out.push(s.items.length === 0 ? `No matches for ${JSON.stringify(s.query)}.` : [`Matches for ${JSON.stringify(s.query)}:`, ...s.items.map(line)].join("\n"));
       for (const l of asked.loads) {
+        if (l.item === undefined && still.some((p) => p.id === l.name)) continue;
         if (l.item === undefined) { out.push(`${l.name}: ${deps.gone !== undefined && Object.hasOwn(deps.gone, l.name) ? deps.gone[l.name] : "nothing by that name. Search for it first."}`); continue; }
         if (l.item.kind === "tool") continue;
         const body = l.item.body ?? l.item.description;
         const capped = body.length > SKILL_BODY_MAX_CHARS ? `${body.slice(0, SKILL_BODY_MAX_CHARS)}\n[cut at ${SKILL_BODY_MAX_CHARS} characters]` : body;
         out.push(l.item.kind === "skill" ? `<skill name="${l.item.name}">\n${capped.trim()}\n</skill>` : `${l.item.name} (${l.item.kind}):\n${capped.trim()}`);
       }
+      const starting = startingLine(still);
+      if (starting !== undefined) out.push(starting);
       const loading = new Set(asked.toolNames);
       const model = deps.modelName ?? ((name: string) => name);
       const given = new Set(asked.loads.flatMap((l) => (l.item?.kind === "plugin" ? [l.item.name] : [])));

@@ -29,7 +29,7 @@ import { ContractError } from "../contracts/common";
 import { toolOffMessage } from "../approvals/tool-settings";
 import type { PluginRegistry } from "../contracts/plugin-registry";
 import { LISTED_LEAD, NOT_LOADED_LEAD, PLUGIN_TEXT_RULE, pluginLine, pluginLines, textInPrompt, textsWithLoad } from "../runtime-sdk/turn-loop/plugin-texts";
-import { glossaryIndex, parseFrontmatter, resolveGlossary, SKILL_BODY_MAX_CHARS, type GlossaryItem } from "../runtime-sdk/turn-loop/glossary";
+import { glossaryIndex, parseFrontmatter, resolveGlossary, SKILL_BODY_MAX_CHARS, startingLine, stillAfterWait, type GlossaryItem } from "../runtime-sdk/turn-loop/glossary";
 import type { HookSession, HookSource } from "../runtime-sdk/turn-loop/hooks";
 import { partsServe } from "../runtime-sdk/turn-loop/only-backends";
 import { toolDisplay } from "../runtime-sdk/tool-display";
@@ -98,6 +98,8 @@ export interface AgentPluginReachDeps {
   watch?(fn: () => void): () => void;
   /** Waits for the plugin servers installed or enabled a moment ago to list their tools (`PluginMcp.settled`). */
   settled?(timeoutMs: number): Promise<void>;
+  /** The plugins whose tools aren't listed yet (`PluginMcp.stillStarting`), for `Glossary`. */
+  stillStarting?(): { id: string; name: string }[];
   /** Where a tool left off the bridge is said (its name shared, or with characters MCP clients refuse), so its author can find out why. */
   log?: (line: string) => void;
 }
@@ -646,9 +648,11 @@ function agentMarkdown(registry: Pick<PluginRegistry, "entries" | "get">, plugin
  *  name), the plugins and what each offers, the skills, agent definitions and points in this session's scope. A load of a
  *  tool or of a plugin names the tools it makes callable in `load`: for MOSS's own agent the runtime loads them in that turn,
  *  for an agent whose list can change the manager puts them on it, and for the rest they are on the list already. */
-export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "servers" | "environments">) {
+export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "servers" | "environments" | "settled" | "stillStarting">) {
   return async (_sessionId: string, q: { query?: string | string[]; load?: string | string[] }, session?: AgentSessionFacts): Promise<GlossaryAnswer> => {
     if (session === undefined) return { results: [], loaded: [] };
+    const still = d.stillStarting === undefined ? [] : await stillAfterWait({ stillStarting: () => d.stillStarting!(), settled: async (ms) => { await d.settled?.(ms); } },
+      (id) => d.registry.get(id) !== undefined && servesSession({ registry: d.registry }, session, id));
     const servers = sessionServers(d, session);
     const listing = bridgeToolsOf(servers);
     const names = bridgeNamesOf(listing);
@@ -690,7 +694,7 @@ export function agentGlossary(d: Pick<AgentPluginReachDeps, "registry" | "server
     const load = asked.toolNames.map((n) => names.toBridge(n) ?? (names.toEngine(n) !== undefined ? n : undefined)).filter((n): n is string => n !== undefined);
     const given = new Set(asked.loads.flatMap((l) => (l.item?.kind === "plugin" ? [l.item.name] : [])));
     const texts = textsWithLoad(servers, (server, tool) => { const name = names.toBridge(`mcp__${server}__${tool}`); return name !== undefined && load.includes(name); }, session.told ?? new Set(), given);
-    return { results, loaded, ...(load.length > 0 ? { load } : {}), ...(texts.length > 0 ? { texts } : {}) };
+    return { results, loaded, ...(load.length > 0 ? { load } : {}), ...(texts.length > 0 ? { texts } : {}), ...((line) => (line === undefined ? {} : { starting: line }))(startingLine(still)) };
   };
 }
 

@@ -384,6 +384,8 @@ export interface BotDriverDeps {
     /** The session's approval level now (a routine's, else its computer's): told to a plugin's server in each call's
      *  `_meta` (`moss/level`). Left out: calls carry none. */
     level?(ctx: BotSessionContext): Level | undefined; settled?(signal?: AbortSignal): Promise<void>;
+    /** The plugins whose tools aren't listed yet, after a short wait (`stillAfterWait`), for `Glossary`. */
+    starting?(ctx: BotSessionContext): Promise<readonly { id: string; name: string }[]>;
     /** The bundled plugins the first turn went ahead without, still unlisted, handed out once (`PluginMcp.takeFirstTurnLeft`). */
     takeFirstTurnLeft?(): readonly string[];
     /** MCP Apps: every tool of a server with the page it names (even an app-only one), and `resources/read` of a page on the
@@ -2236,6 +2238,7 @@ export class BotSessionDriver implements SessionDriver {
       // What each plugin offers (its servers' tools and instructions), and its builder's own stopped plugins.
       servers: () => mergedServers(this.#mcpServers(), undefined, this.#reservedNames()),
       told: (change) => this.#textsTold(change),
+      ...(this.#d.mcp?.starting === undefined ? {} : { starting: () => this.#d.mcp!.starting!(ctx) }),
       gone: { ...GONE_TWINS, ...GONE_BOT_TOOLS },
       bot: bot.id,
       // The tools only another environment has, on the ones this session attached to: found with their schemas, run with run_tool.

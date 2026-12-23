@@ -8,7 +8,7 @@ import { TOOLS as MEDIA } from "../../../../../plugins/media/host/tools";
 import { TOOLS as OFFICE } from "../../../../../plugins/office/host/tools";
 import { FileFormStream, filesInWords, takeFileForms } from "../../../src/bots/file-forms";
 import type { PluginRegistry } from "../../../src/contracts/plugin-registry";
-import { glossaryTool } from "../../../src/runtime-sdk/turn-loop/glossary";
+import { glossaryTool, stillAfterWait } from "../../../src/runtime-sdk/turn-loop/glossary";
 import { PLUGIN_TEXT_RULE, pluginLine, textInPrompt, textsWithLoad } from "../../../src/runtime-sdk/turn-loop/plugin-texts";
 import { mcpBlock } from "../../../src/runtime-sdk/turn-loop/prompt";
 import type { BotMcpServer } from "../../../src/runtime-sdk/turn-loop/servers";
@@ -63,6 +63,23 @@ describe("the editors, on demand", () => {
     told.clear();
     expect(textsWithLoad(servers, (server) => server === "office", told)).toHaveLength(1);
     expect(textsWithLoad(servers, (server) => server === "office", told)).toEqual([]);
+  });
+
+  test("a plugin that is still starting is waited for a moment, and named when it hasn't listed its tools yet", async () => {
+    let waits = 0;
+    const plugin = (listsAfter: number) => ({ stillStarting: () => (waits < listsAfter ? [{ id: "office", name: "Office" }, { id: "other", name: "Not hers" }] : []), settled: async () => { waits += 1; } });
+    const mine = (id: string) => id === "office";
+    expect(await stillAfterWait(plugin(1), mine)).toEqual([]);
+    expect(waits).toBe(1);
+    expect(await stillAfterWait(plugin(1), mine)).toEqual([]); // nothing is starting: no wait
+    expect(waits).toBe(1);
+    const still = await stillAfterWait(plugin(9), mine);
+    expect(still).toEqual([{ id: "office", name: "Office" }]);
+    const none = { ...registry, list: () => [] } as unknown as typeof registry;
+    const g = glossaryTool({ tools: () => [], registry: none, servers: () => [], starting: async () => still });
+    const said = (await g.run({ query: "slides", load: "office" })).text;
+    expect(said).toContain("Still starting: Office (office). What it brings isn't listed yet: ask again in a moment.");
+    expect(said).not.toContain("nothing by that name");
   });
 
   test("a server with a tool that is always loaded has its text in the prompt, never with a load", () => {

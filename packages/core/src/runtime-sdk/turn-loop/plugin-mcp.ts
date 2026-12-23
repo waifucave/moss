@@ -1083,6 +1083,16 @@ export class PluginMcp {
     }
   }
 
+  /** The plugins with a server here that has not listed its tools yet and has not failed: starting, or listing now. In memory. */
+  stillStarting(): { id: string; name: string }[] {
+    const ids = new Set(this.#bundledLeft());
+    for (const [key, c] of this.#want) if (!this.#listed.has(key) && (!this.#failed.has(key) || this.#relisting.has(key))) ids.add(c.pluginId);
+    return [...ids].map((id) => {
+      const name = this.#o.registry.get(id)?.manifest?.name;
+      return { id, name: typeof name === "string" ? name : name?.en ?? id };
+    });
+  }
+
   /** The display names of the bundled plugins the first turn went ahead without that are still unlisted now, handed out once:
    *  a session's turn takes them, and a second call (or a turn after they are all listed) gets none. */
   takeFirstTurnLeft(): string[] {
