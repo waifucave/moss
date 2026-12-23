@@ -41,6 +41,7 @@ interface FakeBridge {
 }
 
 function fakeBridge(): FakeBridge {
+  const talked: string[] = [];
   const drafts = new Map<string, string>();
   const sent: FakeBridge["sent"] = [];
   const stopped: string[] = [];
@@ -71,10 +72,10 @@ function fakeBridge(): FakeBridge {
       return files.map((f) => ({ id: `att-${f.name}`, name: f.name, kind: "file" as const }));
     },
     releaseAttachments: () => undefined,
-    talk: () => undefined,
+    talk: (phase: string, bot: string) => { talked.push(`${phase} ${bot}`); },
   } as unknown as MossBridge;
   (window as unknown as { moss: MossBridge }).moss = bridge;
-  return { bridge, drafts, sent, stopped, dropped };
+  return { bridge, drafts, sent, stopped, dropped, talked };
 }
 
 const botA: BotRow = { id: "kite", name: "Kite", mood: "idle", unread: false };
@@ -102,6 +103,21 @@ describe("the MOSS composer", () => {
     const again = render(view(botA));
     await settle();
     expect((within(again.container).getByRole("textbox", { name: "Message Kite" }) as HTMLTextAreaElement).value).toBe("half a thought for Kite");
+  });
+
+  test("the held microphone names the bot whose conversation it stands in, and why a hold came to nothing shows at that bot's box alone", async () => {
+    const fake = fakeBridge();
+    const said = { ready: true as const, said: { bot: "kite", why: "Nothing was heard." } };
+    const r = render(h(Conversation, { bot: botA, cards: [], panelOpen: false, onPanel: () => {}, talk: said }));
+    await settle();
+    const mic = within(r.container).getByRole("button", { name: "Hold to talk" });
+    fireEvent.pointerDown(mic);
+    fireEvent.pointerUp(mic);
+    expect(fake.talked).toEqual(["down kite", "up kite"]);
+    expect(within(r.container).getByRole("status").textContent).toBe("Nothing was heard.");
+    r.rerender(h(Conversation, { bot: botB, cards: [], panelOpen: false, onPanel: () => {}, talk: said }));
+    await settle();
+    expect(within(r.container).queryByRole("status")).toBeNull();
   });
 
   test("Enter sends; Alt+Enter starts a new line instead", async () => {

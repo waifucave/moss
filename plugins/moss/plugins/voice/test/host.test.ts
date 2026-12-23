@@ -279,6 +279,12 @@ describe("MOSS Voice's host half", () => {
     expect(f.sent).toEqual([["talk-down", {}], ["talk-up", {}], ["talk-cancel", {}]]);
   });
 
+  test("a hold that names its bot (MOSS's own microphone) reaches no talk button: a coding session in front in MOSS Code gets nothing", () => {
+    const f = fake();
+    for (const key of ["down", "up", "cancel"]) expect(host.pushToTalk({ key, bot: "luna" })).toEqual({ ok: false, why: expect.stringContaining("Type your message.") });
+    expect(f.sent).toEqual([]);
+  });
+
   test("each of its points' fills lines warns: a filler is sent what the user says, and what it writes down goes as the user's message unseen", () => {
     const manifest = JSON.parse(readFileSync(join(import.meta.dir, "..", "moss.json"), "utf8")) as { host: { declares: Record<string, { fills?: { ok: string; warns?: boolean } }> } };
     for (const point of [host.PROVIDERS, host.MODES, host.DEFAULTS]) expect([point, manifest.host.declares[point]?.fills?.warns]).toEqual([point, true]);
