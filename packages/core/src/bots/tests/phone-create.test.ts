@@ -35,13 +35,23 @@ describe("bot.create from a phone", () => {
     await s.b.shutdown();
   });
 
-  test("a phone that carries anything but the name and the model is refused, not trimmed: instructions, effort and a face each, and nothing is made; the desktop's own create still takes them", async () => {
+  test("a phone says what the bot should do while making it: the words are its instructions; left out, it is the bot of a name and a model", async () => {
+    const s = await setup();
+    const told = await s.create({ name: "Cook", model: "acme/large", instructions: "Plan our meals for the week.\nWe don't eat fish." }, s.phone.caller());
+    expect(told.bot).toMatchObject({ id: "cook", model: "acme/large", madeBy: { kind: "user" } });
+    expect(await Bun.file(instructionsFile(s.home, "cook")).text()).toBe("Plan our meals for the week.\nWe don't eat fish.");
+    const plain = await s.create({ name: "Nova", model: "acme/large" }, s.phone.caller());
+    expect(plain.bot).toMatchObject({ instructionsBytes: 0 });
+    await s.b.shutdown();
+  });
+
+  test("a phone that carries an effort or a face is refused, not trimmed, and nothing is made; the desktop's own create still takes them", async () => {
     const s = await setup();
     for (const [extra, word] of [
-      [{ instructions: "You are Nova." }, "instructions"], [{ instructions: "" }, "instructions"], [{ effort: "high" }, "effort"],
-      [{ face: { material: "glow" } }, "face"], [{ face: { color: "lagoon" } }, "face"], [{ instructions: "x", effort: "low", face: { color: "sky" } }, "instructions and effort and face"],
+      [{ effort: "high" }, "effort"],
+      [{ face: { material: "glow" } }, "face"], [{ face: { color: "lagoon" } }, "face"], [{ instructions: "x", effort: "low", face: { color: "sky" } }, "effort and face"],
     ] as const) {
-      await expect(s.create({ name: "Nova", model: "acme/large", ...extra }, s.phone.caller())).rejects.toThrow(`a phone makes a bot with a name and a model only; set the ${word} on the desktop`);
+      await expect(s.create({ name: "Nova", model: "acme/large", ...extra }, s.phone.caller())).rejects.toThrow(`a phone makes a bot with a name, a model and instructions only; set the ${word} on the desktop`);
     }
     expect(s.bots()).toEqual([]);
     // The desktop's call is unchanged: the same params make the same bot there.
@@ -144,5 +154,50 @@ describe("bot.create from a phone", () => {
     ] as Caller[]) await expect(s.create({ name: "Rogue" }, caller)).rejects.toThrow();
     expect(s.bots()).toEqual([]);
     await s.b.shutdown();
+  });
+});
+
+describe("bot.instructions.set from a phone", () => {
+  async function withNova(o: Parameters<typeof setup>[0] = {}) {
+    const s = await setup(o);
+    await s.create({ name: "Nova", instructions: "You are Nova." }, DESKTOP);
+    const all = s.b.side.methods({ localDevice: "studio0000000000000", ...(o.gate === false ? {} : { phoneMay: s.phone.mayStart }) });
+    const set = (params: unknown, caller: Caller) => all["bot.instructions.set"]!(params, { caller } as never) as Promise<unknown>;
+    const get = (caller: Caller) => all["bot.instructions.get"]!({ id: "nova" }, { caller } as never) as Promise<unknown>;
+    return { ...s, set, get };
+  }
+
+  test("a paired phone reads a bot's instructions and saves them whole; an empty text clears them", async () => {
+    const s = await withNova();
+    expect(await s.get(s.phone.caller())).toEqual({ text: "You are Nova." });
+    expect(await s.set({ id: "nova", text: "Plan our meals." }, s.phone.caller())).toEqual({ applied: true });
+    expect(await s.get(DESKTOP)).toEqual({ text: "Plan our meals." });
+    await s.set({ id: "nova", text: "" }, s.phone.caller("android"));
+    expect(await s.get(DESKTOP)).toEqual({ text: "" });
+    await s.b.shutdown();
+  });
+
+  test("it takes the instructions and nothing else, for a bot that is there", async () => {
+    const s = await withNova();
+    await expect(s.set({ id: "nova", text: "x", name: "Other" }, s.phone.caller())).rejects.toThrow();
+    await expect(s.set({ id: "nobody", text: "x" }, s.phone.caller())).rejects.toThrow(/no bot nobody/);
+    expect(await s.get(DESKTOP)).toEqual({ text: "You are Nova." });
+    await s.b.shutdown();
+  });
+
+  test("a phone that isn't paired any more, one with no answer key, and every other kind of caller are refused", async () => {
+    const s = await withNova();
+    for (const caller of [
+      { kind: "plugin", pluginId: "spy" }, { kind: "peer", device: "d1" }, { kind: "core" },
+      { kind: "session", sessionId: "b_x", sessionKind: "bot", bot: "x" }, { kind: "session", sessionId: "a_1", sessionKind: "agent", bot: "x" },
+      { kind: "user", client: "ios", device: "z".repeat(32) }, { kind: "user", client: "ios" },
+    ] as Caller[]) await expect(s.set({ id: "nova", text: "x" }, caller)).rejects.toThrow();
+    await s.phone.revoke();
+    await expect(s.set({ id: "nova", text: "x" }, s.phone.caller())).rejects.toThrow(/answer key/);
+    expect(await s.get(DESKTOP)).toEqual({ text: "You are Nova." });
+    await s.b.shutdown();
+    const ungated = await withNova({ gate: false });
+    await expect(ungated.set({ id: "nova", text: "x" }, ungated.phone.caller())).rejects.toThrow(/answer key/);
+    await ungated.b.shutdown();
   });
 });

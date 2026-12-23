@@ -132,8 +132,9 @@
 .panel-files [data-bot-home] h3 { flex: 1; min-width: 0; }
 .panel-files [data-bot-home] pre { max-height: none; user-select: text; }
 
-/* The bot's five basic parts live on the existing message surface. */
-.basic-reply { max-width: 100%; overflow-wrap: anywhere; }
+/* The bot's five basic parts stand between its bubbles, on the conversation's own ground, from the bubbles' left edge. */
+.basic-reply { max-width: 100%; margin: 0; overflow-wrap: anywhere; font-size: var(--moss-font-size-body, 15px); line-height: 1.4; }
+.basic-reply:is([data-part="links"], [data-part="session"]) { width: 448px; }
 .basic-reply small { display: block; font-size: var(--moss-font-size-caption); color: var(--muted); line-height: 1.4; }
 .basic-reply .basic-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 0; color: inherit; background: none; border: 0; font: inherit; text-align: left; }
 .basic-row + .basic-row { border-top: 1px solid var(--line); }
@@ -141,14 +142,27 @@
 .basic-row:hover > span, .basic-row[aria-pressed=true] > span, .basic-row > [data-moss-icon] { color: var(--cl-conv-ui-tone); }
 .basic-reply [data-moss-icon] { flex: none; }
 .basic-reply .cl-conv-ui__button:enabled { color: var(--cl-conv-ui-tone); border-color: var(--cl-conv-ui-edge); }
-/* Let media use the transcript itself, including mixed prose and gallery replies. */
-.bubble.bubble--bot:has(.basic-reply:is([data-part="photos"], [data-part="map"])) {
-  padding: 0;
-  max-width: 100%;
-  background: transparent;
-  border: none;
-  box-shadow: none;
+/* A choice stands in a bubble of its own: the options one under the other, as wide as the widest, each a rounded rectangle a grey a
+   little off the bubble's with its words in the bubble's text colour. Under the pointer it is greyer, pressed a clear step more; the
+   one the person took stays so, with a check. */
+.basic-reply[data-part="choices"] {
+  --choice-inset: 6px;
+  box-sizing: border-box; width: fit-content; padding: var(--choice-inset); border-radius: 18px; border-bottom-left-radius: 6px;
+  background: var(--bot-bg); color: var(--bot-text); box-shadow: var(--shadow);
 }
+.basic-reply[data-part="choices"] .cl-conv-ui__buttons { display: grid; gap: var(--choice-inset); margin: 0; }
+.basic-reply[data-part="choices"] .cl-conv-ui__button {
+  position: relative; display: flex; align-items: center; gap: 10px; box-sizing: border-box; width: 100%; min-height: 0; max-width: none;
+  padding: var(--bubble-y) var(--bubble-x); border: 0; border-radius: calc(18px - var(--choice-inset));
+  background: color-mix(in srgb, var(--bot-text) 8%, transparent); color: var(--bot-text); opacity: 1;
+  font: inherit; text-align: start; overflow-wrap: anywhere;
+}
+.basic-reply[data-part="choices"] .cl-conv-ui__button > span { flex: 1; min-width: 0; }
+.basic-reply[data-part="choices"] .cl-conv-ui__button::after { content: ""; position: absolute; inset: calc(var(--choice-inset) / -2) 0; }
+.basic-reply[data-part="choices"] .cl-conv-ui__button:enabled:hover { background: color-mix(in srgb, var(--bot-text) 12%, transparent); }
+.basic-reply[data-part="choices"] .cl-conv-ui__button:is(:enabled:active, [aria-pressed="true"]) { background: color-mix(in srgb, var(--bot-text) 18%, transparent); }
+.basic-reply[data-part="choices"] .cl-conv-ui__button:disabled:not([aria-pressed="true"]) { background: color-mix(in srgb, var(--bot-text) 8%, transparent); color: color-mix(in srgb, var(--bot-text) 75%, transparent); }
+@media (forced-colors: active) { .basic-reply[data-part="choices"] .cl-conv-ui__button { border: 1px solid ButtonText; } }
 .basic-photos { width: 540px; max-width: 100%; }
 .basic-photos__track {
   display: flex;

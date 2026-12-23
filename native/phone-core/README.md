@@ -22,7 +22,7 @@ The phone apps' shared core (spec §8, §5.5, §10; lane PC): one Rust library t
   - `paired_by_code(qr)`: a code of a computer this core is paired with says only where it is now; nothing is paired twice.
   - On each connect it runs `protocol.hello`, then `events.subscribe`, then `card.list`.
 - **The engine's calls, typed** (`src/engine.rs`), the one place that reads the engine's JSON for both apps. On `Connection`:
-  - bots: `bots` (with each face from `bot.records`), `bot_summaries`, `conversation(bot, before, limit)`, `mark_read(bot, at)`, `create_bot(name, model)`;
+  - bots: `bots` (with each face from `bot.records`), `bot_summaries`, `conversation(bot, before, limit)`, `mark_read(bot, at)`, `create_bot(name, model, instructions)`;
   - sessions: `sessions`, `history(session, before, limit)`, `stop`, `set_model(session, model, effort)`, `composer_offers`, `open_questions`, `pending_question`, `answer_question(session, call_id, answers)`;
   - starting a coding session: `backends`, `start_options(backend, computer)`, `recent_start`, `start_session(StartRequest)`;
   - `models(session)`, `commands`, `run_command(name)`.
