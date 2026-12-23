@@ -166,6 +166,8 @@ export function App() {
         setCrowd(g.crowd);
         if (g.os !== undefined) document.documentElement.dataset.os = g.os;
         document.getElementById("moss-start-still")?.remove();
+        // A picture's clock stands still, and with it the starting page on its way out: it would lie over the first scene.
+        document.getElementById("moss-start")?.remove();
         if (g.start !== undefined) {
           const still = document.body.appendChild(document.createElement("div"));
           still.id = "moss-start-still";
