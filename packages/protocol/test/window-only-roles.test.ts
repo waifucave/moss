@@ -1,20 +1,21 @@
 // A method that is `windowOnly` is the person's window's. The dispatch check judges `app` connections only, so a role listed beside
-// `app` is let in by the role list alone: the paired phone for the engine's notices, private entry cards, and Settings' private files and saved secrets. This pins the whole table, so a
+// `app` is let in by the role list alone: the paired phone for the engine's notices, private entry cards, Settings' private files and saved secrets, and a bot's routines. This pins the whole table, so a
 // later `windowOnly` method (or event) cannot open to another role by accident.
 import { describe, expect, test } from "bun:test";
 import { MOSS_EVENTS, MOSS_METHODS, allowedEvents, allowedMethods } from "../src/moss";
 
 describe("windowOnly methods and the roles beside app", () => {
   const SETTINGS = ["reads.deny", "reads.list", "reads.remove", "secret.remove", "secret.save", "secret.saved"];
-  test("only notices, private entry, private files and saved secrets list remote beside app on windowOnly methods", () => {
+  const ROUTINES = ["routine.edit", "routine.get"];
+  test("only notices, private entry, private files, saved secrets and routines list remote beside app on windowOnly methods", () => {
     const wider = [...MOSS_METHODS.values()].filter((m) => m.windowOnly === true && m.roles.some((r) => r !== "app"));
-    expect(wider.map((m) => m.name).sort()).toEqual(["notices.dismiss", "notices.list", "notices.seen", "secret.pending", "secret.submit", ...SETTINGS].sort());
+    expect(wider.map((m) => m.name).sort()).toEqual(["notices.dismiss", "notices.list", "notices.seen", "secret.pending", "secret.submit", ...SETTINGS, ...ROUTINES].sort());
     for (const m of wider) expect([...m.roles].sort()).toEqual(["app", "remote"]);
   });
 
-  test("notice and private entry calls and events stay off web, peer, cli and every plugin role", () => {
+  test("notice, private entry and routine calls and events stay off web, peer, cli and every plugin role", () => {
     for (const role of ["web", "peer", "cli", "layer", "plugin-host", "bridge"] as const) {
-      for (const n of ["notices.list", "notices.seen", "notices.dismiss", "secret.pending", "secret.submit", ...SETTINGS]) expect([role, n, allowedMethods(role).has(n)]).toEqual([role, n, false]);
+      for (const n of ["notices.list", "notices.seen", "notices.dismiss", "secret.pending", "secret.submit", ...SETTINGS, ...ROUTINES]) expect([role, n, allowedMethods(role).has(n)]).toEqual([role, n, false]);
       expect([role, allowedEvents(role).has("secret_prompts_changed")]).toEqual([role, false]);
       expect([role, allowedEvents(role).has("notice_changed")]).toEqual([role, false]);
     }

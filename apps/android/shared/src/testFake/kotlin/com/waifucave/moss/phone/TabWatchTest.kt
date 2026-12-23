@@ -138,18 +138,22 @@ class TabWatchTest {
         assertEquals(TabWatchModel.State.Live, r.model.state)
     }
 
-    @Test fun aPhoneWithNoH264DecoderSaysSo() = runTest {
+    @Test fun aPhoneWithNoH264DecoderGetsPicturesInstead() = runTest {
         val script = listOf<TabPiece>(TabPiece.Config(TabVideoCodec.h264, 800, 500, "avc1.42001f")) + frames(true, 1)
-        val r = Rig(backgroundScope, script, StubVideo(mutableListOf(DecodeResult.unsupported)))
+        val r = Rig(backgroundScope, script, StubVideo(mutableListOf(DecodeResult.unsupported))) { pictureScript = jpegScript(1000, 2000, 3000) }
         r.model.start(); testScheduler.runCurrent()
-        assertEquals(TabWatchModel.State.Unsupported, r.model.state)
-        assertTrue(r.watch.stopped)
+        assertEquals(1, r.client.pictureWatches)
+        assertTrue("the video is let go", r.client.watches.first().stopped)
+        assertEquals(TabWatchModel.State.Live, r.model.state)
+        assertTrue(r.model.pictures); assertFalse(r.model.showsVideo)
+        assertEquals(3, r.model.framesShown)
+        assertFalse(r.watch.stopped)
     }
 
-    @Test fun vp8IsSaidToBeUnsupportedAndLetGo() = runTest {
+    @Test fun anOlderMossThatSendsVp8IsNamedWithAWayOn() = runTest {
         val r = Rig(backgroundScope, listOf(TabPiece.Config(TabVideoCodec.vp8, 640, 400, "vp8")) + frames(true, 1))
         r.model.start(); testScheduler.runCurrent()
-        assertEquals(TabWatchModel.State.Unsupported, r.model.state)
+        assertEquals(TabWatchModel.State.Failed("Update MOSS on ${SampleData.alphaTab.computer} to watch this here."), r.model.state)
         assertTrue(r.watch.stopped)
         assertEquals(0, r.model.framesShown)
     }

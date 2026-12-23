@@ -111,11 +111,11 @@ public final class PairingModel {
 public extension PairingError {
     var message: String {
         switch self {
-        case .unreadableCode: return "That isn't a MOSS pairing code. Scan the code your computer shows."
-        case .expired: return "That code has expired. Show a new one on your computer."
-        case .computerDeclined: return "The computer declined or ended pairing. Show a new code to try again."
+        case .unreadableCode: return "That isn't a MOSS pairing code. Scan the code your environment shows."
+        case .expired: return "That code has expired. Show a new one on your environment."
+        case .computerDeclined: return "The environment declined or ended pairing. Show a new code to try again."
         case .wordsDoNotMatch: return "The words didn't match, so nothing was paired."
-        case .unreachable: return "Can't reach your computer. Is it on and nearby?"
+        case .unreachable: return "Can't reach your environment. Is it on and nearby?"
         case .openInOtherApp(let other): return "That code is for \(other.displayName). Open \(other.displayName) on this phone to pair it."
         }
     }
