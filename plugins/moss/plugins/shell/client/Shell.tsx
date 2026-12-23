@@ -83,6 +83,8 @@ export interface ShellStart {
   agent?: string;
   /** The search window is open, on one kind when it is named. */
   search?: FoundKind | true;
+  /** It opens as the box for a new session's first message. */
+  composing?: boolean;
   /** Where the person has been, the place shown last. */
   places?: readonly ShellRoute[];
   /** The sessions whose tabs are open in the strip, in order (the session `route` shows is added when it is not among them). */
@@ -1000,7 +1002,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const here = environments.find((c) => c.link === "self")?.name;
   const walkable = { ...(goBack !== undefined ? { back: goBack } : {}), ...(goForward !== undefined ? { forward: goForward } : {}) };
   // What the window can do now, the most useful first: the search window lists it, and the composer's menu names it.
-  const hasProjects = useSpotEntries("main", "projects").entries.length > 0, hasRoutines = useSpotEntries("main", "routines").entries.length > 0, hasLibrary = useSpotEntries("main", "library").entries.length > 0;
+  const hasProjects = useSpotEntries("main", "projects").entries.length > 0, hasRoutines = useSpotEntries("main", "routines").entries.length > 0, hasLibrary = useSpotEntries("main", "library").entries.length > 0, hasNew = useSpotEntries("main", "new").entries.length > 0;
   const page = (id: string, title: string): WindowAction => ({ id, name: id, title, about: S.openPage(title), icon: id === "archive" ? <IconArchive /> : <IconApp />, run: () => navigate({ route: id, params: { title } }) });
   const appPages = appsOut.filter((a) => a.id !== "projects" && a.id !== "routines" && a.id !== "library");
   const actions: WindowAction[] = [
@@ -1112,13 +1114,20 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       sidebarHidden={sidebarCollapsed}
       onShowSidebar={() => setCollapsed(false)}
       {...(pinned === undefined ? { places: walkable } : {})}
-      {...(searching !== undefined && !asksOverAll ? { search: { cards: cardPending, onClose: closeSearch, content: (
-        <SearchWindow
+      {...(searching !== undefined && !asksOverAll ? { search: { cards: cardPending, onClose: closeSearch, content: (beside: boolean) => (
+        <SearchWindow beside={beside}
           sessions={sessions ?? []} waits={cardSessions} off={offlineComputers} {...(here !== undefined ? { here } : {})}
           actions={searched()}
           {...(core ? { ask: (method: string, params: unknown) => (core.call as (m: string, p: unknown) => Promise<unknown>)(method, params) } : {})}
           {...(searching.kind !== undefined ? { kind: searching.kind } : {})}
           onSession={(id, seq) => { setFound(seq === undefined ? undefined : { session: id, seq, ask: ++foundAsk.current }); navigate({ route: "agent", params: { session: id } }); }}
+          {...(props.onWindow !== undefined && pinned === undefined ? { onWindow: (id: string) => props.onWindow?.({ op: "open", session: id }) } : {})}
+          {...(core ? { onOrganize: (id: string, edit: { pinned: boolean } | { archived: boolean }) => void core.call("session.organize", { id, edit }).catch(() => undefined) } : {})}
+          {...(core && hasLibrary ? { onFileOpen: (id: string, action: "open" | "reveal") => void (core.call as (m: string, p: unknown) => Promise<unknown>)("library.open", { id, action }).catch(() => undefined) } : {})}
+          {...(hasNew ? { compose: (words: string, onWords: (words: string) => void) => (
+            <Spot name="main" spotKey="new" props={{ route: "new", params: {}, compose: { words, onWords }, navigate: (to: ShellRoute) => { closeSearch(); navigate(to); } }} />
+          ) } : {})}
+          {...(props.start?.composing === true ? { composing: true } : {})}
           onOld={(id) => navigate({ route: "archive", params: { session: id } })}
           {...(hasLibrary ? { onFile: (item: string) => navigate({ route: "library", params: { item, title: S.library } }) } : {})}
           onClose={closeSearch}

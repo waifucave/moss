@@ -3,6 +3,8 @@ import type { SessionView } from "@waifucave/moss-plugin-sdk";
 
 export type FoundKind = "session" | "project" | "file" | "setting" | "action";
 export const KINDS: readonly FoundKind[] = ["session", "project", "file", "setting", "action"];
+/** The kinds one can look through alone, in the window's order. */
+export const TABS: readonly FoundKind[] = ["file", "session", "project", "setting"];
 
 export interface Thing {
   id: string;
@@ -13,6 +15,8 @@ export interface Thing {
   /** Found by too, and not shown. */
   words?: string;
   at?: number;
+  /** What a filter keeps it by (`filtersOf`). */
+  tags?: readonly string[];
   /** Put away: found when it is asked for, never offered first. */
   away?: true;
 }
@@ -73,6 +77,7 @@ export function sessionThings(sessions: readonly SessionView[], o: { here?: stri
       id: s.id, kind: "session" as const, title: s.title?.trim() ? s.title : o.untitled, at: s.updatedAt,
       detail: [s.project?.name ?? folderOf(s.root), o.off.has(s.computer) ? o.offline(s.computer) : s.computer !== o.here && o.here !== undefined ? s.computer : undefined, s.archived === true ? o.archived : undefined].filter((x) => x !== undefined).join(" · "),
       ...(s.archived === true ? { away: true as const } : {}),
+      tags: [`on:${s.computer}`, ...(s.project !== undefined ? [`in:${s.project.name}`] : []), ...(s.archived === true ? ["away"] : [])],
       words: [s.computer, s.branch, folderOf(s.root), s.repository].filter((x) => x !== undefined).join(" "),
     }));
 }
@@ -102,21 +107,26 @@ export function when(at: number, now: number): string {
 const SHOWN: Readonly<Record<FoundKind, number>> = { session: 6, project: 4, file: 5, setting: 5, action: 5 };
 /** The most rows one kind's own tab draws: a word more narrows them. */
 export const ROWS_MAX = 60;
-/** With nothing typed: the latest sessions and what is done most. */
-const FIRST: Readonly<Partial<Record<FoundKind, number>>> = { session: 7, action: 6 };
+/** With nothing typed: the latest sessions and files together, and what is done most. */
+const RECENTS = 8, FIRST_ACTIONS = 6;
 
 /** A row: a thing, and the words said in it that were found where its title doesn't hold them. */
 export interface Row<T extends Thing> { thing: T; said?: SaidHit }
-export interface Group<T extends Thing> { kind: FoundKind; rows: Row<T>[] }
+export interface Group<T extends Thing> { kind: FoundKind | "recent"; rows: Row<T>[] }
 
 /** The groups the window draws, the one with the best find first. `said` joins the sessions: one its title found keeps its row. */
 export function groupsOf<T extends Thing>(things: readonly T[], query: string, only: FoundKind | undefined, said: readonly SaidHit[] = []): Group<T>[] {
   const typed = wordsOf(query).length > 0;
-  const groups: (Group<T> & { best: number })[] = [];
+  if (!typed && only === undefined) {
+    const latest = things.filter((t) => (t.kind === "session" || t.kind === "file") && t.away !== true).sort((a, b) => (b.at ?? 0) - (a.at ?? 0)).slice(0, RECENTS);
+    const actions = things.filter((t) => t.kind === "action").slice(0, FIRST_ACTIONS);
+    return [{ kind: "recent" as const, rows: latest.map((thing) => ({ thing })) }, { kind: "action" as const, rows: actions.map((thing) => ({ thing })) }].filter((g) => g.rows.length > 0);
+  }
+  const groups: { kind: FoundKind; rows: Row<T>[]; best: number }[] = [];
   for (const kind of KINDS) {
     if (only !== undefined && only !== kind) continue;
-    const max = only !== undefined ? ROWS_MAX : typed ? SHOWN[kind] : FIRST[kind] ?? 0;
-    const all = things.filter((t) => t.kind === kind && (typed || only !== undefined || t.away !== true));
+    const max = only !== undefined ? ROWS_MAX : SHOWN[kind];
+    const all = things.filter((t) => t.kind === kind);
     const found = find(all, query);
     const rows: Row<T>[] = found.map((f) => ({ thing: f.thing }));
     if (kind === "session" && typed) {
@@ -124,7 +134,29 @@ export function groupsOf<T extends Thing>(things: readonly T[], query: string, o
       const byId = new Map(all.map((t) => [t.id, t] as const));
       for (const s of said) { const thing = byId.get(s.session); if (thing !== undefined && !have.has(s.session)) rows.push({ thing, said: s }); }
     }
-    if (rows.length > 0 && max > 0) groups.push({ kind, rows: rows.slice(0, max), best: found[0]?.fit ?? 0.5 });
+    if (rows.length > 0) groups.push({ kind, rows: rows.slice(0, max), best: found[0]?.fit ?? 0.5 });
   }
   return typed ? groups.sort((a, b) => b.best - a.best || KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind)).map(({ best: _, ...g }) => g) : groups.map(({ best: _, ...g }) => g);
+}
+
+/** One thing to narrow by: what waits, runs or was put away, an environment, a project. */
+export interface Filter { id: string; label: string; group: "state" | "environment" | "project" }
+
+/** The filters there is anything for, in the order they are listed. */
+export function filtersOf(things: readonly Thing[], words: { waits: string; works: string; away: string }): Filter[] {
+  const has = new Set(things.flatMap((t) => t.tags ?? []));
+  const named = (start: string, group: Filter["group"]) => [...has].filter((t) => t.startsWith(start)).map((t) => ({ id: t, label: t.slice(start.length), group })).sort((a, b) => a.label.localeCompare(b.label));
+  return [...(["waits", "works", "away"] as const).filter((id) => has.has(id)).map((id) => ({ id, label: words[id], group: "state" as const })), ...named("on:", "environment"), ...named("in:", "project")];
+}
+
+/** The mark's next place among tiles, down or up a column, then on to the next one, so the two keys reach every tile. */
+export function tileStep(at: number, count: number, by: 1 | -1, columns: number): number {
+  if (count === 0) return 0;
+  const next = at + by * columns;
+  if (next >= 0 && next < count) return next;
+  const column = (((at % columns) + by) % columns + columns) % columns;
+  if (by === 1) return column < count ? column : 0;
+  let last = column;
+  while (last + columns < count) last += columns;
+  return last < count ? last : count - 1;
 }

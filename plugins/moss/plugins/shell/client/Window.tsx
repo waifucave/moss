@@ -113,7 +113,7 @@ export interface WindowProps {
    *  Without them there are none; one with nowhere to go is grey. */
   places?: { back?: () => void; forward?: () => void };
   /** The search window, over everything else. `cards`: something sealed waits in the window, so the search lies over none of it. */
-  search?: { content: ReactNode; cards: boolean; onClose: () => void };
+  search?: { content: (beside: boolean) => ReactNode; cards: boolean; onClose: () => void };
   /** Something the sidebar would be telling the person waits (a session that needs an answer): a small neutral mark on the show button. */
   sidebarNotice?: boolean;
   /** The engine has notices for the person: the app draws their bell in the first row, and the bar leaves it room. */

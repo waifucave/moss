@@ -77,7 +77,8 @@ describe("the search window's stylesheet", () => {
     expect(parseCss(search).flatMap((r) => r.declarations.filter((d) => COLOR_LITERAL.test(d.value)).map((d) => `${r.prelude} { ${d.property}: ${d.value} }`))).toEqual([]);
   });
   test("only its layer lies over the window, inside it; what fades is its list and a row's own words, which hold no frame", () => {
-    expect(positionedRules(search)).toEqual([{ selector: ".cl-window__search", escapes: false }]);
+    // Its layer, the picture beside the window, and a row's menu inside it.
+    expect(positionedRules(search)).toEqual([".cl-window__search", ".cl-search__beside", ".cl-search__menu"].map((selector) => ({ selector, escapes: false })));
     expect(frameUnsafeRules(`${css}\n${search}`, [...LEAVES, ".cl-search__list", ".cl-search__line", ".cl-search__said"])).toEqual([]);
   });
   test("while a card waits in view it wears no scrim and is only as large as the search", () => {
