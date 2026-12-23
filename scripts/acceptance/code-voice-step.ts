@@ -7,11 +7,13 @@ import { join, resolve } from "node:path";
 import { fail, sleep, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { wholeClip } from "./listen-step";
 
-export const CODE_VOICE_STEP = "the microphone in MOSS Code: a click in a coding session's box dictates, the words appear where the cursor is and nothing is sent, Escape stops it; held, the words are sent to the session and its answer is said aloud; a listener that writes down live has its words shown by the button while they are spoken";
+export const CODE_VOICE_STEP = "the microphone in MOSS Code: a click in a coding session's box dictates, the words appear where the cursor is and nothing is sent, Escape stops it; held, the words are sent to the session and its answer is said aloud; a listener that writes down live has its words shown by the button while they are spoken, on the page a session is started from too, which starts none";
 
 const VOICE = "acceptance-voice";
 const BUTTON = ".cl-voice-talk__button";
 const BOX = ".cl-composer textarea";
+/** The page a session is started from. */
+const START_BOX = ".cv-start__field";
 /** The fixture's other entry writes down live. */
 const LIVE = "Run the tests again and tell me which ones fail";
 /** What the fixture's `listen` answers for the whole clip: 1.2 s of 16 kHz 16-bit PCM. */
@@ -130,6 +132,30 @@ export async function codeVoiceStep(ctx: ExampleCtx): Promise<string> {
     await until("the words in the box", 30_000, async () => ((await field(live.doc, BOX)) === `The build is red. ${LIVE}.` ? true : undefined), async () => `the box holds ${JSON.stringify(await field(live.doc, BOX))}; the button says "${await says(live.doc)}"`);
     if ((await shown()) !== "") fail("the words still stand by the button after they were written down");
     done.push("from a listener that writes down live, the words stood by the button while they were spoken and in the box after");
+
+    // The page a session is started from: the same, with no session yet.
+    const sessions = async () => (await rpc.request<{ sessions: unknown[] }>("session.list", { kinds: ["coding"] })).sessions.length;
+    const had = await sessions();
+    await until("the sidebar's New session, pressed", 30_000, async () => {
+      for (const d of await treeDocs(cdp)) {
+        const c = await cdp.evaluate(d.session, "(() => { const e = [...document.querySelectorAll('.cl-sidebar__action')].find((x) => (x.textContent || '').includes('New session')); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()").catch(() => null) as { x: number; y: number } | null;
+        if (c !== null) { await cdp.click(d.session, c.x, c.y); return true; }
+      }
+      return undefined;
+    });
+    const start = await type(START_BOX, "The build is red.", 0);
+    const words = async () => String(await cdp.evaluate(start, "document.querySelector('.cl-voice-talk__words')?.textContent ?? ''").catch(() => ""));
+    await click();
+    await until("the words so far on the new session page", 20_000, async () => ((await words()).startsWith("Run the tests again and") ? true : undefined), async () => `it shows ${JSON.stringify(await words())}; the button says "${await says(start)}"`);
+    await picture(ctx, "live-words-start");
+    await click();
+    await until("the words in the new session page's box", 30_000, async () => ((await field(start, START_BOX)) === `The build is red. ${LIVE}.` ? true : undefined), async () => `the box holds ${JSON.stringify(await field(start, START_BOX))}; the button says "${await says(start)}"`);
+    if ((await sessions()) !== had) fail("dictating on the new session page started a session");
+    // The page keeps what was written: emptied, as this row found it.
+    await cdp.evaluate(start, `document.querySelector('${START_BOX}').select()`);
+    for (const t of ["keyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type: t, key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 }, start);
+    await until("the new session page's box empty again", 10_000, async () => ((await field(start, START_BOX)) === "" ? true : undefined));
+    done.push("on the page a session is started from too, and no session began");
 
     return done.join("; ");
   } catch (err) {
