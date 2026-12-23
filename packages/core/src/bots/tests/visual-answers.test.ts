@@ -103,7 +103,7 @@ describe("a bot's instructions", () => {
   });
 
   test("how a bot writes: short, no headings, links with a name; its own instructions and the person's wish go first", () => {
-    for (const said of ["go before this", "one to four short ones", "Do not use headings", "[Release notes](https://", "what you could not check"]) expect(BOT_WRITING).toContain(said);
+    for (const said of ["go before this", "under 60 words", "No headings, ever", "[Release notes](https://", "what you could not check", "not a pattern to follow"]) expect(BOT_WRITING).toContain(said);
     expect(BOT_WRITING).not.toMatch(/^#/m);
   });
 

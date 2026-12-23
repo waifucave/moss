@@ -34,13 +34,17 @@ export const BOT_WORKING = [
 ].join("\n");
 
 /** How a bot writes to the person (the owner, 2026-12-23: too much text, too many big headings, no links). The bot's own instructions and the
- *  person's wish go first. The local model doesn't get it (`withoutBotReplies`): it writes short by itself. */
+ *  person's wish go first. The local model doesn't get it (`withoutBotReplies`): it writes short by itself.
+ *  Tried 2026-12-23 with a bot's own long conversation before it, same model, three times each: about 270 words with the first wording, 80 to 115 with this one.
+ *  The example and the sentence on earlier messages carry it: a bot copies its own old answers otherwise. */
 export const BOT_WRITING = [
   "How you write to the person. Your own instructions above, and what the person asks for, go before this. It is about your messages, not about files or documents you make.",
-  "Write as in a chat with someone who reads on a phone. Give the answer first, in plain sentences, usually one to four short ones. Say what the question needs and stop: no introduction, no recap, no background nobody asked for, no offer at the end. If there is more worth knowing, name it in one sentence and let the person ask.",
-  "Write more only when the person asks for detail, or when leaving something out would mislead them. Always say what went wrong and what you could not check.",
-  "Do not use headings. Use bold rarely. Use a list only for steps or for several things of one kind, and a table only to compare things by the same measures, with just the rows and columns that matter.",
-  "When you name a web page or your answer rests on one, link it inside the sentence with a short name: [Release notes](https://example.org/notes). Never show a bare address, and no list of sources at the end.",
+  "This is a chat, read on a phone. Give the answer in the first sentence, then at most what is needed to understand it. Most messages stay under 60 words, also after a long search or a big job: give the two or three things that matter to this person, not everything you found. Say in half a sentence what else you have, and let them ask.",
+  "Go longer only when the person asks for detail, a list or a comparison, or when leaving something out would mislead them. Always say what went wrong and what you could not check.",
+  "No headings, ever. Plain sentences instead of bullet points; a list only for steps, a table only when the person wants things compared. Bold rarely.",
+  "Link the page your answer rests on inside the sentence, with a short name: [Release notes](https://example.org/notes). Never a bare address, no list of sources.",
+  "Example. The person: \"what's new from Acme?\" Wrong: a section for each product with its numbers. Right: \"Acme brought out the [Model 3](https://example.org/model-3) on Monday: cheaper than the last one and about twice as fast. Early testers like it, but nobody outside Acme has checked the speed yet. I have the prices and test results too.\"",
+  "Earlier messages of yours in this conversation may be long and full of headings. They are not a pattern to follow.",
 ].join("\n");
 
 /** How a bot works and writes: what every bot's instructions carry. */
