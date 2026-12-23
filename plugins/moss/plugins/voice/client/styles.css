@@ -44,15 +44,16 @@
 .cl-voice-talk__status, .cl-voice-talk__note { font: 12px/1.3 var(--moss-font-family, system-ui, sans-serif); color: var(--moss-color-text-secondary, #6B6046); }
 /* Words that stand there say enough by themselves; a screen reader still hears what the button does. */
 .cl-voice-talk__status[data-words] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-/* The words so far of what is being said: the newest stay in sight, the older ones fade out on the left. */
+/* The words so far of what is being said, left of the button as its short line is: the newest stay in sight, the older ones fade out on the left. */
 .cl-voice-talk__words {
+  order: -1;
   display: inline-flex;
   justify-content: flex-end;
   max-width: min(260px, 28vw);
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
-  font: 12px/1.3 var(--moss-font-family, system-ui, sans-serif);
+  font: var(--moss-font-size-control, 12px)/1.3 var(--moss-font-family, system-ui, sans-serif);
   color: var(--moss-color-text, #1F1F1F);
   mask-image: linear-gradient(to right, transparent, #000 32px);
 }

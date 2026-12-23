@@ -103,12 +103,14 @@ describe("every control in Settings, against MOSS's own tools", () => {
     const fields = (name: string): string[] => [...new RegExp(`export interface ${name} \\{([\\s\\S]*?)\\n\\}`).exec(read("apps/moss/src/shared/view.ts"))![1]!.matchAll(/^ {2}(\w+)\?:/gm)].map((m) => m[1]!);
     const { act, calls } = chat();
     const values: Record<string, unknown> = { name: "Pip", model: null, effort: null, visualAnswers: false, face: { material: "glow" } };
-    const elsewhere: Record<string, Reach> = { instructions: { tool: "EditBotInstructions" } };
+    const elsewhere: Record<string, Reach> = { instructions: { tool: "EditBot" } };
     for (const f of fields("BotEdit")) {
       if (elsewhere[f] !== undefined) continue;
       expect([f, (await act("bot.edit", { id: "pip", patch: { [f]: values[f] } })).isError]).toEqual([f, false]);
     }
     expect(calls.length).toBe(Object.keys(values).length);
+    // And one tool takes them all, instructions included.
+    expect(fields("BotEdit").filter((f) => !(f in protocol.EditBotInput.shape))).toEqual([]);
     expect(fields("RoutineEdit").sort()).toEqual(Object.keys((protocol.SESSIONS_METHODS.routineEdit.params as unknown as { shape: { patch: { shape: object } } }).shape.patch.shape).sort());
   });
 

@@ -60,13 +60,14 @@ export class FakeBotRecords implements BotRecords {
     return this.#records.has(id) ? this.#view(id) : undefined;
   }
 
-  async create(input: { name: Text; instructions?: string; model?: string; effort?: string; face?: BotFace }, by: BotMaker): Promise<BotRecordView> {
+  async create(input: { name: Text; instructions?: string; model?: string; effort?: string; greeting?: string; visualAnswers?: boolean; face?: BotFace }, by: BotMaker): Promise<BotRecordView> {
     if (textOf(input.name).trim() === "") throw new ContractError("invalid", "a bot needs a name");
     if (input.face !== undefined && !BotFaceSchema.safeParse(input.face).success) throw new ContractError("invalid", "invalid bot face traits");
     const id = botIdFromName(textOf(input.name), this.#taken);
     const record: BotRecord = {
       record: 1, id, name: input.name, madeBy: by, createdAt: this.#clock.now(),
       ...(input.model !== undefined ? { model: input.model } : {}), ...(input.effort !== undefined ? { effort: input.effort } : {}),
+      ...(input.greeting !== undefined ? { greeting: input.greeting } : {}), ...(input.visualAnswers !== undefined ? { visualAnswers: input.visualAnswers } : {}),
       ...(input.face !== undefined ? { face: input.face } : {}),
     };
     // As the real store: a new bot's look is worked out from its name once and kept as its own (bots/face.ts).
@@ -76,7 +77,7 @@ export class FakeBotRecords implements BotRecords {
 
   async proposeByBot(maker: string, input: MakeBotInput, setUp: readonly string[]): Promise<{ proposal: BotProposal; card: true } | Extract<MakeBotResult, { outcome: "refused" }>> {
     const parsed = MakeBotInput.safeParse(input);
-    if (!parsed.success) throw new ContractError("invalid", "MakeBot takes a name, instructions, a face and a model only");
+    if (!parsed.success) throw new ContractError("invalid", "MakeBot takes a name, and a new bot's own fields only");
     const makerRecord = this.#held(maker).record;
     const model = parsed.data.model ?? makerRecord.model;
     if (model !== undefined && !setUp.includes(model)) return { outcome: "refused", why: `${model} isn't a model you have set up` };
@@ -94,7 +95,7 @@ export class FakeBotRecords implements BotRecords {
     if (!p) throw new ContractError("not_found", `no proposal ${id}`);
     this.#proposals.delete(id);
     if (!yes) return { outcome: "declined" };
-    const made = await this.create({ name: p.input.name, ...(p.input.instructions !== undefined ? { instructions: p.input.instructions } : {}), ...(p.input.model !== undefined ? { model: p.input.model } : {}), ...(p.input.face !== undefined ? { face: p.input.face } : {}) }, { kind: "bot", id: p.maker });
+    const made = await this.create(p.input, { kind: "bot", id: p.maker });
     return { outcome: "made", id: made.id };
   }
 

@@ -67,7 +67,7 @@ function smoke(executable: string, args: string[], registry: string, extra: Reco
   // Every run records a net log: what it sent off the machine is asserted (none of it beyond loopback).
   const netlog = join(h, "net.json");
   const began = Date.now();
-  const r = spawnSync(executable, [...args, "--moss-smoke", `--log-net-log=${netlog}`], { env: env(h, registry, { MOSS_SMOKE_OUT: out, ...extra }), encoding: "utf8", timeout: 100_000 });
+  const r = spawnSync(executable, [...args, "--moss-smoke", `--log-net-log=${netlog}`], { env: env(h, registry, { MOSS_SMOKE_OUT: out, ...extra }), encoding: "utf8", timeout: 100_000, killSignal: "SIGKILL" });
   const facts = existsSync(out) ? (JSON.parse(readFileSync(out, "utf8")) as Smoke) : undefined;
   const all = `${r.stdout ?? ""}${r.stderr ?? ""}${r.error ? `\n${r.error.message}` : ""}`;
   // A run a signal ended has no status: which signal, how far it had come and the system's own crash report say why.
@@ -557,7 +557,7 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
       const second = Number(readFileSync(pidFile, "utf8"));
       expect(second).not.toBe(first);
       // The launcher's Quit: a second instance with --quit.
-      spawnSync(electron(), [root, "--moss-headless", "--quit"], { env: e, timeout: 30_000 });
+      spawnSync(electron(), [root, "--moss-headless", "--quit"], { env: e, timeout: 30_000, killSignal: "SIGKILL" });
       const code = await Promise.race([exited, new Promise<"timeout">((r) => setTimeout(() => r("timeout"), 20_000))]);
       expect(code, output.slice(-4000)).toBe(0);
       await until(() => events().includes("daemon-quit"), 10_000, "the daemon stopped");

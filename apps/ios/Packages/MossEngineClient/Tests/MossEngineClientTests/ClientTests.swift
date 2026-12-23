@@ -577,6 +577,18 @@ final class ClientTests: XCTestCase {
         XCTAssertTrue(conn.calls.contains { $0.0 == "session.attach" }, "the conversation is followed live")
     }
 
+    /// A bot whose session isn't known yet (its list couldn't be read): the page says the session, so it is followed then and the page read once
+    /// more behind the follow. Nothing falls between the two.
+    func testABotWhoseSessionThePageNamesIsReadOnceMoreBehindTheFollow() async throws {
+        let conn = FakeConnection()
+        conn.pages = [nil: LinkPage(session: "s1", items: [(10, .message(ChatMessage(id: "s1#10", role: .agent, text: "Hi", at: 1)))], hasMore: false)]
+        let (c, _) = client(conn)
+        let page = try await c.conversation(bot: "alpha", before: nil, limit: 60)
+        XCTAssertEqual(page.messages.map(\.text), ["Hi"])
+        XCTAssertEqual(conn.pagesRead, [nil, nil])
+        XCTAssertFalse(conn.attachSince.isEmpty)
+    }
+
     /// After a reconnect a followed conversation is followed again from the last event seen: the core replays what was
     /// missed, so nothing past the newest page is lost; and the newest page is not read again over those replays.
     func testAReconnectFollowsAgainFromTheLastEventSeen() async throws {

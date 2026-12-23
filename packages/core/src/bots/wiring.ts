@@ -10,7 +10,7 @@
 import { homedir } from "node:os";
 import { composerOffersMethods, type ComposerOffersDeps } from "../sessions/composer-offers";
 import { stageTargetOf } from "./staged-files";
-import { BUNDLED_ROOT_PLUGIN, topPluginIdOf, type Level, type SessionView } from "@waifucave/moss-protocol";
+import { SESSIONS_METHODS, BUNDLED_ROOT_PLUGIN, topPluginIdOf, type Level, type SessionView } from "@waifucave/moss-protocol";
 import type { ApprovalBroker } from "../contracts/approval-broker";
 import type { Clock } from "../contracts/clock";
 import { ContractError } from "../contracts/common";
@@ -47,7 +47,7 @@ import { pendingPluginBots } from "./move";
 import type { PluginBotSettings } from "./plugin-bot-settings";
 import { BotRecordStore, type BotPluginSettingsPort } from "./records";
 import { botRecordMethods } from "./records-rpc";
-import { recordToolDefs } from "./records-tools";
+import { recordToolDefs, type RecordToolsDeps } from "./records-tools";
 import { botSource, type BotSource } from "./source";
 import { DEFAULT_BOT_ID } from "./default-bot";
 import { registerBotOwnership } from "../runtime-sdk/turn-loop/only-backends";
@@ -101,6 +101,8 @@ export interface BotSideOptions {
   defaultBot?: boolean;
   /** The plugins' bot-scoped settings, for the records' `bot.pluginSettings` (lane BT). */
   pluginSettings?: BotPluginSettingsPort & Partial<Pick<PluginBotSettings, "views">>;
+  /** The one settings list, for what `EditBot` changes of a bot's settings page beside its record. */
+  settingsList?: RecordToolsDeps["settings"];
   /** This computer's name in the folder tree. */
   computer: string;
   /** Whether a bot's shell here has the other computers' files as a live folder (lane XC's mount). */
@@ -193,7 +195,7 @@ export interface BotSide {
   /** `SendMessage` and `ListAgents` for one bot's session (or an agent's, through the bridge), with K's agent rows. */
   tools(sessionId: string): CoreToolDef[];
   /** Lane D's sessions methods, with K's `setAgentModel`. */
-  methods(deps: Pick<SessionsMethodsDeps, "localDevice"> & Partial<Pick<SessionsMethodsDeps, "clock" | "phoneMay" | "stageLimits" | "pictureThere">> & { composer?: ComposerSources }): Record<string, MethodHandler>;
+  methods(deps: Pick<SessionsMethodsDeps, "localDevice"> & Partial<Pick<SessionsMethodsDeps, "clock" | "phoneMay" | "stageLimits" | "pictureThere" | "actThere">> & { composer?: ComposerSources }): Record<string, MethodHandler>;
   /** Starts the bots (`BotService.start`). */
   start(): Promise<void>;
   /** Detaches everything, leaving it dormant on disk (a shutdown). */
@@ -557,7 +559,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
       }
       // A look at this computer's app, for the same sessions (the bot builds and fixes what the user sees).
       if (o.appScreenshot !== undefined && bot !== undefined && host.get(sessionId)?.kind !== "agent") defs.push(appScreenshotToolDef(o.appScreenshot, { bot }));
-      // Bots as engine data (lane BT): `MakeBot` and `EditBotInstructions` in a record bot's own sessions.
+      // Bots as engine data (lane BT): `MakeBot` and `EditBot` in a record bot's own sessions.
       if (records !== undefined && bot !== undefined && records.has(bot) && host.get(sessionId)?.kind !== "agent") {
         defs.push(...recordToolDefs({
           bots, host, ...(o.approvals?.request === undefined ? {} : { approvals: { request: o.approvals.request.bind(o.approvals) } }),
@@ -568,6 +570,11 @@ export function createBotSide(o: BotSideOptions): BotSide {
             return localModelOffer(activeCatalog(), model) === "offered" || (o.hasKeyFor?.(model) ?? true);
           },
           ...(o.refreshModels === undefined ? {} : { refreshModels: o.refreshModels }),
+          ...(o.settingsList === undefined ? {} : { settings: o.settingsList }),
+          nameOf: (kind, id) => {
+            const n = kind === "bot" ? records.get(id)?.name : kind === "plugin" ? o.registry.get(id)?.name : host.get(id)?.title;
+            return (typeof n === "string" ? n.trim() : n?.en) || undefined;
+          },
           unavailable: (model) => (o.modelOffer?.(model) === "not-running" ? notRunningReason(model) : undefined),
           // As the approval check reads it: a computer whose level isn't known is read-only.
           readOnly: () => {
@@ -589,6 +596,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
         ...(deps.phoneMay === undefined ? {} : { phoneMay: deps.phoneMay }),
         ...(deps.stageLimits === undefined ? {} : { stageLimits: deps.stageLimits }),
         ...(deps.pictureThere === undefined ? {} : { pictureThere: deps.pictureThere }),
+        ...(deps.actThere === undefined ? {} : { actThere: deps.actThere }),
         // Only what the folder tree calls `home/<Computer>/` (to name a file). Nothing is written there: the folder a phone's files for a
         // coding session go in is beside MOSS's own home (`receivedRootOf`), so a throwaway home never writes the person's real one.
         userHome: o.userHome ?? homedir(),
@@ -605,6 +613,8 @@ export function createBotSide(o: BotSideOptions): BotSide {
         botModel: (bot) => bots.get(bot)?.model,
         models: deps.composer.models, commands: deps.composer.commands,
         filesOpen: true, ...(deps.phoneMay === undefined ? {} : { phoneMay: deps.phoneMay }),
+        there: (v, phone) => (deps.actThere === undefined || v.kind !== "coding" || !host.runsElsewhere(v.id) ? undefined
+          : deps.actThere(v.computer, { method: SESSIONS_METHODS.sessionComposerOffers.name, params: { id: v.id }, ...(phone ? { phone: true as const } : {}) })),
       })),
       // Lane G's `user.send`: the Dispatch pill's words go through the same session.send as the composer's, and to a
       // `pill.target` entry's handler through the plugin host, when there is one.

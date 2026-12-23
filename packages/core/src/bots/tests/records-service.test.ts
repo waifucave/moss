@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { BOT_ARCHIVE_DIR, MAKE_BOT_TOOL, type Caller } from "@waifucave/moss-protocol";
+import { BOT_ARCHIVE_DIR, EDIT_BOT_TOOL, MAKE_BOT_TOOL, type Caller } from "@waifucave/moss-protocol";
 import { FakeApprovalBroker } from "../../contracts/fakes/approval-broker";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
@@ -15,7 +15,6 @@ import { projectRecords } from "../../sessions/wire";
 import { activitySubjectOf, botHasCodingWork } from "../activity";
 import { instructionsFile, recordFile } from "../records";
 import { withBotReplies } from "../basic-replies";
-import { EDIT_BOT_INSTRUCTIONS_TOOL } from "../records-tools";
 import { botSource, DEFAULT_BOT_SOURCE } from "../source";
 import { boot, removeTemps, tempDir } from "./fixtures";
 import { loadCatalog } from "@waifucave/clover-provider-catalog";
@@ -344,7 +343,7 @@ describe("a bot as engine data", () => {
     const b = await recordsBoot(home, clock, broker);
     await b.bots.createBot({ name: "Alpha", instructions: "a1" }, { kind: "user" });
     await b.bots.createBot({ name: "Luna", instructions: "l1" }, { kind: "user" });
-    const edit = (session: string) => b.side.tools(session).find((t) => t.name === EDIT_BOT_INSTRUCTIONS_TOOL)!;
+    const edit = (session: string) => b.side.tools(session).find((t) => t.name === EDIT_BOT_TOOL)!;
     const pending = edit("b_alpha").run({ bot: "luna", instructions: "l2, by Alpha" });
     const card = await press(broker, clock, "approve");
     expect(JSON.stringify(card.fields)).toContain("l2, by Alpha");
@@ -464,7 +463,7 @@ describe("the instructions file is the bot's to write, so the core reads it as u
 });
 
 describe("read-only is absolute", () => {
-  test("at the read-only level neither MakeBot nor EditBotInstructions runs, and no card is raised", async () => {
+  test("at the read-only level neither MakeBot nor EditBot runs, and no card is raised", async () => {
     const clock = new FakeClock();
     const broker = new FakeApprovalBroker({ clock });
     const b = await boot({ home: tempDir(), clock, plugins: [], botSource: "records", approvals: broker, levelOf: () => "read-only" });
@@ -472,7 +471,7 @@ describe("read-only is absolute", () => {
     await b.bots.createBot({ name: "Luna", instructions: "l1" }, { kind: "user" });
     const tools = b.side.tools("b_alpha");
     expect(await tools.find((t) => t.name === MAKE_BOT_TOOL)!.run({ name: "Scout" })).toMatchObject({ isError: true, text: expect.stringContaining("read-only") });
-    expect(await tools.find((t) => t.name === EDIT_BOT_INSTRUCTIONS_TOOL)!.run({ bot: "luna", instructions: "l2" })).toMatchObject({ isError: true, text: expect.stringContaining("read-only") });
+    expect(await tools.find((t) => t.name === EDIT_BOT_TOOL)!.run({ bot: "luna", instructions: "l2" })).toMatchObject({ isError: true, text: expect.stringContaining("read-only") });
     expect(broker.cards()).toEqual([]);
     expect(b.bots.records!.instructions("luna")).toBe("l1");
     await b.shutdown();

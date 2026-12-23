@@ -131,6 +131,7 @@ export async function boot(opts: {
    *  plugin path keep plugins as the source unless they ask. */
   botSource?: BotSideOptions["botSource"];
   pluginSettings?: BotSideOptions["pluginSettings"];
+  settingsList?: BotSideOptions["settingsList"];
   /** The default bot (Alpha) offered by the move with records as the source; off unless a test asks for it. */
   defaultBot?: boolean;
 }): Promise<Boot & { side: BotSide; shutdown(): Promise<void> }> {
@@ -148,6 +149,7 @@ export async function boot(opts: {
     botSource: opts.botSource ?? "plugins",
     defaultBot: opts.defaultBot ?? false,
     ...(opts.pluginSettings === undefined ? {} : { pluginSettings: opts.pluginSettings }),
+    ...(opts.settingsList === undefined ? {} : { settingsList: opts.settingsList }),
     ...(opts.main === undefined ? {} : { main: opts.main }),
     ...(opts.relay === undefined ? {} : { relay: opts.relay }),
     ...(opts.compaction === undefined ? {} : { compaction: opts.compaction }),
