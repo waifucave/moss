@@ -37,6 +37,8 @@ function fake(o: Fake = {}) {
   const readies: string[] = [];
   const follows: { session: string; since: number | undefined }[] = [];
   let tell: ((e: Record<string, unknown>) => void) | undefined;
+  /** The bot's own conversation, as it goes on. */
+  let tellBot: ((e: Record<string, unknown>) => void) | undefined;
   const provider = { pluginId: "acceptance-voice", entryId: "acceptance-voice", value: { name: "Tone", speak: "speak", ...(o.ready ? { ready: "ready" } : {}), ...(o.providerListens ? { listen: "listen" } : {}) } };
   const api = {
     plugin: { id: "moss/voice" },
@@ -81,6 +83,7 @@ function fake(o: Fake = {}) {
     conversation: {
       get: async (session: string) => { if (session.startsWith("s_")) throw new Error("not a bot's"); return { id: session, kind: session.startsWith("b_") ? "bot" : "side-thread", bot: "alpha" }; },
       history: async () => ({ events: o.history ?? [], hasMore: false }),
+      follow: (_session: string, listener: (e: Record<string, unknown>) => void) => { tellBot = listener; return () => { if (tellBot === listener) tellBot = undefined; }; },
     },
     sessions: { get: async (session: string) => { if (!session.startsWith("s_")) throw new Error("no such session"); return { id: session, kind: "coding" }; },
       history: async () => ({ events: [{ type: "turn_completed", seq: 7 }], hasMore: true }),
@@ -88,11 +91,11 @@ function fake(o: Fake = {}) {
   };
   host.start(api as never);
   /** The session's own record, as it goes on; `following`: whether anyone listens. */
-  return { api, limits, languages, readies, opened, asked, settings, sent, accepted, follows, tell: (...es: Record<string, unknown>[]) => { for (const e of es) tell?.({ threadId: "s_1", ...e }); }, following: () => tell !== undefined };
+  return { api, limits, languages, readies, opened, asked, settings, sent, accepted, follows, tell: (...es: Record<string, unknown>[]) => { for (const e of es) tell?.({ threadId: "s_1", ...e }); }, following: () => tell !== undefined, tellBot: (...es: Record<string, unknown>[]) => { for (const e of es) tellBot?.({ threadId: "main", ...e }); }, followingBot: () => tellBot !== undefined };
 }
 
 const settle = () => new Promise((r) => setTimeout(r, 20));
-const at = (event: "message.out" | "turn.end", extra: Partial<HookInput> = {}, kind: "bot" | "side-thread" = "bot"): HookInput =>
+const at = (event: "turn.start" | "message.out" | "turn.end", extra: Partial<HookInput> = {}, kind: "bot" | "side-thread" = "bot"): HookInput =>
   ({ event, session: { id: kind === "bot" ? "b_alpha" : "t_alpha", kind, caller: { kind: "user" } }, bot: "alpha", computer: "c", ...extra }) as HookInput;
 const VOICED = { "provider@alpha": "acceptance-voice", "voice@alpha": "tone" };
 
@@ -665,25 +668,25 @@ describe("what is said to a coding session", () => {
 
 describe("a coding session the person talks to answers aloud", () => {
   const mac = { pluginId: "mac", entryId: "system", value: { name: "This Mac", speak: "speak", ready: "ready", fallback: true } };
-  const TURN = [{ type: "user_message", text: "is it green" }, { type: "turn_started" }, { type: "assistant_message", text: "Let me look." }, { type: "assistant_message", text: "It is **green**.\n```\nok 12\n```" }];
+  const TURN = [{ type: "user_message", text: "is it green" }, { type: "turn_started" }, { type: "assistant_message", text: "Let me look." }, { type: "tool_call", callId: "c1", name: "Bash", argsJson: "{}" }, { type: "assistant_message", text: "It is **green**.\n```\nok 12\n```" }];
   const END = { type: "turn_completed", stopReason: "end_turn" };
+  const LOOK = "Let me look.", GREEN = "It is green.\nSome code.";
   const spoken = (f: ReturnType<typeof fake>) => f.asked.filter((a) => a.point.endsWith("#speak")).map((a) => [a.plugin ?? "tone", (a.args as { text: string }).text, (a.args as { voice: string }).voice]);
 
-  test("the last thing it said, at the turn's end, without its code; the next answer, to typed words, is not said", async () => {
+  test("each thing it says, once it is written, its code only named; the next answer, to typed words, is not said", async () => {
     const f = fake({ providers: [mac] });
     await host.ui.talked({ session: "s_1" });
     expect(f.follows).toEqual([{ session: "s_1", since: 7 }]);
     f.tell(...TURN);
     await settle();
-    expect(spoken(f)).toEqual([]);
+    expect(spoken(f)).toEqual([["mac", LOOK, "default"], ["mac", GREEN, "default"]]);
     f.tell(END);
     await settle();
-    expect(spoken(f)).toEqual([["mac", "It is green.", "default"]]);
-    expect(f.opened[0]).toMatchObject({ name: "speech", closed: true });
+    expect(f.opened.map((o) => [o.name, o.closed, o.meta.next === true, o.meta.written])).toEqual([["speech", true, false, true], ["speech", true, true, true]]);
     expect(f.following()).toBe(false);
     f.tell(...TURN, END);
     await settle();
-    expect(spoken(f)).toHaveLength(1);
+    expect(spoken(f)).toHaveLength(2);
   });
 
   test("in MOSS's own voice where that is set up, unless the person chose this environment's", async () => {
@@ -691,37 +694,108 @@ describe("a coding session the person talks to answers aloud", () => {
     await host.ui.talked({ session: "s_1" });
     f.tell(...TURN, END);
     await settle();
-    expect(spoken(f)).toEqual([["tone", "It is green.", "tone"]]);
+    expect(spoken(f)).toEqual([["tone", LOOK, "tone"], ["tone", GREEN, "tone"]]);
     f = fake({ settings: { ...VOICED, speaker: "mac#system" }, providers: [mac] });
     await host.ui.talked({ session: "s_1" });
     f.tell(...TURN, END);
     await settle();
-    expect(spoken(f)).toEqual([["mac", "It is green.", "default"]]);
+    expect(spoken(f)).toEqual([["mac", LOOK, "default"], ["mac", GREEN, "default"]]);
   });
 
   test("the turn his words cut short isn't their answer; a sub-agent's words aren't either", async () => {
     const f = fake({ providers: [mac] });
     await host.ui.talked({ session: "s_1" });
-    f.tell({ type: "assistant_message", text: "Half of the" }, TURN[0]!, { type: "turn_completed", stopReason: "aborted" }, TURN[1]!, TURN[3]!, { type: "assistant_message", text: "Sub.", threadId: "t_9" }, { ...END, threadId: "t_9" });
+    f.tell({ type: "assistant_message", text: "Half of the" }, TURN[0]!, { type: "turn_completed", stopReason: "aborted" }, TURN[1]!, { type: "assistant_message", text: "Sub.", threadId: "t_9" }, { ...END, threadId: "t_9" }, TURN[4]!);
     await settle();
-    expect(spoken(f)).toEqual([]);
-    f.tell(END);
-    await settle();
-    expect(spoken(f)).toEqual([["mac", "It is green.", "default"]]);
+    expect(spoken(f)).toEqual([["mac", GREEN, "default"]]);
   });
 
-  test("nothing is said of a turn he stopped or that failed, of an answer that is only code, or with Speak replies off", async () => {
-    for (const [settings, events] of [
-      [{}, [...TURN, { type: "turn_completed", stopReason: "aborted" }]],
-      [{}, [...TURN, { type: "agent_error", message: "no" }]],
-      [{}, [TURN[0]!, TURN[1]!, { type: "assistant_message", text: "```\nls\n```" }, END]],
-      [{ speakReplies: false }, [...TURN, END]],
-    ] as [Record<string, unknown>, Record<string, unknown>[]][]) {
-      const f = fake({ providers: [mac], settings });
-      await host.ui.talked({ session: "s_1" });
-      f.tell(...events);
-      await settle();
-      expect([spoken(f), f.following()]).toEqual([[], false]);
-    }
+  test("a sentence is asked for as soon as it is finished, in one utterance, while the rest is still being written", async () => {
+    const f = fake({ providers: [mac] });
+    await host.ui.talked({ session: "s_1" });
+    const write = async (...deltas: string[]) => { f.tell(...deltas.map((delta) => ({ type: "assistant_delta", delta }))); await settle(); };
+    f.tell(TURN[0]!, TURN[1]!);
+    await write("Two tests ", "fail");
+    expect(spoken(f)).toEqual([]);
+    await write(" in `store.ts`. The fi");
+    expect(spoken(f).map((s) => s[1])).toEqual(["Two tests fail in store.ts."]);
+    await write("rst one is old. Shall I ");
+    expect(spoken(f).map((s) => s[1]).slice(1)).toEqual(["The first one is old."]);
+    await write("mend both?");
+    f.tell({ type: "assistant_message", text: "Two tests fail in `store.ts`. The first one is old. Shall I mend both?" }, END);
+    await settle();
+    expect(spoken(f).map((s) => s[1]).slice(2)).toEqual(["Shall I mend both?"]);
+    expect(f.opened.map((o) => [o.bytes, o.closed])).toEqual([[3 * 9600, true]]);
+  });
+
+  test("a question is said with its choices, and a card only as something that waits on the screen, once it stands a moment", async () => {
+    const f = fake({ providers: [mac], settings: { language: "en" } });
+    await host.ui.talked({ session: "s_1" });
+    f.tell(TURN[0]!, TURN[1]!, { type: "question_asked", callId: "q", questions: [{ question: "Which branch?", options: [{ label: "main" }, { label: "next" }], multiSelect: false }] });
+    f.tell({ type: "approval_requested", callId: "a", toolName: "Bash", summary: "rm -rf build" }, { type: "approval_resolved", callId: "a", approved: true, by: "rule" }, { type: "approval_requested", callId: "b", toolName: "Bash", summary: "rm -rf build" });
+    await settle();
+    expect(spoken(f).map((s) => s[1])).toEqual(["Which branch?\nmain.\nnext."]);
+    await new Promise((r) => setTimeout(r, 750));
+    expect(spoken(f).map((s) => s[1]).slice(1)).toEqual(["Something on the screen needs your OK."]);
+  });
+
+  test("a turn he stops falls silent; one that fails says what was finished; nothing is said with Speak replies off", async () => {
+    let f = fake({ providers: [mac] });
+    await host.ui.talked({ session: "s_1" });
+    f.tell(...TURN);
+    await settle();
+    f.tell({ type: "turn_completed", stopReason: "aborted" });
+    expect(f.sent.at(-1)).toEqual(["stops", { s_1: 1 }]);
+    f = fake({ providers: [mac] });
+    await host.ui.talked({ session: "s_1" });
+    f.tell(...TURN, { type: "agent_error", message: "no" });
+    await settle();
+    expect([spoken(f).length, f.following()]).toEqual([2, false]);
+    f = fake({ providers: [mac], settings: { speakReplies: false } });
+    await host.ui.talked({ session: "s_1" });
+    f.tell(...TURN, END);
+    await settle();
+    expect([spoken(f), f.following()]).toEqual([[], false]);
+  });
+});
+
+describe("a bot's turn is said while it is written", () => {
+  const said = (f: ReturnType<typeof fake>) => f.asked.filter((a) => a.point.endsWith("#speak")).map((a) => (a.args as { text: string }).text);
+  const END = { type: "turn_completed", stopReason: "end_turn" };
+
+  test("its answer from its second sentence on, a step of one sentence never, and nothing twice at the turn's end", async () => {
+    const f = fake({ settings: VOICED });
+    await host.replies(at("turn.start"));
+    f.tellBot({ type: "assistant_message", text: "Let me check." }, { type: "tool_call", callId: "c", name: "Read", argsJson: "{}" }, { type: "assistant_delta", delta: "It is at nine. " });
+    await settle();
+    expect(said(f)).toEqual([]);
+    f.tellBot({ type: "assistant_delta", delta: "Bring your pass. And " });
+    await settle();
+    expect(said(f)).toEqual(["It is at nine. Bring your pass."]);
+    f.tellBot({ type: "assistant_message", text: "It is at nine. Bring your pass. And a pen." }, END);
+    await host.replies(at("message.out", { text: "It is at nine. Bring your pass. And a pen." }));
+    await host.replies(at("turn.end", { outcome: "completed" }));
+    await settle();
+    expect(said(f)).toEqual(["It is at nine. Bring your pass.", "And a pen."]);
+    expect([f.opened.length, f.followingBot()]).toEqual([1, false]);
+  });
+
+  test("an answer of one sentence is said when the turn ends; a bot without a voice isn't followed; another plugin's voice gets the whole reply at the end", async () => {
+    let f = fake({ settings: VOICED });
+    await host.replies(at("turn.start"));
+    f.tellBot({ type: "assistant_message", text: "At nine." }, END);
+    await settle();
+    expect(said(f)).toEqual(["At nine."]);
+    f = fake();
+    await host.replies(at("turn.start"));
+    await settle();
+    expect(f.followingBot()).toBe(false);
+    f = fake({ settings: VOICED, active: { pluginId: "acme-voice", entryId: "acme" }, modes: [{ pluginId: "acme-voice", entryId: "acme", value: { name: "Acme", reply: "reply" } }] });
+    await host.replies(at("turn.start"));
+    await settle();
+    await host.replies(at("message.out", { text: "At `nine`." }));
+    await host.replies(at("turn.end", { outcome: "completed" }));
+    await settle();
+    expect(f.asked.map((a) => (a.args as { text: string }).text)).toEqual(["At `nine`."]);
   });
 });

@@ -244,6 +244,7 @@
       {
         "id": "replies",
         "on": [
+          "turn.start",
           "message.out",
           "turn.end"
         ],
