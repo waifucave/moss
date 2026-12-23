@@ -20,7 +20,7 @@ function nameOf(language: string): string {
   }
 }
 
-interface Listener { id: string; name: string; ready: boolean; why?: string }
+interface Listener { id: string; name: string; ready: boolean; why?: string; unsaid?: true }
 interface Speakers { now?: string; choices: { id: string; name: string }[] }
 
 function One({ label, help, choices, now, onPick }: { label: string; help: string; choices: readonly { id: string; name: string }[]; now: string | undefined; onPick: (id: string) => void }) {
@@ -56,9 +56,11 @@ function CodingRows() {
   if (listeners === undefined) return null;
   const set = (key: string, value: string) => void Promise.resolve(api.settings.set(key, value)).then(load, load);
   const ready = listeners.filter((l) => l.ready);
+  // One that doesn't say whether it is set up can be picked, and is used once it is.
+  const offered = listeners.filter((l) => l.ready || l.unsaid === true);
   return (
     <>
-      {ready.length >= 2 ? <One label={S.listens} help={S.listensDetail} choices={ready} now={ready[0]!.id} onPick={(v) => set("listener", v)} /> : (
+      {offered.length >= 2 || offered.length > ready.length ? <One label={S.listens} help={S.listensDetail} choices={offered} now={ready[0]?.id} onPick={(v) => set("listener", v)} /> : (
         <div className="cl-settings__row" role="group" aria-labelledby={id}>
           <div className="cl-settings__text">
             <span className="cl-settings__label" id={id}>{S.listens}<HelpMark text={S.listensDetail} /></span>

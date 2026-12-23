@@ -83,6 +83,16 @@ describe("Settings › Voice", () => {
     expect(a.stored.get("speaker")).toBe("m#s");
   });
 
+  test("a voice plugin that doesn't say whether it is set up can be picked, alone too", async () => {
+    const a = coding({ listeners: [{ id: "q#q", name: "Quiet", ready: false, unsaid: true }] });
+    mount(a, <VoiceSection />);
+    await act(() => settle(8));
+    const radio = screen.getByRole("radio", { name: "Quiet" });
+    expect(radio.getAttribute("aria-checked")).toBe("false");
+    await act(async () => { fireEvent.click(radio); await settle(4); });
+    expect(a.stored.get("listener")).toBe("q#q");
+  });
+
   test("where nothing can listen it says why, with what to do, and offers no language", async () => {
     mount(coding({ listeners: [{ id: "f#f", name: "Fish Audio", ready: false, why: "add your Fish Audio API key in the Fish Audio plugin's settings" }] }), <VoiceSection />);
     await act(() => settle(8));

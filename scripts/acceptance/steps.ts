@@ -197,10 +197,10 @@ export const FULL_STEPS = [
   COLD_START_STEP,
   // Lane MR1's live-folder write rows (the `computers` unit, mount-step.ts): here so no row before them changes its number.
   ...MOUNT_WRITES_STEPS,
-  // Both apps' own scroll bars (scroll-bars-step.ts; the `setup` unit's last row): here so no row before it changes its number.
-  SCROLL_BARS_STEP,
   // The microphone in MOSS Code (code-voice-step.ts; the `plugin-app` unit): here so no row before it changes its number.
   CODE_VOICE_STEP,
+  // Both apps' own scroll bars (scroll-bars-step.ts; the `setup` unit's last row): here so no row before it changes its number.
+  SCROLL_BARS_STEP,
   // The shell-choice rows (env-shell-step.ts; the `computers` unit, run after its restart row): here so no row before them changes its number.
   ...ENV_SHELL_STEPS,
   // The upgrade pair's old half leaves a bot's memory note, a routine on a schedule and a pairing (upgrade-kept-step.ts; the

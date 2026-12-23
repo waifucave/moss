@@ -355,6 +355,17 @@ describe("what is said to a coding session", () => {
     expect(await host.ui.listeners()).toEqual([{ id: "keyed#keyed", name: "keyed", ready: false, why: "add your key" }]);
   });
 
+  test("one that doesn't say whether it is set up listens once the person chose it", async () => {
+    const quiet = listener("quiet", { ready: undefined });
+    fake({ providers: [quiet] });
+    expect(await host.ui.listens({ session: "s_1" })).toBe(false);
+    expect(await host.ui.listeners()).toEqual([{ id: "quiet#quiet", name: "quiet", ready: false, unsaid: true }]);
+    const f = fake({ providers: [quiet, mac], settings: { listener: "quiet#quiet" } });
+    expect(await host.ui.listens({ session: "s_1" })).toBe(true);
+    await heard(f, { session: "s_1" });
+    expect(f.asked.at(-1)).toMatchObject({ plugin: "quiet" });
+  });
+
   test("a side thread is neither: no button there", async () => {
     fake({ providers: [mac] });
     expect(await host.ui.listens({ bot: "alpha", session: "t_alpha" })).toBe(false);

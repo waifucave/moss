@@ -191,12 +191,17 @@ type Provider = PointEntry<{ name?: string; ready?: unknown; listen?: unknown; f
 /** How a listener is named in the `listener` setting. */
 const listenerId = (e: PointEntry): string => `${e.pluginId}#${e.entryId}`;
 
-/** The providers that could write down what is said to a coding session, each with whether it can now; the one used first. */
-export async function listeners(): Promise<{ id: string; name: string; ready: boolean; why?: string; entry: Provider }[]> {
+/** The providers that could write down what is said to a coding session, each with whether it can now; the one used first. One that doesn't say whether it is
+ *  set up (`unsaid`) is used once the person chose it himself, as a bot's voice is. */
+export async function listeners(): Promise<{ id: string; name: string; ready: boolean; why?: string; unsaid?: true; entry: Provider }[]> {
   const a = need();
   const all = (await a.points.entries<Provider["value"]>(PROVIDERS).catch(() => [])).filter((e) => typeof e.value.listen === "string");
-  const read = await Promise.all(all.map(async (entry) => ({ id: listenerId(entry), name: entry.value.name ?? entry.entryId, ...(await providerReady(entry)), entry })));
   const chosen = await a.settings.get<string>("listener").catch(() => undefined);
+  const read = await Promise.all(all.map(async (entry) => {
+    const id = listenerId(entry);
+    const state = typeof entry.value.ready === "string" ? await providerReady(entry) : { ready: id === chosen, unsaid: true as const };
+    return { id, name: entry.value.name ?? entry.entryId, ...state, entry };
+  }));
   const rank = (x: (typeof read)[number]): number => (!x.ready ? 3 : x.id === chosen ? 0 : x.entry.value.fallback === true ? 2 : 1);
   return read.map((x, i) => ({ x, i })).sort((p, q) => rank(p.x) - rank(q.x) || p.i - q.i).map((r) => r.x);
 }
@@ -527,8 +532,8 @@ export const ui = {
     return whom === undefined ? false : hears(whom).catch(() => false);
   },
   /** Who writes down what is said to coding sessions, for Settings, Voice: each provider that could, the one used first, and why another can't. */
-  async listeners(): Promise<{ id: string; name: string; ready: boolean; why?: string }[]> {
-    return (await listeners()).map(({ id, name, ready, why }) => ({ id, name, ready, ...(why !== undefined ? { why } : {}) }));
+  async listeners(): Promise<{ id: string; name: string; ready: boolean; why?: string; unsaid?: true }[]> {
+    return (await listeners()).map(({ id, name, ready, why, unsaid }) => ({ id, name, ready, ...(why !== undefined ? { why } : {}), ...(unsaid === true ? { unsaid } : {}) }));
   },
   /** The voices a coding session can answer in, for Settings, Voice: MOSS's own (`""`) where it speaks, and each provider with a voice of its own; `now` is the one it answers in. */
   async speakers(): Promise<{ now?: string; choices: { id: string; name: string }[] }> {
