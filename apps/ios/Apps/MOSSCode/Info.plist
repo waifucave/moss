@@ -24,6 +24,10 @@
 	<string>MOSS Code uses the camera to read the pairing code shown on your environment, and to take a picture you choose to send. Nothing is recorded otherwise.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>MOSS Code finds your own environments on your local network.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>MOSS Code writes down what you say in the message box, only after you tap the microphone. This happens on your device, and the sound is neither kept nor sent anywhere.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>MOSS Code writes down what you say in the message box, only after you tap the microphone. This happens on your device, and the sound is neither kept nor sent anywhere.</string>
 	<key>MossBuiltAt</key>
 	<string>$(MOSS_BUILT_AT)</string>
 	<key>MossCommit</key>

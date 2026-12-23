@@ -4,11 +4,10 @@ import UIKit
 
 /// Runs Apple's accessibility audit on every screen of an app, at the default text size and at the largest accessibility
 /// size, and prints each element's spoken label (what VoiceOver reads). Headless on a simulator.
-///
-/// The largest size is NOT covered yet: the name these rows pass (`UICTContentSizeCategoryAXXXL`) is none iOS knows, so those
-/// rows run at the default size again. The right one is `UICTContentSizeCategoryAccessibilityXXXL`; it comes with its own change.
 @MainActor
 enum AuditRunner {
+    /// iOS's own name for its largest text size. A name it doesn't know is passed over without a word, and the app stays at the usual size.
+    static let largest = "UICTContentSizeCategoryAccessibilityXXXL"
     static let screensByApp: [String: [(String, [String])]] = [
         "com.waifucave.moss.ios": [
             ("home", ["-screen", "home"]), ("rail", ["-screen", "home", "-rail", "-scenario", "threeHosts"]), ("composer", ["-screen", "conversation", "-draft", "A short note"]), ("conversation", ["-screen", "conversation", "-scenario", "midTurn"]),

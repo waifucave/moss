@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Caller, Level } from "@waifucave/moss-protocol";
-import { ACCESS_META, ACCESS_VERSION, AccessQuestion, AppAccess } from "../../src/approvals/app-access";
+import { ACCESS_META, ACCESS_VERSION, AccessQuestion, AppAccess, phoneAccessLine } from "../../src/approvals/app-access";
 import { botApprovalCheck } from "../../src/approvals/bot-check";
 import { MossApprovalBroker } from "../../src/approvals/broker";
 import type { BotSessionContext } from "../../src/bots/service";
@@ -14,7 +14,8 @@ import { Listeners } from "../../src/contracts/common";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import type { McpChannel } from "../../src/contracts/plugin-host";
 import type { Contribution, PluginRecord, RegistryChange } from "../../src/contracts/plugin-registry";
-import { PluginMcp } from "../../src/runtime-sdk/turn-loop/plugin-mcp";
+import { PluginMcp, withRefusals } from "../../src/runtime-sdk/turn-loop/plugin-mcp";
+import { attachedPhoneName, AttachmentBook } from "../../src/tree/computer-tools";
 
 const temps: string[] = [];
 afterAll(() => { for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -52,6 +53,8 @@ function skyLike(o: { confirms: boolean; modules?: boolean }) {
   return { open, hellos };
 }
 
+const PHONES = [{ device: "p".repeat(32), name: "Sam-s-iPhone" }];
+
 async function world(o: { confirms: boolean; modules?: boolean; source?: "bundled" | "user" } = { confirms: true }) {
   const folder = mkdtempSync(join(tmpdir(), "moss-sky-"));
   temps.push(folder);
@@ -64,6 +67,7 @@ async function world(o: { confirms: boolean; modules?: boolean; source?: "bundle
   } as { watch(fn: (c: RegistryChange) => void): () => void } & Record<string, unknown>;
   const sky = skyLike(o);
   const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => "ask" });
+  const book = new AttachmentBook();
   const access = new AppAccess({ store: { load: () => [], save: () => {} }, broker: () => broker, computer: () => "Studio", now: () => 1 });
   const mcp = new PluginMcp({
     registry: registry as never, host: { openMcp: async () => { throw new Error("no host server here"); } } as never, stdio: { openMcp: sky.open } as never, self: () => "Studio", computers: () => ["Studio"],
@@ -71,6 +75,8 @@ async function world(o: { confirms: boolean; modules?: boolean; source?: "bundle
       meta: ACCESS_META, version: ACCESS_VERSION,
       answer: async (q, c) => {
         const as = c.as as { bot?: string };
+        const phone = attachedPhoneName(book, PHONES, c.session);
+        if (phone !== undefined) return { refused: phoneAccessLine(phone) };
         return access.ask(AccessQuestion.parse(q), { session: c.session, ...(as.bot === undefined ? {} : { bot: as.bot }), waits: false });
       },
     },
@@ -79,9 +85,9 @@ async function world(o: { confirms: boolean; modules?: boolean; source?: "bundle
   const server = mcp.servers("bot")[0]!.server;
   const js = async (session: string, input: Record<string, unknown> = {}) => {
     const r = await mcp.call({ server, tool: "js", input, as: caller(session), session });
-    return (r.content[0] as { text: string }).text;
+    return r.content.map((c) => (c as { text: string }).text).join("\n");
   };
-  return { mcp, sky, broker, access, server, js };
+  return { mcp, sky, broker, access, server, js, book };
 }
 
 describe("the question over MCP", () => {
@@ -110,6 +116,37 @@ describe("the question over MCP", () => {
     const w = await world({ confirms: true, source: "user" });
     expect(w.sky.hellos).toEqual([{}]);
     expect(w.mcp.asksPerApp(w.server, "js")).toBeUndefined();
+  });
+});
+
+describe("attached to a phone", () => {
+  const LINE = "Nothing was done: you are attached to Sam-s-iPhone, a phone, where only MOSS's built-in browser works, so to use apps, the screen or the person's own browser, call attach_environment with a computer first.";
+
+  test("an app is refused in one plain sentence, with no card and nothing kept; back on a computer the kept answer counts again", async () => {
+    const w = await world();
+    await w.js("s_alpha");
+    const card = w.broker.cards()[0]!;
+    await w.broker.answer(card.id, { optionId: "always", hash: card.hash, proof: { via: "sealed-frame", frame: w.broker.frameChannel(card.id)!, input: "click", at: 1 } }, { role: "app" });
+    expect(await w.js("s_alpha")).toBe("told accept");
+    w.book.set("s_alpha", PHONES[0]!.device);
+    expect(await w.js("s_alpha")).toBe(`told decline\n${LINE}`);
+    expect(w.broker.cards()).toEqual([]);
+    expect(w.access.rows().map((r) => [r.id, r.answer])).toEqual([["com.apple.TextEdit", "always"]]);
+    // Another session, attached to nothing, is asked as ever.
+    expect(await w.js("s_beta")).toBe("told accept");
+    w.book.set("s_alpha", "d".repeat(32));
+    expect(await w.js("s_alpha")).toBe("told accept");
+  });
+
+  test("OpenSky's words for the person's refusal give way to the sentence; anything else in the result stays", () => {
+    const sky = (what: string) => `The person does not allow OpenSky to use ${what}. Nothing was done. Go on without it, or tell them; they can change this in settings.`;
+    const refusals = new Set([LINE]);
+    for (const what of ['"Notes"', '"your own browser"', "the person's mouse and keyboard", 'the person\'s mouse and keyboard in "Notes"']) {
+      expect(withRefusals({ content: [{ type: "text", text: `Error: ${sky(what)}\n  at line 2` }], isError: true }, refusals)).toEqual({ content: [{ type: "text", text: `Error: ${LINE}\n  at line 2` }], isError: true });
+    }
+    expect(withRefusals({ content: [{ type: "text", text: "done" }] }, refusals).content).toEqual([{ type: "text", text: "done" }, { type: "text", text: LINE }]);
+    // No refusal of the engine's: the person's own stays said as theirs.
+    expect(withRefusals({ content: [{ type: "text", text: sky('"Notes"') }] }, new Set()).content).toEqual([{ type: "text", text: sky('"Notes"') }]);
   });
 });
 
