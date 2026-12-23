@@ -1466,7 +1466,9 @@ export async function officeKeyStep(ctx: ExampleCtx): Promise<string> {
     writeFileSync(file, e.bytes);
     const dirty = async () => (await inLayer<boolean>(ctx, `!!document.querySelector('${e.p.root} [data-office-dirty]')`))?.value === true;
     lines.push(await savedByKey(ctx, {
-      label: e.app, fresh: { start: async () => { await editorUp(ctx, e.p); await sleep(5000); }, to: join(folder, `Key-${e.app}-new.${e.ext}`) }, ...(e.p === SHEETS ? {} : { inside: `window.${e.p.app}.execute("file.save", {})` }), plugin: PLUGIN_ID, canvas: `${e.p.root} canvas`, file, as: join(folder, `Key-${e.app}-as.${e.ext}`), out, picks: join(ctx.root, UNIT_FILE_PICKS), dirty,
+      label: e.app, fresh: { start: async () => { await editorUp(ctx, e.p); await sleep(5000); }, to: join(folder, `Key-${e.app}-new.${e.ext}`), one: "marks=KEY-ONE", both: "marks=KEY-ONE+KEY-TWO",
+        // The press before the save key may land beside the text, where Documents selects the line, and the next text would replace it.
+        ...(e.p === DOCS ? { between: async () => void (await tool(ctx, "OfficeExecute", { app: e.app, command: "caret.set", params: { pos: { story: "body", path: [0], off: " KEY-ONE".length } } })) } : {}) }, ...(e.p === SHEETS ? {} : { inside: `window.${e.p.app}.execute("file.save", {})` }), plugin: PLUGIN_ID, canvas: `${e.p.root} canvas`, file, as: join(folder, `Key-${e.app}-as.${e.ext}`), out, picks: join(ctx.root, UNIT_FILE_PICKS), dirty,
       open: async (name) => {
         await editorUp(ctx, e.p);
         const opened = await tool(ctx, "OfficeOpen", { path: await treePath(ctx, name), app: e.app, discard: true });

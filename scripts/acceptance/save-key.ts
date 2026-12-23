@@ -50,8 +50,9 @@ export interface KeySaved {
   note(): Promise<string>;
   /** The question an editor asks before it saves for the first time or as another file: answered here. */
   asked?(): Promise<void>;
-  /** Starts the panel with a new document, made from no file, and where that one is saved. */
-  fresh?: { start(): Promise<void>; to: string };
+  /** Starts the panel with a new document, made from no file; where that one is saved; and what it holds after the first save and
+   *  after the second, so that a save that emptied the open document fails here. `between`: what a person does before the second change. */
+  fresh?: { start(): Promise<void>; to: string; one: string; both: string; between?(): Promise<void> };
   /** An editor whose own Save can be told from its Save as: chosen inside it (its command search has one), it is the panel's Save. */
   inside?: string;
   /** An editor that never writes over the file it opened: its first Save asks for a place too. */
@@ -140,12 +141,19 @@ export async function savedByKey(ctx: ExampleCtx, k: KeySaved): Promise<string> 
     rmSync(to, { force: true });
     await k.fresh.start();
     await k.edit("KEY-ONE");
+    const held = async (want: string): Promise<void> => {
+      const got = await k.holds(to);
+      if (got !== want) fail(`${k.label}: the new document ${basename(to)} holds ${got.slice(0, 160)}, not ${want}`);
+    };
     await press(false, to, true);
     await stays();
+    await held(k.fresh.one);
+    await k.fresh.between?.();
     await k.edit("KEY-TWO");
     await press(false, to, false);
     await stays();
-    await again(to, await k.holds(to));
+    await held(k.fresh.both);
+    await again(to, k.fresh.both);
     await k.close();
   }
   return `${k.label}: ${key} wrote ${basename(home)}${k.asksFirst === true ? " (asked for its place once)" : ""} and ${shifted} wrote ${basename(other)}, each closed and opened again with the change in it${k.inside === undefined ? "" : "; its own Save, chosen inside it, wrote the file too"}${k.fresh === undefined ? "" : "; a new document asked for its place once, then was written there, and stayed saved"}`;
