@@ -53,6 +53,7 @@ export const S = {
   projectName: "Project name",
   noProject: "Not a project",
   pickFolder: "Choose a folder",
+  notThere: (folder: string, on: string) => `${on} has no folder named ${folder} among its last ones. Choose one, or clone it from GitHub.`,
   folderPill: (name: string) => `Folder: ${name}`,
   folderMenu: "Folder",
   findFolder: "Search folders and repositories",

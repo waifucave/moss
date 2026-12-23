@@ -26,8 +26,11 @@
 // other plugin reads it.
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import { modelName } from "@waifucave/moss-plugin-sdk/choice-menu";
+import { useMoveSession } from "@waifucave/moss-plugin-sdk/move";
+import { usePreviewUrls } from "@waifucave/moss-plugin-sdk/preview-urls";
 import { Spot, useApprovals, useComposerHost, useKept, usePluginApi, useSpotEntries, useTokens, useUserSend, useWordsAtCursor, useCore, useOpenLink } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Composer } from "./Composer";
 import { argsFor, inScope, refusalText, resultText, type SlashCommand } from "./slash";
 import { MOSS_LEVELS } from "./levels";
@@ -42,6 +45,12 @@ export interface ComposerEntryProps {
   sessionKind?: SessionKind;
   /** Opens the plugins' page, at one of them when it is named (the shell's). */
   onOpenPlugins?: (id?: string) => void;
+  /** Opens the level's menu (the session's own menu asked for it): a new number is a new ask. */
+  openLevel?: number;
+  /** To the page that starts a session, on this environment and in the folder of this name (the shell's). */
+  onNewSession?: (at: { computer: string; folder: string }) => void;
+  /** Goes to a session (the shell's). */
+  onOpenSession?: (session: string) => void;
   /** Opens a panel beside the conversation (the shell's). */
   onOpenPanel?: (id: string) => void;
   /** Asks something in a side chat, and goes on from here in a session of its own (the shell's); `…Off` says why this agent can't. With
@@ -207,6 +216,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   // PNG, JPEG or WebP picture is refused with a line; what is over the size or count bounds always is.
   const [heldFiles, setHeldFiles] = useState<HeldFile[]>([]);
   const held = useRef<HeldFile[]>([]);
+  usePreviewUrls(heldFiles.map((f) => f.previewUrl));
   const heldSeq = useRef(0);
   const takesFiles = kind === "coding";
   const [sending, setSending] = useState(false);
@@ -329,6 +339,23 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const beside = session?.sideOf !== undefined;
   const running = session?.status === "prompting" || session?.status === "starting" || session?.status === "cancelling";
   const cardPending = cards.some((c) => c.session === props.session);
+  // Where the session can go on: the engine moves a coding session of the person's own that works here (no bot's task, no project's, no chat yet), so only that one's
+  // environment name opens a menu. The page itself is the one the sidebar's menu opens.
+  const call = useCallback((method: string, params: unknown) => (core!.call as (m: string, p: unknown) => Promise<unknown>)(method, params), [core]);
+  const goTo = props.onOpenSession;
+  const move = useMoveSession({ call: core ? call : undefined, aside: cardPending, onOpen: (id) => { if (id !== props.session) goTo?.(id); } });
+  const own = core && goTo !== undefined && kind === "coding" && session !== undefined && session.bot === undefined && session.project === undefined && session.chat === undefined && session.archived !== true && computer?.link === "self";
+  const folderName = root?.split("/").filter(Boolean).pop();
+  const begin = kind === "coding" && props.onNewSession !== undefined && where !== undefined && folderName !== undefined
+    ? (name?: string) => props.onNewSession!({ computer: name ?? where, folder: folderName }) : undefined;
+  const others = (computers ?? []).filter((c) => c.name !== where && c.kind !== "phone")
+    .map((c) => ({ name: c.name, ...(c.kind !== undefined ? { kind: c.kind } : {}), ...(c.hasDisplay !== undefined ? { hasDisplay: c.hasDisplay } : {}), ...(c.state === "online" || c.link === "self" ? {} : { off: S.environmentOff }) }));
+  const moves = own === true && others.length > 0;
+  const environments: ComposerProps["environments"] = !moves && begin === undefined ? undefined : {
+    others,
+    ...(moves ? { onContinue: (name: string) => move.open(props.session, session?.title?.trim() || S.thisSession, name) } : {}),
+    ...(begin !== undefined ? { onNew: begin } : {}),
+  };
   const current = session?.model;
   const effort = session?.effort;
   const models = modelsOf(catalog);
@@ -455,7 +482,11 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
   const controlsInside = Number(tokens["composer.controls.inside"] ?? 0) === 1;
 
   return (
+    <>
+    {move.page !== null && createPortal(move.page, document.querySelector<HTMLElement>(".cl-window") ?? document.body)}
     <Composer
+      {...(environments ? { environments } : {})}
+      {...(props.openLevel !== undefined ? { openLevel: props.openLevel } : {})}
       controlsInside={controlsInside}
       botName={props.bot.name}
       value={draft}
@@ -551,5 +582,6 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         <Spot key={`${e.pluginId}#${e.id}`} name="composer.action" spotKey={e.key} entry={`${e.pluginId}#${e.id}`} props={{ bot: props.bot, session: props.session, insert }} />
       ))}
     />
+    </>
   );
 }
