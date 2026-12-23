@@ -47,6 +47,8 @@ export interface SessionPanelDeps {
   contextWindowOf?(model: string): number | undefined;
   /** The plugin MCP servers a session gets, with whether each one's plugin waits for a sign-in. */
   connectorsOf?(view: SessionView): Promise<{ total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean; off?: true }[] }>;
+  /** The same read on the computer that keeps the session; none: it is kept here. */
+  connectorsThere?(view: SessionView): Promise<unknown> | undefined;
   /** Opens a file of this computer in its usual app, or shows it in its folder (`osOpen` unless given). */
   open?(path: string, reveal: boolean): Promise<void>;
   /** What a plugin's OK grants now (the registry's `grantsInForce`), for `session.diff`'s second capability. Absent: a
@@ -149,6 +151,9 @@ export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWo
     [M.sessionConnectors.name]: handler(M.sessionConnectors, async ({ id }) => {
       if (waiting(id)) return { total: 0, needSignIn: 0 };
       const v = viewOf(id);
+      // Away or older: what this environment knows.
+      const there = await deps.connectorsThere?.(v)?.catch(() => undefined);
+      if (there !== undefined) return there as Awaited<ReturnType<NonNullable<SessionPanelDeps["connectorsOf"]>>>;
       return deps.connectorsOf === undefined ? { total: 0, needSignIn: 0 } : deps.connectorsOf(v);
     }),
   };

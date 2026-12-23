@@ -479,7 +479,7 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   // The deletion lane: each a press that asks; the engine's sealed card decides.
   "session.delete": { needs: ["sessions.delete"], gesture: true },
   ...Object.fromEntries(["session.changes", "session.diffLines", "session.branches", "session.tasks", "session.taskSteps", "session.taskOutput"].map((m) => [m, { needs: ["sessions.read", "conversation.read"], gesture: false }])),
-  ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.stopTask", "session.clearTasks", "session.outputOpen", "session.replyFileOpen", "session.folderOpen", "session.organize"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
+  ...Object.fromEntries(["session.switchBranch", "session.createPr", "session.stopTask", "session.clearTasks", "session.outputOpen", "session.replyFileOpen", "session.folderOpen", "session.organize", "session.keepAwake", "session.setPlugin"].map((m) => [m, { needs: ["sessions.work"], gesture: true }])),
   "session.markSeen": { needs: ["sessions.read"], gesture: true },
   "account.delete": { needs: ["data.delete"], gesture: true },
   "account.signIn": { needs: ["data.delete"], gesture: true },
@@ -588,6 +588,8 @@ const WORST: Record<string, Worst> = {
   "session.replyFileOpen": "user's permission press", // opens a file a reply listed in its usual app, as a double-click would; the engine checks the entry and the read rules again
   "session.folderOpen": "user's permission press", // shows the session's own folder in this computer's file manager, as opening it by hand would
   "session.organize": "harmless change", // a session's name and place in the person's list; it goes on as it was, and archiving is taken back the same way
+  "session.keepAwake": "harmless change", // the environment doesn't sleep while the session isn't archived; the same press takes it back
+  "session.setPlugin": "harmless change", // a plugin's tools off for one session, or back to what they are everywhere
   "session.markSeen": "harmless change", // the person's own place in the list of changed files
   "ui.set": "harmless change", // appearance and notification choices, the settings part's own, nothing that runs code
   "plugin.settings.get": "read", // a key's value never: only whether one is set
@@ -918,7 +920,7 @@ describe("the door, table by table: what each entry needs, with what press", () 
       [CONVERSATION_PART]: ["archive.history", "session.resend", "conversation.messageAction", "session.replyFileOpen"],
       [SHELL_PART]: ["account.status", "computer.list", "agent.backends", "agent.start", "ui.pick"],
       "moss/sidebar": ["agent.listOutside", "agent.adoptOutside", "account.status", "computer.list", "session.delete", "session.organize"],
-      "moss/panel": ["session.outputs", "session.context", "session.connectors", "computer.list", "session.changes", "session.branches", "session.switchBranch", "session.createPr", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks", "session.outputOpen"],
+      "moss/panel": ["session.outputs", "session.context", "session.connectors", "session.keepAwake", "session.setPlugin", "computer.list", "session.changes", "session.branches", "session.switchBranch", "session.createPr", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks", "session.outputOpen"],
       "moss/panel-diff": ["session.diff", "session.diffLines", "session.markSeen"],
       "moss/archive": ["archive.list", "archive.history"],
     };

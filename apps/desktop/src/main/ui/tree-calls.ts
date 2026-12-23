@@ -164,6 +164,9 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.clearTasks": press(SESSIONS_WORK),
   // The person's own list: a session renamed, pinned, archived or taken back.
   "session.organize": press(SESSIONS_WORK),
+  // One session's own switches: its environment stays awake for it, a plugin off for it.
+  "session.keepAwake": press(SESSIONS_WORK),
+  "session.setPlugin": press(SESSIONS_WORK),
   "session.markSeen": press(SESSIONS_READ),
   // A file the session delivered, opened in its usual app or shown in its folder: the person's own press.
   "session.outputOpen": press(SESSIONS_WORK),

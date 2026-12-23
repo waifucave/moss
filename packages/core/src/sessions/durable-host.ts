@@ -287,13 +287,13 @@ export interface SessionMeta {
 
 export interface SessionHanding { to: string; move: string; copy?: string; /** It had ended already: if it stays, it isn't opened again. */ ended?: true; /** Not the person's move: its agent runs there already (`SessionMoves.settleIn`). */ quiet?: true; /** What this move adds to `SessionMeta.moved`. */ moved?: Moved }
 /** What of a session's settings goes with it when it is handed over; the rest is its computer's own. */
-export const HANDED_META = ["title", "titleBy", "pinned", "archived", "archivedWhy", "organizedAt", "backend", "model", "effort", "definition", "shellMode", "attachedComputer", "level", "workBranches", "tasksClearedAt", "startedBy", "wroteBy", "moved"] as const;
+export const HANDED_META = ["title", "titleBy", "pinned", "archived", "archivedWhy", "organizedAt", "backend", "model", "effort", "definition", "shellMode", "attachedComputer", "level", "pluginsOff", "workBranches", "tasksClearedAt", "startedBy", "wroteBy", "moved"] as const;
 export type HandedMeta = Partial<Pick<SessionMeta, (typeof HANDED_META)[number]>>;
 /** What the computers that have a handed-over session tell each other of it (`kept-there.ts`); `settings` only from its keeper. */
 export interface ToldSession {
   id: string; title?: string; titleBy?: TitleSource; pinned?: boolean; archived?: boolean; archivedWhy?: string;
   at: NonNullable<SessionMeta["organizedAt"]>;
-  settings?: { model?: string; effort?: string; level?: string };
+  settings?: { model?: string; effort?: string; level?: string; awake?: true };
 }
 
 /** The fields `update` and a reattaching `open` may change; who the session is (kind, bot, parent) never changes.
@@ -2517,9 +2517,9 @@ export class DurableSessionHost implements SessionHost {
 
   told(id: string): ToldSession {
     const { meta } = this.#must(id);
-    const { title, titleBy, pinned, archived, archivedWhy, model, effort, level } = meta;
+    const { title, titleBy, pinned, archived, archivedWhy, model, effort, level, awake } = meta;
     const plain = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
-    return { id, ...plain({ title, titleBy, pinned, archived, archivedWhy }), at: { ...meta.organizedAt }, ...(this.keptHere(id) ? { settings: plain({ model, effort, level }) } : {}) };
+    return { id, ...plain({ title, titleBy, pinned, archived, archivedWhy }), at: { ...meta.organizedAt }, ...(this.keptHere(id) ? { settings: plain({ model, effort, level, awake }) } : {}) };
   }
 
   /** What `from` told of a session both have: the keeper's settings on its copy, and each of name, pin and archive that was changed
@@ -2540,7 +2540,7 @@ export class DurableSessionHost implements SessionHost {
     take("pinned", { pinned: t.pinned });
     take("archived", { archived: t.archived, archivedWhy: t.archivedWhy });
     if (Object.keys(at).length > 0) patch.organizedAt = at;
-    if (keeper && t.settings !== undefined) Object.assign(patch, { model: t.settings.model, effort: t.settings.effort, level: t.settings.level });
+    if (keeper && t.settings !== undefined) Object.assign(patch, { model: t.settings.model, effort: t.settings.effort, level: t.settings.level, awake: t.settings.awake });
     if (Object.entries(patch).every(([k, v]) => Bun.deepEquals(s.meta[k as keyof SessionMeta], v))) return;
     this.#writeMeta(s, patch);
     this.#emitView(s);

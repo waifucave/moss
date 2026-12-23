@@ -99,7 +99,7 @@ describe("every place is a row", () => {
     "plugin:*": () => screen.queryByRole("button", { name: "Web's settings" }),
     "opensky:*": () => document.querySelector("[data-item='opensky:com.example.notebook']"),
   };
-  const push = (app: SettingsAppName) => ["enabled", "message", "agent-finished", "attention", "routine-result", app === "moss" ? "bot.pip" : "session.s_1"].map((k) => ({ id: `push.${k}`, title: `Phone alerts for ${k}`, value: true }));
+  const push = (app: SettingsAppName) => ["enabled", "message", "agent-finished", "attention", "approvals", "routine-result", app === "moss" ? "bot.pip" : "session.s_1"].map((k) => ({ id: `push.${k}`, title: `Phone alerts for ${k}`, value: true }));
   const { DEFAULT_SHARD } = require("@waifucave/moss-plugin-sdk/ui") as typeof import("@waifucave/moss-plugin-sdk/ui");
   const mode = { title: "How agents reach your other environments", value: "attached", choices: [{ value: "attached", title: "Attached" }], change: "yes" };
   // The bots' panel, and the pages other plugins (or MOSS alone) draw, have their own tests.

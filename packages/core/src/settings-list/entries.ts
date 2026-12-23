@@ -274,12 +274,12 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
   const put = (entry: Omit<SettingsRecordEntry, "rule"> & { rule: SettingsRecordEntry["rule"] }, set?: OwnSetting["set"]) =>
     out.push({ entry, ...(set ? { set } : {}) });
 
-  function alertToggle(key: string, title: string, bot?: string) {
+  function alertToggle(key: string, title: string, bot?: string, more?: string) {
     if (!s.alerts || !state.alerts) return;
     const setup = key === "enabled" && !state.alerts.ready;
     put({
       id: "push." + key, section: "notifications", title, apps: bot ? MOSS : key.startsWith("session.") ? CODE : BOTH,
-      ...(setup ? { help: "Notifications need a set-up step" } : {}),
+      ...(setup ? { help: "Notifications need a set-up step" } : more === undefined ? {} : { help: more }),
       kind: "toggle", value: state.alerts.values[key] !== false, belongs: bot ? { bot } : "computer", rule: "open",
     }, async value => {
       if (typeof value !== "boolean") throw new ContractError("invalid", "Choose on or off.");
@@ -432,6 +432,7 @@ export function settingsEntries(s: SettingsSetters, state: SettingsState, parts:
   alertToggle("message", "Bot replies on your phone");
   alertToggle("agent-finished", "Agent finishes on your phone");
   alertToggle("attention", "Questions and approvals on your phone");
+  alertToggle("approvals", "Answer approvals on your phone", undefined, "Off: an approval waits until you answer it on a computer. Questions still reach your phone.");
   alertToggle("routine-result", "Routine results on your phone");
   for (const session of state.alerts?.sessions ?? []) {
     alertToggle("session." + session.id, ("Phone alerts for " + session.title).slice(0, 200));

@@ -6902,6 +6902,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         coreEvent: (event, o) => mossServer?.coreEvent(event, o) ?? 0,
         // Lane RT: program-named answers verify with their program's key; the broker's cards go to the router.
         programKeys,
+        phonesAnswer: () => settings?.phoneAlerts?.approvals !== false,
         cardRouting: (broker) => {
           if (mossServer === undefined) return () => {};
           // A connection that subscribes to `approvals` is told the cards already pending (ipc/moss.ts `pendingCards`).
