@@ -1,6 +1,6 @@
-// What the stroke row (creative-step.ts) takes for the stroke that was drawn, and what it doesn't.
+// What the stroke row (creative-step.ts, stroke.ts) takes for the stroke that was drawn, and what it doesn't.
 import { expect, test } from "bun:test";
-import { inkOf, strayFrom } from "./creative-step";
+import { inkOf, strayFrom } from "./stroke";
 
 const way = Array.from({ length: 21 }, (_, i) => [300 + i * 9, 400 - i * 3] as [number, number]);
 

@@ -9,6 +9,7 @@
 //
 // The bundled editors are staged into the source run on GitHub's runners only (the workflow stages them), so these rows
 // run there: off a runner each row says so and skips. Every fact is printed as an evidence line, `creative <os> <fact>=<value>`. Rows say what they assert.
+import { inkOf, STROKE, strayFrom } from "./stroke";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -708,9 +709,6 @@ export async function creativeKeyStep(ctx: ExampleCtx): Promise<string> {
   })();
 }
 
-/** The way every stroke is given, from the middle of the canvas: 180 to the right and 60 down. */
-const STROKE = { dx: 180, dy: 60 };
-
 /** A stroke by real mouse input over the panel's canvas, held still in the middle for longer than the panel's own look at its editor
  *  (every 2 s), as a person does who thinks while they sign. */
 async function strokeWithPause(ctx: ExampleCtx, p: PanelSel): Promise<void> {
@@ -734,26 +732,6 @@ async function strokeWithPause(ctx: ExampleCtx, p: PanelSel): Promise<void> {
   }
   await sleep(200);
   await mouse("mouseReleased", 1, 0);
-}
-
-/** Whether the points are the way the stroke was given, whatever the scale and whichever way up: said in words when they aren't. */
-export function strayFrom(points: readonly (readonly [number, number])[], way = STROKE): string | undefined {
-  const [a, b] = [points[0], points[points.length - 1]];
-  if (a === undefined || b === undefined || points.length < 2) return `only ${points.length} point(s)`;
-  const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
-  const long = Math.hypot(dx, dy);
-  if (long === 0) return "it ends where it began";
-  const slope = Math.abs(dy / dx);
-  if (Math.abs(slope - way.dy / way.dx) > 0.06) return `it goes ${slope.toFixed(2)} down for each step across, not ${(way.dy / way.dx).toFixed(2)}`;
-  const off = points.map(([x, y]) => Math.abs((x - a[0]) * dy - (y - a[1]) * dx) / long / long);
-  const worst = Math.max(...off);
-  return worst > 0.03 ? `a point lies ${(worst * 100).toFixed(0)}% of its length beside it: ${points[off.indexOf(worst)]!.map((n) => n.toFixed(1)).join(", ")}` : undefined;
-}
-
-/** The strokes of a PDF's freehand marks (`/InkList`). */
-export function inkOf(pdf: Uint8Array): [number, number][] {
-  const list = /\/InkList\s*\[\s*\[([^\]]+)\]/.exec(new TextDecoder("latin1").decode(pdf))?.[1]?.trim().split(/\s+/).map(Number) ?? [];
-  return Array.from({ length: Math.floor(list.length / 2) }, (_, i) => [list[2 * i]!, list[2 * i + 1]!]);
 }
 
 /** The paths an SVG draws, each as points along it, by the browser's own reading. */
