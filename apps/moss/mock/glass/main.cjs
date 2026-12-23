@@ -33,17 +33,38 @@ app.whenReady().then(async () => {
     for (const keyCode of "Hello there") over.webContents.sendInputEvent({ type: "char", keyCode });
     setTimeout(async () => { lay(); console.log("focused", win.isFocused(), over.isFocused(), await over.webContents.executeJavaScript("[document.hasFocus(), document.querySelector('textarea').value]")); }, 400);
   }, 7000); }
+  // GLASS_CHORDS: presses the window's keys in the small window and says what the page did.
+  if (process.env.GLASS_CHORDS) setTimeout(async () => {
+    const say = async (what) => console.log(what, await win.webContents.executeJavaScript("JSON.stringify({ bot: document.querySelector('[data-bot-row][aria-current]')?.dataset.botRow, open: document.querySelector('[role=dialog]')?.getAttribute('aria-label') ?? null, side: document.querySelector('.window').dataset.side ?? null })"), await over.webContents.executeJavaScript("JSON.stringify([document.querySelector('[data-bot-row][aria-current]')?.dataset.botRow, document.querySelector('.composer__box textarea').value, document.hasFocus()])"));
+    const press = async (w, what, keyCode, modifiers = []) => { for (const type of ["keyDown", ...(modifiers.length === 0 && keyCode.length === 1 ? ["char"] : []), "keyUp"]) w.webContents.sendInputEvent({ type, keyCode, modifiers }); await new Promise((r) => setTimeout(r, 900)); await say(what); };
+    await toBox(); await say("start");
+    await press(over, "cmd 3", "3", ["meta"]); await press(over, "alt up", "Up", ["alt"]); await press(over, "cmd k", "K", ["meta"]); await press(win, "escape", "Escape");
+    win.focus(); win.webContents.focus(); await press(win, "letter on the page", "h"); await press(over, "cmd return", "Enter", ["meta"]); await press(over, "second line", "i"); console.log("box", over.getBounds().height, at.h);
+  }, 4000);
   for (const w of [win, over]) for (const e of ["focus", "blur"]) w.on(e, () => setTimeout(lay, 30));
   win.on("resize", lay);
   win.on("move", lay);
   let bot;
   ipcMain.on("page", (_e, m) => { at = m; lay(); setTimeout(lay, 50); if (m.bot && m.bot !== bot) { bot = m.bot; over.webContents.send("bot", bot); } });
+  let side;
+  ipcMain.on("page", (_e, m) => { if (m.side !== side) { side = m.side; over.webContents.send("side", side); } });
+  // The page takes the key; what it opens (a search, a dialog) keeps the keyboard, otherwise the box has it back.
+  ipcMain.on("key", (_e, k) => {
+    win.focus(); win.webContents.focus();
+    const keyCode = /^(?:Digit|Key)(.)$/.exec(k.code)?.[1] ?? { Comma: ",", ArrowUp: "Up", ArrowDown: "Down", Escape: "Escape" }[k.code];
+    const modifiers = [...(k.meta ? ["meta"] : []), ...(k.alt ? ["alt"] : [])];
+    for (const type of ["keyDown", "keyUp"]) win.webContents.sendInputEvent({ type, keyCode, modifiers });
+    setTimeout(async () => { if (await win.webContents.executeJavaScript("document.querySelector('[role=dialog], dialog[open]') === null")) toBox(); }, 350);
+  });
+  const toBox = () => { over.focus(); over.webContents.focus(); return over.webContents.executeJavaScript("document.querySelector('.composer__box textarea')?.focus()"); };
+  ipcMain.on("letter", async (_e, k) => { await toBox(); over.webContents.sendInputEvent({ type: "char", keyCode: k.key }); });
   ipcMain.on("over", (_e, m) => win.webContents.send("height", m.height));
   for (const c of [win.webContents, over.webContents]) c.on("console-message", (e) => { if (e.level === "error") console.log(e.message); });
   await Promise.all([win.loadURL(page), over.loadURL(page)]);
   await win.webContents.insertCSS("[data-glass] .conversation[data-floating] .composer__box { background: none !important; backdrop-filter: none !important; box-shadow: none !important; height: var(--glass-box, 46px) } [data-glass] .composer__box > * { visibility: hidden } [data-glass] { --glass: 1 }");
   await over.webContents.insertCSS("html, body, #mock, .window, .middle { background: transparent !important; box-shadow: none !important } body * { visibility: hidden } .composer__box, .composer__box * { visibility: visible } .conversation[data-floating] .composer__box { position: fixed !important; inset: 0; background: none !important; backdrop-filter: none !important; box-shadow: none !important } textarea:placeholder-shown { height: 46px !important }");
   win.show();
+  app.focus({ steal: true });
   lay();
   setTimeout(() => { if (bot) over.webContents.send("bot", bot); lay(); console.log("window", win.getMediaSourceId()); }, 1500);
   // GLASS_FOCUS: wakes the small window as the system does, then a Tab as the person would, and says what holds the keyboard each time.

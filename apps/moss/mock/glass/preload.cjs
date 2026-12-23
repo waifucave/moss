@@ -11,7 +11,7 @@ const look = () => {
   const b = box();
   if (b) {
     const r = b.getBoundingClientRect();
-    const said = over ? { height: Math.max(46, b.querySelector("textarea")?.offsetHeight ?? 46) } : { x: r.x, y: r.y, w: r.width, h: r.height, bot: bot(), away: covered(b, r) };
+    const said = over ? { height: Math.max(46, b.querySelector("textarea")?.offsetHeight ?? 46) } : { x: r.x, y: r.y, w: r.width, h: r.height, bot: bot(), away: covered(b, r), side: document.querySelector(".window")?.hasAttribute("data-side") === true };
     const text = JSON.stringify(said);
     if (text !== last) { last = text; ipcRenderer.send(over ? "over" : "page", said); }
   }
@@ -31,5 +31,21 @@ if (over) {
     if (document.hasFocus() && field) field.focus(); else e.target.blur();
   }, true);
 }
+// The window's own keys pressed in the small window belong to the page under it; letters typed on that page belong to the box.
+let side = false;
+ipcRenderer.on("side", (_e, on) => { side = on; });
+window.addEventListener("keydown", (e) => {
+  const words = e.target instanceof Element && e.target.closest("input, textarea, select, [contenteditable], [role=dialog]") !== null;
+  let to;
+  if (over) {
+    const chord = e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && /^(?:Digit[1-9]|Key[NKF]|Comma)$/.test(e.code);
+    const arrow = e.altKey && !e.metaKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && document.querySelector(".composer__box textarea")?.value === "";
+    if (chord || arrow || (e.key === "Escape" && side)) to = "key";
+  } else if (!words && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.length === 1 && e.key !== " " && document.documentElement.hasAttribute("data-glass")) to = "letter";
+  if (to === undefined) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  ipcRenderer.send(to, { key: e.key, code: e.code, meta: e.metaKey, alt: e.altKey });
+}, true);
 ipcRenderer.on("bot", (_e, id) => { const go = () => { const row = document.querySelector(`[data-bot-row="${id}"]`); if (row) row.click(); else setTimeout(go, 100); }; go(); });
 ipcRenderer.on("height", (_e, h) => { document.documentElement.style.setProperty("--glass-box", `${h}px`); });
