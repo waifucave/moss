@@ -70,7 +70,8 @@
   --float-shadow: 0 10px 30px rgba(0, 0, 0, 0.14), 0 2px 8px rgba(0, 0, 0, 0.08);
   --scrim: rgba(0, 0, 0, 0.18);
   --radius: 14px;
-  --page-radius: 26px;
+  /* The page's round side beside a strip: the corner macOS 26 and later gives this window (16). */
+  --page-radius: 16px;
   --glass-blur: 16px;
   /* The top bars' backing: the content plane at 99% under a heavy blur, so a line scrolled under a bar is never readable through it
      . */

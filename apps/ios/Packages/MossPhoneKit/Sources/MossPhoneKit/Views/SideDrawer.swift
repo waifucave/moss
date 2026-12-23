@@ -172,9 +172,10 @@ public struct SideDrawer<Sidebar: View, Content: View>: View {
             let measured = geo.concentricCornerRadii?.topLeading ?? 0
             let fallback = min(geo.size.width, geo.size.height) * 0.13
             let radius = measured > 0 ? measured : fallback
-            // Beside the panel only the page's near side is rounded, as on the desktop; its far side is the window's own.
+            // Beside the panel only the page's near side is rounded, with the window's own corner, as on the desktop; its far side is the window's.
             let swapped = docked && side?.open == true, aside = side?.width ?? 0
-            let near = docked ? (swapped ? 0 : 26) : radius, far = docked ? (swapped ? 26 : 0) : radius
+            let own = measured > 0 ? measured : 26
+            let near = docked ? (swapped ? 0 : own) : radius, far = docked ? (swapped ? own : 0) : radius
             let card = UnevenRoundedRectangle(topLeadingRadius: near, bottomLeadingRadius: near, bottomTrailingRadius: far, topTrailingRadius: far, style: .continuous)
             let width = fullWidth ? geo.size.width - insets.leading - insets.trailing : fixedWidth ?? min(geo.size.width * 0.82, 340)
             // Reduce Motion: the page stays in place and the panel fades in over it, nothing slides.
