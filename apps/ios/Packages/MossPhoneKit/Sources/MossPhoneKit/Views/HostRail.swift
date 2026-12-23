@@ -77,6 +77,7 @@ extension View {
 
 struct HostRail: View {
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.windowControls) private var windowControls
     let model: BotsListModel
     let cards: CardsModel
     let current: String?
@@ -350,6 +351,17 @@ struct HostRail: View {
                                          end: max(0, g.contentSize.height + g.contentInsets.top + g.contentInsets.bottom - g.containerSize.height),
                                          top: g.contentInsets.top, bottom: g.containerSize.height - g.contentInsets.bottom)
                             } action: { view = $1 }
+                            // Under the window's own buttons the strip begins lower: the faces are gone before that edge, as at the foot.
+                            .overlay(alignment: .top) {
+                                if windowControls.height > 0 {
+                                    LinearGradient(stops: [.init(color: Theme.drawer, location: 0), .init(color: Theme.drawer.opacity(0.92), location: 0.3),
+                                                           .init(color: Theme.drawer.opacity(0.55), location: 0.65), .init(color: Theme.drawer.opacity(0), location: 1)],
+                                                   startPoint: .top, endPoint: .bottom)
+                                        .frame(height: 64)
+                                        .ignoresSafeArea(.container, edges: .top)
+                                        .allowsHitTesting(false)
+                                }
+                            }
                             .overlay(alignment: .topLeading) { inHand }
                             // The list's, not a row's: a row on its way to another place may be drawn anew, and the hold goes on.
                             .gesture(HoldToMove(began: { lift(at: $0.y) }, moved: { follow($0.y) }, ended: { drop(cancelled: $0) }))
