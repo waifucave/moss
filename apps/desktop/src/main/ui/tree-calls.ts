@@ -39,7 +39,7 @@ const MOSS_TREE = "moss";
  *  (the level, keys, tools, the relay), so the list is the app's own Settings page's alone. */
 export const SETTINGS_PART = "moss/settings";
 /** The one settings list's calls (G1): served to the settings part only. */
-export const SETTINGS_LIST_CALLS: ReadonlySet<string> = new Set(["settings.list", "settings.choices", "settings.icon", "settings.set", "reads.list", "reads.deny", "reads.remove"]);
+export const SETTINGS_LIST_CALLS: ReadonlySet<string> = new Set(["settings.list", "settings.choices", "settings.icon", "settings.set", "settings.openFile", "reads.list", "reads.deny", "reads.remove", "coding.list", "coding.get", "coding.set"]);
 
 export type Disposition = "read" | "gesture" | "card" | "unserved";
 
@@ -168,12 +168,18 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.clearTasks": press(SESSIONS_WORK),
   // The person's own list: a session renamed, pinned, archived or taken back.
   "session.organize": press(SESSIONS_WORK),
+  // The session the person has open is read; it changes nothing but its mark in the list, and comes without a press.
+  "session.read": read(SESSIONS_READ),
+  // One session's own switches: its environment stays awake for it, a plugin off for it.
+  "session.keepAwake": press(SESSIONS_WORK),
+  "session.setPlugin": press(SESSIONS_WORK),
   "session.markSeen": press(SESSIONS_READ),
   // A file the session delivered, opened in its usual app or shown in its folder: the person's own press.
   "session.outputOpen": press(SESSIONS_WORK),
   // A file a reply listed: opened or shown in its folder at the press; whether it is still there is a read (`listing` below).
   "session.replyFileOpen": press(SESSIONS_WORK),
   "session.folderOpen": press(SESSIONS_WORK),
+  "session.programs": read(SESSIONS_WORK),
   // The session as a file, where the person puts it in main's own save dialog (`session-export.ts`): what a reader of it sees.
   "session.export": { ...press(SESSIONS_READ), chat: NOT_A_SETTING.session },
   // A session moved to another of the person's environments (`move-calls.ts`): begun, chosen for and given up by the person's own
@@ -293,6 +299,12 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "reads.list": read(APP_SETTINGS),
   "reads.deny": press(APP_SETTINGS),
   "reads.remove": press(APP_SETTINGS),
+  // The settings file in the person's own editor (Settings, Account): their press.
+  "settings.openFile": press(APP_SETTINGS),
+  // What MOSS's coding agent is told of each project, and what it noted (Settings, Coding): the settings part's alone too.
+  "coding.list": read(APP_SETTINGS),
+  "coding.get": read(APP_SETTINGS),
+  "coding.set": press(APP_SETTINGS),
   // "Use moss in the terminal" (protocol/src/sessions.ts; the set is role app, userOnly and windowOnly): the state is a read of a few files,
   // and the switch, which writes a line in the person's shell startup file (Windows: their Path), is the person's own press in Settings.
   "cli.path.get": read(APP_SETTINGS),

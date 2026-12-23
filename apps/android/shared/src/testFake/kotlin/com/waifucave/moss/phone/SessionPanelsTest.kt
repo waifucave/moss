@@ -26,6 +26,16 @@ class SessionPanelsTest {
         assertTrue(runCatching { SessionEdit.Title("x".repeat(201)) }.isFailure)
     }
 
+    @Test fun aSessionKeepsItsEnvironmentAwakeAndTurnsAConnectorOff() = runTest {
+        val model = SessionsListModel(FakeEngineClient())
+        model.setOption("c2", SessionOption.Awake(true))
+        model.setOption("c2", SessionOption.Connector("issues", false))
+        val now = model.options("c2")
+        assertTrue(now.awake)
+        assertEquals(listOf("calendar" to true, "issues" to false), now.connectors.map { it.id to it.on })
+        assertFalse(model.options("c1").awake)
+    }
+
     @Test fun readsOnlyCompleteUnchangedFilesAndRejectsBadNames() = runTest {
         val c = FakeEngineClient()
         var stamp = 1L

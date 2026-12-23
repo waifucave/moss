@@ -76,7 +76,8 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
   const scroller = useRef<HTMLDivElement>(null);
   /** Where paging back goes on from (the engine's `before`), and whether anything is older. */
   const more = useRef<{ before?: number; hasMore: boolean; loading: boolean; gen: number }>({ hasMore: false, loading: false, gen: 0 });
-  /** The scroll height and position before older messages went in above: the same message stays under the eye. */
+  /** The scroll height and position before something came or went above the reader (older messages, the line that says they are
+   *  being read): the same message stays under the eye. */
   const anchor = useRef<{ height: number; top: number } | undefined>(undefined);
   const followEnd = useCallback(() => {
     const el = scroller.current;
@@ -209,12 +210,26 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
     bridge().markRead(id);
     return () => { live = false; clearTimeout(wake); clearTimeout(next); showAll.current = () => undefined; off(); };
   }, [id, rereads]);
+  /** Said just before a change above the reader is drawn; `stayInPlace` puts the scroll right once it is. */
+  const keepPlace = (): void => {
+    const el = scroller.current;
+    anchor.current = el !== null ? { height: el.scrollHeight, top: el.scrollTop } : undefined;
+  };
+  /** The message that was under the eye stays there (the browser's own anchoring is off here: the end is followed by hand). False when there was no place to keep. */
+  const stayInPlace = (): boolean => {
+    const el = scroller.current, a = anchor.current;
+    anchor.current = undefined;
+    if (el === null || a === undefined || following.current) return false;
+    el.scrollTop = el.scrollHeight - a.height + a.top;
+    return true;
+  };
   /** Reads the page before the oldest message shown and puts it in above, keeping the scroll where it was. */
   const loadOlder = async (): Promise<void> => {
     const m = more.current;
     if (props.compact || m.loading || !m.hasMore || m.before === undefined) return;
     const gen = m.gen;
     m.loading = true;
+    keepPlace();
     setOlder("loading");
     let before: number | undefined = m.before;
     let hasMore = true;
@@ -228,12 +243,10 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
       before = page.before;
     }
     if (more.current.gen !== gen) return;
-    const el = scroller.current;
-    anchor.current = el !== null ? { height: el.scrollHeight, top: el.scrollTop } : undefined;
+    keepPlace();
     more.current = { ...(before !== undefined ? { before } : {}), hasMore, loading: false, gen };
     setOlder(hasMore ? "idle" : "start");
     if (got.length > 0) setMessages((now) => merge(got, now));
-    else anchor.current = undefined;
   };
   const onScroll = (): void => {
     const el = scroller.current;
@@ -249,18 +262,12 @@ export function Conversation(props: { pairing?: MossView["pairing"]; onFiles?: (
   };
   useLayoutEffect(() => {
     const el = scroller.current;
-    const a = anchor.current;
-    if (el !== null && a !== undefined && !following.current) {
-      // Older messages went in above: the one that was under the eye stays there.
-      anchor.current = undefined;
-      el.scrollTop = el.scrollHeight - a.height + a.top;
-    } else {
-      anchor.current = undefined;
-      followEnd();
-    }
+    if (!stayInPlace()) followEnd();
     // A first page too short to scroll can't be scrolled up: the next one is read at once.
     if (el !== null && el.clientHeight > 0 && el.scrollHeight <= el.clientHeight + OLDER_AT && more.current.hasMore) void loadOlder();
   }, [messages, followEnd]);
+  // The line above the messages comes, goes or changes with no message beside it.
+  useLayoutEffect(() => { stayInPlace(); }, [older]);
   useLayoutEffect(followEnd, [props.cards.length, followEnd]);
   // A card in this conversation grows to its own height once its frame has drawn: keep the end, with the card's
   // buttons, in view.

@@ -785,6 +785,14 @@
                     "all"
                   ]
                 },
+                "unread": {
+                  "type": "boolean",
+                  "const": true
+                },
+                "awake": {
+                  "type": "boolean",
+                  "const": true
+                },
                 "startedBy": {
                   "oneOf": [
                     {
@@ -1554,6 +1562,14 @@
                   "short",
                   "all"
                 ]
+              },
+              "unread": {
+                "type": "boolean",
+                "const": true
+              },
+              "awake": {
+                "type": "boolean",
+                "const": true
               },
               "startedBy": {
                 "oneOf": [
@@ -3324,8 +3340,56 @@
         "additionalProperties": false
       }
     },
+    "session.programs": {
+      "doc": "The editors and terminals installed on this environment that a session's folder opens in.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "programs": {
+            "maxItems": 40,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "programs"
+        ],
+        "additionalProperties": false
+      }
+    },
     "session.folderOpen": {
-      "doc": "The person's own app shows a session's folder in this computer's file manager. Refused for a session whose folder is on another computer.",
+      "doc": "The person's own app shows a session's folder in this computer's file manager, or opens it in one of the programs `session.programs` names. Refused for a session whose folder is on another computer.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
@@ -3341,6 +3405,11 @@
             "minLength": 1,
             "maxLength": 128,
             "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "program": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
           }
         },
         "required": [
@@ -3611,6 +3680,10 @@
                 },
                 "needSignIn": {
                   "type": "boolean"
+                },
+                "off": {
+                  "type": "boolean",
+                  "const": true
                 }
               },
               "required": [
@@ -4116,8 +4189,139 @@
         "additionalProperties": false
       }
     },
+    "session.read": {
+      "doc": "The person has this coding session open: it is no longer unread.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "remote"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "session.keepAwake": {
+      "doc": "Keeps the environment a coding session runs on from sleeping while the session isn't in the archive. A closed laptop sleeps all the same.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "remote"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "on": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "on"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "session.setPlugin": {
+      "doc": "Turns a plugin's tools and skills off for one coding session, or on again. It stays on everywhere else.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "remote"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "plugin": {
+            "type": "string",
+            "maxLength": 81,
+            "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+          },
+          "on": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "plugin",
+          "on"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
     "session.organize": {
-      "doc": "Rename, pin or archive a coding session in the person's list, or choose how much of its work its conversation shows. Archiving only hides the row. The session keeps running and can be restored.",
+      "doc": "Rename, pin, archive or mark as unread a coding session in the person's list, or choose how much of its work its conversation shows. Archiving only hides the row. The session keeps running and can be restored.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
@@ -4189,6 +4393,19 @@
                 },
                 "required": [
                   "transcript"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "unread": {
+                    "type": "boolean",
+                    "const": true
+                  }
+                },
+                "required": [
+                  "unread"
                 ],
                 "additionalProperties": false
               }
@@ -8861,6 +9078,14 @@
                   "short",
                   "all"
                 ]
+              },
+              "unread": {
+                "type": "boolean",
+                "const": true
+              },
+              "awake": {
+                "type": "boolean",
+                "const": true
               },
               "startedBy": {
                 "oneOf": [

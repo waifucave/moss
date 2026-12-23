@@ -263,6 +263,10 @@ export interface SessionMeta {
   pinned?: boolean;
   /** How much its conversation shows (`SessionView.transcript`); absent: the usual. */
   transcript?: "short" | "all";
+  /** Not read since its last turn ended (`unread.ts`); this environment stays awake for it; the plugins turned off for it. */
+  unread?: true;
+  awake?: true;
+  pluginsOff?: string[];
   archived?: boolean;
   /** Why MOSS put it in the archive itself, for the person. */
   archivedWhy?: string;
@@ -288,13 +292,13 @@ export interface SessionMeta {
 
 export interface SessionHanding { to: string; move: string; copy?: string; /** It had ended already: if it stays, it isn't opened again. */ ended?: true; /** Not the person's move: its agent runs there already (`SessionMoves.settleIn`). */ quiet?: true; /** What this move adds to `SessionMeta.moved`. */ moved?: Moved }
 /** What of a session's settings goes with it when it is handed over; the rest is its computer's own. */
-export const HANDED_META = ["title", "titleBy", "pinned", "transcript", "archived", "archivedWhy", "organizedAt", "backend", "model", "effort", "definition", "shellMode", "attachedComputer", "level", "workBranches", "tasksClearedAt", "startedBy", "wroteBy", "moved"] as const;
+export const HANDED_META = ["title", "titleBy", "pinned", "transcript", "archived", "archivedWhy", "organizedAt", "backend", "model", "effort", "definition", "shellMode", "attachedComputer", "level", "pluginsOff", "workBranches", "tasksClearedAt", "startedBy", "wroteBy", "moved"] as const;
 export type HandedMeta = Partial<Pick<SessionMeta, (typeof HANDED_META)[number]>>;
 /** What the computers that have a handed-over session tell each other of it (`kept-there.ts`); `settings` only from its keeper. */
 export interface ToldSession {
   id: string; title?: string; titleBy?: TitleSource; pinned?: boolean; transcript?: "short" | "all"; archived?: boolean; archivedWhy?: string;
   at: NonNullable<SessionMeta["organizedAt"]>;
-  settings?: { model?: string; effort?: string; level?: string };
+  settings?: { model?: string; effort?: string; level?: string; awake?: true };
 }
 
 /** The fields `update` and a reattaching `open` may change; who the session is (kind, bot, parent) never changes.
@@ -2023,10 +2027,11 @@ export class DurableSessionHost implements SessionHost {
   }
 
   /** List changes never stop a driver or discard a conversation. Publish only after the write succeeds. */
-  organize(id: string, edit: { title: string } | { pinned: boolean } | { transcript: "short" | "standard" | "all" } | { archived: boolean; why?: string }): void {
+  organize(id: string, edit: { title: string } | { pinned: boolean } | { transcript: "short" | "standard" | "all" } | { archived: boolean; why?: string } | { unread: true }): void {
     const s = this.#sessions.get(id);
     if (!s) throw new ContractError("not_found", "No such session");
     if (s.meta.kind !== "coding" && s.meta.kind !== "agent") throw new ContractError("refused", "Choose a coding session");
+    if ("unread" in edit) return this.setOwn(id, { unread: edit.unread });
     const next = { ...s.meta };
     if ("title" in edit) {
       const title = titleText(edit.title, 200);
@@ -2055,6 +2060,28 @@ export class DurableSessionHost implements SessionHost {
   sideChats(id: string): SessionView[] {
     return [...this.#sessions.values()].filter((s) => s.meta.sideOf === id && s.meta.arriving === undefined).map((s) => this.#viewOf(s)).sort((a, b) => a.startedAt - b.startedAt);
   }
+
+  /** What the person set of one session on this environment alone. */
+  setOwn(id: string, o: { unread?: boolean; awake?: boolean; plugin?: { id: string; on: boolean } }): void {
+    const s = this.#must(id);
+    if (s.meta.kind !== "coding" && s.meta.kind !== "agent") throw new ContractError("refused", "Choose a coding session");
+    const next: SessionMeta = { ...s.meta };
+    for (const k of ["unread", "awake"] as const) { if (o[k] === true) next[k] = true; else if (o[k] === false) delete next[k]; }
+    if (o.plugin !== undefined) {
+      const { id: plugin, on } = o.plugin;
+      const off = (next.pluginsOff ?? []).filter((p) => p !== plugin);
+      if (!on) off.push(plugin);
+      if (off.length === 0) delete next.pluginsOff; else next.pluginsOff = off;
+    }
+    if (JSON.stringify(next) === JSON.stringify(s.meta)) return;
+    writeJsonAtomic(sessionMetaPath(this.#home, next.bot, id), next);
+    s.meta = next;
+    s.view = viewOfMeta(next, s.view.status, s.view.updatedAt, s.view.failure);
+    this.#emitView(s);
+  }
+
+  /** The plugins turned off for a session. */
+  pluginsOff(id: string): readonly string[] { return this.#sessions.get(id)?.meta.pluginsOff ?? []; }
 
   readonly #asleepListeners = new Set<() => void>();
 
@@ -2506,9 +2533,9 @@ export class DurableSessionHost implements SessionHost {
 
   told(id: string): ToldSession {
     const { meta } = this.#must(id);
-    const { title, titleBy, pinned, transcript, archived, archivedWhy, model, effort, level } = meta;
+    const { title, titleBy, pinned, transcript, archived, archivedWhy, model, effort, level, awake } = meta;
     const plain = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
-    return { id, ...plain({ title, titleBy, pinned, transcript, archived, archivedWhy }), at: { ...meta.organizedAt }, ...(this.keptHere(id) ? { settings: plain({ model, effort, level }) } : {}) };
+    return { id, ...plain({ title, titleBy, pinned, transcript, archived, archivedWhy }), at: { ...meta.organizedAt }, ...(this.keptHere(id) ? { settings: plain({ model, effort, level, awake }) } : {}) };
   }
 
   /** What `from` told of a session both have: the keeper's settings on its copy, and each of name, pin and archive that was changed
@@ -2531,7 +2558,7 @@ export class DurableSessionHost implements SessionHost {
     if (t.at.transcript !== undefined) take("transcript", { transcript: t.transcript });
     take("archived", { archived: t.archived, archivedWhy: t.archivedWhy });
     if (Object.keys(at).length > 0) patch.organizedAt = at;
-    if (keeper && t.settings !== undefined) Object.assign(patch, { model: t.settings.model, effort: t.settings.effort, level: t.settings.level });
+    if (keeper && t.settings !== undefined) Object.assign(patch, { model: t.settings.model, effort: t.settings.effort, level: t.settings.level, awake: t.settings.awake });
     if (Object.entries(patch).every(([k, v]) => Bun.deepEquals(s.meta[k as keyof SessionMeta], v))) return;
     this.#writeMeta(s, patch);
     this.#emitView(s);
@@ -2635,7 +2662,7 @@ export class DurableSessionHost implements SessionHost {
   duplicate(id: string, as: string, title: string | undefined, o: { upTo?: number; root?: string; side?: true } = {}): void {
     const s = this.#must(id);
     if (this.#computer === undefined || this.#sessions.has(as)) throw new ContractError("conflict", `session ${as} is there already`);
-    const { kept: _k, handing: _h, arriving: _a, earlier: _e, owes: _o, ended: _n, pinned: _p, title: _t, titleBy: _b, ...rest } = structuredClone(s.meta);
+    const { kept: _k, handing: _h, arriving: _a, earlier: _e, owes: _o, ended: _n, pinned: _p, title: _t, titleBy: _b, awake: _w, unread: _u, ...rest } = structuredClone(s.meta);
     const at = this.#clock.now();
     const apart = o.upTo !== undefined || o.side === true;
     if (apart) {
@@ -4015,6 +4042,8 @@ function viewOfMeta(meta: SessionMeta, status: SessionStatus, updatedAt: number,
     ...(meta.title === undefined ? {} : { title: meta.title }),
     ...(meta.pinned === undefined ? {} : { pinned: meta.pinned }),
     ...(meta.transcript === undefined ? {} : { transcript: meta.transcript }),
+    ...(meta.unread === undefined ? {} : { unread: meta.unread }),
+    ...(meta.awake === undefined ? {} : { awake: meta.awake }),
     ...(meta.archived === undefined ? {} : { archived: meta.archived }),
     ...(meta.archivedWhy === undefined ? {} : { archivedWhy: meta.archivedWhy }),
     ...(meta.backend === undefined ? {} : { backend: meta.backend }),

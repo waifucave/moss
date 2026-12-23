@@ -1868,6 +1868,7 @@ sessions/log-range.ts | closeSync | 1 | NOT YET JUDGED (LS)
 sessions/log-range.ts | fstatSync | 1 | NOT YET JUDGED (LS)
 sessions/log-range.ts | openSync | 1 | NOT YET JUDGED (LS)
 sessions/log-range.ts | readSync | 3 | NOT YET JUDGED (LS)
+sessions/open-with.ts | Bun.which | 1 | an editor's or terminal's file (a PATH lookup), never a live folder
 sessions/outdir.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 sessions/panel-reads.ts | readdirSync | 1 | NOT YET JUDGED (LS)
 sessions/panel-reads.ts | statSync | 1 | NOT YET JUDGED (LS)

@@ -3,7 +3,7 @@ import QuickLook
 import UniformTypeIdentifiers
 
 enum CodePanel: String, Identifiable {
-    case changes = "Changes", files = "Files"
+    case changes = "Changes", files = "Files", options = "Options"
     var id: String { rawValue }
 }
 
@@ -18,6 +18,7 @@ struct CodePanelSheet: View {
                 switch panel {
                 case .changes: SessionChangesList(session: session)
                 case .files: SessionFolder(session: session, path: "")
+                case .options: SessionOptionsList(session: session)
                 }
             }
             .navigationTitle(panel.rawValue)
@@ -69,6 +70,52 @@ private struct SessionChangesList: View {
             do { response = try await model.changes(session: session) }
             catch { failed = !Task.isCancelled }
         }
+    }
+}
+
+/// The session's own switches. What the environment says after a press is what shows.
+private struct SessionOptionsList: View {
+    let session: String
+    @Environment(SessionsListModel.self) private var model
+    @State private var options: SessionOptions?
+    @State private var failed = false
+    @State private var refused = false
+
+    private func set(_ change: SessionOption) {
+        Task {
+            do { try await model.setOption(session: session, change) } catch { refused = true }
+            if let now = try? await model.options(session: session) { options = now }
+        }
+    }
+
+    var body: some View {
+        Group {
+            if let options {
+                List {
+                    Section {
+                        Toggle("Keep awake", isOn: Binding(get: { options.awake }, set: { set(.awake($0)) }))
+                            .accessibilityIdentifier("session-awake")
+                    } footer: {
+                        Text("The environment doesn’t go to sleep until you archive this session or turn this off.")
+                    }
+                    if !options.connectors.isEmpty {
+                        Section("Connectors") {
+                            ForEach(options.connectors) { item in
+                                Toggle(item.name, isOn: Binding(get: { item.on }, set: { set(.connector(item.id, $0)) }))
+                                    .accessibilityIdentifier("connector-" + item.id)
+                            }
+                        }
+                    }
+                }
+            } else if failed {
+                ContentUnavailableView { Label("Couldn’t load the options", moss: .warning, size: 48) }
+            } else { ProgressView("Loading options") }
+        }
+        .task {
+            do { options = try await model.options(session: session) }
+            catch { failed = !Task.isCancelled }
+        }
+        .alert("Couldn’t change this", isPresented: $refused) { Button("OK") {} }
     }
 }
 

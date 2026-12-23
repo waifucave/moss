@@ -792,6 +792,7 @@ internal fun SettingEntryRow(
                                 onValueChange = { model.setDraft(it, entry) },
                                 placeholder = "Value",
                                 keyboardType = KeyboardType.Text,
+                                lines = if (entry.id == "coding.instructions") 6 else 1,
                                 alignEnd = !largeText,
                                 onDone = { scope.launch { model.setText(entry, model.draft(entry)) } },
                                 modifier = Modifier.widthIn(min = 96.dp, max = 180.dp),
@@ -988,6 +989,8 @@ internal fun CompactSettingField(
     keyboardType: KeyboardType,
     password: Boolean = false,
     alignEnd: Boolean = true,
+    /** The most lines it shows; more than one lets the person type them. */
+    lines: Int = 1,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -996,14 +999,15 @@ internal fun CompactSettingField(
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
-        singleLine = true,
+        singleLine = lines == 1,
+        maxLines = lines,
         textStyle = MossType.body.copy(color = c.text, textAlign = textAlign),
         cursorBrush = SolidColor(c.text),
         visualTransformation = if (password) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
         keyboardOptions = KeyboardOptions(
             keyboardType = keyboardType,
             autoCorrectEnabled = !password,
-            imeAction = ImeAction.Done,
+            imeAction = if (lines == 1) ImeAction.Done else ImeAction.Default,
         ),
         keyboardActions = KeyboardActions(onDone = { onDone() }),
         decorationBox = { inner ->

@@ -2,7 +2,7 @@
 // person's own coding apps say it, and the way to where it is told in full.
 import { ChoiceMenu, type MenuItem } from "@waifucave/moss-plugin-sdk/choice-menu";
 import type { RefObject } from "react";
-import { IconChart, IconGear } from "./icons";
+import { IconChart, IconFeedback, IconGear, IconHelp, IconLanguage } from "./icons";
 import { MenuPlace } from "./SessionMenu";
 import { S } from "./strings";
 import type { PlanUse } from "./types";
@@ -33,14 +33,19 @@ export function PlanRing({ use, onOpen }: { use: PlanUse; onOpen: () => void }) 
   );
 }
 
-export function AccountMenu({ opener, name, use, onSettings, onUsage, onClose }: { opener: RefObject<HTMLButtonElement | null>; name: string; use?: PlanUse; onSettings: () => void; onUsage?: () => void; onClose: () => void }) {
+export function AccountMenu({ opener, name, use, onSettings, onUsage, onLanguage, onHelp, onFeedback, onClose }: { onLanguage?: () => void; onHelp?: () => void; onFeedback?: () => void; opener: RefObject<HTMLButtonElement | null>; name: string; use?: PlanUse; onSettings: () => void; onUsage?: () => void; onClose: () => void }) {
   const items: MenuItem[] = [
     { id: "settings", label: S.settings, action: true, icon: <IconGear />, onPick: onSettings },
     ...(onUsage === undefined ? [] : [{ id: "usage", label: S.usage, action: true, icon: <IconChart />, onPick: onUsage, ...(use === undefined ? {} : { value: planLine(use, Date.now()) }) }]),
   ];
+  const more: MenuItem[] = [
+    ...(onLanguage === undefined ? [] : [{ id: "language", label: S.language, action: true, icon: <IconLanguage />, onPick: onLanguage }]),
+    ...(onHelp === undefined ? [] : [{ id: "help", label: S.help, action: true, icon: <IconHelp />, onPick: onHelp }]),
+    ...(onFeedback === undefined ? [] : [{ id: "feedback", label: S.feedback, action: true, icon: <IconFeedback />, onPick: onFeedback }]),
+  ];
   return (
     <MenuPlace opener={opener} beside=".cl-sidebar__footer" width={280}>
-      <ChoiceMenu label={S.account(name)} side="start" sections={[{ items }]} opener={opener} onClose={onClose} />
+      <ChoiceMenu label={S.account(name)} side="start" sections={more.length === 0 ? [{ items }] : [{ items }, { items: more }]} opener={opener} onClose={onClose} />
     </MenuPlace>
   );
 }
