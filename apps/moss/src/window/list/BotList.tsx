@@ -1,7 +1,7 @@
 // The left strip (spec §6.10), the iPhone's (HostRail.swift): only the bots' faces, a plus for a new one above them, the search and
 // the person's round button under them. The chosen bot is marked by a bar in its colour at the window's edge. A face says its name
 // and what the bot is doing in a small card while the pointer rests on it or the keyboard stands on it (BotTip.tsx); a secondary
-// click opens its menu; the search lists every bot with its last line (Finder.tsx); the person's button opens where the bots run,
+// click opens its menu; the search is a sheet over the window (Finder.tsx); the person's button opens where the bots run,
 // the notices, the Plugins page and Settings (Person.tsx). Every word a bot wrote is drawn as text, never as markup.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { bridge } from "../bridge";
@@ -27,7 +27,7 @@ export function needsYou(view: Pick<MossView, "bots" | "cards" | "secretPrompts"
   ]);
 }
 
-export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) => void; /** A bot's own settings (its panel), from its menu. */ onBotSettings?: (bot: string) => void; /** A card of the strip a key asked for, and how often one was: again closes it. */ asked?: { what: "new" | "find"; n: number } }) {
+export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) => void; /** A message the search found: its bot is opened, at it. */ onFound?: (bot: string, message: string) => void; /** A bot's own settings (its panel), from its menu. */ onBotSettings?: (bot: string) => void; /** A card of the strip a key asked for, and how often one was: again closes it. */ asked?: { what: "new" | "find"; n: number } }) {
   const { view } = props, bots = view.bots;
   /** A bot's menu: a secondary click on its face, or Shift+F10 / the menu key on it. Its first item is the bot's settings. */
   const [menu, setMenu] = useState<{ bot: string; x: number; y: number } | undefined>(undefined);
@@ -76,7 +76,7 @@ export function BotList(props: { view: MossView; page: Page; onPage: (p: Page) =
         <button type="button" ref={glass} className="rail-button" aria-label="Search bots" title="Search" aria-haspopup="dialog" aria-expanded={open === "find"} data-find-open onClick={() => setOpen((o) => (o === "find" ? undefined : "find"))}>
           <MossIcon name="search" size={22} /><kbd className="key-hint" aria-hidden="true">K</kbd>
         </button>
-        {open === "find" ? <Finder bots={bots} waiting={waiting} empty={empty} opener={() => glass.current} onOpen={go} onClose={() => setOpen(undefined)} /> : null}
+        {open === "find" ? <Finder bots={bots} empty={empty} opener={() => glass.current} onOpen={(bot, message) => { go(bot); if (message !== undefined) props.onFound?.(bot, message); }} onClose={() => setOpen(undefined)} /> : null}
         <Person view={view} {...("page" in props.page ? { page: props.page.page } : {})} onPage={(page) => props.onPage({ page })} />
       </div>
       {shownTip !== undefined ? <BotTip id={tipId} bot={shownTip} waiting={waiting.has(shownTip.id)} {...(view.botsRun !== undefined ? { botsRun: view.botsRun } : {})} y={tip!.y} /> : null}

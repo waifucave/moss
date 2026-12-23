@@ -265,11 +265,47 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .bot-tip { display: grid; gap: 2px; width: max-content; min-width: 120px; max-width: min(280px, calc(100vw - var(--list-w) - 12px)); padding: 9px 12px 10px; pointer-events: none; }
 .bot-tip .row__last { color: var(--muted); font-size: 13px; white-space: nowrap; }
 @media (prefers-reduced-motion: no-preference) { .bot-tip { animation: bot-tip 0.12s ease-out; } @keyframes bot-tip { from { opacity: 0; transform: translateX(-4px); } } }
-.finder { display: flex; flex-direction: column; height: min(520px, calc(100vh - 24px)); overflow: hidden; }
-.finder .search { flex: none; margin: 10px 10px 6px; }
-.finder__list { list-style: none; flex: 1; min-height: 0; margin: 0; padding: 0 6px 8px; overflow-y: auto; }
-.find { display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 10px; cursor: default; }
-.find.is-on { background: var(--selected); }
+/* The search: the iPad's sheet, on one ground. */
+.finder-layer { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 24px; background: var(--scrim); -webkit-app-region: no-drag; }
+.finder { display: flex; flex-direction: column; box-sizing: border-box; width: min(560px, 100%); height: min(620px, 100%); padding-top: 12px; border-radius: 30px; background: var(--float); box-shadow: var(--float-shadow); overflow: hidden; }
+.finder__top { flex: none; display: flex; align-items: center; gap: 12px; padding: 0 16px 0 12px; }
+/* The bottom tab bar's own look, with words. */
+.finder__tabs { position: relative; flex: 1; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); height: 44px; }
+.finder__tabs button { position: relative; padding: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 15px; opacity: 0.5; }
+.finder__tabs button:is(:hover, [aria-selected="true"]) { opacity: 1; }
+.finder__tabs button[aria-selected="true"] { font-weight: 600; }
+.finder__mark { position: absolute; top: 1.5px; left: calc(20% * (var(--at) + 0.5) - min(39px, 10%)); width: min(78px, 20%); height: 41px; border-radius: 21px; background: var(--mark-fill); transition: left 0.28s cubic-bezier(0.3, 1.25, 0.5, 1); }
+.finder__done { flex: none; display: flex; align-items: center; justify-content: center; gap: 5px; box-sizing: border-box; width: 67px; height: 36px; padding: 0; border: 0; border-radius: 18px; background: var(--text); color: var(--bg); }
+.finder__done:hover { opacity: 0.85; }
+.finder .search { flex: none; height: 44px; margin: 8px 16px; padding: 0 14px; gap: 10px; border-radius: 22px; background: var(--glass-fill); box-shadow: inset 0 0 0 1px var(--glass-rim), var(--glass-shadow); color: var(--text); font-size: 16px; }
+.finder .search svg { width: 18px; height: 18px; }
+.finder .search input { font: inherit; }
+.finder .search input::-webkit-search-cancel-button { appearance: none; width: 18px; height: 18px; background: var(--muted); -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath fill-rule='evenodd' d='M9 0a9 9 0 1 0 0 18A9 9 0 0 0 9 0ZM6.6 5.4 9 7.8l2.4-2.4 1.2 1.2L10.200 9l2.4 2.4-1.2 1.2L9 10.200l-2.4 2.4-1.2-1.200L7.800 9 5.400 6.600Z'/%3E%3C/svg%3E") center / contain no-repeat; }
+.finder .search input::placeholder { color: var(--muted); }
+.finder__list { list-style: none; flex: 1; min-height: 0; margin: 0; padding: 2px 8px 12px; overflow-y: auto; }
+.found { position: relative; display: flex; align-items: center; gap: 12px; min-height: 60px; box-sizing: border-box; padding: 9px 12px 9px 8px; border-radius: 14px; font-size: 16px; cursor: default; }
+.found > svg:last-child { flex: none; margin-left: auto; color: var(--muted); }
+.found small { color: var(--muted); font-size: 13px; }
+.found > .face { width: 32px; }
+.finder__list:not(.finder__list--grid) > .found + .found::before { content: ""; position: absolute; top: 0; left: 52px; right: 12px; height: 1px; background: var(--line); }
+.found:hover { background: var(--hover); }
+.found.is-on { background: var(--selected); }
+.finder__list > .found:is(:hover, .is-on)::before, .finder__list > .found:is(:hover, .is-on) + .found::before { opacity: 0; }
+.found__text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.found__text > *, .found__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.found__head { display: flex; justify-content: space-between; gap: 8px; }
+.found__head b { font-weight: 600; }
+.found__text > .found__said { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; color: var(--muted); font-size: 15px; line-height: 1.35; }
+.found__said mark { background: none; color: var(--text); font-weight: 600; }
+.found__icon { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: var(--field); color: var(--muted); }
+.finder__list--grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); align-content: start; gap: 6px; padding: 6px 10px 12px; }
+.finder__list--grid > .found { display: grid; align-content: start; gap: 2px; padding: 6px; font-size: 13px; }
+.finder__list--grid small { font-size: 12px; }
+.found__picture { display: grid; place-items: center; aspect-ratio: 1; margin-bottom: 3px; border-radius: 12px; background: var(--field); color: var(--muted); overflow: hidden; }
+.found__picture img { width: 100%; height: 100%; object-fit: cover; }
+.finder__none { position: absolute; inset: 50% 0 auto; margin: 0; text-align: center; color: var(--muted); pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) { .finder-layer { animation: finder-in 0.16s ease-out; } .finder { animation: finder-up 0.24s cubic-bezier(0.2, 0.9, 0.3, 1); } @keyframes finder-in { from { opacity: 0; } } @keyframes finder-up { from { translate: 0 14px; } } }
+@media (prefers-reduced-motion: reduce) { .finder__mark { transition: none; } }
 .person-menu { width: min(248px, calc(100vw - var(--list-w) - 12px)); overflow: visible; }
 /* What the question mark says opens upwards: the menu stands at the window's foot. */
 .person-menu [data-help-text] { inset-block: auto calc(100% + 6px) !important; }
@@ -301,7 +337,6 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .row__time { color: var(--faint); font-size: 12px; flex: none; }
 .row__line { display: flex; gap: 6px; min-width: 0; font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; }
 .row__last { overflow: hidden; min-width: 0; }
-.find.is-unread .row__last { color: var(--text); }
 .row__unread { width: 8px; height: 8px; border-radius: 50%; background: var(--unread); margin-left: 2px; }
 .mood { flex: none; font-size: 12px; font-weight: 500; color: var(--muted); }
 .mood::after { content: ""; }

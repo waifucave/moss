@@ -26,6 +26,20 @@ const MORE: Record<string, [who: "user" | "bot", text: string][]> = {
     ["bot", "Yes, a garage two streets away. It stays open until midnight."],
   ],
 };
+/** What the bots sent before that, for the search's tabs: hours ago, the words, the files (a picture by its file in mock/pictures). */
+const FOUND: Record<string, [hours: number, text: string, files: [name: string, picture?: string][]][]> = {
+  luna: [
+    [75, "Here are this month's receipts, with a total for each week.", [["Receipts December.xlsx"]]],
+    [50, "The hotel sent the invoice again: https://example.com/hotel/invoice-2041", []],
+    [26, "I scanned the two paper ones.", [["Paper receipts.pdf"]]],
+  ],
+  juniper: [
+    [122, "Three with a view of the water.", [["Harbour house.jpg", "harbour"], ["Dune cabin.jpg", "dunes"], ["Lighthouse room.jpg", "lighthouse"]]],
+    [98, "The cabin can be booked at https://example.com/stays/dune-cabin and the train leaves at 9:12, see https://example.org/timetable/coast", []],
+    [47, "Your tickets for the coast.", [["Train tickets.pdf"]]],
+  ],
+  tansy: [[146, "Three covers for the trip album. The second one is my favourite.", [["Cover one.png", "cover-one"], ["Cover two.png", "cover-two"], ["Cover three.png", "cover-three"]]]],
+};
 const ANSWERS = [
   "Done. I'll keep an eye on it and tell you if anything changes.",
   "Yes. Two things first:\n\n- The date is still open\n- I need the address\n\nThe rest is ready.",
@@ -44,6 +58,12 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function sampleEngine(home: string): Promise<{ fake: FakeEngine; engine: MossEngine }> {
   const fake = await startFakeEngine({ home, world: "strip", noCards: true, peerPid: () => process.pid });
+  for (const [bot, sent] of Object.entries(FOUND)) {
+    for (const [hours, text, files] of sent) {
+      const entries = await Promise.all(files.map(async ([name, picture], n) => ({ n, name, kind: picture !== undefined ? "picture" : "file", state: "ok", ...(picture !== undefined ? { preview: Buffer.from(await Bun.file(`${import.meta.dir}/pictures/${picture}.jpg`).arrayBuffer()).toString("base64") } : {}) })));
+      fake.say(bot, { type: "assistant_message", text, ts: Date.now() - hours * 3_600_000, ...(entries.length > 0 ? { files: entries } : {}) });
+    }
+  }
   for (const [bot, talk] of Object.entries(MORE)) {
     for (const [who, text] of talk) fake.say(bot, who === "user" ? { type: "user_message", text, clientName: "MOSS" } : { type: "assistant_message", text });
   }

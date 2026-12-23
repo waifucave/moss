@@ -21,6 +21,7 @@ import { followTables, wholeTable } from "./replyTables";
 import { openUIFence } from "../../../../../plugins/moss/plugins/conversation/client/openui/Block";
 import { AccentContext } from "../../../../../plugins/moss/plugins/conversation/client/openui/block-context";
 import { faceAccent, type ReplyAccent } from "../../../../../plugins/moss/plugins/conversation/client/openui/palette";
+import { ReturnSign } from "../ReturnSign";
 import { conversationChrome, ConversationEdge, MossIcon, UltraThinMaterial, useConversationDock } from "@waifucave/moss-plugin-sdk/ui";
 import { faceAccentPaint, makeBot } from "@waifucave/moss-plugin-sdk/ui/faces";
 import { DeliveryMark } from "../../../../../plugins/moss/plugins/conversation/client/messages/DeliveryMark";
@@ -51,7 +52,7 @@ function updateGlass(el: HTMLDivElement) {
   el.toggleAttribute("data-at-end", el.scrollHeight - el.clientHeight - el.scrollTop <= 1);
 }
 
-export function Conversation(props: { /** What stands at the top right: the bell. */ corner?: ReactNode; /** Another of the bot's pages is in front (its routines, its files). */ away?: boolean; pairing?: MossView["pairing"]; onFiles?: (value: { bot: string; files: NonNullable<Message["files"]> }) => void; /** The model MOSS runs itself, when it answers for want of a provider. */ localModel?: string; onNeedModel?: () => void; compact?: boolean; bot: BotRow; cards: CardRow[]; strip?: ReactNode; panelOpen: boolean; onPanel: () => void; talk?: MossView["talk"]; /** Opens the bot's own settings (its panel). */ onSettings?: () => void; /** Called when the person starts or stops typing or speaking to this bot. */ onListening?: (listening: boolean) => void }) {
+export function Conversation(props: { /** What stands at the top right: the bell. */ corner?: ReactNode; /** Another of the bot's pages is in front (its routines, its files). */ away?: boolean; pairing?: MossView["pairing"]; onFiles?: (value: { bot: string; files: NonNullable<Message["files"]> }) => void; /** The model MOSS runs itself, when it answers for want of a provider. */ localModel?: string; onNeedModel?: () => void; /** A message to stand at, found by the search; a new object asks again. */ seek?: { message: string }; compact?: boolean; bot: BotRow; cards: CardRow[]; strip?: ReactNode; panelOpen: boolean; onPanel: () => void; talk?: MossView["talk"]; /** Opens the bot's own settings (its panel). */ onSettings?: () => void; /** Called when the person starts or stops typing or speaking to this bot. */ onListening?: (listening: boolean) => void }) {
   const [messages, setMessages] = useState<Message[]>([]);
   const [state, setState] = useState<"loading" | "ready" | "waiting">("loading");
   const [older, setOlder] = useState<"idle" | "loading" | "start">("idle");
@@ -207,6 +208,30 @@ export function Conversation(props: { /** What stands at the top right: the bell
     if (el !== null && el.clientHeight > 0 && el.scrollHeight <= el.clientHeight + OLDER_AT && more.current.hasMore) void loadOlder();
   }, [messages, followEnd]);
   useLayoutEffect(followEnd, [props.cards.length, followEnd]);
+  // A message the search found: older pages are read until it is here, then it stands under the bot's name.
+  const sought = useRef<unknown>(undefined);
+  useLayoutEffect(() => {
+    const seek = props.seek, el = scroller.current;
+    if (seek === undefined || seek === sought.current || el === null || messages.length === 0) return;
+    const row = el.querySelector(`[data-message="${CSS.escape(seek.message)}"]`);
+    if (row === null) { if (more.current.hasMore) void loadOlder(); else sought.current = seek; return; }
+    sought.current = seek;
+    // Pictures over it take their height a moment later: it is held where it stands until the page has settled, or the person moves it.
+    const until = performance.now() + 1_500;
+    let held = true;
+    const letGo = (): void => { held = false; };
+    const stand = (): void => {
+      const now = el.querySelector(`[data-message="${CSS.escape(seek.message)}"]`);
+      if (!held || now === null || performance.now() > until) { el.removeEventListener("wheel", letGo); el.removeEventListener("pointerdown", letGo); return; }
+      const off = now.getBoundingClientRect().top - el.getBoundingClientRect().top - 156;
+      following.current = false;
+      if (Math.abs(off) > 1) { el.scrollTop += off; lastTop.current = el.scrollTop; updateGlass(el); }
+      requestAnimationFrame(stand);
+    };
+    el.addEventListener("wheel", letGo, { passive: true });
+    el.addEventListener("pointerdown", letGo);
+    stand();
+  }, [messages, props.seek]);
   // A card in this conversation grows to its own height once its frame has drawn: keep the end, with the card's
   // buttons, in view.
   // The status line: what the bot is doing while its turn runs. It goes when the turn ends (the feed leaves thinking and
@@ -443,7 +468,7 @@ const Bubble = memo(function Bubble(props: { m: Message; /** The time over it, w
   if (m.from === "note") return <p className={`note${m.routineFailed === true ? " note--failed" : ""}`} data-bubble="note" {...(m.routineFailed === true ? { "data-routine-failed": "" } : {})}>{m.text}{m.command !== undefined ? <> <code className="note__command" data-note-command style={{ fontFamily: "ui-monospace, Menlo, Consolas, monospace", wordBreak: "break-all" }}>{m.command}</code></> : null}<DeliveryMark delivery={m.delivery} /></p>;
   return (<>
     {props.begins !== undefined ? <p className="messages__time">{props.begins}</p> : null}
-    <div className={`bubble-row bubble-row--${m.from}`}>
+    <div className={`bubble-row bubble-row--${m.from}`} data-message={m.id}>
       {m.from !== "bot" && m.files?.map((f, i) => (
         <div key={`${f.name}-${i}`} className="attachment" data-attachment={f.kind}>
           <span className="attachment__icon" aria-hidden="true">
@@ -652,8 +677,6 @@ export function kindOf(name: string): string {
 /** The field grows with its text up to this height, then scrolls — the same bound MOSS Code's composer uses. */
 export const COMPOSER_MAX_HEIGHT = 240;
 
-/** The sign of the Return key. */
-const ReturnSign = ({ size = 15 }: { size?: number }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 6v5a3 3 0 0 1-3 3H5M9 10l-4 4 4 4" /></svg>;
 
 function Composer(props: { dock: React.RefObject<HTMLDivElement | null>; compact?: boolean; bot: BotRow; waitsOnCard: boolean; talk?: MossView["talk"]; onListening?: (listening: boolean) => void }) {
   const [text, setText] = useState("");

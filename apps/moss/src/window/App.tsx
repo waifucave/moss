@@ -235,6 +235,8 @@ export function App() {
   /** The strip's own cards, asked for by a key: which, and how often. */
   const [asked, setAsked] = useState<{ what: "new" | "find"; n: number }>();
   const ask = (what: "new" | "find"): void => setAsked((a) => ({ what, n: (a?.n ?? 0) + 1 }));
+  /** The message the search found last. */
+  const [seek, setSeek] = useState<{ bot: string; message: string }>();
   const busy = waiting || dialogOpen || (guide === "open" && !guideAside);
   const keysHeld = useWindowKeys({
     away: busy, bots: listView.bots.map((b) => b.id), bot: botId,
@@ -255,7 +257,7 @@ export function App() {
   return (
     <div inert={waiting && !settings} data-keys={keysHeld ? "" : undefined} data-side={bot !== undefined && side.open ? side.at === undefined ? "thin" : "wide" : undefined} className={`window${panelShown ? " has-panel" : ""}`} style={edges.style} data-resizing={edges.resizing || undefined}>
       {edges.handles(panelShown)}
-      <BotList {...(asked !== undefined ? { asked } : {})} view={listView} page={settings !== undefined ? { page: "settings" } : shown ?? { page: "plugins" }} onPage={openPage} onBotSettings={(id) => { setSettings(undefined); setBotPanel(id); }} />
+      <BotList {...(asked !== undefined ? { asked } : {})} view={listView} page={settings !== undefined ? { page: "settings" } : shown ?? { page: "plugins" }} onPage={openPage} onFound={(id, message) => { setPlaces({ bot: id, place: "chat" }); setSeek({ bot: id, message }); }} onBotSettings={(id) => { setSettings(undefined); setBotPanel(id); }} />
       <div className="middle">
         {!waiting && banner !== "" ? <p className="banner" role="status">{shownView.connection.reason ?? banner}</p> : null}
         {/* The default model's provider is signed out and the guide isn't up (skipped before): one plain line, with the way in. */}
@@ -267,7 +269,7 @@ export function App() {
             {place !== "chat" ? <BotPlace key={`${bot.id}-${place}`} bot={bot} place={place} corner={<SideButton open={side.open} onOpen={() => setSide((s) => ({ open: !s.open }))} />} files={replyFiles?.bot === bot.id ? replyFiles.files : []} /> : null}
             <Conversation corner={<><Bell notices={shownView.notices} waiting={shownView.cards.length} /><SideButton open={side.open} onOpen={() => setSide((s) => ({ open: !s.open }))} /></>} away={place !== "chat"}
             pairing={pairing}
-            onFiles={setReplyFiles} bot={bot} onNeedModel={guide !== "open" && shownView.setup?.ready === false && bot.id === defaultBot?.id && !shownView.setup.signedOut ?
+            {...(seek?.bot === bot.id ? { seek } : {})} onFiles={setReplyFiles} bot={bot} onNeedModel={guide !== "open" && shownView.setup?.ready === false && bot.id === defaultBot?.id && !shownView.setup.signedOut ?
             () => { setGuideStep("providers"); setGuide("open"); } : undefined} {...(shownView.setup?.localModel !== undefined ? { localModel: shownView.setup.localModel.name } : {})} cards={inConversation} strip={strip} panelOpen={panel} onPanel={() => setPanel((p) => !p)} onSettings={() => setBotPanel(bot.id)} onListening={onListening} {...(shownView.talk !== undefined ? { talk: shownView.talk } : {})} />
             <PlaceRow place={place} onPlace={(to) => setPlaces({ bot: bot.id, place: to })} />
           </>

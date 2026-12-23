@@ -86,6 +86,8 @@ struct BotSearch: View {
 
     var body: some View {
         let bots = self.bots, messages = self.messages, pieces = self.pieces
+        // With keys attached the first thing found is what Return opens.
+        let top: String? = !AttachedKeyboard.shared.here || words.isEmpty || kind == .images ? nil : bots.first?.id ?? messages.first?.id ?? pieces.first?.id
         NavigationStack {
             List {
                 ForEach(bots) { row in
@@ -93,14 +95,15 @@ struct BotSearch: View {
                         HStack {
                             BotFaceView(name: row.bot.name, face: row.bot.face, mood: (row.bot.state ?? .idle).faceMood, size: 32)
                             Text(row.bot.name).fadesWhenLong(wrapLines: 1)
+                            if top == row.id { Spacer(minLength: 8); ReturnSign() }
                         }.frame(minHeight: 44)
                     }
-                    .listRowBackground(Color.clear)
+                    .listRowBackground(ChosenGround(on: top == row.id))
                 }
                 ForEach(messages) { hit in
-                    Button { pick(hit.bot, hit.message.id) } label: { SaidRow(hit: hit, words: words) }
+                    Button { pick(hit.bot, hit.message.id) } label: { HStack { SaidRow(hit: hit, words: words); if top == hit.id { ReturnSign() } } }
                         .accessibilityIdentifier("match-" + hit.message.id)
-                        .listRowBackground(Color.clear)
+                        .listRowBackground(ChosenGround(on: top == hit.id))
                 }
                 if kind == .images, !pieces.isEmpty {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 10, alignment: .top)], alignment: .leading, spacing: 14) {
@@ -113,7 +116,7 @@ struct BotSearch: View {
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
                 } else {
-                    ForEach(pieces) { piece in row(piece).listRowBackground(Color.clear) }
+                    ForEach(pieces) { piece in row(piece, chosen: top == piece.id).listRowBackground(ChosenGround(on: top == piece.id)) }
                 }
                 if running { ProgressView("Searching messages").listRowSeparator(.hidden).listRowBackground(Color.clear) }
                 if failed { Text("Some messages couldn’t be searched.").listRowBackground(Color.clear) }
@@ -130,15 +133,42 @@ struct BotSearch: View {
             .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    Picker("Look in", selection: $kind) { ForEach(Kind.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
-                        .pickerStyle(.segmented)
+                    // The bottom tab bar's own strip, with words.
+                    WordTabRow(selection: $kind, items: Kind.allCases.map { ($0, $0.rawValue) })
                         .frame(idealWidth: 440, maxWidth: .infinity)
                         .accessibilityIdentifier("search-tabs")
                 }
+                .sharedBackgroundVisibility(.hidden)
                 // On an iPhone the tabs need the whole row, and the cross beside the field closes the search.
-                if !Self.phone { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+                if !Self.phone {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button { dismiss() } label: {
+                            HStack(spacing: 5) {
+                                MossGlyph(.check, size: 22).foregroundStyle(Color(uiColor: .systemBackground))
+                                // With keys attached Return presses it, until a result is chosen.
+                                if AttachedKeyboard.shared.here, top == nil { ReturnSign(size: 18, color: Color(uiColor: .systemBackground)) }
+                            }
+                            // As wide without the sign, so the tabs beside it stay where they are.
+                            .frame(minWidth: AttachedKeyboard.shared.here ? 50 : nil)
+                        }
+                            .buttonStyle(.glassProminent).tint(Theme.inverse)
+                            .accessibilityLabel("Done")
+                    }
+                }
             }
             .searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always), prompt: Text(kind.prompt))
+            // The system's search field takes no Return while it is empty, unless it is told to.
+            .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { note in
+                guard AttachedKeyboard.shared.here, let field = note.object as? UISearchTextField else { return }
+                field.enablesReturnKeyAutomatically = false
+                field.reloadInputViews()
+            }
+            .onSubmit(of: .search) {
+                guard AttachedKeyboard.shared.here else { return }
+                guard top != nil else { return dismiss() }
+                if let bot = bots.first { pick(bot.bot, nil) }
+                else if let hit = messages.first ?? pieces.first?.hit { pick(hit.bot, hit.message.id) }
+            }
             // The tabs stay while the field has the keyboard.
             .searchPresentationToolbarBehavior(.avoidHidingContent)
             // Escape on an attached keyboard leaves the field first: with nothing typed that is leaving the search.
@@ -160,7 +190,7 @@ struct BotSearch: View {
         .presentationBackground(Color(uiColor: .systemBackground))
     }
 
-    private func row(_ piece: Piece) -> some View {
+    private func row(_ piece: Piece, chosen: Bool) -> some View {
         Button { pick(piece.hit.bot, piece.hit.message.id) } label: {
             HStack(spacing: 12) {
                 MossGlyph(piece.url == nil ? .file : .link, size: 20).foregroundStyle(Theme.subtle)
@@ -171,6 +201,7 @@ struct BotSearch: View {
                     Text([piece.hit.bot.name, piece.detail, SaidRow.day(piece.hit.message.at)].compactMap { $0 }.joined(separator: " · "))
                         .font(.footnote).foregroundStyle(Theme.subtle).fadesWhenLong(wrapLines: 1)
                 }
+                if chosen { Spacer(minLength: 8); ReturnSign() }
             }.frame(minHeight: 44)
         }
         .contextMenu {
@@ -220,6 +251,12 @@ struct BotSearch: View {
         return find.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap(\.url)
             .filter { ($0.scheme == "https" || $0.scheme == "http") && seen.insert($0).inserted }
     }
+}
+
+/// The ground of the row that Return opens.
+private struct ChosenGround: View {
+    let on: Bool
+    var body: some View { RoundedRectangle(cornerRadius: 14, style: .continuous).fill(on ? Theme.softButton : .clear).padding(.horizontal, 8).padding(.vertical, 2) }
 }
 
 /// One message found: who, when, and its words from just before what was typed, which stands out.
