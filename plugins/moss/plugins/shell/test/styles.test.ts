@@ -269,6 +269,11 @@ describe("the line and the handle (docs/brand.md)", () => {
     for (const rest of ["var(--cl-over-radius, var(--moss-radius-large))", "var(--cl-button-radius, var(--moss-radius-small))", "var(--cl-person-line, var(--moss-color-accent-fill))"]) expect(settings).toContain(rest);
   });
 
+  test("the ring of a tab goes round the whole tab, its name and its cross", () => {
+    expect(decl(rules, ".cl-window .cl-tab:has(> .cl-tab__main:focus-visible)", "outline")).toBe("var(--cl-ring-width) solid var(--cl-ring-color, transparent)");
+    expect(decl(rules, ".cl-window .cl-tab__main:focus-visible", "outline")).toBe("none");
+  });
+
   test("while nobody moves with keys nothing is drawn round what has the focus: no ring, no line in a field, and a box keeps its own edge", () => {
     const rest = (name: string) => rules.filter((r) => r.prelude === ".cl-window").flatMap((r) => r.declarations).find((d) => d.property === name)?.value;
     expect([rest("--moss-focus-ring-width"), rest("--cl-ring-width"), rest("--cl-field-line"), rest("--cl-field-edge")]).toEqual(["0px", "0px", "transparent", "initial"]);
