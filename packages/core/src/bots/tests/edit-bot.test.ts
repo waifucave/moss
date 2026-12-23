@@ -151,6 +151,17 @@ describe("who may change what stays as it was", () => {
     await w.b.shutdown();
   });
 
+  test("the instructions on both tools' cards keep their lines, and a hidden character in them is seen", async () => {
+    const w = await world();
+    const text = "You are Moon.\n\n- You like tea.\u202e";
+    for (const [tool, input] of [[EDIT_BOT_TOOL, { bot: "luna", instructions: text }], [MAKE_BOT_TOOL, { name: "Moon", instructions: text }]] as const) {
+      const running = w.run("juniper", input, tool);
+      expect((await w.press("deny")).fields.command).toEqual({ type: "code", code: "You are Moon.\n\n- You like tea.\\u{202E}", language: "markdown" });
+      await running;
+    }
+    await w.b.shutdown();
+  });
+
   test("a bot that isn't MOSS changes instructions alone, its own look included", async () => {
     const w = await world();
     await w.asked("juniper");

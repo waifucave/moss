@@ -50,7 +50,8 @@ export interface RecordToolsDeps {
 
 export const nameOf = (t: Text): string => (typeof t === "string" ? t : t.en);
 export const fail = (text: string) => ({ text, isError: true as const });
-export const code = (s: string): SealedValue => ({ type: "code", code: shownCode(plainOf(s).toWellFormed()) });
+/** A text a model chose as a card shows it: its line breaks as they are, whatever hides or reorders text made visible. */
+export const code = (s: string): SealedValue => ({ type: "code", code: shownCode(s.toWellFormed()) });
 export const row = (label: string, value: string) => ({ label, value: plainOf(value).toWellFormed().slice(0, 4000) });
 
 /** A card that ended without the person's own yes on it, in words for the bot. */
