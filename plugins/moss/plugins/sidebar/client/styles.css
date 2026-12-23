@@ -353,10 +353,27 @@
   padding-left: calc(10px + 20px * var(--cl-steps));
 }
 
+/* A label among a folder's sessions: its arrow right after its name. */
+.cl-sidebar__label {
+  gap: 6px;
+}
+
+.cl-sidebar__label > .cl-sidebar__title {
+  flex: 0 1 auto;
+}
+
+.cl-sidebar__label > .cl-sidebar-icon {
+  color: var(--moss-color-text-muted);
+}
+
+.cl-sidebar__label > .cl-sidebar__end {
+  margin-left: auto;
+}
+
 /* A row's end, from its edge in: the room its buttons take (--cl-row-end), its one mark (--cl-row-mark), the arrow that folds what is under it. */
 .cl-sidebar__agent {
-  --cl-row-end: 10px;
-  --cl-row-mark: 22px;
+  --cl-row-end: 9px;
+  --cl-row-mark: 23px;
 }
 
 .cl-sidebar__agent > .cl-sidebar__row {
@@ -838,7 +855,7 @@
 /* What is used of the plan: a ring of 13 that fills, in the attention colour near its end. */
 .cl-sidebar__plan circle {
   fill: none;
-  stroke: color-mix(in srgb, var(--moss-color-text) 20%, transparent);
+  stroke: color-mix(in srgb, var(--moss-color-text) 22%, transparent);
   stroke-width: 2.5;
 }
 

@@ -88,8 +88,10 @@ export interface SidebarSession {
   backend?: string;
   look?: AgentMarkProps["backend"];
   computer?: string;
-  /** Started by a session above it: how many steps in it stands. It follows the one that started it. */
+  /** It came from a session above it: how many steps in it stands. It follows the one it came from. */
   depth?: number;
+  /** No session: the name of a label, with the sessions that have it under it. */
+  heading?: true;
   /** Its approval level, by its name. */
   level?: string;
   /** Its folder is on this computer. */

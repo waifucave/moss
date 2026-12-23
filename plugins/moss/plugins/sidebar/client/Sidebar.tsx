@@ -243,6 +243,19 @@ function SessionRow({ session, props, fold }: { session: SidebarSession; props: 
   );
 }
 
+/** A label's name over its sessions: a press folds them away. */
+function HeadingRow({ name, fold }: { name: string; fold: { folded: boolean; waits: boolean; onFold: () => void } }) {
+  return (
+    <li className="cl-sidebar__agent">
+      <button type="button" className="cl-sidebar__row cl-sidebar__label" aria-expanded={!fold.folded} aria-label={fold.folded ? S.unfold(name) : S.fold(name)} onClick={fold.onFold}>
+        <Fade className="cl-sidebar__title">{name}</Fade>
+        {fold.folded ? <IconChevronRight /> : <IconChevronDown />}
+        {fold.waits && <span className="cl-sidebar__end"><span className="cl-sidebar__state" role="img" aria-label={S.agentStatus["needs-you"]} title={S.agentStatus["needs-you"]} data-status="needs-you" /></span>}
+      </button>
+    </li>
+  );
+}
+
 function ProjectGroup({ project, folded, onFold, isFolded, onFoldRow, props }: { project: SidebarProject; folded: boolean; onFold: () => void; /** Of a session with sessions of its own under it. */ isFolded: (session: string) => boolean; onFoldRow: (session: string) => void; props: SidebarProps }) {
   // An id from React, never from the project's own id: a space or a quote in it would break `aria-controls`.
   const listId = useId();
@@ -271,9 +284,10 @@ function ProjectGroup({ project, folded, onFold, isFolded, onFoldRow, props }: {
       {!folded &&
         (project.sessions.length > 0 || project.outside?.length ? (
           <ul className="cl-sidebar__sessions" id={listId}>
-            {drawnRows(project.sessions, isFolded).map((row) => (
-              <SessionRow key={row.session.id} session={row.session} props={props} {...(row.has ? { fold: { folded: row.folded, waits: row.waits, onFold: () => onFoldRow(row.session.id) } } : {})} />
-            ))}
+            {drawnRows(project.sessions, isFolded).map(({ session, has, folded: shut, waits }) => {
+              const fold = { folded: shut, waits, onFold: () => onFoldRow(session.id) };
+              return session.heading ? <HeadingRow key={session.id} name={session.title} fold={fold} /> : <SessionRow key={session.id} session={session} props={props} {...(has ? { fold } : {})} />;
+            })}
             {project.outside?.length ? <li className="cl-sidebar__outside-label">Started outside MOSS</li> : null}
             {project.outside?.map(row => {
               const time = row.updatedAt === undefined ? "" : new Date(row.updatedAt).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" });

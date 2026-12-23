@@ -15,6 +15,7 @@ import { Sidebar } from "./Sidebar";
 import { S } from "./strings";
 import { LEVEL_WORDS } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { fullest } from "./AccountMenu";
+import { nested, parentsIn, topOf } from "./nest";
 import { needsYouCount, type AgentStatus, type AppGlyph, type LinkState, type SidebarApp, type SidebarProject, type PlanUse, type SidebarProps, type SidebarSession, type OutsideRow, type SidebarRoute } from "./types";
 
 /** `main`'s route, as the shell holds it. */
@@ -293,9 +294,13 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     };
   };
   // Code sessions by project folder: a coding session the person started, and a bot's coding task (an agent), which is
-  // a code session too.
+  // a code session too. One that came from another stands under it, in that one's folder.
+  const listed = sessions.filter((x) => (x.kind === "coding" || x.kind === "agent") && !leftTheList(x));
+  const parents = parentsIn(listed);
+  const byId = new Map(listed.map((s) => [s.id, s]));
   const projects: SidebarProject[] = [];
-  for (const s of sessions.filter((x) => (x.kind === "coding" || x.kind === "agent") && !leftTheList(x))) {
+  for (const row of listed) {
+    const s = byId.get(topOf(row.id, parents))!;
     const path = s.root ?? `home/${s.computer}`;
     const id = s.pinned ? "moss:pinned" : s.project ? `project:${s.project.id}` : path;
     let project = projects.find((p) => p.id === id);
@@ -306,30 +311,12 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       if (s.pinned) projects.unshift(project);
       else projects.push(project);
     }
-    if (!s.pinned && s.id === project.lead) project.path = path;
-    const row = rowOf(s, project.lead === s.id);
-    if (s.id === project.lead) project.sessions.unshift(row);
-    else project.sessions.push(row);
+    if (!s.pinned && row.id === project.lead) project.path = row.root ?? path;
+    const drawn = rowOf(row, project.lead === row.id);
+    if (row.id === project.lead) project.sessions.unshift(drawn);
+    else project.sessions.push(drawn);
   }
-  // A session another one in the list started stands under it, one step further in. The project's main agent leads its sessions as it is.
-  const startedBy = new Map(sessions.flatMap((s) => (s.parent !== undefined ? [[s.id, s.parent] as const] : [])));
-  for (const project of projects) {
-    if (project.lead !== undefined) continue;
-    const here = new Set(project.sessions.map((r) => r.id));
-    const under = (id: string) => { const parent = startedBy.get(id); return parent !== undefined && parent !== id && here.has(parent) ? parent : undefined; };
-    if (!project.sessions.some((r) => under(r.id) !== undefined)) continue;
-    const placed = new Set<string>();
-    const out: SidebarProject["sessions"][number][] = [];
-    const place = (row: SidebarProject["sessions"][number], depth: number) => {
-      if (placed.has(row.id)) return;
-      placed.add(row.id);
-      out.push(depth > 0 ? { ...row, depth } : row);
-      for (const r of project.sessions) if (under(r.id) === row.id) place(r, depth + 1);
-    };
-    for (const r of project.sessions) if (under(r.id) === undefined) place(r, 0);
-    for (const r of project.sessions) place(r, 0);
-    project.sessions = out;
-  }
+  for (const project of projects) project.sessions = nested(project.sessions, parents);
   for (const row of outside) {
     const path = `home/${row.computer}/${row.folder}`;
     let folder = projects.find(p => p.id === path);
