@@ -210,7 +210,7 @@ export class SessionMoves {
   /** Kept here, run elsewhere, and nothing going on in it. */
   #atRest(v: SessionView): boolean {
     const { host } = this.o;
-    return v.kind === "coding" && v.bot === undefined && v.project === undefined && v.root !== undefined && (v.archived !== true || this.#opened.has(v.id)) && v.computer.toLowerCase() !== this.o.self().toLowerCase()
+    return v.kind === "coding" && v.bot === undefined && v.project === undefined && v.sideOf === undefined && v.root !== undefined && (v.archived !== true || this.#opened.has(v.id)) && v.computer.toLowerCase() !== this.o.self().toLowerCase()
       && host.keptHere(v.id) && host.handing(v.id) === undefined && (v.status === "idle" || v.status === "stopped") && (v.waiting?.tasks ?? 0) + (v.waiting?.children ?? 0) === 0
       && !["packing", "ready", "moving"].includes(this.#moves.get(v.id)?.state.state ?? "") && this.o.agent(v.id) !== undefined;
   }
@@ -277,6 +277,7 @@ export class SessionMoves {
     if (this.o.host.handing(v.id) !== undefined) return "This session is being moved already.";
     if (!this.o.host.keptHere(v.id)) return `This session is on ${v.computer}. Move it there.`;
     if (v.kind !== "coding" || v.bot !== undefined || v.root === undefined || agent === undefined) return "This session can't be moved.";
+    if (v.sideOf !== undefined) return "A side chat stays beside its session.";
     if (v.project !== undefined) return "A project's sessions can't be moved yet.";
     if (!agent.movable) return `Only sessions of MOSS's own agent can be moved yet: ${agent.name} keeps its memory in its own program's folders.`;
     if (v.status === "stopped" || v.status === "failed") return "This session has ended. Send it a message first, then move it.";

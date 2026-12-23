@@ -52,6 +52,8 @@ type Followable = "bot" | "coding" | "agent";
 /** What a session is followed as, or undefined for one that is left alone (a side thread, a bot's view with no bot, one that
  *  has ended). */
 function followedAs(view: SessionView): Followable | undefined {
+  // A side chat is answered where it is asked: the person is in front of it.
+  if (view.sideOf !== undefined) return undefined;
   if (view.kind === "bot") return view.bot === undefined ? undefined : "bot";
   if (view.kind === "coding" || view.kind === "agent") return view.status === "stopped" || view.status === "failed" ? undefined : view.kind;
   return undefined;

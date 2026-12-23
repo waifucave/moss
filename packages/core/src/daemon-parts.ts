@@ -119,6 +119,8 @@ import { actHere, actThere, KeptTold } from "./sessions/kept-there";
 import type { MethodHandler } from "./rpc/handler";
 import { MoveHalves } from "./agents/move-halves";
 import { SessionMoves } from "./agents/moves";
+import { Besides } from "./agents/beside";
+import { forkSaved } from "./agents/saved-fork";
 import { mossSessions } from "./runtime-sdk/sessions";
 import { agentMemoryDirs } from "./agents/agent-memory";
 import { MOSS_CODE_ID } from "./agents/moss-code/backend";
@@ -333,6 +335,10 @@ export interface DaemonParts {
   startThere?: StartThere;
   /** Moving a session to another of the person's environments (agents/moves.ts). */
   moves?: SessionMoves;
+  /** Side chats, and going on from an answer in a new session (agents/beside.ts). */
+  besides?: Besides;
+  /** The copy here of a session another environment made beside one it keeps. */
+  followed?: (made: unknown, computer: string) => string;
   /** The agent presets the bots' plugins contribute (`agents` point), for `agent.definitions`. */
   agentDefinitions?: () => AgentDefView[];
   /** Lane C's approval broker for the agents (#267). */
@@ -489,6 +495,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     /** The person's methods on the sessions here, for what another of their computers asks of one kept here. */
     let sessionMethods: Record<string, MethodHandler> = {};
     let moves: SessionMoves | undefined;
+    let besides: Besides | undefined;
+    let followed: DaemonParts["followed"];
     let side: BotSide | undefined;
     let usageLedger: UsageLedger | undefined;
     const nodeLinks = links ? computerNodeLinks(links) : undefined;
@@ -1203,7 +1211,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         self, picture: (p) => stagePictureHere({ home: input.mossHome, host: side!.host }, p), moves: new MoveHalves({ self, mossHome: input.mossHome, userHome: input.userHome, os: hostOs(), startRoot: (root) => manager.startRoot(root), reads: personReads, memory: () => agentMemoryDirs(input.mossHome), over: arriving }),
         files: new SentFiles({ mossHome: input.mossHome, userHome: input.userHome, self }),
         kept: {
-          act: (raw) => actHere({ host: side!.host, methods: sessionMethods, ...(input.bots === false || input.bots?.composerModels === undefined ? {} : { models: input.bots.composerModels }), moves: () => moves }, raw),
+          act: (raw) => actHere({ host: side!.host, methods: sessionMethods, ...(input.bots === false || input.bots?.composerModels === undefined ? {} : { models: input.bots.composerModels }), moves: () => moves, besides: () => besides }, raw),
           told: (from, raw): unknown => told.hear(from, raw), begin: (raw) => arriving.begin(raw),
         },
         here: new StartPlaces({ self, userHome: input.userHome, startRoot: (root) => manager.startRoot(root), ...(input.github === undefined ? {} : { github: input.github }) }),
@@ -1212,6 +1220,11 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       const p: AnyPlace = place;
       const off = p.mount();
       startThere = arriving.startThere((computer, params) => p.ask(computer, "session.begin", params));
+      followed = (made, computer) => arriving.followed(made, computer);
+      besides = new Besides({
+        host: side!.host, manager, self, backend: (id) => backends().find((b) => b.id === id), fork: (from, at) => forkSaved(input.mossHome, from, at), folder: (root) => manager.startRoot(root),
+        worktree: { make: (root) => p.ask(self(), "worktree.make", { root }), drop: async (w) => { await p.ask(self(), "worktree.drop", { ...w }); } },
+      });
       const moving = moves = new SessionMoves({
         host: side!.host, ask: (computer, call, params) => p.ask(computer, call, params), unusedFor: (computer) => { const d = deviceOfComputer(links.registry, computer); return d === undefined ? Infinity : links.transport.unusedFor(d); }, log: (line) => log(line), switchTo: (id, to) => manager.moveSession(id, to),
         self, record: manager, fork: async (sid) => (await mossSessions(input.mossHome).forkSession(sid)).sessionId,
@@ -1230,7 +1243,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       arriving.tellAll();
       closers.push(() => { offLinks(); told.close(); moving.close(); off(); p.close(); });
     }
-    return { ...(place ? { place } : {}), ...(moves ? { moves } : {}), ...(startThere ? { startThere } : {}), ...(node ? { node } : {}), ...(browser ? { browser } : {}), ...(mountedScreen ? { screen: mountedScreen } : {}), ...(side ? { bots: side } : {}), ...(agents ? { agents } : {}), ...(agents && registry ? { agentDefinitions: () => pluginAgentDefinitions(registry) } : {}), ...(broker ? { broker } : {}), ...(main ? { main } : {}), ...(usageLedger ? { usage: usageLedger } : {}), close };
+    return { ...(place ? { place } : {}), ...(moves ? { moves } : {}), ...(besides ? { besides } : {}), ...(followed ? { followed } : {}), ...(startThere ? { startThere } : {}), ...(node ? { node } : {}), ...(browser ? { browser } : {}), ...(mountedScreen ? { screen: mountedScreen } : {}), ...(side ? { bots: side } : {}), ...(agents ? { agents } : {}), ...(agents && registry ? { agentDefinitions: () => pluginAgentDefinitions(registry) } : {}), ...(broker ? { broker } : {}), ...(main ? { main } : {}), ...(usageLedger ? { usage: usageLedger } : {}), close };
   } catch (err) {
     await close();
     throw err;

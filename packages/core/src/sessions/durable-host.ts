@@ -241,6 +241,8 @@ export interface SessionMeta {
   workBranches?: string[];
   /** When the person last cleared its finished tasks (`session.clearTasks`): what ended before isn't listed. */
   tasksClearedAt?: number;
+  /** `SessionView.sideOf`: the coding session this side chat stands beside. */
+  sideOf?: string;
   /** `SessionView.level`: an agent's or coding session's own approval level, written when the person picks it. A plain string, kept
    *  as it is when the meta is saved again (a value a later release wrote stays). Absent: it follows its computer's level. */
   level?: string;
@@ -1888,7 +1890,7 @@ export class DurableSessionHost implements SessionHost {
 
   /**
    * The person deletes a session (the deletion lane, item 3; called only through `session.delete`, whose gate is the
-   * person's): the session and every session it started (its side threads and agents, deepest first) stop, let go of
+   * person's): the session, its side chats and every session it started (its side threads and agents, deepest first) stop, let go of
    * their drivers and are forgotten, and each one's log is deleted before its meta, so a start never restores it (a log
    * with no meta would be picked up again by `open`). Returns each one deleted, with its bot and kind, for the caller
    * to remove what is kept beside the transcript (`deletion/session-files.ts`).
@@ -1897,7 +1899,7 @@ export class DurableSessionHost implements SessionHost {
     if (!this.#sessions.has(id)) throw new ContractError("not_found", `no session ${id}`);
     const order: Hosted[] = [];
     const walk = (sid: string): void => {
-      for (const child of [...this.#sessions.values()]) if (child.meta.parent === sid && !order.includes(child)) walk(child.meta.id);
+      for (const child of [...this.#sessions.values()]) if ((child.meta.parent === sid || child.meta.sideOf === sid) && !order.includes(child)) walk(child.meta.id);
       const s = this.#sessions.get(sid);
       if (s && !order.includes(s)) order.push(s);
     };
@@ -2034,6 +2036,13 @@ export class DurableSessionHost implements SessionHost {
     s.meta = next;
     s.view = viewOfMeta(next, s.view.status, s.view.updatedAt, s.view.failure);
     this.#emitView(s);
+    // Its side chats go into the archive and come back with it.
+    if ("archived" in edit) for (const side of this.sideChats(id)) if ((side.archived ?? false) !== edit.archived) this.organize(side.id, edit);
+  }
+
+  /** The side chats of a session here, the oldest first. */
+  sideChats(id: string): SessionView[] {
+    return [...this.#sessions.values()].filter((s) => s.meta.sideOf === id && s.meta.arriving === undefined).map((s) => this.#viewOf(s)).sort((a, b) => a.startedAt - b.startedAt);
   }
 
   readonly #asleepListeners = new Set<() => void>();
@@ -2406,6 +2415,7 @@ export class DurableSessionHost implements SessionHost {
         meta: SESSION_META_VERSION, id: view.id, kind: view.kind, startedAt: view.startedAt, computer: view.computer,
         ...(view.project ? { project: { ...view.project } } : {}),
         ...(view.bot === undefined ? {} : { bot: view.bot }), ...(view.parent === undefined ? {} : { parent: view.parent }),
+        ...(view.sideOf === undefined ? {} : { sideOf: view.sideOf }),
         ...(opts.arriving === undefined ? {} : { arriving: opts.arriving }),
       };
       for (const k of ["backend", "model", "effort", "root", "routine", "definition", "shellMode", "attachedComputer"] as const) if (view[k] !== undefined) meta[k] = view[k];
@@ -2600,17 +2610,44 @@ export class DurableSessionHost implements SessionHost {
   }
 
   /** A session of its own, under `as`, from everything this computer holds of `id`. What it was granted isn't granted to the new
-   *  one, and its use was counted already: its records are copies. */
-  duplicate(id: string, as: string, title: string): void {
+   *  one, and its use was counted already: its records are copies.
+   *
+   *  `upTo` (agents/beside.ts): only its first records, to the end of a turn; what waited in line then isn't the new one's. `root`:
+   *  it works in another folder. `side`: a side chat of `id`, which begins with a log of its own and changes nothing. */
+  duplicate(id: string, as: string, title: string | undefined, o: { upTo?: number; root?: string; side?: true } = {}): void {
     const s = this.#must(id);
     if (this.#computer === undefined || this.#sessions.has(as)) throw new ContractError("conflict", `session ${as} is there already`);
-    const { kept: _k, handing: _h, arriving: _a, earlier: _e, owes: _o, ended: _n, pinned: _p, ...rest } = structuredClone(s.meta);
+    const { kept: _k, handing: _h, arriving: _a, earlier: _e, owes: _o, ended: _n, pinned: _p, title: _t, titleBy: _b, ...rest } = structuredClone(s.meta);
     const at = this.#clock.now();
-    const meta: SessionMeta = { ...rest, id: as, title, titleBy: "user", kept: { by: this.#computer, move: as }, ended: { status: "stopped", at, reason: "stopped" } };
+    const apart = o.upTo !== undefined || o.side === true;
+    if (apart) {
+      // A new session of the person's own: not its project's member, and nothing of what was done with the first one since.
+      for (const k of ["project", "archived", "archivedWhy", "organizedAt", "tasksClearedAt", "wroteBy"] as const) delete rest[k];
+      Object.assign(rest, { startedAt: at, startedBy: { kind: "user" } });
+    }
+    if (o.root !== undefined) { rest.root = o.root; delete rest.workBranches; }
+    if (o.side === true) Object.assign(rest, { sideOf: id, level: "read-only" });
+    const meta: SessionMeta = { ...rest, id: as, ...(title === undefined ? {} : { title, titleBy: "user" as const }), kept: { by: this.#computer, move: as }, ended: { status: "stopped", at, reason: "stopped" } };
     const file = new SessionLogFile(sessionLogPath(this.#home, meta.bot, as), as, this.#warn);
     file.load();
     const from = this.#logOf(s);
-    for (let n = 0; n < from.length; n += RESTATE_PAGE) for (const r of from.read(n, n + RESTATE_PAGE)) file.append(renamed(copied(r, false, this.#computer), id, as), { durable: false });
+    const end = o.side === true ? 0 : Math.min(o.upTo ?? from.length, from.length);
+    const read = function* () { for (let n = 0; n < end; n += RESTATE_PAGE) yield* from.read(n, Math.min(n + RESTATE_PAGE, end)); };
+    const waited = new Set<number>();
+    const replay = new Replay();
+    if (apart) {
+      for (const r of read()) replay.apply(r);
+      for (const q of [...replay.queue, ...replay.pending]) waited.add(q.seq);
+    }
+    const nothing = (r: SessionRecord): SessionRecord => ({ type: "driver", event: { type: INPUTS_DROPPED_EVENT, orders: [] }, seq: r.seq, sessionId: r.sessionId, ts: r.ts });
+    for (const r of read()) file.append(renamed(copied(waited.has(r.seq) ? nothing(r) : r, false, this.#computer), id, as), { durable: false });
+    if (apart) {
+      const add = (body: SessionRecordBody) => file.append({ ...body, seq: file.length, sessionId: as, ts: at } as SessionRecord, { durable: false });
+      const orders = [...replay.queue, ...replay.pending].map(orderOf);
+      if (orders.length > 0) add({ type: "driver", event: { type: INPUTS_DROPPED_EVENT, orders } });
+      for (const owed of replay.owed.keys()) add({ type: "driver", event: { type: OWED_DONE_EVENT, id: owed } });
+      add({ type: "status", status: "stopped" });
+    }
     writeJsonAtomic(sessionMetaPath(this.#home, meta.bot, as), meta);
     const made = this.#hosted(meta, file);
     made.view = viewOfMeta(meta, "stopped", at);
@@ -3952,6 +3989,7 @@ function viewOfMeta(meta: SessionMeta, status: SessionStatus, updatedAt: number,
     ...(meta.shellMode === undefined ? {} : { shellMode: meta.shellMode }),
     ...(meta.attachedComputer === undefined ? {} : { attachedComputer: meta.attachedComputer }),
     ...(meta.level === undefined ? {} : { level: meta.level }),
+    ...(meta.sideOf === undefined ? {} : { sideOf: meta.sideOf }),
     ...(meta.root === undefined ? {} : { root: meta.root }),
     ...(meta.routine === undefined ? {} : { routine: meta.routine }),
     ...(meta.project ? { project: { ...meta.project } } : {}),

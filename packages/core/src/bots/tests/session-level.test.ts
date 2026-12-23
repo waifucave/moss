@@ -60,6 +60,16 @@ describe("session.setLevel", () => {
     await s.b.shutdown();
   });
 
+  test("a side chat keeps its own: choosing another is refused, and a phone's list has no side chat", async () => {
+    const s = await setup();
+    s.b.host.duplicate("c_one", "agent_side", undefined, { side: true });
+    expect((await s.fails(M.sessionSetLevel, { id: "agent_side", level: "ask" })).message).toContain("A side chat only reads");
+    expect(s.told).toEqual([]);
+    const ids = async (who: Caller) => (await s.call(M.sessionList, { kinds: ["coding"] }, who)).sessions.map((v) => v.id).sort();
+    expect([await ids(theApp), await ids(thePhone)]).toEqual([["agent_side", "c_old", "c_one"], ["c_old", "c_one"]]);
+    await s.b.shutdown();
+  });
+
   test("it says when the level applies, as the manager gave it", async () => {
     const s = await setup();
     s.says("at-turn-end");

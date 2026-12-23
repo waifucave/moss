@@ -12,12 +12,12 @@ export type CodeMenuBridge = {
   open(id?: string): Promise<boolean>;
 };
 
-type Session = { id: string; title?: string; root?: string; status: string; updatedAt?: number; archived?: boolean; needsYou?: { cards: number; questions: number } };
+type Session = { id: string; title?: string; root?: string; status: string; updatedAt?: number; archived?: boolean; sideOf?: string; needsYou?: { cards: number; questions: number } };
 
 export function recentCode(sessions: Session[]): CodeRow[] {
   const asks = (s: Session) => (s.needsYou?.cards ?? 0) + (s.needsYou?.questions ?? 0) > 0;
   const active = (s: Session) => asks(s) || ["starting", "prompting", "cancelling", "ready"].includes(s.status);
-  return sessions.filter(s => !s.archived)
+  return sessions.filter(s => !s.archived && s.sideOf === undefined)
     .sort((a, b) => Number(active(b)) - Number(active(a)) || (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
     .map(s => ({
       id: s.id, title: s.title?.trim() || "New session",

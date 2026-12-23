@@ -95,6 +95,12 @@ export class HandOver {
   startThere(ask: (computer: string, params: Record<string, unknown>) => Promise<unknown>): StartThere {
     return (computer, p) => this.#beginThere(computer, { ...p, start: randomBytes(12).toString("hex") }, (params) => ask(computer, params)).catch((err: unknown) => { if (err instanceof OlderPlace) return undefined; throw err; });
   }
+  /** A session another computer made beside one it keeps (beside.ts), as this one's copy. */
+  followed(raw: unknown, computer: string): string {
+    const { view, meta } = Began.pick({ view: true, meta: true }).parse(raw);
+    this.o.host.follow(view, meta as HandedMeta, [], { from: computer, by: view.computer, start: view.id });
+    return view.id;
+  }
   async #beginThere(computer: string, p: z.input<typeof Begin>, ask: (params: Record<string, unknown>) => Promise<unknown>): Promise<string> {
     // An answer that was lost is asked for once more: the session may have started.
     const got = Began.parse(await ask(p).catch((err: unknown) => { if (err instanceof ContractError && err.code === "computer_offline") return ask(p); throw err; }));
