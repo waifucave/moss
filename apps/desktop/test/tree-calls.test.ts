@@ -518,6 +518,7 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "agent.adoptOutside": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
   "agent.finishProject": { needs: ["sessions.start"], all: ["sessions.read"], gesture: true },
   "agent.folders": { needs: ["sessions.start"], gesture: false },
+  "session.export": { needs: ["sessions.read"], gesture: true },
   "agent.repositories": { needs: ["sessions.start"], gesture: false },
   "agent.clone": { needs: ["sessions.start"], gesture: true },
   "agent.cloneStatus": { needs: ["sessions.start"], gesture: false },
@@ -636,6 +637,7 @@ const WORST: Record<string, Worst> = {
   "agent.listOutside": "user's permission press",
   "agent.folders": "read", // folder names of one of the person's environments, as tokens; MOSS's own parts only
   "agent.repositories": "read", // the names of their GitHub repositories
+  "session.export": "main-owned dialog", // main's own save dialog says where; the file holds what a reader of the session sees
   "agent.clone": "harmless change", // a new folder in the person's MOSS folder; never over one that is there
   "agent.cloneStatus": "read",
   "agent.cloneStop": "harmless change",
@@ -716,6 +718,7 @@ function paramsFor(method: string, part: string, tokens: PickTokens, cap = ""): 
       return { session: "s_code" };
     case "agent.start":
       return { backend: "moss-code", root: tokens.issue(part, join(homedir(), "projects", "new"), "agent.start") };
+    case "session.export":
     case "session.diff":
     case "session.outputs":
     case "session.context":
@@ -845,7 +848,7 @@ describe("the door, table by table: what each entry needs, with what press", () 
         for (const gesture of [true, false]) {
           const tokens = new PickTokens();
           const calls: string[] = [];
-          const { r } = route({ tree: { windowId: 1, pluginId: THIRD }, caps: [...(cap === "" ? [] : [cap]), ...(want.all ?? [])], method, params: paramsFor(method, THIRD, tokens, cap), gesture, tokens, pick: async () => "/picked/folder", openKey: async () => true, openGuide: async () => undefined, openLink: () => undefined, entries: () => PIN_ENTRY, request: async (m, p) => { calls.push(m); return appConnection(m, p); } });
+          const { r } = route({ tree: { windowId: 1, pluginId: THIRD }, caps: [...(cap === "" ? [] : [cap]), ...(want.all ?? [])], method, params: paramsFor(method, THIRD, tokens, cap), gesture, tokens, pick: async () => "/picked/folder", openKey: async () => true, openGuide: async () => undefined, openLink: () => undefined, saveAs: async () => undefined, entries: () => PIN_ENTRY, request: async (m, p) => { calls.push(m); return appConnection(m, p); } });
           const ok = gesture || !want.gesture;
           const got = await routeCall(r).then(() => "ok", (e: Error) => e.message);
           // Another environment's folders and the person's repositories are MOSS's own page's, whatever an installed part holds.

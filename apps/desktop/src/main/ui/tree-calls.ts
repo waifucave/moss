@@ -26,6 +26,7 @@ import { displayText } from "@waifucave/moss-plugin-sdk/plain";
 import { resend } from "./resend";
 import { messageAction } from "./message-action";
 import { startCall, START_CALLS } from "./start-calls";
+import { sessionExport } from "./session-export";
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, relative, resolve as resolvePath, sep } from "node:path";
@@ -158,6 +159,8 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.stopTask": press(SESSIONS_WORK),
   "session.clearTasks": press(SESSIONS_WORK),
   "session.markSeen": press(SESSIONS_READ),
+  // The session as a file, where the person puts it in main's own save dialog (`session-export.ts`): what a reader of it sees.
+  "session.export": press(SESSIONS_READ),
   "archive.history": ARCHIVE_READ,
   "archive.list": ARCHIVE_READ,
   // The account MOSS is signed in with: its name and email.
@@ -533,6 +536,8 @@ export interface TreeRoute {
   tokens?: PickTokens;
   /** Main's native folder or file dialog over the window: the path chosen, or undefined when the user cancels. */
   pick?(windowId: number, kind: "folder" | "file", filters: readonly { name: string; extensions: string[] }[] | undefined, use: PickUse): Promise<string | undefined>;
+  /** Main's native save dialog over the window: the path chosen, or undefined when the user cancels. */
+  saveAs?(windowId: number, suggestedName: string, filters: readonly { name: string; extensions: string[] }[]): Promise<string | undefined>;
   /** Opens the app's own key dialog (the core page "key") for a plugin's secret setting or `api-key` sign-in, checked
    *  as one here. */
   openKey?(target: KeyTarget): Promise<boolean>;
@@ -711,6 +716,7 @@ export async function routeCall(r: TreeRoute): Promise<unknown> {
   if (START_CALLS.has(r.method) && obj(r.params).computer !== undefined && part.startsWith(MOSS_TREE + "/")) return startCall(r, part, c, has);
   if (START_CALLS.has(r.method) && !["agent.start", "agent.backends", "agent.options"].includes(r.method)) throw r.refuse(part.startsWith(MOSS_TREE + "/") ? "which environment?" : "Choosing an environment's folders is MOSS Code's own new session page's.");
   if (r.method === "agent.start") return agentStart(r, part, c);
+  if (r.method === "session.export") return sessionExport(r, c.windowId);
   if (r.method === "agent.recent") return agentRecent(r);
   if (r.method === "app.openIn") return openIn(r, part, has);
   if (r.method === "app.openSetup") {
