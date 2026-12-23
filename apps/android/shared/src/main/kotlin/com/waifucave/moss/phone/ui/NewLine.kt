@@ -26,9 +26,7 @@ import kotlin.math.sin
 /** Before the first thing that came since the person last saw the session's end: the word between two thin waves, in their own colour. */
 @Composable
 internal fun NewLine() {
-    val c = MossTheme.colors
-    val design = LocalShard.current
-    val colour = remember(design, c.background) { readableOn(design.seamColor(), c.background) }
+    val colour = personLine()
     val still = LocalStill.current || animationsOff()
     // It runs by three waves as it comes; then it lies still.
     val shift = remember { Animatable(if (still) 3f else 0f) }
@@ -54,6 +52,14 @@ private fun Wave(colour: Color, shift: () -> Float, modifier: Modifier) {
         }
         drawPath(path, colour.copy(alpha = .7f), style = Stroke(1.dp.toPx()))
     }
+}
+
+/** The person's own colour, their shard's seam, for what is thin or small on the conversation's ground. */
+@Composable
+internal fun personLine(): Color {
+    val ground = MossTheme.colors.background
+    val design = LocalShard.current
+    return remember(design, ground) { readableOn(design.seamColor(), ground) }
 }
 
 /** The colour, moved towards black or white as far as it takes to stand 4.5 to 1 against `ground`. */

@@ -382,7 +382,7 @@ public struct ConversationScreen: View {
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 VStack(spacing: 0) {
                     if !atEnd, !endVisible, model.loaded, cards.loaded {
-                        JumpToEnd(kind: jumpKind, replies: newReplies) {
+                        JumpToEnd(kind: jumpKind, session: topBot == nil, replies: newReplies) {
                             leftInitialPosition = true
                             if newReplies > 0, let shown = model.fresh?.shown, let next = shown.next {
                                 // To the first new thing, with the line over it when it stands there: from there on they read down.
@@ -547,6 +547,8 @@ struct TurnBubble: View {
 struct ThinkingDots: View {
     var size: CGFloat = 8
     var rise: CGFloat = 0.45
+    /// The person's own, over a coding session's end (the desktop's values); without one, ink.
+    var colour: Color?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var still: Bool { reduceMotion || Motion.stillForTests }
     var body: some View {
@@ -555,7 +557,7 @@ struct ThinkingDots: View {
             HStack(spacing: size * 0.6) {
                 ForEach(0..<3, id: \.self) { i in
                     let up = still ? 0 : max(0, sin((t * 1.3 - Double(i) * 0.16) * 2 * .pi))
-                    Circle().fill(Color.primary.opacity(0.4 + 0.45 * up))
+                    Circle().fill(colour.map { $0.opacity(still ? 1 : 0.4 + 0.6 * up) } ?? Color.primary.opacity(0.4 + 0.45 * up))
                         .frame(width: size, height: size)
                         .offset(y: -size * rise * up)
                 }
@@ -569,17 +571,21 @@ struct ThinkingDots: View {
 struct JumpToEnd: View {
     enum Kind { case arrow, thinking, answer }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.personalShard) private var design
     let kind: Kind
+    /// A coding session's: while its agent works, the dots wear the person's colour and the rim a faint tone of it.
+    var session = false
     /// A coding session's new answers below: the control says how many.
     var replies = 0
     let action: () -> Void
+    private var colour: Color? { session && kind == .thinking ? PersonColour.line(for: design) : nil }
     private var words: String { replies == 1 ? "1 new reply" : "\(replies) new replies" }
     var body: some View {
         Button(action: action) {
             Group {
                 if replies > 0 {
                     HStack(spacing: 9) {
-                        if kind == .thinking { ThinkingDots(size: 5.5, rise: 0.25) } else { MossGlyph(.arrowDown, size: 21) }
+                        if kind == .thinking { ThinkingDots(size: 5.5, rise: 0.25, colour: colour) } else { MossGlyph(.arrowDown, size: 21) }
                         Text(words).contentTransition(.numericText())
                     }
                     .font(.subheadline.weight(.medium)).padding(.horizontal, 16).frame(minHeight: 44)
@@ -588,7 +594,7 @@ struct JumpToEnd: View {
                     MossGlyph(.arrowDown, size: 21).frame(width: 44, height: 44)
                 case .thinking:
                     // Small, and they hardly rise.
-                    ThinkingDots(size: 5.5, rise: 0.25).padding(.horizontal, 18).frame(height: 44)
+                    ThinkingDots(size: 5.5, rise: 0.25, colour: colour).padding(.horizontal, 18).frame(height: 44)
                 case .answer:
                     HStack(spacing: 6) { Text("Answer"); MossGlyph(.arrowDown, size: 21) }
                         .font(.subheadline.weight(.semibold)).padding(.horizontal, 18).frame(height: 44)
@@ -596,6 +602,7 @@ struct JumpToEnd: View {
             }
             .foregroundStyle(.primary)
             .glassEffect(.regular.interactive(), in: .capsule)
+            .overlay { if let colour { Capsule().strokeBorder(colour.opacity(0.26), lineWidth: 1).allowsHitTesting(false) } }
         }
         .buttonStyle(.plain)
         .animation(reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.2), value: kind)
