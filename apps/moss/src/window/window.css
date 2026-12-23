@@ -262,7 +262,7 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 .beside, .bot-tip { position: fixed; left: calc(var(--list-w) - 2px); z-index: 45; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--float); box-shadow: var(--float-shadow); -webkit-app-region: no-drag; }
 .beside { width: min(320px, calc(100vw - var(--list-w) - 12px)); max-height: calc(100vh - 24px); overflow-y: auto; }
 .beside--top { top: 8px; }
-:root[data-os="mac"] .beside--top { top: 38px; }
+:root[data-os="mac"] .beside--top { top: 46px; }
 .beside--bottom { bottom: 12px; }
 .bot-tip { display: grid; gap: 2px; width: max-content; min-width: 120px; max-width: min(280px, calc(100vw - var(--list-w) - 12px)); padding: 9px 12px 10px; pointer-events: none; }
 .bot-tip .row__last { color: var(--muted); font-size: 13px; white-space: nowrap; }
@@ -938,27 +938,33 @@ svg:where(:not([data-moss-icon])) { fill: none; stroke: currentColor; stroke-wid
 /* ---- The Mac's top bar (the owner, 2026-12-23) ---- */
 /* One bar across the window's top in the strip's own ground, so the two are one piece round the page. The window's buttons stand in it, and
    at its other end the bell and the sidebar's button; the page keeps its face and its name. */
-:root[data-os="mac"] { --top: 40px; }
+:root[data-os="mac"] { --top: 44px; }
+/* Every sign of the bar and of both strips: 20 in a rounded square of 28 with corner 8. */
+:root[data-os="mac"] .rail-button { padding: 8px; border-radius: 16px; }
+:root[data-os="mac"] .rail-button svg { width: 20px; height: 20px; }
 :root[data-os="mac"] .window { box-sizing: border-box; padding-top: var(--top); }
 :root[data-os="mac"] .window::before { content: ""; position: absolute; inset: 0 0 auto; height: var(--top); -webkit-app-region: drag; }
-:root[data-os="mac"] .list > .list__top { padding-top: 2px; }
-/* Its signs stand on one line with the sidebar's button over them: 26 from the window's side. */
-:root[data-os="mac"] .side__rail { padding: 2px 4px 12px; }
-:root[data-os="mac"] .window:not([data-side="thin"]) .side__rail { width: 52px; }
-/* An open page's name and its button stand level with the first sign, the button under the bell (64 from the window's side). */
-:root[data-os="mac"] .side__head { padding: 2px 0 8px 20px; }
+:root[data-os="mac"] .list > .list__top { padding-top: 0; }
+/* Its signs stand on one line with the sidebar's button over them: 22 from the window's side. With their names beside them the rows are 32 high. */
+:root[data-os="mac"] .side__rail { padding: 4px 4px 12px; }
+:root[data-os="mac"] .side__rail .rail-button { height: 28px; padding: 0 4px; border-radius: 8px; }
+:root[data-os="mac"] .window[data-side="thin"] .side__rail .rail-button { height: 32px; margin-block: 2px; padding: 0 8px; }
+:root[data-os="mac"] .window[data-side] .side__rail > .side__last { margin-top: auto; }
+:root[data-os="mac"] .window:not([data-side="thin"]) .side__rail { width: 44px; }
+/* An open page's name and its button stand level with the first sign, the button under the bell (54 from the window's side). */
+:root[data-os="mac"] .side__head { padding: 0 0 8px 20px; }
 :root[data-os="mac"] .side__head:has(> .rail-button:first-child) { padding-left: 8px; }
 /* What is in it stands between the name's first letter and the button's sign. */
-:root[data-os="mac"] .window:not([data-side-full]) .side__page .screen { padding-inline: 20px 1px; }
-:root[data-os="mac"] .side__head > .rail-button:last-child { margin-right: -10px; z-index: 1; }
+:root[data-os="mac"] .window:not([data-side-full]) .side__page .screen { padding-inline: 20px 0; }
+:root[data-os="mac"] .side__head > .rail-button:last-child { width: 36px; padding-inline: 4px; margin-right: -8px; z-index: 1; }
 /* Round only where the bar and the strip meet; its other sides are the window's. */
 :root[data-os="mac"] .window > .middle { border-radius: var(--page-radius) 0 0 0; box-shadow: 0 0 0 1px var(--page-rim), 0 0 20px var(--page-shadow); }
 :root[data-os="mac"] .window[data-side] > .middle { border-radius: 0 var(--page-radius) 0 0; }
 :root[data-os="mac"] .window[data-side-full] > .middle { box-shadow: none; }
 /* In the bar nothing passes under a button: plain signs, no glass. */
-:root[data-os="mac"] :is(.conversation__actions, .place__corner) { position: fixed; top: 2px; right: 8px; z-index: 4; display: flex; gap: 2px; padding: 0; -webkit-app-region: no-drag; }
-:root[data-os="mac"] :is(.conversation__actions, .place__corner) .round-button { width: 36px; height: 36px; border-radius: 10px; background: none; backdrop-filter: none; box-shadow: none; }
+:root[data-os="mac"] :is(.conversation__actions, .place__corner) { position: fixed; top: 8px; right: 8px; z-index: 4; display: flex; gap: 4px; padding: 0; -webkit-app-region: no-drag; }
+:root[data-os="mac"] :is(.conversation__actions, .place__corner) .round-button { width: 28px; height: 28px; border-radius: 8px; background: none; backdrop-filter: none; box-shadow: none; }
 :root[data-os="mac"] :is(.conversation__actions, .place__corner) .round-button:is(:hover, [aria-expanded="true"]) { background: var(--hover); }
-:root[data-os="mac"] :is(.conversation__actions, .place__corner) .round-button svg { width: 22px; height: 22px; }
-:root[data-os="mac"] .bell__list { top: 42px; }
+:root[data-os="mac"] :is(.conversation__actions, .place__corner) .round-button svg { width: 20px; height: 20px; }
+:root[data-os="mac"] .bell__list { top: 46px; }
 :root[data-os="mac"] .conversation > .conversation__head, :root[data-os="mac"] .place__title { -webkit-app-region: no-drag; }

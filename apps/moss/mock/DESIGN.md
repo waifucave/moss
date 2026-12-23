@@ -8,16 +8,16 @@ One bar across the window's top, in the bots' strip's own ground, so bar and str
 
 | What | Value |
 |---|---|
-| Height | 40, the whole width; it drags the window |
+| Height | 44, the whole width; it drags the window |
 | Ground | the strip's, `--list-bg`: `#F6F6F6` light, `#131313` dark; no line under it |
-| The window's buttons | the system's own, at x 9, y 13 (`trafficLightPosition`) |
-| Bell, sidebar button | at the right end: 36 x 36 each, 2 apart, 2 from the top, 8 from the right; signs 22; no glass, as nothing passes under them |
-| Under the pointer, or open | `--hover` behind the sign, a rounded square of 36 with corner 10, the same as on every sign of both strips and on the iPad's; a row with its name wears it whole |
-| The right sidebar's signs | on one line with the sidebar's button: 26 from the window's right side; its strip is 52 wide while a page is open. The page's name and its expand button stand level with the first sign, the expand button under the bell (64 from the side) |
-| The bell's list | its top 42 under the window's |
+| The window's buttons | the system's own, at x 9, y 15 (`trafficLightPosition`) |
+| Bell, sidebar button | at the right end: 28 x 28 each, 4 apart, 8 from the top and the right; signs 20; no glass, as nothing passes under them |
+| Under the pointer, or open | `--hover` behind the sign, a rounded square of 28 with corner 8, the same as on every sign of both strips; a row with its name is 32 high and wears it whole. The iPad's, for a finger: signs 22, the square 36 with corner 10 |
+| The right sidebar's signs | on one line with the sidebar's button: 22 from the window's right side; its strip is 44 wide while a page is open. The page's name and its expand button stand level with the first sign, the expand button under the bell (54 from the side) |
+| The bell's list | its top 46 under the window's |
 | The page | starts under the bar; radius 16 only where bar and strip meet (top left; top right while the right sidebar is open); a 1 pt rim (8 % black, 16 % white in dark) and a soft shadow (`0 0 20px`) |
 | The bot's face and name | stay on the page, not in the bar |
-| Plus | 2 under the bar |
+| Plus | its middle 22 under the bar, level with the right sidebar's first sign |
 
 States: light and dark, the small window (760 x 600) and the right sidebar open were looked at. Full screen (where the system hides its buttons) was not.
 
