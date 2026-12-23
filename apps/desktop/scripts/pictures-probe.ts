@@ -1188,6 +1188,7 @@ export async function run(ctx: Ctx): Promise<void> {
     } catch (e) { say(`SKIPPED 07-choice-theme-plugin: ${why(e)}`); missed.push(`07-choice-theme-plugin: ${why(e)}`); }
     try {
       await press(cdp, "the Approval level section", "button.cl-settings__section", "=Approval level", 10_000);
+      await press(cdp, "this environment's level", ".cl-settings [data-pick-open]", undefined, 10_000);
       await until("the levels' choice", 10_000, () => docWith(cdp, ".cl-settings [role=radiogroup][aria-label$=\"'s level\"]"));
       await sleep(800);
       await shoot(cdp, "07", "choice-levels");

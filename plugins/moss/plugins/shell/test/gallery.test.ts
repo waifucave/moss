@@ -21,6 +21,7 @@ import { filesStories } from "../../panel-files/gallery/stories";
 import { terminalStories } from "../../panel-terminal/gallery/stories";
 import { panelStories } from "../../panel/gallery/stories";
 import { settingsStories } from "../../settings/gallery/stories";
+import { settingsPages } from "../gallery/settings-pages";
 import { voiceStories } from "../gallery/voice-stories";
 import { stories as sidebarStories } from "../../sidebar/gallery/stories";
 import { pluginIndexStories } from "../../plugin-index/gallery/stories";
@@ -99,7 +100,7 @@ afterAll(async () => {
 describe("the gallery", () => {
   const all = [
     ...screenStories, ...conversationStories, ...composerStories, ...sidebarStories, ...panelStories,
-    ...terminalStories, ...diffStories, ...filesStories, ...settingsStories, ...voiceStories, ...pluginIndexStories,
+    ...terminalStories, ...diffStories, ...filesStories, ...settingsStories, ...settingsPages, ...voiceStories, ...pluginIndexStories,
     ...archiveStories, ...shellStories, ...startStories,
   ];
   /** The screens of a tab (a bot's, an agent's, a coding session's), not a page of its own. */
@@ -222,8 +223,9 @@ describe("the gallery", () => {
     expect(held.querySelectorAll('iframe[data-moss-sealed^="button:"]').length).toBe(2);
     // Removing an environment that is off: its card is in Settings, with what happens to it before the press.
     const removal = frame("settings-device-away").querySelector(".cl-window__dialog .cl-settings__card")!;
-    expect([...removal.querySelectorAll("iframe")].map((f) => f.getAttribute("data-moss-sealed"))).toEqual(["field:title", "field:what", "field:detail", "button:approve", "button:deny"]);
+    expect([...removal.querySelectorAll("iframe")].map((f) => f.getAttribute("data-moss-sealed"))).toEqual(["field:title", "field:detail", "field:what", "button:deny", "button:approve"]);
     expect(sealedTextOf(removal.querySelector('iframe[data-moss-sealed="field:what"]')!)).toStartWith("It is off now: it loses access at once");
+    expect(["button:deny", "button:approve"].map((b) => sealedTextOf(removal.querySelector(`iframe[data-moss-sealed="${b}"]`)!))).toEqual(["Keep it", "Remove"]);
     const approval = frame("approval");
     expect(approval.querySelectorAll('iframe[data-moss-sealed^="button:"]').length).toBe(2);
     expect(approval.querySelector(".cl-composer__pill")).not.toBeNull(); // the level, a label now
