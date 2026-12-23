@@ -877,9 +877,10 @@ describe("approvals", () => {
 
   test("a command that isn't in sight as a whole always brings \"Show everything\" beside the answers, also when only the words over it push it out", async () => {
     // The words' box and what is in it, as tall as each case says (this DOM lays nothing out).
-    const own = Element.prototype.getBoundingClientRect, high = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight")!;
+    const own = Element.prototype.getBoundingClientRect, place = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "getBoundingClientRect"), high = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight")!;
     let room = 0, rows: Record<string, [top: number, height: number]> = {};
-    Element.prototype.getBoundingClientRect = function (this: Element) {
+    // On HTMLElement, where another file of the run may have left its own.
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
       if (this.classList.contains("cl-conv-approval__body")) return new DOMRect(0, 100, 448, room);
       const at = this.parentElement?.classList.contains("cl-conv-approval__body") ? rows[this.getAttribute("data-slot") ?? ""] : undefined;
       return at === undefined ? own.call(this) : new DOMRect(0, 100 + at[0], 448, at[1]);
@@ -903,7 +904,7 @@ describe("approvals", () => {
       // Both are; only the words that say why have to be scrolled to.
       expect(await link(80, { preview: [0, 31], risk: [39, 39], reason: [86, 39] })).toBeUndefined();
     } finally {
-      Element.prototype.getBoundingClientRect = own;
+      if (place) Object.defineProperty(HTMLElement.prototype, "getBoundingClientRect", place); else delete (HTMLElement.prototype as { getBoundingClientRect?: unknown }).getBoundingClientRect;
       Object.defineProperty(HTMLElement.prototype, "clientHeight", high);
     }
   });
