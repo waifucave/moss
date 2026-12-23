@@ -23,6 +23,10 @@ export interface MenuItem {
   onPick?: () => void;
   /** A button of the menu, not one of its choices. */
   action?: boolean;
+  /** The key that does it while the menu is open, shown at the row's end: a letter, or `Backspace`. */
+  hotkey?: string;
+  /** It takes something away: its words are in that colour. */
+  danger?: boolean;
   /** An action after which the menu stays. */
   stays?: boolean;
   /** Listed but not to be had now; its detail says why. */
@@ -155,6 +159,14 @@ export function ChoiceMenu({ label, side, place = "above", sections, find, note,
       }
       return;
     }
+    else if (!inner && !typing && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      const item = flat.find((i) => i.hotkey !== undefined && i.hotkey.toLowerCase() === e.key.toLowerCase());
+      if (item !== undefined) {
+        e.preventDefault();
+        pick(item);
+        return;
+      }
+    }
     if (next !== undefined) {
       e.preventDefault();
       items[next]?.focus();
@@ -171,7 +183,8 @@ export function ChoiceMenu({ label, side, place = "above", sections, find, note,
         aria-checked={item.action || item.submenu ? undefined : item.checked === true}
         aria-haspopup={item.submenu ? "menu" : undefined}
         aria-expanded={item.submenu ? openId === item.id : undefined}
-        aria-keyshortcuts={key > 0 && key < 10 ? String(key) : undefined}
+        aria-keyshortcuts={key > 0 && key < 10 ? String(key) : item.hotkey}
+        data-danger={item.danger || undefined}
         data-menu-item={item.id}
         aria-disabled={item.off || undefined}
         tabIndex={-1}
@@ -188,7 +201,7 @@ export function ChoiceMenu({ label, side, place = "above", sections, find, note,
           {item.detail && <span className="cl-menu__detail">{item.detail}</span>}
         </span>
         {item.value && <span className="cl-menu__value">{item.value}</span>}
-        <span className="cl-menu__end" aria-hidden="true">{item.submenu ? <IconChevronRight /> : item.checked ? <IconCheck /> : key > 0 && key < 10 ? key : null}</span>
+        <span className="cl-menu__end" aria-hidden="true">{item.submenu ? <IconChevronRight /> : item.checked ? <IconCheck /> : key > 0 && key < 10 ? key : item.hotkey === "Backspace" ? "⌫" : item.hotkey ?? null}</span>
       </button>
     );
   };

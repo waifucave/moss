@@ -1,16 +1,13 @@
-/* The column beside the conversation: a coding session's, and a bot's slim one. Every colour, face and size is a
-   theme token from lane B's catalog (`--moss-*`, listed in tokens.ts), or the moss plugin's own
-   (`--moss-plugin-moss-*`). Sizes follow the reference app's (as measured for lane G's base theme): session
-   cards with 32 px headings and 34 px rows. (The panel host and its toggles are the shell's.) */
-
-/* The session column: cards on the surface, each a 32 px heading and 34 px rows, 10 px apart. */
+/* The column beside the conversation (a coding session's overview, and a bot's slim one) and the background tasks' panel. Every colour, face
+   and size is a theme token (`--moss-*`, listed in tokens.ts), or the moss plugin's own (`--moss-plugin-moss-*`). Measured from the owner's
+   reference of 2026-12-22 in points: rows of 32 with a picture of 16 and 14 to the words, sections parted by a hairline. (The panel host and
+   its toggles are the shell's.) */
 .cl-session {
   display: flex;
   flex-direction: column;
-  gap: 10px;
   color: var(--moss-color-text);
   font-family: var(--moss-font-sans);
-  font-size: var(--moss-font-size-control);
+  font-size: var(--moss-font-size-body);
   line-height: var(--moss-font-line-tight);
 }
 
@@ -25,10 +22,11 @@
 }
 
 .cl-session__section {
-  padding: var(--moss-space-s);
-  border: 1px solid var(--moss-color-hairline);
-  border-radius: var(--moss-radius-large);
-  background: var(--moss-color-surface);
+  padding: 8px 0;
+}
+
+.cl-session__section + .cl-session__section {
+  border-top: 1px solid var(--moss-color-hairline);
 }
 
 .cl-session__heading {
@@ -37,8 +35,8 @@
   gap: var(--moss-space-s);
   min-height: 32px;
   margin: 0;
-  padding: 0 11px;
-  font-size: var(--moss-font-size-label);
+  padding: 0 8px;
+  font-size: var(--moss-font-size-body);
   font-weight: var(--moss-font-weight-regular);
 }
 
@@ -50,8 +48,13 @@
   border: none;
   background: transparent;
   color: var(--moss-color-text);
-  font-size: var(--moss-font-size-label);
+  font-size: var(--moss-font-size-body);
   cursor: pointer;
+}
+
+/* A section folds; its arrow shows once it is folded, or while the pointer or the keyboard is on its title. */
+.cl-session__section[data-open] .cl-session__toggle:not(:hover, :focus-visible) > svg {
+  visibility: hidden;
 }
 
 .cl-session__toggle:disabled {
@@ -69,17 +72,16 @@
 .cl-session__list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
 }
 
 .cl-session__row {
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 14px;
   width: 100%;
   min-height: 32px;
-  padding: 4px 11px;
+  padding: 4px 8px;
   border: none;
   border-radius: var(--moss-radius-medium);
   background: transparent;
@@ -105,17 +107,14 @@ button.cl-session__row[aria-current="true"] {
   color: var(--moss-color-text-muted);
 }
 
-/* A name in a side card takes the row's room and wraps to a second line before anything is cut (a path or a branch breaks anywhere);
-   past two lines it fades at the bottom (docs/brand.md, the fade), never an "…". */
+/* A name keeps to one line and fades at its end where the row is too narrow (docs/brand.md, the fade); its tooltip has it whole. */
 .cl-session__name {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
-  max-height: calc(2em * var(--moss-font-line-tight));
   overflow: hidden;
-  overflow-wrap: anywhere;
-  animation: cl-fade-bottom linear both;
-  animation-timeline: scroll(self block);
-  white-space: normal;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
+  white-space: nowrap;
 }
 
 .cl-session__meta {
@@ -180,19 +179,41 @@ button.cl-session__row[aria-current="true"] {
 
 .cl-session__note {
   margin: 0;
-  padding: var(--moss-space-xs) 11px;
+  padding: var(--moss-space-xs) 8px;
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-label);
   line-height: var(--moss-font-line-body);
 }
 
 .cl-session__more {
-  margin-top: 2px;
-  padding: 6px 11px;
+  min-height: 32px;
+  padding: 4px 8px;
   border: none;
   background: transparent;
   color: var(--moss-color-text-muted);
   cursor: pointer;
+}
+
+.cl-session__more:hover {
+  color: var(--moss-color-text);
+}
+
+.cl-session__at {
+  color: var(--moss-color-text-muted);
+}
+
+/* A connector's first letter, in the place its picture would have. */
+.cl-session__tile {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: var(--moss-color-control);
+  color: var(--moss-color-text-muted);
+  font-size: 10px;
 }
 
 /* The changes row: the name and its counts, then Create PR. When the card is too narrow for both, the button moves under the name
@@ -206,9 +227,9 @@ button.cl-session__row[aria-current="true"] {
 
 .cl-session__diffstat {
   flex: 1 1 160px;
-  /* Keep room for the 16 px icon, five 11 px gaps and insets, the signed counts and a short branch.
+  /* Keep room for the 16 px icon, the 14 px gaps and the insets, the signed counts and a short branch.
      When that won't fit next to Create PR, the action wraps and this row takes the whole card. */
-  min-width: min(100%, calc(71px + 18ch));
+  min-width: min(100%, calc(74px + 18ch));
 }
 
 .cl-session__added {
@@ -226,9 +247,10 @@ button.cl-session__row[aria-current="true"] {
 .cl-session__button {
   flex: none;
   max-width: 100%;
-  padding: 5px 10px;
+  height: 28px;
+  padding: 0 10px;
   border: none;
-  border-radius: var(--moss-radius-small);
+  border-radius: var(--moss-radius-medium);
   background: var(--moss-color-selected);
   color: var(--moss-color-text);
   cursor: pointer;
@@ -238,14 +260,13 @@ button.cl-session__row[aria-current="true"] {
   background: var(--moss-color-hover);
 }
 
-/* A task's row with its stop beside it. */
 .cl-session__task {
   display: flex;
   align-items: center;
 }
 
 .cl-session__task > .cl-session__row {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
 }
 
@@ -257,34 +278,10 @@ button.cl-session__row[aria-current="true"] {
   font-variant-numeric: tabular-nums;
 }
 
-.cl-session__stop {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: none;
-  border-radius: var(--moss-radius-medium);
-  background: transparent;
-  color: var(--moss-color-text-muted);
-  cursor: pointer;
-}
-
-.cl-session__stop:hover {
-  background: var(--moss-color-hover);
-  color: var(--moss-color-text);
-}
-
-.cl-session__acts {
-  display: inline-flex;
-  gap: var(--moss-space-s);
-}
 
 /* The branch's menu, under its row. */
 .cl-session__branches {
-  padding-left: 27px;
+  padding-left: 22px;
 }
 
 .cl-session__branch-list {
@@ -330,11 +327,21 @@ button.cl-session__row[aria-current="true"] {
 .cl-session__pr-icon {
   display: inline-flex;
   padding-top: 1px;
-  color: var(--moss-plugin-moss-branch);
+  color: var(--moss-color-success);
+}
+
+.cl-session__pr-icon:is([data-state="draft"], [data-state="closed"]) {
+  color: var(--moss-color-text-muted);
 }
 
 .cl-session__pr-icon[data-state="merged"] {
-  color: var(--moss-color-text-muted);
+  color: var(--moss-plugin-moss-branch);
+}
+
+.cl-session__pr-text > .cl-session__meta {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--moss-space-s);
 }
 
 .cl-session__pr-text {
@@ -343,6 +350,199 @@ button.cl-session__row[aria-current="true"] {
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+}
+
+/* The background tasks: cards of 42, 8 apart, each unfolding in its place into rows of 36. */
+.cl-tasks {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 10px 13px 16px;
+  color: var(--moss-color-text);
+  font-family: var(--moss-font-sans);
+  font-size: var(--moss-font-size-body);
+  line-height: var(--moss-font-line-tight);
+}
+
+.cl-tasks :is(button, h3) {
+  margin: 0;
+  font: inherit;
+  font-weight: var(--moss-font-weight-regular);
+}
+
+.cl-tasks ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cl-tasks__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 28px;
+  margin-bottom: 4px;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-label);
+}
+
+.cl-tasks :is(.cl-tasks__act, .cl-tasks__fold) {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 0;
+  border: none;
+  background: transparent;
+  color: var(--moss-color-text-muted);
+  cursor: pointer;
+}
+
+.cl-tasks :is(.cl-tasks__act, .cl-tasks__fold):hover {
+  color: var(--moss-color-text);
+}
+
+.cl-tasks__list {
+  gap: 8px;
+}
+
+.cl-tasks__card {
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--moss-color-text) 3%, var(--moss-color-surface));
+}
+
+.cl-tasks__row {
+  display: flex;
+  align-items: center;
+  min-height: 42px;
+  padding-right: 6px;
+  border-radius: 10px;
+}
+
+.cl-tasks__card[data-open] > .cl-tasks__row {
+  background: var(--moss-color-control);
+}
+
+.cl-tasks__row:hover {
+  background: var(--moss-color-hover);
+}
+
+.cl-tasks__toggle {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 42px;
+  padding: 4px 6px 4px 12px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cl-tasks__toggle:disabled {
+  cursor: default;
+}
+
+.cl-tasks__name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  animation: cl-fade-end linear both;
+  animation-timeline: scroll(self inline);
+}
+
+.cl-tasks__push {
+  flex: 1 1 0;
+}
+
+.cl-tasks__failed {
+  flex: none;
+  color: var(--moss-color-danger);
+  font-size: var(--moss-font-size-control);
+}
+
+.cl-tasks__stop {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.cl-tasks__stop:hover {
+  background: var(--moss-color-selected);
+}
+
+.cl-tasks__square {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--moss-color-text);
+}
+
+.cl-tasks__inside {
+  padding: 2px 0 6px;
+}
+
+.cl-tasks__step {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 36px;
+  margin: 0;
+  padding: 0 6px 0 12px;
+  border: none;
+  background: transparent;
+  color: var(--moss-color-text-muted);
+  text-align: left;
+}
+
+.cl-tasks__step > .cl-tasks__name {
+  flex: 1 1 0;
+}
+
+/* The words at a row's end stand in one line with the ones that have a stop after them. */
+.cl-tasks__step > :is(.cl-tasks__failed, .cl-session__time):last-child {
+  margin-right: 6px;
+}
+
+.cl-tasks__link {
+  cursor: pointer;
+}
+
+.cl-tasks__link:hover {
+  color: var(--moss-color-text);
+}
+
+.cl-tasks__output {
+  max-height: 280px;
+  margin: 4px 12px 6px;
+  overflow: auto;
+  color: var(--moss-color-text-muted);
+  font-family: var(--moss-font-mono);
+  font-size: var(--moss-font-size-label);
+  line-height: var(--moss-font-line-body);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cl-tasks__none {
+  margin: 0;
+  padding: 8px 0;
+  color: var(--moss-color-text-muted);
 }
 
 .cl-panel-icon {
@@ -367,11 +567,3 @@ button.cl-session__row[aria-current="true"] {
   }
 }
 
-/* The same fade at a text's foot, for a name that wraps (two lines at most): on its block scroll timeline, so it shows only when cut. */
-@keyframes cl-fade-bottom {
-  from,
-  to {
-    -webkit-mask-image: linear-gradient(to bottom, var(--moss-color-text) calc(100% - 0.75em), transparent);
-    mask-image: linear-gradient(to bottom, var(--moss-color-text) calc(100% - 0.75em), transparent);
-  }
-}

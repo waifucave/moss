@@ -17,7 +17,8 @@
     "sessions.start",
     "activity.read.sessions",
     "account.read",
-    "sessions.delete"
+    "sessions.delete",
+    "sessions.work"
   ],
   "contributes": {
     "ui": [

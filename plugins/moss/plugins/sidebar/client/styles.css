@@ -515,6 +515,38 @@
   color: var(--moss-color-text);
 }
 
+/* A row's menu, hung from its row (SessionMenu.tsx places it): within the sidebar's own width. */
+.cl-sidebar__menu {
+  position: absolute;
+  z-index: 3;
+  max-width: 100%;
+}
+
+.cl-sidebar__menu .cl-menu {
+  width: 100%;
+  max-height: min(420px, calc(100vh - 16px));
+}
+
+/* A name written anew takes the row's place. */
+.cl-sidebar__agent:has(> .cl-sidebar__name-field) > .cl-sidebar__close {
+  display: none;
+}
+
+.cl-sidebar__name-field {
+  box-sizing: border-box;
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 0 9px;
+  border: var(--moss-line-width) solid var(--moss-color-hairline-raised);
+  border-radius: var(--moss-radius-medium);
+  outline: none;
+  background: var(--moss-color-surface);
+  color: var(--moss-color-text);
+  font: inherit;
+}
+
 /* Projects: a heading row with its fold and a +, then its sessions. */
 .cl-sidebar__projects {
   gap: 18px;
@@ -534,7 +566,7 @@
 }
 
 .cl-sidebar__project-head:is(:hover, :focus-within) > .cl-sidebar__icon-button,
-.cl-sidebar__agent:is(:hover, :focus-within) > .cl-sidebar__close,
+.cl-sidebar__agent:is(:hover, :focus-within, [data-menu]) > .cl-sidebar__close,
 .cl-sidebar__agent:has(> [aria-current="page"]) > .cl-sidebar__close {
   color: var(--moss-color-text-muted);
 }

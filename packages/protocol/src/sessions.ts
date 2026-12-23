@@ -685,6 +685,11 @@ export const SESSIONS_METHODS = {
     result: z.object({ items: z.array(z.object({ id: utf16(255, 1), name: utf16(255, 1), kind: z.enum(["page", "file", "image"]) })).max(100), more: z.number().int().nonnegative() }),
     doc: "The files a session delivered to its outputs folder (`<home>/outputs/<session>`), newest first: names and kinds only, never their content.",
   }),
+  sessionOutputOpen: defineMethod({
+    name: "session.outputOpen", owner: "D", roles: ["app"], userOnly: true,
+    params: z.object({ id: SessionId, output: utf16(255, 1), action: z.enum(["open", "reveal"]) }), result: Ok,
+    doc: "The person's own app opens one of the files `session.outputs` lists (`output`: its id there) in its usual app, or shows it in its folder, on this computer. Only a file that stands in that session's outputs folder itself.",
+  }),
   sessionContext: defineMethod({
     name: "session.context", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.*",
     params: SessionParams,
@@ -697,8 +702,12 @@ export const SESSIONS_METHODS = {
   sessionConnectors: defineMethod({
     name: "session.connectors", owner: "D", roles: ["app", "cli", "remote", "web", "layer"], capability: "conversation.*",
     params: SessionParams,
-    result: z.object({ total: z.number().int().nonnegative(), needSignIn: z.number().int().nonnegative() }),
-    doc: "How many plugin MCP servers a session gets, and how many of them belong to a plugin with a sign-in that isn't signed in: counts only.",
+    result: z.object({
+      total: z.number().int().nonnegative(), needSignIn: z.number().int().nonnegative(),
+      /** Their plugins, one each, by name. */
+      items: z.array(z.object({ plugin: AnyPluginId, name: Text, needSignIn: z.boolean() })).max(100).optional(),
+    }),
+    doc: "How many plugin MCP servers a session gets, and how many of them belong to a plugin with a sign-in that isn't signed in; and which plugins those are, by name.",
   }),
   sessionSend: defineMethod({
     name: "session.send", owner: "D", roles: ["app", "cli", "remote", "web"], userOnly: true,

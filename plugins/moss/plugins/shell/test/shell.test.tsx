@@ -1,6 +1,7 @@
 // The default shell on the runtime: routes, the panels each tab offers (the owner's item 90), the dialog layer and its
 // card rule, the tab it ships and its page that starts a session. MOSS Code's window has no bots (spec §9.4, G8): a
 // kept route that names a bot is dropped. The other parts stand in as stubs that show the props their spots got.
+import { onMac } from "../client/panel-keys";
 import { type TestEntry as UiEntry, card, emitLayerMessage, fakeApi, fakeApprovals, fakeCore, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import type { EntryComponent } from "../client/local";
@@ -675,6 +676,18 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
     }
   });
 
+  test("a panel's keys open it, bring it to the front, and put the panel away when it is there", async () => {
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [added("notes", "notes", "Notes")]);
+    const press = async () => { fireEvent.keyDown(document.body, { key: "j", ...(onMac() ? { metaKey: true } : { ctrlKey: true }) }); await act(() => settle()); };
+    await press();
+    expect(tabRow()).toEqual(["Terminal"]);
+    await openOption("notes#notes");
+    await press();
+    expect([tabRow(), screen.getByRole("tab", { name: "Terminal" }).getAttribute("aria-selected")]).toEqual([["Terminal", "Notes"], "true"]);
+    await press();
+    expect(document.querySelector(".cl-panel")).toBeNull();
+  });
+
   test("the panel opens on the options page; a press opens a panel as a tab, right of the front one, and any number stay open", async () => {
     await mount({ route: { route: "agent", params: { session: "code-1" } } }, [added("sheets", "sheets", "Sheets"), added("notes", "notes", "Notes")]);
     expect(document.querySelector(".cl-panel")).toBeNull();
@@ -1059,6 +1072,30 @@ describe("the shell", () => {
     act(() => approvals.set([]));
     await act(() => settle());
     expect(document.querySelector(".cl-waiting")).toBeNull();
+  });
+
+  test("the background tasks' tab: a task's transcript opens in it with its own composer, and the way back finds the list as it was", async () => {
+    const Tasks: EntryComponent = ({ props }) => {
+      const [n, set] = useState(0);
+      return <div data-stub="tasks"><button type="button" onClick={() => set(n + 1)}>{`unfolded ${n}`}</button><button type="button" onClick={() => (props.onTranscript as (s: string, t: string) => void)("code-0", "Lint")}>transcript</button></div>;
+    };
+    COMPONENTS.TasksStub = Tasks;
+    await mount({ route: { route: "agent", params: { session: "code-1" } } }, [entry("panel", "panel", "TasksStub", { id: "tasks", key: "tasks" })]);
+    fireEvent.click(screen.getByRole("button", { name: "Panel" }));
+    await act(() => settle());
+    fireEvent.click(document.querySelector<HTMLElement>('[data-panel-option="tasks"]')!);
+    await act(() => settle());
+    fireEvent.click(screen.getByRole("button", { name: "unfolded 0" }));
+    fireEvent.click(screen.getByRole("button", { name: "transcript" }));
+    await act(() => settle());
+    const one = document.querySelector(".cl-tasks-one")!;
+    expect(one.querySelector(".cl-tasks-one__title")!.textContent).toBe("Lint");
+    expect(one.textContent).toContain('"session":"code-0"');
+    expect(document.querySelector<HTMLElement>(".cl-tasks-list")!.hidden).toBe(true);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Back to the background tasks" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back to the background tasks" }));
+    expect(document.querySelector(".cl-tasks-one")).toBeNull();
+    expect(screen.getByRole("button", { name: "unfolded 1" })).toBeTruthy();
   });
 
   test("a card in a session this window doesn't show holds nothing", async () => {

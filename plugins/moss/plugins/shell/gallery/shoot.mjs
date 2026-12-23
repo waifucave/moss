@@ -10,7 +10,7 @@
 // else. In `PINNED`, the transcript goes on past the card, so at its end the card must be pinned just
 // below the bar. Each screen is shot scrolled to its end.
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
@@ -417,7 +417,7 @@ async function checkTabRule(page, id) {
 /** The bar's backing: a heavy line (the text colour, 14 px tall) is laid just under the bar, and the bar's strip is shot with it and without it. It
  *  shows as a soft patch: no pixel of the bar differs by more than `BAR_TRACE` between the two, and no edge of the line is left (the change
  *  goes from one pixel to the next by at most `BAR_STEP`), so nothing under the bar can be read. */
-async function checkBarBacking(page, id) {
+async function checkBarBacking(page, id, keep) {
   const bar = page.locator(`[data-story="${id}"] .cl-window__bar`).first();
   if ((await bar.count()) === 0) return { has: false };
   const box = await bar.boundingBox();
@@ -444,7 +444,7 @@ async function checkBarBacking(page, id) {
   }
   await page.evaluate(() => document.querySelectorAll("[data-bar-probe]").forEach((e) => e.remove()));
   const frost = await bar.evaluate((e) => getComputedStyle(e).backdropFilter);
-  const { worst, step, at } = await page.evaluate(async ([a, b]) => {
+  const { worst, step, at, x: atX, y: atY, w: pxWide } = await page.evaluate(async ([a, b]) => {
     const load = async (b64) => {
       const img = new Image();
       await new Promise((res, rej) => { img.onload = res; img.onerror = rej; img.src = `data:image/png;base64,${b64}`; });
@@ -457,7 +457,7 @@ async function checkBarBacking(page, id) {
     };
     let width = 0;
     const [x, y] = [await load(a), await load(b)];
-    let max = 0, step = 0, at = "";
+    let max = 0, step = 0, at = "", where = 0;
     const off = (i) => y[i] - x[i];
     // Read on the bar's own ground only: where a tab or an icon stands, its own edge covers what lies beneath.
     const counts = new Map();
@@ -468,13 +468,19 @@ async function checkBarBacking(page, id) {
       if (!plain(i)) continue;
       for (const [from, way] of [[i - width * 4, "down"], [i % (width * 4) ? i - 4 : i, "across"]]) {
         const by = plain(from) ? Math.abs(off(i) - off(from)) : 0;
-        if (by > step) { step = by; at = `${way} at ${(i / 4) % width},${Math.floor(i / 4 / width)} of ${width}x${x.length / 4 / width}: ${off(from)} to ${off(i)}; around it ${Array.from({ length: 24 }, (_, k) => off(i + (k - 12) * (way === "across" ? 4 : width * 4))).join(" ")}`; }
+        if (by > step) { step = by; where = i / 4; at = `${way} at ${(i / 4) % width},${Math.floor(i / 4 / width)} of ${width}x${x.length / 4 / width}: ${off(from)} to ${off(i)}; around it ${Array.from({ length: 24 }, (_, k) => off(i + (k - 12) * (way === "across" ? 4 : width * 4))).join(" ")}`; }
       }
     }
     for (let i = 0; i < x.length; i += 4) max = Math.max(max, Math.abs(x[i] - y[i]), Math.abs(x[i + 1] - y[i + 1]), Math.abs(x[i + 2] - y[i + 2]));
-    return { worst: max, step, at };
+    return { worst: max, step, at, x: where % width, y: Math.floor(where / width), w: width };
   }, [without.toString("base64"), withLine.toString("base64")]);
-  return { has: true, worst, step, at, frost };
+  if (step <= BAR_STEP) return { has: true, worst, step, at, frost };
+  // What stands at the edge, and both photographs, so the cause can be read off the run.
+  keep?.("without", without);
+  keep?.("with", withLine);
+  const css = box.width / pxWide;
+  const stack = await page.evaluate(([x, y]) => document.elementsFromPoint(x, y).slice(0, 8).map((e) => { const r = e.getBoundingClientRect(); return `${e.className?.baseVal ?? e.className}[${Math.round(r.left)}-${Math.round(r.right)},${Math.round(r.top)}-${Math.round(r.bottom)}]`; }), [box.x + atX * css, box.y + atY * css]);
+  return { has: true, worst, step, at: `${at}; there: ${stack.join(" < ")}`, frost };
 }
 /** The most a line under the bar may change the bar's pixels (of 255), and the most that change may step between two pixels side by side. */
 const BAR_TRACE = 20;
@@ -829,7 +835,7 @@ for (const icons of [true, false]) for (const [themeAt, theme] of themes.entries
         for (const f of edges.failures) problems.push(`${theme}/${id}: ${f}`);
         console.log(`  ${theme}/${id}: edge pixels, ${edges.worst.join("; ")}`);
       }
-      const backing = await checkBarBacking(page, id);
+      const backing = await checkBarBacking(page, id, (name, png) => writeFileSync(join(out, theme, `edge-${name}--${id.replaceAll("/", "--")}.png`), png));
       if (backing.has) {
         if (backing.worst > BAR_TRACE) problems.push(`${theme}/${id}: a heavy line under the bar shows through it (${backing.worst} of 255 at most ${BAR_TRACE})`);
         else if (backing.step > BAR_STEP) problems.push(`${theme}/${id}: an edge of what lies under the bar can be seen through it (a step of ${backing.step}, at most ${BAR_STEP}; ${backing.at})`);

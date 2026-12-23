@@ -27,6 +27,7 @@ export const S = {
     diff: "Changes",
     browser: "Browser",
     files: "Files",
+    tasks: "Background tasks",
     agent: "Agent",
   } as Record<string, string>,
   /** A bot's tab's slim column. */
@@ -59,6 +60,7 @@ export const S = {
   allTabTypes: "All tab types",
   morePanels: "More panels",
   panelOptions: "Open in the panel",
+  tasksOn: (n: number) => `${n} running`,
   noPanels: "No plugin adds a panel to this session yet.",
   panelButton: (shown: boolean) => (shown ? "Hide the panel" : "Show the panel"),
   empty: (title: string) => `No plugin shows the ${title.toLowerCase()} here yet`,
@@ -80,6 +82,7 @@ export const S = {
   defaultEffort: "Default",
   agentsOwnDefault: (agent: string) => `${agent}'s own default`,
   folder: "Folder",
+  backToTasks: "Back to the background tasks",
   // What other sessions wait for, under the page that starts one.
   waitingSessions: "Sessions that wait for you",
   waiting: "Waiting",

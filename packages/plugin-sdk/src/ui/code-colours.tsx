@@ -1,4 +1,4 @@
-// Colours for a finished code block in a coding session: words, strings, numbers, calls, types and comments, told apart by one pass of
+// Colours for code a coding session shows (a finished block, a changed line): words, strings, numbers, calls, types and comments, told apart by one pass of
 // one expression per language family. No parser and no dependency: an unknown language, or a block past `MAX_COLOURED`, stays plain.
 // The words are never changed: joining the pieces gives the code back, so copying and searching read the same text.
 import { createContext, type ReactNode } from "react";

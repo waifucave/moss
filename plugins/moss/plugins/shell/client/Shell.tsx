@@ -13,6 +13,7 @@ import { fieldText } from "./local";
 import { panelIconUrl } from "./own-bar";
 import { OwnGlyph } from "./OwnPanelToggles";
 import { PanelOptions, type PanelOption } from "./PanelOptions";
+import { panelOfKey, writtenKey } from "./panel-keys";
 import { PanelTabRow } from "./PanelTabRow";
 import { IconGlobe } from "./icons";
 import * as T from "./panel-tabs";
@@ -38,6 +39,7 @@ import { PANEL_WIDTH_KEY, keptWidthOf } from "./PanelResize";
 import { SIDEBAR_WIDTH_KEY, keptSidebarWidthOf } from "./SidebarResize";
 import { Window, shapeOf } from "./Window";
 import { NewSession } from "./NewSession";
+import { TasksView } from "./TasksView";
 import { Waiting, waitingSessions } from "./Waiting";
 import { SessionTabs, markOf, type OpenTab } from "./SessionTabs";
 import { useCloseGuard } from "./close-guard";
@@ -46,7 +48,7 @@ import { useCloseGuard } from "./close-guard";
 const entryRef = (e: { pluginId: string; id: string }) => `${e.pluginId}#${e.id}`;
 
 /** The panel keys besides the session column, each a `panel` entry's key. */
-const PANEL_KEYS = ["terminal", "diff", "browser", "files", "agent"] as const;
+const PANEL_KEYS = ["terminal", "diff", "browser", "files", "tasks", "agent"] as const;
 
 /** What `main` shows: B's `main` props (`route`, `params`). */
 export interface ShellRoute {
@@ -372,7 +374,10 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // Any card this window will draw: one in a session it shows (the tab's, the agent's in the panel), or one raised
   // from a dialog (a level change, removing a device), which has no session.
   const { cards } = useApprovals();
-  const showing = new Set([tabSession, agent].filter((s): s is string => s !== undefined));
+  // The background tasks' tab may show the transcript of one of them, in place of its list.
+  const [inTasks, setInTasks] = useState<{ of: string; session: string; title: string } | undefined>();
+  const taskShown = inTasks !== undefined && inTasks.of === tabSession && model.shown && T.frontTab(model)?.kind === "tasks" ? inTasks.session : undefined;
+  const showing = new Set([tabSession, agent, taskShown].filter((s): s is string => s !== undefined));
   // A change the person made themselves (a device added, a level changed: a `change` card of origin `user` with its subject) is placed by Settings
   // itself, over its body, or by the window's strip when Settings is shut: it never holds a dialog shut, and it never closes one.
   const ownChange = (c: (typeof cards)[number]) => c.kind === "change" && c.origin === "user" && c.subject !== undefined;
@@ -498,6 +503,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // The tab chords follow the row the person is in: with the focus in the panel (or a browser page's own, `where: "panel"`) they act on the panel's
   // tabs, anywhere else on the session strip's. New: the options page / the start page. Close: the front panel tab / the shown session's tab.
   const tabChord = useRef<(chord: "new" | "close" | "next" | "prev", where?: "panel") => void>(() => undefined);
+  const panelKey = useRef<(id: string) => boolean>(() => false);
   tabChord.current = (chord, where) => {
     if (dialog !== undefined) return;
     const inPanel = kind !== undefined && model.shown && (where === "panel" || (document.activeElement?.closest(".cl-window__panel") ?? null) !== null);
@@ -516,6 +522,15 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       if (e.key !== "Tab" || !e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
       e.preventDefault();
       tabChord.current(e.shiftKey ? "prev" : "next");
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || e.repeat) return;
+      const id = panelOfKey(e, e.target instanceof Element && e.target.closest('[data-view="terminal"]') !== null);
+      if (id !== undefined && panelKey.current(id)) e.preventDefault();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -611,7 +626,14 @@ export function Shell({ props }: EntryProps<ShellProps>) {
             id,
             title: (browser ? undefined : tabTitles.titleOf(id)) ?? nameOf(mine[0]!, base),
             ...(browser ? { covers: mine.map((t) => t.id), onlyFront: true } : {}),
-            content: (header: HTMLElement | null, usedLast: boolean) => (
+            content: (header: HTMLElement | null, usedLast: boolean) => tabKind === "tasks" ? (
+              <TasksView
+                {...(inTasks !== undefined && inTasks.of === tabSession ? { open: inTasks } : {})} onBack={() => setInTasks(undefined)}
+                navigate={(to) => (to.route === "agent" && to.params.session !== undefined ? setInTasks({ of: tabSession!, session: to.params.session, title: sessions?.find((x) => x.id === to.params.session)?.title?.trim() || S.untitled }) : navigate(to))}
+              >
+                <Spot name="panel" spotKey="tasks" props={{ ...panelProps(tabKind), setTitle: tabTitles.setterFor(id), onTranscript: (of: string, title: string) => setInTasks({ of: tabSession!, session: of, title }) }} fallback={empty} />
+              </TasksView>
+            ) : (
               <Spot name="panel" spotKey={tabKind} props={{ ...panelProps(tabKind), ...panelLinks(tabKind), header, usedLast, ...(browser ? { pages: pages.hostFor(usedLast) } : { setTitle: tabTitles.setterFor(id) }), ...(terminal ? { single: { control: termControl(id) } } : {}) }} fallback={empty} />
             ),
           };
@@ -651,11 +673,18 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   };
 
   const side: ReactNode = kind && column
-    ? <div data-side-panel="" style={{ display: "contents" }}><Spot name="panel" spotKey="session" props={{ app: "session", session: tabSession, sessionKind: kind, navigate, onOpenAgent: (id: string) => navigate({ route: "agent", params: { session: id } }), ...(filled.has("diff") ? { onOpenPanel: (id: string) => openPanelTab(id, { person: true }) } : {}) }} /></div>
+    ? <div data-side-panel="" style={{ display: "contents" }}><Spot name="panel" spotKey="session" props={{ app: "session", session: tabSession, sessionKind: kind, navigate, onOpenAgent: (id: string) => navigate({ route: "agent", params: { session: id } }), ...(filled.has("diff") || filled.has("tasks") ? { onOpenPanel: (id: string) => openPanelTab(id, { person: true }) } : {}) }} /></div>
     : undefined;
 
+  // What a panel holds now, as the session's own row says it.
+  const noteOf = (id: string): Pick<PanelOption, "note"> => {
+    const added = session?.added ?? 0, removed = session?.removed ?? 0;
+    const on = (session?.waiting?.tasks ?? 0) + (session?.subagents ?? []).filter((a) => a.state === "running").length;
+    if (id === "diff" && added + removed > 0) return { note: <>{added > 0 && <span className="cl-panel-options__added">+{added.toLocaleString("en-US")}</span>}{removed > 0 && <span className="cl-panel-options__removed">−{removed.toLocaleString("en-US")}</span>}</> };
+    return id === "tasks" && on > 0 ? { note: S.tasksOn(on) } : {};
+  };
   // What the options page lists: every panel this session can open, the stock ones and each plugin's, with their pictures.
-  const stockOptions: PanelOption[] = kind ? VIEWS_BY_KIND[kind].filter((id) => id !== "session" && filled.has(id)).map((id) => { const Icon = VIEW_ICONS[id]; return { id, title: S.views[id] ?? id, icon: <Icon /> }; }) : [];
+  const stockOptions: PanelOption[] = kind ? VIEWS_BY_KIND[kind].filter((id) => id !== "session" && filled.has(id)).map((id) => { const Icon = VIEW_ICONS[id]; return { id, title: S.views[id] ?? id, icon: <Icon />, ...noteOf(id), ...(writtenKey(id) !== undefined ? { keys: writtenKey(id)! } : {}) }; }) : [];
   const options: PanelOption[] = [...stockOptions, ...own.map((o) => ({ id: o.id, title: o.title, icon: <OwnGlyph icon={o.icon} /> }))];
   const lookOf = (tab: T.PanelTab) => {
     const o = options.find((x) => x.id === tab.kind) ?? (tab.kind === "agent" ? { title: S.views.agent!, icon: null } : undefined);
@@ -676,6 +705,13 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   };
   // The row: no shortcuts of its own (the bar draws them only while the panel is closed); + lists the same types the options page does.
   const openFromPicker = (id: string) => { setNote((p) => ({ n: p.n + 1, press: { id, to: "open" } })); openPanelTab(id, { fresh: true, person: true }); };
+  // A panel's keys open it, or bring it to the front; pressed again they put the panel away.
+  panelKey.current = (id) => {
+    if (dialog !== undefined || !options.some((o) => o.id === id)) return false;
+    if (model.shown && T.frontTab(model)?.kind === id) hidePanel();
+    else openPanelTab(id, { person: true });
+    return true;
+  };
   // The panel fills the area right of the sidebar: kept per session tab with the tab's other panel state, ended by hiding the panel.
   const panelFull = Boolean(kind) && model.shown && model.full === true && !conversationCard;
   const row = <PanelTabRow model={model} look={lookOf} types={options} onPick={openFromPicker} onFront={(id) => setModel((m) => T.front(m, id))} onClose={closeTabAsking} onNew={() => setModel(T.showOptions)} onClosePicker={() => setModel(T.closeOptions)} onReorder={(id, to) => setModel((m) => T.reorder(m, id, to))}

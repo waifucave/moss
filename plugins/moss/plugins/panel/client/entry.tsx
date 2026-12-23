@@ -7,15 +7,15 @@
 // the computer that runs the session, and read again when its row says something moved. What the person presses (another
 // branch, a pull request, a stop) is theirs alone (`sessions.work`).
 import type { ComputerView, PluginApi, SessionView as Session } from "@waifucave/moss-plugin-sdk";
-import { endOfSession } from "@waifucave/moss-plugin-sdk/session-words";
 import { type CoreClient, useBackendNames, useCore, useOpenLink, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SessionView } from "./SessionView";
-import type { SessionAgentStatus, SessionKind, SessionTaskRow, SessionViewProps } from "./types";
+import { TasksPanel } from "./TasksPanel";
+import { GATHER, isOver, readInside, rowsOf, useTasks } from "./tasks";
+import type { SessionKind, SessionTaskRow, SessionViewProps } from "./types";
 
-/** `session.changes` and `session.tasks`, as the core answers them. */
+/** `session.changes`, as the core answers it. */
 interface Changes { label: string; repository?: string; added: number; removed: number; files: number; canCreatePr?: boolean; prs: { number: number; repo: string; title: string; url: string; state: "open" | "draft" | "merged" | "closed"; checks?: "running" | "passed" | "failed" }[] }
-interface Tasks { tasks: { id: string; kind: "command" | "agent" | "session"; title: string; state: "running" | "done" | "failed"; startedAt: number; endedAt?: number; failed: number; canStop: boolean; session?: string }[]; running: number; finished: number }
 
 const LEVEL_LABELS: Record<string, string> = {
   "read-only": "Read only",
@@ -25,119 +25,69 @@ const LEVEL_LABELS: Record<string, string> = {
   automatic: "Fully automatic",
 };
 
-function agentState(s: Session): SessionAgentStatus {
-  if (s.needsYou && s.needsYou.cards + s.needsYou.questions > 0) return "needs-you";
-  switch (endOfSession(s)) {
-    case undefined: return "running";
-    case "finished": return "completed";
-    case "stopped": return "stopped";
-    case "stalled": return "stalled";
-    case "crashed": return "crashed";
-    case "sign-in": return "sign-in";
-    default: return "failed";
-  }
-}
-
 /** The folder a tree path names (`home/Studio/projects/moss` → `moss`), with where it sits. */
-function folder(path: string): { name: string; path: string } {
+function folder(path: string): { name: string; path: string; at?: string } {
   const parts = path.split("/").filter(Boolean);
   const name = parts.pop() ?? path;
   const at = parts.length > 2 ? `~/${parts.slice(2).join("/")}` : undefined;
-  return { name: at ? `${name} · ${at}` : name, path };
+  return { name, path, ...(at ? { at } : {}) };
 }
 
 interface Loaded {
   session?: Session;
-  agents: Session[];
   computers: ComputerView[];
   changes?: Changes;
-  tasks?: Tasks;
   outputs?: { items: { id: string; name: string; kind: "page" | "file" | "image" }[]; more: number };
   context?: { used: number; tokens?: number; window?: number } | { reported: false } | null;
-  connectors?: { total: number; needSignIn: number };
+  connectors?: { total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean }[] };
 }
 
-/** What of the session's row tells that its changes, or its tasks, moved. */
+/** What of the session's row tells that its changes moved. */
 const workKey = (v: Session) => JSON.stringify([v.branch, v.changes, v.added, v.removed, v.prs]);
-const taskKey = (v: Session) => JSON.stringify([v.status, v.waiting, v.subagents, v.needsYou, v.title]);
-/** How long the changes of a busy moment gather before the column reads again. */
-export const GATHER = { ms: 250 };
 
-function useColumn(api: PluginApi, core: CoreClient | undefined, id: string | undefined, withChanges: boolean): [Loaded, (what: "changes" | "tasks") => Promise<void>] {
-  const [loaded, setLoaded] = useState<Loaded>({ agents: [], computers: [] });
-  const readers = useRef<Record<"changes" | "tasks", () => Promise<void>>>({ changes: async () => {}, tasks: async () => {} });
+function useColumn(api: PluginApi, core: CoreClient | undefined, id: string | undefined, withChanges: boolean): [Loaded, () => Promise<void>, (limit: number) => void] {
+  const [loaded, setLoaded] = useState<Loaded>({ computers: [] });
+  const reader = useRef<() => Promise<void>>(async () => {});
+  const outputs = useRef<(limit: number) => void>(() => {});
   useEffect(() => {
     if (!id) return;
     let live = true;
     const quiet = <T,>(p: Promise<T> | undefined) => (p ? p.catch(() => undefined) : Promise.resolve(undefined));
     const put = (next: Partial<Loaded>) => { if (live) setLoaded((l) => ({ ...l, ...next })); };
-    const isChild = (s: Session) => s.parent === id && (s.kind === "agent" || s.kind === "side-thread");
     const changes = async () => { if (withChanges) put({ changes: (await quiet(core?.call("session.changes", { id }))) ?? undefined }); };
-    const tasks = async () => { if (withChanges) put({ tasks: (await quiet(core?.call("session.tasks", { id }))) ?? undefined }); };
-    readers.current = { changes, tasks };
+    reader.current = changes;
+    outputs.current = (limit) => { void quiet(core?.call("session.outputs", { id, limit })).then((o) => { if (o) put({ outputs: o }); }); };
     void Promise.all([
       quiet(api.sessions?.get?.(id)),
-      quiet(api.sessions?.list?.()),
       quiet(api.computers?.list?.()),
       withChanges ? quiet(core?.call("session.changes", { id })) : Promise.resolve(undefined),
-      withChanges ? quiet(core?.call("session.tasks", { id })) : Promise.resolve(undefined),
-      quiet(core?.call("session.outputs", { id, limit: 4 })),
+      quiet(core?.call("session.outputs", { id, limit: 5 })),
       quiet(core?.call("session.context", { id })),
       quiet(core?.call("session.connectors", { id })),
-    ]).then(([session, sessions, computers, first, running, outputs, context, connectors]) => {
+    ]).then(([session, computers, first, outputs, context, connectors]) => {
       if (!live) return;
       setLoaded({
         ...(session ? { session } : {}),
-        agents: (sessions ?? []).filter(isChild),
         computers: computers ?? [],
         ...(first ? { changes: first } : {}),
-        ...(running ? { tasks: running } : {}),
         ...(outputs ? { outputs } : {}),
         ...(context !== undefined ? { context } : {}),
         ...(connectors ? { connectors } : {}),
       });
     });
-    // The session's own row, and those of the sessions it started, tell when to read again.
-    const was = new Map<string, [work: string, tasks: string]>();
-    const waits = new Map<"changes" | "tasks", ReturnType<typeof setTimeout>>();
-    const soon = (what: "changes" | "tasks", read: () => Promise<void>) => {
-      if (!waits.has(what)) waits.set(what, setTimeout(() => { waits.delete(what); void read(); }, GATHER.ms));
-    };
+    // The session's own row tells when to read its changes again.
+    let was: string | undefined, wait: ReturnType<typeof setTimeout> | undefined;
     const stop = api.sessions?.watch?.((v: Session) => {
-      const child = isChild(v) || (v.startedBy?.kind === "session" && v.startedBy.session === id);
-      if (!live || (v.id !== id && !child)) return;
-      const [work, running] = was.get(v.id) ?? [];
-      was.set(v.id, [workKey(v), taskKey(v)]);
-      if (v.id === id) {
-        put({ session: v });
-        if (work !== workKey(v)) soon("changes", changes);
-      } else if (isChild(v)) setLoaded((l) => ({ ...l, agents: l.agents.some((a) => a.id === v.id) ? l.agents.map((a) => (a.id === v.id ? v : a)) : [...l.agents, v] }));
-      if (running !== taskKey(v)) soon("tasks", tasks);
+      if (!live || v.id !== id) return;
+      put({ session: v });
+      if (was !== workKey(v)) wait ??= setTimeout(() => { wait = undefined; void changes(); }, GATHER.ms);
+      was = workKey(v);
     });
-    return () => {
-      live = false;
-      for (const t of waits.values()) clearTimeout(t);
-      stop?.();
-    };
+    return () => { live = false; clearTimeout(wait); stop?.(); };
   }, [api, core, id, withChanges]);
-  const again = useCallback((what: "changes" | "tasks") => readers.current[what](), []);
-  return [loaded, again];
-}
-
-/** The agents and tasks, as rows: a session it started by its own state, the rest as the core lists them. */
-function rowsOf(data: Loaded, nameOf: (backend: string | undefined) => string | undefined): SessionTaskRow[] {
-  const tasks = data.tasks?.tasks ?? [];
-  // An agent that is over and no longer among the tasks was cleared by the person: it leaves this list too.
-  const cleared = (a: Session) => data.tasks !== undefined && a.kind === "agent" && !["running", "needs-you"].includes(agentState(a)) && !tasks.some((t) => t.session === a.id);
-  const agents = data.agents.filter((a) => !cleared(a)).map((a): SessionTaskRow => {
-    const t = tasks.find((x) => x.session === a.id);
-    return { id: a.id, title: a.title ?? nameOf(a.backend) ?? a.id, backend: nameOf(a.backend) ?? "", status: agentState(a), ...(t ? { startedAt: t.startedAt, ...(t.endedAt === undefined ? {} : { endedAt: t.endedAt }), failed: t.failed, canStop: t.canStop } : {}) };
-  });
-  const others = tasks.filter((t) => !data.agents.some((a) => a.id === t.session)).map((t): SessionTaskRow => ({
-    id: t.id, title: t.title, backend: "", command: t.kind === "command", status: t.state === "running" ? "running" : t.state === "failed" ? "failed" : "completed",
-    startedAt: t.startedAt, ...(t.endedAt === undefined ? {} : { endedAt: t.endedAt }), failed: t.failed, canStop: t.canStop, opens: t.session !== undefined,
-  }));
-  return [...agents, ...others].sort((a, b) => Number(b.endedAt === undefined) - Number(a.endedAt === undefined));
+  const again = useCallback(() => reader.current(), []);
+  const more = useCallback((limit: number) => outputs.current(limit), []);
+  return [loaded, again, more];
 }
 
 const contextOf = (c: Loaded["context"]): SessionViewProps["context"] =>
@@ -164,11 +114,13 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
   const core = useCore();
   const nameOf = useBackendNames();
   const kind = props.sessionKind ?? "coding";
-  const [data, again] = useColumn(api, core, props.session, kind === "coding");
+  const [data, again, moreOutputs] = useColumn(api, core, props.session, kind === "coding");
+  const beside = useTasks(api, core, props.session, kind === "coding");
   const openLink = useOpenLink();
   const [creating, setCreating] = useState(false);
   const [problem, setProblem] = useState<string | undefined>(undefined);
-  useEffect(() => { setCreating(false); setProblem(undefined); }, [props.session, data.changes?.label]);
+  const [unopened, setUnopened] = useState<string | undefined>(undefined);
+  useEffect(() => { setCreating(false); setProblem(undefined); setUnopened(undefined); }, [props.session, data.changes?.label]);
   const s = data.session;
   if (!s) return null;
   const computer = data.computers.find((c) => c.name === s.computer);
@@ -196,23 +148,30 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
   const createPr = () => {
     setCreating(true);
     setProblem(undefined);
-    core!.call("session.createPr", { id: s.id }).then(() => again("changes"), (err: unknown) => setProblem(err instanceof Error ? err.message : String(err))).finally(() => setCreating(false));
+    core!.call("session.createPr", { id: s.id }).then(() => again(), (err: unknown) => setProblem(err instanceof Error ? err.message : String(err))).finally(() => setCreating(false));
   };
-  const stop = (task?: string) => void core?.call("session.stopTask", { id: s.id, ...(task === undefined ? {} : { task }) }).catch(() => undefined).then(() => again("tasks"));
-  const rows = rowsOf(data, nameOf);
+  // A coding session's tasks have a panel of their own: the overview shows the first few that run, and the way there.
+  const rows = rowsOf(beside, nameOf);
+  const panel = kind === "coding" && props.onOpenPanel !== undefined;
   const changes = data.changes;
   return (
     <SessionView
       kind={kind}
-      agents={rows}
-      {...(core ? { onStopTask: stop } : {})}
-      {...(core && rows.filter((t) => t.canStop).length > 1 ? { onStopTasks: () => stop() } : {})}
-      {...(core && (data.tasks?.finished ?? 0) > 0 ? { onClearTasks: () => void core.call("session.clearTasks", { id: s.id }).catch(() => undefined).then(() => again("tasks")) } : {})}
+      agents={panel ? rows.filter((t) => !isOver(t)) : rows}
+      {...(core && panel ? { onStopTask: (t: SessionTaskRow) => void core.call("session.stopTask", { id: s.id, task: t.task ?? t.id }).catch(() => undefined).then(beside.again) } : {})}
+      {...(panel ? { finishedTasks: Math.max(beside.tasks?.finished ?? 0, rows.filter(isOver).length), failedTasks: rows.filter((t) => isOver(t) && t.status !== "completed").length, onOpenTasks: () => props.onOpenPanel!("tasks") } : {})}
       {...(props.onOpenAgent ? { onOpenAgent: props.onOpenAgent } : {})}
       environment={environment}
       {...(data.context ? { context: contextOf(data.context)! } : {})}
-      {...(data.connectors ? { connectors: data.connectors } : {})}
-      {...(data.outputs && data.outputs.items.length > 0 ? { outputs: { items: data.outputs.items, onOpen: () => undefined, ...(data.outputs.more ? { more: data.outputs.more, onShowMore: () => undefined } : {}) } } : {})}
+      {...(data.connectors ? { connectors: { ...data.connectors, ...(props.navigate ? { onOpen: (id?: string) => props.navigate!({ route: "plugins", params: id === undefined ? {} : { id } }) } : {}) } } : {})}
+      {...(data.outputs && data.outputs.items.length > 0 ? {
+        outputs: {
+          items: data.outputs.items,
+          onOpen: (output: string) => void core?.call("session.outputOpen", { id: s.id, output, action: "open" }).then(() => setUnopened(undefined), (err: unknown) => setUnopened(err instanceof Error ? err.message : String(err))),
+          ...(unopened === undefined ? {} : { problem: unopened }),
+          ...(data.outputs.more ? { more: data.outputs.more, onShowMore: () => moreOutputs(100) } : {}),
+        },
+      } : {})}
       {...(changes
         ? {
             changes: {
@@ -225,6 +184,29 @@ export function SessionColumn({ props }: { props: ColumnProps }) {
             },
           }
         : {})}
+    />
+  );
+}
+
+/** A coding session's background tasks: `panel` keyed `tasks`. */
+export function SessionTasks({ props }: { props: { session?: string; onTranscript?: (session: string, title: string) => void } }) {
+  const api = usePluginApi();
+  const core = useCore();
+  const nameOf = useBackendNames();
+  const id = props.session;
+  const beside = useTasks(api, core, id, true);
+  if (id === undefined || core === undefined || beside.turn === 0) return null;
+  const rows = rowsOf(beside, nameOf);
+  const act = (call: Promise<unknown>) => void call.catch(() => undefined).then(beside.again);
+  return (
+    <TasksPanel
+      tasks={rows} turn={beside.turn}
+      {...(beside.tasks ? { running: beside.tasks.running, finished: beside.tasks.finished } : {})}
+      read={(t: SessionTaskRow) => readInside(core, id, t)}
+      onStop={(t, session) => act(core.call("session.stopTask", { id: session ?? id, task: t.task ?? t.id }))}
+      {...(rows.filter((t) => t.canStop).length > 1 ? { onStopAll: () => act(core.call("session.stopTask", { id })) } : {})}
+      {...((beside.tasks?.finished ?? 0) > 0 ? { onClear: () => act(core.call("session.clearTasks", { id })) } : {})}
+      {...(props.onTranscript ? { onTranscript: props.onTranscript } : {})}
     />
   );
 }

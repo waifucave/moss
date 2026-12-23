@@ -244,6 +244,11 @@ export async function perform(page, id, act) {
     await page.waitForTimeout(700);
     return { x, y, release: async () => { await page.mouse.move(0, 0); } };
   }
+  if (act.kind === "press") {
+    await page.mouse.click(x, y);
+    await page.waitForTimeout(300);
+    return { x, y, release: async () => { await page.keyboard.press("Escape"); await page.mouse.move(0, 0); } };
+  }
   await page.mouse.down();
   const dx = act.dx ?? 0;
   for (let i = 1; i <= 6; i++) await page.mouse.move(x + (dx * i) / 6, y, { steps: 2 });

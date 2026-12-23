@@ -1,0 +1,134 @@
+// The background tasks, in a tab of the side panel (the look reference of 2026-12-22): what runs with its count and one press that stops
+// it all, then what finished, foldable. A row unfolds in its place: the way to its transcript, the steps that failed, what runs in it now,
+// and the finished ones behind their count; a command shows what it printed.
+import { useEffect, useId, useRef, useState } from "react";
+import { Elapsed, lasted } from "./Elapsed";
+import { IconArrowRight, IconChevronDown, IconChevronRight, IconStop, IconTrash } from "./icons";
+import { S } from "./strings";
+import { isOver } from "./tasks";
+import type { SessionTaskRow, TaskInside, TaskStep, TasksPanelProps } from "./types";
+
+/** How often an unfolded row that still runs is read again. */
+export const INSIDE_EVERY_MS = 3_000;
+/** The finished rows drawn at once; one press shows the next ones. */
+const DRAWN = 50;
+
+const Chevron = ({ open }: { open: boolean }) => (open ? <IconChevronDown /> : <IconChevronRight />);
+
+function Stop({ title, onStop }: { title: string; onStop: () => void }) {
+  return <button type="button" className="cl-tasks__stop" aria-label={S.stopTask(title)} title={S.stopTask(title)} onClick={onStop}><IconStop /></button>;
+}
+
+/** What one task holds, unfolded under its row. */
+function Inside({ row, inside, onStop, onTranscript }: { row: SessionTaskRow; inside: TaskInside | undefined; onStop?: TasksPanelProps["onStop"]; onTranscript?: () => void }) {
+  const [done, setDone] = useState(false);
+  const end = useRef<HTMLPreElement>(null);
+  // What a command printed is read from its end, where it goes on.
+  useEffect(() => { if (end.current) end.current.scrollTop = end.current.scrollHeight; }, [inside?.output?.text]);
+  const step = (t: TaskStep) => (
+    <li key={t.id} className="cl-tasks__step">
+      <span className="cl-tasks__name" title={t.title}>{t.title}</span>
+      {t.state === "failed" ? <span className="cl-tasks__failed">{S.failedStep}</span> : t.state === "running" ? <Elapsed from={t.startedAt} /> : t.endedAt !== undefined && <span className="cl-session__time">{lasted(t.endedAt - t.startedAt)}</span>}
+    </li>
+  );
+  const started = (t: SessionTaskRow) => (
+    <li key={t.id} className="cl-tasks__step">
+      <span className="cl-tasks__name" title={t.title}>{t.title}</span>
+      {t.status === "failed" && <span className="cl-tasks__failed">{S.failedStep}</span>}
+      {t.startedAt !== undefined && t.status !== "failed" && <Elapsed from={t.startedAt} to={t.endedAt} />}
+      {t.canStop && onStop && row.session !== undefined && <Stop title={t.title} onStop={() => onStop(t, row.session)} />}
+    </li>
+  );
+  const steps = inside?.steps ?? [], tasks = inside?.tasks ?? [];
+  const over = [...steps.filter((s) => s.state === "done").map((s) => step(s)), ...tasks.filter((t) => isOver(t) && t.status !== "failed").map(started)];
+  const finished = over.length + (inside?.more ?? 0);
+  return (
+    <div className="cl-tasks__inside">
+      {onTranscript && <button type="button" className="cl-tasks__step cl-tasks__link" onClick={onTranscript}><span>{S.viewTranscript}</span><IconArrowRight /></button>}
+      <ul className="cl-session__list">
+        {steps.filter((s) => s.state === "failed").map(step)}
+        {tasks.filter((t) => t.status === "failed").map(started)}
+        {tasks.filter((t) => !isOver(t)).map(started)}
+        {steps.filter((s) => s.state === "running").map(step)}
+      </ul>
+      {finished > 0 && (
+        <>
+          <button type="button" className="cl-tasks__step cl-tasks__link" aria-expanded={done} onClick={() => setDone(!done)}><span>{S.finishedSteps(finished)}</span><Chevron open={done} /></button>
+          {done && <ul className="cl-session__list">{over}{(inside?.more ?? 0) > 0 && <li className="cl-tasks__step">{S.earlierSteps(inside!.more)}</li>}</ul>}
+        </>
+      )}
+      {inside?.output && (inside.output.text === ""
+        ? <p className="cl-tasks__step">{S.printedNothing}</p>
+        : <pre ref={end} className="cl-tasks__output" tabIndex={0} aria-label={S.printed(row.title)}>{inside.output.cut ? `${S.printedCut}\n` : ""}{inside.output.text}</pre>)}
+    </div>
+  );
+}
+
+function Row({ row, props }: { row: SessionTaskRow; props: TasksPanelProps }) {
+  const [open, setOpen] = useState(props.initiallyOpen === row.id);
+  const [inside, setInside] = useState<TaskInside | undefined>(undefined);
+  const id = useId();
+  const more = row.session !== undefined || row.steps === true || row.output === true;
+  const over = isOver(row);
+  const read = useRef(props.read);
+  read.current = props.read;
+  const at = useRef(row);
+  at.current = row;
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    const go = () => void read.current(at.current).then((got) => { if (live) setInside(got); }, () => undefined);
+    go();
+    if (over) return () => { live = false; };
+    const timer = setInterval(() => { if (document.visibilityState !== "hidden") go(); }, INSIDE_EVERY_MS);
+    return () => { live = false; clearInterval(timer); };
+  }, [open, over, props.turn]);
+  const state = row.status === "running" || row.status === "completed" || (row.status === "failed" && row.failed) ? undefined : S.agentStatus[row.status];
+  return (
+    <li className="cl-tasks__card" data-open={open || undefined} data-status={row.status}>
+      <div className="cl-tasks__row">
+        <button type="button" className="cl-tasks__toggle" {...(more ? { "aria-expanded": open, "aria-controls": open ? id : undefined } : { disabled: true })} title={[row.title, row.backend].filter(Boolean).join(" · ")} onClick={() => setOpen(!open)}>
+          <span className="cl-tasks__name">{row.title}</span>
+          {more && <Chevron open={open} />}
+          <span className="cl-tasks__push" />
+          {row.failed ? <span className="cl-tasks__failed">{S.failedSteps(row.failed)}</span> : null}
+          {state !== undefined && <span className="cl-session__meta" data-status={row.status}>{state}</span>}
+          {row.startedAt !== undefined && <Elapsed from={row.startedAt} to={row.endedAt} />}
+        </button>
+        {row.canStop && props.onStop && <Stop title={row.title} onStop={() => props.onStop!(row)} />}
+      </div>
+      {open && more && <div id={id}><Inside row={row} inside={inside} {...(props.onStop ? { onStop: props.onStop } : {})} {...(row.session !== undefined && props.onTranscript ? { onTranscript: () => props.onTranscript!(row.session!, row.title) } : {})} /></div>}
+    </li>
+  );
+}
+
+export function TasksPanel(props: TasksPanelProps) {
+  const [folded, setFolded] = useState(false);
+  const [drawn, setDrawn] = useState(DRAWN);
+  const running = props.tasks.filter((t) => !isOver(t));
+  const over = props.tasks.filter(isOver);
+  if (props.tasks.length === 0) return <div className="cl-tasks"><p className="cl-tasks__none">{S.noTasks}</p></div>;
+  return (
+    <div className="cl-tasks">
+      {running.length > 0 && (
+        <section aria-label={S.running(running.length)}>
+          <div className="cl-tasks__head">
+            <h3>{S.running(Math.max(running.length, props.running ?? 0))}</h3>
+            {props.onStopAll && <button type="button" className="cl-tasks__act" onClick={props.onStopAll}>{S.stopTasks}</button>}
+          </div>
+          <ul className="cl-session__list cl-tasks__list">{running.map((t) => <Row key={t.id} row={t} props={props} />)}</ul>
+        </section>
+      )}
+      {over.length > 0 && (
+        <section aria-label={S.finished(over.length)}>
+          <div className="cl-tasks__head">
+            <h3><button type="button" className="cl-tasks__fold" aria-expanded={!folded} onClick={() => setFolded(!folded)}>{S.finished(Math.max(over.length, props.finished ?? 0))}<Chevron open={!folded} /></button></h3>
+            {props.onClear && <button type="button" className="cl-tasks__stop" aria-label={S.clearTasks} title={S.clearTasks} onClick={props.onClear}><IconTrash /></button>}
+          </div>
+          {!folded && <ul className="cl-session__list cl-tasks__list">{over.slice(0, drawn).map((t) => <Row key={t.id} row={t} props={props} />)}</ul>}
+          {!folded && over.length > drawn && <button type="button" className="cl-session__more" onClick={() => setDrawn(drawn + DRAWN)}>{S.showMore(over.length - drawn)}</button>}
+        </section>
+      )}
+    </div>
+  );
+}

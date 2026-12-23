@@ -156,7 +156,11 @@ export const TREE_CALLS: Readonly<Record<string, TreeCall>> = {
   "session.createPr": press(SESSIONS_WORK),
   "session.stopTask": press(SESSIONS_WORK),
   "session.clearTasks": press(SESSIONS_WORK),
+  // The person's own list: a session renamed, pinned, archived or taken back.
+  "session.organize": press(SESSIONS_WORK),
   "session.markSeen": press(SESSIONS_READ),
+  // A file the session delivered, opened in its usual app or shown in its folder: the person's own press.
+  "session.outputOpen": press(SESSIONS_WORK),
   "archive.history": ARCHIVE_READ,
   "archive.list": ARCHIVE_READ,
   // The account MOSS is signed in with: its name and email.

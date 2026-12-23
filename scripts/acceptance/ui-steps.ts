@@ -587,9 +587,10 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
   });
 
   // 2: the model picker.
-  // The menu's model rows, and its Effort section's (the current model's levels; none for a model that takes no effort).
-  const MODEL_ROWS = '[role=menu] [role=group]:not([aria-label="Effort"]) [role=menuitemradio]';
-  const EFFORT_ROWS = '[role=menu] [role=group][aria-label="Effort"] [role=menuitemradio]';
+  // The menu's model rows, the row that opens its Effort menu, and that menu's rows (the current model's levels; none for a model that takes no effort).
+  const MODEL_ROWS = '[role=menu]:not([data-second]) [role=menuitemradio]';
+  const EFFORT_OPENS = '[role=menu]:not([data-second]) [data-menu-item="effort"]';
+  const EFFORT_ROWS = '[role=menu][data-second][aria-label="Effort"] [role=menuitemradio]';
   await step(2, async () => {
     const pill = await until("the model pill", 20_000, async () => {
       for (const d of await treeDocs(cdp)) {
@@ -638,7 +639,13 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
     const again = await until("the model pill, for the effort", 10_000, () => cdp.centerOf(pill.session, ".cl-composer button[aria-label^=\"Model:\"]").catch(() => undefined));
     await cdp.click(pill.session, again.x, again.y);
     await until("the picker open again", 10_000, async () => (Number(await cdp.evaluate(pill.session, `document.querySelectorAll('${MODEL_ROWS}').length`)) > 0 ? true : undefined));
-    const shown = JSON.parse(String(await cdp.evaluate(pill.session, `JSON.stringify([...document.querySelectorAll('${EFFORT_ROWS}')].map((e) => ({ t: (e.innerText || '').trim(), c: e.getAttribute('aria-checked') })))`))) as { t: string; c: string }[];
+    const opens = await cdp.centerOf(pill.session, EFFORT_OPENS).catch(() => undefined);
+    if (levels.length > 0 && opens === undefined) fail(`the picker has no Effort row for ${now}, whose levels are [${levels.join(", ")}]`);
+    if (opens !== undefined) {
+      await cdp.click(pill.session, opens.x, opens.y);
+      await until("the Effort menu open", 10_000, async () => (Number(await cdp.evaluate(pill.session, `document.querySelectorAll('${EFFORT_ROWS}').length`)) > 0 ? true : undefined));
+    }
+    const shown = JSON.parse(String(await cdp.evaluate(pill.session, `JSON.stringify([...document.querySelectorAll('${EFFORT_ROWS}')].map((e) => ({ t: (e.getAttribute('data-menu-item') || '').replace(/^effort-/, ''), c: e.getAttribute('aria-checked') })))`))) as { t: string; c: string }[];
     if (shown.map((e) => e.t).join(",") !== levels.join(",")) fail(`the picker's Effort section shows [${shown.map((e) => e.t).join(", ")}] for ${now}, whose levels are [${levels.join(", ")}]`);
     if (levels.length > 1) {
       const at = shown.findIndex((e) => e.c !== "true");
