@@ -549,7 +549,7 @@ function PhoneAlerts({ rows, setUp, onChange }: { rows: NonNullable<SettingsModa
     const help = e.id === "push.enabled" && setUp !== undefined ? `${setUp.title}. ${String(setUp.value ?? "")}`.trim() : e.help;
     return (
       <Row key={e.id} label={label} {...(help ? { help } : {})} mark={marks(undefined, e.id)}>
-        <Toggle label={e.title} on={e.value} path={e.id} onChange={(v) => onChange(e.id, v)} />
+        <Toggle label={e.title} on={e.value} path={e.id} onChange={(v) => onChange(e.id as `push.${string}`, v)} />
       </Row>
     );
   };
