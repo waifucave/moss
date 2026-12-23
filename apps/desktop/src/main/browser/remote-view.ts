@@ -28,7 +28,7 @@ export interface RemoteViewport {
   real: RealInput;
   /** A test-marked build's press seam (`MOSS_TEST_VIEWPORT_PRESS_FILE`): the main process sends a click into the view's
    *  own contents, as the OS does for the person's (its `before-mouse-event` sees it). Absent in a real build. */
-  press?(x: number, y: number): void;
+  press?(x: number, y: number, typed?: string): void;
   destroy(): void;
 }
 
@@ -105,9 +105,9 @@ export class RemoteViews {
   }
 
   /** The test seam's click, in every view showing a tab (a test-marked build only; see `RemoteViewport.press`). */
-  testPress(x: number, y: number): number {
+  testPress(x: number, y: number, typed?: string): number {
     let n = 0;
-    for (const o of this.#open.values()) if (!o.closed && o.vp.press !== undefined) { o.vp.press(x, y); n++; }
+    for (const o of this.#open.values()) if (!o.closed && o.vp.press !== undefined) { o.vp.press(x, y, typed); n++; }
     return n;
   }
 
