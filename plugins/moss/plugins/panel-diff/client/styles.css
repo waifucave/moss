@@ -326,6 +326,13 @@
   font-size: var(--moss-font-size-body);
 }
 
+.cl-diff-title__what {
+  flex: none;
+  color: var(--moss-color-text);
+  font-size: var(--moss-font-size-control);
+  white-space: nowrap;
+}
+
 .cl-diff-title__arrow {
   color: var(--moss-color-text-muted);
 }

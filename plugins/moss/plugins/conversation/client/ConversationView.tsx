@@ -26,13 +26,14 @@ import { CodeQuestion } from "./messages/CodeQuestion";
 import { RoutineResult } from "./messages/RoutineResult";
 import { TaskNotification } from "./messages/TaskNotification";
 import { ThinkingRow } from "./messages/ThinkingRow";
+import { EditsBox } from "./messages/EditsBox";
 import { ToolRun, type ToolRunProps } from "./messages/ToolRun";
 import { UserMessage } from "./messages/UserMessage";
 import { AccentContext } from "./openui/block-context";
 import type { ReplyAccent } from "./openui/palette";
 import { VisualPressContext } from "./openui/press";
 import { S } from "./strings";
-import { buildTimeline, keepUnchanged, sameData, streamingText, type MessageItem, type Unit } from "./timeline";
+import { buildTimeline, keepUnchanged, sameData, streamingText, withEdits, type MessageItem, type Unit } from "./timeline";
 import type {
   AgentReportItem,
   ApprovalItem,
@@ -96,6 +97,8 @@ export interface ConversationViewProps extends ConversationActions {
   /** The session this conversation is. */
   session?: string;
   navigateTurns?: boolean;
+  /** Under the steps that changed files, a box names them (a coding session's). */
+  showEdits?: boolean;
   /** Files dropped on the conversation, for the host to attach. Without it, a drop does nothing. */
   onDropFiles?: (files: File[]) => void;
   /** The device this view is on. */
@@ -183,6 +186,7 @@ function MessageUnit({
       />
     );
   }
+  if (unit.type === "edits") return <EditsBox files={unit.files} ctx={ctx} />;
   if (unit.type === "thinking") return <ThinkingRow item={unit.item} ctx={ctx} />;
   const item = unit.item;
   switch (item.kind) {
@@ -304,6 +308,7 @@ export function ConversationView(props: ConversationViewProps) {
     onOpenFile,
     onReplyFile,
     onOpenDiff,
+    onOpenChanges,
     onOpenThread,
     onOpenAgent,
     onCopy,
@@ -320,14 +325,16 @@ export function ConversationView(props: ConversationViewProps) {
   // transcript (its cost grew with the conversation). Each unit that holds the same data keeps its object, and the
   // rows' other props are kept stable below (the actions and the host's render functions read the latest props).
   const keptUnits = useRef<ReadonlyMap<string, Unit>>(new Map());
+  const editsLive = props.showEdits === true ? turn?.running === true : undefined;
   const units = useMemo(() => {
-    const { units: out, byKey } = keepUnchanged(keptUnits.current, buildTimeline(items, now, format));
+    const built = buildTimeline(items, now, format);
+    const { units: out, byKey } = keepUnchanged(keptUnits.current, editsLive === undefined ? built : withEdits(built, editsLive));
     keptUnits.current = byKey;
     return out;
-  }, [items, now, format.locale, format.timeZone]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [items, now, format.locale, format.timeZone, editsLive]); // eslint-disable-line react-hooks/exhaustive-deps
   const latest = useRef(props);
   latest.current = props;
-  const handlers = { onAnswerQuestion, onSkipQuestion, onOpenLink, onOpenFile, onReplyFile, onOpenDiff, onOpenThread, onOpenAgent, onCopy, onMessageAction, onTryAgain };
+  const handlers = { onAnswerQuestion, onSkipQuestion, onOpenLink, onOpenFile, onReplyFile, onOpenDiff, onOpenChanges, onOpenThread, onOpenAgent, onCopy, onMessageAction, onTryAgain };
   const present = (Object.keys(handlers) as (keyof typeof handlers)[]).filter((k) => handlers[k] !== undefined).join(",");
   const actions = useMemo<ConversationActions>(() => {
     const out: Record<string, unknown> = {};

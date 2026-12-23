@@ -40,6 +40,10 @@ export interface DiffPanelProps {
   layout: DiffLayout;
   /** Files drawn open at first. */
   initialOpen?: string[];
+  /** The file scrolled to when the panel is drawn. */
+  inSight?: string;
+  /** A line above the list: files asked for that have no changes here. */
+  without?: string;
   /** Open the file itself (in the files panel or an editor). */
   onOpenFile?: (path: string) => void;
   /** Marks a file's changes as seen, or takes that back. */

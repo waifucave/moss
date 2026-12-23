@@ -29,6 +29,41 @@ describe("the diff entry", () => {
     header.remove();
   });
 
+  test("asked for from the transcript, it opens at those files or at the one pressed, in the comparison it opens with, and says it shows the session's changes", async () => {
+    const seen: string[] = [];
+    const was = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) { seen.push(this.dataset.path ?? ""); };
+    try {
+      const core = fakeCore({ "session.diff": ({ target }) => ({ base: "main", target: target ?? "working tree", targets: ["last commit"], files: FILES }) });
+      const header = document.createElement("div");
+      document.body.append(header);
+      const runtime = runtimeWith({ core: () => core });
+      const view = (openChanges?: { files: string[]; file?: string; n: number }) => <TestLayer runtime={runtime}><DiffEntry props={{ session: "code-1", header, ...(openChanges ? { openChanges } : {}) }} /></TestLayer>;
+      const open = () => [...document.querySelectorAll<HTMLElement>(".cl-diff-file[data-open]")].map((e) => e.dataset.path);
+      const [first, second] = FILES.filter((f) => (f.hunks?.length ?? 0) > 0).map((f) => f.path) as [string, string];
+      const { rerender } = render(view());
+      await act(() => settle());
+      expect(within(header).getByText("Session's changes")).toBeTruthy();
+      expect(seen).toEqual([]);
+      fireEvent.change(within(header).getByRole("combobox", { name: "Compare with" }), { target: { value: "last commit" } });
+      await act(() => settle());
+      rerender(view({ files: [second, first, "src/undone.ts"], n: 1 }));
+      await act(() => settle());
+      expect(open()).toEqual([first, second]);
+      expect(seen).toEqual([second]);
+      expect(screen.getByRole("status").textContent).toBe("undone.ts has no changes left in this session");
+      expect(core.calls.filter((c) => c.method === "session.diff").at(-1)!.params).toEqual({ id: "code-1" });
+      rerender(view({ files: [second, first], file: second, n: 2 }));
+      await act(() => settle());
+      expect(open()).toEqual([second]);
+      expect(seen).toEqual([second, second]);
+      expect(screen.queryByRole("status")).toBeNull();
+      header.remove();
+    } finally {
+      HTMLElement.prototype.scrollIntoView = was;
+    }
+  });
+
   test("a refusal shows why; an empty list shows the core's notice and No changes", async () => {
     const refusing = fakeCore({ "session.diff": () => { throw new Error("no session code-1"); } });
     render(

@@ -1,7 +1,8 @@
 // Items become display units: consecutive tool calls fold into one run, a day divider opens each new
 // day, and the bot's last word in a stretch is marked so it alone carries the copy button. Pure.
 import { dayKey, dayLabel } from "./format";
-import type { BotItem, ConversationFormat, ConversationItem, SharedTime, ThinkingItem, ToolCall } from "./types";
+import { editedFiles } from "./edits";
+import type { BotItem, ConversationFormat, ConversationItem, FileEdit, SharedTime, ThinkingItem, ToolCall } from "./types";
 
 export type MessageItem = Exclude<ConversationItem, { kind: "tool" } | { kind: "thinking" }>;
 
@@ -10,6 +11,8 @@ export type Unit =
   /** `since`: when its call that runs now began. */
   | { type: "tools"; key: string; at: SharedTime; calls: ToolCall[]; since?: SharedTime }
   | { type: "thinking"; key: string; item: ThinkingItem }
+  /** The files the steps over it changed (a coding session's). */
+  | { type: "edits"; key: string; files: FileEdit[] }
   | { type: "message"; key: string; item: MessageItem; final?: boolean };
 
 /** What follows a bot message inside the same stretch of work, so it is not the last word. */
@@ -57,6 +60,33 @@ export function buildTimeline(items: readonly ConversationItem[], now: SharedTim
     unit.final = !continuesWork(units[j]);
   }
   return units;
+}
+
+/** The timeline with a box after each stretch of steps that changed files. A stretch goes on until somebody says something (the agent's
+ *  words, the person's); the one still going has no box yet (`running`), so a box stands where it stays and nothing moves under the reader. */
+export function withEdits(units: readonly Unit[], running: boolean): Unit[] {
+  const out: Unit[] = [];
+  let calls: ToolCall[] = [];
+  let first: string | undefined;
+  /** Where the box goes: after the stretch's last step or thought, before what else stands at its end (a note, an answered card). */
+  let at = 0;
+  const close = () => {
+    const files = first === undefined ? [] : editedFiles(calls);
+    if (files.length > 0) out.splice(at, 0, { type: "edits", key: `edits:${first}`, files });
+    calls = [];
+    first = undefined;
+  };
+  for (const unit of units) {
+    if (unit.type === "message" && (unit.item.kind === "bot" || unit.item.kind === "user")) close();
+    out.push(unit);
+    if (unit.type === "tools") {
+      first ??= unit.key;
+      calls.push(...unit.calls);
+    }
+    if (unit.type === "tools" || unit.type === "thinking") at = out.length;
+  }
+  if (!running) close();
+  return out;
 }
 
 /** The streaming bot message, if any: the one whose text grows between renders. */

@@ -25,5 +25,8 @@ export const S = {
   rest: "Show the rest of the file",
   target: "Compare with",
   none: "No changes",
+  what: "Session's changes",
+  whatLong: "Everything this session changed so far, not one turn alone",
+  without: (paths: readonly string[]) => paths.length === 1 ? `${paths[0]!.split("/").pop()} has no changes left in this session` : `${paths.length} of these files have no changes left in this session`,
   refused: (why: string) => `The changes couldn't be read: ${why.slice(0, 300)}`,
 };
