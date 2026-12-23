@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { endedByProc, HELPERS_LOOK_MS, leaveAtSignal } from "../src/system-end";
+import { childrenByProc, endedByProc, HELPERS_LOOK_MS, leaveAtSignal } from "../src/system-end";
 
-function leave(o: { platform?: NodeJS.Platform; endsAfterMs?: number; helpers?: number[] }): { how: string; did: string[]; stood: number } {
+function leave(o: { platform?: NodeJS.Platform; endsAfterMs?: number; helpers?: number[]; children?: number[] }): { how: string; did: string[]; stood: number } {
   const did: string[] = [];
   let stood = 0;
   const how = leaveAtSignal({
-    platform: o.platform ?? "linux", helpers: o.helpers ?? [11, 12, 13],
+    platform: o.platform ?? "linux", helpers: o.helpers ?? [11, 12, 13], children: () => o.children ?? [],
     exit: () => did.push("exit"), end: () => did.push("end"),
     ended: (pid) => pid === 12 && o.endsAfterMs !== undefined && stood >= o.endsAfterMs, still: (ms) => { stood += ms; },
   });
@@ -16,6 +16,13 @@ describe("an app that a signal ends", () => {
   test("a logout on Linux ends the helpers with it: it ends on the spot, also when they go a moment later", () => {
     expect(leave({ endsAfterMs: 0 })).toEqual({ how: "with its helpers", did: ["end"], stood: 0 });
     expect(leave({ endsAfterMs: 40 })).toEqual({ how: "with its helpers", did: ["end"], stood: 40 });
+  });
+  test("a helper that ended is off Chromium's list already, its successor on it: what started them is seen as ended (canvas-app, run 51336172127)", () => {
+    expect(leave({ helpers: [21, 22], children: [12, 23], endsAfterMs: 0 })).toEqual({ how: "with its helpers", did: ["end"], stood: 0 });
+  });
+  test("the processes it started, by /proc; none where that can't be read", () => {
+    expect(childrenByProc((p) => (p === "/proc/7/task/7/children" ? "11 12 " : ""), 7)).toEqual([11, 12]);
+    expect(childrenByProc(() => { throw new Error("ENOENT"); }, 7)).toEqual([]);
   });
   test("the app alone was told to end: it leaves the ordinary way after one short look", () => {
     const r = leave({});
