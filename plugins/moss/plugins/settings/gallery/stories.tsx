@@ -8,7 +8,6 @@ import { LANGUAGES, LOG_LINES, VALUES } from "./fixtures";
 import { PairCardFrame } from "./pair-card";
 import type { Story } from "./story";
 import { keysStories } from "./keys-stories";
-import { voiceStories } from "./voice-stories";
 
 const noop = () => undefined;
 
@@ -96,5 +95,4 @@ export const settingsStories: Story[] = [
     render: () => <LanguageChooser languages={LANGUAGES} current="en-US" onPick={noop} onClose={noop} />,
   },
   ...keysStories,
-  ...voiceStories,
 ];
