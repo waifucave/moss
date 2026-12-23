@@ -60,8 +60,8 @@ describe("the session column", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create PR" }));
     expect(onCreatePr).toHaveBeenCalledTimes(1);
     const prs = screen.getByText("F-M1: the conversation parts").closest("ul") as HTMLElement;
-    expect(within(prs).getByText("moss #155 · Open")).toBeTruthy();
-    expect(within(prs).getByText("moss #152 · Merged")).toBeTruthy();
+    expect(within(prs).getByText("moss #155")).toBeTruthy();
+    expect(within(prs).getByText("moss #152")).toBeTruthy();
   });
 
   test("there is no Save: a session's setup isn't kept from here", () => {

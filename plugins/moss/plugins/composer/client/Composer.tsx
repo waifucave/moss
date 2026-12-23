@@ -27,7 +27,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { ChoiceMenu, type MenuItem, effortName, modelSections } from "@waifucave/moss-plugin-sdk/choice-menu";
+import { ChoiceMenu, type MenuItem, effortName, modelName, modelSections } from "@waifucave/moss-plugin-sdk/choice-menu";
 import { UltraThinMaterial } from "@waifucave/moss-plugin-sdk/ui";
 import { IconArrowUp, IconBranch, IconChevronDown, IconCloud, IconCross, IconFile, IconFolder, IconImage, IconMonitor, IconMoon, IconPhone, IconPlugins, IconPlus, IconServer, IconShield, IconSlash, IconStop } from "./icons";
 import { ContextCard, Meter, percent } from "./ContextCard";
@@ -297,7 +297,7 @@ export function Composer(props: ComposerProps) {
     return () => { live = false; fonts?.removeEventListener?.("loadingdone", onFonts); watch?.disconnect(); };
   }, [footerKey, controlsInside]);
 
-  const modelLabel = model ? (model.models.find((m) => m.id === model.model)?.label ?? model.model) || S.defaultModel : "";
+  const modelLabel = model ? (model.models.find((m) => m.id === model.model)?.label ?? modelName(model.model)) || S.defaultModel : "";
   const effortShown = model?.effort ?? model?.defaultEffort;
   const modelButton = model
     ? action(

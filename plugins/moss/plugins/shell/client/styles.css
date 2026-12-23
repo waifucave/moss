@@ -326,7 +326,6 @@ button.cl-tab--start[data-selected] {
 }
 
 .cl-tab[data-page] .cl-tab__main {
-  padding-right: var(--moss-control-tab-padding);
   cursor: default;
 }
 
@@ -589,6 +588,73 @@ button.cl-tab--start[data-selected] {
   padding: calc(var(--moss-plugin-moss-bar-height) + var(--moss-space-s)) var(--moss-space-xl) var(--moss-space-xl);
   background: var(--moss-plugin-moss-scrim);
   -webkit-app-region: no-drag;
+}
+
+/* This window's tabs, the sessions' and the panel's alike, measured from the owner's reference of 2026-12-22: corners of 8, and 31 high where the
+   reference has 32 (in a bar of 45 a tab of 32 can't have the same room above and below). The open one has a quiet ground, a rim of one line and
+   its close mark; the others are an icon and a name, with nothing between them. MOSS's window draws its own tabs from the rules above, so all of
+   this hangs on `.cl-window`, as do the corners its Settings share. */
+.cl-window {
+  --moss-control-tab-radius: var(--moss-radius-medium);
+  /* A window over the window is a step rounder than what lies in it; a button or a part of a row of choices has the fields' corner. */
+  --cl-over-radius: calc(var(--moss-radius-large) + 4px);
+  --cl-button-radius: var(--moss-radius-medium);
+}
+
+.cl-window .cl-tab {
+  flex: 0 1 auto;
+  max-width: 220px;
+  color: var(--moss-color-text);
+}
+
+.cl-window .cl-tab.cl-tab--start {
+  flex: none;
+}
+
+.cl-window .cl-tab.cl-tab-float {
+  flex: none;
+  max-width: var(--cl-tab-hover-max);
+}
+
+.cl-window .cl-tab + .cl-tab::before {
+  content: none;
+}
+
+.cl-window .cl-tab:is([data-selected], [data-active], [data-on]) {
+  background: var(--moss-color-control);
+  box-shadow: inset 0 0 0 var(--moss-line-width) color-mix(in srgb, var(--moss-color-text) 12%, var(--moss-color-control));
+}
+
+.cl-window .cl-tab[data-covered] {
+  background: transparent;
+  box-shadow: none;
+}
+
+.cl-window .cl-tab:not([data-selected], [data-active], [data-on]) .cl-tab__close {
+  visibility: hidden;
+}
+
+.cl-window .cl-tab__close {
+  color: inherit;
+}
+
+.cl-window svg.cl-tab__icon {
+  width: 18px;
+  height: 18px;
+}
+
+.cl-window .cl-tab__main > svg {
+  width: 20px;
+  height: 20px;
+}
+
+.cl-window .cl-tab__close > svg.cl-tab__icon {
+  width: 17px;
+  height: 17px;
+}
+
+.cl-window .cl-tab__dot[data-status="running"] {
+  background: var(--cl-person-line, var(--moss-color-accent));
 }
 
 .cl-window__dialog:focus {
@@ -1010,7 +1076,7 @@ button.cl-tab--start[data-selected] {
 
 .cl-agent-tab__dot[data-status="prompting"],
 .cl-agent-tab__dot[data-status="starting"] {
-  background: var(--moss-color-accent);
+  background: var(--cl-person-line, var(--moss-color-accent));
 }
 
 .cl-agent-tab__dot[data-status="failed"] {
@@ -1906,7 +1972,10 @@ button.cl-tab--start[data-selected] {
   --cl-control-cover: var(--cl-control-weight);
   /* Back the one-pixel rim with the plane. The input paint stops at its
      inner edge, so a transparent border would expose an untinted line. */
-  --cl-control-rim: color-mix(in srgb, var(--moss-color-text) 6%, var(--moss-color-surface));
+  --cl-control-rim: color-mix(in srgb, var(--moss-color-text) 12%, var(--moss-color-surface));
+  /* At 60% over the page this rests on the box's own grey (#303030 in dark, white in light), as measured in the reference. */
+  --cl-control-rest: var(--moss-composer-background);
+  --cl-control-lift: light-dark(var(--moss-composer-background), color-mix(in srgb, var(--moss-composer-background) 92%, var(--moss-color-text)));
 }
 .cl-bot-tab__composer {
   position: relative;

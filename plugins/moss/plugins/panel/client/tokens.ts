@@ -26,8 +26,10 @@ export const CATALOG_TOKENS = [
   "font.size.control",
   "font.size.label",
   "font.weight.regular",
+  "radius.large",
   "radius.medium",
   "radius.round",
+  "space.m",
   "space.s",
   "space.xs",
 ] as const;
