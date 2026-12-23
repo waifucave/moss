@@ -869,6 +869,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
       params: a.params,
       tokens: pickTokens,
       ...(hooks.pick ? { pick: (w: number, kind: "folder" | "file", filters: readonly { name: string; extensions: string[] }[] | undefined, use: PickUse) => hooks.pick!(w, kind, filters, use) } : {}),
+      ...(hooks.pickFiles ? { saveAs: async (w: number, suggestedName: string, filters: readonly { name: string; extensions: string[] }[]) => (await hooks.pickFiles!(w, { kind: "save", multiple: false, forWriting: true, suggestedName, filters: filters.map((f) => ({ name: f.name, extensions: [...f.extensions] })) }))[0] } : {}),
       ...(hooks.openKey ? { openKey: (target: KeyTarget) => hooks.openKey!(target) } : {}),
       ...(hooks.openGuide ? { openGuide: () => hooks.openGuide!() } : {}),
       ...(hooks.confirmFullyAutomatic ? { confirmFullyAutomatic: (w: number, q: { environment: string; self: boolean; choice: string }) => hooks.confirmFullyAutomatic!(w, q) } : {}),

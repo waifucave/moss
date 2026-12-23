@@ -1421,18 +1421,27 @@ describe("making a bot", () => {
   });
 });
 
-describe("who runs the bots, in the list", () => {
-  test("here and elsewhere one quiet line; unreachable paused, with the question mark saying the bots carry on when it is back", async () => {
+describe("who runs the bots, in the person's menu", () => {
+  test("here and elsewhere one quiet line; unreachable paused, said on the person's button too, with the question mark saying the bots carry on when it is back", async () => {
     const { engine } = await setup();
     const base = engine.view();
-    const here = render(h(BotList, { view: base, page: { page: "plugins" }, onPage: () => {} }));
+    const open = async (botsRun: typeof base.botsRun) => {
+      const r = render(h(BotList, { view: { ...base, ...(botsRun !== undefined ? { botsRun } : {}) }, page: { page: "plugins" }, onPage: () => {} }));
+      expect(r.container.querySelector("[data-bots-run]")).toBeNull();
+      await click(r.container.querySelector("[data-person]"));
+      return r;
+    };
+    const here = await open(undefined);
     expect(here.container.querySelector("[data-bots-run]")?.textContent).toContain("Running on Studio");
     here.unmount();
-    const running = render(h(BotList, { view: { ...base, botsRun: { state: "running" as const, name: "Laptop" } }, page: { page: "plugins" }, onPage: () => {} }));
+    const running = await open({ state: "running", name: "Laptop" });
     expect(running.container.querySelector("[data-bots-run='running']")?.textContent).toContain("Running on Laptop");
     expect(running.container.querySelector("[data-bots-run] [data-help-mark]")).toBeNull();
+    expect(running.container.querySelector("[data-paused-mark]")).toBeNull();
     running.unmount();
-    const paused = render(h(BotList, { view: { ...base, botsRun: { state: "paused" as const, name: "Laptop" } }, page: { page: "plugins" }, onPage: () => {} }));
+    const paused = await open({ state: "paused", name: "Laptop" });
+    expect(paused.container.querySelector("[data-paused-mark]")).not.toBeNull();
+    expect(paused.container.querySelector("[data-person]")?.getAttribute("aria-label")).toContain("Paused: can't reach Laptop");
     const line = paused.container.querySelector("[data-bots-run='paused']")!;
     expect(line.textContent).toContain("Paused: can't reach Laptop");
     const mark = line.querySelector("[data-help-mark] button") as HTMLElement;
