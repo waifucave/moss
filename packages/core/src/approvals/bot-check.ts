@@ -99,9 +99,9 @@ export const CORE_TOOL_RULES: ReadonlyMap<string, "read" | "contained"> = new Ma
   // before its own call was judged at all (the 14c workshop row's red: the builder's PluginNew).
   ["Glossary", "read"],
   // Lane BT (bots as engine data): asking costs nothing; making a bot, and changing another bot's instructions, wait for
-  // the person's yes on the tool's own card (bots/records-tools.ts), and a bot's own or made bot's instructions are the
+  // the person's yes on the tool's own card (bots/records-tools.ts, edit-bot.ts), and a bot's own or made bot's instructions are the
   // fence's rule. Never a second card for the call itself.
-  ["MakeBot", "read"], ["EditBotInstructions", "read"],
+  ["MakeBot", "read"], ["EditBot", "read"],
   // An attached session's own tools (tree/computer-tools.ts): listing and attaching change only which computer the session's
   // own tools act on, and nothing runs by them; a transfer between computers is judged where its files are (this computer's
   // judgement of what leaves or lands on its disk, each holder's level and cards), as a `cp` between computers is.

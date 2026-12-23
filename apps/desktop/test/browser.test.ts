@@ -49,7 +49,9 @@ describe.if(enabled)("the MOSS Browser in Electron (CI only)", () => {
     // Its own user-data folder, never the real app's; no proxy at start, as the app runs (lane E), and a net log of
     // everything the process sent.
     const netlog = join(dir, "netlog.json");
-    const r = spawnSync(electron, [`--user-data-dir=${join(dir, "user-data")}`, "--no-proxy-server", `--log-net-log=${netlog}`, ...extra, built.main], { env, encoding: "utf8", timeout: 300_000 });
+    // At its limit it is ended outright: one that is stuck doesn't hear the polite signal, and the wait here holds this test's own limit up too
+    // (a stuck one once kept its job for 40 minutes).
+    const r = spawnSync(electron, [`--user-data-dir=${join(dir, "user-data")}`, "--no-proxy-server", `--log-net-log=${netlog}`, ...extra, built.main], { env, encoding: "utf8", timeout: 300_000, killSignal: "SIGKILL" });
     const output = `${r.stdout ?? ""}${r.stderr ?? ""}${r.error ? `\n${r.error.message}` : ""}`;
     expect(existsSync(out), output.slice(-4000)).toBe(true);
     const result = JSON.parse(readFileSync(out, "utf8")) as Result;

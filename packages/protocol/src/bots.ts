@@ -134,6 +134,9 @@ export const MakeBotInput = z.strictObject({
   instructions: utf16(200_000).optional(),
   face: BotFaceInput.optional(),
   model: utf16(200).optional(),
+  effort: utf16(32).optional(),
+  greeting: utf16(20_000).optional(),
+  visualAnswers: z.boolean().optional(),
 });
 export type MakeBotInput = z.infer<typeof MakeBotInput>;
 export const MakeBotResult = z.discriminatedUnion("outcome", [
@@ -143,6 +146,18 @@ export const MakeBotResult = z.discriminatedUnion("outcome", [
   z.object({ outcome: z.literal("refused"), why: utf16(500) }),
 ]);
 export type MakeBotResult = z.infer<typeof MakeBotResult>;
+
+/** The core tool a bot changes a bot with: `MakeBot`'s fields, each changed when given and left as it is when not; `null` clears a model
+ *  (the person's default), an effort or a greeting. Who may change what is the tool's to judge (bots/edit-bot.ts). */
+export const EDIT_BOT_TOOL = "EditBot";
+export const EditBotInput = z.strictObject({
+  bot: utf16(200, 1),
+  ...MakeBotInput.partial().shape,
+  model: utf16(200).nullable().optional(),
+  effort: utf16(32).nullable().optional(),
+  greeting: utf16(20_000).nullable().optional(),
+});
+export type EditBotInput = z.infer<typeof EditBotInput>;
 
 /** The home's archive of removed bots: each one's whole folder (record, instructions, memory, conversation), under its
  *  segment and the time it was archived. */
@@ -274,7 +289,7 @@ export const BOTS_METHODS = {
      *  changed there too): the instructions and nothing else, the person's own act from a device still paired with an answer
      *  key. The desktop edits with `bot.edit`. */
     name: "bot.instructions.set", owner: "BT", roles: ["remote"], userOnly: true,
-    chat: { tool: "EditBotInstructions" },
+    chat: { tool: "EditBot" },
     params: z.strictObject({ id: BotId, text: utf16(200_000) }),
     result: ChangeResult,
     doc: "Saves a bot's instructions from a paired phone, whole; the next turn uses them.",

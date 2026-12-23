@@ -737,8 +737,17 @@ public actor FakeEngineClient: EngineClient {
     public func conversation(bot: String, before: Int64?, limit: Int) async throws -> MessagePage {
         try await maybeFail()
         guard let b = botList.first(where: { $0.id == bot }) else { throw Failure("no such bot") }
-        return page(b.mainSession, before: before, limit: limit)
+        let read = page(b.mainSession, before: before, limit: limit)
+        if holdsPage { await withCheckedContinuation { heldPage = $0; pageAwaited?.resume(); pageAwaited = nil } }
+        return read
     }
+    /// A test holds a bot's page on its way back: `pageIsOnItsWay` returns once it was read, `letPageGo` lets it arrive.
+    private var holdsPage = false
+    private var heldPage: CheckedContinuation<Void, Never>?
+    private var pageAwaited: CheckedContinuation<Void, Never>?
+    public func holdPage() { holdsPage = true }
+    public func pageIsOnItsWay() async { if heldPage == nil { await withCheckedContinuation { pageAwaited = $0 } } }
+    public func letPageGo() { holdsPage = false; heldPage?.resume(); heldPage = nil }
     public func markRead(bot: String) async throws {
         markedRead.append(bot)
         if let i = summaryList.firstIndex(where: { $0.id == bot }) {

@@ -102,6 +102,8 @@ export interface WorldOptions {
   place?: AcpBackendOptions["place"];
   /** The scripted agent's `mode` option values (the first is current at the start), and the backend's read-only mode. */
   modes?: string[];
+  /** One more option the scripted agent reports (`FakeAcpConfig.extraOption`). */
+  extraOption?: { id: string; name: string; values: string[] };
   /** The scripted agent's writer's mode floor, by level. */
   modeFloor?: (level: Level | undefined) => ModeFloor;
   /** The scripted agent's ACP session modes, whether its `session/set_mode` stays unconfirmed, whether its edits ask
@@ -206,7 +208,7 @@ export class World {
     const quirks = fakeLaunch(o.quirks ?? WELL_BEHAVED_QUIRKS);
     this.agent = writeFakeAgent(join(this.root, "agent"), {
       quirks, script: o.script ?? [], ...(o.history ? { history: o.history } : {}), version: "fake-agent 1.0.0",
-      ...(o.modes ? { modes: o.modes } : {}), ...(o.askDuringReplay ? { askDuringReplay: true } : {}), ...(o.steer ? { steer: o.steer } : {}), ...(o.noPictures ? { noPictures: true as const } : {}),
+      ...(o.modes ? { modes: o.modes } : {}), ...(o.extraOption ? { extraOption: o.extraOption } : {}), ...(o.askDuringReplay ? { askDuringReplay: true } : {}), ...(o.steer ? { steer: o.steer } : {}), ...(o.noPictures ? { noPictures: true as const } : {}),
       ...(o.acpModes ? { acpModes: o.acpModes } : {}), ...(o.silentSetMode ? { silentSetMode: true } : {}), ...(o.editsFollowMode ? { editsFollowMode: true } : {}),
     });
     const sock = socketPath(this.root);

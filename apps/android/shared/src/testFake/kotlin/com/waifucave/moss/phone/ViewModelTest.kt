@@ -68,6 +68,30 @@ class ViewModelTest {
         assertEquals("keep me", m.draft); assertNotNull(m.errorText)
     }
 
+    /** A conversation being opened: what is heard while its first page is on its way waits for it and stays, once, after it. */
+    @Test fun whatIsHeardWhileTheFirstPageIsOnItsWayStaysAfterIt() = runTest {
+        val c = fake(Scenario.quiet)
+        val arrives = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val slow = object : com.waifucave.moss.phone.client.EngineClient by c {
+            override suspend fun conversation(bot: String, before: Long?, limit: Int): com.waifucave.moss.phone.client.MessagePage {
+                val read = c.conversation(bot, before, limit)
+                arrives.await()
+                return read
+            }
+        }
+        val m = ConversationModel(ConversationModel.Source.OfBot(SampleData.bots[0]), slow)
+        val loading = launch { m.load() }
+        testScheduler.runCurrent()
+        val later = ChatMessage("s_alpha#900", MessageRole.bot, "Meanwhile", SampleData.now)
+        val hearing = launch { m.hears(EngineEvent.Message(SampleData.bots[0].mainSession, later)) }
+        testScheduler.runCurrent()
+        arrives.complete(Unit)
+        loading.join(); hearing.join()
+        assertTrue("the page is there", m.messages.size > 1)
+        assertEquals("Meanwhile", m.messages.last().text)
+        assertEquals(1, m.messages.count { it.id == later.id })
+    }
+
     /** The keyboard stays up after a send, so the next message can be begun while the first is on its way: its words stay, alone. */
     @Test fun wordsTypedWhileAMessageIsOnItsWayStayForTheNextOne() = runTest {
         val c = fake()
