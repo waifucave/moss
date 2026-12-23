@@ -296,7 +296,10 @@ export class ClientBuilds {
     let result: ClientBuildResult;
     try {
       mkdirSync(staging, { recursive: true, mode: 0o700 });
-      result = await this.#run({ root: r.folder, entry, outDir: staging, home: this.#o.userHome ?? homedir(), user: userInfo().username }, abort.signal);
+      const running = this.#run({ root: r.folder, entry, outDir: staging, home: this.#o.userHome ?? homedir(), user: userInfo().username }, abort.signal);
+      // The gap to the next counts from here, where the build has really started: on a busy computer the folder made above can take a while.
+      this.#lastStart.set(id, Date.now());
+      result = await running;
     } catch (e) {
       result = { ok: false, message: `the build couldn't run: ${e instanceof Error ? e.message : String(e)}` };
     } finally {

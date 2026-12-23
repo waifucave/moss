@@ -1,5 +1,6 @@
 package com.waifucave.moss.phone
 
+import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient
 import com.waifucave.moss.phone.client.FakeEngineClient.Scenario
 import com.waifucave.moss.phone.client.SampleData
@@ -422,8 +423,8 @@ class ViewModelTest {
         assertEquals(mapOf("Which one?" to "Saturday: A\nSunday: B"), QuestionDraft(named).toggle(0, 0).toggle(0, 1).answers)
     }
 
-    /** A bot's open question can be skipped; a coding agent's can't (it holds the agent until answered). */
-    @Test fun aBotsQuestionCanBeSkippedAnAgentsCant() = runTest {
+    /** A bot's open question can be skipped, and an agent's where its environment takes a skip; an older one's shows none. */
+    @Test fun aQuestionCanBeSkippedWhereItsEnvironmentTakesASkip() = runTest {
         val c = fake()
         val luna = SampleData.bots.first { it.id == "luna" }
         val m = ConversationModel(ConversationModel.Source.OfBot(luna), c)
@@ -436,8 +437,16 @@ class ViewModelTest {
         assertEquals(listOf(luna.mainSession to q.callId), c.questionsSkipped)
         val agent = ConversationModel(ConversationModel.Source.OfSession(SampleData.sessions.first { it.id == "c4" }), c)
         agent.loadComposer()
-        assertFalse(agent.canSkipQuestion)
-        assertFalse(agent.skipQuestion("ask_1"))
+        assertTrue(agent.canSkipQuestion)
+        assertTrue(agent.skipQuestion("ask_1"))
+        assertEquals("c4" to "ask_1", c.questionsSkipped.last())
+        val older = object : EngineClient by fake() {
+            override suspend fun pendingQuestion(session: String) = SampleData.questions["c4"]!!.copy(canSkip = false)
+        }
+        val before = ConversationModel(ConversationModel.Source.OfSession(SampleData.sessions.first { it.id == "c4" }), older)
+        before.loadComposer()
+        assertFalse(before.canSkipQuestion)
+        assertFalse(before.skipQuestion("ask_1"))
     }
 
     /** Each closing record sets the state of the row where its question was asked, and is no row of its own. */

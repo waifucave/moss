@@ -5,7 +5,7 @@ import { useState } from "react";
 import type { MessageContext } from "../context";
 import { barLength, countsOf, editVerb, fileIcon, nameParts, namesOf } from "../edits";
 import { S } from "../strings";
-import type { FileEdit } from "../types";
+import type { FileEdit, MadeEdit } from "../types";
 
 /** The files a box shows before it folds the rest; one more than that is shown too, since the row that unfolds it is as tall. */
 export const BOX_FILES = 6;
@@ -49,7 +49,7 @@ function FileRow({ file, name, onOpen }: { file: FileEdit; name: string; onOpen:
   );
 }
 
-export function EditsBox({ files, ctx }: { files: readonly FileEdit[]; ctx: MessageContext }) {
+export function EditsBox({ files, made, ctx }: { files: readonly FileEdit[]; made: readonly MadeEdit[]; ctx: MessageContext }) {
   const [all, setAll] = useState(false);
   const open = ctx.actions.onOpenChanges;
   const paths = files.map((f) => f.path);
@@ -61,10 +61,10 @@ export function EditsBox({ files, ctx }: { files: readonly FileEdit[]; ctx: Mess
       <div className="cl-conv-edits__top">
         <span className="cl-conv-edits__title">{S.editTitle[editVerb(files)](files.length)}</span>
         <Counts added={added} removed={removed} />
-        {open && <button type="button" className="cl-conv-edits__view" onClick={() => open(paths)}>{S.editView}</button>}
+        {open && <button type="button" className="cl-conv-edits__view" onClick={() => open(paths, undefined, made)}>{S.editView}</button>}
       </div>
       <ul className="cl-conv-edits__files">
-        {shown.map((file, i) => <FileRow key={file.path} file={file} name={names[i]!} onOpen={open && (() => open(paths, file.path))} />)}
+        {shown.map((file, i) => <FileRow key={file.path} file={file} name={names[i]!} onOpen={open && (() => open(paths, file.path, made))} />)}
         {shown.length < files.length && (
           <li><button type="button" className="cl-conv-edits__file cl-conv-edits__more" onClick={() => setAll(true)}>{S.editMore(files.length - shown.length)}</button></li>
         )}

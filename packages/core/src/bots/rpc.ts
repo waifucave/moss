@@ -15,7 +15,7 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { z } from "zod";
-import { REPLY_FILE_SEND_MAX, STAGE_FILE_CHUNK_BYTES,
+import { SIDE_CHATS_FEATURE, REPLY_FILE_SEND_MAX, STAGE_FILE_CHUNK_BYTES,
   BotId, MOSS_ERR, ComputerName, DEVICES_METHODS, ERR, FILE_REFERENCE_INVALID, IMAGE_REFERENCE_INVALID, SESSIONS_METHODS, SessionId, utf16,
   type BotView, type Caller, type ChangeResult, type Level, type MemoryEntry, type MethodSpec, type SessionView, type UserMessageImageRef,
 } from "@waifucave/moss-protocol";
@@ -90,7 +90,7 @@ export interface SessionsMethodsDeps {
   /** `session.setConfig` on an agent or coding session (`AgentManager.setOption`). */
   setAgentOption?(id: string, option: string, value: string): Promise<void>;
   /** The bot side's questions (questions.ts): `session.answer` resolves the one waiting. Without it, none waits. */
-  questions?: Pick<BotQuestions, "answer" | "openCard" | "settleOpen" | "wasSettled">;
+  questions?: Pick<BotQuestions, "answer" | "canSkip" | "skip" | "openCard" | "settleOpen" | "wasSettled">;
   /** A plugin's capabilities in force (its OK's), for what it may hear of `session.links`; without it a plugin hears none. */
   capabilitiesOf?(pluginId: string): readonly string[];
   /** Whether the paired phone `device` may act on this computer now (`mayStartSessions` over the device registry's record of
@@ -379,8 +379,8 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     [M.botSetUserLayer.name]: handler(M.botSetUserLayer, async ({ id, patch }, ctx): Promise<ChangeResult> => bots.setUserLayer(id, patch, ctx.caller)),
 
     [M.sessionList.name]: handler(M.sessionList, async ({ kinds, bot }, ctx) => ({
-      // A phone has no place for a side chat yet, so it isn't told of one (`session_changed` neither, ipc/core-events.ts).
-      sessions: host.list(bot === undefined ? {} : { bot }).filter((s) => (kinds === undefined || kinds.includes(s.kind)) && (s.sideOf === undefined || !isPhoneCaller(ctx.caller))),
+      // A phone app that doesn't show side chats isn't told of one (`session_changed` neither, ipc/core-events.ts).
+      sessions: host.list(bot === undefined ? {} : { bot }).filter((s) => (kinds === undefined || kinds.includes(s.kind)) && (s.sideOf === undefined || !isPhoneCaller(ctx.caller) || ctx.features?.includes(SIDE_CHATS_FEATURE) === true)),
     })),
 
     [M.sessionGet.name]: handler(M.sessionGet, async ({ id }) => ({
@@ -401,7 +401,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     [M.sessionOpenQuestions.name]: handler(M.sessionOpenQuestions, async ({ id }) => {
       if (bots.awaitingConversation(id) && host.get(id) === undefined) return { open: [] };
       view(id);
-      return { open: openQuestionsOf(host.openQuestions(id)) };
+      return { open: openQuestionsOf(host.openQuestions(id), (callId) => deps.questions?.canSkip(id, callId) === true) };
     }),
 
     [M.sessionHistory.name]: handler(M.sessionHistory, async ({ id, before, limit }, ctx) => {
@@ -601,7 +601,8 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       }
       if (deps.questions?.wasSettled(id, callId) === true) throw new ContractError("not_found", "That question was already answered or skipped.");
       const by = caller.kind === "user" ? "user" : `plugin:${caller.pluginId}`;
-      const outcome = deps.questions?.answer(id, callId, answers, by, notes)
+      if (skipped === true) requireUser(ctx, "skip an agent's question");
+      const outcome = skipped === true ? deps.questions?.skip(id, callId) ?? { ok: false as const, code: "not_found" as const, message: `no question ${callId} is waiting in ${id}` } : deps.questions?.answer(id, callId, answers, by, notes)
         ?? { ok: false as const, code: "not_found" as const, message: `no question ${callId} is waiting in ${id}` };
       if (!outcome.ok) throw new ContractError(outcome.code, outcome.message);
       return { ok: true as const };

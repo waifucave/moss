@@ -73,6 +73,7 @@ export function ArchiveEntry({ props }: { props: ArchiveEntryProps }) {
       onSearch={setAsked}
       {...(selected ? { selected } : {})}
       onSelect={setSelected}
+      onBack={() => setSelected(undefined)}
       {...(selected ? { transcript: <Spot name="conversation" props={{ bot: OLD_APP, session: selected, archived: true }} /> } : {})}
       now={props.now ?? Date.now()}
     />

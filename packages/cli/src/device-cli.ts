@@ -49,7 +49,7 @@ export const DEVICE_USAGE = "usage: moss device pair [--join] | list | revoke <n
 
 type PairingEvent = { pairingId?: string; step?: string; words?: string[]; peerName?: string; reason?: string };
 type PairingView = { pairingId: string; code?: string; qr?: string; words?: string[] };
-type Device = { id: string; name: string; isThis?: boolean; kind?: string; runsCore?: boolean; isMain?: boolean };
+type Device = { id: string; name: string; isThis?: boolean; kind?: string; runsCore?: boolean; isMain?: boolean; online?: boolean };
 
 /** The words as typed, folded: spaces, commas or dashes between them, any letter case. */
 export function typedWords(line: string): string[] {
@@ -97,7 +97,8 @@ export async function runDevice(args: readonly string[], conn: DeviceConn, io: D
       if (answer === undefined || !/^y(es)?$/i.test(answer.trim())) return { code: 1, output: "not removed" };
       const r = await conn.request<{ applied?: boolean; card?: string }>("device.revoke", { id: d.id });
       if (r?.applied === false) return { code: 0, output: `removing ${plain(d.name)} waits for your OK on its card (in the app, or on a paired device)` };
-      return { code: 0, output: `removed ${plain(d.name)}` };
+      const away = d.runsCore === true && d.online === false;
+      return { code: 0, output: `removed ${plain(d.name)}${away ? "\nIt was off: it deletes its copies of your keys when it is next online. If you lost it, change your keys at their providers." : ""}` };
     }
     if (sub === "main") return await main(rest, conn, io);
     if (sub === "folders") {
