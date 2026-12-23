@@ -4,6 +4,7 @@ import { fakeApi, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { VoiceSection } from "../client";
+import { whyNot } from "../client/section";
 import type { PluginApi, PointEntry, TurnState } from "@waifucave/moss-plugin-sdk";
 
 afterEach(cleanup);
@@ -74,10 +75,9 @@ describe("Settings › Voice", () => {
     mount(a, <VoiceSection />);
     await act(() => settle(8));
     const listens = within(screen.getByRole("radiogroup", { name: "Writes down what you say" }));
-    expect(listens.getAllByRole("radio").map((r) => [r.textContent, r.getAttribute("aria-checked")])).toEqual([["Fish Audio", "true"], ["This Mac", "false"]]);
-    // What the one used says of itself, and the languages it lists.
-    expect(screen.getByText("It costs money.")).toBeTruthy();
-    expect(screen.queryByText("Nothing leaves this Mac.")).toBeNull();
+    expect(listens.getAllByRole("radio").map((r) => [r.getAttribute("aria-label"), r.getAttribute("aria-checked")])).toEqual([["Fish Audio", "true"], ["This Mac", "false"]]);
+    // What each says of itself stands beside it before he picks; the languages are the used one's.
+    expect(listens.getAllByRole("radio").map((r) => document.getElementById(r.getAttribute("aria-describedby")!)?.textContent)).toEqual(["It costs money.", "Nothing leaves this Mac."]);
     expect([...screen.getByRole("combobox").querySelectorAll("option")].map((x) => x.value)).toEqual(["", "de", "gsw"]);
     await act(async () => { fireEvent.click(listens.getByRole("radio", { name: "This Mac" })); await settle(4); });
     expect(a.stored.get("listener")).toBe("m#s");
@@ -104,6 +104,12 @@ describe("Settings › Voice", () => {
     expect(screen.getByText("Pick who writes it down. Until then coding sessions show no microphone.")).toBeTruthy();
     expect(screen.getByText("This Mac: macOS doesn't write down this language.")).toBeTruthy();
     expect((screen.getByRole("combobox") as HTMLSelectElement).value).toBe("gsw");
+  });
+
+  test("those that can't be picked for the same reason share a line", () => {
+    const key = (name: string) => ({ name, why: `add your ${name} key in Settings first` });
+    expect(whyNot([key("Google"), key("OpenAI"), { name: "xAI", why: "xAI didn't take your key" }, key("OpenRouter")])).toEqual(["Google, OpenAI and OpenRouter: add your key in Settings first.", "xAI: didn't take your key."]);
+    expect(whyNot([key("Fish Audio")])).toEqual(["Fish Audio: add your Fish Audio key in Settings first."]);
   });
 
   test("where nothing can listen it says why, with what to do, and offers no language", async () => {

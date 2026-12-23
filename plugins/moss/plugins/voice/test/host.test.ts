@@ -33,6 +33,8 @@ function fake(o: Fake = {}) {
   const limits: (number | undefined)[] = [];
   /** The language each `ready` was asked for. */
   const languages: (string | undefined)[] = [];
+  /** Who was asked whether it can. */
+  const readies: string[] = [];
   const follows: { session: string; since: number | undefined }[] = [];
   let tell: ((e: Record<string, unknown>) => void) | undefined;
   const provider = { pluginId: "acceptance-voice", entryId: "acceptance-voice", value: { name: "Tone", speak: "speak", ...(o.ready ? { ready: "ready" } : {}), ...(o.providerListens ? { listen: "listen" } : {}) } };
@@ -54,7 +56,7 @@ function fake(o: Fake = {}) {
       call: async (point: string, e: { pluginId: string }, field: string, args: unknown, opts?: { timeoutMs?: number }) => {
         if (field === "listen") limits.push(opts?.timeoutMs);
         if (field === "listen" && o.listenFor !== undefined) await o.listenFor;
-        if (field === "ready") languages.push((args as { language?: string }).language);
+        if (field === "ready") { languages.push((args as { language?: string }).language); readies.push(e.pluginId); }
         if (field === "live") { asked.push({ point: `${point}#live`, args, plugin: e.pluginId }); return o.live!(args as never); }
         if (field === "ready" && e.pluginId !== "acceptance-voice") return o.others?.[e.pluginId] ?? o.ready ?? { ready: true };
         asked.push({ point: `${point}#${field}`, args, ...(field === "listen" && e.pluginId !== "acceptance-voice" ? { plugin: e.pluginId } : {}) });
@@ -86,7 +88,7 @@ function fake(o: Fake = {}) {
   };
   host.start(api as never);
   /** The session's own record, as it goes on; `following`: whether anyone listens. */
-  return { limits, languages, opened, asked, settings, sent, accepted, follows, tell: (...es: Record<string, unknown>[]) => { for (const e of es) tell?.({ threadId: "s_1", ...e }); }, following: () => tell !== undefined };
+  return { limits, languages, readies, opened, asked, settings, sent, accepted, follows, tell: (...es: Record<string, unknown>[]) => { for (const e of es) tell?.({ threadId: "s_1", ...e }); }, following: () => tell !== undefined };
 }
 
 const settle = () => new Promise((r) => setTimeout(r, 20));
@@ -347,7 +349,7 @@ describe("what is said to a coding session", () => {
     expect(await host.ui.listens({ bot: "claude", session: "s_1" })).toBe(true);
     expect(await heard(f, { session: "s_1" })).toEqual({ text: "heard 3200 bytes by listen" });
     expect(f.asked.at(-1)).toMatchObject({ plugin: "mac" });
-    expect(await host.ui.listeners()).toEqual([{ id: "keyed#keyed", name: "keyed", ready: true, about }, { id: "mac#mac", name: "mac", ready: true, used: true }]);
+    expect(await host.ui.listeners()).toEqual([{ id: "mac#mac", name: "mac", ready: true, used: true }, { id: "keyed#keyed", name: "keyed", ready: true, about }]);
     f = fake({ providers: [listener("keyed", { about })] });
     expect(await host.ui.listens({ session: "s_1" })).toBe(false);
     f = fake({ providers: [listener("keyed", { about }), mac], settings: { listener: "keyed#keyed" } });
@@ -362,6 +364,19 @@ describe("what is said to a coding session", () => {
     f = fake({ providerListens: true, settings: { language: "de", "provider@alpha": "acceptance-voice", "voice@alpha": "tone" } });
     await heard(f, { bot: "alpha", session: "b_alpha" });
     expect(f.asked.at(-1)).toMatchObject({ point: `${host.PROVIDERS}#listen`, args: { language: "de" } });
+  });
+
+  test("a provider he didn't pick is asked nothing until Settings lists them, and Settings asks one that said no again", async () => {
+    const others: Record<string, { ready: boolean; why?: string }> = { keyed: { ready: false, why: "add your key" } };
+    const f = fake({ providers: [mac, listener("keyed")], others });
+    await host.ui.listens({ session: "s_1" });
+    await heard(f, { session: "s_1" });
+    expect(f.readies).toEqual(["mac"]);
+    await host.ui.listeners();
+    others.keyed = { ready: true };
+    expect((await host.ui.listeners()).find((l) => l.name === "keyed")).toMatchObject({ ready: true });
+    // The Mac's own said yes already: that answer is kept for a minute.
+    expect(f.readies).toEqual(["mac", "keyed", "keyed"]);
   });
 
   test("a listener's own sentence reaches the person as it is", async () => {

@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { join } from "node:path";
 import { LOCAL_PROVIDER_ID } from "../../local-model/address";
 import { GENERIC_ENDPOINT_ADAPTERS, loadCatalog, modelPluginForProvider, settingKeysOfTemplate, type WinterCatalog } from "@waifucave/clover-provider-catalog";
-import { API_KEY_SECRET, BUNDLED_CHILDREN_DIR, CODE_PLUGINS, keyPlacementFor, modelPluginFolder, type AuthEntry } from "./bundled";
+import { API_KEY_SECRET, BUNDLED_CHILDREN_DIR, CODE_PLUGINS, keyPlacementFor, modelPluginFolder, speechListenerFor, type AuthEntry } from "./bundled";
 
 /** The files one provider's plugin holds, by path inside its folder. */
 export type GeneratedFiles = Record<"moss.json" | "catalog.json", string>;
@@ -51,6 +51,9 @@ export function modelPluginFiles(catalog: WinterCatalog, providerId: string): Ge
   const { entry, file } = modelPluginForProvider(catalog, providerId);
   const name = provider.displayName;
   const code = CODE_PLUGINS[providerId];
+  const listener = speechListenerFor(providerId);
+  const listens = listener === undefined ? {} : { "moss.voice.providers": [listener.entry] };
+  const too = listener === undefined ? "" : ", and a listener for MOSS Voice";
   let manifest: Record<string, unknown>;
   if (entry.endpoint !== undefined) {
     if (code !== undefined) throw new Error(`${providerId} is on a generic adapter, so it is no code plugin`);
@@ -58,25 +61,26 @@ export function modelPluginFiles(catalog: WinterCatalog, providerId: string): Ge
     manifest = {
       manifest: 1,
       name,
-      description: `${name}'s models, on its ${entry.endpoint.protocol} endpoint. Generated from the SDK's catalog.`,
+      description: `${name}'s models, on its ${entry.endpoint.protocol} endpoint${too}. Generated from the SDK's catalog${listener === undefined ? "" : "; its host module is hand-written"}.`,
+      ...(listener === undefined ? {} : { engines: { moss: "^1.0.0" }, host: { entry: "host/index.ts", runtime: "bun" }, capabilities: [`network:${listener.host}`] }),
       ...(keys.length > 0
         ? { settings: Object.fromEntries(keys.map((k) => [k, { type: "string", title: k, description: `Your ${name} ${k}, as its endpoint names it (${provider.endpointTemplate}).`, required: true }])) }
         : {}),
       // An endpoint whose host takes labels from settings names that host as a `network:` host (#187's review), so the
       // OK shows it and the key reaches only it.
       ...(settingAuthority(entry.endpoint.baseUrl) ? { capabilities: [`network:${settingAuthority(entry.endpoint.baseUrl)}`] } : {}),
-      contributes: { models: [{ provider: providerId, name, catalog: "catalog.json", auth: declarativeAuth(provider.authKinds, entry.endpoint.protocol, name), endpoint: entry.endpoint }] },
+      contributes: { models: [{ provider: providerId, name, catalog: "catalog.json", auth: declarativeAuth(provider.authKinds, entry.endpoint.protocol, name), endpoint: entry.endpoint }], ...listens },
     };
   } else {
     if (code === undefined) throw new Error(`${providerId} runs on ${provider.adapterId}, a code plugin's adapter, and bundled.ts has no template for it`);
     manifest = {
       manifest: 1,
       name,
-      description: `${name}'s models, through its own adapter. Generated from the SDK's catalog; its host module is hand-written.`,
+      description: `${name}'s models, through its own adapter${too}. Generated from the SDK's catalog; its host module is hand-written.`,
       engines: { moss: "^1.0.0" },
       host: { entry: "host/index.ts", runtime: "bun", ...(code.process !== undefined ? { process: code.process } : {}) },
-      capabilities: code.capabilities,
-      contributes: { models: [{ provider: providerId, name, catalog: "catalog.json", auth: code.auth, adapter: entry.adapter }] },
+      capabilities: listener === undefined ? code.capabilities : [...new Set([...code.capabilities, `network:${listener.host}`])],
+      contributes: { models: [{ provider: providerId, name, catalog: "catalog.json", auth: code.auth, adapter: entry.adapter }], ...listens },
     };
   }
   return { "moss.json": json(manifest), "catalog.json": json(file) };

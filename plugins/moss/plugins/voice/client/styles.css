@@ -58,6 +58,25 @@
   mask-image: linear-gradient(to right, transparent, #000 32px);
 }
 .cl-voice-talk__words > span { flex: none; padding-left: 32px; }
+/* Who writes down what is said: one choice a line, what it costs and where the words go under its name. */
+.cl-voice-choices { display: flex; flex-direction: column; gap: 2px; margin-inline: -10px; }
+.cl-voice-choice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: var(--moss-radius-medium, 8px);
+  background: transparent;
+  color: var(--moss-color-text, #1F1F1F);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.cl-voice-choice:hover { background: var(--moss-color-hover, rgba(0, 0, 0, 0.05)); }
+.cl-voice-choice[aria-checked="true"] { background: var(--moss-color-selected, rgba(0, 0, 0, 0.07)); }
+.cl-voice-choice__text { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
+.cl-voice-choice > :not(.cl-voice-choice__text) { flex: none; }
 .cl-voice-language {
   max-width: 200px;
   height: 30px;

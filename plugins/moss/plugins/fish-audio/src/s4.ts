@@ -10,7 +10,8 @@
 // 3. a burst of requests one after another, for fair-use limits that show up as 429, 402 or 503;
 // 4. a round trip: speak a sentence, transcribe the audio (`transcribe-2-pro`), and compare the words.
 // What it can't measure is how the voice sounds; the owner listens at the gate (the report says so).
-import { pcm16Seconds, pcm16ToWav } from "./audio";
+import { runWithProviderTransport, transcribe } from "@waifucave/clover-provider-runtime";
+import { pcm16Seconds } from "./audio";
 import { collectSpeech, FishAudioClient, FishError, FREE_TTS_MODEL, type FetchLike, type Timer, type TtsModel } from "./fish";
 
 export const S4_TEXTS = {
@@ -191,7 +192,8 @@ export async function runS4(opts: S4Options): Promise<S4Report> {
     try {
       const said = S4_TEXTS.medium;
       const spoken = await collectSpeech(await client.speak({ text: said, format: "pcm", sampleRate: SAMPLE_RATE, latency: "normal", ...(voice === undefined ? {} : { voice }) }), opts.timer);
-      const heard = await client.transcribe({ audio: pcm16ToWav(spoken.audio, SAMPLE_RATE), format: "wav", language: "en" });
+      // The SDK's call for a recording, as the plugin's `listen` makes it; the `fetch` given adds the key.
+      const heard = await runWithProviderTransport((url, init) => opts.fetch(url, init), () => transcribe({ model: "fish-audio/transcribe-2-pro", audio: spoken.audio, format: "pcm16", sampleRate: SAMPLE_RATE, language: "en" }));
       roundTrip = { said, heard: heard.text, similarity: wordSimilarity(said, heard.text) };
       log(`S4: round trip: ${Math.round(roundTrip.similarity * 100)}% of the words came back`);
     } catch (err) {

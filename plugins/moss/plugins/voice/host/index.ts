@@ -147,12 +147,13 @@ export async function providerOf(v: BotVoice): Promise<{ entry?: PointEntry<{ na
 const readyKey = (e: PointEntry, language = ""): string => `${e.pluginId}\u0000${e.entryId}\u0000${language}`;
 
 /** Whether a provider is set up (its key or sign-in in its own settings), by its optional `ready` handler; one without
- *  it says nothing, and is taken as set up. `language`: the one it would write down. */
-export async function providerReady(entry: PointEntry<{ ready?: unknown }>, language?: string): Promise<Readiness> {
+ *  it says nothing, and is taken as set up. `language`: the one it would write down. `again`: a kept no is asked anew (Settings: he may just have added
+ *  his key). */
+export async function providerReady(entry: PointEntry<{ ready?: unknown }>, language?: string, again = false): Promise<Readiness> {
   // A provider that doesn't say: not set up, for a default (a bot's plugin may not spend the user's account on a guess).
   if (typeof entry.value.ready !== "string") return { ready: false, why: "it doesn't say whether you set it up, so a bot's default voice doesn't use it; choose the voice yourself to use it" };
   const kept = readiness.get(readyKey(entry, language));
-  if (kept !== undefined && Date.now() - kept.at < READY_TTL_MS) return kept;
+  if (kept !== undefined && Date.now() - kept.at < READY_TTL_MS && (kept.ready || !again)) return kept;
   let got: Readiness;
   try {
     const r = (await need().points.call(PROVIDERS, entry, "ready", language !== undefined ? { language } : {})) as { ready?: unknown; why?: unknown; languages?: unknown } | undefined;
@@ -204,21 +205,41 @@ const spokenLanguage = async (): Promise<string | undefined> => named(await need
 const listenerId = (e: PointEntry): string => `${e.pluginId}#${e.entryId}`;
 
 export interface Listener { id: string; name: string; ready: boolean; why?: string; unsaid?: true; languages?: string[]; about?: string; /** It writes down what is said now. */ used?: true; entry: Provider }
-/** The providers that could write down what is said to a coding session, each with whether it can now. Used is the one the person picked, while it can; else the
- *  first that needs no setting up. No other is used unasked. One that doesn't say whether it is set up (`unsaid`) is used once he picked it, as a bot's voice is. */
-export async function listeners(): Promise<Listener[]> {
+/** What decides who writes down what is said to a coding session: the providers that could, the one the person picked and the language he speaks. */
+async function listening(): Promise<{ all: Provider[]; chosen: string | undefined; language: string | undefined }> {
   const a = need();
-  const all = (await a.points.entries<Provider["value"]>(PROVIDERS).catch(() => [])).filter((e) => typeof e.value.listen === "string");
-  const [chosen, language] = await Promise.all([a.settings.get<string>("listener").catch(() => undefined), spokenLanguage()]);
-  const read: Listener[] = await Promise.all(all.map(async (entry) => {
-    const id = listenerId(entry);
-    const { ready, why, languages, ...rest } = typeof entry.value.ready === "string" ? { ...(await providerReady(entry, language)) } : { ready: id === chosen, unsaid: true as const, why: undefined, languages: undefined };
-    const about = typeof entry.value.about === "string" ? entry.value.about.replace(/\s+/g, " ").trim().slice(0, 200) : "";
-    return { id, name: entry.value.name ?? entry.entryId, ready, ...(why !== undefined ? { why } : {}), ...("unsaid" in rest ? { unsaid: true as const } : {}), ...(languages !== undefined ? { languages } : {}), ...(about !== "" ? { about } : {}), entry };
-  }));
+  const [all, chosen, language] = await Promise.all([a.points.entries<Provider["value"]>(PROVIDERS).catch(() => []), a.settings.get<string>("listener").catch(() => undefined), spokenLanguage()]);
+  return { all: all.filter((e) => typeof e.value.listen === "string"), chosen, language };
+}
+
+/** One of them, asked whether it can now. One that doesn't say whether it is set up (`unsaid`) is used once he picked it, as a bot's voice is. */
+async function listenerOf(entry: Provider, chosen: string | undefined, language: string | undefined, again = false): Promise<Listener> {
+  const id = listenerId(entry);
+  const { ready, why, languages, ...rest } = typeof entry.value.ready === "string" ? { ...(await providerReady(entry, language, again)) } : { ready: id === chosen, unsaid: true as const, why: undefined, languages: undefined };
+  const about = typeof entry.value.about === "string" ? entry.value.about.replace(/\s+/g, " ").trim().slice(0, 200) : "";
+  return { id, name: entry.value.name ?? entry.entryId, ready, ...(why !== undefined ? { why } : {}), ...("unsaid" in rest ? { unsaid: true as const } : {}), ...(languages !== undefined ? { languages } : {}), ...(about !== "" ? { about } : {}), entry };
+}
+
+/** Who writes down what is said to a coding session now: the one the person picked, while it can; else the first that needs no setting up. Only these are asked
+ *  anything: any other learns nothing of him before he picks it, not even through a check of his key. */
+export async function listenerNow(): Promise<Listener | undefined> {
+  const { all, chosen, language } = await listening();
+  for (const entry of [...all.filter((e) => listenerId(e) === chosen), ...all.filter((e) => listenerId(e) !== chosen && e.value.fallback === true)]) {
+    const l = await listenerOf(entry, chosen, language);
+    if (l.ready) return { ...l, used: true };
+  }
+  return undefined;
+}
+
+/** Every provider that could write down what is said to a coding session, for Settings: each with whether it can now, the one used marked; first those that need
+ *  no setting up, then by name. */
+export async function listeners(): Promise<Listener[]> {
+  const { all, chosen, language } = await listening();
+  const read = await Promise.all(all.map((e) => listenerOf(e, chosen, language, true)));
   const used = read.find((l) => l.ready && l.id === chosen) ?? read.find((l) => l.ready && l.entry.value.fallback === true);
   if (used !== undefined) used.used = true;
-  return read;
+  const own = (l: Listener): number => (l.entry.value.fallback === true ? 0 : 1);
+  return read.sort((p, q) => own(p) - own(q) || p.name.localeCompare(q.name));
 }
 
 /** Who writes down what is said to `bot`, or to a coding session without one: an entry of the providers' point, or the voice another plugin brings; `note` says
@@ -227,7 +248,7 @@ async function writerFor(bot: string | undefined): Promise<{ mode: PointEntry } 
   const picked = await activeMode();
   if (picked.other) return typeof picked.mode?.value.hear === "string" ? { mode: picked.mode } : { note: "The voice picked in Settings doesn't listen." };
   if (bot === undefined) {
-    const used = (await listeners()).find((l) => l.used === true);
+    const used = await listenerNow();
     return used === undefined ? { note: "Nothing can write down what you say here. Settings, Voice says why." } : { entry: used.entry };
   }
   if (!(await listensFor(bot))) return { note: "This bot's voice doesn't listen." };
@@ -239,7 +260,7 @@ export async function hears(whom: Whom): Promise<boolean> {
   if ("bot" in whom) return listensFor(whom.bot);
   const picked = await activeMode();
   if (picked.other) return typeof picked.mode?.value.hear === "string";
-  return (await listeners()).some((l) => l.used === true);
+  return (await listenerNow()) !== undefined;
 }
 
 /** Whether push-to-talk for `bot` would be heard now: the voice picked hears (another plugin's mode offers `hear`), or

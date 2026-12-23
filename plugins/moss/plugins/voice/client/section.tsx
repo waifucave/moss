@@ -3,7 +3,7 @@
 // isn't kept here: its own point `moss.voice.modes` takes one filler at a time (P4), and Settings draws its picker (titled "Voice")
 // and tells the user when the one they picked stops. Then what coding sessions use of it: who writes down what the person says there (or why nobody can), in
 // which language, and the voice they answer in. A choice shows only where there is one.
-import { HelpMark, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { HelpMark, MossIcon, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useId, useState } from "react";
 import { S } from "./strings";
 
@@ -23,16 +23,48 @@ function nameOf(language: string): string {
 interface Listener { id: string; name: string; ready: boolean; why?: string; unsaid?: true; languages?: string[]; about?: string; used?: true }
 interface Speakers { now?: string; choices: { id: string; name: string }[] }
 
-function One({ label, help, notes, choices, now, onPick }: { label: string; help: string; /** Said under it. */ notes?: readonly string[]; choices: readonly { id: string; name: string }[]; now: string | undefined; onPick: (id: string) => void }) {
+function One({ label, help, choices, now, onPick }: { label: string; help: string; choices: readonly { id: string; name: string }[]; now: string | undefined; onPick: (id: string) => void }) {
   const id = useId();
   return (
     <div className="cl-settings__row" role="group" aria-labelledby={id}>
-      <div className="cl-settings__text"><span className="cl-settings__label" id={id}>{label}<HelpMark text={help} /></span>{notes?.map((n) => <span key={n} className="cl-settings__detail">{n}</span>)}</div>
+      <div className="cl-settings__text"><span className="cl-settings__label" id={id}>{label}<HelpMark text={help} /></span></div>
       <div className="cl-settings__control">
         <div className="cl-settings__three" role="radiogroup" aria-label={label}>
           {choices.map((c) => <button key={c.id} type="button" role="radio" aria-checked={c.id === now} className="cl-settings__three-option" onClick={() => onPick(c.id)}>{c.name}</button>)}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Why each of these can't, those with the same reason in one line ("Google and OpenAI: add your key in Settings first."). */
+export function whyNot(all: readonly { name: string; why?: string }[]): string[] {
+  const by = new Map<string, { name: string; why: string }[]>();
+  for (const { name, why = "" } of all) {
+    const plain = why.replaceAll(`${name} `, "");
+    by.set(plain, [...(by.get(plain) ?? []), { name, why: why.startsWith(`${name} `) ? plain : why }]);
+  }
+  return [...by].map(([plain, ls]) => S.listensNot(new Intl.ListFormat("en-GB").format(ls.map((l) => l.name)), ls.length > 1 ? plain : ls[0]!.why));
+}
+
+/** Who writes it down, one under the other: what each costs and where the words go stands beside it before he picks. */
+function Listeners({ notes, choices, now, onPick }: { notes: readonly string[]; choices: readonly Listener[]; now: string | undefined; onPick: (id: string) => void }) {
+  const id = useId();
+  return (
+    <div className="cl-settings__row cl-settings__row--stacked" role="group" aria-labelledby={id}>
+      <div className="cl-settings__text"><span className="cl-settings__label" id={id}>{S.listens}<HelpMark text={S.listensDetail} /></span></div>
+      <div className="cl-voice-choices" role="radiogroup" aria-label={S.listens}>
+        {choices.map((c) => (
+          <button key={c.id} type="button" role="radio" aria-checked={c.id === now} aria-label={c.name} aria-describedby={c.about !== undefined ? `${id}-${c.id}` : undefined} className="cl-voice-choice" onClick={() => onPick(c.id)}>
+            <span className="cl-voice-choice__text">
+              <span>{c.name}</span>
+              {c.about !== undefined && <span className="cl-settings__detail" id={`${id}-${c.id}`}>{c.about}</span>}
+            </span>
+            {c.id === now && <MossIcon name="check" size={16} />}
+          </button>
+        ))}
+      </div>
+      {notes.map((n) => <span key={n} className="cl-settings__detail">{n}</span>)}
     </div>
   );
 }
@@ -58,18 +90,17 @@ function CodingRows() {
   const used = listeners.find((l) => l.used === true);
   // One that doesn't say whether it is set up can be picked, and is used once it is.
   const offered = listeners.filter((l) => l.ready || l.unsaid === true);
-  // What the one used says of itself (what it costs, where the words go), else why nobody listens.
-  const notes = used !== undefined ? (used.about !== undefined ? [used.about] : [])
-    : [...(offered.length > 0 ? [S.listensPick] : []), ...listeners.filter((l) => !l.ready && l.unsaid !== true).map((l) => S.listensNot(l.name, l.why ?? "")), ...(listeners.length === 0 ? [S.listensNobody] : [])];
+  // Why nobody listens yet, and why the others can't be picked.
+  const notes = [...(used === undefined && offered.length > 0 ? [S.listensPick] : []), ...whyNot(listeners.filter((l) => !l.ready && l.unsaid !== true)), ...(listeners.length === 0 ? [S.listensNobody] : [])];
   // The languages it says it writes down, else the usual ones.
   const languages = used?.languages ?? LANGUAGES;
   return (
     <>
-      {offered.length >= 2 || (offered.length === 1 && used === undefined) ? <One label={S.listens} help={S.listensDetail} notes={notes} choices={offered} now={used?.id} onPick={(v) => set("listener", v)} /> : (
+      {offered.length >= 2 || (offered.length === 1 && used === undefined) ? <Listeners notes={notes} choices={offered} now={used?.id} onPick={(v) => set("listener", v)} /> : (
         <div className="cl-settings__row" role="group" aria-labelledby={id}>
           <div className="cl-settings__text">
             <span className="cl-settings__label" id={id}>{S.listens}<HelpMark text={S.listensDetail} /></span>
-            {notes.map((n) => <span key={n} className="cl-settings__detail">{n}</span>)}
+            {[...(used?.about !== undefined ? [used.about] : []), ...notes].map((n) => <span key={n} className="cl-settings__detail">{n}</span>)}
           </div>
           {used !== undefined && <div className="cl-settings__control"><span className="cl-settings__detail">{used.name}</span></div>}
         </div>
