@@ -46,6 +46,8 @@ struct BotTopBar: View {
     private static let lift: CGFloat = -6
     /// How far under the safe area those buttons start: the side panel's own top button stands at the same height.
     static let buttonTop: CGFloat = lift + (faceSize - 44) / 2
+    /// In a window of its own on an iPad they stand level with the window's buttons instead, and as near its top as its side.
+    static func raised(_ windowControls: CGSize) -> CGFloat { windowControls.width > 0 ? 4 : 0 }
 
     var body: some View {
         if let session {
@@ -112,7 +114,7 @@ struct BotTopBar: View {
                     }
                 }
             }
-            .padding(.top, Self.buttonTop - Self.lift)
+            .padding(.top, Self.buttonTop - Self.lift - Self.raised(windowControls))
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 12)

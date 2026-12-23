@@ -15,6 +15,7 @@ struct BotSideStrip: View {
     @Binding var entry: Entry?
     let onSettings: () -> Void
     @Environment(\.openEnvironmentScreen) private var openScreen
+    @Environment(\.windowControls) private var windowControls
 
     var body: some View {
         HStack(spacing: 0) {
@@ -24,7 +25,7 @@ struct BotSideStrip: View {
                     words(entry)
                     Spacer(minLength: 0)
                 }
-                .padding(.leading, 20).padding(.top, BotTopBar.buttonTop)
+                .padding(.leading, 20).padding(.top, BotTopBar.buttonTop - BotTopBar.raised(windowControls))
                 .frame(width: Self.page, alignment: .leading)
                 .transition(.opacity)
             }
@@ -43,7 +44,7 @@ struct BotSideStrip: View {
                     .buttonStyle(.plain)
                     .railButton("Bot settings", id: "side-settings")
             }
-            .padding(.top, BotTopBar.buttonTop)
+            .padding(.top, BotTopBar.buttonTop - BotTopBar.raised(windowControls))
             .frame(width: HostRail.width)
         }
         .frame(maxHeight: .infinity)
