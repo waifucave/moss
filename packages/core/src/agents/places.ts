@@ -324,7 +324,7 @@ const CHANGES: ReadonlySet<AgentPlaceCall> = new Set(["agent.clone", "worktree.m
  *  before the wait ends and a refused start's `worktree.drop` never meets one still being written. */
 const WORKTREE_WAIT_MS = 4 * 60_000;
 /** What reads or writes a whole folder. */
-const LONG_CALLS: ReadonlySet<AgentPlaceCall> = new Set(["picture.put", "move.look", "move.pack", "move.same", "move.place", "move.take", "move.settle", "session.act", "session.begin", "projects.begin", "projects.follow"]);
+const LONG_CALLS: ReadonlySet<AgentPlaceCall> = new Set(["picture.put", "move.look", "move.pack", "move.same", "move.place", "move.take", "move.settle", "session.act", "session.begin", "projects.begin", "projects.follow", "projects.place", "projects.told"]);
 
 export interface AnyPlaceOptions {
   /** Stages a picture of the person's next message to a session this computer keeps; answers its path here. */
@@ -427,10 +427,13 @@ export class AnyPlace {
       case "projects.get":
       case "projects.states":
       case "projects.follow":
-      case "projects.finish": {
+      case "projects.finish":
+      case "projects.tell":
+      case "projects.place":
+      case "projects.told": {
         const projects = this.o.projects?.();
         if (projects === undefined) throw new ContractError("refused", "This environment isn't ready yet. Try again in a moment.");
-        return projects.answer(call, params);
+        return projects.answer(call, params, from);
       }
       case "coderoutines.list":
       case "coderoutines.get":

@@ -13,9 +13,9 @@ import { utf16 } from "./strings";
 import { AnyPluginId, ComputerName, Empty, Ok, SessionId, Text, Timestamp, TreePath } from "./common";
 import { NOT_A_SETTING } from "./chat-reach";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
-import { LIST_SESSIONS_MAX, ReachableSession } from "./reach";
+import { LIST_SESSIONS_MAX, ReachableSession, SESSION_MESSAGE_MAX_CHARS } from "./reach";
 import { SessionBranch, SessionIcon } from "./sessions";
-import { ProjectDetails, ProjectName, ProjectOpened, ProjectPatch, ProjectView } from "./projects";
+import { ProjectDetails, ProjectName, ProjectOpened, ProjectPatch, ProjectToldAll, ProjectView } from "./projects";
 import { CodeRoutineDetails, CodeRoutineId, CodeRoutineOpened, CodeRoutinePatch, CodeRoutineView } from "./code-routines";
 
 /** Facts Settings marks on a backend (S5 edit 4, edit 6; §9.3 "Settings marks it"). */
@@ -357,6 +357,18 @@ export const AGENTS_METHODS = {
     chat: "reads",
     params: z.object({ project: SessionId, session: SessionId }), result: Ok,
     doc: "Makes a project's session readable here: one another environment keeps gets its copy here, which follows from then on. Refused in a sentence while that one is away.",
+  }),
+  projectTell: defineMethod({
+    name: "projects.tell", owner: "K", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: z.object({ id: SessionId, text: utf16(SESSION_MESSAGE_MAX_CHARS, 1), clientMessageId: utf16(64, 1) }), result: ProjectToldAll,
+    doc: "The person's words as their own message to every session of a project that isn't archived, wherever each runs. One whose environment is off is named and nothing waits for it; the main agent is told in a line. Refused in a sentence while the project's own environment is away.",
+  }),
+  projectMoveSession: defineMethod({
+    name: "projects.moveSession", owner: "K", roles: ["app"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: z.object({ session: SessionId, project: SessionId.nullable() }), result: Ok,
+    doc: "Puts a coding session of the person's own into a project, or with `null` takes it out, on the environment that keeps it. Its folder, level, model and conversation stay; the main agent is told what it is about in a line.",
   }),
   codeRoutineList: defineMethod({
     name: "coderoutines.list", owner: "K", roles: ["app"], userOnly: true,

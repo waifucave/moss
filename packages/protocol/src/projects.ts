@@ -77,6 +77,13 @@ export const ProjectOpened = z.object({
 });
 export type ProjectOpened = z.infer<typeof ProjectOpened>;
 
+/** A session of the project that the person's words to all of them didn't reach for sure. `off`: its environment is; `unsure`: they may have
+ *  got there; `refused`: it takes no message, as `words` says. */
+export const ProjectMissed = z.object({ session: SessionId, title: utf16(400).optional(), environment: utf16(200), why: z.enum(["off", "unsure", "refused"]), words: utf16(1_000).optional() });
+export type ProjectMissed = z.infer<typeof ProjectMissed>;
+export const ProjectToldAll = z.object({ told: z.number().int().nonnegative(), missed: z.array(ProjectMissed).max(1_000) });
+export type ProjectToldAll = z.infer<typeof ProjectToldAll>;
+
 /** An edit: a field given is set, `null` takes it out. */
 export const ProjectPatch = z.object({
   name: ProjectName.optional(), icon: SessionIcon.nullable().optional(), colour: ProjectColour.nullable().optional(), goal: utf16(PROJECT_GOAL_MAX).nullable().optional(),

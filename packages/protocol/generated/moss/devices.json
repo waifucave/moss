@@ -2897,6 +2897,9 @@
               "projects.states",
               "projects.follow",
               "projects.finish",
+              "projects.tell",
+              "projects.place",
+              "projects.told",
               "coderoutines.list",
               "coderoutines.get",
               "coderoutines.do"

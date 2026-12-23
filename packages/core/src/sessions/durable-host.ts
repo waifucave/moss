@@ -303,13 +303,13 @@ const PIN_TEXT = 160;
 
 export interface SessionHanding { to: string; move: string; copy?: string; /** It had ended already: if it stays, it isn't opened again. */ ended?: true; /** Not the person's move: its agent runs there already (`SessionMoves.settleIn`). */ quiet?: true; /** What this move adds to `SessionMeta.moved`. */ moved?: Moved }
 /** What of a session's settings goes with it when it is handed over; the rest is its computer's own. */
-export const HANDED_META = ["title", "titleBy", "pinned", "transcript", "pins", "seen", "archived", "archivedWhy", "organizedAt", "backend", "model", "effort", "definition", "shellMode", "attachedComputer", "level", "pluginsOff", "workBranches", "tasksClearedAt", "startedBy", "branchOf", "wroteBy", "moved"] as const;
+export const HANDED_META = ["project", "title", "titleBy", "pinned", "transcript", "pins", "seen", "archived", "archivedWhy", "organizedAt", "backend", "model", "effort", "definition", "shellMode", "attachedComputer", "level", "pluginsOff", "workBranches", "tasksClearedAt", "startedBy", "branchOf", "wroteBy", "moved"] as const;
 export type HandedMeta = Partial<Pick<SessionMeta, (typeof HANDED_META)[number]>>;
 /** What the computers that have a handed-over session tell each other of it (`kept-there.ts`); `settings` only from its keeper. */
 export interface ToldSession {
   id: string; title?: string; titleBy?: TitleSource; pinned?: boolean; transcript?: "short" | "all"; pins?: number[]; seen?: number; archived?: boolean; archivedWhy?: string;
   at: NonNullable<SessionMeta["organizedAt"]>;
-  settings?: { model?: string; effort?: string; level?: string; awake?: true };
+  settings?: { model?: string; effort?: string; level?: string; awake?: true; /** The project it is in; null: none. */ project?: { id: string; name: string } | null };
 }
 
 /** The fields `update` and a reattaching `open` may change; who the session is (kind, bot, parent) never changes.
@@ -1136,7 +1136,11 @@ export class DurableSessionHost implements SessionHost {
       if (s !== undefined) this.#emitView(s);
     });
     this.projects = opts.projects ?? new ProjectStore(projectsPath(this.#home));
-    this.#offProjects = this.projects.watch((id) => { for (const s of this.#sessions.values()) if (s.meta.project?.id === id) this.#emitView(s); });
+    this.#offProjects = this.projects.watch((id) => {
+      // Finished on another environment: the sessions this one keeps go on by themselves from then on.
+      const over = this.projects.get(id)?.finishedAt !== undefined;
+      for (const s of this.#sessions.values()) if (s.meta.project?.id === id) { if (over && !s.copy && s.meta.id !== id) this.#detachMember(s); else this.#emitView(s); }
+    });
     this.titles = opts.titles === undefined ? undefined : new EngineSessionTitles({ ...opts.titles, store: this.#titleStore(), warn: this.#warn });
     this.#restore();
     this.#offApprovals = opts.approvals?.watch?.(() => this.#recountCards());
@@ -1806,14 +1810,25 @@ export class DurableSessionHost implements SessionHost {
     this.projects.edit(id, { finishedAt: this.#clock.now() }, this.#clock.now());
   }
 
-  #detachMember(s: Hosted): void {
+  /** Puts a session this environment keeps into a project of the person's, or takes it out (`undefined`). Its folder, level, model and
+   *  conversation stay; from now on its turns are told to that project's main agent, and what it still owed the last one goes. */
+  setProject(id: string, project: { id: string; name: string } | undefined): void {
+    const s = this.#must(id);
+    if (!this.keptHere(id) || s.meta.kind !== "coding" || s.meta.project?.id === id) throw new ContractError("conflict", `session ${id} isn't one that joins or leaves a project here`);
+    if (s.meta.project?.id === project?.id) return;
+    if (s.meta.project !== undefined) this.#detachMember(s, false);
+    this.#writeMeta(s, { project: project === undefined ? undefined : { ...project } });
+    this.#emitView(s);
+  }
+
+  #detachMember(s: Hosted, told = true): void {
     const lead = s.meta.project?.id;
     delete s.meta.project;
     delete s.view.project;
     for (const [id, owed] of s.owed) {
-      if (owed.to === lead && (owed.input.from === "task-notification" || owed.input.from === "notice")) this.#owedDone(s, id, "project finished");
+      if (owed.to === lead && (owed.input.from === "task-notification" || owed.input.from === "notice")) this.#owedDone(s, id, "no longer in that project");
     }
-    this.#emitView(s);
+    if (told) this.#emitView(s);
   }
 
   projectReport(lead: string, member: string) {
@@ -2602,7 +2617,7 @@ export class DurableSessionHost implements SessionHost {
     const { meta } = this.#must(id);
     const { title, titleBy, pinned, transcript, pins, seen, archived, archivedWhy, model, effort, level, awake } = meta;
     const plain = <T extends object>(o: T): T => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
-    return { id, ...plain({ title, titleBy, pinned, transcript, pins, seen, archived, archivedWhy }), at: { ...meta.organizedAt }, ...(this.keptHere(id) ? { settings: plain({ model, effort, level, awake }) } : {}) };
+    return { id, ...plain({ title, titleBy, pinned, transcript, pins, seen, archived, archivedWhy }), at: { ...meta.organizedAt }, ...(this.keptHere(id) ? { settings: { ...plain({ model, effort, level, awake }), project: meta.project === undefined ? null : { ...meta.project } } } : {}) };
   }
 
   /** What `from` told of a session both have: the keeper's settings on its copy, and each of name, pin and archive that was changed
@@ -2627,7 +2642,7 @@ export class DurableSessionHost implements SessionHost {
     take("archived", { archived: t.archived, archivedWhy: t.archivedWhy });
     if (Object.keys(at).length > 0) patch.organizedAt = at;
     if (t.seen !== undefined && t.seen > (s.meta.seen ?? -1)) patch.seen = t.seen;
-    if (keeper && t.settings !== undefined) Object.assign(patch, { model: t.settings.model, effort: t.settings.effort, level: t.settings.level, awake: t.settings.awake });
+    if (keeper && t.settings !== undefined) Object.assign(patch, { model: t.settings.model, effort: t.settings.effort, level: t.settings.level, awake: t.settings.awake, ...(t.settings.project === undefined ? {} : { project: t.settings.project ?? undefined }) });
     if (Object.entries(patch).every(([k, v]) => Bun.deepEquals(s.meta[k as keyof SessionMeta], v))) return;
     this.#writeMeta(s, patch);
     this.#emitView(s);
@@ -3699,7 +3714,10 @@ export class DurableSessionHost implements SessionHost {
     // before delivering any reports a restart found in an old member's log.
     for (const s of this.#sessions.values()) {
       const id = s.meta.project?.id;
-      if (id && id !== s.meta.id && !s.copy && this.#sessions.get(id)?.meta.project?.id !== id) this.#detachMember(s);
+      if (!id || id === s.meta.id || s.copy) continue;
+      // Its main conversation may be another environment's: then the project's record says whether it goes on.
+      const lead = this.#sessions.get(id), about = this.projects.get(id);
+      if (lead === undefined || lead.copy ? about === undefined || about.finishedAt !== undefined : lead.meta.project?.id !== id) this.#detachMember(s);
     }
     // What was owed when the engine stopped (or crashed) is delivered now, once (each names its delivery).
     for (const s of this.#sessions.values()) if (s.owed.size > 0) this.#settleOwed(s);

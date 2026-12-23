@@ -306,6 +306,10 @@ export interface SessionHost {
   /** `TaskStop`, or the session ending. A session another computer runs (a synced copy, no driver here) is stopped there,
    *  never in the copy; refused when that computer can't be reached. */
   stop(id: string, reason?: string): Promise<void>;
+  /** Puts a session kept here into a project, or takes it out. */
+  setProject?(id: string, project: { id: string; name: string } | undefined): void;
+  /** Whether this environment keeps the session: its log is the one that goes on. */
+  keptHere?(id: string): boolean;
   /** Last delivered report, indexed alongside the lead's inputs, never a scan of a member's history. */
   projectReport?(lead: string, member: string): { reason: string; text: string } | undefined;
   finishProject?(lead: string): Promise<void>;

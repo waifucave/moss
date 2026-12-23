@@ -29,6 +29,8 @@ function world(o: { suggest?: (words: string) => Promise<string> } = {}) {
   const say = [[{ say: "Done." }], [{ say: "Done." }], [{ say: "Done." }]];
   const p = make({ a: { durableHost: true, namedHost: true, script: say as never }, b: { durableHost: true, namedHost: true, script: say as never } });
   const asked: string[] = [];
+  let up = true;
+  const sides: { host: DurableSessionHost }[] = [];
   const side = (w: World, self: string, peer: string) => {
     const named = (id: string) => ({ id, computer: id === LAPTOP ? "Laptop" : "Studio", runsCore: true, kind: "desktop" });
     const registry = { get: (id: string) => (id === peer ? named(peer) : undefined), list: () => [named(peer)] };
@@ -43,6 +45,9 @@ function world(o: { suggest?: (words: string) => Promise<string> } = {}) {
     });
     const projects = new Projects({
       home: w.mossHome, self: () => w.computer, host, now: () => Date.now(), ask: (c, call, params) => place.ask(c, call, params), folder: (r) => w.manager.startRoot(r),
+      // The person's message to a session of the other environment goes over the link the bots' part keeps; here it is that host's own.
+      send: (id, m) => { const there = host.runsElsewhere(id) ? sides.find((x) => x.host !== host)!.host : host; return there.sendUser(id, { ...m, device: self, sentAt: Date.now() }); },
+      reachable: () => up,
       suggest: (words) => { asked.push(words); return (o.suggest ?? (async () => OFFERS))(words); },
     });
     projects.start();
@@ -60,8 +65,9 @@ function world(o: { suggest?: (words: string) => Promise<string> } = {}) {
     return { w, host, projects, call };
   };
   const a = side(p.a, STUDIO, LAPTOP), b = side(p.b, LAPTOP, STUDIO);
+  sides.push(a, b);
   for (const [from, to] of [[a, b], [b, a]] as const) { closers.push(from.host.projects.watch((id) => to.host.projects.put(id, from.host.projects.get(id)))); closers.push(from.host.icons.watch((id) => to.host.icons.set(id, from.host.icons.get(id)))); }
-  const cut = () => p.net.partition(STUDIO, LAPTOP);
+  const cut = () => { up = false; p.net.partition(STUDIO, LAPTOP); };
   return { p, a, b, asked, cut };
 }
 const about = { name: "Shop", icon: "rocket", colour: "green", goal: "Sell chairs", folders: ["home/Laptop/project1"], instructions: "Write in Danish.", backend: "fake" };
@@ -140,6 +146,88 @@ test("a project finished from another environment keeps its sessions, and stays 
     expect(s.host.get(project)?.project).toBeUndefined();
     expect(s.host.get(sessionId)?.project).toBeUndefined();
   }
+});
+
+const shop = (s: { call(m: string, p: unknown): Promise<any> }) => s.call("projects.create", { ...about, computer: "Studio", root: "home/Studio/project1" }) as Promise<{ project: string }>;
+/** A session the person started themselves. */
+const own = async (s: ReturnType<typeof world>["a"], title: string) => {
+  const { sessionId } = await s.w.manager.start({ caller: { kind: "user", clientMessageId: `start-${title}`, device: "a".repeat(32) }, backend: "fake", root: `home/${s.w.computer}/project1`, title, prompt: `Look at the ${title}.` });
+  await waitFor(() => s.host.get(sessionId)?.status === "idle", `${title}'s first turn`);
+  return sessionId;
+};
+const notes = (s: ReturnType<typeof world>["a"], id: string) => s.host.history(id).flatMap((r) => (r.type === "input" && r.input.from === "note" ? [r.input.text] : []));
+
+test("a session is put into a project and taken out again: it keeps what it is and has said, and the main agent is told in a line", async () => {
+  const { a } = world();
+  const { project } = await shop(a);
+  const id = await own(a, "catalog");
+  a.host.organize(id, { pinned: true });
+  await a.w.manager.setLevel(id, "ask");
+  const { project: _p, updatedAt: _u, ...before } = a.host.get(id)!, had = a.host.length(id);
+  await a.call("projects.moveSession", { session: id, project });
+  expect(a.host.get(id)).toMatchObject({ project: { id: project, name: "Shop" } });
+  const { project: _q, updatedAt: _v, ...after } = a.host.get(id)!;
+  expect(after).toEqual(before);
+  expect(a.host.length(id)).toBe(had);
+  expect((await a.call("projects.get", { id: project })).sessions.map((s: SessionView) => s.id)).toEqual([id]);
+  expect(notes(a, project)).toHaveLength(1);
+  for (const words of ["catalog", id, "home/Studio/project1", "Look at the catalog."]) expect(notes(a, project)[0]).toContain(words);
+  // It is a member like the others: its turns are told to the main agent.
+  await a.host.sendUser(id, { text: "Go on.", device: STUDIO, clientMessageId: "m1", sentAt: Date.now() });
+  await waitFor(() => a.host.history(project).some((r) => r.type === "input" && r.input.from === "task-notification" && r.input.agent === id), "its report");
+  await a.call("projects.moveSession", { session: id, project: null });
+  expect(a.host.get(id)?.project).toBeUndefined();
+  expect(notes(a, project)[1]).toContain("out of this project");
+  for (const session of [project]) expect(await a.call("projects.moveSession", { session, project: null }).catch((e: Error) => e.message)).toContain("main conversation");
+});
+
+test("a session another environment keeps joins there, is readable at the main agent's, stays a member over a restart, and leaves when the project is finished", async () => {
+  const { a, b } = world();
+  const { project } = await shop(a);
+  const id = await own(b, "stock");
+  await b.call("projects.moveSession", { session: id, project });
+  expect(b.host.keptHere(id)).toBe(true);
+  expect(b.host.get(id)).toMatchObject({ computer: "Laptop", root: "home/Laptop/project1", project: { id: project } });
+  expect(a.host.get(id)).toMatchObject({ computer: "Laptop", title: "stock", project: { id: project } });
+  expect(a.host.keptHere(id)).toBe(false);
+  expect(notes(a, project)[0]).toContain("on Laptop");
+  const again = new DurableSessionHost({ home: b.w.mossHome, clock: b.w.clock, approvals: b.w.approvals, projects: b.host.projects });
+  try { expect(again.get(id)?.project?.id).toBe(project); } finally { await again.close(); }
+  // Out from the main agent's side: done where the session is.
+  await a.call("projects.moveSession", { session: id, project: null });
+  expect(b.host.get(id)?.project).toBeUndefined();
+  await b.call("projects.moveSession", { session: id, project });
+  await a.call("agent.finishProject", { session: project });
+  expect(b.host.get(id)?.project).toBeUndefined();
+});
+
+test("with the project's environment off a session stays where it was", async () => {
+  const { a, b, cut } = world();
+  const { project } = await shop(a);
+  const id = await own(b, "stock");
+  cut();
+  expect(await b.call("projects.moveSession", { session: id, project }).catch((e: Error) => e.message)).toContain("Studio can't be reached now");
+  expect(b.host.get(id)?.project).toBeUndefined();
+});
+
+test("the person's words go to every session of a project that isn't archived, on each environment, and the main agent hears it in a line", async () => {
+  const { a, b, cut } = world();
+  const { project } = await shop(a);
+  const [here, old, there] = [await own(a, "catalog"), await own(a, "attic"), await own(b, "stock")];
+  await a.call("projects.moveSession", { session: here, project });
+  await a.call("projects.moveSession", { session: old, project });
+  await b.call("projects.moveSession", { session: there, project });
+  a.host.organize(old, { archived: true });
+  const heard = (s: ReturnType<typeof world>["a"], id: string, text: string) => s.host.history(id).filter((r) => r.type === "input" && r.input.from === "user" && r.input.text === text).length;
+  expect(await b.call("projects.tell", { id: project, text: "Use metres.", clientMessageId: "all-1" })).toEqual({ told: 2, missed: [] });
+  expect([heard(a, here, "Use metres."), heard(b, there, "Use metres."), heard(a, old, "Use metres."), heard(a, project, "Use metres.")]).toEqual([1, 1, 0, 0]);
+  expect(notes(a, project).at(-1)).toContain("Use metres.");
+  // The same press again is the same message.
+  await a.call("projects.tell", { id: project, text: "Use metres.", clientMessageId: "all-1" });
+  expect(heard(a, here, "Use metres.")).toBe(1);
+  cut();
+  expect(await a.call("projects.tell", { id: project, text: "And grams.", clientMessageId: "all-2" })).toEqual({ told: 1, missed: [{ session: there, title: "stock", environment: "Laptop", why: "off" }] });
+  expect(await b.call("projects.tell", { id: project, text: "And grams.", clientMessageId: "all-3" }).catch((e: Error) => e.message)).toContain("Studio can't be reached now");
 });
 
 test("suggestions are made once from the goal and the folder, said to be on their way meanwhile, and are gone once the person has said something", async () => {
