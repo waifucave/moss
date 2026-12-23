@@ -21,52 +21,68 @@ func answer(_ value: [String: Any]) {
     FileHandle.standardOutput.write(data + Data("\n".utf8))
 }
 
-/// The language asked for, else the first of the person's own that can be written down.
-func language() async -> Locale? {
-    let wanted = option("--language").map { [$0] } ?? Locale.preferredLanguages
-    for id in wanted {
-        if let l = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: id)) { return l }
+/// macOS's two recognisers, both offline: the newer one, and the keyboard's dictation where a Mac can't run that (a virtual one, an older one).
+enum Recogniser {
+    case speech(SpeechTranscriber), dictation(DictationTranscriber)
+    var module: any SpeechModule { switch self { case .speech(let m): m; case .dictation(let m): m } }
+    var name: String { switch self { case .speech: "speech"; case .dictation: "dictation" } }
+    /// All it writes down, once its input ended.
+    func words() async throws -> String {
+        var text = ""
+        switch self {
+        case .speech(let m): for try await r in m.results where r.isFinal { text += String(r.text.characters) }
+        case .dictation(let m): for try await r in m.results where r.isFinal { text += String(r.text.characters) }
+        }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+/// For the language asked for, else for the first of the person's own that can be written down.
+func recogniser() async -> (Recogniser, Locale)? {
+    let wanted = (option("--language").map { [$0] } ?? Locale.preferredLanguages).map { Locale(identifier: $0) }
+    for l in wanted where SpeechTranscriber.isAvailable {
+        if let s = await SpeechTranscriber.supportedLocale(equivalentTo: l) { return (.speech(SpeechTranscriber(locale: s, preset: .transcription)), s) }
+    }
+    for l in wanted {
+        if let s = await DictationTranscriber.supportedLocale(equivalentTo: l) { return (.dictation(DictationTranscriber(locale: s, preset: .longDictation)), s) }
     }
     return nil
 }
 
-func transcriber(_ locale: Locale) -> SpeechTranscriber { SpeechTranscriber(locale: locale, preset: .transcription) }
+func languages() async -> [String] {
+    let all = await DictationTranscriber.supportedLocales + (SpeechTranscriber.isAvailable ? await SpeechTranscriber.supportedLocales : [])
+    return Set(all.map(\.identifier)).sorted()
+}
 
 func ready() async {
-    guard SpeechTranscriber.isAvailable, let l = await language() else { return answer(["ready": false, "why": "language", "languages": await SpeechTranscriber.supportedLocales.map(\.identifier).sorted()]) }
-    let status = await AssetInventory.status(forModules: [transcriber(l)])
-    let has = await SpeechTranscriber.installedLocales.map(\.identifier).sorted()
-    answer(["ready": status == .installed, "why": status == .installed ? "" : status == .downloading ? "downloading" : "model", "language": l.identifier, "installed": has,
-            "languages": await SpeechTranscriber.supportedLocales.map(\.identifier).sorted()])
+    guard let (r, l) = await recogniser() else { return answer(["ready": false, "why": "language", "languages": await languages()]) }
+    let status = await AssetInventory.status(forModules: [r.module])
+    answer(["ready": status == .installed, "why": status == .installed ? "" : status == .downloading ? "downloading" : status == .unsupported ? "unsupported" : "model",
+            "language": l.identifier, "with": r.name, "languages": await languages()])
 }
 
 func install() async throws {
-    guard SpeechTranscriber.isAvailable, let l = await language() else { throw Refused(words: "language") }
-    if let r = try await AssetInventory.assetInstallationRequest(supporting: [transcriber(l)]) { try await r.downloadAndInstall() }
+    guard let (r, _) = await recogniser() else { throw Refused(words: "language") }
+    if let request = try await AssetInventory.assetInstallationRequest(supporting: [r.module]) { try await request.downloadAndInstall() }
     await ready()
 }
 
 func listen() async throws {
-    guard SpeechTranscriber.isAvailable, let l = await language() else { throw Refused(words: "language") }
-    let module = transcriber(l)
-    guard await AssetInventory.status(forModules: [module]) == .installed else { throw Refused(words: "model") }
+    guard let (r, l) = await recogniser() else { throw Refused(words: "language") }
+    guard await AssetInventory.status(forModules: [r.module]) == .installed else { throw Refused(words: "model") }
     let pcm = FileHandle.standardInput.readDataToEndOfFile()
     guard pcm.count >= 2, let from = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16_000, channels: 1, interleaved: true),
           let given = AVAudioPCMBuffer(pcmFormat: from, frameCapacity: AVAudioFrameCount(pcm.count / 2)) else { return answer(["text": ""]) }
     given.frameLength = given.frameCapacity
     pcm.withUnsafeBytes { raw in given.int16ChannelData![0].update(from: raw.bindMemory(to: Int16.self).baseAddress!, count: Int(given.frameLength)) }
-    let buffer = try converted(given, to: await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [module], considering: from) ?? from)
-    let analyzer = SpeechAnalyzer(modules: [module])
-    let heard = Task { () -> String in
-        var text = ""
-        for try await r in module.results where r.isFinal { text += String(r.text.characters) }
-        return text
-    }
+    let buffer = try converted(given, to: await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [r.module], considering: from) ?? from)
+    let analyzer = SpeechAnalyzer(modules: [r.module])
+    let heard = Task { try await r.words() }
     let (stream, more) = AsyncStream<AnalyzerInput>.makeStream()
     more.yield(AnalyzerInput(buffer: buffer))
     more.finish()
     if let last = try await analyzer.analyzeSequence(stream) { try await analyzer.finalizeAndFinish(through: last) } else { await analyzer.cancelAndFinishNow() }
-    answer(["text": try await heard.value.trimmingCharacters(in: .whitespacesAndNewlines), "language": l.identifier])
+    answer(["text": try await heard.value, "language": l.identifier, "with": r.name])
 }
 
 func converted(_ b: AVAudioPCMBuffer, to f: AVAudioFormat) throws -> AVAudioPCMBuffer {

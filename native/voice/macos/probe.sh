@@ -9,8 +9,8 @@ say() { echo "[voice] $1"; }
 say "macos=$(sw_vers -productVersion) xcode=$(xcodebuild -version | head -1)"
 swiftc -O -swift-version 5 -target arm64-apple-macos26.0 -o "$T/moss-voice" Sources/main.swift || exit 1
 V="$T/moss-voice"
-say "ready_at_first=$("$V" ready --language en-US)"
-s=$(date +%s); say "install=$("$V" install --language en-US)"; say "install_seconds=$(($(date +%s) - s))"
+say "ready_at_first=$("$V" ready --language en-US | cut -c1-600)"
+s=$(date +%s); say "install=$("$V" install --language en-US | cut -c1-600)"; say "install_seconds=$(($(date +%s) - s))"
 words="Please rename the function and run the tests again. The build takes four minutes."
 echo "$words" | "$V" speak --language en-US > "$T/said.pcm"; say "speak_exit=$? speak_bytes=$(stat -f %z "$T/said.pcm")"
 # The listener takes 16 kHz: the sentence said by the Mac's own `say`.
