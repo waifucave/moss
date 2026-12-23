@@ -872,15 +872,17 @@ describe("the UI API in a layer", () => {
   test("each part asks for the browser's events itself: one that stays hears them once another that asked first is gone", async () => {
     const via: string[] = [];
     apiOverride["events.subscribe"] = (params, mount) => { if ((params as { areas: string[] }).areas[0] === "browser") via.push(mount); return { ok: true }; };
+    // (Our own panel's alone, so the plugins' types leave it out.)
+    const watch = (): void => { (held.api!.browser as unknown as { watch(heard: (change: unknown) => void): () => void }).watch(() => undefined); };
     try {
       const watcher = render(h(ui.LayerRoot, { info: retryInfo("ret-tabs", "m-watcher") }));
       await tick();
-      held.api!.browser!.watch!(() => undefined);
+      watch();
       await tick();
       const panel = render(h(ui.LayerRoot, { info: retryInfo("ret-tabs", "m-panel") }));
       await tick();
-      held.api!.browser!.watch!(() => undefined);
-      held.api!.browser!.watch!(() => undefined);
+      watch();
+      watch();
       await tick();
       expect(via).toEqual(["m-watcher", "m-panel"]);
       watcher.unmount();
