@@ -6,7 +6,7 @@
     "id": "card_engine0000",
     "kind": "change",
     "computer": "Studio",
-    "session": "agent_8RYMpy00Orxp",
+    "session": "agent_YW6aUHzSrKzr",
     "bot": "alpha",
     "ownedBy": [
      "alpha"
@@ -54,7 +54,7 @@
        },
        {
         "label": "Kept in",
-        "value": "/tmp/run/moss-k-yw90op/home/.moss/run/agent-adapters/@fake__claude-adapter/1.0.0"
+        "value": "/tmp/run/moss-k-xcd0c8/home/.moss/run/agent-adapters/@fake__claude-adapter/1.0.0"
        },
        {
         "label": "Plugin",
@@ -161,7 +161,7 @@
        },
        {
         "label": "Kept in",
-        "value": "/tmp/run/moss-k-yw90op/home/.moss/run/agent-adapters/@fake__claude-adapter/1.0.0"
+        "value": "/tmp/run/moss-k-xcd0c8/home/.moss/run/agent-adapters/@fake__claude-adapter/1.0.0"
        },
        {
         "label": "Plugin",
@@ -199,7 +199,7 @@
     "id": "card_engine0001",
     "kind": "change",
     "computer": "Studio",
-    "session": "agent_hs3Lh5GURn2g",
+    "session": "agent_Qdb03ifhfeDK",
     "origin": "user",
     "issuedAt": 1000,
     "expiresAt": null,
@@ -419,7 +419,7 @@
     "binds": {
      "computer": "Studio",
      "method": "device.answerKey.rotate",
-     "params": "0807275876910cbef6e2257ebc4ebe79da11d28d1c7c4a98bdb31e365b872b9a"
+     "params": "1116b3f92908338cdb34aa3f877ba922e3ecfe57043bfc5c7d61418a31ba4292"
     },
     "fields": {
      "title": {
@@ -435,11 +435,11 @@
       "rows": [
        {
         "label": "Current key",
-        "value": "d235 3e66 b910 db8b 98ce 6d52 39d9 b201"
+        "value": "5309 cb06 43d5 69de 619a 3136 09fd a636"
        },
        {
         "label": "New key",
-        "value": "c657 eb6b d8b9 5475 577f c187 484e 60e9"
+        "value": "c506 0186 85e9 585c 2d36 5ea4 6eba 2f75"
        },
        {
         "label": "Kept in",
@@ -487,11 +487,11 @@
       "rows": [
        {
         "label": "Current key",
-        "value": "d235 3e66 b910 db8b 98ce 6d52 39d9 b201"
+        "value": "5309 cb06 43d5 69de 619a 3136 09fd a636"
        },
        {
         "label": "New key",
-        "value": "c657 eb6b d8b9 5475 577f c187 484e 60e9"
+        "value": "c506 0186 85e9 585c 2d36 5ea4 6eba 2f75"
        },
        {
         "label": "Kept in",
@@ -854,7 +854,7 @@
        },
        {
         "label": "Folder",
-        "value": "/tmp/run/lane-c-escape-Cd3VMH"
+        "value": "/tmp/run/lane-c-escape-Vjl22P"
        }
       ]
      },
@@ -977,7 +977,7 @@
        },
        {
         "label": "Folder",
-        "value": "/tmp/run/lane-c-escape-Cd3VMH"
+        "value": "/tmp/run/lane-c-escape-Vjl22P"
        }
       ]
      }
@@ -1864,6 +1864,396 @@
     "fields": {
      "title": {
       "type": "text",
+      "text": "Start an agent"
+     },
+     "what": {
+      "type": "text",
+      "text": "A coding agent works outside MOSS's sandbox."
+     },
+     "detail": {
+      "type": "code",
+      "code": "Write a short, fun file called hello_kitchen.md in the current folder containing a 5-line poem about cooking pasta, then reply with one sentence confirming it's done and which model you are.",
+      "language": "text"
+     },
+     "computer": {
+      "type": "code",
+      "code": "Beta"
+     },
+     "source": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Agent",
+        "value": "moss-code"
+       }
+      ]
+     },
+     "command": {
+      "type": "code",
+      "code": "acme/nova-ember-2"
+     },
+     "host": {
+      "type": "code",
+      "code": "acme"
+     },
+     "rule": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "kind",
+        "value": "tool"
+       },
+       {
+        "label": "target",
+        "value": "Start moss-code"
+       },
+       {
+        "label": "bot",
+        "value": "cook"
+       },
+       {
+        "label": "computers",
+        "value": "Beta"
+       }
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "always",
+      "kind": "approve",
+      "label": "Always allow",
+      "remember": "always"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Cook wants to start a coding agent with nova-ember-2 of acme, with a key of yours, on Beta",
+     "labels": {
+      "title": "Request",
+      "what": "Good to know",
+      "detail": "What it is asked to do",
+      "computer": "Environment",
+      "source": "From",
+      "command": "Model",
+      "host": "Provider",
+      "rule": "What Always keeps"
+     },
+     "always": "Always: Cook may start moss-code on Beta",
+     "said": [
+      "command",
+      "computer",
+      "host",
+      "rule",
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Start an agent"
+     }
+    },
+    {
+     "name": "what",
+     "label": "Good to know",
+     "value": {
+      "type": "text",
+      "text": "A coding agent works outside MOSS's sandbox."
+     }
+    },
+    {
+     "name": "command",
+     "label": "Model",
+     "value": {
+      "type": "code",
+      "code": "acme/nova-ember-2"
+     }
+    },
+    {
+     "name": "computer",
+     "label": "Environment",
+     "value": {
+      "type": "code",
+      "code": "Beta"
+     }
+    },
+    {
+     "name": "source",
+     "label": "From",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Agent",
+        "value": "moss-code"
+       }
+      ]
+     }
+    },
+    {
+     "name": "host",
+     "label": "Provider",
+     "value": {
+      "type": "code",
+      "code": "acme"
+     }
+    },
+    {
+     "name": "detail",
+     "label": "What it is asked to do",
+     "value": {
+      "type": "code",
+      "code": "Write a short, fun file called hello_kitchen.md in the current folder containing a 5-line poem about cooking pasta, then reply with one sentence confirming it's done and which model you are.",
+      "language": "text"
+     }
+    },
+    {
+     "name": "rule",
+     "label": "What Always keeps",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "kind",
+        "value": "tool"
+       },
+       {
+        "label": "target",
+        "value": "Start moss-code"
+       },
+       {
+        "label": "bot",
+        "value": "cook"
+       },
+       {
+        "label": "computers",
+        "value": "Beta"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "approvals/bot-check.ts",
+   "card": {
+    "id": "card_engine0014",
+    "kind": "tool",
+    "computer": "Beta",
+    "session": "s_cook",
+    "bot": "cook",
+    "ownedBy": [
+     "cook"
+    ],
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "fields": {
+     "title": {
+      "type": "text",
+      "text": "Start an agent"
+     },
+     "what": {
+      "type": "text",
+      "text": "A coding agent works outside MOSS's sandbox."
+     },
+     "detail": {
+      "type": "code",
+      "code": "Write a short, fun file called hello_kitchen.md in the current folder containing a 5-line poem about cooking pasta, then reply with one sentence confirming it's done and which model you are.",
+      "language": "text"
+     },
+     "computer": {
+      "type": "code",
+      "code": "Beta"
+     },
+     "source": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Agent",
+        "value": "moss-code"
+       }
+      ]
+     },
+     "command": {
+      "type": "code",
+      "code": "acme/nova-ember-2"
+     },
+     "rule": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "kind",
+        "value": "tool"
+       },
+       {
+        "label": "target",
+        "value": "Start moss-code"
+       },
+       {
+        "label": "bot",
+        "value": "cook"
+       },
+       {
+        "label": "computers",
+        "value": "Beta"
+       }
+      ]
+     }
+    },
+    "options": [
+     {
+      "id": "approve",
+      "kind": "approve",
+      "label": "Approve"
+     },
+     {
+      "id": "always",
+      "kind": "approve",
+      "label": "Always allow",
+      "remember": "always"
+     },
+     {
+      "id": "deny",
+      "kind": "deny",
+      "label": "Deny"
+     }
+    ],
+    "say": {
+     "ask": "Cook wants to start a coding agent with nova-ember-2 of Acme, with a key of yours, on Beta",
+     "labels": {
+      "title": "Request",
+      "what": "Good to know",
+      "detail": "What it is asked to do",
+      "computer": "Environment",
+      "source": "From",
+      "command": "Model",
+      "rule": "What Always keeps"
+     },
+     "always": "Always: Cook may start moss-code on Beta",
+     "said": [
+      "command",
+      "computer",
+      "rule",
+      "title"
+     ]
+    },
+    "hash": "0000000000000000000000000000000000000000000000000000000000000000"
+   },
+   "drawn": [
+    {
+     "name": "title",
+     "label": "Request",
+     "value": {
+      "type": "text",
+      "text": "Start an agent"
+     }
+    },
+    {
+     "name": "what",
+     "label": "Good to know",
+     "value": {
+      "type": "text",
+      "text": "A coding agent works outside MOSS's sandbox."
+     }
+    },
+    {
+     "name": "command",
+     "label": "Model",
+     "value": {
+      "type": "code",
+      "code": "acme/nova-ember-2"
+     }
+    },
+    {
+     "name": "computer",
+     "label": "Environment",
+     "value": {
+      "type": "code",
+      "code": "Beta"
+     }
+    },
+    {
+     "name": "source",
+     "label": "From",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "Agent",
+        "value": "moss-code"
+       }
+      ]
+     }
+    },
+    {
+     "name": "detail",
+     "label": "What it is asked to do",
+     "value": {
+      "type": "code",
+      "code": "Write a short, fun file called hello_kitchen.md in the current folder containing a 5-line poem about cooking pasta, then reply with one sentence confirming it's done and which model you are.",
+      "language": "text"
+     }
+    },
+    {
+     "name": "rule",
+     "label": "What Always keeps",
+     "value": {
+      "type": "rows",
+      "rows": [
+       {
+        "label": "kind",
+        "value": "tool"
+       },
+       {
+        "label": "target",
+        "value": "Start moss-code"
+       },
+       {
+        "label": "bot",
+        "value": "cook"
+       },
+       {
+        "label": "computers",
+        "value": "Beta"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "site": "approvals/bot-check.ts",
+   "card": {
+    "id": "card_engine0015",
+    "kind": "tool",
+    "computer": "Beta",
+    "session": "s_cook",
+    "bot": "cook",
+    "ownedBy": [
+     "cook"
+    ],
+    "origin": "user",
+    "issuedAt": 1000,
+    "expiresAt": null,
+    "fields": {
+     "title": {
+      "type": "text",
       "text": "Change files"
      },
      "what": {
@@ -2027,7 +2417,7 @@
   {
    "site": "approvals/bot-check.ts",
    "card": {
-    "id": "card_engine0014",
+    "id": "card_engine0016",
     "kind": "tool",
     "computer": "Beta",
     "session": "s_cook",
@@ -2149,7 +2539,7 @@
   {
    "site": "approvals/bot-check.ts",
    "card": {
-    "id": "card_engine0015",
+    "id": "card_engine0017",
     "kind": "tool",
     "computer": "Beta",
     "session": "s_cook",
@@ -2316,7 +2706,7 @@
   {
    "site": "approvals/bot-check.ts",
    "card": {
-    "id": "card_engine0016",
+    "id": "card_engine0018",
     "kind": "tool",
     "computer": "Beta",
     "session": "s_cook",
@@ -2490,7 +2880,7 @@
   {
    "site": "approvals/bot-check.ts",
    "card": {
-    "id": "card_engine0017",
+    "id": "card_engine0019",
     "kind": "tool",
     "computer": "Beta",
     "session": "s_cook",
@@ -2641,7 +3031,7 @@
   {
    "site": "approvals/bot-check.ts",
    "card": {
-    "id": "card_engine0018",
+    "id": "card_engine0020",
     "kind": "tool",
     "computer": "Studio",
     "session": "s1",
@@ -2663,7 +3053,7 @@
      },
      "paths": {
       "type": "code",
-      "code": "/tmp/run/accept-edits-elsewhere-CcFyAL/x/y.txt"
+      "code": "/tmp/run/accept-edits-elsewhere-3dXbCs/x/y.txt"
      },
      "computer": {
       "type": "code",
@@ -2671,7 +3061,7 @@
      },
      "reason": {
       "type": "text",
-      "text": "This file is outside the folders its commands may write to at \"Accept edits\" on Studio. Its file tools may change files in /tmp/run/accept-edits-elsewhere-CcFyAL/x until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change."
+      "text": "This file is outside the folders its commands may write to at \"Accept edits\" on Studio. Its file tools may change files in /tmp/run/accept-edits-elsewhere-3dXbCs/x until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change."
      }
     },
     "options": [
@@ -2683,7 +3073,7 @@
      {
       "id": "folder",
       "kind": "approve",
-      "label": "Let its file tools change files in …/accept-edits-elsewhere-CcFyAL/x"
+      "label": "Let its file tools change files in …/accept-edits-elsewhere-3dXbCs/x"
      },
      {
       "id": "deny",
@@ -2738,7 +3128,7 @@
      "label": "Why",
      "value": {
       "type": "text",
-      "text": "This file is outside the folders its commands may write to at \"Accept edits\" on Studio. Its file tools may change files in /tmp/run/accept-edits-elsewhere-CcFyAL/x until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change."
+      "text": "This file is outside the folders its commands may write to at \"Accept edits\" on Studio. Its file tools may change files in /tmp/run/accept-edits-elsewhere-3dXbCs/x until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change."
      }
     },
     {
@@ -2746,7 +3136,7 @@
      "label": "Files",
      "value": {
       "type": "code",
-      "code": "/tmp/run/accept-edits-elsewhere-CcFyAL/x/y.txt"
+      "code": "/tmp/run/accept-edits-elsewhere-3dXbCs/x/y.txt"
      }
     }
    ]
@@ -2754,7 +3144,7 @@
   {
    "site": "approvals/cloud-cards.ts",
    "card": {
-    "id": "card_engine0019",
+    "id": "card_engine0021",
     "kind": "change",
     "computer": null,
     "origin": "routine",
@@ -2843,7 +3233,7 @@
   {
    "site": "approvals/cloud-cards.ts",
    "card": {
-    "id": "card_engine0020",
+    "id": "card_engine0022",
     "kind": "change",
     "computer": null,
     "origin": "routine",
@@ -2932,7 +3322,7 @@
   {
    "site": "approvals/cloud-cards.ts",
    "card": {
-    "id": "card_engine0021",
+    "id": "card_engine0023",
     "kind": "change",
     "computer": null,
     "origin": "routine",
@@ -3021,7 +3411,7 @@
   {
    "site": "approvals/cloud-cards.ts",
    "card": {
-    "id": "card_engine0022",
+    "id": "card_engine0024",
     "kind": "change",
     "computer": null,
     "origin": "routine",
@@ -3105,7 +3495,7 @@
   {
    "site": "approvals/request-access.ts",
    "card": {
-    "id": "card_engine0023",
+    "id": "card_engine0025",
     "kind": "tool",
     "computer": "Studio",
     "session": "s1",
@@ -3280,7 +3670,7 @@
   {
    "site": "approvals/request-access.ts",
    "card": {
-    "id": "card_engine0024",
+    "id": "card_engine0026",
     "kind": "tool",
     "computer": "Studio",
     "session": "s1",
@@ -3442,7 +3832,7 @@
   {
    "site": "bots/deferred-commands.ts",
    "card": {
-    "id": "card_engine0025",
+    "id": "card_engine0027",
     "kind": "tool",
     "computer": "Studio",
     "session": "b_alpha",
@@ -3480,7 +3870,7 @@
       "rows": [
        {
         "label": "Working folder",
-        "value": "/tmp/run/moss-d-fTjbtR/scratch/alpha"
+        "value": "/tmp/run/moss-d-bf899u/scratch/alpha"
        }
       ]
      },
@@ -3595,7 +3985,7 @@
       "rows": [
        {
         "label": "Working folder",
-        "value": "/tmp/run/moss-d-fTjbtR/scratch/alpha"
+        "value": "/tmp/run/moss-d-bf899u/scratch/alpha"
        }
       ]
      }
@@ -3630,7 +4020,7 @@
   {
    "site": "bots/deferred-commands.ts",
    "card": {
-    "id": "card_engine0026",
+    "id": "card_engine0028",
     "kind": "tool",
     "computer": "Studio",
     "session": "b_alpha",
@@ -3739,7 +4129,7 @@
   {
    "site": "bots/edit-bot.ts",
    "card": {
-    "id": "card_engine0027",
+    "id": "card_engine0029",
     "kind": "change",
     "computer": null,
     "session": "s_cook",
@@ -3865,7 +4255,7 @@
   {
    "site": "bots/edit-bot.ts",
    "card": {
-    "id": "card_engine0028",
+    "id": "card_engine0030",
     "kind": "confirm",
     "computer": null,
     "session": "s_cook",
@@ -4007,7 +4397,7 @@
   {
    "site": "bots/provider-consent.ts",
    "card": {
-    "id": "card_engine0029",
+    "id": "card_engine0031",
     "kind": "change",
     "computer": null,
     "bot": "cook",
@@ -4126,7 +4516,7 @@
   {
    "site": "bots/records-tools.ts",
    "card": {
-    "id": "card_engine0030",
+    "id": "card_engine0032",
     "kind": "confirm",
     "computer": null,
     "session": "b_alpha",
@@ -4257,7 +4647,7 @@
   {
    "site": "browser/service.ts",
    "card": {
-    "id": "card_engine0031",
+    "id": "card_engine0033",
     "kind": "confirm",
     "computer": "Beta",
     "session": "s_cook",
@@ -4324,7 +4714,7 @@
   {
    "site": "computers/ask-user.ts",
    "card": {
-    "id": "card_engine0032",
+    "id": "card_engine0034",
     "kind": "tool",
     "computer": "Laptop1",
     "session": "s_alpha",
@@ -4426,7 +4816,7 @@
   {
    "site": "computers/ask-user.ts",
    "card": {
-    "id": "card_engine0033",
+    "id": "card_engine0035",
     "kind": "tool",
     "computer": "Laptop1",
     "session": "s_alpha",
@@ -4524,7 +4914,7 @@
   {
    "site": "computers/ask-user.ts",
    "card": {
-    "id": "card_engine0034",
+    "id": "card_engine0036",
     "kind": "tool",
     "computer": "Laptop1",
     "session": "s_alpha",
@@ -4614,7 +5004,7 @@
   {
    "site": "computers/node-parts.ts",
    "card": {
-    "id": "card_engine0035",
+    "id": "card_engine0037",
     "kind": "confirm",
     "computer": "Studio",
     "origin": "user",
@@ -4708,7 +5098,7 @@
   {
    "site": "deletion/person.ts",
    "card": {
-    "id": "card_engine0036",
+    "id": "card_engine0038",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -4818,7 +5208,7 @@
   {
    "site": "deletion/person.ts",
    "card": {
-    "id": "card_engine0037",
+    "id": "card_engine0039",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -4937,7 +5327,7 @@
   {
    "site": "deletion/person.ts",
    "card": {
-    "id": "card_engine0038",
+    "id": "card_engine0040",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -5023,7 +5413,7 @@
   {
    "site": "deletion/person.ts",
    "card": {
-    "id": "card_engine0039",
+    "id": "card_engine0041",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -5109,7 +5499,7 @@
   {
    "site": "deletion/person.ts",
    "card": {
-    "id": "card_engine0040",
+    "id": "card_engine0042",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -5195,7 +5585,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0041",
+    "id": "card_engine0043",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -5212,7 +5602,7 @@
       "rows": [
        {
         "label": "Its folder",
-        "value": "/tmp/run/moss-b2-dev-BfumFV/luna"
+        "value": "/tmp/run/moss-b2-dev-QqGcHy/luna"
        }
       ]
      },
@@ -5265,7 +5655,7 @@
       "rows": [
        {
         "label": "Its folder",
-        "value": "/tmp/run/moss-b2-dev-BfumFV/luna"
+        "value": "/tmp/run/moss-b2-dev-QqGcHy/luna"
        }
       ]
      }
@@ -5285,7 +5675,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0042",
+    "id": "card_engine0044",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -5300,7 +5690,7 @@
      "detail": {
       "type": "list",
       "items": [
-       "/tmp/run/moss-b2-dev-byXr9V/luna",
+       "/tmp/run/moss-b2-dev-HRjomf/luna",
        "Its code runs on this environment as it is, reloading when it changes, for 24 hours unless you renew it."
       ]
      }
@@ -5344,7 +5734,7 @@
      "value": {
       "type": "list",
       "items": [
-       "/tmp/run/moss-b2-dev-byXr9V/luna",
+       "/tmp/run/moss-b2-dev-HRjomf/luna",
        "Its code runs on this environment as it is, reloading when it changes, for 24 hours unless you renew it."
       ]
      }
@@ -5354,7 +5744,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0043",
+    "id": "card_engine0045",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -5433,7 +5823,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0044",
+    "id": "card_engine0046",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -5521,7 +5911,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0045",
+    "id": "card_engine0047",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -5619,7 +6009,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0046",
+    "id": "card_engine0048",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -5694,7 +6084,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0047",
+    "id": "card_engine0049",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -5764,7 +6154,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0048",
+    "id": "card_engine0050",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -5790,7 +6180,7 @@
        },
        {
         "label": "Key",
-        "value": "romp ounce bok batch",
+        "value": "book rigid badge chop",
         "name": true
        }
       ]
@@ -5851,7 +6241,7 @@
        },
        {
         "label": "Key",
-        "value": "romp ounce bok batch",
+        "value": "book rigid badge chop",
         "name": true
        }
       ]
@@ -5862,7 +6252,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0049",
+    "id": "card_engine0051",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -5929,7 +6319,7 @@
   {
    "site": "devices/rpc.ts",
    "card": {
-    "id": "card_engine0050",
+    "id": "card_engine0052",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -6031,7 +6421,7 @@
   {
    "site": "local-model/card.ts",
    "card": {
-    "id": "card_engine0051",
+    "id": "card_engine0053",
     "kind": "change",
     "computer": null,
     "session": "s_cook",
@@ -6099,7 +6489,7 @@
   {
    "site": "migration/old-home/offer.ts",
    "card": {
-    "id": "card_engine0052",
+    "id": "card_engine0054",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -6185,7 +6575,7 @@
   {
    "site": "plugin-host/api/confirm.ts",
    "card": {
-    "id": "card_engine0053",
+    "id": "card_engine0055",
     "kind": "confirm",
     "computer": null,
     "pluginId": "deck",
@@ -6287,7 +6677,7 @@
   {
    "site": "plugin-host/api/settings.ts",
    "card": {
-    "id": "card_engine0054",
+    "id": "card_engine0056",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -6379,7 +6769,7 @@
   {
    "site": "plugin-host/registry-methods.ts",
    "card": {
-    "id": "card_engine0055",
+    "id": "card_engine0057",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -6446,7 +6836,7 @@
   {
    "site": "plugin-host/registry-methods.ts",
    "card": {
-    "id": "card_engine0056",
+    "id": "card_engine0058",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -6551,7 +6941,7 @@
   {
    "site": "registry/ok-cards.ts",
    "card": {
-    "id": "card_engine0057",
+    "id": "card_engine0059",
     "kind": "plugin-ok",
     "computer": null,
     "pluginId": "notes",
@@ -6658,7 +7048,7 @@
   {
    "site": "registry/ok-cards.ts",
    "card": {
-    "id": "card_engine0058",
+    "id": "card_engine0060",
     "kind": "plugin-ok",
     "computer": null,
     "pluginId": "pack",
@@ -6750,7 +7140,7 @@
   {
    "site": "routines/engine.ts",
    "card": {
-    "id": "card_engine0059",
+    "id": "card_engine0061",
     "kind": "change",
     "computer": "Beta",
     "bot": "cook",
@@ -6870,7 +7260,7 @@
   {
    "site": "runtime-sdk/plugin-auth.ts",
    "card": {
-    "id": "card_engine0060",
+    "id": "card_engine0062",
     "kind": "change",
     "computer": null,
     "origin": "user",
@@ -6962,7 +7352,7 @@
   {
    "site": "settings-list/bot-tools.ts",
    "card": {
-    "id": "card_engine0061",
+    "id": "card_engine0063",
     "kind": "change",
     "computer": null,
     "session": "s_cook",
@@ -7097,7 +7487,7 @@
   {
    "site": "settings-list/bot-tools.ts",
    "card": {
-    "id": "card_engine0062",
+    "id": "card_engine0064",
     "kind": "change",
     "computer": null,
     "session": "s_cook",
@@ -7187,7 +7577,7 @@
   {
    "site": "settings-list/secrets-tool.ts",
    "card": {
-    "id": "card_engine0063",
+    "id": "card_engine0065",
     "kind": "tool",
     "computer": "Beta",
     "session": "s_cook",
@@ -7277,7 +7667,7 @@
   {
    "site": "surfaces/rpc.ts",
    "card": {
-    "id": "card_engine0064",
+    "id": "card_engine0066",
     "kind": "change",
     "computer": "Studio",
     "origin": "user",
@@ -7287,7 +7677,7 @@
     "binds": {
      "computer": "Studio",
      "method": "device.programKey.lost",
-     "params": "50b1baf98fbc807ab77b4c44f59c03fdc272966b05a745d2012c7befa862db61"
+     "params": "a8da2dd5cfabc202c2d110b94eac0acfecbb91329441714a15d67d21059029db"
     },
     "fields": {
      "title": {
@@ -7308,7 +7698,7 @@
        },
        {
         "label": "New key",
-        "value": "onion cough snore ebook"
+        "value": "nest state try crepe"
        }
       ]
      }
@@ -7357,7 +7747,7 @@
        },
        {
         "label": "New key",
-        "value": "onion cough snore ebook"
+        "value": "nest state try crepe"
        }
       ]
      }
@@ -7367,7 +7757,7 @@
   {
    "site": "surfaces/rpc.ts",
    "card": {
-    "id": "card_engine0065",
+    "id": "card_engine0067",
     "kind": "change",
     "computer": "Studio",
     "origin": "user",
@@ -7393,7 +7783,7 @@
        },
        {
         "label": "New key",
-        "value": "manor finch alone elude"
+        "value": "tacky frame syrup dock"
        }
       ]
      }
@@ -7448,7 +7838,7 @@
        },
        {
         "label": "New key",
-        "value": "manor finch alone elude"
+        "value": "tacky frame syrup dock"
        }
       ]
      }
@@ -7458,7 +7848,7 @@
   {
    "site": "surfaces/rpc.ts",
    "card": {
-    "id": "card_engine0066",
+    "id": "card_engine0068",
     "kind": "change",
     "computer": "Studio",
     "origin": "user",
@@ -7468,7 +7858,7 @@
     "binds": {
      "computer": "Studio",
      "method": "device.programKey.rotate",
-     "params": "d7adec6172e844521c1ec1ab00f618ad96e3126fe7e7401f1b0b812098fbea25"
+     "params": "38921954b30c810e4b196837463cfb8aeb4e931a0fdbd37dc9e110563fc85aba"
     },
     "fields": {
      "title": {
@@ -7484,11 +7874,11 @@
       "rows": [
        {
         "label": "Current key",
-        "value": "f2dc 2e93 5018 a137 a632 8d7a 9633 6d4d"
+        "value": "17bd 37c9 9210 cc16 5c7a 425b 0a74 6ea1"
        },
        {
         "label": "New key",
-        "value": "1b80 c5a7 1f2c e8e8 b6aa a707 ab57 32e1"
+        "value": "3f09 765f bf64 5792 0847 8082 af74 5c14"
        },
        {
         "label": "Kept in",
@@ -7536,11 +7926,11 @@
       "rows": [
        {
         "label": "Current key",
-        "value": "f2dc 2e93 5018 a137 a632 8d7a 9633 6d4d"
+        "value": "17bd 37c9 9210 cc16 5c7a 425b 0a74 6ea1"
        },
        {
         "label": "New key",
-        "value": "1b80 c5a7 1f2c e8e8 b6aa a707 ab57 32e1"
+        "value": "3f09 765f bf64 5792 0847 8082 af74 5c14"
        },
        {
         "label": "Kept in",

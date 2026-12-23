@@ -107,10 +107,18 @@ export function appCardsAt(now: number): Card[] {
   ];
 }
 
+const madeByEngine = () => JSON.parse(readFileSync(join(import.meta.dir, "../../../../packages/core/test/approvals/engine-cards.json"), "utf8")) as { engine: { card: Card }[] };
+/** A start with a model the bot chose and a saved key it uses, as the engine made it, asked by Juniper. */
+export function startModelCard(now: number): Card {
+  const { hash: _, ...card } = madeByEngine().engine.map((e) => e.card).find((c) => c.fields.command?.type === "code" && c.fields.command.code === "acme/nova-ember-2" && c.fields.host === undefined)!;
+  const byJuniper = JSON.parse(JSON.stringify(card).replaceAll("Cook ", "Juniper ")) as Omit<Card, "hash">;
+  return sealedCard({ ...byJuniper, id: "card_start_model", issuedAt: now - 30_000, session: "bot:juniper", bot: "juniper", ownedBy: undefined } as Omit<Card, "hash">);
+}
+
 /** A card that says who wanted a change, as the engine made it (packages/core/test/approvals/engine-cards.json): MOSS's own for a setting, in
  *  Juniper's conversation, and the engine's for a plugin nobody has said yes to yet. */
 export function wantedCard(now: number, which: "wanted" | "wanted-plugin"): Card {
-  const made = JSON.parse(readFileSync(join(import.meta.dir, "../../../../packages/core/test/approvals/engine-cards.json"), "utf8")) as { engine: { card: Card }[] };
+  const made = madeByEngine();
   const kind = which === "wanted" ? "change" : "plugin-ok";
   const { hash: _, ...card } = made.engine.map((e) => e.card).find((c) => c.kind === kind && c.fields.reason?.type === "rows" && (kind === "plugin-ok" || c.bot !== undefined))!;
   return sealedCard({ ...card, id: `card_${which}`, issuedAt: now - 30_000, ...(which === "wanted" ? { session: "bot:juniper", bot: "juniper", ownedBy: undefined } : {}) } as Omit<Card, "hash">);
@@ -118,8 +126,7 @@ export function wantedCard(now: number, which: "wanted" | "wanted-plugin"): Card
 
 /** Another bot changed in one call, its look and its instructions, as the engine's own card asks it in Juniper's conversation. */
 export function editBotCard(now: number): Card {
-  const made = JSON.parse(readFileSync(join(import.meta.dir, "../../../../packages/core/test/approvals/engine-cards.json"), "utf8")) as { engine: { card: Card }[] };
-  const { hash: _, ...card } = made.engine.map((e) => e.card).find((c) => c.fields.title?.type === "text" && c.fields.title.text === "Change another bot?")!;
+  const { hash: _, ...card } = madeByEngine().engine.map((e) => e.card).find((c) => c.fields.title?.type === "text" && c.fields.title.text === "Change another bot?")!;
   return sealedCard({ ...card, id: "card_edit_bot", issuedAt: now - 30_000, session: "bot:juniper", bot: "juniper", ownedBy: undefined, fields: { ...card.fields, source: { type: "code", code: "juniper" } } } as Omit<Card, "hash">);
 }
 
