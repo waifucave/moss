@@ -1,0 +1,276 @@
+/* A side chat's tab (SideChat.tsx) and the choice of a place for a new session that goes on from an answer (BranchDialog.tsx). */
+.cl-side {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+
+.cl-side > .cl-agent-tab {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.cl-side__list {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+  padding: var(--moss-space-m) 8px;
+  overflow-y: auto;
+}
+
+.cl-side__list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cl-side__hint {
+  max-width: 260px;
+  margin: auto;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-body);
+  line-height: var(--moss-font-line-body);
+  text-align: center;
+  text-wrap: balance;
+}
+
+.cl-side__label {
+  margin: 0 0 4px;
+  padding: 0 8px;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+  font-weight: 400;
+}
+
+.cl-side__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: var(--moss-color-text);
+  font: inherit;
+  font-size: var(--moss-font-size-body);
+  text-align: left;
+  cursor: pointer;
+}
+
+.cl-side__row:hover {
+  background: var(--moss-color-hover);
+}
+
+.cl-side__row > svg {
+  flex: none;
+}
+
+/* A long name fades at its end. */
+.cl-side__row > span {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  mask-image: linear-gradient(to left, transparent, #000 24px);
+}
+
+.cl-side__row > small {
+  flex: none;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+}
+
+.cl-side__ask {
+  flex: none;
+  padding: 0 12px 12px;
+}
+
+.cl-side__box {
+  padding: 7.5px 8px;
+  border: 1px solid var(--moss-composer-rim);
+  border-radius: var(--moss-composer-radius);
+  background: var(--moss-composer-background);
+}
+
+.cl-side__line {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--moss-space-xs);
+}
+
+.cl-side__field {
+  box-sizing: border-box;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 28px;
+  max-height: 200px;
+  margin: 0;
+  padding: 3px 5px;
+  overflow-y: auto;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--moss-color-text);
+  font: inherit;
+  font-size: var(--moss-font-size-body);
+  line-height: 22px;
+  resize: none;
+}
+
+.cl-side__field::placeholder {
+  color: var(--moss-composer-placeholder);
+}
+
+.cl-side__field:disabled {
+  color: var(--moss-color-text-muted);
+}
+
+.cl-side__send {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--cl-button-radius, var(--moss-radius-medium));
+  background: var(--cl-person, var(--moss-color-accent-fill));
+  color: var(--cl-person-mark, var(--moss-color-accent-contrast));
+  cursor: pointer;
+}
+
+.cl-side__send:disabled {
+  background: var(--moss-color-control);
+  color: var(--moss-color-text-placeholder);
+  cursor: default;
+}
+
+/* What the question is about: two lines of it, on the box's own ground. */
+.cl-side__about {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0 0 6px;
+  padding: 2px 2px 2px 8px;
+  border-left: 2px solid var(--moss-color-hairline-raised);
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+  line-height: 18px;
+}
+
+.cl-side__about > span {
+  flex: 1 1 0;
+  min-width: 0;
+  max-height: 36px;
+  overflow: hidden;
+  /* Two lines: the second fades at its end. */
+  mask-image: linear-gradient(#000, #000), linear-gradient(to left, transparent, #000 48px);
+  mask-position: top, 0 18px;
+  mask-size: 100% 18px, 100% 18px;
+  mask-repeat: no-repeat;
+}
+
+.cl-side__about > button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: var(--moss-radius-small);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.cl-side__about > button:hover {
+  background: var(--moss-color-hover);
+}
+
+.cl-side__note {
+  margin: 0;
+  padding: 6px 12px;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+  line-height: 1.4;
+}
+
+.cl-side__name {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--moss-color-hairline-raised);
+  border-radius: var(--moss-radius-small);
+  background: var(--moss-color-surface);
+  color: var(--moss-color-text);
+  font: inherit;
+}
+
+.cl-side :is(.cl-side__row, .cl-side__send, .cl-side__about > button):focus-visible,
+.cl-branch__place:focus-visible {
+  outline: var(--moss-focus-ring-width, 1.5px) solid var(--moss-focus-ring-color, #7A7A7A);
+  outline-offset: var(--moss-focus-ring-offset, -2px);
+}
+
+.cl-branch {
+  width: 340px;
+}
+
+.cl-branch .cl-side__note {
+  padding: 4px 0 0;
+}
+
+.cl-branch .cl-confirm__actions {
+  margin-top: var(--moss-space-m);
+}
+
+.cl-branch__place {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  margin: 0 0 4px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: var(--moss-color-control);
+  color: var(--moss-color-text);
+  font: inherit;
+  font-size: var(--moss-font-size-body);
+  text-align: left;
+  cursor: pointer;
+}
+
+.cl-branch__place:hover:not(:disabled) {
+  background: var(--moss-color-hover);
+}
+
+.cl-branch__place:disabled {
+  color: var(--moss-color-text-muted);
+  cursor: default;
+}
+
+.cl-branch__place > svg {
+  flex: none;
+  margin-top: 1px;
+}
+
+.cl-branch__place > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cl-branch__about {
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+}

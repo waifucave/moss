@@ -4196,6 +4196,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       return server.dispatch(method, params, { caller: { kind: "user", client: "app" }, role: "app" });
     },
     plugins: () => partsRegistry?.registry.list() ?? [],
+    pluginChoices: async (pluginId, key) => {
+      const handler = partsRegistry?.registry.get(pluginId)?.manifest?.settings?.[key]?.choices;
+      const host = pluginHostForProxy()?.host;
+      return handler === undefined || host === undefined ? undefined : host.invoke({ pluginId, handler, ui: true, args: {}, caller: { kind: "core" }, timeoutMs: 20_000 });
+    },
     attach: () => computersModeFrom(settings),
     toolType: (bot) => toolTypeFrom(settings, bot),
     localModel: () => localModels.state(),
@@ -4488,6 +4493,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     },
     place: () => daemonParts?.place,
     moves: () => daemonParts?.moves,
+    besides: () => daemonParts?.besides,
+    followed: (made, computer) => { const f = daemonParts?.followed; if (f === undefined) throw new ContractError("refused", "MOSS isn't ready for this yet. Try again in a moment."); return f(made, computer); },
     keeper: (id) => { const host = daemonParts?.bots?.host, v = host?.get(id); return v?.kind === "coding" && host!.runsElsewhere(id) ? v.computer : undefined; },
     startThere: () => daemonParts?.startThere,
     sendThere: (computer, session, m) => { const now = Date.now(); return daemonParts!.bots!.bots.sendUserToSession(computer, session, { ...m, sentAt: now }, { text: m.text, clientMessageId: m.clientMessageId, sentAt: now }); },

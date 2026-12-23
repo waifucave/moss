@@ -215,6 +215,7 @@ function caps(): Record<string, unknown> {
   if (q.sessions.resume.supported) sessionCaps["resume"] = {};
   if (q.sessions.close) sessionCaps["close"] = {};
   if (cfg.takesFolders) sessionCaps["additionalDirectories"] = {};
+  if (q.sessions.fork) sessionCaps["fork"] = {};
   const c: Record<string, unknown> = {
     loadSession: q.sessions.load.supported,
     promptCapabilities: { image: cfg.noPictures !== true, audio: false, embeddedContext: false },
@@ -245,6 +246,13 @@ async function handle(method: string, params: Record<string, unknown>): Promise<
       startMcpServers(params["mcpServers"]);
       if (cfg.commands !== undefined) setTimeout(() => peer.notify("session/update", { sessionId, update: { sessionUpdate: "available_commands_update", availableCommands: cfg.commands } }), 0);
       return { sessionId, configOptions: configOptions(), ...(cfg.acpModes?.length ? { modes: { currentModeId: acpMode, availableModes: cfg.acpModes.map((id) => ({ id, name: id })) } } : {}) };
+    }
+    case "session/fork": {
+      if (!q.sessions.fork) throw new RpcError(-32601, `fake agent: no ${method}`);
+      sessionId = `fake-fork-${++sessionSeq}`;
+      report({ type: "session", how: "fork", from: params["sessionId"], sessionId, meta: params["_meta"] ?? null, servers: names(params["mcpServers"]), cwd: params["cwd"] ?? null });
+      startMcpServers(params["mcpServers"]);
+      return { sessionId, configOptions: configOptions() };
     }
     case "session/set_mode": {
       const id = String(params["modeId"]);

@@ -83,6 +83,9 @@ const engine = strip ? await startFakeEngine({ home, world: "strip", noCards: tr
     // Maple reads the grocery list. The spoken status includes the file name.
     running: { maple: { name: "Read", argsJson: JSON.stringify({ file_path: "/Users/sam/Documents/Groceries.xlsx" }) } } })
   : await startFakeEngine({ home, signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), leaseWhileFile: join(resolve(out), LEASE_FILE), longModelsWhileFile: join(resolve(out), LONG_MODELS_FILE), noCards: basic || visual || neutral || screens || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("question-") || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-"), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("pair-") ? { pairCard: true, pairScanWhileFile: join(resolve(out), PAIR_SCAN_FILE) } : {}), ...((process.env.MOSS_RENDER_SCENES ?? "").startsWith("polish-") ? { names: { onyx: "Onyx, who keeps the weekend errands and the paperwork" } } : {}), ...(screens ? { screenPicture: readFileSync(join(import.meta.dir, "../../../services/site/public/pictures/moss-code-canvas-dark.png")) } : {}), picturePng: await pagePng(), frameMs: 400, peerPid: () => pid, longTalk: visual ? { bot: "maple", messages: 2, text: i => meals[i]! } : process.env.MOSS_RENDER_SCENES?.startsWith("menu-bar") ? { bot: "fern", messages: 0 } : { bot: "maple", messages: 60, text: longText },
+  ...(process.env.MOSS_RENDER_SCENES === "notices" ? { notices: [
+    { id: "n-1", kind: "two-relays", text: "Two relays are on, so MOSS keeps no mail for your environments that are off. Turn one off.", first: Date.now() - 600_000, at: Date.now() - 600_000, count: 1, seen: false },
+  ] } : {}),
   // Two more working faces, reading a file and a site.
   running: basic || visual || neutral ? {} : {
     juniper: { name: "mcp__moss__Browser", argsJson: "{}" },

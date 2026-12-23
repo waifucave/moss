@@ -52,7 +52,7 @@ import { AgentBackground } from "./background";
 import { botChildSandboxSettings } from "./bot-child";
 import { extname, isAbsolute, join, relative, sep } from "node:path";
 import { BRIDGE_TOOLS_CHANGED_NOTIFICATION, LEVELS, levelAbove, type AgentBackendOptions, type Level, type Os, type SealedValue, type SessionView, type TurnOrigin } from "@waifucave/moss-protocol";
-import type { AgentBackend, AgentCommand, AgentDetection, AgentPermissionAnswer, AgentPermissionAsk, AgentSession } from "../contracts/agent-backend";
+import type { AgentBackend, AgentCommand, AgentDetection, AgentPermissionAnswer, AgentPermissionAsk, AgentSession, SessionFork } from "../contracts/agent-backend";
 import { type ActionEffect, type ApprovalBroker, type ApprovalRequest, acpOutcomeFor } from "../contracts/approval-broker";
 import type { Clock } from "../contracts/clock";
 import { isNotDeliveredOff } from "../links/outbox";
@@ -1219,11 +1219,12 @@ export class AgentManager {
   }
 
   /** The record of a session's copy (`DurableSessionHost.duplicate`), its agent going on from `agentSessionId`. */
-  copyRecord(id: string, as: string, agentSessionId: string | undefined): void {
+  copyRecord(id: string, as: string, agentSessionId: string | undefined, o: { fork?: SessionFork; root?: string; first?: string } = {}): void {
     const read = readAgentRecordFully(this.#o.home, id, this.#o.readRecord);
     if (read.kind !== "ok") throw new ContractError("refused", "The session's record can't be read.");
-    const { agentSessionId: _was, ...rest } = read.record;
-    writeAgentRecord(this.#o.home, { ...rest, sessionId: as, ...(agentSessionId === undefined ? {} : { agentSessionId }) });
+    // (Its bridge keeps its name, which the conversation it goes on from names its tools by.)
+    const { agentSessionId: _was, fork: _fork, first: _first, ...rest } = read.record;
+    writeAgentRecord(this.#o.home, { ...rest, sessionId: as, ...(agentSessionId === undefined ? {} : { agentSessionId }), ...o });
   }
 
   newSessionId(): string { return `agent_${randomBytes(9).toString("base64url")}`; }
@@ -1610,7 +1611,8 @@ export class AgentManager {
         if (root !== undefined) await this.points?.keep(id, root, this.#personText(entry, input) ?? "");
         const there = picturesHere(this.#o.home, id, this.#peerPrompt(input));
         const command = this.#isCommand(entry, input);
-        const prompt = there ?? await promptOf(input, (id) => this.#o.host.get(id)?.title, (path) => this.#hostPathOf(path), command ? undefined : deviceLineOf(this.#o, id, input));
+        const asked = there ?? await promptOf(input, (id) => this.#o.host.get(id)?.title, (path) => this.#hostPathOf(path), command ? undefined : deviceLineOf(this.#o, id, input));
+        const prompt = entry.daemon.first === undefined ? asked : { ...asked, text: `${entry.daemon.first}\n\n${asked.text}` };
         // One of the agent's own commands goes as it is: it would take these for its words. They wait for the next message.
         const more = [this.#skillLine(entry, input), ...(command ? [] : [this.#foldersLine(entry), this.#backLine(entry), this.#styleLine(entry)])].filter((l) => l !== undefined);
         return more.length === 0 ? prompt : { ...prompt, text: [prompt.text, ...more].join("\n\n") };
@@ -2044,6 +2046,8 @@ export class AgentManager {
 
   async #startAgentTimed(e: Entry, reattach: { agentSessionId: string } | undefined, t: StepTimer, warm: boolean): Promise<AgentSession> {
     const { admitted, detected } = await this.#admit(e, t, warm);
+    // It begins as a copy of another session (beside.ts), until it has one of its own.
+    const fork = reattach === undefined ? e.daemon.fork : undefined;
     const parts = (await this.#o.pluginParts?.parts(e.id, this.#facts(e)).catch(() => NO_PARTS)) ?? NO_PARTS;
     t.mark("plugin-parts");
     // A plugin's command hook runs only under its own plugin's fence (#415, `pluginHookSpawner`, through the daemon's
@@ -2094,7 +2098,7 @@ export class AgentManager {
       // An agent a bot started writes with its commands no more than its bot does: not the user's home (a bot's own
       // commands write its working folder and temp), only temp; its file tools ask at the bot's level, as the bot's do.
       fence: this.#fenceOf(e),
-      ...(reattach ? { reattach } : {}),
+      ...(reattach ? { reattach } : fork ? { fork } : {}),
       ...(e.importHistory ? { importHistory: e.importHistory } : {}),
       ...(this.#levelOf(e) === "read-only" ? { readOnly: true } : {}),
       level: this.#levelOf(e),
@@ -2114,15 +2118,23 @@ export class AgentManager {
     e.session = session;
     const pid = (session as { pid?: number }).pid;
     if (pid) this.#o.tokens.bind(e.id, pid);
-    e.daemon = { ...e.daemon, agentSessionId: session.agentSessionId, bridge: e.serverName };
+    const { fork: _begun, ...daemon } = e.daemon;
+    e.daemon = { ...daemon, agentSessionId: session.agentSessionId, bridge: e.serverName };
     // The computer that keeps the session keeps the record of an agent run for it.
     if (!e.peer) writeAgentRecord(this.#o.home, e.daemon);
     e.record = { ...e.record, agentSessionId: session.agentSessionId };
     e.transcript.writeRecord(e.record);
     session.onPermission((ask, childSignal?: AbortSignal) => this.#permission(e, ask, e.background ? childSignal : undefined));
     // A fresh session has no history until the agent says something; a reattached one has kept the one it had.
-    e.heard = reattach !== undefined;
-    session.onEvent((ev) => { if (ev.type === "text" || ev.type === "thought" || ev.type === "tool_call" || ev.type === "usage") e.heard = true; });
+    e.heard = reattach !== undefined || fork !== undefined;
+    session.onEvent((ev) => {
+      if (ev.type !== "text" && ev.type !== "thought" && ev.type !== "tool_call" && ev.type !== "usage") return;
+      e.heard = true;
+      if (e.daemon.first === undefined || !e.driver.busy()) return;
+      const { first: _said, ...told } = e.daemon;
+      e.daemon = told;
+      if (!e.peer) writeAgentRecord(this.#o.home, told);
+    });
     // An agent that acts without asking can't be held at a call it never asks about: paused, its turn is cancelled at
     // its next tool call instead, and the next turn waits for the switch.
     if (e.backend.quirks.marks.includes("unasked-actions")) {

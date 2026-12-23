@@ -12,7 +12,8 @@
       "client/close-guard.css",
       "client/panel-tabs.css",
       "client/waiting.css",
-      "client/search.css"
+      "client/search.css",
+      "client/beside.css"
     ]
   },
   "capabilities": [
@@ -23,7 +24,10 @@
     "activity.read.sessions",
     "account.read",
     "bots.read",
-    "sessions.start"
+    "sessions.start",
+    "sessions.work",
+    "sessions.delete",
+    "user.send"
   ],
   "settings": {
     "appearance.shard": {

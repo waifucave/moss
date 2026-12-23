@@ -282,6 +282,9 @@ export const SessionView = z.object({
    *  beside the session's own log). Absent: none chosen, and a client draws its default. A change reaches every reader as
    *  `session_changed`. */
   icon: SessionIcon.optional(),
+  /** A side chat: the coding session it stands beside (`session.sideChat`). It is that session's, never one of its own: a list of
+   *  sessions, a count of them and what needs the person leave it out, and it is archived and deleted with it. */
+  sideOf: SessionId.optional(),
 });
 export type SessionView = z.infer<typeof SessionView>;
 
@@ -1021,6 +1024,25 @@ export const SESSIONS_METHODS = {
     chat: NOT_A_SETTING.move,
     params: SessionParams, result: z.object({ id: SessionId }),
     doc: "While a moved session waits for an environment that can't be reached (`moveStatus` says `waiting`): a session of its own here, from everything this environment holds of it. The other one may have gone on with it.",
+  }),
+  sessionSideChat: defineMethod({
+    name: "session.sideChat", owner: "K", roles: ["app", "cli"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: SessionParams, result: z.object({ id: SessionId }),
+    doc: "Opens a side chat beside a coding session, where that session runs: a session with `sideOf`, whose agent knows the conversation so far, reads what the session may read and changes nothing (`read-only`). Nothing of it reaches the session unless the person sends it. The first question comes after, as `session.send`.",
+  }),
+  sessionBranch: defineMethod({
+    name: "session.branch", owner: "K", roles: ["app", "cli"], userOnly: true,
+    chat: NOT_A_SETTING.session,
+    params: z.object({
+      id: SessionId,
+      /** The answer it goes on from, by its place in the session's log; absent: the last one. */
+      seq: z.number().int().nonnegative().optional(),
+      /** `folder`: in the session's own folder; `worktree`: in a git worktree of its own, from the last commit. */
+      place: z.enum(["folder", "worktree"]),
+    }),
+    result: z.object({ id: SessionId }),
+    doc: "A new coding session with the conversation up to an answer, where the session runs. The session itself stays as it is.",
   }),
   sessionPutFile: defineMethod({
     name: "session.putFile", owner: "K", roles: ["app"], userOnly: true,

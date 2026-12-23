@@ -9,6 +9,7 @@ export const IconDiff = iconComponent("file-diff", 18, "cl-panel-icon");
 export const IconGlobe = iconComponent("browser", 18, "cl-panel-icon");
 export const IconFolder = iconComponent("folder", 18, "cl-panel-icon");
 export const IconTasks = iconComponent("layers", 18, "cl-panel-icon");
+export const IconSideChat = iconComponent("chats", 18, "cl-panel-icon");
 export const IconBack = iconComponent("chevron-left", 16, "cl-panel-icon");
 /** The first row's buttons to the place before and the one after. */
 export const IconPlaceBack = iconComponent("chevron-left", 18, "cl-panel-icon");

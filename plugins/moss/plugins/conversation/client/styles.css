@@ -618,6 +618,46 @@
   color: var(--moss-color-text);
 }
 
+/* In a side chat: a reply, or marked words, to the main conversation. Its words stand with it: it is the one way there. */
+.cl-conv-send-on {
+  gap: 6px;
+  white-space: nowrap;
+}
+
+/* A strip over the transcript, from edge to edge; the pill stands in it at the mark. */
+.cl-conv-marked {
+  position: absolute;
+  z-index: 3;
+  right: 8px;
+  left: 8px;
+  pointer-events: none;
+}
+
+.cl-conv-marked__pill {
+  display: flex;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 100%;
+  align-items: center;
+  gap: 6px;
+  margin-left: clamp(0px, calc(var(--cl-marked-at) - 118px), max(0px, calc(100% - 224px)));
+  padding: 3px;
+  border: 1px solid var(--moss-color-hairline-raised);
+  border-radius: var(--moss-radius-medium);
+  background: var(--moss-color-raised);
+  color: var(--moss-color-text);
+  font-size: var(--moss-font-size-caption);
+  pointer-events: auto;
+}
+
+.cl-conv-marked .cl-conv-action {
+  color: var(--moss-color-text);
+}
+
+.cl-conv:has(> .cl-conv-marked) {
+  position: relative;
+}
+
 .cl-conv-md {
   overflow-wrap: anywhere;
 }

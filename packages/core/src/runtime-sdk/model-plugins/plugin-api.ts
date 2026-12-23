@@ -18,6 +18,7 @@ import { originOf } from "./user-endpoint";
 import { maskError, maskResponse, noteKeys } from "./key-redaction";
 import { publicFetch } from "./public-fetch";
 import { mayUseWaifucaveAuth, reachesPublicNetwork, WAIFUCAVE_AUTH, type WaifucaveTarget } from "@waifucave/moss-plugin-sdk";
+import { OWN_ADDRESS_DETAIL } from "@waifucave/moss-plugin-sdk/own-address";
 import { hostAllowed, hostRules } from "../../plugin-host/net-proxy";
 
 /** Whether a URL's host is on the plugin's declared `network:` list (the keyed fetch's hosts), read as B's gate and the
@@ -55,7 +56,8 @@ export interface ModelPluginApiOptions {
   /** The daemon's log: a public fetch's refusal detail the plugin doesn't get. */
   log?: (line: string) => void;
   /** The origin the USER set for a plugin's provider (`providers.<id>.baseUrl`, `user-endpoint.ts`), read at each
-   *  call: the plugin's fetch reaches that origin (with its key: the provider's API calls) beside its declared hosts. */
+   *  call: the plugin's fetch reaches that origin with its key (the provider's API calls), and its declared hosts
+   *  without it. */
   userEndpoint?: (pluginId: string) => string | undefined;
   /** The platform fetch to a host on this computer a plugin declared (`withThisComputer`): by default the pinned fetch
    *  reaching loopback addresses only. A test passes its own. */
@@ -261,7 +263,7 @@ export function modelPluginApiHandlers(opts: ModelPluginApiOptions): ApiHandlers
       }
       // The user pointed this plugin's provider at an endpoint of their own: a request to that origin (the provider's API
       // calls, which carry its key) goes there; every other request keeps the plugin's declared hosts (a token
-      // exchange, discovery), below.
+      // exchange, discovery), below, without the key: that one belongs to the user's address.
       const userOrigin = opts.userEndpoint?.(ctx.record.id);
       if (userOrigin !== undefined && originOf(url) === userOrigin) {
         // Plain http reaches only this computer (the keyed fetch's rule); say so in words, not as `insecure_url`.
@@ -273,6 +275,9 @@ export function modelPluginApiHandlers(opts: ModelPluginApiOptions): ApiHandlers
         } catch (err) {
           throw maskError(err, keys);
         }
+      }
+      if (userOrigin !== undefined && (fetchOpts as { auth?: unknown } | undefined)?.auth !== false && authEntriesOf(ctx.record).size > 0 && declaredHost(ctx.record, url)) {
+        throw new ContractError("refused", `you set this provider to an address of your own (${userOrigin}): its key goes there and nowhere else`, OWN_ADDRESS_DETAIL);
       }
       try {
         // A host on the plugin's declared network: list goes through its keyed fetch; any other only with

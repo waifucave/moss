@@ -394,6 +394,8 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
         ...(where !== undefined ? { computer: { name: where, ...(computer?.kind !== undefined ? { kind: computer.kind } : {}), ...(computer?.hasDisplay !== undefined ? { hasDisplay: computer.hasDisplay } : {}) } } : {}),
       }
     : undefined;
+  // A side chat only reads, where its session works: the session's composer has the level and the place.
+  const beside = session?.sideOf !== undefined;
   const running = session?.status === "prompting" || session?.status === "starting" || session?.status === "cancelling";
   const cardPending = cards.some((c) => c.session === props.session);
   const current = session?.model;
@@ -722,7 +724,7 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
             })),
           }
         : {})}
-      {...(computer
+      {...(computer && !beside
         ? {
             level: {
               computer: computer.name,
@@ -738,10 +740,10 @@ export function ComposerEntry({ props }: { props: ComposerEntryProps }) {
           }
         : {})}
       {...(attached ? { attached } : {})}
-      {...(place ? { place } : {})}
+      {...(place && !beside ? { place } : {})}
       {...(full && "used" in full ? { context: filled?.kinds !== undefined && filled.tokens === full.tokens ? { ...full, kinds: filled.kinds } : full, onContextOpen: () => setKindsAsked((n) => n + 1) } : kind === "coding" && host ? { contextLater: true } : {})}
-      {...(branches ? { branches } : {})}
-      {...(folder ? { folder } : {})}
+      {...(branches && !beside ? { branches } : {})}
+      {...(folder && !beside ? { folder } : {})}
       {...(plugins ? { plugins } : {})}
       {...(slash ? { placeholder: S.placeholderCommands } : {})}
       {...(kind === "coding" && hint !== undefined ? { hint } : {})}
