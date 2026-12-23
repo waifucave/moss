@@ -1132,6 +1132,8 @@ class CoreEngineClient(
     }
 
     override suspend fun organizeSession(id: String, edit: SessionEdit) = io { calls.organizeSession(id, edit) }
+    override suspend fun sessionOptions(id: String) = io { calls.sessionOptions(id) }
+    override suspend fun setSessionOption(id: String, change: SessionOption) = io { calls.setSessionOption(id, change) }
     override suspend fun sessionChanges(id: String) = io { calls.sessionChanges(id) }
     override suspend fun sessionFiles(id: String, path: String, offset: Long) = io { calls.sessionFiles(id, path, offset) }
     override suspend fun codeDirectory(): CodeDirectory = io { calls.codeDirectory() }

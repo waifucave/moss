@@ -117,6 +117,55 @@ button.cl-session__row[aria-current="true"] {
   white-space: nowrap;
 }
 
+.cl-session__connector {
+  display: flex;
+  align-items: center;
+}
+
+.cl-session__connector > .cl-session__row {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.cl-session__connector > .cl-session__switch {
+  margin-right: 8px;
+}
+
+.cl-session__connector[data-off] > .cl-session__row {
+  color: var(--moss-color-text-muted);
+}
+
+.cl-session__switch {
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-start;
+  width: 28px;
+  height: 16px;
+  padding: 2px;
+  border: none;
+  border-radius: var(--moss-radius-round);
+  background: var(--moss-color-hairline-raised);
+  cursor: pointer;
+}
+
+.cl-session__switch[aria-checked="true"] {
+  justify-content: flex-end;
+  background: var(--cl-person-line, var(--moss-color-accent-fill));
+}
+
+.cl-session__knob {
+  width: 12px;
+  height: 12px;
+  border-radius: var(--moss-radius-round);
+  background: var(--moss-color-accent-contrast);
+}
+
+.cl-session__switch[aria-checked="true"] .cl-session__knob {
+  background: var(--cl-person-line-mark, var(--moss-color-accent-contrast));
+}
+
 .cl-session__meta {
   flex: none;
   color: var(--moss-color-text-muted);
@@ -276,6 +325,8 @@ button.cl-session__row[aria-current="true"] {
   display: inline-flex;
   flex: none;
   gap: 1px;
+  /* Its end stands where the rows' own ends do. */
+  margin-right: 8px;
   margin-left: auto;
 }
 

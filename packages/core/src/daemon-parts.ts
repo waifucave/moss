@@ -27,7 +27,7 @@
 import { refusedSessionRecords, tombstoneProblem } from "./deletion/tombstones";
 import type { HookSource } from "./runtime-sdk/turn-loop/hooks";
 import type { CanUseTool, Options, SandboxSettingsConfig, SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
-import { LEVELS, type AgentDefView, type Caller, type Level, type TabInputEvent } from "@waifucave/moss-protocol";
+import { LEVELS, SESSIONS_METHODS, type AgentDefView, type Caller, type Level, type TabInputEvent } from "@waifucave/moss-protocol";
 import { fencedSpawner } from "./fence/fenced-process";
 import { heldChangeNotice, putAwayNotice } from "./fence/quarantine-log";
 import { peerFence, type PeerWriteFolder } from "./fence/peer-floor";
@@ -125,6 +125,9 @@ import { SessionMoves } from "./agents/moves";
 import { Besides } from "./agents/beside";
 import { forkSaved } from "./agents/saved-fork";
 import { mossSessions } from "./runtime-sdk/sessions";
+import { keepAwakeForSessions } from "./lease/awake";
+import { osPowerKeeper } from "./lease/power";
+import { markUnread } from "./sessions/unread";
 import { agentMemoryDirs } from "./agents/agent-memory";
 import { MOSS_CODE_ID } from "./agents/moss-code/backend";
 import { computerNodeLinks, fencingLease, type DeviceLinks } from "./links/node";
@@ -255,6 +258,8 @@ export interface DaemonPartsInput {
   coreEvent?: (event: CoreEventInput, opts?: CoreEventOptions) => number;
   /** Lane RT: the per-program answer keys, for a proof that names its program (`deviceProofVerifier`). */
   programKeys?: ProgramAnswerVerifier;
+  /** Whether the person answers approvals on their phones too (Settings); read at each card. */
+  phonesAnswer?: () => boolean;
   /** Lane RT: feeds the broker's cards to the router (`surfaces/routing.ts`); its undo. */
   cardRouting?: (broker: MossApprovalBroker) => () => void;
   /** Lane C's fenced process on this computer: the computer node's Bash runs through it (`fencedExecutor`, lane J),
@@ -386,6 +391,8 @@ export interface DaemonAgentsInput {
   turnStarted?: AgentsOptions["turnStarted"];
   deviceLine?: AgentsOptions["deviceLine"];
   memoryFolder?: AgentsOptions["memoryFolder"];
+  /** What the branches MOSS names start with (`agents/places.ts`). */
+  branchPrefix?: () => string;
   /** How the plugins reach the agents (spec §9.3, agents/plugin-reach.ts): their tools on the bridge, their skills and
    *  agent definitions placed where a backend reads its own, and `Glossary` on the bridge. */
   plugins?: Pick<AgentsOptions, "pluginTools" | "pluginParts" | "glossary" | "judgeHere">;
@@ -656,7 +663,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         clock: input.clock,
         // A computer the registry doesn't know is judged at read-only, failing closed as the agents' manager does.
         levels: (c) => n.registry.get(c)?.level ?? "read-only", fence: (c) => (c === here ? fence : undefined),
-        localDevice: links.key.id, verify: deviceProofVerifier(links.registry, input.programKeys), deviceKind: (id) => links.registry.get(id)?.kind, rules: fileRuleStore(input.mossHome), localComputer: here,
+        localDevice: links.key.id, verify: deviceProofVerifier(links.registry, input.programKeys), deviceKind: (id) => links.registry.get(id)?.kind, ...(input.phonesAnswer === undefined ? {} : { phonesAnswer: input.phonesAnswer }), rules: fileRuleStore(input.mossHome), localComputer: here,
         // §9.1 at ask for risky actions: an edit of the user's ordinary files runs (the owner's ruling), and what is
         // left goes to the daemon's one safety reviewer (the node's), a card when it can't judge.
         // R1: the user's PATH is the login shell's, merged into the daemon's own at start (`login-shell-path.ts`).
@@ -915,6 +922,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       }));
       side = s;
       closers.push(() => s.close());
+      closers.push(markUnread(s.host));
+      closers.push(keepAwakeForSessions(s.host, links?.main?.power ?? osPowerKeeper({ log })));
       // A card's headline that names a bot names it as the user sees it (the user layer's name over its plugin's).
       if (broker) closers.push(broker.setBotNames((id) => (s.bots.has(id) ? s.bots.effective(id).name : undefined)));
       if (b.sideUp !== undefined) closers.push(b.sideUp(s));
@@ -1066,8 +1075,11 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           length: (id) => s.host.length(id),
           ...(b.contextWindowOf === undefined ? {} : { contextWindowOf: b.contextWindowOf }),
           ...(b.connectorsOf === undefined ? {} : { connectorsOf: b.connectorsOf }),
+          connectorsThere: (v) => (v.kind !== "coding" || !s.host.runsElsewhere(v.id) || place === undefined ? undefined : place.ask(v.computer, "session.act", { method: SESSIONS_METHODS.sessionConnectors.name, params: { id: v.id } })),
         };
-        Object.assign(input.handlers, laneMethodHandlers(sessionPanelMethods(panelDeps, wired.service)));
+        const panels = sessionPanelMethods(panelDeps, wired.service);
+        sessionMethods = { ...made, [SESSIONS_METHODS.sessionConnectors.name]: panels[SESSIONS_METHODS.sessionConnectors.name]! };
+        Object.assign(input.handlers, laneMethodHandlers(panels));
         closers.push(() => wired.close());
         wired.start();
         // Lane D's usage rows (`usage.rows`, `usage.summary`): its ledger, counting the bot side's sessions as they run.
@@ -1237,7 +1249,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           told: (from, raw): unknown => told.hear(from, raw), begin: (raw) => arriving.begin(raw),
           file: (raw) => answerFile(namedFilesDeps(fileDoor(), side!.host), raw),
         },
-        here: new StartPlaces({ self, userHome: input.userHome, startRoot: (root) => manager.startRoot(root), ...(input.github === undefined ? {} : { github: input.github }) }),
+        here: new StartPlaces({ self, userHome: input.userHome, startRoot: (root) => manager.startRoot(root), ...(input.agents && input.agents.branchPrefix ? { branchPrefix: input.agents.branchPrefix } : {}), ...(input.github === undefined ? {} : { github: input.github }) }),
         link: { transport: links.transport, registry: links.registry, level: () => computers.self().level, ...(links.main ? { isStale: (epoch: number, scope?: string) => links.main!.lease.isStale(epoch, scope) } : {}) },
       });
       const p: AnyPlace = place;

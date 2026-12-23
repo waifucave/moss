@@ -16,7 +16,7 @@ const upTo = (max: number) => z.string().max(max).optional();
 /** The settings that go along (`HANDED_META`): what this version doesn't know is left out. */
 const Meta = z.object({
   title: upTo(400), titleBy: upTo(32), pinned: z.boolean().optional(), backend: upTo(200), model: upTo(200), effort: upTo(32), definition: upTo(400), shellMode: upTo(32),
-  attachedComputer: upTo(200), level: upTo(32), chat: SessionChat.optional(), workBranches: z.array(z.string().max(256)).max(50).optional(), tasksClearedAt: z.number().finite().optional(),
+  attachedComputer: upTo(200), level: upTo(32), chat: SessionChat.optional(), pluginsOff: z.array(z.string().max(200)).max(1_000).optional(), workBranches: z.array(z.string().max(256)).max(50).optional(), tasksClearedAt: z.number().finite().optional(),
   archived: z.boolean().optional(), archivedWhy: upTo(300), organizedAt: z.object({ title: z.number().optional(), pinned: z.number().optional(), archived: z.number().optional() }).optional(),
   startedBy: z.unknown().optional(), wroteBy: z.array(z.string().max(200)).max(200).optional(), moved: z.array(Moved).max(MOVES_KEPT).optional(),
 });

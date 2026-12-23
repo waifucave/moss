@@ -134,7 +134,8 @@ function SessionRow({ session, props }: { session: SidebarSession; props: Sideba
   const mood = session.mood ?? derived.mood;
   const attention = derived.attention;
   const backend = session.look ?? { id: session.backend ?? "agent", name: session.backend ?? "Agent" };
-  const statusLabel = [backend.name, session.computer, attention ? S.agentStatus[attention] : mood].filter(Boolean).join(", ");
+  const unread = session.unread === true && attention === undefined && !selected && mood !== "thinking" && mood !== "working";
+  const statusLabel = [backend.name, session.computer, attention ? S.agentStatus[attention] : unread ? S.unread : mood].filter(Boolean).join(", ");
   // In a window of its own: a small mark, and a click brings that window forward (the shell's navigate does it).
   const own = props.windows?.includes(session.id) === true;
   const does = props.sessionMenu;
@@ -180,7 +181,7 @@ function SessionRow({ session, props }: { session: SidebarSession; props: Sideba
           </small>}
         </span>
         {session.offline === true && <span className="cl-sidebar__offline" role="img" aria-label={S.offlineOn(session.computer)} title={S.offlineOn(session.computer)}><IconOffline /></span>}
-        <span className="cl-sidebar__state" role="img" aria-label={statusLabel} title={statusLabel} data-mood={mood} data-status={attention} />
+        <span className="cl-sidebar__state" role="img" aria-label={statusLabel} title={statusLabel} data-mood={mood} data-status={attention} data-unread={unread || undefined} />
         {own && (
           <span className="cl-sidebar__own-window" role="img" aria-label={S.inOwnWindow} title={S.inOwnWindow}>
             <IconOwnWindow />
@@ -205,10 +206,10 @@ function SessionRow({ session, props }: { session: SidebarSession; props: Sideba
           opener={dots} row={{ title: session.title, ...(session.pinned ? { pinned: true } : {}), ...(session.archived ? { archived: true } : {}), ...(session.level !== undefined ? { level: session.level } : {}) }} ownWindow={own} beside={!waits} onClose={closeMenu}
           {...(does.onOpenPr && pr !== undefined ? { onOpenPr: () => does.onOpenPr!(session.id, pr.url) } : {})}
           {...(does.onWindow && !session.archived ? { onWindow: () => does.onWindow!(session.id) } : {})}
-          {...(does.onFolder && session.here ? { onFolder: () => does.onFolder!(session.id) } : {})}
+          {...(does.onFolder && session.here ? { onFolder: () => does.onFolder!(session.id), onProgram: (program: string) => does.onFolder!(session.id, program), ...(does.programs ? { programs: does.programs } : {}) } : {})}
           {...(does.onLevel && !session.archived ? { onLevel: does.onLevel } : {})}
           {...(does.onOrganize ? {
-            ...(session.archived ? {} : { onPin: () => does.onOrganize!(session.id, { pinned: !session.pinned }), onRename: () => setNaming(true) }),
+            ...(session.archived ? {} : { onPin: () => does.onOrganize!(session.id, { pinned: !session.pinned }), onRename: () => setNaming(true), ...(session.unread ? {} : { onUnread: () => does.onOrganize!(session.id, { unread: true }) }) }),
             onArchive: () => does.onOrganize!(session.id, { archived: !session.archived }),
           } : {})}
           {...(does.onCopy ? { onCopyId: () => does.onCopy!(session.id), ...(session.branch ? { onCopyBranch: () => does.onCopy!(session.branch!) } : {}) } : {})}
@@ -487,7 +488,7 @@ export function Sidebar(props: SidebarProps) {
             <IconGear />
           </button>
         )}
-        {accountMenu && <AccountMenu opener={accountButton} name={props.account.name} onSettings={props.onOpenSettings} onClose={closeAccountMenu}
+        {accountMenu && <AccountMenu opener={accountButton} name={props.account.name} onSettings={props.onOpenSettings} onClose={closeAccountMenu} {...(props.accountLinks ?? {})}
           {...(props.plan !== undefined ? { use: props.plan } : {})} {...(props.onOpenUsage !== undefined ? { onUsage: props.onOpenUsage } : {})} />}
       </div>
     </nav>

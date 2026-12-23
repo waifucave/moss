@@ -116,12 +116,12 @@ const KEPT: string[] = [
   "window: the kept session windows wait (the session list could not be read)",
   "window: 2 kept session window(s) not opened again (their sessions are gone)",
   "window: shown invisible while headless (the sealed smoke's input routing: opacity 0, ignores the mouse)",
-  "window: visible-on-xvfb: :99 is served by Xvfb; the host's surfaces are real visible windows",
-  "window: visible-on-xvfb asked for but not taken (CI is not true); the host's surfaces stay offscreen",
-  "window: visible-on-xvfb asked for but not taken (the server on :99 is Xorg, not Xvfb); the host's surfaces stay offscreen",
-  "window: visible-on-xvfb asked for but not taken (the server on :99 is not known, not Xvfb); the host's surfaces stay offscreen",
-  "window: visible-on-xvfb asked for but not taken (no DISPLAY); the host's surfaces stay offscreen",
-  "window: visible-on-xvfb asked for but not taken (not Linux); the host's surfaces stay offscreen",
+  "window: visible-on-xvfb: :99 is served by Xvfb; the windows are real visible ones",
+  "window: visible-on-xvfb asked for but not taken (CI is not true); the windows stay as a headless run has them",
+  "window: visible-on-xvfb asked for but not taken (the server on :99 is Xorg, not Xvfb); the windows stay as a headless run has them",
+  "window: visible-on-xvfb asked for but not taken (the server on :99 is not known, not Xvfb); the windows stay as a headless run has them",
+  "window: visible-on-xvfb asked for but not taken (no DISPLAY); the windows stay as a headless run has them",
+  "window: visible-on-xvfb asked for but not taken (not Linux); the windows stay as a headless run has them",
   "window 4 stayed unresponsive: restarting in safe mode",
   "window 4 went unresponsive; not answering: none",
   "window 4 went unresponsive; not answering: moss/shell, moss/sidebar",
@@ -340,6 +340,8 @@ const REDUCED: [string, string][] = [
   [`keys: moss/shell:new down failed: ${SECRET}`, "keys: a command's key (down) failed"],
   [`keys: reading the commands' keys failed: ${SECRET}`, "keys: reading the commands' keys failed"],
   [`keys: moss/shell:new failed: ${SECRET}`, "keys: a command failed"],
+  [`keys: a new session didn't open: ${SECRET}`, "keys: a new session didn't open"],
+  [`keys: the engine wasn't told about the key: ${SECRET}`, "keys: the engine wasn't told about the key"],
   [`overlap: no window list (${SECRET}); the in-page check stands alone`, "overlap: no window list; the in-page check stands alone"],
   [`overlap: the OS window list couldn't be read for a press (${SECRET}); the in-page check stands alone`, "overlap: the OS window list couldn't be read for a press; the in-page check stands alone"],
   [`prefs: not saved (${SECRET})`, "prefs: not saved"],
@@ -471,7 +473,7 @@ describe("what MOSS Code writes to its log file", () => {
       if (m > 0) dynamic[rel] = m;
     }
     expect(counts).toEqual({
-      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 201, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
+      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 203, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
       "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 5, "tray.ts": 1, "ui/electron.ts": 18, "ui/engine-send.ts": 1, "ui/model.ts": 2,
       "ui/runtime.ts": 14, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });
