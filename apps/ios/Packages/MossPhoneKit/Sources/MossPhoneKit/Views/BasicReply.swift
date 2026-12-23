@@ -75,10 +75,12 @@ struct ChoiceStyle: ButtonStyle {
     var chosen = false
     /// Drawn as if a finger were on it (a picture's first option).
     var held = false
-    func makeBody(configuration: Configuration) -> some View { Option(chosen: chosen, pressed: held || configuration.isPressed, label: configuration.label) }
+    /// The key that picks it, shown at its end.
+    var key: String?
+    func makeBody(configuration: Configuration) -> some View { Option(chosen: chosen, pressed: held || configuration.isPressed, key: key, label: configuration.label) }
 
     private struct Option<Label: View>: View {
-        let chosen: Bool, pressed: Bool, label: Label
+        let chosen: Bool, pressed: Bool, key: String?, label: Label
         @Environment(\.isEnabled) private var enabled
         var body: some View {
             let shape = RoundedRectangle(cornerRadius: ChoiceStyle.radius, style: .continuous), ink = Color(uiColor: .label)
@@ -86,6 +88,7 @@ struct ChoiceStyle: ButtonStyle {
                 label.font(.body).multilineTextAlignment(.leading).foregroundStyle(ink.opacity(enabled || chosen ? 1 : ChoiceStyle.waits))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if chosen { MossGlyph(.check, size: 18).foregroundStyle(ink).accessibilityHidden(true) }
+                if let key { KeyCap(ink: Theme.subtle, word: key) }
             }
             .padding(.horizontal, 14).padding(.vertical, 11)
             .frame(minHeight: 44)

@@ -27,6 +27,16 @@ final class QuestionRun {
 
     func turn(to p: Int) { withAnimation(.easeOut(duration: 0.16)) { at = p } }
 
+    /// Counts the asks to write the own words, which the view follows with the cursor.
+    private(set) var writes = 0
+    /// Option with a number: that option, or, with the number after the last one, the own words. False where there is none.
+    @discardableResult func pick(number: Int) -> Bool {
+        let n = question.questions[at].options.count
+        guard !sending, (1...n + 1).contains(number) else { return false }
+        if number <= n { mark(number - 1) } else { writes += 1 }
+        return true
+    }
+
     /// A press on an option marks it: the one, or one of several.
     func mark(_ i: Int) {
         guard !sending else { return }

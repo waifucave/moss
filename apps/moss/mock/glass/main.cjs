@@ -62,7 +62,7 @@ app.whenReady().then(async () => {
     const keyCode = /^(?:Digit|Key)(.)$/.exec(k.code)?.[1] ?? { Comma: ",", ArrowUp: "Up", ArrowDown: "Down", Escape: "Escape", Enter: "Return" }[k.code];
     const modifiers = [...(k.meta ? ["meta"] : []), ...(k.alt ? ["alt"] : [])];
     for (const type of ["keyDown", "keyUp"]) win.webContents.sendInputEvent({ type, keyCode, modifiers });
-    setTimeout(async () => { if (await win.webContents.executeJavaScript("document.querySelector('[role=dialog], dialog[open]') === null")) toBox(); }, 350);
+    setTimeout(async () => { if (await win.webContents.executeJavaScript("document.querySelector('[role=dialog], dialog[open]') === null && !document.activeElement?.matches('.ask__own input')")) toBox(); }, 350);
   });
   const toBox = () => { over.focus(); over.webContents.focus(); return over.webContents.executeJavaScript("document.querySelector('.composer__box textarea')?.focus()"); };
   ipcMain.on("letter", async (_e, k) => { await toBox(); over.webContents.sendInputEvent({ type: "char", keyCode: k.key }); });

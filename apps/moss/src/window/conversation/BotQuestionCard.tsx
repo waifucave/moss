@@ -4,6 +4,7 @@
 // empty message box.
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
+import { MAC } from "../keys";
 import { KeyCap } from "../ReturnSign";
 import { answerOf, type QuestionDraft } from "../../../../../plugins/moss/plugins/conversation/client/messages/QuestionMessage";
 import type { Question } from "../../../../../plugins/moss/plugins/conversation/client/types";
@@ -48,6 +49,18 @@ export function BotQuestionCard({ questions, name, answer, skip }: {
     if (!keys) return;
     const onKey = (e: KeyboardEvent): void => {
       const el = card.current, to = e.target;
+      // Option (Alt) with a number picks that option; the number after the last one is for the own words. Not Command: that goes to a bot.
+      const nth = e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey ? /^Digit([1-9])$/.exec(e.code)?.[1] : undefined;
+      if (nth !== undefined && el !== null && el.closest("[hidden]") === null && document.querySelector("[role=dialog], dialog[open]") === null) {
+        const row = el.querySelectorAll<HTMLElement>("[data-shown] > .ask__option")[Number(nth) - 1];
+        if (row === undefined) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.repeat) return;
+        const own = row.querySelector("input");
+        if (own !== null) own.focus(); else row.click();
+        return;
+      }
       if (e.key !== "Enter" || e.repeat || e.isComposing || e.keyCode === 229 || e.shiftKey || e.altKey || e.metaKey || e.ctrlKey || el === null || !(to instanceof HTMLElement) || el.closest("[hidden]") !== null) return;
       const box = to.closest(".composer");
       const mine = to === document.body || (el.contains(to) ? to.matches('.ask__option:is([aria-pressed="true"], [aria-checked="true"])')
@@ -62,7 +75,10 @@ export function BotQuestionCard({ questions, name, answer, skip }: {
     return () => document.removeEventListener("keydown", onKey, true);
   }, [keys]);
 
-  const send = (going: Promise<unknown>) => { setSent(true); going.then(undefined, () => setSent(false)); };
+  const send = (going: Promise<unknown>) => {
+    // Whoever wrote in the card writes on in the message box.
+    if (card.current?.contains(document.activeElement)) card.current.closest(".conversation")?.querySelector<HTMLElement>(".composer textarea")?.focus();
+    setSent(true); going.then(undefined, () => setSent(false)); };
   const keep = (i: number, draft: QuestionDraft) => { const all = drafts.map((d, j) => (j === i ? draft : d)); setDrafts(all); };
   const goOn = (i: number, all: QuestionDraft[]) => {
     const answers = questions.map((q, j) => answerOf(q, all[j]!));
@@ -75,6 +91,8 @@ export function BotQuestionCard({ questions, name, answer, skip }: {
     send(answer(keyed));
   };
 
+  const hint = (n: number) => (keys && n < 9 ? <KeyCap>{`${MAC ? "⌥" : "Alt "}${n + 1}`}</KeyCap> : null);
+
   const page = (q: Question, i: number) => {
     const draft = drafts[i]!, own = draft.other.trim() !== "";
     const others = questions.every((o, j) => j === i || answerOf(o, drafts[j]!) !== "");
@@ -82,7 +100,7 @@ export function BotQuestionCard({ questions, name, answer, skip }: {
     return (
       <div className="ask__page" key={i} data-shown={i === at || undefined} inert={i !== at} role="group" aria-label={q.question}>
         <p className="ask__question" dir="auto"><bdi>{q.question}</bdi></p>
-        {q.options.map((o) => {
+        {q.options.map((o, n) => {
           const on = draft.selected.includes(o.label);
           return (
             <button
@@ -96,6 +114,7 @@ export function BotQuestionCard({ questions, name, answer, skip }: {
                 {o.preview !== undefined && <code dir="auto">{o.preview}</code>}
               </span>
               {on && <MossIcon name="check" size={16} />}
+              {hint(n)}
             </button>
           );
         })}
@@ -105,6 +124,7 @@ export function BotQuestionCard({ questions, name, answer, skip }: {
             onChange={(e) => keep(i, { selected: q.multiSelect ? draft.selected : [], other: e.target.value })}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && !e.repeat) { e.preventDefault(); goOn(i, drafts); } }}
           />
+          {hint(q.options.length)}
         </label>
         <div className="ask__foot">
           <button type="button" className="ask__skip" data-question-skip disabled={sent} onMouseDown={stay} onClick={() => send(skip())}>Skip</button>

@@ -167,6 +167,8 @@ struct AttachedKeysField: UIViewRepresentable {
                 keys += [UIKeyCommand(input: UIKeyCommand.inputUpArrow, modifierFlags: .alternate, action: #selector(before)),
                          UIKeyCommand(input: UIKeyCommand.inputDownArrow, modifierFlags: .alternate, action: #selector(after))]
             }
+            // A bot's open question: Option with a number picks.
+            if QuestionRun.open != nil { keys += (1...9).map { UIKeyCommand(input: String($0), modifierFlags: .alternate, action: #selector(picks)) } }
             if stop != nil { keys.append(UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(stops))) }
             for key in keys { key.wantsPriorityOverSystemBehavior = true }
             return (super.keyCommands ?? []) + keys
@@ -179,6 +181,7 @@ struct AttachedKeysField: UIViewRepresentable {
         @objc private func before() { step(-1) }
         @objc private func after() { step(1) }
         @objc private func stops() { stop?() }
+        @objc private func picks(_ key: UIKeyCommand) { if let n = key.input.flatMap(Int.init) { QuestionRun.open?.pick(number: n) } }
 
         override func didMoveToWindow() { super.didMoveToWindow(); take() }
         /// Another field the person writes in (a question's own answer, a private entry): the cursor is never taken from it.

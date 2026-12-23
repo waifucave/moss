@@ -32,6 +32,7 @@ struct BotQuestionView: View {
         .cardRim(ChatRhythm.radius)
         .frame(maxWidth: 440, alignment: .leading)
         .accessibilityElement(children: .contain).accessibilityLabel("\(asker) asks")
+        .onChange(of: run.writes) { writing = run.at }
         .onAppear { QuestionRun.open = run }
         .onDisappear { if QuestionRun.open === run { QuestionRun.open = nil } }
     }
@@ -54,7 +55,8 @@ struct BotQuestionView: View {
                         }
                     }
                 }
-                .buttonStyle(ChoiceStyle(chosen: on)).disabled(run.sending)
+                .buttonStyle(ChoiceStyle(chosen: on, key: live ? key(i) : nil)).disabled(run.sending)
+                .modifier(PickKey(number: live && AttachedKeyboard.shared.here ? i + 1 : nil))
                 .contentShape(.hoverEffect, .rect(cornerRadius: ChoiceStyle.radius)).hoverEffect(.highlight)
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
@@ -89,10 +91,22 @@ struct BotQuestionView: View {
                       prompt: Text(q.options.isEmpty ? "Type your answer" : "Something else").foregroundStyle(Theme.subtle), axis: .vertical)
                 .font(.body).lineLimit(1...4).focused($writing, equals: live ? p : -1 - p).submitLabel(.send).disabled(run.sending)
                 .accessibilityLabel(run.all > 1 ? "Something else, question \(p + 1)" : "Something else")
+            if live, let word = key(q.options.count) { KeyCap(ink: Theme.subtle, word: word) }
         }
         .padding(.horizontal, Self.words).padding(.vertical, 11).frame(minHeight: 44)
         .background(Color(uiColor: .label).opacity(has ? ChoiceStyle.taken : ChoiceStyle.fill), in: RoundedRectangle(cornerRadius: ChoiceStyle.radius, style: .continuous))
         .contentShape(.rect(cornerRadius: ChoiceStyle.radius)).onTapGesture { writing = p }
+    }
+
+    /// With keys attached each option names its own; the number after the last one is for the own words.
+    private func key(_ i: Int) -> String? { AttachedKeyboard.shared.here && i < 9 ? "⌥\(i + 1)" : nil }
+
+    /// The same key where the cursor is in the card's own field.
+    private struct PickKey: ViewModifier {
+        let number: Int?
+        func body(content: Content) -> some View {
+            if let number, number < 10 { content.keyboardShortcut(KeyEquivalent(Character(String(number))), modifiers: .option) } else { content }
+        }
     }
 
     private func goOn() { writing = nil; run.goOn() }

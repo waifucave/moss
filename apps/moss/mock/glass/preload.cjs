@@ -85,7 +85,8 @@ window.addEventListener("keydown", (e) => {
     const arrow = e.altKey && !e.metaKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && document.querySelector(".composer__box textarea")?.value === "";
     // Return in the empty box is for a question's card in the page.
     const answers = e.key === "Enter" && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.repeat && e.target instanceof HTMLTextAreaElement && e.target.value === "";
-    if (chord || arrow || answers || (e.key === "Escape" && side)) to = "key";
+    const picks = e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && /^Digit[1-9]$/.test(e.code);
+    if (chord || arrow || answers || picks || (e.key === "Escape" && side)) to = "key";
   } else if (!words && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.length === 1 && e.key !== " " && document.documentElement.hasAttribute("data-glass")) to = "letter";
   if (to === undefined) return;
   e.preventDefault();
