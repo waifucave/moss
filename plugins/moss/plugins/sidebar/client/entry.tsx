@@ -11,7 +11,7 @@ import { endOfSession } from "@waifucave/moss-plugin-sdk/session-words";
 import { fieldText } from "./local";
 import { type AgentMarkProps, sessionShardState, Spot, useCore, useOpenLink, useSpotEntries, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useState } from "react";
-import { MoveSession } from "./MoveSession";
+import { useMoveSession } from "./MoveSession";
 import { Sidebar } from "./Sidebar";
 import { S } from "./strings";
 import { LEVEL_WORDS } from "@waifucave/moss-plugin-sdk/choice-menu";
@@ -139,7 +139,6 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   const [levels, setLevels] = useState<ReadonlyMap<string, string>>(() => new Map());
   /** The environments to move a session to: the ones that can be reached. */
   const [reachable, setReachable] = useState<readonly string[]>([]);
-  const [moving, setMoving] = useState<{ id: string; title: string; to: string } | undefined>(undefined);
   const [offlineComputers, setOfflineComputers] = useState<ReadonlySet<string>>(() => new Set());
   const [sessionActivity, setSessionActivity] = useState<ReadonlyMap<string, ActivityState>>(() => new Map());
   const core = useCore();
@@ -369,7 +368,7 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
     onOpenPr: (_id: string, url: string) => void openLink(url).catch(() => false),
     onCopy: (text: string) => void globalThis.navigator?.clipboard?.writeText(text).catch(() => undefined),
     ...(core ? { onOrganize: (id: string, edit: object) => ask("session.organize", { id, edit }), onDelete: (id: string) => ask("session.delete", { id }), onFolder: (id: string) => ask("session.folderOpen", { id }) } : {}),
-    ...(core ? { onMove: (id: string, title: string, to: string) => setMoving({ id, title, to }) } : {}),
+    ...(core ? { onMove: (id: string, title: string, to: string) => move.open(id, title, to) } : {}),
     onLevel: () => props.navigate({ route: "settings", params: { section: "levels" } }),
   };
   const archived = sessions.filter((x) => (x.kind === "coding" || x.kind === "agent") && x.archived === true).map((x) => rowOf(x));
@@ -377,15 +376,12 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   // The page that moves a session lies over the window, so it steps aside while a request waits in what the window shows: it never lies over one.
   const asks = [...projects.flatMap((p) => p.sessions), ...archived].some((x) => needsYouCount(x.needsYou) > 0 && (shownId === undefined || shownId === x.id));
   const call = useCallback((method: string, params: unknown) => (core!.call as (m: string, p: unknown) => Promise<unknown>)(method, params), [core]);
-  const move = moving !== undefined && core ? (
-    <MoveSession key={`${moving.id} ${moving.to}`} session={moving.id} title={moving.title} to={moving.to} aside={asks} call={call}
-      onOpen={(id) => { setMoving(undefined); go({ kind: "agent", agentId: id }); }} onClose={() => setMoving(undefined)} />
-  ) : null;
+  const move = useMoveSession({ call: core ? call : undefined, aside: asks, onOpen: (id) => go({ kind: "agent", agentId: id }) });
 
-  if (collapsed) return move;
+  if (collapsed) return move.page;
   return (
     <>
-    {move}
+    {move.page}
     <Sidebar
       route={toSidebarRoute(props.route)}
       onNavigate={go}

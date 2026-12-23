@@ -1,7 +1,8 @@
 // The page that moves a session to another of the person's environments, over the window. The engine does the moving and says how it stands
 // (`session.moveStatus`, asked about once a second while the page is open); every step is the person's own press. Closing the page stops
 // nothing: a move that began goes on, and the page opens where it stands. While a request waits in the window the page steps aside, so it
-// never lies over one.
+// never lies over one. A session of either kind uses it: one with a folder (coding) and one without (a chat), for which the answers simply
+// leave the folder's part out. `useMoveSession` is the page for whatever opens it (a menu, a button), `MoveButton` the button.
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -23,10 +24,10 @@ export interface MoveItem {
 /** How a move stands (the protocol's `MoveState`). */
 export type MoveStand =
   | { state: "packing"; computer: string; asking: boolean }
-  | { state: "ready"; computer: string; agent: "answered" | "silent" | "unasked"; note?: string; place: string; worktree: boolean; size: number; free: number; things: MoveItem[] }
+  | { state: "ready"; computer: string; agent: "answered" | "silent" | "unasked"; note?: string; place?: string; worktree?: boolean; size: number; free: number; things: MoveItem[] }
   | { state: "moving"; computer: string; step: "reading" | "copying" | "placing"; percent?: number }
   | { state: "waiting"; computer: string; copy?: string }
-  | { state: "done"; computer: string; root: string }
+  | { state: "done"; computer: string; root?: string }
   | { state: "failed"; computer: string; why: string }
   | { state: "stopped"; computer: string };
 
@@ -120,7 +121,7 @@ export function MovePage({ title, to, stand, refused, busy = false, onPrepare, o
     case "ready":
       body = (
         <>
-          <p>{S.movePlace(where, placeWords(stand.place))}{stand.worktree && ` ${S.moveWorktree}`}</p>
+          <p>{stand.place === undefined ? S.moveWhole(where) : S.movePlace(where, placeWords(stand.place))}{stand.worktree && ` ${S.moveWorktree}`}</p>
           <p className="cl-move__quiet">{S.moveSize(sizeWords(stand.size), sizeWords(stand.free))}</p>
           {stand.agent === "silent" && <p className="cl-move__quiet">{S.moveSilent}</p>}
           {stand.note !== undefined && stand.note !== "" && (
@@ -129,9 +130,9 @@ export function MovePage({ title, to, stand, refused, busy = false, onPrepare, o
               {noted && <p className="cl-move__note">{stand.note}</p>}
             </>
           )}
-          {things.length > 0 && <h3 className="cl-move__label">{S.moveThings}</h3>}
+          {things.length > 0 && <h3 className="cl-move__label">{stand.place === undefined ? S.moveThingsAlone : S.moveThings}</h3>}
           <Things things={things} taken={taken} onToggle={(id) => setTaken((was) => { const next = new Set(was); if (!next.delete(id)) next.add(id); return next; })} />
-          <p className="cl-move__quiet">{S.moveStays}</p>
+          {stand.place !== undefined && <p className="cl-move__quiet">{S.moveStays}</p>}
         </>
       );
       foot = <>{button(S.moveCancel, onStop)}{button(S.moveGo(where), () => onGo(things.filter((t) => taken.has(t.id)).map((t) => t.id)), true)}</>;
@@ -151,7 +152,7 @@ export function MovePage({ title, to, stand, refused, busy = false, onPrepare, o
       foot = stand.copy === undefined ? button(S.moveCopy, onCopy, true) : button(S.moveOpenCopy, () => onOpen(stand.copy), true);
       break;
     case "done":
-      body = <><p role="status">{S.moveDone(where)}</p><p className="cl-move__quiet">{placeWords(stand.root)}</p></>;
+      body = <><p role="status">{S.moveDone(where)}</p>{stand.root !== undefined && <p className="cl-move__quiet">{placeWords(stand.root)}</p>}</>;
       foot = button(S.moveOpen, () => onOpen(), true);
       break;
     case "failed":
@@ -216,4 +217,22 @@ export function MoveSession({ session, title, to, aside, call, onOpen, onClose }
       onGo={(take) => act("session.moveGo", { take })} onStop={() => act("session.moveStop")} onCopy={() => act("session.moveCopy")} onOpen={(id) => onOpen(id ?? session)} />,
     document.querySelector<HTMLElement>(".cl-window") ?? document.body,
   );
+}
+
+/** What a menu or a button needs to open the page: `open` with the session and where to, and `page` to draw. */
+export function useMoveSession({ call, aside, onOpen }: { call: Call | undefined; aside: boolean; onOpen(session: string): void }): { open(id: string, title: string, to: string): void; page: ReactNode } {
+  const [moving, setMoving] = useState<{ id: string; title: string; to: string } | undefined>(undefined);
+  const open = useCallback((id: string, title: string, to: string) => setMoving({ id, title, to }), []);
+  return {
+    open,
+    page: moving === undefined || call === undefined ? null : (
+      <MoveSession key={`${moving.id} ${moving.to}`} session={moving.id} title={moving.title} to={moving.to} aside={aside} call={call}
+        onOpen={(id) => { setMoving(undefined); onOpen(id); }} onClose={() => setMoving(undefined)} />
+    ),
+  };
+}
+
+/** The button that opens the page for one environment: "Move here" where that is the one the person sits at. */
+export function MoveButton({ to, here, disabled = false, onPress }: { to: string; here: boolean; disabled?: boolean; onPress(to: string): void }) {
+  return <button type="button" className="cl-move__button" title={S.moveGo(to)} disabled={disabled} onClick={() => onPress(to)}>{here ? S.moveHere : S.moveGo(to)}</button>;
 }

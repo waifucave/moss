@@ -3,8 +3,9 @@
 import { computerView, fakeApi, fakeCore, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { ComputerView, SessionView } from "@waifucave/moss-plugin-sdk";
 import type { EntryComponent } from "../client/local";
+import { MoveButton, useMoveSession } from "../client/MoveSession";
 import { afterEach, describe, expect, test } from "bun:test";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { agentStatus, LISTING, SidebarEntry, type SidebarEntryProps, toShellRoute, toSidebarRoute, type ShellRoute } from "../client/entry";
 
 afterEach(cleanup);
@@ -533,6 +534,23 @@ describe("a hidden sidebar", () => {
     expect(document.querySelector(".cl-sidebar")).not.toBeNull();
     expect(screen.getByRole("button", { name: "Hide the sidebar" })).toBeTruthy();
   });
+});
+
+test("a session with no folder uses the same page, and a button opens it: Move here for the environment the person sits at", async () => {
+  const asked: [string, unknown][] = [];
+  const call = async (method: string, params: unknown) => { asked.push([method, params]); return method === "session.moveStatus" ? { state: "ready", computer: "Studio", agent: "unasked", size: 2_000, free: 9_000_000, things: [] } : { ok: true }; };
+  function Chat() {
+    const move = useMoveSession({ call, aside: false, onOpen: () => undefined });
+    return <><MoveButton to="Studio" here onPress={(to) => move.open("chat-1", "Trip ideas", to)} /><MoveButton to="Laptop" here={false} onPress={() => undefined} />{move.page}</>;
+  }
+  render(<Chat />);
+  expect(screen.getByRole("button", { name: "Move to Laptop" })).toBeTruthy();
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Move here" })); await settle(); });
+  const page = screen.getByRole("dialog");
+  expect(page.textContent).toContain("The whole conversation goes to Studio.");
+  expect(page.textContent).not.toContain("folder");
+  await act(async () => { fireEvent.click(within(page).getByRole("button", { name: "Move to Studio" })); await settle(); });
+  expect(asked.find(([m]) => m === "session.moveGo")).toEqual(["session.moveGo", { id: "chat-1", take: [] }]);
 });
 
 test("named projects group their lead and members across folders beside independent sessions", async () => {

@@ -72,6 +72,7 @@ const MOVE_THINGS = [
 const MOVE_STANDS: [string, string, MoveStand | null][] = [
   ["start", "Before anything is asked", null],
   ["ready", "The list to choose from", { state: "ready", computer: "Studio", agent: "answered", note: "The page reads its pictures from that folder.", place: "home/Studio/projects/garden", worktree: true, size: 1_240_000_000, free: 382_000_000_000, things: MOVE_THINGS }],
+  ["chat", "A session with no folder", { state: "ready", computer: "Studio", agent: "unasked", size: 2_400_000, free: 382_000_000_000, things: MOVE_THINGS.slice(1, 3) }],
   ["moving", "On its way", { state: "moving", computer: "Studio", step: "copying", percent: 62 }],
   ["waiting", "The other environment can't be reached", { state: "waiting", computer: "Studio" }],
   ["done", "It is there", { state: "done", computer: "Studio", root: "home/Studio/projects/garden" }],
