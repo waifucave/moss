@@ -71,7 +71,7 @@
   border-radius: var(--moss-radius-medium);
   background: transparent;
   color: var(--moss-color-text);
-  font-size: var(--moss-font-size-body);
+  font-size: var(--moss-font-size-control);
   text-align: left;
   cursor: pointer;
 }

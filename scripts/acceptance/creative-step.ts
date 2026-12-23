@@ -30,7 +30,7 @@ export const CREATIVE_PREVIEW_STEP = "creative: the Files panel's preview of a .
 export const CREATIVE_CLOSE_STEP = "creative: a panel with an edited document asks the shell's \"Close X? It has changes that aren't saved\" when closed; after a save it doesn't (no stale question); each panel closed and opened again starts its editor again";
 export const CREATIVE_KEY_STEP = "creative: the person's own save key (Cmd+S on macOS, Ctrl+S elsewhere, real key presses) in PDF and in Vector writes the change: closed, opened again, and the change is in the file; the same with Shift, which asks for a place and leaves the first file as it was; Vector asks for its place the first time and then no more, and never writes over the .svg it opened";
 export const CREATIVE_STROKE_STEP = "creative: a stroke drawn by hand with a pause in it, the button held, goes where the hand went in PDF and in Vector: every point the saved file holds is on the way it was given, none anywhere else";
-export const CREATIVE_READ_STEP = "creative: a scanned page with no text of its own in PDF: Recognize Text has the computer's own text recognition read it (macOS, Windows, or Tesseract on a Linux that has it), its words are selected with the mouse and highlighted, and a PDF reader that isn't the editor's (macOS's own, else Mozilla's) finds them, accents included, in the file that was saved; the file opens again; on a Linux without Tesseract the command isn't offered";
+export const CREATIVE_READ_STEP = "creative: a scanned page with no text of its own in PDF: Recognize Text has the computer's own text recognition read it (macOS, Windows, or Tesseract on a Linux that has it), its words are selected with the mouse and highlighted, and a PDF reader that isn't the editor's (macOS's own, else Mozilla's) finds them, accents included, in the file that was saved; the file opens again (GitHub's Mac has no neural engine, so the preparation a person's Mac makes at the first page isn't in this row); on a Linux without Tesseract the command isn't offered";
 export const CREATIVE_DESIGN_STEP = "creative: the Design panel's bundled editor started; a REST .json opened by the bot (a save in place refused, the file byte-identical) and saved as a .figcraft beside it, a shape added (CreativeExecute) and saved in place (CreativeSave): the file on disk changed, no unsaved dot, and it re-opens holding the shape";
 export const CREATIVE_DESIGN_FIG_STEP = "creative: a .fig opened in Design is never saved in place: the bot's CreativeSave to its own path (and with none) is refused with \"a .fig is opened as a copy; save as .figcraft, or export a .fig under another name\" and the file is byte-identical, while a Save as .figcraft beside it is written";
 export const CREATIVE_DESIGN_OPEN_STEP = "creative: the Files panel offers \"Open in Design\" for a .fig (a way in, never a preview of the plugin's), and pressing it opens the .fig in the Design panel as a copy";
@@ -878,7 +878,10 @@ async function readsAsText(file: string): Promise<string> {
   return r.stdout.replace(/\s+/g, " ").trim();
 }
 
-/** Row: Recognize Text in the PDF panel is the computer's own text recognition (plugins/creative/host/read.ts). */
+/** Row: Recognize Text in the PDF panel is the computer's own text recognition (plugins/creative/host/read.ts).
+ *  What it does NOT prove: a Mac with a neural engine, which a person's has and GitHub's virtual one hasn't. There macOS prepares its reader at the
+ *  first page, for up to a minute, and has to keep that in the plugin's own folder (`programIn`); without that folder it read no page on a real Mac
+ *  while this row's Mac read them all. That case is tried by hand, in a copy of MOSS on a real Mac. */
 export async function creativeReadStep(ctx: ExampleCtx): Promise<string> {
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
   return guard("read", async () => {

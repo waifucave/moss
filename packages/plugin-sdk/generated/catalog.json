@@ -2311,14 +2311,14 @@
       "name": "color.attention",
       "type": "color",
       "default": "#C27C00",
-      "dark": "#ECD575",
+      "dark": "#FAB41B",
       "doc": "Needs you: a waiting card, a question for the user."
     },
     {
       "name": "color.attention.text",
       "type": "color",
       "default": "#8A5A00",
-      "dark": "#ECD575",
+      "dark": "#FAB41B",
       "doc": "Attention carrying text."
     },
     {
@@ -2588,7 +2588,7 @@
     {
       "name": "font.serif",
       "type": "fontFamily",
-      "default": "ui-serif, \"New York\", \"Iowan Old Style\", \"Noto Serif\", Georgia, serif",
+      "default": "ui-serif, \"New York\", \"Iowan Old Style\", \"Noto Serif\", Georgia, \"Liberation Serif\", \"DejaVu Serif\", serif",
       "doc": "The serif accent."
     },
     {

@@ -19,7 +19,8 @@ import { FrameReader, MAX_FRAME } from "../frames";
 import { bundledLinkBinary } from "../sidecar-binary";
 import { PairingService } from "../pairing";
 import { followRegistry, pipeWriter, type SidecarProcess, SidecarWire, type SidecarWireOptions, spawnSidecar, INCOMING_STREAM_WINDOW, STREAM_WINDOW } from "../sidecar-wire";
-import { type DeviceLinks, startDeviceLinks } from "../node";
+import { type DeviceLinks, startDeviceLinks, startKeySync } from "../node";
+import { notifyingSecretStore } from "../../sync/keys";
 import { MossLinkTransport } from "../transport";
 import { CLOSE_LOST, LIVE_STREAM_WINDOW, RESET_CONN_LOST, type WireConn, WireOffline, type WireStream } from "../wire";
 
@@ -221,6 +222,56 @@ describe.skipIf(!built)("link sidecar (iroh on loopback)", () => {
     expect(link.view().up).toBe(false);
     expect(isContractError(await link.request("echo", 1).catch((x: unknown) => x), "refused")).toBe(true);
   }, 40_000);
+
+  test("a computer removed while it was off drops the copies when it comes back: its engine starts again, dials, and is told at the door", async () => {
+    const where = new Map<string, DeviceLinks>();
+    const directory = { target: (id: string) => { const p = where.get(id); return p ? { key: p.key.publicKey, direct: p.localAddresses().direct } : undefined; } };
+    const start = async (name: string, home: string, store: MemorySecretStore) => {
+      const l = await startDeviceLinks({
+        home, store, clock, self: { name }, directory,
+        sidecar: { binary: BIN, relay: "disabled", bind: "127.0.0.1:0", n0Lookup: false }, transport: { redialBackoffMs: [0, 200, 200, 200] },
+      });
+      where.set(l.key.id, l);
+      return l;
+    };
+    const keysOn = async (l: DeviceLinks, home: string, contract: MemorySecretStore, items: Map<string, string>, notices: string[]) => {
+      const named = notifyingSecretStore({
+        get: async (n) => items.get(n) ?? null, set: async (n, v) => { items.set(n, v); }, delete: async (n) => items.delete(n),
+      });
+      // Every five minutes at most, as in the engine: what is told at the door is acted on at once.
+      const k = await startKeySync(l, { home, contract, named, notices: { add: (n) => notices.push(n.kind) } });
+      return { named, k };
+    };
+    const homes = { a: mkdtempSync(join(tmpdir(), "moss-h-off-a-")), b: mkdtempSync(join(tmpdir(), "moss-h-off-b-")) };
+    const stores = { a: new MemorySecretStore(), b: new MemorySecretStore() };
+    const a = await start("Studio", homes.a, stores.a);
+    stops.push(() => a.close());
+    const b = await start("Laptop", homes.b, stores.b);
+    const view = await a.pairing.begin();
+    const joined = await b.pairing.join(view.qr!);
+    await waitFor(() => a.pairing.get(view.pairingId)?.status === "words");
+    await Promise.all([a.pairing.confirm(view.pairingId, joined.words!, { terminal: true }), b.pairing.confirm(view.pairingId, joined.words!, { terminal: true })]);
+    await waitFor(() => a.registry.get(b.key.id) !== undefined && b.registry.get(a.key.id) !== undefined);
+    const aItems = new Map<string, string>(), bItems = new Map<string, string>(), bNotices: string[] = [];
+    const ka = await keysOn(a, homes.a, stores.a, aItems, []);
+    stops.push(() => ka.k.close());
+    const kb = await keysOn(b, homes.b, stores.b, bItems, bNotices);
+    await ka.named.set("exa-api-key", "sk-dummy-1");
+    await waitFor(() => bItems.has("exa-api-key") && kb.k.stream.meta("named:exa-api-key") !== undefined, 15_000);
+    // Off: its engine is gone when the person removes it.
+    kb.k.close();
+    await b.close();
+    await a.registry.revoke(b.key.id);
+    expect(bItems.has("exa-api-key")).toBe(true);
+    // Days later it starts again.
+    const again = await start("Laptop", homes.b, stores.b);
+    stops.push(() => again.close());
+    const kc = await keysOn(again, homes.b, stores.b, bItems, bNotices);
+    stops.push(() => kc.k.close());
+    await waitFor(() => !bItems.has("exa-api-key"), 15_000);
+    await waitFor(() => bNotices.includes("keys-removed-revoked"));
+    expect(aItems.get("exa-api-key")).toBe("sk-dummy-1");
+  }, 60_000);
 
   test("a key the core didn't allow is closed at the sidecar's door", async () => {
     const a = await device("Studio");

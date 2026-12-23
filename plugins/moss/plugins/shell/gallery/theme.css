@@ -69,7 +69,7 @@
   --moss-card-font-family: system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", "Noto Sans", Ubuntu, Cantarell, sans-serif;
   --moss-card-font-size: 14px;
   --moss-font-sans: system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", "Noto Sans", Ubuntu, Cantarell, sans-serif;
-  --moss-font-serif: ui-serif, "New York", "Iowan Old Style", "Noto Serif", Georgia, serif;
+  --moss-font-serif: ui-serif, "New York", "Iowan Old Style", "Noto Serif", Georgia, "Liberation Serif", "DejaVu Serif", serif;
   --moss-font-mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace;
   --moss-font-display: system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", "Noto Sans", Ubuntu, Cantarell, sans-serif;
   --moss-font-size-tiny: 11px;
@@ -216,8 +216,8 @@
   --moss-color-accent-text: #F2F2F2;
   --moss-color-accent-soft: #FFFFFF1F;
   --moss-color-accent-contrast: #111111;
-  --moss-color-attention: #ECD575;
-  --moss-color-attention-text: #ECD575;
+  --moss-color-attention: #FAB41B;
+  --moss-color-attention-text: #FAB41B;
   --moss-color-danger: #D7706A;
   --moss-color-success: #8CC283;
   --moss-color-diff-added: #8CC283;

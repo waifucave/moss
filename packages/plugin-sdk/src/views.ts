@@ -71,6 +71,7 @@ export type SessionView = {
   archived?: boolean;
   archivedWhy?: string;
   pinned?: boolean;
+  transcript?: "short" | "all";
   unread?: true;
   awake?: true;
   turnTokens?: number;
@@ -102,6 +103,7 @@ export type SessionView = {
   }[];
   icon?: string;
   sideOf?: string;
+  branchOf?: string;
 };
 
 export type ArchivedSessionView = {

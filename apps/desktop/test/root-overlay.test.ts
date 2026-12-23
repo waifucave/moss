@@ -153,6 +153,18 @@ describe("the drag strip, the one fixed element, is off wherever the shell's fra
     expect(strip.hasAttribute("data-floating")).toBe(true);
     onMessage!({ type: "core-notices-placement", floating: false });
     expect(strip.hasAttribute("data-floating")).toBe(false);
+    // MOSS's own shell draws the bell inside its frame meanwhile: the root takes no room for one, so nothing in the window moves.
+    expect(strip.hasAttribute("data-in-shell")).toBe(true);
+    expect(declarations("#moss-notices[data-in-shell]").display).toBe("none");
+    onMessage!({ type: "core-notices-placement", floating: true });
+    expect([strip.hasAttribute("data-floating"), strip.hasAttribute("data-in-shell")]).toEqual([true, false]);
+    // Another shell has no bell of its own: the root's stays, in the flow under the stage.
+    const shell = document.querySelector<HTMLElement>("#moss-stage iframe")!;
+    shell.dataset.mossLayer = "other-shell";
+    onMessage!({ type: "core-notices-placement", floating: false });
+    expect([strip.hasAttribute("data-floating"), strip.hasAttribute("data-in-shell")]).toEqual([false, false]);
+    shell.dataset.mossLayer = "moss";
+    onMessage!({ type: "core-notices-placement", floating: false });
 
     onMessage!({ type: "core-page-aside", aside: true });
     await wait();

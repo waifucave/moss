@@ -65,6 +65,7 @@ export function Composer(props: ComposerProps) {
     value,
     onChange,
     onSend,
+    next,
     notice,
     attachments = [],
     onAttach,
@@ -89,12 +90,14 @@ export function Composer(props: ComposerProps) {
     mic,
     slash,
     initialMenu,
+    openLevel,
     controlsInside = false,
     place,
     context,
     contextLater = false,
     branches,
     folder,
+    environments,
     plugins,
   } = props;
   const ownField = useRef<HTMLTextAreaElement>(null);
@@ -102,14 +105,15 @@ export function Composer(props: ComposerProps) {
   const modelPill = useRef<HTMLButtonElement>(null);
   const levelPill = useRef<HTMLButtonElement>(null);
   const attachedPill = useRef<HTMLButtonElement>(null);
+  const environmentPill = useRef<HTMLButtonElement>(null);
   const noteId = useId();
   const [dragging, setDragging] = useState(false);
   // The model menu shows the signed-in providers' models; the rest of the catalog (a thousand more) is one press away.
   const [allModels, setAllModels] = useState(false);
   const [find, setFind] = useState("");
   const optionPills = useRef(new Map<string, HTMLButtonElement | null>());
-  const [menu, setMenu] = useState<"add" | "model" | "level" | "attached" | "folder" | "branch" | "context" | `option:${string}` | null>(() =>
-    initialMenu === "model" && model ? "model" : initialMenu === "level" && level ? "level" : null,
+  const [menu, setMenu] = useState<"add" | "model" | "level" | "attached" | "folder" | "environment" | "branch" | "context" | `option:${string}` | null>(() =>
+    initialMenu === "model" && model ? "model" : initialMenu === "level" && level ? "level" : initialMenu === "environment" && environments ? "environment" : null,
   );
   const closeMenu = useCallback(() => { setMenu(null); setFind(""); }, []);
   const addButton = useRef<HTMLButtonElement>(null);
@@ -138,6 +142,13 @@ export function Composer(props: ComposerProps) {
     setSlashActive(0);
     setSlashPicked(false);
   }, [line?.token]);
+  const levelAsked = useRef<number | undefined>(undefined);
+  const levelReady = level?.onRequest !== undefined && !cardPending;
+  useEffect(() => {
+    if (openLevel === undefined || !levelReady || levelAsked.current === openLevel) return;
+    levelAsked.current = openLevel;
+    setMenu("level");
+  }, [openLevel, levelReady]);
   // Each time the list opens it is read again, and the other menus close.
   const onSlashOpen = slash?.onOpen;
   useEffect(() => {
@@ -407,12 +418,18 @@ export function Composer(props: ComposerProps) {
           <span className="cl-composer__pill-label" data-drop-order="2">{place.folder.name}</span>
         </button>
       ))}
-      {place.computer && !attached && (
+      {place.computer && !attached && (environments !== undefined ? (
+        <button ref={environmentPill} type="button" className="cl-composer__pill" data-place="environment" title={place.computer.name} aria-label={S.environment(place.computer.name)} aria-haspopup="menu" aria-expanded={menu === "environment"} disabled={cardPending}
+          onClick={() => setMenu((m) => (m === "environment" ? null : "environment"))}>
+          {kindIcon(place.computer)}
+          <span className="cl-composer__pill-label" data-drop-order="2">{place.computer.name}</span>
+        </button>
+      ) : (
         <span className="cl-composer__pill cl-composer__pill--static" data-place="environment" title={place.computer.name} aria-label={S.environment(place.computer.name)}>
           {kindIcon(place.computer)}
           <span className="cl-composer__pill-label" data-drop-order="2">{place.computer.name}</span>
         </span>
-      )}
+      ))}
       {place.branch !== undefined && (
         branches === undefined ? (
           <span className="cl-composer__pill cl-composer__pill--static" data-place="branch" title={place.branch} aria-label={S.branch(place.branch)}>
@@ -547,6 +564,15 @@ export function Composer(props: ComposerProps) {
           },
         ]}
       />
+    ) : menu === "environment" && environments && place?.computer ? (
+      <ChoiceMenu label={S.environment(place.computer.name)} side="start" opener={environmentPill} onClose={closeMenu} sections={[
+        { items: [{ id: "here", label: place.computer.name, detail: S.environmentHere, icon: kindIcon(place.computer), checked: true, action: true, stays: true }] },
+        ...(environments.onContinue === undefined ? [] : [{ items: environments.others.map((e) => ({ id: e.name, label: S.continueOn(e.name), icon: kindIcon(e), action: true, ...(e.off === undefined ? { onPick: () => environments.onContinue!(e.name) } : { off: true, detail: e.off }) })) }]),
+        ...(environments.onNew === undefined ? [] : [{ items: [
+          { id: "new", label: S.newSession, icon: <IconPlus />, action: true, onPick: () => environments.onNew!() },
+          ...(environments.others.length === 0 ? [] : [{ id: "new-on", label: S.newSessionOn, icon: <IconMonitor />, submenu: { label: S.newSessionOn, sections: [{ items: environments.others.map((e) => ({ id: `new:${e.name}`, label: e.name, icon: kindIcon(e), action: true, ...(e.off === undefined ? { onPick: () => environments.onNew!(e.name) } : { off: true, detail: e.off }) })) }] } }]),
+        ] }]),
+      ].filter((x) => x.items.length > 0)} />
     ) : menu === "folder" && folder && place?.folder ? (
       <ChoiceMenu label={S.folder(place.folder.name)} side="start" opener={folderPill} onClose={closeMenu} sections={[
         { items: [
@@ -662,6 +688,11 @@ export function Composer(props: ComposerProps) {
       {openMenu && <div className="cl-composer__menu-place">{openMenu}</div>}
       {slashList && <div className="cl-composer__menu-place">{slashList}</div>}
       {slashResult}
+      {next && (
+        <div className="cl-composer__next" role="group" aria-label={S.next}>
+          {next.messages.map((text) => <button key={text} type="button" className="cl-composer__next-one" title={text} onClick={() => next.onPick(text)}><span className="cl-composer__next-words">{text}</span></button>)}
+        </div>
+      )}
       <UltraThinMaterial surface="composer" underlay className="cl-composer__box">
         {attachments.length > 0 && (
           <ul className="cl-composer__attachments">

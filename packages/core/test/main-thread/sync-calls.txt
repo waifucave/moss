@@ -740,6 +740,13 @@ devices/terminal-changes.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 devices/terminal-changes.ts | readFileSync | 1 | NOT YET JUDGED (LS)
 devices/terminal-changes.ts | renameSync | 1 | NOT YET JUDGED (LS)
 devices/terminal-changes.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
+diffs/edit-lines.ts | existsSync | 1 | kept sync: files of at most 64 KB before packing in the session's own diffs folder of the MOSS home, on the local disk, 4 MB of lines in all, only as the person opens what some steps changed
+diffs/edit-lines.ts | mkdirSync | 1 | kept sync: one packed file of at most 64 KB before packing, or a look at names, in the session's own diffs folder of the MOSS home, on the local disk, as an edit of its agent is recorded
+diffs/edit-lines.ts | readFileSync | 1 | kept sync: files of at most 64 KB before packing in the session's own diffs folder of the MOSS home, on the local disk, 4 MB of lines in all, only as the person opens what some steps changed
+diffs/edit-lines.ts | readdirSync | 1 | kept sync: one packed file of at most 64 KB before packing, or a look at names, in the session's own diffs folder of the MOSS home, on the local disk, as an edit of its agent is recorded
+diffs/edit-lines.ts | renameSync | 1 | kept sync: one packed file of at most 64 KB before packing, or a look at names, in the session's own diffs folder of the MOSS home, on the local disk, as an edit of its agent is recorded
+diffs/edit-lines.ts | rmSync | 2 | kept sync: one packed file of at most 64 KB before packing, or a look at names, in the session's own diffs folder of the MOSS home, on the local disk, as an edit of its agent is recorded
+diffs/edit-lines.ts | writeFileSync | 2 | kept sync: one packed file of at most 64 KB before packing, or a look at names, in the session's own diffs folder of the MOSS home, on the local disk, as an edit of its agent is recorded
 diffs/store.ts | existsSync | 1 | NOT YET JUDGED (LS)
 diffs/store.ts | mkdirSync | 1 | NOT YET JUDGED (LS)
 diffs/store.ts | readFileSync | 1 | NOT YET JUDGED (LS)
@@ -1904,6 +1911,7 @@ sync/bots.ts | openSync | 1 | NOT YET JUDGED (LS)
 sync/bots.ts | readdirSync | 1 | NOT YET JUDGED (LS)
 sync/bots.ts | rmSync | 1 | NOT YET JUDGED (LS)
 sync/bots.ts | writeSync | 1 | NOT YET JUDGED (LS)
+sync/left-copies.ts | rmSync | 1 | kept sync: one small list in MOSS's own sync folder, once, after this environment was removed and its last copy is gone
 sync/memory-files.ts | closeSync | 3 | NOT YET JUDGED (LS)
 sync/memory-files.ts | fstatSync | 2 | NOT YET JUDGED (LS)
 sync/memory-files.ts | lstatSync | 10 | NOT YET JUDGED (LS)

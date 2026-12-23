@@ -53,7 +53,8 @@ export function composerOffersMethods(deps: ComposerOffersDeps): Record<string, 
       }
       const here = deps.heldHere(v);
       const { models: listed, default: fallback, options } = await deps.models(id);
-      const modes = bot || !here || !isPhoneCaller(caller) || !caller.device || !deps.phoneMay?.(caller.device) ? [] : composerModes(options);
+      // A side chat only reads: it has no mode to choose.
+      const modes = bot || v.sideOf !== undefined || !here || !isPhoneCaller(caller) || !caller.device || !deps.phoneMay?.(caller.device) ? [] : composerModes(options);
       const model = bot ? deps.botModel(v.bot!) ?? fallback : v.model ?? fallback;
       const current = model === undefined ? undefined : listed.find((m) => m.id === model);
       // Pictures: the door is open, and the model, when it is known, takes them (a model the catalog doesn't know is given the chance).

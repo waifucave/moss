@@ -47,7 +47,11 @@ export interface TasksPanelProps {
   onStopAll?: () => void;
   /** Takes the finished ones out of the list. */
   onClear?: () => void;
-  onTranscript?: (session: string, title: string) => void;
+  /** `stop` stops it: only for one that can be stopped. */
+  onTranscript?: (session: string, title: string, stop?: () => void) => void;
+  /** Where the window has a place for the panel's own buttons, beside its tabs: the bin stands there. `null`: not now. Without it the bin
+   *  stands on the finished ones' line. */
+  tools?: HTMLElement | null;
   /** Opens the page a command serves, in the panel's browser. */
   onOpenAddress?: (url: string) => void;
   /** The gallery's pictures only. */
@@ -67,11 +71,11 @@ export interface SessionPr {
 }
 
 /** The column beside the conversation. In a code session, what it runs on and what it has made. In a bot's
- *  tab, the slim column: the bot's agents and tasks, its context and its outputs, and nothing about a
+ *  tab, the slim column: the bot's agents and tasks and its outputs, and nothing about a
  *  folder. Each part is optional. */
 export interface SessionViewProps {
-  /** The session's kind; a coding session's when absent. A bot's tab (and a side thread) draws only the agents,
-   *  context and outputs. */
+  /** The session's kind; a coding session's when absent. A bot's tab (and a side thread) draws only the agents
+   *  and outputs. */
   kind?: SessionKind;
   /** Its agents and tasks: the coding agents (ACP) it runs, and its background tasks. */
   agents?: SessionTaskRow[];
@@ -92,21 +96,19 @@ export interface SessionViewProps {
     computer: string;
     /** It is this computer. */
     here: boolean;
-    /** That computer's level (spec §9.1): what its bots may do without asking. A change is always a sealed
-     *  card (§5.5), so a pick shows as asked for until the card is answered. */
-    level?: { label: string; /** Its short name, for the row. */ short?: string | undefined; requested?: string; onChange?: () => void };
     /** Whether that computer stays awake for this session. */
     awake?: { on: boolean; onSwitch: (on: boolean) => void };
     /** The folders it works in, as paths on that computer. */
     folders: { name: string; path: string; /** Where it sits, shortened. */ at?: string }[];
-    repository?: string;
+    /** Its folder's repository, then the others its pull requests are in. */
+    repositories?: readonly string[];
+    /** Opens what its agent is told for every project, and what it remembers: MOSS's own agent's, on this environment. */
+    onInstructions?: () => void;
+    onMemory?: () => void;
     branch?: string;
     /** The branch's menu: what it could be switched to, read as it opens. None: the name alone. */
     branches?: BranchMenuProps;
   };
-  /** How much of the model's context the session uses, 0 to 1. */
-  /** How full its context is; `notReported`: its agent says nothing of it (shown as such, with no meter). */
-  context?: { used: number; detail?: string } | { notReported: true };
   /** Their plugins by name where the engine gives them; else the counts alone. */
   connectors?: { total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean; /** Turned off for this session. */ off?: boolean }[]; onOpen?: (plugin?: string) => void; /** Turns one off for this session alone, or on again. */ onSwitch?: (plugin: string, on: boolean) => void };
   outputs?: {
@@ -123,6 +125,8 @@ export interface SessionViewProps {
   changes?: {
     /** The branch the changes are on, against its base. */
     label: string;
+    /** The folder they are in. */
+    name?: string;
     added: number;
     removed: number;
     files: number;
@@ -134,6 +138,8 @@ export interface SessionViewProps {
     problem?: string;
     prs: SessionPr[];
     onOpenPr?: (id: string) => void;
+    /** Copies its address. */
+    onCopyPr?: (id: string) => void;
   };
 }
 

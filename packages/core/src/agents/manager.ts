@@ -70,7 +70,8 @@ import { BRIDGE_ENV } from "./bridge/server";
 import { exposureOf, listChangeModeOf } from "./exposure";
 import { withCodeAnswers } from "./code-answers";
 import { canOrchestrate, checkTools, projectCall, projectInstructions, projectLead, projectTools } from "./projects";
-import { NO_PLUGIN_TOOLS, GLOSSARY, BRIDGE_OWN_TOOLS, bridgeInstructions, type AgentSessionFacts, type BridgeCallContext, type GlossaryAnswer, type BridgeToolDef, type BridgeToolSource } from "./bridge/tools";
+import type { Told } from "../notify/core-updates";
+import { NO_PLUGIN_TOOLS, GLOSSARY, BRIDGE_OWN_TOOLS, NOTIFY_PERSON, bridgeInstructions, isBridgeOwnTool, type AgentSessionFacts, type BridgeCallContext, type GlossaryAnswer, type BridgeToolDef, type BridgeToolSource } from "./bridge/tools";
 import { AgentDriver, LATE_RESULT_TASK, LATE_RESULT_TEXT } from "./driver";
 import { AgentToolDisplays } from "./tool-shows";
 import { MemoryAgentOks, programHash, type AgentOks } from "./sandbox/oks";
@@ -81,7 +82,8 @@ import { EXCHANGE_DEPTH_LIMIT, EngineSessionMessenger, deliveryOutcome, sendSlot
 import type { ExchangeDepths } from "../sessions/exchange-depth";
 import { formatSessionMessage, PAGE_MESSAGE_FRAME } from "../runtime-sdk/turn-loop/input";
 import { agentPaths, namesUnlistedPaths } from "./paths";
-import { agentPolicyOf, allInMemory, homeReach, reachesInside, withHomeDenied, withSecretsDenied } from "./memory";
+import { fileToolRefusal } from "./file-tool-fence";
+import { agentPolicyOf, allInMemory, homeReach, reachesInside, realPathOf, withHomeDenied, withSecretsDenied } from "./memory";
 import { inWorkFolder, treeRootOf, workFolderOf } from "./work-folder";
 import type { StartLook, StartPlace } from "./start-check";
 import { withPersonLiterals } from "../fence/person-fence";
@@ -149,6 +151,8 @@ export interface AgentManagerOptions {
   pluginTools?: BridgeToolSource;
   /** `Glossary` on the bridge: the plugins' skills, agent definitions and tools in the session's scope. */
   glossary?: (sessionId: string, q: { query?: string | string[]; load?: string | string[] }, session?: AgentSessionFacts) => Promise<GlossaryAnswer>;
+  /** `NotifyPerson`: which sessions may tell the person something, and the way it goes (`notify/core-updates.ts`). Without it none is offered it. */
+  tellPerson?: { may(view: Told): boolean; say(sessionId: string, text: string): string };
   /** The user's OKs for agents with no admitted sandbox (sandbox/oks.ts): `FileAgentOks` in the daemon. */
   oks?: AgentOks;
   /** The plugins' skills, agent definitions and hooks per session (B-M2's registry); none until then. */
@@ -630,6 +634,22 @@ export class AgentManager {
   #fenceOf(e: { bot?: string; rootPath: string }): SandboxPolicy {
     const base = agentPolicyOf(this.#o.fence.policy());
     return withPersonLiterals(withSecretsDenied(withHomeDenied(e.bot === undefined ? base : botChildPolicy(base, e.rootPath, this.#o.userHome), this.#o.home, this.#ownRoot(e.rootPath, e.bot)), this.#o.userHome, hostOsOf()), this.#o.readRules);
+  }
+
+  /** Whether nothing keeps a file closed to this session, as written and as it really is: the person's read rules, their secret places and
+   *  what its fence denies. Rules that can't be read keep every file closed. */
+  #mayRead(e: { bot?: string; rootPath: string }, file: string): boolean {
+    try {
+      const rules = this.#o.readRules?.();
+      if (rules?.unreadable !== undefined || rules?.held.some((r) => r.rule === "Read")) return false;
+      const userHome = this.#o.userHome ?? homedir();
+      const fence = this.#fenceOf(e);
+      return [...new Set([file, realPathOf(file, e.rootPath)])].every((p) =>
+        personReadDenied(p, rules, { userHome }) === undefined && secretPlaceOf(p, { userHome, os: hostOsOf(), cwd: e.rootPath }) === undefined
+        && fileToolRefusal({ tool_name: "Read", tool_input: { file_path: p } }, fence, e.rootPath) === undefined);
+    } catch {
+      return false;
+    }
   }
 
   /** The memory folder of a session of MOSS's coding agent the person opened, made when it isn't there; undefined for any other session
@@ -1580,6 +1600,7 @@ export class AgentManager {
       },
       toolShows: entry.shows,
       ownCallNote: (call) => this.#ownCallNote(entry, call),
+      keepsLines: (file) => this.#mayRead(entry, file),
       started: (s) => this.#o.modelsReported?.(backend, s),
       // A turn another computer sent carries the prompt it built there (its images read there).
       promptOf: async (input) => {
@@ -2039,7 +2060,7 @@ export class AgentManager {
     const coordinating = projectLead(this.#o.host.get(e.id));
     const spec: AcpStartSpec = {
       // Only a bridge carrying plugin tools can start a background child.
-      ...(e.background && view.tools.some((t) => !BRIDGE_OWN_TOOLS.some((own) => own.name === t.name) && !projectTools.includes(t)) ? { background: e.background } : {}),
+      ...(e.background && view.tools.some((t) => !isBridgeOwnTool(t.name) && !projectTools.includes(t)) ? { background: e.background } : {}),
       ...(coordinating ? { coordinating: true } : {}),
       ...(e.memory === undefined ? {} : { memory: e.memory }),
       sessionId: e.id,
@@ -2238,7 +2259,7 @@ export class AgentManager {
     // The plugins' tool.before hooks, before the broker (best effort: see the header). A plugin's tool on the bridge
     // meets them where it runs (plugin-reach.ts), under its own name, so not here a second time.
     const pluginOnBridge = raw.mcp !== undefined && raw.mcp.server === e.serverName && e.bridgeTools.includes(raw.mcp.tool)
-      && !BRIDGE_OWN_TOOLS.some((t) => t.name === raw.mcp!.tool);
+      && !isBridgeOwnTool(raw.mcp.tool);
     if (this.#o.hooks !== undefined && e.backend.id !== HOOKED_IN_RUNTIME_BACKEND && !pluginOnBridge) {
       const reject = (): AgentPermissionAnswer => {
         const r = raw.options.find((o) => o.kind === "reject_once");
@@ -2609,6 +2630,11 @@ export class AgentManager {
           const why = err instanceof Error ? err.message : String(err);
           return { content: [{ type: "text", text: `Not run: ${why}.` }], isError: true };
         }
+        if (c.tool === NOTIFY_PERSON.name && this.#mayTell(e)) {
+          const message = (c.input as { message?: unknown } | null | undefined)?.message;
+          if (typeof message !== "string" || message.trim() === "") return { content: [{ type: "text", text: "NotifyPerson needs a message." }], isError: true };
+          return { content: [{ type: "text", text: this.#o.tellPerson!.say(id, message) }], isError: false };
+        }
         const lead = this.#o.host.get(id);
         if (projectLead(lead) && !checkTools.has(c.tool)) {
           // A MOSS lead keeps its listed plugin tools on their normal judged path, including
@@ -2666,6 +2692,12 @@ export class AgentManager {
     };
   }
 
+  /** Whether this session is offered `NotifyPerson`: one the person started, here, that no bot stands behind. */
+  #mayTell(e: Entry): boolean {
+    const view = this.#o.host.get(e.id) ?? e.opening;
+    return this.#o.tellPerson !== undefined && e.bot === undefined && e.peer === undefined && view !== undefined && this.#o.tellPerson.may(view);
+  }
+
   /** What the bridge offers a session now: its own tools, the plugins' tools in its scope as they are this moment, and
    *  the instructions. The one place that list is made: `bridge.tools` and a session's start both read it. */
   async #bridgeView(e: Entry | undefined, id = e?.id ?? ""): Promise<{ tools: BridgeToolDef[]; instructions: string }> {
@@ -2676,7 +2708,7 @@ export class AgentManager {
         .filter((t) => t.name !== "run_tool" && !projectTools.some((p) => p.name === t.name)) : [];
       e.shows.listed(plugin);
       return {
-        tools: [...projectTools, ...checks, ...(e.background ? [GLOSSARY, ...plugin] : [])],
+        tools: [...projectTools, ...checks, ...(this.#mayTell(e) ? [NOTIFY_PERSON] : []), ...(e.background ? [GLOSSARY, ...plugin] : [])],
         instructions: projectInstructions(this.#o.backends(), e.root),
       };
     }
@@ -2687,7 +2719,7 @@ export class AgentManager {
     const essentials = bridgeInstructions({ ...(e?.bot === undefined ? {} : { bot: e.bot }), serverName: e?.serverName ?? BRIDGE_SERVER_PREFIX });
     // A harness session recorded as attached is fed the one group beside the bridge's own tools (`bridge/group.ts`).
     const group = e === undefined ? undefined : this.#groupFor(e);
-    let tools = [...BRIDGE_OWN_TOOLS, ...(group?.defs() ?? []), ...plugin];
+    let tools = [...BRIDGE_OWN_TOOLS, ...(e !== undefined && this.#mayTell(e) ? [NOTIFY_PERSON] : []), ...(group?.defs() ?? []), ...plugin];
     let instructions = own ? `${essentials}\n\n${own}` : essentials;
     // A harness with no instruction door of its own is told what an attached session does in the group's own description: its
     // tools' descriptions and the server's instructions (`bridge/attached.ts`).
