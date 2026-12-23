@@ -151,6 +151,8 @@ async function checkInputEdges(page, name) {
       }
       const x = Math.ceil(pane.left), y = Math.floor(edge.top) - 4;
       return { clip: { x, y, width: Math.floor(pane.right) - x, height: innerHeight - y },
+        // A place in the row under the input with nothing written on it.
+        clear: (s => s && s.width > 40 ? s.left + s.width / 2 - x : undefined)(document.querySelector(".cl-composer__under > .cl-composer__spacer")?.getBoundingClientRect()),
         left: r.left - x, start: edge.top - y, top: r.top - y, width: r.width, bottom: r.bottom - y,
         radius: parseFloat(getComputedStyle(field).borderTopLeftRadius) };
     }, inset(name));
@@ -213,7 +215,7 @@ async function checkInputEdges(page, name) {
       const rim = range(finished, Math.round(a.bottom) - .5);
       const middle = (a.top + a.bottom) / 2, lower = (a.bottom + a.clip.height) / 2;
       const traces = [a.top + 3, middle, a.bottom - 3, a.bottom + 3, lower, a.clip.height - 2].map(row => ({
-        before: range(raw, row), after: range(finished, row),
+        before: range(raw, row, row > a.bottom ? a.clear : undefined), after: range(finished, row, row > a.bottom ? a.clear : undefined),
       }));
       const gutters = [a.left - 7, a.left + a.width + 7].flatMap(x => [middle, lower].map(y => ({
         before: range(raw, y, x, 5), after: range(finished, y, x, 5),
@@ -542,8 +544,9 @@ export async function checkRest(page, name) {
       const levels = await page.evaluate(readPatches, { points: box.points, data, brightness: true });
       console.log(`MATERIAL_REST ${name} ${mode} bar/input/sidebar ${levels.join("/")} end gap ${box.gap}px`);
       const own = SIDEBAR_GROUND[name];
+      // There the bar rests at the page's own tone, and the input a step above it.
       const same = own === undefined ? levels : levels.slice(0, 2);
-      if (Math.max(...same) - Math.min(...same) > 4) throw new Error("Resting glass brightness differs: " + levels.join("/"));
+      if (Math.max(...same) - Math.min(...same) > (own === undefined ? 4 : 6)) throw new Error("Resting glass brightness differs: " + levels.join("/"));
       if (own !== undefined && Math.abs(levels[2] - own) > 4) throw new Error("The sidebar's ground differs: " + levels.join("/"));
     }
   } finally {

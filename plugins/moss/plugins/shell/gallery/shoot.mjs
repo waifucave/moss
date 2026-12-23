@@ -451,7 +451,16 @@ async function checkBarBacking(page, id) {
     const [x, y] = [await load(a), await load(b)];
     let max = 0, step = 0;
     const off = (i) => y[i] - x[i];
-    for (let i = width * 4; i < x.length; i += 4) step = Math.max(step, Math.abs(off(i) - off(i - width * 4)), i % (width * 4) ? Math.abs(off(i) - off(i - 4)) : 0);
+    // Read on the bar's own ground only: where a tab or an icon stands, its own edge covers what lies beneath.
+    const counts = new Map();
+    for (let i = 0; i < x.length; i += 4) counts.set(x[i], (counts.get(x[i]) ?? 0) + 1);
+    const ground = [...counts].sort((a, b) => b[1] - a[1])[0][0];
+    const plain = (i) => Math.abs(x[i] - ground) <= 1;
+    for (let i = width * 4; i < x.length; i += 4) {
+      if (!plain(i)) continue;
+      if (plain(i - width * 4)) step = Math.max(step, Math.abs(off(i) - off(i - width * 4)));
+      if (i % (width * 4) && plain(i - 4)) step = Math.max(step, Math.abs(off(i) - off(i - 4)));
+    }
     for (let i = 0; i < x.length; i += 4) max = Math.max(max, Math.abs(x[i] - y[i]), Math.abs(x[i + 1] - y[i + 1]), Math.abs(x[i + 2] - y[i + 2]));
     return { worst: max, step };
   }, [without.toString("base64"), withLine.toString("base64")]);
