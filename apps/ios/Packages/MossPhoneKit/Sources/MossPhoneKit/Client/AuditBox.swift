@@ -23,10 +23,10 @@ struct AuditBox: ViewModifier {
             }
             // Five lines and the empty top of the sixth: its letters begin below.
             .frame(height: 248)
-            // What shows on under the box, as the page does under a question: the audit reads these faint letters as the cut-off text's own.
-            // Drawn, so they are no text of their own to it.
-            Canvas { drawing, _ in drawing.draw(Text("Under the box").font(.system(size: 40)).foregroundStyle(Color(white: 0.85)), at: .zero, anchor: .topLeading) }
-                .frame(height: 60).accessibilityHidden(true)
+            // What shows on under the box, as the page does under a question: the audit reads these faint strokes as the cut-off text's own
+            // letters. Shapes, so they are nothing of their own to it.
+            HStack(spacing: 9) { ForEach(0..<20) { _ in Rectangle().fill(Color(white: 0.85)).frame(width: 7, height: 34) } }
+                .padding(.vertical, 8)
             Spacer()
         }
         .padding(24).padding(.top, 60).background(Color.white)
