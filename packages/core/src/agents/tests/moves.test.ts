@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import { STAGE_FILE_CHUNK_BYTES, type AgentPlaceCall, type MoveState } from "@waifucave/moss-protocol";
 import { ContractError } from "../../contracts/common";
 import { hostForSync } from "../../daemon-session-sync";
-import { DurableSessionHost } from "../../sessions/durable-host";
+import { DurableSessionHost, HANDED_META } from "../../sessions/durable-host";
 import { SessionRecordSync } from "../../sync/session-records";
 import { hostOs } from "../../tree/names";
 import { MoveHalves } from "../move-halves";
@@ -18,7 +18,7 @@ import { SessionMoves } from "../moves";
 import { Besides } from "../beside";
 import { AnyPlace, OlderPlace, StartPlaces } from "../places";
 import { agentMethods } from "../rpc";
-import { HandOver } from "../hand-over";
+import { Handed, HandOver } from "../hand-over";
 import { markMoving, readAgentRecord } from "../records";
 import { putThere, SentFiles } from "../sent-files";
 import { sessionMetaPath } from "../../sessions/ids";
@@ -387,6 +387,24 @@ describe("a session moved", () => {
       expect(w.there.host.get(id)!.pins).toBeUndefined();
       await pin(w.there.press, true);
       await both(1);
+    });
+
+    test("what goes with a session is all there as it arrives, before anything is told: its pins and how far it was seen among it", async () => {
+      expect(Object.keys(Handed.shape.meta.shape).sort()).toEqual([...HANDED_META].sort());
+      const w = world();
+      const id = await session(w);
+      const records = projectRecords(w.host.history(id), { kind: "coding" });
+      const answer = records.find((e) => e.type === "assistant_message")!;
+      await w.press("session.pin", { id, seq: answer.seq, on: true });
+      await w.press("session.read", { id, upTo: answer.seq });
+      const arrived: unknown[] = [];
+      w.there.host.watch((v) => { if (v.id === id && arrived.length === 0 && w.there.host.keptHere(id)) arrived.push({ seen: v.seen, pins: w.there.host.pins(id).map((p) => p.seq) }); });
+      w.moves.start(id, "Laptop", false);
+      await settled(w, id, "ready", "failed");
+      const seen = w.host.get(id)!.seen;
+      w.moves.go(id, []);
+      await settled(w, id, "done", "failed", "waiting");
+      expect([arrived, seen! >= answer.seq!]).toEqual([[{ seen, pins: [answer.seq] }], true]);
     });
 
     test("how far the person has read goes along and is told to the other, from whichever environment read further", async () => {

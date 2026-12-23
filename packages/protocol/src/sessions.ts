@@ -499,10 +499,19 @@ export const SessionTaskStep = z.object({
 });
 export type SessionTaskStep = z.infer<typeof SessionTaskStep>;
 export const SESSION_TASKS_MAX = 200;
+/** A page a program serves on the computer that runs a session (`session.servers`): the address there, and what serves it (the
+ *  command as the session started it, or the program's name). */
+export const SessionServer = z.object({
+  url: utf16(500, 1), computer: ComputerName, title: utf16(300),
+  /** Only the session's own commands reach it (the sandbox's network on Linux). */
+  inside: z.boolean().optional(),
+});
+export type SessionServer = z.infer<typeof SessionServer>;
+export const SESSION_SERVERS_MAX = 20;
 /** The calls about a session's folder and its tasks that the computer running it answers (`link.session.work`). */
 export const SESSION_WORK_CALLS = [
   "session.diff", "session.diffLines", "session.turnChanges", "session.changes", "session.branches", "session.switchBranch", "session.createPr",
-  "session.markSeen", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks",
+  "session.markSeen", "session.tasks", "session.taskSteps", "session.taskOutput", "session.stopTask", "session.clearTasks", "session.servers",
 ] as const;
 export type SessionWorkCall = (typeof SESSION_WORK_CALLS)[number];
 /** The most lines one `session.diffLines` call reads. */
@@ -755,6 +764,12 @@ export const SESSIONS_METHODS = {
     params: z.object({ id: SessionId, task: utf16(128, 1) }),
     result: z.object({ text: utf16(200_000), cut: z.boolean() }),
     doc: "What one of a session's background commands printed so far, its last 200,000 characters (`cut`: there is more before them).",
+  }),
+  sessionServers: defineMethod({
+    name: "session.servers", owner: "D", roles: ["app", "cli", "layer"], capability: "conversation.*",
+    params: SessionParams,
+    result: z.object({ servers: z.array(SessionServer).max(SESSION_SERVERS_MAX), /** Why none could be looked for. */ notice: Text.optional() }),
+    doc: "The web servers of a coding session on the computer that runs it, looked for now: what its running commands said they serve, and the programs that work in its folder, listen on a port and answer as a web server does.",
   }),
   sessionStopTask: defineMethod({
     name: "session.stopTask", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
