@@ -68,9 +68,9 @@ const meals = [
     "```",
   ].join("\n"),
 ];
-const readme = (process.env.MOSS_RENDER_SCENES ?? "").startsWith("readme-");
 // MOSS_RENDER_SCENES=site-setup-: the website's pictures of the setup guide, with the providers MOSS really has and Anthropic added.
 const site = (process.env.MOSS_RENDER_SCENES ?? "").startsWith("site-");
+const readme = site || (process.env.MOSS_RENDER_SCENES ?? "").startsWith("readme-");
 const guidePlugins = !site ? [] : readdirSync(join(import.meta.dir, "../../../plugins/moss/plugins")).filter((d) => d.startsWith("model-")).map((d) => {
   const m = JSON.parse(readFileSync(join(import.meta.dir, "../../../plugins/moss/plugins", d, "moss.json"), "utf8")) as { name: string; contributes: { models: { name?: string; provider: string; auth?: { method: string }[] }[] } };
   const e = m.contributes.models[0]!;
