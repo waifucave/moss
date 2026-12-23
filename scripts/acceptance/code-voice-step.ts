@@ -227,7 +227,7 @@ export async function codeVoiceStep(ctx: ExampleCtx): Promise<string> {
 }
 
 /** The window as it is now, light and dark, printed into the log for a person to look at (the form `pictures.yml` prints; the first page alone holds the window). */
-async function picture(ctx: ExampleCtx, what: string): Promise<void> {
+export async function picture(ctx: ExampleCtx, what: string): Promise<void> {
   const page = ctx.cdp.mainPage();
   if (page === undefined) return;
   try {
