@@ -448,6 +448,32 @@ describe("user and bot messages", () => {
     expect(icon()).toBe("tools");
   });
 
+  test("the load of a tool isn't counted as a step: one press shows the used tool's own view", () => {
+    const events = [
+      { type: "tool_call", seq: 1, ts: NOW, callId: "l", name: "Glossary", argsJson: JSON.stringify({ load: "mcp__acme-tools__Window" }) },
+      { type: "tool_result", seq: 2, ts: NOW, callId: "l", output: "Loaded." },
+      { type: "tool_call", seq: 3, ts: NOW, callId: "w", name: "mcp__acme-tools__Window", argsJson: "{}" },
+      { type: "tool_result", seq: 4, ts: NOW, callId: "w", output: "pong" },
+    ];
+    const items = project(events as never).items;
+    const drawn = { renderToolResult: (call: { name: string }) => (call.name.endsWith("__Window") ? <b data-own-view="">own view</b> : undefined) };
+    const { container, rerenderWith } = renderView({ items, ...drawn });
+    const summary = () => container.querySelector(".cl-conv-tools__summary")!;
+    const sentence = () => summary().querySelector(".cl-conv-tools__sentence")!.textContent;
+    expect(sentence()).not.toContain("glossary");
+    fireEvent.click(summary());
+    expect(container.querySelectorAll(".cl-conv-call")).toHaveLength(1);
+    expect(container.querySelector("[data-own-view]")).not.toBeNull();
+    // The load under way, and a run that only loaded, still show what the bot does.
+    rerenderWith({ items: project(events.slice(0, 1) as never).items, ...drawn });
+    expect(sentence()).toBe("Searching the glossary");
+    expect(container.querySelector(".cl-conv-tools")!.getAttribute("data-status")).toBe("running");
+    // A search is a step like any other.
+    const searched = [{ ...events[0]!, argsJson: JSON.stringify({ query: "window" }) }, ...events.slice(1)];
+    rerenderWith({ items: project(searched as never).items, ...drawn });
+    expect(sentence()).toContain("Searched the glossary");
+  });
+
   test("a run's tool set, one call's hint and its lines", () => {
     const { container } = renderView({ items: [tool(at(0, 1, 0), { name: "Read", detail: "notes/kyoto.md", output: "a\nb\nc\n" })] });
     const summary = container.querySelector(".cl-conv-tools__summary")!;

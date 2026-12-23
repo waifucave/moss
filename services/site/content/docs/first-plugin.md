@@ -46,7 +46,10 @@ The folder's name is the plugin's id: lowercase letters, digits and single hyphe
   "contributes": {
     "mcpServers": {
       "tools": {
-        "type": "host"
+        "type": "host",
+        "tools": {
+          "hello": "on-demand"
+        }
       }
     }
   }
