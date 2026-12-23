@@ -30,6 +30,8 @@ export interface MoveSessionDeps {
 }
 
 type View = { status: string; computer: string; root?: string };
+type Named = { n: number; path: string };
+const DOT = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 export const ON_ALPHA = "ACCEPTANCE-TAG-MOVE-ON-ALPHA";
 export const ON_BETA = "ACCEPTANCE-TAG-MOVE-ON-BETA";
 export const FROM_ALPHA = "ACCEPTANCE-TAG-MOVE-FROM-ALPHA";
@@ -38,8 +40,8 @@ export async function moveSessionStep(d: MoveSessionDeps): Promise<string> {
   await d.prepareBeta();
   const view = async (who: MoveWho, id: string) => (await d.request<{ session: View }>(who, "session.get", { id }).catch(() => undefined))?.session;
   /** Sends the words through `through`'s engine and waits for the turn that answers them to end on `on`. */
-  const turn = async (through: MoveWho, on: MoveWho, id: string, text: string) => {
-    await d.request(through, "session.send", { id, message: { text, clientMessageId: crypto.randomUUID() } }, 60_000);
+  const turn = async (through: MoveWho, on: MoveWho, id: string, text: string, more: { images?: Named[]; files?: Named[] } = {}) => {
+    await d.request(through, "session.send", { id, message: { text, clientMessageId: crypto.randomUUID(), ...more } }, 60_000);
     const asked = await d.until(`the provider asked with "${text}"`, 120_000, () => d.sent().find((r) => r.said.includes(text)));
     await d.until(`that turn ended on ${on}`, 120_000, async () => ((await view(on, id))?.status === "idle" ? true : undefined));
     return asked;
@@ -76,7 +78,7 @@ export async function moveSessionStep(d: MoveSessionDeps): Promise<string> {
   await d.until("that turn ended on Beta", 120_000, async () => ((await view("Beta", id))?.status === "idle" ? true : undefined));
 
   await d.stopAlpha();
-  let asked: { whole: string };
+  let asked: { said: string; whole: string };
   try {
     asked = await turn("Beta", "Beta", id, ON_BETA);
   } finally {
@@ -84,12 +86,22 @@ export async function moveSessionStep(d: MoveSessionDeps): Promise<string> {
   }
   if (!asked.whole.includes(ON_ALPHA)) d.fail("with Alpha off, its agent on Beta was asked without what was said on Alpha");
 
+  let seen = "nothing";
   const copy = await d.until("Alpha's copy to have what was said on Beta", 120_000, async () => {
     const v = await view("Alpha", id);
     const h = await d.request<{ events: unknown[] }>("Alpha", "session.history", { id, limit: 200 }).catch(() => undefined);
-    return v?.computer === "Beta" && h !== undefined && JSON.stringify(h.events).includes(ON_BETA) ? v : undefined;
-  }, 1_000);
-  const last = await turn("Alpha", "Beta", id, FROM_ALPHA);
+    seen = `on ${v?.computer ?? "no environment"}, ${v?.status ?? "no status"}, ${h?.events.length ?? "no"} events`;
+    return v?.computer === "Beta" && v.status === "idle" && h !== undefined && JSON.stringify(h.events).includes(ON_BETA) ? v : undefined;
+  }, 1_000).catch((e: unknown) => d.fail(`${e instanceof Error ? e.message : String(e)} (Alpha says: ${seen})`));
+  // Typed on Alpha with a picture and a file, both answered on Beta by an agent that is told where they lie there.
+  const picture = await d.request<{ path: string }>("Alpha", "session.stageImage", { id, mediaType: "image/png", dataBase64: DOT }, 60_000);
+  const file = await d.request<{ path?: string }>("Alpha", "session.putFile", { id, name: "plan.txt", dataBase64: Buffer.from("the plan").toString("base64"), last: true }, 60_000);
+  if (file.path === undefined) d.fail("the file sent from Alpha has no place on Beta");
+  const last = await turn("Alpha", "Beta", id, `${FROM_ALPHA} [Image #1] [File #1]`, { images: [{ n: 1, path: picture.path }], files: [{ n: 1, path: file.path }] });
   if (!last.whole.includes(ON_BETA)) d.fail("the message sent from Alpha was answered without what was said on Beta");
-  return `on Beta at ${done.root} with its changed and its new file, Alpha's folder as it was; with Alpha's engine stopped the agent on Beta was asked with the conversation from Alpha; Alpha back on, it says the session is on ${copy.computer} and holds what was said there, and a message sent from Alpha was answered on Beta`;
+  for (const [what, holds] of [["Image", DOT], ["File", Buffer.from("the plan").toString("base64")]] as const) {
+    const at = new RegExp(`\\[${what} #1: ([^\\]]+)\\]`).exec(last.said)?.[1];
+    if (at === undefined || !at.startsWith(d.home("Beta")) || !existsSync(at) || readFileSync(at).toString("base64") !== holds) d.fail(`the agent on Beta was told the ${what.toLowerCase()} is at ${at ?? "no place"}, where it isn't`);
+  }
+  return `on Beta at ${done.root} with its changed and its new file, Alpha's folder as it was; with Alpha's engine stopped the agent on Beta was asked with the conversation from Alpha; Alpha back on, it says the session is on ${copy.computer} and holds what was said there, and a message sent from Alpha, with a picture and a file, was answered on Beta, where both lie`;
 }
