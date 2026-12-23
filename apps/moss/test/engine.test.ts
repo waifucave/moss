@@ -532,6 +532,29 @@ describe("the status line's inputs", () => {
     expect(JSON.stringify(engine.view())).not.toContain("secret");
     expect(messages).toEqual([]);
   });
+
+  test("an answer is one message that grows by whole bubbles, and its own message takes its place", async () => {
+    const { e, engine } = await setup();
+    await engine.conversation("juniper");
+    const heard: Record<string, unknown>[] = [];
+    engine.onMessage((_b, m) => heard.push({ text: m.text, coming: m.coming, came: m.came, stood: m.stood, id: m.id }));
+    const bubble = (text: string, first: boolean) => e.hear("juniper", { type: "reply_bubble", seq: 9, ts: 1, text, first });
+    bubble("Cut off before it began.", false);
+    // Heard before anything of the turn: there already when this window came.
+    await until(() => { if (heard.length === 0) bubble("One.\n\n", true); return heard.length > 0; });
+    expect(heard[0]).toMatchObject({ text: "One.\n\n", coming: true, stood: true });
+    bubble("Two.\n\n", false);
+    await until(() => heard.at(-1)!.text === "One.\n\nTwo.\n\n");
+    expect(heard.at(-1)).toMatchObject({ coming: true, stood: true, id: heard[0]!.id });
+    e.hear("juniper", { type: "assistant_message", seq: 10, ts: 2, threadId: "main", text: "One.\n\nTwo.\n\nThree." });
+    await until(() => heard.at(-1)!.came === true);
+    expect(heard.at(-1)).toMatchObject({ text: "One.\n\nTwo.\n\nThree.", came: true, coming: undefined });
+    // The next turn's answer comes while the person is here.
+    e.hear("juniper", { type: "turn_step", seq: 11, ts: 3, text: "Thinking" });
+    bubble("Four.\n\n", true);
+    await until(() => heard.at(-1)!.text === "Four.\n\n");
+    expect(heard.at(-1)).toMatchObject({ text: "Four.\n\n", coming: true, stood: undefined });
+  });
 });
 
 describe("a bot's question (AskUserQuestion)", () => {

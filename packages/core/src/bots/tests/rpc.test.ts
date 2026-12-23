@@ -2,9 +2,11 @@
 // schema, results that parse with its result schema, callers checked again where it matters, and the error codes a
 // client branches on.
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { sessionTmpDirPath } from "../../agent/session-tmp";
+import { stageSessionImage } from "../../agent/stage-image";
 import { join } from "node:path";
-import { MOSS_ERR, ERR, SENT_AT_WINDOW_MS, SESSIONS_METHODS as M, TurnStepEvent, type Caller, type MethodSpec } from "@waifucave/moss-protocol";
+import { MOSS_ERR, ERR, SENT_AT_WINDOW_MS, SESSIONS_METHODS as M, ReplyBubbleEvent, TurnStepEvent, type Caller, type MethodSpec } from "@waifucave/moss-protocol";
 import type { z } from "zod";
 import type { Unsubscribe } from "../../contracts/common";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
@@ -301,6 +303,64 @@ describe("the sessions area's methods", () => {
     await b.shutdown();
   });
 
+  test("an answer is told bubble by bubble to the person's app and phone, to one that starts in the middle too, and the log has the whole", async () => {
+    const { b, call } = await setup();
+    await call(M.sessionSend, { id: "b_alpha", message: { text: "dinner?", clientMessageId: "s" } });
+    await flush();
+    const d = b.drivers.for("b_alpha");
+    const streams = new Map<string, WireEvent[]>();
+    const attach = async (name: string, caller: typeof theUser) => {
+      const got: WireEvent[] = [];
+      streams.set(name, got);
+      await call(M.sessionAttach, { id: "b_alpha" }, caller, { stream: { send: (e: WireEvent) => got.push(e), follows: new Map() } });
+    };
+    for (const [name, caller] of [["app", theUser], ["phone", thePhone], ["cli", theCli], ["plugin", aPlugin]] as const) await attach(name, caller as typeof theUser);
+    const say = (delta: string, threadId = "main") => d.emit({ type: "assistant_delta", threadId, delta });
+    say("Egg fried rice.\n\nBeat");
+    say("A helper's own words.\n\nMore", "call_1");
+    say(" two eggs.\n\nWant");
+    await flush();
+    await attach("late", theUser);
+    d.emit({ type: "assistant_message", threadId: "main", text: "Egg fried rice.\n\nBeat two eggs.\n\nWant a list?" });
+    await flush();
+    const bubbles = (name: string) => streams.get(name)!.filter((e) => e.type === "reply_bubble").map((e) => [e.first, e.text]);
+    for (const name of ["app", "phone"]) expect(bubbles(name)).toEqual([[true, "Egg fried rice.\n\n"], [false, "Beat two eggs.\n\n"]]);
+    expect(bubbles("late")).toEqual([[true, "Egg fried rice.\n\nBeat two eggs.\n\n"]]);
+    for (const name of ["cli", "plugin"]) expect(bubbles(name)).toEqual([]);
+    expect(streams.get("app")!.filter((e) => e.type === "turn_step").map((e) => e.text)).toEqual(["Thinking", "Writing", null]);
+    expect(ReplyBubbleEvent.safeParse(streams.get("app")!.find((e) => e.type === "reply_bubble")).success).toBe(true);
+    const log = await call(M.sessionHistory, { id: "b_alpha", limit: 500 });
+    expect(log.events.some((e) => e.type === "reply_bubble")).toBe(false);
+    expect(log.events.at(-1)).toMatchObject({ type: "assistant_message", text: "Egg fried rice.\n\nBeat two eggs.\n\nWant a list?" });
+    await b.shutdown();
+  });
+
+  test("the bubbles of an answer the person stopped stay in the conversation", async () => {
+    const { b, call } = await setup();
+    await call(M.sessionSend, { id: "b_alpha", message: { text: "dinner?", clientMessageId: "s" } });
+    await flush();
+    const d = b.drivers.for("b_alpha");
+    d.emit({ type: "assistant_delta", threadId: "main", delta: "Egg fried rice.\n\nBeat two" });
+    await call(M.sessionInterrupt, { id: "b_alpha" });
+    await flush();
+    const events = (await call(M.sessionHistory, { id: "b_alpha", limit: 500 })).events;
+    expect(events.slice(-2)).toMatchObject([{ type: "assistant_message", text: "Egg fried rice." }, { type: "turn_completed" }]);
+    await b.shutdown();
+  });
+
+  test("an answer cut off by the person's next message keeps its bubbles, before that message's own answer", async () => {
+    const { b, call } = await setup();
+    await call(M.sessionSend, { id: "b_alpha", message: { text: "dinner?", clientMessageId: "s" } });
+    await flush();
+    const d = b.drivers.for("b_alpha");
+    d.emit({ type: "assistant_delta", threadId: "main", delta: "Egg fried rice.\n\nBeat two" });
+    d.end({ reason: "interrupted", text: "" });
+    await flush();
+    const events = (await call(M.sessionHistory, { id: "b_alpha", limit: 500 })).events;
+    expect(events.slice(-2)).toMatchObject([{ type: "assistant_message", text: "Egg fried rice." }, { type: "turn_completed" }]);
+    await b.shutdown();
+  });
+
   test("the CLI and plugins read cards without their sealed parts, and plugins get only the reply's text as it streams", async () => {
     const { b, call } = await setup();
     await call(M.sessionSend, { id: "b_alpha", message: { text: "go", clientMessageId: "g" } });
@@ -372,8 +432,33 @@ describe("the sessions area's methods", () => {
     expect((await fails(M.sessionStageImage, { ...stage, id: "s_nosuch" }, thePhone)).code).toBe(ERR.NOT_FOUND);
     b.host.open({ id: "s_box", kind: "agent", bot: "alpha", parent: "b_alpha", computer: "Box", backend: "codex" }, new FakeSessionDriver({ canFold: false }));
     const here = sessionsMethods({ home: tempDir(), computer: "Studio", bots: b.bots, host: b.host, clock: new FakeClock(), localDevice: "studio0000000000000" });
-    const elsewhere = await here[M.sessionStageImage.name]!({ ...stage, id: "s_box" }, { caller: thePhone }).catch((e: unknown) => e);
+    // One this computer keeps while its agent runs on another takes its pictures here (they go there with the message); a copy of
+    // one that other computer keeps doesn't.
+    expect(((await here[M.sessionStageImage.name]!({ ...stage, id: "s_box" }, { caller: thePhone })) as { path: string }).path).toMatch(/\/images\/image_\d+\.png$/);
+    const box = await boot({ home: tempDir(), clock: new FakeClock(), computer: "Box", plugins: (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs });
+    box.host.open({ id: "c_box1", kind: "coding", computer: "Box" }, new FakeSessionDriver());
+    b.host.ingest(box.host.get("c_box1")!, box.host.history("c_box1"), { from: "devbox00000000000000", late: false });
+    const elsewhere = await here[M.sessionStageImage.name]!({ ...stage, id: "c_box1" }, { caller: thePhone }).catch((e: unknown) => e);
     expect(elsewhere instanceof MethodError && elsewhere.message).toContain("runs on Box");
+    await box.shutdown();
+    await b.shutdown();
+  });
+
+  test("a staged picture is kept with its session, not in the system's temp folder: after a restart that cleared it the message still names it; one staged there before still goes", async () => {
+    const { b, home } = await setup();
+    const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+    const app: Caller = { kind: "user", client: "app" };
+    const methods = () => sessionsMethods({ home, computer: "Studio", bots: b.bots, host: b.host, clock: new FakeClock(), localDevice: "studio0000000000000" });
+    const { path } = (await methods()[M.sessionStageImage.name]!({ id: "b_alpha", mediaType: "image/png", dataBase64: png }, { caller: app })) as { path: string };
+    expect(path).toBe(join(realpathSync(`${home}-received`), "b_alpha", "images", "image_1.png"));
+    // What a restart does to the temp folder.
+    rmSync(sessionTmpDirPath("b_alpha"), { recursive: true, force: true });
+    const send = (p: string, id: string) => methods()[M.sessionSend.name]!({ id: "b_alpha", message: { text: "look [Image #1]", clientMessageId: id, images: [{ n: 1, path: p }] } }, { caller: app });
+    await send(path, "k1");
+    const before = stageSessionImage({ sessionId: "b_alpha", mediaType: "image/png", dataBase64: png });
+    expect(before.startsWith(`${home}-received`)).toBe(false);
+    await send(before, "k2");
+    expect(b.host.history("b_alpha").flatMap((r) => (r.type === "input" && r.input.from === "user" ? r.input.images ?? [] : [])).map((i) => i.path)).toEqual([path, before]);
     await b.shutdown();
   });
 

@@ -193,6 +193,8 @@ agents/model-list.ts | realpathSync | 2 | NOT YET JUDGED (LS)
 agents/model-list.ts | renameSync | 1 | NOT YET JUDGED (LS)
 agents/model-list.ts | rmSync | 1 | NOT YET JUDGED (LS)
 agents/model-list.ts | writeFileSync | 1 | NOT YET JUDGED (LS)
+agents/moss-code/backend.ts | existsSync | 1 | kept sync: one look per project folder of the engine's own store, only as a saved session is opened again; stops at the first that has it
+agents/moss-code/backend.ts | readdirSync | 1 | kept sync: one listing of the store's project folders, only as a saved session is opened again
 agents/moss-code/backend.ts | statSync | 1 | NOT YET JUDGED (LS)
 agents/paths.ts | realpathSync | 1 | NOT YET JUDGED (LS)
 agents/plugin-backends.ts | readFileSync | 1 | NOT YET JUDGED (LS)

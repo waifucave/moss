@@ -36,6 +36,9 @@ SendGate), and keeps that rule for every holder.
 | `session.diff` | moss/panel-diff | `conversation.read` (existing) | no → no | A session's changes. |
 | `session.outputs`, `session.context`, `session.connectors` | moss/panel | `conversation.read` (existing) | no → no | |
 | `session.changes`, `session.branches`, `session.tasks`, `session.taskSteps`, `session.taskOutput`, `session.diffLines` | moss/panel, moss/panel-diff | `conversation.read` (existing) | no → no | Read by the computer that runs the session. |
+| `agent.folders`, `agent.repositories`, `agent.cloneStatus` | MOSS's own parts (moss/canvas) | `sessions.start` (existing) | no → no | Where a session starts, on this or another of the person's environments: names and one-use tokens, never a path. Never an installed part's. |
+| `agent.clone`, `agent.cloneStop`, and `agent.start` naming an environment, a worktree, pictures or files | MOSS's own parts (moss/canvas) | `sessions.start` (existing), with `user.send` for a first message | yes → yes | The environment that holds the folder checks it. |
+| `session.export` | moss/sidebar, moss/panel | `sessions.read` (existing) | yes → yes | Main's own save dialog; a Markdown file of what the window shows, no link and no upload. |
 | `session.markSeen` | moss/panel-diff | `sessions.read` (existing) | yes → yes | A note of the person's own; nothing of the session's changes. |
 | `session.switchBranch`, `session.createPr`, `session.stopTask`, `session.clearTasks` | moss/panel | NEW `sessions.work` | yes → yes | The person's press only: never a bot's or an agent's. |
 | `account.status` | any tree part (shell, sidebar, settings) | NEW `account.read` | no → no | Returns signed in or not, provider, the user's id, email and name. `shell.account` is different: it is what the shell reports, a name and a detail. |

@@ -21,8 +21,12 @@ public actor FakeEngineClient: EngineClient {
         /// Paired, and Alpha's turn is running (status line, Stop showing).
         case midTurn
         case toolActivity
-        /// Paired; Alpha's turn runs through its steps to an answer, again and again (the film of the written line).
+        /// Paired; a message is sent and Alpha answers it, again and again (the film of the message motion).
         case botSteps
+        /// The same under a long conversation, all of it loaded (240 messages, or `-messages`): does it stay as smooth?
+        case botStepsLong
+        /// A step that stands for ten seconds, the next one, and the answer in the middle of its words.
+        case botStepStands
         /// Not paired yet.
         case unpaired
         /// Paired, but the computer cannot be reached: every call fails.
@@ -145,7 +149,7 @@ public actor FakeEngineClient: EngineClient {
     private var nextSettingsRefusal: String?
     private var statusLines: [String: String] = [:]               // by session id
     private var continuations: [UUID: AsyncStream<EngineEvent>.Continuation] = [:]
-    private let clock: @Sendable () -> Int64
+    private var clock: @Sendable () -> Int64
     private var privatePrompts: [PrivatePrompt] = []
     private var scenario: Scenario
     private var connection: ConnectionState = .connected
@@ -286,10 +290,18 @@ public actor FakeEngineClient: EngineClient {
                 }
             }
         case .idle: paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
-        case .botSteps:
+        case .botSteps, .botStepsLong, .botStepStands:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
-            conversations["s_alpha"] = []
+            let talk: [(MessageRole, String)] = [(.user, "What can I cook with eggs and rice?"), (.bot, "Egg fried rice. Ten minutes, one pan.\n\nCold rice from yesterday works even better than fresh.\n\nWant me to turn it into a shopping list?"),
+                                                 (.user, "No need, I have everything"), (.bot, "Perfect. Do you want something green in it?")]
+            let count = scenario == .botStepsLong ? max(4, UserDefaults.standard.object(forKey: "messages") == nil ? 240 : UserDefaults.standard.integer(forKey: "messages")) : talk.count, now = Self.wall()
+            conversations["s_alpha"] = (0..<count).map { i in
+                // `-numbered YES`: each says which one it is, some bring a table, and nothing comes after them: they are read.
+                let named = UserDefaults.standard.bool(forKey: "numbered") ? "Message \(i). " : "", table = named.isEmpty || i % 12 != 3 ? "" : "\n\n| Place | Price |\n|---|---|\n| Casa Azul | 90 |\n| The Mill | 75 |"
+                return ChatMessage(id: "talk-\(i)", role: talk[i % 4].0, text: named + talk[i % 4].1 + table, at: now - Int64(50 + (count - i) * 10) * 1000)
+            }
+            self.clock = Self.wall
         case .toolActivity:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
@@ -723,6 +735,21 @@ public actor FakeEngineClient: EngineClient {
         }
     }
 
+    /// What this environment keeps of the person's order; `nil`, an older one that keeps none.
+    public private(set) var keptOrder: BotOrder? = BotOrder()
+    public private(set) var orderCalls: [BotOrder] = []
+    public func keepNoOrder() { keptOrder = nil }
+    /// The person moved a bot at their desk.
+    public func orderElsewhere(_ order: BotOrder) { keptOrder = order; emit(.botOrderChanged(order)) }
+    public func botOrder() async throws -> BotOrder? { try await maybeFail(); return keptOrder }
+    public func setBotOrder(_ order: BotOrder) async throws -> BotOrder? {
+        try await maybeFail()
+        guard keptOrder != nil else { return nil }
+        orderCalls.append(order)
+        orderElsewhere(order)
+        return order
+    }
+
     // MARK: Notices
 
     public func notices() async throws -> [EngineNotice] { try await maybeFail(); return noticeList }
@@ -792,13 +819,23 @@ public actor FakeEngineClient: EngineClient {
     private func page(_ session: String, before: Int64?, limit: Int) -> MessagePage {
         var all = conversations[session] ?? []
         if let before { all = all.filter { $0.at < before } }
+        if scenario == .botStepsLong { return MessagePage(session: session, messages: all, hasMore: false) }
         let hasMore = all.count > limit
         return MessagePage(session: session, messages: Array(all.suffix(limit)), hasMore: hasMore)
     }
 
     // MARK: Sending
 
+    /// A test holds the next message on its way: `sendIsOnItsWay` returns once it left the app, `letSendGo` lets it arrive.
+    private var holdsSend = false
+    private var held: CheckedContinuation<Void, Never>?
+    private var awaited: CheckedContinuation<Void, Never>?
+    public func holdSend() { holdsSend = true }
+    public func sendIsOnItsWay() async { if held == nil { await withCheckedContinuation { awaited = $0 } } }
+    public func letSendGo() { holdsSend = false; held?.resume(); held = nil }
+
     public func send(session: String, text: String, clientMessageId: String, images: [String], files: [String]) async throws {
+        if holdsSend { await withCheckedContinuation { held = $0; awaited?.resume(); awaited = nil } }
         try await maybeFail()
         if scenario == .sendFails { throw Failure("send failed") }
         // A resend with the same client id is not a second message.
@@ -1493,25 +1530,60 @@ public actor FakeEngineClient: EngineClient {
                 c.yield(.toolActivity(subject: subject, callId: "current", icon: MossIcon.tool(named: name)))
             }
         }
-        if scenario == .botSteps { Task { await playSteps() } }
+        if [.botSteps, .botStepsLong, .botStepStands].contains(scenario), !UserDefaults.standard.bool(forKey: "numbered") { Task { await playSteps() } }
         if case .unreachable = connection { c.yield(.connection(connection)) }
         for id in answeredElsewhereIDs { c.yield(.cardResolved(id: id)) }
     }
     private func drop(_ id: UUID) { continuations[id] = nil }
 
+    private static let wall: @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }
     private var playing = false
+    private var coded = 0
     private func playSteps() async {
         if playing { return }
         playing = true
         let session = "s_alpha"
         while !continuations.isEmpty {
             try? await Task.sleep(for: .seconds(1.5))
-            try? await send(session: session, text: "Start an OpenCode agent on ember", clientMessageId: UUID().uuidString, images: [], files: [])
-            for (step, wait) in [("Thinking", 1.7), ("Listing OpenCode's models", 2.9), ("Starting OpenCode", 2.4)] {
-                emit(.turnStep(subject: session, text: step))
-                try? await Task.sleep(for: .seconds(wait))
+            var mine = ChatMessage(id: UUID().uuidString, role: .user, text: "Yes, a spring onion", at: clock())
+            mine.sent = true
+            conversations[session, default: []].append(mine)
+            emit(.message(subject: session, mine))
+            statusLines[session] = "Alpha is thinking"
+            try? await Task.sleep(for: .seconds(0.5))
+            emit(.statusLine(subject: session, line: "Alpha is thinking"))
+            // The page the owner chose the motion on: a step, its next words, a message, a pause, a step, two messages in a row.
+            func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
+            func say(_ words: String, first: Bool = false) { emit(.replyBubble(subject: session, text: words + "\n\n", first: first)) }
+            let said = ["Good choice. Cut it small so it warms through quickly.", "The whole thing takes nine minutes.", "Anything you don't like in there?"]
+            if scenario == .botStepStands {
+                // A phrase that stands, a new one, and an answer whose four bubbles are written in a tenth of a second.
+                emit(.turnStep(subject: session, text: "Thinking")); await wait(1.5)
+                emit(.turnStep(subject: session, text: "Searching for what goes with fried rice")); await wait(7)
+                emit(.turnStep(subject: session, text: "Reading what came back")); await wait(3.8)
+                let four = ["Good choice.", "Cut it small so it warms through quickly.", "The whole thing takes nine minutes.", "Anything you don't like in there?"]
+                for (i, words) in four.dropLast().enumerated() { say(words, first: i == 0); await wait(0.03) }
+                finishTurn(session: session, reply: four.joined(separator: "\n\n"))
+                await wait(3.5)
+                continue
             }
-            finishTurn(session: session, reply: "OpenCode is running on Beta with Muse Ember 1.1. I'll tell you when it's done.")
+            if UserDefaults.standard.bool(forKey: "coded") {
+                // `-coded YES`: code and a table come in, below words that lead to them and then straight out of the thinking bubble.
+                let code = "```ts\nconst rows = await prices(\"Lisbon\");\nreturn rows.slice(0, 3);\n```", table = "| Pan | Minutes |\n|---|---|\n| Iron | 9 |\n| Steel | 11 |"
+                let parts = coded % 2 == 0 ? ["This gets the prices:", code, "And how long each pan takes:", table, "Iron wins."] : [code, table, "Same as before."]
+                coded += 1
+                emit(.turnStep(subject: session, text: "Thinking")); await wait(1.2)
+                emit(.turnStep(subject: session, text: "Writing the call")); await wait(1.8)
+                for (i, part) in parts.dropLast().enumerated() { say(part, first: i == 0); await wait(0.05) }
+                finishTurn(session: session, reply: parts.joined(separator: "\n\n"))
+                await wait(5)
+                continue
+            }
+            emit(.turnStep(subject: session, text: "Thinking")); await wait(0.9)
+            emit(.turnStep(subject: session, text: "Looking at what goes with it")); await wait(1.5)
+            say(said[0], first: true); emit(.turnStep(subject: session, text: "Checking the cooking time")); await wait(2.9)
+            say(said[1]); await wait(0.42)
+            finishTurn(session: session, reply: said.joined(separator: "\n\n"))
         }
         playing = false
     }

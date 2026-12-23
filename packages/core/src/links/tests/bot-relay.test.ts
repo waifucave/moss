@@ -127,7 +127,11 @@ describe("the bot relay over the link", () => {
     const notice = { from: "notice" as const, label: "Not delivered", text: "Your message to c_x was not delivered: it ended." };
     expect(await send("c_project", notice)).toEqual(taken);
     expect(isContractError(await send("c_elsewhere", notice), "refused")).toBe(true);
-    expect(delivered).toEqual(["b_alpha", "t_alpha1", "b_alpha", "b_alpha", "c_project", "c_project", "b_alpha", "c_project"]);
+    // Its own note too (the person took over the session's browser tab), which starts no turn there.
+    const note = { from: "note" as const, label: "Browser", text: "The person took over the browser tab.", by: { kind: "core" as const } };
+    expect(await send("c_project", note)).toEqual(taken);
+    expect(isContractError(await send("c_elsewhere", note), "refused")).toBe(true);
+    expect(delivered).toEqual(["b_alpha", "t_alpha1", "b_alpha", "b_alpha", "c_project", "c_project", "b_alpha", "c_project", "c_project"]);
     // Refused: a request naming another computer than the link's peer, and malformed inputs.
     const link = await laptop.transport.connect(studio.id);
     const ask = (params: unknown) => link.request("link.session.deliver", params).catch((e: unknown) => e);
@@ -138,11 +142,12 @@ describe("the bot relay over the link", () => {
       { from: "routine", routine: "r_1", text: "no name or side thread" },
       { from: "agent", agent: "", text: "an empty agent" },
       { from: "bot", bot: "beta", session: "b_beta", text: 42 },
-      { from: "note", label: "x", text: "a core note", by: { kind: "core" } },
+      { from: "note", label: "x", text: "a plugin's note", by: { kind: "plugin", pluginId: "acme/notes" } },
+      { from: "note", label: "x", text: "a note that names no one" },
     ]) {
       expect(isContractError(await ask({ id: "b_alpha", computer: "Laptop", input }), "invalid")).toBe(true);
     }
     expect(isContractError(await ask({ id: "b_alpha", input: fromBeta }), "invalid")).toBe(true);
-    expect(delivered).toHaveLength(8);
+    expect(delivered).toHaveLength(9);
   });
 });

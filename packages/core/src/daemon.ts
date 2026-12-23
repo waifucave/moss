@@ -43,7 +43,7 @@ import { smallSession } from "./local-model/small-session";
 import { botShellWriteRoots, grantsCover, hostShellHeldFolders } from "./agents/bot-child";
 import { pathFolders, pathsClassOnDisk } from "./approvals/ordinary-paths";
 import { EditFolderGrants, editFolderOffer, endGrantsWhenSessionStops } from "./approvals/edit-folders";
-import { ACCESS_META, ACCESS_VERSION, AccessQuestion, AppAccess, fileAccessStore, fileIconStore } from "./approvals/app-access";
+import { ACCESS_META, ACCESS_VERSION, AccessQuestion, AppAccess, fileAccessStore, fileIconStore, phoneAccessLine } from "./approvals/app-access";
 import { AccessLink, callRunsOn, peerSession } from "./approvals/app-access-link";
 import { REQUEST_ACCESS_TOOL, requestAccessTool } from "./approvals/request-access";
 import { SandboxGrants } from "./approvals/sandbox-grants";
@@ -239,6 +239,8 @@ import { defaultTreeRoot } from "./tree/root";
 import { hostOs } from "./tree/names";
 import { treePathFor } from "./tree/tools";
 import { shellModeOf } from "./tree/route";
+import { attachedPhoneName } from "./tree/computer-tools";
+import { VisitingSessions } from "./browser/visitors";
 import { homedir, hostname, tmpdir } from "node:os";
 import { SystemClock } from "./clock/system-clock";
 import { DispatchChildren } from "./agent/dispatch-children";
@@ -420,7 +422,7 @@ export interface BrowserHostInjection {
 }
 import { makeDaemonRoutineRunner } from "./routines/runner";
 import { makeRoutineScheduler } from "./routines/scheduler";
-import type { Caller, Level, NewSessionEvent, PluginProvenance, TurnOrigin } from "@waifucave/moss-protocol";
+import type { AgentBackendOptions, AgentBackendView, Caller, Level, NewSessionEvent, PluginProvenance, TurnOrigin } from "@waifucave/moss-protocol";
 import type { TurnInput } from "./contracts/session-host";
 import { AppRenderResult, BUNDLED_ROOT_PLUGIN, topPluginIdOf, dataKindOfSession } from "@waifucave/moss-protocol";
 import { CORE_VERSION } from "./version";
@@ -4114,6 +4116,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   });
   /** The two ends of such a question between the person's environments (approvals/app-access-link.ts), while the links are up. */
   let accessLink: AccessLink | undefined;
+  // The phone a session is attached to now, by name (the sessions' book, once the drivers are made).
+  const visiting = new VisitingSessions({
+    known: (session) => daemonParts?.bots?.host.get(session) !== undefined,
+    who: async (device, session) => accessLink?.asker(device, session),
+  });
+  let attachedPhone: (session: string) => string | undefined = () => undefined;
   /** Whether a tool here asks the person itself, app by app, so its call needs no card of its own: it confirmed that, and it is held by
    *  the plugin fence or its scripts have no modules. */
   const asksPerAppHere = (mcp: PluginMcp, server: string, tool: string): boolean => {
@@ -4440,12 +4448,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     core: { [MOSS_CODE_ID]: { color: MOSS_CODE_COLOR, icon: MOSS_CODE_ICON, iconDark: MOSS_CODE_ICON_DARK } },
     log: (line) => console.error(`[agents] ${line}`),
   });
-  Object.assign(mossLaneHandlers, mcpAppMethods(() => mcpApps));
-  Object.assign(mossLaneHandlers, cardMethods(() => daemonParts?.broker, (pluginId) => grantsInForce(partsRegistry?.registry.get(pluginId)), {
-    log: (line) => console.error(`[approvals] ${line}`),
-    press: (conn, id) => (mossServer === undefined ? "MOSS isn't taking answers yet" : cardPressGate(mossServer.surfaces, conn.connId, id)),
-    acting: () => computerUse?.anyActing() ?? false,
-  }), laneMethodHandlers(lateAgentMethods(() => daemonParts?.agents, {
+  const agentCalls = lateAgentMethods(() => daemonParts?.agents, {
     // A user's call made on this computer (the app or the terminal here) is this computer's device.
     localDevice: () => liveDeviceId,
     // A paired phone starts a session here only while its record says it is a phone with an answer key (and not revoked).
@@ -4458,7 +4461,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       const registry = partsRegistry?.registry;
       return registry === undefined ? undefined : agentDefinitionOf(registry, name, (pluginId, entryScope) => partsServe(registry, pluginId, { kind: "coding", backend }, entryScope));
     },
-  })));
+    place: () => daemonParts?.place,
+    session: (id) => daemonParts?.bots?.host.get(id),
+  });
+  Object.assign(mossLaneHandlers, mcpAppMethods(() => mcpApps));
+  Object.assign(mossLaneHandlers, cardMethods(() => daemonParts?.broker, (pluginId) => grantsInForce(partsRegistry?.registry.get(pluginId)), {
+    log: (line) => console.error(`[approvals] ${line}`),
+    press: (conn, id) => (mossServer === undefined ? "MOSS isn't taking answers yet" : cardPressGate(mossServer.surfaces, conn.connId, id)),
+    acting: () => computerUse?.anyActing() ?? false,
+  }), laneMethodHandlers(agentCalls));
   const mossTokens = new MossTokens({ ...(pairSide ? { appToken: pairSide.appToken } : {}), verifyCli: (t) => authority.verify("harness", t) });
   mossServer = createMossServer({
     handlers: mossLaneHandlers,
@@ -4933,7 +4944,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // The key this computer gives a plugin's server, for J's node to check a remote listing against.
     known: (plugin: string, name: string) => mcp.known(plugin, name),
     fields: (server: string, _session: string, tool: string) => mcp.fields(server, tool),
-    call: mcp.call,
+    // Another environment's session whose tool runs here: who it is, before the call opens a tab for it.
+    call: async (call: Parameters<typeof mcp.call>[0]) => { await visiting.meet(call.as, call.session); return mcp.call(call); },
     // The person's Tools-tab choice here for another environment's call of a tool here (`run_tool`, a tool following an attach).
     setting: (tool: string) => toolSettingFor(connectorPermissions, mcp.toolListing(), tool, (server, name) => toolSettings.availabilityOf(server, name)),
     // OpenSky's `js` called from another environment: no card for the call, one for each app, shown where the conversation is. An older
@@ -5466,6 +5478,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             const there = await accessLink.asker(as.device, session);
             return there === undefined ? "cancel" : appAccess.ask(q.data, { ...there, icon: () => icon(q.data.id) });
           }
+          // Attached to a phone, `js` runs here for its built-in browser alone: apps and the person's own browser are this environment's.
+          const phone = attachedPhone(session);
+          if (phone !== undefined) return { refused: phoneAccessLine(phone) };
           const bot = as.kind === "session" ? as.bot : undefined;
           const agent = accessAgentName(as, session);
           return appAccess.ask(q.data, {
@@ -5691,6 +5706,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       otherTools: (kind, bot) => pluginMcp?.remoteOnly(kind, undefined, bot) ?? [],
       drivers: ({ side, node, main, broker, fence, agents, attachments, phones }) => {
         offlineParts = { side, ...(broker === undefined ? {} : { broker }) };
+        attachedPhone = (session) => attachedPhoneName(attachments, phones?.() ?? [], session);
         sessionsOf = () => side()?.host;
         deviceLineTold = new DeviceLineTold({
           history: (id) => side()?.host.history(id) ?? [],
@@ -6009,7 +6025,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             const field = mcp.fields(at.server, at.tool).computer;
             const named = field === undefined ? undefined : input[field];
             const on = callRunsOn({
-              self: here, ...(attached ? { attached: { name: nameOf(attachments.get(ctx.sessionId) ?? here), follows: mcp.followsAttach(at.server, at.tool) } } : {}),
+              self: here, ...(attached ? { attached: { name: nameOf(attachments.get(ctx.sessionId) ?? here), follows: mcp.followsAttach(at.server, at.tool), phone: attachedPhone(ctx.sessionId) !== undefined } } : {}),
               ...(typeof named === "string" ? { named: nameOf(named) } : {}), computers: mcp.placement(at.server, at.tool)?.computers ?? [],
             });
             if (on !== undefined && on !== here) {
@@ -6770,6 +6786,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             scratch: mossHome,
           }),
           browserDrives,
+          visiting,
           dangerousAdded: () => dangerousDomainsAdded() ?? [],
           ...(p.browser ?? {}),
         },
@@ -6841,6 +6858,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       console.error("[parts] the environment node, the browser and the agents are up");
       point("parts: the environment node, the browser and the agents are up");
       const startedParts = daemonParts;
+      // What another of the person's environments may ask before it starts a session here: these agents and their models.
+      const byPerson = { caller: { kind: "user" as const, client: "app" as const } };
+      startedParts.place?.answersFor({
+        backends: async () => (await agentCalls["agent.backends"]!({}, byPerson)) as { backends: AgentBackendView[] },
+        options: async (backend) => (await agentCalls["agent.options"]!({ backend }, byPerson)) as AgentBackendOptions,
+      });
       const nextPartsTurn = (): Promise<void> => new Promise<void>((resolve) => { setTimeout(resolve, 0); });
       if (windowSeen) blocking("parts: app connected", () => startedParts.node?.appConnected());
       // G1: the settings list's record stream and its two link methods, over the links and this environment's node.

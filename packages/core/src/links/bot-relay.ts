@@ -48,9 +48,9 @@ export const SESSION_DELIVER = "link.session.deliver";
 /** The link's own request to stop a session that runs on the receiving computer. */
 export const SESSION_STOP = "link.session.stop";
 
-/** What `link.session.deliver` takes (B's #187): a bot's, an agent's, another session's, a routine's message, or a task
- *  notification. */
-const DELIVERED_FROM = new Set(["bot", "agent", "session", "task-notification", "routine", "notice"]);
+/** What `link.session.deliver` takes (B's #187): a bot's, an agent's, another session's, a routine's message, a task
+ *  notification, or the engine's own word (a notice, which starts a turn, or a note, which waits for one). */
+const DELIVERED_FROM = new Set(["bot", "agent", "session", "task-notification", "routine", "notice", "note"]);
 
 /** How long one try waits for the receiver's answer before the outbox counts it as not answered (and tries again). */
 const DELIVERY_TIMEOUT_MS = 30_000;
@@ -260,9 +260,9 @@ export function sessionDeliveryCheck(o: DeliveryViews): DeliveryCheck {
     } else if (!sameName(view.computer, here)) {
       throw new ContractError("refused", `${session} runs on ${view.computer}, not ${here}`);
     }
-    // The engine's own notice (a message the session sent wasn't delivered) has no sender to judge: it goes to the session
-    // that runs here, never as the person's.
-    if (input.from === "notice") return;
+    // The engine's own notice (a message the session sent wasn't delivered) or note (the person took its tab over) has no sender
+    // to judge: it goes to the session that runs here, never as the person's. The protocol takes no plugin's or hook's note.
+    if (input.from === "notice" || input.from === "note") return;
     // A side thread takes only its own bot's message (as SendMessage here refuses another bot's side thread).
     if (view.kind === "side-thread" && !(input.from === "bot" && input.bot === view.bot)) {
       throw new ContractError("refused", `${session} is a side thread of ${view.bot}: only ${view.bot}'s own message reaches it`);

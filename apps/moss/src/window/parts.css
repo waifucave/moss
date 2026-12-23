@@ -71,6 +71,10 @@
 .bubble--bot.cl-conv-md { white-space: normal; line-height: 1.5; }
 .bubble--bot.cl-conv-md .cl-conv-code { background: var(--surface); }
 .bubble--bot.cl-conv-md .cl-conv-code__pre { white-space: pre; }
+/* A heading doesn't shout in a bubble: the words' own size, bold, whatever its level. */
+.bubble--bot.cl-conv-md :is(h1, h2, h3, h4, h5, h6) { margin: 10px 0 4px; font: inherit; font-weight: 650; }
+.bubble--bot.cl-conv-md > :is(h1, h2, h3, h4, h5, h6):first-child { margin-top: 0; }
+.bubble--bot.cl-conv-md > :is(ul, ol):last-child > li:last-child > p:last-child { margin-bottom: 0; }
 .bubble--bot.cl-conv-md a { cursor: pointer; }
 
 /* Visual replies share the message's inset. Figures read as short phrases
@@ -88,6 +92,30 @@
 .bubble--bot .cl-conv-ui .cl-conv-ui__button { min-height: 32px; padding-block: 5px; }
 .bubble--bot .cl-conv-ui .cl-conv-ui__buttons:has([data-variant="primary"]) .cl-conv-ui__button[data-variant="secondary"]:not([data-accent]) { border: 0; }
 .bubble--bot .cl-conv-ui .cl-conv-ui__button[data-variant="secondary"]:enabled:hover { text-decoration: underline; }
+
+/* The thin rim of what stands on a bot's ground beside its words: a coding session, a table, a block of code. One and the same line around
+   all of them, a step from the ground, darker on light and lighter on dark: what is changed here changes on each. */
+.basic-session, .bubble__rim { border: 1px solid color-mix(in srgb, var(--bot-text) 16%, var(--bot-bg)); }
+.bubble__rim { position: absolute; inset: 0; z-index: 3; box-sizing: border-box; border-radius: inherit; pointer-events: none; }
+.bubble--table, .bubble--code { position: relative; }
+
+/* Code in a bot's answer: a bubble of its own (CodeBlock.tsx), as wide as its longest line and at most as wide as the conversation:
+   there a long line runs on under the edge. */
+.bubble--bot.bubble--code { max-width: 100%; box-sizing: border-box; padding: 0; overflow: clip; }
+.code-block__bar { display: flex; align-items: center; gap: 8px; padding: 5px 7px 0 var(--bubble-x); color: var(--muted); font-size: 12.5px; font-weight: 500; user-select: none; }
+.code-block__bar > bdi { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; animation: moss-fade-end linear both; animation-timeline: scroll(self inline); }
+.code-block__bar .cl-conv-copy { margin-inline-start: 16px; min-width: 28px; height: 28px; justify-content: center; color: inherit; }
+.code-block__bar .cl-conv-copy__label { display: none; }
+.bubble--bot .code-block__lines { margin: 0; padding: 4px var(--bubble-x) 13px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; white-space: pre; font-family: var(--moss-font-mono); font-size: 13px; line-height: 1.5; tab-size: 4; }
+.bubble--bot .code-block__lines code { padding: 0; background: none; font: inherit; white-space: inherit; }
+.bubble--code { --code-keyword: #7D3F98; --code-string: #2F6B3A; --code-number: #0B6B6B; --code-call: #6F5A00; --code-type: #8A5220; }
+@media (prefers-color-scheme: dark) { .bubble--code { --code-keyword: #B68ACD; --code-string: #9CC79B; --code-number: #84D0D0; --code-call: #D6C784; --code-type: #DBB28B; } }
+.bubble--code [data-code="keyword"] { color: var(--code-keyword); }
+.bubble--code [data-code="string"] { color: var(--code-string); }
+.bubble--code [data-code="number"] { color: var(--code-number); }
+.bubble--code [data-code="call"] { color: var(--code-call); }
+.bubble--code [data-code="type"] { color: var(--code-type); }
+.bubble--code [data-code="comment"] { color: var(--muted); }
 
 /* A table in a bot's answer: a bubble of its own (replyTables.ts) with the table to its edges, and the same look for a card's. No
    grid, a line between rows. Wider than its bubble it moves sideways inside it: the first column stays, a soft shade tells the
@@ -140,6 +168,8 @@
   from { clip-path: inset(0 0 0 0 round 18px 18px 18px 6px); }
   to { clip-path: inset(calc(var(--table, 0px) - var(--heads, 0px)) 0 0 0 round 18px 18px 18px 6px); }
 }
+.bubble--table .bubble__rim { animation: moss-table-rim linear both; animation-timeline: --moss-table; animation-range: exit-crossing 0% exit-crossing calc(100% - var(--heads, 0px)); }
+@keyframes moss-table-rim { from { top: 0; } to { top: calc(var(--table, 0px) - var(--heads, 0px)); } }
 @keyframes moss-table-heads { from { transform: translateY(0); } to { transform: translateY(calc(var(--table, 0px) - var(--heads, 0px))); } }
 
 /* A question: as wide as a card, in the conversation where it was asked. */
@@ -168,6 +198,10 @@
 .bot-tabs { min-width: 0; }
 .bot-tabs .panel__head { padding: 0 6px 0 0; }
 .bot-tabs .cl-panel-tabs { flex: 1; min-width: 0; background: transparent; border: 0; }
+/* The strip of bots shows no scroll bar, as the iPhone's: its faces fade where more follow. */
+.rows { scrollbar-width: none; }
+/* The page goes on under the panel: one ground, the panel's. */
+.bot-tabs, .bot-tabs .cl-panel { background: var(--panel-bg); }
 .bot-tabs .cl-panel__body { overflow: auto; }
 /* Another environment's screen fills its tab: its own rows and the view, no padding around them. */
 .environment-screen { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; height: 100%; }
@@ -178,6 +212,7 @@
 .panel-files bdi { overflow-wrap: anywhere; }
 .window.has-panel:has(> .bot-tabs[data-full]) { grid-template-columns: var(--list-w) minmax(0, 1fr); }
 .window:has(> .bot-tabs[data-full]) > :is(.middle, .cl-panel-resizer) { display: none; }
+.bot-tabs[data-full] { border-left-color: transparent; }
 
 .panel-files [data-bot-home] header { display: flex; align-items: center; gap: 8px; }
 .panel-files [data-bot-home] h3 { flex: 1; min-width: 0; }
@@ -214,19 +249,20 @@
 .basic-reply[data-part="choices"] .cl-conv-ui__button:is(:enabled:active, [aria-pressed="true"]) { background: color-mix(in srgb, var(--bot-text) 18%, transparent); }
 .basic-reply[data-part="choices"] .cl-conv-ui__button:disabled:not([aria-pressed="true"]) { background: color-mix(in srgb, var(--bot-text) 8%, transparent); color: color-mix(in srgb, var(--bot-text) 75%, transparent); }
 @media (forced-colors: active) { .basic-reply[data-part="choices"] .cl-conv-ui__button { border: 1px solid ButtonText; } }
-/* A session is a block of its own, one under the other as bubbles are and all of one width: the bubble's grey and corners, and a thin
-   rim a step from it, darker on light and lighter on dark. */
-.basic-reply[data-part="session"] { display: grid; gap: 4px; width: 340px; }
+/* A session is a block of its own, one under the other as bubbles are and all of one width and one
+   height: the bubble's grey and corners, and the rim. */
+.basic-reply[data-part="session"] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; width: 340px; max-width: 100%; }
 .basic-session {
   display: flex; align-items: center; gap: 12px; box-sizing: border-box; width: 100%; min-height: 56px; padding: 9px var(--bubble-x);
-  border: 1px solid color-mix(in srgb, var(--bot-text) 16%, var(--bot-bg)); border-radius: 18px; border-bottom-left-radius: 6px;
+  border-radius: 18px; border-bottom-left-radius: 6px;
   background: var(--bot-bg); color: var(--bot-text); box-shadow: var(--shadow); font: inherit; text-align: start; cursor: pointer;
 }
 .basic-session:enabled:hover { background: color-mix(in srgb, var(--bot-text) 5%, var(--bot-bg)); }
 .basic-session:enabled:active { background: color-mix(in srgb, var(--bot-text) 10%, var(--bot-bg)); }
 .basic-session:disabled { cursor: default; }
-.basic-session__words { flex: 1; min-width: 0; font-weight: 500; overflow-wrap: anywhere; }
-.basic-session__words small { min-height: 1.4em; font-weight: 400; }
+.basic-session__words { flex: 1; min-width: 0; font-weight: 500; line-height: 1.4; }
+.basic-session__words small { display: flex; min-height: 1.4em; font-weight: 400; white-space: pre; }
+.basic-session__name { display: block; min-width: 0; overflow: hidden; white-space: nowrap; animation: moss-fade-end linear both; animation-timeline: scroll(self inline); }
 .basic-session__mark { flex: none; display: grid; place-items: center; width: 24px; height: 24px; }
 .basic-session > [data-moss-icon], .basic-session__mark { color: var(--muted); }
 .basic-session[data-missing] .basic-session__words { color: var(--muted); }
