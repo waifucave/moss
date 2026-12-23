@@ -427,6 +427,11 @@
   display: block;
 }
 
+.cl-sidebar__state[data-unread] {
+  display: block;
+  background: var(--cl-person-line, var(--moss-color-accent));
+}
+
 .cl-sidebar__state[data-status="needs-you"] {
   background: var(--moss-color-attention);
 }

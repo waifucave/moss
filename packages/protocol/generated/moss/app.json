@@ -2073,6 +2073,33 @@
               "system"
             ]
           },
+          "codeTheme": {
+            "type": "string",
+            "enum": [
+              "theme",
+              "warm",
+              "cool",
+              "strong",
+              "plain"
+            ]
+          },
+          "codeFont": {
+            "type": "string",
+            "maxLength": 60,
+            "pattern": "^(?:[\\p{L}\\p{N}][\\p{L}\\p{N} ._-]{0,59})?$"
+          },
+          "newSessionKey": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "off"
+              },
+              {
+                "type": "string",
+                "pattern": "^[A-Z]$"
+              }
+            ]
+          },
           "textSize": {
             "type": "string",
             "enum": [
@@ -2257,6 +2284,33 @@
                   "light",
                   "dark",
                   "system"
+                ]
+              },
+              "codeTheme": {
+                "type": "string",
+                "enum": [
+                  "theme",
+                  "warm",
+                  "cool",
+                  "strong",
+                  "plain"
+                ]
+              },
+              "codeFont": {
+                "type": "string",
+                "maxLength": 60,
+                "pattern": "^(?:[\\p{L}\\p{N}][\\p{L}\\p{N} ._-]{0,59})?$"
+              },
+              "newSessionKey": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "off"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^[A-Z]$"
+                  }
                 ]
               },
               "textSize": {
@@ -3183,6 +3237,33 @@
                   "light",
                   "dark",
                   "system"
+                ]
+              },
+              "codeTheme": {
+                "type": "string",
+                "enum": [
+                  "theme",
+                  "warm",
+                  "cool",
+                  "strong",
+                  "plain"
+                ]
+              },
+              "codeFont": {
+                "type": "string",
+                "maxLength": 60,
+                "pattern": "^(?:[\\p{L}\\p{N}][\\p{L}\\p{N} ._-]{0,59})?$"
+              },
+              "newSessionKey": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "off"
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "^[A-Z]$"
+                  }
                 ]
               },
               "textSize": {

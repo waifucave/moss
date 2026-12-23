@@ -119,14 +119,15 @@ export interface AgentEnvironments {
 /** The servers a session's bridge offers: one home's list for an attached session (`PluginMcp.servers`' `oneHome`). */
 function sessionServers(d: Pick<AgentPluginReachDeps, "servers" | "environments">, s: AgentSessionFacts, opts?: { keepOff?: boolean }): readonly BotMcpServer[] {
   const attached = d.environments?.of(s.id) !== undefined;
-  return d.servers(s.kind, s.backend, s.bot, { ...(opts?.keepOff === true ? { keepOff: true } : {}), ...(attached ? { oneHome: true } : {}) });
+  const all = d.servers(s.kind, s.backend, s.bot, { ...(opts?.keepOff === true ? { keepOff: true } : {}), ...(attached ? { oneHome: true } : {}) });
+  return s.off === undefined || s.off.length === 0 ? all : all.filter((x) => !s.off!.includes(x.plugin));
 }
 
 /** The tools only other environments have, for an attached session; none otherwise. */
 function sessionOthers(d: Pick<AgentPluginReachDeps, "environments">, s: AgentSessionFacts): readonly OtherTool[] {
   const env = d.environments;
   if (env === undefined || env.of(s.id) === undefined) return [];
-  try { return otherToolsOf(env.remoteOnly(s.kind, s.backend, s.bot)); } catch { return []; }
+  try { return otherToolsOf(env.remoteOnly(s.kind, s.backend, s.bot)).filter((t) => s.off?.includes(t.plugin) !== true); } catch { return []; }
 }
 
 /** Whether an attached session's bridge offers `run_tool`: another environment runs the engine. */
@@ -545,7 +546,7 @@ export function agentPluginTools(d: AgentPluginReachDeps): BridgeToolSource {
  *  a bot's delegated agent takes `bots` parts, its own bot's `own-bot` ones) and its `onlyBackends` its backend. A plugin
  *  that isn't running here gives no active entry at all. */
 function servesSession(d: Pick<AgentPluginReachDeps, "registry">, s: AgentSessionFacts, pluginId: string, entryScope?: unknown): boolean {
-  return partsServe(d.registry, pluginId, s, entryScope);
+  return s.off?.includes(pluginId) !== true && partsServe(d.registry, pluginId, s, entryScope);
 }
 
 /** Each plugin folder's real path, resolved once per start (a slow folder held a card's build on it). A folder swapped

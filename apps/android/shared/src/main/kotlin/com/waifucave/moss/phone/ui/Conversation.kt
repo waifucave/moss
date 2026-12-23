@@ -650,6 +650,7 @@ private fun ConversationHeader(model: ConversationModel, session: SessionRow, on
                     HorizontalDivider()
                     DropdownMenuItem({ Text("Changes") }, leadingIcon = { Icon(MossIcon.Branch.vector, null) }, onClick = { menu = false; action = CodeAction.Changes })
                     DropdownMenuItem({ Text("Files") }, leadingIcon = { Icon(MossIcon.Folder.vector, null) }, onClick = { menu = false; action = CodeAction.Files })
+                    DropdownMenuItem({ Text("Options") }, leadingIcon = { Icon(MossIcon.Gear.vector, null) }, onClick = { menu = false; action = CodeAction.Options })
                 }
             }
         }

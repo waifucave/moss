@@ -301,6 +301,19 @@ describe("the session panels' reads", () => {
   test("session.connectors: the counts the daemon gives", async () => {
     expect(await methods()["session.connectors"]!({ id: "s_code" }, USER)).toEqual({ total: 3, needSignIn: 1 });
   });
+  test("session.programs names the editors and terminals installed here, and session.folderOpen opens the folder in one", async () => {
+    const dir = temp("folder"), apps = temp("apps");
+    mkdirSync(join(apps, "Zed.app"));
+    const did: string[][] = [];
+    const make = (platform: NodeJS.Platform) => sessionPanelMethods({ home: temp("home"), view: () => view(), history: () => [], length: () => 0, localFolder: () => ({ path: dir }),
+      programs: { platform, apps: [apps], which: (c) => (c === "code" ? "/usr/bin/code" : null), start: async (file, args) => { did.push([file, ...args]); } } });
+    expect(await make("darwin")["session.programs"]!({}, USER)).toEqual({ programs: [{ id: "zed", name: "Zed" }] });
+    expect(await make("linux")["session.programs"]!({}, USER)).toEqual({ programs: [{ id: "vscode", name: "VS Code" }] });
+    await make("darwin")["session.folderOpen"]!({ id: "s_code", program: "zed" }, USER);
+    await make("linux")["session.folderOpen"]!({ id: "s_code", program: "vscode" }, USER);
+    expect(did).toEqual([["/usr/bin/open", "-a", join(apps, "Zed.app"), dir], ["/usr/bin/code", dir]]);
+    await expect(make("darwin")["session.folderOpen"]!({ id: "s_code", program: "cursor" }, USER)).rejects.toMatchObject({ message: "That program isn't installed here any more." });
+  });
   test("session.folderOpen: the session's folder is shown here; one that is on another computer, or gone, is refused, and so is another device", async () => {
     const dir = temp("folder");
     const did: [string, boolean][] = [];

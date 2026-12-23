@@ -245,6 +245,16 @@ export const SETTINGS_LIST_METHODS = {
     result: z.object({ png: utf16(65_536, 1).regex(/^[A-Za-z0-9+/]+={0,2}$/).nullable() }),
     doc: "The icon of the app an `opensky:<app id>` entry is about, from the environment that owns the entry. Kept out of the list and out of the cards; a client keeps what it read.",
   }),
+  uiKeyTaken: defineMethod({
+    name: "ui.keyTaken", owner: "J", roles: ["app"], userOnly: true, chat: NOT_A_SETTING.noControl,
+    params: z.strictObject({ taken: z.boolean() }), result: z.object({ ok: z.literal(true) }),
+    doc: "MOSS Code, or its host, says whether another program on this environment has the key for a new session, so that Settings can.",
+  }),
+  settingsOpenFile: defineMethod({
+    name: "settings.openFile", owner: "J", roles: ["app"], userOnly: true, windowOnly: true, chat: NOT_A_SETTING.opens,
+    params: z.strictObject({}), result: z.object({ ok: z.literal(true) }),
+    doc: "Opens this environment's settings file in the person's usual editor. A change they save there counts at once.",
+  }),
   settingsSet: defineMethod({
     name: "settings.set", owner: "J", roles: ["app", "cli", "remote"], userOnly: true,
     chat: { setting: "*" },

@@ -25,7 +25,7 @@ export const PROJECTS: SidebarProject[] = [
     name: "tarot-panel",
     path: "home/Laptop/code/tarot-panel",
     sessions: [
-      { id: "session-spread", title: "Three-card spread layout", branch: "spread", changes: 6, status: "idle" },
+      { id: "session-spread", title: "Three-card spread layout", branch: "spread", changes: 6, status: "idle", unread: true },
       { id: "session-icons", title: "Card icons at every size", branch: "icons", changes: 2, status: "failed" },
     ],
   },

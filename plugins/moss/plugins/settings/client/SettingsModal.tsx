@@ -17,16 +17,17 @@ import { Choice, marks, Row, Saves, Subhead, Toggle } from "./rows";
 import { SandboxRow } from "./SandboxRow";
 import { TerminalRow } from "./TerminalRow";
 import { VersionRow } from "./VersionRow";
+import { CodingPage } from "./CodingPage";
 import { ScreenRow } from "./ScreenRow";
 import { S } from "./strings";
 import type { KeyRow, OneAtATimeView, RelayChoice, SettingsDevice, SettingsModalProps, SettingsPlugin, SettingsSection, ToolAvailability, ToolPermission, ToolsView } from "./types";
 
-export const SECTIONS: readonly SettingsSection[] = ["account", "keys", "models", "devices", "appearance", "notifications", "plugins", "tools", "opensky", "privacy", "levels"];
+export const SECTIONS: readonly SettingsSection[] = ["account", "keys", "models", "devices", "appearance", "notifications", "coding", "plugins", "tools", "opensky", "privacy", "levels"];
 
 const groups = S.groups;
 const sectionGroup: Record<SettingsSection, string> = {
   account: groups.account, keys: groups.account, models: groups.account, appearance: groups.app, notifications: groups.app,
-  devices: groups.integrations, plugins: groups.integrations, tools: groups.coding, opensky: groups.integrations, privacy: groups.privacy, levels: groups.coding,
+  devices: groups.integrations, plugins: groups.integrations, coding: groups.coding, tools: groups.coding, opensky: groups.integrations, privacy: groups.privacy, levels: groups.coding,
 };
 
 /** The settings each page holds, for the search box. */
@@ -38,6 +39,7 @@ export const INDEX: Record<SettingsSection, string[]> = {
   appearance: [S.shard, S.theme, S.themePlugin, S.textSize, S.language],
   privacy: [S.privacyPlace, "read", "block"],
   notifications: [S.notifyNeedsYou, S.notifyAgentDone, S.notifyRoutineFailed, S.notifySounds],
+  coding: [S.codingProjects, S.codingNotes, "MOSS.md", "AGENTS.md", "CLAUDE.md", "worktree"],
   plugins: [S.plugins, S.pluginManager, S.pluginLogs],
   tools: [S.toolsTitle, S.toolAllow, S.toolDeny],
   opensky: ["computer use", "apps", "mouse and keyboard"],
@@ -674,6 +676,13 @@ function Page({ props }: { props: SettingsModalProps }) {
               </button>
             </Row>
           ) : null}
+          {props.onOpenFile ? (
+            <Row label={S.settingsFile} help={S.settingsFileHelp}>
+              <button type="button" className="cl-settings__button" data-open-file onClick={props.onOpenFile}>
+                {S.settingsFileOpen}
+              </button>
+            </Row>
+          ) : null}
           <SandboxRow call={props.sandboxCall} />
           <TerminalRow call={props.terminalCall} changes={props.changes} />
           {props.onDeleteAccount ? (
@@ -726,6 +735,10 @@ function Page({ props }: { props: SettingsModalProps }) {
               <Choice label={S.textSize} value={values.appearance.textSize} options={["small", "default", "large"] as const} labels={S.textSizes} onChange={(v) => onChange("appearance.textSize", v)} path="appearance.textSize" />
             </Row>
           )}
+          <OwnRow door={props.door} id="ui.newSessionKey" item={props.item} />
+          <OwnRow door={props.door} id="ui.newSessionKeyTaken" item={props.item} />
+          <OwnRow door={props.door} id="ui.codeTheme" item={props.item} />
+          <OwnRow door={props.door} id="ui.codeFont" item={props.item} />
           {props.onOpenLanguage ? (
             <Row label={S.language} help={S.languageDetail}>
               <span className="cl-settings__value">{values.language.name}</span>
@@ -766,6 +779,8 @@ function Page({ props }: { props: SettingsModalProps }) {
       );
     case "models":
       return <EntryRows door={props.door} app={props.app ?? "code"} page="models" item={props.item} />;
+    case "coding":
+      return <CodingPage door={props.door} item={props.item} />;
     case "privacy":
       return <PrivateFilesPage door={props.door} />;
     case "opensky":
@@ -834,7 +849,7 @@ export function SettingsModal(input: SettingsModalProps) {
     render: () => <AttachRow entry={toolType} onPick={input.onSetToolType} path="coding.toolType" />,
   }] } : input;
   // MOSS's own sections this app shows; an added section with a section's id is that section's page, listed in its place.
-  const among = props.sections ?? SECTIONS.filter((s) => (s !== "models" && s !== "privacy" && s !== "opensky") || props.door !== undefined).filter((s) => s !== "keys" || props.keysListed === true || props.onKeySave !== undefined || props.onKeyDialog !== undefined || props.onKeySignIn !== undefined);
+  const among = props.sections ?? SECTIONS.filter((s) => (s !== "models" && s !== "privacy" && s !== "opensky" && s !== "coding") || props.door !== undefined).filter((s) => s !== "coding" || props.app !== "moss").filter((s) => s !== "keys" || props.keysListed === true || props.onKeySave !== undefined || props.onKeyDialog !== undefined || props.onKeySignIn !== undefined);
   // The chosen section is kept by its id; one this app does not list (yet) shows the first section meanwhile, never an empty page.
   const section = (among as readonly string[]).includes(asked) || (props.extraSections ?? []).some((x) => x.id === asked) ? asked : (among[0] ?? asked);
   const [editing, setEditing] = useState(false);
