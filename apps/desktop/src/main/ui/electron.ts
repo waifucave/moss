@@ -162,7 +162,7 @@ export function installUiSession(ses: Session, runtime: UiRuntime, dirs: { core:
       const headers = layerHeaders("text/html; charset=utf-8", [], doc.layers, doc.layer !== "moss", microphone, runtime.layerServesPages(doc.layer));
       // The DNS probe's positive control (the UI test, unpackaged runs only): the same document without its allowlist.
       if (options.unguardedLayers?.has(doc.layer) === true) delete headers["Connection-Allowlist"];
-      return new Response(layerDocument({ css: doc.assets.css, title: doc.pluginId, bars: thinBarsOn(process.platform) }), { headers });
+      return new Response(layerDocument({ css: doc.assets.css, title: doc.name, bars: thinBarsOn(process.platform) }), { headers });
     }
     if (url.pathname.startsWith("/_icon/")) {
       // The Plugins page's lists: a plugin's icon, even one off or waiting for its OK, as a small still raster picture

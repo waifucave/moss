@@ -34,6 +34,8 @@ public struct ConversationScreen: View {
     /// Whether the conversation was at its end before the area below it last changed size (see `.onScrollGeometryChange`).
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var atEnd = true
+    /// The message under the eye stays there while earlier ones go in above it.
+    @State private var keptPlace = KeptPlace()
     @State private var endVisible = false
     private var movement: Animation? { reduceMotion || Motion.stillForTests ? nil : .snappy(duration: 0.2) }
     /// How the end is followed: in a bot's conversation it is there at once, and the bubbles make room by themselves (`MessageMotion`).
@@ -154,7 +156,13 @@ public struct ConversationScreen: View {
                 // more. From then on a bot's rows far from the screen stand as empty space of their own height (`BlockSight`).
                 VStack(alignment: .leading, spacing: ChatRhythm.sameSpeaker) {
                     if model.hasEarlier {
-                        Button("Show earlier messages") { Task { await model.loadEarlier() } }
+                        Button("Show earlier messages") {
+                            Task {
+                                await model.loadEarlier { keptPlace.keep(in: edges.top.scrollView) }
+                                await FrameClock.presented()
+                                keptPlace.settle()
+                            }
+                        }
                             .font(.footnote).frame(maxWidth: .infinity)
                     }
                     if model.messages.isEmpty, model.errorText == nil {

@@ -27,7 +27,7 @@
         ],
         "endpoint": {
           "protocol": "openai-responses",
-          "baseUrl": "https://api.x.ai/v1"
+          "baseUrl": "https://api.grok.com/v1"
         }
       }
     ],

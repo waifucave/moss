@@ -123,6 +123,8 @@ export type SpotItem =
     kind: "frame";
     mount: string;
     ref: string;
+    /** What the person calls it (a panel's title, the app's or the plugin's name): the frame's name for a screen reader, never a tooltip. */
+    name?: string;
     pluginId: string;
     entryId: string;
     layer: string;

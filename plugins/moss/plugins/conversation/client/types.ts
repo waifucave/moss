@@ -125,6 +125,13 @@ export interface ToolDiff {
   diffId: string;
 }
 
+/** One edit of one file, by the call that made it: what the changes panel asks the lines of. */
+export interface MadeEdit extends FileEdit { call: string }
+
+/** How much of its work a coding session's conversation shows: its answers with one line for the work before each, each run of steps on a
+ *  line that opens, or every step open. */
+export type TranscriptView = "short" | "standard" | "all";
+
 /** One file a coding agent's call changed, as the engine counted it. No numbers: its lines couldn't be counted. */
 export interface FileEdit {
   path: string;
@@ -416,7 +423,7 @@ export interface ConversationActions {
   onReplyFile?: (seq: number, n: number, action: "open" | "reveal" | "stat") => Promise<{ exists?: boolean; size?: number } | void> | { exists?: boolean; size?: number } | void;
   onOpenDiff?: (diffId: string) => void;
   /** Open the session's changes at these files, or at one of them. */
-  onOpenChanges?: (files: readonly string[], file?: string) => void;
+  onOpenChanges?: (files: readonly string[], file?: string, made?: readonly MadeEdit[]) => void;
   /** Open a routine run's side thread. */
   onOpenThread?: (threadId: string) => void;
   /** Open a background agent's live tab (spec §9.3). */

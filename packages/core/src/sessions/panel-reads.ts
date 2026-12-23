@@ -19,6 +19,7 @@ import { outdirPath } from "./outdir";
 import { openWith, programsHere, type OpenWithDeps } from "./open-with";
 import { osOpen } from "./reply-file-door";
 import type { SessionRecord } from "../contracts/session-host";
+import type { NextMessages } from "./next-messages";
 import { projectRecords } from "./wire";
 import { sessionWork, type SessionWorkService } from "./work/rpc";
 
@@ -50,6 +51,8 @@ export interface SessionPanelDeps {
   connectorsOf?(view: SessionView): Promise<{ total: number; needSignIn: number; items?: { plugin: string; name: string; needSignIn: boolean; off?: true }[] }>;
   /** The same read on the computer that keeps the session; none: it is kept here. */
   connectorsThere?(view: SessionView): Promise<unknown> | undefined;
+  /** What the person might write next (`next-messages.ts`); absent, none. */
+  nextMessages?: Pick<NextMessages, "of">;
   /** Opens a file of this computer in its usual app, or shows it in its folder (`osOpen` unless given). */
   open?(path: string, reveal: boolean): Promise<void>;
   /** Where the programs a folder opens in are looked for, and how one is started; a test's own. */
@@ -133,6 +136,11 @@ export function sessionPanelMethods(deps: SessionPanelDeps, work: Pick<SessionWo
       if (!listed) throw new ContractError("not_found", `${output} isn't there any more.`);
       try { await (deps.open ?? osOpen)(join(dir, output), action === "reveal"); } catch { throw new ContractError("refused", `MOSS couldn't open ${output} here.`); }
       return { ok: true as const };
+    }),
+
+    [M.sessionNextMessages.name]: handler(M.sessionNextMessages, async ({ id }, ctx) => {
+      requireUser(ctx, "ask for next messages");
+      return { messages: waiting(id) ? [] : await deps.nextMessages?.of(id) ?? [] };
     }),
 
     [M.sessionContext.name]: handler(M.sessionContext, async ({ id }) => {

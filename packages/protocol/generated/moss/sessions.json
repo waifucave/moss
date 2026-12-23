@@ -778,6 +778,13 @@
                 "pinned": {
                   "type": "boolean"
                 },
+                "transcript": {
+                  "type": "string",
+                  "enum": [
+                    "short",
+                    "all"
+                  ]
+                },
                 "unread": {
                   "type": "boolean",
                   "const": true
@@ -785,6 +792,11 @@
                 "awake": {
                   "type": "boolean",
                   "const": true
+                },
+                "turnTokens": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
                 },
                 "startedBy": {
                   "oneOf": [
@@ -1549,6 +1561,13 @@
               "pinned": {
                 "type": "boolean"
               },
+              "transcript": {
+                "type": "string",
+                "enum": [
+                  "short",
+                  "all"
+                ]
+              },
               "unread": {
                 "type": "boolean",
                 "const": true
@@ -1556,6 +1575,11 @@
               "awake": {
                 "type": "boolean",
                 "const": true
+              },
+              "turnTokens": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
               },
               "startedBy": {
                 "oneOf": [
@@ -2156,6 +2180,136 @@
         "required": [
           "lines",
           "total"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "session.turnChanges": {
+      "doc": "The lines the named calls of a coding session or an agent changed, with three unchanged ones around them, as each edit was made: what one turn did, whatever the files are now. Kept with the session (at most 64 KB an edit and 20 MB a session, the oldest dropped first), never for a file its read rules keep closed. Same access as `session.diff`, a layer's `files` capability included.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli",
+        "layer"
+      ],
+      "capability": "conversation.*",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "calls": {
+            "minItems": 1,
+            "maxItems": 500,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            }
+          }
+        },
+        "required": [
+          "id",
+          "calls"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "edits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "call": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4096
+                },
+                "hunks": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "header": {
+                        "type": "string",
+                        "maxLength": 2000
+                      },
+                      "lines": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "context",
+                                "add",
+                                "del"
+                              ]
+                            },
+                            "old": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "new": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            "text": {
+                              "type": "string",
+                              "maxLength": 100000
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "text"
+                          ],
+                          "additionalProperties": false
+                        }
+                      }
+                    },
+                    "required": [
+                      "header",
+                      "lines"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "call",
+                "path"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "dropped": {
+            "type": "boolean"
+          },
+          "notice": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "edits",
+          "dropped"
         ],
         "additionalProperties": false
       }
@@ -3339,6 +3493,49 @@
         "additionalProperties": false
       }
     },
+    "session.nextMessages": {
+      "doc": "What the person might write next to a coding session's agent: one to three short messages for the box, made after an answer by the light model that writes titles, once an answer and only when asked for. None while the agent works or waits for the person, for an answer older than half an hour, or without such a model. Nothing is sent: a press puts one into the box.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "messages": {
+            "maxItems": 3,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            }
+          }
+        },
+        "required": [
+          "messages"
+        ],
+        "additionalProperties": false
+      }
+    },
     "session.context": {
       "doc": "How full a session's context is: its last turn's measured prompt (`turn_completed.contextTokens`, for an agent the context it reported) against its model's context window; `{ reported: false }` for a coding session or an agent whose agent has reported none; null when neither is known.",
       "owner": "D",
@@ -4134,7 +4331,7 @@
       }
     },
     "session.organize": {
-      "doc": "Rename, pin, archive or mark as unread a coding session in the person's list. Archiving only hides the row. The session keeps running and can be restored.",
+      "doc": "Rename, pin, archive or mark as unread a coding session in the person's list, or choose how much of its work its conversation shows. Archiving only hides the row. The session keeps running and can be restored.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
@@ -4189,6 +4386,23 @@
                 },
                 "required": [
                   "archived"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "transcript": {
+                    "type": "string",
+                    "enum": [
+                      "short",
+                      "standard",
+                      "all"
+                    ]
+                  }
+                },
+                "required": [
+                  "transcript"
                 ],
                 "additionalProperties": false
               },
@@ -8872,6 +9086,13 @@
               "pinned": {
                 "type": "boolean"
               },
+              "transcript": {
+                "type": "string",
+                "enum": [
+                  "short",
+                  "all"
+                ]
+              },
               "unread": {
                 "type": "boolean",
                 "const": true
@@ -8879,6 +9100,11 @@
               "awake": {
                 "type": "boolean",
                 "const": true
+              },
+              "turnTokens": {
+                "type": "integer",
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
               },
               "startedBy": {
                 "oneOf": [

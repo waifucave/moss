@@ -65,6 +65,7 @@ export function Composer(props: ComposerProps) {
     value,
     onChange,
     onSend,
+    next,
     notice,
     attachments = [],
     onAttach,
@@ -687,6 +688,11 @@ export function Composer(props: ComposerProps) {
       {openMenu && <div className="cl-composer__menu-place">{openMenu}</div>}
       {slashList && <div className="cl-composer__menu-place">{slashList}</div>}
       {slashResult}
+      {next && (
+        <div className="cl-composer__next" role="group" aria-label={S.next}>
+          {next.messages.map((text) => <button key={text} type="button" className="cl-composer__next-one" title={text} onClick={() => next.onPick(text)}><span className="cl-composer__next-words">{text}</span></button>)}
+        </div>
+      )}
       <UltraThinMaterial surface="composer" underlay className="cl-composer__box">
         {attachments.length > 0 && (
           <ul className="cl-composer__attachments">

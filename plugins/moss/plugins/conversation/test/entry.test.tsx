@@ -199,6 +199,7 @@ describe("the conversation entry", () => {
       "archive.history": extra.history ?? (() => ({ events: [ev("user_message", { text: "From the old app" }), ev("approval_requested", { toolName: "Bash" })] })),
       ...(extra.file ? { "session.replyFileOpen": extra.file } : {}),
       ...(extra.action ? { "conversation.messageAction": extra.action } : {}),
+      "session.organize": () => ({ ok: true }),
     } as never);
     const api = fakeApi({
       // Code sessions (`sessions.*`), as MOSS Code's window reads them.
@@ -233,6 +234,51 @@ describe("the conversation entry", () => {
     );
     return { core, push: (e: CoreEvent) => listener?.(e) };
   }
+
+  test("how much of its work it shows is the session's own: read with it, changed by Ctrl+O and kept, and followed when it is changed elsewhere; a bot's has no such key", async () => {
+    const history = [ev("user_message", { text: "go" }), ev("tool_call", { callId: "a1", name: "Bash", argsJson: JSON.stringify({ command: "bun test" }) }), ev("tool_result", { callId: "a1", output: "3 pass" }), ev("assistant_message", { text: "Now the docs." }), ev("tool_call", { callId: "a2", name: "Bash", argsJson: "{}" }), ev("tool_result", { callId: "a2", output: "" }), ev("assistant_message", { text: "Done." })];
+    const liveHistory = async () => ({ events: history, hasMore: false });
+    const { core } = mount({ kind: "coding", liveHistory });
+    await act(() => settle());
+    const text = () => document.querySelector(".cl-conv__column")!.textContent!;
+    const says = () => [text().includes("3 pass"), text().includes("Now the docs.")];
+    const edits = () => core.calls.filter((c) => c.method === "session.organize").map((c) => (c.params as { edit: unknown }).edit);
+    const press = async (key: Record<string, unknown>, on: Element = document.body) => { fireEvent.keyDown(on, { key: "o", ctrlKey: true, ...key }); await act(() => settle()); };
+    expect(says()).toEqual([false, true]);
+    await press({});
+    expect(says()).toEqual([true, true]);
+    await press({});
+    expect(says()).toEqual([false, false]);
+    await press({});
+    expect(says()).toEqual([false, true]);
+    expect(edits()).toEqual([{ transcript: "all" }, { transcript: "short" }, { transcript: "standard" }]);
+    for (const other of [{ metaKey: true }, { shiftKey: true }, { ctrlKey: false }]) await press(other);
+    const terminal = document.createElement("div");
+    terminal.dataset.view = "terminal";
+    document.body.append(terminal);
+    await press({}, terminal);
+    terminal.remove();
+    expect(edits()).toHaveLength(3);
+    await act(async () => core.emit("session_changed", { session: { id: "s_alpha", kind: "coding", status: "idle", transcript: "short" } }));
+    expect(says()).toEqual([false, false]);
+    // A press stands until the engine has answered, whatever a working session says of itself meanwhile; a refused one leaves what the session has.
+    let answer: { ok: () => void; no: () => void } | undefined;
+    core.call = ((method: string) => (method === "session.organize" ? new Promise((ok, no) => (answer = { ok: () => ok({ ok: true }), no: () => no(new Error("refused")) })) : Promise.resolve(undefined))) as never;
+    const working = () => act(async () => core.emit("session_changed", { session: { id: "s_alpha", kind: "coding", status: "working", transcript: "short" } }));
+    await press({});
+    await working();
+    expect(says()).toEqual([false, true]);
+    await act(async () => { answer!.ok(); await settle(); });
+    expect(says()).toEqual([false, true]);
+    await press({});
+    await act(async () => { answer!.no(); await settle(); });
+    expect(says()).toEqual([false, true]);
+    cleanup();
+    const bot = mount({ liveHistory });
+    await act(() => settle());
+    await press({});
+    expect(bot.core.calls.filter((c) => c.method === "session.organize")).toEqual([]);
+  });
 
   test("a live agent that crashed or needs to sign in reads its end word, not Done; an idle one without a failure reads Finished", async () => {
     const history = [ev("user_message", { text: "go" }), ev("turn_started"), ev("tool_call", { callId: "a1", name: "Agent", argsJson: JSON.stringify({ description: "lint" }) })];
@@ -488,6 +534,21 @@ describe("the conversation entry", () => {
     expect(cursors(core)).toEqual(["start", "p2", "p3"]);
     for (const text of ["Page one asks", "Page two answers", "The end"]) expect(screen.getByText(text)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Show later messages" })).toBeNull();
+  });
+
+  test("archived: however soon a page is drawn after it came, the next one is asked for", async () => {
+    // The drawing falls a step later each time: before, between and after what the entry does with the page.
+    for (let steps = 0; steps < 24; steps++) {
+      let came = () => {};
+      const { core } = mount({ archived: true, history: (p) => (p.cursor === undefined ? new Promise((ok) => (came = () => ok(paged(p)))) : paged(p)) as never });
+      await act(async () => {
+        came();
+        for (let i = 0; i < steps; i++) await undefined;
+      });
+      await act(() => settle());
+      expect([steps, ...cursors(core)]).toEqual([steps, "start", "p2", "p3"]);
+      cleanup();
+    }
   });
 
   test("archived: a long session opens at its start and reads the next page as the reader nears the end", async () => {

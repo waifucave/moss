@@ -797,7 +797,8 @@ function LayerFrame({ item, props, spot, fill: fillAsked, stopped }: { item: Ext
       ref={setEl}
       key={url}
       src={url}
-      title={item.ref}
+      // Its name, for a screen reader only: a `title` would come up as a tooltip wherever the pointer rests on the part.
+      aria-label={item.name ?? "Plugin"}
       data-moss-entry={item.ref}
       data-moss-layer={item.layer}
       data-moss-mount={item.mount}
@@ -2222,7 +2223,7 @@ function SealedFrame({ mount, cardId, kind, name, look, lines, size, tokens, fon
     style.width = box.width ?? 0;
     style.height = box.height ?? 0;
   }
-  return <iframe ref={frame} src={src} onLoad={() => setLoaded(true)} data-moss-sealed={`${kind}:${name}`} data-moss-sealed-state={`${loaded ? "loaded" : "pending"}${box.height === undefined ? "" : byPage.current ? " said" : " fallback"}`} style={style} title={kind === "field" ? `card field ${name}` : `card button ${name}`} referrerPolicy="no-referrer" sandbox={undefined} />;
+  return <iframe ref={frame} src={src} onLoad={() => setLoaded(true)} data-moss-sealed={`${kind}:${name}`} data-moss-sealed-state={`${loaded ? "loaded" : "pending"}${box.height === undefined ? "" : byPage.current ? " said" : " fallback"}`} style={style} aria-label={kind === "field" ? "What is asked" : "An answer"} referrerPolicy="no-referrer" sandbox={undefined} />;
 }
 
 /** A pixel size from a `card.font.size` token ("15px"), or the stylesheet's own 14. */
