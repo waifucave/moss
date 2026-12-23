@@ -98,6 +98,10 @@ describe("the model plugins, loaded", () => {
     expect(snap.refused).toEqual([]);
     expect(snap.set.catalog.providers.map((p) => p.id).sort()).toEqual(sdk.providers.map((p) => p.id).sort());
     expect(snap.set.catalog.models.length).toBe(sdk.models.length);
+    // What the SDK says of a model's end is in the catalog MOSS reads: the day, and the model that takes its place.
+    const ends = (c: typeof sdk) => c.models.filter((m) => m.successor !== undefined || m.endsOn !== undefined).map((m) => `${m.key} ${m.endsOn?.value ?? ""} ${m.successor?.value ?? ""}`).sort();
+    expect(ends(sdk).length).toBeGreaterThan(0);
+    expect(ends(snap.set.catalog)).toEqual(ends(sdk));
     expect([...snap.served.keys()].sort()).toEqual(["winter.azure-openai", "winter.bedrock-converse", "winter.codex-oauth", "winter.google-generate-content", "winter.vertex-gemini", "winter.xai-oauth"]);
     // The file the sessions read: content-addressed, and it is the catalog.
     const bytes = readFileSync(snap.catalogPath);

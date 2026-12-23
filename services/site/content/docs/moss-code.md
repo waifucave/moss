@@ -74,7 +74,7 @@ When MOSS Code opens again, these windows open where they were. A window whose s
 Each session shows as much of the agent's work as you like. Choose **Transcript** in the session's menu, or press **Ctrl+O** to go to the next view:
 
 - **Short**: for each of your messages one line for all the work, then the answer. Click the line to see that work.
-- **Normal**: each group of steps is a line you can open.
+- **Standard**: each group of steps is a line you can open.
 - **Every step**: all steps are open.
 
 The session keeps your choice.

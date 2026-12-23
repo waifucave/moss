@@ -205,4 +205,4 @@ export interface PlanUse {
 }
 
 /** `session.organize`'s: its answers with one line for the work before each, each run of steps on a line that opens, or every step open. */
-export type TranscriptView = "short" | "normal" | "all";
+export type TranscriptView = "short" | "standard" | "all";

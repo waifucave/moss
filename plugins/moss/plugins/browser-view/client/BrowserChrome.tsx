@@ -11,11 +11,12 @@ import { BEZEL, KINDS } from "./device";
 import { MossIcon } from "@waifucave/moss-plugin-sdk/ui";
 import { IconAlert, IconBack, IconBox, IconDevice, IconForward, IconGlobe, IconPause, IconPen, IconPointer, IconReload, IconRotate, IconStop, IconText } from "./icons";
 import { S } from "./strings";
+import { whyFailed } from "./why-failed";
 import type { AnnotateTool, BrowserChromeProps } from "./types";
 
 const TOOL_ICONS: Record<AnnotateTool, () => ReactNode> = { pointer: IconPointer, pen: IconPen, box: IconBox, text: IconText };
 
-export function BrowserChrome({ tab, canOpen, focusAddress, onFocused, live, onBack, onForward, onReload, onNavigate, onGiveBack, error, paused, frameRef, annotate, device }: BrowserChromeProps) {
+export function BrowserChrome({ tab, canOpen, focusAddress, onFocused, live, onBack, onForward, onReload, onNavigate, onGiveBack, error, paused, failed, frameRef, annotate, device }: BrowserChromeProps) {
   const errorId = useId();
   // What the user is typing, while they are: it belongs to one tab, and the bar follows the page whenever there is
   // none. A page that loads or redirects under the user's typing does not take it away.
@@ -57,7 +58,15 @@ export function BrowserChrome({ tab, canOpen, focusAddress, onFocused, live, onB
             {paused.picture !== undefined && <img className="cl-browser__still-picture" src={paused.picture} alt="" />}
           </button>
         )}
-        {!paused && !live && (
+        {failed && !live && (
+          <div className="cl-browser__placeholder" role="status">
+            <IconGlobe />
+            <p className="cl-browser__placeholder-title">{S.failedTitle}</p>
+            <p className="cl-browser__placeholder-text">{whyFailed(failed.reason)}</p>
+            <button type="button" className="cl-browser__retry" disabled={tab?.loading === true} onClick={failed.onRetry}>{tab?.loading === true ? S.tryingAgain : S.tryAgain}</button>
+          </div>
+        )}
+        {!paused && !failed && !live && (
           <div className="cl-browser__placeholder">
             <IconGlobe />
             <p className="cl-browser__placeholder-title">{tab ? (empty ? S.emptyTabTitle : S.placeholderTitle) : S.noTab}</p>

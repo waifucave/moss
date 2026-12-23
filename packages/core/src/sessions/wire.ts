@@ -124,7 +124,7 @@ export function acpRecordEvent(event: { type: string; [key: string]: unknown }, 
     }
     case "agent_notice":
       // The local model answered: the notice a bot's conversation carries for it.
-      if ((s("warning") === "local_model" || s("warning") === "waiting_for_internet") && s("text") !== undefined) return { type: "continuity_warning", warning: s("warning"), text: s("text") };
+      if ((s("warning") === "local_model" || s("warning") === "waiting_for_internet" || s("warning") === "model_ended") && s("text") !== undefined) return { type: "continuity_warning", warning: s("warning"), text: s("text") };
       return s("text") === undefined ? undefined : { type: "hook_notice", text: s("text"), level: "notice" };
     case "agent_tool_call": {
       const id = s("id");

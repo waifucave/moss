@@ -127,7 +127,7 @@ export interface ToolDiff {
 
 /** How much of its work a coding session's conversation shows: its answers with one line for the work before each, each run of steps on a
  *  line that opens, or every step open. */
-export type TranscriptView = "short" | "normal" | "all";
+export type TranscriptView = "short" | "standard" | "all";
 
 /** One file a coding agent's call changed, as the engine counted it. No numbers: its lines couldn't be counted. */
 export interface FileEdit {

@@ -415,10 +415,10 @@ export function world(options: WorldOptions = {}): UiRuntime {
     call(method, params) {
       if (method === "session.organize") {
         // What the person set of a session holds in this world too, and is told like the core tells it.
-        const { id, edit } = params as { id: string; edit: { transcript?: "short" | "normal" | "all" } };
+        const { id, edit } = params as { id: string; edit: { transcript?: "short" | "standard" | "all" } };
         const at = sessions.findIndex((s) => s.id === id);
         if (at < 0) return fail("no session", method);
-        sessions[at] = { ...sessions[at]!, ...edit, ...(edit.transcript === "normal" ? { transcript: undefined } : {}) } as (typeof sessions)[number];
+        sessions[at] = { ...sessions[at]!, ...edit, ...(edit.transcript === "standard" ? { transcript: undefined } : {}) } as (typeof sessions)[number];
         for (const { pluginId } of BUNDLED) emitLayerMessage({ type: "api-event", pluginId, method: "core.event", params: { type: "session_changed", session: sessions[at] } });
         return later({ ok: true }, method) as never;
       }

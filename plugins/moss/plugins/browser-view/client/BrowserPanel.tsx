@@ -186,7 +186,9 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
     [refresh],
   );
 
-  const live = useLiveView(api, VIEW, active && size ? { id: active.id, size } : null, {
+  // A page that didn't load has nothing to show, and the live view would cover the words about it: it steps aside until the page is there.
+  const failed = active?.failed;
+  const live = useLiveView(api, VIEW, active && size && failed === undefined ? { id: active.id, size } : null, {
     onError: (e) => fail(S.failed.show, e),
     // What the browser says about a tab after it moved it. A tab this panel no longer lists stays gone.
     onTab: (tab) => {
@@ -196,7 +198,7 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
   });
 
   // Paused: this panel had the tab in the view, and it has left (another panel took the live view, R8).
-  const paused = active !== undefined && size !== null && liveHere === active.id && active.place !== "shown";
+  const paused = active !== undefined && failed === undefined && size !== null && liveHere === active.id && active.place !== "shown";
   const pausedId = paused ? active.id : undefined;
 
   // The page acts like the device chosen, on the tab shown here and no other, while the view is at the size it wants
@@ -399,6 +401,7 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
         canOpen={host !== undefined && hostTab !== undefined && hostPage === undefined && active === undefined}
         live={active?.place === "shown"}
         paused={paused ? { picture: still?.id === active.id ? still.picture : undefined, onResume: live.claim } : undefined}
+        failed={active !== undefined && failed !== undefined ? { reason: failed, onRetry: () => void navigate(active.url) } : undefined}
         error={error ?? (api ? null : S.unavailable)}
         frameRef={frameRef}
         device={active ? { choice, onKind: pickKind, onRotate: rotate, size, stageRef: setStage } : undefined}

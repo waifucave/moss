@@ -1,5 +1,6 @@
 // What the model menu lists, for MOSS Code's composer and its new session page: the newest of each model, the effort of the one in use, its
 // faster modes, and the others one row further with a field to find them. Pure.
+import { modelEnds } from "../../session-words";
 import type { MenuSection } from "./ChoiceMenu";
 
 export interface MenuModel {
@@ -16,6 +17,8 @@ export interface MenuModel {
   /** A faster mode of another listed model (`models.list`'s `variantOf`): the base model's id and the provider's own word
    *  for the mode. The menu lists the base model once and offers its modes as choices. */
   variantOf?: { model: string; label: string };
+  /** The day its provider ends it (`YYYY-MM-DD`), from a month before (`models.list`'s `endsOn`). */
+  endsOn?: string;
 }
 
 /** The most models the menu itself lists; the others are one row further ("More models"). */
@@ -101,10 +104,11 @@ export function modelSections({ model, effort, models, efforts = [], defaultEffo
   // The menu lists the first few: the one in use, then by strength.
   const inUse = ready.find((m) => m.id === currentBase);
   const first = [...(inUse !== undefined ? [inUse] : []), ...ready.filter((m) => newest.has(m.id) && m !== inUse).sort((a, b) => sizeOf(a.label) - sizeOf(b.label))].slice(0, MAIN_MODELS);
+  const detailOf = (m: MenuModel) => [...(twice.has(m.id) && !newest.has(m.id) ? [m.id] : []), ...(m.endsOn !== undefined ? [modelEnds(m.endsOn)] : [])].join(" · ");
   const item = (m: MenuModel) => ({
     id: m.id,
     label: m.label,
-    ...(twice.has(m.id) && !newest.has(m.id) ? { detail: m.id } : {}),
+    ...(detailOf(m) !== "" ? { detail: detailOf(m) } : {}),
     // Whose model it is, where the list has more than one maker's.
     ...(m.detail !== undefined && makers.size > 1 ? { tag: m.detail } : {}),
     checked: m.id === currentBase,

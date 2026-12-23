@@ -61,7 +61,10 @@ export async function moveSessionStep(d: MoveSessionDeps): Promise<string> {
   put("kept.txt", "changed on Alpha\n");
   put("sub/new.txt", "new on Alpha\n");
   const id = (await d.request<{ session: string }>("Alpha", "agent.start", { backend: "moss-code", computer: "Alpha", root: "home/Alpha/move-row" }, 60_000)).session;
-  await turn("Alpha", "Alpha", id, ON_ALPHA);
+  // Named in the conversation, and not taken along.
+  const left = join(d.home("Alpha"), "left-behind.txt");
+  writeFileSync(left, "stayed on Alpha");
+  await turn("Alpha", "Alpha", id, `${ON_ALPHA} (see ${left})`);
 
   await d.request("Alpha", "session.move", { id, computer: "Beta", ask: false }, 60_000);
   const at = async (...states: string[]) => d.until(`the move ${states.join(" or ")}`, 180_000, async () => {
@@ -81,6 +84,11 @@ export async function moveSessionStep(d: MoveSessionDeps): Promise<string> {
   await d.until("its agent told on Beta", 120_000, () => d.sent().find((r) => r.said.includes("This session moved from Alpha to Beta")));
   await d.until("that turn ended on Beta", 120_000, async () => ((await view("Beta", id))?.status === "idle" ? true : undefined));
 
+  // What stayed behind is found from Beta, where it lies; what went along, where it is now.
+  const found = (path: string) => d.request<{ exists?: boolean; size?: number; why?: string }>("Beta", "session.replyFileOpen", { id, path, action: "stat" }, 60_000);
+  const seenLeft = await found(left);
+  if (seenLeft.exists !== true || seenLeft.size !== "stayed on Alpha".length) d.fail(`from Beta, the file that stayed on Alpha reads ${JSON.stringify(seenLeft)}`);
+
   // Another, started from Alpha on Beta: Beta's from its start.
   mkdirSync(join(d.home("Beta"), "started-row"), { recursive: true });
   const far = (await d.request<{ session: string }>("Alpha", "agent.start", { backend: "moss-code", computer: "Beta", root: "home/Beta/started-row", prompt: STARTED }, 120_000)).session;
@@ -91,6 +99,8 @@ export async function moveSessionStep(d: MoveSessionDeps): Promise<string> {
   let asked: { said: string; whole: string };
   try {
     asked = await turn("Beta", "Beta", id, ON_BETA);
+    const off = await found(left);
+    if (off.why !== "left-behind.txt is on Alpha, which can't be reached now. Try again when it is back.") d.fail(`with Alpha off, the file that stayed there reads ${JSON.stringify(off)}`);
     if (!(await turn("Beta", "Beta", far, STARTED_ON)).whole.includes(STARTED)) d.fail("with Alpha off, the one started on Beta was asked without what was said in it before");
   } finally {
     await d.startAlpha();
@@ -133,5 +143,5 @@ export async function moveSessionStep(d: MoveSessionDeps): Promise<string> {
     shown = both.join(" and ");
     return both.every((v) => v === JSON.stringify(set)) ? true : undefined;
   }).catch((e: unknown) => d.fail(`${e instanceof Error ? e.message : String(e)} (they show ${shown})`));
-  return `on Beta at ${done.root} with its changed and its new file, Alpha's folder as it was; with Alpha's engine stopped the agent on Beta was asked with the conversation from Alpha; Alpha back on, it says the session is on ${copy.computer} and holds what was said there, and a message sent from Alpha, with a picture and a file, was answered on Beta, where both lie; stopped, named and set from Alpha; one started from Alpha on Beta worked on there with Alpha off, and Alpha has what was said`;
+  return `on Beta at ${done.root} with its changed and its new file, Alpha's folder as it was; with Alpha's engine stopped the agent on Beta was asked with the conversation from Alpha; Alpha back on, it says the session is on ${copy.computer} and holds what was said there, and a message sent from Alpha, with a picture and a file, was answered on Beta, where both lie; stopped, named and set from Alpha; one started from Alpha on Beta worked on there with Alpha off, and Alpha has what was said; a file that stayed on Alpha was found from Beta, and with Alpha off Beta said where it is`;
 }

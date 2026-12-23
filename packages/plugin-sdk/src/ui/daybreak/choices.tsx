@@ -1,5 +1,6 @@
 import { MossIcon } from "../icons";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { modelEnds } from "../../session-words";
 import { orderProviders, providerIdOf, type Orderable } from "@waifucave/moss-protocol/provider-order";
 
 // Only installed entries are offered. The catalog order fills gaps in this short list.
@@ -41,7 +42,7 @@ export function ProviderChoices<T extends Orderable>({ rows, added, renderRow, r
   </div>;
 }
 
-export interface GuideModel { id: string; title: string; provider: string; efforts?: string[]; defaultEffort?: string }
+export interface GuideModel { id: string; title: string; provider: string; efforts?: string[]; defaultEffort?: string; endsOn?: string }
 export function ModelChoice({ models, initial, initialEffort, scope, onPick }: {
   models: GuideModel[]; initial: string; initialEffort?: string; scope: "Bot" | "First session";
   onPick(model: string, effort?: string): void;
@@ -79,7 +80,7 @@ export function ModelChoice({ models, initial, initialEffort, scope, onPick }: {
           onClick={() => {
             if (id !== row.id) { choose(row.id); setEffort(undefined); onPick(row.id); }
             close();
-          }}>{row.title}{id === row.id && <MossIcon name="check" size={16} />}</button>)}
+          }}>{row.title}{row.endsOn && ` · ${modelEnds(row.endsOn)}`}{id === row.id && <MossIcon name="check" size={16} />}</button>)}
       </section>)}
     </div>}
     {!opened && !!model?.efforts?.length && <>

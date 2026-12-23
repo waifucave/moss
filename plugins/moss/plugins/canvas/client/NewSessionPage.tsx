@@ -342,7 +342,7 @@ export function NewSessionPage(p: NewSessionPageProps) {
   }, [menu, wide, on, repositories, source]);
 
   const chosen = choices?.find((c) => c.id === agent);
-  const models: MenuModel[] = (opts?.known ? opts.models : []).map((m) => ({ id: m.id, label: plain(m.name) || m.id, ...(agent === MOSS_CODE ? { detail: maker(m.id) } : {}) }));
+  const models: MenuModel[] = (opts?.known ? opts.models : []).map((m) => ({ id: m.id, label: plain(m.name) || m.id, ...(agent === MOSS_CODE ? { detail: maker(m.id) } : {}), ...(m.endsOn !== undefined ? { endsOn: m.endsOn } : {}) }));
   const label = modelName(opts, pick?.model);
   const efforts = effortsFor(opts, pick?.model);
   const setPick = (to: { model?: string; effort?: string }) => {

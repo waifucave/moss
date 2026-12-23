@@ -212,7 +212,7 @@ describe("the sidebar entry", () => {
     expect(item().querySelector(".cl-menu__value")?.textContent).toBe("Short");
     fireEvent.click(item());
     const choices = [...document.querySelectorAll<HTMLElement>("[data-second] [role=menuitemradio]")];
-    expect(choices.map((c) => [c.querySelector(".cl-menu__label")!.textContent, c.getAttribute("aria-checked")])).toEqual([["Short", "true"], ["Normal", "false"], ["Every step", "false"]]);
+    expect(choices.map((c) => [c.querySelector(".cl-menu__label")!.textContent, c.getAttribute("aria-checked")])).toEqual([["Short", "true"], ["Standard", "false"], ["Every step", "false"]]);
     fireEvent.click(choices[2]!);
     expect(asked(core)).toEqual([["session.organize", { id: "code-1", edit: { transcript: "all" } }]]);
   });

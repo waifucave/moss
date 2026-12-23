@@ -1,4 +1,4 @@
-// How much of its work a coding session's conversation shows: short, normal, every step.
+// How much of its work a coding session's conversation shows: short, standard, every step.
 import { settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";

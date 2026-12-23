@@ -26,6 +26,7 @@ import { NO_DEFAULT_MODEL_REASON } from "../../default-model";
 import { WAITING_NOTE, WAITING_TEXT } from "../../local-model/offline";
 import { isLocalModel, localAddress, LOCAL_MODEL_GONE, LOCAL_PROVIDER_ID, localModel, type LocalModelPresence } from "../../local-model/address";
 import { DATA_RETENTION_TEXT, isDataRetentionRefusal, type RetentionOffer } from "../../model-retention";
+import { alreadySaid, endedRefusalText, isModelRefusal, MODEL_ENDED_NOTE, movedOn, movedText, saidEnded, type EndedModelDeps } from "../../model-ended";
 import { LOCAL_MODEL_NOTE, localModelNoteText } from "../../local-model/bot-driver";
 import { caughtUp, type Meanwhile } from "../../local-model/meanwhile";
 import { fittedResult, RENEW_AT_TOKENS, SMALL_TOOL_WORDS, SMALL_TOOLS, smallPrompt } from "../../local-model/profile";
@@ -142,6 +143,8 @@ export interface MossCodeDeps {
   defaultEffort?(): string | undefined;
   /** The default model refused for want of data retention: whether the message waits for the person's answer to the card (`model-retention.ts`). */
   retention?: Pick<RetentionOffer, "waits">;
+  /** A model that has ended: the session goes on with the one that takes its place (`model-ended.ts`). */
+  ended?: EndedModelDeps;
   /** The model MOSS runs itself (`local-model/`): what answers a session on it, and one whose own provider can't be reached. */
   local?: {
     now(): LocalModelPresence | undefined;
@@ -318,13 +321,16 @@ export class MossCodeBackend implements AgentBackend {
   async start(spec: AcpStartSpec): Promise<AcpAgentSession> {
     const readRules = this.#deps.readRules;
     const own = this.#deps.local;
-    if (readRules === undefined && this.#deps.execTool === undefined && own === undefined) return this.#startOnce(spec);
+    if (readRules === undefined && this.#deps.execTool === undefined && own === undefined && this.#deps.ended === undefined) return this.#startOnce(spec);
     // The signature before the start: rules that change between the two make one restart too many, never one too few.
-    const currentSignature = () => JSON.stringify([readRules?.()?.signature, this.#deps.execTool?.(spec.bot) === true]);
-    let signature = currentSignature();
     // The person's model for this session (none: the default), and what answers now: that model, or the one MOSS runs
     // itself, which has a short prompt and few tools and so is another runtime with a conversation of its own.
     let model = spec.model;
+    /** Where the session's model goes when it has ended: read at each turn, as its day can come while the session runs. */
+    const moved = () => this.#moved(model, spec.effort);
+    const goesTo = (picked: string): string => this.#moved(picked, undefined)?.model ?? picked;
+    const currentSignature = () => JSON.stringify([readRules?.()?.signature, this.#deps.execTool?.(spec.bot) === true, moved()?.model]);
+    let signature = currentSignature();
     const isLocal = () => own !== undefined && isLocalModel(model ?? this.#deps.defaultModel());
     let on: "own" | "local" = isLocal() ? "local" : "own";
     /** The transcript of the person's own model, which its next runtime resumes. */
@@ -392,7 +398,18 @@ export class MossCodeBackend implements AgentBackend {
       refused = false;
       /** A turn on its own model, with a refusal for want of data retention said in plain words, or offered another model when it only runs on the default. */
       const onOwn = async (turn: Parameters<AcpAgentSession["prompt"]>[0]): ReturnType<AcpAgentSession["prompt"]> => {
+        const ended = this.#deps.ended, to = moved();
+        if (ended !== undefined && to !== undefined) {
+          const text = movedText(ended.catalog(), to.from, to.model);
+          // A session set to it is set to the other from now on; one on the default follows the default.
+          if (!alreadySaid(ended.history(spec.sessionId), text)) for (const fn of listeners) fn({ type: "notice", warning: MODEL_ENDED_NOTE, text, ...(model === undefined ? {} : { moved: { model: to.model, ...(to.effort === undefined ? {} : { effort: to.effort }) } }) });
+        }
         const end = await current.prompt(turn);
+        if (ended !== undefined && end.stopReason === "error" && isModelRefusal(end.text)) {
+          const asked = to?.model ?? model ?? this.#deps.defaultModel();
+          const why = endedRefusalText(ended.catalog(), asked, to?.from ?? saidEnded(ended, spec.sessionId, asked), "session");
+          if (why !== undefined) return { ...end, text: why };
+        }
         if (end.stopReason !== "error" || !isDataRetentionRefusal(end.text)) return end;
         if (model !== undefined || this.#deps.retention?.waits({ session: spec.sessionId, model: () => model ?? this.#deps.defaultModel(), asks: input.byUser === true }) !== true) return { ...end, text: DATA_RETENTION_TEXT };
         refused = true;
@@ -438,8 +455,9 @@ export class MossCodeBackend implements AgentBackend {
               if (option === "effort" || !isLocalModel(value)) remember(`config:${option}`, () => current.setConfig(option, value));
               return;
             }
-            remember(`config:${option}`, () => current.setConfig(option, value));
-            return current.setConfig(option, value);
+            const takes = option === "model" ? goesTo(value) : value;
+            remember(`config:${option}`, () => current.setConfig(option, takes));
+            return current.setConfig(option, takes);
           };
         }
         const v = Reflect.get(current, prop, current) as unknown;
@@ -448,8 +466,17 @@ export class MossCodeBackend implements AgentBackend {
     });
   }
 
-  async #startOnce(spec: AcpStartSpec): Promise<AcpAgentSession> {
+  /** Where a session's model (none: the default) goes when it has ended. */
+  #moved(model: string | undefined, effort: string | undefined): ReturnType<typeof movedOn> {
+    const catalog = this.#deps.ended?.catalog();
+    return catalog === undefined ? undefined : movedOn(catalog, model ?? this.#deps.defaultModel(), effort ?? (model === undefined ? this.#deps.defaultEffort?.() : undefined));
+  }
+
+  async #startOnce(asked: AcpStartSpec): Promise<AcpAgentSession> {
     const deps = this.#deps;
+    const to = this.#moved(asked.model, asked.effort);
+    const { effort: _was, ...others } = asked;
+    const spec: AcpStartSpec = to === undefined ? asked : { ...others, model: to.model, ...(to.effort === undefined ? {} : { effort: to.effort }) };
     const bridge = spec.inProcessBridge;
     if (!bridge) throw new ContractError("refused", "MOSS's coding agent needs its in-process bridge");
     // The session's own pause (the manager's, with another computer's forwarded switch for an agent run for it). With

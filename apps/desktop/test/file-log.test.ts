@@ -185,6 +185,7 @@ const KEPT: string[] = [
   "layers: m3 (core) reported a height of 480",
   "layers: m3 (office): its client changed, but it holds unsaved work; it keeps its document until it lets go",
   "test: quit seam asks for a Quit (cancel)",
+  "test: main asked Set this session to Fully automatic?",
   "quit (menu): unsaved work in 2 panel(s), kept open",
   "quit (os): unsaved work in 1 panel(s), quit anyway",
   "unsaved: the engine does not take the report; not sent on this connection",
@@ -218,6 +219,9 @@ const KEPT: string[] = [
   "quit (menu): handover",
   "browser: the engine starts a tab's stream s1 (video,h264)",
   "browser: a tab's stream s1 started (h264)",
+  "browser network filter: a connection from another process (port 52166) was closed",
+  "browser network filter: the browser's own connection from port 52166 was seen only in reading 2",
+  "browser network filter: the connection from port 52166 isn't the browser's own after 4 reading(s): its other end is closed already (1 process(es) asked for)",
   "web: moss/web's page isn't one the app shows (a URL or a page in its folder, and a partition)",
   "web: moss/web's page failed to load (ERR_NAME_NOT_RESOLVED, -105); asking once more",
   "web: moss/web's page's process went (crashed)",
@@ -467,7 +471,7 @@ describe("what MOSS Code writes to its log file", () => {
       if (m > 0) dynamic[rel] = m;
     }
     expect(counts).toEqual({
-      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 200, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
+      "answer-key.ts": 17, "browser/frame-sender.ts": 2, "host-runtime.ts": 6, "housing.ts": 1, "card-replace.ts": 2, "hang-stack.ts": 2, "index.ts": 201, "island-key.ts": 2, "overlap.ts": 1, "own-change.ts": 3, "pair/optional-calls.ts": 1,
       "pair/pair.ts": 19, "pair/setup-retry.ts": 2, "prefs.ts": 1, "preview-control.ts": 4, "touch-tap.ts": 5, "tray.ts": 1, "ui/electron.ts": 18, "ui/engine-send.ts": 1, "ui/model.ts": 2,
       "ui/runtime.ts": 14, "ui/strings.ts": 2, "ui/theme.ts": 5, "ui/web-views.ts": 10,
     });

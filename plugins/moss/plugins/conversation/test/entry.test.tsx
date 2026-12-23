@@ -193,10 +193,11 @@ describe("project", () => {
 describe("the conversation entry", () => {
   const HISTORY = [ev("user_message", { text: "Hello there" }), ev("assistant_message", { text: "Hi! What can I do?" })];
 
-  function mount(extra: { follow?: NonNullable<PluginApi["sessions"]>["follow"]; props?: Record<string, unknown>; kind?: string | Promise<never>; liveHistory?: () => Promise<{ events: CoreEvent[]; hasMore: boolean }>; archived?: boolean; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; history?: (p: { cursor?: string }) => { events: CoreEvent[]; cursor?: string }; bots?: unknown[]; tokens?: Record<string, number>; action?: (p: unknown) => unknown; cards?: { list: CardMeta[]; listeners: Set<() => void> } } = {}) {
+  function mount(extra: { file?: (p: { action: string }) => unknown; follow?: NonNullable<PluginApi["sessions"]>["follow"]; props?: Record<string, unknown>; kind?: string | Promise<never>; liveHistory?: () => Promise<{ events: CoreEvent[]; hasMore: boolean }>; archived?: boolean; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; history?: (p: { cursor?: string }) => { events: CoreEvent[]; cursor?: string }; bots?: unknown[]; tokens?: Record<string, number>; action?: (p: unknown) => unknown; cards?: { list: CardMeta[]; listeners: Set<() => void> } } = {}) {
     let listener: ((e: CoreEvent) => void) | undefined;
     const core = fakeCore({
       "archive.history": extra.history ?? (() => ({ events: [ev("user_message", { text: "From the old app" }), ev("approval_requested", { toolName: "Bash" })] })),
+      ...(extra.file ? { "session.replyFileOpen": extra.file } : {}),
       ...(extra.action ? { "conversation.messageAction": extra.action } : {}),
       "session.organize": () => ({ ok: true }),
     } as never);
@@ -250,7 +251,7 @@ describe("the conversation entry", () => {
     expect(says()).toEqual([false, false]);
     await press({});
     expect(says()).toEqual([false, true]);
-    expect(edits()).toEqual([{ transcript: "all" }, { transcript: "short" }, { transcript: "normal" }]);
+    expect(edits()).toEqual([{ transcript: "all" }, { transcript: "short" }, { transcript: "standard" }]);
     for (const other of [{ metaKey: true }, { shiftKey: true }, { ctrlKey: false }]) await press(other);
     const terminal = document.createElement("div");
     terminal.dataset.view = "terminal";
@@ -311,6 +312,29 @@ describe("the conversation entry", () => {
     await act(() => settle());
     expect(core.calls.filter((c) => c.method === "conversation.messageAction").map((c) => c.params)).toEqual([{ entry: "alpha#pin", session: "s_alpha", seq: reply }]);
     expect(screen.getByText("Pinned.")).toBeTruthy();
+  });
+
+  test("a file a coding session's conversation names: opened by its entry or its path; why it can't be now is said, one that is gone greys", async () => {
+    const shown = ev("reply_files", { files: [{ n: 1, name: "chair.obj", kind: "file", state: "ok" }] });
+    const events = [ev("user_message", { text: "go" }), ev("turn_started"), ev("tool_call", { callId: "r1", name: "Read", argsJson: JSON.stringify({ file_path: "/Users/me/left.txt" }) }), ev("tool_result", { callId: "r1", output: "ok" }), shown, ev("turn_completed", { stopReason: "end_turn" })];
+    const away = "chair.obj is on Studio, which can't be reached now. Try again when it is back.";
+    let answer: object = { name: "chair.obj", why: away };
+    const { core } = mount({ kind: "coding", liveHistory: async () => ({ events, hasMore: false }), file: (p) => (p.action === "stat" ? { name: "chair.obj", exists: true } : answer) });
+    await act(() => settle());
+    const chip = () => screen.getByRole("button", { name: /chair\.obj/ }) as HTMLButtonElement;
+    const press = async (b: HTMLElement) => { await act(async () => void fireEvent.click(b)); await act(() => settle()); };
+    await press(chip());
+    expect(core.calls.filter((c) => c.method === "session.replyFileOpen").map((c) => c.params)).toEqual([{ id: "s_alpha", seq: shown.seq, n: 1, action: "stat" }, { id: "s_alpha", seq: shown.seq, n: 1, action: "open" }]);
+    expect([document.querySelector(".cl-conv__notice")?.textContent, chip().disabled]).toEqual([away, false]);
+    answer = { name: "chair.obj", exists: false };
+    await press(chip());
+    expect(chip().disabled).toBe(true);
+    // A tool's file, by its path.
+    await press(document.querySelector<HTMLElement>(".cl-conv-tools__summary")!);
+    const path = document.querySelector<HTMLElement>(".cl-conv-call__path");
+    if (path !== null) await press(path);
+    expect([path !== null, core.calls.at(-1)?.params]).toEqual([true, { id: "s_alpha", path: "/Users/me/left.txt", action: "open" }]);
+    expect(document.querySelector(".cl-conv__notice")?.textContent).toBe("That file isn't there any more.");
   });
 
   test("the theme's conversation.extra.inline sets a reply's add-ons in its actions row, unless a plugin draws the reply", async () => {

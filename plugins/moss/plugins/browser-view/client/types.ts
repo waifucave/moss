@@ -36,6 +36,8 @@ export interface TabView {
   heldByUser: boolean;
   /** The site's own icon, a data: URL (`TabView.icon`): absent until the page's declared icon loaded, and for a site with none. */
   icon?: string;
+  /** Why the page the tab was sent to didn't load, in the browser's own word (`ERR_NAME_NOT_RESOLVED`), while it stands on that failure. */
+  failed?: string;
 }
 
 export type Unsubscribe = () => void;
@@ -175,6 +177,8 @@ export interface BrowserChromeProps {
   /** The live view went to another panel the person used since (ruling R8): the frame holds the tab's last picture,
    *  and using it brings the live view back here. */
   paused?: { picture?: string; onResume: () => void };
+  /** The page didn't load: the frame says so with the reason in plain words, and the button asks for the page again. */
+  failed?: { reason: string; onRetry: () => void };
   /** The person gives the held tab back to its bot: drawn beside the address bar while the tab is held. */
   onGiveBack?: () => void;
   /** The frame the browser's live view fills; the container measures it. */

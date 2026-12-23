@@ -22,7 +22,7 @@ export const S = {
   openInFolder: "Its folder",
   permissions: "Permissions",
   transcript: "Transcript",
-  transcriptViews: { short: "Short", normal: "Normal", all: "Every step" } as const,
+  transcriptViews: { short: "Short", standard: "Standard", all: "Every step" } as const,
   transcriptKey: "Ctrl+O shows the next one",
   copy: "Copy",
   copyId: "Session ID",
