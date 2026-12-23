@@ -49,6 +49,32 @@ describe("PeerOwner", () => {
     expect(await other.accepts(at(PEER), LISTENER)).toBe(false);
   });
 
+  test("the browser's own connection that a first reading misses waits for the next one, on every system; another process's is refused after the last, and the log says why", async () => {
+    const logs: string[] = [];
+    const log = (l: string) => logs.push(l);
+    // Linux: the table's first reading lacks the row; then the network process isn't listed yet.
+    let reads = 0;
+    const fs = linuxFs({ 77: ["socket:[2222]"] });
+    const missed = new PeerOwner({ platform: "linux", run: async () => "", allowedPids: () => [77], log, fs: { ...fs, readFile: async (p) => (p === "/proc/net/tcp" && ++reads === 1 ? PROC_TCP.split("\n").slice(0, 2).join("\n") : fs.readFile(p)) } });
+    expect(await missed.accepts(at(PEER), LISTENER)).toBe(true);
+    let asked = 0;
+    const late = new PeerOwner({ platform: "linux", run: async () => "", allowedPids: () => (++asked === 1 ? [] : [77]), log, fs });
+    expect(await late.accepts(at(PEER), LISTENER)).toBe(true);
+    // macOS and Windows: the same.
+    let runs = 0;
+    const mac = new PeerOwner({ platform: "darwin", run: async () => (++runs === 1 ? "" : "p812\nn127.0.0.1:52344->127.0.0.1:61000\n"), allowedPids: () => [812], log });
+    expect(await mac.accepts(at(PEER), LISTENER)).toBe(true);
+    let tables = 0;
+    const win = new PeerOwner({ platform: "win32", run: async () => (++tables === 1 ? "" : "  TCP    127.0.0.1:52344  127.0.0.1:61000  ESTABLISHED  4420\n"), allowedPids: () => [4420], log });
+    expect(await win.accepts(at(PEER), LISTENER)).toBe(true);
+    expect(logs.filter((l) => l.includes("was seen only in reading 2"))).toHaveLength(4);
+    // Held by another process: refused, after four readings.
+    logs.length = 0;
+    const other = new PeerOwner({ platform: "linux", run: async () => "", allowedPids: () => [77], log, fs: linuxFs({ 77: ["socket:[9999]"] }) });
+    expect(await other.accepts(at(PEER), LISTENER)).toBe(false);
+    expect(logs.at(-1)).toContain("after 4 reading(s): another process holds it");
+  });
+
   test("Linux, a network process whose fds can't be read: every connection is refused (fail closed), said once; the readable path says so too", async () => {
     const logs: string[] = [];
     const owner = new PeerOwner({ platform: "linux", run: async () => "", allowedPids: () => [77], fs: linuxFs({ 77: "denied" }), log: (l) => logs.push(l) });
@@ -68,7 +94,8 @@ describe("PeerOwner", () => {
   test("macOS: lsof on the allowed processes alone; one reading for a burst of connections", async () => {
     const runs: string[][] = [];
     const owner = new PeerOwner({
-      platform: "darwin", allowedPids: () => [812, 813],
+      // One round of readings: the further ones for the connection nobody holds are the row below's.
+      platform: "darwin", allowedPids: () => [812, 813], pausesMs: [],
       run: async (_cmd, args) => { runs.push(args); await new Promise((r) => setTimeout(r, 10)); return "p812\nn127.0.0.1:52344->127.0.0.1:61000\nn127.0.0.1:52345->127.0.0.1:61000\n"; },
     });
     const answers = await Promise.all([owner.accepts(at(PEER), LISTENER), owner.accepts(at(PEER + 1), LISTENER), owner.accepts(at(PEER + 2), LISTENER)]);
