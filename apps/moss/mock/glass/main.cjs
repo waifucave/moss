@@ -1,18 +1,16 @@
 // A window with MOSS's mockup page (mock/serve.ts must run) and Apple's own glass for the message box. For looking at only.
-//   Electron mock/glass/main.cjs [--dark] [--clear] [--radius=32]      GLASS_ADDON: the built glass.mm
+//   Electron mock/glass/main.cjs [--dark] [--clear]      GLASS_ADDON: the built glass.mm
 const { app, BrowserWindow, ipcMain, nativeTheme } = require("electron");
 const { join } = require("node:path");
 const place = require(process.env.GLASS_ADDON);
 const dark = process.argv.includes("--dark"), clear = process.argv.includes("--clear") ? 1 : 0;
-// --radius=N: a corner of our own, larger than the system's, in a see-through window. (An empty toolbar changes nothing here.)
-const radius = Number(process.argv.find((a) => a.startsWith("--radius="))?.slice(9) ?? 0);
 const page = `http://127.0.0.1:4178/app?look=${dark ? "dark" : "light"}`;
 app.setName("MOSS glass test");
 if (process.env.GLASS_DATA) app.setPath("userData", process.env.GLASS_DATA);
 app.whenReady().then(async () => {
   nativeTheme.themeSource = dark ? "dark" : "light";
   const prefs = { preload: join(__dirname, "preload.cjs"), sandbox: false, backgroundThrottling: false };
-  const win = new BrowserWindow({ x: 120, y: 60, width: 1180, height: 780, title: "MOSS glass test", show: false, titleBarStyle: "hiddenInset", trafficLightPosition: { x: 10, y: 15 }, ...(radius > 0 ? { transparent: true, backgroundColor: "#00000000" } : { backgroundColor: dark ? "#000000" : "#FFFFFF" }), webPreferences: prefs });
+  const win = new BrowserWindow({ x: 120, y: 60, width: 1180, height: 780, title: "MOSS glass test", show: false, titleBarStyle: "hiddenInset", trafficLightPosition: { x: 10, y: 15 }, backgroundColor: dark ? "#000000" : "#FFFFFF", webPreferences: prefs });
   // The words and buttons of the message box, in a see-through window of their own over the page's box.
   const over = new BrowserWindow({ parent: win, width: 768, height: 46, show: false, frame: false, transparent: true, hasShadow: false, resizable: false, movable: false, minimizable: false, fullscreenable: false, skipTaskbar: true, roundedCorners: false, type: "panel",
     webPreferences: { ...prefs, additionalArguments: ["--over"] } });
@@ -45,7 +43,6 @@ app.whenReady().then(async () => {
   await Promise.all([win.loadURL(page), over.loadURL(page)]);
   await win.webContents.insertCSS("[data-glass] .conversation[data-floating] .composer__box { background: none !important; backdrop-filter: none !important; box-shadow: none !important; height: var(--glass-box, 46px) } [data-glass] .composer__box > * { visibility: hidden } [data-glass] { --glass: 1 }");
   await over.webContents.insertCSS("html, body, #mock, .window, .middle { background: transparent !important; box-shadow: none !important } body * { visibility: hidden } .composer__box, .composer__box * { visibility: visible } .conversation[data-floating] .composer__box { position: fixed !important; inset: 0; background: none !important; backdrop-filter: none !important; box-shadow: none !important } textarea:placeholder-shown { height: 46px !important }");
-  if (radius > 0) await win.webContents.insertCSS(`html, body { background: transparent !important } #mock { border-radius: ${radius}px; overflow: clip }`);
   win.show();
   void over.webContents.executeJavaScript("document.activeElement?.blur()");
   lay();
