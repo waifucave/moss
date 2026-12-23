@@ -4492,6 +4492,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     },
     place: () => daemonParts?.place,
     moves: () => daemonParts?.moves,
+    besides: () => daemonParts?.besides,
+    followed: (made, computer) => { const f = daemonParts?.followed; if (f === undefined) throw new ContractError("refused", "MOSS isn't ready for this yet. Try again in a moment."); return f(made, computer); },
     keeper: (id) => { const host = daemonParts?.bots?.host, v = host?.get(id); return v?.kind === "coding" && host!.runsElsewhere(id) ? v.computer : undefined; },
     startThere: () => daemonParts?.startThere,
     sendThere: (computer, session, m) => { const now = Date.now(); return daemonParts!.bots!.bots.sendUserToSession(computer, session, { ...m, sentAt: now }, { text: m.text, clientMessageId: m.clientMessageId, sentAt: now }); },

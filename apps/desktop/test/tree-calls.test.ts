@@ -525,6 +525,8 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   "session.moveGo": { needs: ["sessions.work"], gesture: true },
   "session.moveStop": { needs: ["sessions.work"], gesture: true },
   "session.moveCopy": { needs: ["sessions.work"], gesture: true },
+  "session.sideChat": { needs: ["sessions.work"], gesture: true },
+  "session.branch": { needs: ["sessions.work"], gesture: true },
   "agent.repositories": { needs: ["sessions.start"], gesture: false },
   "agent.clone": { needs: ["sessions.start"], gesture: true },
   "agent.cloneStatus": { needs: ["sessions.start"], gesture: false },
@@ -653,6 +655,8 @@ const WORST: Record<string, Worst> = {
   "session.moveGo": "user's permission press", // copies its folder and what the person ticked to another of their environments; the old folder stays
   "session.moveStop": "harmless change",
   "session.moveCopy": "harmless change",
+  "session.sideChat": "harmless change",
+  "session.branch": "harmless change",
   "session.export": "main-owned dialog", // main's own save dialog says where; the file holds what a reader of the session sees
   "agent.clone": "harmless change", // a new folder in the person's MOSS folder; never over one that is there
   "agent.cloneStatus": "read",
@@ -870,6 +874,10 @@ describe("the door, table by table: what each entry needs, with what press", () 
           // Another environment's folders and the person's repositories are MOSS's own page's, whatever an installed part holds.
           if (["session.move", "session.moveStatus", "session.moveGo", "session.moveStop", "session.moveCopy"].includes(method)) {
             expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, ok ? "Moving a session is MOSS Code's own." : expect.stringContaining("only right after the user's own"), []]);
+            continue;
+          }
+          if (["session.sideChat", "session.branch"].includes(method)) {
+            expect([method, cap, gesture, got, calls]).toEqual([method, cap, gesture, ok ? "Side chats and branches are MOSS Code's own." : expect.stringContaining("only right after the user's own"), []]);
             continue;
           }
           if (["agent.folders", "agent.repositories", "agent.clone", "agent.cloneStatus", "agent.cloneStop"].includes(method)) {

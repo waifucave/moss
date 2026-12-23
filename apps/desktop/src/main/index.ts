@@ -693,8 +693,8 @@ async function ready(): Promise<void> {
       const client = pair.client;
       if (client === undefined) throw new LayerError("MOSS Code isn't running");
       // A large repository's worktree takes a while to write, and GitHub's list or another environment a moment.
-      if (method === "agent.start") return client.request(method, params ?? {}, 5 * 60_000);
-      if (method === "agent.repositories" || carries) return client.request(method, params ?? {}, 90_000);
+      if (method === "agent.start" || method === "session.branch") return client.request(method, params ?? {}, 5 * 60_000);
+      if (method === "agent.repositories" || method === "session.sideChat" || carries) return client.request(method, params ?? {}, 90_000);
       // Only our bundled Settings part can read settings.list. Include just the holder's
       // display information, keeping device IDs and the rest of the lease in main.
       if (method === "settings.list") {
