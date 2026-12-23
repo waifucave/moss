@@ -76,7 +76,7 @@ struct BotQuestionView: View {
                         if AttachedKeyboard.shared.here { KeyCap(ink: ink) }
                     }
                     .padding(.leading, 16).padding(.trailing, AttachedKeyboard.shared.here ? 9 : 16).frame(height: 38)
-                    .background(Color.primary, in: RoundedRectangle(cornerRadius: 12, style: .continuous)).frame(height: 44)
+                    .background(Color.primary, in: RoundedRectangle(cornerRadius: ChoiceStyle.radius, style: .continuous)).frame(height: 44)
                 }
                 .buttonStyle(UndimmedButtonStyle()).disabled(!ready || run.sending).padding(.trailing, 4)
             }

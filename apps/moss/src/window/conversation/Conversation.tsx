@@ -19,6 +19,7 @@ import { galleryFiles } from "../../shared/basic-reply";
 import { BasicReply } from "./BasicReply";
 import { draws, rowBlocks, type RowBlock } from "./rowBlocks";
 import { replyPieces } from "./replyPieces";
+import { followCorners } from "./corners";
 import { followTables, wholeTable } from "./replyTables";
 import { openUIFence } from "../../../../../plugins/moss/plugins/conversation/client/openui/Block";
 import { AccentContext } from "../../../../../plugins/moss/plugins/conversation/client/openui/block-context";
@@ -418,6 +419,7 @@ export function Conversation(props: { /** Opens the page with the bot's look and
   useEffect(() => { if (turnLive) { clearTimeout(pressTimer.current); pressing.current = false; } }, [turnLive]);
   useEffect(() => () => clearTimeout(pressTimer.current), []);
   useEffect(followTables, []);
+  useEffect(() => (scroller.current === null || props.compact ? undefined : followCorners(scroller.current)), [props.compact]);
   // In the menu bar panel no messages are drawn; a card waiting on the person is a request, not a message, and still shows.
   const quiet = props.compact === true && props.cards.length === 0 && pressWhy === undefined && state !== "waiting";
   return (

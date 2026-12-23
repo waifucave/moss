@@ -971,7 +971,7 @@ struct FileCard: View {
             MossGlyph(AttachmentSymbol.forName(file.name))
                 .font(.title2).foregroundStyle(.primary)
                 .frame(width: 44, height: 44)
-                .background(Theme.softButton, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .background(Theme.softButton, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(file.name).font(.subheadline.weight(.semibold)).fadesWhenLong(wrapLines: 2)
@@ -981,8 +981,8 @@ struct FileCard: View {
             MossGlyph(.downCircle, size: 23).foregroundStyle(.secondary).accessibilityHidden(true)
         }
         .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
-        .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(Color.primary.opacity(0.14), lineWidth: 0.5))
+        .background(Color(uiColor: .systemBackground), in: BubbleRim.shape)
+        .bubbleRim()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("File: \(file.name), \(file.detail)")
     }
@@ -1012,7 +1012,7 @@ struct ReplyFilesRow: View {
             ForEach(message.files, id: \.n) { f in
                 if let img = image(f) {
                     Button { onOpen?(f) } label: {
-                        Image(uiImage: img).resizable().scaledToFit().frame(maxWidth: 280).clipShape(RoundedRectangle(cornerRadius: 12))
+                        Image(uiImage: img).resizable().scaledToFit().frame(maxWidth: 280).clipShape(BubbleRim.shape).bubbleRim()
                     }
                     .disabled(f.state == "too_large")
                     .accessibilityLabel("Picture: \(detail(f))")
@@ -1025,8 +1025,8 @@ struct ReplyFilesRow: View {
                             MossGlyph(.downCircle, size: 23).foregroundStyle(.secondary)
                         }
                         .padding(.horizontal, ChatRhythm.horizontal).padding(.vertical, ChatRhythm.vertical)
-                        .background(Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                        .cardRim(12)
+                        .background(Color(uiColor: .systemBackground), in: BubbleRim.shape)
+                        .bubbleRim()
                     }
                     .disabled(f.state == "too_large")
                     .accessibilityLabel("File: \(detail(f))")

@@ -37,7 +37,7 @@ It stands in the conversation, after the bot's words, up to 440 wide, and looks 
 | Ground, corner | the bot's bubble; 24; 6 round the tiles; the rim |
 | The question | over the tiles, in the messages' own size and weight, never bold; it begins where a message's words do (16 from the bubble's edge, 13 from its top), and so does Skip. The question's short name isn't shown |
 | Arrows | only with several questions, at the top right, on the question's first line: back, `1/2`, on. One with nowhere to go is faint |
-| Options | tiles 6 apart, corner 18, 8 % of the text's colour; under the pointer 12 %, pressed or chosen 18 % with a check at the end |
+| Options | tiles 6 apart, corner 10 (iPad and iPhone 12), the same as Next, 8 % of the text's colour; under the pointer 12 %, pressed or chosen 18 % with a check at the end |
 | Own answer | the last tile, "Something else"; Return in it does what the button does |
 | Foot | Skip at the left; at the right a black rounded rectangle (Mac: 32 high, corner 10; iPad: 38, corner 12) with the Return key after its word, in the messages' size and weight, not bold: "Next" while another question has no answer (it goes to that one), else "Done", which sends them all; its word and key are 60 % until this question has an answer. Return presses it from the empty message box and from a marked option |
 | Keys of the options | Option (Alt on Windows and Linux) with 1, 2, 3 marks that option, the number after the last one puts the cursor in "Something else"; each tile names its key at its end, in a grey key rim, after the check mark. Not Command: that goes to a bot. Only on the card that has the keys; on the iPad and the iPhone only with a keyboard attached |
@@ -65,6 +65,15 @@ It stands in the message box's place, as wide as the box: the agent waits for it
 Skipping a coding agent's question: the engine takes it as an empty answer and does not tell the agent it was skipped (`session.answer` in `packages/core/src/bots/rpc.ts` drops `skipped` for a question that isn't a bot's).
 
 Not looked at: a very long question, the card over the keys on the screen, a small iPad window.
+
+## Corners and the rim in a conversation (the owner's word, 2026-12-23)
+
+| What | Corner |
+|---|---|
+| Messages, files, pictures, question cards, tables, code, sessions, the box round a choice | 24, continuous |
+| The rows in them (a question's options, a choice's options) and the card's Next and Done | 10 on the Mac, 12 on the iPad and the iPhone, continuous |
+
+Files and pictures wear the same rim as tables, code, sessions and question cards: 1 wide, 16 % of the text's colour on a bubble's grey (`--card-rim`, `BubbleRim`). On the Mac the continuous corner is CSS's `corner-shape: superellipse()`: a corner of 24 reaches 36.7 along the edge at 1.7, and less, nearing a round one, where the piece is too low for that, so a message of one line keeps its round ends (`conversation/corners.ts` follows each piece's size). A browser without `corner-shape` draws round corners of 24 and 10.
 
 ## Keys on buttons (the owner's word, 2026-12-23)
 

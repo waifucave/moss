@@ -68,9 +68,10 @@ enum BasicPart {
 /// An option of a bot's choice: a rounded rectangle on the choice's own ground, a grey a little off it, its words in the bubble's
 /// text colour. Under the finger it is a clear step greyer; the one the person took stays so, with a check.
 struct ChoiceStyle: ButtonStyle {
-    /// The ground is a bot's bubble; the options stand this far inside it and round with it.
+    /// The ground is a bot's bubble; the options stand this far inside it.
     static let inset: CGFloat = 6
-    static let radius = ChatRhythm.radius - inset
+    /// The corner of each option, and of the card's Next and Done.
+    static let radius: CGFloat = 12
     static let fill = 0.08, taken = 0.18, waits = 0.75
     var chosen = false
     /// Drawn as if a finger were on it (a picture's first option).

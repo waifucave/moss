@@ -24,6 +24,8 @@ const MORE: Record<string, [who: "user" | "bot", text: string][]> = {
   tansy: [
     ["user", "Is there parking nearby?"],
     ["bot", "Yes, a garage two streets away. It stays open until midnight."],
+    ["user", "What shall I cook tonight?"],
+    ["bot", "Pick one and I'll write the shopping list.\n\n```moss-bot\n{\"type\":\"choices\",\"items\":[\"Something quick\",\"Use my leftovers\",\"Vegetable curry with rice\"]}\n```"],
   ],
 };
 /** What the bots sent before that, for the search's tabs: hours ago, the words, the files (a picture, or a document's first page, by its file in mock/pictures). */
