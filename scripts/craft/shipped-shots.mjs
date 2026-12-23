@@ -107,6 +107,17 @@ async function step(page, size, s, base) {
   } else {
     const at = s.from === "middle" ? { x: size.width / 2 + s.x, y: size.height / 2 + s.y } : { x: s.x < 0 ? size.width + s.x : s.x, y: s.y < 0 ? size.height + s.y : s.y };
     if (s.hover) await page.mouse.move(at.x, at.y);
+    else if (s.drag) {
+      // A frame between the press, the way and the end, as a hand has them.
+      await page.mouse.move(at.x, at.y);
+      await page.mouse.down();
+      await settle(page);
+      await page.mouse.move(at.x + s.drag / 2, at.y, { steps: 4 });
+      await settle(page);
+      await page.mouse.move(at.x + s.drag, at.y, { steps: 4 });
+      await settle(page);
+      await page.mouse.up();
+    }
     else await page.mouse[s.double ? "dblclick" : "click"](at.x, at.y, { button: s.button ?? "left" });
   }
   await settle(page);

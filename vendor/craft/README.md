@@ -62,6 +62,8 @@ exported `.tex` file links to the editor's source, not the makers' site.
 the page has round corners and room around its words; the selected one is marked by its line.
 `libs/patches/0009-toast-room.patch` (PDF and Vector), in `crates/ui-shell/src/shell/app_shell.rs`: short messages keep to
 the room the panel names, above its bar.
+`libs/patches/0010-page-grid.patch` (PDF only), in `crates/ui-widgets/src/tile_grid/tile.rs`: the ring of the current page
+stands off its picture, and a page being organized has the ordinary check box.
 
 ### FigCraft
 

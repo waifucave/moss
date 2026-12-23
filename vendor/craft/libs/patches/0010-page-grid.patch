@@ -1,0 +1,33 @@
+diff --git a/crates/ui-widgets/src/tile_grid/tile.rs b/crates/ui-widgets/src/tile_grid/tile.rs
+index 4cc69d9..65e8d18 100644
+--- a/crates/ui-widgets/src/tile_grid/tile.rs
++++ b/crates/ui-widgets/src/tile_grid/tile.rs
+@@ -1074,14 +1074,14 @@ impl Component for Tile<'_> {
+         // A card's picture is the sunken surface, which the placeholder's fill matches.
+         let placeholder = if !style.sizes.card && cx.env.surface() == SurfaceKind::Sunken { style.placeholder_on_sunken } else { style.placeholder };
+         if !self.flat_thumbnail {
+-            // Filled from the outside in, under the picture, so the rings sit outside its edge.
++            // MOSS: the ring stands off the picture, so a light one shows round a white page: filled from the outside in.
+             let (ring, halo) = (cx.resolve(&style.ring_width), cx.resolve(&style.halo_width));
+             let draw = ui.draw();
+-            if halo > 0.0 {
+-                draw.fill(&PaintShape::Rect(picture.expand(ring + halo), flat), style.halo);
+-            }
+             if ring > 0.0 {
+-                draw.fill(&PaintShape::Rect(picture.expand(ring), flat), cx.resolve(&style.ring));
++                draw.fill(&PaintShape::Rect(picture.expand(ring + halo), flat), cx.resolve(&style.ring));
++            }
++            if halo > 0.0 {
++                draw.fill(&PaintShape::Rect(picture.expand(halo), flat), style.halo);
+             }
+             // A band tile's selection fill covers the whole tile, picture included: no well over it.
+             if self.action_place != TileActionPlace::Band {
+@@ -1142,7 +1142,7 @@ impl Component for Tile<'_> {
+                 ToggleState::Mixed => Mixed::Mixed,
+                 state => Mixed::Same(state == ToggleState::On),
+             };
+-            ui.face(CHECK, Checkbox::new(Bind::given(value)).quiet(true));
++            ui.face(CHECK, Checkbox::new(Bind::given(value)).quiet(self.action_place != TileActionPlace::Band));
+         }
+         self.paint_caption(ui, cx, &placed);
+         self.caption_rect = match self.caption {

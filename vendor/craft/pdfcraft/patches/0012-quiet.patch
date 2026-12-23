@@ -492,6 +492,30 @@ index 38e252c..fadde26 100644
              pins.colors.insert(craft::theme::ColorToken::AccentSoft, panel);
          }
      }
+diff --git a/crates/ui-egui/src/panels/edit.rs b/crates/ui-egui/src/panels/edit.rs
+index f486a4e..e142431 100644
+--- a/crates/ui-egui/src/panels/edit.rs
++++ b/crates/ui-egui/src/panels/edit.rs
+@@ -200,7 +200,7 @@ pub(super) fn stamp_palette(app: &mut PdfCraftApp, ui: &mut egui::Ui) {
+                 .natural_height(true)
+                 .justified()
+                 // Pictures this high keep every strip, the last of a group included, at one size across the panel.
+-                .zoom(craft::ui::tile_grid::GridZoom::Fixed(0.22))
++                .zoom(craft::ui::tile_grid::GridZoom::Fixed(if crate::moss_quiet::hosted() { 0.213 } else { 0.22 }))
+                 .caption(CaptionPlace::None)
+                 .select(SelectMode::Single)
+                 .selection(Bind::bound(&mut selection))
+@@ -253,6 +253,10 @@ fn paint_chip(
+     } else {
+         let shape = PaintShape::Rect(chip, egui::CornerRadius::same((height * 0.12).round().clamp(0.0, 255.0) as u8));
+         cx.with_draw(|draw| {
++            // MOSS: a stamp as it lies on a white page, also in the dark.
++            if crate::moss_quiet::hosted() {
++                draw.data_fill(&shape, DataColor::new(egui::Color32::WHITE));
++            }
+             draw.data_fill(&shape, DataColor::new(col.gamma_multiply(0.1)));
+             draw.stroke(&shape, StrokeWidth::Thin, DataColor::new(col));
+         });
 diff --git a/crates/ui-egui/src/panels/side_panels.rs b/crates/ui-egui/src/panels/side_panels.rs
 index adc2a59..8dfb931 100644
 --- a/crates/ui-egui/src/panels/side_panels.rs
@@ -552,7 +576,7 @@ index cd429c1..2f7f6ae 100644
      } else {
 diff --git a/crates/ui-egui/src/quiet.rs b/crates/ui-egui/src/quiet.rs
 new file mode 100644
-index 0000000..d70c9b6
+index 0000000..7f7bf61
 --- /dev/null
 +++ b/crates/ui-egui/src/quiet.rs
 @@ -0,0 +1,1229 @@
@@ -790,7 +814,7 @@ index 0000000..d70c9b6
 +    ui.painter().rect_filled(full, 0.0, p.ground);
 +    let under = Rect::from_min_max(pos2(full.min.x, full.min.y + parts::TOP), full.max);
 +    // The first mark between the pages being organized stands before the first page: it needs room too.
-+    let room = if organizing(app) { under.shrink2(vec2(20.0, 0.0)) } else { under };
++    let room = if organizing(app) { under.shrink2(vec2(28.0, 0.0)) } else { under };
 +    let mut page = ui.new_child(egui::UiBuilder::new().id_salt("quiet_page").max_rect(room));
 +    side_panels::document_view(app, &mut page, room);
 +    // The strip is written on the ground, not on a page that scrolled under it.
@@ -2020,6 +2044,21 @@ index 0000000..39c6ba3
 +    p.press_at(close);
 +    assert!(!parts::open().right && !p.app().left_open(), "the tool's card stayed");
 +}
+diff --git a/crates/ui-egui/src/tools/object_ui.rs b/crates/ui-egui/src/tools/object_ui.rs
+index 131a924..11a3504 100644
+--- a/crates/ui-egui/src/tools/object_ui.rs
++++ b/crates/ui-egui/src/tools/object_ui.rs
+@@ -575,6 +575,10 @@ pub(crate) fn move_error(error: &pdfcraft_engine::EditError) -> String {
+ /// The accent as outline ink: production outlines the selection and the editable paragraphs in blue, not in
+ /// the overlay grey the outline component defaults to.
+ pub(crate) fn accent_ink(ui: &egui::Ui, share: f32) -> craft::ui::style::DataColor {
++    // MOSS: the pages stay white in the dark, so what is drawn on them stays dark.
++    if crate::moss_quiet::hosted() {
++        return craft::ui::style::DataColor::new(egui::Color32::from_gray(0x1F).gamma_multiply(share));
++    }
+     let [r, g, b, a] = craft::ui::runtime::env::Env::of(ui).tokens.color.accent.solid.0;
+     craft::ui::style::DataColor::new(egui::Color32::from_rgba_unmultiplied(r, g, b, a).gamma_multiply(share))
+ }
 diff --git a/crates/ui-egui/src/viewer_prefs.rs b/crates/ui-egui/src/viewer_prefs.rs
 index 112fae8..0dcb81a 100644
 --- a/crates/ui-egui/src/viewer_prefs.rs

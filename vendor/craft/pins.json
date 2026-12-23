@@ -13,7 +13,8 @@
       "0006-moss-disclosures.patch": "c5aa147683aec6ec5038638abcfc9fbccdfc5e3099f7acd90003e865d86e5120",
       "0007-latex-source-link.patch": "fe7650f52c1e54ed9b2112cdc76b36a4421559b9851b4cc11c9b9f4fd300d387",
       "0008-comment-card.patch": "dfe89a7948e092afdc33bad7011bfb705192a0e5798fedc5036679d81c9fb1b6",
-      "0009-toast-room.patch": "8155faab6b19322f5a9684ad3e43626fe449d7c0aaeb63454f92104d555b6782"
+      "0009-toast-room.patch": "8155faab6b19322f5a9684ad3e43626fe449d7c0aaeb63454f92104d555b6782",
+      "0010-page-grid.patch": "d79e985430617454f99d0fdb33bea2f06a1aa9a0cb05ca21fe275dd5aff3dea9"
     },
     "apply": [
       "0001-web-host-theme-message.patch",
@@ -159,7 +160,8 @@
         "0003-embedded-chrome.patch",
         "0004-moss-control-names.patch",
         "0006-moss-disclosures.patch",
-        "0009-toast-room.patch"
+        "0009-toast-room.patch",
+        "0010-page-grid.patch"
       ],
       "patches": {
         "0001-page-palette.patch": "d55388bc6d07187de71a2628f722caa72988741ab641d3fe7000a8cacb978fc4",
@@ -173,7 +175,7 @@
         "0009-neutral-visuals.patch": "41596fc7ba17d33f5f8d3edcf1b099a7adf3dc054046001c52c63f2bd43fba66",
         "0010-theme-received-test.patch": "708dd97ac0a6e29ef9bb85491f46feb51424162b9a463c51ef8ccb3b14747158",
         "0011-moss-symbols.patch": "960a70124ea42b35b7343f04814aa2ba0933a45d85fe134128a415306d50f59a",
-        "0012-quiet.patch": "aec0bd924ef9a3d85f3db78099e4bf0131a21ffd591f733088254bbcb6e7c18f"
+        "0012-quiet.patch": "5ce3e171477756ff51823929c4c3e9ab2f1508726329fe3c4b51c0e79ddc14d2"
       },
       "craftFonts": true
     },

@@ -61,8 +61,8 @@
   ],
   "pdfcraft": [
     {"name": "mac", "sizes": ["wide"], "themes": ["light"], "mac": true, "steps": [{"from": "middle", "x": 168, "y": 264}, {"from": "middle", "x": 186, "y": 135}]},
-    {"name": "words", "sizes": ["wide"], "steps": [{"x": 382, "y": 241, "double": true}]},
-    {"name": "selected", "sizes": ["wide"], "steps": [{"x": 382, "y": 241, "double": true}, {"ask": ["ui.command", {"id": "comment.highlight"}]}, {"ask": ["ui.command", {"id": "view.select_tool"}]}, {"x": 382, "y": 241}]},
+    {"name": "words", "sizes": ["wide"], "steps": [{"x": 334, "y": 275, "drag": 250}]},
+    {"name": "selected", "sizes": ["wide"], "steps": [{"x": 334, "y": 275, "drag": 250}, {"ask": ["ui.command", {"id": "comment.highlight"}]}, {"ask": ["ui.command", {"id": "view.select_tool"}]}, {"x": 420, "y": 275}]},
     {"name": "tool", "sizes": ["wide"], "steps": [{"ask": ["ui.command", {"id": "comment.square"}]}, {"press": "[aria-label='All options']"}]},
     {"name": "pages", "steps": [{"press": "[aria-label=Pages]"}]},
     {"name": "options", "steps": [{"press": "[aria-label='All options']"}]},
