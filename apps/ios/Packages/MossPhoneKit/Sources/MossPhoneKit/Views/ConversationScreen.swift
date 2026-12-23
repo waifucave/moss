@@ -134,6 +134,9 @@ public struct ConversationScreen: View {
         let seenID = model.seenMessageID
         let places = bubblePlaces()
         let messages = model.messages, blocks = rows.of(messages, whole: topBot == nil), day = Calendar.current.ordinality(of: .day, in: .era, for: Date()) ?? 0
+        // The blocks that hold the mark and the last answer: both are near the end.
+        let seenIn = seenID.flatMap { id in Set(blocks.reversed().first { $0.rows.contains { $0.id == id } }.map { b in [b.id] + blocks.drop { $0.id != b.id }.dropFirst().prefix(1).map(\.id) } ?? []) } ?? []
+        let answerIn = lastAnswer.flatMap { id in blocks.last { $0.rows.contains { $0.id == id } }?.id }
         let portrait = topBot.map { Portrait(look: BotFaceView.look(name: $0.name, face: $0.face), dark: scheme == .dark) }
         ScrollViewReader { proxy in
           // Drawn once the first page and the waiting cards are both in, so it opens at its real bottom: a card that
@@ -159,17 +162,15 @@ public struct ConversationScreen: View {
                         Text(emptyText).font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity).padding(.top, 40)
                     }
                     ForEach(blocks) { block in
-                        let seen = seenID != nil && (block.before?.id == seenID || block.rows.contains { $0.id == seenID }) ? seenID : nil
-                        BlockPlace(id: block.id, look: .init(version: block.version, seen: seen, last: block.rows.contains { $0.id == lastAnswer } ? lastAnswer : nil, day: day),
-                                   sight: topBot == nil || !BlockSight.isOn || voiceOver ? nil : sight) {
+                        let seen = seenIn.contains(block.id) ? seenID : nil
+                        BlockPlace(id: block.id, look: .init(version: block.version, seen: seen, last: block.id == answerIn ? lastAnswer : nil, day: day),
+                                   sight: topBot == nil || !BlockSight.isOn || voiceOver ? nil : sight, rows:
                         ConversationRows(block: block, model: model, speaker: speaker, room: topBot == nil ? nil : room,
                                          places: topBot == nil ? [:] : inSight(block, places),
                                          seenID: seen,
                                          lastAnswer: lastAnswer, now: nowOverride, day: day) { f, m in
                             Task { if let url = await model.fetchReplyFile(f, in: m) { shareFile = ShareFile(url: url) } }
-                        }
-                        .equatable()
-                        }
+                        }).equatable()
                     }
                     let pending = waitingCards
                     ForEach(pending) { card in

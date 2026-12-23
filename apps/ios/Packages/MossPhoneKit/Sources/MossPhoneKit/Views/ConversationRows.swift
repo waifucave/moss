@@ -154,18 +154,20 @@ final class BlockSight {
     }
 }
 
-/// One block's place: its rows, or while it is far from the screen the space they take.
-struct BlockPlace<Rows: View>: View {
+/// One block's place: its rows, or while it is far from the screen the space they take. It is asked anew only when something of it
+/// changed, so a message that comes asks its own block and not every one there is.
+struct BlockPlace<Rows: View & Equatable>: View, Equatable {
     let id: String
     let look: BlockSight.Look
     let sight: BlockSight?
-    @ViewBuilder let rows: Rows
+    let rows: Rows
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.id == b.id && a.look == b.look && a.sight === b.sight && a.rows == b.rows }
     var body: some View {
         if let space = sight?.space(for: id, look) {
             Color.clear.frame(height: space)
         } else {
             let least = sight?.least(for: id, look)
-            rows.onGeometryChange(for: BlockSight.Measured.self) { .init(look: look, height: $0.size.height) } action: { sight?.measured(id, $0) }
+            rows.equatable().onGeometryChange(for: BlockSight.Measured.self) { .init(look: look, height: $0.size.height) } action: { sight?.measured(id, $0) }
                 .frame(minHeight: least, alignment: .top)
                 // What it holds is there now: from here on it is as high as it is.
                 .onGeometryChange(for: BlockSight.Measured?.self) { least == nil ? .init(look: look, height: $0.size.height) : nil } action: { if let now = $0 { sight?.measured(id, now) } }
