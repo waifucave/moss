@@ -52,6 +52,10 @@ final class MOSSAudits: XCTestCase {
     func testLargestAccessibilitySize_appAccess() throws { try AuditRunner.run(bundleID: bundle, screen: "appAccess", size: AuditRunner.largest, in: self) }
     func testDefaultSize_settingsApps() throws { try AuditRunner.run(bundleID: bundle, screen: "settingsApps", size: nil, in: self) }
     func testLargestAccessibilitySize_settingsApps() throws { try AuditRunner.run(bundleID: bundle, screen: "settingsApps", size: AuditRunner.largest, in: self) }
+    func testDefaultSize_routines() throws { try AuditRunner.run(bundleID: bundle, screen: "routines", size: nil, in: self) }
+    func testLargestAccessibilitySize_routines() throws { try AuditRunner.run(bundleID: bundle, screen: "routines", size: AuditRunner.largest, in: self) }
+    func testDefaultSize_routineEdit() throws { try AuditRunner.run(bundleID: bundle, screen: "routineEdit", size: nil, in: self) }
+    func testLargestAccessibilitySize_routineEdit() throws { try AuditRunner.run(bundleID: bundle, screen: "routineEdit", size: AuditRunner.largest, in: self) }
     func testDefaultSize_manyPaths() throws { try AuditRunner.run(bundleID: bundle, screen: "manyPaths", size: nil, in: self) }
     func testLargestAccessibilitySize_manyPaths() throws { try AuditRunner.run(bundleID: bundle, screen: "manyPaths", size: AuditRunner.largest, in: self) }
     func testDefaultSize_sendFails() throws { try AuditRunner.run(bundleID: bundle, screen: "sendFails", size: nil, in: self) }

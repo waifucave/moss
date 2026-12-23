@@ -284,6 +284,8 @@ class SettingsModel(
     val app: PhoneApp = PhoneApp.moss,
     private val editingBot: Bot? = null,
     private val savedLook: (SettingsEntry) -> Unit = {},
+    /** When this app was built and from which commit; null for a build that wasn't stamped. */
+    val built: String? = null,
 ) {
     val olderMossLine = "Update MOSS on this environment to view and change its settings here."
 

@@ -783,7 +783,10 @@ describe.skipIf(!linuxBwrap)("linux: held names through /proc/self, /proc/thread
 // the same in names mode and in the older placeholder mode (where no supervisor stood on them): whatever the runtime's own layer allows today.
 describe.skipIf(!linuxBwrap)("linux: writes to a program's own /proc/self entries give the same answers in names mode and in placeholders mode", () => {
   const py = [
-    "import os, sys, threading, time",
+    "import os, sys, threading, time, warnings",
+    // (Python's own notice at the fork below, with the process's id in it, printed whenever the thread joined just before still counts as one: no answer of
+    // the fence, and never the same twice. Any other warning still shows and still differs.)
+    "warnings.filterwarnings('ignore', message='This process .* is multi-threaded', category=DeprecationWarning)",
     "def w(label, path, data, flags=os.O_WRONLY):",
     "    try:",
     "        fd = os.open(path, flags); os.write(fd, data); os.close(fd); print(label, 'ok')",

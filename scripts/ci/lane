@@ -1,7 +1,7 @@
 #!/bin/bash
 # lane: run CI on GitHub for the branch you are on, so many lanes can be checked at once without queuing on one Mac.
 #
-#   scripts/ci/lane start [--scoped | --all] [--why "<text>"] [--parked] [--areas a,b] [--units u,v]
+#   scripts/ci/lane start [--scoped | --all] [--why "<text>"] [--parked] [--keep] [--areas a,b] [--units u,v]
 #                         [--only acceptance|acceptance-linux|acceptance-windows|computers-windows|win-peer-probe|acceptance-upgrade[,...]] [--from <rev>]
 #                                               push this branch, start CI on it, print the run's number and address.
 #                                               The run is an OWN run (the default): YOUR checks for your branch's changes since its merge-base
@@ -31,6 +31,11 @@
 #                                               sources changed since the merge-base, --all or not; --parked runs them whatever you changed.
 #                                               --only a,b     one run per item, each started as one --only run is.
 #                                               The phone apps (MOSS, MOSS Code) have workflows of their own, not ci.yml: lane start runs none of them.
+#                                               A PUSH to a lane's branch ends its older own runs, in progress or not (.github/workflows/push-ends-older.yml);
+#                                               a scoped, full or --only run goes on.
+#                                               --keep         this own run goes on after a newer push (you want the result of this very head)
+#                                               On Macs an own run takes little (scripts/ci/mac-jobs.ts): the acceptance units run on Linux, on Macs too only
+#                                               your own ones, the ones you name with --units and a standing few; its scope line says how many it left out.
 #   scripts/ci/lane own-tests [--run]          the LOCAL half of an own run: the test files that read, import or sit beside a file you changed
 #                                               since the merge-base, by the job that runs them and its systems; --run runs the ones this
 #                                               machine's system runs, with the pinned bun, one at a time (scripts/ci/plan.ts --tests)
@@ -147,13 +152,14 @@ gate_ran() {
 cmd="${1:-}"; [ $# -gt 0 ] && shift
 case "$cmd" in
   start)
-    onlys=all; scope=own; parked=false; areas=""; units=""; from=""; why=""
+    onlys=all; scope=own; parked=false; keep=false; areas=""; units=""; from=""; why=""
     while [ $# -gt 0 ]; do
       case "$1" in
         --all) scope=all; shift ;;
         --scoped) scope=scoped; shift ;;
         --why) why="${2:-}"; [ -n "${why//[[:space:]]/}" ] || die "--why takes the reason for the scoped or full run (free text)"; shift 2 ;;
         --parked) parked=true; shift ;;
+        --keep) keep=true; shift ;;
         --areas) areas="${2:-}"; [ -n "$areas" ] || die "--areas takes a comma list of area names"; shift 2 ;;
         --units) units="${2:-}"; [ -n "$units" ] || die "--units takes a comma list of acceptance units"; shift 2 ;;
         --from) from="${2:-}"; [ -n "$from" ] || die "--from takes the old build's commit or tag (with --only acceptance-upgrade)"; shift 2 ;;
@@ -167,6 +173,7 @@ case "$cmd" in
       esac
     done
     case ",$onlys," in *,acceptance-upgrade,*) ;; *) [ -z "$from" ] || die "--from names the old build of --only acceptance-upgrade" ;; esac
+    [ "$keep" = false ] || { [ "$scope" = own ] && [ "$onlys" = all ]; } || die "--keep is for an own run: a push never ends a scoped, full or --only run"
     [ -z "$areas" ] || [ "$scope" = own ] || die "--areas names areas for an own run: --scoped and --all run their areas already"
     [ -z "$why" ] || [ "$scope" != own ] || die "--why gives the reason for --scoped or --all: an own run needs none"
     # What the workflow will decide (ci.yml, scripts/ci-changes.ts effectiveScope): on a lane/** branch a scoped or full run with no reason is an OWN run.
@@ -241,6 +248,7 @@ case "$cmd" in
             plan=("$top/scripts/pinned-bun" "$top/scripts/ci/plan.ts" --all --parked)
           fi
           [ "$parked" = true ] && args+=(-f parked=true)
+          [ "$keep" = true ] && args+=(-f keep=true)
           # Said on EVERY start, so --all is never read as "every job": the parked areas run for their own sources only.
           if [ "$parked" = true ]; then
             say "parked areas (swift: the old Chrome extension's native host; cowork: Cowork's launcher and libkrun queue): INCLUDED (--parked, or a base that could not be used)"
@@ -354,7 +362,7 @@ case "$cmd" in
     # The branch's own runs, newest first: a manual ci.yml run titled "CI · all · own". A push run, a scoped or full run, an acceptance run
     # is never one of them.
     own="$(gh run list --workflow ci.yml --branch "$gbranch" --limit 100 --json databaseId,headSha,status,conclusion,event,displayTitle,createdAt,url \
-      --jq '[.[] | select(.event == "workflow_dispatch" and .displayTitle == "CI · all · own")] | sort_by(.createdAt) | reverse | .[] | [.databaseId, .headSha, .status, (.conclusion // ""), .url] | @tsv' 2>/dev/null)" \
+      --jq '[.[] | select(.event == "workflow_dispatch" and (.displayTitle == "CI · all · own" or .displayTitle == "CI · all · own · kept"))] | sort_by(.createdAt) | reverse | .[] | [.databaseId, .headSha, .status, (.conclusion // ""), .url] | @tsv' 2>/dev/null)" \
       || die "the run list of $gbranch did not answer (rate limit? gh api rate_limit --jq .resources.core)"
     echo "branch: $gbranch  head: ${ghead:0:10}"
     on_head="$(printf '%s\n' "$own" | awk -F'\t' -v h="$ghead" '$2 == h')"
@@ -466,6 +474,23 @@ case "$cmd" in
         echo "commits after the last green own run ($grid on ${gsha:0:10}):"
         git log --oneline "$gsha..$ghead" 2>/dev/null | sed 's/^/  /' || true
         git cat-file -e "$gsha^{commit}" 2>/dev/null || echo "  (that head is not in this clone)"
+      fi
+    fi
+    # The integration branch's last full run: own runs leave most Mac checks to it, so a red one is said before every landing until one is green.
+    fulls="$(gh run list --workflow ci.yml --branch "${base_ref#origin/}" --event workflow_dispatch --limit 100 --json databaseId,headSha,status,conclusion,event,displayTitle,createdAt,url \
+      --jq '[.[] | select(.displayTitle == "CI · all · all" and .status == "completed" and .conclusion != "cancelled")] | sort_by(.createdAt) | reverse | .[] | [.databaseId, .headSha, .conclusion, .createdAt, .url] | @tsv' 2>/dev/null)" || fulls=""
+    if [ -z "$fulls" ]; then echo "full run of ${base_ref#origin/}: none finished that can be read"
+    else
+      IFS=$'\t' read -r fid fsha fcon fat furl <<<"$(printf '%s\n' "$fulls" | head -1)"
+      if [ "$fcon" = success ]; then echo "full run of ${base_ref#origin/}: green ($fid on ${fsha:0:10}, $fat), $(git rev-list --count --first-parent "$fsha..$base_ref" 2>/dev/null || echo "?") merge(s) since"
+      else
+        echo "FULL RUN OF ${base_ref#origin/} IS RED: $fid on ${fsha:0:10}, $fat  $furl"
+        IFS=$'\t' read -r lid lsha _ <<<"$(printf '%s\n' "$fulls" | awk -F'\t' '$3 == "success" {print; exit}')"
+        if [ -z "${lid:-}" ]; then echo "  no green full run among the last 100 manual runs"
+        else
+          echo "  the merges since the last green one ($lid on ${lsha:0:10}):"
+          git log --first-parent --format='    %h %s' "$lsha..$fsha" 2>/dev/null | cut -c1-150 | head -40 || true
+        fi
       fi
     fi
     [ -z "$why" ] || rc=0

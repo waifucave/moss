@@ -62,6 +62,9 @@ export interface SidecarProcess {
   readonly pid?: number;
 }
 
+/** A dial ended because this side's own link process did, not because of the peer. */
+class ProcessWent extends WireOffline {}
+
 export interface SidecarWireOptions {
   /** The sidecar to run: by default the one shipped beside the daemon (`bundledLinkBinary`), never one from the PATH. */
   binary?: string;
@@ -245,8 +248,20 @@ export class SidecarWire implements WireEndpoint {
     if (this.#closed) throw new WireOffline("this endpoint is closed");
     if (opts.signal?.aborted) throw new WireOffline("the dial was cancelled");
     const deadline = Date.now() + (opts.timeoutMs ?? 10_000);
-    // A sidecar that is restarting is waited for, within the dial's own time (and again, should it go once more).
-    while (!this.#up) await this.#whenUp(deadline - Date.now(), opts.signal);
+    // A sidecar that is restarting is waited for, within the dial's own time (and again, should it go once more). A dial the process took with it when it
+    // went says nothing about the peer: it is asked of the next process, in the time that is left. (Told as failed, it had every request to the peer
+    // turned away for the transport's `failFastMs`, though the link was back half a second later.)
+    for (;;) {
+      while (!this.#up) await this.#whenUp(deadline - Date.now(), opts.signal);
+      try {
+        return await this.#dialOnce(target, opts, deadline);
+      } catch (e) {
+        if (!(e instanceof ProcessWent) || this.#closed || opts.signal?.aborted === true || Date.now() >= deadline) throw e;
+      }
+    }
+  }
+
+  #dialOnce(target: DialTarget, opts: DialOptions, deadline: number): Promise<WireConn> {
     const id = this.#nextReq++;
     const done = new Promise<WireConn>((resolve, reject) => this.#dials.set(id, { key: toHex(target.key), alpn: opts.alpn, resolve, reject }));
     this.#send({
@@ -579,7 +594,7 @@ export class SidecarWire implements WireEndpoint {
 
   /** Everything of the process that went: dials, requests, streams and connections, offline. */
   #lost(reason: string, local: boolean): void {
-    for (const d of this.#dials.values()) d.reject(new WireOffline(reason));
+    for (const d of this.#dials.values()) d.reject(new ProcessWent(reason));
     this.#dials.clear();
     for (const a of this.#asks.values()) a.reject(new WireOffline(reason));
     this.#asks.clear();

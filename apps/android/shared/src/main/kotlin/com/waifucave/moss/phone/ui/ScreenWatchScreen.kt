@@ -93,6 +93,7 @@ import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.ScreenDisplaysModel
 import com.waifucave.moss.phone.vm.ScreenWatchModel
+import com.waifucave.moss.phone.vm.TabWatchModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -263,6 +264,8 @@ fun ScreenWatchScreen(model: ScreenWatchModel, computerName: String, displays: L
             Column(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (model.relayed) {
                     Text(ScreenWatchModel.relayWords, style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("screen-relay-note"))
+                } else if (model.pictures) {
+                    Text(TabWatchModel.picturesWords, style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("screen-pictures-note"))
                 }
                 model.computerNotice?.let {
                     Text(it, style = MossType.footnote, color = c.secondary, modifier = Modifier.fillMaxWidth().testTag("screen-notice"))

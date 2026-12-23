@@ -271,7 +271,7 @@ describe("who answers a bot's turn", () => {
 
 describe("what the small model is given", () => {
   test("a bot's own words without the forms for interactive replies: a default bot's stay the short ones", () => {
-    for (const own of ["You like gardens.", DEFAULT_BOT_INSTRUCTIONS.trim(), ""]) expect(withoutBotReplies(withBotReplies(own))).toBe(own);
+    for (const own of ["You like gardens.", DEFAULT_BOT_INSTRUCTIONS.trim(), ""]) { expect(withoutBotReplies(withBotReplies(own))).toBe(own); expect(withoutBotReplies(withBotReplies(own, false))).toBe(own); }
   });
   const base = { name: "Luna", userHome: "/home/sam", cwd: "/home/sam/.moss/bots/luna", os: "linux" as const, now: new Date("2026-12-22T10:00:00Z") };
   test("a prompt of a few lines, with the bot's own words and memory in bounds", () => {

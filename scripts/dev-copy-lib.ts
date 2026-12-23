@@ -170,17 +170,18 @@ export function pidsToStop(records: readonly PidRecord[], ps: (pid: number) => P
  *  user data or a token elsewhere, or point the Keychain at another service. */
 export const STRIPPED_ENV = ["MOSS_DAEMON_BIN", "MOSS_HOST_COMMAND", "MOSS_USER_DATA", "MOSS_APP_TOKEN", "MOSS_KEYCHAIN_SERVICE", "MOSS_TEST_KEYCHAIN", "ELECTRON_RUN_AS_NODE", DEV_COPY_GATE_ENV] as const;
 
-/** The engine's environment: the caller's, less `STRIPPED_ENV`, on the dev home and profile, as the dev copy (no island). */
-export function devCopyEngineEnv(base: Record<string, string | undefined>, home: string): Record<string, string | undefined> {
+/** The engine's environment: the caller's, less `STRIPPED_ENV`, on the dev home and profile, as the dev copy (no island), with
+ *  the mark it says in Settings. */
+export function devCopyEngineEnv(base: Record<string, string | undefined>, home: string, mark: string): Record<string, string | undefined> {
   const env: Record<string, string | undefined> = { ...base };
   for (const k of STRIPPED_ENV) delete env[k];
-  return { ...env, MOSS_HOME: home, MOSS_PROFILE: "dev", [DEV_COPY_ENV]: "1" };
+  return { ...env, MOSS_HOME: home, MOSS_PROFILE: "dev", [DEV_COPY_ENV]: "1", [DEV_COPY_MARK_ENV]: mark };
 }
 
-/** An app's environment: the same, with the window mark. No `MOSS_DAEMON_BIN`: an app that has no engine to start registers no
+/** An app's environment: the same (its mark is the window's). No `MOSS_DAEMON_BIN`: an app that has no engine to start registers no
  *  login item and starts none through the OS (`locateDaemonBinary`); the command starts the engine itself. */
 export function devCopyAppEnv(base: Record<string, string | undefined>, home: string, mark: string): Record<string, string | undefined> {
-  return { ...devCopyEngineEnv(base, home), [DEV_COPY_MARK_ENV]: mark };
+  return devCopyEngineEnv(base, home, mark);
 }
 
 /** The one line the command stops with when the dev Keychain items still belong to bun: the transition is the owner's to run. */

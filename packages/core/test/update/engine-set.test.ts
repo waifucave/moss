@@ -303,6 +303,33 @@ describe("a file another program holds (Windows: a virus scanner reading a new f
     expect(leftovers(home)).toEqual([]);
   });
 
+  test("the engine placing its own next copy waits with its main thread free: other work runs between the tries, nothing blocks, and the end is the same", async () => {
+    const home = homeOf();
+    place(home, bundle("1.0.0", "old", "win32"), { release: "1.0.0" }, "win32");
+    const dir = bundle("1.1.0", "new", "win32");
+    const src = { ...locateEngineIn(dir, "win32")!, root: dir };
+    let refused = 0, other = 0, paused = 0;
+    const free = (fs: EngineFs): EngineFs => ({ ...fs, sleep: () => { throw new Error("the main thread was held"); }, pause: async (ms) => { paused += ms; await Bun.sleep(1); } });
+    const timer = setInterval(() => { other++; }, 1);
+    try {
+      const moment = busyFs((step, p) => (step === "rename" && p.endsWith("moss-core.exe.new") && refused < 6 ? (refused++, "EBUSY") : undefined));
+      let verified = 0;
+      await placeEngineAsync(home, src, { release: "1.1.0", from: dir }, "win32", () => { if (verified++ === 0) throw held("EBUSY", "moss-core.exe.new"); }, undefined, undefined, free(moment));
+      expect([refused, verified]).toEqual([6, 2]);
+      expect(other).toBeGreaterThan(0);
+      expect(new Set(tagsOf(home, "win32"))).toEqual(new Set(["new"]));
+      // held to the end: the sentence, and the set in use is whole
+      paused = 0;
+      const stays = busyFs((step, p) => (step === "rename" && p.endsWith("moss-core.exe.new") ? "EBUSY" : undefined));
+      await expect(placeEngineAsync(home, src, { release: "1.2.0", from: dir }, "win32", undefined, undefined, undefined, free(stays))).rejects.toThrow("another program still holds it after 6 s");
+      expect(paused).toBe(HELD_BUDGET_MS);
+      expect(readEngineMarker(home)?.release).toBe("1.1.0");
+      expect(existsSync(engineBinaryPath(home, "win32"))).toBe(true);
+    } finally {
+      clearInterval(timer);
+    }
+  });
+
   test("a copy that is refused says why, also when its staged file can't be cleared", () => {
     const home = homeOf();
     const fs = busyFs((_step, p) => (p.endsWith("moss-core.exe.new") && existsSync(p) ? "EBUSY" : undefined));
