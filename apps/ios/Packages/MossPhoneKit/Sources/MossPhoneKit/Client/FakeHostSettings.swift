@@ -16,7 +16,9 @@ struct FakeHostSettings {
     var rules: [String] = []
     var secrets: [(name: String, purpose: String, lastUsed: Int64?)] = []
     struct Routine {
-        var id: String, name: String, state: String, schedule: String, text: String, model: String?, effort: String?
+        var id: String, name: String, state: String, schedule: String, text: String
+        var model: String?
+        var effort: String?
         var view: PhoneRoutine { PhoneRoutine(id: id, bot: "alpha", name: name, state: state, triggers: [.init(summary: schedule)], model: model, effort: effort) }
         var wire: [String: Any] {
             var o: [String: Any] = ["id": id, "bot": "alpha", "name": name, "state": state, "triggers": [["type": "schedule", "summary": schedule]]]

@@ -93,6 +93,7 @@ import com.waifucave.moss.phone.client.EngineClient
 import com.waifucave.moss.phone.model.*
 import com.waifucave.moss.phone.vm.ScreenDisplaysModel
 import com.waifucave.moss.phone.vm.ScreenWatchModel
+import com.waifucave.moss.phone.vm.TabWatchModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch

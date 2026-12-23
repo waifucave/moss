@@ -75,7 +75,8 @@ public final class RoutineEditModel: Identifiable {
     public private(set) var routine: PhoneRoutine
     public var name: String
     public var form: Form
-    public var hour = 9, minute = 0
+    public var hour = 9
+    public var minute = 0
     public var days = RoutineSchedule.everyDay
     public var count = 1
     public var unit = RoutineSchedule.Unit.hours
