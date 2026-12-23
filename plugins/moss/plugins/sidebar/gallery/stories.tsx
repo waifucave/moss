@@ -2,6 +2,7 @@
 import { useState, type ReactNode } from "react";
 import { MossMark } from "../client/icons";
 import { Sidebar } from "../client/Sidebar";
+import { MovePage, type MoveStand } from "@waifucave/moss-plugin-sdk/move";
 import type { SidebarProject, SidebarProps, SidebarRoute } from "../client/types";
 import { ACCOUNT, APPS, BUNDLED_APPS, PROJECTS } from "./fixtures";
 import type { Story } from "./story";
@@ -70,7 +71,30 @@ const LABELLED = [
   { ...PROJECTS[0]!, sessions: PROJECTS[0]!.sessions.slice(0, 1) }, { ...PROJECTS[1]!, sessions: PROJECTS[1]!.sessions.slice(0, 1) },
 ];
 
+const MOVE_THINGS = [
+  { id: "a", name: "garden-photos", kind: "folder" as const, size: 412_000_000, by: "agent" as const, why: "The pictures the page shows", where: "Pictures/garden-photos", ticked: true },
+  { id: "b", name: "planting.csv", kind: "file" as const, size: 48_200, by: "attached" as const, where: "Downloads/planting.csv", ticked: true },
+  { id: "c", name: "notes.md", kind: "file" as const, size: 3_100, by: "read" as const, where: "Documents/notes.md", ticked: false },
+  { id: "d", name: "node_modules", kind: "folder" as const, size: 310_000_000, by: "ignored" as const, ticked: false },
+];
+const MOVE_STANDS: [string, string, MoveStand | null][] = [
+  ["start", "Before anything is asked", null],
+  ["ready", "The list to choose from", { state: "ready", computer: "Studio", agent: "answered", note: "The page reads its pictures from that folder.", place: "home/Studio/projects/garden", worktree: true, size: 1_240_000_000, free: 382_000_000_000, things: MOVE_THINGS }],
+  ["chat", "A session with no folder", { state: "ready", computer: "Studio", agent: "unasked", size: 2_400_000, free: 382_000_000_000, things: MOVE_THINGS.slice(1, 3) }],
+  ["moving", "On its way", { state: "moving", computer: "Studio", step: "copying", percent: 62 }],
+  ["waiting", "The other environment can't be reached", { state: "waiting", computer: "Studio" }],
+  ["done", "It is there", { state: "done", computer: "Studio", root: "home/Studio/projects/garden" }],
+  ["failed", "It wasn't moved", { state: "failed", computer: "Studio", why: "Files in its folder changed while they were copied. The session wasn't moved; it goes on on Laptop." }],
+];
+
 export const stories: Story[] = [
+  ...MOVE_STANDS.map(([id, title, stand]): Story => ({
+    id: `sidebar/move-${id}`,
+    title: `Moving a session: ${title}`,
+    width: 720,
+    height: 480,
+    render: () => <div className="story-move"><MovePage title="Garden calendar" to="Studio" stand={stand} onPrepare={noop} onGo={noop} onStop={noop} onCopy={noop} onOpen={noop} onClose={noop} /></div>,
+  })),
   {
     id: "sidebar/code",
     title: "The code sessions",

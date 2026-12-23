@@ -101,7 +101,7 @@ async function checkLayers(page, id) {
     if (units.length !== expected) failures.push(`the stack holds ${units.length} waiting card(s), the story waits on ${expected}`);
     for (const [n, unit] of units.entries()) {
       const parts = unit.querySelectorAll('iframe[data-moss-sealed^="button:"]').length;
-      if (parts !== 3) failures.push(`card ${n + 1} draws ${parts} button frame(s), not 3`);
+      if (parts !== 2) failures.push(`card ${n + 1} draws ${parts} button frame(s), not 2 (a no and the one-time yes; the rest is in the arrow's menu)`);
       const r0 = unit.getBoundingClientRect();
       if (r0.height < 40) failures.push(`card ${n + 1} is only ${r0.height.toFixed(1)} px tall`);
     }
@@ -195,10 +195,10 @@ async function checkLayers(page, id) {
       if (body && row) {
         const fits = body.scrollHeight <= body.clientHeight + 1;
         if (fits) {
-          // From the last line of its words (their last child that takes room) to the buttons: the old spacing of 12 px (the card's 8 px gap and the button row's 4 px).
+          // From the last line of its words (their last child that takes room) to the buttons: 24 px, as measured in the look reference (the card's 8 px gap and the button row's 16 px).
           const last = [...body.children].reverse().find((k) => k.getBoundingClientRect().height > 0);
-          const gap = last ? row.getBoundingClientRect().top - last.getBoundingClientRect().bottom : 12;
-          if (Math.abs(gap - 12) > 2) failures.push(`a card whose words fit has ${gap.toFixed(1)} px between its last line and its buttons (the old spacing is 12)`);
+          const gap = last ? row.getBoundingClientRect().top - last.getBoundingClientRect().bottom : 24;
+          if (Math.abs(gap - 24) > 2) failures.push(`a card whose words fit has ${gap.toFixed(1)} px between its last line and its buttons (24 in the look reference)`);
           if (body.hasAttribute("data-more")) failures.push("a card whose words fit has a mark (data-more)");
           const bs = getComputedStyle(body);
           if (/^rgba\((?!0, 0, 0, 0\))|^rgb\(/.test(bs.borderTopColor) || /^rgba\((?!0, 0, 0, 0\))|^rgb\(/.test(bs.borderBottomColor)) failures.push(`a card whose words fit shows a hairline on its words' box (${bs.borderTopColor}, ${bs.borderBottomColor})`);

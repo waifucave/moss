@@ -16,6 +16,7 @@ export const CATALOG_TOKENS = [
   "color.hairline",
   "color.hairline.raised",
   "color.hover",
+  "color.raised",
   "color.selected",
   "color.success",
   "color.surface",

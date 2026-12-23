@@ -78,6 +78,10 @@ export interface SidebarSession {
   changes?: number;
   added?: number;
   removed?: number;
+  /** The other environments it can move to, by name: none for one that can't. */
+  moveTo?: readonly string[];
+  /** Archived: why, in the engine's words, when it wasn't the person's own press. */
+  why?: string;
   /** Its pull requests, the newest first. */
   prs?: { number: number; repo: string; title: string; url: string; state: "open" | "draft" | "merged" | "closed"; checks?: "running" | "passed" | "failed" }[];
   status: AgentStatus | "idle";
@@ -195,6 +199,8 @@ export interface SidebarProps {
     onFolder?: (id: string, program?: string) => void;
     /** The programs a folder opens in here; asked for as the menu opens. */
     programs?: () => Promise<readonly { id: string; name: string }[]>;
+    /** Opens the page that moves a session to another environment. */
+    onMove?: (id: string, title: string, to: string) => void;
     /** Where permissions are changed. */
     onLevel?: () => void;
   };

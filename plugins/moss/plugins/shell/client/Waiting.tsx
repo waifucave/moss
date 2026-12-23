@@ -35,22 +35,24 @@ const keyOf = (s: WaitingSession): string => s.cards.length > 0 ? s.cards.map((c
 
 const Field = ({ name }: { name: Parameters<typeof CardField>[0]["name"] }) => <div className="cl-waiting__field" data-slot={name}><CardField name={name} /></div>;
 
-/** The request's own choices: a no first, then what is remembered, the one-time yes last, as its card in the conversation has them;
- *  one about an app in the engine's order, the rest behind "More options". */
+/** The request's own choices: a no and the one-time yes; what else can be allowed is on its card in the session. One about an app has them in the
+ *  engine's order, the rest behind "More options". */
 function Choices({ card, lead }: { card: CardMeta; lead: ReactElement }) {
   const [more, setMore] = useState(false);
   const rank = (o: CardMeta["options"][number]) => (card.access !== undefined ? 0 : o.kind === "deny" ? 0 : o.remember === "always" ? 1 : 2);
   const row = (options: CardMeta["options"]) => [...options].sort((a, b) => rank(a) - rank(b)).map((o) => (
-    <span key={o.id} className="cl-waiting__choice">{o.kind === "approve" ? <CardApprove option={o.id} /> : <CardDeny option={o.id} />}</span>
+    <span key={o.id} className="cl-waiting__choice">{o.kind === "approve" ? <CardApprove option={o.id} look="compact" /> : <CardDeny option={o.id} look="compact" />}</span>
   ));
   const held = card.options.filter((o) => o.more);
+  const once = card.access === undefined && card.options.some((o) => o.kind === "approve" && o.remember !== "always");
+  const shown = card.options.filter((o) => !o.more && !(once && o.remember === "always"));
   return (
     <>
       <div className="cl-waiting__choices">
         {lead}
         {held.length > 0 && <button type="button" className="cl-waiting__plain" aria-expanded={more} onClick={() => setMore((v) => !v)}>{S.moreOptions}</button>}
         <span className="cl-waiting__push" />
-        {row(card.options.filter((o) => !o.more))}
+        {row(shown)}
       </div>
       {more && <div className="cl-waiting__choices"><span className="cl-waiting__push" />{row(held)}</div>}
     </>
@@ -109,10 +111,10 @@ export function Waiting({ sessions, open, onOpen, onSession }: {
                 {card.access !== undefined ? <Field name="summary" /> : (
                   <>
                     {card.kind === "tool" || card.kind === "agent-permission" ? <Field name="summary" /> : <><Field name="title" /><Field name="computer" /></>}
+                    <Field name="step" />
                     <Field name="reason" />
                     <Field name="risk" />
                     <Field name="preview" />
-                    <Field name="always" />
                     {card.expiresAt !== null ? <Field name="expires" /> : null}
                   </>
                 )}

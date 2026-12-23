@@ -13,7 +13,7 @@ const ALPHA: BotView = { id: "alpha", name: "Alpha", model: "openai/gpt-6", effo
 const STUDIO: ComputerView = computerView("Studio", { device: "d1", level: "ask-risky", link: "self", isMain: true });
 const session = (extra: Partial<SessionView>): SessionView => ({ id: "s_alpha", kind: "bot", bot: "alpha", computer: "Studio", status: "idle", startedAt: 0, updatedAt: 0, ...extra });
 
-async function mount(s: SessionView = session({}), opts: { options?: unknown[]; refuseOption?: boolean; refuseLevel?: string; level?: "applied" | "card"; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; refuse?: string; kept?: Map<string, string>; models?: { id: string; name: string; providerName: string; plugin?: string; signedIn?: boolean; endsOn?: string; efforts?: string[]; defaultEffort?: string }[]; modelsRead?: () => Promise<unknown>; commands?: SlashCommand[]; run?: (name: string, args: unknown) => unknown; tokens?: Record<string, number>; calls?: Parameters<typeof fakeCore>[0]; onOpenPlugins?: (id?: string) => void; computers?: ComputerView[]; files?: Parameters<typeof fakeFiles>[0] } = {}) {
+async function mount(s: SessionView = session({}), opts: { onOpenSession?: (id: string) => void; options?: unknown[]; refuseOption?: boolean; refuseLevel?: string; level?: "applied" | "card"; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; refuse?: string; kept?: Map<string, string>; models?: { id: string; name: string; providerName: string; plugin?: string; signedIn?: boolean; endsOn?: string; efforts?: string[]; defaultEffort?: string }[]; modelsRead?: () => Promise<unknown>; commands?: SlashCommand[]; run?: (name: string, args: unknown) => unknown; tokens?: Record<string, number>; calls?: Parameters<typeof fakeCore>[0]; onOpenPlugins?: (id?: string) => void; computers?: ComputerView[]; files?: Parameters<typeof fakeFiles>[0] } = {}) {
   const core = fakeCore({ "computer.setLevel": () => (opts.level === "applied" ? { applied: true } : { applied: false, card: "card-level" }), ...opts.calls });
   // The composer spot's host callbacks: the core decides what each one is (a bot's user layer, a session's model).
   const host: string[][] = [];
@@ -60,7 +60,7 @@ async function mount(s: SessionView = session({}), opts: { options?: unknown[]; 
   });
   render(
     <TestLayer runtime={runtime} spot="composer">
-      <ComposerEntry props={{ bot: { id: s.kind === "bot" ? "alpha" : "codex", name: s.kind === "bot" ? "Alpha" : "Codex" }, session: s.id, ...(opts.onOpenPlugins ? { onOpenPlugins: opts.onOpenPlugins } : {}) }} />
+      <ComposerEntry props={{ bot: { id: s.kind === "bot" ? "alpha" : "codex", name: s.kind === "bot" ? "Alpha" : "Codex" }, session: s.id, ...(opts.onOpenPlugins ? { onOpenPlugins: opts.onOpenPlugins } : {}), ...(opts.onOpenSession ? { onOpenSession: opts.onOpenSession } : {}) }} />
     </TestLayer>,
   );
   await act(() => settle());
@@ -596,6 +596,23 @@ describe("the composer entry", () => {
       expect(screen.queryByRole("button", { name: "Remove shot.png" })).toBeNull();
     });
 
+    test("a picture's preview is given back when the picture goes, one still there keeps its own", async () => {
+      const made: string[] = [], back: string[] = [];
+      const real = { make: URL.createObjectURL, give: URL.revokeObjectURL };
+      URL.createObjectURL = () => { made.push(`blob:test/${made.length}`); return made.at(-1)!; };
+      URL.revokeObjectURL = (u) => { back.push(u); };
+      try {
+        await mount();
+        fireEvent.paste(screen.getByRole("textbox", { name: "Message to Alpha" }), { clipboardData: { files: [png("one.png"), png("two.png")], types: ["Files"], getData: () => "" } });
+        await act(() => settle());
+        fireEvent.click(screen.getByRole("button", { name: "Remove one.png" }));
+        await act(() => settle());
+        expect([made.length, back]).toEqual([2, [made[0]!]]);
+        cleanup();
+        expect(back).toEqual(made);
+      } finally { URL.createObjectURL = real.make; URL.revokeObjectURL = real.give; }
+    });
+
     test("a picture dropped on the box attaches the same way", async () => {
       const { sends } = await mount();
       const root = document.querySelector(".cl-composer") as HTMLElement;
@@ -740,4 +757,38 @@ describe("the composer entry", () => {
     expect((screen.getByRole("textbox", { name: "Message to Alpha" }) as HTMLTextAreaElement).value).toBe("");
   });
 
+  describe("the environment under the box", () => {
+    const mine = (extra: Partial<SessionView> = {}): SessionView => session({ id: "code-1", kind: "coding", bot: undefined, title: "Garden calendar", root: "home/Studio/projects/garden", ...extra });
+    const THREE = [STUDIO, computerView("Laptop", { device: "d2", level: "ask", link: "lan" }), computerView("Attic", { device: "d3", level: "ask", state: "offline" }), computerView("Phone", { device: "d4", level: "ask", link: "lan", kind: "phone" })];
+    const calls = { "session.moveStatus": () => null };
+
+    test("a press says where the session works and offers the others; one that is off is greyed and says so, a phone isn't listed", async () => {
+      await mount(mine(), { computers: THREE, calls, onOpenSession: () => undefined });
+      fireEvent.click(screen.getByRole("button", { name: /Studio/, expanded: false }));
+      const rows = [...document.querySelectorAll<HTMLElement>("[role^=menuitem]")];
+      expect(rows.map((e) => e.querySelector(".cl-menu__label")!.textContent)).toEqual(["Studio", "Continue on Laptop", "Continue on Attic"]);
+      expect(rows[2]!.textContent).toContain("Off");
+      fireEvent.click(rows[2]!);
+      expect(screen.queryByRole("dialog", { name: /Move/ })).toBeNull();
+    });
+
+    test("Continue on opens the page that moves it, and nothing is asked of the session before a press there", async () => {
+      const { core } = await mount(mine(), { computers: THREE, calls, onOpenSession: () => undefined });
+      fireEvent.click(document.querySelector<HTMLElement>("button[data-place=environment]")!);
+      fireEvent.click(screen.getByText("Continue on Laptop"));
+      await act(() => settle());
+      expect(screen.getByRole("dialog", { name: "Move Garden calendar to Laptop" })).toBeTruthy();
+      expect(core.calls.filter((c) => c.method.startsWith("session.move")).map((c) => c.method)).toEqual(["session.moveStatus"]);
+    });
+
+    test("where nothing can be moved the name stays plain words: a project's session, one that works elsewhere, no other environment", async () => {
+      const plain = async (s: SessionView, computers: ComputerView[]) => {
+        await mount(s, { computers, calls, onOpenSession: () => undefined });
+        const e = document.querySelector("[data-place=environment]")!.tagName;
+        cleanup();
+        return e;
+      };
+      expect([await plain(mine({ project: { id: "p1", name: "Shop" } } as Partial<SessionView>), THREE), await plain(mine({ computer: "Laptop" }), THREE), await plain(mine(), [STUDIO])]).toEqual(["SPAN", "SPAN", "SPAN"]);
+    });
+  });
 });

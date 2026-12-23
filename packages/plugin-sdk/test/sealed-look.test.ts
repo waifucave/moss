@@ -10,10 +10,10 @@ const digest = (text: string) => createHash("sha256").update(text).digest("hex")
 
 describe("the sealed pages' look", () => {
   test("the stylesheet and the field's size script are the app's, byte for byte", () => {
-    expect(PAGE_CSS.length).toBe(12281);
-    expect(digest(PAGE_CSS)).toBe("c3431a997f81ae364d06cdcc9043de32e44e2152135f12188c60b16549849de2");
-    expect(SIZE_SCRIPT.length).toBe(334);
-    expect(digest(SIZE_SCRIPT)).toBe("50df9e7ff0db51c60c0de523e24d57a3037add3b68ca7010751acebabf7580d8");
+    expect(PAGE_CSS.length).toBe(14228);
+    expect(digest(PAGE_CSS)).toBe("c508c54112618719422ec112f5eec76b5563b3e68659283e86968216227c0dcb");
+    expect(SIZE_SCRIPT.length).toBe(389);
+    expect(digest(SIZE_SCRIPT)).toBe("2bc73c78f491c1bd3c4760735aa2518421e4c9963109b772fd7401bf73589d36");
   });
 
   test("a page is its frame around the body: the card's tokens, the stylesheet, the size script", () => {

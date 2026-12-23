@@ -23,6 +23,9 @@ export interface SessionMenuProps {
   onRename?: () => void;
   /** Its label, the ones other sessions have, and the change of it (`new`: a name is asked for). */
   labels?: { on?: string; all: readonly string[]; onPick(label: string | null): void; onNew(): void };
+  /** The other environments it can move to, and the pick of one: the page that moves it opens. */
+  moveTo?: readonly string[];
+  onMove?: (to: string) => void;
   onLevel?: () => void;
   onCopyId?: () => void;
   onCopyBranch?: () => void;
@@ -64,6 +67,7 @@ export function SessionMenu(p: SessionMenuProps) {
       ...p.labels.all.map((l, n) => ({ id: `label-${n}`, label: l, checked: l === p.labels!.on, onPick: () => p.labels!.onPick(l) })),
       ...item("label-new", S.labelNew, p.labels.onNew), ...(p.labels.on === undefined ? [] : item("label-none", S.labelNone, () => p.labels!.onPick(null))),
     ])), ...item("unread", S.markUnread, p.onUnread, "U")] },
+    { items: [...sub("move", S.move, p.onMove === undefined ? [] : (p.moveTo ?? []).flatMap((to) => item(`move:${to}`, to, () => p.onMove!(to))))] },
     { items: [...item("level", S.permissions, p.onLevel, undefined, p.row.level === undefined ? {} : { value: p.row.level }), ...sub("copy", S.copy, [...item("copy-id", S.copyId, p.onCopyId), ...item("copy-branch", S.copyBranch, p.onCopyBranch)])] },
     { items: [...item("archive", p.row.archived ? S.putBack : S.archive, p.onArchive, "A"), ...item("delete", S.deleteSession, p.onDelete, "Backspace", { danger: true })] },
   ].filter((s) => s.items.length > 0);

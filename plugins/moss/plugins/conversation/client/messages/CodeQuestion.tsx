@@ -2,6 +2,7 @@
 // and a last row for the person's own words. A press on an option answers that question: the card goes on to the next one still open, and
 // the last answer sends them all. A question that takes several choices waits for its button instead. MOSS keeps its own card
 // (QuestionMessage.tsx); what is sent is the same.
+import { Answer, Answers } from "@waifucave/moss-plugin-sdk/answers";
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 import type { MessageContext } from "../context";
 import { minutesUntil } from "../format";
@@ -131,9 +132,10 @@ export function CodeQuestion({ item, ctx, initialDraft, initialPage = 0 }: { ite
         )}
         {many && <span className="cl-conv-ask__count">{S.questionSelected(count)}</span>}
         {minutes !== undefined && <span className="cl-conv-ask__count">{S.questionGoesOnIn(ctx.botName, minutes)}</span>}
-        <span className="cl-conv-ask__push" />
-        {ctx.actions.onSkipQuestion !== undefined && <button type="button" className="cl-conv-ask__skip" data-question-skip="" disabled={sent} onClick={() => after(ctx.actions.onSkipQuestion?.(item.callId))}>{S.questionSkip}</button>}
-        {many && <button type="button" className="cl-conv-question__send cl-conv-ask__send" disabled={!can || count === 0} onClick={() => goOn(drafts)}>{!others ? S.questionGoOn : all > 1 ? S.questionSendAll : S.questionSend}</button>}
+        <Answers className="cl-conv-ask__answers">
+          {ctx.actions.onSkipQuestion !== undefined && <Answer plain disabled={sent} onPress={() => after(ctx.actions.onSkipQuestion?.(item.callId))}>{S.questionSkip}</Answer>}
+          {many && <Answer main keyed={ctx.keyCard === undefined} disabled={!can || count === 0} onPress={() => goOn(drafts)}>{!others ? S.questionGoOn : all > 1 ? S.questionSendAll : S.questionSend}</Answer>}
+        </Answers>
       </div>}
       {failed && <div className="cl-conv-question__failed" role="alert">{S.questionSendFailed}</div>}
     </section>

@@ -11,7 +11,8 @@ export const S = {
   /** A session with no title yet (the canvas's and the archive's wording): never its raw id. */
   untitled: "Untitled session",
   newSessionIn: (project: string) => `New session in ${project}`,
-  deleteSession: "Delete…",
+  deleteSession: "Delete",
+  move: "Move",
   menuOf: (title: string) => `What to do with ${title}`,
   openPr: "Open pull request",
   pin: "Pin",

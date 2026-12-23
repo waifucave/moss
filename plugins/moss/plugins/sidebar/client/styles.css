@@ -819,3 +819,16 @@
   color: var(--moss-color-text-secondary);
   font-size: var(--moss-font-size-caption);
 }
+
+/* Why it was put away, when it wasn't the person's own press: one line under its name. */
+.cl-sidebar__why {
+  display: block;
+  min-width: 0;
+  color: var(--moss-color-text-secondary);
+  font-size: var(--moss-font-size-caption);
+}
+
+.cl-sidebar__row:has(.cl-sidebar__why) {
+  height: auto;
+  padding-block: 6px;
+}
