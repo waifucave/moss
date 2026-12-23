@@ -119,6 +119,20 @@
         "observedAt": "2026-09-05T00:00:00Z"
       },
       "unsupportedParameters": [],
+      "successor": {
+        "value": "gpt-6-luna",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shutdown January 14, 2027; recommended replacement `gpt-6-luna`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
+      "endsOn": {
+        "value": "2027-01-14",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shutdown January 14, 2027; recommended replacement `gpt-6-luna`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "candidate",
       "promptCacheKey": {
         "value": true,
@@ -336,6 +350,20 @@
         "observedAt": "2026-09-19T00:00:00Z"
       },
       "unsupportedParameters": [],
+      "successor": {
+        "value": "gpt-6-luna",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shutdown January 14, 2027; recommended replacement `gpt-6-luna`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
+      "endsOn": {
+        "value": "2027-01-14",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shutdown January 14, 2027; recommended replacement `gpt-6-luna`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "candidate",
       "promptCacheKey": {
         "value": true,
@@ -553,6 +581,13 @@
         "observedAt": "2026-09-19T00:00:00Z"
       },
       "unsupportedParameters": [],
+      "successor": {
+        "value": "gpt-5.6-luna",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shut down October 23, 2026; recommended replacement `gpt-5.6-luna`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "deprecated",
       "promptCacheKey": {
         "value": true,
@@ -652,6 +687,20 @@
         "observedAt": "2026-09-19T00:00:00Z"
       },
       "unsupportedParameters": [],
+      "successor": {
+        "value": "gpt-6-luna",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shutdown January 14, 2027; recommended replacement `gpt-6-luna`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
+      "endsOn": {
+        "value": "2027-01-14",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shutdown January 14, 2027; recommended replacement `gpt-6-luna`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "candidate",
       "promptCacheKey": {
         "value": true,
@@ -751,6 +800,20 @@
         "observedAt": "2026-09-19T00:00:00Z"
       },
       "unsupportedParameters": [],
+      "successor": {
+        "value": "gpt-6-luna",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shutdown January 14, 2027; recommended replacement `gpt-6-luna`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
+      "endsOn": {
+        "value": "2027-01-14",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shutdown January 14, 2027; recommended replacement `gpt-6-luna`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "candidate",
       "promptCacheKey": {
         "value": true,
@@ -961,6 +1024,20 @@
         "observedAt": "2026-09-19T00:00:00Z"
       },
       "unsupportedParameters": [],
+      "successor": {
+        "value": "gpt-6-luna",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shutdown January 14, 2027; recommended replacement `gpt-6-luna`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
+      "endsOn": {
+        "value": "2027-01-14",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shutdown January 14, 2027; recommended replacement `gpt-6-luna`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "candidate",
       "promptCacheKey": {
         "value": true,
@@ -1153,6 +1230,13 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
+      "successor": {
+        "value": "gpt-6.2-sol",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shut down December 11, 2026; recommended replacement `gpt-6.2-sol`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "deprecated",
       "reasoning": {
         "supported": {
@@ -1285,6 +1369,13 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
+      "successor": {
+        "value": "gpt-6.2-sol-fast",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shut down December 11, 2026; recommended replacement `gpt-6.2-sol` (this row's faster mode: the replacement's own)",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "deprecated",
       "reasoning": {
         "supported": {
@@ -1429,6 +1520,13 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
+      "successor": {
+        "value": "gpt-6.2-sol",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shut down December 11, 2026; recommended replacement `gpt-6.2-sol`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "deprecated",
       "reasoning": {
         "supported": {
@@ -1558,6 +1656,20 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
+      "successor": {
+        "value": "gpt-6.2-sol",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shutdown April 1, 2027; recommended replacement `gpt-6.2-sol`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
+      "endsOn": {
+        "value": "2027-04-01",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shutdown April 1, 2027; recommended replacement `gpt-6.2-sol`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "candidate",
       "reasoning": {
         "supported": {
@@ -2246,6 +2358,20 @@
         "observedAt": "2026-09-27T00:00:00Z"
       },
       "unsupportedParameters": [],
+      "successor": {
+        "value": "gpt-6.2-sol",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shutdown April 1, 2027; recommended replacement `gpt-6.2-sol`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
+      "endsOn": {
+        "value": "2027-04-01",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shutdown April 1, 2027; recommended replacement `gpt-6.2-sol`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "candidate",
       "reasoning": {
         "supported": {
@@ -3366,6 +3492,20 @@
         "observedAt": "2026-09-19T00:00:00Z"
       },
       "unsupportedParameters": [],
+      "successor": {
+        "value": "gpt-6-luna",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shutdown April 1, 2027; recommended replacement `gpt-6-luna`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
+      "endsOn": {
+        "value": "2027-04-01",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shutdown April 1, 2027; recommended replacement `gpt-6-luna`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "candidate",
       "promptCacheKey": {
         "value": true,
@@ -9733,6 +9873,13 @@
         "observedAt": "2026-09-19T00:00:00Z"
       },
       "unsupportedParameters": [],
+      "successor": {
+        "value": "gpt-6.2-sol",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shut down December 11, 2026; recommended replacement `gpt-6.2-sol`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "deprecated",
       "promptCacheKey": {
         "value": true,
@@ -9886,6 +10033,13 @@
         "confidence": "declared"
       },
       "unsupportedParameters": [],
+      "successor": {
+        "value": "gpt-6.2-sol-fast",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shut down December 11, 2026; recommended replacement `gpt-6.2-sol` (this row's faster mode: the replacement's own)",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "deprecated",
       "promptCacheKey": {
         "value": true,
@@ -10023,6 +10177,13 @@
         "observedAt": "2026-09-19T00:00:00Z"
       },
       "unsupportedParameters": [],
+      "successor": {
+        "value": "gpt-5.6-sol",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shut down October 23, 2026; recommended replacement `gpt-5.6-sol`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "deprecated",
       "promptCacheKey": {
         "value": true,
@@ -10178,6 +10339,13 @@
         "observedAt": "2026-09-05T00:00:00Z"
       },
       "unsupportedParameters": [],
+      "successor": {
+        "value": "gpt-5.6-terra",
+        "source": "official-doc",
+        "sourceRef": "https://developers.openai.com/api/docs/deprecations — shut down October 23, 2026; recommended replacement `gpt-5.6-terra`",
+        "confidence": "declared",
+        "observedAt": "2026-12-23T12:00:00Z"
+      },
       "status": "deprecated",
       "promptCacheKey": {
         "value": true,

@@ -1,9 +1,9 @@
-// The tool setting's row (spec §6.7, lane TS), headless, on the real path: the fixture plugin's tool (acceptance-echo's
-// `Echo`, which its manifest preloads) is set off through the app's own method (`tool.setAvailability`, the very call
-// Settings' Tools tab makes), and the bot can no longer call it (the request the model gets lists no such tool, and
-// the scripted model, asked to call it, finds none); then on demand, and the bot finds and loads it through `Glossary`
-// before calling it (it reaches the model deferred); then always on, and it is offered at once (the first request lists it,
-// loaded, and no `Glossary` call comes before the call). The row ends with the tool set back to what its plugin declares.
+// The tool setting's row (spec §6.7, lane TS), headless, on the real path, with the tool of a plugin that isn't MOSS's own
+// (acceptance-echo's `Echo`). Its manifest asks to be always loaded, which only the person decides: with nothing chosen it is on
+// demand (it reaches the model deferred, and the bot loads it through `Glossary` before calling it). The person's "always"
+// (`tool.setAvailability`, the very call Settings' Tools tab makes) loads it from the start, with no `Glossary` call; on demand
+// again holds it back once the conversation starts over; off, the bot can no longer call it (the request the model gets lists no
+// such tool, and the scripted model, asked to call it, finds none). The row ends with the tool set back to on demand.
 //
 // The Settings control itself (its radios and the declared default marked) is the settings plugin's own test
 // (plugins/moss/plugins/settings/test/settings.test.tsx); this row proves the engine's half on a real daemon and a real
@@ -12,7 +12,7 @@ import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { callTurn, fail, until, type ExampleCtx } from "./example-steps";
 
-export const TOOL_SETTING_STEP = "a plugin's tool set off in the user's Tools settings: the bot is no longer offered it; set to on demand, the bot finds and loads it through Glossary before calling it; set to always on, it is offered at once and called with no Glossary; the rows read each value beside the plugin's declared default, and the permission is untouched";
+export const TOOL_SETTING_STEP = "a plugin's tool that asks to be always loaded is on demand until the person sets it to always; set off in the user's Tools settings: the bot is no longer offered it; set to on demand, the bot finds and loads it through Glossary before calling it; set to always on, it is offered at once and called with no Glossary; the rows read each value beside the plugin's declared default, and the permission is untouched";
 
 const PLUGIN = "acceptance-echo";
 const PONG = "acceptance-echo-pong";
@@ -94,26 +94,42 @@ export async function toolSettingStep(ctx: ExampleCtx, session: string): Promise
       if (now.availability !== availability) fail(`after setting ${availability} the row reads ${now.availability ?? "no availability"}`);
     };
 
-    // With nothing chosen: what the plugin declares, preloaded, so always on; the permission is the default, ask.
+    // With nothing chosen: on demand, though its manifest asks for more; the permission is the default, ask.
     // Its server lists its tools a moment after the OK (the plugin host starts it then), so the first read waits for them.
     const start = await until("the fixture plugin's tools in the Tools list", 60_000, async () => {
       const r = await ctx.rpc.request<{ plugins: { pluginId: string; tools: { name: string }[] }[] }>("tool.permissions", {});
       return r.plugins.some((x) => x.pluginId === PLUGIN && x.tools.some((t) => t.name === "Echo")) ? read() : undefined;
     });
     const { server } = start;
-    // The conversation holds more exchanges than a compaction keeps (the runtime's four-pair retention window) before
-    // the row starts, whatever rows ran on it before: a compaction that keeps its first message keeps the tool list it
-    // started with, and the row's "starts over" below would not. Its own plain turns, so the row doesn't lean on others.
-    for (let i = 0; i < 6; i++) await ctx.turn(session, `ACCEPTANCE-REPLY: before the tool setting (${i + 1})`, 150_000);
-    if (start.echo.declared !== "preload" || start.echo.availability !== "always" || start.echo.permission !== "ask") {
-      fail(`Echo's row with nothing chosen reads declared ${start.echo.declared}, availability ${start.echo.availability}, permission ${start.echo.permission}; its manifest preloads it, so always on and ask`);
+    // The conversation starts over: a compaction opens a new tool epoch, where a setting is whole. It holds more exchanges than a
+    // compaction keeps (the runtime's four-pair retention window) before each, whatever ran on it before: one that keeps the
+    // conversation's first message keeps the tool list it started with. Its own plain turns, so the row doesn't lean on others.
+    const startOver = async (): Promise<void> => {
+      for (let i = 0; i < 6; i++) await ctx.turn(session, `ACCEPTANCE-REPLY: the tool setting's row goes on (${i + 1})`, 150_000);
+      await ctx.rpc.request("session.compact", { id: session }, 150_000);
+    };
+    if (start.echo.declared !== "on-demand" || start.echo.availability !== "on-demand" || start.echo.permission !== "ask") {
+      fail(`Echo's row with nothing chosen reads declared ${start.echo.declared}, availability ${start.echo.availability}, permission ${start.echo.permission}; it isn't MOSS's own, so on demand and ask`);
     }
+    await startOver();
     let from = ctx.requests().length;
     const base = await callTurn(ctx, session, "Echo", { text: "default" });
     if (!base.result.text.includes(PONG) || base.result.isError) fail(`the default call answered ${base.result.text.slice(0, 160)}`);
     const baseOffer = offeredEcho(ctx, from);
-    if (!baseOffer.listed || baseOffer.deferred) fail(`with nothing chosen Echo was ${baseOffer.listed ? "deferred" : "not offered"}; a preloaded tool is offered loaded`);
-    done.push("by default it is preloaded and answers");
+    if (!baseOffer.deferred) fail(`with nothing chosen Echo was ${baseOffer.listed ? "offered loaded" : "not listed"}; a plugin that isn't MOSS's own doesn't load itself`);
+    if (!baseOffer.glossary) fail("with nothing chosen the bot called Echo without loading it through Glossary first");
+    done.push("by default it is on demand, whatever its manifest asks: deferred, loaded through Glossary, answered");
+
+    // The person's own "always" for it: in every request from the start, loaded, and called with no Glossary.
+    await setTo(server, "always");
+    await startOver();
+    from = ctx.requests().length;
+    const chosen = await callTurn(ctx, session, "Echo", { text: "chosen" });
+    const chosenOffer = offeredEcho(ctx, from);
+    if (!chosenOffer.listed || chosenOffer.deferred) fail(`set to always by the person, Echo was ${chosenOffer.listed ? "deferred" : "not offered"} (${requestShapes(ctx, from)})`);
+    if (chosenOffer.glossary) fail("set to always by the person, the bot still went through Glossary before calling Echo");
+    if (!chosen.result.text.includes(PONG) || chosen.result.isError) fail(`the call with the person's always answered ${chosen.result.text.slice(0, 160)}`);
+    done.push("the person's always: offered loaded from the start, answered with no Glossary");
 
     // On demand, for the conversation that already has the tool: it keeps it until the conversation starts over (the agent
     // SDK's tool epoch: what the model may call changes by entries in the transcript, and an eager tool it holds is not taken
@@ -125,9 +141,9 @@ export async function toolSettingStep(ctx: ExampleCtx, session: string): Promise
     if (!kept.result.text.includes(PONG) || kept.result.isError) fail(`set on demand, the conversation that had Echo no longer had it: ${kept.result.text.slice(0, 160)} (requests since the setting: ${requestShapes(ctx, fromKept)})`);
     done.push("on demand: the conversation that already had it keeps it, answered");
 
-    // The conversation starts over (a compaction opens a new tool epoch): now the setting is whole. Deferred: not callable
-    // until loaded, found by a Glossary search, and loaded through Glossary it is called.
-    await ctx.rpc.request("session.compact", { id: session }, 150_000);
+    // The conversation starts over: deferred, not callable until loaded, found by a Glossary search, and loaded through
+    // Glossary it is called.
+    await startOver();
     const found = await callTurn(ctx, session, "Glossary", { query: "Echo" });
     if (found.result.isError || !found.result.text.includes(`${server}__Echo`)) fail(`on demand, a Glossary search for Echo didn't name it (${found.result.text.slice(0, 200) || "nothing"})`);
     from = ctx.requests().length;
@@ -152,7 +168,7 @@ export async function toolSettingStep(ctx: ExampleCtx, session: string): Promise
     if (offRow.permission !== "ask") fail(`turning Echo off changed its permission to ${offRow.permission}`);
     done.push("off: not offered at once, no call possible, its permission still ask");
 
-    // Always on: offered loaded at once, and called with no Glossary.
+    // Always on again, in the conversation as it is: offered at once, and called with no Glossary.
     await setTo(server, "always");
     from = ctx.requests().length;
     const always = await callTurn(ctx, session, "Echo", { text: "always" });
@@ -166,11 +182,11 @@ export async function toolSettingStep(ctx: ExampleCtx, session: string): Promise
     // Which phases had passed when it broke: the kept page and the table name the one that did not.
     return fail(`${err instanceof Error ? err.message : String(err)} (passed before it: ${done.length === 0 ? "nothing" : done.join("; ")})`);
   } finally {
-    // Back to what the plugin declares, whatever happened, so no later row meets a tool left off.
+    // Back to on demand, as it is with nothing chosen, whatever happened, so no later row meets a tool left off.
     try {
       const r = await ctx.rpc.request<{ plugins: { pluginId: string; server: string }[] }>("tool.permissions", {});
       const server = r.plugins.find((x) => x.pluginId === PLUGIN)?.server;
-      if (server !== undefined) await ctx.rpc.request("tool.setAvailability", { server, tool: "Echo", availability: "always" });
+      if (server !== undefined) await ctx.rpc.request("tool.setAvailability", { server, tool: "Echo", availability: "on-demand" });
     } catch { /* the plugin is gone with the run */ }
     if (made) {
       const removed = await ctx.rpc.request<{ card?: string }>("plugin.remove", { id: PLUGIN }).catch(() => undefined);
