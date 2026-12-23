@@ -579,6 +579,12 @@ test("OpenSky's built-in browser, for a session attached to the phone: the tab o
     expect((await sky.send({ method: "navigate", tab, url: "https://example.org/" })).ok).toBe(true);
     expect(s.phone.tabs.get(tab)!.url).toBe("https://example.org/");
     s.places.set("s-alpha", "Studio");
+    // This computer's browser shows the page it is sent to.
+    s.app.cdpAnswer = (method) =>
+      method === "Page.getFrameTree" ? { frameTree: { frame: { id: "f1", loaderId: "l1", url: "https://example.net/" } } }
+      : method === "Page.createIsolatedWorld" ? { executionContextId: 7 }
+      : method === "Runtime.evaluate" ? { result: { value: "complete" } }
+      : {};
     expect((await sky.send({ method: "list" })).result.tabs.map((t: { id: string }) => t.id)).toEqual([tab]);
     expect((await sky.send({ method: "create", url: "https://example.net/" })).ok).toBe(true);
     expect([s.phone.opened.length, s.app.tabs.size]).toEqual([1, 1]);
