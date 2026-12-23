@@ -91,6 +91,8 @@ export class Talk {
     if (this.bot === undefined) return;
     const bot = this.bot;
     this.bot = undefined;
-    void this.run("cancel", bot);
+    // The system may be asking for the microphone, which takes the focus: how that ends is waited for too.
+    this.writing = true;
+    void this.run("cancel", bot).finally(() => { this.writing = false; });
   }
 }

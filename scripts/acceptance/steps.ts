@@ -56,6 +56,7 @@ import { CREATIVE_STEPS } from "./creative-step";
 import { MEDIA_STEPS } from "./media-step";
 import { EDITOR_STEPS } from "./editor-step";
 import { PREVIEW_DEVICE_STEPS } from "./preview-device-step";
+import { BOT_HOLD_STEP } from "./bot-hold-step";
 import { BROWSER_HOST_STEP, HOST_GAVE_UP_STEP, HOST_IDLE_STEP, HOST_STEP, SURFACE_COPY_HOST_STEP } from "./host-step";
 
 export type Status = "PASS" | "FAIL" | "BLOCKED";
@@ -164,6 +165,7 @@ export const FULL_STEPS = [
   HOST_STEP,
   HOST_GAVE_UP_STEP,
   HOST_IDLE_STEP,
+  BOT_HOLD_STEP,
   BROWSER_HOST_STEP,
   SURFACE_COPY_HOST_STEP,
   // Lane SG's rows: the setup guide in both apps on a fresh home (the `setup` unit, setup-step.ts).

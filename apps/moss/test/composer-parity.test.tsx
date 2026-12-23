@@ -74,6 +74,7 @@ function fakeBridge(): FakeBridge {
     },
     releaseAttachments: () => undefined,
     talk: (phase: string, bot: string) => { talked.push(`${phase} ${bot}`); },
+    openMicrophoneSettings: async () => { talked.push("settings"); return true; },
   } as unknown as MossBridge;
   (window as unknown as { moss: MossBridge }).moss = bridge;
   return { bridge, drafts, sent, stopped, dropped, talked };
@@ -116,6 +117,10 @@ describe("the MOSS composer", () => {
     fireEvent.pointerUp(mic);
     expect(fake.talked).toEqual(["down kite", "up kite"]);
     expect(within(r.container).getByRole("status").textContent).toBe("Nothing was heard.");
+    // The system lets MOSS have no microphone: its own page of that is one press away.
+    r.rerender(h(Conversation, { bot: botA, cards: [], panelOpen: false, onPanel: () => {}, talk: { ready: true as const, said: { bot: "kite", why: "MOSS may not use the microphone.", settings: true as const, n: 2 } } }));
+    fireEvent.click(within(within(r.container).getByRole("status")).getByRole("button"));
+    expect(fake.talked.at(-1)).toBe("settings");
     r.rerender(h(Conversation, { bot: botB, cards: [], panelOpen: false, onPanel: () => {}, talk: said }));
     await settle();
     expect(within(r.container).queryByRole("status")).toBeNull();
