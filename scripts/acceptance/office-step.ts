@@ -1464,7 +1464,8 @@ export async function officeKeyStep(ctx: ExampleCtx): Promise<string> {
   const editors: { p: PanelSel; app: string; ext: string; bytes: Uint8Array; edit(mark: string): { command: string; params: Record<string, unknown> }; has(bytes: Uint8Array, mark: string): boolean }[] = [
     { p: DOCS, app: "documents", ext: "docx", bytes: docxOf("KEY-BASE"), edit: (mark) => ({ command: "text.insert", params: { text: ` ${mark}` } }), has: (b, mark) => zipFacts(b, mark, "word/document.xml", DOC_PARTS).has },
     { p: SHEETS, app: "sheets", ext: "xlsx", bytes: xlsxOf("KEY-BASE"), edit: (mark) => ({ command: "cell.set", params: { cell: mark === "KEY-ONE" ? "A2" : "A3", input: mark } }), has: (b, mark) => xlsxFacts(b, mark).has },
-    { p: DECKS, app: "slides", ext: "pptx", bytes: pptxWithPicture(noisePng(40, 40, 2)), edit: (mark) => ({ command: "shape.insert", params: { preset: "roundRect", rect: [100, mark === "KEY-ONE" ? 60 : 220, 240, 120], text: mark } }), has: (b, mark) => zipFacts(b, mark, "ppt/slides/slide1.xml", ["ppt/slides/slide1.xml"]).has },
+    // The press before the save key may land under the thumbnails, where Slides adds a slide: the next shape is on that one.
+    { p: DECKS, app: "slides", ext: "pptx", bytes: pptxWithPicture(noisePng(40, 40, 2)), edit: (mark) => ({ command: "shape.insert", params: { preset: "roundRect", rect: [100, mark === "KEY-ONE" ? 60 : 220, 240, 120], text: mark } }), has: (b, mark) => zipFacts(b, mark, "ppt/slides/slide1.xml", ["ppt/slides/slide1.xml", "ppt/slides/slide2.xml"]).has },
   ];
   const lines: string[] = [];
   for (const e of editors) {

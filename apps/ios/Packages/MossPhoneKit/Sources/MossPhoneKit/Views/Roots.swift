@@ -33,6 +33,8 @@ public struct AppLaunch {
             case "midTurn": l.scenario = .midTurn
             case "toolActivity": l.scenario = .toolActivity
             case "botSteps": l.scenario = .botSteps
+            case "botStepsLong": l.scenario = .botStepsLong
+            case "botStepStands": l.scenario = .botStepStands
             case "unpaired": l.scenario = .unpaired
             case "sharedPhone": l.scenario = .unpaired; l.sharedPhone = true
             case "unreachable": l.scenario = .unreachable

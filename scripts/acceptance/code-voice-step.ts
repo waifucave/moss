@@ -1,0 +1,127 @@
+// MOSS Voice's one button in MOSS Code (spec §6.6 "Voice in MOSS Code"), in a real window: a click dictates into the box where the cursor is and sends nothing;
+// held, it talks to the session, whose answer is said aloud. The fixture voice (`acceptance-voice`: no key, no network) listens and speaks; the recorder of a test
+// build takes a generated clip in place of the microphone (listen-step.ts), so no run opens a device or meets a system question.
+import { mkdirSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fail, sleep, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
+
+export const CODE_VOICE_STEP = "the microphone in MOSS Code: a click in a coding session's box dictates, the words appear where the cursor is and nothing is sent, Escape stops it; held, the words are sent to the session and its answer is said aloud";
+
+const VOICE = "acceptance-voice";
+const BUTTON = ".cl-voice-talk__button";
+const BOX = ".cl-composer textarea";
+/** What the fixture's `listen` answers for the whole clip: 1.2 s of 16 kHz 16-bit PCM. */
+const HEARD = "heard 38400 bytes of pcm16-16k";
+
+export async function codeVoiceStep(ctx: ExampleCtx): Promise<string> {
+  const { cdp, rpc } = ctx;
+  const done: string[] = [];
+  let installed = false, session: string | undefined;
+  /** The document that shows `selector`, and the middle of it. */
+  const find = async (selector: string): Promise<{ doc: string; x: number; y: number } | undefined> => {
+    for (const d of await treeDocs(cdp)) {
+      const c = await cdp.centerOf(d.session, selector).catch(() => undefined);
+      if (c !== undefined) return { doc: d.session, ...c };
+    }
+    return undefined;
+  };
+  const mouse = (at: { doc: string; x: number; y: number }, type: "mousePressed" | "mouseReleased") => cdp.send("Input.dispatchMouseEvent", { type, x: at.x, y: at.y, button: "left", clickCount: 1, buttons: type === "mousePressed" ? 1 : 0 }, at.doc);
+  const says = async (doc: string) => String(await cdp.evaluate(doc, "(() => { const e = document.querySelector('.cl-voice-talk'); return e ? [e.dataset.voiceTalk, e.dataset.voiceMode ?? '', e.innerText].join(' ').trim() : 'no button'; })()").catch(() => "?"));
+  const phase = (doc: string, what: string, wanted: string) => until(what, 20_000, async () => ((await says(doc)).startsWith(wanted) ? true : undefined), async () => `the button says "${await says(doc)}"`);
+  const field = async (doc: string, box: string) => String(await cdp.evaluate(doc, `document.querySelector('${box}')?.value ?? ''`));
+  /** Types `text` into the box and puts the cursor `back` characters before its end. */
+  const type = async (box: string, text: string, back: number) => {
+    const at = await until(`the box ${box}`, 30_000, () => find(box));
+    await cdp.click(at.doc, at.x, at.y);
+    await cdp.send("Input.insertText", { text }, at.doc);
+    await until("what was typed", 10_000, async () => ((await field(at.doc, box)) === text ? true : undefined), async () => `the box holds ${JSON.stringify(await field(at.doc, box))}`);
+    await cdp.evaluate(at.doc, `(() => { const b = document.querySelector('${box}'); b.setSelectionRange(b.value.length - ${back}, b.value.length - ${back}); })()`);
+    return at.doc;
+  };
+  const click = async () => {
+    const at = await until("the microphone", 30_000, () => find(BUTTON));
+    await mouse(at, "mousePressed");
+    await mouse(at, "mouseReleased");
+    return at.doc;
+  };
+  const sent = async (id: string) => (await ctx.history(id)).filter((e) => (e as { type?: unknown }).type === "user_message" && JSON.stringify(e).includes(HEARD)).length;
+  const pieces = async () => {
+    let n = 0;
+    for (const d of await treeDocs(cdp)) n = Math.max(n, Number(await cdp.evaluate(d.session, "document.documentElement.dataset.voicePieces ?? 0").catch(() => 0)));
+    return n;
+  };
+  try {
+    const computer = (await rpc.request<{ computers: { name: string }[] }>("computer.list", {})).computers[0]?.name ?? fail("computer.list lists no computer");
+    const model = (await rpc.request<{ bots: { id: string; model?: string }[] }>("bot.list", {})).bots.find((b) => b.id === "alpha")?.model ?? fail("Alpha has no model to give the coding session");
+    mkdirSync(join(ctx.userHome, "code-voice"), { recursive: true });
+    session = (await rpc.request<{ session: string }>("agent.start", { backend: "moss-code", computer, root: `home/${computer}/code-voice`, model }, 60_000)).session;
+    await toSessionTab(ctx, session);
+    await until("the session's box", 30_000, () => find(BOX));
+    // Only a Mac has a listener of its own; elsewhere nothing can listen yet.
+    await sleep(1_000);
+    if (process.platform !== "darwin" && (await find(BUTTON)) !== undefined) fail("the box shows a microphone although nothing can listen");
+
+    const r = await rpc.request<{ id: string }>("plugin.install", { source: { from: "folder", path: resolve(import.meta.dir, "fixtures", VOICE) } }, 60_000);
+    installed = true;
+    await ctx.pressCard(`${r.id}'s OK card`, (c) => c.kind === "plugin-ok" && c.pluginId === VOICE);
+    await until(`${VOICE} running`, 30_000, async () => ((await rpc.request<{ plugin: { state: string } }>("plugin.get", { id: VOICE })).plugin.state === "running" ? true : undefined));
+    // It listens to coding sessions, and MOSS's own voice, which they answer in, is its tone.
+    await rpc.request("plugin.settings.set", { id: "moss/voice", key: "listener", value: `${VOICE}#${VOICE}` });
+    for (const [key, value] of [["provider", VOICE], ["voice", "tone"]] as const) await rpc.request("plugin.settings.set", { id: "moss/voice", key, value, bot: "alpha" });
+    await toSessionTab(ctx, session);
+    await until("the microphone in the session's box", 30_000, () => find(BUTTON));
+    done.push(`${process.platform === "darwin" ? "" : "no microphone while nothing listens; "}with a listener it stands in the session's box`);
+
+    // Dictation: between two words, ended by a second click.
+    const doc = await type(BOX, "Before after", 5);
+    await click();
+    await phase(doc, "the dictation listening", "listening dictate");
+    await sleep(1_000);
+    await click();
+    const wanted = `Before ${HEARD} after`;
+    await until("the words where the cursor was", 30_000, async () => ((await field(doc, BOX)) === wanted ? true : undefined), async () => `the box holds ${JSON.stringify(await field(doc, BOX))}; the button says "${await says(doc)}"`);
+    await phase(doc, "the dictation over", "idle");
+    // Again, right after those words, ended by Escape.
+    await click();
+    await phase(doc, "the second dictation listening", "listening dictate");
+    await sleep(1_000);
+    for (const t of ["keyDown", "keyUp"]) await cdp.send("Input.dispatchKeyEvent", { type: t, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, doc);
+    await until("the second words after the first", 30_000, async () => ((await field(doc, BOX)) === `Before ${HEARD} ${HEARD} after` ? true : undefined), async () => `the box holds ${JSON.stringify(await field(doc, BOX))}; the button says "${await says(doc)}"`);
+    if ((await sent(session)) !== 0) fail("a dictation was sent");
+    done.push(`a click dictated "${wanted}", Escape ended a second one, and nothing was sent`);
+
+    // Held: the words go to the session, and its answer sounds. The long tone, so that its sounding can be seen.
+    await rpc.request("plugin.settings.set", { id: "moss/voice", key: "voice", value: "long", bot: "alpha" });
+    let spoke = false;
+    const before = await pieces();
+    const at = await until("the microphone", 30_000, () => find(BUTTON));
+    await mouse(at, "mousePressed");
+    try {
+      await phase(at.doc, "the button listening while it is held", "listening talk");
+      await sleep(1_500);
+    } finally {
+      await mouse(at, "mouseReleased");
+    }
+    await until("the words as the person's message in the session", 40_000, async () => ((await sent(session!)) === 1 ? true : undefined), async () => `the button says "${await says(at.doc)}"; app: ${ctx.appLog().split("\n").filter((l) => /send:|voice/i.test(l)).slice(-4).join(" | ").slice(-800)}`);
+    await until("the session's answer said aloud", 120_000, async () => {
+      if ((await says(at.doc)).startsWith("speaking")) spoke = true;
+      return (await pieces()) > before ? true : undefined;
+    }, async () => `engine: ${(ctx.daemonLog?.() ?? "").split("\n").filter((l) => /voice/i.test(l)).slice(-5).join(" | ").slice(-900)}`);
+    await until("the button's offer to stop the voice, and its end", 30_000, async () => { const s = await says(at.doc); if (s.startsWith("speaking")) spoke = true; return spoke && s.startsWith("idle") ? true : undefined; }, async () => `the button says "${await says(at.doc)}"`);
+    if (!(await field(at.doc, BOX)).startsWith("Before ")) fail("talking changed what stood in the box");
+    done.push("held, the same words were sent to the session once and its answer was said aloud, the box untouched");
+
+    return done.join("; ");
+  } catch (err) {
+    return fail(`${err instanceof Error ? err.message : String(err)} (passed before it: ${done.join("; ") || "nothing"})`);
+  } finally {
+    await rpc.request("plugin.settings.set", { id: "moss/voice", key: "listener", value: null }).catch(() => undefined);
+    for (const key of ["provider", "voice"]) await rpc.request("plugin.settings.set", { id: "moss/voice", key, value: null, bot: "alpha" }).catch(() => undefined);
+    if (session !== undefined) await rpc.request("session.stop", { id: session }).catch(() => undefined);
+    if (installed) {
+      const rm = await rpc.request<{ card?: string }>("plugin.remove", { id: VOICE }).catch(() => undefined);
+      if (rm?.card !== undefined) await ctx.approveCard(rm.card).catch(() => undefined);
+    }
+    await toSessionTab(ctx).catch(() => undefined);
+  }
+}
